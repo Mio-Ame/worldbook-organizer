@@ -26,6 +26,7 @@ import {
     searchEntriesInPayload,
     updateCachedCharBindings,
 } from './core.js';
+import { pushCrumb } from './core/crumbs.js';
 
 const CUSTOM_API_STORAGE_KEY = 'wbo_custom_api_v1';
 
@@ -955,35 +956,52 @@ export async function fetchWorldbookCluesOnDemand(
  * @param {string[]} worldNames
  * @returns {Promise<{ deleted: string[], failed: Array<{ name: string, error: string }> }>}
  */
+let _deleteInFlight = false;
+
 export async function deleteWorldbooksFromHost(worldNames) {
     const targets = [...new Set((worldNames || []).map((n) => String(n ?? '').trim()).filter(Boolean))];
     const deleted = [];
     const failed = [];
     if (targets.length === 0) return { deleted, failed };
+    // 并发删除会让宿主连续重建列表；TauriTavern（尤其 iOS）上曾因此闪退。单飞 + 节流。
+    if (_deleteInFlight) {
+        pushCrumb('删除:并发被拒');
+        return { deleted, failed: targets.map((name) => ({ name, error: '上一次删除还没结束' })), busy: true };
+    }
+    _deleteInFlight = true;
+    pushCrumb(`删除:开始 ${targets.length} 本`);
 
     const ctx = getHostContext();
     await ensureWorldInfoModule();
+    // Tauri 后端要落盘并通知前端重渲染，给足间隔；网页版可以快一点。
+    const paceMs = isTauriTavern() ? 260 : 60;
 
-    // Remove from active global selection first so ST won't hold dangling references
-    if (Array.isArray(_worldInfoModule?.selected_world_info)) {
-        const nextSelected = _worldInfoModule.selected_world_info.filter((n) => !targets.includes(n));
-        if (nextSelected.length !== _worldInfoModule.selected_world_info.length) {
-            _worldInfoModule.selected_world_info.splice(0, _worldInfoModule.selected_world_info.length, ...nextSelected);
+    try {
+        for (const name of targets) {
+            try {
+                const res = await fetch('/api/worldinfo/delete', {
+                    method: 'POST',
+                    headers: buildRequestHeaders(),
+                    body: JSON.stringify({ name }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                deleted.push(name);
+                pushCrumb(`删除:成功 ${deleted.length}/${targets.length}`);
+                // 每删成功一本就从"已开启"里摘一本，避免宿主拿着悬空引用重建整个列表
+                if (Array.isArray(_worldInfoModule?.selected_world_info)) {
+                    const selected = _worldInfoModule.selected_world_info;
+                    const index = selected.indexOf(name);
+                    if (index >= 0) selected.splice(index, 1);
+                }
+            } catch (err) {
+                failed.push({ name, error: String(err?.message || err) });
+                pushCrumb(`删除:失败 ${failed.length}/${targets.length}`);
+            }
+            if (targets.length > 1) await new Promise((resolve) => setTimeout(resolve, paceMs));
         }
-    }
-
-    for (const name of targets) {
-        try {
-            const res = await fetch('/api/worldinfo/delete', {
-                method: 'POST',
-                headers: buildRequestHeaders(),
-                body: JSON.stringify({ name }),
-            });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            deleted.push(name);
-        } catch (err) {
-            failed.push({ name, error: String(err?.message || err) });
-        }
+    } finally {
+        _deleteInFlight = false;
+        pushCrumb(`删除:结束 成功${deleted.length} 失败${failed.length}`);
     }
 
     const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;

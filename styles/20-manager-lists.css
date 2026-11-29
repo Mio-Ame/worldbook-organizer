@@ -990,4 +990,26 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
+}
+
+/* 触屏（iOS/安卓 / TauriTavern）上，原来只有 .wbo-touch-window 才有右下角缩放把手，
+   于是手机上大部分弹窗"看不到把手、也拉不动"。这里让所有可拖拽弹窗都露出 36px 把手，
+   并给页脚右侧留出位置，避免把手压住按钮。 */
+@media (max-width: 680px), (pointer: coarse) {
+    .wbo-modal > .wbo-resize-se {
+        display: block !important;
+        right: max(2px, var(--tt-inset-right, env(safe-area-inset-right, 0px)));
+        bottom: max(2px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
+        width: 36px;
+        height: 36px;
+        z-index: 18;
+        border-bottom-right-radius: 10px;
+        background:
+            linear-gradient(135deg, transparent 58%, rgba(255, 255, 255, 0.38) 58%, rgba(255, 255, 255, 0.38) 64%, transparent 64%),
+            linear-gradient(135deg, transparent 74%, rgba(255, 255, 255, 0.24) 74%, rgba(255, 255, 255, 0.24) 80%, transparent 80%);
+    }
+
+    .wbo-modal:has(> .wbo-resize-se) > .wbo-modal-footer {
+        padding-inline-end: 48px !important;
+    }
+}
