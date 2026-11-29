@@ -244,9 +244,9 @@ test('desktop native global picker keeps its search, filters by group and opens 
         await cdp.typeInto('.select2-dropdown .select2-search__field', '普通');
         assert.deepEqual(await visible(), [other]);
         // v2.35.42: search hits are labelled like the ordinary editor dropdown (U5).
-        assert.deepEqual(await groupBadges(), ['搜索匹配到的世界书', '测试分组乙']);
+        assert.deepEqual(await groupBadges(), ['测试分组乙']);
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]');
-        assert.deepEqual(await groupBadges(), ['搜索匹配到的世界书', '测试分组乙']);
+        assert.deepEqual(await groupBadges(), ['测试分组乙']);
         await cdp.evalFn(() => { window.jQuery('#world_info').select2('close').select2('open'); });
         // The last pill chosen in this session is restored instead of resetting to favorites.
         await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar .is-active')?.getAttribute('data-wbo-pill') === '__all__');
@@ -1386,7 +1386,7 @@ test('global dropdown collects search hits into one 搜索匹配到的世界书 
             .map((row) => row.textContent.replace(/\s+/g, ' ').trim()));
         assert.equal(single.length, 1);
         assert.match(single[0], /许文风/);
-        assert.match(single[0], /搜索匹配到的世界书/);
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.select2-dropdown [data-wbo-search-badge]'))), true);
         await cdp.evalFn(() => {
             const field = document.querySelector('.select2-dropdown .select2-search__field');
             field.value = '许';
@@ -1518,7 +1518,7 @@ test('editor search inside a group shows only the matches', async () => {
             .map((row) => (row.textContent || '').trim()));
         assert.equal(single.length, 1);
         assert.match(single[0], /许文风/);
-        assert.match(single[0], /搜索匹配到的世界书/);
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.select2-dropdown [data-wbo-search-badge]'))), true);
         await cdp.evalFn(() => {
             const field = document.querySelector('.select2-dropdown .select2-search__field');
             field.value = '许';

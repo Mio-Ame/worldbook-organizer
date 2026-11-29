@@ -976,4 +976,20 @@ li.wbo-dd-dupe-hidden {
     margin: 0 !important;
     padding: 0 8px !important;
     font-size: 0.86em !important;
-}
+}
+/* Search rows: badges must never squeeze the title into 3-4 lines.
+   The title truncates on one line; each badge is capped so a long group name cannot take over. */
+.wbo-s2-title,
+.wbo-s2-item {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-s2-right .wbo-s2-badge {
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

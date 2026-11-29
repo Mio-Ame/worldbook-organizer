@@ -1184,7 +1184,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.149';
+export const PLUGIN_VERSION = '2.35.150';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -6008,14 +6008,9 @@ function enhanceOpenGlobalDropdown() {
             }
         }
         if (rows.length === 1) {
-            const right = rows[0].querySelector('.wbo-s2-right');
-            if (right && !right.querySelector('.is-search-match')) {
-                const badge = document.createElement('span');
-                badge.className = 'wbo-s2-badge is-search-match';
-                badge.setAttribute('data-wbo-search-badge', '1');
-                badge.textContent = '搜索匹配到的世界书';
-                right.prepend(badge);
-            }
+            // 只有一条命中时不再叠「搜索匹配到的世界书」徽章：书名旁边已经够挤（原本分组 + 收藏按钮），
+            // 再加一块会把名字挤成三四行。行上留标记，供 domIntact 判据使用。
+            rows[0].setAttribute('data-wbo-search-badge', '1');
             return true;
         }
         // Two or more hits: one block title on top, and no per-row 搜索匹配到的世界书 badge.
@@ -6154,6 +6149,28 @@ function enhanceOpenGlobalDropdown() {
             .forEach((head, index) => { head.style.zIndex = String(10 + index); });
     };
 
+    /** 搜索或重建后行模板可能丢掉「当前角色」徽章；这里按分类结果幂等补齐/移除。 */
+    const ensureCurrentCharBadges = (rows) => {
+        try {
+            const avatar = getCurrentCharacterAvatar?.();
+            for (const row of rows) {
+                const right = row.querySelector('.wbo-s2-right');
+                if (!(right instanceof HTMLElement)) continue;
+                const meta = _latestClassification?.byName?.get(rowWorldName(row));
+                const isCurrent = Boolean(avatar && meta?.charOwners?.some((owner) => owner?.avatar === avatar));
+                const existing = right.querySelector('.is-current-char');
+                if (isCurrent && !existing) {
+                    const badge = document.createElement('span');
+                    badge.className = 'wbo-s2-badge is-current-char';
+                    badge.textContent = '当前角色';
+                    right.prepend(badge);
+                } else if (!isCurrent && existing) {
+                    existing.remove();
+                }
+            }
+        } catch { /* ignore */ }
+    };
+
     const syncResults = () => {
         ensureSelect2RowsHavePinBtn(resultsList);
         const rows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')];
@@ -6165,6 +6182,7 @@ function enhanceOpenGlobalDropdown() {
             row.classList.toggle('wbo-dd-pin-hidden', !searchingNow && !mountedNames.has(name) && !matchesGlobalDropdownGroup(meta, _activeGlobalPillId));
         }
         layoutGlobalGroupRows(rows);
+        ensureCurrentCharBadges(rows);
         const group = _activeGlobalPillId === SPECIAL_GROUPS.PINNED
             ? { id: SPECIAL_GROUPS.PINNED, name: '已收藏' }
             : (_latestClassification.orderedSections || []).find((section) => section.id === _activeGlobalPillId);
