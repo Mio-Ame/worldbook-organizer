@@ -259,6 +259,7 @@ async function runManagerInlineEntrySearch() {
     const progFill = box.querySelector('#wbo-mgr-es-prog-fill');
     const listEl = box.querySelector('#wbo-mgr-es-list');
 
+
     const res = await searchWorldbookEntriesStream({
         worldNames: targetBooks.map((b) => b.realName),
         concurrency: 2,
@@ -746,26 +747,16 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
             currentPage = Math.min(Math.max(0, nextPage), pages - 1);
             resultsEl.textContent = '';
             const slice = allCards.slice(currentPage * PAGE_BOOKS, (currentPage + 1) * PAGE_BOOKS);
-            for (const card of slice) resultsEl.appendChild(card);
+            for (const item of slice) {
+                const card = buildCard(item);
+                if (card) resultsEl.appendChild(card);
+            }
             renderPager();
             resultsEl.scrollTop = 0;
         };
 
-        const res = await searchWorldbookEntriesStream({
-            worldNames: targetBooks.map((b) => b.realName),
-            concurrency: 2,
-            yieldMs: 12,
-            maxTotalHits: 20000,
-            signal,
-            matcher: (payload) => searchEntriesInPayload(payload, q, {
-                searchTitleAndKeys,
-                searchContent,
-                includeDisabled,
-                splitSpaces,
-                maxHitsPerBook: 8,
-            }),
-            onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
-                if (!resultsEl || signal.cancelled) return;
+        // 懒渲染：只给"当前页"的每一本造 DOM，其余页只留数据。
+        const buildCard = ({ worldName, hits, totalMatchesInBook }) => {
                 const meta = bookMetaByName.get(worldName);
                 const card = document.createElement('div');                card.className = 'wbo-es-book-card';
                 const moreTag = totalMatchesInBook > hits.length
@@ -808,10 +799,28 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
                     </div>
                     <div class="wbo-es-entries">${itemsHtml}</div>
                 `;
-                allCards.push(card);
-                const cardPage = Math.floor((allCards.length - 1) / PAGE_BOOKS);
-                if (cardPage === currentPage) {
-                    resultsEl.appendChild(card);
+            return card;
+        };
+        const res = await searchWorldbookEntriesStream({
+            worldNames: targetBooks.map((b) => b.realName),
+            concurrency: 2,
+            yieldMs: 12,
+            maxTotalHits: 20000,
+            signal,
+            matcher: (payload) => searchEntriesInPayload(payload, q, {
+                searchTitleAndKeys,
+                searchContent,
+                includeDisabled,
+                splitSpaces,
+                maxHitsPerBook: 8,
+            }),
+            onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
+                if (!resultsEl || signal.cancelled) return;
+                allCards.push({ worldName, hits, totalMatchesInBook });
+                const bookPage = Math.floor((allCards.length - 1) / PAGE_BOOKS);
+                if (bookPage === currentPage) {
+                    const card = buildCard({ worldName, hits, totalMatchesInBook });
+                    if (card) resultsEl.appendChild(card);
                 }
                 renderPager();
             },
