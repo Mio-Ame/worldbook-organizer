@@ -34,7 +34,7 @@ export default {
     if (req.method !== 'POST') return new Response('method not allowed', { status: 405, headers: CORS });
     const body = await req.text();
     if (!body) return new Response('empty', { status: 400, headers: CORS });
-    if (body.length > 128 * 1024) return new Response('too large', { status: 413, headers: CORS });
+    if (body.length > 512 * 1024) return new Response('too large', { status: 413, headers: CORS });
     const ip = req.headers.get('cf-connecting-ip') || 'unknown';
     const bucket = `rl:${ip}:${Math.floor(Date.now() / 60000)}`;
     const hits = Number(await env.KV.get(bucket)) || 0;
