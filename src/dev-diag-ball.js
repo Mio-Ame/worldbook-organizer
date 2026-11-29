@@ -14,6 +14,8 @@ import { getSettings, showToast } from './host.js';
 const BALL_ID = 'wbo-diag-ball';
 const BALL_SIZE = 44;
 const LONG_PRESS_MS = 600;
+/** 按住更久 = 自检（把一屏结论复制到剪贴板，替代 F12）。 */
+const LONG_PRESS_DEEP_MS = 1500;
 
 /**
  * 诊断直传的默认出口（作者自己的 Cloudflare Worker + KV）。
@@ -119,6 +121,23 @@ async function exportDetailed() {
     copyText(text, `已复制详细诊断（${sizeKb} KB）`).catch(() => {});
 }
 
+async function runSelfCheck() {
+    const text = (() => {
+        try { return globalThis.window?.wboBuildDiagnostic?.('check') || ''; } catch { return ''; }
+    })();
+    if (!text) {
+        showToast('warning', '自检尚未就绪，请先打开一次世界书下拉再试');
+        return;
+    }
+    try {
+        await navigator.clipboard.writeText(text);
+        showToast('success', '自检结果已复制（' + text.split('\n').length + ' 行）');
+    } catch {
+        console.log('[worldbook-organizer] 自检\n' + text);
+        showToast('warning', '自检结果已打印到控制台');
+    }
+}
+
 function exportCompact() {
     const text = buildDiagnostic('compact');
     if (!text) {
@@ -136,8 +155,8 @@ export function installDevDiagBall() {
     const ball = doc.createElement('button');
     ball.id = BALL_ID;
     ball.type = 'button';
-    ball.title = '点击导出详细诊断（长按复制精简诊断）';
-    ball.setAttribute('aria-label', '导出详细诊断');
+    ball.title = '点击：上传详细诊断 / 长按 0.6 秒：复制精简 / 长按 1.5 秒：自检';
+    ball.setAttribute('aria-label', '导出详细诊断（长按可自检）');
     ball.textContent = '诊';
     // 样式写死在内联里：不碰样式分片，也避免和「不许出现调试球」的旧守卫互相牵连。
     ball.style.cssText = [
@@ -164,10 +183,13 @@ export function installDevDiagBall() {
     ].join(';');
 
     let longPressTimer = null;
+    let longPressDeepTimer = null;
     let longPressFired = false;
     const clearLongPress = () => {
         if (longPressTimer !== null) clearTimeout(longPressTimer);
+        if (longPressDeepTimer !== null) clearTimeout(longPressDeepTimer);
         longPressTimer = null;
+        longPressDeepTimer = null;
     };
     const onPointerDown = (event) => {
         event.stopPropagation();
@@ -176,6 +198,10 @@ export function installDevDiagBall() {
         longPressTimer = setTimeout(() => {
             longPressFired = true;
             exportCompact();
+            longPressDeepTimer = setTimeout(() => {
+                longPressFired = true;
+                runSelfCheck();
+            }, LONG_PRESS_DEEP_MS - LONG_PRESS_MS);
         }, LONG_PRESS_MS);
     };
     const onPointerUp = (event) => {

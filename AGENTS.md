@@ -81,7 +81,7 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **249/249**（v2.35.142 起）
+- `node --test tests/*.test.mjs` → **250/250**（v2.35.143 起）
 - `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **64/64**（v2.35.141 起；此前 63 / 61 / 60 / 56）
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
@@ -121,4 +121,7 @@
 
 ## 13. 界面美化由别的模型负责（结构契约补充）
 
+- TauriTavern 2.5 的适配清单在 `docs/architecture/TT-2.5-适配清单.md`（文件系统访问被移除、CodeMirror 进 Shadow DOM、localStorage 配额、安全模式、聊天虚拟化、`/api/worldinfo/list`）。改 Tauri 相关代码前先读它。
+
 - 与第 11 条配套：任何“为了好看”的改动**不得**改变 §11 的尺寸/标记/role 契约；确实要改，先在本文件登记新契约并同步 E2E。
+- **玻璃/磨砂（用户 2026-11-30 明确允许）**：`backdrop-filter` 与 `blur()` 不再一律禁止，但**每一处都必须写在 `@supports` 块里**，让老 WebView（套壳浏览器、定制 APK）原样退化。静态守卫已改成这条规则（`tests/core-organize.test.mjs`）。

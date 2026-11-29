@@ -12,6 +12,7 @@
  */
 
 import { fetchWorldbookPreviewEntries, getCurrentEditorWorldName, saveWorldbookEntryPatch, showToast } from './host.js';
+import { pushCrumb } from './core/crumbs.js';
 
 const BALL_ID = 'wbo-quick-hub-ball';
 const PANEL_ID = 'wbo-quick-hub-panel';
@@ -243,6 +244,7 @@ export function installQuickHubBall({ onOpenManager } = {}) {
             rowEl.append(input, box);
             input.addEventListener('change', async () => {
                 input.disabled = true;
+                pushCrumb(`悬浮球:切换条目 ${input.checked ? 'on' : 'off'}`);
                 const res = await saveWorldbookEntryPatch(bookName, item.uid, { disable: !input.checked }).catch(() => null);
                 input.disabled = false;
                 if (!res?.ok) {
@@ -274,6 +276,7 @@ export function installQuickHubBall({ onOpenManager } = {}) {
         if (event.key === 'Escape' && !panel.hidden) closePanel();
     };
     const openPanel = () => {
+        pushCrumb('悬浮球:打开面板');
         panel.hidden = false;
         panel.style.display = 'flex';
         themeVars(ball);
@@ -293,6 +296,7 @@ export function installQuickHubBall({ onOpenManager } = {}) {
             const targets = rows.filter((row) => !row.el.hidden && row.input.checked !== wantEnabled);
             if (!targets.length) return;
             button.disabled = true;
+            pushCrumb(`悬浮球:批量${wantEnabled ? '开启' : '关闭'} ${targets.length} 条`);
             for (const row of targets) {
                 const res = await saveWorldbookEntryPatch(bookName, row.input.dataset.uid || '', { disable: !wantEnabled }).catch(() => null);
                 void res;

@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION_ORDER_VERSION, makeUniqueEntryTitle, planEntryMigration, SPECIAL_GROUPS, addCustomGroup, applyAiOrganizeProposals, buildAiOrganizePrompt, buildCharacterBindingIndex, buildLocalOrganizeProposals, buildPersonaBindingIndex, classifyWorldbooks, cleanupDeletedWorldSettings, compareWorldbookEntries, detectAiRefusal, findCardsWithUnimportedBooks, findUnscannedShallowCharacters, isBookVisibleInCharBindPopup, isBookVisibleInSelector, isPotentiallySensitiveTitle, matchesSearch, migrateSettingsOnWorldRename, moveSectionOrder, normalizeSettings, parseAiOrganizeResponse, promoteSectionToTop, reorderSection, restoreOrganizeSnapshot, suggestGlobalComboName, summarizeCharacterWorldCoverage, undoLastAiOrganize, updateCachedCharBindings } from './core-prelude.mjs';
+import { SECTION_ORDER_VERSION, clearCrumbs, pushCrumb, readCrumbs, makeUniqueEntryTitle, planEntryMigration, SPECIAL_GROUPS, addCustomGroup, applyAiOrganizeProposals, buildAiOrganizePrompt, buildCharacterBindingIndex, buildLocalOrganizeProposals, buildPersonaBindingIndex, classifyWorldbooks, cleanupDeletedWorldSettings, compareWorldbookEntries, detectAiRefusal, findCardsWithUnimportedBooks, findUnscannedShallowCharacters, isBookVisibleInCharBindPopup, isBookVisibleInSelector, isPotentiallySensitiveTitle, matchesSearch, migrateSettingsOnWorldRename, moveSectionOrder, normalizeSettings, parseAiOrganizeResponse, promoteSectionToTop, reorderSection, restoreOrganizeSnapshot, suggestGlobalComboName, summarizeCharacterWorldCoverage, undoLastAiOrganize, updateCachedCharBindings } from './core-prelude.mjs';
 
 test('character binding detection covers primary, extra charLore, embedded, and shallow lazy-load cache', () => {
     const fullChars = [
@@ -565,4 +565,37 @@ test('migration plan: create / skip / overwrite / copy, unique titles, and inser
     assert.equal(makeUniqueEntryTitle('标题', used, false), '标题（3）');
     const usedSuffix = new Set(['标题', '标题 副本']);
     assert.equal(makeUniqueEntryTitle('标题', usedSuffix, true), '标题 副本（2）');
+});
+
+
+test('crash breadcrumbs persist a small, name-free ring buffer', () => {
+    const store = new Map();
+    const previous = globalThis.localStorage;
+    globalThis.localStorage = {
+        getItem: (key) => (store.has(key) ? store.get(key) : null),
+        setItem: (key, value) => { store.set(key, String(value)); },
+        removeItem: (key) => { store.delete(key); },
+    };
+    try {
+        clearCrumbs();
+        pushCrumb('下拉:全局打开');
+        pushCrumb('悬浮球:打开面板');
+        pushCrumb('悬浮球:批量关闭 3 条');
+        const crumbs = readCrumbs();
+        assert.equal(crumbs.length, 3);
+        assert.match(crumbs[2], /悬浮球:批量关闭 3 条/);
+        // 落盘：换一个"新会话"（清掉内存缓存）仍能读到
+        assert.equal(store.size, 1);
+        const raw = JSON.parse([...store.values()][0]);
+        assert.equal(raw.length, 3);
+        assert.ok(raw.every((item) => typeof item.m === 'string' && item.m.length <= 120));
+        // 超过 30 条只保留最近 30
+        for (let index = 0; index < 40; index += 1) pushCrumb('填充 ' + index);
+        assert.equal(readCrumbs().length, 30);
+        clearCrumbs();
+        assert.deepEqual(readCrumbs(), []);
+    } finally {
+        if (previous === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = previous;
+    }
 });

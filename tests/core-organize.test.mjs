@@ -1392,8 +1392,31 @@ test('Persistent UI preferences, legacy quick-action migration, and static CSS/s
     // Static guardrails: zero backdrop-filter/blur( in style.css, zero 3rd-party names,
     // spellcheck="false" on all text/search inputs and textareas, and zero unguarded .focus()
     const cssSrc = readStyleSource();
-    assert.equal(/backdrop-filter\s*:/i.test(cssSrc), false, 'style.css must not use backdrop-filter');
-    assert.equal(/\bblur\s*\(/i.test(cssSrc), false, 'style.css must not use blur()');
+    // 玻璃/磨砂效果（用户 2026-11-30 允许）：不再一律禁止，但每处 backdrop-filter / blur( 都必须
+    // 包在 @supports 里 —— 老 WebView（套壳浏览器、定制 APK）不认识这些属性时要能原样退化。
+    const supportsRanges = (() => {
+        const ranges = [];
+        const re = /@supports\s*\(/g;
+        let match;
+        while ((match = re.exec(cssSrc)) !== null) {
+            const open = cssSrc.indexOf('{', match.index);
+            if (open < 0) continue;
+            let depth = 0;
+            let index = open;
+            for (; index < cssSrc.length; index += 1) {
+                if (cssSrc[index] === '{') depth += 1;
+                else if (cssSrc[index] === '}') {
+                    depth -= 1;
+                    if (depth === 0) break;
+                }
+            }
+            ranges.push([match.index, index]);
+        }
+        return ranges;
+    })();
+    const glassHits = [...cssSrc.matchAll(/backdrop-filter\s*:|\bblur\s*\(/gi)].map((hit) => hit.index);
+    const unguarded = glassHits.filter((index) => !supportsRanges.some(([from, to]) => index > from && index < to));
+    assert.deepEqual(unguarded, [], 'backdrop-filter / blur() must live inside an @supports block so old webviews degrade');
     // R-01: the entered-group title is wrapped in li.wbo-global-heading-slot. The sticky must live
     // on the wrapper (its height is the whole list), otherwise the title has zero sticky travel.
     const slotRule = (cssSrc.match(/li\.wbo-global-heading-slot\s*\{[^}]*\}/) || [''])[0];

@@ -40,6 +40,7 @@ import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
 import { _gestureActive, collectNativeEntryDiagnostics, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
+import { pushCrumb } from './core/crumbs.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
 import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
 
@@ -1183,7 +1184,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.142';
+export const PLUGIN_VERSION = '2.35.143';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1472,6 +1473,37 @@ function buildDiagnosticReport(mode = 'short') {
     // Compact mode: ONE small payload with only what the 移动/复制 / 行内按钮 reports need, so a
     // phone user can always copy or download it (the full dev JSON is ~200 KB and often cannot be
     // exported on mobile at all).
+    // 自检模式：一屏纯文本，够用户在手机上自己看完，也够直接贴给我。
+    if (mode === 'check') {
+        const lines = [];
+        const caps = (() => {
+            try {
+                const supports = (prop, value) => Boolean(globalThis.CSS?.supports?.(prop, value));
+                return `color-mix=${supports('color', 'color-mix(in srgb, red, blue)') ? 1 : 0} :has=${supports('selector(:has(*))') ? 1 : 0} content-visibility=${supports('content-visibility', 'auto') ? 1 : 0}`;
+            } catch { return 'unknown'; }
+        })();
+        const resources = (() => {
+            try {
+                return performance.getEntriesByType('resource')
+                    .map((entry) => String(entry.name || ''))
+                    .filter((name) => /(quick-hub-ball|dev-diag-ball)\.js/.test(name))
+                    .map((name) => name.split('/').pop().split('?')[0]);
+            } catch { return []; }
+        })();
+        const registry = (() => {
+            try { return (globalThis.__wboFloatingBalls || []).map((item) => item?.id).filter(Boolean); } catch { return []; }
+        })();
+        lines.push(`WBO 自检 v${env.pluginVersion} | ${env.host} ${env.stVersion} | ${env.browser}/${env.os} | ${env.viewport} | 渲染 ${env.renderPath}`);
+        lines.push(`能力 ${caps}`);
+        lines.push(`模块 诊断球=${document.getElementById('wbo-diag-ball') ? 1 : 0} 快速球=${document.getElementById('wbo-quick-hub-ball') ? 1 : 0} 快速面板=${document.getElementById('wbo-quick-hub-panel') ? 1 : 0} 登记=[${registry.join(',')}] 已加载=[${resources.join(',')}]`);
+        lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks}`);
+        lines.push(`下拉 ${_diag.lastRenderPath || '未打开过'} 分组头=${document.querySelectorAll('.wbo-dd-group-head').length} 外来分组=${document.querySelectorAll('[data-wbo-foreign-head=\"1\"]').length}`);
+        const crumbs = (() => { try { return readCrumbs().slice(-8); } catch { return []; } })();
+        lines.push(`崩溃面包屑 ${crumbs.length ? crumbs.join(' → ') : '（无）'}`);
+        const jsErrors = (() => { try { return _errorLog.slice(-3).map((item) => `${item.kind}:${item.message}`); } catch { return []; } })();
+        lines.push(`页面报错 ${jsErrors.length ? jsErrors.join(' | ') : '无'}`);
+        return lines.join('\n');
+    }
     if (mode === 'compact') {
         const native = collectNativeEntryDiagnostics();
         const pickAction = (action) => (action ? {
@@ -5803,6 +5835,7 @@ function cleanupOpenGlobalDropdown() {
  */
 function enhanceOpenGlobalDropdown() {
     _diag.lastRenderPath = 'select2-global';
+    pushCrumb('下拉:全局打开');
     cleanupOpenGlobalDropdown();
     _isolatedFoldOverride.clear();
     const $ = globalThis.jQuery;
