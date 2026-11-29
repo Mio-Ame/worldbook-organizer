@@ -570,6 +570,27 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     text-align: start;
 }
 
+/* R-01 层 A：进入分组后，那个标题会被塞进 <li class="wbo-global-heading-slot"> 再插到组内第一行之前。
+   以前这个 li 一条规则都没有，高度就等于按钮高度 —— position: sticky 的包含块只有那么高，
+   粘滞行程 = 0，一滚就跟着滚走，于是置顶的永远是上面那个「已开启的全局世界书」标题。
+   现在由 slot 自己粘滞（它的活动范围是整个结果列表），内层按钮退回文档流，
+   避免两层各粘一半。R-01 层 B（z-index 写在静态元素上无效）随之一起解决：
+   JS 的递增 z-index 本来就写在这个 li 上，li 一旦定位就生效。 */
+li.wbo-global-heading-slot {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    display: block;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+li.wbo-global-heading-slot > .wbo-global-group-heading {
+    position: static !important;
+    top: auto !important;
+}
+
 .wbo-global-group-heading[aria-expanded="false"]::before {
     transform: rotate(-45deg);
 }

@@ -1967,3 +1967,108 @@ test('enhanced dropdown gets a globals block and a flat favorites list', async (
         await waitForCondition(cdp, () => !document.querySelector('#gr-global-dropdown-container .wbo-pop-section[data-wbo-dd-group="__globals__"]')?.classList.contains('wbo-dd-collapsed'));
     }, [], enhancedSeed);
 });
+
+test('R-01: the entered group title stays pinned above the globals block after scrolling', async () => {
+    // 30 books so the results list really scrolls, plus mounted globals so the block exists.
+    const styleBooks = Array.from({ length: 30 }, (_, i) => `文风长书${String(i + 1).padStart(2, '0')}`);
+    const mounted = ['全局甲', '全局乙', '全局丙'];
+    const stickySeed = createDefaultSeed({
+        characters: [],
+        worldbooks: Object.fromEntries([...styleBooks, ...mounted].map((name) => [name, { entries: {} }])),
+        selected_world_info: mounted,
+        pluginSettings: {
+            autoScanNewCharacters: false,
+            groups: [{ id: 'g-style', name: '文风' }],
+            assignments: Object.fromEntries([...styleBooks, mounted[0]].map((name) => [name, 'g-style'])),
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.clickSelector('#WIMultiSelector .select2-container');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-global-dd-bar')));
+        await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="g-style"]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown li.wbo-global-heading-slot')));
+        const scrolled = await cdp.evalFn(() => {
+            const list = document.querySelector('.select2-dropdown .select2-results__options');
+            const before = list.scrollHeight - list.clientHeight;
+            list.scrollTop = Math.min(500, Math.max(0, before));
+            return { scrollable: before > 0, scrollTop: list.scrollTop };
+        });
+        assert.equal(scrolled.scrollable, true, 'the results list must overflow for this test to mean anything');
+        assert.ok(scrolled.scrollTop > 0);
+        const geometry = await cdp.evalFn(() => {
+            const list = document.querySelector('.select2-dropdown .select2-results__options');
+            const rect = list.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + 4);
+            const head = hit?.closest('.wbo-global-group-heading, li.wbo-global-heading-slot');
+            const slot = document.querySelector('.select2-dropdown li.wbo-global-heading-slot');
+            return {
+                hitText: (head?.textContent || '').replace(/\s+/g, ' ').trim(),
+                pinned: Boolean(hit?.closest('.wbo-global-group-heading')),
+                slotOffset: slot ? Math.round(slot.getBoundingClientRect().top - rect.top) : null,
+                slotPosition: slot ? getComputedStyle(slot).position : null,
+            };
+        });
+        // DOM order alone has passed four times while the title still scrolled away, so this
+        // asserts the geometry: the top strip of the list must BE the 文风 title.
+        assert.equal(geometry.slotPosition, 'sticky', 'the wrapper li must be the sticky one (R-01 layer A)');
+        assert.equal(geometry.pinned, true, `elementFromPoint hit "${geometry.hitText}" instead of the group title`);
+        assert.match(geometry.hitText, /文风/);
+        // The list itself has a small top inset, so "pinned" is within a few px of the list's top
+        // edge — what matters is that the title did NOT scroll away with the rows.
+        assert.ok(Number(geometry.slotOffset) >= 0 && Number(geometry.slotOffset) <= 8,
+            `sticky slot should sit at the list top, got ${geometry.slotOffset}px`);
+    }, [], stickySeed);
+});
+
+test('R-01/25: searching keeps the 已开启的全局世界书 block instead of deleting its title', async () => {
+    const mounted = ['全局甲', '全局乙'];
+    const searchSeed = createDefaultSeed({
+        characters: [],
+        worldbooks: Object.fromEntries([...mounted, '文风书一', '文风书二'].map((name) => [name, { entries: {} }])),
+        selected_world_info: mounted,
+        pluginSettings: {
+            autoScanNewCharacters: false,
+            groups: [{ id: 'g-style', name: '文风' }],
+            assignments: { 全局甲: 'g-style', 文风书一: 'g-style', 文风书二: 'g-style' },
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        const typeTerm = (term) => cdp.evalFn((value) => {
+            const field = document.querySelector('.select2-dropdown .select2-search__field');
+            field.value = value;
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        }, term);
+        await cdp.clickSelector('#WIMultiSelector .select2-container');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-global-dd-bar')));
+        // All hits are mounted globals: the globals block must survive on its own.
+        await typeTerm('全');
+        await waitForCondition(cdp, () => [...document.querySelectorAll('.select2-dropdown li.wbo-global-group-head')]
+            .some((head) => /已开启的全局世界书/.test(head.textContent || '')));
+        const mountedOnly = await cdp.evalFn(() => ({
+            heads: [...document.querySelectorAll('.select2-dropdown li.wbo-global-group-head')].map((head) => head.textContent.trim()),
+            rows: [...document.querySelectorAll('.select2-dropdown li.select2-results__option')]
+                .filter((row) => row.getBoundingClientRect().height > 0)
+                .map((row) => (row.textContent || '').replace(/\s+/g, ' ').trim()),
+            firstGroup: document.querySelector('.select2-dropdown .select2-results__options > li')?.getAttribute('data-wbo-dd-group'),
+        }));
+        assert.deepEqual(mountedOnly.heads, ['已开启的全局世界书 (2)']);
+        assert.equal(mountedOnly.firstGroup, '__active_globals__');
+        assert.equal(mountedOnly.rows.length, 2);
+        // Mixed hits: the globals block comes first, the remaining hits get the search head.
+        await typeTerm('书');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown li[data-wbo-dd-group="__search_matches__"]')));
+        const mixed = await cdp.evalFn(() => ({
+            heads: [...document.querySelectorAll('.select2-dropdown li.wbo-global-group-head')].map((head) => head.textContent.trim()),
+            rows: [...document.querySelectorAll('.select2-dropdown li.select2-results__option')]
+                .filter((row) => row.getBoundingClientRect().height > 0).length,
+            firstGroup: document.querySelector('.select2-dropdown .select2-results__options > li')?.getAttribute('data-wbo-dd-group'),
+        }));
+        assert.deepEqual(mixed.heads, ['搜索匹配到的世界书 (2)']);
+        assert.equal(mixed.rows, 2);
+        assert.equal(mixed.firstGroup, '__search_matches__');
+        // Clearing the term restores the ordinary grouped view.
+        await typeTerm('');
+        await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown li[data-wbo-dd-group="__search_matches__"]'));
+        assert.equal(await cdp.evalFn(() => document.querySelectorAll('.select2-dropdown .is-search-origin').length), 0);
+    }, [], searchSeed);
+});

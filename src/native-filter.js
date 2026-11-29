@@ -1182,7 +1182,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.130';
+export const PLUGIN_VERSION = '2.35.131';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5904,8 +5904,12 @@ function enhanceOpenGlobalDropdown() {
         // Select2 rebuilds the result rows on every keystroke, which wipes our head and badges:
         // only trust the signature while the DOM still carries them.
         const headPresent = Boolean(resultsList.querySelector(`li[data-wbo-dd-group="${SEARCH_MATCHES_GROUP_ID}"]`));
+        const globalsHeadPresent = Boolean(resultsList.querySelector(`li.select2-results__group[data-wbo-dd-group="${ACTIVE_GLOBAL_SECTION_ID}"]`));
         const badgePresent = Boolean(resultsList.querySelector('[data-wbo-search-badge]'));
-        const domIntact = rows.length === 1 ? badgePresent : headPresent;
+        // A search whose hits are ALL mounted globals renders only the globals head, so the
+        // 「搜索匹配」 head alone is not a sufficient "our DOM is still there" signal — without
+        // this the layout would rebuild itself on every observer tick.
+        const domIntact = rows.length === 1 ? badgePresent : (headPresent || globalsHeadPresent);
         if (sig === _lastGlobalSearchSig && domIntact) return false;
         clearGlobalSearchMatches();
         _lastGlobalSearchSig = sig;
@@ -5936,12 +5940,27 @@ function enhanceOpenGlobalDropdown() {
         }
         // Two or more hits: one block title on top, and no per-row 搜索匹配到的世界书 badge.
         for (const row of rows) row.querySelector('.wbo-s2-right > .is-search-match')?.remove();
+        // 已开启的全局世界书 块在搜索期间也必须存在（否则用户看到的是"全局搜索把当前全局书标题删了"）。
+        // 与不搜索时同口径：全局块永远第一，命中的全局书归进它，其余命中归进「搜索匹配到的世界书」。
+        const mountedNames = getActiveGlobalWorldSet();
+        const mountedHitRows = rows.filter((row) => mountedNames.has(rowWorldName(row)));
+        const otherHitRows = mountedHitRows.length > 0 ? rows.filter((row) => !mountedHitRows.includes(row)) : rows;
+        if (mountedHitRows.length > 0) {
+            const globalsHead = document.createElement('li');
+            globalsHead.className = 'select2-results__group wbo-dd-group-head wbo-global-group-head';
+            globalsHead.setAttribute('role', 'presentation');
+            globalsHead.setAttribute('data-wbo-dd-group', ACTIVE_GLOBAL_SECTION_ID);
+            globalsHead.textContent = `已开启的全局世界书 (${mountedHitRows.length})`;
+            resultsList.insertBefore(globalsHead, resultsList.firstElementChild);
+            for (const row of mountedHitRows) resultsList.insertBefore(row, globalsHead.nextSibling);
+        }
+        if (otherHitRows.length === 0) return true;
         const head = document.createElement('li');
         head.className = 'select2-results__group wbo-dd-group-head wbo-global-group-head wbo-search-matches-head';
         head.setAttribute('role', 'presentation');
         head.setAttribute('data-wbo-dd-group', SEARCH_MATCHES_GROUP_ID);
-        head.textContent = `搜索匹配到的世界书 (${rows.length})`;
-        resultsList.insertBefore(head, resultsList.firstChild);
+        head.textContent = `搜索匹配到的世界书 (${otherHitRows.length})`;
+        resultsList.insertBefore(head, otherHitRows[0]);
         return true;
     };
 
@@ -6101,6 +6120,11 @@ function enhanceOpenGlobalDropdown() {
             }
         } else if (groupHeading.parentElement !== headingHost) {
             headingHost.insertBefore(groupHeading, resultsList);
+            // Leaving the group: the wrapper li has no content left. A sticky empty li would
+            // still take part in the z-index ladder, so drop it.
+            resultsList.querySelectorAll(':scope > li.wbo-global-heading-slot').forEach((slot) => {
+                if (!slot.querySelector('.wbo-global-group-heading')) slot.remove();
+            });
         }
         // When the globals block is present the entered group's title is rendered inside the list
         // (below the globals block), so the outside heading must not show — otherwise it visually

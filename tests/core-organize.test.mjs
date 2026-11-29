@@ -1394,6 +1394,11 @@ test('Persistent UI preferences, legacy quick-action migration, and static CSS/s
     const cssSrc = readStyleSource();
     assert.equal(/backdrop-filter\s*:/i.test(cssSrc), false, 'style.css must not use backdrop-filter');
     assert.equal(/\bblur\s*\(/i.test(cssSrc), false, 'style.css must not use blur()');
+    // R-01: the entered-group title is wrapped in li.wbo-global-heading-slot. The sticky must live
+    // on the wrapper (its height is the whole list), otherwise the title has zero sticky travel.
+    const slotRule = (cssSrc.match(/li\.wbo-global-heading-slot\s*\{[^}]*\}/) || [''])[0];
+    assert.match(slotRule, /position:\s*sticky/, 'li.wbo-global-heading-slot must be the sticky element (R-01 layer A)');
+    assert.match(slotRule, /top:\s*0/, 'li.wbo-global-heading-slot must stick to the top of the results list');
     assert.equal(/wbo-modal-mini-btn|is-mini-window|wbo-modal-resize-handle/.test(cssSrc), false, 'style.css must not contain removed mini-window or corner-badge rules');
     assert.doesNotMatch(cssSrc, /\.wbo-book-more-btn\s*\{[^}]*display:\s*none/i);
 
