@@ -20,6 +20,7 @@ import {
 } from './core.js';
 import { showToast } from './host.js';
 import { detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter.js';
+import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getNativeGroupingPreferences } from './entry-groups/host.js';
 import { canConfigureNativeGrouping, setNativeEntryButtonVisible } from './entry-groups/panel.js';
@@ -700,6 +701,24 @@ function openSettingsModal() {
             showToast('warning', '自动复制失败，已打印到控制台');
         }
     };
+    const uploadDetailedDiagnostics = async () => {
+        const text = (() => {
+            try { return globalThis.window?.wboBuildDiagnostic?.('dev') || ''; } catch { return ''; }
+        })();
+        if (!text) {
+            showToast('warning', '诊断尚未就绪，请稍后再试');
+            return;
+        }
+        if (!globalThis.confirm(DIAG_PRIVACY_NOTICE)) return;
+        showToast('info', '正在上传诊断…');
+        const result = await uploadDiagnostic(text);
+        if (result.ok) {
+            showToast('success', '诊断已上传' + (result.id ? '（单号 ' + String(result.id).slice(-8) + '）' : ''));
+        } else {
+            showToast('warning', '上传失败（' + (result.status || result.error || '未知') + '），已改为本地下载');
+            downloadDetailedDiagnostics();
+        }
+    };
     const downloadDetailedDiagnostics = () => {
         // On a phone the full payload (~200 KB) usually cannot be exported at all; ship the compact
         // one instead so the report actually leaves the device.
@@ -749,10 +768,11 @@ function openSettingsModal() {
         menu.id = 'wbo-diag-menu';
         menu.className = 'wbo-diag-menu';
         menu.innerHTML = `
-            <button type="button" data-diag="dev" class="is-primary"><i class="fa-solid fa-file-arrow-down"></i> 下载详细诊断<span>推荐：生成 .txt，含完整运行环境与操作记录</span></button>
+            <button type="button" data-diag="upload" class="is-primary"><i class="fa-solid fa-cloud-arrow-up"></i> 上传详细诊断<span>只含环境与脱敏日志，不含世界书/人设/聊天内容；上传前会再确认一次</span></button>
+            <button type="button" data-diag="dev"><i class="fa-solid fa-file-arrow-down"></i> 下载详细诊断<span>推荐：生成 .txt，含完整运行环境与操作记录</span></button>
             <button type="button" data-diag="compact"><i class="fa-solid fa-mobile-screen-button"></i> 复制精简诊断<span>约 4 KB，手机/安卓导出失败时用这个</span></button>
             <button type="button" data-diag="short"><i class="fa-solid fa-clipboard"></i> 复制简要诊断<span>约 10 行，可直接贴到 Discord</span></button>
-            <div class="wbo-diag-menu-note">反馈请发到 Discord 帖子，或私聊 <b>niviskitten</b>；诊断不含任何书名 / 角色名</div>
+            <div class="wbo-diag-menu-note">上传只含使用环境与脱敏日志，<b>不含世界书 / 人设 / 聊天内容</b>；也可以发到 Discord 帖子或私聊 <b>niviskitten</b></div>
         `;
         const maxLeft = Math.max(8, (globalThis.innerWidth || 1024) - 260);
         menu.style.left = `${Math.min(Math.max(8, rect.left), maxLeft)}px`;
@@ -773,7 +793,8 @@ function openSettingsModal() {
             ev.preventDefault();
             const kind = btn.getAttribute('data-diag');
             closeDiagMenu();
-            if (kind === 'dev') downloadDetailedDiagnostics();
+            if (kind === 'upload') void uploadDetailedDiagnostics();
+            else if (kind === 'dev') downloadDetailedDiagnostics();
             else if (kind === 'compact') copyCompactDiagnostics();
             else copyShortDiagnostics();
         });

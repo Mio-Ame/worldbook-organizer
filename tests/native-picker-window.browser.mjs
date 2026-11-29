@@ -810,8 +810,8 @@ test('preset group switching is offered only when the compatible script is detec
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-diag-menu')));
         // The detailed download is listed first; 精简诊断 exists so a phone can export at all.
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('#wbo-diag-menu [data-diag]')]
-            .map((btn) => btn.getAttribute('data-diag'))), ['dev', 'compact', 'short']);
-        assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu [data-diag="dev"]')?.classList.contains('is-primary')), true);
+            .map((btn) => btn.getAttribute('data-diag'))), ['upload', 'dev', 'compact', 'short']);
+        assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu [data-diag="upload"]')?.classList.contains('is-primary')), true);
         assert.match(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu .wbo-diag-menu-note')?.textContent || ''), /discord|niviskitten/i);
         // Text must stay readable: never the same colour as the panel background.
         assert.equal(await cdp.evalFn(() => {
@@ -2180,6 +2180,9 @@ test('dev diagnostic ball is mounted and always exports the detailed report', as
                 return { ok: true, status: 200, json: async () => ({ ok: true, id: 'unit-1234' }) };
             };
             document.getElementById('wbo-diag-ball').click();
+            // 现在点击先弹出动作菜单（不再长按）：再点「上传详细诊断」。
+            const upload = document.querySelector('#wbo-diag-ball-menu [data-diag-action="upload"]');
+            if (upload) upload.click();
             return window.__diagCalls;
         });
         assert.deepEqual(calls, ['dev']);

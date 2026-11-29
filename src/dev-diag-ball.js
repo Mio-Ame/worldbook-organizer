@@ -9,7 +9,8 @@
  * 任何书名 / 角色名都不会进报告。
  */
 
-import { getSettings, showToast } from './host.js';
+import { showToast } from './host.js';
+import { DIAG_PRIVACY_NOTICE, resolveUploadTarget, uploadDiagnostic } from './diag-upload.js';
 
 const BALL_ID = 'wbo-diag-ball';
 const BALL_SIZE = 44;
@@ -24,8 +25,8 @@ const LONG_PRESS_DEEP_MS = 1500;
  * 128 KB 上限」挡滥用，只存纯文本、不执行、30 天自动过期。
  * 想换成自己的接收端：设置 `diagnosticUploadUrl` / `diagnosticUploadToken` 覆盖即可。
  */
-const DEFAULT_UPLOAD_URL = 'https://wbo-feedback.16738231.workers.dev/feedback/9f3a7c1d';
-const DEFAULT_UPLOAD_TOKEN = 'wbo-5cd7abe63c0b4e9d9d613a7630d4a94e';
+
+
 
 let _installed = false;
 let _cleanup = null;
@@ -65,28 +66,15 @@ async function exportDetailed() {
     const settings = (() => {
         try { return getSettings() || {}; } catch { return {}; }
     })();
-    const uploadUrl = String(settings.diagnosticUploadUrl || DEFAULT_UPLOAD_URL).trim();
-    const uploadToken = String(settings.diagnosticUploadToken || DEFAULT_UPLOAD_TOKEN).trim();
-    if (uploadUrl) {
-        try {
-            const res = await fetch(uploadUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'text/plain;charset=utf-8',
-                    'x-wbo-token': uploadToken,
-                },
-                body: text,
-            });
-            if (res.ok) {
-                const payload = await res.json().catch(() => null);
-                const id = payload?.id ? ` #${String(payload.id).slice(-8)}` : '';
-                showToast('success', `诊断已直接上传（${sizeKb} KB${id}）`);
-                return;
-            }
-            showToast('warning', `上传失败（HTTP ${res.status}），改为本地导出`);
-        } catch {
-            showToast('warning', '上传失败（网络），改为本地导出');
+    const target = resolveUploadTarget();
+    if (target.url) {
+        if (!globalThis.confirm(DIAG_PRIVACY_NOTICE)) return;
+        const result = await uploadDiagnostic(text);
+        if (result.ok) {
+            showToast('success', `诊断已上传（${sizeKb} KB${result.id ? ' #' + String(result.id).slice(-8) : ''}）`);
+            return;
         }
+        showToast('warning', `上传失败（${result.status || result.error || '未知'}），改为本地导出`);
     }
     const name = `wbo-diagnostic-detailed-${stamp()}.txt`;
     const file = (() => {
@@ -182,42 +170,71 @@ export function installDevDiagBall() {
         'opacity:0.9',
     ].join(';');
 
-    let longPressTimer = null;
-    let longPressDeepTimer = null;
-    let longPressFired = false;
-    const clearLongPress = () => {
-        if (longPressTimer !== null) clearTimeout(longPressTimer);
-        if (longPressDeepTimer !== null) clearTimeout(longPressDeepTimer);
-        longPressTimer = null;
-        longPressDeepTimer = null;
-    };
-    const onPointerDown = (event) => {
-        event.stopPropagation();
-        longPressFired = false;
-        clearLongPress();
-        longPressTimer = setTimeout(() => {
-            longPressFired = true;
-            exportCompact();
-            longPressDeepTimer = setTimeout(() => {
-                longPressFired = true;
-                runSelfCheck();
-            }, LONG_PRESS_DEEP_MS - LONG_PRESS_MS);
-        }, LONG_PRESS_MS);
-    };
-    const onPointerUp = (event) => {
-        event.stopPropagation();
-        clearLongPress();
+    // 只用"点击"：不再有长按手势（用户不会去长按一个按钮）。
+    const openMenu = () => {
+        doc.getElementById('wbo-diag-ball-menu')?.remove();
+        const menu = doc.createElement('div');
+        menu.id = 'wbo-diag-ball-menu';
+        menu.style.cssText = [
+            'position:fixed',
+            'z-index:2147483001',
+            'min-width:180px',
+            'padding:6px',
+            'border-radius:10px',
+            'border:1px solid rgba(255,255,255,0.25)',
+            'background:rgba(30,32,38,0.96)',
+            'color:#eaeae7',
+            'font-size:13px',
+            'box-shadow:0 8px 24px rgba(0,0,0,0.45)',
+            'display:flex',
+            'flex-direction:column',
+            'gap:4px',
+        ].join(';');
+        const rect = ball.getBoundingClientRect();
+        menu.style.left = Math.max(8, Math.min(rect.left - 140, (globalThis.innerWidth || 800) - 200)) + 'px';
+        menu.style.top = Math.max(8, rect.top - 8 - 132) + 'px';
+        const item = (label, hint, onClick, action = '') => {
+            const button = doc.createElement('button');
+            button.type = 'button';
+            if (action) button.setAttribute('data-diag-action', action);
+            button.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 8px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;text-align:start';
+            const main = doc.createElement('span');
+            main.textContent = label;
+            const sub = doc.createElement('span');
+            sub.textContent = hint;
+            sub.style.cssText = 'opacity:0.6;font-size:11px';
+            button.append(main, sub);
+            button.addEventListener('pointerenter', () => { button.style.background = 'rgba(255,255,255,0.08)'; });
+            button.addEventListener('pointerleave', () => { button.style.background = 'transparent'; });
+            button.addEventListener('click', (event) => {
+                event.stopPropagation();
+                menu.remove();
+                onClick();
+            });
+            menu.append(button);
+        };
+        item('上传详细诊断', '只含环境与脱敏日志，不含世界书/人设', () => { void exportDetailed(); }, 'upload');
+        item('复制精简诊断', '约 1.3 KB，手机可直接粘贴', () => { exportCompact(); }, 'compact');
+        item('自检（一屏结论）', '不用打开任何下拉', () => { void runSelfCheck(); }, 'check');
+        doc.body.append(menu);
+        setTimeout(() => {
+            const close = (event) => {
+                if (menu.contains(event.target)) return;
+                menu.remove();
+                doc.removeEventListener('pointerdown', close, true);
+            };
+            doc.addEventListener('pointerdown', close, true);
+        }, 0);
     };
     const onClick = (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (longPressFired) { longPressFired = false; return; }
-        exportDetailed();
+        if (doc.getElementById('wbo-diag-ball-menu')) {
+            doc.getElementById('wbo-diag-ball-menu')?.remove();
+            return;
+        }
+        openMenu();
     };
-    ball.addEventListener('pointerdown', onPointerDown);
-    ball.addEventListener('pointerup', onPointerUp);
-    ball.addEventListener('pointercancel', onPointerUp);
-    ball.addEventListener('pointerleave', onPointerUp);
     ball.addEventListener('click', onClick);
     doc.body.append(ball);
 
