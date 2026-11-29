@@ -857,40 +857,39 @@ function openSettingsModal() {
     };
     const uploadDetailedDiagnostics = () => { openUploadDialog(); };
     const downloadDetailedDiagnostics = () => {
-        // On a phone the full payload (~200 KB) usually cannot be exported at all; ship the compact
-        // one instead so the report actually leaves the device.
-        const mobile = Boolean(globalThis.matchMedia?.('(max-width: 680px)')?.matches)
-            || Number(globalThis.innerWidth || 0) <= 680;
-        const mode = mobile ? 'compact' : 'dev';
+        // 和「上传详细诊断」用同一份完整报告：手机上也不再降级（否则两条路看到的字段不一样）。
         const text = (() => {
-            try { return globalThis.window?.wboBuildDiagnostic?.(mode) || ''; } catch { return ''; }
+            try { return globalThis.window?.wboBuildDiagnostic?.('dev') || ''; } catch { return ''; }
         })();
         if (!text) {
-            showToast('warning', '诊断尚未就绪，请先打开一次世界书下拉再试');
+            showToast('warning', '诊断尚未就绪，请稍后再试');
             return;
         }
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const name = `wbo-diagnostic-${mobile ? 'compact-' : ''}${stamp}.txt`;
-        const file = (() => {
-            try { return new File([text], name, { type: 'text/plain' }); } catch { return null; }
+        try {
+            const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = 'wbo-diagnostic-' + stamp + '.txt';
+            anchor.click();
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+            showToast('success', '已开始下载详细诊断（' + Math.max(1, Math.round(text.length / 1024)) + ' KB）');
+            return;
+        } catch { /* 落盘失败就走复制 */ }
+        // 落盘失败（部分手机 WebView）才退回精简版复制
+        const compact = (() => {
+            try { return globalThis.window?.wboBuildDiagnostic?.('compact') || ''; } catch { return ''; }
         })();
-        // Phone webviews often ignore <a download>; offer the share sheet first, then the anchor.
-        if (mobile && file && typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })) {
-            navigator.share({ files: [file], title: name })
-                .then(() => showToast('success', '已分享精简诊断'))
-                .catch(() => { /* user cancelled or unsupported: fall through */ });
-            return;
-        }
-        const blob = new Blob([text], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = name;
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
-        showToast('success', mobile ? '已生成精简诊断文件（手机版）' : '已生成详细诊断文件');
-        if (mobile) copyCompactDiagnostics();
+        void (async () => {
+            try {
+                await navigator.clipboard.writeText(compact || text);
+                showToast('success', '下载失败，已改为复制精简诊断');
+            } catch {
+                console.log('[worldbook-organizer] 诊断\n' + text);
+                showToast('warning', '下载与复制都失败，已打印到控制台');
+            }
+        })();
     };
     modal.querySelector('#wbo-modal-diag-btn')?.addEventListener('click', (event) => {
         const existing = document.getElementById('wbo-diag-menu');
