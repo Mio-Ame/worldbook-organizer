@@ -28,6 +28,8 @@ import {
 import {
     applyTauriSurface,
     deleteWorldbooksFromHost,
+    fetchCharacterChats,
+    openCharacterChatFile,
     getActiveGlobalWorldSet,
     getCharLoreEntries,
     getCharactersInMemory,
@@ -3665,11 +3667,18 @@ function openBookMorePopover(anchorBtn, bookMeta) {
     applyThemeClass(pop);
     const deleteInMenu = !anchorBtn.parentElement?.querySelector('.wbo-book-delete-btn')?.offsetWidth;
     pop.innerHTML = `
+        <button type="button" class="wbo-book-more-item" data-more-act="edit-book">
+            <i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span>
+        </button>
+        ${bookMeta.charOwners?.length ? `
+        <button type="button" class="wbo-book-more-item" data-more-act="go-character-chat">
+            <i class="fa-solid fa-comments" aria-hidden="true"></i><span>去角色聊天…</span>
+        </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
             <i class="fa-solid fa-globe" aria-hidden="true"></i><span>绑定到角色</span>
         </button>
-        <button type="button" class="wbo-book-more-item" data-more-act="edit-book">
-            <i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span>
+        <button type="button" class="wbo-book-more-item" data-more-act="move-group">
+            <i class="fa-solid fa-folder-open"></i><span>移动分组</span>
         </button>
         ${isEntryGroupingAvailable() ? `
         <button type="button" class="wbo-book-more-item" data-more-act="entry-groups">
@@ -3677,9 +3686,6 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="rename-alias">
             <i class="fa-solid fa-pen-to-square"></i><span>编辑名称与备注</span>
-        </button>
-        <button type="button" class="wbo-book-more-item" data-more-act="move-group">
-            <i class="fa-solid fa-folder-open"></i><span>移动分组</span>
         </button>
         ${deleteInMenu ? `
             <div class="wbo-book-more-divider"></div>
@@ -3756,6 +3762,8 @@ function openBookMorePopover(anchorBtn, bookMeta) {
                 openMoveGroupModal(bookMeta);
             } else if (act === 'bind-book-to-character') {
                 openCharacterBindingModal(bookMeta.realName);
+            } else if (act === 'go-character-chat') {
+                openBookChatChooser(bookMeta);
             } else if (act === 'delete-single-book') {
                 await confirmAndDeleteWorldbooks([bookMeta.realName]);
             }
@@ -3769,6 +3777,71 @@ function openBookMorePopover(anchorBtn, bookMeta) {
 /**
  * Remove all DOM nodes mounted by this panel module cleanly.
  */
+/**
+ * 「去角色聊天」：列出绑定这本书的角色，再让用户挑聊天档（或直接打开最近聊天）。
+ * 两段式都在这一个弹窗里：先选角色，再选聊天文件。
+ * @param {{ realName: string, charOwners?: Array<{avatar?: string, charName?: string, source?: string}> }} bookMeta
+ */
+async function openBookChatChooser(bookMeta) {
+    const owners = Array.isArray(bookMeta?.charOwners)
+        ? bookMeta.charOwners.filter((owner) => owner?.avatar)
+        : [];
+    if (!owners.length) {
+        showToast('warning', '这本书没有绑定角色');
+        return;
+    }
+    const ownerHtml = owners.map((owner) => '<button type="button" class="wbo-btn wbo-cmb-book-row" data-chat-owner="' + esc(owner.avatar) + '">'
+        + '<span>' + esc(owner.charName || owner.avatar) + '</span>'
+        + (owner.source ? '<span class="wbo-tag">' + esc(owner.source) + '</span>' : '')
+        + '</button>').join('');
+    const { modal, overlay } = createSubModal('去角色聊天', '<div class="wbo-step-scroll" data-chat-body>'
+        + '<div class="wbo-subtle-tip">这本书绑定了 ' + owners.length + ' 个角色，先选角色，再挑聊天档。</div>'
+        + '<div class="wbo-move-list">' + ownerHtml + '</div>'
+        + '</div>'
+        + '<div class="wbo-modal-footer wbo-pinned-footer"><button type="button" class="wbo-btn" data-chat-cancel>取消</button></div>', { pinnedLayout: true });
+
+    const bodyEl = modal.querySelector('[data-chat-body]');
+    modal.addEventListener('click', async (ev) => {
+        const target = ev.target instanceof Element ? ev.target : null;
+        if (!target) return;
+        if (target.closest('[data-chat-cancel]')) { closeSubModal({ overlay }); return; }
+        const ownerBtn = target.closest('[data-chat-owner]');
+        if (ownerBtn) {
+            const avatar = ownerBtn.getAttribute('data-chat-owner');
+            const owner = owners.find((item) => item.avatar === avatar);
+            if (!bodyEl) return;
+            bodyEl.innerHTML = '<div class="wbo-subtle-tip">正在读取「' + esc(owner?.charName || avatar) + '」的聊天档…</div>';
+            const chats = await fetchCharacterChats(avatar).catch(() => []);
+            const rows = (Array.isArray(chats) ? chats : [])
+                .map((chat) => String(chat?.file_name || chat?.fileName || '').trim())
+                .filter(Boolean)
+                .slice(0, 80)
+                .map((file) => '<button type="button" class="wbo-btn wbo-cmb-book-row" data-chat-open="' + esc(avatar) + '" data-chat-file="' + esc(file) + '">'
+                    + '<span>' + esc(file.replace(/\.jsonl?$/i, '')) + '</span></button>')
+                .join('');
+            bodyEl.innerHTML = '<div class="wbo-subtle-tip">「' + esc(owner?.charName || avatar) + '」的聊天档（最多列 80 个）。</div>'
+                + '<button type="button" class="wbo-btn wbo-btn-primary" data-chat-open="' + esc(avatar) + '" data-chat-file="">打开最近聊天</button>'
+                + '<div class="wbo-move-list">' + (rows || '<div class="wbo-empty-hint">还没有聊天档，点上面「打开最近聊天」即可。</div>') + '</div>'
+                + '<button type="button" class="wbo-btn" data-chat-back>返回角色列表</button>';
+            return;
+        }
+        if (target.closest('[data-chat-back]')) {
+            if (bodyEl) bodyEl.innerHTML = '<div class="wbo-subtle-tip">这本书绑定了 ' + owners.length + ' 个角色，先选角色，再挑聊天档。</div>'
+                + '<div class="wbo-move-list">' + ownerHtml + '</div>';
+            return;
+        }
+        const openBtn = target.closest('[data-chat-open]');
+        if (openBtn) {
+            const avatar = openBtn.getAttribute('data-chat-open');
+            const file = openBtn.getAttribute('data-chat-file') || '';
+            closeSubModal({ overlay });
+            closeManagerModal();
+            const ok = await openCharacterChatFile(avatar, file).catch(() => false);
+            if (!ok) showToast('warning', '打开聊天失败（宿主没有提供对应接口）');
+        }
+    });
+}
+
 function teardownPanels() {
     _isSyncingEmbeddedIndicators = false;
     _searchQuery = '';

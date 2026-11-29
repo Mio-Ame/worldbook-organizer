@@ -2052,3 +2052,54 @@ export function showToast(type, message) {
         console.log(`[WorldbookOrganizer][${type}] ${message}`);
     }
 }
+
+/**
+ * 列出某个角色（avatar）已有的聊天档。
+ * TT / ST 都提供 `/api/characters/chats`（POST + avatar_url），返回 [{ file_name, ... }]。
+ * @param {string} avatar
+ * @returns {Promise<Array<Record<string, any>>>}
+ */
+export async function fetchCharacterChats(avatar) {
+    const clean = String(avatar ?? '').trim();
+    if (!clean) return [];
+    try {
+        const res = await fetch('/api/characters/chats', {
+            method: 'POST',
+            headers: buildRequestHeaders(),
+            body: JSON.stringify({ avatar_url: clean }),
+        });
+        if (!res.ok) return [];
+        const list = await res.json();
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * 打开某个角色 + 指定聊天档；fileName 为空时等价于"打开最近聊天"。
+ * 顺序很重要：先把角色切过去，再打开聊天文件（宿主的 openCharacterChat 依赖当前角色）。
+ * @param {string} avatar
+ * @param {string} [fileName]
+ * @returns {Promise<boolean>}
+ */
+export async function openCharacterChatFile(avatar, fileName = '') {
+    const ok = await openCharacterByAvatar(avatar);
+    if (!ok) return false;
+    const target = String(fileName ?? '').trim();
+    if (!target) return true;
+    const ctx = getHostContext();
+    const hostOpen = typeof ctx?.openCharacterChat === 'function' ? ctx.openCharacterChat : null;
+    if (hostOpen) {
+        try { await hostOpen(target); return true; } catch { /* fall through */ }
+    }
+    try {
+        const url = new URL('/script.js', globalThis.location.href).href;
+        const mod = await import(/* @vite-ignore */ url);
+        if (typeof mod.openCharacterChat === 'function') {
+            await mod.openCharacterChat(target);
+            return true;
+        }
+    } catch { /* ignore */ }
+    return false;
+}
