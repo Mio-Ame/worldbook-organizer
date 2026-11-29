@@ -686,7 +686,8 @@ function openSettingsModal() {
         }
     };
     // 上传前让用户补两样东西：一句现象描述 + 截图（可选）。图片在本地缩到 1280px/JPEG 0.72 再上传。
-    // 上传前让用户补三样东西（全部可选）：现象描述、截图、录屏。图片本地压缩；视频原样带上并限 10 MB。
+    // 上传前让用户补三样东西（全部可选）：现象描述、截图、录屏。
+    // 交互按网页上传的通用做法来：两个大按钮（图标 + 文字）整块可点，选完显示缩略图与删除。
     const downscaleImage = (file, maxWidth = 1280, quality = 0.72) => new Promise((resolve) => {
         try {
             const reader = new FileReader();
@@ -722,13 +723,22 @@ function openSettingsModal() {
     });
 
     const openUploadDialog = () => {
+        const pickTile = (action, icon, title, hint) => '<button type="button" data-up-' + action + ' '
+            + 'style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:46px;'
+            + 'padding:10px 12px;border:1px dashed currentColor;border-radius:10px;background:transparent;'
+            + 'color:inherit;cursor:pointer;opacity:0.9">'
+            + '<i class="fa-solid ' + icon + '" aria-hidden="true"></i>'
+            + '<span style="display:flex;flex-direction:column;align-items:flex-start;line-height:1.25">'
+            + '<span style="font-weight:600">' + title + '</span>'
+            + '<span style="opacity:0.6;font-size:0.82em">' + hint + '</span>'
+            + '</span></button>';
         const body = '<div class="wbo-step-scroll" style="display:flex;flex-direction:column;gap:8px">'
-            + '<div class="wbo-subtle-tip">三样都可以不填，直接上传也行；填了能显著加快定位。</div>'
             + '<textarea data-up-note rows="3" spellcheck="false" placeholder="现象描述（可选）：做了什么、看到什么、期望什么。"></textarea>'
-            + '<label class="wbo-subtle-tip" style="display:flex;align-items:center;gap:8px">截图（可选，最多 3 张，会自动压缩）'
-            + '<input data-up-files type="file" accept="image/*" multiple spellcheck="false"></label>'
-            + '<label class="wbo-subtle-tip" style="display:flex;align-items:center;gap:8px">录屏（可选，1 个，≤16 MB，建议 30 秒内）'
-            + '<input data-up-video type="file" accept="video/*" spellcheck="false"></label>'
+            + pickTile('pick-image', 'fa-image', '添加截图', '最多 3 张，会自动压缩')
+            + pickTile('pick-video', 'fa-video', '添加录屏', '1 个，≤16 MB，建议 30 秒内')
+            + '<input data-up-files type="file" accept="image/*" multiple hidden>'
+            + '<input data-up-video type="file" accept="video/*" hidden>'
+            + '<div data-up-previews style="display:flex;flex-wrap:wrap;gap:6px"></div>'
             + '<div data-up-status class="wbo-hint"></div>'
             + '</div>'
             + '<div class="wbo-modal-footer wbo-pinned-footer">'
@@ -739,11 +749,52 @@ function openSettingsModal() {
         const noteEl = upModal.querySelector('[data-up-note]');
         const fileEl = upModal.querySelector('[data-up-files]');
         const videoEl = upModal.querySelector('[data-up-video]');
+        const previewsEl = upModal.querySelector('[data-up-previews]');
         const statusEl = upModal.querySelector('[data-up-status]');
+        /** @type {File[]} */
+        let shots = [];
+        /** @type {File | null} */
+        let clip = null;
+
+        const renderPreviews = () => {
+            if (!previewsEl) return;
+            const chips = [];
+            shots.forEach((file, index) => {
+                chips.push('<span data-up-shot="' + index + '" style="display:inline-flex;align-items:center;gap:6px;'
+                    + 'padding:4px 8px;border-radius:8px;border:1px solid currentColor;font-size:0.85em">'
+                    + '<i class="fa-solid fa-image" aria-hidden="true"></i>'
+                    + '<span style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
+                    + escHtml(file.name || 'image') + '</span>'
+                    + '<button type="button" data-up-remove-shot="' + index + '" title="移除" '
+                    + 'style="border:0;background:transparent;color:inherit;cursor:pointer;opacity:0.7">✕</button></span>');
+            });
+            if (clip) {
+                chips.push('<span data-up-clip="1" style="display:inline-flex;align-items:center;gap:6px;'
+                    + 'padding:4px 8px;border-radius:8px;border:1px solid currentColor;font-size:0.85em">'
+                    + '<i class="fa-solid fa-video" aria-hidden="true"></i>'
+                    + '<span style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
+                    + escHtml(clip.name || 'clip') + ' · ' + Math.max(1, Math.round(clip.size / 1024)) + ' KB</span>'
+                    + '<button type="button" data-up-remove-clip="1" title="移除" '
+                    + 'style="border:0;background:transparent;color:inherit;cursor:pointer;opacity:0.7">✕</button></span>');
+            }
+            previewsEl.innerHTML = chips.join('');
+        };
+        const escHtml = (text) => String(text).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
         upModal.addEventListener('click', async (event) => {
             const target = event.target instanceof Element ? event.target : null;
             if (!target) return;
             if (target.closest('[data-up-cancel]')) { closeSubModal({ overlay: upOverlay }); return; }
+            // 整块按钮都可点，点完直接弹系统文件选择器（移动端也一样）
+            if (target.closest('[data-up-pick-image]')) { fileEl?.click?.(); return; }
+            if (target.closest('[data-up-pick-video]')) { videoEl?.click?.(); return; }
+            const removeShot = target.closest('[data-up-remove-shot]');
+            if (removeShot) {
+                shots.splice(Number(removeShot.getAttribute('data-up-remove-shot')) || 0, 1);
+                renderPreviews();
+                return;
+            }
+            if (target.closest('[data-up-remove-clip]')) { clip = null; renderPreviews(); return; }
             const sendBtn = target.closest('[data-up-send]');
             if (!sendBtn || sendBtn.disabled) return;
             sendBtn.disabled = true;
@@ -751,15 +802,13 @@ function openSettingsModal() {
             try {
                 const diag = String(globalThis.window?.wboBuildDiagnostic?.('dev') || '');
                 if (!diag) { setStatus('诊断尚未就绪，请稍后再试'); sendBtn.disabled = false; return; }
-                const files = Array.from(fileEl?.files || []).slice(0, 3);
                 const images = [];
-                for (let index = 0; index < files.length; index += 1) {
-                    setStatus('处理图片 ' + (index + 1) + '/' + files.length + '…');
-                    const shot = await downscaleImage(files[index]);
+                for (let index = 0; index < shots.length; index += 1) {
+                    setStatus('处理截图 ' + (index + 1) + '/' + shots.length + '…');
+                    const shot = await downscaleImage(shots[index]);
                     if (shot) images.push(shot);
                 }
                 let video = null;
-                const clip = videoEl?.files?.[0] || null;
                 if (clip) {
                     if (clip.size > 16 * 1024 * 1024) {
                         setStatus('录屏超过 16 MB（云端单条上限），请剪到 30 秒内或先压缩');
@@ -794,6 +843,16 @@ function openSettingsModal() {
                 setStatus('上传失败：' + String(err?.message || err));
                 sendBtn.disabled = false;
             }
+        });
+
+        fileEl?.addEventListener('change', () => {
+            const picked = Array.from(fileEl.files || []);
+            shots = shots.concat(picked).slice(0, 3);
+            renderPreviews();
+        });
+        videoEl?.addEventListener('change', () => {
+            clip = videoEl.files?.[0] || null;
+            renderPreviews();
         });
     };
     const uploadDetailedDiagnostics = () => { openUploadDialog(); };
