@@ -3884,7 +3884,7 @@ async function openBookChatChooser(bookMeta) {
             + '</div>';
         bodyEl.innerHTML = head
             + '<button type="button" class="wbo-btn wbo-btn-primary" data-chat-open="' + esc(owner.avatar) + '" data-chat-file="">打开最近聊天</button>'
-            + '<div class="wbo-move-list">' + (rows || '<div class="wbo-empty-hint">还没有聊天档，点上面「打开最近聊天」即可。</div>') + '</div>'
+            + '<div class="wbo-move-list">' + (rows || ('<div class="wbo-empty-hint">读到 0 个聊天档（宿主返回为空）。可以点上面「打开最近聊天」直接进当前对话；若那里也打不开，请把自检发我——里面会写 `档=0`。</div>')) + '</div>'
             + (owners.length > 1 ? '<button type="button" class="wbo-btn" data-chat-back>返回角色列表</button>' : '');
         // 最近 3 个档补一句"聊到哪了"的节选（像酒馆原生的最近聊天那样）
         list.slice(0, 3).forEach(async (chat) => {

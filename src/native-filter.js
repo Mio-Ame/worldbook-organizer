@@ -1185,7 +1185,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.157';
+export const PLUGIN_VERSION = '2.35.158';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1496,7 +1496,7 @@ function buildDiagnosticReport(mode = 'short') {
         lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks}`);
         lines.push(`下拉 ${_diag.lastRenderPath || '未打开过'} 分组头=${document.querySelectorAll('.wbo-dd-group-head').length} 外来分组=${document.querySelectorAll('[data-wbo-foreign-head=\"1\"]').length}`);
         const crumbs = (() => { try { return readCrumbs().slice(-8); } catch { return []; } })();
-        lines.push(`崩溃面包屑 ${crumbs.length ? crumbs.join(' → ') : '（无）'}`);
+        lines.push(`崩溃面包屑 ${crumbs.length ? crumbs.join(' → ') : '（无）'}` + ` raw=${(() => { try { return String(globalThis.localStorage?.getItem('wbo:crumbs:v1') || '').length; } catch { return -1; } })()}`);
         const jsErrors = (() => { try { return _errorLog.slice(-3).map((item) => `${item.kind}:${item.message}`); } catch { return []; } })();
         lines.push(`页面报错 ${jsErrors.length ? jsErrors.join(' | ') : '无'}`);
         const stats = readDiagStats();

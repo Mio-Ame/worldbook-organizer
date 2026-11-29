@@ -32,7 +32,9 @@ function load() {
         if (!raw) return _buffer;
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
+            // 兼容早期版本：可能存的是字符串数组而不是 {t,m}。
             _buffer = parsed
+                .map((item) => (typeof item === 'string' ? { t: 0, m: item } : item))
                 .filter((item) => item && typeof item.m === 'string')
                 .slice(-MAX)
                 .map((item) => ({ t: Number(item.t) || 0, m: String(item.m).slice(0, 120) }));

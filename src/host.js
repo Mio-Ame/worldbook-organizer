@@ -2069,8 +2069,13 @@ export async function fetchCharacterChats(avatar) {
             body: JSON.stringify({ avatar_url: clean }),
         });
         if (!res.ok) return [];
-        const list = await res.json();
-        return Array.isArray(list) ? list : [];
+        const payload = await res.json();
+        // 不同宿主/版本返回结构不一样：直接数组、{chats}、{data}、{success, chats}。
+        if (Array.isArray(payload)) return payload;
+        for (const key of ['chats', 'chatList', 'data', 'items']) {
+            if (Array.isArray(payload?.[key])) return payload[key];
+        }
+        return [];
     } catch {
         return [];
     }
@@ -2122,8 +2127,13 @@ export async function fetchChatSnippet(avatar, fileName) {
             body: JSON.stringify({ ch_name: cleanFile.replace(/\.jsonl?$/i, ''), file_name: cleanFile, avatar_url: cleanAvatar }),
         });
         if (!res.ok) return '';
-        const list = await res.json();
-        if (!Array.isArray(list) || !list.length) return '';
+        const payload = await res.json();
+        const list = Array.isArray(payload)
+            ? payload
+            : (Array.isArray(payload?.messages) ? payload.messages
+                : (Array.isArray(payload?.chat) ? payload.chat
+                    : (Array.isArray(payload?.data) ? payload.data : [])));
+        if (!list.length) return '';
         for (let index = list.length - 1; index >= Math.max(0, list.length - 6); index -= 1) {
             const text = String(list[index]?.mes ?? '').replace(/\s+/g, ' ').trim();
             if (text) return text.slice(0, 80);
