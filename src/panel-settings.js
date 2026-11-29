@@ -669,22 +669,6 @@ function openSettingsModal() {
         if (menu && event.target instanceof Node && menu.contains(event.target)) return;
         closeDiagMenu();
     };
-    const copyShortDiagnostics = async () => {
-        const text = (() => {
-            try { return globalThis.window?.wboBuildDiagnostic?.('short') || ''; } catch { return ''; }
-        })();
-        if (!text) {
-            showToast('warning', '诊断尚未就绪，请先打开一次世界书下拉再试');
-            return;
-        }
-        try {
-            await navigator.clipboard.writeText(text);
-            showToast('success', '已复制简要诊断（约 10 行，不含任何书名）');
-        } catch {
-            console.log('[worldbook-organizer] 诊断\n' + text);
-            showToast('warning', '自动复制失败，已打印到控制台');
-        }
-    };
     const copyCompactDiagnostics = async () => {
         const text = (() => {
             try { return globalThis.window?.wboBuildDiagnostic?.('compact') || ''; } catch { return ''; }
@@ -701,24 +685,118 @@ function openSettingsModal() {
             showToast('warning', '自动复制失败，已打印到控制台');
         }
     };
-    const uploadDetailedDiagnostics = async () => {
-        const text = (() => {
-            try { return globalThis.window?.wboBuildDiagnostic?.('dev') || ''; } catch { return ''; }
-        })();
-        if (!text) {
-            showToast('warning', '诊断尚未就绪，请稍后再试');
-            return;
-        }
-        if (!globalThis.confirm(DIAG_PRIVACY_NOTICE)) return;
-        showToast('info', '正在上传诊断…');
-        const result = await uploadDiagnostic(text);
-        if (result.ok) {
-            showToast('success', '诊断已上传' + (result.id ? '（单号 ' + String(result.id).slice(-8) + '）' : ''));
-        } else {
-            showToast('warning', '上传失败（' + (result.status || result.error || '未知') + '），已改为本地下载');
-            downloadDetailedDiagnostics();
-        }
+    // 上传前让用户补两样东西：一句现象描述 + 截图（可选）。图片在本地缩到 1280px/JPEG 0.72 再上传。
+    // 上传前让用户补三样东西（全部可选）：现象描述、截图、录屏。图片本地压缩；视频原样带上并限 10 MB。
+    const downscaleImage = (file, maxWidth = 1280, quality = 0.72) => new Promise((resolve) => {
+        try {
+            const reader = new FileReader();
+            reader.onerror = () => resolve(null);
+            reader.onload = () => {
+                const img = new Image();
+                img.onerror = () => resolve(null);
+                img.onload = () => {
+                    try {
+                        const scale = Math.min(1, maxWidth / Math.max(1, img.width));
+                        const canvas = document.createElement('canvas');
+                        canvas.width = Math.max(1, Math.round(img.width * scale));
+                        canvas.height = Math.max(1, Math.round(img.height * scale));
+                        const ctx = canvas.getContext('2d');
+                        if (!ctx) { resolve(null); return; }
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve({ name: String(file.name || 'image'), data: canvas.toDataURL('image/jpeg', quality) });
+                    } catch { resolve(null); }
+                };
+                img.src = String(reader.result || '');
+            };
+            reader.readAsDataURL(file);
+        } catch { resolve(null); }
+    });
+
+    const readFileAsDataUrl = (file) => new Promise((resolve) => {
+        try {
+            const reader = new FileReader();
+            reader.onerror = () => resolve(null);
+            reader.onload = () => resolve({ name: String(file.name || 'clip'), data: String(reader.result || '') });
+            reader.readAsDataURL(file);
+        } catch { resolve(null); }
+    });
+
+    const openUploadDialog = () => {
+        const body = '<div class="wbo-step-scroll" style="display:flex;flex-direction:column;gap:8px">'
+            + '<div class="wbo-subtle-tip">三样都可以不填，直接上传也行；填了能显著加快定位。</div>'
+            + '<textarea data-up-note rows="3" spellcheck="false" placeholder="现象描述（可选）：做了什么、看到什么、期望什么。"></textarea>'
+            + '<label class="wbo-subtle-tip" style="display:flex;align-items:center;gap:8px">截图（可选，最多 3 张，会自动压缩）'
+            + '<input data-up-files type="file" accept="image/*" multiple spellcheck="false"></label>'
+            + '<label class="wbo-subtle-tip" style="display:flex;align-items:center;gap:8px">录屏（可选，1 个，≤16 MB，建议 30 秒内）'
+            + '<input data-up-video type="file" accept="video/*" spellcheck="false"></label>'
+            + '<div data-up-status class="wbo-hint"></div>'
+            + '</div>'
+            + '<div class="wbo-modal-footer wbo-pinned-footer">'
+            + '<button type="button" class="wbo-btn" data-up-cancel>取消</button>'
+            + '<span class="wbo-spacer"></span>'
+            + '<button type="button" class="wbo-btn wbo-btn-primary" data-up-send>上传</button></div>';
+        const { modal: upModal, overlay: upOverlay } = createSubModal('上传诊断', body, { pinnedLayout: true });
+        const noteEl = upModal.querySelector('[data-up-note]');
+        const fileEl = upModal.querySelector('[data-up-files]');
+        const videoEl = upModal.querySelector('[data-up-video]');
+        const statusEl = upModal.querySelector('[data-up-status]');
+        upModal.addEventListener('click', async (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            if (!target) return;
+            if (target.closest('[data-up-cancel]')) { closeSubModal({ overlay: upOverlay }); return; }
+            const sendBtn = target.closest('[data-up-send]');
+            if (!sendBtn || sendBtn.disabled) return;
+            sendBtn.disabled = true;
+            const setStatus = (text) => { if (statusEl) statusEl.textContent = text; };
+            try {
+                const diag = String(globalThis.window?.wboBuildDiagnostic?.('dev') || '');
+                if (!diag) { setStatus('诊断尚未就绪，请稍后再试'); sendBtn.disabled = false; return; }
+                const files = Array.from(fileEl?.files || []).slice(0, 3);
+                const images = [];
+                for (let index = 0; index < files.length; index += 1) {
+                    setStatus('处理图片 ' + (index + 1) + '/' + files.length + '…');
+                    const shot = await downscaleImage(files[index]);
+                    if (shot) images.push(shot);
+                }
+                let video = null;
+                const clip = videoEl?.files?.[0] || null;
+                if (clip) {
+                    if (clip.size > 16 * 1024 * 1024) {
+                        setStatus('录屏超过 16 MB（云端单条上限），请剪到 30 秒内或先压缩');
+                        sendBtn.disabled = false;
+                        return;
+                    }
+                    setStatus('读取录屏…');
+                    video = await readFileAsDataUrl(clip);
+                }
+                const payload = JSON.stringify({
+                    v: 1,
+                    note: String(noteEl?.value || '').slice(0, 4000),
+                    diag,
+                    images,
+                    video,
+                });
+                if (payload.length > 23000000) {
+                    setStatus('内容过大（约 ' + Math.round(payload.length / 1024) + ' KB），请去掉录屏或减少截图');
+                    sendBtn.disabled = false;
+                    return;
+                }
+                setStatus('上传中…（' + Math.round(payload.length / 1024) + ' KB）');
+                const result = await uploadDiagnostic(payload);
+                if (result.ok) {
+                    closeSubModal({ overlay: upOverlay });
+                    showToast('success', '诊断已上传' + (result.id ? '（单号 ' + String(result.id).slice(-8) + '）' : ''));
+                } else {
+                    setStatus('上传失败（' + (result.status || result.error || '未知') + '），可改用「下载详细诊断」');
+                    sendBtn.disabled = false;
+                }
+            } catch (err) {
+                setStatus('上传失败：' + String(err?.message || err));
+                sendBtn.disabled = false;
+            }
+        });
     };
+    const uploadDetailedDiagnostics = () => { openUploadDialog(); };
     const downloadDetailedDiagnostics = () => {
         // On a phone the full payload (~200 KB) usually cannot be exported at all; ship the compact
         // one instead so the report actually leaves the device.
@@ -768,11 +846,10 @@ function openSettingsModal() {
         menu.id = 'wbo-diag-menu';
         menu.className = 'wbo-diag-menu';
         menu.innerHTML = `
-            <button type="button" data-diag="upload" class="is-primary"><i class="fa-solid fa-cloud-arrow-up"></i> 上传详细诊断<span>只含环境与脱敏日志，不含世界书/人设/聊天内容；上传前会再确认一次</span></button>
-            <button type="button" data-diag="dev"><i class="fa-solid fa-file-arrow-down"></i> 下载详细诊断<span>推荐：生成 .txt，含完整运行环境与操作记录</span></button>
-            <button type="button" data-diag="compact"><i class="fa-solid fa-mobile-screen-button"></i> 复制精简诊断<span>约 4 KB，手机/安卓导出失败时用这个</span></button>
-            <button type="button" data-diag="short"><i class="fa-solid fa-clipboard"></i> 复制简要诊断<span>约 10 行，可直接贴到 Discord</span></button>
-            <div class="wbo-diag-menu-note">上传只含使用环境与脱敏日志，<b>不含世界书 / 人设 / 聊天内容</b>；也可以发到 Discord 帖子或私聊 <b>niviskitten</b></div>
+            <button type="button" data-diag="upload" class="is-primary"><i class="fa-solid fa-cloud-arrow-up"></i> 上传详细诊断<span>可附现象描述与截图</span></button>
+            <button type="button" data-diag="dev"><i class="fa-solid fa-file-arrow-down"></i> 下载详细诊断<span>生成 .txt，自己发送</span></button>
+            <button type="button" data-diag="compact"><i class="fa-solid fa-mobile-screen-button"></i> 复制精简诊断<span>约 4 KB，文字直接粘贴</span></button>
+            <div class="wbo-diag-menu-note">反馈也可以发到 Discord 帖子或私聊 <b>niviskitten</b></div>
         `;
         const maxLeft = Math.max(8, (globalThis.innerWidth || 1024) - 260);
         menu.style.left = `${Math.min(Math.max(8, rect.left), maxLeft)}px`;
@@ -796,7 +873,6 @@ function openSettingsModal() {
             if (kind === 'upload') void uploadDetailedDiagnostics();
             else if (kind === 'dev') downloadDetailedDiagnostics();
             else if (kind === 'compact') copyCompactDiagnostics();
-            else copyShortDiagnostics();
         });
         document.addEventListener('pointerdown', onDiagOutside, true);
     });
