@@ -1224,7 +1224,9 @@ function openManageGroupsModal() {
                         <button type="button" class="wbo-btn" id="wbo-merge-cancel-btn">返回</button>
                     </div>
                 `,
-                { wide: true, pinnedLayout: true },
+                // 整组归入只有「一个列表 + 返回」：桌面端用 520px 的 pinned 版更合身，
+                // 不再借用 680px 的宽版（分组多时那一行列表会被拉得很宽）。
+                { pinnedLayout: true },
             );
             mergeModal.querySelectorAll('[data-merge-target]').forEach((tBtn) => {
                 tBtn.addEventListener('click', async () => {

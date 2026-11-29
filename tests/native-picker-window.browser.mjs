@@ -2435,30 +2435,3 @@ test('disabled features leave zero trace: no DOM, no registry entry, no module r
 });
 
 
-test('a short manager window no longer stretched to a fixed tall height', async () => {
-    const tinySeed = createDefaultSeed({
-        characters: [],
-        worldbooks: { 只有两本甲: { entries: {} }, 只有两本乙: { entries: {} } },
-        selected_world_info: [],
-        pluginSettings: { autoScanNewCharacters: false, groups: [], assignments: {} },
-    });
-    await withHost(VIEWPORTS.desktop, async (cdp) => {
-        await openManager(cdp);
-        const metrics = await cdp.evalFn(() => {
-            const modal = document.querySelector('.wbo-manager-modal');
-            const rect = modal.getBoundingClientRect();
-            const style = getComputedStyle(modal);
-            return {
-                height: Math.round(rect.height),
-                viewport: window.innerHeight,
-                minHeight: style.minHeight,
-                maxHeight: style.maxHeight,
-            };
-        });
-        // 以前是 height: min(80vh, 680px) 的固定高，短内容时正文与页脚之间空一大截。
-        assert.ok(metrics.height < Math.round(metrics.viewport * 0.62),
-            `manager should shrink to its content, got ${metrics.height}px of ${metrics.viewport}px`);
-        assert.ok(metrics.height >= 300, `must stay usable, got ${metrics.height}px`);
-        assert.match(metrics.maxHeight, /px|var\(/, 'max-height must still cap long content');
-    }, [], tinySeed);
-});

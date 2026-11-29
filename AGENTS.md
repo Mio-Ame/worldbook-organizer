@@ -82,7 +82,7 @@
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
 - `node --test tests/*.test.mjs` → **250/250**（v2.35.143 起）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **65/65**（v2.35.147 起；此前 64 / 63 / 61 / 60 / 56）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **64/64**（v2.35.148 起）
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
 
@@ -126,3 +126,10 @@
 
 - 与第 11 条配套：任何“为了好看”的改动**不得**改变 §11 的尺寸/标记/role 契约；确实要改，先在本文件登记新契约并同步 E2E。
 - **玻璃/磨砂（用户 2026-11-30 明确允许）**：`backdrop-filter` 与 `blur()` 不再一律禁止，但**每一处都必须写在 `@supports` 块里**，让老 WebView（套壳浏览器、定制 APK）原样退化。静态守卫已改成这条规则（`tests/core-organize.test.mjs`）。
+
+## 14. 不要用 height:auto 去"消除空档"（v2.35.147 的教训）
+
+- **现象**：把 `.wbo-modal.is-pinned-layout / .is-wide / .wbo-manager-modal` 的固定高度改成 `height:auto` 后，短内容弹窗确实不空了，但**一批窗口的位置整体下移**（弹窗打开时按 rect 钉住位置，高度变了以后视觉重心变了），而且出现"很宽很矮"的观感；用户要求全部还原。
+- **根因**：这些弹窗的高度是**定位与"切标签不抖动"的基准**（`--wbo-stable-h`、`pinToFixedPosition`、`fitMobileBox` 都按它算）。改高度 = 改布局基准，收益只是"少一段空白"，代价是位置与比例全变。
+- **必须**：空档问题**不要**动全局高度规则。要么按单个弹窗单独处理（改宽度/最小高度/内容分组），要么明确放弃。任何"高度/定位"类改动，验收必须包含：打开位置与改动前逐像素对比 + 长内容仍可滚动 + 拖拽过的尺寸仍被记住。
+- **回归验证**：改完打开主管理器/分组管理/扫描/整理/搜索/设置，位置与高度应与改动前一致；E2E 保持 64 条基线。
