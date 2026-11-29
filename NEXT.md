@@ -1,3 +1,13 @@
+### 证据驱动：搜索删书在桌面端已确认修好 + 第三方世界书下拉的结构探针 + 诊断直传通道（2026-11-29 · v2.35.135，dev）
+- **真机证据**（用户 15:03 那份详细诊断，ST 1.19.0 / Edge / `renderPath=select2-global`）：`trace` 里 `global-search:inline-backspace-guard=1` 连续出现 **7 次** —— 说明 2.35.134 的按键拦截真的生效了（前两版为什么没生效：框是 textarea，且节点会被重建）。
+- **同一份报告里的第三方冲突证据**：手势命中链是 `hit=button.wbo-dd-pill:foreign,covers=1,beneath=button.…-wi-global-sele…`。也就是说第三方世界书优化器把全局下拉换成了自己的 DOM，我们的胶囊/分组头在它上面没有落脚点 —— 这就是安卓上「全局不显示分组」的来源。
+- **本版做了什么**：
+  1. 诊断新增 `nativeEntries.foreignWorldbook`：探测 `-wi-global` 类容器，记录**结构**（根/滚动容器标签类名、子节点数、前 6 行的标签/类名/`data-*` 数量/文本长度）。**不记录任何书名**，够写适配器用。
+  2. 诊断球支持**直传作者**：设置里填 `diagnosticUploadUrl` 后，点球直接 `POST text/plain`，成功即结束；失败或未配置时退回「下载 + 自动复制」，不再走桌面共享面板。
+- **没做的事（有意）**：没有凭猜测给第三方下拉写分组注入。缺的是那份安卓设备上的 DOM 结构，盲写会拿两万用户当试验场。
+- **测试**：单测 247/247（`foreignWorldbook` 段有 try/catch 包裹，任一字段异常不影响整份报告）。
+- **状态**：只提交在 `dev`。
+
 ### 修复：按真机诊断定位到「搜索框其实是 textarea」+ 诊断球不再弹系统分享（2026-11-29 · v2.35.134，dev）
 - **真机证据**（用户提供的 `wbo-diagnostic-…txt`，ST 1.19.0 / Edge / `renderPath=select2-global` / `compatDropdownScript=true`）：
   - `trace` 里出现 `native-gesture:down,…,hit=textarea.select2-search__fiel:own` —— 挂载条里那个搜索框是 **textarea** 元素（class `select2-search__field`），不是 input；

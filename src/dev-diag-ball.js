@@ -9,7 +9,7 @@
  * 任何书名 / 角色名都不会进报告。
  */
 
-import { showToast } from './host.js';
+import { getSettings, showToast } from './host.js';
 
 const BALL_ID = 'wbo-diag-ball';
 const BALL_SIZE = 44;
@@ -48,8 +48,29 @@ async function exportDetailed() {
         showToast('warning', '诊断尚未就绪，请先打开一次世界书下拉再试');
         return;
     }
-    const name = `wbo-diagnostic-detailed-${stamp()}.txt`;
     const sizeKb = Math.max(1, Math.round(text.length / 1024));
+    // 直传作者：在设置里填好 `diagnosticUploadUrl` 后，点球就直接 POST 上去，
+    // 用户不用下载文件、也不用去 Discord 转交。地址为空时退回下载 + 复制。
+    const uploadUrl = String((() => {
+        try { return getSettings()?.diagnosticUploadUrl || ''; } catch { return ''; }
+    })()).trim();
+    if (uploadUrl) {
+        try {
+            const res = await fetch(uploadUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: text,
+            });
+            if (res.ok) {
+                showToast('success', `诊断已直接上传（${sizeKb} KB）`);
+                return;
+            }
+            showToast('warning', `上传失败（HTTP ${res.status}），改为本地导出`);
+        } catch {
+            showToast('warning', '上传失败（网络），改为本地导出');
+        }
+    }
+    const name = `wbo-diagnostic-detailed-${stamp()}.txt`;
     const file = (() => {
         try { return new File([text], name, { type: 'text/plain' }); } catch { return null; }
     })();

@@ -1293,6 +1293,33 @@ export function collectNativeEntryDiagnostics() {
             });
     });
     section('picker', () => { result.lastPickerWrite = _diag.lastPickerWrite; });
+    // 第三方世界书优化会把全局下拉整个接管（自有 DOM，不再走 Select2）。分组不显示就是从那来的。
+    // 这里只记录**结构**（标签、类名、行数、行文本长度），不记录任何书名，够写适配器用。
+    section('foreignWorldbook', () => {
+        const roots = [...document.querySelectorAll('[class*="-wi-global-selection"], [class*="-wi-global-selector"], [id*="-wi-global-selection"]')]
+            .filter((el) => el instanceof HTMLElement && el.getClientRects().length > 0)
+            .slice(0, 3);
+        result.foreignWorldbook = roots.map((root) => {
+            const scroller = [...root.querySelectorAll('*')].find((el) => {
+                if (!(el instanceof HTMLElement)) return false;
+                const style = getComputedStyle(el);
+                return /(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 4;
+            }) || null;
+            const list = scroller || root;
+            const children = [...list.children].filter((el) => el instanceof HTMLElement).slice(0, 6);
+            return {
+                root: elTagClass(root),
+                scroller: scroller ? elTagClass(scroller) : '',
+                children: list.children.length,
+                rows: children.map((el) => ({
+                    t: el.tagName.toLowerCase(),
+                    c: String(el.className || '').split(/\s+/).filter(Boolean).slice(0, 3).join('.'),
+                    d: el.dataset ? Object.keys(el.dataset).length : 0,
+                    len: String(el.textContent || '').trim().length,
+                })),
+            };
+        });
+    });
     // The last layout we rendered, kept after the dropdown closes: a user usually exports the
     // report AFTER closing the dropdown, and an empty `groupOrder`/`sticky` proves nothing then.
     section('lastSticky', () => { result.lastSticky = _stickyProbe; });
