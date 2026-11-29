@@ -15,6 +15,16 @@ const BALL_ID = 'wbo-diag-ball';
 const BALL_SIZE = 44;
 const LONG_PRESS_MS = 600;
 
+/**
+ * 诊断直传的默认出口（作者自己的 Cloudflare Worker + KV）。
+ * 用户点一下球就直接把详细诊断 POST 上去，不用下载文件、不用去 Discord。
+ * 令牌会随扩展源码公开 —— 与同类扩展的做法一致；服务端靠「随机路径 + 令牌 + 每 IP 每分钟 10 条 +
+ * 128 KB 上限」挡滥用，只存纯文本、不执行、30 天自动过期。
+ * 想换成自己的接收端：设置 `diagnosticUploadUrl` / `diagnosticUploadToken` 覆盖即可。
+ */
+const DEFAULT_UPLOAD_URL = 'https://wbo-feedback.16738231.workers.dev/feedback/9f3a7c1d';
+const DEFAULT_UPLOAD_TOKEN = 'wbo-5cd7abe63c0b4e9d9d613a7630d4a94e';
+
 let _installed = false;
 let _cleanup = null;
 
@@ -49,20 +59,26 @@ async function exportDetailed() {
         return;
     }
     const sizeKb = Math.max(1, Math.round(text.length / 1024));
-    // 直传作者：在设置里填好 `diagnosticUploadUrl` 后，点球就直接 POST 上去，
-    // 用户不用下载文件、也不用去 Discord 转交。地址为空时退回下载 + 复制。
-    const uploadUrl = String((() => {
-        try { return getSettings()?.diagnosticUploadUrl || ''; } catch { return ''; }
-    })()).trim();
+    // 直传作者：默认就走作者自己的接收端；设置里可覆盖。失败才退回下载 + 复制。
+    const settings = (() => {
+        try { return getSettings() || {}; } catch { return {}; }
+    })();
+    const uploadUrl = String(settings.diagnosticUploadUrl || DEFAULT_UPLOAD_URL).trim();
+    const uploadToken = String(settings.diagnosticUploadToken || DEFAULT_UPLOAD_TOKEN).trim();
     if (uploadUrl) {
         try {
             const res = await fetch(uploadUrl, {
                 method: 'POST',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                headers: {
+                    'Content-Type': 'text/plain;charset=utf-8',
+                    'x-wbo-token': uploadToken,
+                },
                 body: text,
             });
             if (res.ok) {
-                showToast('success', `诊断已直接上传（${sizeKb} KB）`);
+                const payload = await res.json().catch(() => null);
+                const id = payload?.id ? ` #${String(payload.id).slice(-8)}` : '';
+                showToast('success', `诊断已直接上传（${sizeKb} KB${id}）`);
                 return;
             }
             showToast('warning', `上传失败（HTTP ${res.status}），改为本地导出`);

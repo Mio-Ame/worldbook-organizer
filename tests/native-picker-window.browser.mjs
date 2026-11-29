@@ -2166,17 +2166,30 @@ test('dev diagnostic ball is mounted and always exports the detailed report', as
         assert.ok(ball.size >= 40, `hit target too small: ${ball.size}px`);
         assert.equal(ball.fixed, 'fixed');
         assert.equal(ball.bottom, true, 'the ball must stay off the very bottom edge');
-        // The primary action must always ask for the DETAILED payload.
+        // The primary action must always ask for the DETAILED payload, and it must go straight to
+        // the author's receiver with the token header (no file download in the happy path).
         const calls = await cdp.evalFn(() => {
             window.__diagCalls = [];
+            window.__uploads = [];
             window.wboBuildDiagnostic = (mode) => {
                 window.__diagCalls.push(mode);
                 return `probe:${mode}`;
+            };
+            window.fetch = async (url, init) => {
+                window.__uploads.push({ url, token: init?.headers?.['x-wbo-token'], method: init?.method, body: init?.body });
+                return { ok: true, status: 200, json: async () => ({ ok: true, id: 'unit-1234' }) };
             };
             document.getElementById('wbo-diag-ball').click();
             return window.__diagCalls;
         });
         assert.deepEqual(calls, ['dev']);
+        await new Promise((done) => setTimeout(done, 80));
+        const uploads = await cdp.evalFn(() => window.__uploads);
+        assert.equal(uploads.length, 1, 'the detailed report must be POSTed once');
+        assert.match(uploads[0].url, /^https:\/\/wbo-feedback\./);
+        assert.match(uploads[0].token, /^wbo-/);
+        assert.equal(uploads[0].method, 'POST');
+        assert.equal(uploads[0].body, 'probe:dev');
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     });
 });

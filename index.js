@@ -66,7 +66,7 @@ import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedW
 import { STYLE_SHEETS } from './src/style-manifest.js';
 import { installDevDiagBall, uninstallDevDiagBall } from './src/dev-diag-ball.js';
 
-export const STYLE_ASSET_VERSION = '2.35.136';
+export const STYLE_ASSET_VERSION = '2.35.137';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
