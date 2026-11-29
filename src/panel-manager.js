@@ -390,6 +390,7 @@ function renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet 
                     <button type="button" class="wbo-icon-btn wbo-icon-danger wbo-book-delete-btn" data-action="delete-single-book" title="删除世界书" aria-label="删除世界书">
                         <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
                     </button>
+                    ${(book.charOwners || []).length ? `<button type="button" class="wbo-icon-btn wbo-book-chat-btn" data-action="go-character-chat" data-book="${esc(book.realName)}" title="去角色聊天（选择聊天档）"><i class="fa-solid fa-comments" aria-hidden="true"></i></button>` : ''}
                     <button type="button" class="wbo-icon-btn wbo-book-more-btn" data-action="book-more-menu" title="更多操作" aria-label="更多操作" aria-expanded="false">
                         <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
                     </button>
@@ -2484,6 +2485,12 @@ function openManagerModal() {
                 }
                 break;
             }
+            case 'go-character-chat': {
+                const bookName = target.closest('[data-book]')?.getAttribute('data-book') || '';
+                const meta = bookName ? classification.byName.get(bookName) : null;
+                if (meta) openBookChatChooser(meta);
+                break;
+            }
             case 'book-more-menu': {
                 const row = target.closest('.wbo-book-row');
                 const bookName = row?.getAttribute('data-book');
@@ -3674,10 +3681,6 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         <button type="button" class="wbo-book-more-item" data-more-act="edit-book">
             <i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span>
         </button>
-        ${bookMeta.charOwners?.length ? `
-        <button type="button" class="wbo-book-more-item" data-more-act="go-character-chat">
-            <i class="fa-solid fa-comments" aria-hidden="true"></i><span>去角色聊天…</span>
-        </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
             <i class="fa-solid fa-globe" aria-hidden="true"></i><span>绑定到角色</span>
         </button>
@@ -3766,8 +3769,6 @@ function openBookMorePopover(anchorBtn, bookMeta) {
                 openMoveGroupModal(bookMeta);
             } else if (act === 'bind-book-to-character') {
                 openCharacterBindingModal(bookMeta.realName);
-            } else if (act === 'go-character-chat') {
-                openBookChatChooser(bookMeta);
             } else if (act === 'delete-single-book') {
                 await confirmAndDeleteWorldbooks([bookMeta.realName]);
             }
@@ -3888,13 +3889,13 @@ async function openBookChatChooser(bookMeta) {
         // 最近 3 个档补一句"聊到哪了"的节选（像酒馆原生的最近聊天那样）
         list.slice(0, 3).forEach(async (chat) => {
             const snippet = await fetchChatSnippet(owner.avatar, chat.file).catch(() => '');
-            if (!snippet || currentOwner !== owner || !bodyEl) return;
+            if (currentOwner !== owner || !bodyEl) return;
             const row = [...bodyEl.querySelectorAll('[data-chat-row]')]
                 .find((node) => node.getAttribute('data-chat-row') === chat.file);
             if (!row || row.querySelector('[data-chat-snippet]')) return;
             const line = document.createElement('span');
             line.setAttribute('data-chat-snippet', '1');
-            line.textContent = snippet;
+            line.textContent = snippet || '（没有可预览的最后一句）';
             line.style.cssText = 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;flex:0 0 100%;opacity:0.66;font-size:0.85em;line-height:1.35;overflow:hidden;word-break:break-word';
             row.appendChild(line);
             pushCrumb('聊天:节选 ok');
@@ -3915,7 +3916,11 @@ async function openBookChatChooser(bookMeta) {
         }
         if (target.closest('[data-chat-back]')) { renderOwners(); return; }
         const openBtn = target.closest('[data-chat-open]');
-        if (openBtn) {
+        // 防误触：一次点击只处理一次，400ms 内的后续点击直接忽略（避免手滑连点进错档）。
+        if (openBtn && !openBtn.dataset.opening) {
+            openBtn.dataset.opening = '1';
+            if (openBtn instanceof HTMLButtonElement) openBtn.disabled = true;
+            setTimeout(() => { delete openBtn.dataset.opening; if (openBtn instanceof HTMLButtonElement) openBtn.disabled = false; }, 400);
             const avatar = openBtn.getAttribute('data-chat-open');
             const file = openBtn.getAttribute('data-chat-file') || '';
             closeSubModal({ overlay });

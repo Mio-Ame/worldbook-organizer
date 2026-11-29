@@ -1185,7 +1185,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.156';
+export const PLUGIN_VERSION = '2.35.157';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1476,6 +1476,7 @@ function buildDiagnosticReport(mode = 'short') {
     // exported on mobile at all).
     // 自检模式：一屏纯文本，够用户在手机上自己看完，也够直接贴给我。
     if (mode === 'check') {
+        try {
         const lines = [];
         const caps = (() => {
             try {
@@ -1491,7 +1492,7 @@ function buildDiagnosticReport(mode = 'short') {
         })();
         lines.push(`WBO 自检 v${env.pluginVersion} | ${env.host} ${env.stVersion} | ${env.browser}/${env.os} | ${env.viewport} | 渲染 ${env.renderPath}`);
         lines.push(`能力 ${caps}`);
-        lines.push(`模块 诊断球=${document.getElementById('wbo-diag-ball') ? 1 : 0} 快速球=${document.getElementById('wbo-quick-hub-ball') ? 1 : 0} 快速面板=${document.getElementById('wbo-quick-hub-panel') ? 1 : 0} 登记=[${registry.join(',')}] 已加载=[${resources.join(',')}]`);
+        lines.push(`模块 诊断球=${document.getElementById('wbo-diag-ball') ? 1 : 0} 快速球=${document.getElementById('wbo-quick-hub-ball') ? 1 : 0} 快速面板=${document.getElementById('wbo-quick-hub-panel') ? 1 : 0} 登记=[${registry.join(',')}] 已加载=[${loaded.join(',')}]`);
         lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks}`);
         lines.push(`下拉 ${_diag.lastRenderPath || '未打开过'} 分组头=${document.querySelectorAll('.wbo-dd-group-head').length} 外来分组=${document.querySelectorAll('[data-wbo-foreign-head=\"1\"]').length}`);
         const crumbs = (() => { try { return readCrumbs().slice(-8); } catch { return []; } })();
@@ -1513,6 +1514,10 @@ function buildDiagnosticReport(mode = 'short') {
         lines.push(`存储 我们的键${store.keys}个 ${store.kb}KB ${store.names.join(',')}`);
         lines.push(`宿主 TT=${(globalThis.__TAURITAVERN_HOST__?.kind || 'n/a')} 安全模式=${globalThis.__TAURITAVERN_SAFE_MODE__ ? 1 : 0}`);
         return lines.join('\n');
+        } catch (err) {
+            // 自检本身出错也要给出能看的一行，绝不返回空串（否则界面只会说"未就绪"）。
+            return `WBO 自检 v${env.pluginVersion} | 生成失败: ${String(err?.message || err).slice(0, 120)}`;
+        }
     }
     if (mode === 'compact') {
         const native = collectNativeEntryDiagnostics();

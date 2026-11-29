@@ -2435,3 +2435,15 @@ test('disabled features leave zero trace: no DOM, no registry entry, no module r
 });
 
 
+
+
+test('self-check always produces text, even before any dropdown was opened', async () => {
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        const report = await cdp.evalFn(() => String(window.wboBuildDiagnostic?.('check') || ''));
+        assert.match(report, /^WBO 自检 v/);
+        assert.ok(report.split('\n').length >= 4, 'self-check should have several lines');
+        assert.equal(report.includes('生成失败'), false, report);
+        assert.match(report, /崩溃面包屑/);
+        assert.match(report, /能力 /);
+    });
+});
