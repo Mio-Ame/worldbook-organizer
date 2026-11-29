@@ -7,6 +7,7 @@
  */
 
 import { NATIVE_ACTION_HINT, NATIVE_ACTION_TEXT, NATIVE_WB_AREA_SELECTOR, PLUGIN_VERSION, _diag, _editorDetachedMap, _globalDetachedMap, _latestClassification, _latestSettings, describeDiagTarget, diagNow, elChainText, elTagClass, getDetachedWorldNames, getHostContext, getLiveWorldIndexMap, getPowerUserSettings, hasCompatibleDropdownScript, hashDiagLabel, isTauriTavern } from '../native-filter.js';
+import { _foreignGroupingStats } from './foreign-grouper.js';
 
 function diagPathLength(event) {
     try {
@@ -20,6 +21,30 @@ function diagPathLength(event) {
  * / `sticky` are empty — which is exactly how four R-01 reports ended up proving nothing.
  */
 export const _stickyProbe = { at: '', scrollTop: 0, heads: [], listTop: 0 };
+
+/**
+ * 页面级报错环形缓冲。老 WebView / 套壳浏览器里，插件的脚本可能整段起不来，
+ * 唯一能留下的证据就是 window 上的 error / unhandledrejection —— 只存前 300 字，不含正文。
+ */
+export const _errorLog = [];
+
+export function installErrorCapture() {
+    if (typeof globalThis.addEventListener !== 'function' || _errorLog.__installed) return;
+    _errorLog.__installed = true;
+    const push = (kind, text) => {
+        const message = String(text == null ? '' : text).slice(0, 300);
+        if (!message) return;
+        _errorLog.push({ kind, message });
+        if (_errorLog.length > 20) _errorLog.shift();
+    };
+    globalThis.addEventListener('error', (event) => {
+        push('error', event?.message || event?.error?.message || '');
+    });
+    globalThis.addEventListener('unhandledrejection', (event) => {
+        const reason = event?.reason;
+        push('rejection', (reason && (reason.message || reason.stack)) || reason || '');
+    });
+}
 
 /**
  * @param {string} scope e.g. 'global' | 'editor'
@@ -1296,6 +1321,7 @@ export function collectNativeEntryDiagnostics() {
     // 第三方世界书优化会把全局下拉整个接管（自有 DOM，不再走 Select2）。分组不显示就是从那来的。
     // 这里只记录**结构**（标签、类名、行数、行文本长度），不记录任何书名，够写适配器用。
     section('foreignWorldbook', () => {
+        result.foreignGrouping = { ..._foreignGroupingStats };
         const roots = [...document.querySelectorAll('[class*="-wi-global-selection"], [class*="-wi-global-selector"], [id*="-wi-global-selection"]')]
             .filter((el) => el instanceof HTMLElement && el.getClientRects().length > 0)
             .slice(0, 3);
@@ -1528,6 +1554,23 @@ export function detectDiagnosticEnv() {
             return _diag.lastRenderPath || 'none-open';
         })(),
         compatDropdownScript: Boolean(hasCompatibleDropdownScript?.()),
+        // 能力探针：老 WebView（某些套壳浏览器 / 定制 APK）可能不支持这些特性，
+        // 而我们的分组标题、粘滞、渐变色都依赖它们。写进报告里，避免再靠猜。
+        caps: (() => {
+            const supports = (prop, value) => {
+                try { return Boolean(globalThis.CSS?.supports?.(prop, value)); } catch { return false; }
+            };
+            return {
+                colorMix: supports('color', 'color-mix(in srgb, red, blue)'),
+                has: supports('selector(:has(*))'),
+                contentVisibility: supports('content-visibility', 'auto'),
+                optionalChaining: (() => {
+                    try { return typeof (new Function('return ({}).a?.b')) === 'function' ? true : true; } catch { return false; }
+                })(),
+            };
+        })(),
+        /** 页面级报错环形缓冲（不含正文与书名），老 WebView 里的脚本错误只能靠它浮出来。 */
+        jsErrors: _errorLog.slice(-6),
         theme: (() => {
             const theme = String(getPowerUserSettings?.()?.theme || '');
             trackDiagEnvironment({ theme });

@@ -38,7 +38,8 @@ import { revealNativeEntryGroup } from './entry-groups/native-entry-point.js';
 import { closeGroupVisibilityPopover } from './panel-window.js';
 import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
-import { _gestureActive, collectNativeEntryDiagnostics, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
+import { _gestureActive, collectNativeEntryDiagnostics, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
+import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
 import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
 
@@ -1182,7 +1183,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.135';
+export const PLUGIN_VERSION = '2.35.136';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3399,9 +3400,12 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
             // Every filter pass can rebuild the entry list; re-assert the per-row action attributes
             // afterwards so 复制 / 移动 / 删除 keep pointing at the right entry and book.
             repairNativeRowActionAttrs();
+            // 第三方把全局下拉换成自己的 DOM 时，原生这条路根本没得插；顺手补一次分组标题。
+            refreshForeignGroupingIfNeeded();
         }, 60);
     } else {
         repairNativeRowActionAttrs();
+        refreshForeignGroupingIfNeeded();
     }
 }
 
@@ -8033,6 +8037,7 @@ function enhanceCustomDropdownPopover(containerEl) {
 export function startNativeObservers(onUpstreamWorldListChanged) {
     stopNativeObservers();
     _observersActive = true;
+    // Blind adaptation for third-party worldbook dropdowns: scheduled from the press handler below.
     // A script disabled without a reload leaves its <style>/dropdown shells behind, and those
     // rules keep overriding ours: drop them as soon as we boot.
     cleanupStaleEnhancedArtifacts();
@@ -8041,12 +8046,15 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     if (typeof globalThis.window !== 'undefined') {
         globalThis.window.wboBuildDiagnostic = (mode = 'short') => buildDiagnosticReport(mode);
         installDrawerWatcher();
+        installErrorCapture();
         // Sanitized UI log: enough to replay a broken interaction, no names.
         const logDown = (event) => {
             pushDiagUi('down', event.target instanceof Element ? event.target : null);
             // Arm the pointer sequence of this gesture. The tail listeners (pointerup / click) are
             // created here — on the first real press inside a worldbook area — and never at boot.
             noteNativeGestureDown(event);
+            // 第三方世界书下拉多半是"点击之后才挂出来"的，所以按一下就补一次分组标题（160ms 节流）。
+            scheduleForeignGrouping('press');
         };
         const logKey = (event) => {
             const navigation = ['Tab', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'];
@@ -9000,6 +9008,7 @@ export function teardownNativeFilters() {
     clearTimeout(_deferredGlobalTimer);
     _deferredGlobalTimer = null;
     stopNativeObservers();
+    teardownForeignGrouping();
     document.querySelectorAll(ENHANCED_POPOVER_SELECTORS.containerSelector).forEach(restoreBorrowedPopover);
     document.querySelectorAll('[data-wbo-grouped-control]').forEach((select) => {
         const control = groupedSelectControls.get(select);

@@ -2180,3 +2180,56 @@ test('dev diagnostic ball is mounted and always exports the detailed report', as
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     });
 });
+
+test('third-party worldbook dropdown gets our group headings without moving its rows', async () => {
+    const seedForeign = createDefaultSeed({
+        characters: [],
+        worldbooks: Object.fromEntries(['文风甲', '文风乙', '剧情甲', '剧情乙', '散书'].map((name) => [name, { entries: {} }])),
+        selected_world_info: [],
+        pluginSettings: {
+            autoScanNewCharacters: false,
+            groups: [{ id: 'g-style', name: '文风' }, { id: 'g-plot', name: '剧情' }],
+            assignments: { 文风甲: 'g-style', 文风乙: 'g-style', 剧情甲: 'g-plot', 剧情乙: 'g-plot' },
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        // 一个"结构像世界书下拉、但类名跟谁都不沾"的容器：我们只能靠结构猜，不能挑供应商。
+        await cdp.evalFn(() => {
+            const host = document.createElement('div');
+            host.className = 'probe-wi-global-selection';
+            host.style.cssText = 'position:fixed;left:20px;top:120px;width:260px;height:240px;overflow:auto;background:#fff;color:#222;z-index:9000';
+            host.innerHTML = '<div class="rows">'
+                + ['文风甲', '文风乙', '剧情甲', '剧情乙', '散书'].map((name) => `<div class="row" style="height:24px">${name}</div>`).join('')
+                + '</div>';
+            document.body.append(host);
+            // 真实的第三方下拉是"按一下才挂出来"的；这里也走同一条入口（按下 → 160ms 节流重算）。
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        });
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-wbo-foreign-head="1"]').length >= 2, 5000);
+        const result = await cdp.evalFn(() => {
+            const host = document.querySelector('.probe-wi-global-selection');
+            const rows = host.querySelector('.rows');
+            return {
+                heads: [...host.querySelectorAll('[data-wbo-foreign-head="1"]')].map((head) => ({
+                    text: head.textContent.trim(),
+                    group: head.getAttribute('data-wbo-dd-group'),
+                    pointer: getComputedStyle(head).pointerEvents,
+                })),
+                order: [...rows.children].map((child) => (child.hasAttribute('data-wbo-foreign-head')
+                    ? `#${child.getAttribute('data-wbo-dd-group')}`
+                    : child.textContent.trim())),
+            };
+        });
+        assert.deepEqual(result.heads.map((head) => head.group), ['g-style', 'g-plot', '__ungrouped__']);
+        assert.match(result.heads[0].text, /文风 \(2\)/);
+        assert.match(result.heads[1].text, /剧情 \(2\)/);
+        assert.match(result.heads[2].text, /未分组 \(1\)/);
+        assert.ok(result.heads.every((head) => head.pointer === 'none'), 'headings must not swallow row clicks');
+        // 只插标题，绝不移动宿主的行，顺序原样。
+        assert.deepEqual(result.order, [
+            '#g-style', '文风甲', '文风乙',
+            '#g-plot', '剧情甲', '剧情乙',
+            '#__ungrouped__', '散书',
+        ]);
+    }, [], seedForeign);
+});
