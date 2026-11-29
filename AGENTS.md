@@ -81,8 +81,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **247/247**
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **61/61**（v2.35.136 起；此前 60 / 56）
+- `node --test tests/*.test.mjs` → **248/248**（v2.35.139 起）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **63/63**（v2.35.139 起；此前 61 / 60 / 56）
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
 
@@ -93,3 +93,17 @@
   3. 汇报时只写「你只需要看什么/点哪一下」，**不超过 2 步**；需要用户点的（OAuth 授权、二次验证）明确说"这一步只能你点"；
   4. 反过来：**纯本地**（仓库文件、跑测试、提交推送）仍然直接做，不必问。
 - **回归验证**：任何需要用户在第三方面板配置的新功能，`NEXT.md` 必须写明「已用 CLI 完成」或「需要用户点哪一步（≤2 步）」。
+
+## 11. 界面美化由别的模型负责；我们只保证功能 + 可被收纳
+
+- **决定（用户 2026-11-30）**：**美化与界面（含悬浮球的视觉、面板排版）交给另一个模型**。我们这边只做：功能正确、可交互、有一层不碍事的简单样式，并且**不要为了好看去改结构/类名/尺寸契约**——否则对方接手时要重做。
+- **悬浮球可被"收纳类插件"收走的通用判据**（对端用启发式扫描，不看我们是谁）：
+  - `position: fixed`、可见（`display` 非 none、`opacity` 非 0）；
+  - 边长在 **20–88px** 之间（我们的球 46px）；
+  - `z-index ≥ 1`；
+  - 不在 `#chat/.mes/#send_form/dialog/[role=dialog]/[role=menu]/[role=listbox]/.popup/.drawer-content` 之内；
+  - 没被别的球包含/重叠。
+- **我们的约定**：球带 `data-wbo-floating-ball="quick-hub"`，并登记到 `window.__wboFloatingBalls = [{ id, el, title, activate }]`；面板保持 `role="dialog"`（对端会排除它，不会被收走）。
+- **别抢别人的 `display`**：收纳插件用 `display:none !important` 藏球，我们只写非 important 的值，所以"他们藏、我们让位"同时成立；恢复时写回 `flex` 即可。
+- **回归验证**：`native-picker-window` 里的 quick-hub 用例断言 fixed / 20–88px / z≥1 / 标记 / 不在 dialog / 面板是 dialog / 已登记。
+- **参考实现里值得借鉴的性能手法**（来自那两个收纳插件 JSON，仅思路）：`requestIdleCallback` 分片扫描、候选结果缓存、代理图标复用而不是反复重建、拖动时对"上下边缘避让"结果做短时缓存。我们现有实现已有节流 + 幂等 sync，暂不需要照搬。

@@ -1,3 +1,16 @@
+### 兼容：悬浮球可被「收纳类插件」收走 + 面板内容与简单样式（2026-11-30 · v2.35.140，dev）
+- **对端怎么找球**（读了用户给的两个收纳插件 JSON）：它不认插件名，只按**通用判据**扫描 —— `position:fixed`、可见、**边长 20–88px**、`z-index ≥ 1`、且不在 `#chat/.mes/#send_form/dialog/[role=dialog]/[role=menu]/[role=listbox]/.popup/.drawer-content` 之内；收走后给原元素加类并写 `display:none !important`，再在轮盘里放代理图标。
+- **我们的球本来就满足**（46px、fixed、高 z-index、不是 dialog），本版补上**显式契约**：
+  - `data-wbo-floating-ball="quick-hub"` + `data-wbo-floating-ball-title="世界书快速开关"`；
+  - 登记到 `window.__wboFloatingBalls = [{ id, el, title, activate }]`，卸载时注销；
+  - 只写非 important 的 `display`，所以"对端藏着、我们让位"能同时成立，不会互相抢。
+  - 面板保持 `role="dialog"`（对端会排除，不会被误收走）。
+- **面板简单样式**（美化正式交给另一个模型，这里只做不碍事的整理）：标题栏底色、行分隔线、勾选框主题色、「全开/全关」做成分段按钮、状态行显示"显示 N/总 · 已开 M"。
+- **参考实现的性能手法**（可借鉴、本次未照搬）：`requestIdleCallback` 分片扫描、候选缓存、代理图标复用、拖动时对边缘避让结果短时缓存。我们这边已有节流 + 幂等 sync，暂不需要。
+- **测试**：单测 **248/248**；E2E **63/63**（quick-hub 用例新增断言：fixed / 20–88px / z≥1 / 标记 / 不在 dialog / 面板是 dialog / 已登记）。
+- **没做（等 UI 模型）**：悬浮球与面板的视觉重做、全局组合页面重排；我们只保留结构与尺寸契约。
+- **状态**：只提交在 `dev`。
+
 ### 改进：组合自动命名 + 悬浮球不再硬吸边 + 面板能看到条目正文（2026-11-30 · v2.35.139，dev）
 - **组合自动命名**（用户：不要每次让用户输名字）：新增纯函数 `suggestGlobalComboName(books, presets)`（落 `src/core/settings.js`，由 `core.js` re-export，**导出数 83 → 84**）：
   - 两本：各取前 4 字用 `+` 连接，如 `现代日常+古风通用`；

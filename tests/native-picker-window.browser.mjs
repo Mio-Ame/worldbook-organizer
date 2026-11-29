@@ -2210,6 +2210,32 @@ test('quick-hub ball: draggable, snaps to an edge, panel closes only on ×/outsi
             };
         });
         assert.equal(opened.visible, true, 'a click must open the panel');
+        // 收纳兼容：球必须满足通用判据（fixed / 20~88px / z>=1），并带显式标记与登记表。
+        const docking = await cdp.evalFn(() => {
+            const ball = document.getElementById('wbo-quick-hub-ball');
+            const rect = ball.getBoundingClientRect();
+            const style = getComputedStyle(ball);
+            const panel = document.getElementById('wbo-quick-hub-panel');
+            const registry = window.__wboFloatingBalls || [];
+            return {
+                fixed: style.position,
+                width: Math.round(rect.width),
+                height: Math.round(rect.height),
+                zIndex: parseInt(style.zIndex, 10),
+                marker: ball.getAttribute('data-wbo-floating-ball'),
+                inDialog: Boolean(ball.closest('[role=dialog]')),
+                panelIsDialog: panel.getAttribute('role'),
+                registered: registry.some((item) => item && item.id === 'quick-hub' && item.el === ball),
+            };
+        });
+        assert.equal(docking.fixed, 'fixed');
+        assert.ok(docking.width >= 20 && docking.width <= 88, `collector size window is 20-88px, got ${docking.width}`);
+        assert.ok(docking.height >= 20 && docking.height <= 88, `collector size window is 20-88px, got ${docking.height}`);
+        assert.ok(docking.zIndex >= 1);
+        assert.equal(docking.marker, 'quick-hub');
+        assert.equal(docking.inDialog, false);
+        assert.equal(docking.panelIsDialog, 'dialog', 'the panel must stay a dialog so collectors never eat it');
+        assert.equal(docking.registered, true);
         // 默认比参考实现小一圈，且可缩放（最小 260×300）
         assert.ok(opened.width >= 260 && opened.width <= 360, `unexpected width ${opened.width}`);
         assert.ok(opened.height >= 300 && opened.height <= 460, `unexpected height ${opened.height}`);

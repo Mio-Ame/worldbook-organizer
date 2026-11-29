@@ -73,6 +73,10 @@ export function installQuickHubBall({ onOpenManager } = {}) {
     ball.type = 'button';
     ball.textContent = '书';
     ball.title = '快速开关当前世界书的条目（可拖动）';
+    // 收纳类插件的通用判据是「position:fixed + 20~88px + z-index>=1 + 不在 dialog 里」，
+    // 这颗球本来就满足；再加上显式标记与登记表，别人也能主动集成，而不必靠扫描猜。
+    ball.setAttribute('data-wbo-floating-ball', 'quick-hub');
+    ball.setAttribute('data-wbo-floating-ball-title', '世界书快速开关');
     ball.setAttribute('aria-label', '快速开关世界书条目');
     const savedPos = readJSON(POS_KEY, null);
     const clampBall = (x, y) => ({
@@ -148,14 +152,16 @@ export function installQuickHubBall({ onOpenManager } = {}) {
     };
 
     panel.innerHTML = `
-        <div data-hub-header style="display:flex;align-items:center;gap:8px;padding:8px 10px;cursor:move;border-bottom:1px solid rgba(255,255,255,0.12);font-weight:600">
+        <div data-hub-header style="display:flex;align-items:center;gap:8px;padding:8px 10px;cursor:move;border-bottom:1px solid rgba(255,255,255,0.12);font-weight:600;background:rgba(255,255,255,0.045);letter-spacing:0.2px">
             <span data-hub-title style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">快速开关</span>
             <button type="button" data-hub-close title="关闭" aria-label="关闭" style="border:0;background:transparent;color:inherit;font-size:15px;cursor:pointer;line-height:1;padding:2px 4px">✕</button>
         </div>
         <div style="display:flex;gap:6px;padding:8px 10px;align-items:center">
             <input data-hub-search type="search" spellcheck="false" placeholder="搜索条目…" style="flex:1;min-width:0;padding:5px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.2);background:rgba(0,0,0,0.22);color:inherit;font-size:inherit">
-            <button type="button" data-hub-all="1" title="全部开启" style="border:1px solid rgba(255,255,255,0.2);background:transparent;color:inherit;border-radius:6px;padding:4px 6px;cursor:pointer;font-size:inherit">全开</button>
-            <button type="button" data-hub-all="0" title="全部关闭" style="border:1px solid rgba(255,255,255,0.2);background:transparent;color:inherit;border-radius:6px;padding:4px 6px;cursor:pointer;font-size:inherit">全关</button>
+            <span style="display:inline-flex;border:1px solid rgba(255,255,255,0.2);border-radius:6px;overflow:hidden">
+                <button type="button" data-hub-all="1" title="全部开启" style="border:0;border-right:1px solid rgba(255,255,255,0.16);background:transparent;color:inherit;padding:4px 7px;cursor:pointer;font-size:inherit">全开</button>
+                <button type="button" data-hub-all="0" title="全部关闭" style="border:0;background:transparent;color:inherit;padding:4px 7px;cursor:pointer;font-size:inherit">全关</button>
+            </span>
         </div>
         <div data-hub-list style="flex:1;overflow:auto;padding:2px 6px 8px"></div>
         <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-top:1px solid rgba(255,255,255,0.12);font-size:0.9em;opacity:0.9">
@@ -205,7 +211,7 @@ export function installQuickHubBall({ onOpenManager } = {}) {
         }
         for (const item of result.entries || []) {
             const rowEl = doc.createElement('label');
-            rowEl.style.cssText = 'display:flex;align-items:flex-start;gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer';
+            rowEl.style.cssText = 'display:flex;align-items:flex-start;gap:8px;padding:6px;border-radius:6px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,0.06)';
             rowEl.addEventListener('pointerenter', () => { rowEl.style.background = 'rgba(255,255,255,0.06)'; });
             rowEl.addEventListener('pointerleave', () => { rowEl.style.background = 'transparent'; });
             const input = doc.createElement('input');
@@ -213,6 +219,7 @@ export function installQuickHubBall({ onOpenManager } = {}) {
             input.checked = !item.disabled;
             input.spellcheck = false;
             input.style.marginTop = '2px';
+            input.style.accentColor = 'var(--wbo-hub-fg, #8ab4f8)';
             input.dataset.uid = String(item.uid);
             const box = doc.createElement('span');
             box.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:2px';
@@ -383,6 +390,19 @@ export function installQuickHubBall({ onOpenManager } = {}) {
     doc.body.append(ball);
     doc.body.append(panel);
 
+    // 供收纳类插件/其它脚本发现：window.__wboFloatingBalls = [{ id, el, title, activate }]
+    try {
+        const registry = globalThis.__wboFloatingBalls || (globalThis.__wboFloatingBalls = []);
+        const entry = {
+            id: 'quick-hub',
+            el: ball,
+            title: '世界书快速开关',
+            activate: () => { if (panel.hidden) openPanel(); else closePanel(); },
+        };
+        const existing = registry.findIndex((item) => item?.id === 'quick-hub');
+        if (existing >= 0) registry[existing] = entry; else registry.push(entry);
+    } catch { /* ignore */ }
+
     // 插件自己的窗口打开时让位（压在缩放角上会吞拖拽）。
     const overlaySelector = '.wbo-overlay, .wbo-modal, .wbo-gm-floating-panel';
     let visFrame = null;
@@ -391,6 +411,8 @@ export function installQuickHubBall({ onOpenManager } = {}) {
         visFrame = requestAnimationFrame(() => {
             visFrame = null;
             const blocked = Boolean(doc.querySelector(overlaySelector));
+            // 第三方收纳插件用 `display:none !important` 藏球时，我们只写非 important 值，
+            // 让他们始终赢；自己让位时同样只写非 important，恢复时再写回来。
             ball.style.display = blocked ? 'none' : 'flex';
             if (blocked) closePanel();
         });
@@ -408,6 +430,11 @@ export function installQuickHubBall({ onOpenManager } = {}) {
         doc.removeEventListener('keydown', onKeyDown, true);
         ball.remove();
         panel.remove();
+        try {
+            const registry = globalThis.__wboFloatingBalls;
+            const index = Array.isArray(registry) ? registry.findIndex((item) => item?.id === 'quick-hub') : -1;
+            if (index >= 0) registry.splice(index, 1);
+        } catch { /* ignore */ }
         _installed = false;
         _cleanup = null;
     };
