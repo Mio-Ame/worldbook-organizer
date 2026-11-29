@@ -1185,7 +1185,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.161';
+export const PLUGIN_VERSION = '2.35.162';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1575,6 +1575,13 @@ function buildDiagnosticReport(mode = 'short') {
                 // field, because DOM order has been green while the title scrolled away.
                 sticky: native.sticky,
                 stickyScrollTop: native.stickyScrollTop,
+                // Third-party worldbook dropdown compat: whether our blind grouper found a root,
+                // matched rows and inserted headings. This is the field that answers
+                // 「全局这里跟世界书优化冲突、不显示分组」 on a phone.
+                foreignGrouping: native.foreignGrouping,
+                foreignWorldbook: native.foreignWorldbook,
+                caps: env.caps,
+                jsErrors: env.jsErrors,
                 partial: native.partial,
                 errors: native.errors,
             },
