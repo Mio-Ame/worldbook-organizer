@@ -1226,7 +1226,26 @@ function openManageGroupsModal() {
                 `,
                 // 整组归入只有「一个列表 + 返回」：桌面端用 520px 的 pinned 版更合身，
                 // 不再借用 680px 的宽版（分组多时那一行列表会被拉得很宽）。
-                { pinnedLayout: true },
+                // 归入分组只是"选一个目标 + 返回"：用 360px 的小窗，并且**贴着管理分组面板**弹出，
+                // 不用让用户的目光/鼠标跨越半个屏幕（原来居中在页面中间，左侧一大片空白）。
+                (() => {
+                    const anchor = document.querySelector('.wbo-gm-floating-panel') || document.querySelector('.wbo-modal');
+                    const rect = anchor?.getBoundingClientRect?.();
+                    const width = 360;
+                    const height = 420;
+                    if (!rect || !Number.isFinite(rect.left)) {
+                        return { pinnedLayout: true, initialBox: { width, height } };
+                    }
+                    const left = Math.round(Math.min(
+                        Math.max(8, rect.left + (rect.width - width) / 2),
+                        (globalThis.innerWidth || 1024) - width - 8,
+                    ));
+                    const top = Math.round(Math.min(
+                        Math.max(8, rect.top + 64),
+                        (globalThis.innerHeight || 768) - height - 8,
+                    ));
+                    return { pinnedLayout: true, initialBox: { left, top, width, height } };
+                })(),
             );
             mergeModal.querySelectorAll('[data-merge-target]').forEach((tBtn) => {
                 tBtn.addEventListener('click', async () => {

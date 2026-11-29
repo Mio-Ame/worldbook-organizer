@@ -821,7 +821,7 @@ function openInlineTextPrompt({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false } = {}) {
     if (!stack) {
         closeSubModal({ all: true });
     }
@@ -874,7 +874,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         bindDrawerSafeBubbleGuard(overlay);
     }
     bindDrawerSafeBubbleGuard(modal);
-    const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'));
+    const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox });
     _modalWindowCleanupMap.set(modal, subWinCleanup);
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
