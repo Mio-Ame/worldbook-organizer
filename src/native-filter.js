@@ -38,7 +38,7 @@ import { revealNativeEntryGroup } from './entry-groups/native-entry-point.js';
 import { closeGroupVisibilityPopover } from './panel-window.js';
 import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
-import { _gestureActive, collectNativeEntryDiagnostics, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, isOwnUiElement, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
+import { _gestureActive, collectNativeEntryDiagnostics, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
 import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
 
@@ -1182,7 +1182,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.133';
+export const PLUGIN_VERSION = '2.35.134';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5830,17 +5830,22 @@ function enhanceOpenGlobalDropdown() {
     //   ③ 兜底：记住打开时的挂载集合，关闭时若变小且用户没做过任何显式挂载动作，就恢复并重发 change。
     const selectionHost = globalSel.parentElement;
     const liveInlineField = () => selectionHost?.querySelector('.select2-selection .select2-search__field') || null;
+    // 真机证据（2.35.133 的诊断）：这个框在 SillyTavern 1.19.0 上是一个 textarea 元素
+    // （class 为 select2-search__field），不是 input；上一版只认 HTMLInputElement，
+    // 拦截一次都没命中。这里两种都接受。
+    const isSearchTextField = (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
     const guardInlineBackspace = (event) => {
         if (event.key !== 'Backspace' && event.key !== 'Delete') return;
         const field = liveInlineField();
-        if (!(field instanceof HTMLInputElement)) return;
+        if (!isSearchTextField(field)) return;
         if (event.target !== field && !field.contains(event.target)) return;
         if (String(field.value || '') !== '') return;
         event.preventDefault();
         event.stopImmediatePropagation();
         pushDiagTrace('global-search:inline-backspace-guard=1');
     };
-    selectionHost?.addEventListener('keydown', guardInlineBackspace, true);
+    // 挂在 document 捕获阶段：宿主会重建这个搜索框，绑在外面比绑在节点上更不容易被换掉。
+    document.addEventListener('keydown', guardInlineBackspace, true);
     const mountSnapshot = [...globalSel.selectedOptions].map((option) => option);
     let mountTouchedByUser = false;
     const markMountTouch = (event) => {
@@ -6184,6 +6189,9 @@ function enhanceOpenGlobalDropdown() {
         [...resultsList.querySelectorAll('li.select2-results__group, .wbo-global-heading-slot')]
             .forEach((head, index) => { head.style.zIndex = String(10 + index); });
         enforceSelect2GroupOrder(resultsList);
+        // Remember the geometry now: the report is usually exported after the dropdown closed,
+        // and an empty probe is how four previous R-01 reports proved nothing.
+        recordStickyProbe('global', resultsList);
         observer.takeRecords();
     };
     groupHeading.addEventListener('mousedown', (event) => {
@@ -6353,7 +6361,7 @@ function enhanceOpenGlobalDropdown() {
         // Before unwiring: a book that vanished without any explicit mount/unmount action is put
         // back and the change re-fired, so closing the dropdown can never unmount anything silently.
         restoreSilentlyDroppedMounts();
-        selectionHost?.removeEventListener('keydown', guardInlineBackspace, true);
+        document.removeEventListener('keydown', guardInlineBackspace, true);
         selectionHost?.removeEventListener('click', markMountTouch, true);
         resultsList.removeEventListener('click', markMountTouch, true);
         drawerGuard?.disconnect();

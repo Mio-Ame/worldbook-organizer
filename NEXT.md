@@ -1,3 +1,17 @@
+### 修复：按真机诊断定位到「搜索框其实是 textarea」+ 诊断球不再弹系统分享（2026-11-29 · v2.35.134，dev）
+- **真机证据**（用户提供的 `wbo-diagnostic-…txt`，ST 1.19.0 / Edge / `renderPath=select2-global` / `compatDropdownScript=true`）：
+  - `trace` 里出现 `native-gesture:down,…,hit=textarea.select2-search__fiel:own` —— 挂载条里那个搜索框是 **textarea** 元素（class `select2-search__field`），不是 input；
+  - 同一份报告里有 `global-mount:restored=2` —— 上一版的兜底恢复**确实救回了 2 本被静默卸载的书**，说明兜底有效，但按键拦截没生效。
+- **根因**：拦截函数只接受 `HTMLInputElement`，而宿主给的是 textarea → 每次按键都被 `if (!(field instanceof HTMLInputElement)) return;` 直接放过。
+- **修法**：
+  1. 接受 input / textarea 两种（`isSearchTextField`）；
+  2. 监听从挂载条提升到 **document 捕获阶段**，宿主重建输入框也不会丢监听；
+  3. 兜底恢复保留（`global-mount:restored=N`），关闭下拉时把静默丢失的挂载放回去并重发 `change`。
+- **诊断球改进**：桌面 Edge 的 `navigator.share` 会弹 Windows 共享面板并报「我们无法为你显示所有共享方法」，所以**桌面只走下载 + 自动复制**，只有手机/窄屏才先试系统分享。
+- **诊断改进**：`native.lastSticky` 现在会缓存**最后一次布局**（`id:position:距列表顶部像素` + `scrollTop`）。用户通常是关掉下拉之后才导出报告，以前那时 `groupOrder/sticky` 全是空的，等于没证据。
+- **测试**：单测 247/247；E2E **60/60**；顺手把「参考脚本共存」那条长期偶发超时的用例改成等"装饰真的落上去"再断言（它是唯一一条在合跑时偶发、单跑必过的用例，历史上误导过一次回归判断）。
+- **状态**：只提交在 `dev`。
+
 ### 修复：关闭下拉绝不静默卸载世界书（三层防护）+ dev 版常驻一键详细诊断球（2026-11-29 · v2.35.133，dev）
 - **现象（真机复现，v2.35.132 仍存在）**：全局世界书下拉里打字搜索，退格到空之后「user人设」被打掉字、关闭下拉后这本书取消挂载；搜索框也没有正常展开。
 - **上一版为什么没拦住**：SELECT2 会**重建**搜索输入框，2.35.132 在打开时抓了一个节点快照去比对 `event.target`，真机上那个节点早被换掉 → 拦截永远不命中。另一处改动（打开后把光标移进弹层搜索框）在部分宿主上反而让输入框状态更怪，一并撤掉。

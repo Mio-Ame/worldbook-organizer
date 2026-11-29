@@ -15,6 +15,39 @@ function diagPathLength(event) {
 }
 
 /**
+ * Last rendered head layout, kept after the dropdown closes.
+ * A user typically exports the report AFTER closing the dropdown, and at that moment `groupOrder`
+ * / `sticky` are empty — which is exactly how four R-01 reports ended up proving nothing.
+ */
+export const _stickyProbe = { at: '', scrollTop: 0, heads: [], listTop: 0 };
+
+/**
+ * @param {string} scope e.g. 'global' | 'editor'
+ * @param {Element | null} list the scrollable results list
+ */
+export function recordStickyProbe(scope, list) {
+    try {
+        if (!(list instanceof HTMLElement)) return;
+        const listTop = Math.round(list.getBoundingClientRect().top);
+        _stickyProbe.at = scope;
+        _stickyProbe.scrollTop = Math.round(list.scrollTop);
+        _stickyProbe.listTop = listTop;
+        _stickyProbe.heads = [...list.children]
+            .filter((el) => el instanceof HTMLElement
+                && el.matches('.select2-results__group, .wbo-global-heading-slot, .wbo-dd-group-head'))
+            .filter((el) => el.getClientRects().length > 0)
+            .slice(0, 8)
+            .map((el) => {
+                const id = el.getAttribute('data-wbo-dd-group')
+                    || el.querySelector('[data-wbo-dd-group]')?.getAttribute('data-wbo-dd-group')
+                    || '?';
+                const offset = Math.round(el.getBoundingClientRect().top - listTop);
+                return `${id}:${getComputedStyle(el).position}:${offset}`;
+            });
+    } catch { /* ignore */ }
+}
+
+/**
  * `left,top,widthxheight` of an element. Comparing the value taken on pointerdown with the one on
  * pointerup tells whether the layout moved under the finger — on iOS/Tauri that alone cancels the
  * synthesized click, so a "dead" button is really a moved one.
@@ -1260,6 +1293,9 @@ export function collectNativeEntryDiagnostics() {
             });
     });
     section('picker', () => { result.lastPickerWrite = _diag.lastPickerWrite; });
+    // The last layout we rendered, kept after the dropdown closes: a user usually exports the
+    // report AFTER closing the dropdown, and an empty `groupOrder`/`sticky` proves nothing then.
+    section('lastSticky', () => { result.lastSticky = _stickyProbe; });
     // Where the heads actually SIT, not just the order they appear in. R-01 was reported four times
     // because every report proved DOM order while the title had already scrolled away, so the
     // compact payload now carries `id:position:offsetFromListTop` plus the current scrollTop.

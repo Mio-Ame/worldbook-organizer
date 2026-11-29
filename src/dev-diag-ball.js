@@ -53,8 +53,12 @@ async function exportDetailed() {
     const file = (() => {
         try { return new File([text], name, { type: 'text/plain' }); } catch { return null; }
     })();
-    // 手机上 <a download> 经常被 webview 忽略：先分享文件，再退到下载，最后一定复制一份。
-    if (file && typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })) {
+    // 桌面版 Edge/Chrome 的 navigator.share 会弹 Windows 共享面板，常常直接报
+    // 「我们无法为你显示所有共享方法」——所以桌面只走下载 + 剪贴板，手机上才先试分享。
+    const mobile = Boolean(globalThis.matchMedia?.('(max-width: 680px)')?.matches)
+        || (Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches)
+            && Number(globalThis.innerWidth || 0) <= 1024);
+    if (mobile && file && typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })) {
         try {
             await navigator.share({ files: [file], title: name });
             showToast('success', `已分享详细诊断（${sizeKb} KB）`);
@@ -153,9 +157,28 @@ export function installDevDiagBall() {
     ball.addEventListener('pointerleave', onPointerUp);
     ball.addEventListener('click', onClick);
     doc.body.append(ball);
+
+    // 「悬浮球的面板问题」：球固定在右下角，而我们自己的窗口右下角正是缩放把手 —— 球压在上面
+    // 会吞掉拖拽。所以只要有插件窗口/遮罩打开，球就先隐藏（窗口里的「设置 → 诊断」仍然可用）。
+    const overlaySelector = '.wbo-overlay, .wbo-modal, .wbo-gm-floating-panel, .wbo-diag-menu';
+    let visFrame = null;
+    const syncVisibility = () => {
+        if (visFrame !== null) return;
+        visFrame = requestAnimationFrame(() => {
+            visFrame = null;
+            ball.style.display = doc.querySelector(overlaySelector) ? 'none' : 'flex';
+        });
+    };
+    const visObserver = new MutationObserver(syncVisibility);
+    visObserver.observe(doc.body, { childList: true, subtree: true });
+    syncVisibility();
+
     _installed = true;
     _cleanup = () => {
         clearLongPress();
+        visObserver.disconnect();
+        if (visFrame !== null) cancelAnimationFrame(visFrame);
+        visFrame = null;
         ball.removeEventListener('pointerdown', onPointerDown);
         ball.removeEventListener('pointerup', onPointerUp);
         ball.removeEventListener('pointercancel', onPointerUp);

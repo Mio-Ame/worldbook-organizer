@@ -1770,6 +1770,10 @@ test('reference dropdown script and the plugin coexist on the editor dropdown', 
             return;
         }
         await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-popover-role="editor"]')));
+        // The reference script builds its popover a frame or two before our decorations land; under
+        // the full suite that gap widened enough to assert too early, which read as a code
+        // regression. Wait for the decoration itself, then assert.
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-popover-role="editor"] .wbo-pop-filter-bar')), 4000).catch(() => {});
         // Our decorations land on the script's DOM instead of fighting it.
         assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-wbo-popover-role="editor"] .wbo-pop-filter-bar'))), true);
         assert.equal(await cdp.evalFn(() => document.querySelectorAll('[data-wbo-popover-role="editor"] .wbo-pop-section').length > 0), true);
@@ -2088,14 +2092,16 @@ test('search never edits the mounted list: an empty Backspace in the chip row re
     await withHost(VIEWPORTS.desktop, async (cdp) => {
         // Real Select2 puts an inline search box INSIDE the chip row, and an empty Backspace there
         // removes the last selected option — that is how a mounted book got silently unmounted.
+        // SillyTavern 1.19.0 renders this box as a <textarea> (proved by a real-device diagnostic),
+        // so the test uses a textarea too.
         await cdp.evalFn(() => {
             const select = document.getElementById('world_info');
             if (!window.jQuery(select).data('select2')) window.jQuery(select).select2({ width: '100%', closeOnSelect: false });
             const selection = select.parentElement.querySelector('.select2-selection');
             if (selection.querySelector('.select2-search__field')) return;
-            const inline = document.createElement('input');
+            const inline = document.createElement('textarea');
             inline.className = 'select2-search__field';
-            inline.type = 'search';
+            inline.rows = 1;
             inline.spellcheck = false;
             selection.appendChild(inline);
             inline.addEventListener('keydown', (event) => {
