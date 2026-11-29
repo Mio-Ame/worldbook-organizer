@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION_ORDER_VERSION, SPECIAL_GROUPS, addCustomGroup, applyAiOrganizeProposals, buildAiOrganizePrompt, buildCharacterBindingIndex, buildLocalOrganizeProposals, buildPersonaBindingIndex, classifyWorldbooks, cleanupDeletedWorldSettings, compareWorldbookEntries, detectAiRefusal, findCardsWithUnimportedBooks, findUnscannedShallowCharacters, isBookVisibleInCharBindPopup, isBookVisibleInSelector, isPotentiallySensitiveTitle, matchesSearch, migrateSettingsOnWorldRename, moveSectionOrder, normalizeSettings, parseAiOrganizeResponse, promoteSectionToTop, reorderSection, restoreOrganizeSnapshot, suggestGlobalComboName, summarizeCharacterWorldCoverage, undoLastAiOrganize, updateCachedCharBindings } from './core-prelude.mjs';
+import { SECTION_ORDER_VERSION, makeUniqueEntryTitle, planEntryMigration, SPECIAL_GROUPS, addCustomGroup, applyAiOrganizeProposals, buildAiOrganizePrompt, buildCharacterBindingIndex, buildLocalOrganizeProposals, buildPersonaBindingIndex, classifyWorldbooks, cleanupDeletedWorldSettings, compareWorldbookEntries, detectAiRefusal, findCardsWithUnimportedBooks, findUnscannedShallowCharacters, isBookVisibleInCharBindPopup, isBookVisibleInSelector, isPotentiallySensitiveTitle, matchesSearch, migrateSettingsOnWorldRename, moveSectionOrder, normalizeSettings, parseAiOrganizeResponse, promoteSectionToTop, reorderSection, restoreOrganizeSnapshot, suggestGlobalComboName, summarizeCharacterWorldCoverage, undoLastAiOrganize, updateCachedCharBindings } from './core-prelude.mjs';
 
 test('character binding detection covers primary, extra charLore, embedded, and shallow lazy-load cache', () => {
     const fullChars = [
@@ -498,4 +498,71 @@ test('combo names are suggested from book prefixes instead of asking the user to
     assert.equal(suggestGlobalComboName([], [{ name: '1' }, { name: '2' }]), '3');
     // 文件名后缀不参与命名
     assert.equal(suggestGlobalComboName(['设定集.json'], []), '设定集');
+});
+
+
+test('migration plan: create / skip / overwrite / copy, unique titles, and insertion anchors', () => {
+    const source = [
+        { uid: '0', title: '条目甲' },
+        { uid: '1', title: '条目乙' },
+        { uid: '2', title: '条目丙' },
+    ];
+    const target = [
+        { uid: 't0', title: '条目乙' },
+        { uid: 't1', title: '别的书条目' },
+    ];
+
+    // 1) 全是新条目：全部 create，锚点 = 追加末尾
+    const allNew = planEntryMigration({ sourceEntries: source, targetEntries: [], options: {} });
+    assert.deepEqual(allNew.counts, { create: 3, overwrite: 0, copy: 0, skip: 0 });
+    assert.deepEqual(allNew.rows.map((row) => row.action), ['create', 'create', 'create']);
+    assert.equal(allNew.anchor.afterUid, null);
+    assert.equal(allNew.targetCountAfter, 3);
+
+    // 2) 冲突默认跳过：不动目标
+    const skipped = planEntryMigration({ sourceEntries: source, targetEntries: target });
+    assert.deepEqual(skipped.counts, { create: 2, overwrite: 0, copy: 0, skip: 1 });
+    assert.equal(skipped.rows[1].action, 'skip');
+    assert.equal(skipped.rows[1].targetUid, 't0');
+    assert.equal(skipped.targetCountAfter, 4);
+
+    // 3) 覆盖：落到目标书同名条目的 uid 上，标题保持目标书的
+    const overwritten = planEntryMigration({ sourceEntries: source, targetEntries: target, options: { onConflict: 'overwrite' } });
+    assert.deepEqual(overwritten.counts, { create: 2, overwrite: 1, copy: 0, skip: 0 });
+    const patched = overwritten.rows.find((row) => row.action === 'overwrite');
+    assert.equal(patched.targetUid, 't0');
+    assert.equal(patched.finalTitle, '条目乙');
+    assert.equal(overwritten.targetCountAfter, 4);
+
+    // 4) 另存副本：编号递增，且与本批其它新名字也不撞
+    const copied = planEntryMigration({ sourceEntries: source, targetEntries: target, options: { onConflict: 'copy' } });
+    assert.deepEqual(copied.counts, { create: 2, overwrite: 0, copy: 1, skip: 0 });
+    assert.equal(copied.rows[1].finalTitle, '条目乙（1）');
+    assert.equal(copied.targetCountAfter, 5);
+
+    // 4b) 带「副本」字样
+    const suffix = planEntryMigration({ sourceEntries: source, targetEntries: target, options: { onConflict: 'copy', addCopySuffix: true } });
+    assert.equal(suffix.rows[1].finalTitle, '条目乙 副本');
+
+    // 5) 插入位置：顶部 / 指定条目之后 / 引用了不存在的条目
+    const top = planEntryMigration({ sourceEntries: source, targetEntries: target, options: { position: 'top' } });
+    assert.equal(top.anchor.beforeUid, 't0');
+    assert.equal(top.anchor.afterUid, null);
+    const after = planEntryMigration({ sourceEntries: source, targetEntries: target, options: { position: { afterUid: 't0' } } });
+    assert.equal(after.anchor.afterUid, 't0');
+    assert.equal(after.anchor.beforeUid, 't1');
+    const missing = planEntryMigration({ sourceEntries: source, targetEntries: target, options: { position: { afterUid: 'nope' } } });
+    assert.equal(missing.anchor.afterUid, 't1');
+    assert.equal(missing.warnings.length, 1);
+
+    // 6) 只迁选中的条目；选了不存在的 uid 要给出警告
+    const partial = planEntryMigration({ sourceEntries: source, targetEntries: [], options: { selectedUids: ['2', 'zz'] } });
+    assert.deepEqual(partial.rows.map((row) => row.sourceUid), ['2']);
+    assert.match(partial.warnings[0], /zz/);
+
+    // 7) 改名助手本身：撞名时一直往后找空位
+    const used = new Set(['标题', '标题（1）', '标题（2）']);
+    assert.equal(makeUniqueEntryTitle('标题', used, false), '标题（3）');
+    const usedSuffix = new Set(['标题', '标题 副本']);
+    assert.equal(makeUniqueEntryTitle('标题', usedSuffix, true), '标题 副本（2）');
 });

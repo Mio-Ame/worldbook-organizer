@@ -81,7 +81,7 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **248/248**（v2.35.139 起）
+- `node --test tests/*.test.mjs` → **249/249**（v2.35.142 起）
 - `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **64/64**（v2.35.141 起；此前 63 / 61 / 60 / 56）
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
