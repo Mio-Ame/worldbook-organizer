@@ -2213,17 +2213,29 @@ test('quick-hub ball: draggable, snaps to an edge, panel closes only on ×/outsi
         // 默认比参考实现小一圈，且可缩放（最小 260×300）
         assert.ok(opened.width >= 260 && opened.width <= 360, `unexpected width ${opened.width}`);
         assert.ok(opened.height >= 300 && opened.height <= 460, `unexpected height ${opened.height}`);
-        // 拖动球：向左拖很远 → 贴左边缘，并写入 localStorage
+        // 拖到**贴近边缘**才吸附（28px 阈值内）；拖到页面中间必须停在原地，不再被强行拽走。
         const dragged = await cdp.evalFn(() => {
             const ball = document.getElementById('wbo-quick-hub-ball');
-            const startX = ball.offsetLeft;
-            ball.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, clientX: startX + 20, clientY: ball.offsetTop + 20 }));
-            ball.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: startX - 600, clientY: ball.offsetTop + 20 }));
-            ball.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, clientX: startX - 600, clientY: ball.offsetTop + 20 }));
-            return { left: ball.offsetLeft, saved: JSON.parse(localStorage.getItem('wbo-hub:ball-pos') || '{}') };
+            const pointer = (type, clientX, clientY) => ball.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 2, clientX, clientY }));
+            const originX = ball.offsetLeft;
+            const originY = ball.offsetTop;
+            const fromX = 800;
+            pointer('pointerdown', fromX, originY + 20);
+            pointer('pointermove', fromX + (12 - originX), originY + 20);
+            pointer('pointerup', fromX + (12 - originX), originY + 20);
+            const nearEdge = { left: ball.offsetLeft, saved: JSON.parse(localStorage.getItem('wbo-hub:ball-pos') || '{}') };
+            const mid = Math.round(window.innerWidth / 2);
+            pointer('pointerdown', 800, originY + 20);
+            pointer('pointermove', 800 + (mid - ball.offsetLeft), originY + 20);
+            pointer('pointerup', 800 + (mid - ball.offsetLeft), originY + 20);
+            const middle = { left: ball.offsetLeft, saved: JSON.parse(localStorage.getItem('wbo-hub:ball-pos') || '{}') };
+            return { nearEdge, middle, width: window.innerWidth };
         });
-        assert.ok(dragged.left <= 12, `ball should snap to the left edge, got ${dragged.left}`);
-        assert.ok(Number(dragged.saved.x) <= 12, 'the snapped position must be remembered');
+        assert.ok(dragged.nearEdge.left <= 12, `ball should snap only when dropped near the edge, got ${dragged.nearEdge.left}`);
+        assert.ok(Number(dragged.nearEdge.saved.x) <= 12, 'the snapped position must be remembered');
+        assert.ok(dragged.middle.left > 28 && dragged.middle.left < dragged.width - 60,
+            `a mid-screen drop must stay where it was dropped, got ${dragged.middle.left}`);
+        assert.equal(Number(dragged.middle.saved.x), dragged.middle.left, 'the free position must be remembered too');
         // 点外面关掉；点 × 也能关
         await cdp.evalFn(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
         assert.equal(await cdp.evalFn(() => document.getElementById('wbo-quick-hub-panel').hidden), true);

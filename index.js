@@ -67,7 +67,7 @@ import { STYLE_SHEETS } from './src/style-manifest.js';
 import { installDevDiagBall, uninstallDevDiagBall } from './src/dev-diag-ball.js';
 import { installQuickHubBall, uninstallQuickHubBall } from './src/quick-hub-ball.js';
 
-export const STYLE_ASSET_VERSION = '2.35.138';
+export const STYLE_ASSET_VERSION = '2.35.139';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;

@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION_ORDER_VERSION, SPECIAL_GROUPS, addCustomGroup, applyAiOrganizeProposals, buildAiOrganizePrompt, buildCharacterBindingIndex, buildLocalOrganizeProposals, buildPersonaBindingIndex, classifyWorldbooks, cleanupDeletedWorldSettings, compareWorldbookEntries, detectAiRefusal, findCardsWithUnimportedBooks, findUnscannedShallowCharacters, isBookVisibleInCharBindPopup, isBookVisibleInSelector, isPotentiallySensitiveTitle, matchesSearch, migrateSettingsOnWorldRename, moveSectionOrder, normalizeSettings, parseAiOrganizeResponse, promoteSectionToTop, reorderSection, restoreOrganizeSnapshot, summarizeCharacterWorldCoverage, undoLastAiOrganize, updateCachedCharBindings } from './core-prelude.mjs';
+import { SECTION_ORDER_VERSION, SPECIAL_GROUPS, addCustomGroup, applyAiOrganizeProposals, buildAiOrganizePrompt, buildCharacterBindingIndex, buildLocalOrganizeProposals, buildPersonaBindingIndex, classifyWorldbooks, cleanupDeletedWorldSettings, compareWorldbookEntries, detectAiRefusal, findCardsWithUnimportedBooks, findUnscannedShallowCharacters, isBookVisibleInCharBindPopup, isBookVisibleInSelector, isPotentiallySensitiveTitle, matchesSearch, migrateSettingsOnWorldRename, moveSectionOrder, normalizeSettings, parseAiOrganizeResponse, promoteSectionToTop, reorderSection, restoreOrganizeSnapshot, suggestGlobalComboName, summarizeCharacterWorldCoverage, undoLastAiOrganize, updateCachedCharBindings } from './core-prelude.mjs';
 
 test('character binding detection covers primary, extra charLore, embedded, and shallow lazy-load cache', () => {
     const fullChars = [
@@ -482,4 +482,20 @@ test('summarizeCharacterWorldCoverage pinpoints unbound, missing-file, shared, m
     assert.equal(cov.embeddedNameMatches[0].worldName, '旧内嵌F');
     assert.equal(cov.orphanExtraBooks.length, 1);
     assert.equal(cov.orphanExtraBooks[0].worldName, '已删角色附书');
+});
+
+
+test('combo names are suggested from book prefixes instead of asking the user to type', () => {
+    // 两本：各取前 4 字，用 + 连接
+    assert.equal(suggestGlobalComboName(['现代日常套', '古风通用套'], []), '现代日常+古风通用');
+    // 更多本：追加 等N本
+    assert.equal(suggestGlobalComboName(['甲乙丙丁一', '戊己庚辛二', '壬癸子丑三'], []), '甲乙丙丁+戊己庚辛 等3本');
+    // 撞名：补（2）（3）
+    assert.equal(suggestGlobalComboName(['文风书'], [{ name: '文风书' }]), '文风书（2）');
+    assert.equal(suggestGlobalComboName(['文风书'], [{ name: '文风书' }, { name: '文风书（2）' }]), '文风书（3）');
+    // 一本都没开：用序号，跳过已存在的编号
+    assert.equal(suggestGlobalComboName([], []), '1');
+    assert.equal(suggestGlobalComboName([], [{ name: '1' }, { name: '2' }]), '3');
+    // 文件名后缀不参与命名
+    assert.equal(suggestGlobalComboName(['设定集.json'], []), '设定集');
 });

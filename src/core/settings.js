@@ -856,3 +856,30 @@ export function orderSectionsForExternalDropdown(orderedSections = []) {
  * @param {Array<{ id: string }>} existingGroups
  * @returns {string}
  */
+
+
+/**
+ * 组合名建议：默认取已选书名的前几个字（两本用 + 连接，更多标 等N本）；
+ * 一本都没有时退回序号（1、2、3…）；撞名时补（2）（3）…
+ * @param {Iterable<string>} books
+ * @param {Array<{ name?: string }>} presets
+ * @returns {string}
+ */
+export function suggestGlobalComboName(books, presets = []) {
+    const list = [...(books || [])].map((name) => String(name || '').trim()).filter(Boolean);
+    const existing = new Set((Array.isArray(presets) ? presets : []).map((item) => String(item?.name || '')));
+    const unique = (base) => {
+        if (!existing.has(base)) return base;
+        let index = 2;
+        while (existing.has(`${base}（${index}）`)) index += 1;
+        return `${base}（${index}）`;
+    };
+    if (list.length === 0) {
+        let index = (Array.isArray(presets) ? presets.length : 0) + 1;
+        while (existing.has(String(index))) index += 1;
+        return String(index);
+    }
+    const prefix = (name) => String(name).replace(/\.[a-z0-9]+$/i, '').slice(0, 4);
+    const head = list.slice(0, 2).map(prefix).join('+');
+    return unique(list.length > 2 ? `${head} 等${list.length}本` : head);
+}

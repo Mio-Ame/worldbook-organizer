@@ -11,7 +11,7 @@
  *   - 与诊断球（`#wbo-diag-ball`）互不相干，id / 存储键 / 关闭规则各自独立。
  */
 
-import { fetchWorldbookEntryList, getCurrentEditorWorldName, saveWorldbookEntryPatch, showToast } from './host.js';
+import { fetchWorldbookPreviewEntries, getCurrentEditorWorldName, saveWorldbookEntryPatch, showToast } from './host.js';
 
 const BALL_ID = 'wbo-quick-hub-ball';
 const PANEL_ID = 'wbo-quick-hub-panel';
@@ -177,7 +177,7 @@ export function installQuickHubBall({ onOpenManager } = {}) {
         const term = String(searchEl?.value || '').trim().toLowerCase();
         let shown = 0;
         for (const row of rows) {
-            const hit = !term || row.text.toLowerCase().includes(term);
+            const hit = !term || row.hay.includes(term);
             row.el.hidden = !hit;
             if (hit) shown += 1;
         }
@@ -198,25 +198,42 @@ export function installQuickHubBall({ onOpenManager } = {}) {
         }
         titleEl.textContent = `快速开关 · ${bookName}`;
         statusEl.textContent = '读取条目…';
-        const result = await fetchWorldbookEntryList(bookName).catch(() => null);
-        if (!result?.ok) {
-            statusEl.textContent = result?.error || '读取失败';
+        const result = await fetchWorldbookPreviewEntries(bookName).catch(() => null);
+        if (!result) {
+            statusEl.textContent = '读取失败';
             return;
         }
-        for (const item of result.items || []) {
+        for (const item of result.entries || []) {
             const rowEl = doc.createElement('label');
-            rowEl.style.cssText = 'display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;cursor:pointer';
+            rowEl.style.cssText = 'display:flex;align-items:flex-start;gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer';
             rowEl.addEventListener('pointerenter', () => { rowEl.style.background = 'rgba(255,255,255,0.06)'; });
             rowEl.addEventListener('pointerleave', () => { rowEl.style.background = 'transparent'; });
             const input = doc.createElement('input');
             input.type = 'checkbox';
-            input.checked = !item.disable;
+            input.checked = !item.disabled;
             input.spellcheck = false;
+            input.style.marginTop = '2px';
             input.dataset.uid = String(item.uid);
+            const box = doc.createElement('span');
+            box.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:2px';
             const text = doc.createElement('span');
             text.textContent = String(item.title || `条目 ${item.uid}`);
-            text.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-            rowEl.append(input, text);
+            text.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+            const snippet = doc.createElement('span');
+            const content = String(item.content || '').replace(/\s+/g, ' ').trim();
+            snippet.textContent = content.slice(0, 160) || '（无正文）';
+            // 两行截断：老 WebView 不支持 -webkit-line-clamp 时退化成单行省略，仍然可读。
+            snippet.style.cssText = 'opacity:0.7;font-size:0.9em;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word';
+            const keysText = Array.isArray(item.keys) && item.keys.length ? item.keys.join(' / ') : '';
+            if (keysText) {
+                const keysEl = doc.createElement('span');
+                keysEl.textContent = `关键词：${keysText}`;
+                keysEl.style.cssText = 'opacity:0.55;font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+                box.append(text, snippet, keysEl);
+            } else {
+                box.append(text, snippet);
+            }
+            rowEl.append(input, box);
             input.addEventListener('change', async () => {
                 input.disabled = true;
                 const res = await saveWorldbookEntryPatch(bookName, item.uid, { disable: !input.checked }).catch(() => null);
@@ -229,7 +246,11 @@ export function installQuickHubBall({ onOpenManager } = {}) {
                 renderRows();
             });
             listEl.append(rowEl);
-            rows.push({ el: rowEl, input, text: String(item.title || '') });
+            rows.push({
+                el: rowEl,
+                input,
+                hay: `${item.title || ''}\n${(item.keys || []).join(' ')}\n${content}`.toLowerCase(),
+            });
         }
         renderRows();
     };
@@ -297,11 +318,15 @@ export function installQuickHubBall({ onOpenManager } = {}) {
         const moved = dragging.moved;
         dragging = null;
         ball.style.cursor = 'grab';
-        // 贴边吸附：离哪边近就吸哪边
+        // 只有**贴近边缘**才吸附（默认 28px）；拖到页面中间就停在原地，不再被强行拽回去。
+        const SNAP = 28;
         const x = ball.offsetLeft;
-        const snappedX = x + BALL_SIZE / 2 < globalThis.innerWidth / 2 ? 10 : globalThis.innerWidth - BALL_SIZE - 10;
-        ball.style.left = `${snappedX}px`;
-        writeJSON(POS_KEY, { x: snappedX, y: ball.offsetTop });
+        const y = ball.offsetTop;
+        let finalX = x;
+        if (x <= SNAP) finalX = 10;
+        else if (x >= globalThis.innerWidth - BALL_SIZE - SNAP) finalX = globalThis.innerWidth - BALL_SIZE - 10;
+        ball.style.left = `${finalX}px`;
+        writeJSON(POS_KEY, { x: finalX, y });
         if (moved < 5) {
             if (panel.hidden) openPanel(); else closePanel();
         }

@@ -36,6 +36,7 @@ import {
     moveGlobalPreset,
     promoteSectionToTop,
     SPECIAL_GROUPS,
+    suggestGlobalComboName,
     upsertGlobalPreset,
 } from './core.js';
 import {
@@ -469,7 +470,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                         <span class="wbo-spacer"></span>
                     </div>
                     <div class="wbo-cmb-name-bar">
-                        <input type="text" class="wbo-input" id="wbo-cmb-name-input" placeholder="输入组合名称，例如：现代日常套、古风通用套、跑团检定套" spellcheck="false">
+                        <input type="text" class="wbo-input" id="wbo-cmb-name-input" placeholder="可留空：会自动用书名前缀或序号命名" spellcheck="false">
                         <button type="button" class="wbo-btn" id="wbo-cmb-seed-active-btn">加入已开启的全局世界书</button>
                         <button type="button" class="wbo-btn" id="wbo-cmb-clear-pick-btn">清空勾选</button>
                     </div>
@@ -747,7 +748,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
             editHeadingEl.textContent = preset ? `编辑组合：${preset.name}` : '新建全局组合';
         }
         if (nameInput instanceof HTMLInputElement) {
-            nameInput.value = preset?.name || '';
+            nameInput.value = preset?.name || suggestGlobalComboName(seedActive ? activeGlobals : pickedSet, settings?.globalPresets || []);
         }
         if (seedActiveBtn instanceof HTMLButtonElement) {
             seedActiveBtn.disabled = activeGlobals.size === 0;
@@ -849,7 +850,9 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     };
 
     const saveEditedCombo = async ({ applyAfterSave = false } = {}) => {
-        const name = nameInput instanceof HTMLInputElement ? nameInput.value.trim() : '';
+        const typedName = nameInput instanceof HTMLInputElement ? nameInput.value.trim() : '';
+        // 留空就直接用建议名（书名前缀 / 序号），省掉每次手打。
+        const name = typedName || suggestGlobalComboName(pickedSet, settings?.globalPresets || []);
         const res = upsertGlobalPreset(settings, {
             id: currentEditId,
             name,
