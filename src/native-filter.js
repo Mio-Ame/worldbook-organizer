@@ -1184,7 +1184,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.143';
+export const PLUGIN_VERSION = '2.35.144';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1482,13 +1482,8 @@ function buildDiagnosticReport(mode = 'short') {
                 return `color-mix=${supports('color', 'color-mix(in srgb, red, blue)') ? 1 : 0} :has=${supports('selector(:has(*))') ? 1 : 0} content-visibility=${supports('content-visibility', 'auto') ? 1 : 0}`;
             } catch { return 'unknown'; }
         })();
-        const resources = (() => {
-            try {
-                return performance.getEntriesByType('resource')
-                    .map((entry) => String(entry.name || ''))
-                    .filter((name) => /(quick-hub-ball|dev-diag-ball)\.js/.test(name))
-                    .map((name) => name.split('/').pop().split('?')[0]);
-            } catch { return []; }
+        const loaded = (() => {
+            try { return (globalThis.__wboLoadedModules || []).slice(); } catch { return []; }
         })();
         const registry = (() => {
             try { return (globalThis.__wboFloatingBalls || []).map((item) => item?.id).filter(Boolean); } catch { return []; }

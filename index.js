@@ -64,8 +64,9 @@ import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
 import { STYLE_SHEETS } from './src/style-manifest.js';
+import { pushCrumb } from './src/core/crumbs.js';
 
-export const STYLE_ASSET_VERSION = '2.35.143';
+export const STYLE_ASSET_VERSION = '2.35.144';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -342,17 +343,19 @@ async function syncOptionalFloatingBalls(settings = null) {
     } else if (!_diagBallInstalled) {
         try {
             _devDiagBallModule = await import('./src/dev-diag-ball.js');
+            try { (globalThis.__wboLoadedModules || (globalThis.__wboLoadedModules = [])).push('dev-diag'); } catch { /* ignore */ }
             _devDiagBallModule.installDevDiagBall();
             _diagBallInstalled = true;
         } catch { _devDiagBallModule = null; _diagBallInstalled = false; }
     }
-    if (current.showQuickHubBall === false) {
+    if (current.showQuickHubBall !== true) {
         if (_quickHubInstalled) { try { _quickHubBallModule?.uninstallQuickHubBall?.(); } catch { /* ignore */ } }
         _quickHubInstalled = false;
         _quickHubBallModule = null;
     } else if (!_quickHubInstalled) {
         try {
             _quickHubBallModule = await import('./src/quick-hub-ball.js');
+            try { (globalThis.__wboLoadedModules || (globalThis.__wboLoadedModules = [])).push('quick-hub'); } catch { /* ignore */ }
             _quickHubBallModule.installQuickHubBall({ onOpenManager: () => { try { openManagerModal(); } catch { /* ignore */ } } });
             _quickHubInstalled = true;
         } catch { _quickHubBallModule = null; _quickHubInstalled = false; }
@@ -853,6 +856,7 @@ async function init() {
         onRevealNativeEditor: closeManagerModal,
     });
     await _entryGroupingGate.sync();
+    pushCrumb(`插件:启动 v${STYLE_ASSET_VERSION}`);
     // 诊断球 / 快速开关球：按设置**动态加载**，用户关掉时连模块都不加载（AGENTS.md §12）。
     await syncOptionalFloatingBalls();
 }

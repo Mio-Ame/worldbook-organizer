@@ -103,6 +103,7 @@
   - `z-index ≥ 1`；
   - 不在 `#chat/.mes/#send_form/dialog/[role=dialog]/[role=menu]/[role=listbox]/.popup/.drawer-content` 之内；
   - 没被别的球包含/重叠。
+- **悬浮球默认关闭**（`showQuickHubBall === true` 才动态加载）：用户 2026-11-30 决定把视觉与交互交给 UI 模型重做，代码与契约保留，交接说明见 `docs/architecture/悬浮球-交接给UI模型.md`；**不要删实现**（删掉会连收纳/尺寸/role/零痕迹四条契约一起丢）。
 - **我们的约定**：球带 `data-wbo-floating-ball="quick-hub"`，并登记到 `window.__wboFloatingBalls = [{ id, el, title, activate }]`；面板保持 `role="dialog"`（对端会排除它，不会被收走）。
 - **别抢别人的 `display`**：收纳插件用 `display:none !important` 藏球，我们只写非 important 的值，所以"他们藏、我们让位"同时成立；恢复时写回 `flex` 即可。
 - **回归验证**：`native-picker-window` 里的 quick-hub 用例断言 fixed / 20–88px / z≥1 / 标记 / 不在 dialog / 面板是 dialog / 已登记。

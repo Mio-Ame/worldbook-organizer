@@ -2195,6 +2195,13 @@ test('dev diagnostic ball is mounted and always exports the detailed report', as
 });
 
 test('quick-hub ball: draggable, snaps to an edge, panel closes only on ×/outside, size is persisted', async () => {
+    // 悬浮球现在默认关闭（交给 UI 模型重做），测试里显式打开。
+    const hubSeed = createDefaultSeed({
+        characters: [],
+        worldbooks: { 书甲: { entries: {} } },
+        selected_world_info: [],
+        pluginSettings: { autoScanNewCharacters: false, groups: [], assignments: {}, showQuickHubBall: true },
+    });
     await withHost(VIEWPORTS.desktop, async (cdp) => {
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-quick-hub-ball')));
         const opened = await cdp.evalFn(() => {
@@ -2274,7 +2281,7 @@ test('quick-hub ball: draggable, snaps to an edge, panel closes only on ×/outsi
         await cdp.evalFn(() => document.querySelector('#wbo-quick-hub-panel [data-hub-close]').click());
         assert.equal(await cdp.evalFn(() => document.getElementById('wbo-quick-hub-panel').hidden), true);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-    });
+    }, [], hubSeed);
 });
 
 test('quick-hub panel lists the current book entries and can switch them all off', async () => {
@@ -2290,7 +2297,7 @@ test('quick-hub panel lists the current book entries and can switch them all off
             },
         },
         selected_world_info: [],
-        pluginSettings: { autoScanNewCharacters: false, groups: [], assignments: {} },
+        pluginSettings: { autoScanNewCharacters: false, groups: [], assignments: {}, showQuickHubBall: true },
     });
     await withHost(VIEWPORTS.desktop, async (cdp) => {
         await cdp.evalFn(() => {
