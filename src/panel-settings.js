@@ -422,6 +422,7 @@ function openSettingsModal() {
                     </label>
                 </div>
 
+                <button type="button" class="wbo-link-btn" data-show-script-settings hidden>没看到「下拉框美化脚本适配」？点这里显示</button>
                 <div class="wbo-card" data-dropdown-script-settings>
                     <div class="wbo-ai-section-head"><span>下拉框美化酒馆脚本适配</span></div>
                     <div class="wbo-setting-inline-row">

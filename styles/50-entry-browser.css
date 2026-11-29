@@ -1980,4 +1980,12 @@
     align-items: center;
     gap: 4px;
     flex-shrink: 0;
-}
+}
+/* 条目搜索的分页条：命中可能上千本，按 20 本一页渲染，避免一次性塞满 DOM。 */
+.wbo-es-pager {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: center;
+    padding: 8px 4px 4px;
+}

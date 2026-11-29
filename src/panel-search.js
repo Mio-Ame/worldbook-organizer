@@ -702,11 +702,54 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
         if (runBtn instanceof HTMLButtonElement) runBtn.hidden = true;
         if (stopBtn instanceof HTMLButtonElement) stopBtn.hidden = false;
 
+        // 结果按「书」分页渲染：命中可能有几千条，一次性塞进 DOM 会卡、甚至闪退。
+        const PAGE_BOOKS = 20;
+        const allCards = [];
+        let currentPage = 0;
+        resultsEl?.parentElement?.querySelectorAll('.wbo-es-pager').forEach((el) => el.remove());
+        const pagerEl = document.createElement('div');
+        pagerEl.className = 'wbo-es-pager';
+        pagerEl.hidden = true;
+        if (resultsEl?.parentElement) resultsEl.after(pagerEl);
+        const renderPager = () => {
+            if (!pagerEl) return;
+            const pages = Math.max(1, Math.ceil(allCards.length / PAGE_BOOKS));
+            if (pages <= 1) { pagerEl.hidden = true; pagerEl.textContent = ''; return; }
+            pagerEl.hidden = false;
+            pagerEl.innerHTML = '';
+            const prev = document.createElement('button');
+            prev.type = 'button';
+            prev.className = 'wbo-btn';
+            prev.textContent = '上一页';
+            prev.disabled = currentPage <= 0;
+            prev.addEventListener('click', () => renderPage(currentPage - 1));
+            const label = document.createElement('span');
+            label.className = 'wbo-hint';
+            label.textContent = `第 ${currentPage + 1} / ${pages} 页 · 共 ${allCards.length} 本命中`;
+            const next = document.createElement('button');
+            next.type = 'button';
+            next.className = 'wbo-btn';
+            next.textContent = '下一页';
+            next.disabled = currentPage >= pages - 1;
+            next.addEventListener('click', () => renderPage(currentPage + 1));
+            pagerEl.append(prev, label, next);
+        };
+        const renderPage = (nextPage) => {
+            if (!resultsEl) return;
+            const pages = Math.max(1, Math.ceil(allCards.length / PAGE_BOOKS));
+            currentPage = Math.min(Math.max(0, nextPage), pages - 1);
+            resultsEl.textContent = '';
+            const slice = allCards.slice(currentPage * PAGE_BOOKS, (currentPage + 1) * PAGE_BOOKS);
+            for (const card of slice) resultsEl.appendChild(card);
+            renderPager();
+            resultsEl.scrollTop = 0;
+        };
+
         const res = await searchWorldbookEntriesStream({
             worldNames: targetBooks.map((b) => b.realName),
             concurrency: 2,
             yieldMs: 12,
-            maxTotalHits: 150,
+            maxTotalHits: 20000,
             signal,
             matcher: (payload) => searchEntriesInPayload(payload, q, {
                 searchTitleAndKeys,
@@ -718,8 +761,7 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
             onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
                 if (!resultsEl || signal.cancelled) return;
                 const meta = bookMetaByName.get(worldName);
-                const card = document.createElement('div');
-                card.className = 'wbo-es-book-card';
+                const card = document.createElement('div');                card.className = 'wbo-es-book-card';
                 const moreTag = totalMatchesInBook > hits.length
                     ? `<span class="wbo-tag">共 ${totalMatchesInBook} 条，显示前 ${hits.length} 条</span>`
                     : `<span class="wbo-tag">${hits.length} 条命中</span>`;
@@ -757,7 +799,12 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
                     </div>
                     <div class="wbo-es-entries">${itemsHtml}</div>
                 `;
-                resultsEl.appendChild(card);
+                allCards.push(card);
+                const cardPage = Math.floor((allCards.length - 1) / PAGE_BOOKS);
+                if (cardPage === currentPage) {
+                    resultsEl.appendChild(card);
+                }
+                renderPager();
             },
             onProgress: ({ done, total, hitCount, matchedBooks }) => {
                 if (signal.cancelled) return;
@@ -778,7 +825,7 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
                 const statusSuffix = res.cancelled
                     ? '（已停止）'
                     : res.capped
-                        ? '（已达单次显示上限 150 条，建议缩小分组或加词）'
+                        ? '（已达 20000 条上限，可加词缩小范围）'
                         : '（完成）';
                 progText.textContent = `扫描 ${res.done} / ${res.total} 本 · 命中 ${res.matchedBooks} 本共 ${res.hitCount} 条 ${statusSuffix}`;
             }
