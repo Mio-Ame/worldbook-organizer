@@ -1372,20 +1372,26 @@
 
 .wbo-modal.is-pinned-layout {
     width: min(520px, 100%);
-    height: var(--wbo-stable-h, min(78vh, 600px));
-    max-height: calc(100svh - 24px);
+    height: auto;
+    /* 内容少时按内容收缩；长内容仍被 max-height 截住并在内部滚动。手动拉过的内联 height 优先。 */
+    min-height: min(260px, calc(100svh - 24px));
+    max-height: var(--wbo-stable-h, min(78vh, 600px));
 }
 
 .wbo-modal.is-wide {
     width: min(680px, 100%);
-    height: var(--wbo-stable-h, min(82vh, 680px));
-    max-height: calc(100svh - 24px);
+    height: auto;
+    /* 内容少时按内容收缩；长内容仍被 max-height 截住并在内部滚动。手动拉过的内联 height 优先。 */
+    min-height: min(280px, calc(100svh - 24px));
+    max-height: var(--wbo-stable-h, min(82vh, 680px));
 }
 
 .wbo-modal.wbo-manager-modal {
     width: min(740px, 100%);
-    height: var(--wbo-stable-h, min(80vh, 680px));
-    max-height: calc(100svh - 24px);
+    height: auto;
+    /* 内容少时按内容收缩；长内容仍被 max-height 截住并在内部滚动。手动拉过的内联 height 优先。 */
+    min-height: min(320px, calc(100svh - 24px));
+    max-height: var(--wbo-stable-h, min(80vh, 680px));
 }
 .wbo-modal.is-resized,
 .wbo-modal.is-pinned-layout.is-resized,

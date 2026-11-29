@@ -1,3 +1,14 @@
+### 修复：短内容弹窗不再被固定高度撑成"空壳"（2026-11-30 · v2.35.147，dev）
+- **现象**：全屏/宽弹窗里内容很少时，正文贴着顶部、页脚被推到最底，中间空一大截。
+- **根因**：`styles/10-base-window.css` 里 `.wbo-modal.is-pinned-layout` / `.is-wide` / `.wbo-manager-modal` 都写着**固定高度**（`height: var(--wbo-stable-h, min(78vh/82vh/80vh, 600~680px))`），而 `.wbo-pinned-body` 是 `flex:1`，短内容时自然被撑出空档。这个固定高度本来是"切标签时不上下跳"的补偿。
+- **改法（只改这个情况）**：
+  - 三个选择器改成 `height: auto` + `min-height`（260 / 280 / 320px，避免缩成一条）+ `max-height` 仍然 = 原固定高度；
+  - 长内容照旧：超过 `max-height` 后由内部滚动区滚动；
+  - **用户手动拖过窗口后，内联 `height` 优先**（`.is-resized` 与拖拽写入的内联样式覆盖 CSS），所以"记住的尺寸"不受影响。
+- **受影响的界面**（全部是 `wide: true` / `pinnedLayout: true` 的弹窗）：主管理器、分组管理/整组归入、绑定世界书到角色、导入归类、整理/AI 整理、扫描角色世界书、条目搜索、原生搜索、快捷「组合」、设置。
+- **测试**：单测 250/250；E2E **64 → 65**（新增一条：两本世界书的迷你场景下，主管理器高度必须 < 62% 视口且 ≥300px，同时 `max-height` 仍有上限）。
+- **状态**：只提交在 `dev`。
+
 ### 删除改走宿主原生函数（参考另一个资源管理器）+ 全屏弹窗"中部空一大截"的成因定位（2026-11-30 · v2.35.146，dev）
 - **参考实现的做法**（外部资源管理器 Explorer-NFL，只读代码、不抄）：它删世界书用的是 `import { deleteWorldInfo } from '/scripts/world-info.js'`，在 `for...of` 里 **await 逐本删**；没有并发、没有 `Promise.all`；另外有**回收站**（先移入 `settings.recycleBin`，再从回收站真正删除）。
 - **我们跟着改的一点**：`deleteWorldbooksFromHost` 现在**优先调用宿主自己的 `deleteWorldInfo`**（= 原生删除按钮那条路），拿不到时才退回 `POST /api/worldinfo/delete`。理由：原生函数会把缓存、列表刷新、持久化一起收尾；直接 POST 绕过这些，TauriTavern 上更容易留下不一致状态（也是我们怀疑的闪退来源之一）。
