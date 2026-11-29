@@ -20,6 +20,7 @@ import {
     renderManagerGroupsListOnly,
 } from './panel-manager.js';
 import {
+    openCharacterByAvatar,
     searchWorldbookEntriesStream,
     showToast,
 } from './host.js';
@@ -711,7 +712,11 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
         pagerEl.className = 'wbo-es-pager';
         pagerEl.hidden = true;
         if (resultsEl?.parentElement) resultsEl.after(pagerEl);
+        let lastPagerSig = '';
         const renderPager = () => {
+            const pagerSig = `${currentPage}/${Math.max(1, Math.ceil(allCards.length / PAGE_BOOKS))}/${allCards.length}`;
+            if (pagerSig === lastPagerSig) return;
+            lastPagerSig = pagerSig;
             if (!pagerEl) return;
             const pages = Math.max(1, Math.ceil(allCards.length / PAGE_BOOKS));
             if (pages <= 1) { pagerEl.hidden = true; pagerEl.textContent = ''; return; }
@@ -789,6 +794,9 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
                             ${moreTag}
                         </div>
                         <span class="wbo-es-book-actions">
+                            ${Array.isArray(meta?.charOwners) && meta.charOwners.length > 0
+                                ? `<button type="button" class="wbo-btn" data-es-char-book="${esc(worldName)}" title="直接去绑定这本书的角色聊天">角色聊天${meta.charOwners.length > 1 ? ` (${meta.charOwners.length})` : ''}</button>`
+                                : ''}
                             <button type="button" class="wbo-btn wbo-es-open-btn" data-es-inplugin="${esc(worldName)}">
                                 <i class="fa-regular fa-pen-to-square"></i> 浏览/编辑
                             </button>
@@ -860,9 +868,40 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
             openBookEntryBrowserModal(meta, { initialUid: uid || null, stack: true });
             return;
         }
+        // 直接去「绑定这本书的角色」的聊天：一个角色直开，多个角色弹小窗选。
+        const charBtn = target.closest('[data-es-char-book]');
+        if (charBtn) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const bookName = charBtn.getAttribute('data-es-char-book');
+            const meta = _callbacks?.getState?.()?.classification?.byName?.get(bookName);
+            const owners = Array.isArray(meta?.charOwners) ? meta.charOwners.filter((owner) => owner?.avatar) : [];
+            if (owners.length === 0) { showToast('warning', '这本书没有绑定角色'); return; }
+            if (owners.length === 1) { void openCharacterByAvatar(owners[0].avatar); return; }
+            const rowsHtml = owners.map((owner) => '<button type="button" class="wbo-btn wbo-cmb-book-row" data-es-char-open="' + esc(owner.avatar) + '">'
+                + '<span>' + esc(owner.charName || owner.avatar) + '</span>'
+                + (owner.source ? '<span class="wbo-tag">' + esc(owner.source) + '</span>' : '')
+                + '</button>').join('');
+            const bodyHtml = '<div class="wbo-step-scroll">'
+                + '<div class="wbo-subtle-tip">共 ' + owners.length + ' 个角色绑定了「' + esc(bookName) + '」，点一个直接进入它的聊天。</div>'
+                + '<div class="wbo-move-list">' + rowsHtml + '</div>'
+                + '</div>'
+                + '<div class="wbo-modal-footer wbo-pinned-footer"><button type="button" class="wbo-btn" data-es-char-cancel>取消</button></div>';
+            const { modal: pickModal, overlay: pickOverlay } = createSubModal('这本书绑定了哪些角色', bodyHtml, { pinnedLayout: true });
+            pickModal.addEventListener('click', (picked) => {
+                const targetBtn = picked.target instanceof Element ? picked.target.closest('[data-es-char-open]') : null;
+                if (targetBtn) {
+                    const avatar = targetBtn.getAttribute('data-es-char-open');
+                    closeSubModal({ overlay: pickOverlay });
+                    if (avatar) void openCharacterByAvatar(avatar);
+                    return;
+                }
+                if (picked.target instanceof Element && picked.target.closest('[data-es-char-cancel]')) closeSubModal({ overlay: pickOverlay });
+            });
+            return;
+        }
         const btn = target.closest('[data-es-open]');
-        if (!btn) return;
-        ev.preventDefault();
+        if (!btn) return;        ev.preventDefault();
         ev.stopPropagation();
         const worldName = btn.getAttribute('data-es-open');
         const uid = btn.getAttribute('data-es-uid');
