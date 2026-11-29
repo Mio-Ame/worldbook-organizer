@@ -65,8 +65,9 @@ import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
 import { STYLE_SHEETS } from './src/style-manifest.js';
 import { installDevDiagBall, uninstallDevDiagBall } from './src/dev-diag-ball.js';
+import { installQuickHubBall, uninstallQuickHubBall } from './src/quick-hub-ball.js';
 
-export const STYLE_ASSET_VERSION = '2.35.137';
+export const STYLE_ASSET_VERSION = '2.35.138';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -811,6 +812,10 @@ async function init() {
     await _entryGroupingGate.sync();
     // dev 版常驻的一键诊断球（用户 2026-11-29 要求；设置里关掉即不出现）。
     if (getSettings()?.showDiagBall !== false) installDevDiagBall();
+    // 快速开关悬浮球（需求 13）：可拖动贴边、面板可缩放、窗口打开时让位。
+    if (getSettings()?.showQuickHubBall !== false) {
+        installQuickHubBall({ onOpenManager: () => { try { openManagerModal(); } catch { /* ignore */ } } });
+    }
 }
 
 /**
@@ -825,6 +830,7 @@ export function onDisable() {
     clearTimeout(_waitCharsTimer);
     _waitCharsTimer = null;
     uninstallDevDiagBall();
+    uninstallQuickHubBall();
     setNativeScrollEnabled(false);
     globalThis.document?.removeEventListener?.('change', captureWorldbookImport, true);
     worldbookImports.clear();

@@ -2194,6 +2194,108 @@ test('dev diagnostic ball is mounted and always exports the detailed report', as
     });
 });
 
+test('quick-hub ball: draggable, snaps to an edge, panel closes only on ×/outside, size is persisted', async () => {
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-quick-hub-ball')));
+        const opened = await cdp.evalFn(() => {
+            const ball = document.getElementById('wbo-quick-hub-ball');
+            ball.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+            ball.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+            const panel = document.getElementById('wbo-quick-hub-panel');
+            return {
+                visible: !panel.hidden,
+                width: Math.round(panel.getBoundingClientRect().width),
+                height: Math.round(panel.getBoundingClientRect().height),
+                fontVar: getComputedStyle(panel).fontSize,
+            };
+        });
+        assert.equal(opened.visible, true, 'a click must open the panel');
+        // 默认比参考实现小一圈，且可缩放（最小 260×300）
+        assert.ok(opened.width >= 260 && opened.width <= 360, `unexpected width ${opened.width}`);
+        assert.ok(opened.height >= 300 && opened.height <= 460, `unexpected height ${opened.height}`);
+        // 拖动球：向左拖很远 → 贴左边缘，并写入 localStorage
+        const dragged = await cdp.evalFn(() => {
+            const ball = document.getElementById('wbo-quick-hub-ball');
+            const startX = ball.offsetLeft;
+            ball.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, clientX: startX + 20, clientY: ball.offsetTop + 20 }));
+            ball.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: startX - 600, clientY: ball.offsetTop + 20 }));
+            ball.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, clientX: startX - 600, clientY: ball.offsetTop + 20 }));
+            return { left: ball.offsetLeft, saved: JSON.parse(localStorage.getItem('wbo-hub:ball-pos') || '{}') };
+        });
+        assert.ok(dragged.left <= 12, `ball should snap to the left edge, got ${dragged.left}`);
+        assert.ok(Number(dragged.saved.x) <= 12, 'the snapped position must be remembered');
+        // 点外面关掉；点 × 也能关
+        await cdp.evalFn(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+        assert.equal(await cdp.evalFn(() => document.getElementById('wbo-quick-hub-panel').hidden), true);
+        await cdp.evalFn(() => {
+            const ball = document.getElementById('wbo-quick-hub-ball');
+            ball.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 3 }));
+            ball.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 3 }));
+        });
+        assert.equal(await cdp.evalFn(() => document.getElementById('wbo-quick-hub-panel').hidden), false);
+        await cdp.evalFn(() => document.querySelector('#wbo-quick-hub-panel [data-hub-close]').click());
+        assert.equal(await cdp.evalFn(() => document.getElementById('wbo-quick-hub-panel').hidden), true);
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    });
+});
+
+test('quick-hub panel lists the current book entries and can switch them all off', async () => {
+    const hubSeed = createDefaultSeed({
+        characters: [],
+        worldbooks: {
+            开关测试书: {
+                entries: {
+                    0: { uid: 0, comment: '条目甲', key: ['甲'], content: '甲的内容', disable: false, position: 0, depth: 4, order: 100 },
+                    1: { uid: 1, comment: '条目乙', key: ['乙'], content: '乙的内容', disable: false, position: 0, depth: 4, order: 100 },
+                    2: { uid: 2, comment: '条目丙', key: ['丙'], content: '丙的内容', disable: false, position: 0, depth: 4, order: 100 },
+                },
+            },
+        },
+        selected_world_info: [],
+        pluginSettings: { autoScanNewCharacters: false, groups: [], assignments: {} },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => {
+            const select = document.getElementById('world_editor_select');
+            const option = [...select.options].find((item) => item.textContent.trim() === '开关测试书');
+            window.jQuery(select).val(option.value).trigger('change');
+        });
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-quick-hub-ball')));
+        await cdp.evalFn(() => {
+            const ball = document.getElementById('wbo-quick-hub-ball');
+            ball.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 4 }));
+            ball.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 4 }));
+        });
+        await waitForCondition(cdp, () => document.querySelectorAll('#wbo-quick-hub-panel [data-hub-list] input[type=checkbox]').length >= 3, 5000);
+        const before = await cdp.evalFn(() => ({
+            title: document.querySelector('#wbo-quick-hub-panel [data-hub-title]').textContent.trim(),
+            rows: [...document.querySelectorAll('#wbo-quick-hub-panel [data-hub-list] input[type=checkbox]')].map((box) => box.checked),
+            status: document.querySelector('#wbo-quick-hub-panel [data-hub-status]').textContent.trim(),
+        }));
+        assert.match(before.title, /开关测试书/);
+        assert.deepEqual(before.rows, [true, true, true]);
+        assert.match(before.status, /已开 3/);
+        // 搜索只过滤可见行，不改状态
+        await cdp.evalFn(() => {
+            const input = document.querySelector('#wbo-quick-hub-panel [data-hub-search]');
+            input.value = '乙';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        assert.equal(await cdp.evalFn(() => [...document.querySelectorAll('#wbo-quick-hub-panel [data-hub-list] label')]
+            .filter((label) => !label.hidden).length), 1);
+        await cdp.evalFn(() => {
+            const input = document.querySelector('#wbo-quick-hub-panel [data-hub-search]');
+            input.value = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        // 全关
+        await cdp.evalFn(() => document.querySelector('#wbo-quick-hub-panel [data-hub-all="0"]').click());
+        await waitForCondition(cdp, () => [...document.querySelectorAll('#wbo-quick-hub-panel [data-hub-list] input[type=checkbox]')]
+            .every((box) => box.checked === false), 8000);
+        assert.match(await cdp.evalFn(() => document.querySelector('#wbo-quick-hub-panel [data-hub-status]').textContent.trim()), /已开 0/);
+    }, [], hubSeed);
+});
+
 test('third-party worldbook dropdown gets our group headings without moving its rows', async () => {
     const seedForeign = createDefaultSeed({
         characters: [],

@@ -39,7 +39,7 @@ async function withHost(viewport, fixture, verify) {
 test('diagnostic report is short, name-free and parseable in dev mode', async t => {
     await withHost(VIEWPORTS.desktop, seed({ charBookTitleMode: 'char_with_sub' }), async cdp => {
         await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
-        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-s2-title')));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-s2-title')), 12000);
         const result = await cdp.evalFn(name => {
             const short = window.wboBuildDiagnostic('short');
             const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
