@@ -1260,6 +1260,28 @@ export function collectNativeEntryDiagnostics() {
             });
     });
     section('picker', () => { result.lastPickerWrite = _diag.lastPickerWrite; });
+    // Where the heads actually SIT, not just the order they appear in. R-01 was reported four times
+    // because every report proved DOM order while the title had already scrolled away, so the
+    // compact payload now carries `id:position:offsetFromListTop` plus the current scrollTop.
+    section('sticky', () => {
+        const dropdown = document.querySelector('.select2-dropdown, .wbo-mp-popover, .gr-container-enhanced.open, #gr-global-dropdown-container.open');
+        const list = dropdown?.querySelector('.select2-results__options, .gr-options-container, .wbo-mp-list');
+        if (!(list instanceof HTMLElement)) return;
+        const listTop = Math.round(list.getBoundingClientRect().top);
+        result.stickyScrollTop = Math.round(list.scrollTop);
+        result.sticky = [...list.children]
+            .filter((el) => el instanceof HTMLElement
+                && el.matches('.select2-results__group, .wbo-global-heading-slot, .wbo-dd-group-head'))
+            .filter((el) => el.getClientRects().length > 0)
+            .slice(0, 6)
+            .map((el) => {
+                const id = el.getAttribute('data-wbo-dd-group')
+                    || el.querySelector('[data-wbo-dd-group]')?.getAttribute('data-wbo-dd-group')
+                    || '?';
+                const offset = Math.round(el.getBoundingClientRect().top - listTop);
+                return `${id}:${getComputedStyle(el).position}:${offset}`;
+            });
+    });
     result.partial = result.errors.length > 0;
     result.available = true;
     return result;

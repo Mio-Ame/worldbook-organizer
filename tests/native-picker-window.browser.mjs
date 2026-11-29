@@ -2072,3 +2072,73 @@ test('R-01/25: searching keeps the 已开启的全局世界书 block instead of 
         assert.equal(await cdp.evalFn(() => document.querySelectorAll('.select2-dropdown .is-search-origin').length), 0);
     }, [], searchSeed);
 });
+
+test('search never edits the mounted list: an empty Backspace in the chip row removes nothing', async () => {
+    const mounted = ['user人设', '普通挂载书'];
+    const mountedSeed = createDefaultSeed({
+        characters: [],
+        worldbooks: Object.fromEntries([...mounted, '文风书一'].map((name) => [name, { entries: {} }])),
+        selected_world_info: mounted,
+        pluginSettings: {
+            autoScanNewCharacters: false,
+            groups: [{ id: 'g-style', name: '文风' }],
+            assignments: { 文风书一: 'g-style' },
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        // Real Select2 puts an inline search box INSIDE the chip row, and an empty Backspace there
+        // removes the last selected option — that is how a mounted book got silently unmounted.
+        await cdp.evalFn(() => {
+            const select = document.getElementById('world_info');
+            if (!window.jQuery(select).data('select2')) window.jQuery(select).select2({ width: '100%', closeOnSelect: false });
+            const selection = select.parentElement.querySelector('.select2-selection');
+            if (selection.querySelector('.select2-search__field')) return;
+            const inline = document.createElement('input');
+            inline.className = 'select2-search__field';
+            inline.type = 'search';
+            inline.spellcheck = false;
+            selection.appendChild(inline);
+            inline.addEventListener('keydown', (event) => {
+                if (event.key !== 'Backspace' || inline.value) return;
+                const options = [...select.selectedOptions];
+                const last = options[options.length - 1];
+                if (!last) return;
+                last.selected = false;
+                window.__hostChipRemoved = last.textContent;
+            });
+        });
+        await cdp.clickSelector('#WIMultiSelector .select2-container');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-global-dd-bar')));
+        // The caret must start in the popup's own search box, not in the chip row.
+        await new Promise((done) => setTimeout(done, 160));
+        const focus = await cdp.evalFn(() => ({
+            inDropdown: Boolean(document.activeElement?.closest('.select2-dropdown')),
+            inChips: Boolean(document.activeElement?.closest('.select2-selection')),
+        }));
+        assert.equal(focus.inDropdown, true, 'the caret should start in the popup search box');
+        assert.equal(focus.inChips, false);
+        const before = await cdp.evalFn(() => [...document.getElementById('world_info').selectedOptions].map((option) => option.textContent));
+        assert.equal(before.length, mounted.length);
+        assert.deepEqual([...before].sort(), [...mounted].sort());
+        await cdp.evalFn(() => {
+            const inline = document.querySelector('.select2-selection .select2-search__field');
+            inline.focus();
+            inline.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', code: 'Backspace', keyCode: 8, bubbles: true, cancelable: true }));
+            inline.dispatchEvent(new KeyboardEvent('keyup', { key: 'Backspace', code: 'Backspace', keyCode: 8, bubbles: true, cancelable: true }));
+        });
+        const after = await cdp.evalFn(() => ({
+            mounted: [...document.getElementById('world_info').selectedOptions].map((option) => option.textContent),
+            chips: [...document.querySelectorAll('.select2-selection__choice')].map((chip) => chip.textContent),
+            hostRemoved: window.__hostChipRemoved || null,
+        }));
+        assert.deepEqual(after.mounted, before, 'no mounted book may be dropped');
+        assert.deepEqual([...after.chips].sort(), [...before].sort(), 'chip labels keep their full text');
+        assert.equal(after.hostRemoved, null, `the host removed 「${after.hostRemoved}」`);
+        // And the mount survives closing the dropdown.
+        await cdp.evalFn(() => window.jQuery('#world_info').select2('close'));
+        assert.deepEqual(
+            await cdp.evalFn(() => [...document.getElementById('world_info').selectedOptions].map((option) => option.textContent)),
+            before,
+        );
+    }, [], mountedSeed);
+});

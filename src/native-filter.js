@@ -1182,7 +1182,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.131';
+export const PLUGIN_VERSION = '2.35.132';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1523,6 +1523,10 @@ function buildDiagnosticReport(mode = 'short') {
                 rowIds: native.rowIds,
                 // Rendered head order (the field that pinpoints 「文风 → 全局块」 style complaints).
                 groupOrder: native.groupOrder,
+                // Where each head actually sits (id:position:offsetFromListTop) — the geometry
+                // field, because DOM order has been green while the title scrolled away.
+                sticky: native.sticky,
+                stickyScrollTop: native.stickyScrollTop,
                 partial: native.partial,
                 errors: native.errors,
             },
@@ -5817,6 +5821,30 @@ function enhanceOpenGlobalDropdown() {
         || globalSel.parentElement?.querySelector('.select2-search__field')
         || searchField);
     const isGlobalSearching = () => Boolean((liveSearchField()?.value || '').trim());
+    // 搜索框与「已挂载的书」必须彻底分开。宿主的多选框把它的内联搜索框放在**挂载条内部**
+    // （紧跟着最后挂上的那本书），用户在那儿打字看起来像在搜索，但空着按退格时 Select2 会
+    // 直接摘掉最后一个 chip —— 表现就是「user人设」标题被吃掉几个字，关闭下拉后这本书静默
+    // 取消挂载。这里做两件事：① 空搜索框里的 Backspace/Delete 一律拦掉；② 打开下拉后把光标
+    // 移到弹层自己的搜索框（`.select2-search--dropdown`），用户打字只会落在那里。
+    const selectionHost = globalSel.parentElement;
+    const inlineField = selectionHost?.querySelector('.select2-selection .select2-search__field');
+    const guardInlineBackspace = (event) => {
+        if (event.key !== 'Backspace' && event.key !== 'Delete') return;
+        if (!(inlineField instanceof HTMLInputElement) || event.target !== inlineField) return;
+        if (String(inlineField.value || '') !== '') return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        pushDiagTrace('global-search:inline-backspace-guard=1');
+    };
+    if (inlineField instanceof HTMLInputElement) {
+        selectionHost.addEventListener('keydown', guardInlineBackspace, true);
+    }
+    const focusDropdownSearch = () => {
+        const field = liveSearchField();
+        if (!(field instanceof HTMLElement) || field === inlineField) return;
+        try { field.focus({ preventScroll: true }); } catch { field.focus(); }
+    };
+    const searchFocusTimers = [setTimeout(focusDropdownSearch, 0), setTimeout(focusDropdownSearch, 80)];
     let separateSearch = null;
     let onSeparateSearch = null;
     let nativeSearchBox = null;
@@ -6307,6 +6335,10 @@ function enhanceOpenGlobalDropdown() {
         separateSearch?.removeEventListener('input', onSeparateSearch);
         separateSearch?.remove();
         if (nativeSearchBox) nativeSearchBox.hidden = nativeSearchWasHidden;
+        for (const timer of searchFocusTimers) clearTimeout(timer);
+        if (inlineField instanceof HTMLInputElement) {
+            selectionHost.removeEventListener('keydown', guardInlineBackspace, true);
+        }
         drawerGuard?.disconnect();
         for (const timer of drawerRestoreTimers.splice(0)) clearTimeout(timer);
         document.removeEventListener('pointerdown', onDocPointerForDrawer, true);
