@@ -2103,3 +2103,33 @@ export async function openCharacterChatFile(avatar, fileName = '') {
     } catch { /* ignore */ }
     return false;
 }
+
+/**
+ * 取某个聊天档的"最近一句话"节选，供"去角色聊天"里辨认（最多 80 字）。
+ * 只读最后几条消息，不做全量解析；失败一律返回空串。
+ * @param {string} avatar
+ * @param {string} fileName
+ * @returns {Promise<string>}
+ */
+export async function fetchChatSnippet(avatar, fileName) {
+    const cleanAvatar = String(avatar ?? '').trim();
+    const cleanFile = String(fileName ?? '').trim();
+    if (!cleanAvatar || !cleanFile) return '';
+    try {
+        const res = await fetch('/api/chats/get', {
+            method: 'POST',
+            headers: buildRequestHeaders(),
+            body: JSON.stringify({ ch_name: cleanFile.replace(/\.jsonl?$/i, ''), file_name: cleanFile, avatar_url: cleanAvatar }),
+        });
+        if (!res.ok) return '';
+        const list = await res.json();
+        if (!Array.isArray(list) || !list.length) return '';
+        for (let index = list.length - 1; index >= Math.max(0, list.length - 6); index -= 1) {
+            const text = String(list[index]?.mes ?? '').replace(/\s+/g, ' ').trim();
+            if (text) return text.slice(0, 80);
+        }
+        return '';
+    } catch {
+        return '';
+    }
+}
