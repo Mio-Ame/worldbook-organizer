@@ -66,7 +66,7 @@ import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedW
 import { STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb } from './src/core/crumbs.js';
 
-export const STYLE_ASSET_VERSION = '2.35.166';
+export const STYLE_ASSET_VERSION = '2.35.167';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
