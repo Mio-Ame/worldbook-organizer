@@ -28,6 +28,7 @@ import {
 import {
     applyTauriSurface,
     deleteWorldbooksFromHost,
+    _lastChatFetch,
     fetchCharacterChats,
     fetchChatSnippet,
     openCharacterChatFile,
@@ -3790,8 +3791,9 @@ function openBookMorePopover(anchorBtn, bookMeta) {
 /**
 
 /**
- * 「去角色聊天」：只绑了一个角色时直接进"选聊天档"；多个角色时才先选角色。
- * 列表带头像、最近时间、以及最近 3 个档的一句话节选；窗口 360×420，贴着主管理器弹出。
+ * 「去角色聊天」：只绑一个角色时直接进"选聊天档"；多个角色时才先选角色。
+ * 关键行为：**点行只选中，不跳转**；只有点「打开这个聊天档」才真正打开（防误触）。
+ * 列表带头像、时间/条数、最近 3 个档的一句话节选；窗口 360×420。
  * @param {{ realName: string, charOwners?: Array<{avatar?: string, charName?: string, source?: string}> }} bookMeta
  */
 async function openBookChatChooser(bookMeta) {
@@ -3844,24 +3846,84 @@ async function openBookChatChooser(bookMeta) {
         + '<button type="button" class="wbo-btn" data-chat-cancel>取消</button></div>';
     const { modal, overlay } = createSubModal('去角色聊天', '<div class="wbo-step-scroll" data-chat-body></div>' + footer,
         { pinnedLayout: true, initialBox: box });
-    const bodyEl = modal.querySelector('[data-chat-body]');
-    let snippetCount = 0;
     noteModalGeometry();
+    const bodyEl = modal.querySelector('[data-chat-body]');
     let currentOwner = null;
+    let selectedFile = null;
+    let currentList = [];
+    let fetchInfo = null;
+    let snippetCount = 0;
+    const snippets = new Map();
 
-    const renderOwners = () => {
-        if (!bodyEl) return;
-        currentOwner = null;
-        bodyEl.innerHTML = '<div class="wbo-subtle-tip">这本书绑定了 ' + owners.length + ' 个角色，先选角色。</div>'
-            + '<div class="wbo-move-list">' + ownerHtml + '</div>';
+    const header = () => '<div class="wbo-subtle-tip" style="display:flex;align-items:center;gap:8px">'
+        + avatarHtml(currentOwner?.avatar, 28)
+        + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
+        + esc(currentOwner?.charName || currentOwner?.avatar || '') + '</span>'
+        + '<span class="wbo-tag">' + currentList.length + ' 个档</span>'
+        + '</div>';
+
+    const detailHtml = () => {
+        if (!selectedFile) return '<div class="wbo-subtle-tip" style="opacity:0.7">先点一个聊天档选中，再点下面「打开这个聊天档」。</div>';
+        const row = currentList.find((item) => item.file === selectedFile);
+        const snippet = snippets.get(selectedFile) || '（还没有读到摘要）';
+        return '<div class="wbo-card" style="padding:8px 10px;margin:4px 0">'
+            + '<div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(String(selectedFile).replace(/\.jsonl?$/i, '')) + '</div>'
+            + '<div style="opacity:0.7;font-size:0.9em">' + esc([stamp(row?.last), row?.mes ? row.mes + ' 条消息' : ''].filter(Boolean).join(' · ') || '（无时间/条数信息）') + '</div>'
+            + '<div style="margin-top:4px;opacity:0.85;font-size:0.92em;line-height:1.4;word-break:break-word">' + esc(snippet) + '</div>'
+            + '</div>'
+            + '<button type="button" class="wbo-btn wbo-btn-danger" data-chat-confirm="' + esc(selectedFile) + '">打开这个聊天档</button>';
     };
 
-    const renderChats = async (owner) => {
+    const renderChats = () => {
+        if (!bodyEl) return;
+        const rows = currentList.map((chat) => {
+            const active = chat.file === selectedFile;
+            const snippet = snippets.get(chat.file) || '';
+            return '<div class="wbo-cmb-book-row" data-chat-row="' + esc(chat.file) + '" '
+                + 'style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;text-align:start;cursor:pointer;'
+                + (active ? 'outline:1px solid currentColor;outline-offset:-1px;' : '') + '">'
+                + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(chat.file.replace(/\.jsonl?$/i, '')) + '</span>'
+                + '<span class="wbo-tag">' + esc(stamp(chat.last) || (chat.mes ? chat.mes + ' 条' : '')) + '</span>'
+                + (snippet ? '<span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;flex:0 0 100%;opacity:0.66;font-size:0.85em;line-height:1.35;overflow:hidden;word-break:break-word">' + esc(snippet) + '</span>' : '')
+                + '</div>';
+        }).join('');
+        const empty = '<div class="wbo-empty-hint">读到 0 个聊天档。'
+            + (fetchInfo ? '<br>接口返回：' + esc(fetchInfo.tried || '') : '')
+            + '<br>可以点下面「打开该角色的当前聊天」直接进去。</div>';
+        bodyEl.innerHTML = header()
+            + (currentList.length ? '<div class="wbo-move-list">' + rows + '</div>' : empty)
+            + '<div data-chat-detail>' + detailHtml() + '</div>'
+            + '<button type="button" class="wbo-btn" data-chat-confirm="">打开该角色的当前聊天（不从历史档进入）</button>'
+            + (owners.length > 1 ? '<button type="button" class="wbo-btn" data-chat-back>返回角色列表</button>' : '');
+        // 最近 3 个档补一句节选
+        currentList.slice(0, 3).forEach(async (chat) => {
+            if (snippets.has(chat.file)) return;
+            const snippet = await fetchChatSnippet(currentOwner.avatar, chat.file).catch(() => '');
+            if (currentOwner !== ownerRef.value || !bodyEl) return;
+            snippets.set(chat.file, snippet || '（没有可预览的最后一句）');
+            snippetCount += 1;
+            noteDiagStat('chat', { owners: owners.length, chats: currentList.length, snippets: snippetCount, opened: false, failed: false, http: fetchInfo });
+            renderChats();
+        });
+    };
+
+    const ownerRef = { value: null };
+
+    const loadChats = async (owner) => {
         if (!bodyEl) return;
         currentOwner = owner;
+        ownerRef.value = owner;
+        selectedFile = null;
+        snippets.clear();
+        snippetCount = 0;
         bodyEl.innerHTML = '<div class="wbo-subtle-tip">正在读取「' + esc(owner.charName || owner.avatar) + '」的聊天档…</div>';
         const chats = await fetchCharacterChats(owner.avatar).catch(() => []);
-        const list = (Array.isArray(chats) ? chats : [])
+        fetchInfo = (() => {
+            try {
+                return _lastChatFetch ? { url: _lastChatFetch.url, status: _lastChatFetch.status, len: _lastChatFetch.bodyLen, tried: _lastChatFetch.tried.join(',') } : null;
+            } catch { return null; }
+        })();
+        currentList = (Array.isArray(chats) ? chats : [])
             .map((chat) => ({
                 file: String(chat?.file_name || chat?.fileName || '').trim(),
                 last: Number(chat?.last_mes ?? chat?.lastMes ?? 0) || 0,
@@ -3870,70 +3932,61 @@ async function openBookChatChooser(bookMeta) {
             .filter((chat) => chat.file)
             .sort((a, b) => b.last - a.last)
             .slice(0, 80);
-        pushCrumb(`聊天:读档 count=${list.length}`);
-        noteDiagStat('chat', { owners: owners.length, chats: list.length, snippets: 0, opened: false, failed: false });
-        const rows = list.map((chat) => '<button type="button" class="wbo-btn wbo-cmb-book-row" data-chat-open="' + esc(owner.avatar) + '" '
-            + 'data-chat-file="' + esc(chat.file) + '" '
-            + 'style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:flex-start;text-align:start">'
-            + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(chat.file.replace(/\.jsonl?$/i, '')) + '</span>'
-            + '<span class="wbo-tag">' + esc(stamp(chat.last) || (chat.mes ? chat.mes + ' 条' : '')) + '</span>'
-            + '</button>').join('');
-        const head = '<div class="wbo-subtle-tip" style="display:flex;align-items:center;gap:8px">'
-            + avatarHtml(owner.avatar, 28)
-            + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(owner.charName || owner.avatar) + '</span>'
-            + '</div>';
-        bodyEl.innerHTML = head
-            + '<button type="button" class="wbo-btn wbo-btn-primary" data-chat-open="' + esc(owner.avatar) + '" data-chat-file="">打开最近聊天</button>'
-            + '<div class="wbo-move-list">' + (rows || ('<div class="wbo-empty-hint">读到 0 个聊天档（宿主返回为空）。可以点上面「打开最近聊天」直接进当前对话；若那里也打不开，请把自检发我——里面会写 `档=0`。</div>')) + '</div>'
-            + (owners.length > 1 ? '<button type="button" class="wbo-btn" data-chat-back>返回角色列表</button>' : '');
-        // 最近 3 个档补一句"聊到哪了"的节选（像酒馆原生的最近聊天那样）
-        list.slice(0, 3).forEach(async (chat) => {
-            const snippet = await fetchChatSnippet(owner.avatar, chat.file).catch(() => '');
-            if (currentOwner !== owner || !bodyEl) return;
-            const row = [...bodyEl.querySelectorAll('[data-chat-row]')]
-                .find((node) => node.getAttribute('data-chat-row') === chat.file);
-            if (!row || row.querySelector('[data-chat-snippet]')) return;
-            const line = document.createElement('span');
-            line.setAttribute('data-chat-snippet', '1');
-            line.textContent = snippet || '（没有可预览的最后一句）';
-            line.style.cssText = 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;flex:0 0 100%;opacity:0.66;font-size:0.85em;line-height:1.35;overflow:hidden;word-break:break-word';
-            row.appendChild(line);
-            pushCrumb('聊天:节选 ok');
-            snippetCount += 1;
-            noteDiagStat('chat', { owners: owners.length, chats: list.length, snippets: snippetCount, opened: false, failed: false });
-        });
+        pushCrumb(`聊天:读档 count=${currentList.length} status=${fetchInfo?.status ?? 0}`);
+        noteDiagStat('chat', { owners: owners.length, chats: currentList.length, snippets: 0, opened: false, failed: false, http: fetchInfo });
+        renderChats();
+    };
+
+    const renderOwners = () => {
+        if (!bodyEl) return;
+        currentOwner = null;
+        ownerRef.value = null;
+        bodyEl.innerHTML = '<div class="wbo-subtle-tip">这本书绑定了 ' + owners.length + ' 个角色，先选角色。</div>'
+            + '<div class="wbo-move-list">' + ownerHtml + '</div>';
     };
 
     modal.addEventListener('click', async (ev) => {
         const target = ev.target instanceof Element ? ev.target : null;
         if (!target) return;
         if (target.closest('[data-chat-cancel]')) { closeSubModal({ overlay }); return; }
+        if (target.closest('[data-chat-back]')) { renderOwners(); return; }
         const ownerBtn = target.closest('[data-chat-owner]');
         if (ownerBtn) {
             const owner = owners.find((item) => item.avatar === ownerBtn.getAttribute('data-chat-owner'));
-            if (owner) await renderChats(owner);
+            if (owner) await loadChats(owner);
             return;
         }
-        if (target.closest('[data-chat-back]')) { renderOwners(); return; }
-        const openBtn = target.closest('[data-chat-open]');
-        // 防误触：一次点击只处理一次，400ms 内的后续点击直接忽略（避免手滑连点进错档）。
-        if (openBtn && !openBtn.dataset.opening) {
-            openBtn.dataset.opening = '1';
-            if (openBtn instanceof HTMLButtonElement) openBtn.disabled = true;
-            setTimeout(() => { delete openBtn.dataset.opening; if (openBtn instanceof HTMLButtonElement) openBtn.disabled = false; }, 400);
-            const avatar = openBtn.getAttribute('data-chat-open');
-            const file = openBtn.getAttribute('data-chat-file') || '';
+        const rowBtn = target.closest('[data-chat-row]');
+        if (rowBtn) {
+            // 只选中，不跳转。
+            selectedFile = rowBtn.getAttribute('data-chat-row');
+            const detail = bodyEl?.querySelector('[data-chat-detail]');
+            if (detail) detail.innerHTML = detailHtml();
+            bodyEl?.querySelectorAll('[data-chat-row]').forEach((node) => {
+                const active = node.getAttribute('data-chat-row') === selectedFile;
+                node.style.outline = active ? '1px solid currentColor' : '';
+                node.style.outlineOffset = active ? '-1px' : '';
+            });
+            return;
+        }
+        const confirmBtn = target.closest('[data-chat-confirm]');
+        if (confirmBtn) {
+            if (confirmBtn.dataset.opening) return;
+            confirmBtn.dataset.opening = '1';
+            if (confirmBtn instanceof HTMLButtonElement) confirmBtn.disabled = true;
+            const file = confirmBtn.getAttribute('data-chat-confirm') || '';
+            const avatar = currentOwner?.avatar || '';
             closeSubModal({ overlay });
             closeManagerModal();
             const ok = await openCharacterChatFile(avatar, file).catch(() => false);
             pushCrumb(ok ? '聊天:已打开' : '聊天:打开失败');
-            noteDiagStat('chat', { owners: owners.length, chats: 0, snippets: snippetCount, opened: Boolean(ok), failed: !ok });
+            noteDiagStat('chat', { owners: owners.length, chats: currentList.length, snippets: snippetCount, opened: Boolean(ok), failed: !ok, http: fetchInfo });
             if (!ok) showToast('warning', '打开聊天失败（宿主没有提供对应接口）');
         }
     });
 
     // 只绑一个角色：直接进选档，省一步。
-    if (owners.length === 1) await renderChats(owners[0]);
+    if (owners.length === 1) await loadChats(owners[0]);
     else renderOwners();
 }
 

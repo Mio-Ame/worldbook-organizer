@@ -2059,35 +2059,62 @@ export function showToast(type, message) {
  * @param {string} avatar
  * @returns {Promise<Array<Record<string, any>>>}
  */
+export const _lastChatFetch = { url: '', status: 0, bodyLen: 0, count: 0, tried: [] };
+
+/**
+ * 列出某个角色已有的聊天档。不同宿主/版本返回结构不一致，这里按顺序兼容：
+ * 纯数组 / {chats} / {chatList} / {data} / {items}；接口本身失败时再试 /api/chats/search。
+ * 结果与每次尝试的 URL+状态都记在 `_lastChatFetch` 里，方便写进诊断。
+ * @param {string} avatar
+ * @returns {Promise<Array<Record<string, any>>>}
+ */
 export async function fetchCharacterChats(avatar) {
     const clean = String(avatar ?? '').trim();
+    _lastChatFetch.url = '';
+    _lastChatFetch.status = 0;
+    _lastChatFetch.bodyLen = 0;
+    _lastChatFetch.count = 0;
+    _lastChatFetch.tried = [];
     if (!clean) return [];
-    try {
-        const res = await fetch('/api/characters/chats', {
-            method: 'POST',
-            headers: buildRequestHeaders(),
-            body: JSON.stringify({ avatar_url: clean }),
-        });
-        if (!res.ok) return [];
-        const payload = await res.json();
-        // 不同宿主/版本返回结构不一样：直接数组、{chats}、{data}、{success, chats}。
+
+    const pickList = (payload) => {
         if (Array.isArray(payload)) return payload;
         for (const key of ['chats', 'chatList', 'data', 'items']) {
             if (Array.isArray(payload?.[key])) return payload[key];
         }
         return [];
-    } catch {
-        return [];
+    };
+
+    const attempts = [
+        { url: '/api/characters/chats', body: { avatar_url: clean } },
+        { url: '/api/chats/search', body: { avatar_url: clean, query: '' } },
+    ];
+    for (const attempt of attempts) {
+        try {
+            const res = await fetch(attempt.url, {
+                method: 'POST',
+                headers: buildRequestHeaders(),
+                body: JSON.stringify(attempt.body),
+            });
+            const text = await res.text();
+            _lastChatFetch.tried.push(`${attempt.url}:${res.status}:${text.length}`);
+            if (!res.ok) continue;
+            let payload = null;
+            try { payload = JSON.parse(text); } catch { payload = null; }
+            const list = pickList(payload);
+            if (!list.length) continue;
+            _lastChatFetch.url = attempt.url;
+            _lastChatFetch.status = res.status;
+            _lastChatFetch.bodyLen = text.length;
+            _lastChatFetch.count = list.length;
+            return list;
+        } catch (err) {
+            _lastChatFetch.tried.push(`${attempt.url}:ERR`);
+        }
     }
+    return [];
 }
 
-/**
- * 打开某个角色 + 指定聊天档；fileName 为空时等价于"打开最近聊天"。
- * 顺序很重要：先把角色切过去，再打开聊天文件（宿主的 openCharacterChat 依赖当前角色）。
- * @param {string} avatar
- * @param {string} [fileName]
- * @returns {Promise<boolean>}
- */
 export async function openCharacterChatFile(avatar, fileName = '') {
     const ok = await openCharacterByAvatar(avatar);
     if (!ok) return false;
