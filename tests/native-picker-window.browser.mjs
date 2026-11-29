@@ -810,7 +810,7 @@ test('preset group switching is offered only when the compatible script is detec
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-diag-menu')));
         // The detailed download is listed first; 精简诊断 exists so a phone can export at all.
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('#wbo-diag-menu [data-diag]')]
-            .map((btn) => btn.getAttribute('data-diag'))), ['upload', 'dev', 'compact', 'short']);
+            .map((btn) => btn.getAttribute('data-diag'))), ['upload', 'dev', 'compact']);
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu [data-diag="upload"]')?.classList.contains('is-primary')), true);
         assert.match(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu .wbo-diag-menu-note')?.textContent || ''), /discord|niviskitten/i);
         // Text must stay readable: never the same colour as the panel background.
