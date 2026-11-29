@@ -3782,6 +3782,13 @@ function openBookMorePopover(anchorBtn, bookMeta) {
  * 两段式都在这一个弹窗里：先选角色，再选聊天文件。
  * @param {{ realName: string, charOwners?: Array<{avatar?: string, charName?: string, source?: string}> }} bookMeta
  */
+/**
+
+/**
+ * 「去角色聊天」：列出绑定这本书的角色，再让用户挑聊天档（或直接打开最近聊天）。
+ * 两段式都在这一个弹窗里：先选角色，再选聊天文件。
+ * @param {{ realName: string, charOwners?: Array<{avatar?: string, charName?: string, source?: string}> }} bookMeta
+ */
 async function openBookChatChooser(bookMeta) {
     const owners = Array.isArray(bookMeta?.charOwners)
         ? bookMeta.charOwners.filter((owner) => owner?.avatar)
