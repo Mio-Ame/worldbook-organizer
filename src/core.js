@@ -26,3 +26,4 @@ export { AI_ORGANIZE_CATEGORY_PRESETS, AI_ORGANIZE_NAMING_PRESETS, analyzeSensit
 export { WORLD_ENTRY_POSITIONS, compareWorldbookEntries, computeReorderedEntries, createGlobalPresetId, createNewRawWorldEntry, deleteGlobalPreset, estimateEntryTokens, exportConfigData, extractEntryListItems, extractSingleEntryForEdit, findMatchingGlobalPreset, findSensitiveTargetGroup, importConfigData, isBookPinned, mergeEntryPatchOntoRaw, moveGlobalPreset, normalizeEntryKeywordsInput, parseOptionalFiniteNumber, partitionGroupPickerBooks, reorderEntryUids, resolveEntryDisplayIndex, searchEntriesInPayload, sortEntryListItems, togglePinnedBook, upsertGlobalPreset } from './core/entries.js';
 export { makeUniqueEntryTitle, planEntryMigration } from './core/migrate.js';
 export { clearCrumbs, pushCrumb, readCrumbs } from './core/crumbs.js';
+export { noteDiagStat, noteModalGeometry, readDiagStats, readStorageFootprint } from './core/diag-stats.js';

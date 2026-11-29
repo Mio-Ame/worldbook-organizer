@@ -71,6 +71,7 @@ import {
     togglePinnedBook,
 } from './core.js';
 import { pushCrumb } from './core/crumbs.js';
+import { noteDiagStat, noteModalGeometry } from './core/diag-stats.js';
 import { mountEntryAccordion } from './entry-accordion.js';
 import {
     PLUGIN_VERSION,
@@ -3843,6 +3844,8 @@ async function openBookChatChooser(bookMeta) {
     const { modal, overlay } = createSubModal('去角色聊天', '<div class="wbo-step-scroll" data-chat-body></div>' + footer,
         { pinnedLayout: true, initialBox: box });
     const bodyEl = modal.querySelector('[data-chat-body]');
+    let snippetCount = 0;
+    noteModalGeometry();
     let currentOwner = null;
 
     const renderOwners = () => {
@@ -3867,6 +3870,7 @@ async function openBookChatChooser(bookMeta) {
             .sort((a, b) => b.last - a.last)
             .slice(0, 80);
         pushCrumb(`聊天:读档 count=${list.length}`);
+        noteDiagStat('chat', { owners: owners.length, chats: list.length, snippets: 0, opened: false, failed: false });
         const rows = list.map((chat) => '<button type="button" class="wbo-btn wbo-cmb-book-row" data-chat-open="' + esc(owner.avatar) + '" '
             + 'data-chat-file="' + esc(chat.file) + '" '
             + 'style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:flex-start;text-align:start">'
@@ -3885,15 +3889,17 @@ async function openBookChatChooser(bookMeta) {
         list.slice(0, 3).forEach(async (chat) => {
             const snippet = await fetchChatSnippet(owner.avatar, chat.file).catch(() => '');
             if (!snippet || currentOwner !== owner || !bodyEl) return;
-            const row = [...bodyEl.querySelectorAll('[data-chat-file]')]
-                .find((node) => node.getAttribute('data-chat-file') === chat.file);
+            const row = [...bodyEl.querySelectorAll('[data-chat-row]')]
+                .find((node) => node.getAttribute('data-chat-row') === chat.file);
             if (!row || row.querySelector('[data-chat-snippet]')) return;
             const line = document.createElement('span');
             line.setAttribute('data-chat-snippet', '1');
             line.textContent = snippet;
-            line.style.cssText = 'display:block;flex:0 0 100%;opacity:0.66;font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%';
+            line.style.cssText = 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;flex:0 0 100%;opacity:0.66;font-size:0.85em;line-height:1.35;overflow:hidden;word-break:break-word';
             row.appendChild(line);
             pushCrumb('聊天:节选 ok');
+            snippetCount += 1;
+            noteDiagStat('chat', { owners: owners.length, chats: list.length, snippets: snippetCount, opened: false, failed: false });
         });
     };
 
@@ -3916,6 +3922,7 @@ async function openBookChatChooser(bookMeta) {
             closeManagerModal();
             const ok = await openCharacterChatFile(avatar, file).catch(() => false);
             pushCrumb(ok ? '聊天:已打开' : '聊天:打开失败');
+            noteDiagStat('chat', { owners: owners.length, chats: 0, snippets: snippetCount, opened: Boolean(ok), failed: !ok });
             if (!ok) showToast('warning', '打开聊天失败（宿主没有提供对应接口）');
         }
     });

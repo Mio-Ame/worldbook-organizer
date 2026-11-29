@@ -41,6 +41,7 @@ import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowAction
 import { _gestureActive, collectNativeEntryDiagnostics, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { pushCrumb } from './core/crumbs.js';
+import { noteModalGeometry, readDiagStats, readStorageFootprint } from './core/diag-stats.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
 import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
 
@@ -1184,7 +1185,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.155';
+export const PLUGIN_VERSION = '2.35.156';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1497,6 +1498,20 @@ function buildDiagnosticReport(mode = 'short') {
         lines.push(`崩溃面包屑 ${crumbs.length ? crumbs.join(' → ') : '（无）'}`);
         const jsErrors = (() => { try { return _errorLog.slice(-3).map((item) => `${item.kind}:${item.message}`); } catch { return []; } })();
         lines.push(`页面报错 ${jsErrors.length ? jsErrors.join(' | ') : '无'}`);
+        const stats = readDiagStats();
+        if (stats.search) {
+            const s = stats.search;
+            lines.push(`搜索 上次 词长${s.queryLen} 扫描${s.scanned}/${s.total}本 命中书${s.hitBooks} 条目${s.hits} 页${s.pages} 上限${s.capped ? 'HIT' : 'no'}`);
+        }
+        if (stats.chat) {
+            const c = stats.chat;
+            lines.push(`聊天 上次 owners=${c.owners} 档=${c.chats} 节选=${c.snippets} ${c.opened ? '已打开' : c.failed ? '打开失败' : ''}`);
+        }
+        const geo = noteModalGeometry();
+        if (geo.length) lines.push('窗口 ' + geo.map((m) => `${m.cls}:${m.w}x${m.h}@${m.x},${m.y}`).join(' | '));
+        const store = readStorageFootprint();
+        lines.push(`存储 我们的键${store.keys}个 ${store.kb}KB ${store.names.join(',')}`);
+        lines.push(`宿主 TT=${(globalThis.__TAURITAVERN_HOST__?.kind || 'n/a')} 安全模式=${globalThis.__TAURITAVERN_SAFE_MODE__ ? 1 : 0}`);
         return lines.join('\n');
     }
     if (mode === 'compact') {

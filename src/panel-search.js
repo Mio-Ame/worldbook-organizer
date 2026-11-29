@@ -1,5 +1,6 @@
 /** Cross-worldbook entry search and entry browser. */
 
+import { noteDiagStat } from './core/diag-stats.js';
 import {
     _callbacks,
     _previewCache,
@@ -829,6 +830,15 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
             if (runBtn instanceof HTMLButtonElement) runBtn.hidden = false;
             if (stopBtn instanceof HTMLButtonElement) stopBtn.hidden = true;
             if (progFill instanceof HTMLElement && !res.cancelled) progFill.style.width = '100%';
+            noteDiagStat('search', {
+                queryLen: String(q || '').length,
+                scanned: Number(res.done) || 0,
+                total: Number(res.total) || 0,
+                hitBooks: Number(res.matchedBooks) || 0,
+                hits: Number(res.hitCount) || 0,
+                capped: Boolean(res.capped),
+                pages: Math.max(1, Math.ceil(allCards.length / PAGE_BOOKS)),
+            });
             if (progText) {
                 const statusSuffix = res.cancelled
                     ? '（已停止）'
