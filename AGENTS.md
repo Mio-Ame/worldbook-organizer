@@ -75,9 +75,10 @@
 - `NEXT.md` 里**禁止出现第三方脚本名**（单测 `Forbidden third-party reference` 会红），需要提及时写“第三方脚本”并脱敏 class 前缀。
 - 版本号三处同步：`manifest.json` / `index.js(STYLE_ASSET_VERSION)` / `src/native-filter.js(PLUGIN_VERSION)`。
 - 推送策略：**默认只推 `dev`**；`main` 只在用户明确要求时推。
+- **诊断球：dev 版常驻是有意为之**（用户 2026-11-29 明确要求，方便快速导出详细诊断）。它是 `src/dev-diag-ball.js` 的 `#wbo-diag-ball`：点击 = 详细诊断（`wboBuildDiagnostic('dev')`），长按 600ms = 精简诊断；`onDisable` 会移除，设置 `showDiagBall:false` 可关。历史上的 `#wbo-quick-diag` / `installQuickDiagBall` / `showInlineHint` / `DEV_QUICK_DIAG_BALL` 仍然**禁止**出现（那条 grep 必须继续为 0），不要把两者混为一谈，也不要把新球当成残留删掉。
 
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
 - `node --test tests/*.test.mjs` → **247/247**
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **56/56**
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **60/60**（v2.35.133 起；此前 56）

@@ -1,0 +1,174 @@
+/**
+ * 诊断悬浮球（dev 版常驻）。
+ *
+ * 用户 2026-11-29 明确要求：dev 分支里要有一个随手可点的球，快速把**详细诊断**带出设备。
+ * 它和历史上的 `#wbo-quick-diag` 不是同一个东西（那个是调试残留，曾被整轮删掉）；这里：
+ *   - 独立 id `wbo-diag-ball`，独立模块，设置里可以关掉（`showDiagBall !== false`）；
+ *   - 点一下 = 导出**详细**诊断（手机优先分享文件 → 再退到下载 → 最后复制到剪贴板）；
+ *   - 长按 600ms = 复制精简诊断（详细版在手机上实在导不出去时的兜底）。
+ * 任何书名 / 角色名都不会进报告。
+ */
+
+import { showToast } from './host.js';
+
+const BALL_ID = 'wbo-diag-ball';
+const BALL_SIZE = 44;
+const LONG_PRESS_MS = 600;
+
+let _installed = false;
+let _cleanup = null;
+
+function buildDiagnostic(mode) {
+    try {
+        return globalThis.window?.wboBuildDiagnostic?.(mode) || '';
+    } catch {
+        return '';
+    }
+}
+
+function stamp() {
+    return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+}
+
+async function copyText(text, okMessage) {
+    try {
+        await navigator.clipboard.writeText(text);
+        showToast('success', okMessage);
+        return true;
+    } catch {
+        console.log('[worldbook-organizer] 诊断\n' + text);
+        showToast('warning', '自动复制失败，已打印到控制台');
+        return false;
+    }
+}
+
+async function exportDetailed() {
+    const text = buildDiagnostic('dev');
+    if (!text) {
+        showToast('warning', '诊断尚未就绪，请先打开一次世界书下拉再试');
+        return;
+    }
+    const name = `wbo-diagnostic-detailed-${stamp()}.txt`;
+    const sizeKb = Math.max(1, Math.round(text.length / 1024));
+    const file = (() => {
+        try { return new File([text], name, { type: 'text/plain' }); } catch { return null; }
+    })();
+    // 手机上 <a download> 经常被 webview 忽略：先分享文件，再退到下载，最后一定复制一份。
+    if (file && typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })) {
+        try {
+            await navigator.share({ files: [file], title: name });
+            showToast('success', `已分享详细诊断（${sizeKb} KB）`);
+            return;
+        } catch { /* 用户取消或平台不支持：继续走下载 */ }
+    }
+    try {
+        const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = name;
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        showToast('success', `已生成详细诊断文件（${sizeKb} KB）`);
+    } catch {
+        await copyText(text, `已复制详细诊断（${sizeKb} KB）`);
+        return;
+    }
+    // 下载在手机上也可能是静默失败，顺手留一份在剪贴板。
+    copyText(text, `已复制详细诊断（${sizeKb} KB）`).catch(() => {});
+}
+
+function exportCompact() {
+    const text = buildDiagnostic('compact');
+    if (!text) {
+        showToast('warning', '诊断尚未就绪，请先打开一次世界书下拉再试');
+        return;
+    }
+    copyText(text, `已复制精简诊断（${Math.max(1, Math.round(text.length / 1024))} KB）`);
+}
+
+export function installDevDiagBall() {
+    if (_installed) return;
+    const doc = globalThis.document;
+    if (!doc) return;
+    doc.getElementById(BALL_ID)?.remove();
+    const ball = doc.createElement('button');
+    ball.id = BALL_ID;
+    ball.type = 'button';
+    ball.title = '点击导出详细诊断（长按复制精简诊断）';
+    ball.setAttribute('aria-label', '导出详细诊断');
+    ball.textContent = '诊';
+    // 样式写死在内联里：不碰样式分片，也避免和「不许出现调试球」的旧守卫互相牵连。
+    ball.style.cssText = [
+        'position:fixed',
+        'right:10px',
+        `bottom:${BALL_SIZE + 24}px`,
+        `width:${BALL_SIZE}px`,
+        `height:${BALL_SIZE}px`,
+        'border-radius:50%',
+        'border:1px solid rgba(255,255,255,0.35)',
+        'background:rgba(38,40,48,0.82)',
+        'color:#f2f2f0',
+        'font-size:15px',
+        'font-weight:600',
+        'line-height:1',
+        'z-index:2147483000',
+        'display:flex',
+        'align-items:center',
+        'justify-content:center',
+        'cursor:pointer',
+        'touch-action:manipulation',
+        'box-shadow:0 2px 10px rgba(0,0,0,0.35)',
+        'opacity:0.9',
+    ].join(';');
+
+    let longPressTimer = null;
+    let longPressFired = false;
+    const clearLongPress = () => {
+        if (longPressTimer !== null) clearTimeout(longPressTimer);
+        longPressTimer = null;
+    };
+    const onPointerDown = (event) => {
+        event.stopPropagation();
+        longPressFired = false;
+        clearLongPress();
+        longPressTimer = setTimeout(() => {
+            longPressFired = true;
+            exportCompact();
+        }, LONG_PRESS_MS);
+    };
+    const onPointerUp = (event) => {
+        event.stopPropagation();
+        clearLongPress();
+    };
+    const onClick = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (longPressFired) { longPressFired = false; return; }
+        exportDetailed();
+    };
+    ball.addEventListener('pointerdown', onPointerDown);
+    ball.addEventListener('pointerup', onPointerUp);
+    ball.addEventListener('pointercancel', onPointerUp);
+    ball.addEventListener('pointerleave', onPointerUp);
+    ball.addEventListener('click', onClick);
+    doc.body.append(ball);
+    _installed = true;
+    _cleanup = () => {
+        clearLongPress();
+        ball.removeEventListener('pointerdown', onPointerDown);
+        ball.removeEventListener('pointerup', onPointerUp);
+        ball.removeEventListener('pointercancel', onPointerUp);
+        ball.removeEventListener('pointerleave', onPointerUp);
+        ball.removeEventListener('click', onClick);
+        ball.remove();
+        _installed = false;
+        _cleanup = null;
+    };
+}
+
+export function uninstallDevDiagBall() {
+    try { _cleanup?.(); } catch { /* ignore */ }
+    _installed = false;
+    _cleanup = null;
+}

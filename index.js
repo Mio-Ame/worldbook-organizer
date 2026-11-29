@@ -64,8 +64,9 @@ import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
 import { STYLE_SHEETS } from './src/style-manifest.js';
+import { installDevDiagBall, uninstallDevDiagBall } from './src/dev-diag-ball.js';
 
-export const STYLE_ASSET_VERSION = '2.35.132';
+export const STYLE_ASSET_VERSION = '2.35.133';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -808,6 +809,8 @@ async function init() {
         onRevealNativeEditor: closeManagerModal,
     });
     await _entryGroupingGate.sync();
+    // dev 版常驻的一键诊断球（用户 2026-11-29 要求；设置里关掉即不出现）。
+    if (getSettings()?.showDiagBall !== false) installDevDiagBall();
 }
 
 /**
@@ -821,6 +824,7 @@ export function onDisable() {
     _chatImportTimer = null;
     clearTimeout(_waitCharsTimer);
     _waitCharsTimer = null;
+    uninstallDevDiagBall();
     setNativeScrollEnabled(false);
     globalThis.document?.removeEventListener?.('change', captureWorldbookImport, true);
     worldbookImports.clear();

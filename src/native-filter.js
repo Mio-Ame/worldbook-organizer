@@ -1182,7 +1182,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.132';
+export const PLUGIN_VERSION = '2.35.133';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5821,30 +5821,45 @@ function enhanceOpenGlobalDropdown() {
         || globalSel.parentElement?.querySelector('.select2-search__field')
         || searchField);
     const isGlobalSearching = () => Boolean((liveSearchField()?.value || '').trim());
-    // 搜索框与「已挂载的书」必须彻底分开。宿主的多选框把它的内联搜索框放在**挂载条内部**
-    // （紧跟着最后挂上的那本书），用户在那儿打字看起来像在搜索，但空着按退格时 Select2 会
-    // 直接摘掉最后一个 chip —— 表现就是「user人设」标题被吃掉几个字，关闭下拉后这本书静默
-    // 取消挂载。这里做两件事：① 空搜索框里的 Backspace/Delete 一律拦掉；② 打开下拉后把光标
-    // 移到弹层自己的搜索框（`.select2-search--dropdown`），用户打字只会落在那里。
+    // 搜索框与「已挂载的书」必须彻底分开。宿主的多选框把内联搜索框放在**挂载条内部**，
+    // 而 Select2 的规则是「搜索框为空时按 Backspace/Delete = 摘掉最后一个已选项」——
+    // 表现就是「user人设」标题被打掉几个字、关闭下拉后这本书静默取消挂载。
+    // 三层防护：
+    //   ① 内联框空着收到 Backspace/Delete 时在捕获阶段吃掉这次按键（宿主拿不到）；
+    //   ② 输入框会被 Select2 重建，所以每次都现查，绝不缓存节点；
+    //   ③ 兜底：记住打开时的挂载集合，关闭时若变小且用户没做过任何显式挂载动作，就恢复并重发 change。
     const selectionHost = globalSel.parentElement;
-    const inlineField = selectionHost?.querySelector('.select2-selection .select2-search__field');
+    const liveInlineField = () => selectionHost?.querySelector('.select2-selection .select2-search__field') || null;
     const guardInlineBackspace = (event) => {
         if (event.key !== 'Backspace' && event.key !== 'Delete') return;
-        if (!(inlineField instanceof HTMLInputElement) || event.target !== inlineField) return;
-        if (String(inlineField.value || '') !== '') return;
+        const field = liveInlineField();
+        if (!(field instanceof HTMLInputElement)) return;
+        if (event.target !== field && !field.contains(event.target)) return;
+        if (String(field.value || '') !== '') return;
         event.preventDefault();
         event.stopImmediatePropagation();
         pushDiagTrace('global-search:inline-backspace-guard=1');
     };
-    if (inlineField instanceof HTMLInputElement) {
-        selectionHost.addEventListener('keydown', guardInlineBackspace, true);
-    }
-    const focusDropdownSearch = () => {
-        const field = liveSearchField();
-        if (!(field instanceof HTMLElement) || field === inlineField) return;
-        try { field.focus({ preventScroll: true }); } catch { field.focus(); }
+    selectionHost?.addEventListener('keydown', guardInlineBackspace, true);
+    const mountSnapshot = [...globalSel.selectedOptions].map((option) => option);
+    let mountTouchedByUser = false;
+    const markMountTouch = (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target) return;
+        if (target.closest('.select2-selection__choice__remove')) { mountTouchedByUser = true; return; }
+        if (target.closest('.select2-results__option')) mountTouchedByUser = true;
     };
-    const searchFocusTimers = [setTimeout(focusDropdownSearch, 0), setTimeout(focusDropdownSearch, 80)];
+    selectionHost?.addEventListener('click', markMountTouch, true);
+    resultsList.addEventListener('click', markMountTouch, true);
+    const restoreSilentlyDroppedMounts = () => {
+        if (mountTouchedByUser) return 0;
+        const missing = mountSnapshot.filter((option) => option.isConnected && !option.selected);
+        if (!missing.length) return 0;
+        for (const option of missing) option.selected = true;
+        pushDiagTrace(`global-mount:restored=${missing.length}`);
+        try { $(globalSel).trigger('change'); } catch { /* ignore */ }
+        return missing.length;
+    };
     let separateSearch = null;
     let onSeparateSearch = null;
     let nativeSearchBox = null;
@@ -6335,10 +6350,12 @@ function enhanceOpenGlobalDropdown() {
         separateSearch?.removeEventListener('input', onSeparateSearch);
         separateSearch?.remove();
         if (nativeSearchBox) nativeSearchBox.hidden = nativeSearchWasHidden;
-        for (const timer of searchFocusTimers) clearTimeout(timer);
-        if (inlineField instanceof HTMLInputElement) {
-            selectionHost.removeEventListener('keydown', guardInlineBackspace, true);
-        }
+        // Before unwiring: a book that vanished without any explicit mount/unmount action is put
+        // back and the change re-fired, so closing the dropdown can never unmount anything silently.
+        restoreSilentlyDroppedMounts();
+        selectionHost?.removeEventListener('keydown', guardInlineBackspace, true);
+        selectionHost?.removeEventListener('click', markMountTouch, true);
+        resultsList.removeEventListener('click', markMountTouch, true);
         drawerGuard?.disconnect();
         for (const timer of drawerRestoreTimers.splice(0)) clearTimeout(timer);
         document.removeEventListener('pointerdown', onDocPointerForDrawer, true);

@@ -2109,14 +2109,6 @@ test('search never edits the mounted list: an empty Backspace in the chip row re
         });
         await cdp.clickSelector('#WIMultiSelector .select2-container');
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-global-dd-bar')));
-        // The caret must start in the popup's own search box, not in the chip row.
-        await new Promise((done) => setTimeout(done, 160));
-        const focus = await cdp.evalFn(() => ({
-            inDropdown: Boolean(document.activeElement?.closest('.select2-dropdown')),
-            inChips: Boolean(document.activeElement?.closest('.select2-selection')),
-        }));
-        assert.equal(focus.inDropdown, true, 'the caret should start in the popup search box');
-        assert.equal(focus.inChips, false);
         const before = await cdp.evalFn(() => [...document.getElementById('world_info').selectedOptions].map((option) => option.textContent));
         assert.equal(before.length, mounted.length);
         assert.deepEqual([...before].sort(), [...mounted].sort());
@@ -2134,11 +2126,51 @@ test('search never edits the mounted list: an empty Backspace in the chip row re
         assert.deepEqual(after.mounted, before, 'no mounted book may be dropped');
         assert.deepEqual([...after.chips].sort(), [...before].sort(), 'chip labels keep their full text');
         assert.equal(after.hostRemoved, null, `the host removed 「${after.hostRemoved}」`);
-        // And the mount survives closing the dropdown.
+        // Safety net: even when some path we did not intercept removes the option, closing the
+        // dropdown puts it back (no explicit mount/unmount click happened in this session part).
+        await cdp.evalFn(() => {
+            const select = document.getElementById('world_info');
+            const options = [...select.selectedOptions];
+            options[options.length - 1].selected = false;
+        });
         await cdp.evalFn(() => window.jQuery('#world_info').select2('close'));
         assert.deepEqual(
             await cdp.evalFn(() => [...document.getElementById('world_info').selectedOptions].map((option) => option.textContent)),
             before,
+            'a silently dropped mount must come back when the dropdown closes',
         );
     }, [], mountedSeed);
+});
+
+test('dev diagnostic ball is mounted and always exports the detailed report', async () => {
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-diag-ball')));
+        const ball = await cdp.evalFn(() => {
+            const el = document.getElementById('wbo-diag-ball');
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return {
+                label: el.getAttribute('aria-label'),
+                size: Math.round(rect.width),
+                fixed: style.position,
+                bottom: parseInt(style.bottom, 10) > 0,
+            };
+        });
+        assert.match(ball.label, /详细诊断/);
+        assert.ok(ball.size >= 40, `hit target too small: ${ball.size}px`);
+        assert.equal(ball.fixed, 'fixed');
+        assert.equal(ball.bottom, true, 'the ball must stay off the very bottom edge');
+        // The primary action must always ask for the DETAILED payload.
+        const calls = await cdp.evalFn(() => {
+            window.__diagCalls = [];
+            window.wboBuildDiagnostic = (mode) => {
+                window.__diagCalls.push(mode);
+                return `probe:${mode}`;
+            };
+            document.getElementById('wbo-diag-ball').click();
+            return window.__diagCalls;
+        });
+        assert.deepEqual(calls, ['dev']);
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    });
 });
