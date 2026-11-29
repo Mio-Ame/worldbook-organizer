@@ -75,7 +75,6 @@ import { pushCrumb } from './core/crumbs.js';
 import { noteDiagStat, noteModalGeometry } from './core/diag-stats.js';
 import { mountEntryAccordion } from './entry-accordion.js';
 import {
-    PLUGIN_VERSION,
     openWorldInNativeEditor,
     setGlobalWorldActive,
 } from './native-filter.js';
@@ -3841,7 +3840,6 @@ async function openBookChatChooser(bookMeta) {
         : { width, height };
 
     const footer = '<div class="wbo-modal-footer wbo-pinned-footer">'
-        + '<span class="wbo-subtle-tip" style="opacity:0.6">v' + esc(String(PLUGIN_VERSION || '')) + '</span>'
         + '<span class="wbo-spacer"></span>'
         + '<button type="button" class="wbo-btn" data-chat-cancel>取消</button></div>';
     const { modal, overlay } = createSubModal('去角色聊天', '<div class="wbo-step-scroll" data-chat-body></div>' + footer,
@@ -3895,16 +3893,6 @@ async function openBookChatChooser(bookMeta) {
             + '<div data-chat-detail>' + detailHtml() + '</div>'
             + '<button type="button" class="wbo-btn" data-chat-confirm="">打开该角色的当前聊天（不从历史档进入）</button>'
             + (owners.length > 1 ? '<button type="button" class="wbo-btn" data-chat-back>返回角色列表</button>' : '');
-        // 最近 3 个档补一句节选
-        currentList.slice(0, 3).forEach(async (chat) => {
-            if (snippets.has(chat.file)) return;
-            const snippet = await fetchChatSnippet(currentOwner.avatar, chat.file).catch(() => '');
-            if (currentOwner !== ownerRef.value || !bodyEl) return;
-            snippets.set(chat.file, snippet || '（没有可预览的最后一句）');
-            snippetCount += 1;
-            noteDiagStat('chat', { owners: owners.length, chats: currentList.length, snippets: snippetCount, opened: false, failed: false, http: fetchInfo });
-            renderChats();
-        });
     };
 
     const ownerRef = { value: null };
@@ -3935,6 +3923,25 @@ async function openBookChatChooser(bookMeta) {
         pushCrumb(`聊天:读档 count=${currentList.length} status=${fetchInfo?.status ?? 0}`);
         noteDiagStat('chat', { owners: owners.length, chats: currentList.length, snippets: 0, opened: false, failed: false, http: fetchInfo });
         renderChats();
+        // 每一档都先显示「读取中…」，再按队列补摘要（并发 3）。
+        for (const chat of currentList) {
+            if (!snippets.has(chat.file)) snippets.set(chat.file, '读取中…');
+        }
+        renderChats();
+        let queueIndex = 0;
+        const worker = async () => {
+            while (queueIndex < currentList.length) {
+                const chat = currentList[queueIndex];
+                queueIndex += 1;
+                if (currentOwner !== ownerRef.value || !bodyEl) return;
+                const text = await fetchChatSnippet(currentOwner.avatar, chat.file, currentOwner.charName).catch(() => '');
+                snippets.set(chat.file, text || '（没有可预览的最后一句）');
+                snippetCount += 1;
+                noteDiagStat('chat', { owners: owners.length, chats: currentList.length, snippets: snippetCount, opened: false, failed: false, http: fetchInfo });
+                renderChats();
+            }
+        };
+        void Promise.all([worker(), worker(), worker()]);
     };
 
     const renderOwners = () => {

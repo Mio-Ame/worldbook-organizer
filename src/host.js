@@ -2143,15 +2143,16 @@ export async function openCharacterChatFile(avatar, fileName = '') {
  * @param {string} fileName
  * @returns {Promise<string>}
  */
-export async function fetchChatSnippet(avatar, fileName) {
+export async function fetchChatSnippet(avatar, fileName, charName = '') {
     const cleanAvatar = String(avatar ?? '').trim();
     const cleanFile = String(fileName ?? '').trim();
+    const cleanChar = String(charName ?? '').trim() || cleanAvatar.replace(/\.[a-z0-9]+$/i, '');
     if (!cleanAvatar || !cleanFile) return '';
     try {
         const res = await fetch('/api/chats/get', {
             method: 'POST',
             headers: buildRequestHeaders(),
-            body: JSON.stringify({ ch_name: cleanFile.replace(/\.jsonl?$/i, ''), file_name: cleanFile, avatar_url: cleanAvatar }),
+            body: JSON.stringify({ ch_name: cleanChar, file_name: cleanFile, avatar_url: cleanAvatar }),
         });
         if (!res.ok) return '';
         const payload = await res.json();
