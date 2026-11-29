@@ -76,9 +76,20 @@
 - 版本号三处同步：`manifest.json` / `index.js(STYLE_ASSET_VERSION)` / `src/native-filter.js(PLUGIN_VERSION)`。
 - 推送策略：**默认只推 `dev`**；`main` 只在用户明确要求时推。
 - **诊断球：dev 版常驻是有意为之**（用户 2026-11-29 明确要求，方便快速导出详细诊断）。它是 `src/dev-diag-ball.js` 的 `#wbo-diag-ball`：点击 = 详细诊断（`wboBuildDiagnostic('dev')`），长按 600ms = 精简诊断；`onDisable` 会移除，设置 `showDiagBall:false` 可关。历史上的 `#wbo-quick-diag` / `installQuickDiagBall` / `showInlineHint` / `DEV_QUICK_DIAG_BALL` 仍然**禁止**出现（那条 grep 必须继续为 0），不要把两者混为一谈，也不要把新球当成残留删掉。
+- **诊断直传**：默认端点与令牌在 `src/dev-diag-ball.js` 的 `DEFAULT_UPLOAD_URL` / `DEFAULT_UPLOAD_TOKEN`，服务端源码与运维在 `deploy/feedback-worker.js` + `deploy/README-feedback.md`（Worker `wbo-feedback`、KV `WBO_KV`、机密 `WBO_TOKEN`）。设置项 `diagnosticUploadUrl` / `diagnosticUploadToken` 可覆盖。
 
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
 - `node --test tests/*.test.mjs` → **247/247**
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **60/60**（v2.35.133 起；此前 56）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **61/61**（v2.35.136 起；此前 60 / 56）
+
+## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
+
+- **现象**：2026-11-30 让用户自己在 Cloudflare 面板里找「KV 绑定 / 变量和机密」的输入框，连着四五轮都没找到（那个弹窗的输入框在说明文字下方，要滚动才出现），用户头疼并明确要求：**下次直接问一句"要不要我帮你操作"，同意后由我用命令行/脚本做完**。
+- **必须**：
+  1. 凡是需要在**用户的账号或面板**里动手（Cloudflare、GitHub、云服务、SillyTavern 本体、浏览器页面等），**先用一句话征求同意**，例如「这个我可以直接用命令行帮你做完，要我操作吗？」；
+  2. 得到同意后**自己用 CLI / 脚本完成并自测**（Cloudflare 就是 `npx wrangler login → deploy / secret put`），不要把十几步点击清单丢给用户；
+  3. 汇报时只写「你只需要看什么/点哪一下」，**不超过 2 步**；需要用户点的（OAuth 授权、二次验证）明确说"这一步只能你点"；
+  4. 反过来：**纯本地**（仓库文件、跑测试、提交推送）仍然直接做，不必问。
+- **回归验证**：任何需要用户在第三方面板配置的新功能，`NEXT.md` 必须写明「已用 CLI 完成」或「需要用户点哪一步（≤2 步）」。
