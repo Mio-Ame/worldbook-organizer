@@ -1,3 +1,13 @@
+### 硬性约束：关掉的功能必须彻底不加载（按 AGENTS §12 落地）（2026-11-30 · v2.35.141，dev）
+- **规则入库**：`AGENTS.md` 新增 §12 —— 用户关掉某功能时，不建 DOM、不加监听、不开观察器/计时器、不写 localStorage、不发请求，**连模块都不静态求值**；§13 补充"美化不得改结构契约"。
+- **落地**：`index.js` 里诊断球与快速开关球从**静态 import 改为按设置动态 import**（`syncOptionalFloatingBalls()`）：
+  - 开关为关 → **不 import 模块**，页面里没有任何该功能的痕迹；
+  - 开关为开 → 加载并安装；运行中改成关 → 调 `uninstallXxx()` 回收（DOM / 监听 / 观察器 / 登记表）；
+  - `onDisable` 统一走 `teardownOptionalFloatingBalls()`。
+- **验证**：新增 E2E「关掉即零痕迹」——两个开关都关时断言：`#wbo-quick-hub-ball`/`#wbo-quick-hub-panel`/`#wbo-diag-ball` 全部不存在、`window.__wboFloatingBalls` 为空、**Network 里没有 `quick-hub-ball.js` / `dev-diag-ball.js` 的请求**，且下拉照常可用。
+- **基线**：单测 248/248、E2E **64/64**。
+- **状态**：只提交在 `dev`。
+
 ### 兼容：悬浮球可被「收纳类插件」收走 + 面板内容与简单样式（2026-11-30 · v2.35.140，dev）
 - **对端怎么找球**（读了用户给的两个收纳插件 JSON）：它不认插件名，只按**通用判据**扫描 —— `position:fixed`、可见、**边长 20–88px**、`z-index ≥ 1`、且不在 `#chat/.mes/#send_form/dialog/[role=dialog]/[role=menu]/[role=listbox]/.popup/.drawer-content` 之内；收走后给原元素加类并写 `display:none !important`，再在轮盘里放代理图标。
 - **我们的球本来就满足**（46px、fixed、高 z-index、不是 dialog），本版补上**显式契约**：

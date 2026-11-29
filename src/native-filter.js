@@ -1183,7 +1183,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.140';
+export const PLUGIN_VERSION = '2.35.141';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and

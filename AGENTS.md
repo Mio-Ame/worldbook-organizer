@@ -82,7 +82,7 @@
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
 - `node --test tests/*.test.mjs` → **248/248**（v2.35.139 起）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **63/63**（v2.35.139 起；此前 61 / 60 / 56）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **64/64**（v2.35.141 起；此前 63 / 61 / 60 / 56）
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
 
@@ -107,3 +107,18 @@
 - **别抢别人的 `display`**：收纳插件用 `display:none !important` 藏球，我们只写非 important 的值，所以"他们藏、我们让位"同时成立；恢复时写回 `flex` 即可。
 - **回归验证**：`native-picker-window` 里的 quick-hub 用例断言 fixed / 20–88px / z≥1 / 标记 / 不在 dialog / 面板是 dialog / 已登记。
 - **参考实现里值得借鉴的性能手法**（来自那两个收纳插件 JSON，仅思路）：`requestIdleCallback` 分片扫描、候选结果缓存、代理图标复用而不是反复重建、拖动时对"上下边缘避让"结果做短时缓存。我们现有实现已有节流 + 幂等 sync，暂不需要照搬。
+
+## 12. 关掉的功能必须“彻底不加载”，不是“隐藏起来”
+
+- **决定（用户 2026-11-30）**：用户关闭某个功能时，**必须彻底分离**：不建 DOM、不加监听、不开观察器/计时器、不写 localStorage、不发请求，连对应模块都**不要静态求值**。举例：用户不需要悬浮球 → 悬浮球与它的面板“一点加载痕迹都不能出现”。
+- **必须**：
+  1. 功能模块一律**动态加载**：`if (enabled) { const mod = await import('./src/xxx.js'); mod.installXxx(); }`，**不要**在 `index.js` 顶层 `import` 一个“默认关闭”的功能模块（静态 import 会求值模块体）；
+  2. 功能模块顶层**只允许声明**：常量、函数、导出；禁止顶层 `document` 操作、`setTimeout`、`addEventListener`、`localStorage`、`fetch`；
+  3. 关闭 = 不安装；已在运行再关 = `uninstallXxx()` 逐个回收（DOM/监听/观察器/计时器/登记表），`onDisable` 里同样调用；
+  4. 开关键用**显式屏蔽**语义：`settings.showXxx !== false`（缺省开启）或 `=== true`（缺省关闭），不要靠模糊判断；
+  5. 不得“以后可能用到”就提前创建隐藏节点（隐藏节点同样参与布局/观察器/无障碍树）。
+- **回归验证**：把开关设为关，必须同时满足：目标 id/标记不存在（`getElementById(...) === null`）、`window.__wboFloatingBalls` 无该条目、对应模块无请求/无副作用。E2E 至少一条“关掉即零痕迹”的用例。
+
+## 13. 界面美化由别的模型负责（结构契约补充）
+
+- 与第 11 条配套：任何“为了好看”的改动**不得**改变 §11 的尺寸/标记/role 契约；确实要改，先在本文件登记新契约并同步 E2E。

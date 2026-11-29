@@ -64,10 +64,8 @@ import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
 import { STYLE_SHEETS } from './src/style-manifest.js';
-import { installDevDiagBall, uninstallDevDiagBall } from './src/dev-diag-ball.js';
-import { installQuickHubBall, uninstallQuickHubBall } from './src/quick-hub-ball.js';
 
-export const STYLE_ASSET_VERSION = '2.35.140';
+export const STYLE_ASSET_VERSION = '2.35.141';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -325,6 +323,51 @@ function scheduleIdleAutoScanCatchUp(settings, characters) {
  *
  * @param {{ save?: boolean }} [opts]
  */
+
+/**
+ * 可选悬浮功能（诊断球 / 快速开关球）按需**动态加载**：
+ * 用户关掉时连模块都不 import，页面里不会出现任何该功能的痕迹（AGENTS.md §12）。
+ */
+let _devDiagBallModule = null;
+let _quickHubBallModule = null;
+let _diagBallInstalled = false;
+let _quickHubInstalled = false;
+
+async function syncOptionalFloatingBalls(settings = null) {
+    const current = settings || getSettings() || {};
+    if (current.showDiagBall === false) {
+        if (_diagBallInstalled) { try { _devDiagBallModule?.uninstallDevDiagBall?.(); } catch { /* ignore */ } }
+        _diagBallInstalled = false;
+        _devDiagBallModule = null;
+    } else if (!_diagBallInstalled) {
+        try {
+            _devDiagBallModule = await import('./src/dev-diag-ball.js');
+            _devDiagBallModule.installDevDiagBall();
+            _diagBallInstalled = true;
+        } catch { _devDiagBallModule = null; _diagBallInstalled = false; }
+    }
+    if (current.showQuickHubBall === false) {
+        if (_quickHubInstalled) { try { _quickHubBallModule?.uninstallQuickHubBall?.(); } catch { /* ignore */ } }
+        _quickHubInstalled = false;
+        _quickHubBallModule = null;
+    } else if (!_quickHubInstalled) {
+        try {
+            _quickHubBallModule = await import('./src/quick-hub-ball.js');
+            _quickHubBallModule.installQuickHubBall({ onOpenManager: () => { try { openManagerModal(); } catch { /* ignore */ } } });
+            _quickHubInstalled = true;
+        } catch { _quickHubBallModule = null; _quickHubInstalled = false; }
+    }
+}
+
+function teardownOptionalFloatingBalls() {
+    try { _devDiagBallModule?.uninstallDevDiagBall?.(); } catch { /* ignore */ }
+    try { _quickHubBallModule?.uninstallQuickHubBall?.(); } catch { /* ignore */ }
+    _devDiagBallModule = null;
+    _quickHubBallModule = null;
+    _diagBallInstalled = false;
+    _quickHubInstalled = false;
+}
+
 function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatchUp = false } = {}) {
     if (_disabled) return;
     const settings = getSettings();
@@ -810,12 +853,8 @@ async function init() {
         onRevealNativeEditor: closeManagerModal,
     });
     await _entryGroupingGate.sync();
-    // dev 版常驻的一键诊断球（用户 2026-11-29 要求；设置里关掉即不出现）。
-    if (getSettings()?.showDiagBall !== false) installDevDiagBall();
-    // 快速开关悬浮球（需求 13）：可拖动贴边、面板可缩放、窗口打开时让位。
-    if (getSettings()?.showQuickHubBall !== false) {
-        installQuickHubBall({ onOpenManager: () => { try { openManagerModal(); } catch { /* ignore */ } } });
-    }
+    // 诊断球 / 快速开关球：按设置**动态加载**，用户关掉时连模块都不加载（AGENTS.md §12）。
+    await syncOptionalFloatingBalls();
 }
 
 /**
@@ -829,8 +868,7 @@ export function onDisable() {
     _chatImportTimer = null;
     clearTimeout(_waitCharsTimer);
     _waitCharsTimer = null;
-    uninstallDevDiagBall();
-    uninstallQuickHubBall();
+    teardownOptionalFloatingBalls();
     setNativeScrollEnabled(false);
     globalThis.document?.removeEventListener?.('change', captureWorldbookImport, true);
     worldbookImports.clear();
