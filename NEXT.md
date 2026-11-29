@@ -1,3 +1,11 @@
+### 删除改走宿主原生函数（参考另一个资源管理器）+ 全屏弹窗"中部空一大截"的成因定位（2026-11-30 · v2.35.146，dev）
+- **参考实现的做法**（外部资源管理器 Explorer-NFL，只读代码、不抄）：它删世界书用的是 `import { deleteWorldInfo } from '/scripts/world-info.js'`，在 `for...of` 里 **await 逐本删**；没有并发、没有 `Promise.all`；另外有**回收站**（先移入 `settings.recycleBin`，再从回收站真正删除）。
+- **我们跟着改的一点**：`deleteWorldbooksFromHost` 现在**优先调用宿主自己的 `deleteWorldInfo`**（= 原生删除按钮那条路），拿不到时才退回 `POST /api/worldinfo/delete`。理由：原生函数会把缓存、列表刷新、持久化一起收尾；直接 POST 绕过这些，TauriTavern 上更容易留下不一致状态（也是我们怀疑的闪退来源之一）。
+- **没抄的两点（记为候选）**：回收站（软删除 + 恢复）、按类型批量（世界书/预设/主题/API 配置统一选择器）。
+- **全屏弹窗"内容与按钮之间空一大截"的成因**（按用户要求只定位、不改）：`.wbo-modal.is-pinned-layout` / `.is-wide` / `.wbo-manager-modal` 都写着**固定高度**（`height: var(--wbo-stable-h, min(78vh, 600px))` 等），而 `.wbo-modal-body.wbo-pinned-body` 是 `flex:1`、内部滚动区各自占满 → 内容少时正文自然被拉到顶、页脚被推到底，中间就空出来。这是"锁高度防抖动"的副作用，不是内容丢失。
+- **测试**：单测 250/250、E2E 64/64。
+- **状态**：只提交在 `dev`。
+
 ### 修复：iOS/触屏上弹窗右下角缩放把手不可见 + 删除世界书加固（2026-11-30 · v2.35.145，dev）
 - **为什么手机上"拉不动右下角"**：`styles/20-manager-lists.css` 里 `@media (max-width:680px), (pointer:coarse) { .wbo-resize-edge { display:none !important } }` 把**所有**缩放边藏了，只给 `.wbo-touch-window` 留了一个 36px 的右下角把手 → 其它弹窗在 iOS / TT 上根本没有把手可拖。
   现在**所有可拖拽弹窗**在触屏上都会露出 36px 右下角把手（带两层斜线视觉提示、`z-index:18`），并给这些弹窗的页脚右侧留 48px，避免把手压住按钮。

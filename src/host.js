@@ -979,12 +979,22 @@ export async function deleteWorldbooksFromHost(worldNames) {
     try {
         for (const name of targets) {
             try {
-                const res = await fetch('/api/worldinfo/delete', {
-                    method: 'POST',
-                    headers: buildRequestHeaders(),
-                    body: JSON.stringify({ name }),
-                });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                // 优先走宿主自己的删除函数（= 原生删除按钮那条路）：缓存、列表、持久化由宿主一起收尾。
+                // 直接 POST 会绕过这些收尾，TauriTavern 上尤其容易留下不一致状态。拿不到时才退回 HTTP。
+                const hostDelete = typeof _worldInfoModule?.deleteWorldInfo === 'function'
+                    ? _worldInfoModule.deleteWorldInfo
+                    : (typeof ctx?.deleteWorldInfo === 'function' ? ctx.deleteWorldInfo : null);
+                if (hostDelete) {
+                    const result = await hostDelete(name);
+                    if (result === false) throw new Error('宿主拒绝删除');
+                } else {
+                    const res = await fetch('/api/worldinfo/delete', {
+                        method: 'POST',
+                        headers: buildRequestHeaders(),
+                        body: JSON.stringify({ name }),
+                    });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                }
                 deleted.push(name);
                 pushCrumb(`删除:成功 ${deleted.length}/${targets.length}`);
                 // 每删成功一本就从"已开启"里摘一本，避免宿主拿着悬空引用重建整个列表
