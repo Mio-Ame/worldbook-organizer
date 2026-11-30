@@ -1,7 +1,7 @@
 # 诊断接收端（Cloudflare Worker + KV）
 
-用户点扩展右下角「诊」球 → 直接把**详细诊断**POST 到这里 → 存进 KV（30 天过期）。
-扩展里的默认地址与令牌在 `src/dev-diag-ball.js`（`DEFAULT_UPLOAD_URL` / `DEFAULT_UPLOAD_TOKEN`），
+用户在「设置 → 诊断」里点「上传详细诊断」→ 直接把**详细诊断**POST 到这里 → 存进 KV（30 天过期）。
+扩展里的默认地址与令牌在 `src/diag-upload.js`（`DEFAULT_UPLOAD_URL` / `DEFAULT_UPLOAD_TOKEN`），
 设置项 `diagnosticUploadUrl` / `diagnosticUploadToken` 可覆盖成别人的接收端。
 
 ## 现在的部署

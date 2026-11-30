@@ -808,9 +808,9 @@ test('preset group switching is offered only when the compatible script is detec
         // Diagnostics open a two-choice sheet on tap (no hover needed on touch devices).
         await cdp.clickSelector('#wbo-modal-diag-btn');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-diag-menu')));
-        // The detailed download is listed first; 精简诊断 exists so a phone can export at all.
+        // 三项：上传详细诊断 / 下载详细诊断 / 复制精简诊断（「简要诊断 short」已随 v2.35.163 移除）。
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('#wbo-diag-menu [data-diag]')]
-            .map((btn) => btn.getAttribute('data-diag'))), ['upload', 'dev', 'compact', 'short']);
+            .map((btn) => btn.getAttribute('data-diag'))), ['upload', 'dev', 'compact']);
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu [data-diag="upload"]')?.classList.contains('is-primary')), true);
         assert.match(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu .wbo-diag-menu-note')?.textContent || ''), /discord|niviskitten/i);
         // Text must stay readable: never the same colour as the panel background.
