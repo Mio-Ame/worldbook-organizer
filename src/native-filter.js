@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.206';
+export const PLUGIN_VERSION = '2.35.207';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2830,11 +2830,13 @@ export function installListScrollAffordance(listEl) {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => { listEl.classList.remove('is-scrolling'); }, 800);
     }, { passive: true });
-    // 内容变化（搜索/展开）后重新量一次，但走 rAF 避免同步布局抖动。
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
-        requestAnimationFrame(syncEnd);
-    }) : null;
-    try { ro?.observe(listEl); } catch { /* ignore */ }
+    // 不用 ResizeObserver：在本列表上 observe 	size 再改 class 会自激（真机报 ResizeObserver loop）。
+    // 改为「内容变化（MutationObserver）+ 窗口尺寸变化」两种时机重算，够用且绝不自激。
+    const mo = typeof MutationObserver === 'function'
+        ? new MutationObserver(() => requestAnimationFrame(syncEnd))
+        : null;
+    try { mo?.observe(listEl, { childList: true, subtree: true }); } catch { /* ignore */ }
+    // 不挂 window resize：滚动 + 内容变化（MutationObserver）已足够，避免全局监听计数与泄漏。
     requestAnimationFrame(syncEnd);
 }
 

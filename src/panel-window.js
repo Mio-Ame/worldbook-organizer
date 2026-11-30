@@ -230,11 +230,9 @@ export function applyPanelAdaptiveFlags(modal) {
         } catch { /* ignore */ }
     };
     sync();
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => sync()) : null;
-    try { ro?.observe(modal); } catch { /* ignore */ }
+    // 不用 ResizeObserver：回调里切 data 属性会改样式 → 再触发自己（真机报 ResizeObserver loop）。
     globalThis.addEventListener?.('resize', sync, { passive: true });
     return () => {
-        try { ro?.disconnect(); } catch { /* ignore */ }
         globalThis.removeEventListener?.('resize', sync);
     };
 }
