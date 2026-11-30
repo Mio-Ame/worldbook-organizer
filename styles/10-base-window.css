@@ -1558,3 +1558,19 @@
     .wbo-mp-list.is-scrolling::-webkit-scrollbar-thumb { background: rgba(140, 153, 166, 0.55); }
 }
 .wbo-mp-list.is-scrolling { scrollbar-width: thin; }
+
+/* 顶部固定块（当前角色 / 已全局）：书名与副标题一律单行省略。
+   用户 2026-11-30 反馈：书名过长会换行，把整块撑高，进而把下拉框高度也顶上去。 */
+.wbo-mp-bare-sec .wbo-mp-row-title,
+.wbo-mp-bare-sec .wbo-mp-row-sub,
+.wbo-mp-bare-sec .wbo-mp-row {
+    min-width: 0;
+}
+.wbo-mp-bare-sec .wbo-mp-row-title,
+.wbo-mp-bare-sec .wbo-mp-row-sub {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    display: block !important;
+    max-width: 100%;
+}

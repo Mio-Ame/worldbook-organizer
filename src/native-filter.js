@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.178';
+export const PLUGIN_VERSION = '2.35.179';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2640,10 +2640,12 @@ function applyPickerListCap(listEl) {
             const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
             const rowH = Math.max(28, Math.round(firstGroup ? firstGroup.getBoundingClientRect().height : 44));
             const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
-            // 展开着就正常高度（条目不能被截断）；全折叠时按"整 N 行"封顶，只留 30% 行高做露出提示。
+            // 用户 2026-11-30 实测：把顶部块高度整段加进预算会让"滚起来后"露出 6-7 行。
+            // 改成**按行数**封顶：目标 ≈ (N+1) 行（N 行分组 + 一点露出余量），顶部块只在首屏占位。
+            const rowBudget = (capGroups + 1) * rowH + Math.round(rowH * 0.3);
             const target = anyExpanded
                 ? vhCap
-                : Math.min(vhCap, bareH + capGroups * rowH + Math.round(rowH * 0.3));
+                : Math.min(vhCap, Math.max(rowH * 2, rowBudget));
             listEl.style.maxHeight = `${target}px`;
             noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: groupCount, bareH });
         } catch { /* ignore */ }
