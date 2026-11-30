@@ -16,7 +16,10 @@ import {
     exportConfigData,
     importConfigData,
     pushUndoSnapshot,
+    isCharBooksExcluded,
+    setCharBooksExcluded,
     SPECIAL_GROUPS,
+    syncCharBooksVisibilityFromExclusions,
 } from './core.js';
 import { showToast } from './host.js';
 import { detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter.js';
@@ -142,7 +145,6 @@ function bindSettingControlListeners(container) {
                 return;
             }
             if (key === 'hideCharBooksByDefault') {
-                settings.showCharBooks = !el.checked;
                 for (const listKey of ['globalHiddenGroupIds', 'editorHiddenGroupIds']) {
                     const curList = Array.isArray(settings[listKey]) ? [...settings[listKey]] : [];
                     if (el.checked) {
@@ -153,6 +155,8 @@ function bindSettingControlListeners(container) {
                     }
                     settings[listKey] = curList;
                 }
+                // 列表是唯一口径：显隐标志由它推出来（小人图标读同一份判定）。
+                syncCharBooksVisibilityFromExclusions(settings);
                 container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips'));
             }
             if (QUICK_ACTION_UI_ONLY_KEYS.has(key)) {
@@ -604,9 +608,8 @@ function openSettingsModal() {
         }
         const hideCharCb = modal.querySelector('input[data-setting="hideCharBooksByDefault"]');
         if (hideCharCb instanceof HTMLInputElement) {
-            const charHiddenAnywhere =
-                (Array.isArray(cur.globalHiddenGroupIds) && cur.globalHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER)) ||
-                (Array.isArray(cur.editorHiddenGroupIds) && cur.editorHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER));
+            // 只读推导：显示态由排除列表决定（口径与小人图标、两个下拉框共用）。
+            const charHiddenAnywhere = isCharBooksExcluded(cur);
             hideCharCb.checked = charHiddenAnywhere;
             cur.hideCharBooksByDefault = charHiddenAnywhere;
         }
@@ -624,11 +627,14 @@ function openSettingsModal() {
             if (set.has(gid)) set.delete(gid);
             else set.add(gid);
             cur[targetKey] = [...set];
-            // If user just excluded a group while reveal toggle was OFF, apply immediately;
-            // if user had toggled reveal ON earlier, keep reveal state untouched or switch to hidden when excluding?
-            // Keeping `showCharBooks = false` when user actively configures default exclusions ensures instant visible effect!
-            if (set.size > 0 && cur.showCharBooks) {
-                cur.showCharBooks = false;
+            if (gid === SPECIAL_GROUPS.CHARACTER) {
+                // 角色世界书是一个总开关（下拉旁的小人）：在任一 scope 改它，两个下拉一起同步，
+                // 免得出现"只放开一边"的半开状态，图标与下拉框才会同时说真话。
+                setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
+            } else {
+                // 其它分组只改自己 scope 的列表，再把「角色书显隐」按唯一口径推回来。
+                // 以前只做了"一排除就隐藏"这半边，所以"取消排除 → 图标仍划掉"会一直不消失。
+                syncCharBooksVisibilityFromExclusions(cur);
             }
             syncExcludeChips();
             await _callbacks.onMutation({ save: true });
@@ -646,18 +652,16 @@ function openSettingsModal() {
                 cur[scopeKey] = [];
             } else if (preset === 'select-all') {
                 cur[scopeKey] = sectionOptions.map((s) => s.id);
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             } else if (preset === 'invert') {
                 const prev = new Set(Array.isArray(cur[scopeKey]) ? cur[scopeKey] : []);
                 cur[scopeKey] = sectionOptions.map((s) => s.id).filter((id) => !prev.has(id));
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             } else if (preset === 'char-only') {
                 cur[scopeKey] = [SPECIAL_GROUPS.CHARACTER];
-                cur.showCharBooks = false;
             } else if (preset === 'copy-global') {
                 cur[scopeKey] = Array.isArray(cur.globalHiddenGroupIds) ? [...cur.globalHiddenGroupIds] : [];
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             }
+            // 预设也只改列表；"全部显示 / 反选到不含角色书"必须让小人恢复未划掉态。
+            syncCharBooksVisibilityFromExclusions(cur);
             syncExcludeChips();
             await _callbacks.onMutation({ save: true });
         });

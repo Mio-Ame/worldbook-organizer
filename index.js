@@ -17,6 +17,8 @@ import {
     buildPersonaBindingIndex,
     classifyWorldbooks,
     findUnscannedShallowCharacters,
+    setCharBooksExcluded,
+    syncCharBooksVisibilityFromExclusions,
     promoteSectionToTop,
     pruneStaleWorldbookSettings,
     updateCachedCharBindings,
@@ -643,7 +645,8 @@ function registerSlashCommands(ctx) {
                     const action = String(unnamedArgs ?? '').trim().toLowerCase() || 'toggle';
                     const settings = getSettings();
                     if (action === 'show') {
-                        settings.showCharBooks = true;
+                        // 总开关：显隐标志 + 两个下拉的排除列表一起改，别让图标和下拉框各说各话。
+                        setCharBooksExcluded(settings, false);
                         settings.charGroupCollapsed = false;
                         promoteSectionToTop(settings, SPECIAL_GROUPS.CHARACTER);
                         recomputeAndRender({ save: true });
@@ -651,7 +654,7 @@ function registerSlashCommands(ctx) {
                         return 'shown';
                     }
                     if (action === 'hide') {
-                        settings.showCharBooks = false;
+                        setCharBooksExcluded(settings, true);
                         if (settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
                             settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
                         }
@@ -664,7 +667,8 @@ function registerSlashCommands(ctx) {
                         showToast('success', '已重新扫描角色世界书绑定');
                         return 'rescanned';
                     }
-                    settings.showCharBooks = !settings.showCharBooks;
+                    // toggle：显隐标志与两个下拉的排除列表一起翻。
+                    setCharBooksExcluded(settings, Boolean(settings.showCharBooks));
                     if (settings.showCharBooks) {
                         settings.charGroupCollapsed = false;
                         promoteSectionToTop(settings, SPECIAL_GROUPS.CHARACTER);
@@ -708,17 +712,12 @@ async function init() {
     }
 
     const settings = getSettings();
-    // Honor default hide preference cleanly on fresh boot (character books or any custom excluded groups)
-    const hasAnyDefaultHidden = Boolean(
-        settings.hideCharBooksByDefault ||
-        (Array.isArray(settings.globalHiddenGroupIds) && settings.globalHiddenGroupIds.length > 0) ||
-        (Array.isArray(settings.editorHiddenGroupIds) && settings.editorHiddenGroupIds.length > 0),
-    );
-    if (hasAnyDefaultHidden) {
-        settings.showCharBooks = false;
-        if (settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
-            settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
-        }
+    // 「角色书显隐」统一由排除列表推导（与小人图标、两个下拉框同一口径）。
+    // 旧逻辑是"只要有任何一个默认排除组就一律隐藏角色书"，会出现
+    // "角色书没被排除、图标却划掉"的自相矛盾。
+    if (!syncCharBooksVisibilityFromExclusions(settings)
+        && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
+        settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
     }
 
     // Migrate legacy v1.4.0 localStorage API config into cross-device extensionSettings once

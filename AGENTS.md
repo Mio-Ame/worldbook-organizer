@@ -126,6 +126,7 @@
 - **回归验证**：把开关设为关，必须同时满足：目标 id/标记不存在（`getElementById(...) === null`）、`window.__wboFloatingBalls` 无该条目、对应模块无请求/无副作用。E2E 至少一条“关掉即零痕迹”的用例。
 - **懒加载后的关闭路径（2026-11-30 补，E2E 实证）**：默认关闭的功能改成 `import()` 之后，设置里的"关"必须走 `gate.sync()`（它会 `stop()` 并广播状态事件），**不能**走 `gate.dispose()` —— dispose 不广播，已经渲染出来的入口按钮不会被立刻摘掉；`dispose` 只留给 `onDisable`。
 - **"关掉 = 删节点"，不是 `hidden`**：`nativeQuickActionsMode === 'off'`、`showNativeCharToggleBtn === false` 这类开关必须 `remove()` 容器/按钮（隐藏节点同样算残留，见第 5 条），按钮集合按当前模式重建，别"先全建再隐藏"。
+- **派生状态只许有单一口径**：`showCharBooks` 是**派生值**（= 角色世界书没被任何排除列表挡掉），任何 UI 都不许直接给它赋值；改排除列表的地方一律调 `syncCharBooksVisibilityFromExclusions()`，改「角色世界书」本身则调 `setCharBooksExcluded()`（两个下拉一起翻，避免半开状态）。历史上只做了「一排除就隐藏」这半边，导致图标与下拉框长期互相矛盾（用户 2026-11-30 报的就是这条）。
 - **样式表不能只靠 JS 注入**：`style.css` 里的 8 行 `@import` 是"JS 未就绪时的兜底样式"，删掉会让第三方增强下拉在我们的样式到齐前打开时算错行（`native-picker-window` 有对应用例）。要省重复解析，只能发版时把版本号也写进 `style.css`（第 4 处同步点）。
 
 ## 13. 界面美化由别的模型负责（结构契约补充）

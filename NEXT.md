@@ -1,3 +1,11 @@
+### 角色书显隐：小人图标与「排除」彻底同源（2026-11-30 · v2.35.168 追加，dev）
+- **现象（用户报的）**：在「排除」里把「角色世界书」设成显示之后，普通下拉框旁边的小人图标**仍然是划掉的那个**。
+- **根因**：`showCharBooks`（面板/图标用的显隐标志）与两个排除列表（`globalHiddenGroupIds` / `editorHiddenGroupIds`，原生下拉框真的按它过滤）是**两套互不同步的状态**。排除 UI 只写了「一排除就顺手把 `showCharBooks=false`」这半边，从来不做反向恢复；而图标只读 `showCharBooks` —— 所以只要在排除里放开过，图标就永远停在划掉态。
+- **改法（单一口径）**：`src/core/settings.js` 新增 `isCharBooksExcluded()` / `syncCharBooksVisibilityFromExclusions()` / `setCharBooksExcluded()`，`showCharBooks` 变成**派生值**。七个入口全部改走它们：排除胶囊、排除预设（全部显示/反选/仅排除角色书…）、每组的可见性复选、设置里的「默认隐藏角色书」、管理器「显示角色书」、`/wbo show|hide|toggle`、以及小人本体。
+- **「角色世界书」按总开关处理**：在任一排除面板里改它，两个下拉的排除列表**一起同步**，不留下「全局框显示、编辑框还排除」的半开状态 —— 否则那只图标无论怎么画都会和其中一个下拉框矛盾。
+- **验证（真 Edge + CDP，五步）**：默认 `fa-user-slash` → 排除里放开 → `fa-user` + `is-active` + `aria-pressed=true`，两个列表都清空 → 重新排除 → 回到划掉 → 两个 scope 都点「全部显示」→ 人形 → 点小人本体 → 划掉且两个列表都加回 `__char__`；`runtimeError` 为 0。
+- **测试**：单测 250/250；E2E 80/80（`native-editor-titles` + `native-picker-window` 65 条基线 + `feedback-round` 15 条排除界面用例）。
+
 ### 审计修复：条目分组懒加载 / 快捷区真删 / 悬浮球开关 / 自激布局 / 启动耗时（2026-11-30 · v2.35.168 追加，dev）
 - **条目分组改成懒加载**：新增 `src/entry-groups/loader.js`（只声明函数、零副作用）；`index.js`、`panel-settings.js`、`panel-manager.js`、`native-filter.js` 四处静态引用全部改成"已加载就读、要开才 `import()`"。默认关闭时整条子图（约 3 万行）不再被求值，`performance` 里也不再出现 `entry-groups/*`。
   - 关闭路径必须走 `gate.sync()`，**不能**用 `gate.dispose()`：dispose 不广播 `wbo:entry-grouping-state-changed`，已经渲染出来的「条目分组」按钮不会被立刻摘掉（这条是 `entry-group-feature-gate` E2E 抓到的真回归；dispose 只留给 `onDisable`）。

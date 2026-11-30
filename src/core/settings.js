@@ -581,6 +581,59 @@ export function normalizeSettings(raw) {
 }
 
 /**
+ * 「角色世界书」是否被排除列表挡掉（全局激活框 或 编辑下拉框，任一命中即算排除）。
+ *
+ * 这是**唯一口径**：原生下拉框是按 `globalHiddenGroupIds` / `editorHiddenGroupIds` 过滤的，
+ * 而 `showCharBooks` 只影响面板分类；两者长期各说各话就会出现
+ * "排除里已经显示角色书、下拉框旁边的小人却还是划掉的"这种自相矛盾。
+ *
+ * @param {Record<string, any> | null | undefined} settings
+ * @returns {boolean}
+ */
+export function isCharBooksExcluded(settings) {
+    const has = (list) => Array.isArray(list) && list.includes(SPECIAL_GROUPS.CHARACTER);
+    return has(settings?.globalHiddenGroupIds) || has(settings?.editorHiddenGroupIds);
+}
+
+/**
+ * 把 `showCharBooks` / `hideCharBooksByDefault` 从排除列表推导回来。
+ *
+ * 排除 UI（快捷弹层的胶囊、设置面板的胶囊、以及"全部显示/反选/仅排除角色书"这类预设）
+ * 改的都是列表 —— 改完必须回调这个函数，小人图标与面板才会跟着变。
+ *
+ * @param {Record<string, any> | null | undefined} settings
+ * @returns {boolean} 角色书是否处于"显示"状态
+ */
+export function syncCharBooksVisibilityFromExclusions(settings) {
+    if (!settings || typeof settings !== 'object') return false;
+    const excluded = isCharBooksExcluded(settings);
+    settings.showCharBooks = !excluded;
+    settings.hideCharBooksByDefault = excluded;
+    return !excluded;
+}
+
+/**
+ * 把「角色世界书」从两个排除列表里加进去 / 拿掉（小人图标的点击就是整体开关）。
+ *
+ * @param {Record<string, any>} settings
+ * @param {boolean} visible true = 两个下拉都显示角色书
+ */
+export function setCharBooksExcluded(settings, excluded) {
+    if (!settings || typeof settings !== 'object') return;
+    for (const key of ['globalHiddenGroupIds', 'editorHiddenGroupIds']) {
+        const list = Array.isArray(settings[key]) ? [...settings[key]] : [];
+        const at = list.indexOf(SPECIAL_GROUPS.CHARACTER);
+        if (excluded) {
+            if (at < 0) list.unshift(SPECIAL_GROUPS.CHARACTER);
+        } else if (at >= 0) {
+            list.splice(at, 1);
+        }
+        settings[key] = list;
+    }
+    syncCharBooksVisibilityFromExclusions(settings);
+}
+
+/**
  * Reorder a section ID up (-1) or down (+1) in `settings.sectionOrder`,
  * keeping `settings.groups` order synchronized for custom groups.
  * When `visibleSectionIds` is supplied, moves 1 step in the visible list

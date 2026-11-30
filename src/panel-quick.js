@@ -33,10 +33,13 @@ import { openEntrySearchModal } from './panel-search.js';
 import {
     deleteGlobalPreset,
     findMatchingGlobalPreset,
+    isCharBooksExcluded,
     moveGlobalPreset,
     promoteSectionToTop,
+    setCharBooksExcluded,
     SPECIAL_GROUPS,
     suggestGlobalComboName,
+    syncCharBooksVisibilityFromExclusions,
     upsertGlobalPreset,
 } from './core.js';
 import {
@@ -243,8 +246,10 @@ function ensureHeaderBar() {
         }
         if (!_callbacks) return;
         const { settings } = _callbacks.getState();
-        const nextShown = !settings.showCharBooks;
-        settings.showCharBooks = nextShown;
+        const nextShown = !Boolean(settings.showCharBooks);
+        // 这颗按钮是"角色世界书总开关"：显隐标志和两个下拉的排除列表必须一起改，
+        // 否则只翻 showCharBooks 会出现"图标点亮了、下拉框里还是没角色书"的反向矛盾。
+        setCharBooksExcluded(settings, !nextShown);
         if (!nextShown && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
             settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
         }
@@ -257,6 +262,8 @@ function ensureHeaderBar() {
         btn.classList.toggle('fa-user-slash', !nextShown);
         btn.classList.toggle('is-active', nextShown);
         btn.setAttribute('aria-pressed', String(nextShown));
+        // 排除胶囊若正开着（设置面板的子窗口），也让它们立刻跟着变。
+        try { document.querySelector('#wbo-submodal-overlay')?.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips')); } catch { /* ignore */ }
         requestAnimationFrame(() => {
             setTimeout(() => {
                 void _callbacks?.onMutation({ save: true, charToggleOnly: true });
@@ -308,7 +315,8 @@ function syncNativeQuickActionsUi() {
     }
     const showCharBtn = ensureHeaderBar();
     if (showCharBtn) {
-        const shown = Boolean(settings.showCharBooks);
+        // 图标口径与下拉框一致：只要任一排除列表还挡着「角色世界书」，就是"隐藏"态的划掉小人。
+        const shown = Boolean(settings.showCharBooks) && !isCharBooksExcluded(settings);
         showCharBtn.classList.toggle('fa-user', shown);
         showCharBtn.classList.toggle('fa-user-slash', !shown);
         showCharBtn.classList.toggle('is-active', shown);
@@ -1497,11 +1505,14 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
             if (set.has(gid)) set.delete(gid);
             else set.add(gid);
             cur[key] = [...set];
-            if (set.size > 0 && cur.showCharBooks) cur.showCharBooks = false;
             if (gid === SPECIAL_GROUPS.CHARACTER) {
-                cur.hideCharBooksByDefault =
-                    (Array.isArray(cur.globalHiddenGroupIds) && cur.globalHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER)) ||
-                    (Array.isArray(cur.editorHiddenGroupIds) && cur.editorHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER));
+                // 「角色世界书」是**一个总开关**（小人图标）：在任一排除面板里放开/排除它，
+                // 两个下拉的排除列表要一起跟上，否则会留下"全局显示、编辑框还排除"的半开状态，
+                // 图标也就没法同时说真话。
+                setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
+            } else {
+                // 其它分组只改各自 scope 的列表，然后把角色书显隐按唯一口径推回来。
+                syncCharBooksVisibilityFromExclusions(cur);
             }
             syncExcludeUi();
             await _callbacks.onMutation({ save: true });
@@ -1519,21 +1530,16 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                 cur[scopeKey] = [];
             } else if (preset === 'select-all') {
                 cur[scopeKey] = sectionOptions.map((s) => s.id);
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             } else if (preset === 'invert') {
                 const prev = new Set(Array.isArray(cur[scopeKey]) ? cur[scopeKey] : []);
                 cur[scopeKey] = sectionOptions.map((s) => s.id).filter((id) => !prev.has(id));
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             } else if (preset === 'char-only') {
                 cur[scopeKey] = [SPECIAL_GROUPS.CHARACTER];
-                cur.showCharBooks = false;
             } else if (preset === 'copy-global') {
                 cur[scopeKey] = Array.isArray(cur.globalHiddenGroupIds) ? [...cur.globalHiddenGroupIds] : [];
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             }
-            cur.hideCharBooksByDefault =
-                (Array.isArray(cur.globalHiddenGroupIds) && cur.globalHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER)) ||
-                (Array.isArray(cur.editorHiddenGroupIds) && cur.editorHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER));
+            // 同上：预设也只是改了列表，显隐开关由列表推出来（含"全部显示" → 小人恢复未划掉）。
+            syncCharBooksVisibilityFromExclusions(cur);
             syncExcludeUi();
             await _callbacks.onMutation({ save: true });
         });
@@ -1644,17 +1650,14 @@ function openGroupVisibilityPopover(anchorBtn, groupId, groupName) {
             if (!scopeKey) return;
             const cur = _callbacks.getState().settings;
             const set = new Set(Array.isArray(cur[scopeKey]) ? cur[scopeKey] : []);
-            if (!cb.checked) {
-                set.add(groupId);
-                if (cur.showCharBooks) cur.showCharBooks = false;
-            } else {
-                set.delete(groupId);
-            }
+            if (!cb.checked) set.add(groupId);
+            else set.delete(groupId);
             cur[scopeKey] = [...set];
             if (groupId === SPECIAL_GROUPS.CHARACTER) {
-                cur.hideCharBooksByDefault =
-                    (Array.isArray(cur.globalHiddenGroupIds) && cur.globalHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER)) ||
-                    (Array.isArray(cur.editorHiddenGroupIds) && cur.editorHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER));
+                setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
+            } else {
+                // 与胶囊/预设同一口径：改完列表就把小人图标的显隐态推回来。
+                syncCharBooksVisibilityFromExclusions(cur);
             }
             await _callbacks.onMutation({ save: true });
         });

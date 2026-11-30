@@ -60,6 +60,7 @@ import {
     matchesSearch,
     moveSectionOrder,
     partitionGroupPickerBooks,
+    setCharBooksExcluded,
     promoteSectionToTop,
     pushUndoSnapshot,
     reorderBookInGroup,
@@ -1770,7 +1771,8 @@ function openManagerModal() {
         const cb = ev.currentTarget;
         if (!(cb instanceof HTMLInputElement)) return;
         const { settings } = _callbacks.getState();
-        settings.showCharBooks = cb.checked;
+        // 总开关：排除列表一起改，否则小人图标按列表算，会和这个复选自相矛盾。
+        setCharBooksExcluded(settings, !cb.checked);
         if (!settings.showCharBooks && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
             settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
         }
@@ -2115,7 +2117,9 @@ function openManagerModal() {
 
         switch (action) {
             case 'reveal-char-books': {
-                settings.showCharBooks = true;
+                // 管理器里点"显示角色书"= 总开关：显隐 + 两个下拉的排除列表一起放开，
+                // 否则图标按排除列表算，会依旧是划掉的小人（自相矛盾）。
+                setCharBooksExcluded(settings, false);
                 settings.charGroupCollapsed = false;
                 promoteSectionToTop(settings, SPECIAL_GROUPS.CHARACTER);
                 await _callbacks.onMutation({ save: true, charToggleOnly: true });
