@@ -129,77 +129,56 @@ function scheduleNativeCharBtnWidthSync(btn) {
  * - Optional `'split'` mode: user-selectable `组合` / `排除` / `搜条目` buttons
  * - Optional `'off'` mode: zero top-bar buttons
  */
-function ensureWorldInfoQuickActions() {
+function ensureWorldInfoQuickActions(wanted = ['merged']) {
+    const signature = wanted.join(',');
     let box = document.getElementById(WI_QUICK_ACTIONS_ID);
-    if (box) return box;
+    // 只建"当前模式真的会显示"的那几颗按钮；模式变了就整盒重建（签名不同即重建）。
+    if (box && box.dataset.wboQuickSig === signature) return box;
+    box?.remove();
 
     const wiDrawer = document.getElementById('WorldInfo');
     const pinDiv = document.getElementById('WI_panel_pin_div');
     const headerRow = pinDiv?.parentElement || wiDrawer?.querySelector(':scope > .flex-container');
     if (!headerRow) return null;
 
+    const defs = {
+        merged: '<div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局世界书组合、设置排除分组或搜条目"><i class="fa-solid fa-sliders"></i><span>快捷</span></div>',
+        combo: '<div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局世界书组合"><i class="fa-solid fa-bookmark"></i><span>组合</span></div>',
+        exclude: '<div id="wbo-wi-exclude-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速设置全局框与编辑框默认排除的分组"><i class="fa-solid fa-filter"></i><span>排除</span></div>',
+        entry: '<div id="wbo-wi-entry-search-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="跨世界书按需搜索条目内容"><i class="fa-solid fa-magnifying-glass"></i><span>搜条目</span></div>',
+    };
+
     box = document.createElement('div');
     box.id = WI_QUICK_ACTIONS_ID;
     box.className = 'wbo-wi-quick-actions';
-    box.innerHTML = `
-        <div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局世界书组合、设置排除分组或搜条目">
-            <i class="fa-solid fa-sliders"></i>
-            <span>快捷</span>
-        </div>
-        <div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局世界书组合" hidden>
-            <i class="fa-solid fa-bookmark"></i>
-            <span>组合</span>
-        </div>
-        <div id="wbo-wi-exclude-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速设置全局框与编辑框默认排除的分组" hidden>
-            <i class="fa-solid fa-filter"></i>
-            <span>排除</span>
-        </div>
-        <div id="wbo-wi-entry-search-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="跨世界书按需搜索条目内容" hidden>
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <span>搜条目</span>
-        </div>
-    `;
+    box.dataset.wboQuickSig = signature;
+    box.innerHTML = wanted.map((key) => defs[key] || '').join('');
     headerRow.appendChild(box);
 
-    const mergedBtn = box.querySelector('#wbo-wi-merged-btn');
-    mergedBtn?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        closeAllOpenWorldDropdowns();
-        if (mergedBtn instanceof HTMLElement) {
-            openQuickHubPopover(mergedBtn);
-        }
-    });
-
-    const comboBtn = box.querySelector('#wbo-wi-combo-btn');
-    comboBtn?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        closeAllOpenWorldDropdowns();
-        if (comboBtn instanceof HTMLElement) {
-            openQuickHubPopover(comboBtn, { forceTab: 'presets' });
-        }
-    });
-
-    const excludeBtn = box.querySelector('#wbo-wi-exclude-btn');
-    excludeBtn?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        closeAllOpenWorldDropdowns();
-        if (excludeBtn instanceof HTMLElement) {
-            openQuickHubPopover(excludeBtn, { forceTab: 'exclude' });
-        }
-    });
-
-    box.querySelector('#wbo-wi-entry-search-btn')?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        closeAllOpenWorldDropdowns();
-        openEntrySearchModal('');
-    });
+    const bind = (id, handler) => {
+        const btn = box.querySelector(`#${id}`);
+        btn?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            closeAllOpenWorldDropdowns();
+            handler(btn);
+        });
+    };
+    bind('wbo-wi-merged-btn', (btn) => { if (btn instanceof HTMLElement) openQuickHubPopover(btn); });
+    bind('wbo-wi-combo-btn', (btn) => { if (btn instanceof HTMLElement) openQuickHubPopover(btn, { forceTab: 'presets' }); });
+    bind('wbo-wi-exclude-btn', (btn) => { if (btn instanceof HTMLElement) openQuickHubPopover(btn, { forceTab: 'exclude' }); });
+    bind('wbo-wi-entry-search-btn', () => { openEntrySearchModal(''); });
 
     return box;
 }
 
+/** 顶部快捷区彻底不显示时：连容器和它撑开的面板一起拆掉，不留隐藏节点（AGENTS §12 第 5 条）。 */
+function removeNativeQuickActionsBox() {
+    document.getElementById(WI_QUICK_ACTIONS_ID)?.remove();
+    document.getElementById('wbo-quick-exclude-backdrop')?.remove();
+}
+
 function ensureHeaderBar() {
     ensureWandMenuEntry();
-    ensureWorldInfoQuickActions();
 
     // Remove any legacy standalone row from earlier versions
     document.getElementById('wbo-header-bar')?.remove();
@@ -294,34 +273,41 @@ function ensureHeaderBar() {
  */
 function syncNativeQuickActionsUi() {
     if (!_callbacks) return;
-    const showCharBtn = ensureHeaderBar();
-
     const { settings, classification } = _callbacks.getState();
 
+    // 魔法棒菜单（进设置/管理面板的唯一常驻入口）与顶部快捷区、角色书按钮是**三件独立的事**：
+    // 关掉后两者不能把入口一起带走。
+    ensureWandMenuEntry();
+
     // Sync native WorldInfo title-bar shortcut buttons (`快捷`三合一 or `组合` / `排除` / `搜条目`分开显示)
-    const quickBox = document.getElementById(WI_QUICK_ACTIONS_ID);
-    if (quickBox) {
-        const mode = settings.nativeQuickActionsMode || 'merged';
-        const showMerged = mode === 'merged';
-        const showCombo = mode === 'split' && settings.showNativeComboBtn !== false;
-        const showExclude = mode === 'split' && settings.showNativeExcludeBtn !== false;
-        const showEntrySearch = mode === 'split' && settings.showNativeEntrySearchBtn !== false;
-
-        const mgBtn = quickBox.querySelector('#wbo-wi-merged-btn');
-        const cbBtn = quickBox.querySelector('#wbo-wi-combo-btn');
-        const exBtn = quickBox.querySelector('#wbo-wi-exclude-btn');
-        const esBtn = quickBox.querySelector('#wbo-wi-entry-search-btn');
-
-        if (mgBtn instanceof HTMLElement) mgBtn.hidden = !showMerged;
-        if (cbBtn instanceof HTMLElement) cbBtn.hidden = !showCombo;
-        if (exBtn instanceof HTMLElement) exBtn.hidden = !showExclude;
-        if (esBtn instanceof HTMLElement) esBtn.hidden = !showEntrySearch;
-        quickBox.hidden = !(showMerged || showCombo || showExclude || showEntrySearch);
+    const mode = settings.nativeQuickActionsMode || 'merged';
+    const showMerged = mode === 'merged';
+    const showCombo = mode === 'split' && settings.showNativeComboBtn !== false;
+    const showExclude = mode === 'split' && settings.showNativeExcludeBtn !== false;
+    const showEntrySearch = mode === 'split' && settings.showNativeEntrySearchBtn !== false;
+    const wanted = [];
+    if (showMerged) wanted.push('merged');
+    if (showCombo) wanted.push('combo');
+    if (showExclude) wanted.push('exclude');
+    if (showEntrySearch) wanted.push('entry');
+    if (wanted.length === 0) {
+        // 全关 = 拆掉容器（含它撑开的面板），不留 hidden 空壳。
+        removeNativeQuickActionsBox();
+    } else {
+        ensureWorldInfoQuickActions(wanted);
         syncNativeQuickComboTitles();
     }
 
+    const wantCharBtn = settings.showNativeCharToggleBtn !== false;
+    if (!wantCharBtn) {
+        // 同上：关掉就拆节点，不靠 hidden。
+        document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
+        _charBtnWidthObserver?.disconnect?.();
+        _charBtnWidthObserver = null;
+        return;
+    }
+    const showCharBtn = ensureHeaderBar();
     if (showCharBtn) {
-        showCharBtn.hidden = settings.showNativeCharToggleBtn === false;
         const shown = Boolean(settings.showCharBooks);
         showCharBtn.classList.toggle('fa-user', shown);
         showCharBtn.classList.toggle('fa-user-slash', !shown);

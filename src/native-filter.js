@@ -34,14 +34,14 @@ import {
 } from './core.js';
 import { getActiveGlobalWorldSet, getCharLoreEntries, getCurrentCharacterAvatar, getCurrentEditorWorldName, getHostContext, getPowerUserSettings, getWorldNames, isTauriTavern, saveSettings } from './host.js';
 import { restoreContentAnchor, scrollContentToItem, scrollNativeWorldEntry } from './content-scroll.js';
-import { revealNativeEntryGroup } from './entry-groups/native-entry-point.js';
+import { getEntryGroupingApi } from './entry-groups/loader.js';
 import { closeGroupVisibilityPopover } from './panel-window.js';
 import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
 import { _gestureActive, collectNativeEntryDiagnostics, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { pushCrumb } from './core/crumbs.js';
-import { noteModalGeometry, readDiagStats, readStorageFootprint } from './core/diag-stats.js';
+import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
 import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
 
@@ -1511,6 +1511,7 @@ function buildDiagnosticReport(mode = 'short') {
         const geo = noteModalGeometry();
         if (geo.length) lines.push('窗口 ' + geo.map((m) => `${m.cls}:${m.w}x${m.h}@${m.x},${m.y}`).join(' | '));
         const store = readStorageFootprint();
+        lines.push(`启动 boot=${readStartupMarks().boot ?? '-'}ms ready=${readStartupMarks().ready ?? '-'}ms 差=${readStartupMarks().bootToReady ?? '-'}ms 样式表=${readStartupMarks().styleSheets}`);
         lines.push(`存储 我们的键${store.keys}个 ${store.kb}KB ${store.names.join(',')}`);
         lines.push(`宿主 TT=${(globalThis.__TAURITAVERN_HOST__?.kind || 'n/a')} 安全模式=${globalThis.__TAURITAVERN_SAFE_MODE__ ? 1 : 0}`);
         return lines.join('\n');
@@ -3610,7 +3611,8 @@ export function openWorldInNativeEditor(realName, { focusUid = null } = {}) {
             const list = document.getElementById('world_popup_entries_list');
             const entryEl = list?.querySelector(`.world_entry[uid="${CSS.escape(uidStr)}"]`);
             if (entryEl instanceof HTMLElement) {
-                revealNativeEntryGroup(clean, uidStr);
+                // 条目分组未启用（模块没加载）时这里是 no-op，与以前"功能关着但模块已加载"的表现一致。
+                getEntryGroupingApi()?.nativeEntryPoint?.revealNativeEntryGroup?.(clean, uidStr);
                 scrollNativeWorldEntry(entryEl);
                 entryEl.classList.add('wbo-entry-locate-flash');
                 setTimeout(() => entryEl.classList.remove('wbo-entry-locate-flash'), 1800);

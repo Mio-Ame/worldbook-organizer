@@ -22,9 +22,21 @@ import { showToast } from './host.js';
 import { detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter.js';
 import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
-import { getNativeGroupingPreferences } from './entry-groups/host.js';
-import { canConfigureNativeGrouping, setNativeEntryButtonVisible } from './entry-groups/panel.js';
-import { isEntryGroupingEnabled, syncEntryGroupingFeatureGate } from './entry-groups/feature-gate.js';
+import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
+
+// 条目分组是默认关闭的功能，这里**不能**静态 import 它那套模块（AGENTS §12）。
+// 渲染期只能读"已加载就有的" API；真正启用/停用由 index.js 通过 onEntryGroupingToggle 负责。
+function isEntryGroupingEnabled(settings) {
+    return isEntryGroupingEnabledSetting(settings);
+}
+
+function canConfigureNativeGrouping() {
+    return Boolean(getEntryGroupingApi()?.panel?.canConfigureNativeGrouping?.());
+}
+
+function nativeEntryButtonVisible() {
+    return Boolean(getEntryGroupingApi()?.host?.getNativeGroupingPreferences?.()?.showButton);
+}
 
 // ==================== Settings Modal & Extension Settings Panel ====================
 
@@ -83,7 +95,7 @@ function syncSettingControlsInPlace(container, settings) {
     const nativeButton = container.querySelector('input[data-entry-native-button]');
     if (nativeButton) {
         nativeButton.disabled = !isEntryGroupingEnabled(settings) || !canConfigureNativeGrouping();
-        nativeButton.checked = isEntryGroupingEnabled(settings) && getNativeGroupingPreferences().showButton;
+        nativeButton.checked = isEntryGroupingEnabled(settings) && nativeEntryButtonVisible();
     }
 }
 
@@ -98,6 +110,12 @@ const QUICK_ACTION_UI_ONLY_KEYS = new Set([
     'showNativeCharToggleBtn',
 ]);
 
+/**
+ * 悬浮球开关：关掉要"卸载并回收"、打开要"动态 import 再安装"，只有 index.js 知道怎么装卸，
+ * 所以这里只把意图交给 `onMutation({ floatingBallsOnly: true })`。
+ */
+const FLOATING_BALL_KEYS = new Set(['showDiagBall', 'showQuickHubBall']);
+
 function bindSettingControlListeners(container) {
     container.querySelectorAll('input[data-setting]').forEach((el) => {
         el.addEventListener('change', async () => {
@@ -109,10 +127,12 @@ function bindSettingControlListeners(container) {
             if (key === 'entryGroupsEnabled') {
                 el.disabled = true;
                 try {
-                    await syncEntryGroupingFeatureGate();
+                    // 开关由 index.js 负责：开 = 先 import 整条链再 install；关 = 逐个回收。
+                    const ok = await _callbacks?.onEntryGroupingToggle?.(el.checked);
+                    if (ok === false) throw new Error('条目分组启用失败');
                 } catch (error) {
                     settings.entryGroupsEnabled = false;
-                    await syncEntryGroupingFeatureGate();
+                    await _callbacks?.onEntryGroupingToggle?.(false);
                     showToast('error', `条目分组启用失败：${error?.message || error}`);
                 } finally {
                     el.disabled = false;
@@ -137,6 +157,10 @@ function bindSettingControlListeners(container) {
             }
             if (QUICK_ACTION_UI_ONLY_KEYS.has(key)) {
                 await _callbacks.onMutation({ save: true, uiOnly: true, quickActionsOnly: true });
+                return;
+            }
+            if (FLOATING_BALL_KEYS.has(key)) {
+                await _callbacks.onMutation({ save: true, uiOnly: true, floatingBallsOnly: true });
                 return;
             }
             if (key === 'syncEntryOrderOnDrag') {
@@ -280,6 +304,19 @@ function openSettingsModal() {
                         <span>显示编辑下拉框旁「角色书显隐」按钮</span>
                     </label>
                     <div class="wbo-subtle-tip">三合一包含组合、排除分组和搜条目。</div>
+                </div>
+
+                <div class="wbo-card">
+                    <div class="wbo-ai-section-head"><span>悬浮球（可选）</span></div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="showDiagBall">
+                        <span>显示诊断球（点一下导出详细诊断）</span>
+                    </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="showQuickHubBall">
+                        <span>显示「世界书快速开关」悬浮球</span>
+                    </label>
+                    <div class="wbo-subtle-tip">关掉 = 连模块都不加载、页面上不留任何节点；改完立即生效，不用重载。</div>
                 </div>
             </div>
 
@@ -512,7 +549,8 @@ function openSettingsModal() {
     syncSettingControlsInPlace(modal, settings);
     bindSettingControlListeners(modal);
     modal.querySelector('input[data-entry-native-button]')?.addEventListener('change', (event) => {
-        setNativeEntryButtonVisible(event.target.checked);
+        // 只在条目分组已启用（模块已加载）时才会渲染这个复选框，直接走懒 API。
+        getEntryGroupingApi()?.panel?.setNativeEntryButtonVisible?.(event.target.checked);
     });
 
     const syncExcludeChips = () => {

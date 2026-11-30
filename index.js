@@ -58,13 +58,14 @@ import {
     syncNativeQuickActionsUi,
     teardownPanels,
 } from './src/panel.js';
-import { startEntryGrouping, stopEntryGrouping } from './src/entry-groups/lifecycle.js';
-import { configureEntryGroupingFeatureGate } from './src/entry-groups/feature-gate.js';
+// 条目分组默认关闭 → 只静态引用 loader（它零副作用），真正开启时才 import 整条子图（AGENTS §12）。
+import { getEntryGroupingApi, isEntryGroupingEnabledSetting, loadEntryGroupingApi } from './src/entry-groups/loader.js';
 import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
 import { STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb } from './src/core/crumbs.js';
+import { noteStartupMark } from './src/core/diag-stats.js';
 
 export const STYLE_ASSET_VERSION = '2.35.168';
 let _initialized = false;
@@ -369,6 +370,45 @@ function teardownOptionalFloatingBalls() {
     _quickHubBallModule = null;
     _diagBallInstalled = false;
     _quickHubInstalled = false;
+}
+
+/**
+ * 条目分组的 gate 懒创建（AGENTS §12）：
+ * - `{ sync: true }`：建好之后立刻同步一次（启动时用户本来就开着、或用户刚打开开关）；
+ * - 不传：只保证 gate 存在，供设置面板读状态。
+ * 模块本身只在第一次调用时 `import()`，关闭状态下整条子图不会被求值。
+ */
+async function ensureEntryGroupingGate({ sync = false } = {}) {
+    const api = getEntryGroupingApi() || await loadEntryGroupingApi();
+    if (!_entryGroupingGate) {
+        _entryGroupingGate = api.gate.configureEntryGroupingFeatureGate({
+            getSettings,
+            start: api.lifecycle.startEntryGrouping,
+            stop: api.lifecycle.stopEntryGrouping,
+            styleVersion: STYLE_ASSET_VERSION,
+            onRevealNativeEditor: closeManagerModal,
+        });
+    }
+    if (sync) await _entryGroupingGate.sync();
+    return _entryGroupingGate;
+}
+
+/** 设置面板勾/取消「条目分组」：开 = 加载 + 安装；关 = sync 到关闭态（逐个回收 + 广播事件）。 */
+async function setEntryGroupingEnabled(enabled) {
+    if (enabled) {
+        await ensureEntryGroupingGate({ sync: true });
+        return true;
+    }
+    // 注意：这里必须走 `gate.sync()` 而不是 `gate.dispose()`——dispose 不广播
+    // `wbo:entry-grouping-state-changed`，已经渲染出来的「条目分组」按钮就不会被立刻摘掉。
+    // dispose 只留给 onDisable（整插件卸载）用。
+    if (_entryGroupingGate) {
+        await _entryGroupingGate.sync();
+        return true;
+    }
+    // 从没加载过 = 没有运行中的实例，什么都不用回收。
+    getEntryGroupingApi()?.lifecycle?.stopEntryGrouping?.();
+    return true;
 }
 
 function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatchUp = false } = {}) {
@@ -700,11 +740,15 @@ async function init() {
             bindingMap: _bindingMap,
             classification: _classification || classifyWorldbooks({ worldNames: [], bindingMap: new Map(), settings: getSettings() }),
         }),
-        onMutation: ({ save = true, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
+        onMutation: async ({ save = true, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false, floatingBallsOnly = false } = {}) => {
             if (uiOnly) {
                 if (save) saveSettings();
                 if (quickActionsOnly) {
                     syncNativeQuickActionsUi();
+                }
+                if (floatingBallsOnly) {
+                    // 开 = 动态 import 再安装；关 = uninstall 并回收（DOM/监听/观察器/登记表）。
+                    await syncOptionalFloatingBalls(getSettings());
                 }
                 if (catchupScan) {
                     scheduleIdleAutoScanCatchUp(getSettings(), getCharactersInMemory());
@@ -729,6 +773,7 @@ async function init() {
             recomputeAndRender({ save });
         },
         onRescan: performManualRescan,
+        onEntryGroupingToggle: setEntryGroupingEnabled,
     });
 
     // Remove any legacy extension-drawer mount from earlier versions (settings now live in Group Manager)
@@ -848,17 +893,14 @@ async function init() {
 
     registerSlashCommands(ctx);
     ensureFreshStylesheet();
-    _entryGroupingGate = configureEntryGroupingFeatureGate({
-        getSettings,
-        start: startEntryGrouping,
-        stop: stopEntryGrouping,
-        styleVersion: STYLE_ASSET_VERSION,
-        onRevealNativeEditor: closeManagerModal,
-    });
-    await _entryGroupingGate.sync();
+    // 条目分组只在用户真的开启时才加载整条子图（默认关闭 → 这里什么都不会 import）。
+    if (isEntryGroupingEnabledSetting(settings)) {
+        await ensureEntryGroupingGate({ sync: true });
+    }
     pushCrumb(`插件:启动 v${STYLE_ASSET_VERSION}`);
     // 诊断球 / 快速开关球：按设置**动态加载**，用户关掉时连模块都不加载（AGENTS.md §12）。
     await syncOptionalFloatingBalls();
+    noteStartupMark('ready');
 }
 
 /**
@@ -924,7 +966,7 @@ export function onDisable() {
     _domEditorChangeHandler = null;
 
     if (_entryGroupingGate) _entryGroupingGate.dispose();
-    else stopEntryGrouping();
+    else getEntryGroupingApi()?.lifecycle?.stopEntryGrouping?.();
     _entryGroupingGate = null;
     teardownNativeFilters();
     teardownPanels();
@@ -939,6 +981,8 @@ export const onClean = onDisable;
 
 // Schedule deferred boot cleanly on both SillyTavern (1.14–1.19+) and TauriTavern
 function boot() {
+    // 静态 import 图的代价在这里结束（模块体已全部求值），和 init 完成一起进诊断：真机上看这两个数。
+    noteStartupMark('boot');
     const timers = new Set();
     let idle = null;
     const later = (fn, delay) => {

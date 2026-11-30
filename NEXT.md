@@ -1,3 +1,22 @@
+### 审计修复：条目分组懒加载 / 快捷区真删 / 悬浮球开关 / 自激布局 / 启动耗时（2026-11-30 · v2.35.168 追加，dev）
+- **条目分组改成懒加载**：新增 `src/entry-groups/loader.js`（只声明函数、零副作用）；`index.js`、`panel-settings.js`、`panel-manager.js`、`native-filter.js` 四处静态引用全部改成"已加载就读、要开才 `import()`"。默认关闭时整条子图（约 3 万行）不再被求值，`performance` 里也不再出现 `entry-groups/*`。
+  - 关闭路径必须走 `gate.sync()`，**不能**用 `gate.dispose()`：dispose 不广播 `wbo:entry-grouping-state-changed`，已经渲染出来的「条目分组」按钮不会被立刻摘掉（这条是 `entry-group-feature-gate` E2E 抓到的真回归；dispose 只留给 `onDisable`）。
+  - 顺手修掉 `native-view.js` 的尺寸自激：ResizeObserver 回调改成"只排一帧"，写 CSS 变量前先比旧值，删掉盯 `list` 的 `style` 属性观察器，并用 `requestAnimationFrame` 缺失时直接同步跑兜住老环境。
+- **顶部快捷区真正拆除**：`nativeQuickActionsMode === 'off'` 与 `showNativeCharToggleBtn === false` 以前只是 `hidden = true`，现在直接 `remove()`；盒子按"当前模式需要哪几颗按钮"重建（签名不同才重建），不再先塞 4 颗再隐藏。魔法棒菜单入口不受影响（它就是本插件唯一的常驻入口）。
+- **悬浮球有开关了**：设置 →「外观与入口」→「悬浮球」两个复选（`showDiagBall` / `showQuickHubBall`），改完立刻 `syncOptionalFloatingBalls()`，不用重载；`DEFAULT_SETTINGS` 里补上这两个键（诊断球缺省开、快速开关球缺省关）。
+- **诊断球回收修复**：`_cleanup` 引用的 3 个从未声明的长按遗留标识符（第一个就抛 `ReferenceError`，被 `catch` 吞掉 → 球与 body 观察器永远留着）已删；菜单的 document 级「点外面关闭」监听改成与节点成对回收（以前每开一次菜单泄漏一个监听）。
+- **真机量启动代价**：自检新增一行 `启动 boot=…ms ready=…ms 差=…ms 样式表=N`（`noteStartupMark` / `readStartupMarks`），用来在手机上读"静态图 + 样式表"的真实成本。
+- **未修但已写明原因**：`style.css` 的 `@import` **不能删**。删空、只靠 JS 注入 8 颗带 `?v=` 的 link 后，`native-picker-window` 的「enhanced editor includes the newly active character…」立刻变红——增强下拉在样式到齐前打开会算错行。已在 `style.css` 头注释写明约束与代价（~220 KB CSS 抓两次），防止下次又被当"重复劳动"优化掉。
+- **测试**：单测 250/250；E2E `native-editor-titles` + `native-picker-window` 65/65；`entry-group-feature-gate` 14/14（桌面 + 手机各一条开关用例）；`entry-groups.test.mjs` 72/72。
+
+### 悬浮球：被第三方收纳脚本接管后彻底让位（2026-11-30 · v2.35.168 追加，dev）
+- **原来的约定不够**：AGENTS §11 只写了"对端用 `display:none !important` 藏球，我们只写非 important 值，所以让位成立"。两处漏了：① 我们写的是**内联**样式，内联非 important **依然压过**对端写在样式表里的规则；② 对端"把球**搬进**自己容器"这条主路径**根本不经过 `display`**，所以只防"藏"没用。
+- **改法**：两个球各加一份 `isAdoptedByCollector(ball, doc)`（`src/quick-hub-ball.js`、`src/dev-diag-ball.js`），判据**只看结构**：① 球已不在 `document.body` 下（`parentElement !== doc.body`）；② 球上出现任意 `data-*ignore` 标记（`/^data-[\w-]*ignore$/i`）。命中即 `return`，**不写 `display`、不写位置**；调用点在两个 `syncVisibility` 的 rAF 首行。
+- **验证（真浏览器 Edge/CDP，7 个场景）**：基线 `flex` / 我们自己的弹窗打开 `none` / 关闭 `flex` / 被搬进容器后保持 `none`（我们不再写回）/ 搬回 `body` 恢复 `flex` / 仅打 `data-*-ignore` 时保持 `none` / 清掉标记后的下一次 DOM 变动恢复 `flex`；`runtimeError` 为 0。
+- **脱敏**：对端类名与前缀一律不写进源码、本文与报告，判据只用结构（AGENTS §8）。
+- **顺带修断链**：上一版把第三方名字从本文洗掉了，但报告文件仍用旧名，链接因此指向不存在的路径；现已把文件改名为本文引用的脱敏文件名（`git mv`，内容未删、未改写）。
+- **测试**：单测 250/250、E2E 65/65。
+
 ### 新增「第三方脚本第三方世界书优化脚本」适配与诊断报告（2026-11-30 · v2.35.168）
 - `docs/architecture/第三方脚本-第三方世界书优化脚本-适配与诊断报告.md`：把上游 README（v1.2.0）里与我们重叠的部分读完并整理成可执行文档。
   - 它碰的面：`原版世界书优化`（延迟 Select2、离屏 content-visibility）、`世界书新布局`（**Vue 接管世界书条目列表**）、头像懒加载、预设/正则 Vue 管理器、CodeMirror 编辑器、以及它自带的楼层管理器悬浮球（默认关）。

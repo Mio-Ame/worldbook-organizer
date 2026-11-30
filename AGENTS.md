@@ -106,6 +106,10 @@
 - **悬浮球默认关闭**（`showQuickHubBall === true` 才动态加载）：用户 2026-11-30 决定把视觉与交互交给 UI 模型重做，代码与契约保留，交接说明见 `docs/architecture/悬浮球-交接给UI模型.md`；**不要删实现**（删掉会连收纳/尺寸/role/零痕迹四条契约一起丢）。
 - **我们的约定**：球带 `data-wbo-floating-ball="quick-hub"`，并登记到 `window.__wboFloatingBalls = [{ id, el, title, activate }]`；面板保持 `role="dialog"`（对端会排除它，不会被收走）。
 - **别抢别人的 `display`**：收纳插件用 `display:none !important` 藏球，我们只写非 important 的值，所以"他们藏、我们让位"同时成立；恢复时写回 `flex` 即可。
+- **被收纳脚本"接管"之后要彻底让位（2026-11-30 补，比上一条硬）**：
+  - 判据**只看结构**、不认任何对端类名/前缀/版本号：① 球被搬离 `document.body`（`ball.parentElement !== doc.body`，收纳的主路径就是"搬走"）；② 球上出现任意 `data-*ignore` 标记（`/^data-[\w-]*ignore$/i`）。命中任一条即**不写 `display`、不写位置**（实现：`src/quick-hub-ball.js` 与 `src/dev-diag-ball.js` 各一份 `isAdoptedByCollector()`，调用点在 `syncVisibility` 的 rAF 首行）。
+  - 上一条不足以覆盖全部情况：我们写的是**内联**样式，内联的非 important **依然压过**对端写在样式表里的规则；且"把球搬进自己容器"这条路径**根本不经过 `display`**，只防"藏"是不够的。这一段属于"对端怎么做都不许被我们拽回来"。
+  - 回归验证：我们自己的弹窗开关时球仍正常 `none`/`flex`；把球搬进任意容器或打上 `data-*-ignore` 并外部设 `display:none` 后，球的 `display` **不被我们改写**。
 - **回归验证**：`native-picker-window` 里的 quick-hub 用例断言 fixed / 20–88px / z≥1 / 标记 / 不在 dialog / 面板是 dialog / 已登记。
 - **参考实现里值得借鉴的性能手法**（来自那两个收纳插件 JSON，仅思路）：`requestIdleCallback` 分片扫描、候选结果缓存、代理图标复用而不是反复重建、拖动时对"上下边缘避让"结果做短时缓存。我们现有实现已有节流 + 幂等 sync，暂不需要照搬。
 
@@ -119,6 +123,9 @@
   4. 开关键用**显式屏蔽**语义：`settings.showXxx !== false`（缺省开启）或 `=== true`（缺省关闭），不要靠模糊判断；
   5. 不得“以后可能用到”就提前创建隐藏节点（隐藏节点同样参与布局/观察器/无障碍树）。
 - **回归验证**：把开关设为关，必须同时满足：目标 id/标记不存在（`getElementById(...) === null`）、`window.__wboFloatingBalls` 无该条目、对应模块无请求/无副作用。E2E 至少一条“关掉即零痕迹”的用例。
+- **懒加载后的关闭路径（2026-11-30 补，E2E 实证）**：默认关闭的功能改成 `import()` 之后，设置里的"关"必须走 `gate.sync()`（它会 `stop()` 并广播状态事件），**不能**走 `gate.dispose()` —— dispose 不广播，已经渲染出来的入口按钮不会被立刻摘掉；`dispose` 只留给 `onDisable`。
+- **"关掉 = 删节点"，不是 `hidden`**：`nativeQuickActionsMode === 'off'`、`showNativeCharToggleBtn === false` 这类开关必须 `remove()` 容器/按钮（隐藏节点同样算残留，见第 5 条），按钮集合按当前模式重建，别"先全建再隐藏"。
+- **样式表不能只靠 JS 注入**：`style.css` 里的 8 行 `@import` 是"JS 未就绪时的兜底样式"，删掉会让第三方增强下拉在我们的样式到齐前打开时算错行（`native-picker-window` 有对应用例）。要省重复解析，只能发版时把版本号也写进 `style.css`（第 4 处同步点）。
 
 ## 13. 界面美化由别的模型负责（结构契约补充）
 

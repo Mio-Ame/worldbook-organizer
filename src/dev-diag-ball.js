@@ -30,6 +30,9 @@ const LONG_PRESS_DEEP_MS = 1500;
 
 let _installed = false;
 let _cleanup = null;
+/** 当前打开的菜单节点与其 document 级监听的摘除函数（两者必须成对清掉）。 */
+let _menuEl = null;
+let _menuCleanup = null;
 
 function buildDiagnostic(mode) {
     try {
@@ -135,6 +138,18 @@ function exportCompact() {
     copyText(text, `已复制精简诊断（${Math.max(1, Math.round(text.length / 1024))} KB）`);
 }
 
+/**
+ * 第三方收纳脚本接管判定（只看结构，不认任何具体类名/前缀，也不认版本号）：
+ *   1) 球已被搬离 `document.body` —— 说明它被收进了别人的容器；
+ *   2) 球上出现任意 `data-*ignore` 标记 —— 对端在要求各方让位。
+ * 命中任一条即完全放手：不写 display、不写位置，避免每帧与对端互相抢夺同一只球（AGENTS §11）。
+ */
+function isAdoptedByCollector(ball, doc) {
+    if (!ball || !doc?.body) return false;
+    if (ball.parentElement !== doc.body) return true;
+    return Array.from(ball.attributes || []).some((attr) => /^data-[\w-]*ignore$/i.test(attr.name));
+}
+
 export function installDevDiagBall() {
     if (_installed) return;
     const doc = globalThis.document;
@@ -171,8 +186,10 @@ export function installDevDiagBall() {
     ].join(';');
 
     // 只用"点击"：不再有长按手势（用户不会去长按一个按钮）。
+    // 菜单的两个收尾动作（移除节点 + 摘掉 document 上的「点外面关闭」监听）必须成对，
+    // 否则每开一次菜单就在 document 上留下一个闭包持着已摘除的节点，属于泄漏。
     const openMenu = () => {
-        doc.getElementById('wbo-diag-ball-menu')?.remove();
+        closeMenu();
         const menu = doc.createElement('div');
         menu.id = 'wbo-diag-ball-menu';
         menu.style.cssText = [
@@ -208,7 +225,7 @@ export function installDevDiagBall() {
             button.addEventListener('pointerleave', () => { button.style.background = 'transparent'; });
             button.addEventListener('click', (event) => {
                 event.stopPropagation();
-                menu.remove();
+                closeMenu();
                 onClick();
             });
             menu.append(button);
@@ -217,20 +234,29 @@ export function installDevDiagBall() {
         item('复制精简诊断', '约 1.3 KB，手机可直接粘贴', () => { exportCompact(); }, 'compact');
         item('自检（一屏结论）', '不用打开任何下拉', () => { void runSelfCheck(); }, 'check');
         doc.body.append(menu);
-        setTimeout(() => {
-            const close = (event) => {
-                if (menu.contains(event.target)) return;
-                menu.remove();
-                doc.removeEventListener('pointerdown', close, true);
-            };
-            doc.addEventListener('pointerdown', close, true);
-        }, 0);
+        _menuEl = menu;
+        const close = (event) => {
+            if (menu.contains(event.target)) return;
+            closeMenu();
+        };
+        doc.addEventListener('pointerdown', close, true);
+        _menuCleanup = () => { doc.removeEventListener('pointerdown', close, true); };
+    };
+    const closeMenu = () => {
+        if (_menuCleanup) {
+            try { _menuCleanup(); } catch { /* ignore */ }
+            _menuCleanup = null;
+        }
+        if (_menuEl) {
+            _menuEl.remove();
+            _menuEl = null;
+        }
     };
     const onClick = (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (doc.getElementById('wbo-diag-ball-menu')) {
-            doc.getElementById('wbo-diag-ball-menu')?.remove();
+        if (_menuEl) {
+            closeMenu();
             return;
         }
         openMenu();
@@ -246,6 +272,8 @@ export function installDevDiagBall() {
         if (visFrame !== null) return;
         visFrame = requestAnimationFrame(() => {
             visFrame = null;
+            // 已被第三方收纳脚本接管就彻底让位：每帧写 display 只会和它互相抢同一只球（AGENTS §11）。
+            if (isAdoptedByCollector(ball, doc)) return;
             ball.style.display = doc.querySelector(overlaySelector) ? 'none' : 'flex';
         });
     };
@@ -254,15 +282,14 @@ export function installDevDiagBall() {
     syncVisibility();
 
     _installed = true;
+    // 回收必须逐项成功：这里曾引用过 3 个从未声明的长按遗留标识符（clearLongPress / onPointerDown /
+    // onPointerUp），第一个就抛 ReferenceError，被 uninstall 的 try/catch 吞掉 → 球与 body 观察器
+    // 永远留在页面上（AGENTS §12 第 3 条）。现在只保留真实注册过的东西。
     _cleanup = () => {
-        clearLongPress();
+        closeMenu();
         visObserver.disconnect();
         if (visFrame !== null) cancelAnimationFrame(visFrame);
         visFrame = null;
-        ball.removeEventListener('pointerdown', onPointerDown);
-        ball.removeEventListener('pointerup', onPointerUp);
-        ball.removeEventListener('pointercancel', onPointerUp);
-        ball.removeEventListener('pointerleave', onPointerUp);
         ball.removeEventListener('click', onClick);
         ball.remove();
         _installed = false;

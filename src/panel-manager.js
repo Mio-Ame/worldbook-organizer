@@ -88,8 +88,16 @@ import { openAiOrganizeModal } from './panel-organize.js';
 import { openCharacterBindingModal } from './panel-binding.js';
 import { openScanAndImportModal } from './panel-scan.js';
 import { openSettingsModal } from './panel-settings.js';
-import { isEntryGroupingAvailable } from './entry-groups/lifecycle.js';
-import { ENTRY_GROUPING_STATE_CHANGED } from './entry-groups/feature-gate.js';
+import { getEntryGroupingApi } from './entry-groups/loader.js';
+
+// 与 `entry-groups/feature-gate.js` 同值：条目分组改成懒加载后，那边不再被静态 import，
+// 事件名只好两边各留一份常量（改名必须同时改两处）。
+const ENTRY_GROUPING_STATE_CHANGED = 'wbo:entry-grouping-state-changed';
+
+/** 条目分组是否真的可用：模块没加载（功能关着）就一律 false，按钮不出现。 */
+function isEntryGroupingAvailable() {
+    return Boolean(getEntryGroupingApi()?.lifecycle?.isEntryGroupingAvailable?.());
+}
 
 const SETTINGS_ROOT_ID = 'wbo-extension-settings';
 const ACTIVE_GLOBAL_SECTION_ID = '__active_globals__';

@@ -58,6 +58,18 @@ function themeVars(el) {
 }
 
 /**
+ * 第三方收纳脚本接管判定（只看结构，不认任何具体类名/前缀，也不认版本号）：
+ *   1) 球已被搬离 `document.body` —— 说明它被收进了别人的容器；
+ *   2) 球上出现任意 `data-*ignore` 标记 —— 对端在要求各方让位。
+ * 命中任一条即完全放手：不写 display、不写位置，避免每帧与对端互相抢夺同一只球（AGENTS §11）。
+ */
+function isAdoptedByCollector(ball, doc) {
+    if (!ball || !doc?.body) return false;
+    if (ball.parentElement !== doc.body) return true;
+    return Array.from(ball.attributes || []).some((attr) => /^data-[\w-]*ignore$/i.test(attr.name));
+}
+
+/**
  * @param {{ onOpenManager?: () => void }} [options]
  */
 export function installQuickHubBall({ onOpenManager } = {}) {
@@ -414,6 +426,8 @@ export function installQuickHubBall({ onOpenManager } = {}) {
         if (visFrame !== null) return;
         visFrame = requestAnimationFrame(() => {
             visFrame = null;
+            // 已被第三方收纳脚本接管就彻底让位：连面板也一起关，但绝不写 style.display（AGENTS §11）。
+            if (isAdoptedByCollector(ball, doc)) return;
             const blocked = Boolean(doc.querySelector(overlaySelector));
             // 第三方收纳插件用 `display:none !important` 藏球时，我们只写非 important 值，
             // 让他们始终赢；自己让位时同样只写非 important，恢复时再写回来。
