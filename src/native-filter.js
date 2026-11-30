@@ -1244,7 +1244,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.212';
+export const PLUGIN_VERSION = '2.35.213';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -9033,7 +9033,28 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             // Row-level changes (expand an entry, re-render, delete) also refresh the snapshot, throttled
             // so a long session cannot flood the buffer.
             let lastSnapshotAt = 0;
-            const throttledSnapshot = () => {
+            /**
+             * 只有"真的增删了条目行"才值得拍快照（AGENTS §25 / 卡顿 M5）。
+             * 之前观察的是 `childList + subtree + attributes['class','style']`：
+             * 宿主每改一次行 class（hover/选中/禁用态都会改）就进回调，一次全量扫行。
+             * 现在：① 去掉 attributes 观察；② 回调里只看 `addedNodes / removedNodes` 有没有条目行。
+             */
+            const mutationsTouchEntryRows = (mutations) => {
+                for (const m of mutations) {
+                    if (m.type !== 'childList') continue;
+                    const bucket = [m.addedNodes, m.removedNodes];
+                    for (const nodes of bucket) {
+                        for (const node of nodes || []) {
+                            if (!(node instanceof Element)) continue;
+                            if (node.matches?.('[data-uid], li.select2-results__option, .world_entry')) return true;
+                            if (node.querySelector?.('[data-uid], li.select2-results__option, .world_entry')) return true;
+                        }
+                    }
+                }
+                return false;
+            };
+            const throttledSnapshot = (mutations = null) => {
+                if (Array.isArray(mutations) && !mutationsTouchEntryRows(mutations)) return;
                 const now = globalThis.performance?.now?.() || Date.now();
                 if (now - lastSnapshotAt < 900) return;
                 lastSnapshotAt = now;
@@ -9050,7 +9071,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 const list = document.getElementById('world_popup_entries_list');
                 if (!list) return;
                 listObserver = new MutationObserver(throttledSnapshot);
-                listObserver.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+                listObserver.observe(list, { childList: true, subtree: true });
                 throttledSnapshot();
             };
             globalThis.window.__wboEnsureListObserver = ensureListObserver;

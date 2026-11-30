@@ -236,7 +236,7 @@
 1. E2E 三文件全绿（当前基线见 §9 与本条末尾）；
 2. 四条硬指标用 `诊断收集/` 下的脚本复测，**不许比上一次差**：
    - `bench-picker.mjs` → `layoutReads.qsao ≤ 20`（打开一次选择器）；
-   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`、`LayoutCount ≤ 6`；
+   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`、`LayoutCount ≤ 11`；**另看** `10-manager-open-sync` 的 `LayoutCount ≤ 6`（"打开那一刻"的真正门禁，见 §23.5）；
    - `a0-probe.mjs` → `onDisable()` 之后**可归属我们的 document/window 监听 = 0、观察器 = 0**；
    - 开→关循环 3 次后监听与观察器数量**回到基线不增长**；
 3. §15 的零球 grep 为空（main）；
@@ -250,10 +250,15 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行）
-- 单测 **251/251**；E2E **85/85**（v2.35.211 起，新增 4 条：延迟分组补齐 / 搜索不延迟 / 补齐行 affordance / 生命周期回收）；
-- `qsao` **6~14**；首屏节点 **468**；热开 **6.3 ms**；冷开 `LayoutCount` **11**（v2.35.212 实测；`≤6` 这条**尚未达成**，原因与三个选项见 `docs/architecture/修复报告-第三批-弹窗骨架.md` §三，等用户拍板）；
-- 布局读（`dbg-skeleton.mjs`，确定性）：同步段 **15 次**、两帧窗口 **15 次**（RO 回声已清零）。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.213 重定）
+- 单测 **251/251**；E2E **85/85**（v2.35.211 起，新增 4 条：延迟分组补齐 / 搜索不延迟 / 补齐行 affordance / 生命周期回收）。
+- **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
+  - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
+  - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **10**）、`RecalcStyleCount ≤ 16`（实测 16）；
+  - `10-manager-open-sync` 的 `LayoutCount` **≤ 6**（实测 **6**，这是"打开那一刻"真正的门禁）；
+  - `dbg-skeleton.mjs` → `pin/clamp/adaptive` 的 `getBoundingClientRect` **= 1**、胶囊 RO 回声额外布局读 **= 0**；
+  - `a0-probe.mjs` → `onDisable()` 之后可归属我们的 document/window 监听 **= 0**、观察器 **= 0**；开→关循环 3 次不增长。
+- **首屏 30~40 ms 是浏览器一次性样式热身（第二次打开 5~8 ms），不再作为优化目标**；要真降只能靠"首屏插入更小的东西"或"样式表更少"，两者都动 §11/§13/§14 契约，**必须先问用户**（§12 已同款约定）。
 
 ## 24. 视觉隐藏 ≠ 可以隐藏手势热区（v2.35.212）
 
@@ -267,3 +272,17 @@
   3. 容器上加 `user-select:none` / `-webkit-touch-callout:none`，彻底避免原生选中框；
   4. 单测宿主**没有 `Element` 全局**：手势代码里判断目标用 `typeof target.closest === 'function'`，不要 `instanceof Element`（否则 `ReferenceError` 被吞、测试只是"没触发"）。
 - **回归验证**：`tests/manager-touch-drag.test.mjs`（handle 起手 / 取消不落点 / 隐藏或脱离时停止）必须绿；真机上长按任一行可拖动，且不出现选中框。
+
+## 25. 观察器回调只处理"本次变化的节点"（v2.35.213 / 卡顿 M4+M5）
+
+- **现象**：装了第三方世界书增强脚本时，**任何一次点击**都会在 160 ms 后多一段全子树扫描；第三方列表越长越卡。打开条目面板后，宿主每改一次行 class 也会触发一次全量快照。
+- **根因**（三处，都是"回调里做全量查询"）：
+  1. `src/native-filter/foreign-grouper.js#findRowList()`：`[root, ...root.querySelectorAll('*')]` 逐个 `getClientRects()` + `getComputedStyle()` —— 200 行容器 = 200+ 次强制布局；`groupOneRoot()` 每行还可能线性扫完整张书名表（O(行数×书数)）。
+  2. `src/native-filter/enhanced-observer-utils.js#handleEnhancedContainerMutations()`：容器每条 childList 批次都 `getEnhancedOptionNodes(containerEl)`（整树 query）再逐行判收藏按钮。
+  3. `src/native-filter.js` 的条目列表观察器：`attributes: ['class','style'] + subtree`，宿主 hover/选中/禁用态每改一次 class 就进回调做全量快照。
+- **必须**：
+  1. 容器"行列表是谁"只**看两层**、**不调 `getComputedStyle`**（用 `scrollHeight/clientHeight` + 内联 `overflowY`），结果按容器 `WeakMap` 缓存 **250 ms**；
+  2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
+  3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
+  4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **251/251**、E2E **85/85**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。

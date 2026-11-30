@@ -65,26 +65,37 @@ function nameLookup() {
 }
 
 /**
- * 在容器里找"滚动列表"。判据：可见、有 overflow 行为、直接子元素 ≥3。
- * 找不到滚动容器时退回容器自身（有些实现把行直接挂在容器下）。
+ * 每个容器"行列表是谁"的短时缓存（AGENTS §25 / 卡顿 M4）。
+ * 原来是每次按压都把 `[root, ...root.querySelectorAll('*')]` 逐个
+ * `getClientRects()` + `getComputedStyle()` —— 200 行的容器就是 200+ 次强制布局。
+ * 现在：① 只看两层（根 + 直接子元素），② 不调 `getComputedStyle`（用 scrollHeight/clientHeight
+ * 与内联 overflowY 代替），③ 结果按容器缓存 250 ms。
+ * @type {WeakMap<Element, { at: number, list: HTMLElement | null }>}
  */
+const _rowListCache = new WeakMap();
+const ROW_LIST_TTL_MS = 250;
+
+/** 在容器里找"滚动列表"。判据：直接子元素 ≥3 且（可滚动 或 行高明显）。 */
 function findRowList(root) {
-    const candidates = [root, ...root.querySelectorAll('*')];
+    const now = Date.now();
+    const cached = _rowListCache.get(root);
+    if (cached && now - cached.at < ROW_LIST_TTL_MS) return cached.list;
     let best = null;
-    for (const el of candidates) {
-        if (!(el instanceof HTMLElement) || !isVisible(el)) continue;
-        const children = [...el.children].filter((child) => isVisible(child));
-        if (children.length < 3) continue;
+    for (const el of [root, ...root.children]) {
+        if (!(el instanceof HTMLElement)) continue;
+        const count = el.children.length;
+        if (count < 3) continue;
         let scrollable = false;
         try {
-            const style = getComputedStyle(el);
-            scrollable = /(auto|scroll)/.test(style.overflowY) || el.scrollHeight > el.clientHeight + 4;
+            scrollable = /(auto|scroll)/.test(el.style?.overflowY || '') || el.scrollHeight > el.clientHeight + 4;
         } catch { /* ignore */ }
-        // 越深的列表越可能是"行容器"：按子元素数量最多的一层取胜。
-        if (!best || children.length > best.count) best = { el, count: children.length, scrollable };
-        if (scrollable && children.length >= 3) best = { el, count: children.length + 1000, scrollable };
+        // 越深的列表越可能是"行容器"：可滚动优先，其余按子元素数量最多的一层取胜。
+        const score = count + (scrollable ? 1000 : 0);
+        if (!best || score > best.score) best = { el, score };
     }
-    return best?.el || null;
+    const list = best?.el || null;
+    _rowListCache.set(root, { at: now, list });
+    return list;
 }
 
 /**
@@ -159,10 +170,11 @@ function groupOneRoot(root, lookup) {
     clearHeads(list);
     const rows = [...list.children].filter((el) => el instanceof HTMLElement && !el.hasAttribute(HEAD_ATTR));
     const entries = [];
-    for (const row of rows) {
-        const text = normalizeText(row.textContent);
-        if (!text) continue;
-        // 行文字可能带计数/角标：先精确匹配，再允许"名字开头 + 少量后缀"。
+    // 一次 refresh 内按"行文本"缓存归属：同一个书名（常常重复出现在多行）只查一次
+    // `lookup` 的线性回退扫描（AGENTS §25：原来每行都可能扫完整张表 = O(行数×书数)）。
+    const textCache = new Map();
+    const resolveMeta = (text) => {
+        if (textCache.has(text)) return textCache.get(text);
         let meta = lookup.get(text);
         if (!meta && text.length <= 80) {
             for (const [name, candidate] of lookup) {
@@ -172,7 +184,15 @@ function groupOneRoot(root, lookup) {
                 }
             }
         }
-        entries.push({ row, meta: meta || null, groupId: meta?.groupId || '' });
+        textCache.set(text, meta || null);
+        return meta || null;
+    };
+    for (const row of rows) {
+        const text = normalizeText(row.textContent);
+        if (!text) continue;
+        // 行文字可能带计数/角标：先精确匹配，再允许"名字开头 + 少量后缀"。
+        const meta = resolveMeta(text);
+        entries.push({ row, meta, groupId: meta?.groupId || '' });
     }
     const matched = entries.filter((entry) => entry.meta);
     if (matched.length < 3) return { matched: matched.length, heads: 0, groups: 0 };
@@ -250,7 +270,14 @@ export function refreshForeignGrouping() {
 export function scheduleForeignGrouping(reason = '') {
     if (_timer !== null) return;
     _timer = setTimeout(() => {
-        try { refreshForeignGrouping(); } catch { /* never break the page */ }
+        _timer = null;
+        // 真正的读（`isVisible` / `scrollHeight`）必须离开 pointerdown 同步段（AGENTS §3 红线），
+        // 再进 rAF 执行（AGENTS §25）：按压后的这一帧先让浏览器把手势/滚动处理完。
+        const run = () => {
+            try { refreshForeignGrouping(); } catch { /* never break the page */ }
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+        else run();
     }, THROTTLE_MS);
     if (reason) _foreignGroupingStats.reason = `scheduled:${reason}`;
 }

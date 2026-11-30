@@ -83,9 +83,23 @@ const UNDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" heigh
  * Detect whether the current SillyTavern / TauriTavern theme is light or dark
  * by inspecting computed body text luminance, so our modals & controls stay
  * 100% solid, legible, and insulated from translucent or colored host themes.
+ *
+ * 结果按"短时缓存"复用（AGENTS §20）：`getComputedStyle()` 会强制样式解析，
+ * 而一次打开弹窗里 `applyThemeClass()` 会被调用 2~3 次（同一个主题，没必要算 3 遍）。
+ * 宿主换主题走 `invalidateHostThemeCache()`（`applyThemeToOpenModals()` 已经在那条路上）。
  * @returns {'wbo-theme-light' | 'wbo-theme-dark'}
  */
+const HOST_THEME_TTL_MS = 4000;
+let _hostThemeCache = { value: '', at: 0 };
+
+export function invalidateHostThemeCache() {
+    _hostThemeCache = { value: '', at: 0 };
+}
+
 function detectHostThemeClass() {
+    const now = Date.now();
+    if (_hostThemeCache.value && now - _hostThemeCache.at < HOST_THEME_TTL_MS) return _hostThemeCache.value;
+    let detected = 'wbo-theme-dark';
     try {
         const probe = document.getElementById('WorldInfo') || document.body;
         const colorStr = probe ? globalThis.getComputedStyle(probe).color : '';
@@ -96,12 +110,13 @@ function detectHostThemeClass() {
             const b = Number(match[3]);
             const lum = 0.299 * r + 0.587 * g + 0.114 * b;
             // Dark text -> light theme; bright text -> dark theme
-            return lum < 140 ? 'wbo-theme-light' : 'wbo-theme-dark';
+            detected = lum < 140 ? 'wbo-theme-light' : 'wbo-theme-dark';
         }
     } catch {
-        // Fallback below
+        // Fallback to the default dark theme.
     }
-    return 'wbo-theme-dark';
+    _hostThemeCache = { value: detected, at: now };
+    return detected;
 }
 
 const THEME_PALETTES = Object.freeze([
@@ -138,6 +153,8 @@ function getPanelTheme() {
  * Sync theme classes onto all currently open plugin modals immediately.
  */
 function syncAllOpenModalsTheme() {
+    // 主题真的变了 → 缓存的宿主主题必须作废，否则要等 TTL 到点才更新。
+    invalidateHostThemeCache();
     document.querySelectorAll('.wbo-modal, #wbo-restore-pill').forEach((el) => {
         if (el instanceof HTMLElement) applyThemeClass(el);
     });

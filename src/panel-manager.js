@@ -887,7 +887,10 @@ function bindFloatingManagerTools(modal) {
         modal.removeEventListener('keydown', onKeyDown);
     };
     toggle.hidden = true;
-    refresh();
+    // 首次 `refresh()` 会读 `modal.getClientRects()`（强制布局）。打开路径上已经有一次必要的测量，
+    // 这一次只是决定"浮动工具按钮要不要显示"，完全可以等到下一帧（AGENTS §20 / §23.5）。
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(refresh);
+    else refresh();
     return close;
 }
 
