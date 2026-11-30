@@ -1284,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.228';
+export const PLUGIN_VERSION = '2.35.229';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2391,7 +2391,7 @@ function applyGlobalWorldSelectFilter(classification, settings) {
 /**
  * Fold state for every dropdown group / the synthetic 全局世界书 and ★ 已收藏 blocks.
  *
- * Single storage + single semantics (v2.35.228): `settings.dropdownCollapsed[gid]` is the only
+ * Single storage + single semantics (v2.35.229): `settings.dropdownCollapsed[gid]` is the only
  * source of truth; a missing key means expanded. Rendering and click handlers MUST both call
  * this function (and `toggleDropdownGroupCollapsed`) — never a per-view override set.
  * @param {string} gid
@@ -3684,7 +3684,7 @@ function openMobileEditorPickerSheet() {
         const hasMobileGlobalSection = mobileGlobalBooks.length >= 3;
         const renderGlobalsSectionHtml = () => {
             if (!hasMobileGlobalSection) return '';
-            // Single saved state in every pill (v2.35.228): the synthetic globals block is the same
+            // Single saved state in every pill (v2.35.229): the synthetic globals block is the same
             // group everywhere, so its fold must be read from the same key the click handler writes.
             const collapsed = !q && isDropdownGroupCollapsed(EDITOR_GLOBALS_GROUP_ID);
             return `
@@ -6103,7 +6103,7 @@ function enhanceOpenEditorDropdown() {
                 li.classList.toggle('wbo-dd-collapsed', !searching && isDropdownGroupCollapsed(gid));
             } else {
                 // The globals block stays visible above whatever group the user opened. Its fold is
-                // the same saved key in every pill (v2.35.228), so opening another group no longer
+                // the same saved key in every pill (v2.35.229), so opening another group no longer
                 // forces it shut with a second store.
                 const hiddenByPill = isGroupIsolated && gid !== activePillGroupId && gid !== EDITOR_GLOBALS_GROUP_ID;
                 li.classList.toggle('wbo-dd-group-hidden', hiddenByPill);
@@ -6184,7 +6184,7 @@ function enhanceOpenEditorDropdown() {
         if (head.classList.contains('is-isolated')) return;
         const gid = head.getAttribute('data-wbo-dd-group');
         if (!gid) return;
-        // Same saved key as the renderer (v2.35.228): a fold made in any pill survives every switch.
+        // Same saved key as the renderer (v2.35.229): a fold made in any pill survives every switch.
         toggleDropdownGroupCollapsed(gid);
         decorateGroupItems();
     };

@@ -347,7 +347,6 @@ function openSettingsModal() {
                     </label>
                     <div class="wbo-subtle-tip">三合一包含组合、排除分组和搜条目。</div>
                 </div>
-                     球模块只存在于 dev；main 上模块不存在，这张卡片一个节点都不会建。 -->
             </div>
 
             <div class="wbo-settings-tab-pane" data-settings-pane="display"${initialSettingsTab === 'display' ? '' : ' hidden'}>
