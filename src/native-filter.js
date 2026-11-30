@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.189';
+export const PLUGIN_VERSION = '2.35.190';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5184,6 +5184,9 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         const icon = button.querySelector('i');
         if (icon) icon.className = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
         expandedEl.classList.toggle('is-expanded', expanded);
+        // 让 rail 也知道展开状态：展开时按钮要挪到单独一行，否则它会一直占着右侧 34px，
+        // 把下面每一行的胶囊都提前折行（用户 2026-11-30 截图：User人设 / 小剧场本可同一行）。
+        try { expandedEl.closest('.wbo-pills-rail')?.classList.toggle('is-expanded', expanded); } catch { /* ignore */ }
         if (expanded) pills.scrollTop = scrollTop;
         else pills.scrollLeft = scrollLeft;
     };
