@@ -1100,3 +1100,20 @@
     flex-wrap: wrap;
     min-width: 0;
 }
+
+/* 2026-11-30 收尾：撤销展开态的 float/竖排实验，恢复"按钮在胶囊右侧、随行排列"的原始布局。
+   高度一律交给 CSS 的 max-height（62vh / 520px），不再由 JS 改写。 */
+.wbo-pills-rail.is-expanded {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+}
+.wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
+    float: none;
+    margin: 0;
+}
+.wbo-pills-rail.is-expanded .wbo-pills {
+    flex: 1 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+}

@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.192';
+export const PLUGIN_VERSION = '2.35.193';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2702,36 +2702,29 @@ function notePickerOpenFocus(source) {
  *   · 点进单个分组 / 搜索：按视口 62% 封顶，**再多的条目也只是滚动**，不会把下拉框顶到无限高；
  *   · 两种模式都会同步弹层自身高度，所以从「全部」切到分组时不会卡在很矮的 3 行。
  */
+/**
+ * 只做诊断记录，**不再写任何高度样式**（2026-11-30 收尾）。
+ *
+ * 为什么撤回：JS 限高反复造成回归（无限变高 / 只显示 3 栏 / 切换视图卡高度 / 展开按钮闪动）。
+ * 现在列表高度由 CSS 的 `max-height: min(62vh, 520px)` 统一约束 —— 内容再多也只是滚动，
+ * 既不会无限变高，也不会因为 JS 反复测量而抖动。
+ */
 function applyPickerListCap(listEl) {
     if (!(listEl instanceof HTMLElement)) return;
-    const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-    const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
-    const tablet = isTabletViewport();
-    const vh = Math.round(globalThis.innerHeight || 800);
-    const vhLimit = Math.round(vh * 0.62);
-    const popoverMax = Math.round(vh * 0.92);
-    const apply = () => {
-        try {
-            const popover = listEl.closest('.wbo-mp-popover');
-            const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
-            const rowH = Math.max(28, Math.round(firstBar ? firstBar.getBoundingClientRect().height : 33));
-            const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
-            const multiGroup = groupCount > 1;
-            const budgetMode = capGroups > 0 && !tablet && multiGroup && !anyExpanded;
-            // 多组且都没展开 → 严格 N 栏；否则（单组 / 有展开 / 搜索）→ 视口 62%。
-            const listMax = budgetMode
-                ? Math.min(vhLimit, rowH * capGroups + Math.max(0, capGroups - 1) + 3)
-                : vhLimit;
-            listEl.style.maxHeight = `${listMax}px`;
-            if (popover) {
-                const chrome = Math.max(0, Math.round(popover.getBoundingClientRect().height - listEl.getBoundingClientRect().height));
-                popover.style.maxHeight = `${Math.min(popoverMax, chrome + listMax + 2)}px`;
-            }
-            noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: listMax, groups: groupCount, capGroups, budgetMode });
-        } catch { /* ignore */ }
-    };
-    apply();
-    try { globalThis.requestAnimationFrame?.(apply); } catch { /* ignore */ }
+    try {
+        const popover = listEl.closest('.wbo-mp-popover');
+        const cs = getComputedStyle(listEl);
+        const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
+        noteDropdownLimitCap({
+            mode: 'css-only',
+            groups: groupCount,
+            cssMaxHeight: cs.maxHeight,
+            listH: listEl.clientHeight,
+            scrollH: listEl.scrollHeight,
+            popoverH: popover ? Math.round(popover.getBoundingClientRect().height) : null,
+            vh: Math.round(globalThis.innerHeight || 0),
+        });
+    } catch { /* ignore */ }
 }
 
 function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
@@ -5170,21 +5163,7 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         const icon = button.querySelector('i');
         if (icon) icon.className = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
         expandedEl.classList.toggle('is-expanded', expanded);
-        // 让 rail 也知道展开状态：展开时按钮要挪到单独一行，否则它会一直占着右侧 34px，
-        // 把下面每一行的胶囊都提前折行（用户 2026-11-30 截图：User人设 / 小剧场本可同一行）。
-        try { expandedEl.closest('.wbo-pills-rail')?.classList.toggle('is-expanded', expanded); } catch { /* ignore */ }
-        // 展开时把按钮放到胶囊容器**前面**并 float:right：这样只有第一行让位，
-        // 后续行能用满整行宽度（用户 2026-11-30 要求按钮仍在右上角）。
-        try {
-            const rail = expandedEl.closest('.wbo-pills-rail');
-            if (rail) {
-                if (expanded) {
-                    if (rail.firstElementChild !== button) rail.insertBefore(button, rail.firstElementChild);
-                } else if (rail.lastElementChild !== button) {
-                    rail.appendChild(button);
-                }
-            }
-        } catch { /* ignore */ }
+        // 运行期不再移动 DOM、也不再切 rail 的类：那会造成 ResizeObserver 自激（展开按钮无限闪动）。
         if (expanded) pills.scrollTop = scrollTop;
         else pills.scrollLeft = scrollLeft;
     };
