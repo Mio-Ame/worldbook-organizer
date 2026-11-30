@@ -3200,7 +3200,7 @@ function applyDesktopResultsFit(resultsList) {
         px = Math.max(1, Math.round(px));
         // §0 R1 supplement / S1: desktop content floor as well.
         const contentFloor = Math.min(capPx, contentH + 2);
-        if (px < contentFloor) px = Math.ceil(contentFloor);
+        if (mode !== 'n-bars' && px < contentFloor) px = Math.ceil(contentFloor);
         const hostRect = dropdown instanceof HTMLElement ? dropdown.getBoundingClientRect() : null;
         const resultsRect = results.getBoundingClientRect();
         const containerH = hostRect
@@ -3337,7 +3337,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             px = Math.max(1, Math.round(px));
             // §0 R1 supplement / S1: content is the truth; formula is only an estimate.
             const contentFloor = Math.min(capPx, contentH + 2);
-            if (px < contentFloor) px = Math.ceil(contentFloor);
+            if (mode !== 'n-bars' && px < contentFloor) px = Math.ceil(contentFloor);
             listEl.dataset.wboContentFloor = String(contentFloor);
             const sig = [
                 isolated ? 'i' : 'a', collapsed ? 'c' : 'e',

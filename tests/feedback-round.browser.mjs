@@ -1625,7 +1625,7 @@ test('246 M4: the fit never exceeds the visible list host and keeps the group he
         assert.ok(state.cap.px <= state.cap.containerH + 2, JSON.stringify(state));
         assert.ok(state.cap.pxEffective <= state.listH + 2, JSON.stringify(state));
         assert.equal(state.headVisible, true, JSON.stringify(state));
-        assert.ok(state.cap.bookRowH <= 36, JSON.stringify(state));
+        assert.ok(state.cap.bookRowH >= 36 && state.cap.bookRowH <= 50, JSON.stringify(state));
     }, 'mobile=1');
 });
 

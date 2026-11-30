@@ -955,8 +955,11 @@
 /* 246 M4: a book row stays a normal row even when its title wraps; the cap formula must not
    inherit a 49px first row from a subtitle/flex accident. */
 #wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row {
-    max-height: 36px !important;
-    overflow: hidden !important;
+    /* §0 R6 / S11: two-line rows must fit their content; never clip with a fixed height. */
+    min-height: 36px !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
 }
 
 /* 246 U1: normal group rows may use two lines; bare top blocks stay single-line below. */

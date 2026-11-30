@@ -47,6 +47,8 @@ export const _foreignGroupingStats = {
     boxH: 0,
     barH: 0,
     optionsH: 0,
+    headsOrder: [],
+    duplicateHeads: 0,
     candidates: [],
     chosen: -1,
     reason: '',
@@ -350,20 +352,33 @@ function groupOneThirdPartyList(candidate, lookup) {
     else root.append(bar);
     state.bar = bar;
     let heads = 0;
-    let previous = '';
+    const orderedIds = Array.isArray(_latestClassification?.orderedSections)
+        ? _latestClassification.orderedSections.map((section) => section.id)
+        : [];
+    const rank = (gid) => {
+        const idx = orderedIds.indexOf(gid);
+        if (gid === '__ungrouped__') return 100000;
+        return idx >= 0 ? idx : 50000;
+    };
+    const orderedGroups = [...groups].sort((a, b) => rank(a.id) - rank(b.id));
+    const firstRowByGroup = new Map();
     for (const entry of entries) {
-        if (!entry.meta) { previous = ''; continue; }
+        if (!entry.meta) continue;
         const gid = entry.groupId || '__ungrouped__';
-        if (gid === previous) continue;
-        previous = gid;
-        const label = entry.meta.groupName || (gid === '__ungrouped__' ? '未分组' : gid);
+        if (!firstRowByGroup.has(gid)) firstRowByGroup.set(gid, entry.row);
+    }
+    for (const group of orderedGroups) {
+        const gid = group.id;
+        const firstRow = firstRowByGroup.get(gid);
+        if (!firstRow || !firstRow.isConnected) continue;
+        const label = group.label || (gid === '__ungrouped__' ? '未分组' : gid);
         const head = document.createElement('div');
         head.setAttribute(HEAD_ATTR, '1');
         head.setAttribute('data-wbo-dd-group', gid);
         head.className = 'wbo-dd-group-head wbo-foreign-group-head';
         head.setAttribute('role', 'button');
         head.tabIndex = 0;
-        head.textContent = `${label} (${groups.find((group) => group.id === gid)?.count || 0})`;
+        head.textContent = `${label} (${group.count || 0})`;
         const toggleForeignHead = (event) => {
             event?.preventDefault?.();
             event?.stopPropagation?.();
@@ -373,10 +388,12 @@ function groupOneThirdPartyList(candidate, lookup) {
         };
         head.onclick = toggleForeignHead;
         styleHead(head);
-        list.insertBefore(head, entry.row);
+        list.insertBefore(head, firstRow);
         heads += 1;
     }
     state.heads = heads;
+    _foreignGroupingStats.headsOrder = orderedGroups.map((group) => group.id);
+    _foreignGroupingStats.duplicateHeads = Math.max(0, orderedGroups.length - new Set(orderedGroups.map((group) => group.id)).size);
     state.sig = rowSig;
     state.suspend = false;
     applyFilter(state.active);
