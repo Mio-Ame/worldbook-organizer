@@ -818,10 +818,10 @@ test('preset group switching is offered only when the compatible script is detec
                 head: text.split('\n')[0].startsWith('WBO 精炼'),
                 takeover: text.includes('接管 '),
                 action: text.includes('动作 '),
-                lines: text.split('\n').length,
+                stray: text.split('\n').some((line) => line.startsWith('残留 ')),
                 small: text.length < 1024,
             };
-        }), { head: true, takeover: true, action: true, lines: 6, small: true });
+        }), { head: true, takeover: true, action: true, stray: true, small: true });
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu [data-diag="upload"]')?.classList.contains('is-primary')), true);
         assert.match(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu .wbo-diag-menu-note')?.textContent || ''), /discord|niviskitten/i);
         // Text must stay readable: never the same colour as the panel background.

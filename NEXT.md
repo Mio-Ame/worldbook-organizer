@@ -1,3 +1,11 @@
+### 诊断新增「残留」探针：分组清单挤进世界书面板时直接报出 class 链（2026-11-30 · v2.35.168 追加）
+- **用户报的现象**：全局世界书面板本体里多出一块"按分组列出的已挂载书"（`未分组 (1)` / `User 人设 (2)` 这种带数量的分组头 + 可点的行），退出下拉也不消失，挤占界面。
+- **为什么需要探针**：能产生这种块的代码只有三处（原生 `<select multiple>` 的 optgroup 标签 `分组名 (N)`、我们注入的下拉分组头、编辑器镜像块），光看截图无法区分是哪一处残留。
+- **现在**：`src/native-filter/diagnostics.js` 新增只读 `collectStrayWboNodes()`，扫 `#WorldInfo` 里是否出现本该只在下拉里的节点（`.select2-dropdown` / `.select2-container--open` / `.wbo-mp-sec` / `.wbo-gs-*` / `#wbo-mobile-picker-overlay` …），并报出**节点的 class 链**；同时检查 `#world_info` / `#world_editor_select` 是否丢了 `select2-hidden-accessible`（原生多选被暴露 ⇒ 分组 optgroup 会内联显示）。
+- **出口**：`env`（精炼）与 `check`（自检）各多一行 `残留 …`，正常态是 `残留 无`。
+- **验证（真 Edge/CDP）**：正常态 `残留 无`；往 `#WorldInfo` 塞一块 `.wbo-mp-sec` → `残留 .wbo-mp-sec@body>div#WorldInfo.>div.wbo-mp-sec`；把 `#world_info` 的 `select2-hidden-accessible` 去掉 → `select-visible:world_info:1opt/0grp`；`runtimeError=0`。
+- 顺着这条线，`env` 的「动作」行在 main 上也升级成手势摘要版（原来读 `nativeActions`，通常为空）。
+
 ### 诊断格式收敛为三种：上传 / 详细 / 精炼（2026-11-30 · v2.35.168 追加，dev + main）
 - **用户指出的问题**：当时实际有 4 种格式、2 个入口 —— 设置菜单是「上传 / 下载详细 / 复制精简(4 KB)」，dev 球菜单是「上传 / 复制精简 / **自检**」，另有一个**没有任何入口**的「简要 short」。互相重叠，且把"我自己的判断"当成一种格式给用户选。
 - **现在（用户定稿）**：两个入口都只有三项 —— **上传详细诊断 / 下载详细诊断 / 复制精炼诊断**。
