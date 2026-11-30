@@ -775,6 +775,11 @@
 .wbo-mp-bare-sec + .wbo-mp-sec > .wbo-mp-sec-head {
     box-shadow: none !important;
 }
+/* 折叠的分组只有一行头：它的 1px 阴影会与上一块的下边框叠成双线（用户 2026-11-30 反馈）。
+   展开的分组保留阴影（用来分隔"头"和"它下面的条目"）。 */
+.wbo-mp-sec.is-collapsed > .wbo-mp-sec-head {
+    box-shadow: none !important;
+}
 
 .wbo-mp-sec {
     border-bottom: 1px solid var(--wbo-border);

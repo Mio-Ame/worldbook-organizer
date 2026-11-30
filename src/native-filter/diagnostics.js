@@ -1768,3 +1768,74 @@ export function collectStrayWboNodes() {
     } catch { /* ignore */ }
     return strays.slice(0, 6);
 }
+
+// ==================== 面板几何：多出来的线 / 空白带（只报数字） ====================
+
+/**
+ * 量「胶囊行 → 当前角色块 → 下一个分组」之间的几何：像素间隙、每条边框宽度、是否叠加了阴影线。
+ *
+ * 起因（用户 2026-11-30）：手机上「当前角色」那块上下各多一条线、还夹一小段空白，和分组胶囊不贴合。
+ * 光看截图分不清是哪条 border / padding / box-shadow 贡献的，所以让报告直接把数字带出来。
+ * 只读几何，**不读任何文本**（书名/条目/角色名一概不碰）。
+ */
+export function collectPickerBoxStats() {
+    try {
+        const list = document.getElementById('wbo-mp-list') || document.getElementById('wbo-pop-list');
+        if (!(list instanceof HTMLElement) || list.getClientRects().length === 0) return null;
+        const num = (v) => Math.round(parseFloat(v) || 0);
+        const box = (el) => {
+            const c = getComputedStyle(el);
+            const head = el.querySelector('.wbo-mp-sec-head');
+            return {
+                h: Math.round(el.getBoundingClientRect().height),
+                pt: num(c.paddingTop),
+                pb: num(c.paddingBottom),
+                bt: num(c.borderTopWidth),
+                bb: num(c.borderBottomWidth),
+                mt: num(c.marginTop),
+                mb: num(c.marginBottom),
+                sh: head && getComputedStyle(head).boxShadow !== 'none' ? 1 : 0,
+                k: el.className.replace(/\bwbo-/g, '').split(/\s+/).slice(0, 3).join('.'),
+            };
+        };
+        const kids = [...list.children].slice(0, 4);
+        const pills = document.querySelector('.wbo-mp-pills-row');
+        const first = kids[0];
+        const sheet = list.closest('.wbo-mp-popover');
+        const gapPills = (pills && first)
+            ? Math.round(first.getBoundingClientRect().top - pills.getBoundingClientRect().bottom)
+            : null;
+        // 相邻两块之间的"线数" = 上块的 border-bottom + 下块的 border-top + 下块分组头的阴影线
+        const linesBetween = kids.slice(0, -1).map((el, i) => {
+            const a = box(el);
+            const next = kids[i + 1];
+            const b = box(next);
+            // 只有「折叠的分组」那一行头，阴影才落在块边界上；展开组的阴影在它头下方，不该计入边界。
+            const shadowAtBoundary = next.classList.contains('is-collapsed') ? b.sh : 0;
+            return a.bb + b.bt + shadowAtBoundary;
+        });
+        return {
+            vp: `${globalThis.innerWidth || 0}x${globalThis.innerHeight || 0}`,
+            sheetH: sheet ? Math.round(sheet.getBoundingClientRect().height) : null,
+            sheetMaxH: sheet ? getComputedStyle(sheet).maxHeight : null,
+            listH: list.clientHeight,
+            scrollH: list.scrollHeight,
+            gapPills,
+            linesBetween,
+            blocks: kids.map(box),
+        };
+    } catch { return null; }
+}
+
+/** 一行结论：直接看出哪一段多线、多空白。 */
+export function describePickerBoxStats(stat) {
+    if (!stat) return '面板 未打开';
+    const blocks = (stat.blocks || []).map((b) => `${b.k}[${b.h}px pad${b.pt}/${b.pb} bT${b.bt} bB${b.bb} sh${b.sh}]`);
+    return [
+        `面板 ${stat.sheetH ?? '-'}(上限${stat.sheetMaxH ?? '-'}) 列表${stat.listH}/${stat.scrollH}`,
+        `胶囊后间隙 ${stat.gapPills ?? '-'}px`
+        , `块间线数 ${(stat.linesBetween || []).join(',') || '-'}`
+        , `视口 ${stat.vp}`
+        , blocks.join(' ')
+    ].join(' | ');
+}
