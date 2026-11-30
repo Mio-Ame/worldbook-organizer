@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.173';
+export const PLUGIN_VERSION = '2.35.174';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3394,12 +3394,20 @@ function openMobileEditorPickerSheet() {
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-            const groupRowPx = 56;
-            // 只有"分组数真的超过限制"时才压高度；分组本来就少（或 iPad 那种大屏）就让它自然铺开。
+            // 只有"分组数真的超过限制"时才压高度；分组本来就少（或平板那种大屏）就让它自然铺开。
             const needsCap = capGroups > 0 && listEl && listEl.querySelectorAll('.wbo-mp-sec').length > capGroups;
             if (needsCap) {
+                // 按**真实行高**算，而不是估一个 56px：折叠的分组栏只有 ~39px，用 56 会多露出两三行。
+                const headEl = listEl.querySelector('.wbo-mp-sec-head');
+                const rowH = Math.max(28, Math.round(headEl ? headEl.getBoundingClientRect().height : 44));
                 const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
-                listEl.style.maxHeight = `${Math.min(vhCap, capGroups * groupRowPx + 56)}px`;
+                // 用户 2026-11-30：**所有分组都没展开条目时**，一屏只该看到约 N 组（多出来的靠滚）；
+                // 一旦有组是展开的，就用正常的 62% 视口高度，免得把条目截断。
+                const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.is-collapsed)'));
+                const target = anyExpanded
+                    ? vhCap
+                    : Math.min(vhCap, capGroups * rowH + Math.round(rowH / 2));
+                listEl.style.maxHeight = `${target}px`;
             } else if (listEl) {
                 listEl.style.maxHeight = '';
             }
@@ -4613,12 +4621,20 @@ export function attachGroupedSelectControl(
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-            const groupRowPx = 56;
-            // 只有"分组数真的超过限制"时才压高度；分组本来就少（或 iPad 那种大屏）就让它自然铺开。
+            // 只有"分组数真的超过限制"时才压高度；分组本来就少（或平板那种大屏）就让它自然铺开。
             const needsCap = capGroups > 0 && listEl && listEl.querySelectorAll('.wbo-mp-sec').length > capGroups;
             if (needsCap) {
+                // 按**真实行高**算，而不是估一个 56px：折叠的分组栏只有 ~39px，用 56 会多露出两三行。
+                const headEl = listEl.querySelector('.wbo-mp-sec-head');
+                const rowH = Math.max(28, Math.round(headEl ? headEl.getBoundingClientRect().height : 44));
                 const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
-                listEl.style.maxHeight = `${Math.min(vhCap, capGroups * groupRowPx + 56)}px`;
+                // 用户 2026-11-30：**所有分组都没展开条目时**，一屏只该看到约 N 组（多出来的靠滚）；
+                // 一旦有组是展开的，就用正常的 62% 视口高度，免得把条目截断。
+                const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.is-collapsed)'));
+                const target = anyExpanded
+                    ? vhCap
+                    : Math.min(vhCap, capGroups * rowH + Math.round(rowH / 2));
+                listEl.style.maxHeight = `${target}px`;
             } else if (listEl) {
                 listEl.style.maxHeight = '';
             }
