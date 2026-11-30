@@ -281,6 +281,82 @@ test('a reopened dropdown survives an overflow:hidden wrapper and keeps the bar 
     });
 });
 
+test('opening the clone leaves exactly one bar and it belongs to the clone dropdown', async () => {
+    await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
+        const created = await duplicateGlobalSelect(cdp);
+        assert.equal(created.ok, true);
+        await cdp.evalFn(() => window.jQuery(document.getElementById('world_info')).select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        await cdp.evalFn(() => {
+            const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            window.jQuery(clone).select2('open');
+        });
+        await waitForCondition(cdp, () => {
+            const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            const dropdown = window.jQuery(clone).data('select2')?.$dropdown?.[0];
+            return Boolean(dropdown?.querySelector('.wbo-global-dd-bar'));
+        });
+        const state = await cdp.evalFn(() => {
+            const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            const dropdown = window.jQuery(clone).data('select2')?.$dropdown?.[0];
+            const bars = [...document.querySelectorAll('.wbo-global-dd-bar')];
+            return {
+                count: bars.length,
+                inClone: Boolean(dropdown && bars[0]?.parentElement === dropdown),
+                chains: bars.map((bar) => {
+                    const parts = [];
+                    let node = bar.parentElement;
+                    for (let i = 0; i < 3 && node; i += 1) {
+                        parts.push(`${String(node.tagName || '').toLowerCase()}.${String(node.className || '').split(/\s+/)[0] || ''}`);
+                        node = node.parentElement;
+                    }
+                    return parts.join('<');
+                }),
+            };
+        });
+        assert.equal(state.count, 1, `there must be exactly one global bar: ${JSON.stringify(state)}`);
+        assert.equal(state.inClone, true, `the surviving bar must belong to the clone: ${JSON.stringify(state)}`);
+        assert.match(state.chains[0] || '', /select2-dropdown/);
+        await cdp.evalFn(() => {
+            const primary = document.getElementById('world_info');
+            const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            window.jQuery(clone).select2('close');
+            window.jQuery(primary).select2('close');
+        });
+        await pause(80);
+        assert.equal(await cdp.evalFn(() => document.querySelectorAll('.wbo-global-dd-bar').length), 0,
+            'closing the dropdown must remove its bar from the page');
+    });
+});
+
+test('the dropdown log carries barParentChain and dropdownId', async () => {
+    await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        const state = await cdp.evalFn(() => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            const bar = dropdown?.querySelector('.wbo-global-dd-bar');
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
+            const entry = [...(dev.dropdownLog || [])].reverse().find((item) => item.phase === 'open' && item.bars >= 1);
+            return {
+                directChild: Boolean(dropdown && bar?.parentElement === dropdown),
+                count: document.querySelectorAll('.wbo-global-dd-bar').length,
+                entry,
+            };
+        });
+        assert.equal(state.directChild, true);
+        assert.equal(state.count, 1);
+        assert.ok(state.entry, 'the open log entry must exist');
+        assert.equal(state.entry.barInDropdown, true);
+        assert.ok(state.entry.barH >= 24, JSON.stringify(state.entry));
+        assert.equal(state.entry.barVisible, true);
+        assert.ok(state.entry.dropdownId, JSON.stringify(state.entry));
+        assert.match(state.entry.barParentChain || '', /select2-dropdown/);
+        assert.equal(String(state.entry.reason).includes('impossible'), false);
+        assert.equal(String(state.entry.reason).includes('notInserted'), false);
+    });
+});
+
 test("a third-party global clone outside the known containers gets the same filter bar", async () => {
     await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
         const created = await cdp.evalFn(() => {
@@ -492,7 +568,7 @@ test('globals and favorites rows share the same first-text left edge', async () 
     }, 'mobile=1');
 });
 
-test("the clone's pill bar does not clear the primary bar", async () => {
+test('opening the clone moves the only bar to the clone', async () => {
     await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
         const created = await duplicateGlobalSelect(cdp);
         assert.equal(created.ok, true);
@@ -515,14 +591,15 @@ test("the clone's pill bar does not clear the primary bar", async () => {
             return {
                 primaryBar: Boolean(window.jQuery(primary).data('select2')?.$dropdown?.[0]?.querySelector('.wbo-global-dd-bar')),
                 cloneBar: Boolean(window.jQuery(clone).data('select2')?.$dropdown?.[0]?.querySelector('.wbo-global-dd-bar')),
+                count: document.querySelectorAll('.wbo-global-dd-bar').length,
                 audit: window.wboAuditDropdowns(),
             };
         });
-        assert.equal(both.primaryBar, true);
-        assert.equal(both.cloneBar, true, 'opening the clone must keep the primary bar alive');
-        assert.equal(both.audit.length, 2, `D0 must report both open dropdowns: ${JSON.stringify(both.audit)}`);
-        assert.equal(both.audit.every((entry) => entry.bars >= 1 && entry.pills >= 2), true,
-            `both dropdowns must be structurally identical: ${JSON.stringify(both.audit)}`);
+        assert.equal(both.primaryBar, false, 'the previous dropdown bar must be removed');
+        assert.equal(both.cloneBar, true, 'the clone owns the only bar');
+        assert.equal(both.count, 1, `exactly one global bar may exist: ${JSON.stringify(both.audit)}`);
+        assert.equal(both.audit.filter((entry) => entry.bars >= 1).length, 1,
+            `only the clone dropdown may report a bar: ${JSON.stringify(both.audit)}`);
         await cdp.evalFn(() => {
             const primary = document.getElementById('world_info');
             const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');

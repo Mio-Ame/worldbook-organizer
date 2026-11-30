@@ -43,6 +43,7 @@ import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowAction
 import { _gestureActive, buildConsistencyAudit, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { classifyDropdownCauses } from './native-filter/dropdown-audit.js';
+import { mountBarIntoDropdown } from './native-filter/bar-mount.js';
 import { pushCrumb } from './core/crumbs.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
@@ -1425,7 +1426,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.238';
+export const PLUGIN_VERSION = '2.35.239';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -7077,6 +7078,7 @@ function enhanceOpenEditorDropdown() {
 }
 
 /** @type {Map<HTMLSelectElement, () => void>} */
+/** Global dropdown cleanup, keyed by dropdownEl (239-barhome); cleanup carries selectEl for close lookup. */
 const _openGlobalDropdownCleanups = new Map();
 /** Stable per-instance id for clone bar scroll memory. */
 let _globalSelectInstanceSeq = 0;
@@ -7097,16 +7099,27 @@ let _sessionGlobalPillId = null;
 
 function cleanupOpenGlobalDropdown(selectEl = null) {
     if (selectEl) {
-        const cleanup = _openGlobalDropdownCleanups.get(selectEl);
+        const dropdownEl = globalThis.jQuery?.(selectEl)?.data('select2')?.$dropdown?.[0] || null;
+        let key = dropdownEl;
+        let cleanup = key ? _openGlobalDropdownCleanups.get(key) : null;
+        if (!cleanup) {
+            for (const [candidateKey, candidate] of _openGlobalDropdownCleanups) {
+                if (candidate?.selectEl === selectEl) {
+                    key = candidateKey;
+                    cleanup = candidate;
+                    break;
+                }
+            }
+        }
         if (cleanup) {
             try { cleanup(); } catch { /* ignore */ }
-            _openGlobalDropdownCleanups.delete(selectEl);
+            _openGlobalDropdownCleanups.delete(key);
         }
         return;
     }
-    for (const [select, cleanup] of [..._openGlobalDropdownCleanups]) {
+    for (const [key, cleanup] of [..._openGlobalDropdownCleanups]) {
         try { cleanup(); } catch { /* ignore */ }
-        _openGlobalDropdownCleanups.delete(select);
+        _openGlobalDropdownCleanups.delete(key);
     }
     // Orphan bars from an interrupted open have no owner left; remove them only in the "all" path.
     document.querySelectorAll('.wbo-global-dd-bar').forEach((el) => el.remove());
@@ -7135,6 +7148,13 @@ function measureDropdownBar(dropdownEl, barEl) {
  * then self-check height/ownership/visibility. On failure reinsert once; never leave a bar in
  * another dropdown and never silently accept a clipped one.
  */
+function removeOtherGlobalBars(barEl) {
+    if (!barEl?.classList?.contains('wbo-global-dd-bar') || typeof document === 'undefined') return;
+    for (const el of document.querySelectorAll('.wbo-global-dd-bar')) {
+        if (el !== barEl) el.remove();
+    }
+}
+
 function ensureDropdownBar(dropdownEl, resultsWrap, barEl) {
     if (!(dropdownEl instanceof HTMLElement) || !(barEl instanceof HTMLElement)) {
         return {
@@ -7159,47 +7179,39 @@ function ensureDropdownBar(dropdownEl, resultsWrap, barEl) {
         }
     }
     if (barEl.hidden) {
+        removeOtherGlobalBars(barEl);
         return {
             placement: 'hidden', reinserted: false, impossible: false, clipped: false,
             ...measureDropdownBar(dropdownEl, barEl),
         };
     }
 
-    const results = resultsWrap || dropdownEl.querySelector(':scope > .select2-results');
-    let impossible = false;
     let reinserted = false;
-    const place = (beforeResults) => {
-        try {
-            if (beforeResults && results && results.parentElement === dropdownEl) {
-                dropdownEl.insertBefore(barEl, results);
-            } else {
-                dropdownEl.insertBefore(barEl, dropdownEl.firstChild);
-            }
-        } catch {
-            try { dropdownEl.prepend(barEl); } catch { impossible = true; }
-        }
-        if (!impossible && barEl.parentElement !== dropdownEl) {
-            try { dropdownEl.prepend(barEl); } catch { impossible = true; }
-        }
-    };
-
-    place(true);
+    let mount = mountBarIntoDropdown(dropdownEl, barEl);
+    if (mount.ok) removeOtherGlobalBars(barEl);
     let check = measureDropdownBar(dropdownEl, barEl);
-    if (!impossible && (!check.barInDropdown || !check.barVisible)) {
-        // Reinsert exactly once, at the dropdown's very first child.
+    if (mount.ok && (!check.barInDropdown || !check.barVisible)) {
+        // One reinsert through the same API; never try body / container / another dropdown.
         reinserted = true;
-        place(false);
+        mount = mountBarIntoDropdown(dropdownEl, barEl);
+        if (mount.ok) removeOtherGlobalBars(barEl);
         check = measureDropdownBar(dropdownEl, barEl);
     }
-    if (!impossible && (!check.barInDropdown || !check.barVisible)) impossible = true;
+    const impossible = !mount.ok || !check.barInDropdown || !check.barVisible;
     if (impossible) {
+        // Never leave a stray bar in another container; with no valid home, keep the page at 0
+        // rather than showing a bar that belongs to a different dropdown.
+        try { barEl.remove(); } catch { /* ignore */ }
+        if (typeof document !== 'undefined') {
+            document.querySelectorAll('.wbo-global-dd-bar').forEach((el) => el.remove());
+        }
         dropdownEl.dataset.wboBarImpossible = '1';
     } else {
         dropdownEl.dataset.wboBarImpossible = '0';
     }
     if (reinserted) dropdownEl.dataset.wboBarReinsertedLogged = '0';
     return {
-        placement: 'dropdown-first',
+        placement: mount.placement || 'dropdown-first',
         reinserted,
         impossible,
         // clipped is reserved for a genuinely visible-height failure after the final placement.
@@ -7872,7 +7884,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         );
     }
 
-    _openGlobalDropdownCleanups.set(globalSel, () => {
+    const cleanupGlobal = () => {
         separateSearch?.removeEventListener('input', onSeparateSearch);
         separateSearch?.remove();
         if (nativeSearchBox) nativeSearchBox.hidden = nativeSearchWasHidden;
@@ -7898,7 +7910,10 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         groupHeading.remove();
         resultsList.classList.remove('wbo-global-results-collapsed');
         barEl?.remove();
-    });
+    };
+    // Cleanup is owned by the dropdown instance, not by the select element (239-barhome).
+    cleanupGlobal.selectEl = globalSel;
+    _openGlobalDropdownCleanups.set(dropdownEl, cleanupGlobal);
     // Structure-only marker: diagnostics count how many global selects we have actually decorated.
     globalSel.setAttribute('data-wbo-global-decorated', '1');
 }
@@ -9619,6 +9634,22 @@ function dropdownStructure(dropdownEl) {
     };
 }
 
+function barParentChain(barEl) {
+    const parts = [];
+    let node = barEl?.parentElement;
+    for (let depth = 0; depth < 3 && node; depth += 1) {
+        const tag = String(node.tagName || '').toLowerCase();
+        const cls = String(node.className || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).join('.');
+        parts.push(`${tag}${node.id ? `#${node.id}` : ''}${cls ? `.${cls}` : ''}`);
+        node = node.parentElement;
+    }
+    return parts.join(' < ');
+}
+
+function dropdownLogId(dropdownEl) {
+    return String(dropdownEl?.id || dropdownEl?.className || '').slice(0, 80);
+}
+
 /**
  * C0: record every open/close snapshot. Zero user action; the detailed upload already calls
  * `wboBuildDiagnostic('dev')`, which now carries this ring.
@@ -9646,6 +9677,7 @@ function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
             at: new Date().toISOString(),
             phase,
             instanceId: ensureDropdownInstanceId(dropdownEl),
+            dropdownId: dropdownLogId(dropdownEl),
             isPrimary: selectEl === getPrimaryGlobalSelectEl() || selectEl.id === 'world_editor_select',
             bars: s.bars,
             pills: s.pills,
@@ -9658,6 +9690,7 @@ function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
             barH: s.barH,
             barInDropdown: s.barInDropdown,
             barVisible: s.barVisible,
+            barParentChain: barParentChain(dropdownEl.querySelector('.wbo-global-dd-bar, .wbo-dd-filter-bar')),
             reason: reasons.join('|') || 'ok',
         };
         _dropdownOpenLog.push(entry);

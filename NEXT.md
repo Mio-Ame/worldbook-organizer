@@ -1,3 +1,10 @@
+### 239-barhome：bar 可见但不在下拉里，唯一挂载 API + 单条 + 父链日志（2026-12-01 · v2.35.239，dev）
+- **证据**：v2.35.238 诊断 `dd-2 bars=1 pills=8 barH=34 barVisible=true barInDropdown=false reason=impossible`。条 34px 可见，但父链没有当前 `.select2-dropdown`，被挂到别的容器。
+- **唯一挂载 API**：`mountBarIntoDropdown()` 只允许 `.select2-results` 直接子节点前插 / `dropdownEl.prepend`；插完断言 `bar.parentElement===dropdownEl`，仍失败就 `bar.remove()`，不渲染。
+- **单条**：挂载成功后移除其他 `.wbo-global-dd-bar`；impossible 时清空全部，宁可 0 条也不飘；`_openGlobalDropdownCleanups` 改为按 dropdownEl 回收，close 时移除 bar。
+- **日志**：新增 `dropdownId` 与 `barParentChain`（3 层 `tag#id.class`），配合 `barH/barInDropdown/barVisible`。
+- **验证**：挂载单测 3/3（有 results / 无 results / 拒绝时移除 stray）；单测 254/254；E2E 120/120（新增“唯一 bar + clone 接管”“父链+dropdownId”）。报告 `诊断收集/239-barhome.md`；契约 `AGENTS §39`。
+
 ### 238-fixbar：胶囊条插错容器/被裁，固定直接子节点 + 每次 open 自检（2026-12-01 · v2.35.238，dev）
 - **证据**：v2.35.237 诊断 `instanceId dd-2 isPrimary=true bars=1 pills=8 head=2 groups=7 reason=notInserted clipped=true rows=4`。条建出来了，但不在当前 dropdown，且被 overflow 裁到 0；主框也受影响。
 - **改法**：`ensureDropdownBar()` 首选 `dropdownEl.insertBefore(bar, .select2-results)`，兜底 `dropdownEl.prepend(bar)`，再失败 `impossible`；主框/克隆共用。`.wbo-global-dd-bar` 固定 `position:static / flex:0 0 auto / max-height:none / overflow:visible`；dropdown 或直接父级 overflow:hidden 时改 visible。
