@@ -77,14 +77,18 @@
 ## 8. 仓库守卫
 
 - `NEXT.md` 里**禁止出现第三方脚本名**（单测 `Forbidden third-party reference` 会红），需要提及时写“第三方脚本”并脱敏 class 前缀。
+- **只在 dev 存在的功能，UI 必须探测"模块存不存在"再渲染**：`main` 里两个悬浮球（连同 `src/dev-diag-ball.js`）是删干净的。任何 dev 独有的开关/卡片都不许写死在模板里——否则 `dev → main` 合并后发布版会多出"开不出来的开关"。做法见 `panel-settings.js#mountFloatingBallSettingsCard()`：`import()` 探测失败就一个节点都不建（不是 `hidden`）。
 - 版本号三处同步：`manifest.json` / `index.js(STYLE_ASSET_VERSION)` / `src/native-filter.js(PLUGIN_VERSION)`。
 - 推送策略：**默认只推 `dev`**；`main` 只在用户明确要求时推。
+- **诊断球：dev 版常驻是有意为之**（用户 2026-11-29 明确要求，方便快速导出详细诊断）。它是 `src/dev-diag-ball.js` 的 `#wbo-diag-ball`：点击弹三项菜单（上传详细 / 下载详细 / 复制精炼）；`onDisable` 会移除，设置 `showDiagBall:false` 可关。历史上的 `#wbo-quick-diag` / `installQuickDiagBall` / `showInlineHint` / `DEV_QUICK_DIAG_BALL` 仍然**禁止**出现（那条 grep 必须继续为 0），不要把两者混为一谈，也不要把新球当成残留删掉。
+- **诊断直传**：默认端点与令牌在 `src/dev-diag-ball.js` 的 `DEFAULT_UPLOAD_URL` / `DEFAULT_UPLOAD_TOKEN`，服务端源码与运维在 `deploy/feedback-worker.js` + `deploy/README-feedback.md`（Worker `wbo-feedback`、KV `WBO_KV`、机密 `WBO_TOKEN`）。设置项 `diagnosticUploadUrl` / `diagnosticUploadToken` 可覆盖。
 
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **250/250**（v2.35.143 起）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **65/65**（v2.35.157 起）
+- `node --test tests/*.test.mjs` → **251/251**（v2.35.214）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **86/86**（v2.35.214）
+- ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
 
@@ -98,25 +102,33 @@
 
 ## 11. 界面美化由别的模型负责；我们只保证功能 + 可被收纳
 
+- **决定（用户 2026-11-30）**：**美化与界面（含悬浮球的视觉、面板排版）交给另一个模型**。我们这边只做：功能正确、可交互、有一层不碍事的简单样式，并且**不要为了好看去改结构/类名/尺寸契约**——否则对方接手时要重做。
+- **悬浮球可被"收纳类插件"收走的通用判据**（对端用启发式扫描，不看我们是谁）：
   - `position: fixed`、可见（`display` 非 none、`opacity` 非 0）；
   - 边长在 **20–88px** 之间（我们的球 46px）；
   - `z-index ≥ 1`；
   - 不在 `#chat/.mes/#send_form/dialog/[role=dialog]/[role=menu]/[role=listbox]/.popup/.drawer-content` 之内；
   - 没被别的球包含/重叠。
+- **悬浮球默认关闭**（`showQuickHubBall === true` 才动态加载）：用户 2026-11-30 决定把视觉与交互交给 UI 模型重做，代码与契约保留，交接说明见 `docs/architecture/悬浮球-交接给UI模型.md`；**不要删实现**（删掉会连收纳/尺寸/role/零痕迹四条契约一起丢）。
+- **我们的约定**：球带 `data-wbo-floating-ball="quick-hub"`，并登记到 `window.__wboFloatingBalls = [{ id, el, title, activate }]`；面板保持 `role="dialog"`（对端会排除它，不会被收走）。
 - **别抢别人的 `display`**：收纳插件用 `display:none !important` 藏球，我们只写非 important 的值，所以"他们藏、我们让位"同时成立；恢复时写回 `flex` 即可。
 - **被收纳脚本"接管"之后要彻底让位（2026-11-30 补，比上一条硬）**：
+  - 判据**只看结构**、不认任何对端类名/前缀/版本号：① 球被搬离 `document.body`（`ball.parentElement !== doc.body`，收纳的主路径就是"搬走"）；② 球上出现任意 `data-*ignore` 标记（`/^data-[\w-]*ignore$/i`）。命中任一条即**不写 `display`、不写位置**（实现：`src/quick-hub-ball.js` 与 `src/dev-diag-ball.js` 各一份 `isAdoptedByCollector()`，调用点在 `syncVisibility` 的 rAF 首行）。
   - 上一条不足以覆盖全部情况：我们写的是**内联**样式，内联的非 important **依然压过**对端写在样式表里的规则；且"把球搬进自己容器"这条路径**根本不经过 `display`**，只防"藏"是不够的。这一段属于"对端怎么做都不许被我们拽回来"。
   - 回归验证：我们自己的弹窗开关时球仍正常 `none`/`flex`；把球搬进任意容器或打上 `data-*-ignore` 并外部设 `display:none` 后，球的 `display` **不被我们改写**。
+- **回归验证**：`native-picker-window` 里的 quick-hub 用例断言 fixed / 20–88px / z≥1 / 标记 / 不在 dialog / 面板是 dialog / 已登记。
 - **参考实现里值得借鉴的性能手法**（来自那两个收纳插件 JSON，仅思路）：`requestIdleCallback` 分片扫描、候选结果缓存、代理图标复用而不是反复重建、拖动时对"上下边缘避让"结果做短时缓存。我们现有实现已有节流 + 幂等 sync，暂不需要照搬。
 
 ## 12. 关掉的功能必须“彻底不加载”，不是“隐藏起来”
 
+- **决定（用户 2026-11-30）**：用户关闭某个功能时，**必须彻底分离**：不建 DOM、不加监听、不开观察器/计时器、不写 localStorage、不发请求，连对应模块都**不要静态求值**。举例：用户不需要悬浮球 → 悬浮球与它的面板“一点加载痕迹都不能出现”。
 - **必须**：
   1. 功能模块一律**动态加载**：`if (enabled) { const mod = await import('./src/xxx.js'); mod.installXxx(); }`，**不要**在 `index.js` 顶层 `import` 一个“默认关闭”的功能模块（静态 import 会求值模块体）；
   2. 功能模块顶层**只允许声明**：常量、函数、导出；禁止顶层 `document` 操作、`setTimeout`、`addEventListener`、`localStorage`、`fetch`；
   3. 关闭 = 不安装；已在运行再关 = `uninstallXxx()` 逐个回收（DOM/监听/观察器/计时器/登记表），`onDisable` 里同样调用；
   4. 开关键用**显式屏蔽**语义：`settings.showXxx !== false`（缺省开启）或 `=== true`（缺省关闭），不要靠模糊判断；
   5. 不得“以后可能用到”就提前创建隐藏节点（隐藏节点同样参与布局/观察器/无障碍树）。
+- **回归验证**：把开关设为关，必须同时满足：目标 id/标记不存在（`getElementById(...) === null`）、`window.__wboFloatingBalls` 无该条目、对应模块无请求/无副作用。E2E 至少一条“关掉即零痕迹”的用例。
 - **懒加载后的关闭路径（2026-11-30 补，E2E 实证）**：默认关闭的功能改成 `import()` 之后，设置里的"关"必须走 `gate.sync()`（它会 `stop()` 并广播状态事件），**不能**走 `gate.dispose()` —— dispose 不广播，已经渲染出来的入口按钮不会被立刻摘掉；`dispose` 只留给 `onDisable`。
 - **"关掉 = 删节点"，不是 `hidden`**：`nativeQuickActionsMode === 'off'`、`showNativeCharToggleBtn === false` 这类开关必须 `remove()` 容器/按钮（隐藏节点同样算残留，见第 5 条），按钮集合按当前模式重建，别"先全建再隐藏"。
 - **派生状态只许有单一口径**：`showCharBooks` 是**派生值**（= 角色世界书没被任何排除列表挡掉），任何 UI 都不许直接给它赋值；改排除列表的地方一律调 `syncCharBooksVisibilityFromExclusions()`，改「角色世界书」本身则调 `setCharBooksExcluded()`（两个下拉一起翻，避免半开状态）。历史上只做了「一排除就隐藏」这半边，导致图标与下拉框长期互相矛盾（用户 2026-11-30 报的就是这条）。
@@ -149,12 +161,230 @@ git grep -nE "dev-diag-ball|quick-hub|showDiagBall|showQuickHubBall|wbo-diag-bal
 | 位置 | main 必须做的事 |
 |---|---|
 | `src/dev-diag-ball.js`、`src/quick-hub-ball.js` | 合并时**不要**取 dev 版本，直接 `git rm` |
-| `index.js` | 删除装载函数、模块变量、`syncOptionalFloatingBalls` 调用、`onMutation` 的 `floatingBallsOnly` 参数与分支 |
+| `index.js` | 删除装载函数、模块变量、`onMutation` 的 `floatingBallsOnly` 参数与分支 |
 | `src/core/settings.js` | 删除 `showDiagBall` / `showQuickHubBall` 键 |
-| `src/panel-settings.js` | 删除悬浮球卡片挂载函数、`FLOATING_BALL_KEYS`、以及只服务该卡片的注释与残留片段（曾因删半截留下 `}` 导致 `missing ) after argument list`） |
-| 诊断（`src/native-filter.js`、`src/native-filter/diagnostics.js`） | 删除「模块 诊断球=…」整行与残留扫描里的球 id；`__wboFloatingBalls` 替换为 `return []`，**保持 IIFE 结构完整** |
+| `src/panel-settings.js` | 删除悬浮球卡片挂载函数、`FLOATING_BALL_KEYS` 及残留片段 |
+| 诊断（`src/native-filter.js`、`src/native-filter/diagnostics.js`） | 删除「模块 诊断球=…」整行与残留扫描里的球 id |
 | `style.css` | 删除球样式表的 `@import`；`styles/80-quick-hub-picker.css` 改名回 `styles/80-native-quick-actions.css` 并同步 `src/style-manifest.js` |
-| `tests/native-picker-window.browser.mjs` | 删除引用球的 4 条 E2E 用例 |
-| `tests/core-domain.test.mjs` | 崩溃面包屑用例里的"悬浮球"样本改成中性文案（如 `面板:打开`），**顺序要在 `readCrumbs()` 之前**凑满 3 条 |
+| 测试 | 删除引用球的 E2E 用例；`core-domain` 的崩溃面包屑样本改成中性文案 |
 
-验收：`node --test tests/*.test.mjs` 全绿（当前基线 **251/251**）+ 上面那条 `git grep` 为空 + 真机上设置里找不到任何球开关。
+## 16. 交接文档索引
+
+- 性能审计 + 第三方脚本适配交接：`docs/architecture/交接-性能审计与第三方适配.md`（含危级定义、可疑点清单、脱敏红线、协作规矩）。
+- A0 零加载审计：`docs/architecture/审计报告-零加载-v2.35.209.md`（八条判据逐条结论、模块体副作用清单、CDP 实测的监听器数字）。
+- 卡顿分级报告：`docs/architecture/卡顿审计-分级报告.md`。
+
+## 17. 每行渲染不许重复读宿主状态（v2.35.210 的教训）
+
+- **现象**：世界书 207~212 本时，打开编辑器下拉 / 全局下拉、切分组、搜索，每次都"顿"一下。实测一次打开要 `querySelectorAll('option:checked')` **128~243 次**。
+- **根因**：`getActiveGlobalWorldSet()`（`src/host.js`）要扫宿主 `#world_info` 的**所有 option** 重建 Set；它被写进了"每行调一次"的模板 —— `renderSelect2OptionResult()`（桌面 select2 每行一次）与 `renderMpRowHtml()`（手机选择器每行一次）。同一个渲染 pass 里勾选状态根本不会变，等于把 O(书数) 的 DOM 扫描做成了 O(书数²)。
+- **必须**：模板里**不许**出现"读宿主状态"的调用。一律用 `mountedGlobalsForRender()`（`src/native-filter.js`，按微任务缓存的 mount 快照）：一个渲染 pass 只取一次，任务边界一过自动失效。**不要**用"跨任务持久缓存"——`openWorldInNativeEditor()` 会在同一个任务里改选中项再渲染，跨任务缓存会让「当前编辑」徽章丢一拍（v2.35.210 第一版就这么红的）。
+- **回归验证**：`诊断收集/bench-picker.mjs` 里 `layoutReads.qsao` —— 打开一次选择器应 **≤20**（修复前 128~243）；E2E 的 `editor dropdown marks mounted globals with an 已全局 badge`、`global dropdown re-buckets a book as soon as it is mounted`、`editor dropdown pins the current chat character book above every group` 必须绿。
+
+## 18. 长列表弹窗必须两段式渲染（v2.35.210 的教训）
+
+- **现象**：212 本书时打开主管理器 = 同步 **42~85 ms**、一次 `innerHTML` 造 **4461** 个节点（真机 iOS 按 3× 估算 ≈150~250 ms）。真机上表现为"点开管理器先白一屏"。
+- **根因**：`listEl.innerHTML = sections.join('')` 一次把**所有分组的每一行**都建出来，而一屏只看得到 2~3 组；节点数全用在视口外。
+- **必须**：分组长列表走"首屏同步 + 分片补齐"（`renderGroupSectionHtml({ deferRows })` + `scheduleDeferredGroupMaterialization()`，`src/panel-manager.js`）：
+  1. 首屏只建前 `DEFERRED_FIRST_SCREEN_GROUPS(=3)` 组，其余只出分组头 + `<div data-wbo-defer-group>` 占位；
+  2. 占位由 `requestAnimationFrame` 起、`requestIdleCallback` 续，每次 2 组补齐（**补齐永远在视口下方**，不会推动已经看到的行）；
+  3. 任何一次重渲染都要 `_deferQueueToken += 1` 并清 `_deferredGroupRows`，旧队列自动作废；
+  4. **搜索 / 批量模式 / 单组视图一律不延迟**（要按行匹配、多选），否则功能会缺行。
+- **回归验证**：`诊断收集/bench-delta.mjs` 的 `10-manager-open-cold` 里 `nodesAdded` —— 修复前 **4461**、修复后 **468**（≈1/10）；`11/12-manager-open-warm` 的 `syncMs` 从 **11.1** 降到 **6.3/5.7**。E2E 的 manager 系列（`manager-favorites`、`manager-tools`、`manager-sticky`、`entry-group-*`）必须绿；**别忘 §14**：弹窗位置与高度必须与改动前逐像素一致。
+
+## 19. 观察器回调一律走 rAF 合并，`sync()` 必须幂等（v2.35.210）
+
+- **现象**：真机报告里三次出现 `ResizeObserver loop completed with undelivered notifications`；胶囊展开按钮会闪。
+- **根因**：`ResizeObserver` 回调里**直接**调 `sync()`，而 `sync()` 内部写 class / 写 inline style → 再触发自己。只把 `MutationObserver` 改成 rAF 合并（`scheduleSync`）是不够的。
+- **必须**：RO 与 MO **共用同一个 `scheduleSync()`**（rAF 合并）；`sync()` 内部：① 测量结果按"签名"（子节点数 + 宽度）缓存，签名没变直接返回；② 每次写 DOM 前先比旧值（`hidden/title/aria-expanded/className/scrollTop` 全都"值没变不写"）。
+- **回归验证**：`native-picker-window` 的 R-01 组（进组标题、已收藏、胶囊展开）必须绿；真机诊断里不应再出现 `ResizeObserver loop`。
+
+## 21. 生命周期监听必须可回收（v2.35.211 的教训）
+
+- **现象**：`onDisable()` 之后插件仍在收事件。CDP `DOMDebugger` 实测（停用前后）：document 监听 **54 → 17**、window **13 → 8**；按 handler 归属，里面仍有**我们自己的 document 8 条 + window 5 条 + 1 个 MutationObserver**。
+- **根因**：
+  1. `startNativeObservers()` 里那批诊断监听（`logDown` / `logKey` / 2 个原生动作窗口的 capture click / `compositionstart|end` / `focusin|out` / 2 个 window `error|unhandledrejection`）是**函数内闭包**，`stopNativeObservers()` 拿不到引用，除 AbortController 外没有别的办法 remove；
+  2. `installDrawerWatcher()` 把 observer 挂在 `drawer._wboDrawerWatcher` 上，**只会创建，从不断开**（`git grep _wboDrawerWatcher` 只有赋值与判重）；
+  3. 两个选择器的 `installListScrollAffordance()` 返回的 MO 挂在 detached 列表上，每次开合 +1（实测 created 3 / live 1）；
+  4. `panel-manager.js` 里有一处 `applyPanelAdaptiveFlags(modal)` **丢掉了返回值** → 内部那条 `window.resize` 每次开管理器 +1（实测 13 → 14 → 16，从不回落）。
+- **必须**：
+  1. 一个生命周期一个 `AbortController`：`startNativeObservers()` 首建、`stopNativeObservers()` **第一行** `abort()`；所有 `document/window` 监听用 `addEventListener(type, fn, { capture, signal })`；
+  2. 每个会挂观察器的安装函数**都要返回回收句柄**（`{ disconnect }` 或给 `sync` 挂 `.dispose`），关闭路径逐个调用；`panel-manager` 这类"创建后立刻 set 进 cleanup map"的位置，**返回值不许丢**；
+  3. 观察器**不能**靠"回调里发现节点没了再断"来回收 —— detached 节点不再产生 mutation，回调永远不会再跑（v2.35.211 亲测：这条假设是错的）；
+  4. `__wboLoadedModules` 这类"本次会话加载了什么"的登记表用去重 + 卸载移除（`noteLoadedModule(name, present)`），否则关→开→关会写成 `dev-diag,dev-diag`。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `open/close cycles leave no plugin listeners or observers behind` —— ① 开→关循环 **3 次**后 document capture 监听 / window resize 监听数量**回到基线**、观察器实例数**不增长**；② `onDisable()` 之后我们那几类监听 **= 0**、观察器 **= 0**。复验脚本：`诊断收集/a0-probe.mjs`（停用后 document 只剩宿主的 `click/change`，window 只剩 jQuery 的 `select2:*` 派发器）。
+- **E2E 基线因此变成 251 + 85**（本条新增 4 条用例：延迟分组补齐 / 搜索不延迟 / 补齐行 affordance / 生命周期回收）。
+
+## 22. 诊断类持久化必须挂在开关之后（v2.35.211）
+
+- **现象**：`index.js` 启动尾部 `pushCrumb('插件:启动 …')` 无条件写 `localStorage['wbo:crumbs:v1']`，与任何功能开关无关 —— A0 判据 ④「无 localStorage 读写」因此不通过。
+- **根因**：面包屑模块（`src/core/crumbs.js`）设计成"永远落盘"，写入口没有任何开关判断；而"落盘"本来只是为崩溃回看服务。
+- **必须**（用户 2026-11-30 批准方案 A）：
+  1. 默认**只进内存环形缓冲**（30 条），**不读也不写** storage；
+  2. 只有 `settings.diagnosticUploadUrl` **非空**（用户显式配了接收端）或**本会话点过一次「上传详细诊断」**（`uploadDiagnostic()` 成功时调 `setCrumbsPersistence(true)`）才允许落盘；
+  3. 判据只看 `settings.diagnosticUploadUrl`，**不要**用 `resolveUploadTarget()` —— 那里有内置默认端点，永远非空，等于"永远落盘"；
+  4. 落盘时 200 ms 内合并成一次写（突发不逐条写）；`onDisable()` 里 `setCrumbsPersistence(false)`；
+  5. 刷新后丢失是**已认可的代价**（内存缓冲只在同一会话有效）。
+- **回归验证**：单测 `crash breadcrumbs only touch storage after diagnostics are explicitly enabled` —— 关闭时 `setItem`/`getItem` 调用 **0 次**；开启后一次 push **1 次**写；突发 40 条只写 **1 次**；关掉后再推 **0 次**。
+
+## 20. 测量口径：rAF 两帧 ≠ 我们的耗时（v2.35.210 自我更正）
+
+- **教训**：`await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))` 的窗口恒为 **≈33.4 ms（60fps 两帧）**。第一版卡顿报告把"同步 3.6 ms → 32.8 ms 结束"当成"27~30 ms 的工作量"，**是错的**：那 27 ms 就是第二帧的等待，去掉 rAF 复测后数字纹丝不动。
+- **必须**：衡量某个动作的真实成本用 CDP `Performance.getMetrics` 的累计计数器差值（`ScriptDuration / LayoutDuration / RecalcStyleDuration / LayoutCount / RecalcStyleCount`），或 `performance.now()` 夹住**同步段**。参考实现：`诊断收集/bench-delta.mjs`。
+- **已知结论（v2.35.210 实测）**：打开主管理器的冷启动 **layout 33.4 ms / 12 次布局**，与列表节点数无关（4461 → 468 后仍是 33.4 ms）。
+- **更正（v2.35.212，第三次自我更正）**：那 33 ms 我先后归因错过两次 ——
+  1. 先说"27~30 ms 的 rAF 尾巴" → 其实是**两帧固等待**（见本条上半）；
+  2. 再说"花在 `pinToFixedPosition` / `clampIntoViewport` / `applyPanelAdaptiveFlags` / `syncManagerPillsExpansion` 的读 rect → 写样式往返" → **也不对**。
+
+  证据（`诊断收集/dbg-skeleton.mjs` 逐次读 trace）：同步段一共只有 **15 次布局读**；把那四处合并成"一次读一次写"之后，`LayoutCount` 仍是 **7（同步）/ 11（含两帧）**，纹丝不动。
+  → 这 7~11 次布局是**浏览器给新插入的 470 节点弹窗 + 233 KB 样式表排版**，以及**首屏一次性样式热身**；最硬的证据是**第二次打开只要 5~8 ms**。
+  → 要动它只能动"首屏插入的东西更小"或"样式表更少"，两者都牵动 §11/§13/§14 契约，**必须先问用户**。
+  → 经验：`LayoutCount / LayoutDuration` 把**浏览器自身排版**与**我们的强制布局**混在一起；要分清只能做"逐次读 trace"（patch `getBoundingClientRect` / `clientWidth` / `scrollTop` / `getClientRects` + 打调用栈），不能只看总数。
+- **本轮真正拿到的收益（可复验）**：`pin/clamp/adaptive` 的 `getBoundingClientRect` **3 → 1**；胶囊 `ResizeObserver` 回声**9 次读 → 0**；两帧窗口总读 **24 → 15**；`RecalcStyleCount` **18 → 15**。脚本：`dbg-skeleton.mjs` + `bench-delta.mjs`。
+
+## 23. 发布门禁：每次改动 / 推 main 前必须过的检查（用户 2026-11-30 定）
+
+用户明确要求："以后做插件的时候都可以检查这些类似问题"——但不是每次都跑全量，按三个时机分级。
+
+### 23.1 日常（每改完一个功能，5~10 分钟）
+1. `node --test tests/*.test.mjs` 全绿；
+2. **不许新增全局监听**：`rg -n "addEventListener\('(pointerdown|keydown|click|resize|error|focusin|focusout)" src index.js`，新增的必须挂在 `AbortController.signal` 上，或在 `onDisable` 路径显式移除；
+3. **不许新增"每行调用宿主读取"**（AGENTS §17）：模板函数里出现 `getActiveGlobalWorldSet()` / `document.getElementById(...).querySelectorAll` 就算违规，用 `mountedGlobalsForRender()`；
+4. 观察器/计时器的安装函数**必须返回回收句柄**（AGENTS §21）。
+
+### 23.2 推 main 之前（发布门禁，约 1 小时）
+在 23.1 之上加：
+1. E2E 三文件全绿（当前基线见 §9 与本条末尾）；
+2. 四条硬指标用 `诊断收集/` 下的脚本复测，**不许比上一次差**：
+   - `bench-picker.mjs` → `layoutReads.qsao ≤ 20`（打开一次选择器）；
+   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`、`LayoutCount ≤ 11`；**另看** `10-manager-open-sync` 的 `LayoutCount ≤ 6`（"打开那一刻"的真正门禁，见 §23.5）；
+   - `a0-probe.mjs` → `onDisable()` 之后**可归属我们的 document/window 监听 = 0、观察器 = 0**；
+   - 开→关循环 3 次后监听与观察器数量**回到基线不增长**；
+3. §15 的零球 grep 为空（main）；
+4. 真机烟测清单（交给用户点，≤5 下）：开管理器 → 开下拉 → 切分组 → 关插件 → 重开。
+
+### 23.3 推 main 之后（回滚窗口内）
+1. 真机报告里不应出现 `ResizeObserver loop`；
+2. `诊断上传` 关闭时 localStorage 写入 = 0（§22）；
+3. 手感异常立即回滚到上一个 main 提交，再排查。
+
+### 23.4 为什么值得做
+本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
+
+### 23.5 当前基线（每次发布前更新这一行，v2.35.214 重定）
+- 单测 **251/251**；E2E **86/86**（v2.35.211 起新增 5 条：延迟分组补齐 / 搜索不延迟 / 补齐行 affordance / 生命周期回收 / 第三方下拉 rebuild 后标题归属）。
+- **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
+  - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
+  - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
+  - `10-manager-open-sync` 的 `LayoutCount` **≤ 6**（实测 **5**，这是"打开那一刻"真正的门禁）；
+  - `dbg-skeleton.mjs` → `pin/clamp/adaptive` 的 `getBoundingClientRect` **= 1**、胶囊 RO 回声额外布局读 **= 0**；
+  - `a0-probe.mjs` → `onDisable()` 之后可归属我们的 document/window 监听 **= 0**、观察器 **= 0**；开→关循环 3 次不增长。
+- **首屏 30~40 ms 是浏览器一次性样式热身（第二次打开 5~8 ms），不再作为优化目标**；要真降只能靠"首屏插入更小的东西"或"样式表更少"，两者都动 §11/§13/§14 契约，**必须先问用户**（§12 已同款约定）。
+
+## 24. 视觉隐藏 ≠ 可以隐藏手势热区（v2.35.212）
+
+- **现象**：手机端主面板**无法拖动调整顺序**，一拖就弹出 iOS 的原生选中框（文本被选中、出现放大镜）。
+- **根因**：触摸拖动（`src/manager-touch-drag.js`）**只认从 `.wbo-drag-handle` / `.wbo-group-drag-handle` 起手**：
+  `const handle = event.target.closest('.wbo-drag-handle, .wbo-group-drag-handle'); if (!handle) return;`
+  而用户要求"手机端不显示拖动图标"，我们用 `display:none` 把两个手柄整个隐藏 → 手指永远命不中手柄 → 拖动不启动；`preventDefault()` 也没人调，于是触发了浏览器的默认行为（长按选中）。
+- **必须**：
+  1. "视觉不显示"只能用**透明度**，不能用 `display:none` / `visibility:hidden` / `pointer-events:none`：`opacity:0` + 保留 18px 宽的可命中区域；
+  2. 同时提供**行内长按起手**（260ms，移动 <8px 才生效，超过就当作滚动让位），这样用户不必找那 18px；
+  3. 容器上加 `user-select:none` / `-webkit-touch-callout:none`，彻底避免原生选中框；
+  4. 单测宿主**没有 `Element` 全局**：手势代码里判断目标用 `typeof target.closest === 'function'`，不要 `instanceof Element`（否则 `ReferenceError` 被吞、测试只是"没触发"）。
+- **回归验证**：`tests/manager-touch-drag.test.mjs`（handle 起手 / 取消不落点 / 隐藏或脱离时停止）必须绿；真机上长按任一行可拖动，且不出现选中框。
+
+## 25. 观察器回调只处理"本次变化的节点"（v2.35.213 / 卡顿 M4+M5）
+
+- **现象**：装了第三方世界书增强脚本时，**任何一次点击**都会在 160 ms 后多一段全子树扫描；第三方列表越长越卡。打开条目面板后，宿主每改一次行 class 也会触发一次全量快照。
+- **根因**（三处，都是"回调里做全量查询"）：
+  1. `src/native-filter/foreign-grouper.js#findRowList()`：`[root, ...root.querySelectorAll('*')]` 逐个 `getClientRects()` + `getComputedStyle()` —— 200 行容器 = 200+ 次强制布局；`groupOneRoot()` 每行还可能线性扫完整张书名表（O(行数×书数)）。
+  2. `src/native-filter/enhanced-observer-utils.js#handleEnhancedContainerMutations()`：容器每条 childList 批次都 `getEnhancedOptionNodes(containerEl)`（整树 query）再逐行判收藏按钮。
+  3. `src/native-filter.js` 的条目列表观察器：`attributes: ['class','style'] + subtree`，宿主 hover/选中/禁用态每改一次 class 就进回调做全量快照。
+- **必须**：
+  1. 容器"行列表是谁"只**看两层**、**不调 `getComputedStyle`**（用 `scrollHeight/clientHeight` + 内联 `overflowY`），结果按容器 `WeakMap` 缓存 **250 ms**；
+  2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
+  3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
+  4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **251/251**、E2E **86/86**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+
+## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
+
+- **现象**：两个选择器（编辑器 / 全局）同时打开时，在 A 里点"展开分组"，A 的图标和高度有时不跟着变；单独开一个却一切正常。
+- **根因**：胶囊展开用 `window.__wboPillsScheduleSync` / `window.__wboPillsGuardUntil` 两个**全局**做跨实例协调。后打开的实例会把先打开的覆盖掉 → A 的点击去调了 B 的 rAF，而 B 的 400 ms 守卫又把 A 的 sync 拦掉。
+- **必须**：
+  1. 这类"每实例都要一份"的状态一律用 `createPillsSyncState()` 这种**闭包工厂**，实例各持一份；**`window` 上不许再挂新的 `__wbo*` 协调变量**（`__wboFloatingBalls` 与 `__wboLoadedModules` 是登记表契约，不在此列）；
+  2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
+  3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
+  4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **86/86**、单测 **251/251**，`§23.2` 硬指标不退化。
+
+## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
+
+### 27.1 折叠后"当前角色"被顶出视野（手机世界书选择器）
+
+- **现象**（用户 2026-11-30 真机）：角色聊天 + 2 本已挂载全局 + 剧情分组 → 点收起剧情 → 列表只剩下方的组，顶部「当前角色世界书」要往上滚才看得到。
+- **设计理念**（用户原话）：任何情况下顶部都应该能看到「当前角色」和「已开启的全局世界书」。
+- **根因**：`src/native-filter.js` 的 `data-mp-toggle` 折叠分支在 `applyPickerListCap()` 之后调了 `scrollContentToItem(listEl, toggleBtn)` —— **主动把被折叠那一组的标题滚到列表顶部**，上面的 `.wbo-mp-bare-sec`（当前角色 / 已全局）自然被顶出去。
+- **必须**：
+  1. **折叠分支不许再 `scrollContentToItem`**：内容变短后浏览器自己会把 `scrollTop` 夹到合法范围，视觉上就是"往上收"；
+  2. 折叠/展开之后都调 `keepLeadingBareSectionVisible(listEl)`：取第一个 `.wbo-mp-bare-sec`，若 `top < listEl.top - 1` 就 `listEl.scrollTop = 0`；
+  3. **不要用 `scrollIntoView()`**（会连带滚外层容器）；
+  4. 展开分支保留"停在原处"（`listEl.scrollTop = prevTop`）；**整表重建的回退分支必须同样处理**，否则两条路径行为不一致。
+- **回归验证**：`tests/feedback-round.browser.mjs` 的 `390x844: folding a group in the worldbook picker keeps the current-character/globals block visible` —— 手机视口 + 2 个 bare 块 + 3 个分组 → 滚到底 → `el.click()` 折叠最后一个分组 → 断言 bare 块 `top >= listTop - 1`、且 `scrollLeft` 不变（无横向抖动）。**注意**：这条用例必须用 `el.click()`，自动化框架的 `clickSelector` 会先把元素滚进视野，那样测不出来。
+
+### 27.2 手机端长按拖不动：`pointercancel` 被吞 + `pointerdown` 里抢手势
+
+- **现象**：iOS 上长按任意一行 0.3 秒后拖动，顺序不变；不再弹原生选中框（那条已修好）。
+- **根因**：
+  1. iOS 判定为滚动时发 **`pointercancel`**，而手势层只处理了 `pointerup` → 手势卡在"按下过"的状态；
+  2. `pointerdown` 里就 `preventDefault()` + `setPointerCapture()` → 浏览器认为你接管了手势，**更容易**发 `pointercancel`；
+  3. `pointermove` 的 `preventDefault()` 对滚动无效 —— 只有**非被动 `touchmove`** 能真正拦住 iOS 的滚动接管。
+- **必须**（`src/manager-touch-drag.js`）：
+  1. 行内长按：`pointerdown` **不** `preventDefault`、**不**抓指针；**260 ms 到点之后**才 `preventDefault` + `setPointerCapture`；
+  2. `pointercancel` / `lostpointercapture` → 一律走 `cancel()`（绝不能 drop）；
+  3. 长按还在等时：位移 **> 8px** 就放弃并让位给滚动；**< 3px 必须成功起手**；
+  4. 长按成功后注册**非被动 `touchmove`** 并 `preventDefault()`，否则 iOS 还是会滚；
+  5. 全程打 `pushDiagTrace('drag:down|hold|start|over|drop|cancel')`，真机诊断能直接看出卡在哪一步。
+- **回归验证**：`tests/manager-touch-drag.test.mjs` 的 `row long-press arms after 260ms without preventDefault on pointerdown` / `row long-press yields to scrolling when the finger moves more than 8px` / `pointercancel and lostpointercapture abort an armed row drag instead of dropping`。
+
+### 27.3 手机端拖动图标：`display:none`，热区交给长按（§24 的修订）
+
+- **现象**：左侧多出一条空白（用户 2026-11-30）。
+- **根因**：为了让隐藏的手柄"还能命中"，CSS 给了 `opacity:0 + width:18px` —— 它在 flex 布局里**占位**，于是左侧空一块。
+- **必须**：既然行内长按已经能起手（27.2），手机端就用 **`display:none` 彻底隐藏手柄**，不要留任何宽度。只有"没有长按兜底"的界面才需要保留不可见的可命中区域，而且**不许占布局宽度**（用绝对定位）。
+- **回归验证**：`styles/20-manager-lists.css` 里 `[data-wbo-phone] .wbo-drag-handle` 不应再出现 `width` / `opacity`；列表行左侧无额外空白。
+
+## 28. 下拉列表高度：两种视图两套规则（反复回归 3 次以上的教训，v2.35.222 定稿）
+
+**这条在 2.35.197 → 2.35.222 之间反复回归至少 5 次，每次都是"改好了 A、弄坏 B"。动手前先读完本节。**
+
+### 28.1 两套规则（唯一正确形态）
+
+| 视图 | 判定 | 框高 |
+|---|---|---|
+| **「全部」/ 胶囊选多个组** | `groupCount > 1` | **严格按设置的行数 N 封顶**（手机默认 5、平板/电脑 7）：`rowH × N + 3px` |
+| **点进单个分组**（`groupCount <= 1`） | 单组视图 | **按内容实际高度**，上限 `min(58vh, 480px)`；内容矮就整个撑开 |
+
+实现位置：`src/native-filter.js#applyPickerListCap()`。写进 `--wbo-mp-list-max`，真正的硬上限仍在 CSS（`min(var(--wbo-mp-list-max,480px), 480px, 58vh)`）。
+
+### 28.2 五次回归的具体死法（别再踩）
+
+1. **用"第 N+1 栏的顶边"量高度** → 分组头是 `position: sticky`，吸附后 `top` 全等于列表顶边，差值塌成 97px（应为 132）→ 只显示 3 行。**高度只能按"高度相加"，不能按 top 差**。
+2. **按"数到的栏数"求和** → 某些结构下只数到 3 条，于是只给 3 行的高度。**用 `rowH × N`，不要数元素**。
+3. **全局加"内容矮就按内容给高"** → `scrollHeight` 被框住后恒定，N 行的计算再也比不过它 → 「全部」整段不限高（真机 `列表326/326`）。
+4. **限高条件里带 `!isTabletViewport()`** → TT 的 pointer/短边判定会抖，判成"平板"时**整段跳过限高**（真机 `限高 未限高(块数7)`）。**只有 `capGroups > 0` 才决定要不要限高**。
+5. **折叠时 `scrollContentToItem(list, 被折叠的组)`** → 把该组滚到顶部，上面的"当前角色 / 已全局"被顶出视野；反过来"完全不滚"又会让**被折叠的组标题掉到框外**（单组视图里 N 行的框装不下 3 个块）。
+
+### 28.3 必须遵守
+
+1. 两套规则**分开写在各自分支里**，不许写一个"通用"公式再打补丁；
+2. 任何"按内容/按视口"的兜底**只能出现在单组视图分支**；
+3. 折叠/展开之后**不许**用 `scrollContentToItem` 把某一组滚到顶；靠"框高装得下内容"来保证可见；
+4. 改完必须同时验：①「全部」是不是正好 N 行；② 点进分组 → 折叠 → 「当前角色 + 已全局 + 该组标题」三块是否同时可见；
+5. 真机诊断里 `限高` 那行是唯一判据：`mode=n-bars` 表示「全部」，`css-cap` 表示单组；出现 `未限高(块数N)` 就是又踩了 28.2 的第 3 或第 4 条。
+
+### 28.4 回归验证
+- `tests/native-picker-window.browser.mjs` 的 `the all view expands only the first groups…`（N 行封顶）；
+- `tests/feedback-round.browser.mjs` 的 `390x844: folding a group in the worldbook picker keeps the current-character/globals block visible`（折叠可见）；
+- 真机两条：全部 5 行、单组折叠三块可见。

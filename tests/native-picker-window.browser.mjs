@@ -2280,6 +2280,70 @@ test('third-party worldbook dropdown gets our group headings without moving its 
     }, [], seedForeign);
 });
 
+test('third-party dropdown rebuild: headings land in the replacement list, not the detached one', async () => {
+    const seedForeign = createDefaultSeed({
+        characters: [],
+        worldbooks: Object.fromEntries(['文风甲', '文风乙', '剧情甲', '剧情乙', '散书'].map((name) => [name, { entries: {} }])),
+        selected_world_info: [],
+        pluginSettings: {
+            autoScanNewCharacters: false,
+            groups: [{ id: 'g-style', name: '文风' }, { id: 'g-plot', name: '剧情' }],
+            assignments: { 文风甲: 'g-style', 文风乙: 'g-style', 剧情甲: 'g-plot', 剧情乙: 'g-plot' },
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        const rowsHtml = () => ['文风甲', '文风乙', '剧情甲', '剧情乙', '散书']
+            .map((name) => `<div class="row" style="height:24px">${name}</div>`).join('');
+        await cdp.evalFn((html) => {
+            const host = document.createElement('div');
+            host.className = 'probe-wi-global-selection';
+            host.style.cssText = 'position:fixed;left:20px;top:120px;width:260px;height:240px;overflow:auto;background:#fff;color:#222;z-index:9000';
+            host.innerHTML = `<div class="rows">${html}</div>`;
+            document.body.append(host);
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, rowsHtml());
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-wbo-foreign-head="1"]').length >= 2, 5000);
+
+        // 模拟第三方 rebuild：**整个行列表元素被换掉**（根节点不变、子元素数也不变），
+        // 缓存里必须发现"旧 list 已脱离文档"并重新找。
+        const rebuilt = await cdp.evalFn((html) => {
+            const host = document.querySelector('.probe-wi-global-selection');
+            const oldList = host.querySelector('.rows');
+            oldList.remove();
+            const fresh = document.createElement('div');
+            fresh.className = 'rows';
+            fresh.innerHTML = html;
+            host.append(fresh);
+            // 立刻再按一次（不等待，专门撞 250ms 的缓存窗口）
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            return { oldConnected: oldList.isConnected, oldHeads: oldList.querySelectorAll('[data-wbo-foreign-head="1"]').length };
+        }, rowsHtml());
+        assert.equal(rebuilt.oldConnected, false, 'the old row list must really be detached');
+
+        await waitForCondition(cdp, () => {
+            const fresh = document.querySelector('.probe-wi-global-selection > .rows');
+            return Boolean(fresh) && fresh.querySelectorAll('[data-wbo-foreign-head="1"]').length >= 2;
+        }, 5000);
+        const after = await cdp.evalFn(() => {
+            const host = document.querySelector('.probe-wi-global-selection');
+            const fresh = host.querySelector('.rows');
+            return {
+                freshHeads: [...fresh.querySelectorAll('[data-wbo-foreign-head="1"]')]
+                    .map((head) => head.getAttribute('data-wbo-dd-group')),
+                order: [...fresh.children].map((child) => (child.hasAttribute('data-wbo-foreign-head')
+                    ? `#${child.getAttribute('data-wbo-dd-group')}`
+                    : child.textContent.trim())),
+            };
+        });
+        assert.deepEqual(after.freshHeads, ['g-style', 'g-plot', '__ungrouped__']);
+        assert.deepEqual(after.order, [
+            '#g-style', '文风甲', '文风乙',
+            '#g-plot', '剧情甲', '剧情乙',
+            '#__ungrouped__', '散书',
+        ]);
+    }, [], seedForeign);
+});
+
 
 
 
@@ -2294,4 +2358,197 @@ test('self-check always produces text, even before any dropdown was opened', asy
         assert.match(report, /崩溃面包屑/);
         assert.match(report, /能力 /);
     });
+});
+
+// ==================== 长列表两段式渲染（H3）与生命周期回收（AGENTS §21） ====================
+//
+// 这三条是懒渲染的风险面：① 首屏之后的分组必须能补齐；② 搜索/批量不许延迟（要完整行集合）；
+// ③ 补齐出来的行必须和首屏行拿到同样的拖拽/收藏能力。第四组用例证明监听与观察器能回到基线。
+
+const manyBooksSeed = (count = 45, groupCount = 9) => {
+    const names = Array.from({ length: count }, (_, i) => `满列表书${String(i + 1).padStart(2, '0')}`);
+    const groups = Array.from({ length: groupCount }, (_, i) => ({ id: `mg-${i + 1}`, name: `满列表分组${i + 1}` }));
+    return {
+        seed: createDefaultSeed({
+            characters: [],
+            worldbooks: Object.fromEntries(names.map((name) => [name, { entries: {} }])),
+            selected_world_info: [],
+            pluginSettings: {
+                autoScanNewCharacters: false,
+                groups,
+                assignments: Object.fromEntries(names.map((name, i) => [name, groups[i % groupCount].id])),
+                pinnedBooks: [names[count - 1]],
+            },
+        }),
+        names,
+    };
+};
+
+test('manager list defers off-screen groups and materialises every row when scrolled to the end', async () => {
+    const { seed, names } = manyBooksSeed();
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        // 必须在**同一个任务里**量：占位会在两三帧内被 rAF/idle 补齐，跨 CDP 往返就看不到占位态了。
+        const first = await cdp.evalFn(async () => {
+            (await import('/scripts/extensions/third-party/worldbook-organizer/src/panel.js')).openManagerModal();
+            return {
+                deferred: document.querySelectorAll('#wbo-mgr-groups-list [data-wbo-defer-group]').length,
+                rows: document.querySelectorAll('#wbo-mgr-groups-list .wbo-book-row').length,
+                groups: document.querySelectorAll('#wbo-mgr-groups-list .wbo-group[data-group-id]').length,
+            };
+        });
+        assert.ok(first.groups >= 9, `expected 9+ groups, saw ${first.groups}`);
+        assert.ok(first.deferred > 0, 'off-screen groups must be deferred at open time (H3)');
+        assert.ok(first.rows < names.length, `first screen must not build every row (saw ${first.rows}/${names.length})`);
+
+        // 滚到底：占位必须全部补齐，总行数回到全量
+        await cdp.evalFn(() => {
+            const list = document.querySelector('#wbo-mgr-groups-list');
+            const host = list.closest('.wbo-mgr-window-scroll') || list;
+            host.scrollTop = host.scrollHeight;
+        });
+        await waitForCondition(cdp,
+            () => document.querySelectorAll('#wbo-mgr-groups-list [data-wbo-defer-group]').length === 0, 8000);
+        const after = await cdp.evalFn(() => document.querySelectorAll('#wbo-mgr-groups-list .wbo-book-row').length);
+        assert.equal(after, names.length, 'every deferred group must materialise into real rows');
+    }, [], seed);
+});
+
+test('manager search never defers rows: cross-group hits are all present', async () => {
+    const { seed, names } = manyBooksSeed();
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await openManager(cdp);
+        await cdp.evalFn(() => {
+            const input = document.getElementById('wbo-mgr-search-input');
+            input.value = '满列表书4';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        // 搜索是去抖的：等"只剩 6 条命中"再断言（否则会读到过滤前的全量行）
+        await waitForCondition(cdp,
+            () => document.querySelectorAll('#wbo-mgr-groups-list .wbo-book-row').length === 6, 8000);
+        const state = await cdp.evalFn(() => ({
+            deferred: document.querySelectorAll('#wbo-mgr-groups-list [data-wbo-defer-group]').length,
+            books: [...document.querySelectorAll('#wbo-mgr-groups-list .wbo-book-row')].map((r) => r.getAttribute('data-book')),
+        }));
+        assert.equal(state.deferred, 0, 'search must never leave deferred placeholders');
+        assert.deepEqual(state.books.sort(), names.filter((n) => n.startsWith('满列表书4')).sort());
+    }, [], seed);
+});
+
+test('materialised rows carry the same drag and favourite affordances as the first screen', async () => {
+    const { seed, names } = manyBooksSeed();
+    const pinned = names[names.length - 1];
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await openManager(cdp);
+        await waitForCondition(cdp,
+            () => document.querySelectorAll('#wbo-mgr-groups-list [data-wbo-defer-group]').length === 0, 8000);
+        const state = await cdp.evalFn((pinnedName) => {
+            const groups = [...document.querySelectorAll('#wbo-mgr-groups-list .wbo-group[data-group-id]')];
+            const firstRow = groups[0]?.querySelector('.wbo-book-row');
+            const lastGroup = groups[groups.length - 1];
+            const lastRow = lastGroup?.querySelector('.wbo-book-row');
+            const describe = (row) => (row ? {
+                draggable: row.getAttribute('draggable'),
+                handle: Boolean(row.querySelector('.wbo-drag-handle')) || Boolean(row.querySelector('[class*="drag-handle"]')),
+                pin: Boolean(row.querySelector('[data-action="toggle-pin"], .wbo-pin-btn, [data-pin-world]')),
+            } : null);
+            const pinnedRow = [...document.querySelectorAll('#wbo-mgr-groups-list .wbo-book-row')]
+                .find((row) => row.getAttribute('data-book') === pinnedName);
+            return {
+                first: describe(firstRow),
+                last: describe(lastRow),
+                pinnedExists: Boolean(pinnedRow),
+                pinnedIsFirstInItsGroup: Boolean(pinnedRow && pinnedRow.parentElement?.firstElementChild === pinnedRow),
+            };
+        }, pinned);
+        assert.ok(state.first && state.last, 'both the first and the last group must have rows');
+        assert.deepEqual(state.last, state.first, 'deferred rows must expose the same drag/pin affordances');
+        assert.equal(state.pinnedExists, true, 'a book in the last group must be reachable after materialisation');
+        assert.equal(state.pinnedIsFirstInItsGroup, true, 'pinned hoisting must also apply inside a deferred group');
+    }, [], seed);
+});
+
+test('open/close cycles leave no plugin listeners or observers behind', async () => {
+    const { seed } = manyBooksSeed(12, 3);
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        // 只统计"我们自己会加的那几类"（宿主的 load/change 之类不计）
+        const captureCount = async (expr) => {
+            const res = await cdp.send('Runtime.evaluate', { expression: expr, returnByValue: false });
+            const objectId = res?.result?.objectId;
+            if (!objectId) return -1;
+            const dl = await cdp.send('DOMDebugger.getEventListeners', { objectId });
+            const types = ['pointerdown', 'keydown', 'compositionstart', 'compositionend', 'focusin', 'focusout'];
+            return (dl?.listeners || []).filter((l) => types.includes(l.type) && l.useCapture).length;
+        };
+        const resizeCount = async () => {
+            const res = await cdp.send('Runtime.evaluate', { expression: 'window', returnByValue: false });
+            const objectId = res?.result?.objectId;
+            const dl = await cdp.send('DOMDebugger.getEventListeners', { objectId });
+            return (dl?.listeners || []).filter((l) => l.type === 'resize').length;
+        };
+        // 观察器：在动作**之前**打桩，只统计"实例数"。
+        // 注意：同一个 observer 可以 observe() 多个目标（manager 就 observe 了 modal+scrollHost+tools），
+        // 所以要用 `__live` 去重，不能按 observe 调用次数计数。
+        await cdp.evalFn(() => {
+            window.__wboLiveObs = 0;
+            window.__wboLiveCbs = [];
+            const wrap = (name) => {
+                const Orig = window[name];
+                if (typeof Orig !== 'function') return;
+                const W = function (cb, ...rest) {
+                    const inst = new Orig(cb, ...rest);
+                    const ob = inst.observe.bind(inst);
+                    const di = inst.disconnect.bind(inst);
+                    inst.observe = (...a) => {
+                        if (!inst.__live) {
+                            inst.__live = true;
+                            window.__wboLiveObs += 1;
+                            window.__wboLiveCbs.push(String(cb).replace(/\s+/g, ' ').slice(0, 70));
+                        }
+                        return ob(...a);
+                    };
+                    inst.disconnect = (...a) => {
+                        if (inst.__live) { inst.__live = false; window.__wboLiveObs -= 1; }
+                        return di(...a);
+                    };
+                    return inst;
+                };
+                W.prototype = Orig.prototype;
+                window[name] = W;
+            };
+            wrap('MutationObserver');
+            wrap('ResizeObserver');
+        });
+
+        const baseDocCapture = await captureCount('document');
+        const baseWinResize = await resizeCount();
+        const cycle = async (times) => {
+            for (let i = 0; i < times; i += 1) {
+                await cdp.evalFn(async () => {
+                    const t = document.getElementById('wbo-mobile-editor-trigger');
+                    t.click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                    t.click(); await new Promise((r) => setTimeout(r, 240));
+                });
+                await openManager(cdp);
+                await cdp.clickSelector('.wbo-manager-modal .wbo-modal-close');
+                await cdp.evalFn(() => new Promise((r) => setTimeout(r, 240)));
+            }
+        };
+        await cycle(1);
+        const afterFirstCycle = await cdp.evalFn(() => window.__wboLiveObs);
+        await cycle(2);
+        const liveObs = await cdp.evalFn(() => ({ n: window.__wboLiveObs, cbs: window.__wboLiveCbs }));
+        assert.equal(await captureCount('document'), baseDocCapture, 'document capture listeners must not grow');
+        assert.equal(await resizeCount(), baseWinResize, 'window resize listeners must return to the baseline');
+        // 「不增长」是硬口径：第 3 轮结束后不能比第 1 轮多（对齐用户验收：循环 3 次数字不增长）
+        assert.equal(liveObs.n, afterFirstCycle, `observers must not accumulate per cycle (live=${liveObs.n}, afterFirst=${afterFirstCycle})`);
+
+        // 停用后：我们那几类监听必须一条都不剩
+        await cdp.evalFn(async () => {
+            (await import('/scripts/extensions/third-party/worldbook-organizer/index.js')).onDisable();
+            await new Promise((r) => setTimeout(r, 260));
+        });
+        assert.equal(await captureCount('document'), 0, 'onDisable must leave zero capture listeners of ours');
+        assert.equal(await resizeCount(), 0, 'onDisable must leave zero resize listeners of ours');
+        assert.equal(await cdp.evalFn(() => window.__wboLiveObs), 0, 'onDisable must leave zero observers of ours');
+    }, [], seed);
 });

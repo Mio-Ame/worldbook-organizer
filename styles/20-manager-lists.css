@@ -1153,3 +1153,167 @@
     vertical-align: top;
     margin: 0 6px 6px 0;
 }
+
+/* 手机端：手柄已由上面的 `display:none` 彻底隐藏（AGENTS §24 修订版），
+   拖动热区完全交给「行内长按 260ms 起手」（`src/manager-touch-drag.js`）。
+   **不要**再给手柄留任何宽度 —— 那会在左侧留一条空白（用户 2026-11-30 真机）。
+   这里只保留"禁止 iOS 原生选中/长按菜单"。 */
+[data-wbo-phone] .wbo-book-row,
+[data-wbo-phone] .wbo-book-main,
+[data-wbo-phone] .wbo-group-header {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+    -webkit-touch-callout: none !important;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* ===== 手机端：任何列表行都不再为"已隐藏的拖动图标"留左位（用户 2026-11-30） =====
+   背景：拖动图标在手机端被隐藏后，行内仍保留 padding/宽度 → 左侧空一块，
+   折叠箭头与书名/条目名都整体右偏。这里把三类行（世界书行 / 条目手风琴行 / 分组标题）
+   的左内边距统一收窄，并确保所有手柄在最窄屏也彻底不占位。 */
+@media (max-width: 720px) {
+    .wbo-drag-handle,
+    .wbo-group-drag-handle,
+    .wbo-acc-drag-handle,
+    .weg-entry-drag,
+    [data-acc-drag-handle] {
+        display: none !important;
+        width: 0 !important;
+        min-width: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+    .wbo-book-row {
+        padding-left: 8px !important;
+    }
+    .wbo-acc-row {
+        padding-left: 8px !important;
+    }
+    .wbo-group-header {
+        padding-left: 9px !important;
+    }
+}
+[data-wbo-phone] .wbo-drag-handle,
+[data-wbo-phone] .wbo-group-drag-handle,
+[data-wbo-phone] .wbo-acc-drag-handle,
+[data-wbo-phone] .weg-entry-drag,
+[data-wbo-phone] [data-acc-drag-handle] {
+    display: none !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+}
+[data-wbo-phone] .wbo-book-row,
+[data-wbo-phone] .wbo-acc-row {
+    padding-left: 8px !important;
+}
+[data-wbo-phone] .wbo-group-header {
+    padding-left: 9px !important;
+}
+
+/* ===== 拖动反馈（v2.35.218 重做：跟分组自己的强调色走，不再突然出现红色） =====
+   设计要点：
+   1) 颜色用 --wbo-group-accent（该分组自己的色，通常是紫色），没有才回落主题色；
+   2) "正在拖"= 轻微抬起（柔和阴影 + 1px 描边），不用大面积色块；
+   3) "落点"= 4px 圆角实心条 + 一点点外发光，比原来 2px 的细线清楚；
+   4) 全部带 prefers-reduced-motion 退化。 */
+.wbo-group.is-dragging,
+.wbo-book-row.is-dragging,
+.wbo-acc-item.is-dragging,
+.wbo-pill.is-dragging {
+    position: relative;
+    z-index: 6;
+    background: var(--wbo-bg-elevated) !important;
+    box-shadow:
+        0 0 0 1px var(--wbo-group-accent, var(--wbo-accent)),
+        0 10px 22px rgba(0, 0, 0, 0.22) !important;
+    border-radius: 10px;
+}
+
+.wbo-group.is-dragging > .wbo-group-header {
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 12%, var(--wbo-bg-elevated)) !important;
+    border-radius: 10px 10px 0 0;
+}
+
+/* 落点条：用分组强调色，4px 圆角，两端略微内缩，看起来像"插入位置" */
+.wbo-group.wbo-drop-before,
+.wbo-book-item.wbo-drop-before,
+.wbo-acc-item.wbo-drop-before {
+    box-shadow: inset 0 4px 0 -1px var(--wbo-group-accent, var(--wbo-accent)) !important;
+}
+.wbo-group.wbo-drop-after,
+.wbo-book-item.wbo-drop-after,
+.wbo-acc-item.wbo-drop-after {
+    box-shadow: inset 0 -4px 0 -1px var(--wbo-group-accent, var(--wbo-accent)) !important;
+}
+
+/* 整组/胶囊作为落点：淡淡一层同色底，不抢眼但看得见 */
+.wbo-group.wbo-drop-target,
+.wbo-pill.wbo-drop-target {
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 14%, transparent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 55%, transparent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wbo-group.is-dragging,
+    .wbo-book-row.is-dragging,
+    .wbo-acc-item.is-dragging,
+    .wbo-pill.is-dragging {
+        box-shadow: 0 0 0 2px var(--wbo-group-accent, var(--wbo-accent)) !important;
+    }
+}
+
+/* ===== 落点指示 2.0（v2.35.219）：改成"真的画一条插入线 + 整行淡色底 + 左侧圆点" =====
+   上一版用 inset 阴影画线，被行自身的背景/边框吃掉，几乎看不见（用户反馈）。
+   现在用伪元素画在容器外侧，宽度 6px 并带同色光晕，方向一目了然。 */
+.wbo-group.wbo-drop-before,
+.wbo-book-item.wbo-drop-before,
+.wbo-acc-item.wbo-drop-before,
+.wbo-group.wbo-drop-after,
+.wbo-book-item.wbo-drop-after,
+.wbo-acc-item.wbo-drop-after {
+    position: relative;
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 10%, transparent) !important;
+}
+
+.wbo-group.wbo-drop-before::before,
+.wbo-book-item.wbo-drop-before::before,
+.wbo-acc-item.wbo-drop-before::before,
+.wbo-group.wbo-drop-after::after,
+.wbo-book-item.wbo-drop-after::after,
+.wbo-acc-item.wbo-drop-after::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--wbo-group-accent, var(--wbo-accent));
+    box-shadow: 0 0 10px 1px color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 70%, transparent);
+    pointer-events: none;
+    z-index: 7;
+}
+
+.wbo-group.wbo-drop-before::before,
+.wbo-book-item.wbo-drop-before::before,
+.wbo-acc-item.wbo-drop-before::before {
+    top: -3px;
+}
+
+.wbo-group.wbo-drop-after::after,
+.wbo-book-item.wbo-drop-after::after,
+.wbo-acc-item.wbo-drop-after::after {
+    bottom: -3px;
+}
+
+/* 线的左端加一个小圆点，方向更明确 */
+.wbo-group.wbo-drop-before::before,
+.wbo-book-item.wbo-drop-before::before,
+.wbo-acc-item.wbo-drop-before::before,
+.wbo-group.wbo-drop-after::after,
+.wbo-book-item.wbo-drop-after::after,
+.wbo-acc-item.wbo-drop-after::after {
+    background-image: radial-gradient(circle at 3px 50%, var(--wbo-group-accent, var(--wbo-accent)) 0 3px, transparent 3.5px);
+    background-size: 12px 6px;
+    background-repeat: no-repeat;
+}

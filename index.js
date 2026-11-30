@@ -44,6 +44,7 @@ import {
 import {
     applyAllNativeWorldFilters,
     getDetachedWorldNames,
+    invalidateScriptTreesCache,
     pruneDetachedWorldNames,
     refreshEditorWorldSelect,
     setCurrentlyEditingWorld,
@@ -66,10 +67,11 @@ import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
 import { STYLE_SHEETS } from './src/style-manifest.js';
-import { pushCrumb } from './src/core/crumbs.js';
+import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
+import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
 
-export const STYLE_ASSET_VERSION = '2.35.209';
+export const STYLE_ASSET_VERSION = '2.35.222';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -332,11 +334,35 @@ function scheduleIdleAutoScanCatchUp(settings, characters) {
  * 可选悬浮功能（诊断球 / 快速开关球）按需**动态加载**：
  * 用户关掉时连模块都不 import，页面里不会出现任何该功能的痕迹（AGENTS.md §12）。
  */
-let _quickHubInstalled = false;
+
+/**
+ * 记一条"本次会话动态加载过哪个模块"（只给诊断用）。
+ * 去重 + 卸载时移除，否则关→开→关会写成 `dev-diag,dev-diag`，看起来像残留（AGENTS §21）。
+ * @param {string} name
+ * @param {boolean} [present]
+ */
+function noteLoadedModule(name, present = true) {
+    try {
+        const list = globalThis.__wboLoadedModules || (globalThis.__wboLoadedModules = []);
+        const at = list.indexOf(name);
+        if (present && at === -1) list.push(name);
+        else if (!present && at !== -1) list.splice(at, 1);
+    } catch { /* ignore */ }
+}
 
 
-function teardownOptionalFloatingBalls() {
-    _quickHubInstalled = false;
+/**
+ * 面包屑是否落盘（AGENTS §21）。
+ *
+ * 判据只有一个、且只看**用户显式配置**：`settings.diagnosticUploadUrl` 非空。
+ * 不要用 `resolveUploadTarget()` 的返回值判断 —— 那里有内置默认端点，永远非空，
+ * 等于"永远落盘"，就回到"无开关的 localStorage 写"了。
+ * @param {Record<string, any> | null | undefined} settings
+ */
+function syncCrumbPersistence(settings) {
+    try {
+        setCrumbsPersistence(Boolean(String(settings?.diagnosticUploadUrl || '').trim()));
+    } catch { /* never break boot */ }
 }
 
 /**
@@ -707,6 +733,10 @@ async function init() {
         onMutation: async ({ save = true, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
             if (uiOnly) {
                 if (save) saveSettings();
+                // 诊断上传地址是面包屑落盘的唯一开关（AGENTS §21），改完立刻生效。
+                syncCrumbPersistence(getSettings());
+                // 设置里可能刚开关了第三方脚本的适配（AGENTS §26）：脚本树缓存要立刻作废。
+                invalidateScriptTreesCache();
                 if (quickActionsOnly) {
                     syncNativeQuickActionsUi();
                 }
@@ -857,6 +887,8 @@ async function init() {
     if (isEntryGroupingEnabledSetting(settings)) {
         await ensureEntryGroupingGate({ sync: true });
     }
+    // 面包屑默认只进内存；只有用户**显式配了**诊断上传地址才允许落盘（AGENTS §12 / §21）。
+    syncCrumbPersistence(settings);
     pushCrumb(`插件:启动 v${STYLE_ASSET_VERSION}`);
     // 诊断球 / 快速开关球：按设置**动态加载**，用户关掉时连模块都不加载（AGENTS.md §12）。
     noteStartupMark('ready');
@@ -867,13 +899,15 @@ async function init() {
  */
 export function onDisable() {
     _disabled = true;
+    // 面包屑落盘 + 手机判定缓存失效监听随扩展一起关掉（AGENTS §12 / §21）。
+    setCrumbsPersistence(false);
+    disposePhoneLike();
     _bootCleanup?.();
     _bootCleanup = null;
     clearTimeout(_chatImportTimer);
     _chatImportTimer = null;
     clearTimeout(_waitCharsTimer);
     _waitCharsTimer = null;
-    teardownOptionalFloatingBalls();
     setNativeScrollEnabled(false);
     globalThis.document?.removeEventListener?.('change', captureWorldbookImport, true);
     worldbookImports.clear();

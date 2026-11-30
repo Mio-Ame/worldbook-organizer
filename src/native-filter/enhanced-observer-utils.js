@@ -181,6 +181,30 @@ export function scheduleContainerReEnhance(containerEl) {
 }
 
 
+/**
+ * 从 mutation 记录里挑出"可能是选项行"的新增节点（AGENTS §25 / 卡顿 M5）。
+ * 只认这几种结构：`li`、`[role="option"]`、`[data-value]`、带 `option` 语义的 class。
+ * 返回 `null` 表示"这次变化无法增量判断"，调用方退回一次全量扫描。
+ * @param {MutationRecord[]} mutations
+ * @returns {Element[] | null}
+ */
+function collectAddedOptionNodes(mutations) {
+    const out = [];
+    for (const m of mutations) {
+        if (m.type !== 'childList') return null;
+        // 有移除时顺序可能整体错位，增量判断不可靠 → 交给调用方做一次全量。
+        if (m.removedNodes && m.removedNodes.length > 0) return null;
+        for (const node of m.addedNodes || []) {
+            if (!(node instanceof Element)) continue;
+            if (isWboInjectedMutationNode(node)) continue;
+            if (node.matches?.('li, [role="option"], [data-value], [data-s2-text]')) out.push(node);
+            node.querySelectorAll?.('li, [role="option"], [data-value], [data-s2-text]')
+                .forEach((child) => { if (!isWboInjectedMutationNode(child)) out.push(child); });
+        }
+    }
+    return out;
+}
+
 export function handleEnhancedContainerMutations(containerEl, mutations) {
     if (!_observersActive || !containerEl.isConnected || containerEl.dataset.wboEnhancing === '1') return;
     const reopeningGlobal = !containerEl.hidden && containerEl.style.display !== 'none' &&
@@ -199,17 +223,29 @@ export function handleEnhancedContainerMutations(containerEl, mutations) {
         }
         return;
     }
-    const curOpts = getEnhancedOptionNodes(containerEl);
-    const needsEnhance = reopeningGlobal ||
-        containerEl.dataset.wboPopoverRole !== nextRole ||
-        containerEl.dataset.wboPopoverReady !== '1' ||
-        curOpts.some((o) => {
+    const roleChanged = containerEl.dataset.wboPopoverRole !== nextRole;
+    const notReady = containerEl.dataset.wboPopoverReady !== '1';
+    // 容器整体重建 / 角色变了 / 还没增强过 → 必须全量（只有这一次）。
+    if (reopeningGlobal || roleChanged || notReady) {
+        const curOpts = getEnhancedOptionNodes(containerEl);
+        const needsEnhance = reopeningGlobal || roleChanged || notReady || curOpts.some((o) => {
             const txt = getEnhancedPopoverOptionText(o);
             return txt && !txt.startsWith('---') && !o.querySelector('.wbo-gr-pin-btn');
         });
-    if (needsEnhance) {
-        scheduleContainerReEnhance(containerEl);
+        if (needsEnhance) scheduleContainerReEnhance(containerEl);
+        return;
     }
+    // 已经是增强态：只检查**本次新增**的行有没有漏挂收藏按钮（不再整树 querySelectorAll）。
+    const added = collectAddedOptionNodes(mutations);
+    if (added === null) {
+        scheduleContainerReEnhance(containerEl);
+        return;
+    }
+    const missing = added.some((o) => {
+        const txt = getEnhancedPopoverOptionText(o);
+        return txt && !txt.startsWith('---') && !o.querySelector('.wbo-gr-pin-btn');
+    });
+    if (missing) scheduleContainerReEnhance(containerEl);
 }
 
 

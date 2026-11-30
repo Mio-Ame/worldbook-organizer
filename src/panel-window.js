@@ -4,6 +4,7 @@ import {
     applyTauriSurface,
     showToast,
 } from './host.js';
+import { isPhoneLike } from './core/env.js';
 
 const CHAR_TOGGLE_BTN_ID = 'wbo-hdr-show-char';
 
@@ -83,9 +84,23 @@ const UNDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" heigh
  * Detect whether the current SillyTavern / TauriTavern theme is light or dark
  * by inspecting computed body text luminance, so our modals & controls stay
  * 100% solid, legible, and insulated from translucent or colored host themes.
+ *
+ * 结果按"短时缓存"复用（AGENTS §20）：`getComputedStyle()` 会强制样式解析，
+ * 而一次打开弹窗里 `applyThemeClass()` 会被调用 2~3 次（同一个主题，没必要算 3 遍）。
+ * 宿主换主题走 `invalidateHostThemeCache()`（`applyThemeToOpenModals()` 已经在那条路上）。
  * @returns {'wbo-theme-light' | 'wbo-theme-dark'}
  */
+const HOST_THEME_TTL_MS = 4000;
+let _hostThemeCache = { value: '', at: 0 };
+
+export function invalidateHostThemeCache() {
+    _hostThemeCache = { value: '', at: 0 };
+}
+
 function detectHostThemeClass() {
+    const now = Date.now();
+    if (_hostThemeCache.value && now - _hostThemeCache.at < HOST_THEME_TTL_MS) return _hostThemeCache.value;
+    let detected = 'wbo-theme-dark';
     try {
         const probe = document.getElementById('WorldInfo') || document.body;
         const colorStr = probe ? globalThis.getComputedStyle(probe).color : '';
@@ -96,12 +111,13 @@ function detectHostThemeClass() {
             const b = Number(match[3]);
             const lum = 0.299 * r + 0.587 * g + 0.114 * b;
             // Dark text -> light theme; bright text -> dark theme
-            return lum < 140 ? 'wbo-theme-light' : 'wbo-theme-dark';
+            detected = lum < 140 ? 'wbo-theme-light' : 'wbo-theme-dark';
         }
     } catch {
-        // Fallback below
+        // Fallback to the default dark theme.
     }
-    return 'wbo-theme-dark';
+    _hostThemeCache = { value: detected, at: now };
+    return detected;
 }
 
 const THEME_PALETTES = Object.freeze([
@@ -138,6 +154,8 @@ function getPanelTheme() {
  * Sync theme classes onto all currently open plugin modals immediately.
  */
 function syncAllOpenModalsTheme() {
+    // 主题真的变了 → 缓存的宿主主题必须作废，否则要等 TTL 到点才更新。
+    invalidateHostThemeCache();
     document.querySelectorAll('.wbo-modal, #wbo-restore-pill').forEach((el) => {
         if (el instanceof HTMLElement) applyThemeClass(el);
     });
@@ -206,38 +224,69 @@ function bindDrawerSafeBubbleGuard(rootEl) {
  * @returns {() => void}
  */
 /**
+ * 打开弹窗时的**一次读**（AGENTS §23）。
+ *
+ * 冷启动那 33.4 ms / 12 次布局，几乎全花在"写一点 → 再量一次"的往返上：
+ * `pinToFixedPosition` / `clampIntoViewport` / `applyPanelAdaptiveFlags` 各自
+ * `getBoundingClientRect()` 一次，中间还夹着 `style.left/top` 的写。
+ * 这里把"打开那一刻必须知道的数"一次量完，调用方把它传给这三个函数，
+ * 它们就只写不读（写阶段内部不再 `getBoundingClientRect`）。
+ *
+ * @param {HTMLElement} modal
+ * @returns {{ bounds: any, rect: DOMRect | { left: number, top: number, width: number, height: number }, docClientWidth: number }}
+ */
+export function measureModalGeometry(modal) {
+    let bounds = null;
+    let rect = { left: 0, top: 0, width: 0, height: 0 };
+    let docClientWidth = 0;
+    try { bounds = getBounds(); } catch { bounds = null; }
+    try { rect = modal.getBoundingClientRect(); } catch { /* ignore */ }
+    try { docClientWidth = globalThis.document?.documentElement?.clientWidth || globalThis.innerWidth || 0; } catch { /* ignore */ }
+    return { bounds, rect, docClientWidth };
+}
+
+/**
  * 面板自适应标记（用户 2026-11-30 要求）：
  *   - `data-wbo-phone="1"`：触控且短边 < 700（手机）→ 主面板里"可拖动"的手柄图标整块不显示；
  *   - `data-wbo-full="1"`：面板宽度几乎占满视口 → 保留分组上下移动箭头；
  *     没占满（窗口化，哪怕屏幕很宽）→ 箭头不显示，免得把分组名挤成省略号。
  * 两个标记都只是 CSS 开关，不建节点、不加计时器；用 ResizeObserver 跟窗口尺寸变化。
+ *
+ * @param {HTMLElement} modal
+ * @param {{ measured?: { rect: any, docClientWidth: number } | null }} [opts]
+ *        `measured` 由 `measureModalGeometry()` 提供时**不再自己量**（打开路径用）。
  */
-export function applyPanelAdaptiveFlags(modal) {
+export function applyPanelAdaptiveFlags(modal, { measured = null } = {}) {
     if (!(modal instanceof HTMLElement)) return () => {};
-    const sync = () => {
+    const apply = (rect, docClientWidth) => {
         try {
-            // TT 的 WebView 经常把 pointer 报成 fine，所以不能只看媒体查询：
-            // 触点数 > 0、UA 是手机、或 pointer:coarse 任一命中，且短边 < 800，就按手机处理。
-            const ua = String(globalThis.navigator?.userAgent || '');
-            const coarse = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
-            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
-            const phoneUa = /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua);
-            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-            modal.toggleAttribute('data-wbo-phone', shortSide < 800 && (coarse || touchy || phoneUa));
-            const rect = modal.getBoundingClientRect();
-            const vw = globalThis.document?.documentElement?.clientWidth || globalThis.innerWidth || 0;
-            modal.toggleAttribute('data-wbo-full', rect.width >= vw - 8);
+            // 手机口径统一走 `isPhoneLike()`（AGENTS §26）：带缓存，resize/orientationchange 时失效。
+            // （TT 的 WebView 经常把 pointer 报成 fine，所以不能只看媒体查询 —— 那段逻辑在 env.js 里。）
+            const phone = isPhoneLike();
+            const full = rect.width >= (docClientWidth || 0) - 8;
+            // 只在值真的变了才写（写属性 = 失效样式 = 多一次重算）。
+            if (modal.hasAttribute('data-wbo-phone') !== phone) modal.toggleAttribute('data-wbo-phone', phone);
+            if (modal.hasAttribute('data-wbo-full') !== full) modal.toggleAttribute('data-wbo-full', full);
         } catch { /* ignore */ }
     };
-    sync();
+    if (measured) {
+        apply(measured.rect, measured.docClientWidth);
+    } else {
+        apply(modal.getBoundingClientRect(), globalThis.document?.documentElement?.clientWidth || globalThis.innerWidth || 0);
+    }
     // 不用 ResizeObserver：回调里切 data 属性会改样式 → 再触发自己（真机报 ResizeObserver loop）。
+    const sync = () => {
+        try {
+            apply(modal.getBoundingClientRect(), globalThis.document?.documentElement?.clientWidth || globalThis.innerWidth || 0);
+        } catch { /* ignore */ }
+    };
     globalThis.addEventListener?.('resize', sync, { passive: true });
     return () => {
         globalThis.removeEventListener?.('resize', sync);
     };
 }
 
-function attachModalWindowControls(modal, handleEl, { initialBox = null, initialMobileBox = null } = {}) {
+function attachModalWindowControls(modal, handleEl, { initialBox = null, initialMobileBox = null, measured = null } = {}) {
     if (!modal || !handleEl) return () => {};
 
     const isManager = modal.classList.contains('wbo-manager-modal');
@@ -304,10 +353,11 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         modal.style.transform = 'none';
     };
 
-    const pinToFixedPosition = () => {
+    const pinToFixedPosition = (rectOverride = null) => {
         const { isMobile } = getBounds();
         if (hasFixedPos || (isMobile && !isMobileFloating())) return;
-        const rect = modal.getBoundingClientRect();
+        // 打开路径会把**已经量好的** rect 传进来，避免"写完 style 再量一次"（AGENTS §23）。
+        const rect = rectOverride || modal.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
         applyFixedPosition(rect.left, rect.top);
     };
@@ -368,15 +418,16 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         fitMobileBox(box, area);
     };
 
-    const clampIntoViewport = (preferredMobileBox = null) => {
+    const clampIntoViewport = (preferredMobileBox = null, rectOverride = null) => {
         const { vw, vh, isMobile, minW, minH, maxW, maxH } = getBounds();
         if (isMobile) {
-            if (isMobileFloating()) fitMobileBox(preferredMobileBox || modal.getBoundingClientRect());
+            if (isMobileFloating()) fitMobileBox(preferredMobileBox || rectOverride || modal.getBoundingClientRect());
             return;
         }
 
         if (modal.classList.contains('is-resized')) {
-            const curRect = modal.getBoundingClientRect();
+            // 打开路径给了 rectOverride（就是刚量到的尺寸），不必"写完再量"（AGENTS §23）。
+            const curRect = rectOverride || modal.getBoundingClientRect();
             const clampedW = Math.max(minW, Math.min(maxW, Math.round(curRect.width || minW)));
             const clampedH = Math.max(minH, Math.min(maxH, Math.round(curRect.height || minH)));
             modal.style.width = `${clampedW}px`;
@@ -385,7 +436,10 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             modal.style.setProperty('--wbo-stable-h', `${clampedH}px`);
         }
 
-        const rect = modal.getBoundingClientRect();
+        // 只有"上面真的改过尺寸"时才需要重新量一次（这里必须读一次：高度变了才谈得上越界）。
+        const rect = (rectOverride && !modal.classList.contains('is-resized'))
+            ? rectOverride
+            : modal.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
         const visibleHeaderMin = Math.min(100, Math.max(56, Math.round(rect.width * 0.35)));
         let nextLeft = hasFixedPos ? posLeft : Math.round(rect.left);
@@ -412,7 +466,10 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     };
 
     // Initialize desktop fixed anchoring & optional initial/saved box
-    const initBounds = getBounds();
+    // 打开路径：`measured` 由调用方用 `measureModalGeometry(modal)` 量好（一次读），
+    // 这里只做写；拿不到就用老办法自己量（子弹窗 / 设置面板等旧调用点）。
+    const initBounds = measured?.bounds || getBounds();
+    const initRect = measured?.rect || null;
     modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && initBounds.isMobile));
     updateFullscreenButton();
     if (initBounds.isMobile && mobileWindowKey && initialMobileBox) restoreMobileWindow();
@@ -428,9 +485,9 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             if (Number.isFinite(_sessionManagerModalBox.left) && Number.isFinite(_sessionManagerModalBox.top)) {
                 applyFixedPosition(_sessionManagerModalBox.left, _sessionManagerModalBox.top);
             } else {
-                pinToFixedPosition();
+                pinToFixedPosition(initRect);
             }
-            clampIntoViewport();
+            clampIntoViewport(null, initRect);
         } else if (initialBox && Number.isFinite(initialBox.width) && Number.isFinite(initialBox.height)) {
             const w = Math.max(initBounds.minW, Math.min(initBounds.maxW, Math.round(initialBox.width)));
             const h = Math.max(initBounds.minH, Math.min(initBounds.maxH, Math.round(initialBox.height)));
@@ -442,11 +499,11 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             if (Number.isFinite(initialBox.left) && Number.isFinite(initialBox.top)) {
                 applyFixedPosition(initialBox.left, initialBox.top);
             } else {
-                pinToFixedPosition();
+                pinToFixedPosition(initRect);
             }
-            clampIntoViewport();
+            clampIntoViewport(null, initRect);
         } else {
-            pinToFixedPosition();
+            pinToFixedPosition(initRect);
         }
     }
 

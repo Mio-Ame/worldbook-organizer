@@ -34,12 +34,13 @@ import {
     togglePinnedBook,
 } from './core.js';
 import { getActiveGlobalWorldSet, getCharLoreEntries, getCurrentCharacterAvatar, getCurrentEditorWorldName, getHostContext, getPowerUserSettings, getWorldNames, isTauriTavern, saveSettings } from './host.js';
+import { isPhoneLike } from './core/env.js';
 import { restoreContentAnchor, scrollContentToItem, scrollNativeWorldEntry } from './content-scroll.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 import { closeGroupVisibilityPopover } from './panel-window.js';
 import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
-import { _gestureActive, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
+import { _gestureActive, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { pushCrumb } from './core/crumbs.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
@@ -352,10 +353,41 @@ let removePluginSelectIsolation = null;
 const ENHANCED_GLOBAL_DISPLAY = '#WIMultiSelector .gr-select2-display[data-gr-select-id="world_info"]';
 const ENHANCED_STYLE_SELECTOR = 'style[data-gr-dropdown-style]';
 
+/**
+ * `TavernHelper.getScriptTrees()` 的短时缓存（AGENTS §26）。
+ *
+ * 它会把**所有全局脚本的源码字符串**读出来，一次可能几百 KB；而下面三个判定函数
+ * （`hasCompatibleDropdownScript` / `detectEnhancedScriptSignals` / `compatScriptEnabledState`）
+ * 在"打开一次下拉"的路径上会各调一次。缓存 5 s；设置保存 / 重新开观察器时主动失效，
+ * 所以在 TavernHelper 里开关脚本最多 5 s 生效。
+ * @type {{ at: number, trees: any[] | null }}
+ */
+const _scriptTreesCache = { at: 0, trees: null };
+const SCRIPT_TREES_TTL_MS = 5000;
+
+/** 让缓存立刻失效（设置保存、脚本被开关、重新安装观察器时调用）。 */
+export function invalidateScriptTreesCache() {
+    _scriptTreesCache.at = 0;
+    _scriptTreesCache.trees = null;
+}
+
+function readGlobalScriptTrees() {
+    const now = Date.now();
+    if (_scriptTreesCache.trees && now - _scriptTreesCache.at < SCRIPT_TREES_TTL_MS) return _scriptTreesCache.trees;
+    let trees = null;
+    try {
+        const raw = globalThis.TavernHelper?.getScriptTrees?.({ type: 'global' });
+        if (Array.isArray(raw)) trees = raw;
+    } catch { trees = null; }
+    _scriptTreesCache.trees = trees;
+    _scriptTreesCache.at = now;
+    return trees;
+}
+
 export function hasCompatibleDropdownScript() {
     if (typeof document === 'undefined') return false;
     try {
-        const scripts = globalThis.TavernHelper?.getScriptTrees?.({ type: 'global' });
+        const scripts = readGlobalScriptTrees();
         if (Array.isArray(scripts)) {
             return scripts.flatMap((item) => item?.type === 'folder' ? (item.scripts || []) : [item]).some((item) => {
                 const code = item?.content;
@@ -378,7 +410,7 @@ export function detectEnhancedScriptSignals() {
     if (typeof document === 'undefined') return { scriptTree: false, styleMarker: false, runtimeDom: false };
     let scriptTree = false;
     try {
-        const scripts = globalThis.TavernHelper?.getScriptTrees?.({ type: 'global' });
+        const scripts = readGlobalScriptTrees();
         if (Array.isArray(scripts)) {
             scriptTree = scripts.flatMap((item) => item?.type === 'folder' ? (item.scripts || []) : [item]).some((item) => {
                 const code = item?.content;
@@ -424,7 +456,7 @@ export function isEnhancedScriptActive() {
  */
 function compatScriptEnabledState() {
     try {
-        const scripts = globalThis.TavernHelper?.getScriptTrees?.({ type: 'global' });
+        const scripts = readGlobalScriptTrees();
         if (!Array.isArray(scripts)) return 'unknown';
         const flat = scripts.flatMap((item) => (item?.type === 'folder' ? (item.scripts || []) : [item]));
         const matching = flat.filter((item) => typeof item?.content === 'string'
@@ -995,14 +1027,8 @@ export function isNativeMobileSelectMode() {
     // 手机（TT/iOS/Android，短边 < 800）即使装了 select2 也走**我们自己的**选择器：
     // 原生 select2 的内联搜索会自动抢焦点、弹软键盘，用户还会以为在原生板块里搜索
     // （2026-11-30 实测：Select2=ready 时被判成桌面路径 → 打开了原生下拉，插件搜索框消失）。
-    const phoneLike = (() => {
-        try {
-            const ua = String(globalThis.navigator?.userAgent || '');
-            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
-            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
-        } catch { return false; }
-    })();
+    // 手机口径统一走 `isPhoneLike()`（AGENTS §26）：带缓存，resize/orientationchange 时失效。
+    const phoneLike = isPhoneLike();
     if (phoneLike) return true;
     const sel = document.getElementById('world_editor_select');
     if (!sel) return false;
@@ -1020,6 +1046,48 @@ let _charPopupObserver = null;
 let _resyncTimer = null;
 /** @type {any[]} */
 const _sweepPopoverTimers = new Set();
+/**
+ * 搜索框去抖的定时器登记表（AGENTS §26）：关掉选择器 / popover 时必须清掉，
+ * 否则 80 ms 后还会对已经分离的列表跑一次 `renderList()`（白渲染一整页）。
+ * @type {Set<any>}
+ */
+const _pendingSearchTimers = new Set();
+
+/** 清掉所有还没落地的搜索去抖（关闭路径调用）。 */
+function clearPendingSearchTimers() {
+    for (const timer of _pendingSearchTimers) {
+        try { clearTimeout(timer); } catch { /* ignore */ }
+    }
+    _pendingSearchTimers.clear();
+}
+
+/**
+ * 同一次**同步渲染**内复用「已挂载全局书集合」与「当前编辑书」（AGENTS §17 / 卡顿 H1）。
+ *
+ * 根因：`renderSelect2OptionResult` 与 `renderMpRowHtml` 是"每行调一次"的模板，
+ * 里面各写了一发 `getActiveGlobalWorldSet()` —— 而它要 `querySelectorAll('option:checked')`
+ * 扫完宿主整个 `<select>`。212 本书 = 212 次全量扫描（实测 128~243 次/次打开）。
+ * 同一个渲染 pass 里勾选状态**不会变**，所以按"微任务内一次"缓存：
+ * 渲染 N 行只取 1 次，任务边界一过就自动失效，不会留下过期状态。
+ */
+let _mountedGlobalsMicro = null;
+function mountedGlobalsForRender() {
+    if (_mountedGlobalsMicro) return _mountedGlobalsMicro;
+    _mountedGlobalsMicro = getActiveGlobalWorldSet();
+    const clear = () => { _mountedGlobalsMicro = null; };
+    if (typeof queueMicrotask === 'function') queueMicrotask(clear);
+    else Promise.resolve().then(clear);
+    return _mountedGlobalsMicro;
+}
+
+/** 当前编辑书，同样按"渲染 pass 一次"缓存（每行 `getElementById` + `selectedOptions` 也省掉）。 */
+let _editingWorldMicro;
+let _editingWorldMicroValid = false;
+function editingWorldForRender() {
+    // 注意：**不能跨任务缓存**。`openWorldInNativeEditor()` 会在同一个任务里改选中项，
+    // 之后紧跟着渲染（mock 宿主与真宿主都这样），跨任务缓存会拿到旧值 → 「当前编辑」徽章丢失。
+    return getCurrentEditorWorldName() || _currentlyEditingWorld;
+}
 
 /**
  * Escape HTML safely for Select2 template strings.
@@ -1216,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.209';
+export const PLUGIN_VERSION = '2.35.222';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1798,12 +1866,12 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
     const hasCustomGroups = (_latestClassification?.customGroups?.length || 0) > 0;
     // Mirror rows never carry the 当前编辑 badge, even if Select2 re-renders them.
     const isMirrorRow = Boolean(state.element?.closest?.('li.wbo-dd-global-mirror'));
-    const isEditing = !isMirrorRow && showEditingBadge && realName === (getCurrentEditorWorldName() || _currentlyEditingWorld);
+    const isEditing = !isMirrorRow && showEditingBadge && realName === editingWorldForRender();
     const editingBadge = isEditing
         ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>'
         : '';
     // The ordinary editor dropdown marks books that are already mounted as globals.
-    const globalBadge = showEditingBadge && getActiveGlobalWorldSet().has(realName)
+    const globalBadge = showEditingBadge && mountedGlobalsForRender().has(realName)
         ? '<span class="wbo-s2-badge is-global" data-wbo-ui="1" data-wbo-global-badge="1">已全局</span>'
         : '';
     const groupBadge = showGroupPill && (hasCustomGroups || meta.isInCharGroup)
@@ -2162,14 +2230,7 @@ function syncSplitGlobalSearch() {
     const field = select?.parentElement?.querySelector('.select2-selection .select2-search__field');
     // 手机上不论哪种模式都要屏蔽原生内联搜索：它会自动抢焦点、弹软键盘，
     // 用户还会以为在原生板块里搜索（真机 2026-11-30：merged 模式下这段没跑，所以一直弹）。
-    const phoneLike = (() => {
-        try {
-            const ua = String(globalThis.navigator?.userAgent || '');
-            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
-            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
-        } catch { return false; }
-    })();
+    const phoneLike = isPhoneLike();
     const split = _latestSettings?.nativeQuickActionsMode === 'split' || phoneLike;
     if (split && field && field === _splitGlobalSearchField) return;
     _splitGlobalSearchCleanup?.();
@@ -2765,18 +2826,21 @@ function notePickerOpenFocus(source) {
  */
 function applyPickerListCap(listEl) {
     if (!(listEl instanceof HTMLElement)) return;
-    const apply = () => {
+    const apply = (retryAllowed = true) => {
         try {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
             const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
             const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
             // 只用分组头测量行高：bare 行（当前角色/已全局）会随书名与胶囊变化，量它会抖。
             const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
-            const rowH = Math.max(28, Math.round(firstBar ? firstBar.getBoundingClientRect().height : 33));
+            // 量不到真实行高（首帧里还没有任何一行被布局）时用 33 兜底，并允许补测一次；
+            // 量到了就绝不复测（卡顿 H2：原来的无条件 rAF 复测 = 每次渲染多一轮强制布局）。
+            const measured = Boolean(firstBar);
+            const rowH = Math.max(28, Math.round(measured ? firstBar.getBoundingClientRect().height : 33));
             // 不再依赖 anyExpanded：首次渲染时它可能在两帧之间翻转，导致第一次打开不压高度（真机 7-8 行）。
             // 所有视图统一按设置的行数限高（分组视图行数也一样），
             // 否则切换分组后高度会跳变（用户 2026-11-30 反馈）。
-            const widthLimited = capGroups > 0 && !isTabletViewport();
+            const widthLimited = capGroups > 0;
             if (widthLimited) {
                 // 单个分组视图里，"一行"指的是**世界书行**（.wbo-mp-row），比分组头更高；
             // 用分组头高度乘 N 会导致长书名时只显示 3 行（用户 2026-11-30 实测）。
@@ -2791,8 +2855,20 @@ function applyPickerListCap(listEl) {
             } else {
                 px = rowH * capGroups + 3;
             }
+                // 同一次渲染的签名：视图/分组数/行数/行高都没变就整段跳过（既不算也不写）。
+                const sig = `${widthLimited ? 'w' : 'f'}|${groupCount}|${capGroups}|${rowsWanted}|${rowH}`;
+                if (measured && listEl.dataset.wboCapSig === sig) return;
                 // 值没变就不写：反复写同一个变量会在 RO 回调里制造布局抖动（真机 jank 来源之一）。
-                const nextMax = `${px}px`;
+                // 单组视图：框高按**内容**给（内容不超过 58vh 时），
+                // 否则「当前角色 + 2本全局 + 折叠的该组标题」会被 N 行的框挤到外面（用户 2026-11-30 真机）。
+                // 「全部」视图不受影响，仍按 N 行封顶。
+                if (singleGroup) {
+                    const vhLimit = Math.round((globalThis.innerHeight || 800) * 0.58);
+                    const contentH = Math.ceil(listEl.scrollHeight);
+                    if (contentH > 0 && contentH <= vhLimit) px = contentH + 2;
+                }
+                const nextMax = `${Math.min(px, 480)}px`;
+                if (measured) listEl.dataset.wboCapSig = sig;
                 if (listEl.dataset.wboListMax !== nextMax) {
                     listEl.dataset.wboListMax = nextMax;
                     listEl.style.setProperty('--wbo-mp-list-max', nextMax);
@@ -2800,12 +2876,16 @@ function applyPickerListCap(listEl) {
                 noteDropdownLimitCap({ mode: 'n-bars', groups: groupCount, capGroups, rowH, capPx: px });
             } else {
                 listEl.style.removeProperty('--wbo-mp-list-max');
+                listEl.dataset.wboCapSig = '';
                 noteDropdownLimitCap({ mode: 'css-cap', groups: groupCount, capGroups, rowH });
+            }
+            // 只在这种"首帧量不到行高"的情况下补测一次；量到了就不再排第二帧。
+            if (!measured && retryAllowed) {
+                try { globalThis.requestAnimationFrame?.(() => apply(false)); } catch { /* ignore */ }
             }
         } catch { /* ignore */ }
     };
     apply();
-    try { globalThis.requestAnimationFrame?.(apply); } catch { /* ignore */ }
 }
 
 function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
@@ -2825,8 +2905,27 @@ function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
     } catch { /* ignore */ }
 }
 
+/**
+ * 保证列表顶部那块「当前角色 / 已开启的全局世界书」（`.wbo-mp-bare-sec`）在可见范围内。
+ *
+ * 用户的验收标准（2026-11-30 真机）：**任何情况下**打开选择器、折叠或展开任何分组之后，
+ * 顶部都应该看得到「当前角色」和「已开启的全局世界书」。
+ * 折叠后列表变短，但 `scrollTop` 可能还停在把顶部那块顶出去的位置 —— 这里显式检查一次。
+ *
+ * 注意：**不要**用 `scrollIntoView()` —— 它会连带滚动外层容器（整个面板/抽屉跟着动）。
+ * @param {HTMLElement} listEl
+ */
+function keepLeadingBareSectionVisible(listEl) {
+    if (!(listEl instanceof HTMLElement)) return;
+    const bare = listEl.querySelector('.wbo-mp-bare-sec');
+    if (!(bare instanceof HTMLElement)) return;
+    try {
+        if (bare.getBoundingClientRect().top < listEl.getBoundingClientRect().top - 1) listEl.scrollTop = 0;
+    } catch { /* ignore */ }
+}
+
 export function installListScrollAffordance(listEl) {
-    if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return;
+    if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return null;
     listEl.dataset.wboScrollHint = '1';
     let timer = null;
     // 只在状态真的变化时才写 class：在 ResizeObserver 回调里改样式会再触发自己，
@@ -2854,11 +2953,29 @@ export function installListScrollAffordance(listEl) {
     // 不用 ResizeObserver：在本列表上 observe 	size 再改 class 会自激（真机报 ResizeObserver loop）。
     // 改为「内容变化（MutationObserver）+ 窗口尺寸变化」两种时机重算，够用且绝不自激。
     const mo = typeof MutationObserver === 'function'
-        ? new MutationObserver(() => requestAnimationFrame(syncEnd))
+        ? new MutationObserver(() => {
+            // 列表已被移出文档 → 自己断开（AGENTS §21 的第二道保险：
+            // 关闭路径若因任何原因没跑到 dispose，也不会把观察器挂在 detached 节点上）。
+            if (!listEl.isConnected) {
+                try { mo.disconnect(); } catch { /* ignore */ }
+                if (timer) { clearTimeout(timer); timer = null; }
+                return;
+            }
+            requestAnimationFrame(syncEnd);
+        })
         : null;
     try { mo?.observe(listEl, { childList: true, subtree: true }); } catch { /* ignore */ }
     // 不挂 window resize：滚动 + 内容变化（MutationObserver）已足够，避免全局监听计数与泄漏。
     requestAnimationFrame(syncEnd);
+    // 返回回收句柄（AGENTS §21）：列表被移除时若不断开，这个 MO 会跟着 detached 节点一直活着。
+    // 实测：开→关一次选择器 = MutationObserver created 3 / live 1（每次开合 +1）。
+    return {
+        disconnect() {
+            try { mo?.disconnect(); } catch { /* ignore */ }
+            if (timer) { clearTimeout(timer); timer = null; }
+            delete listEl.dataset.wboScrollHint;
+        },
+    };
 }
 
 export function syncMobileEditorTriggerLabel() {
@@ -3288,6 +3405,10 @@ function openMobileEditorPickerSheet() {
 
     /** @type {MutationObserver | null} */
     let wiDrawerObserver = null;
+    /** @type {{ disconnect: () => void } | null} 列表 scroll affordance 的回收句柄（AGENTS §21） */
+    let disposeListAffordance = null;
+    /** @type {(() => void) & { dispose?: () => void } | null} 胶囊行 MO/RO 的回收句柄 */
+    let disposePillsExpand = null;
     const onGlobalDismiss = (ev) => {
         if (!overlay.isConnected) { closePicker(); return; }
         const t = ev?.target instanceof Element ? ev.target : null;
@@ -3322,6 +3443,7 @@ function openMobileEditorPickerSheet() {
         pickerClosed = true;
         clearTimeout(searchTimer);
         searchTimer = null;
+        clearPendingSearchTimers();
         cancelScrollRestore();
         if (_closeMobileEditorPicker === closePicker) {
             _closeMobileEditorPicker = null;
@@ -3338,6 +3460,13 @@ function openMobileEditorPickerSheet() {
         globalThis.visualViewport?.removeEventListener('scroll', onViewportChange);
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && overlay.contains(focused)) focused.blur();
+        // 列表的 scroll affordance 观察器必须跟着列表一起回收（AGENTS §21）：
+        // 否则每开合一次选择器就多一个挂在 detached 节点上的 MutationObserver。
+        try { disposeListAffordance?.disconnect?.(); } catch { /* ignore */ }
+        disposeListAffordance = null;
+        // 胶囊行的 MO/RO 也要跟着选择器一起回收（AGENTS §21）。
+        try { disposePillsExpand?.dispose?.(); } catch { /* ignore */ }
+        disposePillsExpand = null;
         overlay.remove();
         triggerEl.classList.remove('is-open');
         flushPinDirtyOnClose();
@@ -3375,6 +3504,7 @@ function openMobileEditorPickerSheet() {
     const pillsEl = popover.querySelector('#wbo-mp-pills');
     const expandBtn = popover.querySelector('#wbo-mp-expand');
     const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn, { sticky: true });
+    disposePillsExpand = syncExpand;
     const searchInput = popover.querySelector('#wbo-mp-search');
     const listEl = popover.querySelector('#wbo-mp-list');
 
@@ -3400,7 +3530,8 @@ function openMobileEditorPickerSheet() {
 
     // Mounted globals get their own block (3+ of them), matching the desktop dropdown.
     const getMobileGlobalBooks = () => {
-        const mounted = getActiveGlobalWorldSet();
+        // 同一次渲染里复用 mount 快照（H1）；`getActiveGlobalWorldSet()` 每次都要扫宿主 `<select>`。
+        const mounted = mountedGlobalsForRender();
         const out = [];
         const seen = new Set();
         for (const book of [...bareBooks, ...sections.flatMap((sec) => sec.books)]) {
@@ -3446,7 +3577,7 @@ function openMobileEditorPickerSheet() {
         const baseTitle = String(b.primaryTitle || b.realName);
         const rowTitle = baseTitle === b.realName && ownerName ? ownerName : baseTitle;
         const rowSub = b.subtitle || (rowTitle !== b.realName ? b.realName : '');
-        const isCurrent = b.realName === (getCurrentEditorWorldName() || _currentlyEditingWorld);
+        const isCurrent = b.realName === editingWorldForRender();
         const isPinned = Boolean(b.isPinned);
         return `
             <div class="wbo-mp-row${isCurrent ? ' is-selected' : ''}">
@@ -3460,7 +3591,7 @@ function openMobileEditorPickerSheet() {
                     ${b.__searchMatch ? '<span class="wbo-s2-badge is-search-match">搜索匹配到的世界书</span>' : ''}
                     ${b.__origin ? `<span class="wbo-s2-badge is-search-origin">${escHtml(b.__origin)}</span>` : ''}
                     ${b.__currentChar ? '<span class="wbo-s2-badge is-current-char">当前角色</span>' : ''}
-                    ${getActiveGlobalWorldSet().has(b.realName) ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
+                    ${mountedGlobalsForRender().has(b.realName) ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
                     ${isCurrent ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>' : ''}
                     ${isCurrent ? '<i class="fa-solid fa-check wbo-mp-check"></i>' : ''}
                     <button type="button" class="wbo-mp-pin-btn${isPinned ? ' is-pinned' : ''}" data-mp-pin="${escHtml(b.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}">${isPinned ? '★' : '☆'}</button>
@@ -3474,14 +3605,18 @@ function openMobileEditorPickerSheet() {
     const getMobileCurrentCharBooks = () => {
         const avatar = getCurrentCharacterAvatar();
         if (!avatar) return [];
-        const pool = [...bareBooks, ...sections.flatMap((sec) => sec.books)];
+        // 一次建表再查（卡顿 M2）：原来是外层遍历 byName、内层 `pool.find(...)`，
+        // 212 本 ≈ 4.5 万次比较，而它每次渲染、每次点分组头都会跑。
+        const poolByName = new Map();
+        for (const book of bareBooks) poolByName.set(book.realName, book);
+        for (const sec of sections) for (const book of sec.books) if (!poolByName.has(book.realName)) poolByName.set(book.realName, book);
         const out = [];
         const seen = new Set();
         for (const meta of _latestClassification?.byName?.values?.() || []) {
             if (!meta?.charOwners?.some((owner) => owner.avatar === avatar)) continue;
             if (seen.has(meta.realName)) continue;
             seen.add(meta.realName);
-            const found = pool.find((book) => book.realName === meta.realName);
+            const found = poolByName.get(meta.realName);
             out.push({ ...(found || { realName: meta.realName, primaryTitle: meta.primaryTitle || meta.realName, subtitle: meta.subtitle || "", isPinned: Boolean(meta.isPinned) }), __currentChar: true });
         }
         return out;
@@ -3627,7 +3762,11 @@ function openMobileEditorPickerSheet() {
 
         const html = `${globalsSecHtml}${bareHtml}${secHtml}`;
         listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
-        installListScrollAffordance(listEl);
+        // 顺序（卡顿 M1）：先把「当前角色」块插好，再量高度。
+        // 原来是 applyPickerListCap 量完 → pinCurrentCharRows 又 prepend/remove 一遍，
+        // 量到的是"变之前"的布局，第一次打开的高度会差一行。
+        pinCurrentCharRows();
+        disposeListAffordance = installListScrollAffordance(listEl) || disposeListAffordance;
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         applyPickerListCap(listEl);
@@ -3638,7 +3777,6 @@ function openMobileEditorPickerSheet() {
             stats: mpLimitStats,
             listEl,
         });
-        pinCurrentCharRows();
     };
 
     const selectOptionValue = (val) => {
@@ -3757,20 +3895,18 @@ function openMobileEditorPickerSheet() {
                 const chevNow = toggleBtn.querySelector('.wbo-chevron');
                 if (chevNow) chevNow.className = `fa-solid ${willCollapse ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron`;
                 applyPickerListCap(listEl);
-                if (willCollapse) {
-                    scrollContentToItem(listEl, toggleBtn);
-                } else {
-                    listEl.scrollTop = prevTop;
-                }
+                // 折叠时**不要**再把被折叠的那一组标题滚到列表顶部 —— 那正是把上面的
+                // 「当前角色 / 已开启的全局世界书」顶出可视区的元凶（用户 2026-11-30 真机）。
+                // 内容变短后浏览器自己会把 scrollTop 夹到合法范围，视觉上就是"往上收"。
+                // 展开时停在原处（用户希望"就在原地展开"，不要跳走）。
+                if (!willCollapse) listEl.scrollTop = prevTop;
+                keepLeadingBareSectionVisible(listEl);
                 return;
             }
             renderList();
-            if (willCollapse) {
-                const nextBtn = listEl.querySelector(`[data-mp-toggle="${CSS.escape(gid)}"]`);
-                if (nextBtn) scrollContentToItem(listEl, nextBtn);
-            } else {
-                listEl.scrollTop = prevTop;
-            }
+            // 回退分支（整表重建）保持同样的行为：折叠不滚、展开停在原处、之后做顶部保护。
+            if (!willCollapse) listEl.scrollTop = prevTop;
+            keepLeadingBareSectionVisible(listEl);
             return;
         }
         const rowBtn = target.closest('[data-mp-val]');
@@ -3838,7 +3974,9 @@ function openMobileEditorPickerSheet() {
         popover.addEventListener('wheel', cancelScrollRestore, { passive: true, once: true });
         searchInput?.addEventListener('input', cancelScrollRestore, { once: true });
         requestAnimationFrame(restore);
-        for (const delay of [35, 110, 220]) scrollRestoreTimers.push(setTimeout(restore, delay));
+        // 原来这里排了 35 / 110 / 220 三个定时器各测一次布局（卡顿 H2：每次打开多 3 轮强制布局）。
+        // 改成"一帧内对齐 + 一次兜底"：rAF 已经覆盖了正常情况，兜底只为字体/图片晚到的场景。
+        scrollRestoreTimers.push(setTimeout(restore, 160));
     }
 }
 
@@ -4508,14 +4646,24 @@ export function attachGroupedSelectControl(
 
     let openOverlay = null;
     let removeGlobalDismiss = null;
+    /** @type {{ disconnect: () => void } | null} 列表 scroll affordance 的回收句柄（AGENTS §21） */
+    let disposePopoverAffordance = null;
+    /** @type {(() => void) & { dispose?: () => void } | null} 胶囊行 MO/RO 的回收句柄 */
+    let disposePopoverPills = null;
     let lastSelection = null;
     const closePopover = () => {
         if (!openOverlay) return false;
         _openCustomPickerClosers.delete(popoverCloserEntry);
+        // 关闭时清掉搜索去抖（AGENTS §26）：否则 80ms 后还会对已分离的列表跑一次 renderList。
+        clearPendingSearchTimers();
         if (removeGlobalDismiss) {
             removeGlobalDismiss();
             removeGlobalDismiss = null;
         }
+        try { disposePopoverAffordance?.disconnect?.(); } catch { /* ignore */ }
+        disposePopoverAffordance = null;
+        try { disposePopoverPills?.dispose?.(); } catch { /* ignore */ }
+        disposePopoverPills = null;
         if (openOverlay) {
             openOverlay.remove();
             openOverlay = null;
@@ -4716,6 +4864,7 @@ export function attachGroupedSelectControl(
         const pillsEl = popover.querySelector('#wbo-pop-pills');
         const expandBtn = popover.querySelector('#wbo-pop-expand');
         const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn, { sticky: true });
+        disposePopoverPills = syncExpand;
         const clearBtn = popover.querySelector('#wbo-pop-clear');
         const searchInput = popover.querySelector('#wbo-pop-search');
         const listEl = popover.querySelector('#wbo-pop-list');
@@ -4863,7 +5012,7 @@ export function attachGroupedSelectControl(
                 stats: popLimitStats,
                 listEl,
             });
-        installListScrollAffordance(listEl);
+        disposePopoverAffordance = installListScrollAffordance(listEl) || disposePopoverAffordance;
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         applyPickerListCap(listEl);
@@ -5026,18 +5175,28 @@ export function attachGroupedSelectControl(
         if (searchInput instanceof HTMLInputElement) {
             let composing = false;
             let searchTimer = null;
+            // 关闭时清掉去抖（AGENTS §26）：否则 popover 关掉后 80ms 还会对已分离的列表跑一次 renderList。
+            const armSearchTimer = () => {
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(() => {
+                    _pendingSearchTimers.delete(searchTimer);
+                    if (!listEl?.isConnected) return;
+                    renderList();
+                }, 80);
+                _pendingSearchTimers.add(searchTimer);
+            };
             searchInput.addEventListener('compositionstart', () => { composing = true; });
             searchInput.addEventListener('compositionend', () => {
                 composing = false;
                 clearTimeout(searchTimer);
+                _pendingSearchTimers.delete(searchTimer);
                 searchQuery = searchInput.value;
                 renderList();
             });
             searchInput.addEventListener('input', () => {
                 if (composing) return;
                 searchQuery = searchInput.value;
-                clearTimeout(searchTimer);
-                searchTimer = setTimeout(() => { renderList(); }, 80);
+                armSearchTimer();
             });
         }
 
@@ -5274,45 +5433,102 @@ function createDropdownFilterBar(groupItems, activePillGroupId, extraClass = '')
     return { barEl, scrollEl };
 }
 
+/**
+ * 胶囊展开按钮的**每实例**调度状态（AGENTS §26）。
+ *
+ * 以前是 `window.__wboPillsScheduleSync` / `window.__wboPillsGuardUntil` 两个全局：
+ * 编辑器选择器与全局选择器各绑一份，后绑的会覆盖先绑的 —— 在一个里点展开，
+ * 另一个的 rAF 会被 400ms 守卫拦掉，表现为"点了没反应"或"图标不跟着变"。
+ * 现在每个 `bindDropdownPillsExpansion()` 各持一份，`window` 上不再留任何 `__wbo*`。
+ * @returns {{ guardUntil: () => number, setGuard: (ms: number) => void, schedule: (run: () => void) => void, dispose: () => void }}
+ */
+function createPillsSyncState() {
+    let guard = 0;
+    let pending = false;
+    let rafId = 0;
+    return {
+        guardUntil: () => guard,
+        setGuard(ms) { guard = Date.now() + Math.max(0, Number(ms) || 0); },
+        schedule(run) {
+            if (pending) return;
+            pending = true;
+            const fire = () => { pending = false; rafId = 0; run(); };
+            if (typeof globalThis.requestAnimationFrame === 'function') rafId = globalThis.requestAnimationFrame(fire);
+            else rafId = setTimeout(fire, 16);
+        },
+        dispose() {
+            pending = false;
+            if (!rafId) return;
+            try {
+                if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(rafId);
+                else clearTimeout(rafId);
+            } catch { /* ignore */ }
+            rafId = 0;
+        },
+    };
+}
+
 function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false, sticky = false } = {}) {
     if (!pills || !button) return () => {};
     let preferExpanded = false;
     button.hidden = true;
     let syncRescheduled = false;
-    const sync = () => {
-        if (!pills.isConnected || !pills.clientWidth) return;
-        const { scrollLeft, scrollTop } = pills;
-        // 在"强制单行 + 隐藏滚动条"下测量，得到的是**内容本身**是否需要展开，
-        // 与当前是否已展开无关。否则展开后已经换行，永远测不到溢出 → 按钮会被隐藏。
-        expandedEl.classList.remove('is-expanded');
+    // 展开态是"我们让 DOM 变宽"的量，必须在单行态下测量；但测量本身会写 class + inline style
+    // （读 scrollWidth 前必须先把按钮移出流）→ 每帧两次强制布局。所以：
+    // 同一个"签名"（子节点数 + 宽度）只测一次，值没变就什么都不写（AGENTS §17 / 卡顿 H2）。
+    let lastMeasureSig = '';
+    let lastMeasuredOverflow = false;
+    const measureOverflow = () => {
+        const sig = `${pills.children.length}|${pills.clientWidth}|${expandedEl.clientWidth}`;
+        if (sig === lastMeasureSig) return lastMeasuredOverflow;
+        const wasExpanded = expandedEl.classList.contains('is-expanded');
+        if (wasExpanded) expandedEl.classList.remove('is-expanded');
         button.style.position = 'absolute';
         const overflows = pills.scrollWidth > pills.clientWidth;
         button.style.removeProperty('position');
+        if (wasExpanded) expandedEl.classList.add('is-expanded');
+        lastMeasureSig = sig;
+        lastMeasuredOverflow = overflows;
+        return overflows;
+    };
+    // 每个胶囊轨一份**本实例**的调度/守卫状态（AGENTS §26）：
+    // 以前写在 `window.__wboPillsScheduleSync` / `window.__wboPillsGuardUntil` 上，
+    // 两个选择器（编辑器 / 全局）同时开时后绑的会覆盖先绑的 —— A 的 rAF 会被 B 的 400ms 守卫拦掉。
+    const pillsState = createPillsSyncState();
+    const sync = () => {
+        if (!pills.isConnected || !pills.clientWidth) return;
+        const { scrollLeft, scrollTop } = pills;
         // 语义保持原样（由是否溢出推导），但加一层**时间守卫**：
         // 用户点击展开后 400ms 内，忽略由布局变化触发的 sync，
         // 否则"展开 → 不溢出 → 判成收起 → 又溢出 → 再展开"会无限闪动（用户 2026-11-30）。
-        if (globalThis.__wboPillsGuardUntil && Date.now() < globalThis.__wboPillsGuardUntil) {
+        if (pillsState.guardUntil() > Date.now()) {
             // 守卫期内不翻转状态，但**排一次补算**，保证布局稳定后仍能得到正确结果。
-            const remain = globalThis.__wboPillsGuardUntil - Date.now();
+            const remain = pillsState.guardUntil() - Date.now();
             if (!syncRescheduled) { syncRescheduled = true; setTimeout(() => { syncRescheduled = false; sync(); }, remain + 30); }
             return;
         }
+        const overflows = measureOverflow();
         const expanded = sticky
             ? (preferExpanded || Boolean(remember ? _dropdownMemory.pillsExpanded : false))
             : (overflows && (remember ? Boolean(_dropdownMemory.pillsExpanded) : preferExpanded));
         // 展开后 scrollWidth 不再溢出 → overflows 为 false，此时按钮必须保留，否则无法收起。
         // 内容不需要展开时按钮才隐藏；只要还有可展开内容就一直保留（否则无法收起）。
-        button.hidden = sticky ? pills.children.length <= 1 : (!overflows && !expanded);
-        button.title = expanded ? '收起为单行' : '展开查看所有分组';
-        button.setAttribute('aria-expanded', String(expanded));
+        const nextHidden = sticky ? pills.children.length <= 1 : (!overflows && !expanded);
+        const nextTitle = expanded ? '收起为单行' : '展开查看所有分组';
+        const nextAria = String(expanded);
+        // 幂等：值没变就一个属性都不碰（写属性 = 失效样式 = 触发 RO 回调）。
+        if (button.hidden !== nextHidden) button.hidden = nextHidden;
+        if (button.title !== nextTitle) button.title = nextTitle;
+        if (button.getAttribute('aria-expanded') !== nextAria) button.setAttribute('aria-expanded', nextAria);
+        const iconClass = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
         const icon = button.querySelector('i');
-        if (icon) icon.className = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+        if (icon && icon.className !== iconClass) icon.className = iconClass;
         if (expandedEl.classList.contains('is-expanded') !== expanded) {
             expandedEl.classList.toggle('is-expanded', expanded);
         }
         // 运行期不再移动 DOM、也不再切 rail 的类：那会造成 ResizeObserver 自激（展开按钮无限闪动）。
-        if (expanded) pills.scrollTop = scrollTop;
-        else pills.scrollLeft = scrollLeft;
+        if (expanded && pills.scrollTop !== scrollTop) pills.scrollTop = scrollTop;
+        else if (!expanded && pills.scrollLeft !== scrollLeft) pills.scrollLeft = scrollLeft;
     };
     button.addEventListener('mousedown', (ev) => {
         ev.preventDefault();
@@ -5334,21 +5550,15 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         button.title = preferExpanded ? '收起为单行' : '展开查看所有分组';
         const iconNow = button.querySelector('i');
         if (iconNow) iconNow.className = preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
-        globalThis.__wboPillsGuardUntil = Date.now() + 400;
-        globalThis.__wboPillsScheduleSync?.() ?? sync();
+        pillsState.setGuard(400);
+        pillsState.schedule(sync);
     });
     if (typeof globalThis.ResizeObserver === 'function') {
-        // 用 rAF 合并：RO/MO 每次布局变化都调用 sync 会互相触发（ResizeObserver loop），看起来就是卡顿。
-        let syncPending = false;
-        const scheduleSync = () => {
-            if (syncPending) return;
-            syncPending = true;
-            requestAnimationFrame(() => { syncPending = false; sync(); });
-        };
-        globalThis.__wboPillsScheduleSync = scheduleSync;
-        const pillsObserver = new MutationObserver(scheduleSync);
+        // RO/MO 一律走同一个 rAF 合并入口（卡顿 H2）：RO 回调里直接调 sync 会在 RO 帧里
+        // 写 class/inline style → 触发自己 → 真机上就是 `ResizeObserver loop …` 那条报错。
+        const pillsObserver = new MutationObserver(() => pillsState.schedule(sync));
         const sizeObserver = new globalThis.ResizeObserver(() => {
-            if (pills.isConnected) sync();
+            if (pills.isConnected) pillsState.schedule(sync);
             else {
                 sizeObserver.disconnect();
                 pillsObserver.disconnect();
@@ -5356,8 +5566,14 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         });
         pillsObserver.observe(pills, { childList: true, subtree: true, characterData: true });
         sizeObserver.observe(pills);
+        // 显式回收（AGENTS §21）：只靠 RO 回调里"发现节点没了"来断，实测会在每次开合留下 1 个 MO。
+        sync.dispose = () => {
+            try { pillsObserver.disconnect(); } catch { /* ignore */ }
+            try { sizeObserver.disconnect(); } catch { /* ignore */ }
+            pillsState.dispose();
+        };
     } else {
-        requestAnimationFrame(sync);
+        pillsState.schedule(sync);
     }
     return sync;
 }
@@ -6442,14 +6658,7 @@ function enhanceOpenGlobalDropdown() {
     let nativeSearchWasHidden = false;
     // 手机上必须用「我们自己的」搜索框：原生 select2 的搜索会把软键盘顶起来，
     // 而且用户会以为在原生板块里搜索（用户 2026-11-30 反馈）。所以手机一律走这条分支。
-    const phoneLikeSearch = (() => {
-        try {
-            const ua = String(globalThis.navigator?.userAgent || '');
-            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
-            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
-        } catch { return false; }
-    })();
+    const phoneLikeSearch = isPhoneLike();
     if (_latestSettings?.nativeQuickActionsMode === 'split' || phoneLikeSearch) {
         syncSplitGlobalSearch();
         separateSearch = document.createElement('input');
@@ -7006,6 +7215,14 @@ function syncEditorBeforeOpen() {
 /** @type {WeakMap<HTMLElement, MutationObserver>} */
 let _observersActive = false;
 let _enhancedSearchKeyboardIntent = false;
+
+/**
+ * 本生命周期（一次 start…stop）内所有 document / window 级监听的统一作废开关（AGENTS §21）。
+ * 之前这些监听是函数内闭包，`stopNativeObservers()` 拿不到引用 → `onDisable` 之后仍在收事件
+ * （CDP 实测：document 8 条 + window 5 条）。一律用 `{ capture, signal }` 注册，stop 时 `abort()`。
+ * @type {AbortController | null}
+ */
+let _lifecycle = null;
 
 function enhanceCustomDropdownPopover(containerEl) {
     _diag.lastRenderPath = 'enhanced-script';
@@ -8632,16 +8849,22 @@ function enhanceCustomDropdownPopover(containerEl) {
 export function startNativeObservers(onUpstreamWorldListChanged) {
     stopNativeObservers();
     _observersActive = true;
+    // 所有 document / window 级监听统一挂在同一个 AbortController 上（AGENTS §21）：
+    // 之前这些诊断监听（logDown / logKey / 原生动作窗口 / IME / 焦点）是函数内闭包，
+    // stopNativeObservers 里既拿不到引用也没法 remove，`onDisable` 之后它们还在收事件。
+    _lifecycle = new AbortController();
+    const signal = _lifecycle.signal;
     // Blind adaptation for third-party worldbook dropdowns: scheduled from the press handler below.
     // A script disabled without a reload leaves its <style>/dropdown shells behind, and those
     // rules keep overriding ours: drop them as soon as we boot.
     cleanupStaleEnhancedArtifacts();
+    invalidateScriptTreesCache();
     // Console helpers: structure-only diagnostics for bug reports, plus a zero-console path
     // through the settings panel (both never emit a book, character or group name).
     if (typeof globalThis.window !== 'undefined') {
         globalThis.window.wboBuildDiagnostic = (mode = 'env') => buildDiagnosticReport(mode);
         installDrawerWatcher();
-        installErrorCapture();
+        installErrorCapture({ signal });
         // Sanitized UI log: enough to replay a broken interaction, no names.
         const logDown = (event) => {
             pushDiagUi('down', event.target instanceof Element ? event.target : null);
@@ -8657,7 +8880,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             const navigation = ['Tab', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'];
             pushDiagUi(`key:${navigation.includes(event.key) ? event.key : 'text'}`, event.target instanceof Element ? event.target : null);
         };
-        document.addEventListener('pointerdown', logDown, true);
+        document.addEventListener('pointerdown', logDown, { capture: true, signal });
         // Native entry actions (移动 / 复制) build their target list from the <select>s. Restore hidden
         // options as soon as the native entry panel opens, and again right before any click inside it,
         // so the target list is complete without the user doing anything special.
@@ -8679,7 +8902,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 if (isOwnUiElement(target)) return;
                 if (!nativeActionLike(resolveNativeActionTarget(target))) return;
                 restoreForNative('action-click');
-            }, true);
+            }, { capture: true, signal });
             // Probe: proves whether a click on the native entry controls reaches the page at all. If
             // the line is missing from a report, something upstream swallowed it; if it is present,
             // the host's own handler is the one doing nothing.
@@ -8888,7 +9111,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     }
                 }, 1000);
                 if (typeof settleTimer?.unref === 'function') settleTimer.unref();
-            }, true);
+            }, { capture: true, signal });
             const popupWatcher = new MutationObserver(() => {
                 const popup = document.getElementById('world_popup');
                 if (!popup || popup.style.display === 'none') return;
@@ -8906,7 +9129,28 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             // Row-level changes (expand an entry, re-render, delete) also refresh the snapshot, throttled
             // so a long session cannot flood the buffer.
             let lastSnapshotAt = 0;
-            const throttledSnapshot = () => {
+            /**
+             * 只有"真的增删了条目行"才值得拍快照（AGENTS §25 / 卡顿 M5）。
+             * 之前观察的是 `childList + subtree + attributes['class','style']`：
+             * 宿主每改一次行 class（hover/选中/禁用态都会改）就进回调，一次全量扫行。
+             * 现在：① 去掉 attributes 观察；② 回调里只看 `addedNodes / removedNodes` 有没有条目行。
+             */
+            const mutationsTouchEntryRows = (mutations) => {
+                for (const m of mutations) {
+                    if (m.type !== 'childList') continue;
+                    const bucket = [m.addedNodes, m.removedNodes];
+                    for (const nodes of bucket) {
+                        for (const node of nodes || []) {
+                            if (!(node instanceof Element)) continue;
+                            if (node.matches?.('[data-uid], li.select2-results__option, .world_entry')) return true;
+                            if (node.querySelector?.('[data-uid], li.select2-results__option, .world_entry')) return true;
+                        }
+                    }
+                }
+                return false;
+            };
+            const throttledSnapshot = (mutations = null) => {
+                if (Array.isArray(mutations) && !mutationsTouchEntryRows(mutations)) return;
                 const now = globalThis.performance?.now?.() || Date.now();
                 if (now - lastSnapshotAt < 900) return;
                 lastSnapshotAt = now;
@@ -8923,12 +9167,12 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 const list = document.getElementById('world_popup_entries_list');
                 if (!list) return;
                 listObserver = new MutationObserver(throttledSnapshot);
-                listObserver.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+                listObserver.observe(list, { childList: true, subtree: true });
                 throttledSnapshot();
             };
             globalThis.window.__wboEnsureListObserver = ensureListObserver;
         }
-        document.addEventListener('keydown', logKey, true);
+        document.addEventListener('keydown', logKey, { capture: true, signal });
         // IME / search-box lifecycle: the "typing closes the search box but the keyboard stays"
         // report can only be proven with composition + blur counters.
         let composing = false;
@@ -8936,18 +9180,18 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             composing = true;
             _diag.ime.compositionStart += 1;
             pushDiagUi('ime-start', event.target instanceof Element ? event.target : null);
-        }, true);
+        }, { capture: true, signal });
         document.addEventListener('compositionend', (event) => {
             composing = false;
             _diag.ime.compositionEnd += 1;
             pushDiagUi('ime-end', event.target instanceof Element ? event.target : null);
-        }, true);
+        }, { capture: true, signal });
         document.addEventListener('focusin', (event) => {
             const target = event.target;
             if (target instanceof Element && target.closest('.gr-search-input, .gr-search-box, .wbo-enhanced-search-panel')) {
                 _diag.ime.focus += 1;
             }
-        }, true);
+        }, { capture: true, signal });
         document.addEventListener('focusout', (event) => {
             const target = event.target;
             if (!(target instanceof Element)) return;
@@ -8955,19 +9199,19 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             _diag.ime.blur += 1;
             if (composing) _diag.ime.blurDuringComposition += 1;
             pushDiagUi('search-blur', target);
-        }, true);
+        }, { capture: true, signal });
         globalThis.window.addEventListener?.('error', (event) => {
             const message = String(event?.message || event?.error?.message || 'error');
             _diag.errors.push(sanitizeDiagText(message));
             if (_diag.errors.length > 6) _diag.errors.shift();
-        });
+        }, { signal });
         // A rejected promise used to be invisible: `errors: []` then wrongly read as "nothing failed".
         globalThis.window.addEventListener?.('unhandledrejection', (event) => {
             const reason = event?.reason;
             const message = String(reason?.message || reason || 'unhandled-rejection');
             _diag.errors.push('promise: ' + sanitizeDiagText(message));
             if (_diag.errors.length > 6) _diag.errors.shift();
-        });
+        }, { signal });
         globalThis.window.wboTitleReport = () => {
             const cls = _latestClassification;
             if (!cls) return { error: 'no classification yet' };
@@ -9469,6 +9713,12 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
  * Stop observers cleanly.
  */
 export function stopNativeObservers() {
+    // ① 一次性作废本生命周期的所有 document / window 监听（AGENTS §21）。
+    //    放在第一行：后面的清理即使抛错，监听也已经摘掉了。
+    try { _lifecycle?.abort(); } catch { /* ignore */ }
+    _lifecycle = null;
+    // ② 诊断用的抽屉观察器（`drawer._wboDrawerWatcher`）之前只创建、从不断开。
+    try { disposeDrawerWatcher(); } catch { /* ignore */ }
     _worldDrawerCloseObserver?.disconnect();
     _worldDrawerCloseObserver = null;
     for (const timer of _extrasWaitTimers) clearTimeout(timer);
