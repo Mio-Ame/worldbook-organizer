@@ -1187,6 +1187,8 @@ function matchKnownWorldName(raw) {
 
 /** Bumped together with manifest.json by the release script. */
 export const PLUGIN_VERSION = '2.35.169';
+/** 构建号：每次发版改这里，诊断第一行会带出来，用来判断页面里跑的是不是最新代码。 */
+export const PLUGIN_BUILD = 'prod-5716b70';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1430,6 +1432,7 @@ function buildDiagnosticReport(mode = 'env') {
     const errors = _diag.errors.map((t) => sanitizeDiagText(t));
     if (mode === 'dev') {
         return JSON.stringify({
+            build: PLUGIN_BUILD,
             env,
             // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
             strays: collectStrayWboNodes(),
@@ -1495,7 +1498,7 @@ function buildDiagnosticReport(mode = 'env') {
         const registry = (() => {
             try { return (globalThis.__wboFloatingBalls || []).map((item) => item?.id).filter(Boolean); } catch { return []; }
         })();
-        lines.push(`WBO 自检 v${env.pluginVersion} | ${env.host} ${env.stVersion} | ${env.browser}/${env.os} | ${env.viewport} | 渲染 ${env.renderPath}`);
+        lines.push(`WBO 自检 v${env.pluginVersion} b=${PLUGIN_BUILD} | ${env.host} ${env.stVersion} | ${env.browser}/${env.os} | ${env.viewport} | 渲染 ${env.renderPath}`);
         lines.push(`能力 ${caps}`);
         lines.push(`模块 诊断球=${document.getElementById('wbo-diag-ball') ? 1 : 0} 快速球=${document.getElementById('wbo-quick-hub-ball') ? 1 : 0} 快速面板=${document.getElementById('wbo-quick-hub-panel') ? 1 : 0} 登记=[${registry.join(',')}] 已加载=[${loaded.join(',')}]`);
         lines.push(describeRenderTakeover(readRenderTakeover(), env));
@@ -1612,7 +1615,7 @@ function buildDiagnosticReport(mode = 'env') {
         try {
             const takeover = describeRenderTakeover(readRenderTakeover(), env);
             const lines = [];
-            lines.push(`WBO 精炼 v${env.pluginVersion} | ${env.host} ST ${env.stVersion}`
+            lines.push(`WBO 精炼 v${env.pluginVersion} b=${PLUGIN_BUILD} | ${env.host} ST ${env.stVersion}`
                 + ` | ${env.browser}/${env.os} | ${env.viewport} | ${env.mobileViewport ? 'mobile' : 'desktop'}`);
             lines.push(`能力 color-mix=${globalThis.CSS?.supports?.('color', 'color-mix(in srgb, red, blue)') ? 1 : 0}`
                 + ` :has=${globalThis.CSS?.supports?.('selector(:has(*))') ? 1 : 0}`
