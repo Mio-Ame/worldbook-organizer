@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.242）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **124/124**（v2.35.242）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.243）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **126/126**（v2.35.243）
 - 审计专用（不计入上面三项门禁）：`node --test tests/audit/consistency.test.mjs`（1/1）；`WBO_E2E_SUITE=... node --test tests/audit-consistency.browser.mjs`（1/1）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
@@ -252,8 +252,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.242 重定）
-- 单测 **254/254**；E2E **124/124**（v2.35.242 新增 2 条：已挂载不贡献 mountFilter / groupsRaw 控制 bar；v2.35.240 基线 122）。克隆/挂载/分组源自证单测累计 17/17 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.243 重定）
+- 单测 **254/254**；E2E **126/126**（v2.35.243 新增 2 条：容器形 `$dropdown[0]` 的全局/编辑器条存活；v2.35.242 基线 124）。克隆/挂载/分组源/容器节点单测累计 20/20 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -287,7 +287,7 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **124/124**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **126/126**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
 
 ## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
 
@@ -298,7 +298,7 @@
   2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
-- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **124/124**、单测 **254/254**，`§23.2` 硬指标不退化。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **126/126**、单测 **254/254**，`§23.2` 硬指标不退化。
 
 ## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
 
@@ -593,3 +593,15 @@
 - **修复边界**：只改 `readGroups` 的过滤——`groupsFromSections` 仅保留 `books.length > 0`；`groupsRawFromSections` 保留过滤前快照；过滤为空时 bar 用 `groupsRaw`；`bar.hidden` 看 `groupsRaw` / 兜底组数；日志 `groupsRaw` / `groupsFiltered` / `filterDropped`；`mountFilter` 概念删除。插入点（`insertBefore/prepend`）不动。
 - **回滚口径（未触发）**：若仍失败才只取 `v2.35.235(d4b1a37)` 的 bar 相关函数；232~235 的诊断菜单、克隆接管、视图折叠、已收藏差集、恢复胶囊必须保留。
 - **验收**：`tests/clone/242.test.mjs` 2/2（raw7/groups0/dropped7；books 有 7 组保留）；单测 **254/254**；E2E 三文件 **124/124**。
+
+## 42. 真机 `$dropdown[0]` 是 `.select2-container`：所有权断言必须看解析后的节点（v2.35.243）
+
+- **真机证据**：`dropdownId = "select2-container … select2-container--open"`；`bars=0 / barH=34 / barVisible=true / barInDropdown=false / reason=noGroups|impossible`。`$dropdown[0]` 不是 `.select2-dropdown`，旧 `measureDropdownBar()` 的 `closest('.select2-dropdown') === dropdownEl` 永远 false，`ensureDropdownBar()` 判 impossible 并删条；238~242 全部如此。
+- **必须**：
+  1. **唯一解析函数**：`bar-mount.js#resolveDropdownNode(el)`；`$dropdown[0]` 的所有入口（编辑器/全局增强、cleanup、record、audit、徽章同步、ensure）都先解析到内部 `.select2-dropdown`。
+  2. **所有权**：`barOwnsNode = barEl.parentElement === dropdownNode`；`barInDropdown` 同值；`impossible` 只在 `mount.ok===false` 出现，挂载成功但被裁只记 `clipped`，不许删条。
+  3. **挂载兜底**：`.select2-results` 的父节点若是 dropdownNode 的直接子节点，插在那个父节点之前；否则 prepend；插完仍断言 parent。
+  4. **byName 计数**：`orderedSections` 只给 id/名字/顺序，胶囊数字从 `_latestClassification.byName` 按 groupId 聚合；日志 `pillLabelsSource`；books 为空时不许显示「文风 0」。
+  5. **日志**：`dropdownRawClass` / `dropdownNodeClass` / `barOwnsNode` / `pillLabelsSource`。
+- **红夹具**：把真实 `.select2-dropdown` 包进 `.select2-container` 并把 `inst.$dropdown[0]` 指向容器；旧代码全局条父节点 false、编辑器等待超时。新代码 bars 存在、`pills>=2`、300ms 后仍在、无 impossible。
+- **验收**：`tests/clone/243.test.mjs` 3/3；E2E 三文件 **126/126**；单测 **254/254**；§23.5 指标 `qsao 14/6/1/1`、cold `LayoutCount 9 / nodes 468`、sync `5`、a0 live 0。

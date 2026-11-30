@@ -5,11 +5,15 @@
 export function groupsRawFromSections(sections = [], {
     pinnedCount = 0,
     pinnedId = '__pinned__',
+    byNameCounts = null,
 } = {}) {
     const raw = (Array.isArray(sections) ? sections : [])
         .map((section) => {
             if (!section) return null;
-            const count = Array.isArray(section.books) ? section.books.length : 0;
+            const fallbackCount = Array.isArray(section.books) ? section.books.length : 0;
+            const count = byNameCounts instanceof Map
+                ? (byNameCounts.get(section.id) || 0)
+                : fallbackCount;
             return { id: section.id, label: `${section.name} ${count}`, count };
         })
         .filter(Boolean);
@@ -17,6 +21,17 @@ export function groupsRawFromSections(sections = [], {
         raw.unshift({ id: pinnedId, label: `已收藏 ${pinnedCount}`, count: pinnedCount });
     }
     return raw;
+}
+
+/** Aggregate real book counts by groupId; sections only provide id/name/order. */
+export function groupCountsByName(byName) {
+    const counts = new Map();
+    for (const meta of (byName?.values?.() || [])) {
+        const gid = meta?.groupId;
+        if (!gid) continue;
+        counts.set(gid, (counts.get(gid) || 0) + 1);
+    }
+    return counts;
 }
 
 export function groupsFromSections(sections = [], options = {}) {

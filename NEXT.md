@@ -1,3 +1,11 @@
+### 243-nodedrop：真机 `$dropdown[0]` 是 `.select2-container`，解析内部 dropdown（2026-12-01 · v2.35.243，dev）
+- **真机证据**：`dropdownId="select2-container …"`、`bars=0 / barInDropdown=false / impossible`；旧 `closest('.select2-dropdown')===dropdownEl` 永远 false，238~242 都会把条删掉。
+- **解析**：`resolveDropdownNode()` 统一把 `$dropdown[0]` 解到内部 `.select2-dropdown`；编辑器/全局/cleanup/record/audit/徽章同步全部过它。
+- **所有权**：`barOwnsNode = bar.parentElement === dropdownNode`；`impossible` 只在 `mount.ok===false`；被裁只记 `clipped`。
+- **挂载**：支持 `.select2-dropdown > results wrapper > .select2-results`，插在 wrapper 之前；仍断言父节点。
+- **byName 计数**：胶囊数字优先按 `_latestClassification.byName` 的 groupId 聚合，`pillLabelsSource` 入日志；books 为空不再显示「文风 0」。
+- **验证**：红夹具（容器结构）旧代码失败、新代码 300ms 后条仍在；单测 254/254；E2E 126/126；§23.5 指标不退化。报告 `诊断收集/243-nodedrop.md`；契约 `AGENTS §42`。
+
 ### 242-selfcheck：先自证 groups=0 的根因（2026-12-01 · v2.35.242，dev）
 - **先测试后结论**：7 个 section（books 为空）+ select 里 2 本已挂载书 + rows≈141；HEAD 240 的 `groupsFromSections()` 输出 `groupsRaw=7 / groups=0 / dropped=g-0..g-6`。
 - **独立根因**：`orderedSections[].books` 在该时刻为空/未进桶，`count` 恒 0，`if (count <= 0) return null` 把 7 组全丢；不是 `mountFilter`。A 的“过滤器滤空”方向一致，具体归因以证据为准。

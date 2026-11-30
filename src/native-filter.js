@@ -43,8 +43,8 @@ import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowAction
 import { _gestureActive, buildConsistencyAudit, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { classifyDropdownCauses } from './native-filter/dropdown-audit.js';
-import { mountBarIntoDropdown } from './native-filter/bar-mount.js';
-import { groupsFromHeads, groupsFromSections, groupsRawFromSections } from './native-filter/group-source.js';
+import { mountBarIntoDropdown, resolveDropdownNode } from './native-filter/bar-mount.js';
+import { groupCountsByName, groupsFromHeads, groupsFromSections, groupsRawFromSections } from './native-filter/group-source.js';
 import { pushCrumb } from './core/crumbs.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
@@ -1349,7 +1349,7 @@ function syncOpenEditingBadges() {
     };
     const $ = globalThis.jQuery;
     const select = document.getElementById('world_editor_select');
-    const dropdown = $ && select ? $(select).data('select2')?.$dropdown?.[0] : null;
+    const dropdown = resolveDropdownNode($ && select ? $(select).data('select2')?.$dropdown?.[0] : null);
     dropdown?.querySelectorAll('.wbo-s2-item[data-wbo-world]').forEach((row) => {
         const isMirror = Boolean(row.closest('li.wbo-dd-global-mirror'));
         updateBadge(row.querySelector('.wbo-s2-right'), !isMirror && row.getAttribute('data-wbo-world') === active);
@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.242';
+export const PLUGIN_VERSION = '2.35.243';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -6103,7 +6103,7 @@ function enhanceOpenEditorDropdown() {
     if (!$ || !selectEl || !_latestSettings) return;
 
     const inst = $(selectEl).data('select2');
-    const dropdownEl = inst?.$dropdown?.[0];
+    const dropdownEl = resolveDropdownNode(inst?.$dropdown?.[0]);
     if (!(dropdownEl instanceof HTMLElement)) return;
     ensureDropdownInstanceId(dropdownEl);
     bindDrawerSafeBubbleGuard(dropdownEl);
@@ -7100,7 +7100,7 @@ let _sessionGlobalPillId = null;
 
 function cleanupOpenGlobalDropdown(selectEl = null) {
     if (selectEl) {
-        const dropdownEl = globalThis.jQuery?.(selectEl)?.data('select2')?.$dropdown?.[0] || null;
+        const dropdownEl = resolveDropdownNode(globalThis.jQuery?.(selectEl)?.data('select2')?.$dropdown?.[0] || null);
         let key = dropdownEl;
         let cleanup = key ? _openGlobalDropdownCleanups.get(key) : null;
         if (!cleanup) {
@@ -7137,9 +7137,11 @@ function measureDropdownBar(dropdownEl, barEl) {
     const rect = barEl.getBoundingClientRect();
     const cs = getComputedStyle(barEl);
     const barH = Math.round(rect.height);
+    const barOwnsNode = barEl.parentElement === dropdownEl;
     return {
         barH,
-        barInDropdown: barEl.closest('.select2-dropdown') === dropdownEl,
+        barInDropdown: barOwnsNode,
+        barOwnsNode,
         barVisible: barH >= 12 && cs.display !== 'none' && cs.visibility !== 'hidden',
     };
 }
@@ -7157,10 +7159,11 @@ function removeOtherGlobalBars(barEl) {
 }
 
 function ensureDropdownBar(dropdownEl, resultsWrap, barEl) {
+    dropdownEl = resolveDropdownNode(dropdownEl);
     if (!(dropdownEl instanceof HTMLElement) || !(barEl instanceof HTMLElement)) {
         return {
             placement: 'none', reinserted: false, impossible: true, clipped: false,
-            barH: 0, barInDropdown: false, barVisible: false,
+            barH: 0, barInDropdown: false, barOwnsNode: false, barVisible: false,
         };
     }
     // The bar itself must never be clipped by Select2's result overflow.
@@ -7191,14 +7194,14 @@ function ensureDropdownBar(dropdownEl, resultsWrap, barEl) {
     let mount = mountBarIntoDropdown(dropdownEl, barEl);
     if (mount.ok) removeOtherGlobalBars(barEl);
     let check = measureDropdownBar(dropdownEl, barEl);
-    if (mount.ok && (!check.barInDropdown || !check.barVisible)) {
+    if (mount.ok && (!check.barOwnsNode || !check.barVisible)) {
         // One reinsert through the same API; never try body / container / another dropdown.
         reinserted = true;
         mount = mountBarIntoDropdown(dropdownEl, barEl);
         if (mount.ok) removeOtherGlobalBars(barEl);
         check = measureDropdownBar(dropdownEl, barEl);
     }
-    const impossible = !mount.ok || !check.barInDropdown || !check.barVisible;
+    const impossible = !mount.ok;
     if (impossible) {
         // Never leave a stray bar in another container; with no valid home, keep the page at 0
         // rather than showing a bar that belongs to a different dropdown.
@@ -7225,6 +7228,7 @@ function storeDropdownBarCheck(dropdownEl, check) {
     if (!(dropdownEl instanceof HTMLElement) || !check) return;
     dropdownEl.dataset.wboBarH = String(Math.max(0, Math.round(check.barH || 0)));
     dropdownEl.dataset.wboBarInDropdown = check.barInDropdown ? '1' : '0';
+    dropdownEl.dataset.wboBarOwnsNode = check.barOwnsNode ? '1' : '0';
     dropdownEl.dataset.wboBarVisible = check.barVisible ? '1' : '0';
     dropdownEl.dataset.wboBarReinserted = check.reinserted ? '1' : '0';
     dropdownEl.dataset.wboBarClipped = check.clipped ? '1' : '0';
@@ -7269,7 +7273,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     };
 
     const inst = $(globalSel).data('select2');
-    const dropdownEl = inst?.$dropdown?.[0];
+    const dropdownEl = resolveDropdownNode(inst?.$dropdown?.[0]);
     if (!(dropdownEl instanceof HTMLElement)) return;
     ensureDropdownInstanceId(dropdownEl);
     const resultsList = dropdownEl.querySelector('.select2-results__options');
@@ -7371,17 +7375,22 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     let groupsRaw = [];
     let groupsFilteredCount = 0;
     let groupsFilterDropped = false;
+    let pillLabelsSource = 'sections';
     const readGroups = () => {
         const pinnedNames = Array.isArray(_latestSettings?.pinnedBooks) ? _latestSettings.pinnedBooks : [];
+        const byNameCounts = groupCountsByName(_latestClassification?.byName);
+        pillLabelsSource = byNameCounts.size > 0 ? 'byName' : 'sections';
         const raw = groupsRawFromSections(groupSections, {
             pinnedCount: pinnedNames.length,
             pinnedId: SPECIAL_GROUPS.PINNED,
+            byNameCounts,
         });
         groupsRaw = raw;
         // 241-nofilter: the ONLY filter is books.length > 0. No mounted/visible/option filter.
         let groups = groupsFromSections(groupSections, {
             pinnedCount: pinnedNames.length,
             pinnedId: SPECIAL_GROUPS.PINNED,
+            byNameCounts,
         });
         groupsFilteredCount = groups.length;
         if (groups.length !== raw.length) groupsFilterDropped = true;
@@ -7775,6 +7784,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         const rawCount = groupsRaw.length;
         barEl.hidden = Math.max(rawCount, groups.length) < 2;
         dropdownEl.dataset.wboGroupsSource = groupsSource;
+        dropdownEl.dataset.wboPillLabelsSource = pillLabelsSource;
         dropdownEl.dataset.wboGroupsMismatch = groupsSourceMismatch ? '1' : '0';
         dropdownEl.dataset.wboGroupsRaw = String(rawCount);
         dropdownEl.dataset.wboGroupsFiltered = String(groupsFilteredCount);
@@ -9601,7 +9611,8 @@ function auditOpenDropdowns() {
     if (typeof document === 'undefined') return result;
     const $ = globalThis.jQuery;
     const seen = new Set();
-    const consider = (dropdownEl) => {
+    const consider = (rawDropdownEl) => {
+        const dropdownEl = resolveDropdownNode(rawDropdownEl);
         if (!(dropdownEl instanceof HTMLElement) || seen.has(dropdownEl) || !dropdownEl.isConnected) return;
         seen.add(dropdownEl);
         const heads = new Set(dropdownEl.querySelectorAll(
@@ -9645,6 +9656,7 @@ function dropdownStructure(dropdownEl) {
     const pills = dropdownEl.querySelectorAll('[data-wbo-pill]').length;
     const barH = Number(dropdownEl.dataset.wboBarH || 0);
     const barInDropdown = dropdownEl.dataset.wboBarInDropdown === '1';
+    const barOwnsNode = dropdownEl.dataset.wboBarOwnsNode === '1';
     const barVisible = dropdownEl.dataset.wboBarVisible === '1';
     const clipped = dropdownEl.dataset.wboBarClipped === '1';
     return {
@@ -9657,6 +9669,7 @@ function dropdownStructure(dropdownEl) {
         clipped,
         barH,
         barInDropdown,
+        barOwnsNode,
         barVisible,
         barInside: barInDropdown,
         placement: String(dropdownEl.dataset.wboBarPlacement || ''),
@@ -9665,6 +9678,7 @@ function dropdownStructure(dropdownEl) {
         reinserted: dropdownEl.dataset.wboBarReinserted === '1',
         impossible: dropdownEl.dataset.wboBarImpossible === '1',
         groupsSource: String(dropdownEl.dataset.wboGroupsSource || 'classification'),
+        pillLabelsSource: String(dropdownEl.dataset.wboPillLabelsSource || 'sections'),
         groupsSourceMismatch: dropdownEl.dataset.wboGroupsMismatch === '1',
         groupsRaw: Number(dropdownEl.dataset.wboGroupsRaw || 0),
         groupsFiltered: Number(dropdownEl.dataset.wboGroupsFiltered || 0),
@@ -9696,7 +9710,8 @@ function dropdownLogId(dropdownEl) {
 function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
     if (!selectEl || typeof document === 'undefined') return null;
     try {
-        const dropdownEl = globalThis.jQuery?.(selectEl)?.data('select2')?.$dropdown?.[0];
+        const rawDropdownEl = globalThis.jQuery?.(selectEl)?.data('select2')?.$dropdown?.[0];
+        const dropdownEl = resolveDropdownNode(rawDropdownEl);
         if (!(dropdownEl instanceof HTMLElement)) return null;
         const s = dropdownStructure(dropdownEl);
         const mounted = selectEl.selectedOptions?.length || 0;
@@ -9717,6 +9732,8 @@ function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
             phase,
             instanceId: ensureDropdownInstanceId(dropdownEl),
             dropdownId: dropdownLogId(dropdownEl),
+            dropdownRawClass: String(rawDropdownEl?.className || ''),
+            dropdownNodeClass: String(dropdownEl.className || ''),
             isPrimary: selectEl === getPrimaryGlobalSelectEl() || selectEl.id === 'world_editor_select',
             bars: s.bars,
             pills: s.pills,
@@ -9730,9 +9747,11 @@ function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
             rebuilt: Boolean(rebuilt),
             barH: s.barH,
             barInDropdown: s.barInDropdown,
+            barOwnsNode: s.barOwnsNode,
             barVisible: s.barVisible,
             barParentChain: barParentChain(dropdownEl.querySelector('.wbo-global-dd-bar, .wbo-dd-filter-bar')),
             groupsSource: s.groupsSource,
+            pillLabelsSource: s.pillLabelsSource,
             barHiddenReason: s.barHiddenReason,
             reason: reasons.join('|') || 'ok',
         };

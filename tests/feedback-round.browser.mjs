@@ -751,6 +751,98 @@ test('selecting in one global box mirrors to the other', async () => {
     });
 });
 
+test('a container-shaped $dropdown still gets a global bar', async () => {
+    await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
+        await cdp.evalFn(() => window.jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        const wrapped = await cdp.evalFn(() => {
+            const select = document.getElementById('world_info');
+            const inst = window.jQuery(select).data('select2');
+            const dropdown = inst.$dropdown[0];
+            if (!dropdown?.classList?.contains('select2-dropdown')) return { ok: false };
+            const container = document.createElement('div');
+            container.className = 'select2-container select2-container--default select2-container--open';
+            dropdown.parentElement.insertBefore(container, dropdown);
+            container.append(dropdown);
+            inst.$dropdown = window.jQuery(container);
+            dropdown.querySelector('.wbo-global-dd-bar')?.remove();
+            window.jQuery(select).trigger('select2:open');
+            return { ok: true };
+        });
+        assert.equal(wrapped.ok, true);
+        await waitForCondition(cdp, () => {
+            const container = document.querySelector('.select2-container--open');
+            const dropdown = container?.querySelector('.select2-dropdown');
+            return Boolean(dropdown?.querySelector('.wbo-global-dd-bar'));
+        });
+        const state = await cdp.evalFn(() => {
+            const container = document.querySelector('.select2-container--open');
+            const dropdown = container?.querySelector('.select2-dropdown');
+            const bar = dropdown?.querySelector('.wbo-global-dd-bar');
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
+            const entry = [...(dev.dropdownLog || [])].reverse().find((item) => item.phase === 'open' && item.bars >= 1);
+            return {
+                parentIsDropdown: Boolean(dropdown && bar?.parentElement === dropdown),
+                pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
+                stillThere: Boolean(container?.querySelector('.wbo-global-dd-bar')),
+                entry,
+            };
+        });
+        assert.equal(state.parentIsDropdown, true, JSON.stringify(state));
+        assert.ok(state.pills >= 2, JSON.stringify(state));
+        assert.equal(state.stillThere, true);
+        assert.ok(state.entry, 'container-shaped open log entry');
+        assert.equal(state.entry.barInDropdown, true, JSON.stringify(state.entry));
+        assert.equal(state.entry.barOwnsNode, true, JSON.stringify(state.entry));
+        assert.equal(state.entry.pillLabelsSource, 'byName', JSON.stringify(state.entry));
+        assert.equal(String(state.entry.reason).includes('impossible'), false, JSON.stringify(state.entry));
+        assert.match(state.entry.dropdownRawClass || '', /select2-container/);
+        assert.match(state.entry.dropdownNodeClass || '', /select2-dropdown/);
+        await pause(300);
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.select2-container--open .select2-dropdown .wbo-global-dd-bar'))), true);
+    });
+});
+
+test('a container-shaped $dropdown still gets an editor bar', async () => {
+    await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
+        await cdp.evalFn(() => window.jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-filter-bar')));
+        const wrapped = await cdp.evalFn(() => {
+            const select = document.getElementById('world_editor_select');
+            const inst = window.jQuery(select).data('select2');
+            const dropdown = inst.$dropdown[0];
+            if (!dropdown?.classList?.contains('select2-dropdown')) return { ok: false };
+            const container = document.createElement('div');
+            container.className = 'select2-container select2-container--default select2-container--open';
+            dropdown.parentElement.insertBefore(container, dropdown);
+            container.append(dropdown);
+            inst.$dropdown = window.jQuery(container);
+            dropdown.querySelector('.wbo-dd-filter-bar')?.remove();
+            window.jQuery(select).trigger('select2:open');
+            return { ok: true };
+        });
+        assert.equal(wrapped.ok, true);
+        await waitForCondition(cdp, () => {
+            const container = document.querySelector('.select2-container--open');
+            const dropdown = container?.querySelector('.select2-dropdown');
+            return Boolean(dropdown?.querySelector('.wbo-dd-filter-bar'));
+        });
+        const state = await cdp.evalFn(() => {
+            const container = document.querySelector('.select2-container--open');
+            const dropdown = container?.querySelector('.select2-dropdown');
+            const bar = dropdown?.querySelector('.wbo-dd-filter-bar');
+            return {
+                parentIsDropdown: Boolean(dropdown && bar?.parentElement === dropdown),
+                pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
+            };
+        });
+        assert.equal(state.parentIsDropdown, true, JSON.stringify(state));
+        assert.ok(state.pills >= 2, JSON.stringify(state));
+        await pause(300);
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.select2-container--open .select2-dropdown .wbo-dd-filter-bar'))), true);
+    });
+});
+
 const globalSeed = (selected) => ({
     characters: [{ avatar: 'neutral.png', name: '中性角色', data: { extensions: { world: '角色书' } } }],
     characterId: 0,
