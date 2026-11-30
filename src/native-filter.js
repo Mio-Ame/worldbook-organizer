@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.249';
+export const PLUGIN_VERSION = '2.35.250';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1913,6 +1913,10 @@ function buildDiagnosticReport(mode = 'env') {
             {
                 const ep = _diag.editorPill;
                 if (ep) lines.push(`下拉记忆 saved=${ep.saved} settings=${ep.fromSettings ? 1 : 0} chosen=${ep.chosen} why=${ep.why} optgroups=${ep.optgroups} sections=${ep.sections}`);
+            }
+            {
+                const trail = Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [];
+                lines.push(`高度轨迹 ${trail.length ? trail.map((t) => ` ${t.action}:${t.view}:${t.target}->${t.actual}${t.gatedBy ? `(${t.gatedBy})` : ''}`).join(' | ') : '未记录'}`);
             }
             // 面板几何：多出来的线 / 空白带（只报数字）
             lines.push(describePickerBoxStats(collectPickerBoxStats()));
@@ -3213,13 +3217,18 @@ function applyDesktopResultsFit(resultsList) {
         const firstBookRowClass = String(expandedHead
             ? expandedHead.closest('li.select2-results__option--group')?.querySelector('li.select2-results__option')?.className
             : firstRow?.className || '');
-        const heightWrite = applyDropdownHeight(results, { target: px });
+        const heightWrite = applyDropdownHeight(results, { target: px, record: false });
         results.style.setProperty('height', 'auto', 'important');
         results.style.setProperty('overflow-y', 'auto', 'important');
         // Host/third-party CSS may write height on either node; the fit owns the results box.
         // The nested list is the element the long-list scroll tests (and Select2) use, so it gets
         // the same fit; the outer .select2-results stays auto-height.
-        const heightWriteList = applyDropdownHeight(resultsList, { target: px });
+        const heightWriteList = applyDropdownHeight(resultsList, {
+            target: px,
+            action: expandedHead ? 'expand' : 'open',
+            view: _diag.lastRenderPath === 'select2-global' ? 'global' : 'editor',
+            gatedBy: mode,
+        });
         resultsList.style.setProperty('height', 'auto', 'important');
         resultsList.style.setProperty('overflow-y', 'auto', 'important');
         if (dropdown instanceof HTMLElement) {
@@ -3262,6 +3271,10 @@ function applyDesktopResultsFit(resultsList) {
             collapsed: Math.max(0, heads.length - (expandedHead ? 1 : 0)),
             listH: actualH,
             scrollH: resultsList.scrollHeight,
+            N: capGroups,
+            target: px,
+            actual: actualH,
+            rowsVisible,
             at: Date.now(),
         };
         ensureDesktopActiveHeadVisible(resultsList);
@@ -3273,11 +3286,20 @@ function applyDesktopResultsFit(resultsList) {
  * §48/S15: the ONLY writer for dropdown/list heights. Callers compute a target; this function
  * writes it, reads clientHeight back, and retries once when the layout clamped it.
  */
-function applyDropdownHeight(el, { target, variable = '', property = 'max-height', clear = false, exact = false, onApplied = null } = {}) {
+function applyDropdownHeight(el, { target, variable = '', property = 'max-height', clear = false, exact = false, action = 'open', view = '', gatedBy = '', record = true, onApplied = null } = {}) {
     if (!(el instanceof HTMLElement)) return { target: 0, actual: 0, reapplied: false };
+    const noteTrail = (actual) => {
+        try {
+            const trail = Array.isArray(_diag.heightTrail) ? _diag.heightTrail : [];
+            trail.push({ at: Date.now(), action, view, gatedBy, target: Math.round(Number(target) || 0), actual });
+            _diag.heightTrail = trail.slice(-6);
+        } catch { /* ignore */ }
+    };
     if (clear) {
         el.style.setProperty('max-height', 'none', 'important');
-        return { target: 0, actual: Math.round(el.clientHeight), reapplied: false };
+        const actual = Math.round(el.clientHeight);
+        noteTrail(actual);
+        return { target: 0, actual, reapplied: false };
     }
     const px = Math.max(1, Math.round(Number(target) || 0));
     const write = () => {
@@ -3301,6 +3323,7 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
         reapplied = true;
     }
     if (typeof onApplied === 'function') onApplied({ target: px, actual, reapplied });
+    if (record) noteTrail(actual);
     return { target: px, actual, reapplied };
 }
 
@@ -3417,7 +3440,14 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 pxEffective: px, clampedByContainer: false, firstBookRowClass,
             };
             if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
-            const heightWrite = applyDropdownHeight(listEl, { target: px, variable: '--wbo-mp-list-max', exact: mode === 'n-bars' });
+            const heightWrite = applyDropdownHeight(listEl, {
+                target: px,
+                variable: '--wbo-mp-list-max',
+                exact: mode === 'n-bars',
+                action: collapsed ? 'collapse' : (mode === 'expanded' ? 'expand' : 'open'),
+                view: String(listEl.dataset.wboActivePill || 'all'),
+                gatedBy: mode,
+            });
             // §47 H3: make the list a non-shrinking flex item, then read the real height back.
             listEl.style.setProperty('flex', '0 0 auto', 'important');
             // §44 removes every lower bound, including the old v2.35.235 min-height.
@@ -7665,6 +7695,10 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         collapsed: 0,
         listH: resultsList.clientHeight,
         scrollH: resultsList.scrollHeight,
+        N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: isTabletViewport() }),
+        target: 0,
+        actual: resultsList.clientHeight,
+        rowsVisible: 0,
         cap: _diag.dropdownLimitCap || null,
         at: Date.now(),
     };
