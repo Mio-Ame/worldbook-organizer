@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.200';
+export const PLUGIN_VERSION = '2.35.201';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2724,10 +2724,13 @@ function applyPickerListCap(listEl) {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
             const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
             const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
-            const firstBar = listEl.querySelector('.wbo-mp-bare-sec .wbo-mp-row') || listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
+            // 只用分组头测量行高：bare 行（当前角色/已全局）会随书名与胶囊变化，量它会抖。
+            const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
             const rowH = Math.max(28, Math.round(firstBar ? firstBar.getBoundingClientRect().height : 33));
             // 不再依赖 anyExpanded：首次渲染时它可能在两帧之间翻转，导致第一次打开不压高度（真机 7-8 行）。
-            const widthLimited = capGroups > 0 && !isTabletViewport() && groupCount > capGroups;
+            // 所有视图统一按设置的行数限高（分组视图行数也一样），
+            // 否则切换分组后高度会跳变（用户 2026-11-30 反馈）。
+            const widthLimited = capGroups > 0 && !isTabletViewport();
             if (widthLimited) {
                 const px = rowH * capGroups + 3;
                 // 值没变就不写：反复写同一个变量会在 RO 回调里制造布局抖动（真机 jank 来源之一）。
@@ -3220,8 +3223,6 @@ function openMobileEditorPickerSheet() {
     // 手机端点开就弹输入法：原生 select2 的搜索框会被 ST 自己聚焦；这里主动让位。
     try {
         releaseSearchFocusOnOpen();
-    // 打开期间锁住原生搜索框，避免软键盘；关闭时恢复。
-    _releaseNativeSearchLock = lockNativeSearchForPicker();
     } catch { /* ignore */ }
 
     /** @type {MutationObserver | null} */
