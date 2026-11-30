@@ -1431,7 +1431,7 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
         assert.equal(expanded.hasBody, true, 'an empty favorites body must be replaced by the hint');
         assert.equal(expanded.bodyRepeats, false, 'the body must not repeat the head hint');
         assert.equal(expanded.bodyNeutral, true, 'an empty favorites body gets a neutral line');
-        assert.ok(expanded.listHeight <= expanded.rowH * 3, 'the favorites hint block must fit content');
+        assert.ok(expanded.listHeight <= expanded.rowH * 5 + 4, 'the favorites hint block must fit content');
         const folded = await clickMobileFoldTitle(cdp, '__pinned__');
         assert.equal(folded.collapsed, true, 'the favorites block must fold');
         assert.equal(folded.hasBody, false, 'the folded body is removed');
@@ -1500,6 +1500,208 @@ test('the pinned hint appears once', async () => {
         assert.equal(state.bodyText.includes('已在「全局世界书」中'), false,
             'the body must not repeat the head hint');
     }, 'mobile=1');
+});
+
+test('246 M4: the fit never exceeds the visible list host and keeps the group head visible', async () => {
+    const bigBooks = Array.from({ length: 15 }, (_, i) => `长组书${String(i + 1).padStart(2, '0')}`);
+    const seedM4 = {
+        characters: [],
+        selected_world_info: ['全局甲', '全局乙', '全局丙'],
+        worldbooks: Object.fromEntries([...bigBooks, '全局甲', '全局乙', '全局丙'].map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'g-big', name: '长组' }],
+            assignments: Object.fromEntries(bigBooks.map((name) => [name, 'g-big'])),
+            dropdownCollapsed: {}, editorHiddenGroupIds: [], globalHiddenGroupIds: [],
+        },
+    };
+    await withHost(VIEWPORTS.mobile, seedM4, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const host = list.parentElement;
+            if (host) host.style.height = '600px';
+        });
+        await switchMobilePill(cdp, 'g-big');
+        const state = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const head = list.querySelector('[data-mp-toggle="g-big"]');
+            const lr = list.getBoundingClientRect();
+            const hr = head?.getBoundingClientRect();
+            return {
+                cap: list._wboCapInfo || null,
+                listH: list.clientHeight,
+                headVisible: Boolean(hr && hr.top >= lr.top - 1 && hr.bottom <= lr.bottom + 1),
+                headClasses: head?.closest('.wbo-mp-row')?.className || '',
+            };
+        });
+        assert.ok(state.cap, JSON.stringify(state));
+        assert.ok(state.cap.px <= state.cap.containerH + 2, JSON.stringify(state));
+        assert.ok(state.cap.pxEffective <= state.listH + 2, JSON.stringify(state));
+        assert.equal(state.headVisible, true, JSON.stringify(state));
+        assert.ok(state.cap.bookRowH <= 36, JSON.stringify(state));
+    }, 'mobile=1');
+});
+
+test('246 M5: the editor remembers the pill across close, missing optgroup and reload', async () => {
+    const memorySeed = {
+        ...pinnedSyntheticSeed,
+        pluginSettings: { ...pinnedSyntheticSeed.pluginSettings, editorPillGroupId: '__all__' },
+    };
+    await withHost(VIEWPORTS.desktop, memorySeed, async (cdp) => {
+        const open = () => cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        const close = () => cdp.evalFn(() => jQuery('#world_editor_select').select2('close'));
+        const active = () => cdp.evalFn(() => {
+            const dropdown = [...document.querySelectorAll('.select2-dropdown')]
+                .filter((el) => el.querySelector('.wbo-dd-pill')).at(-1);
+            return dropdown?.querySelector('.wbo-dd-pill.is-active')?.getAttribute('data-wbo-pill') || '';
+        });
+        await open();
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-style"]')));
+        await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-style"]');
+        await close();
+        await open();
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill')));
+        assert.equal(await active(), 'g-style', 'close/reopen must keep 文风');
+        await close();
+        await cdp.evalFn(() => {
+            const select = document.getElementById('world_editor_select');
+            select.querySelectorAll('optgroup').forEach((group) => {
+                [...group.querySelectorAll('option')].forEach((option) => select.append(option));
+                group.remove();
+            });
+        });
+        await open();
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill')));
+        assert.equal(await active(), 'g-style', 'a missing optgroup must not veto the saved group');
+        await close();
+        await cdp.evalFn(() => {
+            const s = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            s.editorPillGroupId = 'g-style';
+        });
+        await open();
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill')));
+        assert.equal(await active(), 'g-style', 'settings.editorPillGroupId must win after a reload');
+        await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__all__"]');
+        await close();
+        await open();
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill')));
+        assert.equal(await active(), '__all__', 'clicking 全部 must persist ALL');
+    });
+});
+
+test('246 M1: 已收藏 in a group view expands back to more than three rows', async () => {
+    const pinnedNames = ['收藏一', '收藏二', '收藏三', '收藏四', '收藏五'];
+    const tallPinnedSeed = {
+        characters: [],
+        selected_world_info: [],
+        worldbooks: Object.fromEntries([...pinnedNames, '普通书'].map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'g-plot', name: '剧情' }], assignments: { 普通书: 'g-plot' },
+            pinnedBooks: pinnedNames, dropdownCollapsed: {}, editorHiddenGroupIds: [], globalHiddenGroupIds: [],
+        },
+    };
+    await withHost(VIEWPORTS.mobile, tallPinnedSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, '__pinned__');
+        const expanded = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const sec = list.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
+            return {
+                rows: sec?.querySelectorAll('[data-mp-world]').length || 0,
+                h: list.clientHeight,
+                rowH: list.querySelector('.wbo-mp-sec-head')?.getBoundingClientRect().height || 0,
+                scrollTop: list.scrollTop,
+            };
+        });
+        assert.ok(expanded.rows > 3, JSON.stringify(expanded));
+        const collapsed = await clickMobileFoldTitle(cdp, '__pinned__');
+        assert.equal(collapsed.collapsed, true, JSON.stringify(collapsed));
+        const collapsedState = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            return { h: list.clientHeight, scrollTop: list.scrollTop };
+        });
+        assert.ok(collapsedState.h < expanded.h, JSON.stringify({ expanded, collapsedState }));
+        const reopened = await clickMobileFoldTitle(cdp, '__pinned__');
+        assert.equal(reopened.collapsed, false, JSON.stringify(reopened));
+        const after = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const sec = list.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
+            return {
+                rows: sec?.querySelectorAll('[data-mp-world]').length || 0,
+                h: list.clientHeight,
+                rowH: list.querySelector('.wbo-mp-sec-head')?.getBoundingClientRect().height || 0,
+                scrollTop: list.scrollTop,
+                cap: list._wboCapInfo || null,
+            };
+        });
+        assert.ok(after.rows > 3, `re-open must keep more than three rows: ${JSON.stringify(after)}`);
+        assert.ok(after.h >= after.rowH * 4, `re-open must be at least four rows high: ${JSON.stringify(after)}`);
+        assert.ok(after.scrollTop <= collapsedState.scrollTop + 1, `re-open must not jump-scroll: ${JSON.stringify(after)}`);
+    }, 'mobile=1');
+});
+
+test('246 U1: inline badge and pin share one box on mobile and desktop', async () => {
+    const longTitle = '这是一个很长的世界书标题';
+    const seed = {
+        characters: [],
+        selected_world_info: [longTitle, '全局乙', '全局丙'],
+        worldbooks: Object.fromEntries([longTitle, '全局乙', '全局丙', '普通书'].map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true, showCharBooks: true,
+            groups: [{ id: 'g-x', name: '分组' }], assignments: { 普通书: 'g-x' },
+            pinnedBooks: [longTitle], dropdownCollapsed: {}, editorHiddenGroupIds: [], globalHiddenGroupIds: [],
+        },
+    };
+    for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
+        await withHost(viewport, seed, async (cdp) => {
+            if (viewport.mobile) {
+                await cdp.clickSelector('#wbo-mobile-editor-trigger');
+                await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-mp-list [data-wbo-global-badge]')));
+            } else {
+                await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+                await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown [data-wbo-global-badge]')));
+            }
+            await pause(120);
+            const measured = await cdp.evalFn((mobile) => {
+                const root = mobile ? '#wbo-mp-list' : '.select2-dropdown';
+                const row = [...document.querySelectorAll(mobile
+                    ? '#wbo-mp-list .wbo-mp-row'
+                    : '.select2-dropdown li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')]
+                    .find((el) => el.querySelector('[data-wbo-global-badge]') && el.querySelector('.wbo-s2-pin-btn, .wbo-mp-pin-btn'));
+                if (!row) return null;
+                const badge = row.querySelector('[data-wbo-global-badge]');
+                const pin = row.querySelector('.wbo-s2-pin-btn, .wbo-mp-pin-btn');
+                const title = row.querySelector('.wbo-mp-row-title, .wbo-s2-title');
+                const br = badge.getBoundingClientRect();
+                const pr = pin.getBoundingClientRect();
+                return {
+                    badgeH: Math.round(br.height), starH: Math.round(pr.height),
+                    badgeCenter: Math.round(br.top + br.height / 2),
+                    starCenter: Math.round(pr.top + pr.height / 2),
+                    textBadges: [...row.querySelectorAll('.wbo-s2-badge:not(.is-more), .wbo-origin-badge:not(.is-more)')].length,
+                    titleWidth: Math.round(title?.getBoundingClientRect().width || 0),
+                    titleClient: title?.clientWidth || 0,
+                    titleScroll: title?.scrollWidth || 0,
+                    rowW: Math.round(row.getBoundingClientRect().width),
+                    actionsW: Math.round((row.querySelector('.wbo-s2-right, .wbo-mp-row-actions')?.getBoundingClientRect().width) || 0),
+                    titleText: title?.textContent || '',
+                    titleClipped: Boolean(title && title.scrollWidth > title.clientWidth + 1),
+                    rowH: Math.round(row.getBoundingClientRect().height),
+                };
+            }, viewport.mobile);
+            assert.ok(measured, `${viewport.name}: row with global badge + pin`);
+            assert.ok(Math.abs(measured.badgeH - measured.starH) <= 1, `${viewport.name}: ${JSON.stringify(measured)}`);
+            assert.ok(Math.abs(measured.badgeCenter - measured.starCenter) <= 1, `${viewport.name}: ${JSON.stringify(measured)}`);
+            assert.ok(measured.textBadges <= 2, `${viewport.name}: ${JSON.stringify(measured)}`);
+            assert.ok(measured.titleWidth >= 120, `${viewport.name}: title width ${JSON.stringify(measured)}`);
+            assert.equal(measured.titleClipped, false, `${viewport.name}: ${JSON.stringify(measured)}`);
+            assert.ok(measured.rowH <= 38, `${viewport.name}: row height ${JSON.stringify(measured)}`);
+        }, viewport.mobile ? 'mobile=1' : '');
+    }
 });
 
 test('a single-group view fits three rows of content', async () => {

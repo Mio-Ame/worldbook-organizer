@@ -21,6 +21,15 @@ const CANDIDATE_ROOT_SELECTOR = [
     '[class*="-wi-global-dropdown"]',
 ].join(', ');
 
+/** 246 M2: the vendor's self-built listbox (semantic fragments only; prefixes are opaque). */
+const FOREIGN_DROPDOWN_SEL = '[class*="-wi-global-selector-dropdown"]';
+const FOREIGN_OPTIONS_SEL = '[class*="-wi-global-selector-options"]';
+const FOREIGN_ROW_SEL = '[class*="-wi-global-selector-option"]:not([class*="-wi-global-selector-options"]):not([class*="-wi-global-selector-search"])';
+const FOREIGN_SEARCH_SEL = 'input[class*="-wi-global-selector-search"], [class*="-wi-global-selector-search-box"] input';
+const FOREIGN_BAR_CLASS = 'wbo-foreign-dd-bar';
+const FOREIGN_HIDDEN_CLASS = 'wbo-foreign-pill-hidden';
+const FOREIGN_MAX_CANDIDATES = 4;
+
 const HEAD_ATTR = 'data-wbo-foreign-head';
 const THROTTLE_MS = 160;
 
@@ -29,9 +38,21 @@ export const _foreignGroupingStats = {
     rows: 0,
     matched: 0,
     heads: 0,
+    bars: 0,
+    pills: 0,
+    activePill: '',
+    listRows: 0,
+    listChildren: 0,
+    barParent: '',
+    candidates: [],
+    chosen: -1,
     reason: '',
     at: 0,
 };
+
+/** Per-list state; kept across idempotent refreshes and disposed when the list leaves the DOM. */
+const _foreignStates = new Map();
+let _refreshing = false;
 
 let _timer = null;
 let _installed = false;
@@ -143,6 +164,205 @@ function clearHeads(list) {
     list.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => head.remove());
 }
 
+function isForeignRow(el) {
+    return el instanceof HTMLElement && (el.matches(FOREIGN_ROW_SEL) || el.getAttribute('role') === 'option');
+}
+
+function foreignFrag(el) {
+    return String(el.className || '').split(/\s+/).find((part) => /wi-global-selector/.test(part)) || '';
+}
+
+function findThirdPartyCandidates() {
+    const lists = [];
+    for (const list of document.querySelectorAll(FOREIGN_OPTIONS_SEL)) {
+        if (!(list instanceof HTMLElement) || !isVisible(list)) continue;
+        const rows = [...list.children].filter(isForeignRow);
+        if (rows.length < 3) continue;
+        const visibleRows = rows.filter(isVisible).length;
+        if (visibleRows < 3) continue;
+        lists.push({
+            list,
+            rows,
+            root: list.closest(FOREIGN_DROPDOWN_SEL) || list.parentElement,
+            score: visibleRows * 10 + rows.length,
+            frag: foreignFrag(list),
+        });
+    }
+    // A list nested in another candidate belongs to the outer one (trigger/chip wrappers often
+    // contain another options-looking node); never count it twice.
+    const filtered = lists.filter((candidate) => !lists.some((other) => other !== candidate && other.list.contains(candidate.list)));
+    filtered.sort((a, b) => b.score - a.score);
+    return filtered.slice(0, FOREIGN_MAX_CANDIDATES);
+}
+
+function disposeForeignState(state) {
+    if (!state) return;
+    try { state.observer?.disconnect(); } catch { /* ignore */ }
+    try {
+        if (state.search && state.onSearch) state.search.removeEventListener('input', state.onSearch);
+    } catch { /* ignore */ }
+    state.bar?.remove();
+    state.list?.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => head.remove());
+    state.list?.querySelectorAll(`.${FOREIGN_HIDDEN_CLASS}`).forEach((row) => row.classList.remove(FOREIGN_HIDDEN_CLASS));
+}
+
+function makeForeignBar(groups, active, onPick) {
+    const bar = document.createElement('div');
+    bar.className = `wbo-dd-filter-bar ${FOREIGN_BAR_CLASS}`;
+    bar.setAttribute('data-wbo-foreign-bar', '1');
+    bar.addEventListener('pointerdown', (event) => {
+        if (event.target instanceof Element && event.target.closest('.wbo-dd-pill')) event.preventDefault();
+    }, true);
+    const all = document.createElement('button');
+    all.type = 'button';
+    all.className = `wbo-dd-pill${active === '__all__' ? ' is-active' : ''}`;
+    all.setAttribute('data-wbo-pill', '__all__');
+    all.textContent = '全部';
+    bar.append(all);
+    for (const group of groups) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = `wbo-dd-pill${active === group.id ? ' is-active' : ''}`;
+        pill.setAttribute('data-wbo-pill', group.id);
+        pill.textContent = `${group.label} (${group.count})`;
+        bar.append(pill);
+    }
+    bar.addEventListener('click', (event) => {
+        const pill = event.target instanceof Element ? event.target.closest('[data-wbo-pill]') : null;
+        if (!pill) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onPick(pill.getAttribute('data-wbo-pill') || '__all__');
+    });
+    return bar;
+}
+
+/**
+ * Group one vendor listbox. Headings go inside `-options`; the pill bar sits between the search
+ * box and the list. Only row visibility is changed; rows are never moved or clicked by proxy.
+ */
+function groupOneThirdPartyList(candidate, lookup) {
+    const { list, rows } = candidate;
+    const root = candidate.root || list.parentElement;
+    if (!root || !list.isConnected) return { matched: 0, heads: 0, groups: 0, bars: 0, pills: 0 };
+    const search = root.querySelector(FOREIGN_SEARCH_SEL);
+    const searching = search instanceof HTMLInputElement && Boolean(search.value.trim());
+    let state = _foreignStates.get(list);
+    if (!state) {
+        state = { list, root, active: '__all__', bar: null, heads: 0, sig: '', observer: null, search: null, onSearch: null, suspend: false };
+        _foreignStates.set(list, state);
+        state.observer = new MutationObserver(() => {
+            if (state.suspend || _refreshing) return;
+            scheduleForeignGrouping('foreign-list');
+        });
+        state.observer.observe(list, { childList: true });
+    }
+    if (state.search !== search) {
+        try {
+            if (state.search && state.onSearch) state.search.removeEventListener('input', state.onSearch);
+        } catch { /* ignore */ }
+        state.search = search;
+        state.onSearch = () => scheduleForeignGrouping('foreign-search');
+        if (search) search.addEventListener('input', state.onSearch);
+    }
+    const rowSig = `${rows.map((row) => normalizeText(row.textContent)).join('|')}::${searching ? '1' : '0'}::${state.active}`;
+    if (!searching && state.sig === rowSig && state.bar?.isConnected) return {
+        matched: 0, heads: state.heads, groups: 0, bars: 1, pills: state.bar.querySelectorAll('[data-wbo-pill]').length,
+    };
+    if (searching) {
+        state.suspend = true;
+        clearHeads(list);
+        state.bar?.remove();
+        state.bar = null;
+        state.heads = 0;
+        state.sig = 'searching';
+        state.suspend = false;
+        return { matched: 0, heads: 0, groups: 0, bars: 0, pills: 0 };
+    }
+    clearHeads(list);
+    state.bar?.remove();
+    state.bar = null;
+    const entries = [];
+    const textCache = new Map();
+    const resolveMeta = (text) => {
+        if (textCache.has(text)) return textCache.get(text);
+        let meta = lookup.get(text);
+        if (!meta && text.length <= 80) {
+            for (const [name, candidateMeta] of lookup) {
+                if (text === name || (text.startsWith(name) && text.length <= name.length + 6)) {
+                    meta = candidateMeta;
+                    break;
+                }
+            }
+        }
+        textCache.set(text, meta || null);
+        return meta || null;
+    };
+    for (const row of rows) {
+        const text = normalizeText(row.textContent);
+        if (!text) continue;
+        const meta = resolveMeta(text);
+        entries.push({ row, meta, groupId: meta?.groupId || '' });
+    }
+    const matched = entries.filter((entry) => entry.meta);
+    const distinct = new Set(matched.map((entry) => entry.groupId || '__ungrouped__'));
+    if (matched.length < 3 || distinct.size < 2) {
+        state.active = '__all__';
+        state.sig = 'no-groups';
+        return { matched: matched.length, heads: 0, groups: distinct.size, bars: 0, pills: 0 };
+    }
+    const groups = [...distinct].map((gid) => {
+        const entry = matched.find((item) => (item.groupId || '__ungrouped__') === gid);
+        return {
+            id: gid,
+            label: entry.meta.groupName || (gid === '__ungrouped__' ? '未分组' : gid),
+            count: matched.filter((item) => (item.groupId || '__ungrouped__') === gid).length,
+        };
+    });
+    // Filter only this list's rows. The active pill is per-list, never settings.
+    const applyFilter = (active) => {
+        state.active = active;
+        for (const entry of entries) {
+            if (!entry.meta) continue;
+            const gid = entry.groupId || '__ungrouped__';
+            entry.row.classList.toggle(FOREIGN_HIDDEN_CLASS, active !== '__all__' && gid !== active);
+        }
+        state.bar?.querySelectorAll('[data-wbo-pill]').forEach((pill) => {
+            const on = pill.getAttribute('data-wbo-pill') === active;
+            pill.classList.toggle('is-active', on);
+            pill.setAttribute('aria-pressed', String(on));
+        });
+    };
+    state.suspend = true;
+    const bar = makeForeignBar(groups, state.active, (active) => applyFilter(active));
+    if (list.parentElement) list.parentElement.insertBefore(bar, list);
+    else root.append(bar);
+    state.bar = bar;
+    let heads = 0;
+    let previous = '';
+    for (const entry of entries) {
+        if (!entry.meta) { previous = ''; continue; }
+        const gid = entry.groupId || '__ungrouped__';
+        if (gid === previous) continue;
+        previous = gid;
+        const label = entry.meta.groupName || (gid === '__ungrouped__' ? '未分组' : gid);
+        const head = document.createElement('div');
+        head.setAttribute(HEAD_ATTR, '1');
+        head.setAttribute('data-wbo-dd-group', gid);
+        head.className = 'wbo-dd-group-head wbo-foreign-group-head';
+        head.setAttribute('role', 'presentation');
+        head.textContent = `${label} (${groups.find((group) => group.id === gid)?.count || 0})`;
+        styleHead(head);
+        list.insertBefore(head, entry.row);
+        heads += 1;
+    }
+    state.heads = heads;
+    state.sig = rowSig;
+    state.suspend = false;
+    applyFilter(state.active);
+    return { matched: matched.length, heads, groups: distinct.size, bars: 1, pills: groups.length + 1 };
+}
+
 function styleHead(head) {
     // 不依赖样式分片里的选择器（那是给 select2 的 li 用的），这里用最小内联样式保证
     // 在任何主题、任何浏览器（包括不支持 color-mix 的老 WebView）下都能看见。
@@ -242,39 +462,95 @@ function groupOneRoot(root, lookup) {
  */
 export function refreshForeignGrouping() {
     _timer = null;
-    const lookup = nameLookup();
-    if (!lookup.size) {
-        _foreignGroupingStats.reason = 'no-classification';
-        return _foreignGroupingStats;
-    }
-    const roots = [...document.querySelectorAll(CANDIDATE_ROOT_SELECTOR)].filter(isVisible).slice(0, 3);
-    let rows = 0;
-    let matched = 0;
-    let heads = 0;
-    let skippedInline = 0;
-    for (const root of roots) {
-        // 内联块：把之前可能插进去的标题清掉，之后不再碰它。
-        if (isInlinePanelBlock(root)) {
-            root.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => head.remove());
-            skippedInline += 1;
-            continue;
+    _refreshing = true;
+    try {
+        const lookup = nameLookup();
+        if (!lookup.size) {
+            _foreignGroupingStats.reason = 'no-classification';
+            return _foreignGroupingStats;
         }
-        const result = groupOneRoot(root, lookup);
-        matched += result.matched;
-        heads += result.heads;
-        rows += result.matched + 0;
+        const candidates = findThirdPartyCandidates();
+        // Drop state for lists that were rebuilt/removed by the vendor.
+        for (const [list, state] of _foreignStates) {
+            if (!list.isConnected) {
+                disposeForeignState(state);
+                _foreignStates.delete(list);
+            }
+        }
+        let rows = 0;
+        let matched = 0;
+        let heads = 0;
+        let bars = 0;
+        let pills = 0;
+        const chosen = [];
+        if (candidates.length) {
+            for (const candidate of candidates) {
+                const result = groupOneThirdPartyList(candidate, lookup);
+                chosen.push({
+                    frag: candidate.frag,
+                    rows: candidate.rows.length,
+                    children: candidate.list.children.length,
+                });
+                matched += result.matched;
+                heads += result.heads;
+                bars += result.bars;
+                pills += result.pills;
+                rows += result.matched;
+            }
+            Object.assign(_foreignGroupingStats, {
+                roots: candidates.length,
+                rows,
+                matched,
+                heads,
+                bars,
+                pills,
+                activePill: _foreignStates.get(candidates[0].list)?.active || '__all__',
+                listRows: candidates[0].rows.length,
+                listChildren: candidates[0].list.children.length,
+                barParent: _foreignStates.get(candidates[0].list)?.bar?.parentElement?.className || '',
+                candidates: chosen.slice(0, 4),
+                chosen: 0,
+                reason: heads ? 'grouped' : 'no-heads',
+                at: Date.now(),
+            });
+            return _foreignGroupingStats;
+        }
+        // Legacy structural fallback (tests and other vendor shapes).
+        const roots = [...document.querySelectorAll(CANDIDATE_ROOT_SELECTOR)].filter(isVisible).slice(0, 3);
+        let skippedInline = 0;
+        for (const root of roots) {
+            if (isInlinePanelBlock(root)) {
+                root.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => head.remove());
+                skippedInline += 1;
+                continue;
+            }
+            const result = groupOneRoot(root, lookup);
+            matched += result.matched;
+            heads += result.heads;
+            rows += result.matched;
+        }
+        Object.assign(_foreignGroupingStats, {
+            roots: roots.length,
+            rows,
+            matched,
+            heads,
+            bars: 0,
+            pills: 0,
+            activePill: '',
+            listRows: 0,
+            listChildren: 0,
+            barParent: '',
+            candidates: [],
+            chosen: -1,
+            reason: roots.length
+                ? (skippedInline === roots.length ? `inline-skip:${skippedInline}` : (heads ? 'grouped' : 'no-heads'))
+                : 'no-root',
+            at: Date.now(),
+        });
+        return _foreignGroupingStats;
+    } finally {
+        _refreshing = false;
     }
-    Object.assign(_foreignGroupingStats, {
-        roots: roots.length,
-        rows,
-        matched,
-        heads,
-        reason: roots.length
-            ? (skippedInline === roots.length ? `inline-skip:${skippedInline}` : (heads ? 'grouped' : 'no-heads'))
-            : 'no-root',
-        at: Date.now(),
-    });
-    return _foreignGroupingStats;
 }
 
 /**
@@ -310,7 +586,13 @@ export function teardownForeignGrouping() {
     _timer = null;
     _lastSignature = '';
     try {
-        document.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => head.remove());
+        for (const [list, state] of _foreignStates) {
+            disposeForeignState(state);
+            _foreignStates.delete(list);
+        }
+    } catch { /* ignore */ }
+    try {
+        document.querySelectorAll(`[${HEAD_ATTR}="1"], .${FOREIGN_BAR_CLASS}`).forEach((head) => head.remove());
     } catch { /* ignore */ }
 }
 

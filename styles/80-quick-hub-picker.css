@@ -591,3 +591,52 @@
     overflow: visible;
     text-overflow: clip;
 }
+
+/* 246 U1 final priority: title keeps the remaining width; actions never exceed 40%. */
+.wbo-s2-right,
+.wbo-mp-row-actions {
+    flex: 0 0 auto;
+    max-width: 40%;
+}
+
+.wbo-s2-title {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wbo-s2-right .wbo-s2-badge,
+.wbo-s2-right .wbo-origin-badge {
+    flex: 0 0 auto;
+}
+
+.wbo-s2-right .wbo-s2-badge {
+    max-width: 5.5em !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+}
+
+.wbo-s2-right .wbo-origin-badge {
+    max-width: 8em !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: normal !important;
+    line-height: 1.2 !important;
+}
+
+.wbo-s2-item {
+    gap: 4px;
+}
+
+.wbo-s2-right,
+.wbo-mp-row-actions {
+    gap: 4px !important;
+}
+
+.select2-dropdown .wbo-s2-badge,
+.select2-dropdown .wbo-origin-badge,
+.wbo-mp-popover .wbo-s2-badge,
+.wbo-mp-popover .wbo-origin-badge {
+    padding-left: 3px !important;
+    padding-right: 3px !important;
+}

@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.245';
+export const PLUGIN_VERSION = '2.35.246';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1902,7 +1902,7 @@ function buildDiagnosticReport(mode = 'env') {
             }
             {
                 const lim = _diag.dropdownLimit;
-                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 mode=${lim.cap.mode || 'fit'} contentH=${lim.cap.contentH || 0} boxH=${lim.cap.px || lim.cap.boxH || 0} rowH=${lim.cap.rowH || 0} N=${lim.cap.capGroups || 0} capPx=${lim.cap.capPx || 0}${lim.cap.hostCss ? ` hostCss=${JSON.stringify(lim.cap.hostCss)}` : ''}` : ''}`);
+                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 mode=${lim.cap.mode || 'fit'} contentH=${lim.cap.contentH || 0} boxH=${lim.cap.pxEffective || lim.cap.px || lim.cap.boxH || 0} px=${lim.cap.px || 0} rowH=${lim.cap.rowH || 0} N=${lim.cap.capGroups || 0} capPx=${lim.cap.capPx || 0} listH=${lim.cap.listH || 0} containerH=${lim.cap.containerH || 0} firstRow=${String(lim.cap.firstBookRowClass || '').slice(0, 40)}${lim.cap.hostCss ? ` hostCss=${JSON.stringify(lim.cap.hostCss)}` : ''}` : ''}`);
             }
             {
                 const f = _diag.pickerOpenFocus;
@@ -1910,6 +1910,10 @@ function buildDiagnosticReport(mode = 'env') {
             }
             lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks} 未分组${counts.ungrouped}`
                 + ` | 角色书显隐 ${settings.showCharBooks ? '显示' : '隐藏'}`);
+            {
+                const ep = _diag.editorPill;
+                if (ep) lines.push(`下拉记忆 saved=${ep.saved} settings=${ep.fromSettings ? 1 : 0} chosen=${ep.chosen} why=${ep.why} optgroups=${ep.optgroups} sections=${ep.sections}`);
+            }
             // 面板几何：多出来的线 / 空白带（只报数字）
             lines.push(describePickerBoxStats(collectPickerBoxStats()));
             // 「动作」= 最近两次按压的手势摘要（down>up>click / 位移像素 / 丢失的 click / <select> 是否抖了），
@@ -3066,6 +3070,59 @@ const EXPANDED_ROWS = 7;
  *             contentH: number, barsAbove: number, bookCount: number, bookRowH: number,
  *             expandedRaw: number } | null}
  */
+/** 246 U1: keep at most two text badges; the rest become a +N badge with a title. */
+function capTextBadges(root) {
+    if (!(root instanceof HTMLElement)) return;
+    const priority = [
+        '[data-wbo-editing-badge], .is-editing',
+        '[data-wbo-global-badge], .is-global',
+        '.is-current-char',
+        '.wbo-origin-badge, .is-origin',
+        '.is-search-origin',
+    ];
+    for (const actions of root.querySelectorAll('.wbo-mp-row-actions, .wbo-s2-right')) {
+        if (!(actions instanceof HTMLElement)) continue;
+        const badges = [...actions.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')]
+            .filter((el) => el instanceof HTMLElement && !el.classList.contains('is-more'));
+        if (badges.length === 0) continue;
+        const rank = (el) => {
+            for (let i = 0; i < priority.length; i += 1) if (el.matches(priority[i])) return i;
+            return 99;
+        };
+        badges.sort((a, b) => rank(a) - rank(b));
+        const removed = badges.slice(2);
+        for (const badge of removed) badge.remove();
+        actions.querySelectorAll('.wbo-s2-badge.is-more').forEach((el) => el.remove());
+        if (removed.length > 0) {
+            const more = document.createElement('span');
+            more.className = 'wbo-s2-badge is-more';
+            more.setAttribute('data-wbo-badge-more', '1');
+            more.title = removed.map((el) => el.textContent || '').filter(Boolean).join(' / ');
+            more.textContent = `+${removed.length}`;
+            actions.append(more);
+        }
+    }
+}
+
+/** 246 M4: reveal only the active group's head inside the list, never the page. */
+function ensureActiveMobileHeadVisible(listEl) {
+    try {
+        const active = document.querySelector('#wbo-mp-pills [data-mp-pill].is-active');
+        const gid = active?.getAttribute('data-mp-pill');
+        if (!gid || gid === SPECIAL_GROUPS.ALL) return;
+        const head = [...listEl.querySelectorAll('[data-mp-toggle]')]
+            .find((el) => el.getAttribute('data-mp-toggle') === gid);
+        if (!(head instanceof HTMLElement) || !head.getClientRects().length) return;
+        const listRect = listEl.getBoundingClientRect();
+        const headRect = head.getBoundingClientRect();
+        if (headRect.top < listRect.top + 1) {
+            listEl.scrollTop = Math.max(0, listEl.scrollTop - (listRect.top - headRect.top) - 2);
+        } else if (headRect.bottom > listRect.bottom - 1) {
+            listEl.scrollTop += (headRect.bottom - listRect.bottom) + 2;
+        }
+    } catch { /* ignore */ }
+}
+
 /**
  * 244 §44: the desktop Select2 dropdown had no height owner at all. Measure the visible
  * blocks (never scrollHeight), cap by the same rowH × N and CAP, and write the fit to the
@@ -3073,9 +3130,26 @@ const EXPANDED_ROWS = 7;
  * @param {HTMLElement} resultsList
  * @returns {{contentH:number,rowH:number,px:number,mode:string}|null}
  */
+/** 246 M4: reveal the active group title with the smallest list scroll; never scroll the page. */
+function ensureDesktopActiveHeadVisible(resultsList) {
+    try {
+        const head = [...resultsList.querySelectorAll('.wbo-global-group-heading:not([hidden]), .wbo-global-heading-slot .wbo-global-group-heading')]
+            .find((el) => el.getAttribute('aria-expanded') !== 'false');
+        if (!(head instanceof HTMLElement) || !head.getClientRects().length) return;
+        const listRect = resultsList.getBoundingClientRect();
+        const headRect = head.getBoundingClientRect();
+        if (headRect.top < listRect.top + 1) {
+            resultsList.scrollTop = Math.max(0, resultsList.scrollTop - (listRect.top - headRect.top) - 2);
+        } else if (headRect.bottom > listRect.bottom - 1) {
+            resultsList.scrollTop += (headRect.bottom - listRect.bottom) + 2;
+        }
+    } catch { /* ignore */ }
+}
+
 function applyDesktopResultsFit(resultsList) {
     if (!(resultsList instanceof HTMLElement) || !resultsList.isConnected) return null;
     try {
+        capTextBadges(resultsList);
         const results = resultsList.closest('.select2-results');
         const dropdown = resultsList.closest('.select2-dropdown');
         if (!(results instanceof HTMLElement)) return null;
@@ -3093,9 +3167,14 @@ function applyDesktopResultsFit(resultsList) {
         const heads = [...resultsList.querySelectorAll('li.select2-results__group')].filter(visible);
         const expandedHead = heads.find((head) => {
             const hostLi = head.closest('li.select2-results__option--group') || head.closest('li[class*="group"]');
-            const collapsed = head.classList.contains('is-collapsed') || Boolean(hostLi?.classList.contains('wbo-dd-collapsed'));
+            const gid = head.getAttribute('data-wbo-dd-group') || hostLi?.getAttribute('data-wbo-dd-group') || '';
+            const isolatedView = head.classList.contains('is-isolated')
+                || head.classList.contains('wbo-global-group-heading');
+            const collapsed = gid
+                ? isDropdownGroupCollapsed(gid, { isolated: isolatedView })
+                : (head.classList.contains('is-collapsed') || Boolean(hostLi?.classList.contains('wbo-dd-collapsed')));
             const books = hostLi?.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)') || [];
-            return !collapsed && books.length > 0;
+            return !collapsed && (books.length > 0 || gid);
         }) || null;
         let px;
         let mode = 'fit';
@@ -3114,6 +3193,18 @@ function applyDesktopResultsFit(resultsList) {
             else if (nCap < fit && nCap <= capPx) mode = 'fit-n';
         }
         px = Math.max(1, Math.round(px));
+        const hostRect = dropdown instanceof HTMLElement ? dropdown.getBoundingClientRect() : null;
+        const resultsRect = results.getBoundingClientRect();
+        const containerH = hostRect
+            ? Math.max(0, Math.round(hostRect.height - Math.max(0, resultsRect.top - hostRect.top)))
+            : Math.round(results.clientHeight);
+        const beforeHostCap = px;
+        const hostCap = containerH > 0 ? containerH + 2 : results.clientHeight + 2;
+        px = Math.max(1, Math.round(Math.min(px, hostCap)));
+        if (px < beforeHostCap) mode = 'fit-host';
+        const firstBookRowClass = String(expandedHead
+            ? expandedHead.closest('li.select2-results__option--group')?.querySelector('li.select2-results__option')?.className
+            : firstRow?.className || '');
         const next = `${px}px`;
         if (results.dataset.wboResultsMax !== next) {
             results.dataset.wboResultsMax = next;
@@ -3131,13 +3222,15 @@ function applyDesktopResultsFit(resultsList) {
             dropdown.style.setProperty('height', 'auto', 'important');
             dropdown.style.setProperty('max-height', 'none', 'important');
         }
-        resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups, hostCss: {
+        resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups,
+            listH: results.clientHeight, containerH, pxEffective: px, firstBookRowClass, hostCss: {
             results: { height: getComputedStyle(results).height, maxHeight: getComputedStyle(results).maxHeight },
             dropdown: dropdown instanceof HTMLElement
                 ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight }
                 : null,
         } };
         noteDropdownLimitCap(resultsList._wboDesktopFit);
+        ensureDesktopActiveHeadVisible(resultsList);
         return resultsList._wboDesktopFit;
     } catch { return null; }
 }
@@ -3153,14 +3246,23 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             const measured = Boolean(firstBar);
             const rowH = Math.max(28, Math.round(measured ? firstBar.getBoundingClientRect().height : 33));
             const capPx = Math.min(Math.round((globalThis.innerHeight || 800) * 0.58), 480);
-            // 244 §44: contentH is the sum of visible blocks. Never read scrollHeight: once the
-            // box is capped it stays constant and would make "content fit" impossible (§28.2-3).
+            // §46.1: expand/collapse comes from the same store the renderer writes, never from
+            // a DOM class that may land after this measurement.
+            const sectionGid = (section) => {
+                const toggle = section.querySelector('[data-mp-toggle]');
+                return toggle?.getAttribute('data-mp-toggle') || '';
+            };
+            const sectionExpanded = (section) => {
+                const gid = sectionGid(section);
+                if (!gid) return true;
+                return !isDropdownGroupCollapsed(gid, { isolated: isolated || gid === EDITOR_GLOBALS_GROUP_ID });
+            };
             let contentH = 0;
             for (const section of listEl.querySelectorAll('.wbo-mp-sec')) {
                 if (!(section instanceof HTMLElement) || !section.getClientRects().length) continue;
                 const head = section.querySelector(':scope > .wbo-mp-sec-head');
                 if (head instanceof HTMLElement) contentH += head.getBoundingClientRect().height;
-                if (section.classList.contains('is-collapsed')) continue;
+                if (!sectionExpanded(section)) continue;
                 const body = section.querySelector(':scope > .wbo-mp-sec-body');
                 if (!(body instanceof HTMLElement)) continue;
                 for (const child of body.children) {
@@ -3169,22 +3271,24 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 }
             }
             contentH = Math.max(0, Math.ceil(contentH));
-            // The expanded exception is §31; a collapsed section contributes only its head.
             const expandedSections = collapsed
                 ? []
-                : groupSections.filter((sec) => !sec.classList.contains('is-collapsed'));
+                : groupSections.filter((sec) => sectionExpanded(sec));
             const expandedSection = expandedSections[expandedSections.length - 1] || null;
             const barsAbove = expandedSection ? groupSections.indexOf(expandedSection) : 0;
             const bookRows = expandedSection ? [...expandedSection.querySelectorAll('.wbo-mp-row')] : [];
             const bookRowH = Math.max(28, Math.round(bookRows[0]?.getBoundingClientRect().height || rowH - 1));
+            const firstBookRowClass = String(bookRows[0]?.className || '');
             const bookCount = Math.min(bookRows.length, EXPANDED_ROWS);
             let px;
             let mode = 'fit';
             let capped = false;
             let expandedRaw = 0;
             if (expandedSection) {
-                // §31 exception: an open group gets its bars + head + up to 7 books, then CAP.
-                expandedRaw = (barsAbove + 1) * rowH + bookCount * bookRowH + 8;
+                // §31 exception; if the store says expanded but the first frame has no rows yet,
+                // keep the expanded branch and fall back to contentH instead of fit-n (§46.1).
+                expandedRaw = (barsAbove + 1) * rowH + bookCount * bookRowH - 2;
+                if (bookRows.length === 0) expandedRaw = Math.max(expandedRaw, contentH + 2);
                 px = Math.min(expandedRaw, capPx);
                 capped = expandedRaw > capPx;
                 mode = 'expanded';
@@ -3197,6 +3301,15 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 else mode = 'fit';
             }
             px = Math.max(1, Math.round(px));
+            // §46.4 (246 M4): never hand the list more height than its host provides.
+            const listRect = listEl.getBoundingClientRect();
+            // §46.4: the host is the visible viewport below the list's top. Do not use the
+            // list's own current clientHeight: it is the value this fit is about to change.
+            const containerH = Math.max(0, Math.round((globalThis.innerHeight || 800) - listRect.top - 8));
+            const beforeHostCap = px;
+            if (containerH > 0) px = Math.min(px, containerH + 2);
+            if (px < beforeHostCap) mode = 'fit-host';
+            px = Math.max(1, Math.round(px));
             const sig = [
                 isolated ? 'i' : 'a', collapsed ? 'c' : 'e',
                 groupCount, capGroups, contentH, rowH,
@@ -3208,6 +3321,8 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 isolated, collapsed, capped, mode, measured,
                 groups: groupCount, capGroups, rowH, capPx, px, minPx: 0,
                 contentH, barsAbove, bookCount, bookRowH, expandedRaw,
+                listH: listEl.clientHeight, containerH,
+                pxEffective: px, firstBookRowClass,
             };
             if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
             const nextMax = `${Math.min(px, 480)}px`;
@@ -3220,6 +3335,8 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             listEl.style.removeProperty('--wbo-mp-list-min');
             listEl.dataset.wboListMin = '';
             listEl._wboCapInfo = info;
+            capTextBadges(listEl);
+            if (!collapsed && isolated) ensureActiveMobileHeadVisible(listEl);
             noteDropdownLimitCap(info);
             return info;
         } catch { return null; }
@@ -4132,6 +4249,10 @@ function openMobileEditorPickerSheet() {
                 : '<div class="wbo-empty-hint">暂无收藏世界书，点击行右侧 ☆ 可收藏</div>';
             listEl.innerHTML = `${globalsSecHtml}${bareHtml}${favoritesHtml}`;
             pinCurrentCharRows();
+            listEl.dataset.wboCapSig = '';
+            // Pinned is a synthetic block and returns before the common tail; it still needs
+            // the §44/§46 fit or reopening it keeps the collapsed one-row height.
+            applyPickerListCap(listEl, { isolated: true });
             return;
         }
 
@@ -4377,6 +4498,7 @@ function openMobileEditorPickerSheet() {
                 toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
                 const chevNow = toggleBtn.querySelector('.wbo-chevron');
                 if (chevNow) chevNow.className = `fa-solid ${willCollapse ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron`;
+                listEl.dataset.wboCapSig = '';
                 capInfo = applyPickerListCap(listEl, {
                     isolated: activePillId !== SPECIAL_GROUPS.ALL,
                     collapsed: willCollapse,
@@ -6231,12 +6353,48 @@ function enhanceOpenEditorDropdown() {
         _latestSettings.dropdownCollapsed = {};
     }
 
-    // Restore previously selected group pill if it still exists in this dropdown
-    let activePillGroupId =
-        _dropdownMemory.activePillGroupId !== SPECIAL_GROUPS.ALL && validGroupIds.has(_dropdownMemory.activePillGroupId)
-            ? _dropdownMemory.activePillGroupId
-            : SPECIAL_GROUPS.ALL;
+    // 246 M5: persist the editor pill by group existence in classification, never by whether
+    // the current optgroup happens to contain it. A group can disappear from the current select
+    // while it still exists in settings/classification.
+    const sectionIds = new Set([
+        ...((_latestClassification?.orderedSections || []).map((section) => section.id)),
+        ...((_latestClassification?.customGroups || []).map((group) => group.id)),
+        SPECIAL_GROUPS.PINNED,
+        SPECIAL_GROUPS.CHARACTER,
+        EDITOR_GLOBALS_GROUP_ID,
+    ]);
+    const savedPill = typeof _latestSettings.editorPillGroupId === 'string'
+        ? _latestSettings.editorPillGroupId
+        : _dropdownMemory.activePillGroupId;
+    const fromSettings = typeof _latestSettings.editorPillGroupId === 'string';
+    let editorPillWhy = 'memory';
+    let activePillGroupId;
+    if (savedPill === SPECIAL_GROUPS.ALL || !savedPill) {
+        activePillGroupId = SPECIAL_GROUPS.ALL;
+        editorPillWhy = 'all';
+    } else if (sectionIds.has(savedPill)) {
+        activePillGroupId = savedPill;
+        editorPillWhy = fromSettings ? 'settings' : 'memory';
+    } else {
+        activePillGroupId = SPECIAL_GROUPS.ALL;
+        editorPillWhy = 'group-missing';
+    }
+    if (_latestSettings.editorPillGroupId !== activePillGroupId) {
+        _latestSettings.editorPillGroupId = activePillGroupId;
+        try { saveSettings(); } catch { /* ignore */ }
+    }
     _dropdownMemory.activePillGroupId = activePillGroupId;
+    if (activePillGroupId !== SPECIAL_GROUPS.ALL) {
+        setDropdownGroupCollapsed(activePillGroupId, false, { isolated: true });
+    }
+    _diag.editorPill = {
+        saved: savedPill || SPECIAL_GROUPS.ALL,
+        fromSettings,
+        chosen: activePillGroupId,
+        why: editorPillWhy,
+        optgroups: dropdownEl.querySelectorAll('optgroup').length,
+        sections: _latestClassification?.orderedSections?.length || 0,
+    };
 
     let isRestoringScroll = true;
     const searchInput = dropdownEl.querySelector('.select2-search__field');
@@ -6983,6 +7141,8 @@ function enhanceOpenEditorDropdown() {
                 ? SPECIAL_GROUPS.ALL
                 : gid;
             _dropdownMemory.activePillGroupId = activePillGroupId;
+            _latestSettings.editorPillGroupId = activePillGroupId;
+            try { saveSettings(); } catch { /* ignore */ }
             // Same rule as the mobile picker: entering a group expands that group only, and
             // writes the single-view store (v2.35.236).
             if (activePillGroupId !== SPECIAL_GROUPS.ALL && !manualFoldSet(true).has(activePillGroupId)) {

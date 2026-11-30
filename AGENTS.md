@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.245）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **132/132**（v2.35.245）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.246）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **137/137**（v2.35.246）
 - 审计专用（不计入上面三项门禁）：`node --test tests/audit/consistency.test.mjs`（1/1）；`WBO_E2E_SUITE=... node --test tests/audit-consistency.browser.mjs`（1/1）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
@@ -252,8 +252,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.245 重定）
-- 单测 **254/254**；E2E **132/132**（v2.35.245 新增 4 条净增：手机 3 行内容 / 折叠头 1 行 / 折叠即缩小不滚 + 桌面折叠头/已收藏说明；替换 235 的 never-shrinks 下限；v2.35.244 基线 128）。克隆/挂载/分组源/容器节点单测累计 20/20 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.246 重定）
+- 单测 **254/254**；E2E **137/137**（v2.35.246 新增 M1 展开高度 / M2 第三方 listbox / M4 容器高与滚动 / M5 胶囊记忆 / U1 徽章星标 5 条；v2.35.245 基线 132）。克隆/挂载/分组源/容器节点单测累计 20/20 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -642,3 +642,36 @@
 - 已收藏说明抽成 `pinnedGlobalsNote()`（mountedPinnedTotal），「全部」与 isolated 标题共用；普通下拉原有 note 不动。
 - 桌面行缩进统一 `--wbo-s2-row-indent`（12px），nested `<ul>` padding 归 0；夹具必须含 optgroup。
 - **回归**：手机 3 行内容 / 折叠头 1 行 / 折叠缩小不滚；桌面折叠头、rowPadLeft 相等、已收藏说明；单测 254/254、E2E 132/132。
+
+## 46. 展开态只认折叠存储；第三方自建全局下拉的真实结构（v2.35.246）
+
+### 46.1 高度判据不许读 DOM class
+- **现象**（用户真机 v2.35.245）：手机普通下拉点进「已收藏」，收起再展开 → 只剩 3 行，要手动滚。
+- **根因**：`applyPickerListCap()` 与桌面 fit 都用 `section.classList.contains('is-collapsed')` 判展开态；点击后 **class 落地与高度重算的先后顺序不稳定**，重算若跑在 class 更新前就落回 `fit`，`contentH` 量到的是收起态内容 → 高度被压成几行。
+- **必须**：
+  1. 展开态一律用**渲染用的同一套折叠存储**：`isDropdownGroupCollapsed(gid, { isolated }) === false`（§29/§33 的键），**禁止**以 DOM class 为判据；
+  2. 高度重算只允许发生在**本轮渲染完成之后**（rAF 或渲染函数末尾按顺序调用），重算前不读布局；
+  3. **守卫**：存储说该组展开、但首帧 `bookRows.length === 0` 时，仍按"展开"分支给高度（`contentH` 兜底），**不许**落回 fit；
+  4. 用户点收起 → 走 fit 且立即缩小（§44）。
+
+### 46.2 第三方自建全局下拉（「柏宝箱」v1.2.0，已读 `dist/index.js`）
+它把原生 select 的 select2 显示层 `display:none`，换成自建 `role=button` 的 display div；点开时新建一个 div listbox：
+
+```
+<div class="…wi-global-selector-dropdown">        ← 每次打开新建，flex column
+  <div class="…wi-global-selector-search-box">     ← input.…-search + button.…-search-clear
+  <div class="…wi-global-selector-options">        ← flex:1; overflow-y:auto；行在这一层
+      <div class="…wi-global-selector-option" role="option" data-value=…>书名</div>
+      （无结果时是 div.…wi-global-selector-empty）
+```
+
+- 行**没有分组**、平铺；点行只切 `option.selected` 并重绘 chips；搜索每次 `input` 都**整体重建** `-options` 的行。
+- **我们的 foreign-grouper 覆盖不到**：`findRowList()` 只看 root 与直接子元素两层，真实行列表在第三层（`dropdown > options > option`），而且没有胶囊条。
+- **必须**：
+  1. 只按**语义片段**定位（前缀脱敏）：dropdown=`[class*="-wi-global-selector-dropdown"]`、列表=`[class*="-wi-global-selector-options"]`、行=`[class*="-wi-global-selector-option"]`（排除 `-options` / `-search*` 结尾者）；
+  2. 组归属用行文本 → `_latestClassification.byName`（沿用 foreign-grouper 的缓存）；≥2 组才插；
+  3. 插**分组标题 + 胶囊条**（复用 `.wbo-dd-filter-bar` / `[data-wbo-pill]`，另加 `.wbo-foreign-dd-bar` 便于回收），位置在 `-options` 之前、`-search-box` 之后；
+  4. **搜索态不分组**：`input.…-search` 非空时移除我们的标题与条，交回它自己平铺；
+  5. 行重建后**幂等重插**：只对该 `-options` 挂 `childList` 观察器（不看属性、不扫子树），rAF 合并；关闭时清标题、清条、断观察器；
+  6. 过滤只改**该容器**的行可见性（`wbo-foreign-pill-hidden`），**不移动行、不代理点击、不写 settings、不删第三方节点**。
+- **回归验证**：同构夹具（dropdown > search-box + options > N 行）断言条存在、`pills>=2`、点组只显示该组、搜索有词时条消失、关闭无残留；单测覆盖行→组映射与幂等重插。

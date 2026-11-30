@@ -2497,6 +2497,72 @@ test('third-party worldbook dropdown gets our group headings without moving its 
     }, [], seedForeign);
 });
 
+test('246 M2: a third-party listbox with trigger candidates gets group pills', async () => {
+    const styleBooks = Array.from({ length: 6 }, (_, i) => `文风书${i + 1}`);
+    const plotBooks = Array.from({ length: 6 }, (_, i) => `剧情书${i + 1}`);
+    const seedM2 = createDefaultSeed({
+        characters: [],
+        worldbooks: Object.fromEntries([...styleBooks, ...plotBooks].map((name) => [name, { entries: {} }])),
+        selected_world_info: [],
+        pluginSettings: {
+            autoScanNewCharacters: false,
+            groups: [{ id: 'g-style', name: '文风' }, { id: 'g-plot', name: '剧情' }],
+            assignments: Object.fromEntries([...styleBooks.map((n) => [n, 'g-style']), ...plotBooks.map((n) => [n, 'g-plot'])]),
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn((names) => {
+            const trigger = document.createElement('div');
+            trigger.className = 'probe-wi-global-selector probe-wi-global-selector-display';
+            trigger.style.cssText = 'position:fixed;left:20px;top:100px;width:260px;height:80px;z-index:9000;background:#fff;overflow:visible';
+            trigger.innerHTML = names.slice(0, 3).map((name) => `<div class="probe-wi-global-selector-option">${name}</div>`).join('');
+            const dropdown = document.createElement('div');
+            dropdown.className = 'probe-wi-global-selector-dropdown';
+            dropdown.style.cssText = 'position:fixed;left:20px;top:180px;width:260px;height:260px;z-index:9001;background:#fff;display:flex;flex-direction:column';
+            dropdown.innerHTML = `
+                <div class="probe-wi-global-selector-search-box"><input class="probe-wi-global-selector-search"></div>
+                <div class="probe-wi-global-selector-options" style="flex:1;overflow:auto"></div>`;
+            const options = dropdown.querySelector('.probe-wi-global-selector-options');
+            options.innerHTML = names.map((name) => `<div class="probe-wi-global-selector-option" role="option" data-value="${name}" style="height:24px">${name}</div>`).join('');
+            document.body.append(trigger, dropdown);
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, [...styleBooks, ...plotBooks]);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-foreign-dd-bar')), 7000);
+        const initial = await cdp.evalFn(() => ({
+            pills: document.querySelectorAll('.wbo-foreign-dd-bar [data-wbo-pill]').length,
+            heads: document.querySelectorAll('[data-wbo-foreign-head="1"]').length,
+            order: [...document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option')].map((el) => el.textContent),
+        }));
+        assert.ok(initial.pills >= 2, JSON.stringify(initial));
+        assert.ok(initial.heads >= 2, JSON.stringify(initial));
+        await cdp.evalFn(() => document.querySelector('.wbo-foreign-dd-bar [data-wbo-pill="g-style"]')?.click());
+        const filtered = await cdp.evalFn(() => ({
+            visible: [...document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option')]
+                .filter((el) => el.getClientRects().length > 0).map((el) => el.textContent),
+        }));
+        assert.equal(filtered.visible.length, 6, JSON.stringify(filtered));
+        assert.ok(filtered.visible.every((name) => name.startsWith('文风')), JSON.stringify(filtered));
+        await cdp.evalFn(() => {
+            const input = document.querySelector('.probe-wi-global-selector-search');
+            input.value = '文风';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-foreign-dd-bar'), 3000);
+        await cdp.evalFn(() => {
+            const input = document.querySelector('.probe-wi-global-selector-search');
+            input.value = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-foreign-dd-bar')), 4000);
+        await cdp.evalFn(() => {
+            document.querySelector('.probe-wi-global-selector-dropdown')?.remove();
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        });
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-foreign-dd-bar') && !document.querySelector('[data-wbo-foreign-head="1"]'), 3000);
+        assert.deepEqual(initial.order, [...styleBooks, ...plotBooks], 'rows must not move');
+    }, [], seedM2);
+});
+
 test('third-party dropdown rebuild: headings land in the replacement list, not the detached one', async () => {
     const seedForeign = createDefaultSeed({
         characters: [],

@@ -237,6 +237,7 @@
 
 .wbo-s2-main {
     display: inline-flex;
+    flex: 1 1 auto;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 6px;
@@ -362,6 +363,11 @@
 }
 
 .wbo-dd-filter-bar[hidden] {
+    display: none !important;
+}
+
+/* 246 M2: third-party listbox filter only changes row visibility; rows never move. */
+.wbo-foreign-pill-hidden {
     display: none !important;
 }
 
@@ -1017,6 +1023,8 @@ li.wbo-dd-dupe-hidden {
 .wbo-s2-title {
     padding-left: 0 !important;
     margin-left: 0 !important;
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .wbo-s2-right .wbo-s2-badge {
@@ -1032,4 +1040,30 @@ li.wbo-dd-dupe-hidden {
     text-overflow: clip;
     white-space: normal;
     line-height: 1.2;
+}
+
+/* 246 U1: desktop badges share the 18px star box; the selector stays identical. */
+.select2-dropdown {
+    --wbo-inline-chip-h: 18px;
+    --wbo-inline-chip-radius: 5px;
+}
+
+.select2-dropdown .wbo-s2-badge,
+.select2-dropdown .wbo-origin-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-height: var(--wbo-inline-chip-h) !important;
+    max-height: var(--wbo-inline-chip-h) !important;
+    box-sizing: border-box !important;
+    padding: 0 4px !important;
+    border-radius: var(--wbo-inline-chip-radius) !important;
+    font-size: 10px !important;
+    line-height: 1 !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    max-width: 5.5em !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap;
 }

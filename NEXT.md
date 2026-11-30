@@ -1,4 +1,12 @@
-### 245-four：高度=内容适配+N 行上限（AGENTS §44）、已收藏说明、桌面行缩进（2026-12-01 · v2.35.245，dev）
+### 246-two：展开态存储 + 第三方 listbox + 容器高/滚动 + 胶囊记忆 + 徽章盒模型（2026-12-01 · v2.35.246，dev）
+- **M1**：`applyPickerListCap` 判展开只读 `isDropdownGroupCollapsed`；首帧无行仍走 expanded；合成块补 cap；点开/收起清签名缓存。
+- **M2**：第三方 `-wi-global-selector-dropdown > search-box + options > option` 按行数评分选候选，插标题 + `.wbo-foreign-dd-bar`；搜索态不分组；只观察 options childList，幂等重插/关闭清理；诊断 candidates/chosen。
+- **M4**：高度上限于可见视口/容器，`mode=fit-host` + `pxEffective/listH/containerH/firstBookRowClass`；active 组头最小滚动可见；行高 49 压回 36。
+- **M5**：`settings.editorPillGroupId` 落盘；组存在性只看 orderedSections/customGroups，不看 optgroup；cleanup/筛选/关开不重置；重开强制展开 + 恢复滚动；env 一行下拉记忆。
+- **U1**：星标 20/18，徽章 10px/4px/5.5em；最多 2 个文字徽章 + `+N`；标题优先 flex；正常组两行省略。
+- **验证**：单测 254/254；E2E 137/137；§23.5 指标不退化。
+
+### 245-four：高度=内容适配+N 行上限（AGENTS §44）、已收藏说明、桌面行缩进（2026-12-01 · v2.35.245，dev；已被 246 接管）
 - **高度**：手机 `applyPickerListCap` 改 `H=min(CAP,rowH×N,contentH+2)`，contentH 逐块相加、禁用 scrollHeight；删除 235 的 N 行下限；折叠立即缩小且不滚；展开组仍按 §31 例外。桌面新增 `applyDesktopResultsFit`：把同一 H 写到 `.select2-results` / `.select2-results__options`，`.select2-dropdown` height auto，宿主写死也覆盖。
 - **说明**：全局下拉 isolated 已收藏标题复用 `pinnedGlobalsNote()`，与「全部」同源 mountedPinnedTotal；空 body 提示不重复。
 - **对齐**：桌面两块统一 `--wbo-s2-row-indent`，nested ul padding 归 0；夹具含 optgroup，rowPadLeft 相等 + titleLeft ≤1。

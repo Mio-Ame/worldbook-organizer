@@ -905,20 +905,21 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    flex-shrink: 0;
+    flex: 0 0 auto;
+    max-width: 40%;
 }
 
 .wbo-mp-pin-btn {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    width: 26px !important;
-    height: 26px !important;
-    min-width: 26px !important;
+    width: 20px !important;
+    height: 20px !important;
+    min-width: 20px !important;
     padding: 0 !important;
     margin: 0 !important;
     border-radius: 6px !important;
-    border: 1px solid transparent !important;
+    border: none !important;
     background: transparent !important;
     color: var(--wbo-fg-muted) !important;
     font-size: 14px !important;
@@ -928,15 +929,15 @@
 }
 
 .wbo-mp-pin-btn:hover {
-    background: var(--wbo-surface) !important;
-    border-color: var(--wbo-border) !important;
+    background: transparent !important;
+    border: none !important;
     color: var(--wbo-fg) !important;
 }
 
 .wbo-mp-pin-btn.is-pinned {
     color: #d97706 !important;
-    background: rgba(217, 119, 6, 0.12) !important;
-    border-color: rgba(217, 119, 6, 0.35) !important;
+    background: transparent !important;
+    border: none !important;
 }
 
 .wbo-mp-row-text {
@@ -947,6 +948,23 @@
     padding-left: 0;
     margin-left: 0;
     flex: 1 1 auto;
+}
+
+/* 246 M4: a book row stays a normal row even when its title wraps; the cap formula must not
+   inherit a 49px first row from a subtitle/flex accident. */
+#wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row {
+    max-height: 36px !important;
+    overflow: hidden !important;
+}
+
+/* 246 U1: normal group rows may use two lines; bare top blocks stay single-line below. */
+#wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-title,
+.wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    white-space: normal;
 }
 
 .wbo-mp-row-title {
@@ -1693,11 +1711,37 @@
     padding: 0 10px 0 var(--wbo-row-indent, 18px) !important;
 }
 .wbo-mp-bare-sec .wbo-mp-row-actions .wbo-icon-btn,
-.wbo-mp-bare-sec .wbo-mp-row-actions button,
+.wbo-mp-bare-sec .wbo-mp-row-actions button:not(.wbo-mp-pin-btn),
 .wbo-mp-bare-sec .wbo-mp-row-actions i {
     height: 24px !important;
     min-height: 24px !important;
     line-height: 24px !important;
+}
+
+/* 246 U1: the badge shares the star's box model; no margin nudging, no row-height growth. */
+.wbo-mp-popover {
+    --wbo-inline-chip-h: 20px;
+    --wbo-inline-chip-radius: 6px;
+}
+
+.wbo-mp-popover .wbo-s2-badge,
+.wbo-mp-popover .wbo-origin-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-height: var(--wbo-inline-chip-h) !important;
+    max-height: var(--wbo-inline-chip-h) !important;
+    box-sizing: border-box !important;
+    padding: 0 4px !important;
+    border-radius: var(--wbo-inline-chip-radius) !important;
+    font-size: 10px !important;
+    line-height: 1 !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    max-width: 5.5em !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
 }
 
 /* 内联副标题只影响副标题自身；.wbo-mp-row-text 保持默认盒模型（244 F5）。 */
