@@ -50,6 +50,7 @@ export const _foreignGroupingStats = {
     optionsH: 0,
     headsOrder: [],
     duplicateHeads: 0,
+    disabled: '',
     candidates: [],
     chosen: -1,
     reason: '',
@@ -533,6 +534,18 @@ function groupOneRoot(root, lookup) {
  */
 export function refreshForeignGrouping() {
     _timer = null;
+    // S13: until the third-party box reaches full parity with the primary global dropdown,
+    // the only safe mode is OFF: no bar, no heads, no observers, no listener changes.
+    if (_latestSettings?.foreignDropdownBar !== true) {
+        teardownForeignGrouping();
+        _foreignGroupingStats.disabled = 'not-parity';
+        _foreignGroupingStats.reason = 'disabled';
+        _foreignGroupingStats.bars = 0;
+        _foreignGroupingStats.heads = 0;
+        _foreignGroupingStats.pills = 0;
+        return _foreignGroupingStats;
+    }
+    _foreignGroupingStats.disabled = '';
     _refreshing = true;
     try {
         const lookup = nameLookup();
@@ -635,6 +648,10 @@ export function refreshForeignGrouping() {
  * @param {string} reason
  */
 export function scheduleForeignGrouping(reason = '') {
+    if (_latestSettings?.foreignDropdownBar !== true) {
+        _foreignGroupingStats.disabled = 'not-parity';
+        return;
+    }
     if (_timer !== null) return;
     _timer = setTimeout(() => {
         _timer = null;
@@ -650,6 +667,10 @@ export function scheduleForeignGrouping(reason = '') {
 }
 
 export function installForeignGroupingObserver() {
+    if (_latestSettings?.foreignDropdownBar !== true) {
+        _foreignGroupingStats.disabled = 'not-parity';
+        return;
+    }
     if (_installed) return;
     _installed = true;
     scheduleForeignGrouping('install');

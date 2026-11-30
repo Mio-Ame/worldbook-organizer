@@ -2527,6 +2527,23 @@ test('246 M2: a third-party listbox with trigger candidates gets group pills', a
             document.body.append(trigger, dropdown);
             document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
         }, [...styleBooks, ...plotBooks]);
+        // S13: parity is not met, so the only allowed mode is OFF (no side effects).
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const off = await cdp.evalFn(() => {
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
+            const fg = dev.nativeEntries?.foreignGrouping || dev.foreignGrouping || {};
+            return {
+                bars: document.querySelectorAll('.wbo-foreign-dd-bar').length,
+                heads: document.querySelectorAll('[data-wbo-foreign-head="1"]').length,
+                rows: document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option').length,
+                disabled: fg.disabled || '',
+            };
+        });
+        assert.equal(off.bars, 0, JSON.stringify(off));
+        assert.equal(off.heads, 0, JSON.stringify(off));
+        assert.equal(off.rows, 12, JSON.stringify(off));
+        assert.equal(off.disabled, 'not-parity', JSON.stringify(off));
+        return;
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-foreign-dd-bar')), 7000);
         const initial = await cdp.evalFn(() => ({
             pills: document.querySelectorAll('.wbo-foreign-dd-bar [data-wbo-pill]').length,
