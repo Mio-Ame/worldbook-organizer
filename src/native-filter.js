@@ -39,7 +39,7 @@ import { getEntryGroupingApi } from './entry-groups/loader.js';
 import { closeGroupVisibilityPopover } from './panel-window.js';
 import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
-import { _gestureActive, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
+import { _gestureActive, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { pushCrumb } from './core/crumbs.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
@@ -1244,7 +1244,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.210';
+export const PLUGIN_VERSION = '2.35.211';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2866,7 +2866,7 @@ function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
 }
 
 export function installListScrollAffordance(listEl) {
-    if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return;
+    if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return null;
     listEl.dataset.wboScrollHint = '1';
     let timer = null;
     // 只在状态真的变化时才写 class：在 ResizeObserver 回调里改样式会再触发自己，
@@ -2894,11 +2894,29 @@ export function installListScrollAffordance(listEl) {
     // 不用 ResizeObserver：在本列表上 observe 	size 再改 class 会自激（真机报 ResizeObserver loop）。
     // 改为「内容变化（MutationObserver）+ 窗口尺寸变化」两种时机重算，够用且绝不自激。
     const mo = typeof MutationObserver === 'function'
-        ? new MutationObserver(() => requestAnimationFrame(syncEnd))
+        ? new MutationObserver(() => {
+            // 列表已被移出文档 → 自己断开（AGENTS §21 的第二道保险：
+            // 关闭路径若因任何原因没跑到 dispose，也不会把观察器挂在 detached 节点上）。
+            if (!listEl.isConnected) {
+                try { mo.disconnect(); } catch { /* ignore */ }
+                if (timer) { clearTimeout(timer); timer = null; }
+                return;
+            }
+            requestAnimationFrame(syncEnd);
+        })
         : null;
     try { mo?.observe(listEl, { childList: true, subtree: true }); } catch { /* ignore */ }
     // 不挂 window resize：滚动 + 内容变化（MutationObserver）已足够，避免全局监听计数与泄漏。
     requestAnimationFrame(syncEnd);
+    // 返回回收句柄（AGENTS §21）：列表被移除时若不断开，这个 MO 会跟着 detached 节点一直活着。
+    // 实测：开→关一次选择器 = MutationObserver created 3 / live 1（每次开合 +1）。
+    return {
+        disconnect() {
+            try { mo?.disconnect(); } catch { /* ignore */ }
+            if (timer) { clearTimeout(timer); timer = null; }
+            delete listEl.dataset.wboScrollHint;
+        },
+    };
 }
 
 export function syncMobileEditorTriggerLabel() {
@@ -3328,6 +3346,10 @@ function openMobileEditorPickerSheet() {
 
     /** @type {MutationObserver | null} */
     let wiDrawerObserver = null;
+    /** @type {{ disconnect: () => void } | null} 列表 scroll affordance 的回收句柄（AGENTS §21） */
+    let disposeListAffordance = null;
+    /** @type {(() => void) & { dispose?: () => void } | null} 胶囊行 MO/RO 的回收句柄 */
+    let disposePillsExpand = null;
     const onGlobalDismiss = (ev) => {
         if (!overlay.isConnected) { closePicker(); return; }
         const t = ev?.target instanceof Element ? ev.target : null;
@@ -3378,6 +3400,13 @@ function openMobileEditorPickerSheet() {
         globalThis.visualViewport?.removeEventListener('scroll', onViewportChange);
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && overlay.contains(focused)) focused.blur();
+        // 列表的 scroll affordance 观察器必须跟着列表一起回收（AGENTS §21）：
+        // 否则每开合一次选择器就多一个挂在 detached 节点上的 MutationObserver。
+        try { disposeListAffordance?.disconnect?.(); } catch { /* ignore */ }
+        disposeListAffordance = null;
+        // 胶囊行的 MO/RO 也要跟着选择器一起回收（AGENTS §21）。
+        try { disposePillsExpand?.dispose?.(); } catch { /* ignore */ }
+        disposePillsExpand = null;
         overlay.remove();
         triggerEl.classList.remove('is-open');
         flushPinDirtyOnClose();
@@ -3415,6 +3444,7 @@ function openMobileEditorPickerSheet() {
     const pillsEl = popover.querySelector('#wbo-mp-pills');
     const expandBtn = popover.querySelector('#wbo-mp-expand');
     const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn, { sticky: true });
+    disposePillsExpand = syncExpand;
     const searchInput = popover.querySelector('#wbo-mp-search');
     const listEl = popover.querySelector('#wbo-mp-list');
 
@@ -3676,7 +3706,7 @@ function openMobileEditorPickerSheet() {
         // 原来是 applyPickerListCap 量完 → pinCurrentCharRows 又 prepend/remove 一遍，
         // 量到的是"变之前"的布局，第一次打开的高度会差一行。
         pinCurrentCharRows();
-        installListScrollAffordance(listEl);
+        disposeListAffordance = installListScrollAffordance(listEl) || disposeListAffordance;
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         applyPickerListCap(listEl);
@@ -4558,6 +4588,10 @@ export function attachGroupedSelectControl(
 
     let openOverlay = null;
     let removeGlobalDismiss = null;
+    /** @type {{ disconnect: () => void } | null} 列表 scroll affordance 的回收句柄（AGENTS §21） */
+    let disposePopoverAffordance = null;
+    /** @type {(() => void) & { dispose?: () => void } | null} 胶囊行 MO/RO 的回收句柄 */
+    let disposePopoverPills = null;
     let lastSelection = null;
     const closePopover = () => {
         if (!openOverlay) return false;
@@ -4566,6 +4600,10 @@ export function attachGroupedSelectControl(
             removeGlobalDismiss();
             removeGlobalDismiss = null;
         }
+        try { disposePopoverAffordance?.disconnect?.(); } catch { /* ignore */ }
+        disposePopoverAffordance = null;
+        try { disposePopoverPills?.dispose?.(); } catch { /* ignore */ }
+        disposePopoverPills = null;
         if (openOverlay) {
             openOverlay.remove();
             openOverlay = null;
@@ -4766,6 +4804,7 @@ export function attachGroupedSelectControl(
         const pillsEl = popover.querySelector('#wbo-pop-pills');
         const expandBtn = popover.querySelector('#wbo-pop-expand');
         const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn, { sticky: true });
+        disposePopoverPills = syncExpand;
         const clearBtn = popover.querySelector('#wbo-pop-clear');
         const searchInput = popover.querySelector('#wbo-pop-search');
         const listEl = popover.querySelector('#wbo-pop-list');
@@ -4913,7 +4952,7 @@ export function attachGroupedSelectControl(
                 stats: popLimitStats,
                 listEl,
             });
-        installListScrollAffordance(listEl);
+        disposePopoverAffordance = installListScrollAffordance(listEl) || disposePopoverAffordance;
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         applyPickerListCap(listEl);
@@ -5425,6 +5464,12 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         });
         pillsObserver.observe(pills, { childList: true, subtree: true, characterData: true });
         sizeObserver.observe(pills);
+        // 显式回收（AGENTS §21）：只靠 RO 回调里"发现节点没了"来断，实测会在每次开合留下 1 个 MO。
+        sync.dispose = () => {
+            try { pillsObserver.disconnect(); } catch { /* ignore */ }
+            try { sizeObserver.disconnect(); } catch { /* ignore */ }
+            if (globalThis.__wboPillsScheduleSync === scheduleSync) globalThis.__wboPillsScheduleSync = null;
+        };
     } else {
         requestAnimationFrame(sync);
     }
@@ -7076,6 +7121,14 @@ function syncEditorBeforeOpen() {
 let _observersActive = false;
 let _enhancedSearchKeyboardIntent = false;
 
+/**
+ * 本生命周期（一次 start…stop）内所有 document / window 级监听的统一作废开关（AGENTS §21）。
+ * 之前这些监听是函数内闭包，`stopNativeObservers()` 拿不到引用 → `onDisable` 之后仍在收事件
+ * （CDP 实测：document 8 条 + window 5 条）。一律用 `{ capture, signal }` 注册，stop 时 `abort()`。
+ * @type {AbortController | null}
+ */
+let _lifecycle = null;
+
 function enhanceCustomDropdownPopover(containerEl) {
     _diag.lastRenderPath = 'enhanced-script';
     if (!containerEl || !containerEl.isConnected) return;
@@ -8701,6 +8754,11 @@ function enhanceCustomDropdownPopover(containerEl) {
 export function startNativeObservers(onUpstreamWorldListChanged) {
     stopNativeObservers();
     _observersActive = true;
+    // 所有 document / window 级监听统一挂在同一个 AbortController 上（AGENTS §21）：
+    // 之前这些诊断监听（logDown / logKey / 原生动作窗口 / IME / 焦点）是函数内闭包，
+    // stopNativeObservers 里既拿不到引用也没法 remove，`onDisable` 之后它们还在收事件。
+    _lifecycle = new AbortController();
+    const signal = _lifecycle.signal;
     // Blind adaptation for third-party worldbook dropdowns: scheduled from the press handler below.
     // A script disabled without a reload leaves its <style>/dropdown shells behind, and those
     // rules keep overriding ours: drop them as soon as we boot.
@@ -8710,7 +8768,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     if (typeof globalThis.window !== 'undefined') {
         globalThis.window.wboBuildDiagnostic = (mode = 'env') => buildDiagnosticReport(mode);
         installDrawerWatcher();
-        installErrorCapture();
+        installErrorCapture({ signal });
         // Sanitized UI log: enough to replay a broken interaction, no names.
         const logDown = (event) => {
             pushDiagUi('down', event.target instanceof Element ? event.target : null);
@@ -8726,7 +8784,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             const navigation = ['Tab', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'];
             pushDiagUi(`key:${navigation.includes(event.key) ? event.key : 'text'}`, event.target instanceof Element ? event.target : null);
         };
-        document.addEventListener('pointerdown', logDown, true);
+        document.addEventListener('pointerdown', logDown, { capture: true, signal });
         // Native entry actions (移动 / 复制) build their target list from the <select>s. Restore hidden
         // options as soon as the native entry panel opens, and again right before any click inside it,
         // so the target list is complete without the user doing anything special.
@@ -8748,7 +8806,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 if (isOwnUiElement(target)) return;
                 if (!nativeActionLike(resolveNativeActionTarget(target))) return;
                 restoreForNative('action-click');
-            }, true);
+            }, { capture: true, signal });
             // Probe: proves whether a click on the native entry controls reaches the page at all. If
             // the line is missing from a report, something upstream swallowed it; if it is present,
             // the host's own handler is the one doing nothing.
@@ -8957,7 +9015,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     }
                 }, 1000);
                 if (typeof settleTimer?.unref === 'function') settleTimer.unref();
-            }, true);
+            }, { capture: true, signal });
             const popupWatcher = new MutationObserver(() => {
                 const popup = document.getElementById('world_popup');
                 if (!popup || popup.style.display === 'none') return;
@@ -8997,7 +9055,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             };
             globalThis.window.__wboEnsureListObserver = ensureListObserver;
         }
-        document.addEventListener('keydown', logKey, true);
+        document.addEventListener('keydown', logKey, { capture: true, signal });
         // IME / search-box lifecycle: the "typing closes the search box but the keyboard stays"
         // report can only be proven with composition + blur counters.
         let composing = false;
@@ -9005,18 +9063,18 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             composing = true;
             _diag.ime.compositionStart += 1;
             pushDiagUi('ime-start', event.target instanceof Element ? event.target : null);
-        }, true);
+        }, { capture: true, signal });
         document.addEventListener('compositionend', (event) => {
             composing = false;
             _diag.ime.compositionEnd += 1;
             pushDiagUi('ime-end', event.target instanceof Element ? event.target : null);
-        }, true);
+        }, { capture: true, signal });
         document.addEventListener('focusin', (event) => {
             const target = event.target;
             if (target instanceof Element && target.closest('.gr-search-input, .gr-search-box, .wbo-enhanced-search-panel')) {
                 _diag.ime.focus += 1;
             }
-        }, true);
+        }, { capture: true, signal });
         document.addEventListener('focusout', (event) => {
             const target = event.target;
             if (!(target instanceof Element)) return;
@@ -9024,19 +9082,19 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             _diag.ime.blur += 1;
             if (composing) _diag.ime.blurDuringComposition += 1;
             pushDiagUi('search-blur', target);
-        }, true);
+        }, { capture: true, signal });
         globalThis.window.addEventListener?.('error', (event) => {
             const message = String(event?.message || event?.error?.message || 'error');
             _diag.errors.push(sanitizeDiagText(message));
             if (_diag.errors.length > 6) _diag.errors.shift();
-        });
+        }, { signal });
         // A rejected promise used to be invisible: `errors: []` then wrongly read as "nothing failed".
         globalThis.window.addEventListener?.('unhandledrejection', (event) => {
             const reason = event?.reason;
             const message = String(reason?.message || reason || 'unhandled-rejection');
             _diag.errors.push('promise: ' + sanitizeDiagText(message));
             if (_diag.errors.length > 6) _diag.errors.shift();
-        });
+        }, { signal });
         globalThis.window.wboTitleReport = () => {
             const cls = _latestClassification;
             if (!cls) return { error: 'no classification yet' };
@@ -9538,6 +9596,12 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
  * Stop observers cleanly.
  */
 export function stopNativeObservers() {
+    // ① 一次性作废本生命周期的所有 document / window 监听（AGENTS §21）。
+    //    放在第一行：后面的清理即使抛错，监听也已经摘掉了。
+    try { _lifecycle?.abort(); } catch { /* ignore */ }
+    _lifecycle = null;
+    // ② 诊断用的抽屉观察器（`drawer._wboDrawerWatcher`）之前只创建、从不断开。
+    try { disposeDrawerWatcher(); } catch { /* ignore */ }
     _worldDrawerCloseObserver?.disconnect();
     _worldDrawerCloseObserver = null;
     for (const timer of _extrasWaitTimers) clearTimeout(timer);

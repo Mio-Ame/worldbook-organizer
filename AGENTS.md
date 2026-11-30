@@ -178,6 +178,34 @@
 - **必须**：RO 与 MO **共用同一个 `scheduleSync()`**（rAF 合并）；`sync()` 内部：① 测量结果按"签名"（子节点数 + 宽度）缓存，签名没变直接返回；② 每次写 DOM 前先比旧值（`hidden/title/aria-expanded/className/scrollTop` 全都"值没变不写"）。
 - **回归验证**：`native-picker-window` 的 R-01 组（进组标题、已收藏、胶囊展开）必须绿；真机诊断里不应再出现 `ResizeObserver loop`。
 
+## 21. 生命周期监听必须可回收（v2.35.211 的教训）
+
+- **现象**：`onDisable()` 之后插件仍在收事件。CDP `DOMDebugger` 实测（停用前后）：document 监听 **54 → 17**、window **13 → 8**；按 handler 归属，里面仍有**我们自己的 document 8 条 + window 5 条 + 1 个 MutationObserver**。
+- **根因**：
+  1. `startNativeObservers()` 里那批诊断监听（`logDown` / `logKey` / 2 个原生动作窗口的 capture click / `compositionstart|end` / `focusin|out` / 2 个 window `error|unhandledrejection`）是**函数内闭包**，`stopNativeObservers()` 拿不到引用，除 AbortController 外没有别的办法 remove；
+  2. `installDrawerWatcher()` 把 observer 挂在 `drawer._wboDrawerWatcher` 上，**只会创建，从不断开**（`git grep _wboDrawerWatcher` 只有赋值与判重）；
+  3. 两个选择器的 `installListScrollAffordance()` 返回的 MO 挂在 detached 列表上，每次开合 +1（实测 created 3 / live 1）；
+  4. `panel-manager.js` 里有一处 `applyPanelAdaptiveFlags(modal)` **丢掉了返回值** → 内部那条 `window.resize` 每次开管理器 +1（实测 13 → 14 → 16，从不回落）。
+- **必须**：
+  1. 一个生命周期一个 `AbortController`：`startNativeObservers()` 首建、`stopNativeObservers()` **第一行** `abort()`；所有 `document/window` 监听用 `addEventListener(type, fn, { capture, signal })`；
+  2. 每个会挂观察器的安装函数**都要返回回收句柄**（`{ disconnect }` 或给 `sync` 挂 `.dispose`），关闭路径逐个调用；`panel-manager` 这类"创建后立刻 set 进 cleanup map"的位置，**返回值不许丢**；
+  3. 观察器**不能**靠"回调里发现节点没了再断"来回收 —— detached 节点不再产生 mutation，回调永远不会再跑（v2.35.211 亲测：这条假设是错的）；
+  4. `__wboLoadedModules` 这类"本次会话加载了什么"的登记表用去重 + 卸载移除（`noteLoadedModule(name, present)`），否则关→开→关会写成 `dev-diag,dev-diag`。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `open/close cycles leave no plugin listeners or observers behind` —— ① 开→关循环 **3 次**后 document capture 监听 / window resize 监听数量**回到基线**、观察器实例数**不增长**；② `onDisable()` 之后我们那几类监听 **= 0**、观察器 **= 0**。复验脚本：`诊断收集/a0-probe.mjs`（停用后 document 只剩宿主的 `click/change`，window 只剩 jQuery 的 `select2:*` 派发器）。
+- **E2E 基线因此变成 251 + 85**（本条新增 4 条用例：延迟分组补齐 / 搜索不延迟 / 补齐行 affordance / 生命周期回收）。
+
+## 22. 诊断类持久化必须挂在开关之后（v2.35.211）
+
+- **现象**：`index.js` 启动尾部 `pushCrumb('插件:启动 …')` 无条件写 `localStorage['wbo:crumbs:v1']`，与任何功能开关无关 —— A0 判据 ④「无 localStorage 读写」因此不通过。
+- **根因**：面包屑模块（`src/core/crumbs.js`）设计成"永远落盘"，写入口没有任何开关判断；而"落盘"本来只是为崩溃回看服务。
+- **必须**（用户 2026-11-30 批准方案 A）：
+  1. 默认**只进内存环形缓冲**（30 条），**不读也不写** storage；
+  2. 只有 `settings.diagnosticUploadUrl` **非空**（用户显式配了接收端）或**本会话点过一次「上传详细诊断」**（`uploadDiagnostic()` 成功时调 `setCrumbsPersistence(true)`）才允许落盘；
+  3. 判据只看 `settings.diagnosticUploadUrl`，**不要**用 `resolveUploadTarget()` —— 那里有内置默认端点，永远非空，等于"永远落盘"；
+  4. 落盘时 200 ms 内合并成一次写（突发不逐条写）；`onDisable()` 里 `setCrumbsPersistence(false)`；
+  5. 刷新后丢失是**已认可的代价**（内存缓冲只在同一会话有效）。
+- **回归验证**：单测 `crash breadcrumbs only touch storage after diagnostics are explicitly enabled` —— 关闭时 `setItem`/`getItem` 调用 **0 次**；开启后一次 push **1 次**写；突发 40 条只写 **1 次**；关掉后再推 **0 次**。
+
 ## 20. 测量口径：rAF 两帧 ≠ 我们的耗时（v2.35.210 自我更正）
 
 - **教训**：`await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))` 的窗口恒为 **≈33.4 ms（60fps 两帧）**。第一版卡顿报告把"同步 3.6 ms → 32.8 ms 结束"当成"27~30 ms 的工作量"，**是错的**：那 27 ms 就是第二帧的等待，去掉 rAF 复测后数字纹丝不动。

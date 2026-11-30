@@ -66,10 +66,10 @@ import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
 import { STYLE_SHEETS } from './src/style-manifest.js';
-import { pushCrumb } from './src/core/crumbs.js';
+import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
 
-export const STYLE_ASSET_VERSION = '2.35.210';
+export const STYLE_ASSET_VERSION = '2.35.211';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -337,17 +337,33 @@ let _quickHubBallModule = null;
 let _diagBallInstalled = false;
 let _quickHubInstalled = false;
 
+/**
+ * 记一条"本次会话动态加载过哪个模块"（只给诊断用）。
+ * 去重 + 卸载时移除，否则关→开→关会写成 `dev-diag,dev-diag`，看起来像残留（AGENTS §21）。
+ * @param {string} name
+ * @param {boolean} [present]
+ */
+function noteLoadedModule(name, present = true) {
+    try {
+        const list = globalThis.__wboLoadedModules || (globalThis.__wboLoadedModules = []);
+        const at = list.indexOf(name);
+        if (present && at === -1) list.push(name);
+        else if (!present && at !== -1) list.splice(at, 1);
+    } catch { /* ignore */ }
+}
+
 async function syncOptionalFloatingBalls(settings = null) {
     const current = settings || getSettings() || {};
     if (current.showDiagBall === false) {
         if (_diagBallInstalled) { try { _devDiagBallModule?.uninstallDevDiagBall?.(); } catch { /* ignore */ } }
         _diagBallInstalled = false;
         _devDiagBallModule = null;
+        noteLoadedModule('dev-diag', false);
     } else if (!_diagBallInstalled) {
         try {
             _devDiagBallModule = await import('./src/dev-diag-ball.js');
-            try { (globalThis.__wboLoadedModules || (globalThis.__wboLoadedModules = [])).push('dev-diag'); } catch { /* ignore */ }
             _devDiagBallModule.installDevDiagBall();
+            noteLoadedModule('dev-diag');
             _diagBallInstalled = true;
         } catch { _devDiagBallModule = null; _diagBallInstalled = false; }
     }
@@ -355,11 +371,12 @@ async function syncOptionalFloatingBalls(settings = null) {
         if (_quickHubInstalled) { try { _quickHubBallModule?.uninstallQuickHubBall?.(); } catch { /* ignore */ } }
         _quickHubInstalled = false;
         _quickHubBallModule = null;
+        noteLoadedModule('quick-hub', false);
     } else if (!_quickHubInstalled) {
         try {
             _quickHubBallModule = await import('./src/quick-hub-ball.js');
-            try { (globalThis.__wboLoadedModules || (globalThis.__wboLoadedModules = [])).push('quick-hub'); } catch { /* ignore */ }
             _quickHubBallModule.installQuickHubBall({ onOpenManager: () => { try { openManagerModal(); } catch { /* ignore */ } } });
+            noteLoadedModule('quick-hub');
             _quickHubInstalled = true;
         } catch { _quickHubBallModule = null; _quickHubInstalled = false; }
     }
@@ -372,6 +389,20 @@ function teardownOptionalFloatingBalls() {
     _quickHubBallModule = null;
     _diagBallInstalled = false;
     _quickHubInstalled = false;
+}
+
+/**
+ * 面包屑是否落盘（AGENTS §21）。
+ *
+ * 判据只有一个、且只看**用户显式配置**：`settings.diagnosticUploadUrl` 非空。
+ * 不要用 `resolveUploadTarget()` 的返回值判断 —— 那里有内置默认端点，永远非空，
+ * 等于"永远落盘"，就回到"无开关的 localStorage 写"了。
+ * @param {Record<string, any> | null | undefined} settings
+ */
+function syncCrumbPersistence(settings) {
+    try {
+        setCrumbsPersistence(Boolean(String(settings?.diagnosticUploadUrl || '').trim()));
+    } catch { /* never break boot */ }
 }
 
 /**
@@ -742,6 +773,8 @@ async function init() {
         onMutation: async ({ save = true, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false, floatingBallsOnly = false } = {}) => {
             if (uiOnly) {
                 if (save) saveSettings();
+                // 诊断上传地址是面包屑落盘的唯一开关（AGENTS §21），改完立刻生效。
+                syncCrumbPersistence(getSettings());
                 if (quickActionsOnly) {
                     syncNativeQuickActionsUi();
                 }
@@ -896,6 +929,8 @@ async function init() {
     if (isEntryGroupingEnabledSetting(settings)) {
         await ensureEntryGroupingGate({ sync: true });
     }
+    // 面包屑默认只进内存；只有用户**显式配了**诊断上传地址才允许落盘（AGENTS §12 / §21）。
+    syncCrumbPersistence(settings);
     pushCrumb(`插件:启动 v${STYLE_ASSET_VERSION}`);
     // 诊断球 / 快速开关球：按设置**动态加载**，用户关掉时连模块都不加载（AGENTS.md §12）。
     await syncOptionalFloatingBalls();
@@ -907,6 +942,8 @@ async function init() {
  */
 export function onDisable() {
     _disabled = true;
+    // 面包屑落盘随扩展一起关掉（AGENTS §12 / §21）。
+    setCrumbsPersistence(false);
     _bootCleanup?.();
     _bootCleanup = null;
     clearTimeout(_chatImportTimer);

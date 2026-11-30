@@ -7,6 +7,7 @@
  */
 
 import { getSettings } from './host.js';
+import { setCrumbsPersistence } from './core/crumbs.js';
 
 const DEFAULT_UPLOAD_URL = 'https://wbo-feedback.16738231.workers.dev/feedback/9f3a7c1d';
 const DEFAULT_UPLOAD_TOKEN = 'wbo-5cd7abe63c0b4e9d9d613a7630d4a94e';
@@ -48,6 +49,8 @@ export async function uploadDiagnostic(text) {
             body,
         });
         if (!res.ok) return { ok: false, status: res.status };
+        // 用户点过一次上传 = 他确实需要诊断，本会话允许面包屑落盘（AGENTS §21）。
+        try { setCrumbsPersistence(true); } catch { /* ignore */ }
         const payload = await res.json().catch(() => null);
         return { ok: true, status: res.status, id: payload?.id ? String(payload.id) : '' };
     } catch (err) {

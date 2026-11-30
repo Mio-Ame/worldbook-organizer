@@ -1678,7 +1678,9 @@ function openManagerModal() {
     // Isolate modal events from SillyTavern's unpinned-drawer auto-closer, and close ONLY via the `×` button!
     bindDrawerSafeBubbleGuard(modal);
     const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'));
-    applyPanelAdaptiveFlags(modal);
+    // 之前这一行把 `applyPanelAdaptiveFlags` 的返回值丢掉了（AGENTS §21）：
+    // 它内部挂了一条 window.resize，于是每开一次主管理器就多一条，实测 13 → 14 → 16 从不回落。
+    const cleanupAdaptive = applyPanelAdaptiveFlags(modal);
     const closeFloatingTools = bindFloatingManagerTools(modal);
     const pillsResizeObserver = typeof globalThis.ResizeObserver === 'function'
         ? new globalThis.ResizeObserver(() => {
@@ -1688,6 +1690,7 @@ function openManagerModal() {
     pillsResizeObserver?.observe(modal);
     _modalWindowCleanupMap.set(modal, () => {
         pillsResizeObserver?.disconnect();
+        cleanupAdaptive?.();
         closeFloatingTools.dispose();
         cleanupWinCtrl();
     });

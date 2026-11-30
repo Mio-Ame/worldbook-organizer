@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION_ORDER_VERSION, clearCrumbs, pushCrumb, readCrumbs, makeUniqueEntryTitle, planEntryMigration, SPECIAL_GROUPS, addCustomGroup, applyAiOrganizeProposals, buildAiOrganizePrompt, buildCharacterBindingIndex, buildLocalOrganizeProposals, buildPersonaBindingIndex, classifyWorldbooks, cleanupDeletedWorldSettings, compareWorldbookEntries, detectAiRefusal, findCardsWithUnimportedBooks, findUnscannedShallowCharacters, isBookVisibleInCharBindPopup, isBookVisibleInSelector, isPotentiallySensitiveTitle, matchesSearch, migrateSettingsOnWorldRename, moveSectionOrder, normalizeSettings, parseAiOrganizeResponse, promoteSectionToTop, reorderSection, restoreOrganizeSnapshot, suggestGlobalComboName, summarizeCharacterWorldCoverage, undoLastAiOrganize, updateCachedCharBindings } from './core-prelude.mjs';
+import { SECTION_ORDER_VERSION, __resetCrumbsForTest, clearCrumbs, flushCrumbs, isCrumbsPersistenceEnabled, pushCrumb, readCrumbs, setCrumbsPersistence, makeUniqueEntryTitle, planEntryMigration, SPECIAL_GROUPS, addCustomGroup, applyAiOrganizeProposals, buildAiOrganizePrompt, buildCharacterBindingIndex, buildLocalOrganizeProposals, buildPersonaBindingIndex, classifyWorldbooks, cleanupDeletedWorldSettings, compareWorldbookEntries, detectAiRefusal, findCardsWithUnimportedBooks, findUnscannedShallowCharacters, isBookVisibleInCharBindPopup, isBookVisibleInSelector, isPotentiallySensitiveTitle, matchesSearch, migrateSettingsOnWorldRename, moveSectionOrder, normalizeSettings, parseAiOrganizeResponse, promoteSectionToTop, reorderSection, restoreOrganizeSnapshot, suggestGlobalComboName, summarizeCharacterWorldCoverage, undoLastAiOrganize, updateCachedCharBindings } from './core-prelude.mjs';
 
 test('character binding detection covers primary, extra charLore, embedded, and shallow lazy-load cache', () => {
     const fullChars = [
@@ -568,33 +568,59 @@ test('migration plan: create / skip / overwrite / copy, unique titles, and inser
 });
 
 
-test('crash breadcrumbs persist a small, name-free ring buffer', () => {
+test('crash breadcrumbs only touch storage after diagnostics are explicitly enabled', async () => {
     const store = new Map();
+    let setCalls = 0;
+    let getCalls = 0;
     const previous = globalThis.localStorage;
     globalThis.localStorage = {
-        getItem: (key) => (store.has(key) ? store.get(key) : null),
-        setItem: (key, value) => { store.set(key, String(value)); },
+        getItem: (key) => { getCalls += 1; return store.has(key) ? store.get(key) : null; },
+        setItem: (key, value) => { setCalls += 1; store.set(key, String(value)); },
         removeItem: (key) => { store.delete(key); },
     };
     try {
-        clearCrumbs();
+        __resetCrumbsForTest();
+        // ① 关闭态（默认）：一条都不写、也不读 storage（AGENTS §12 判据 4）
         pushCrumb('下拉:全局打开');
         pushCrumb('悬浮球:打开面板');
-        pushCrumb('悬浮球:批量关闭 3 条');
+        assert.equal(setCalls, 0, 'diagnostics off: setItem must not be called at all');
+        assert.equal(getCalls, 0, 'diagnostics off: getItem must not be called at all');
+        assert.equal(store.size, 0);
+        // 但内存缓冲照常工作（崩溃回看仍可用，只是刷新后会丢 —— 用户已认可该取舍）
         const crumbs = readCrumbs();
-        assert.equal(crumbs.length, 3);
-        assert.match(crumbs[2], /悬浮球:批量关闭 3 条/);
-        // 落盘：换一个"新会话"（清掉内存缓存）仍能读到
-        assert.equal(store.size, 1);
+        assert.equal(crumbs.length, 2);
+        assert.match(crumbs[1], /悬浮球:打开面板/);
+
+        // ② 显式开启（用户配了 diagnosticUploadUrl / 点过一次上传）后才落盘
+        setCrumbsPersistence(true);
+        assert.equal(isCrumbsPersistenceEnabled(), true);
+        const afterEnable = setCalls;
+        assert.ok(afterEnable <= 1, 'enabling flushes at most once');
+        await new Promise((resolve) => setTimeout(resolve, 220)); // 过掉写合并窗口
+        pushCrumb('悬浮球:批量关闭 3 条');
+        assert.equal(setCalls, afterEnable + 1, 'one push after an idle gap = exactly one write');
         const raw = JSON.parse([...store.values()][0]);
         assert.equal(raw.length, 3);
         assert.ok(raw.every((item) => typeof item.m === 'string' && item.m.length <= 120));
-        // 超过 30 条只保留最近 30
+
+        // 突发合并：同一时刻连推 40 条，只落一次（不是每条都写）
+        const burstBase = setCalls;
         for (let index = 0; index < 40; index += 1) pushCrumb('填充 ' + index);
-        assert.equal(readCrumbs().length, 30);
+        flushCrumbs();
+        assert.equal(setCalls, burstBase + 1, 'a burst must coalesce into a single write');
+        assert.equal(readCrumbs().length, 30, 'ring buffer keeps the newest 30');
+
+        // ③ 关掉之后：再推一条也不写
+        setCrumbsPersistence(false);
+        const offBase = setCalls;
+        pushCrumb('关掉之后也不许写');
+        flushCrumbs();
+        assert.equal(setCalls, offBase, 'turning persistence off must stop every write');
+
         clearCrumbs();
         assert.deepEqual(readCrumbs(), []);
     } finally {
+        __resetCrumbsForTest();
         if (previous === undefined) delete globalThis.localStorage;
         else globalThis.localStorage = previous;
     }

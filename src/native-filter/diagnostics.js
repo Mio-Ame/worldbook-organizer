@@ -29,7 +29,7 @@ export const _stickyProbe = { at: '', scrollTop: 0, heads: [], listTop: 0 };
  */
 export const _errorLog = [];
 
-export function installErrorCapture() {
+export function installErrorCapture({ signal = null } = {}) {
     if (typeof globalThis.addEventListener !== 'function' || _errorLog.__installed) return;
     _errorLog.__installed = true;
     const push = (kind, text) => {
@@ -38,13 +38,15 @@ export function installErrorCapture() {
         _errorLog.push({ kind, message });
         if (_errorLog.length > 20) _errorLog.shift();
     };
+    // 走调用方的生命周期（AGENTS §21）：`onDisable` 之后这两个监听必须一起消失。
+    const options = signal ? { signal } : undefined;
     globalThis.addEventListener('error', (event) => {
         push('error', event?.message || event?.error?.message || '');
-    });
+    }, options);
     globalThis.addEventListener('unhandledrejection', (event) => {
         const reason = event?.reason;
         push('rejection', (reason && (reason.message || reason.stack)) || reason || '');
-    });
+    }, options);
 }
 
 /**
@@ -990,6 +992,9 @@ export function noteNativeDialogFollowUp(dialogEl, target) {
  * close orphaned plugin popovers when the drawer goes away (they used to stay floating).
  */
 
+/** 抽屉观察器的宿主与实例，供 `disposeDrawerWatcher()` 回收（AGENTS §21）。 */
+let _drawerWatcherTarget = null;
+
 export function installDrawerWatcher() {
     if (typeof document === 'undefined') return;
     const drawer = document.getElementById('WorldInfo');
@@ -1015,6 +1020,22 @@ export function installDrawerWatcher() {
     });
     observer.observe(drawer, { attributes: true, attributeFilter: ['class'] });
     drawer._wboDrawerWatcher = observer;
+    _drawerWatcherTarget = drawer;
+}
+
+/**
+ * 回收 `installDrawerWatcher()` 创建的观察器（AGENTS §21）。
+ * 之前它只被创建、从不 disconnect：`onDisable` 之后仍挂着，且会让下一次 start 直接跳过安装。
+ */
+export function disposeDrawerWatcher() {
+    const observer = _drawerWatcherTarget?._wboDrawerWatcher;
+    if (observer) {
+        try { observer.disconnect(); } catch { /* ignore */ }
+    }
+    if (_drawerWatcherTarget) {
+        try { delete _drawerWatcherTarget._wboDrawerWatcher; } catch { /* ignore */ }
+    }
+    _drawerWatcherTarget = null;
 }
 
 
