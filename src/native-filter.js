@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.176';
+export const PLUGIN_VERSION = '2.35.178';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2615,6 +2615,44 @@ function noteDropdownLimitCap(cap) {
     } catch { /* ignore */ }
 }
 
+/**
+ * 统一限高：用户选 3 组，就只显示"顶部固定块 + 3 整行分组 + 一点点露出"。
+ * 关键点（2026-11-30 真机）：行高必须**在布局稳定后**量，否则会量到 31 而真实是 45，
+ * 结果 208px 里塞了 6 行；另外 `wbo-mp-bare-sec`（当前角色/已全局）要单独计入预算，
+ * 否则有挂载时会显得过短、影响选择。
+ */
+function applyPickerListCap(listEl) {
+    if (!(listEl instanceof HTMLElement)) return;
+    const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
+    const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
+    // 平板/桌面屏幕够高，不要压高度（用户 2026-11-30：iPad 与安卓平板默认就是展开 7 组）。
+    const needsCap = capGroups > 0 && !isTabletViewport() && groupCount > capGroups;
+    const apply = () => {
+        try {
+            if (!needsCap) {
+                listEl.style.maxHeight = '';
+                noteDropdownLimitCap({ needsCap: false, rowH: 0, anyExpanded: null, capPx: 0, groups: groupCount });
+                return;
+            }
+            const bareH = [...listEl.querySelectorAll(':scope > .wbo-mp-bare-sec')]
+                .reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0);
+            const firstGroup = listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec)');
+            const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
+            const rowH = Math.max(28, Math.round(firstGroup ? firstGroup.getBoundingClientRect().height : 44));
+            const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
+            // 展开着就正常高度（条目不能被截断）；全折叠时按"整 N 行"封顶，只留 30% 行高做露出提示。
+            const target = anyExpanded
+                ? vhCap
+                : Math.min(vhCap, bareH + capGroups * rowH + Math.round(rowH * 0.3));
+            listEl.style.maxHeight = `${target}px`;
+            noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: groupCount, bareH });
+        } catch { /* ignore */ }
+    };
+    apply();
+    // 布局/字体稳定后再量一次（真机上第一次量到的行高偏小）。
+    try { globalThis.requestAnimationFrame?.(apply); } catch { /* ignore */ }
+}
+
 function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
     try {
         _diag.dropdownLimit = {
@@ -3400,34 +3438,8 @@ function openMobileEditorPickerSheet() {
         listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
         installListScrollAffordance(listEl);
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
-        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
-        {
-            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-            // 只有"分组数真的超过限制"时才压高度；分组本来就少（或平板那种大屏）就让它自然铺开。
-            const needsCap = capGroups > 0 && listEl && listEl.querySelectorAll('.wbo-mp-sec').length > capGroups;
-            if (needsCap) {
-                // 按**真实行高**算，而不是估一个 56px：折叠的分组栏只有 ~39px，用 56 会多露出两三行。
-                const headEl = listEl.querySelector('.wbo-mp-sec-head');
-                const rowH = Math.max(28, Math.round(headEl ? headEl.getBoundingClientRect().height : 44));
-                const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
-                // 用户 2026-11-30：**所有分组都没展开条目时**，一屏只该看到约 N 组（多出来的靠滚）；
-                // 一旦有组是展开的，就用正常的 62% 视口高度，免得把条目截断。
-                // 只算"真正的分组"：`wbo-mp-bare-sec`（当前角色 / 已全局）没有折叠状态，
-                // 以前把它当成"已展开"，导致永远走正常高度、限高失效（2026-11-30 真机踩到）。
-                const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
-                // 顶部的「当前角色 / 已全局」是固定块，它们的高度不能吃掉"3 组"的预算。
-                const bareH = [...listEl.querySelectorAll(':scope > .wbo-mp-bare-sec')]
-                    .reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0);
-                const target = anyExpanded
-                    ? vhCap
-                    : Math.min(vhCap, bareH + capGroups * rowH + Math.round(rowH / 2));
-                listEl.style.maxHeight = `${target}px`;
-                noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: listEl.querySelectorAll('.wbo-mp-sec').length });
-            } else if (listEl) {
-                listEl.style.maxHeight = '';
-                noteDropdownLimitCap({ needsCap: false, rowH: 0, anyExpanded: null, capPx: 0, groups: listEl.querySelectorAll('.wbo-mp-sec').length });
-            }
-        }
+        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
+        applyPickerListCap(listEl);
         noteDropdownLimitStats({
             raw: _latestSettings?.allGroupsExpandLimit,
             mobile: isNativeMobileSelectMode(),
@@ -4634,34 +4646,8 @@ export function attachGroupedSelectControl(
             });
         installListScrollAffordance(listEl);
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
-        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
-        {
-            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-            // 只有"分组数真的超过限制"时才压高度；分组本来就少（或平板那种大屏）就让它自然铺开。
-            const needsCap = capGroups > 0 && listEl && listEl.querySelectorAll('.wbo-mp-sec').length > capGroups;
-            if (needsCap) {
-                // 按**真实行高**算，而不是估一个 56px：折叠的分组栏只有 ~39px，用 56 会多露出两三行。
-                const headEl = listEl.querySelector('.wbo-mp-sec-head');
-                const rowH = Math.max(28, Math.round(headEl ? headEl.getBoundingClientRect().height : 44));
-                const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
-                // 用户 2026-11-30：**所有分组都没展开条目时**，一屏只该看到约 N 组（多出来的靠滚）；
-                // 一旦有组是展开的，就用正常的 62% 视口高度，免得把条目截断。
-                // 只算"真正的分组"：`wbo-mp-bare-sec`（当前角色 / 已全局）没有折叠状态，
-                // 以前把它当成"已展开"，导致永远走正常高度、限高失效（2026-11-30 真机踩到）。
-                const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
-                // 顶部的「当前角色 / 已全局」是固定块，它们的高度不能吃掉"3 组"的预算。
-                const bareH = [...listEl.querySelectorAll(':scope > .wbo-mp-bare-sec')]
-                    .reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0);
-                const target = anyExpanded
-                    ? vhCap
-                    : Math.min(vhCap, bareH + capGroups * rowH + Math.round(rowH / 2));
-                listEl.style.maxHeight = `${target}px`;
-                noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: listEl.querySelectorAll('.wbo-mp-sec').length });
-            } else if (listEl) {
-                listEl.style.maxHeight = '';
-                noteDropdownLimitCap({ needsCap: false, rowH: 0, anyExpanded: null, capPx: 0, groups: listEl.querySelectorAll('.wbo-mp-sec').length });
-            }
-        }
+        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
+        applyPickerListCap(listEl);
         };
 
         const fireSelectChange = () => {

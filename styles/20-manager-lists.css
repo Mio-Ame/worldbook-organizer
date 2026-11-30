@@ -1028,3 +1028,19 @@
 .wbo-modal:not([data-wbo-full]) .weg-group-actions [data-weg-move-down] {
     display: none !important;
 }
+
+/* 兜底：窄屏（含 TT 手机 WebView）一律不显示拖动图标，哪怕 data-wbo-phone 没打上。 */
+@media (max-width: 720px) {
+    .wbo-drag-handle,
+    .wbo-group-drag-handle {
+        display: none !important;
+    }
+}
+
+/* 手机上一律隐藏分组上下移动箭头 */
+[data-wbo-phone] .wbo-group-actions [data-action="move-section-up"],
+[data-wbo-phone] .wbo-group-actions [data-action="move-section-down"],
+[data-wbo-phone] .weg-group-actions [data-weg-move-up],
+[data-wbo-phone] .weg-group-actions [data-weg-move-down] {
+    display: none !important;
+}

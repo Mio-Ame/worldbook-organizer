@@ -1655,6 +1655,7 @@ function openManagerModal() {
     // Isolate modal events from SillyTavern's unpinned-drawer auto-closer, and close ONLY via the `×` button!
     bindDrawerSafeBubbleGuard(modal);
     const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'));
+    applyPanelAdaptiveFlags(modal);
     const closeFloatingTools = bindFloatingManagerTools(modal);
     const pillsResizeObserver = typeof globalThis.ResizeObserver === 'function'
         ? new globalThis.ResizeObserver(() => {

@@ -216,9 +216,14 @@ export function applyPanelAdaptiveFlags(modal) {
     if (!(modal instanceof HTMLElement)) return () => {};
     const sync = () => {
         try {
+            // TT 的 WebView 经常把 pointer 报成 fine，所以不能只看媒体查询：
+            // 触点数 > 0、UA 是手机、或 pointer:coarse 任一命中，且短边 < 800，就按手机处理。
+            const ua = String(globalThis.navigator?.userAgent || '');
             const coarse = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
+            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
+            const phoneUa = /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua);
             const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-            modal.toggleAttribute('data-wbo-phone', coarse && shortSide < 700);
+            modal.toggleAttribute('data-wbo-phone', shortSide < 800 && (coarse || touchy || phoneUa));
             const rect = modal.getBoundingClientRect();
             const vw = globalThis.document?.documentElement?.clientWidth || globalThis.innerWidth || 0;
             modal.toggleAttribute('data-wbo-full', rect.width >= vw - 8);
