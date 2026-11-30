@@ -186,14 +186,15 @@ const foldSeed = {
     },
 };
 
-test('390x844: entering a folded group from its pill shows it expanded without changing the saved fold', async () => {    await withHost(VIEWPORTS.mobile, foldSeed, async (cdp) => {
+test('390x844: entering a folded group from its pill keeps the saved fold', async () => {
+    await withHost(VIEWPORTS.mobile, foldSeed, async (cdp) => {
         const rows = () => cdp.evalFn(() => [...document.querySelectorAll('#wbo-mp-list [data-mp-world]')].map((el) => el.dataset.mpWorld));
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         assert.ok(!(await rows()).includes('甲组书一'), 'folded in the all view');
         await cdp.clickSelector('#wbo-mp-pills [data-mp-pill="g-a"]');
-        assert.deepEqual((await rows()).sort(), ['甲组书一', '甲组书二'].sort(), 'entered group is expanded');
+        assert.deepEqual(await rows(), [], 'entering the group keeps the saved fold');
         await cdp.clickSelector('#wbo-mp-list [data-mp-toggle="g-a"]');
-        assert.deepEqual(await rows(), [], 'can still fold inside the group');
+        assert.deepEqual((await rows()).sort(), ['甲组书一', '甲组书二'].sort(), 'can still expand inside the group');
         await cdp.clickSelector('#wbo-mp-list [data-mp-toggle="g-a"]');
         await cdp.clickSelector('#wbo-mp-pills [data-mp-pill="__all__"]');
         assert.ok(!(await rows()).includes('甲组书一'), 'all view keeps the saved fold');
@@ -202,18 +203,114 @@ test('390x844: entering a folded group from its pill shows it expanded without c
     }, 'mobile=1');
 });
 
-test('1280x860: Select2 picker expands an entered folded group only while it is isolated', async () => {
+test('1280x860: Select2 picker keeps the saved fold when entering a folded group', async () => {
     await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
         await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
         await waitForCondition(cdp, () => document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-a"]'));
         const collapsed = () => cdp.evalFn(() => document.querySelector('.select2-dropdown li[data-wbo-dd-group="g-a"]')?.classList.contains('wbo-dd-collapsed'));
+        const foldHead = () => cdp.evalFn(() => {
+            const head = document.querySelector('.select2-dropdown li[data-wbo-dd-group="g-a"] .wbo-dd-group-head');
+            head.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        });
         assert.equal(await collapsed(), true);
         await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-a"]');
-        assert.equal(await collapsed(), false, 'entered group is expanded');
+        assert.equal(await collapsed(), true, 'entered group keeps the saved fold');
+        await foldHead();
+        await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown li[data-wbo-dd-group="g-a"]')?.classList.contains('wbo-dd-collapsed'));
+        await foldHead();
+        await waitForCondition(cdp, () => document.querySelector('.select2-dropdown li[data-wbo-dd-group="g-a"]')?.classList.contains('wbo-dd-collapsed'));
         await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-a"]');
         assert.equal(await collapsed(), true, 'back to all keeps the saved fold');
     });
 });
+
+// --- 折叠契约（v2.35.228）：四个视图读同一个 settings.dropdownCollapsed 键、同一个函数 ---
+// 她的收藏恰好就是那两本已全局的书，所以「已收藏」里没有独有条目 —— body 允许为空，
+// 但折叠状态必须能切换，而且列表高度不能塌到只剩一行。
+const foldContractSeed = {
+    characters: [],
+    selected_world_info: ['全局甲', '全局乙', '全局丙'],
+    worldbooks: Object.fromEntries(
+        ['全局甲', '全局乙', '全局丙', '剧情书一', '剧情书二'].map((name) => [name, { entries: {} }]),
+    ),
+    pluginSettings: {
+        autoScanNewCharacters: false, showCharBooks: true, showNativeOptgroups: true,
+        groups: [{ id: 'g-plot', name: '剧情' }],
+        assignments: { 剧情书一: 'g-plot', 剧情书二: 'g-plot' },
+        pinnedBooks: ['全局甲', '全局乙'],
+        dropdownCollapsed: { 'g-plot': true, __globals__: true, __pinned__: true },
+        editorHiddenGroupIds: [], globalHiddenGroupIds: [],
+    },
+};
+
+async function switchMobilePill(cdp, pill) {
+    await cdp.clickSelector(`#wbo-mp-pills [data-mp-pill="${pill}"]`);
+    for (let i = 0; i < 80; i += 1) {
+        const active = await cdp.evalFn((id) => document.querySelector(`#wbo-mp-pills [data-mp-pill="${id}"]`)?.classList.contains('is-active'), pill);
+        if (active) return;
+        await new Promise((done) => setTimeout(done, 60));
+    }
+    throw new Error(`pill ${pill} did not become active`);
+}
+
+/** Click the fold title inside #wbo-mp-list and return the freshly queried section state. */
+async function clickMobileFoldTitle(cdp, gid) {
+    return cdp.evalFn((id) => {
+        const list = document.getElementById('wbo-mp-list');
+        const btn = list?.querySelector(`[data-mp-toggle="${id}"]`);
+        if (!btn) return { missing: true };
+        btn.click();
+        const sec = list.querySelector(`[data-mp-toggle="${id}"]`)?.closest('.wbo-mp-sec');
+        const body = sec?.querySelector(':scope > .wbo-mp-sec-body');
+        const firstHead = list.querySelector('.wbo-mp-sec-head');
+        return {
+            missing: false,
+            collapsed: Boolean(sec?.classList.contains('is-collapsed')),
+            hasBody: Boolean(body),
+            rows: body ? body.querySelectorAll('[data-mp-world]').length : 0,
+            listHeight: list.clientHeight,
+            rowH: firstHead ? firstHead.getBoundingClientRect().height : 0,
+        };
+    }, gid);
+}
+
+const foldContractViews = [
+    { pill: '__all__', toggle: 'g-plot', label: '全部', rows: 2 },
+    { pill: 'g-plot', toggle: 'g-plot', label: '剧情（普通组）', rows: 2 },
+    { pill: '__globals__', toggle: '__globals__', label: '全局胶囊', rows: 3 },
+    { pill: '__pinned__', toggle: '__pinned__', label: '已收藏', rows: 0 },
+];
+
+for (const view of foldContractViews) {
+    test(`390x844: the saved fold toggles in the ${view.label} view`, async () => {
+        await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+            await cdp.clickSelector('#wbo-mobile-editor-trigger');
+            await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+            if (view.pill !== '__all__') await switchMobilePill(cdp, view.pill);
+            const initial = await cdp.evalFn((id) => {
+                const sec = document.querySelector(`#wbo-mp-list [data-mp-toggle="${id}"]`)?.closest('.wbo-mp-sec');
+                return { present: Boolean(sec), collapsed: Boolean(sec?.classList.contains('is-collapsed')) };
+            }, view.toggle);
+            assert.deepEqual(initial, { present: true, collapsed: true }, `${view.label}: the saved fold applies here`);
+            // First click: expand.
+            const expanded = await clickMobileFoldTitle(cdp, view.toggle);
+            assert.equal(expanded.missing, false, `${view.label}: fold title must exist`);
+            assert.equal(expanded.collapsed, false, `${view.label}: first click must expand`);
+            assert.equal(expanded.hasBody, true, `${view.label}: expanded section must have a body`);
+            if (view.rows > 0) {
+                assert.ok(expanded.rows > 0, `${view.label}: expanded body must contain rows`);
+            } else {
+                assert.equal(expanded.rows, 0, '已收藏 may be empty when every favorite is already global');
+            }
+            assert.ok(expanded.listHeight >= expanded.rowH * 2,
+                `${view.label}: the list must not collapse to a single row (h=${expanded.listHeight}, rowH=${expanded.rowH})`);
+            // Second click: fold again.
+            const folded = await clickMobileFoldTitle(cdp, view.toggle);
+            assert.equal(folded.collapsed, true, `${view.label}: second click must fold`);
+            assert.equal(folded.hasBody, false, `${view.label}: folded section must drop its body`);
+        }, 'mobile=1');
+    });
+}
 
 const prefix = '/scripts/extensions/third-party/worldbook-organizer/';
 
