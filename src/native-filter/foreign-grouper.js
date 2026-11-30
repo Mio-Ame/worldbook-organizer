@@ -70,16 +70,29 @@ function nameLookup() {
  * `getClientRects()` + `getComputedStyle()` —— 200 行的容器就是 200+ 次强制布局。
  * 现在：① 只看两层（根 + 直接子元素），② 不调 `getComputedStyle`（用 scrollHeight/clientHeight
  * 与内联 overflowY 代替），③ 结果按容器缓存 250 ms。
- * @type {WeakMap<Element, { at: number, list: HTMLElement | null }>}
+ *
+ * **缓存必须自带失效判据**（v2.35.214）：第三方脚本 rebuild 时会**整体换掉**行列表，
+ * 只按 `root` 做 key 会让缓存命中一个已经脱离文档的旧 list，分组标题就注到了永远不显示的节点上。
+ * 命中缓存时同时校验 `root.childElementCount` 与 `list.isConnected`；任一不符就重算。
+ * @type {WeakMap<Element, { at: number, list: HTMLElement | null, rootCount: number }>}
  */
 const _rowListCache = new WeakMap();
 const ROW_LIST_TTL_MS = 250;
 
-/** 在容器里找"滚动列表"。判据：直接子元素 ≥3 且（可滚动 或 行高明显）。 */
-function findRowList(root) {
+/**
+ * 在容器里找"滚动列表"。判据：直接子元素 ≥3 且（可滚动 或 行高明显）。
+ * @param {Element} root
+ * @param {boolean} [force] 跳过缓存（缓存里的 list 已脱离文档时用）
+ */
+function findRowList(root, force = false) {
     const now = Date.now();
-    const cached = _rowListCache.get(root);
-    if (cached && now - cached.at < ROW_LIST_TTL_MS) return cached.list;
+    const cached = force ? null : _rowListCache.get(root);
+    if (cached
+        && now - cached.at < ROW_LIST_TTL_MS
+        && cached.rootCount === root.childElementCount
+        && (cached.list === null || cached.list.isConnected)) {
+        return cached.list;
+    }
     let best = null;
     for (const el of [root, ...root.children]) {
         if (!(el instanceof HTMLElement)) continue;
@@ -94,7 +107,7 @@ function findRowList(root) {
         if (!best || score > best.score) best = { el, score };
     }
     const list = best?.el || null;
-    _rowListCache.set(root, { at: now, list });
+    _rowListCache.set(root, { at: now, list, rootCount: root.childElementCount });
     return list;
 }
 
@@ -165,7 +178,10 @@ function styleHead(head) {
  * @returns {{matched:number, heads:number, groups:number}}
  */
 function groupOneRoot(root, lookup) {
-    const list = findRowList(root);
+    // 取到 list 后若已脱离文档 → 立刻**强制**重算一次（第三方 rebuild 的常见时序：
+    // 旧列表先被 remove，新列表挂上去，中间恰好被我们的缓存命中）。
+    let list = findRowList(root);
+    if (list && !list.isConnected) list = findRowList(root, true);
     if (!list) return { matched: 0, heads: 0, groups: 0 };
     clearHeads(list);
     const rows = [...list.children].filter((el) => el instanceof HTMLElement && !el.hasAttribute(HEAD_ATTR));

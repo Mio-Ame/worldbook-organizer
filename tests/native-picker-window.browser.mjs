@@ -2476,6 +2476,70 @@ test('third-party worldbook dropdown gets our group headings without moving its 
     }, [], seedForeign);
 });
 
+test('third-party dropdown rebuild: headings land in the replacement list, not the detached one', async () => {
+    const seedForeign = createDefaultSeed({
+        characters: [],
+        worldbooks: Object.fromEntries(['文风甲', '文风乙', '剧情甲', '剧情乙', '散书'].map((name) => [name, { entries: {} }])),
+        selected_world_info: [],
+        pluginSettings: {
+            autoScanNewCharacters: false,
+            groups: [{ id: 'g-style', name: '文风' }, { id: 'g-plot', name: '剧情' }],
+            assignments: { 文风甲: 'g-style', 文风乙: 'g-style', 剧情甲: 'g-plot', 剧情乙: 'g-plot' },
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        const rowsHtml = () => ['文风甲', '文风乙', '剧情甲', '剧情乙', '散书']
+            .map((name) => `<div class="row" style="height:24px">${name}</div>`).join('');
+        await cdp.evalFn((html) => {
+            const host = document.createElement('div');
+            host.className = 'probe-wi-global-selection';
+            host.style.cssText = 'position:fixed;left:20px;top:120px;width:260px;height:240px;overflow:auto;background:#fff;color:#222;z-index:9000';
+            host.innerHTML = `<div class="rows">${html}</div>`;
+            document.body.append(host);
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, rowsHtml());
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-wbo-foreign-head="1"]').length >= 2, 5000);
+
+        // 模拟第三方 rebuild：**整个行列表元素被换掉**（根节点不变、子元素数也不变），
+        // 缓存里必须发现"旧 list 已脱离文档"并重新找。
+        const rebuilt = await cdp.evalFn((html) => {
+            const host = document.querySelector('.probe-wi-global-selection');
+            const oldList = host.querySelector('.rows');
+            oldList.remove();
+            const fresh = document.createElement('div');
+            fresh.className = 'rows';
+            fresh.innerHTML = html;
+            host.append(fresh);
+            // 立刻再按一次（不等待，专门撞 250ms 的缓存窗口）
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            return { oldConnected: oldList.isConnected, oldHeads: oldList.querySelectorAll('[data-wbo-foreign-head="1"]').length };
+        }, rowsHtml());
+        assert.equal(rebuilt.oldConnected, false, 'the old row list must really be detached');
+
+        await waitForCondition(cdp, () => {
+            const fresh = document.querySelector('.probe-wi-global-selection > .rows');
+            return Boolean(fresh) && fresh.querySelectorAll('[data-wbo-foreign-head="1"]').length >= 2;
+        }, 5000);
+        const after = await cdp.evalFn(() => {
+            const host = document.querySelector('.probe-wi-global-selection');
+            const fresh = host.querySelector('.rows');
+            return {
+                freshHeads: [...fresh.querySelectorAll('[data-wbo-foreign-head="1"]')]
+                    .map((head) => head.getAttribute('data-wbo-dd-group')),
+                order: [...fresh.children].map((child) => (child.hasAttribute('data-wbo-foreign-head')
+                    ? `#${child.getAttribute('data-wbo-dd-group')}`
+                    : child.textContent.trim())),
+            };
+        });
+        assert.deepEqual(after.freshHeads, ['g-style', 'g-plot', '__ungrouped__']);
+        assert.deepEqual(after.order, [
+            '#g-style', '文风甲', '文风乙',
+            '#g-plot', '剧情甲', '剧情乙',
+            '#__ungrouped__', '散书',
+        ]);
+    }, [], seedForeign);
+});
+
 
 test('disabled features leave zero trace: no DOM, no registry entry, no module request', async () => {
     const offSeed = createDefaultSeed({
