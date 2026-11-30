@@ -612,3 +612,101 @@ nativeEntries.foreignWorldbook: []                                 ← 采样时
 - 不许用 `scrollHeight` 当作 contentH；
 - 不许把 `已收藏` 的 note 改成两处都写（§35 U2 只留标题栏一处）；
 - 不许写死第三方/宿主类名，class 前缀脱敏。
+
+---
+
+## 批次 246-two（真机 v2.35.245 复报两条；A 已读第三方源码，**不是猜**）
+
+> 用户上传两份（`diag:1796067247222-7d86afe6` 手机 440×860 / `diag:1796067294306-96b08d92` 电脑 1699×935，均为 v2.35.245）：
+> - 电脑：`dd-1 pills=9 heads=2 rows=3 reason=ok`、`dd-2 pills=8 heads=7 rows=140 reason=ok`（select2 两条都正常）；
+>   但 `nativeEntries.foreignGrouping = {roots:3, rows:0, matched:0, heads:0}` → **第二个全局框所在的第三方下拉仍是一行都没识别**。
+> - 手机：`roots:0`（手机无该第三方控件）→ 手机那条是**高度回退**，与第三方无关。
+> 契约见 **AGENTS §46**。版本 **2.35.246**，只推 `dev`。
+
+### M1. 手机：已收藏「收起 → 再展开」只剩 3 行、要滚（§46.1）
+- 根因（A 已核代码）：`applyPickerListCap()` 与桌面 `applyDesktopResultsFit()` 判"是否展开"用的是 **DOM class** `section.classList.contains('is-collapsed')` / `head.classList.contains('is-collapsed')`；点击后 class 落地与本轮高度重算的先后不稳定，重算跑在前面就落回 `fit` 分支，`contentH` 量到收起态内容 → 高度被压成几行。
+- 要求：
+  1. 展开态一律用折叠存储：`isDropdownGroupCollapsed(gid, { isolated }) === false`（与渲染同一个键，§29/§33）；**禁止**以 class 为判据；
+  2. 重算只在本轮渲染完成之后（rAF 或渲染末尾按序），重算前不读布局；
+  3. 守卫：存储说展开、但首帧 `bookRows.length === 0` → 仍按展开分支给高（`contentH` 兜底），**不许**落回 fit。
+- 红 E2E（手机）：`已收藏 pill → 点开 → 收起 → 再点开`：每次都断言可见行数 = 该组实际行数（>3）、`clientHeight >= 4 行`；收起那次 `clientHeight` 必须变小且不滚。先红（现为 3 行）。
+
+### M2. 电脑：第二个全局框（第三方自建 listbox）仍无分组 —— 候选根被"触发器自己"吃掉了（§46.2）
+- A 读了第三方源码（`ST-BaiBai-Tools` v1.2.0 `dist/index.js`），真实结构（前缀脱敏）：
+  ```
+  div.…-wi-global-selector.…-display            ← 触发器（role=button），原生 select2 显示层被 display:none
+  div.…-wi-global-selector-dropdown              ← 打开时新建，挂到 body/dialog
+    div.…-wi-global-selector-search-box > input.…-search + button.…-search-clear
+    div.…-wi-global-selector-options > div.…-wi-global-selector-option[role=option][data-value]  ← 平铺，无分组
+  ```
+- **真因**：`refreshForeignGrouping()` 用 `querySelectorAll(CANDIDATE_ROOT_SELECTOR).filter(isVisible).slice(0, 3)`；这些类都在**触发器子树里**（display / chip / chip-label / options…），文档顺序最靠前的 3 个都被触发器自己占满，**真正的 dropdown 永远进不了 slice** → `roots=3`、`rows=0`、`matched=0`。这与"组数据读不到"无关，是**候选选择规则**的问题。
+- 要求：
+  1. **候选按"能看见多少行"评分**，不看文档顺序：候选必须先满足"子树里存在 ≥3 个行节点"；行节点片段 = `[class*="-wi-global-selector-option"]:not([class*="-wi-global-selector-options"])`；
+  2. 行列表就取**直接持有这些行**的容器（`-options` 那层），并从候选里剔除"落在别的候选行列表内部"的元素，避免 display/chip 进来；
+  3. 之后按 §46.2 做：≥2 组才插**分组标题 + 胶囊条**（`.wbo-dd-filter-bar` + `.wbo-foreign-dd-bar`），位置在 `-options` 之前、`-search-box` 之后；
+  4. **搜索态不分组**：`input.…-search` 非空 → 移除标题与条，交回它自己平铺；
+  5. 幂等：只对 `-options` 挂 `childList` 观察器（rAF 合并、不看 attributes、不扫子树），重建后重插；关闭（dropdown 脱离 DOM）清标题、清条、断观察器；
+  6. 只改该容器行可见性（`wbo-foreign-pill-hidden`），不移动行、不代理点击、不写 settings、不删第三方节点。
+- 红 E2E（电脑）：夹具按上面的真实结构造（触发器 + chips + dropdown > search-box + options > 12 行，2 组），并**故意让触发器有 ≥3 个可见候选**；旧代码 `roots=3 rows=0` 无条，新代码断言：条存在、`pills>=2`、点组只显示该组行、搜索有词时条消失、关闭后无残留、行序与点击未变。
+- 诊断：`foreignGrouping` 增 `candidates`（每项 `{frag, rows, children}`，最多 4）+ `chosen`（列表下标），下次上传能直接看出"候选是不是又被触发器吃掉"。
+
+### 验收
+- 单测 **254/254** + 新增（行→组映射、候选评分、幂等重插）；
+- E2E 三文件 **132/132** + 新增 2 条（M1、M2）；
+- §23.5 硬指标不退化；§44/§45 的高度契约与 §46 的展开态口径必须同时满足；
+- 版本 **2.35.246**，只推 `dev`；第三方类名一律语义片段 + 前缀脱敏。
+
+### U1（同批做掉）：行内「已全局」徽章 + 收藏星标太占宽，书名被挤到换行/省略
+> 用户 2026-12-01 更正方向：**不放大徽章，而是缩小星标、压缩徽章，把宽度还给书名**（「很多书名字一行就够显示了，却被徽章挤占」）。
+
+- 现状（A 已核 CSS）：徽章 `.wbo-s2-badge` 高约 15~16px；手机星标 `.wbo-mp-pin-btn` `height:26px`、桌面 `.wbo-s2-pin-btn` `height:23px`；`已全局 / 当前编辑 / 当前角色 / 原分组 / 搜索来源` 最多可同时出现 4~5 个文字胶囊 → 行尾挤掉一大块，标题只能省略或换行。
+- **要求（只动"行尾占位"，不动行高契约 §11）**：
+  1. **星标瘦身**：手机 `26 → 20px`、桌面 `23 → 18px`；宽度同高、`padding:0`、去背景与描边，只留字形（字号 13px、`line-height:1`）；hover/active 才淡入底色。**不许**把星标做成 `position:absolute` 盖在标题上（会挡字）。
+  2. **徽章瘦身**：`font-size:10px; padding:0 4px; min-height:18px; border-radius:3px; line-height:1`；`max-width:5.5em + text-overflow:ellipsis`（徽章可以省，书名不能省）。
+  3. **徽章数量上限**：一行最多 **2 个**文字徽章，优先级 `当前编辑 > 已全局 > 当前角色 > 原分组 > 搜索来源`；其余折成 `+N`（小号、`:title` 列全文，不占宽）。
+  4. **标题优先的盒模型**：`.wbo-mp-row-text` / `.wbo-s2-main` = `flex:1 1 auto; min-width:0`；`.wbo-mp-row-actions` / `.wbo-s2-right` = `flex:0 0 auto` 且 `max-width:45%`；书名至少拿到 55% 行宽。
+  5. **手机普通分组行允许两行**：`-webkit-line-clamp:2; line-height:1.2`（行 `min-height` 不变）；**顶部 bare 块（当前角色/已全局）仍单行**（§27.1 不变）。
+  6. 快捷面板共用同一套变量；不改任何 class 名、不新造视觉类。
+- **红 E2E**：夹具里放一行同时带「已全局」徽章 + 星标 + 最长书名（如 14 字）；断言
+  ① `|星标高 - 20px| <= 1`（桌面 18px）；② 徽章 ≤2 个文字胶囊 + 可能的 `+N`；
+  ③ 标题可用宽度比改动前 **+≥12px**（星标 6 + 徽章 6~10），且该书名**不再出现省略号/换行**（`scrollWidth <= clientWidth + 1`，`clientHeight <= 1.5 * lineHeight`）；
+  ④ 行 `offsetHeight` 与改动前差 ≤2px（普通分组行若走两行，单独断言 min-height 未被改）。
+- **验收**：与 M1/M2 同版本 **2.35.246**；只统一盒模型与优先级，不动配色、不动 class、不动行高契约。
+
+### M3（**撤销**，A 诊断错了）
+- 用户更正：文风 15 本、user人设 23 本**都非空**，不是"空组被丢掉"的场景。**M3 不做**，`return ''` 那两行保持原样。
+
+### M4（真因在真机数据里）：算出来的高度没生效，组标题被上方的块挤出视野
+- 用户 2026-12-01 上传 `diag:1796068015062-c7851bf1`（v2.35.245，手机 440×860，mobile-picker），失败现场的 `dropdownLimit`：
+  ```
+  cap: state=expanded isolated=true barsAbove=1 bookCount=7 bookRowH=49 rowH=32 capGroups=5 capPx=480
+       px=415  contentH=978  expandedRaw=415
+  raw: "auto"  resolved: 5  sections: 1  listH=251  scrollH=979
+  ```
+- **可证事实**：我们算的 `px=415`，但列表实际只有 `listH=251`（内容 979）。**§44 算出的高度没有生效**，被上层容器（popover 的可用高度/flex 预算）压到 251。于是「被点中那一组的标题」是否可见，完全取决于它**上面那块**（展开的「全局世界书」）此刻占多高、以及你当时的滚动位置——这就是同一个操作下有的组看得到标题、有的要往下滚的原因（与 15/23 本书无关）。
+- 另有两个可疑数值，要求一并查：`bookRowH=49`（行本该 ~36）、`cap.px=415` 与 `listH=251` 不等却都写进了报告。
+- **要求**：
+  1. **高度上限取"容器实际可用"**：`applyPickerListCap` 计算时把 `listEl.clientHeight`（或父容器可用高）纳入：`H = min(CAP, 容器可用高, rowH × N, contentH + 2)`；算完后断言 `px <= 容器可用高 + 2`，不等就以容器为准并在诊断记 `mode='fit-host'`、`px`、`listH`；
+  2. **进入胶囊必须能看到该组标题**：切换胶囊（以及展开/折叠任意块）后，若 active 组标题不在列表可视区内，做**最小滚动**让它完整可见（等价 `block:'nearest'`，只改列表 `scrollTop`，**不滚外层、不改变收起不滚的规则 §28**）；
+  3. `bookRowH=49` 必须查明并修到与普通行一致（若副标题/徽章把行撑高，按 U1 压成单行省略）；诊断里同时记 `rowH` / `bookRowH` / 第一行 `className`；
+  4. 诊断 `限高` 行补 `listH`、`containerH`、`pxEffective`（实际生效值）。
+- **红 E2E**：夹具复刻失败现场（isolated、上面「全局世界书」展开 3 行、当前组 15 本、容器可用高 251）：断言 ① 进入胶囊后 active 组标题 `top >= list.top - 1` 且完整可见（不需滚动）；② `pxEffective <= 容器可用高 + 2`；③ 折叠上方块后再断言标题仍可见；④ 收起时列表不发生滚动（§28）。先红。
+
+### M5（同批）：普通下拉**不记忆上次的分组胶囊**，关掉重开又回到「全部」
+- 现象（用户 2026-12-01，真机手机）：关闭下拉时停在「文风」，下次点开又跳回「全部」。用户强调这条他做过多次限制。
+- A 已核的现状（改动前代码）：
+  - 记忆只有**内存**一份：`_dropdownMemory.activePillGroupId`（初值 `ALL`，`native-filter.js` ~5873），点胶囊时写入（~7039），**没有落 settings** → 刷新/重进页面必丢；
+  - 打开时先校验：`activePillGroupId = (saved !== ALL && validGroupIds.has(saved)) ? saved : ALL`（~6289-6293）；`validGroupIds` 来自**当前 select 里的 `<optgroup data-wbo-group>`**（~6281 一带）+ 已收藏 + 全局合成块；
+  - ⇒ 只要重开时 `<optgroup>` 集合里没有那个组（第三方改写 / 挂了全局导致某组被折叠掉 / `showNativeOptgroups` 生效顺序不同 / 该组此刻没有任何可见行），`validGroupIds.has(saved)` 为假 → **静默回落 ALL**。这就是"记忆突然又没了"的机制。
+- **要求**：
+  1. **判据改成"组还存在"，不是"optgroup 此刻在"**：`saved` 只要能在 `_latestClassification.orderedSections`（或 `customGroups`）里找到同 id 的组，就**保留**；只有组被真的删掉（或改 id）才回落 `ALL`。禁止用 `optgroup` 存在性当否决条件。
+  2. **落盘**：新增设置项 `editorPillGroupId`（与内存同源，打开时优先读设置、其次内存），关下拉/退出时写；这样**刷新后也记得**。
+  3. **谁都不许重置**：`cleanupOpenEditorDropdown()` / `applyAllNativeWorldFilters()` / `onDisable→re-enable` / 切 chat 都不得清 `activePillGroupId`；只有"用户点「全部」"或"该组已不存在"才写 `ALL`。
+  4. 重开时按 §30.2 强制展开该组（写 `dropdownCollapsedSingle[gid]=false`）、按 §28 恢复该组的滚动位置；搜索态下不清记忆。
+  5. **诊断**：`dev` 增 `editorPill: { saved, fromSettings, validCount, chosen, why: 'saved-ok'|'group-missing'|'forced-all', optgroups: n, sections: n }`；`env` 增一行 `下拉记忆=文风|全部`。下次复现直接看 `why`。
+- **红 E2E**：
+  ① 打开编辑器下拉 → 点「文风」→ 触发 close → 再 open：active pill 仍是「文风」，且只显示文风行；
+  ② 夹具里**故意让文风组的 optgroup 在重开时缺失**（模拟第三方/挂载变化）→ 仍必须停在「文风」；
+  ③ 模拟刷新（重建页面、读同一份 settings）→ 仍是「文风」；
+  ④ 点「全部」→ 关闭重开 → 停在「全部」（不得被旧值拉回文风）。
+- **验收**：与 M1/M2/M4/U1 同版本 **2.35.246**；不得改变 §29/§33 的折叠键语义。

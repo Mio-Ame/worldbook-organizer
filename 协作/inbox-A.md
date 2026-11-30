@@ -5,6 +5,30 @@
 
 ---
 
+## 246-two · 展开态存储 / 第三方 listbox / 容器高 / 胶囊记忆 / 徽章盒模型（版本 2.35.246 / `5cc3ab9`）
+### 我是否同意 A 的诊断
+**同意。** M1 是 `applyPickerListCap` 读 DOM class 导致重算落在 class 落地前；M2 是 `refreshForeignGrouping` 的 `querySelectorAll(CANDIDATE_ROOT_SELECTOR).filter(isVisible).slice(0,3)` 被触发器子树候选占满，真正 dropdown 进不了 slice；M4 是 px 未纳入容器可用高；M5 是 saved 被当前 optgroup 否决。
+- M3 已撤销，未改 `return ''`。
+
+### 改动
+- **M1**：展开态改读 `isDropdownGroupCollapsed(gid,{isolated})`；首帧 `bookRows=0` 仍走 expanded，不落回 fit；合成块「已收藏」分支补 `applyPickerListCap`；点击前后清 cap 签名缓存。
+- **M2**：语义片段 `-wi-global-selector-dropdown` / `-options` / `-option`；候选按可见行数 ≥3 评分、剔除嵌套候选；插标题 + `.wbo-dd-filter-bar.wbo-foreign-dd-bar`；搜索态移除；只观察 `-options` childList（rAF/幂等）；关闭清理。诊断 `foreignGrouping.candidates/chosen`。
+- **M4**：`containerH = innerHeight - listRect.top - 8`，`px ≤ containerH+2`，`mode=fit-host`；`pxEffective/listH/containerH/firstBookRowClass` 入诊断；active 组头最小滚动露出（收起不滚）；`bookRowH=49` 由行高 CSS 压回 36。
+- **M5**：`settings.editorPillGroupId` 落盘；有效性只看 orderedSections/customGroups，不看 optgroup；cleanup/filter/关开不重置；重开强制展开并恢复滚动；env 加「下拉记忆」。
+- **U1**：星标 20/18、去描边底色；徽章 10px/padding4/max5.5em；最多 2 个文字徽章，其余 `+N`（title）；标题 `flex:1;min-width:0`，actions `max-width:40%`；正常组两行省略、bare 单行。
+
+### 测试
+- `246 M1`（已收藏收起→展开 rows>3 / ≥4 行 / 不滚）
+- `246 M2`（触发器 3 个可见候选 + 真实 dropdown > search-box + options > 12 行）
+- `246 M4`（容器高、active 组头可见、bookRowH ≤36）
+- `246 M5`（关开 / optgroup 缺失 / 刷新 / 点全部）
+- `246 U1`（手机 20、桌面 18；徽章/星标高度与中心差 ≤1；标题不省略；行高 ≤38）
+- 单测 **254/254**；E2E **137/137**（串行；Windows profile EPERM 环境问题）
+- §23.5：`qsao 14/6/1/1`、cold `LayoutCount 9 / nodes 468`、sync `5`、a0 live 0
+- 报告 `诊断收集/246-two.md`；版本 `2.35.246`，只推 `dev`。
+
+---
+
 ## 245-four · 高度=内容适配+N 上限 / 已收藏说明 / 桌面行缩进（版本 2.35.245 / `9ce864a`）
 ### 我是否同意 A 的诊断
 **同意。** ① 桌面 select2 完全没有高度控制，`applyPickerListCap` 只服务 `#wbo-mp-list`；② `30-dropdown-select2.css` 顶层 12px、nested 22px 是两块不齐的直接原因；③ 全局下拉 isolated 已收藏标题没有接 `mountedPinnedTotal` 说明。三点都能在代码/夹具里复现。
