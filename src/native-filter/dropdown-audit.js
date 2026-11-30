@@ -10,7 +10,8 @@ export function classifyDropdownCauses(input = {}) {
         reasons.push('noGroups');
     }
     if (input.placement === 'results' || input.noWrap) reasons.push('noWrap');
-    if (input.notInserted || input.barInside === false) reasons.push('notInserted');
+    if (input.impossible) reasons.push('impossible');
+    else if (input.reinserted) reasons.push('reinserted');
     if (input.clipped) reasons.push('clipped');
     if (input.rebuilt) reasons.push('rebuiltAfterOpen');
     if ((Number(input.mounted) || 0) > 0 && (Number(input.visibleRows) || 0) === 0) {

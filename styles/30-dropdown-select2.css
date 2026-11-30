@@ -323,6 +323,14 @@
     border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
 }
 
+/* 238-fixbar: the bar is a normal block at the top of the dropdown, never an absolute overlay. */
+.wbo-global-dd-bar {
+    position: static !important;
+    flex: 0 0 auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+}
+
 .wbo-dd-filter-bar::-webkit-scrollbar {
     height: 6px;
 }

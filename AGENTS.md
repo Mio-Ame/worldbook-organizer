@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.237）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **115/115**（v2.35.237）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.238）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **118/118**（v2.35.238）
 - 审计专用（不计入上面三项门禁）：`node --test tests/audit/consistency.test.mjs`（1/1）；`WBO_E2E_SUITE=... node --test tests/audit-consistency.browser.mjs`（1/1）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
@@ -252,8 +252,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.237 重定）
-- 单测 **254/254**；E2E **115/115**（v2.35.237 新增 3 条：空克隆 C1 / 长徽章 C2 / 两块左对齐 C3；v2.35.236 基线 112）。克隆审计单测 `tests/clone/237.test.mjs` 7/7 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.238 重定）
+- 单测 **254/254**；E2E **118/118**（v2.35.238 新增 3 条：主/编辑 bar 位置高度 / 克隆 bar / overflow:hidden 重开；v2.35.237 基线 115）。克隆审计单测 `tests/clone/237.test.mjs` 8/8 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -287,7 +287,7 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **115/115**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **118/118**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
 
 ## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
 
@@ -298,7 +298,7 @@
   2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
-- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **115/115**、单测 **254/254**，`§23.2` 硬指标不退化。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **118/118**、单测 **254/254**，`§23.2` 硬指标不退化。
 
 ## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
 
@@ -539,3 +539,15 @@
   3. **C2**：`.wbo-origin-badge` 允许两行（`white-space:normal;line-height:1.2;max-width:8em`），`overflow:visible;text-overflow:clip`，禁止省略号；普通 badge 仍可截断。
   4. **C3**：`#wbo-mp-list { --wbo-row-indent: 18px; }`；普通块与 bare 块的行都用同一个 `padding-left:var(--wbo-row-indent,18px)`；两块首行文本 `left` 差 ≤1px（实测 0）。
 - **验收**：新增 3 条 E2E：`a clone with no group options keeps the group bar and logs noGroups`（同时断言 env 含「下拉」且 <1 KB、dev `dropdownLog` ≤20）/ `long origin badges show the whole four-character group name` / `globals and favorites rows share the same first-text left edge`；克隆六因单测 `tests/clone/237.test.mjs` 7/7（单独）。单测 **254/254**；E2E 三文件 **115/115**。
+
+## 38. 胶囊条插错容器 / 被裁：固定直接子节点 + open 自检（v2.35.238）
+
+- **现象**（用户诊断 v2.35.237）：`instanceId dd-2 isPrimary=true bars=1 pills=8 groupHeads=2 groups=7 reason=notInserted clipped=true rows=4` — 条建出来了，但插到了别的容器且被 `overflow` 裁到 0；**原本正常的主框条也消失**。
+- **根因**：237 的 `insertDropdownBar()` 先信任 `resultsWrap.parentElement` / 把 bar 塞进 `.select2-results`，克隆或第三方重排后 `bar.closest('.select2-dropdown')` 不是当前实例；外层 `overflow:hidden` 把高度裁成 0。`notInserted` 只记录没修复。
+- **必须**：
+  1. **插入点固定**：`ensureDropdownBar(dropdownEl, resultsWrap, barEl)` 首选 `dropdownEl.insertBefore(bar, .select2-results)`，兜底 `dropdownEl.prepend(bar)`，再失败记 `impossible`。禁止塞进 `.select2-results` 内部或 `resultsWrap.parentElement`；主框/克隆共用这一个函数。
+  2. **样式**：`.wbo-global-dd-bar { position:static !important; flex:0 0 auto !important; max-height:none !important; overflow:visible !important; }`；函数内同时把 bar 的内联 `position/flex/max-height/overflow` 写安全；dropdown 或其直接父级 `overflow:hidden` 时改为 `visible`。禁止 `position:absolute`。
+  3. **每次 open 自检**：测量 `barH`、`barInDropdown`（`bar.closest('.select2-dropdown') === dropdownEl`）、`barVisible`（`barH>=12 && display!=='none' && visibility!=='hidden'`），写进 `dropdownLog`。`barInDropdown===false` 或 `barVisible===false` 时**当场重插一次**，`reason` 写 `reinserted`；仍失败写 `impossible`。`reinserted` 只在 open 快照出现一次，close 不重复。
+  4. **`notInserted` 退役**：诊断里不得再出现；保留 `noGroups` / `noWrap` / `clipped`（真裁切）/ `reinserted` / `impossible`。
+  5. 桌面编辑器 filter bar 与全局 `.wbo-global-dd-bar` 都走 `ensureDropdownBar()`；UI 不能出现两份插入逻辑。
+- **验收**：`the primary editor and global bars stay inside their own dropdown`（height>=24、pills>=2、closest 正确）/ `the cloned global bar also has height, pills and ownership` / `a reopened dropdown survives an overflow:hidden wrapper and keeps the bar visible`；克隆审计单测 `tests/clone/237.test.mjs` 8/8（六因 + impossible + clean）。单测 **254/254**；E2E 三文件 **118/118**。

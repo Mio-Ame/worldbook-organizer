@@ -175,6 +175,112 @@ test('a duplicated global select is decorated lazily on open', async () => {
     });
 });
 
+test('the primary editor and global bars stay inside their own dropdown', async () => {
+    await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
+        const measure = (selector) => cdp.evalFn((sel) => {
+            const select = document.querySelector(sel);
+            const dropdown = window.jQuery(select).data('select2')?.$dropdown?.[0];
+            const bar = dropdown?.querySelector('.wbo-dd-filter-bar');
+            const cs = bar ? getComputedStyle(bar) : null;
+            return {
+                height: bar?.getBoundingClientRect().height || 0,
+                pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
+                inDropdown: Boolean(bar && bar.closest('.select2-dropdown') === dropdown),
+                visible: Boolean(bar && bar.getBoundingClientRect().height >= 12
+                    && cs?.display !== 'none' && cs?.visibility !== 'hidden'),
+            };
+        }, selector);
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-filter-bar')));
+        const editor = await measure('#world_editor_select');
+        assert.ok(editor.height >= 24, `editor bar height: ${JSON.stringify(editor)}`);
+        assert.ok(editor.pills >= 2, `editor bar pills: ${JSON.stringify(editor)}`);
+        assert.equal(editor.inDropdown, true);
+        assert.equal(editor.visible, true);
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('close'));
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        const global = await measure('#world_info');
+        assert.ok(global.height >= 24, `global bar height: ${JSON.stringify(global)}`);
+        assert.ok(global.pills >= 2, `global bar pills: ${JSON.stringify(global)}`);
+        assert.equal(global.inDropdown, true);
+        assert.equal(global.visible, true);
+        const dev = JSON.parse(await cdp.evalFn(() => window.wboBuildDiagnostic('dev')));
+        assert.equal(JSON.stringify(dev.dropdownLog).includes('notInserted'), false);
+    });
+});
+
+test('the cloned global bar also has height, pills and ownership', async () => {
+    await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
+        const created = await duplicateGlobalSelect(cdp);
+        assert.equal(created.ok, true);
+        await cdp.evalFn(() => {
+            const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            window.jQuery(clone).select2('open');
+        });
+        await waitForCondition(cdp, () => {
+            const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            return Boolean(window.jQuery(clone).data('select2')?.$dropdown?.[0]?.querySelector('.wbo-global-dd-bar'));
+        });
+        const state = await cdp.evalFn(() => {
+            const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            const dropdown = window.jQuery(clone).data('select2')?.$dropdown?.[0];
+            const bar = dropdown?.querySelector('.wbo-global-dd-bar');
+            return {
+                height: bar?.getBoundingClientRect().height || 0,
+                pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
+                inDropdown: Boolean(bar && bar.closest('.select2-dropdown') === dropdown),
+            };
+        });
+        assert.ok(state.height >= 24, `clone bar height: ${JSON.stringify(state)}`);
+        assert.ok(state.pills >= 2, `clone bar pills: ${JSON.stringify(state)}`);
+        assert.equal(state.inDropdown, true);
+    });
+});
+
+test('a reopened dropdown survives an overflow:hidden wrapper and keeps the bar visible', async () => {
+    await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        await cdp.evalFn(() => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            dropdown.style.overflow = 'hidden';
+            dropdown.style.overflowY = 'hidden';
+            if (dropdown.parentElement) {
+                dropdown.parentElement.style.overflow = 'hidden';
+                dropdown.parentElement.style.overflowY = 'hidden';
+            }
+            window.jQuery('#world_info').select2('close');
+            window.jQuery('#world_info').select2('open');
+        });
+        await waitForCondition(cdp, () => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            const bar = dropdown?.querySelector('.wbo-global-dd-bar');
+            const cs = bar ? getComputedStyle(bar) : null;
+            return Boolean(bar && bar.getBoundingClientRect().height >= 12
+                && cs?.display !== 'none' && cs?.visibility !== 'hidden');
+        });
+        const state = await cdp.evalFn(() => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            const bar = dropdown?.querySelector('.wbo-global-dd-bar');
+            const cs = bar ? getComputedStyle(bar) : null;
+            return {
+                height: bar?.getBoundingClientRect().height || 0,
+                visible: Boolean(bar && bar.getBoundingClientRect().height >= 12
+                    && cs?.display !== 'none' && cs?.visibility !== 'hidden'),
+                overflow: dropdown?.style.overflow || '',
+                parentOverflow: dropdown?.parentElement?.style.overflow || '',
+            };
+        });
+        assert.ok(state.height >= 24, `overflow-hidden bar height: ${JSON.stringify(state)}`);
+        assert.equal(state.visible, true);
+        assert.ok(state.overflow === 'visible' || state.overflow === '',
+            `closed dropdown must not keep an inline overflow:hidden: ${JSON.stringify(state)}`);
+        assert.ok(state.parentOverflow === 'visible' || state.parentOverflow === '',
+            `the dropdown wrapper must not keep overflow:hidden: ${JSON.stringify(state)}`);
+    });
+});
+
 test("a third-party global clone outside the known containers gets the same filter bar", async () => {
     await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
         const created = await cdp.evalFn(() => {

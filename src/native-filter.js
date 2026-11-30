@@ -1425,7 +1425,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.237';
+export const PLUGIN_VERSION = '2.35.238';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -6938,7 +6938,7 @@ function enhanceOpenEditorDropdown() {
         }, { passive: true });
 
         const resultsWrap = dropdownEl.querySelector('.select2-results');
-        if (resultsWrap) insertDropdownBar(dropdownEl, resultsWrap, filterBar);
+        if (resultsWrap) storeDropdownBarCheck(dropdownEl, ensureDropdownBar(dropdownEl, resultsWrap, filterBar));
     }
 
     ensureSelect2RowsHavePinBtn(resultsList);
@@ -7116,51 +7116,107 @@ function cleanupOpenGlobalDropdown(selectEl = null) {
  * Put a filter bar inside this Select2 instance's own dropdown. Third-party clones sometimes
  * re-parent `.select2-results`, so never assume it is still a direct child of its old parent.
  */
-function insertDropdownBar(dropdownEl, resultsWrap, barEl) {
+function measureDropdownBar(dropdownEl, barEl) {
+    if (!(barEl instanceof HTMLElement)) {
+        return { barH: 0, barInDropdown: false, barVisible: false };
+    }
+    const rect = barEl.getBoundingClientRect();
+    const cs = getComputedStyle(barEl);
+    const barH = Math.round(rect.height);
+    return {
+        barH,
+        barInDropdown: barEl.closest('.select2-dropdown') === dropdownEl,
+        barVisible: barH >= 12 && cs.display !== 'none' && cs.visibility !== 'hidden',
+    };
+}
+
+/**
+ * 238-fixbar: put the bar directly under `.select2-dropdown` (before `.select2-results`),
+ * then self-check height/ownership/visibility. On failure reinsert once; never leave a bar in
+ * another dropdown and never silently accept a clipped one.
+ */
+function ensureDropdownBar(dropdownEl, resultsWrap, barEl) {
     if (!(dropdownEl instanceof HTMLElement) || !(barEl instanceof HTMLElement)) {
-        return { placement: 'none', clipped: false, repaired: [] };
+        return {
+            placement: 'none', reinserted: false, impossible: true, clipped: false,
+            barH: 0, barInDropdown: false, barVisible: false,
+        };
     }
-    let placement = 'dropdown';
-    const repaired = [];
-    const host = resultsWrap?.parentElement;
-    try {
-        if (host && resultsWrap.parentElement === host) {
-            host.insertBefore(barEl, resultsWrap);
-            placement = 'host';
-        } else if (resultsWrap) {
-            // C1 noWrap: the wrapper is detached/re-parented; the results list itself is still a
-            // valid insertion point.
-            resultsWrap.insertBefore(barEl, resultsWrap.firstChild);
-            placement = 'results';
-        } else if (host) {
-            host.insertBefore(barEl, host.firstChild);
-            placement = 'host-first';
-        } else {
-            dropdownEl.insertBefore(barEl, dropdownEl.firstChild);
-        }
-    } catch { /* fall through */ }
-    if (!barEl.isConnected) {
-        try { dropdownEl.insertBefore(barEl, dropdownEl.firstChild); } catch { /* ignore */ }
+    // The bar itself must never be clipped by Select2's result overflow.
+    barEl.style.position = 'static';
+    barEl.style.flex = '0 0 auto';
+    barEl.style.maxHeight = 'none';
+    barEl.style.overflow = 'visible';
+    const dropdownCS = getComputedStyle(dropdownEl);
+    if (dropdownCS.overflow === 'hidden' || dropdownCS.overflowY === 'hidden') {
+        dropdownEl.style.overflow = 'visible';
     }
-    // C1 notInserted: never leave the bar in a different dropdown.
-    if (barEl.parentElement?.closest('.select2-dropdown') !== dropdownEl) {
-        dropdownEl.insertBefore(barEl, dropdownEl.firstChild);
-        placement = 'dropdown';
-        repaired.push('notInserted');
-    }
-    // C1 clipped: if the bar is squeezed (height < 12px) or clipped by an overflow container,
-    // move it to the dropdown's top bar, outside `.select2-results`.
-    let clipped = false;
-    if (!barEl.hidden) {
-        const rect = barEl.getBoundingClientRect();
-        clipped = rect.height < 12 || barEl.scrollHeight > barEl.clientHeight + 1;
-        if (clipped) {
-            dropdownEl.insertBefore(barEl, dropdownEl.firstChild);
-            placement = 'dropdown-top';
-            repaired.push('clipped');
+    const dropdownParent = dropdownEl.parentElement;
+    if (dropdownParent) {
+        const parentCS = getComputedStyle(dropdownParent);
+        if (parentCS.overflow === 'hidden' || parentCS.overflowY === 'hidden') {
+            dropdownParent.style.overflow = 'visible';
         }
     }
-    return { placement, clipped, repaired };
+    if (barEl.hidden) {
+        return {
+            placement: 'hidden', reinserted: false, impossible: false, clipped: false,
+            ...measureDropdownBar(dropdownEl, barEl),
+        };
+    }
+
+    const results = resultsWrap || dropdownEl.querySelector(':scope > .select2-results');
+    let impossible = false;
+    let reinserted = false;
+    const place = (beforeResults) => {
+        try {
+            if (beforeResults && results && results.parentElement === dropdownEl) {
+                dropdownEl.insertBefore(barEl, results);
+            } else {
+                dropdownEl.insertBefore(barEl, dropdownEl.firstChild);
+            }
+        } catch {
+            try { dropdownEl.prepend(barEl); } catch { impossible = true; }
+        }
+        if (!impossible && barEl.parentElement !== dropdownEl) {
+            try { dropdownEl.prepend(barEl); } catch { impossible = true; }
+        }
+    };
+
+    place(true);
+    let check = measureDropdownBar(dropdownEl, barEl);
+    if (!impossible && (!check.barInDropdown || !check.barVisible)) {
+        // Reinsert exactly once, at the dropdown's very first child.
+        reinserted = true;
+        place(false);
+        check = measureDropdownBar(dropdownEl, barEl);
+    }
+    if (!impossible && (!check.barInDropdown || !check.barVisible)) impossible = true;
+    if (impossible) {
+        dropdownEl.dataset.wboBarImpossible = '1';
+    } else {
+        dropdownEl.dataset.wboBarImpossible = '0';
+    }
+    if (reinserted) dropdownEl.dataset.wboBarReinsertedLogged = '0';
+    return {
+        placement: 'dropdown-first',
+        reinserted,
+        impossible,
+        // clipped is reserved for a genuinely visible-height failure after the final placement.
+        clipped: !impossible && !check.barVisible,
+        ...check,
+    };
+}
+
+function storeDropdownBarCheck(dropdownEl, check) {
+    if (!(dropdownEl instanceof HTMLElement) || !check) return;
+    dropdownEl.dataset.wboBarH = String(Math.max(0, Math.round(check.barH || 0)));
+    dropdownEl.dataset.wboBarInDropdown = check.barInDropdown ? '1' : '0';
+    dropdownEl.dataset.wboBarVisible = check.barVisible ? '1' : '0';
+    dropdownEl.dataset.wboBarReinserted = check.reinserted ? '1' : '0';
+    dropdownEl.dataset.wboBarClipped = check.clipped ? '1' : '0';
+    dropdownEl.dataset.wboBarImpossible = check.impossible ? '1' : '0';
+    dropdownEl.dataset.wboBarPlacement = check.placement || '';
 }
 
 /**
@@ -7718,10 +7774,8 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
             setTimeout(restorePillScroll, 0);
             setTimeout(restorePillScroll, 70);
         });
-        const insertion = insertDropdownBar(dropdownEl, resultsWrap, barEl);
-        dropdownEl.dataset.wboBarPlacement = insertion.placement;
-        dropdownEl.dataset.wboBarClipped = insertion.clipped ? '1' : '0';
-        dropdownEl.dataset.wboBarRepaired = (insertion.repaired || []).join('|');
+        const insertion = ensureDropdownBar(dropdownEl, resultsWrap, barEl);
+        storeDropdownBarCheck(dropdownEl, insertion);
         dropdownEl.dataset.wboGroupsFallback = usedGroupsFallback ? '1' : '0';
         const restoreBarScroll = () => {
             if (!pillScrollEl || !pillScrollEl.isConnected || !pillScrollEl.clientWidth) return;
@@ -9541,11 +9595,10 @@ function dropdownStructure(dropdownEl) {
         '.wbo-dd-group-head, .wbo-global-group-head, .wbo-global-group-heading, .select2-results__group',
     ));
     const pills = dropdownEl.querySelectorAll('[data-wbo-pill]').length;
-    let clipped = false;
-    if (bar && !bar.hidden) {
-        const rect = bar.getBoundingClientRect();
-        clipped = rect.height < 12 || bar.scrollHeight > bar.clientHeight + 1;
-    }
+    const barH = Number(dropdownEl.dataset.wboBarH || 0);
+    const barInDropdown = dropdownEl.dataset.wboBarInDropdown === '1';
+    const barVisible = dropdownEl.dataset.wboBarVisible === '1';
+    const clipped = dropdownEl.dataset.wboBarClipped === '1';
     return {
         bars: bar ? 1 : 0,
         pills,
@@ -9554,10 +9607,15 @@ function dropdownStructure(dropdownEl) {
         rows: rows.length,
         visibleRows,
         clipped,
-        barInside: Boolean(bar && bar.closest('.select2-dropdown') === dropdownEl),
+        barH,
+        barInDropdown,
+        barVisible,
+        barInside: barInDropdown,
         placement: String(dropdownEl.dataset.wboBarPlacement || ''),
         usedGroupsFallback: dropdownEl.dataset.wboGroupsFallback === '1',
         noWrap: !dropdownEl.querySelector('.select2-results')?.parentElement,
+        reinserted: dropdownEl.dataset.wboBarReinserted === '1',
+        impossible: dropdownEl.dataset.wboBarImpossible === '1',
     };
 }
 
@@ -9572,15 +9630,17 @@ function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
         if (!(dropdownEl instanceof HTMLElement)) return null;
         const s = dropdownStructure(dropdownEl);
         const mounted = selectEl.selectedOptions?.length || 0;
-        const repaired = String(dropdownEl.dataset.wboBarRepaired || '').split('|').filter(Boolean);
+        const reinsertedFresh = phase === 'open' && s.reinserted
+            && dropdownEl.dataset.wboBarReinsertedLogged !== '1';
+        if (reinsertedFresh) dropdownEl.dataset.wboBarReinsertedLogged = '1';
         const reasons = classifyDropdownCauses({
             ...s,
             mounted,
             rebuilt,
-            notInserted: repaired.includes('notInserted'),
-            clipped: s.clipped || repaired.includes('clipped'),
+            reinserted: reinsertedFresh,
+            impossible: phase === 'open' && s.impossible,
+            clipped: phase === 'open' && s.clipped,
             hasGroupsData: Boolean(_latestClassification?.orderedSections?.length),
-            barInside: s.barInside,
         });
         const entry = {
             at: new Date().toISOString(),
@@ -9595,6 +9655,9 @@ function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
             hasGroupsData: Boolean(_latestClassification?.orderedSections?.length),
             clipped: s.clipped,
             rebuilt: Boolean(rebuilt),
+            barH: s.barH,
+            barInDropdown: s.barInDropdown,
+            barVisible: s.barVisible,
             reason: reasons.join('|') || 'ok',
         };
         _dropdownOpenLog.push(entry);

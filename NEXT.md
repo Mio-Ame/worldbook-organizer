@@ -1,3 +1,9 @@
+### 238-fixbar：胶囊条插错容器/被裁，固定直接子节点 + 每次 open 自检（2026-12-01 · v2.35.238，dev）
+- **证据**：v2.35.237 诊断 `instanceId dd-2 isPrimary=true bars=1 pills=8 head=2 groups=7 reason=notInserted clipped=true rows=4`。条建出来了，但不在当前 dropdown，且被 overflow 裁到 0；主框也受影响。
+- **改法**：`ensureDropdownBar()` 首选 `dropdownEl.insertBefore(bar, .select2-results)`，兜底 `dropdownEl.prepend(bar)`，再失败 `impossible`；主框/克隆共用。`.wbo-global-dd-bar` 固定 `position:static / flex:0 0 auto / max-height:none / overflow:visible`；dropdown 或直接父级 overflow:hidden 时改 visible。
+- **自检**：每次 open 记录 `barH / barInDropdown / barVisible`；不达标当场重插一次，`reason=reinserted`，仍失败 `impossible`；`notInserted` 退役，close 不重复 `reinserted`。
+- **验证**：主/编辑 bar、克隆 bar、overflow:hidden 重开三条 E2E；单测 254/254；E2E 118/118；克隆审计单测 8/8。报告 `诊断收集/238-胶囊条修复.md`；契约 `AGENTS §38`。
+
 ### 237-clone：零操作采样 / 六因兜底 / 徽章不省略 / 两块左对齐（2026-12-01 · v2.35.237，dev）
 - **用户报的**：克隆全局框仍可能只有标题没有胶囊条；有挂载时连标题都没有；普通下拉徽章把四字分组名截成「剧…」；手机「全局世界书」与「★ 已收藏」两块行文本左边缘不齐。用户明确不想开 F12。
 - **C0 零操作采样**：`select2:open` / `close` 写 `_dropdownOpenLog`（最近 20 条，结构数字 + `reason`）；`wboBuildDiagnostic('dev')` 自动带 `dropdownLog`，`env` 多一行 `下拉 N个: …` 摘要（<1 KB）。点一次「诊断 → 上传详细诊断」即可，不需要粘代码。

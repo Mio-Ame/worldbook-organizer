@@ -4,7 +4,7 @@ import test from 'node:test';
 import { classifyDropdownCauses } from '../../src/native-filter/dropdown-audit.js';
 
 const base = {
-    groups: 3, pills: 4, hasGroupsData: true, placement: 'host', barInside: true,
+    groups: 3, pills: 4, hasGroupsData: true, placement: 'host',
     clipped: false, rebuilt: false, mounted: 0, visibleRows: 12,
 };
 
@@ -16,11 +16,15 @@ test('C1 noWrap: results wrap has no usable parent', () => {
     assert.deepEqual(classifyDropdownCauses({ ...base, placement: 'results' }), ['noWrap']);
 });
 
-test('C1 notInserted: the bar landed outside this dropdown', () => {
-    assert.deepEqual(classifyDropdownCauses({ ...base, barInside: false }), ['notInserted']);
+test('C1 reinserted: the first self-check failed and the bar was reinserted once', () => {
+    assert.deepEqual(classifyDropdownCauses({ ...base, reinserted: true }), ['reinserted']);
 });
 
-test('C1 clipped: the bar is present but visually clipped', () => {
+test('C1 impossible: even the fallback insertion point failed', () => {
+    assert.deepEqual(classifyDropdownCauses({ ...base, impossible: true }), ['impossible']);
+});
+
+test('C1 clipped: a genuinely clipped bar is reported', () => {
     assert.deepEqual(classifyDropdownCauses({ ...base, clipped: true }), ['clipped']);
 });
 
