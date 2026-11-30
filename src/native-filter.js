@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.254';
+export const PLUGIN_VERSION = '2.35.255';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1597,6 +1597,53 @@ function elChainText(el, depth = 3) {
  * @param {Element | null} [scope]
  * @returns {number} how many attributes had to be repaired
  */
+
+function measureRowGeometry(root, row, label = '') {
+    if (!(root instanceof HTMLElement) || !(row instanceof HTMLElement)) return null;
+    const rr = row.getBoundingClientRect();
+    const title = row.querySelector('.wbo-mp-row-title, .wbo-s2-title');
+    const text = row.querySelector('.wbo-mp-row-text, .wbo-s2-main');
+    const main = row.querySelector('.wbo-mp-row-main, .wbo-s2-item');
+    const tr = title?.getBoundingClientRect?.();
+    return {
+        label,
+        titleLeft: tr ? Math.round(tr.left - rr.left) : -1,
+        rowPadLeft: Math.round(parseFloat(getComputedStyle(row).paddingLeft) || 0),
+        textPadLeft: text ? Math.round(parseFloat(getComputedStyle(text).paddingLeft) || 0) : 0,
+        iconSlotWidth: main ? Math.round(parseFloat(getComputedStyle(main, '::before').width) || 0) : 0,
+    };
+}
+
+function collectRowGeometry() {
+    const out = { picker: {}, desktop: {} };
+    try {
+        const picker = document.getElementById('wbo-mp-list');
+        if (picker) {
+            const globalsRow = picker.querySelector('[data-mp-globals-sec] .wbo-mp-row');
+            const favSection = picker.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
+            const favoritesRow = favSection?.querySelector('.wbo-mp-row');
+            const normalRow = picker.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row');
+            const fallback = picker.querySelector('.wbo-mp-row');
+            for (const [key, row] of [['globals', globalsRow || fallback], ['favorites', favoritesRow || fallback], ['normal', normalRow || fallback]]) {
+                const geometry = measureRowGeometry(picker, row, key);
+                if (geometry) out.picker[key] = geometry;
+            }
+        }
+        const dropdown = document.querySelector('.select2-dropdown .select2-results__options');
+        if (dropdown) {
+            const rows = [...dropdown.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')];
+            const globalsRow = rows.find((row) => row.querySelector('.wbo-s2-badge.is-global')) || rows[0];
+            const favoritesRow = rows.find((row) => row.querySelector('.wbo-s2-pin-btn.is-pinned')) || rows[1] || rows[0];
+            const normalRow = rows.find((row) => !row.querySelector('.wbo-s2-badge.is-global')) || rows[0];
+            for (const [key, row] of [['globals', globalsRow], ['favorites', favoritesRow], ['normal', normalRow]]) {
+                const geometry = measureRowGeometry(dropdown, row, key);
+                if (geometry) out.desktop[key] = geometry;
+            }
+        }
+    } catch { /* ignore */ }
+    return out;
+}
+
 function diagDomSnapshot() {
     if (typeof document === 'undefined') return {};
     const count = (selector) => document.querySelectorAll(selector).length;
@@ -1688,6 +1735,7 @@ function buildDiagnosticReport(mode = 'env') {
                 rowsVisible: _diag.dropdownLimitCap?.rowsVisible || 0,
                 blankRows: _diag.dropdownLimitCap?.blankRows || 0,
                 heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [],
+            rowGeometry: collectRowGeometry(),
                 listH: _diag.dropdownLimitCap?.listH || 0,
                 scrollH: _diag.dropdownLimitCap?.contentH || 0,
                 cap: _diag.dropdownLimitCap || null,
@@ -1700,6 +1748,7 @@ function buildDiagnosticReport(mode = 'env') {
             strays: collectStrayWboNodes(),
             dropdownLimit: { ...(desktopLimitFallback || {}), ...(_diag.dropdownLimit || {}) },
             heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [],
+            rowGeometry: collectRowGeometry(),
             dropdownLog: _dropdownOpenLog,
             pickerBox: collectPickerBoxStats(),
             counts,
@@ -3351,7 +3400,7 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
 }
 
 function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}) {    if (!(listEl instanceof HTMLElement)) return null;
-    // S15/2.35.254: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
+    // S15/2.35.255: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
     if (!isolated) collapsed = false;
     const apply = () => {
         try {
