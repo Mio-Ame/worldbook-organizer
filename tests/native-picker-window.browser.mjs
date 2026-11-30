@@ -210,6 +210,12 @@ test('desktop native global picker keeps its search, filters by group and opens 
         assert.deepEqual(await groupHeads(), ['已开启的全局世界书 (1)|true', '已收藏 (1)|true', '角色世界书 (1)|true', '测试分组乙 (1)|true']);
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('li.wbo-global-group-head')]
             .map((head) => getComputedStyle(head, '::before').width)), ['7px', '7px', '7px', '7px']);
+        const desktopLimit = await cdp.evalFn(() => {
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
+            return dev.dropdownLimit || null;
+        });
+        assert.ok(desktopLimit && desktopLimit.mobile === false, JSON.stringify(desktopLimit));
+        assert.ok(Number(desktopLimit.listH) > 0, JSON.stringify(desktopLimit));
         // Mounted globals open the list, favorites come right after them.
         assert.deepEqual(await visible(), [globalBook, favorite, characterBook, other]);
         const foldHead = (label) => cdp.evalFn((text) => {

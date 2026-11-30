@@ -7654,6 +7654,20 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     const resultsWrap = dropdownEl.querySelector('.select2-results');
     if (!(resultsList instanceof HTMLElement) || !resultsWrap?.parentElement) return;
+    // Desktop diagnostics must never be null: record the limit frame as soon as the dropdown exists;
+    // applyDesktopResultsFit refreshes the numbers after layout.
+    _diag.dropdownLimit = {
+        mobile: false,
+        raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)',
+        resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: isTabletViewport() }),
+        sections: resultsList.querySelectorAll('li.select2-results__group').length,
+        expanded: 0,
+        collapsed: 0,
+        listH: resultsList.clientHeight,
+        scrollH: resultsList.scrollHeight,
+        cap: _diag.dropdownLimitCap || null,
+        at: Date.now(),
+    };
     bindDrawerSafeBubbleGuard(dropdownEl);
 
     // Merged mode reuses the host field; split mode exposes an explicitly focused search.
