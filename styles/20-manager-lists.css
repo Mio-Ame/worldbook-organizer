@@ -1166,3 +1166,47 @@
     -webkit-touch-callout: none !important;
     -webkit-tap-highlight-color: transparent;
 }
+
+/* ===== 手机端：任何列表行都不再为"已隐藏的拖动图标"留左位（用户 2026-11-30） =====
+   背景：拖动图标在手机端被隐藏后，行内仍保留 padding/宽度 → 左侧空一块，
+   折叠箭头与书名/条目名都整体右偏。这里把三类行（世界书行 / 条目手风琴行 / 分组标题）
+   的左内边距统一收窄，并确保所有手柄在最窄屏也彻底不占位。 */
+@media (max-width: 720px) {
+    .wbo-drag-handle,
+    .wbo-group-drag-handle,
+    .wbo-acc-drag-handle,
+    .weg-entry-drag,
+    [data-acc-drag-handle] {
+        display: none !important;
+        width: 0 !important;
+        min-width: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+    .wbo-book-row {
+        padding-left: 8px !important;
+    }
+    .wbo-acc-row {
+        padding-left: 8px !important;
+    }
+    .wbo-group-header {
+        padding-left: 9px !important;
+    }
+}
+[data-wbo-phone] .wbo-drag-handle,
+[data-wbo-phone] .wbo-group-drag-handle,
+[data-wbo-phone] .wbo-acc-drag-handle,
+[data-wbo-phone] .weg-entry-drag,
+[data-wbo-phone] [data-acc-drag-handle] {
+    display: none !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+}
+[data-wbo-phone] .wbo-book-row,
+[data-wbo-phone] .wbo-acc-row {
+    padding-left: 8px !important;
+}
+[data-wbo-phone] .wbo-group-header {
+    padding-left: 9px !important;
+}
