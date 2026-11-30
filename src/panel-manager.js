@@ -125,6 +125,23 @@ const _batchSelected = new Set();
 /** @type {Map<string, string[]>} */
 const _renderedGroupBooksMap = new Map();
 
+/**
+ * 分组懒渲染（卡顿 H3 / AGENTS §18）。
+ *
+ * 现象：212 本书时打开主管理器 = 同步 **84.8 ms**、一次 `innerHTML` 造 **4461** 个节点，
+ * 真机（iOS 3×）≈250 ms 白屏。
+ * 根因：`listEl.innerHTML = sections.join('')` 一次性把**所有分组的每一行**都建出来，
+ * 而一屏只看得到 2~3 组。
+ * 做法：首屏 N 组同步建行，其余只出分组头 + 一个空占位（`data-wbo-defer-group`），
+ * 然后 rAF/idle 分片把占位补齐（补齐发生在视口下方，所以不会推动已看到的行）。
+ * 搜索 / 批量模式 / 单组视图一律**不延迟**（这些场景需要完整行集合）。
+ * @type {Map<string, { books: any[], embeddedMatchSet: Set<string> | null }>}
+ */
+const _deferredGroupRows = new Map();
+let _deferQueueToken = 0;
+/** 首屏同步建行的分组数（再往后交给 rAF/idle 分片）。 */
+const DEFERRED_FIRST_SCREEN_GROUPS = 3;
+
 /** @type {Map<string, any>} */
 const _activePreviewControllers = new Map();
 
@@ -558,6 +575,7 @@ function renderGroupSectionHtml({
     activeGlobals,
     currentEditor,
     embeddedMatchSet = null,
+    deferRows = false,
 }) {
     const activeCount = books.filter((b) => activeGlobals.has(b.realName)).length;
     const countLabel = activeCount > 0 ? `${activeCount}/${books.length}` : `${books.length}`;
@@ -623,7 +641,12 @@ function renderGroupSectionHtml({
     const rowsHtml = collapsed
         ? ''
         : (books.length > 0
-            ? `<div class="wbo-group-body">${books.map((b) => renderBookRowHtml(b, activeGlobals, currentEditor, embeddedMatchSet)).join('')}</div>`
+            ? (deferRows
+                ? (() => {
+                    _deferredGroupRows.set(id, { books, embeddedMatchSet });
+                    return `<div class="wbo-group-body wbo-group-body-deferred" data-wbo-defer-group="${esc(id)}"></div>`;
+                })()
+                : `<div class="wbo-group-body">${books.map((b) => renderBookRowHtml(b, activeGlobals, currentEditor, embeddedMatchSet)).join('')}</div>`)
             : `<div class="wbo-group-body wbo-empty-hint">暂无世界书，可直接拖动世界书到此处</div>`);
 
     const batchGroupCheckHtml = _batchMode
@@ -2689,6 +2712,50 @@ function refreshManagerModalContent({ backgroundCatchUp = false } = {}) {
 }
 
 /**
+ * 把某个被推迟的分组建成真实行（H3）。
+ * 用**当前**的全局/编辑状态建行，而不是渲染当时的快照 —— 补齐可能发生在几百毫秒后。
+ * @param {string} id
+ * @returns {boolean} 是否真的补了一组
+ */
+function materializeDeferredGroup(id) {
+    const spec = _deferredGroupRows.get(id);
+    _deferredGroupRows.delete(id);
+    if (!spec) return false;
+    const body = document.querySelector(`#wbo-mgr-groups-list [data-wbo-defer-group="${CSS.escape(id)}"]`);
+    if (!(body instanceof HTMLElement)) return false;
+    const activeGlobals = getActiveGlobalWorldSet();
+    const currentEditor = getCurrentEditorWorldName();
+    body.classList.remove('wbo-group-body-deferred');
+    body.removeAttribute('data-wbo-defer-group');
+    body.innerHTML = spec.books.map((b) => renderBookRowHtml(b, activeGlobals, currentEditor, spec.embeddedMatchSet)).join('');
+    return true;
+}
+
+/**
+ * 分片补齐被推迟的分组：每帧一次（rAF 排第一片，之后走 idle），每次补 2 组。
+ * 任何一次重新渲染都会 `_deferQueueToken++`，旧队列自动作废（不会往新 DOM 里塞旧行）。
+ * @param {HTMLElement} listEl
+ */
+function scheduleDeferredGroupMaterialization(listEl) {
+    if (!(listEl instanceof HTMLElement) || _deferredGroupRows.size === 0) return;
+    const token = ++_deferQueueToken;
+    const step = () => {
+        if (token !== _deferQueueToken || !listEl.isConnected) return;
+        const pending = [...listEl.querySelectorAll('[data-wbo-defer-group]')]
+            .map((el) => el.getAttribute('data-wbo-defer-group'))
+            .filter(Boolean)
+            .slice(0, 2);
+        if (pending.length === 0) return;
+        for (const id of pending) materializeDeferredGroup(id);
+        if (listEl.querySelector('[data-wbo-defer-group]')) {
+            if (typeof globalThis.requestIdleCallback === 'function') globalThis.requestIdleCallback(step, { timeout: 200 });
+            else globalThis.requestAnimationFrame?.(step);
+        }
+    };
+    globalThis.requestAnimationFrame?.(step);
+}
+
+/**
  * Re-render ONLY `#wbo-mgr-groups-list` while preserving scroll position and search input!
  * @param {{ skipIndicatorSync?: boolean }} [options]
  * @returns {boolean} true if the list DOM was rebuilt, false if skipped
@@ -2780,6 +2847,9 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
     const scrollHost = getManagerScrollHost(listEl);
     const prevScroll = scrollHost.scrollTop;
     _renderedGroupBooksMap.clear();
+    // 旧一轮的占位/队列全部作废（H3）：新 DOM 只能由本轮重新登记。
+    _deferredGroupRows.clear();
+    _deferQueueToken += 1;
     const hasCustomGroups = classification.customGroups.length > 0;
     const includeCharExplicitly = filterId === SPECIAL_GROUPS.CHARACTER || isAllView;
     const currentChatAvatar = getCurrentCharacterAvatar();
@@ -2986,9 +3056,14 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
     _renderedMovableSectionIds = visibleMovableIds;
     const boundsMap = getVisibleSectionMoveBounds(visibleMovableIds);
 
+    // 懒渲染预算：搜索 / 批量模式下必须完整（要按行做匹配与多选），单组视图本来只有一组。
+    const deferAllowed = !q && !_batchMode;
+    let syncGroupBudget = deferAllowed ? DEFERRED_FIRST_SCREEN_GROUPS : Number.POSITIVE_INFINITY;
     const sections = renderSpecs.map((spec) => {
         if (spec.type === 'raw') return spec.html;
         const bnd = spec.isMovable ? boundsMap.get(spec.id) : null;
+        const deferRows = deferAllowed && !spec.isSingleView && !spec.collapsed && syncGroupBudget <= 0;
+        if (!deferRows && !spec.collapsed) syncGroupBudget -= 1;
         return renderGroupSectionHtml({
             id: spec.id,
             name: spec.name,
@@ -3006,6 +3081,7 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
             activeGlobals,
             currentEditor,
             embeddedMatchSet,
+            deferRows,
         });
     });
 
@@ -3026,6 +3102,9 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
         : (q && settings.mgrSearchInEntries
             ? '<div class="wbo-empty-hint">按回车或点上方「搜索」开始检索条目内容</div>'
             : '<div class="wbo-empty-hint">无匹配世界书</div>');
+
+    // 首屏之外的占位在这里补齐（rAF/idle 分片；补齐都在视口下方，不会推动已看到的行）。
+    scheduleDeferredGroupMaterialization(listEl);
 
     scrollHost.scrollTop = prevScroll;
     syncBatchBarUi();

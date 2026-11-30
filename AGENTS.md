@@ -150,3 +150,38 @@
 ## 16. 交接文档索引
 
 - 性能审计 + 第三方脚本适配交接：`docs/architecture/交接-性能审计与第三方适配.md`（含危级定义、可疑点清单、脱敏红线、协作规矩）。
+- A0 零加载审计：`docs/architecture/审计报告-零加载-v2.35.209.md`（八条判据逐条结论、模块体副作用清单、CDP 实测的监听器数字）。
+- 卡顿分级报告：`docs/architecture/卡顿审计-分级报告.md`。
+
+## 17. 每行渲染不许重复读宿主状态（v2.35.210 的教训）
+
+- **现象**：世界书 207~212 本时，打开编辑器下拉 / 全局下拉、切分组、搜索，每次都"顿"一下。实测一次打开要 `querySelectorAll('option:checked')` **128~243 次**。
+- **根因**：`getActiveGlobalWorldSet()`（`src/host.js`）要扫宿主 `#world_info` 的**所有 option** 重建 Set；它被写进了"每行调一次"的模板 —— `renderSelect2OptionResult()`（桌面 select2 每行一次）与 `renderMpRowHtml()`（手机选择器每行一次）。同一个渲染 pass 里勾选状态根本不会变，等于把 O(书数) 的 DOM 扫描做成了 O(书数²)。
+- **必须**：模板里**不许**出现"读宿主状态"的调用。一律用 `mountedGlobalsForRender()`（`src/native-filter.js`，按微任务缓存的 mount 快照）：一个渲染 pass 只取一次，任务边界一过自动失效。**不要**用"跨任务持久缓存"——`openWorldInNativeEditor()` 会在同一个任务里改选中项再渲染，跨任务缓存会让「当前编辑」徽章丢一拍（v2.35.210 第一版就这么红的）。
+- **回归验证**：`诊断收集/bench-picker.mjs` 里 `layoutReads.qsao` —— 打开一次选择器应 **≤20**（修复前 128~243）；E2E 的 `editor dropdown marks mounted globals with an 已全局 badge`、`global dropdown re-buckets a book as soon as it is mounted`、`editor dropdown pins the current chat character book above every group` 必须绿。
+
+## 18. 长列表弹窗必须两段式渲染（v2.35.210 的教训）
+
+- **现象**：212 本书时打开主管理器 = 同步 **42~85 ms**、一次 `innerHTML` 造 **4461** 个节点（真机 iOS 按 3× 估算 ≈150~250 ms）。真机上表现为"点开管理器先白一屏"。
+- **根因**：`listEl.innerHTML = sections.join('')` 一次把**所有分组的每一行**都建出来，而一屏只看得到 2~3 组；节点数全用在视口外。
+- **必须**：分组长列表走"首屏同步 + 分片补齐"（`renderGroupSectionHtml({ deferRows })` + `scheduleDeferredGroupMaterialization()`，`src/panel-manager.js`）：
+  1. 首屏只建前 `DEFERRED_FIRST_SCREEN_GROUPS(=3)` 组，其余只出分组头 + `<div data-wbo-defer-group>` 占位；
+  2. 占位由 `requestAnimationFrame` 起、`requestIdleCallback` 续，每次 2 组补齐（**补齐永远在视口下方**，不会推动已经看到的行）；
+  3. 任何一次重渲染都要 `_deferQueueToken += 1` 并清 `_deferredGroupRows`，旧队列自动作废；
+  4. **搜索 / 批量模式 / 单组视图一律不延迟**（要按行匹配、多选），否则功能会缺行。
+- **回归验证**：`诊断收集/bench-delta.mjs` 的 `10-manager-open-cold` 里 `nodesAdded` —— 修复前 **4461**、修复后 **468**（≈1/10）；`11/12-manager-open-warm` 的 `syncMs` 从 **11.1** 降到 **6.3/5.7**。E2E 的 manager 系列（`manager-favorites`、`manager-tools`、`manager-sticky`、`entry-group-*`）必须绿；**别忘 §14**：弹窗位置与高度必须与改动前逐像素一致。
+
+## 19. 观察器回调一律走 rAF 合并，`sync()` 必须幂等（v2.35.210）
+
+- **现象**：真机报告里三次出现 `ResizeObserver loop completed with undelivered notifications`；胶囊展开按钮会闪。
+- **根因**：`ResizeObserver` 回调里**直接**调 `sync()`，而 `sync()` 内部写 class / 写 inline style → 再触发自己。只把 `MutationObserver` 改成 rAF 合并（`scheduleSync`）是不够的。
+- **必须**：RO 与 MO **共用同一个 `scheduleSync()`**（rAF 合并）；`sync()` 内部：① 测量结果按"签名"（子节点数 + 宽度）缓存，签名没变直接返回；② 每次写 DOM 前先比旧值（`hidden/title/aria-expanded/className/scrollTop` 全都"值没变不写"）。
+- **回归验证**：`native-picker-window` 的 R-01 组（进组标题、已收藏、胶囊展开）必须绿；真机诊断里不应再出现 `ResizeObserver loop`。
+
+## 20. 测量口径：rAF 两帧 ≠ 我们的耗时（v2.35.210 自我更正）
+
+- **教训**：`await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))` 的窗口恒为 **≈33.4 ms（60fps 两帧）**。第一版卡顿报告把"同步 3.6 ms → 32.8 ms 结束"当成"27~30 ms 的工作量"，**是错的**：那 27 ms 就是第二帧的等待，去掉 rAF 复测后数字纹丝不动。
+- **必须**：衡量某个动作的真实成本用 CDP `Performance.getMetrics` 的累计计数器差值（`ScriptDuration / LayoutDuration / RecalcStyleDuration / LayoutCount / RecalcStyleCount`），或 `performance.now()` 夹住**同步段**。参考实现：`诊断收集/bench-delta.mjs`。
+- **已知结论（v2.35.210 实测）**：打开主管理器的冷启动 **layout 33.4 ms / 12 次布局**，与列表节点数无关（4461 → 468 后仍是 33.4 ms）→ 这 33 ms 花在**弹窗骨架**的"读 rect → 写样式"往返上（`pinToFixedPosition` / `clampIntoViewport` / `applyPanelAdaptiveFlags` / `syncManagerPillsExpansion`），是下一轮的目标，别再去砍列表行数。
+
+

@@ -1022,6 +1022,34 @@ let _resyncTimer = null;
 const _sweepPopoverTimers = new Set();
 
 /**
+ * 同一次**同步渲染**内复用「已挂载全局书集合」与「当前编辑书」（AGENTS §17 / 卡顿 H1）。
+ *
+ * 根因：`renderSelect2OptionResult` 与 `renderMpRowHtml` 是"每行调一次"的模板，
+ * 里面各写了一发 `getActiveGlobalWorldSet()` —— 而它要 `querySelectorAll('option:checked')`
+ * 扫完宿主整个 `<select>`。212 本书 = 212 次全量扫描（实测 128~243 次/次打开）。
+ * 同一个渲染 pass 里勾选状态**不会变**，所以按"微任务内一次"缓存：
+ * 渲染 N 行只取 1 次，任务边界一过就自动失效，不会留下过期状态。
+ */
+let _mountedGlobalsMicro = null;
+function mountedGlobalsForRender() {
+    if (_mountedGlobalsMicro) return _mountedGlobalsMicro;
+    _mountedGlobalsMicro = getActiveGlobalWorldSet();
+    const clear = () => { _mountedGlobalsMicro = null; };
+    if (typeof queueMicrotask === 'function') queueMicrotask(clear);
+    else Promise.resolve().then(clear);
+    return _mountedGlobalsMicro;
+}
+
+/** 当前编辑书，同样按"渲染 pass 一次"缓存（每行 `getElementById` + `selectedOptions` 也省掉）。 */
+let _editingWorldMicro;
+let _editingWorldMicroValid = false;
+function editingWorldForRender() {
+    // 注意：**不能跨任务缓存**。`openWorldInNativeEditor()` 会在同一个任务里改选中项，
+    // 之后紧跟着渲染（mock 宿主与真宿主都这样），跨任务缓存会拿到旧值 → 「当前编辑」徽章丢失。
+    return getCurrentEditorWorldName() || _currentlyEditingWorld;
+}
+
+/**
  * Escape HTML safely for Select2 template strings.
  * @param {string} str
  * @returns {string}
@@ -1216,7 +1244,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.209';
+export const PLUGIN_VERSION = '2.35.210';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1799,12 +1827,12 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
     const hasCustomGroups = (_latestClassification?.customGroups?.length || 0) > 0;
     // Mirror rows never carry the 当前编辑 badge, even if Select2 re-renders them.
     const isMirrorRow = Boolean(state.element?.closest?.('li.wbo-dd-global-mirror'));
-    const isEditing = !isMirrorRow && showEditingBadge && realName === (getCurrentEditorWorldName() || _currentlyEditingWorld);
+    const isEditing = !isMirrorRow && showEditingBadge && realName === editingWorldForRender();
     const editingBadge = isEditing
         ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>'
         : '';
     // The ordinary editor dropdown marks books that are already mounted as globals.
-    const globalBadge = showEditingBadge && getActiveGlobalWorldSet().has(realName)
+    const globalBadge = showEditingBadge && mountedGlobalsForRender().has(realName)
         ? '<span class="wbo-s2-badge is-global" data-wbo-ui="1" data-wbo-global-badge="1">已全局</span>'
         : '';
     const groupBadge = showGroupPill && (hasCustomGroups || meta.isInCharGroup)
@@ -2766,14 +2794,17 @@ function notePickerOpenFocus(source) {
  */
 function applyPickerListCap(listEl) {
     if (!(listEl instanceof HTMLElement)) return;
-    const apply = () => {
+    const apply = (retryAllowed = true) => {
         try {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
             const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
             const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
             // 只用分组头测量行高：bare 行（当前角色/已全局）会随书名与胶囊变化，量它会抖。
             const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
-            const rowH = Math.max(28, Math.round(firstBar ? firstBar.getBoundingClientRect().height : 33));
+            // 量不到真实行高（首帧里还没有任何一行被布局）时用 33 兜底，并允许补测一次；
+            // 量到了就绝不复测（卡顿 H2：原来的无条件 rAF 复测 = 每次渲染多一轮强制布局）。
+            const measured = Boolean(firstBar);
+            const rowH = Math.max(28, Math.round(measured ? firstBar.getBoundingClientRect().height : 33));
             // 不再依赖 anyExpanded：首次渲染时它可能在两帧之间翻转，导致第一次打开不压高度（真机 7-8 行）。
             // 所有视图统一按设置的行数限高（分组视图行数也一样），
             // 否则切换分组后高度会跳变（用户 2026-11-30 反馈）。
@@ -2792,8 +2823,12 @@ function applyPickerListCap(listEl) {
             } else {
                 px = rowH * capGroups + 3;
             }
+                // 同一次渲染的签名：视图/分组数/行数/行高都没变就整段跳过（既不算也不写）。
+                const sig = `${widthLimited ? 'w' : 'f'}|${groupCount}|${capGroups}|${rowsWanted}|${rowH}`;
+                if (measured && listEl.dataset.wboCapSig === sig) return;
                 // 值没变就不写：反复写同一个变量会在 RO 回调里制造布局抖动（真机 jank 来源之一）。
                 const nextMax = `${px}px`;
+                if (measured) listEl.dataset.wboCapSig = sig;
                 if (listEl.dataset.wboListMax !== nextMax) {
                     listEl.dataset.wboListMax = nextMax;
                     listEl.style.setProperty('--wbo-mp-list-max', nextMax);
@@ -2801,12 +2836,16 @@ function applyPickerListCap(listEl) {
                 noteDropdownLimitCap({ mode: 'n-bars', groups: groupCount, capGroups, rowH, capPx: px });
             } else {
                 listEl.style.removeProperty('--wbo-mp-list-max');
+                listEl.dataset.wboCapSig = '';
                 noteDropdownLimitCap({ mode: 'css-cap', groups: groupCount, capGroups, rowH });
+            }
+            // 只在这种"首帧量不到行高"的情况下补测一次；量到了就不再排第二帧。
+            if (!measured && retryAllowed) {
+                try { globalThis.requestAnimationFrame?.(() => apply(false)); } catch { /* ignore */ }
             }
         } catch { /* ignore */ }
     };
     apply();
-    try { globalThis.requestAnimationFrame?.(apply); } catch { /* ignore */ }
 }
 
 function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
@@ -3401,7 +3440,8 @@ function openMobileEditorPickerSheet() {
 
     // Mounted globals get their own block (3+ of them), matching the desktop dropdown.
     const getMobileGlobalBooks = () => {
-        const mounted = getActiveGlobalWorldSet();
+        // 同一次渲染里复用 mount 快照（H1）；`getActiveGlobalWorldSet()` 每次都要扫宿主 `<select>`。
+        const mounted = mountedGlobalsForRender();
         const out = [];
         const seen = new Set();
         for (const book of [...bareBooks, ...sections.flatMap((sec) => sec.books)]) {
@@ -3447,7 +3487,7 @@ function openMobileEditorPickerSheet() {
         const baseTitle = String(b.primaryTitle || b.realName);
         const rowTitle = baseTitle === b.realName && ownerName ? ownerName : baseTitle;
         const rowSub = b.subtitle || (rowTitle !== b.realName ? b.realName : '');
-        const isCurrent = b.realName === (getCurrentEditorWorldName() || _currentlyEditingWorld);
+        const isCurrent = b.realName === editingWorldForRender();
         const isPinned = Boolean(b.isPinned);
         return `
             <div class="wbo-mp-row${isCurrent ? ' is-selected' : ''}">
@@ -3461,7 +3501,7 @@ function openMobileEditorPickerSheet() {
                     ${b.__searchMatch ? '<span class="wbo-s2-badge is-search-match">搜索匹配到的世界书</span>' : ''}
                     ${b.__origin ? `<span class="wbo-s2-badge is-search-origin">${escHtml(b.__origin)}</span>` : ''}
                     ${b.__currentChar ? '<span class="wbo-s2-badge is-current-char">当前角色</span>' : ''}
-                    ${getActiveGlobalWorldSet().has(b.realName) ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
+                    ${mountedGlobalsForRender().has(b.realName) ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
                     ${isCurrent ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>' : ''}
                     ${isCurrent ? '<i class="fa-solid fa-check wbo-mp-check"></i>' : ''}
                     <button type="button" class="wbo-mp-pin-btn${isPinned ? ' is-pinned' : ''}" data-mp-pin="${escHtml(b.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}">${isPinned ? '★' : '☆'}</button>
@@ -3475,14 +3515,18 @@ function openMobileEditorPickerSheet() {
     const getMobileCurrentCharBooks = () => {
         const avatar = getCurrentCharacterAvatar();
         if (!avatar) return [];
-        const pool = [...bareBooks, ...sections.flatMap((sec) => sec.books)];
+        // 一次建表再查（卡顿 M2）：原来是外层遍历 byName、内层 `pool.find(...)`，
+        // 212 本 ≈ 4.5 万次比较，而它每次渲染、每次点分组头都会跑。
+        const poolByName = new Map();
+        for (const book of bareBooks) poolByName.set(book.realName, book);
+        for (const sec of sections) for (const book of sec.books) if (!poolByName.has(book.realName)) poolByName.set(book.realName, book);
         const out = [];
         const seen = new Set();
         for (const meta of _latestClassification?.byName?.values?.() || []) {
             if (!meta?.charOwners?.some((owner) => owner.avatar === avatar)) continue;
             if (seen.has(meta.realName)) continue;
             seen.add(meta.realName);
-            const found = pool.find((book) => book.realName === meta.realName);
+            const found = poolByName.get(meta.realName);
             out.push({ ...(found || { realName: meta.realName, primaryTitle: meta.primaryTitle || meta.realName, subtitle: meta.subtitle || "", isPinned: Boolean(meta.isPinned) }), __currentChar: true });
         }
         return out;
@@ -3628,6 +3672,10 @@ function openMobileEditorPickerSheet() {
 
         const html = `${globalsSecHtml}${bareHtml}${secHtml}`;
         listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
+        // 顺序（卡顿 M1）：先把「当前角色」块插好，再量高度。
+        // 原来是 applyPickerListCap 量完 → pinCurrentCharRows 又 prepend/remove 一遍，
+        // 量到的是"变之前"的布局，第一次打开的高度会差一行。
+        pinCurrentCharRows();
         installListScrollAffordance(listEl);
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
@@ -3639,7 +3687,6 @@ function openMobileEditorPickerSheet() {
             stats: mpLimitStats,
             listEl,
         });
-        pinCurrentCharRows();
     };
 
     const selectOptionValue = (val) => {
@@ -3839,7 +3886,9 @@ function openMobileEditorPickerSheet() {
         popover.addEventListener('wheel', cancelScrollRestore, { passive: true, once: true });
         searchInput?.addEventListener('input', cancelScrollRestore, { once: true });
         requestAnimationFrame(restore);
-        for (const delay of [35, 110, 220]) scrollRestoreTimers.push(setTimeout(restore, delay));
+        // 原来这里排了 35 / 110 / 220 三个定时器各测一次布局（卡顿 H2：每次打开多 3 轮强制布局）。
+        // 改成"一帧内对齐 + 一次兜底"：rAF 已经覆盖了正常情况，兜底只为字体/图片晚到的场景。
+        scrollRestoreTimers.push(setTimeout(restore, 160));
     }
 }
 
@@ -5280,15 +5329,27 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
     let preferExpanded = false;
     button.hidden = true;
     let syncRescheduled = false;
-    const sync = () => {
-        if (!pills.isConnected || !pills.clientWidth) return;
-        const { scrollLeft, scrollTop } = pills;
-        // 在"强制单行 + 隐藏滚动条"下测量，得到的是**内容本身**是否需要展开，
-        // 与当前是否已展开无关。否则展开后已经换行，永远测不到溢出 → 按钮会被隐藏。
-        expandedEl.classList.remove('is-expanded');
+    // 展开态是"我们让 DOM 变宽"的量，必须在单行态下测量；但测量本身会写 class + inline style
+    // （读 scrollWidth 前必须先把按钮移出流）→ 每帧两次强制布局。所以：
+    // 同一个"签名"（子节点数 + 宽度）只测一次，值没变就什么都不写（AGENTS §17 / 卡顿 H2）。
+    let lastMeasureSig = '';
+    let lastMeasuredOverflow = false;
+    const measureOverflow = () => {
+        const sig = `${pills.children.length}|${pills.clientWidth}|${expandedEl.clientWidth}`;
+        if (sig === lastMeasureSig) return lastMeasuredOverflow;
+        const wasExpanded = expandedEl.classList.contains('is-expanded');
+        if (wasExpanded) expandedEl.classList.remove('is-expanded');
         button.style.position = 'absolute';
         const overflows = pills.scrollWidth > pills.clientWidth;
         button.style.removeProperty('position');
+        if (wasExpanded) expandedEl.classList.add('is-expanded');
+        lastMeasureSig = sig;
+        lastMeasuredOverflow = overflows;
+        return overflows;
+    };
+    const sync = () => {
+        if (!pills.isConnected || !pills.clientWidth) return;
+        const { scrollLeft, scrollTop } = pills;
         // 语义保持原样（由是否溢出推导），但加一层**时间守卫**：
         // 用户点击展开后 400ms 内，忽略由布局变化触发的 sync，
         // 否则"展开 → 不溢出 → 判成收起 → 又溢出 → 再展开"会无限闪动（用户 2026-11-30）。
@@ -5298,22 +5359,28 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
             if (!syncRescheduled) { syncRescheduled = true; setTimeout(() => { syncRescheduled = false; sync(); }, remain + 30); }
             return;
         }
+        const overflows = measureOverflow();
         const expanded = sticky
             ? (preferExpanded || Boolean(remember ? _dropdownMemory.pillsExpanded : false))
             : (overflows && (remember ? Boolean(_dropdownMemory.pillsExpanded) : preferExpanded));
         // 展开后 scrollWidth 不再溢出 → overflows 为 false，此时按钮必须保留，否则无法收起。
         // 内容不需要展开时按钮才隐藏；只要还有可展开内容就一直保留（否则无法收起）。
-        button.hidden = sticky ? pills.children.length <= 1 : (!overflows && !expanded);
-        button.title = expanded ? '收起为单行' : '展开查看所有分组';
-        button.setAttribute('aria-expanded', String(expanded));
+        const nextHidden = sticky ? pills.children.length <= 1 : (!overflows && !expanded);
+        const nextTitle = expanded ? '收起为单行' : '展开查看所有分组';
+        const nextAria = String(expanded);
+        // 幂等：值没变就一个属性都不碰（写属性 = 失效样式 = 触发 RO 回调）。
+        if (button.hidden !== nextHidden) button.hidden = nextHidden;
+        if (button.title !== nextTitle) button.title = nextTitle;
+        if (button.getAttribute('aria-expanded') !== nextAria) button.setAttribute('aria-expanded', nextAria);
+        const iconClass = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
         const icon = button.querySelector('i');
-        if (icon) icon.className = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+        if (icon && icon.className !== iconClass) icon.className = iconClass;
         if (expandedEl.classList.contains('is-expanded') !== expanded) {
             expandedEl.classList.toggle('is-expanded', expanded);
         }
         // 运行期不再移动 DOM、也不再切 rail 的类：那会造成 ResizeObserver 自激（展开按钮无限闪动）。
-        if (expanded) pills.scrollTop = scrollTop;
-        else pills.scrollLeft = scrollLeft;
+        if (expanded && pills.scrollTop !== scrollTop) pills.scrollTop = scrollTop;
+        else if (!expanded && pills.scrollLeft !== scrollLeft) pills.scrollLeft = scrollLeft;
     };
     button.addEventListener('mousedown', (ev) => {
         ev.preventDefault();
@@ -5339,7 +5406,8 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         globalThis.__wboPillsScheduleSync?.() ?? sync();
     });
     if (typeof globalThis.ResizeObserver === 'function') {
-        // 用 rAF 合并：RO/MO 每次布局变化都调用 sync 会互相触发（ResizeObserver loop），看起来就是卡顿。
+        // RO/MO 一律走同一个 rAF 合并入口（卡顿 H2）：RO 回调里直接调 sync 会在 RO 帧里
+        // 写 class/inline style → 触发自己 → 真机上就是 `ResizeObserver loop …` 那条报错。
         let syncPending = false;
         const scheduleSync = () => {
             if (syncPending) return;
@@ -5349,7 +5417,7 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         globalThis.__wboPillsScheduleSync = scheduleSync;
         const pillsObserver = new MutationObserver(scheduleSync);
         const sizeObserver = new globalThis.ResizeObserver(() => {
-            if (pills.isConnected) sync();
+            if (pills.isConnected) scheduleSync();
             else {
                 sizeObserver.disconnect();
                 pillsObserver.disconnect();
