@@ -1044,3 +1044,27 @@
 [data-wbo-phone] .weg-group-actions [data-weg-move-down] {
     display: none !important;
 }
+
+/* 手机端：世界书条目的拖动手柄同样不显示（用户 2026-11-30）。 */
+[data-wbo-phone] .wbo-acc-drag-handle,
+[data-wbo-phone] .weg-entry-drag,
+[data-wbo-phone] [data-acc-drag-handle] {
+    display: none !important;
+}
+@media (max-width: 720px) {
+    .wbo-acc-drag-handle,
+    .weg-entry-drag,
+    [data-acc-drag-handle] {
+        display: none !important;
+    }
+}
+
+/* 只有手机或真正的窄屏才把「全局 / 已全局」收进省略号；桌面窗口化仍保留按钮入口。 */
+[data-wbo-phone] .wbo-global-pill {
+    display: none !important;
+}
+@media (max-width: 560px) {
+    .wbo-global-pill {
+        display: none !important;
+    }
+}

@@ -516,7 +516,7 @@ function openSettingsModal() {
                     <div class="wbo-setting-inline-row">
                         <span>下拉「全部」默认展开分组数</span>
                         <select class="wbo-select" data-setting-select="allGroupsExpandLimit">
-                            <option value="auto">自动（手机 3 组 / 电脑 7 组）</option>
+                            <option value="auto">自动（手机 4 组 / 平板与电脑 7 组）</option>
                             <option value="2">2 组</option>
                             <option value="3">3 组</option>
                             <option value="4">4 组</option>

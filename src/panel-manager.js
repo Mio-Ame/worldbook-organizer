@@ -3685,6 +3685,10 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         <button type="button" class="wbo-book-more-item" data-more-act="edit-book">
             <i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span>
         </button>
+        ${anchorBtn.closest('.wbo-manager-modal')?.hasAttribute('data-wbo-full') ? '' : `
+        <button type="button" class="wbo-book-more-item" data-more-act="toggle-global">
+            <i class="fa-solid fa-globe" aria-hidden="true"></i><span>${bookMeta.isMounted ? '取消全局激活' : '设为全局激活'}</span>
+        </button>`}
         <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
             <i class="fa-solid fa-globe" aria-hidden="true"></i><span>绑定到角色</span>
         </button>
@@ -3773,6 +3777,10 @@ function openBookMorePopover(anchorBtn, bookMeta) {
                 openMoveGroupModal(bookMeta);
             } else if (act === 'bind-book-to-character') {
                 openCharacterBindingModal(bookMeta.realName);
+            } else if (act === 'toggle-global') {
+                const row = document.querySelector(`.wbo-book-row[data-book="${CSS.escape(bookMeta.realName)}"]`);
+                const btn = row?.querySelector('[data-action="toggle-global"]');
+                if (btn instanceof HTMLElement) btn.click();
             } else if (act === 'delete-single-book') {
                 await confirmAndDeleteWorldbooks([bookMeta.realName]);
             }

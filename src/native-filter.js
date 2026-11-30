@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.184';
+export const PLUGIN_VERSION = '2.35.186';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2630,6 +2630,17 @@ function noteDropdownLimitCap(cap) {
  * 打开后 250ms 记录 activeElement 是谁、是否是搜索输入框、搜索值是否非空。
  * 只记标签/类名/长度，不记任何搜索内容。
  */
+/** 让开"自动进入搜索"：把焦点从原生搜索框/我们自己的搜索框上撤下来，避免软键盘自动弹出。 */
+function releaseSearchFocusOnOpen() {
+    if (typeof document === 'undefined') return;
+    const active = document.activeElement;
+    if (!active || active.tagName !== 'INPUT') return;
+    const isSearch = /search/i.test(active.type || '') || active.classList?.contains('select2-search__field');
+    if (!isSearch) return;
+    try { active.blur(); } catch { /* ignore */ }
+    pushDiagTrace('open:release-search-focus');
+}
+
 function notePickerOpenFocus(source) {
     // 单测/Node 环境没有 DOM，也没有必要探测：直接返回，避免测试结束后定时器报错。
     if (typeof document === 'undefined' || typeof globalThis.setTimeout !== 'function') return;
@@ -2676,16 +2687,21 @@ function applyPickerListCap(listEl) {
             // 各块高度不同，所以直接量前 N 块的真实高度求和，保证正好 N 个可见。
             // 按"栏"计数：分组只取它的标题行高度、bare 块只取它的一行，**忽略展开的条目**，
             // 否则某个分组一展开就会把预算吃光，导致只剩 3 栏（用户 2026-11-30 实测）。
-            const barHeights = [];
+            // 精确做法：量"第 N+1 栏的顶边"到"第 1 栏顶边"的距离，直接切在那里，
+            // 这样不会因为分隔线/行高取整而少显示一栏（用户 2026-11-30 实测 4 组只看到 3 行）。
+            const bars = [];
             for (const el of listEl.children) {
                 if (!el.classList || !el.classList.contains('wbo-mp-sec')) continue;
                 const bar = el.classList.contains('wbo-mp-bare-sec')
                     ? (el.querySelector('.wbo-mp-row') || el)
                     : (el.querySelector('.wbo-mp-sec-head') || el);
-                barHeights.push(Math.round(bar.getBoundingClientRect().height));
-                if (barHeights.length >= capGroups) break;
+                bars.push(bar);
             }
-            const stackH = barHeights.reduce((sum, h) => sum + h, 0) + (barHeights.length - 1);
+            const firstTop = bars[0] ? bars[0].getBoundingClientRect().top : 0;
+            const nextBar = bars[capGroups];
+            const stackH = nextBar
+                ? Math.ceil(nextBar.getBoundingClientRect().top - firstTop)
+                : bars.reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0) + 2;
             const rowBudget = stackH + 2;
             const target = anyExpanded
                 ? vhCap
@@ -3156,6 +3172,10 @@ function openMobileEditorPickerSheet() {
     positionPopover();
     // 诊断：手机端"一点开就进入搜索"到底是谁把焦点拿走了（只记录标签/长度，不记内容）。
     notePickerOpenFocus('mobile-picker-open');
+    // 手机端点开就弹输入法：原生 select2 的搜索框会被 ST 自己聚焦；这里主动让位。
+    try {
+        releaseSearchFocusOnOpen();
+    } catch { /* ignore */ }
 
     /** @type {MutationObserver | null} */
     let wiDrawerObserver = null;

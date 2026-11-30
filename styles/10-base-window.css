@@ -769,7 +769,9 @@
    现在：去掉空白带，只留一条分隔线，并且不让下一个分组头再画第二条。 */
 .wbo-mp-bare-sec {
     padding: 0;
-    border-bottom: 1px solid var(--wbo-border);
+    /* 顶部块（当前角色 / 已全局）不画自己的边框：它和普通条目行一样，
+       多一条线看起来就像「多了一层描边」（用户 2026-11-30）。 */
+    border-bottom: none;
     background: var(--wbo-surface);
 }
 .wbo-mp-bare-sec + .wbo-mp-sec > .wbo-mp-sec-head {
@@ -1529,7 +1531,7 @@
     width: 14px;
     height: 14px;
     cursor: nesw-resize;
-}
+}
 /* ===== 「全部」视图：高度封顶 + 滚动条只在滚动时出现 + 底部渐隐（无文字） =====
    用户 2026-11-30 定稿：不要"点一下展开全部"，也不要有说明文字；
    平时看起来就是一个正常高度的列表，只有真的开始滚/拖才出现滚动条。
