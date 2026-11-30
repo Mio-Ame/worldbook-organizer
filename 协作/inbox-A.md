@@ -5,6 +5,23 @@
 
 ---
 
+## 244 F5 · 两块行文本按标题 left 对齐（版本 2.35.244 / `c683878`）
+- **范围**：只完成 F5；F1~F4（第三方 div 全局下拉胶囊）未动，244 仍为 `to-B / owner=B`。
+- **判据**：从“padding 相等”改为“title left 相等”；手机 picker / 快捷面板 / 桌面三个 surface，`|diff| <= 1`。
+- **行模板**：
+  - `.wbo-mp-row-title` / `.wbo-s2-title` 的 `margin-left` / `padding-left` 归零，左缩进只由 `.wbo-mp-row` 的 `--wbo-row-indent` 提供一次；
+  - 模板不再给 `.wbo-mp-row-text` 加 `is-inline-sub`；删除该类的 `display/flex-direction/gap` 覆盖，`.wbo-mp-row-text` 保持 `display:flex; gap:6px`；`.wbo-mp-row-sub.is-inline` 只改副标题；
+  - 桌面 `syncRowTitles()` 若发现 `.wbo-s2-title` 不是 `.wbo-s2-main` 第一个元素，移回 `firstElementChild`。
+- **只读几何**：`nativeEntries.rowGeometry` 对最后打开的下拉按 globals / favorites / 第一个普通组取第一行：`titleLeft / rowPadLeft / textPadLeft / rowH`。
+- **测试**：
+  - 手机 picker（原 C3 扩展）`|diff|<=1` + `rowGeometry` 两块 titleLeft 差 ≤1；
+  - 桌面 `desktop globals/favorites rows keep the title left edge and title first`；
+  - 快捷面板 `quick panel rows use the same title box and left edge as the picker`。
+- **门禁**：单测 `254/254`；E2E `128/128`；§23.5 `qsao 14/6/1/1`、cold `LayoutCount 9 / nodes 468`、sync `5`；行高 32/36 与胶囊 class 未改。
+- 报告：`诊断收集/244-f5-rowgeom.md`；契约：`AGENTS §43`。
+
+---
+
 ## 批次 243-nodedrop · 真机 `$dropdown[0]` 是 `.select2-container`（版本 2.35.243 / `b1d69b8`）
 ### 我是否同意 A 的根因
 **同意。** 真机 `$dropdown[0]` 是 `.select2-container`，内部才是 `.select2-dropdown`；旧 `measureDropdownBar()` 的 `barEl.closest('.select2-dropdown') === dropdownEl` 必然 false，`ensureDropdownBar()` 判 `impossible` 并删条。238~242 全部受此影响，242 的组数据修复不能救。

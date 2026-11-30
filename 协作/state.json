@@ -1,79 +1,86 @@
 {
-  "updatedAt": "2026-12-01T03:52:00+09:00",
-  "phase": "to-A",
-  "owner": "A",
+  "updatedAt": "2026-12-01T04:10:00+09:00",
+  "phase": "to-B",
+  "owner": "B",
   "aWindow": "A-new（2026-12-01 03:35 接手，A-old 上下文过长退役）",
-  "note": "243-nodedrop 完成并推 dev：resolveDropdownNode 统一解析 $dropdown[0]（可能是 .select2-container）到内部 .select2-dropdown；所有权改为 bar.parentElement===解析节点；impossible 只在 mount.ok=false；胶囊数字改 byName 聚合。单测 254/254、E2E 126/126，§23.5 指标不退化。等 A-new 真机复验（电脑端 + 手机端）。",
+  "note": "244 F5 已完成并推 dev（v2.35.244）：两块行文本按标题 left 对齐，inlineSub 只作用于副标题，桌面 title 强制 firstElementChild，nativeEntries.rowGeometry 增加 titleLeft/rowPadLeft/textPadLeft/rowH。单测 254/254、E2E 128/128。F1~F4（第三方 div 全局下拉胶囊）未动，244 仍待完成。",
   "branch": {
     "main": {
       "head": "ac0d571",
       "version": "2.35.229(文件实际，提交信息写的 231 并未落地)",
-      "state": "已发布，等 243 通过后一次性更新；推 main 时需同步三处版本号 + style.css 第 4 处，并剔除 src/dev-diag-ball.js / src/quick-hub-ball.js"
+      "state": "已发布，等 244 通过 + 真机复验后一次性更新；推 main 时三处版本号 + style.css 第 4 处同步，并剔除 src/dev-diag-ball.js / src/quick-hub-ball.js"
     },
     "dev": {
-      "head": "b1d69b8",
-      "version": "2.35.243",
-      "state": "243-nodedrop 已推 dev；等 A-new 真机复验"
+      "head": "c683878",
+      "version": "2.35.244",
+      "state": "244 F5 已推 dev；F1~F4 第三方 div 下拉待做"
     }
   },
   "currentBatch": {
-    "id": "243-nodedrop",
-    "title": "解析真实 dropdown 节点（$dropdown[0] 可能是 .select2-container）+ 所有权判据改为 bar.parentElement===节点 + 胶囊计数取 byName",
+    "id": "244-foreignbar",
+    "title": "第三方 div 全局下拉也要有分组胶囊 + 行文本左对齐兜底（两块）",
     "owner": "B",
-    "status": "done",
-    "queuedIn": "inbox-B.md#批次-243-nodedrop紧急真机-dropdown0-是-select2-container所有权断言永远失败"
+    "status": "f5-done",
+    "queuedIn": "inbox-B.md#批次-244-foreignbar243-已见效剩下第二个全局框那是第三方-div-下拉不是-select2"
   },
   "aVerified": {
-    "unit": "254/254 (2026-12-01 03:33 实跑, exit 0)",
-    "e2e": "124/124 (2026-12-01 03:31 实跑, 168s, exit 0)",
-    "versions": "manifest/index.js/PLUGIN_VERSION 三处均 2.35.242，工作区干净，dev=origin/dev",
-    "guard": "零球 grep 唯一命中为 src/dev-diag-ball.js:5 注释里的历史名；main 树本就不含两个球文件",
-    "e2eProfiles": "本轮前 .edge-profile-* 残留 = 0"
+    "unit": "254/254（2026-12-01 03:57 实跑，exit 0）",
+    "e2e": "126/126（B 报；真机 243 已生效，A 未重跑）",
+    "device": "diag:1796064538101-93c00054 = v2.35.243，编辑器 pills=8、主全局 pills=9、owns=true、reason=ok",
+    "versions": "三处均 2.35.243，工作区干净，dev=origin/dev=e61c688"
   },
-  "bVerified": {
-    "unit": "254/254 (worker, 2026-12-01 03:46 实跑, exit 0)",
-    "e2e": "126/126 (worker, 2026-12-01 03:50 实跑, 211s, exit 0)",
-    "containerFixture": "red first: bars=0/parent false/impossible; green: bars exist, pills>=2, 300ms still there",
-    "metrics": "qsao 14/6/1/1; cold LayoutCount 9/nodes 468; sync LayoutCount 5; a0 live mutation/resize 0"
+  "aAudit": {
+    "at": "2026-12-01T04:02+09:00",
+    "question": "232~243 的其它有效改动是否都还在",
+    "method": "在 HEAD（e61c688）对每一批的关键标记做全仓 grep 计数",
+    "present": {
+      "232": "openedAt=4 / getGlobalSelectEls=15 / isGlobalSelectElement=8 / _syncingGlobalSelects=4",
+      "233": "dropdownCollapsedSingle=11 / manualFoldAll=6 / manualFoldSingle=6 / syncRestorePill=9 / _managerMinimized=10 / globalPillBarScrollByInstance=4",
+      "234": "wboAuditConsistency=2 / buildConsistencyAudit=5",
+      "235": "setDropdownGroupCollapsed=5 / wbo-mp-list-min=4",
+      "236": "wboAuditDropdowns=1 / wbo-origin-badge=5 / wboDdInstance（data-wbo-dd-instance 由 dataset 写入）",
+      "237": "_dropdownOpenLog=5 / classifyDropdownCauses=3 / wbo-row-indent=3",
+      "238": "ensureDropdownBar=3 / wbo-global-dd-bar=10",
+      "239": "mountBarIntoDropdown=4 / removeOtherGlobalBars=4 / barParentChain=2",
+      "240": "groupsFromSections=3 / groupsFromHeads=3 / groupsSource=10",
+      "241-242": "groupsRawFromSections=4 / filterDropped=6",
+      "243": "resolveDropdownNode=10 / barOwnsNode=9 / pillLabelsSource=5 / dropdownNodeClass=1"
+    },
+    "intentionally_removed": [
+      "mountFilter（241 删，概念不参与分组条）",
+      "notInserted（238 退役）"
+    ],
+    "deliberate_behavior_change": "239 的『全页恒 1 条 bar』取代了早期『两个框同时各留一条』（233 的用例已改写）",
+    "conclusion": "代码层面一条没丢；用户看到的差异都落在『某条路径没覆盖到』，不是『改回来了丢了』"
   },
   "deviceEvidence": {
-    "source": "Cloudflare Worker KV list → diag:1796062518660-279a0d27（12-01 03:15 上传）",
-    "pluginVersion": "2.35.240",
-    "host": "SillyTavern 1.19.0 / Windows / 1699x935@1.5x / renderPath=select2-editor / compatDropdownScript=true",
-    "dd2": "bars=0 pills=0 groupHeads=7 rows=141 groups=0 barInDropdown=false reason=noGroups|impossible",
-    "dd1": "bars=0 pills=0 groupHeads=2 rows=4 groups=0 barInDropdown=false reason=noGroups|impossible",
-    "dropdownId": "select2-container select2-container--default select2-container--open",
-    "conclusion": "宿主 $dropdown[0] 不是 .select2-dropdown；238~242 的 impossible 断言会把条删掉，242 也修不好电脑端"
+    "latest": "diag:1796064538101-93c00054（12-01 03:48，v2.35.243）",
+    "editor": "bars=1 pills=8 heads=7 rows=141",
+    "globalPrimary": "bars=1 pills=9 heads=2 groups=8 raw=8 labels=byName barH=44 owns=true",
+    "thirdBox": "div.<前缀>-wi-global-selector…-open 被点 3 次，actions 仅 open-editor-dropdown×2；foreignGrouping roots=3 rows=0 matched=0 heads=0；foreignWorldbook=[]（采样时已关闭）",
+    "conclusion": "第二个全局框是第三方 div 下拉，不进 select2 链路，也没被 foreign-grouper 识别出行；237 的行文本对齐只在手机 picker 合成夹具上验证过"
   },
   "queue": [
     {
-      "id": "release-243",
-      "title": "243 通过后一次性推 main（232~243）+ 打 tag + 剔除球文件 + 版本三处同步",
+      "id": "release-244",
+      "title": "244 通过后一次性推 main（232~244）+ 打 tag + 剔球 + 版本三处同步",
       "owner": "A-new",
       "status": "blocked",
-      "blockedBy": "等 A-new 真机复验 243（电脑端 + 手机端胶囊）"
+      "blockedBy": "F1~F4 未完成；F5 已通过，仍需真机复验两块行文本"
     },
     {
       "id": "split-1",
       "title": "native-filter.js 拆分（纯移动）",
       "owner": "A-new",
       "status": "blocked",
-      "blockedBy": "先完成 release-243"
+      "blockedBy": "先完成 release-244"
     }
   ],
   "gates": {
     "unit": "254/254",
-    "e2e": "126/126",
+    "e2e": "128/128",
     "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
-    "selfCheck": "243: container-shaped $dropdown[0] creates a live bar; barOwnsNode=true; no impossible",
-    "cloneUnit": "20/20",
-    "groupSourceUnit": "2/2",
-    "barMountUnit": "3/3",
-    "containerNodeUnit": "3/3",
-    "auditUnit": "1/1",
-    "auditE2e": "1/1",
-    "byNameLabels": "byName groupId aggregation; sections only id/name/order",
-    "groupsRaw": "7 (fixture); groups=7 when byName has data",
+    "f5": "3 surfaces |titleLeft diff| <=1; rowGeometry present; inlineSub subtitle-only",
     "qsao": "<=20 (14/6/1/1)",
     "managerOpenColdNodes": "<=600 (468)",
     "managerOpenColdLayout": "<=11 (9)",
@@ -83,9 +90,9 @@
   "redLines": [
     "main 必须零悬浮球（AGENTS §15）",
     "不改用户本机安装目录 F:/SillyTavern/**",
-    "推 main 前必须真机确认（电脑端 + 手机端胶囊都在）",
-    "先写红 E2E 再改绿；夹具必须复刻真机结构（$dropdown[0] 可以是容器）",
-    "一次只改一个关注点",
+    "推 main 前必须真机确认（三处下拉都有胶囊 + 两块行文本对齐）",
+    "先写红 E2E 再改绿；夹具必须复刻真机结构",
+    "foreign 容器不许移动行、不许代理点击、不许写 settings",
     "第三方脚本写「第三方脚本」，class 前缀脱敏"
   ],
   "blocked": []

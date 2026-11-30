@@ -505,3 +505,63 @@ barInDropdown: barEl.closest('.select2-dropdown') === dropdownEl,   // ← 永�
 
 ### N7. 回滚参考
 本批次**不触发** 235 回滚：235 的 `readGroups` 同样会被 N1 所有权断言删条，回滚救不了；真机 235 之所以"原本有"，是因为那时还没有 `barInDropdown` 这套断言。
+
+---
+
+## 批次 244-foreignbar（**243 已见效，剩下第二个全局框**：那是第三方 div 下拉，不是 select2）
+
+> 真机复验（用户 12-01 03:48 上传 `diag:1796064538101-93c00054`，v2.35.243，ST 1.19.0 / 1699×935）：
+> 编辑器下拉 `pills=8 heads=7 rows=141 reason=ok`、主全局框 `pills=9 heads=2 groups=8 raw=8 labels=byName reason=ok` —— **243 生效**。
+> 但用户报：**第二个全局框仍然没有分组切换**。
+
+### F0. 证据（同一份上传，全部原文）
+```
+ui:      +11.3s down:div.<第三方前缀>-wi-global-selector.<…>-display.<…>-open inDrawer
+         +13.5s down:div.<第三方前缀>-wi-global-selector.<…>-open inDrawer
+         +15.6s down:div.<第三方前缀>-wi-global-selector.<…>-open inDrawer
+actions: ["open-editor-dropdown","open-editor-dropdown"]          ← 这三次点击我们一次都没接管
+nativeEntries.foreignGrouping: { roots:3, rows:0, matched:0, heads:0, reason:"scheduled:press" }
+nativeEntries.foreignWorldbook: []                                 ← 采样时面板已关，只统计 visible root
+```
+⇒ 那个框是**第三方脚本自己的 div 下拉**（`-wi-global-selector` 语义族），既不产生 `select2:open`，也不在 `getGlobalSelectEls()` 里；
+我们的 `src/native-filter/foreign-grouper.js` 确实把它算进候选（`roots=3`），但**一行都没识别出来**（`rows=0`），所以既没标题也没胶囊。
+
+### F1. 必须做（一条主线：让第三方容器也有胶囊条）
+1. **行识别兜底**（先解决 `rows=0`）：行文本匹配除"全等 / 名字开头 + ≤6 字后缀"外，再加一层：允许行内含图标/计数的场合，用 `meta.realName` / `meta.primaryTitle` / 别名做**包含**匹配，并按"匹配到的名字长度最长"取胜（避免短名误命中）；一轮 refresh 内用 Map 缓存（§25）。识别到 ≥2 组即可往下走。
+2. **胶囊条**：复用 `createDropdownFilterBar(groups, ALL)`（class 仍是 `.wbo-dd-filter-bar`，另加 `.wbo-foreign-dd-bar` 便于回收，**不新造视觉类**，§11），插到该 root 的**行列表之前**（root 内部，不是 body、不是 `#WorldInfo`）；
+   - `groups` = 本 root 实际匹配到的 `groupId + groupName + count`，按首次出现顺序；
+   - 少于 2 组不建；`isInlinePanelBlock(root)` 命中时照旧跳过并清掉我们插过的东西；
+   - 点击胶囊：只隐藏**该 root** 里其它组的行（`wbo-foreign-pill-hidden` + `display:none`），「全部」全恢复；**不移动行、不代理点击、不改宿主数据**（沿用文件头三条承诺）；
+   - 每 root 一份状态（`WeakMap`），**不许**碰 `_activeGlobalPillId`、**不许**写 `settings`、**不许**挂 `window.__wbo*`（§26）。
+3. **重建幂等**：第三方 rebuild 行列表后，refresh 要重插条并按当前 pill 重新应用过滤；`teardownForeignGrouping()` 里把条、`wbo-foreign-pill-hidden`、标题一并清掉。
+4. **诊断**：`_foreignGroupingStats` 增加 `bars` / `pills` / `activePill` / `listRows` / `listChildren` / `barParent`，并确保出现在 `nativeEntries.foreignGrouping`（243 的真机里这组数字是唯一能看出"根找到了但行没找到"的地方）。
+5. **census 放宽**（只读，防止再瞎猜）：`nativeEntries.foreignWorldbook` 去掉 `getClientRects()` 可见性过滤，改为最多 4 个 root 全部记录，字段加 `visible`、`children`、`depth2`（深度 ≤3 的 `tag.class`，最多 8 条）、`hasSelect2`、`findRowList` 结果（`listTag` / `listChildren`）。**不记录任何书名**。
+
+### F2. 验收（先红后绿）
+- **红单测**：造一个 div 根 + 行列表（12 行、2 组、行文本带 `(3)` 计数后缀）→ 旧代码 `rows=0`、无条；新代码 `bars=1`、`pills=3`（全部 + 2 组）；点第 2 个胶囊 → 只有该组行可见；点「全部」→ 全恢复；`teardownForeignGrouping()` 后条与 class 全消失。
+- **红 E2E**：`the third-party div global picker gets the same group pills` —— 夹具用"div 下拉 + 行列表"（语义片段 `-wi-global-selector`），断言条存在、`pills>=2`、过滤后可见行数变化；**同一条里断言行序与点击行为未变**（对比过滤前后 `data-uid`/文本序列）。
+- **回归**：`third-party worldbook dropdown gets our group headings without moving its rows` 必须继续绿；单测 **254/254** + 新增；E2E 三文件 **126/126** + 新增；§23.5 硬指标不退化（qsao ≤20、cold `LayoutCount≤11 / nodes≤600`、sync ≤6、onDisable 监听/观察器 = 0）。
+
+### F3. 已知缺口（A 负责，不需要 B 猜）
+真机那份上传里 `foreignWorldbook = []`（采样时面板已关闭），所以**行列表的真实结构还没拿到**。A 会让用户在下一次上传时**保持第二个框展开**。B 先按通用结构实现（F1-1 的兜底就是为了不依赖具体类名）；拿到结构后若仍不命中，只补"行选择器语义片段"，不要重写整套。
+
+### F4. 版本与红线
+- 版本 **2.35.244**，只推 `dev`；第三方一律写「第三方脚本」，class 前缀脱敏。
+- 不许改 §11 的胶囊/尺寸契约；不许为了这个框动 select2 那条链路（243 刚稳定）。
+
+### F5. 同批修掉：「全局世界书」与「★ 已收藏」行文本仍不左对齐（用户 03:49 复报）
+- **现状（A 已核代码）**：237 的 C3 只做了两件事 —— `#wbo-mp-list { --wbo-row-indent:18px }`（`styles/10-base-window.css:856`）+ `.wbo-mp-row { padding-left: var(--wbo-row-indent,18px) }`（`:868`）；E2E `globals and favorites rows share the same first-text left edge` 只在**手机 picker 的合成种子**上量 `.wbo-mp-row-title` 的 `left`。
+- **没覆盖的三种情况（所以真机还能不齐）**：
+  1. 快捷面板 `renderPopRowHtml`（`.wbo-mp-popover`）那套行模板（`native-filter.js:5396 / 5412`）；
+  2. 桌面 select2 的「已开启的全局世界书 / 已收藏」两块（host `li` 行）；
+  3. **行内有前置徽章/图标时，`padding` 相等 ≠ 标题 `left` 相等**（`.wbo-mp-row-text.is-inline-sub` 把 text 容器改成 `display:flex; gap:6px`，而收藏块不带这个 class）。
+- **要求**：
+  1. 判据从"padding 相等"改成"**标题 left 相等**"：两块必须用**同一个行模板函数、同一层 title 容器**；`title` 左侧禁止出现"只有一边才有"的元素（徽章 / 图标 / 星级）；
+  2. `--wbo-row-indent` 只在 `.wbo-mp-row` 这一层生效一次；**禁止**在 `.wbo-mp-bare-sec` / `[data-mp-globals-sec]` / 收藏块上再叠 padding、margin-left；
+  3. `inlineSub` 只允许影响**副标题**排版（`.wbo-mp-row-sub`），**不许**改 `.wbo-mp-row-text` 或 title 的盒模型 —— 现在 `.is-inline-sub` 改的是 `display:flex`，必须证明带与不带时 title 的 `left` 完全一致；
+  4. 桌面两块（已开启的全局世界书 / 已收藏）用同一套行装饰：`.wbo-s2-main > .wbo-s2-title` 之前不许插入任何元素；
+  5. **只读几何**进诊断：`nativeEntries.rowGeometry` —— 对最后打开的下拉，按块（globals / favorites / 第一个普通组）各取第一行，记录 `titleLeft` / `rowPadLeft` / `textPadLeft` / `rowH`（取整）。下次用户上传就能直接看到差几像素、差在谁身上。
+- **验收（先红后绿）**：
+  - E2E 把现有那条扩成**三个 surface**：手机 picker（已有）、快捷面板、桌面下拉；每条断言 `|diff| <= 1`。先红：现只有 picker 那条绿。
+  - 单测：合成夹具里三块的 `rowGeometry.titleLeft` 全等。
+  - 回归：行高（32/36px）与胶囊 class 契约不变（§11），不新造视觉类。
