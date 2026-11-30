@@ -514,15 +514,15 @@ function openSettingsModal() {
                         <span>编辑器下拉框按分组显示</span>
                     </label>
                     <div class="wbo-setting-inline-row">
-                        <span>下拉「全部」默认展开分组数</span>
+                        <span>下拉「全部」显示行数</span>
                         <select class="wbo-select" data-setting-select="allGroupsExpandLimit">
-                            <option value="auto">自动（手机 4 组 / 平板与电脑 7 组）</option>
-                            <option value="2">2 组</option>
-                            <option value="3">3 组</option>
-                            <option value="4">4 组</option>
-                            <option value="5">5 组</option>
-                            <option value="7">7 组</option>
-                            <option value="8">8 组</option>
+                            <option value="auto">自动（手机 4 行 / 平板与电脑 7 行）</option>
+                            <option value="2">2 行</option>
+                            <option value="3">3 行</option>
+                            <option value="4">4 行</option>
+                            <option value="5">5 行</option>
+                            <option value="7">7 行</option>
+                            <option value="8">8 行</option>
                             <option value="0">全部展开</option>
                             <option value="custom">自定义…</option>
                         </select>
@@ -530,6 +530,7 @@ function openSettingsModal() {
                             min="1" max="50" step="1" inputmode="numeric" hidden
                             title="自定义展开分组数（1–50）" style="width:72px">
                     </div>
+<div class="wbo-hint" style="margin-top:2px">「当前角色」「已全局」各占一行；超出部分靠滚动查看。</div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="syncEntryOrderOnDrag">
                         <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>

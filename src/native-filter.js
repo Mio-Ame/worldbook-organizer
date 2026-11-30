@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.199';
+export const PLUGIN_VERSION = '2.35.200';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2726,7 +2726,8 @@ function applyPickerListCap(listEl) {
             const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
             const firstBar = listEl.querySelector('.wbo-mp-bare-sec .wbo-mp-row') || listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
             const rowH = Math.max(28, Math.round(firstBar ? firstBar.getBoundingClientRect().height : 33));
-            const widthLimited = capGroups > 0 && !isTabletViewport() && groupCount > capGroups && !anyExpanded;
+            // 不再依赖 anyExpanded：首次渲染时它可能在两帧之间翻转，导致第一次打开不压高度（真机 7-8 行）。
+            const widthLimited = capGroups > 0 && !isTabletViewport() && groupCount > capGroups;
             if (widthLimited) {
                 const px = rowH * capGroups + 3;
                 // 值没变就不写：反复写同一个变量会在 RO 回调里制造布局抖动（真机 jank 来源之一）。
@@ -3311,7 +3312,7 @@ function openMobileEditorPickerSheet() {
 
     const pillsEl = popover.querySelector('#wbo-mp-pills');
     const expandBtn = popover.querySelector('#wbo-mp-expand');
-    const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn);
+    const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn, { sticky: true });
     const searchInput = popover.querySelector('#wbo-mp-search');
     const listEl = popover.querySelector('#wbo-mp-list');
 
@@ -4618,7 +4619,7 @@ export function attachGroupedSelectControl(
 
         const pillsEl = popover.querySelector('#wbo-pop-pills');
         const expandBtn = popover.querySelector('#wbo-pop-expand');
-        const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn);
+        const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn, { sticky: true });
         const clearBtn = popover.querySelector('#wbo-pop-clear');
         const searchInput = popover.querySelector('#wbo-pop-search');
         const listEl = popover.querySelector('#wbo-pop-list');
@@ -5177,7 +5178,7 @@ function createDropdownFilterBar(groupItems, activePillGroupId, extraClass = '')
     return { barEl, scrollEl };
 }
 
-function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false } = {}) {
+function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false, sticky = false } = {}) {
     if (!pills || !button) return () => {};
     let preferExpanded = false;
     button.hidden = true;
@@ -5185,6 +5186,8 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
     const sync = () => {
         if (!pills.isConnected || !pills.clientWidth) return;
         const { scrollLeft, scrollTop } = pills;
+        // 在"强制单行 + 隐藏滚动条"下测量，得到的是**内容本身**是否需要展开，
+        // 与当前是否已展开无关。否则展开后已经换行，永远测不到溢出 → 按钮会被隐藏。
         expandedEl.classList.remove('is-expanded');
         button.style.position = 'absolute';
         const overflows = pills.scrollWidth > pills.clientWidth;
@@ -5198,9 +5201,12 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
             if (!syncRescheduled) { syncRescheduled = true; setTimeout(() => { syncRescheduled = false; sync(); }, remain + 30); }
             return;
         }
-        const expanded = overflows && (remember ? _dropdownMemory.pillsExpanded : preferExpanded);
+        const expanded = sticky
+            ? (preferExpanded || Boolean(remember ? _dropdownMemory.pillsExpanded : false))
+            : (overflows && (remember ? Boolean(_dropdownMemory.pillsExpanded) : preferExpanded));
         // 展开后 scrollWidth 不再溢出 → overflows 为 false，此时按钮必须保留，否则无法收起。
-        button.hidden = !overflows && !expanded;
+        // 内容不需要展开时按钮才隐藏；只要还有可展开内容就一直保留（否则无法收起）。
+        button.hidden = sticky ? pills.children.length <= 1 : (!overflows && !expanded);
         button.title = expanded ? '收起为单行' : '展开查看所有分组';
         button.setAttribute('aria-expanded', String(expanded));
         const icon = button.querySelector('i');
