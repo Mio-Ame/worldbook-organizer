@@ -12,6 +12,7 @@
  */
 
 import { _latestClassification, _latestSettings } from '../native-filter.js';
+import { orderSectionsForExternalDropdown } from '../core/settings.js';
 
 /** 只按结构/语义猜，不写死任何第三方类名。 */
 const CANDIDATE_ROOT_SELECTOR = [
@@ -352,9 +353,8 @@ function groupOneThirdPartyList(candidate, lookup) {
     else root.append(bar);
     state.bar = bar;
     let heads = 0;
-    const orderedIds = Array.isArray(_latestClassification?.orderedSections)
-        ? _latestClassification.orderedSections.map((section) => section.id)
-        : [];
+    const orderedSections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || []);
+    const orderedIds = orderedSections.map((section) => section.id);
     const rank = (gid) => {
         const idx = orderedIds.indexOf(gid);
         if (gid === '__ungrouped__') return 100000;
