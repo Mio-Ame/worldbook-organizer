@@ -758,3 +758,75 @@ nativeEntries.foreignWorldbook: []                                 ← 采样时
 - E2E 三文件 **137/137** + 新增 3 条（全部严格 N 行；单组 fit 且 `pxEffective≈px`；第三方 listbox 高度）；
 - 诊断字段：`px / pxEffective / containerH / clampedByContainer / boxH / resolved` 全部可读；
 - 版本 **2.35.247**，只推 `dev`。
+
+---
+
+## 批次 248-squeeze（真机 v2.35.247 三份证据）：高度截断 + 第三方框被压扁 + 全局块折叠串视图
+
+> 用户两份上传：`diag:1796072283001-36ed3e98`（手机 440×860）、`diag:1796072233095-6e52f0fc`（电脑 1699×935），均 v2.35.247。
+> 证据（原文）：
+> ```
+> 手机 cap: state=expanded isolated=true groups=1 capGroups=6 rowH=32 px=138 contentH=172
+>            bookCount=3 bookRowH=36 listH=138 pxEffective=138 clampedByContainer=false resolved=6
+> 电脑 foreignGrouping: roots=3 rows=0 matched=0 heads=0 bars=0 pills=0 boxH=542 candidates=[] chosen=-1
+> ```
+> 用户复报：①已收藏只显示三行、全局只显示四行；②第二个全局框**能看到胶囊条但只剩一条缝**（截图：搜索框下方一条横缝 + 横向滚动条）；③第三方框**不能折叠分组**、「全部」也不能切；④在全局胶囊里展开全局块后，切到剧情/文风也默认展开。
+> 契约更新已写进 **AGENTS §0**（R1 补充：`px` 不得小于 `contentH`；R3 补充：第三方框的标题可折叠、bar 不许被压扁；R7 补充：全局块折叠按视图隔离）。版本 **2.35.248**，只推 `dev`。
+
+### S1. `px` 不得小于 `contentH`（"只显示三行"的真因）
+- 证据：`px=138 < contentH=172`，`listH=138` → 内容被截断、必须手动滚。
+- 要求：所有视图 `px = min(CAP, max(公式值, contentH + 2))`；写完回读并断言 `px >= contentH + 2`（当 `contentH + 2 ≤ CAP`）。公式只是估算，**内容是真值**。
+- 红 E2E：夹具造 `contentH=172 / 公式值=138` → 旧代码 `clientHeight=138`；新代码 `>= 172`。
+
+### S2. 第三方框的胶囊条被压成一条缝
+- 证据：`boxH=542`（容器够高）、`bars=0 pills=0`，截图显示 bar 只有 ~8px 高 + 横向滚动条。
+- 根因方向：bar 与其所在行在第三方 flex 列里被 `flex-shrink` 压扁（它自己的 `-options` 是 `flex:1 1 auto`，插进来的兄弟节点默认会被缩）。
+- 要求：
+  1. bar 及其 wrapper 显式 `flex: 0 0 auto` + `height:auto` + `min-height:32px`，`overflow:visible`；
+  2. 插入后**回读** `bar.getBoundingClientRect().height >= 28`，否则重设容器（`dropdown` 设 `max-height` 并按 S4 的公式分配 `-options` 的 `flex-basis`），下一帧再回读一次；
+  3. 诊断写 `barH`（真实高度）与 `boxH`、`optionsH`。
+
+### S3. 第三方框：标题必须可折叠，「全部」必须能切回
+- 要求：点击我们插入的分组标题 → 收起/展开该组行（`wbo-foreign-collapsed` + 行 `display:none`），点第二次恢复；胶囊「全部」= 清除组过滤并恢复全部行；**折叠状态与胶囊状态互不覆盖**（折叠是行可见性，胶囊是组过滤；点胶囊时先清折叠）。
+- 红 E2E：夹具 dropdown > search-box + bar + options(12 行，2 组)：`barH>=28`、`pills>=2`、点第二组只剩该组行、点标题折叠后该组行消失、再点恢复、「全部」还原 12 行。
+
+### S4. 第三方框高度按 R1 公式分配
+- `dropdown` 高度 = `min(CAP, N 行 × rowH + barH + 标题行数 × headH)`；`-options` 取剩余并 `overflow-y:auto`；N 用设置值（手机 6 / 桌面 8）。
+
+### S5. 全局块折叠必须按视图隔离（R7 补充）
+- 现象：在「全局世界书」胶囊里展开全局块 → 切「剧情/文风」也展开。
+- 要求：fold key 带视图：`dropdownCollapsedSingle['globals@'+activePill]`；**任何视图默认折叠**，只有用户在该视图手动展开过才展开；「全部」视图仍走原键。禁止用一个全局 key 串所有视图。
+
+### 验收
+- 单测 **256/256** + 新增（px≥contentH、折叠键按视图）；
+- E2E **140/140** + 新增 3 条（S1/S3/S5）；
+- 诊断：`barH / boxH / optionsH / px / contentH / clampedByContainer` 全部可读；
+- 版本 **2.35.248**，只推 `dev`；第三方 class 一律语义片段 + 前缀脱敏。
+
+### S6（同批，用户追加）：切胶囊后高度/内容**滞后一档**
+- 现象（用户 2026-12-01）：从「全局世界书」胶囊（只显示 4 行）切到**下一个**普通分组，看到的仍是 4 行的旧框、也看不到该组标题；再切到**下下个**分组才正常。
+- 判断：切换后高度与内容用的是**上一视图的快照** —— 要么 `applyPickerListCap` 在本轮渲染落地前就跑完（读到旧 `contentH`），要么 `dataset.wboCapSig` 的签名里**没有 activePillId**，于是同签名直接命中缓存、跳过了重算。
+- 要求：
+  1. 胶囊切换必须**先渲染新视图，再在同一轮末尾重算高度**（rAF 或渲染函数末尾按序），不许用上一轮的结果；
+  2. 高度签名**必须包含 `activePillId`**（及 `isolated`），换了视图一律视为不同签名、强制重算；
+  3. 切换后立刻断言：`px ≈ 新视图的 contentH+2`（≤CAP 时）且 `px ≈ clientHeight`；不满足就在下一帧再算一次，并把 `capStaleRecomputed=1` 写进诊断。
+- 红 E2E：夹具「全局 4 行」→ 点下一组（该组 6 行）→ 断言 `clientHeight` 立刻 ≥ 6 行且该组标题在可视区内；再点第三组同理。旧代码在第一次切换时仍是 4 行。
+
+### S7（同批）：滚动位置不记忆，重开回到开头（AGENTS §0·R13）
+- 现象（用户 2026-12-01）：列表下滑到某处，关掉再打开**回到开头**；用户强调这条他早就要求过。
+- 要求：
+  1. 记忆键 = **滚动 + 视图**（「全部」/ 每个分组胶囊 / 已收藏 / 全局各一份），禁止共用一个全局 scrollTop；
+  2. **恢复时机在内容渲染完成之后**（rAF 内），按 `scrollHeight - clientHeight` 夹取；越界只夹取、**不许归零**；
+  3. 保存时机：滚动（去抖 150ms）+ 关闭下拉前 flush；收起/切换胶囊不清记忆；
+  4. 诊断：`scrollMemory: { key, saved, applied, clamped }`，真机一次上传就能核对。
+- 红 E2E：同一胶囊滚到中部 → 关闭 → 重开 → `scrollTop` 与关闭前差 ≤2px；换胶囊再换回来也各自恢复；内容变短时夹取而不是归零。
+
+### S8（同批，**用户点名**）：在普通分组里展开「全局世界书」→ 高度被截断成 4 行
+- 现象（用户 2026-12-01）：在「剧情」等普通分组胶囊里点开「全局世界书」块 → 该块只显示约 4 行，被截断。
+- 为什么 S1 没兜住：S1 的 `px ≥ contentH` 是**兜底断言**，但展开态的**公式本身**只按"被点中的那一组"算行数（`bookCount = 展开组的行数`）；而在分组视图里展开的是**全局块**，该组自身行数为 0 → 公式给出极小值，兜底若也一样用错的行集合就继续截断。
+- 要求（展开态一律按"**实际展开的那个块**"算）：
+  1. 找到**真正处于展开态的块**（可能是全局块 `data-mp-globals-sec`、已收藏块、或普通分组），`bookCount = 该块内的行数`（上限 7），`barsAbove = 该块在本视图里的位置`；
+  2. `px = min(CAP, max(公式值, contentH + 2))` —— **两个分支都必须让 `px ≥ contentH + 2`**（内容 ≤CAP 时），公式不再是唯一来源；
+  3. 展开状态下禁止再走"全部视图"的 `rowH × N` 分支；也禁止用 `groupCount` 推断展开块；
+  4. 诊断：`cap.expandedBlock`（`globals` / `pinned` / `group:<gid>` / `none`）、`bookCount`、`contentH`、`px`，下次上传一眼能看出取错了哪一块。
+- 红 E2E：夹具 = 普通分组「剧情」（2 行）+ 全局块（6 行）；进「剧情」→ 点开全局块 → 断言 `clientHeight ≥ 6 行 + 组头` 且全局块 6 行全可见（旧代码约 4 行）。再对「已收藏」块做同样断言。

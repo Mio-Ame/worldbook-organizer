@@ -1,80 +1,79 @@
 {
-  "updatedAt": "2026-12-01T06:00:00+09:00",
-  "phase": "to-A",
-  "owner": "A",
-  "aWindow": "A-new（2026-12-01 03:35 接手，A-old 上下文过长退役）",
-  "note": "247-height3 完成并推 dev：默认 6/8 行；「全部」严格 rowH×N+3；pxEffective 回读 clientHeight + clampedByContainer；#wbo-mp-list flex:0 0 auto；第三方 listbox 重设 boxH；expanded 必须 bookCount≥1。单测 256/256、E2E 140/140。等 A 真机复验 diag:1796070993420 场景。",
-  "branch": {
-    "main": {
-      "head": "ac0d571",
-      "version": "2.35.229(文件实际)",
-      "state": "已发布，等 247 通过 + 真机复验后一次性更新；推 main 时三处版本号 + style.css 第 4 处同步，并剔除 src/dev-diag-ball.js / src/quick-hub-ball.js"
-    },
-    "dev": {
-      "head": "1587685",
-      "version": "2.35.247",
-      "state": "247-height3 已提交 dev；等 A 真机复验"
-    }
-  },
-  "currentBatch": {
-    "id": "247-height3",
-    "title": "默认行数 手机6/桌面8 + 「全部」严格 N 行 + pxEffective 回读 + 第三方 listbox 框高 + 状态机自洽",
-    "owner": "B",
-    "status": "done",
-    "queuedIn": "inbox-B.md#批次-247-height3"
-  },
-  "aContractChange": {
-    "id": "AGENTS §47",
-    "at": "2026-12-01T05:42+09:00",
-    "supersedes": "§44 的 fit 适用范围（收窄为 isolated/collapsed）",
-    "rules": [
-      "默认行数：手机 6 / 桌面 8，设置文案与 resolved 同步",
-      "「全部」无展开 = rowH × N + 3，禁止 fit",
-      "单组/收起 = min(N, 内容)，contentH 逐块相加",
-      "pxEffective 必须回读真实 clientHeight；|px-pxEffective|>2 记 clampedByContainer",
-      "#wbo-mp-list 设 flex:0 0 auto 或显式 height，禁止被父 flex 压扁",
-      "第三方 listbox 插入 bar/heads 后必须重设其 max-height/min-height 并回读 boxH",
-      "cap.state='expanded' 必须伴随 bookCount>=1，且与 dropdownLimit.expanded/collapsed 同源"
-    ]
-  },
-  "aVerified": {
-    "phone": "diag:1796070993420-bf33bcbf（v2.35.246, mobile-picker 440x860）",
-    "desktop": "diag:1796070801426-dba463e2（v2.35.246, select2-global 1699x935, dropdownLimit=null 采样时已关）",
-    "numbers": "px=290 listH=98 containerH=452 pxEffective=290 contentH=288 sections=7 collapsed=7"
-  },
-  "queue": [
-    {
-      "id": "release-247",
-      "title": "247 通过后一次性推 main（232~247）+ 打 tag + 剔球 + 版本三处同步",
-      "owner": "A-new",
-      "status": "blocked",
-      "blockedBy": "等 247 完工 + 真机复验"
-    },
-    {
-      "id": "split-1",
-      "title": "native-filter.js 拆分（纯移动）",
-      "owner": "A-new",
-      "status": "blocked",
-      "blockedBy": "先完成 release-247"
-    }
-  ],
-  "gates": {
-    "unit": "256/256",
-    "e2e": "140/140",
-    "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
-    "qsao": "<=20 (14/6/1/1)",
-    "managerOpenColdNodes": "<=600 (468)",
-    "managerOpenColdLayout": "<=11 (9)",
-    "managerOpenSyncLayout": "<=6 (5)",
-    "onDisableListeners": "0"
-  },
-  "redLines": [
-    "main 必须零悬浮球（AGENTS §15）",
-    "不改用户本机安装目录",
-    "「全部」= 严格 N 行；fit 只用于单组/折叠（AGENTS §47）",
-    "pxEffective 必须回读实际高度，不许写计算值",
-    "先写红 E2E 再改绿；夹具必须复刻真机数值",
-    "第三方脚本写「第三方脚本」，class 前缀脱敏"
-  ],
-  "blocked": []
+    "updatedAt":  "2026-12-01T06:10:00+09:00",
+    "phase":  "to-A",
+    "owner":  "A",
+    "aWindow":  "A-new（2026-12-01 03:35 接手，A-old 上下文过长退役）",
+    "note":  "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 \u003c contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
+    "branch":  {
+                   "main":  {
+                                "head":  "ac0d571",
+                                "version":  "2.35.229(文件实际)",
+                                "state":  "等 248 通过 + 真机复验后一次性更新"
+                            },
+                   "dev":  {
+                               "head":  "63386f3",
+                               "version":  "2.35.248",
+                               "state":  "248-squeeze 已推 dev；等真机复验"
+                           }
+               },
+    "currentBatch":  {
+                         "id":  "248-squeeze",
+                         "title":  "px 不得小于 contentH + 第三方 bar 压扁与标题折叠 + 全局块折叠按视图隔离",
+                         "owner":  "B",
+                         "status":  "done",
+                         "queuedIn":  "inbox-B.md#批次-248-squeeze真机-v235247-三份证据高度截断--第三方框被压扁--全局块折叠串视图"
+                     },
+    "aContractChange":  {
+                            "id":  "AGENTS §0（R1/R3/R7 补充）",
+                            "at":  "2026-12-01T06:05+09:00",
+                            "items":  [
+                                          "R1：任何视图 px 不得小于 contentH（px = min(CAP, max(公式, contentH+2))）",
+                                          "R3：第三方框标题必须可折叠、「全部」可切回、bar 不许被压扁（barH\u003e=28）",
+                                          "R7：全局块折叠状态按视图隔离（dropdownCollapsedSingle[\u0027globals@\u0027+activePill]），其它视图默认折叠"
+                                      ],
+                            "guard":  "docs/用户需求-冻结-v1.md 已同步；tests/agents-contract.test.mjs 2/2 绿"
+                        },
+    "aVerified":  {
+                      "phone":  "diag:1796072283001-36ed3e98（v2.35.247）px=138 contentH=172 listH=138 bookCount=3 resolved=6",
+                      "desktop":  "diag:1796072233095-6e52f0fc（v2.35.247）foreignGrouping roots=3 rows=0 bars=0 pills=0 boxH=542 candidates=[]",
+                      "contractTest":  "2/2"
+                  },
+    "queue":  [
+                  {
+                      "id":  "release-248",
+                      "title":  "248 通过后一次性推 main（232~248）+ 打 tag + 剔球 + 版本三处同步",
+                      "owner":  "A-new",
+                      "status":  "blocked",
+                      "blockedBy":  "等 248 完工 + 真机复验"
+                  },
+                  {
+                      "id":  "split-1",
+                      "title":  "native-filter.js 拆分（纯移动）",
+                      "owner":  "A-new",
+                      "status":  "blocked",
+                      "blockedBy":  "先完成 release-248"
+                  }
+              ],
+    "gates":  {
+                  "unit":  "256/256",
+                  "e2e":  "140/140",
+                  "e2eCommand":  "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+                  "contract":  "2/2",
+                  "qsao":  "\u003c=20 (14/6/1/1)",
+                  "managerOpenColdNodes":  "\u003c=600 (468)",
+                  "managerOpenColdLayout":  "\u003c=11 (9)",
+                  "managerOpenSyncLayout":  "\u003c=6 (5)",
+                  "onDisableListeners":  "0"
+              },
+    "redLines":  [
+                     "main 必须零悬浮球（AGENTS §15）",
+                     "不改用户本机安装目录",
+                     "AGENTS §0 是冻结契约：改需求必须先问用户，并与 docs/用户需求-冻结-v1.md 同步（agents-contract 必须绿）",
+                     "px 不得小于 contentH（R1 补充）",
+                     "第三方只按语义片段定位，不移动行、不代理点击、不写 settings",
+                     "先写红 E2E 再改绿；夹具必须复刻真机数值"
+                 ],
+    "blocked":  [
+
+                ]
 }
