@@ -469,8 +469,6 @@
 .gr-group-label.wbo-dd-group-head {
     position: sticky !important;
     top: 0 !important;
-    /* No !important: JS raises this per head so the group being scrolled always paints on top of
-       the blocks above it (an !important here silently defeated that inline style). */
     z-index: 4;
     display: flex !important;
     align-items: center !important;
@@ -891,7 +889,8 @@ li.wbo-dd-dupe-hidden {
     display: none !important;
 }
 
-.wbo-s2-badge {
+.wbo-s2-badge,
+.wbo-origin-badge {
     font-size: 0.74em;
     padding: 1px 6px;
     border-radius: 4px;
@@ -987,7 +986,8 @@ li.wbo-dd-dupe-hidden {
     white-space: nowrap;
 }
 
-.wbo-s2-right .wbo-s2-badge {
+.wbo-s2-right .wbo-s2-badge,
+.wbo-s2-right .wbo-origin-badge {
     max-width: 45%;
     overflow: hidden;
     text-overflow: ellipsis;

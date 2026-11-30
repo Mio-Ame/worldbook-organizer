@@ -1022,17 +1022,36 @@ function getGlobalSelectEls() {
     const found = [
         ...document.querySelectorAll('#world_info, [id^="world_info"]'),
         ...document.querySelectorAll('#WIMultiSelector select'),
+        ...document.querySelectorAll('select[multiple]'),
     ];
     const out = [];
     for (const el of found) {
-        if (!isSelectElement(el) || out.includes(el)) continue;
-        const id = String(el.id || '');
-        const inMulti = Boolean(el.closest?.('#WIMultiSelector'));
-        // `world_info_sort_order` also starts with world_info but is a single sort control.
-        const looksGlobal = id === 'world_info' || (el.multiple && id.startsWith('world_info'));
-        if (inMulti || looksGlobal) out.push(el);
+        if (!isGlobalSelectElement(el) || out.includes(el)) continue;
+        out.push(el);
     }
     return out;
+}
+
+/**
+ * Third-party clones are not always `#world_info` or inside `#WIMultiSelector`.
+ * Fall back to a structural check: a multi-select whose options are live world names.
+ */
+function looksLikeWorldbookMultiSelect(el) {
+    if (!isSelectElement(el) || !el.multiple) return false;
+    const id = String(el.id || '');
+    if (id === 'world_info_sort_order' || id === 'world_editor_select') return false;
+    if (el.closest?.('#WIMultiSelector') || id === 'world_info' || id.startsWith('world_info')) return true;
+    const known = new Set(getWorldNames() || []);
+    if (known.size === 0) return false;
+    let seen = 0;
+    for (const option of el.options) {
+        const name = (option.textContent || '').trim();
+        if (!name) continue;
+        seen += 1;
+        if (known.has(name) || _latestClassification?.byName?.has(name)) return true;
+        if (seen >= 12) break;
+    }
+    return false;
 }
 
 function getPrimaryGlobalSelectEl() {
@@ -1042,9 +1061,11 @@ function getPrimaryGlobalSelectEl() {
 function isGlobalSelectElement(el) {
     if (!isSelectElement(el)) return false;
     const id = String(el.id || '');
-    return Boolean(el.closest?.('#WIMultiSelector'))
-        || id === 'world_info'
-        || (el.multiple && id.startsWith('world_info'));
+    if (id === 'world_info_sort_order' || id === 'world_editor_select') return false;
+    if (el.multiple && (el.closest?.('#WIMultiSelector') || id === 'world_info' || id.startsWith('world_info'))) {
+        return true;
+    }
+    return looksLikeWorldbookMultiSelect(el);
 }
 
 /** The host select owns the original detached maps; clones get their own so filtering can't mix. */
@@ -1403,7 +1424,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.235';
+export const PLUGIN_VERSION = '2.35.236';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -6070,6 +6091,7 @@ function enhanceOpenEditorDropdown() {
     const inst = $(selectEl).data('select2');
     const dropdownEl = inst?.$dropdown?.[0];
     if (!(dropdownEl instanceof HTMLElement)) return;
+    ensureDropdownInstanceId(dropdownEl);
     bindDrawerSafeBubbleGuard(dropdownEl);
 
     const resultsList = dropdownEl.querySelector('.select2-results__options');
@@ -6519,6 +6541,33 @@ function enhanceOpenEditorDropdown() {
             });
     };
 
+    /**
+     * In the two synthetic views (★ 已收藏 / 全局世界书) the origin group is carried by a
+     * non-interactive badge on each row; no group heading is rendered (v2.35.236).
+     */
+    const syncOriginBadges = (enabled) => {
+        resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')
+            .forEach((row) => {
+                if (!(row instanceof HTMLElement)) return;
+                const right = row.querySelector('.wbo-s2-right');
+                if (!(right instanceof HTMLElement)) return;
+                const existing = right.querySelector('.wbo-origin-badge');
+                if (!enabled) {
+                    existing?.remove();
+                    return;
+                }
+                const name = _latestClassification?.byName?.get(getDropdownOptionWorldName(row))?.groupName || '未分组';
+                if (existing) {
+                    if (existing.textContent !== name) existing.textContent = name;
+                    return;
+                }
+                const badge = document.createElement('span');
+                badge.className = 'wbo-origin-badge';
+                badge.textContent = name;
+                right.prepend(badge);
+            });
+    };
+
     const decorateGroupItems = () => {
         _diag.decorateRuns += 1;
         ensureEditorRowMarkup();
@@ -6529,6 +6578,8 @@ function enhanceOpenEditorDropdown() {
         const searching = isSearching();
         const isPinFilter = !searching && activePillGroupId === SPECIAL_GROUPS.PINNED;
         const isGroupIsolated = !searching && activePillGroupId !== SPECIAL_GROUPS.ALL && !isPinFilter;
+        const isSyntheticView = !searching
+            && (isPinFilter || activePillGroupId === EDITOR_GLOBALS_GROUP_ID);
         const foldIsolated = !searching && activePillGroupId !== SPECIAL_GROUPS.ALL;
         const groupNodes = resultsList.querySelectorAll(':scope > li.select2-results__option--group');
 
@@ -6551,29 +6602,44 @@ function enhanceOpenEditorDropdown() {
             const gid = li.getAttribute('data-wbo-dd-group') || desc?.id || label;
             li.setAttribute('data-wbo-dd-group', gid);
 
-            const head = li.querySelector(':scope > .select2-results__group');
+            let head = li.querySelector(':scope > .select2-results__group');
             const isIsolated = searching;
+            if (!head && !isSyntheticView && li._wboSyntheticHead instanceof HTMLElement) {
+                head = li._wboSyntheticHead;
+                li.prepend(head);
+                delete li._wboSyntheticHead;
+            }
             if (head instanceof HTMLElement) {
+                head.hidden = false;
+                head.classList.remove('wbo-synthetic-head-hidden');
                 head.classList.add('wbo-dd-group-head');
                 head.classList.toggle('is-isolated', isIsolated);
                 head.setAttribute('data-wbo-dd-group', gid);
                 head.setAttribute('title', isIsolated ? '' : '点击展开或折叠该分组');
+                if (isSyntheticView) {
+                    // Detach, don't just hide: these two views must contain no group head at all.
+                    li._wboSyntheticHead = head;
+                    head.remove();
+                }
             }
 
             if (isPinFilter) {
                 const hasPinnedChild = Boolean(li.querySelector('.select2-results__option:not(.select2-results__option--group):not(.wbo-dd-pin-hidden)'));
                 li.classList.toggle('wbo-dd-group-hidden', !hasPinnedChild);
-                li.classList.toggle('wbo-dd-collapsed', !searching && isDropdownGroupCollapsed(gid, { isolated: foldIsolated }));
+                li.classList.toggle('wbo-dd-collapsed', !isSyntheticView && !searching
+                    && isDropdownGroupCollapsed(gid, { isolated: foldIsolated }));
             } else {
                 // The globals block stays visible above whatever group the user opened. Its fold is
                 // the same saved key in every pill (v2.35.228), so opening another group no longer
                 // forces it shut with a second store.
                 const hiddenByPill = isGroupIsolated && gid !== activePillGroupId && gid !== EDITOR_GLOBALS_GROUP_ID;
                 li.classList.toggle('wbo-dd-group-hidden', hiddenByPill);
-                const isCollapsed = !searching && isDropdownGroupCollapsed(gid, { isolated: foldIsolated });
+                const isCollapsed = !isSyntheticView && !searching
+                    && isDropdownGroupCollapsed(gid, { isolated: foldIsolated });
                 li.classList.toggle('wbo-dd-collapsed', isCollapsed);
             }
         });
+        syncOriginBadges(isSyntheticView);
 
         // Favorites also sit on top of their own group.
         hoistPinnedRowsInsideGroups(searching);
@@ -6842,6 +6908,11 @@ function enhanceOpenEditorDropdown() {
                 ? SPECIAL_GROUPS.ALL
                 : gid;
             _dropdownMemory.activePillGroupId = activePillGroupId;
+            // Same rule as the mobile picker: entering a group expands that group only, and
+            // writes the single-view store (v2.35.236).
+            if (activePillGroupId !== SPECIAL_GROUPS.ALL && !manualFoldSet(true).has(activePillGroupId)) {
+                setDropdownGroupCollapsed(activePillGroupId, false, { isolated: true });
+            }
             syncPillButtons();
             decorateGroupItems();
             const targetTop = _dropdownMemory.scrollTopByGroup[activePillGroupId] ?? 0;
@@ -6855,9 +6926,7 @@ function enhanceOpenEditorDropdown() {
         }, { passive: true });
 
         const resultsWrap = dropdownEl.querySelector('.select2-results');
-        if (resultsWrap && resultsWrap.parentElement) {
-            resultsWrap.parentElement.insertBefore(filterBar, resultsWrap);
-        }
+        if (resultsWrap) insertDropdownBar(dropdownEl, resultsWrap, filterBar);
     }
 
     ensureSelect2RowsHavePinBtn(resultsList);
@@ -6999,6 +7068,16 @@ function enhanceOpenEditorDropdown() {
 const _openGlobalDropdownCleanups = new Map();
 /** Stable per-instance id for clone bar scroll memory. */
 let _globalSelectInstanceSeq = 0;
+/** Stable id for the D0 dropdown audit (one Select2 dropdown = one id). */
+let _dropdownInstanceSeq = 0;
+
+function ensureDropdownInstanceId(dropdownEl) {
+    if (!(dropdownEl instanceof HTMLElement)) return '';
+    if (!dropdownEl.dataset.wboDdInstance) {
+        dropdownEl.dataset.wboDdInstance = `dd-${++_dropdownInstanceSeq}`;
+    }
+    return dropdownEl.dataset.wboDdInstance;
+}
 /** @type {string} */
 let _activeGlobalPillId = SPECIAL_GROUPS.ALL;
 /** Pill the user last picked in this page session; the dropdown reopens there. */
@@ -7019,6 +7098,23 @@ function cleanupOpenGlobalDropdown(selectEl = null) {
     }
     // Orphan bars from an interrupted open have no owner left; remove them only in the "all" path.
     document.querySelectorAll('.wbo-global-dd-bar').forEach((el) => el.remove());
+}
+
+/**
+ * Put a filter bar inside this Select2 instance's own dropdown. Third-party clones sometimes
+ * re-parent `.select2-results`, so never assume it is still a direct child of its old parent.
+ */
+function insertDropdownBar(dropdownEl, resultsWrap, barEl) {
+    if (!(dropdownEl instanceof HTMLElement) || !(barEl instanceof HTMLElement)) return;
+    const host = resultsWrap?.parentElement;
+    try {
+        if (host && resultsWrap.parentElement === host) host.insertBefore(barEl, resultsWrap);
+        else if (host) host.insertBefore(barEl, host.firstChild);
+        else dropdownEl.insertBefore(barEl, dropdownEl.firstChild);
+    } catch { /* fall through */ }
+    if (!barEl.isConnected) {
+        try { dropdownEl.insertBefore(barEl, dropdownEl.firstChild); } catch { /* ignore */ }
+    }
 }
 
 /**
@@ -7060,6 +7156,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     const inst = $(globalSel).data('select2');
     const dropdownEl = inst?.$dropdown?.[0];
     if (!(dropdownEl instanceof HTMLElement)) return;
+    ensureDropdownInstanceId(dropdownEl);
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     const resultsWrap = dropdownEl.querySelector('.select2-results');
     if (!(resultsList instanceof HTMLElement) || !resultsWrap?.parentElement) return;
@@ -7539,6 +7636,9 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
             const id = button.getAttribute('data-wbo-pill') || SPECIAL_GROUPS.ALL;
             _activeGlobalPillId = id === _activeGlobalPillId ? SPECIAL_GROUPS.ALL : id;
             _sessionGlobalPillId = _activeGlobalPillId;
+            if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL && !manualFoldSet(true).has(_activeGlobalPillId)) {
+                setDropdownGroupCollapsed(_activeGlobalPillId, false, { isolated: true });
+            }
             barEl.querySelectorAll('[data-wbo-pill]').forEach((pill) => {
                 const active = pill.getAttribute('data-wbo-pill') === _activeGlobalPillId;
                 pill.classList.toggle('is-active', active);
@@ -7554,7 +7654,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
             setTimeout(restorePillScroll, 0);
             setTimeout(restorePillScroll, 70);
         });
-        resultsWrap.parentElement.insertBefore(barEl, resultsWrap);
+        insertDropdownBar(dropdownEl, resultsWrap, barEl);
         const restoreBarScroll = () => {
             if (!pillScrollEl || !pillScrollEl.isConnected || !pillScrollEl.clientWidth) return;
             const max = Math.max(0, pillScrollEl.scrollWidth - pillScrollEl.clientWidth);
@@ -9312,6 +9412,40 @@ function enhanceCustomDropdownPopover(containerEl) {
  *
  * @param {() => void} onUpstreamWorldListChanged
  */
+/** Read-only D0 snapshot: one entry per open Select2 dropdown (v2.35.236). */
+function auditOpenDropdowns() {
+    const result = [];
+    if (typeof document === 'undefined') return result;
+    const $ = globalThis.jQuery;
+    const seen = new Set();
+    const consider = (dropdownEl) => {
+        if (!(dropdownEl instanceof HTMLElement) || seen.has(dropdownEl) || !dropdownEl.isConnected) return;
+        seen.add(dropdownEl);
+        const heads = new Set(dropdownEl.querySelectorAll(
+            '.wbo-dd-group-head, .wbo-global-group-head, .wbo-global-group-heading, .select2-results__group',
+        ));
+        result.push({
+            dropdownId: ensureDropdownInstanceId(dropdownEl),
+            bars: dropdownEl.querySelectorAll('.wbo-dd-filter-bar').length,
+            pills: dropdownEl.querySelectorAll('[data-wbo-pill]').length,
+            groupHeads: heads.size,
+            rows: dropdownEl.querySelectorAll(
+                'li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)',
+            ).length,
+        });
+    };
+    for (const selectEl of document.querySelectorAll('select')) {
+        try {
+            const inst = $ ? $(selectEl).data('select2') : null;
+            if (inst?.isOpen?.()) consider(inst.$dropdown?.[0]);
+        } catch { /* ignore */ }
+    }
+    for (const container of document.querySelectorAll('.select2-container--open')) {
+        consider(container.querySelector('.select2-dropdown'));
+    }
+    return result;
+}
+
 /** Read-only snapshot for `wboAuditConsistency()` (v2.35.234). */
 function buildConsistencyAuditSnapshot() {
     const $ = globalThis.jQuery;
@@ -9324,7 +9458,7 @@ function buildConsistencyAuditSnapshot() {
         _editorSelectObserver,
         _openDropdownResultsObserver,
     ].filter(Boolean).length;
-    return buildConsistencyAudit({
+    const result = buildConsistencyAudit({
         settings: _latestSettings,
         classification: _latestClassification,
         activeGlobals: getActiveGlobalWorldSet(),
@@ -9339,6 +9473,9 @@ function buildConsistencyAuditSnapshot() {
         globalInstanceIds: new Set([...document.querySelectorAll('[data-wbo-global-instance]')]
             .map((el) => el.dataset.wboGlobalInstance).filter(Boolean)).size,
     });
+    // D0: the audit report carries the same per-dropdown structure the console probe returns.
+    result.dropdowns = auditOpenDropdowns();
+    return result;
 }
 
 export function startNativeObservers(onUpstreamWorldListChanged) {
@@ -9360,6 +9497,8 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         globalThis.window.wboBuildDiagnostic = (mode = 'env') => buildDiagnosticReport(mode);
         // Read-only consistency audit (v2.35.234): never writes settings or DOM.
         globalThis.window.wboAuditConsistency = () => buildConsistencyAuditSnapshot();
+        // D0 (v2.35.236): per-open-dropdown structure only; no names.
+        globalThis.window.wboAuditDropdowns = () => auditOpenDropdowns();
         installDrawerWatcher();
         installErrorCapture({ signal });
         // Sanitized UI log: enough to replay a broken interaction, no names.

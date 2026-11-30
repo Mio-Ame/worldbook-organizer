@@ -175,6 +175,111 @@ test('a duplicated global select is decorated lazily on open', async () => {
     });
 });
 
+test("a third-party global clone outside the known containers gets the same filter bar", async () => {
+    await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
+        const created = await cdp.evalFn(() => {
+            const primary = document.getElementById('world_info');
+            if (!primary) return { ok: false };
+            const clone = primary.cloneNode(true);
+            clone.id = 'wbo-tp-global-clone';
+            clone.removeAttribute('data-select2-id');
+            clone.removeAttribute('data-wbo-global-decorated');
+            clone.removeAttribute('data-wbo-dd-instance');
+            clone.removeAttribute('style');
+            clone.classList.remove('select2-hidden-accessible');
+            clone.dataset.wboTestThirdParty = '1';
+            const options = [...clone.options];
+            for (const option of options) option.selected = false;
+            const optgroup = document.createElement('optgroup');
+            optgroup.label = '文风';
+            clone.append(optgroup);
+            for (const option of options) optgroup.append(option);
+            // Deliberately outside #WIMultiSelector: only the live world-name fallback can
+            // recognize this clone.
+            document.body.append(clone);
+            window.jQuery(clone).select2({
+                width: '100%', closeOnSelect: false, placeholder: 'No Worlds active. Click here to select.',
+            });
+            window.jQuery(clone).select2('open');
+            return { ok: true };
+        });
+        assert.equal(created.ok, true);
+        await waitForCondition(cdp, () => {
+            const clone = document.querySelector('[data-wbo-test-third-party="1"]');
+            const dropdown = window.jQuery(clone).data('select2')?.$dropdown?.[0];
+            return Boolean(dropdown?.querySelector('.select2-results__group, .wbo-dd-filter-bar'));
+        });
+        const probe = await cdp.evalFn(() => {
+            const clone = document.querySelector('[data-wbo-test-third-party="1"]');
+            const dropdown = window.jQuery(clone).data('select2')?.$dropdown?.[0];
+            const all = window.wboAuditDropdowns();
+            const entry = all.find((item) => item.dropdownId === dropdown?.dataset.wboDdInstance) || all[0] || null;
+            const audit = window.wboAuditConsistency();
+            return { entry, all, auditDropdowns: audit.dropdowns, instanceId: dropdown?.dataset.wboDdInstance || '' };
+        });
+        assert.ok(probe.entry, `the D0 probe must see the open clone: ${JSON.stringify(probe)}`);
+        assert.ok(probe.entry.bars >= 1, `the clone must get the filter bar: ${JSON.stringify(probe)}`);
+        assert.ok(probe.entry.pills >= 2, `the clone's bar must have at least two pills: ${JSON.stringify(probe)}`);
+        assert.ok(probe.entry.groupHeads >= 1, 'the fixture must render the clone optgroup heads');
+        assert.ok(probe.auditDropdowns.some((item) => item.dropdownId === probe.entry.dropdownId),
+            'wboAuditConsistency must carry the same dropdown report');
+    });
+});
+
+const pinnedSyntheticSeed = {
+    characters: [],
+    selected_world_info: ['全局甲', '全局乙', '全局丙'],
+    worldbooks: Object.fromEntries([
+        '全局甲', '全局乙', '全局丙', '文风书一', '文风书二', '剧情书一',
+    ].map((name) => [name, { entries: {} }])),
+    pluginSettings: {
+        autoScanNewCharacters: false, showCharBooks: true, showNativeOptgroups: true,
+        groups: [{ id: 'g-style', name: '文风' }, { id: 'g-plot', name: '剧情' }],
+        assignments: { 文风书一: 'g-style', 文风书二: 'g-style', 剧情书一: 'g-plot' },
+        pinnedBooks: ['文风书一'],
+        dropdownCollapsed: {}, editorHiddenGroupIds: [], globalHiddenGroupIds: [],
+    },
+};
+
+test('desktop 已收藏/全局视图 hide group heads and put the origin on each row', async () => {
+    await withHost(VIEWPORTS.desktop, pinnedSyntheticSeed, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__pinned__"]')));
+        const measure = () => cdp.evalFn(() => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            const rows = [...dropdown.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')]
+                .filter((row) => row.getBoundingClientRect().height > 0);
+            const heads = [...dropdown.querySelectorAll('.wbo-dd-group-head, .select2-results__group')];
+            return {
+                heads: heads.length,
+                rows: rows.length,
+                badges: rows.filter((row) => row.querySelector('.wbo-origin-badge')).length,
+                badgesAll: rows.every((row) => row.querySelector('.wbo-origin-badge')),
+                headDetails: heads.map((head) => ({
+                    text: head.textContent?.trim().slice(0, 20),
+                    cls: head.className,
+                    hidden: head.hidden,
+                    display: head.style.display,
+                    group: head.closest('li.select2-results__option--group')?.getAttribute('data-wbo-dd-group') || '',
+                })),
+            };
+        });
+        await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__pinned__"]');
+        await waitForCondition(cdp, () => document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__pinned__"]')?.classList.contains('is-active'));
+        const pinned = await measure();
+        assert.equal(pinned.heads, 0, `已收藏 view must not render a group head: ${JSON.stringify(pinned)}`);
+        assert.ok(pinned.rows > 0, '已收藏 view must still render its rows');
+        assert.equal(pinned.badgesAll, true, `every pinned row must carry an origin badge: ${JSON.stringify(pinned)}`);
+
+        await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__globals__"]');
+        await waitForCondition(cdp, () => document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__globals__"]')?.classList.contains('is-active'));
+        const globals = await measure();
+        assert.equal(globals.heads, 0, `全局视图 must not render a group head: ${JSON.stringify(globals)}`);
+        assert.ok(globals.rows > 0, '全局视图 must still render its rows');
+        assert.equal(globals.badgesAll, true, `every global row must carry an origin badge: ${JSON.stringify(globals)}`);
+    });
+});
+
 test("the clone's pill bar does not clear the primary bar", async () => {
     await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
         const created = await duplicateGlobalSelect(cdp);
@@ -198,10 +303,14 @@ test("the clone's pill bar does not clear the primary bar", async () => {
             return {
                 primaryBar: Boolean(window.jQuery(primary).data('select2')?.$dropdown?.[0]?.querySelector('.wbo-global-dd-bar')),
                 cloneBar: Boolean(window.jQuery(clone).data('select2')?.$dropdown?.[0]?.querySelector('.wbo-global-dd-bar')),
+                audit: window.wboAuditDropdowns(),
             };
         });
-        assert.deepEqual(both, { primaryBar: true, cloneBar: true },
-            'opening the clone must keep the primary bar alive');
+        assert.equal(both.primaryBar, true);
+        assert.equal(both.cloneBar, true, 'opening the clone must keep the primary bar alive');
+        assert.equal(both.audit.length, 2, `D0 must report both open dropdowns: ${JSON.stringify(both.audit)}`);
+        assert.equal(both.audit.every((entry) => entry.bars >= 1 && entry.pills >= 2), true,
+            `both dropdowns must be structurally identical: ${JSON.stringify(both.audit)}`);
         await cdp.evalFn(() => {
             const primary = document.getElementById('world_info');
             const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
@@ -410,28 +519,66 @@ test('390x844: entering a folded group expands it once; a manual fold is saved p
     }, 'mobile=1');
 });
 
-test('1280x860: Select2 picker keeps the saved fold when entering a folded group', async () => {
+test('1280x860: Select2 picker expands a folded group on entry and keeps the two stores isolated', async () => {
     await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
         await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
         await waitForCondition(cdp, () => document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-a"]'));
-        const collapsed = () => cdp.evalFn(() => document.querySelector('.select2-dropdown li[data-wbo-dd-group="g-a"]')?.classList.contains('wbo-dd-collapsed'));
+        const state = () => cdp.evalFn(() => {
+            const s = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            return {
+                collapsed: document.querySelector('.select2-dropdown li[data-wbo-dd-group="g-a"]')?.classList.contains('wbo-dd-collapsed'),
+                all: s.dropdownCollapsed['g-a'],
+                single: s.dropdownCollapsedSingle['g-a'],
+            };
+        });
         const foldHead = () => cdp.evalFn(() => {
             const head = document.querySelector('.select2-dropdown li[data-wbo-dd-group="g-a"] .wbo-dd-group-head');
             head.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
         });
-        assert.equal(await collapsed(), true);
+        assert.equal((await state()).collapsed, true);
         await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-a"]');
-        assert.equal(await collapsed(), true, 'entered group keeps the saved fold');
-        await foldHead();
-        await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown li[data-wbo-dd-group="g-a"]')?.classList.contains('wbo-dd-collapsed'));
+        assert.deepEqual(await state(), { collapsed: false, all: true, single: false },
+            'entering the group writes only the single-view store and expands it');
         await foldHead();
         await waitForCondition(cdp, () => document.querySelector('.select2-dropdown li[data-wbo-dd-group="g-a"]')?.classList.contains('wbo-dd-collapsed'));
+        assert.deepEqual(await state(), { collapsed: true, all: true, single: true });
+        await foldHead();
+        await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown li[data-wbo-dd-group="g-a"]')?.classList.contains('wbo-dd-collapsed'));
         await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-a"]');
-        assert.equal(await collapsed(), true, 'back to all keeps the saved fold');
+        assert.equal((await state()).collapsed, true, 'back to all keeps the all-view fold');
     });
 });
 
-// --- 折叠契约（v2.35.228）：四个视图读同一个 settings.dropdownCollapsed 键、同一个函数 ---
+test('1280x860: global Select2 picker entering a group writes the single store and expands it', async () => {
+    await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-a"]'));
+        await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-a"]');
+        await waitForCondition(cdp, () => document.querySelector('.select2-dropdown [data-wbo-pill-row="1"]'));
+        const state = await cdp.evalFn(() => {
+            const s = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            const visible = [...document.querySelectorAll('.select2-dropdown li.select2-results__option:not(.select2-results__option--group)')]
+                .filter((row) => row.getBoundingClientRect().height > 0)
+                .map((row) => row.querySelector('.wbo-s2-item')?.getAttribute('data-wbo-world') || '')
+                .filter(Boolean);
+            return {
+                ariaExpanded: document.querySelector('.select2-dropdown .wbo-global-group-heading')
+                    ?.getAttribute('aria-expanded'),
+                single: s.dropdownCollapsedSingle['g-a'],
+                singleKeys: Object.keys(s.dropdownCollapsedSingle || {}),
+                all: s.dropdownCollapsed['g-a'],
+                visible,
+                activePill: document.querySelector('.select2-dropdown .wbo-dd-pill.is-active')?.getAttribute('data-wbo-pill') || '',
+                pills: [...document.querySelectorAll('.select2-dropdown [data-wbo-pill]')].map((el) => el.getAttribute('data-wbo-pill')),
+            };
+        });
+        assert.equal(state.ariaExpanded, 'true', `the entered global group must be expanded: ${JSON.stringify(state)}`);
+        assert.equal(state.single, false, `desktop entry must write the single-view store: ${JSON.stringify(state)}`);
+        assert.equal(state.all, true, 'the all-view fold must stay untouched');
+        assert.ok(state.visible.includes('甲组书一') && state.visible.includes('甲组书二'),
+            `the entered group's own rows must be visible: ${JSON.stringify(state)}`);
+    });
+});
 // 她的收藏恰好就是那两本已全局的书，所以「已收藏」里没有独有条目 —— body 允许为空，
 // 但折叠状态必须能切换，而且列表高度不能塌到只剩一行。
 const foldContractSeed = {

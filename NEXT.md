@@ -1,3 +1,11 @@
+### 236-desktop：D0 下拉探针 / 克隆 bar / 合成视图徽章 / 桌面进组展开（2026-12-01 · v2.35.236，dev）
+- **用户报的**：① 第三方克隆全局框仍只有分组标题、没有胶囊行；② 桌面「已收藏」里出现原分组头（文风），还能折叠；③ 桌面 Select2 点进分组后仍是折叠的。
+- **D0 探针**：新增 `window.wboAuditDropdowns()`，每个打开中的 Select2 返回 `{dropdownId,bars,pills,groupHeads,rows}`，同时挂进 `wboAuditConsistency().dropdowns`。修前克隆实测 `bars:0,pills:0,groupHeads:1,rows:37`，直接证明“只插标题没建 bar”。
+- **根因**：① `isGlobalSelectElement()` 只认 `#world_info` / `id^=world_info` / `#WIMultiSelector`，克隆换 id 且挂容器外就被跳过；bar 插入还依赖 `resultsWrap.parentElement`。② 桌面 pinned 视图只按 pin 过滤，原生分组 LI/组头仍保留，也没有行内 origin 徽章。③ 桌面 pill click 只写 `_activePillGroupId`，没写 `dropdownCollapsedSingle`。
+- **改法**：D1 增加“多选 + 选项命中世界书名/分类”的结构兜底，补扫 `select[multiple]`，bar 以该实例 `$dropdown` 为根插入并回退；D2 合成视图把组头从 DOM 移除（离开时还原），每行加 `span.wbo-origin-badge`，样式复用 `.wbo-s2-badge`；D3 编辑器/全局两条 Select2 pill 路径进入非 ALL 胶囊写 `dropdownCollapsedSingle[gid]=false`（手动折叠除外）。
+- **用户能感知到的变化**：克隆全局框和主框一样有分组胶囊行；桌面「已收藏/全局世界书」是扁平列表，每行右侧带原分组徽章，没有分组头；桌面点进分组会直接展开。
+- **验证**：先红后绿（D1 `bars:0`、D2 `heads:2/badges:0`、D3 `aria-expanded=false/singleKeys=[]`）；单测 254/254；E2E 三文件 112/112。报告 `诊断收集/桌面下拉审计-v2.35.236.md`；契约 `AGENTS §36`。
+
 ### 235-UX：进已收藏不展开全局块 / 差集只一处 / 折叠不低于 N 行（2026-12-01 · v2.35.235，dev）
 - **用户报的**：① 点进「★ 已收藏」，「全局世界书」块也跟着展开，多出一整段无关内容；② `另有 N 本已在「全局世界书」中` 在标题栏和 body 各出现一次；③ 反复点展开/折叠，列表塌成 3 行（只剩三个标题）。
 - **根因**：① 单组视图里非 active 的 globals 块没有 saved key 时按“未折叠”渲染，进入胶囊只写了 activePillId 的 single 键，读侧把 undefined 当展开；② 差集提示同时写进 head note 与 body hint；③ `single` 分支的 `px` 下限只有 `2 × rowH`，且 `max-height` 无法让短内容撑到 N 行。

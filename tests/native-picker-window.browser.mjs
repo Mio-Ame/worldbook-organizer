@@ -226,16 +226,18 @@ test('desktop native global picker keeps its search, filters by group and opens 
         await foldHead('测试分组乙');
         assert.deepEqual(await visible(), [globalBook, favorite, characterBook]);
         await foldHead('测试分组乙');
-        // The favorites pill reads the same saved fold: it stays folded until the head is used.
+        // v2.35.236: entering 已收藏 writes the single-view store and expands it, while the
+        // manual fold made in 全部 stays in the all-view store.
         await foldHead('已收藏');
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__pinned__"]');
+        assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-group-heading').getAttribute('aria-expanded')), 'true');
+        assert.deepEqual(await visible(), [globalBook, favorite]);
+        await cdp.clickSelector('.wbo-global-group-heading');
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-group-heading').getAttribute('aria-expanded')), 'false');
         assert.deepEqual(await visible(), [globalBook]);
         await cdp.clickSelector('.wbo-global-group-heading');
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-group-heading').getAttribute('aria-expanded')), 'true');
         assert.deepEqual(await visible(), [globalBook, favorite]);
-        await cdp.clickSelector('.wbo-global-group-heading');
-        assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-group-heading').getAttribute('aria-expanded')), 'false');
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]');
         // The manual fold is remembered instead of reopening expanded.
         assert.equal(await cdp.evalFn(() => [...document.querySelectorAll('li.wbo-global-group-head')].find((el) => el.textContent.includes('已收藏'))?.getAttribute('aria-expanded')), 'false');
@@ -518,7 +520,7 @@ test('shared enhanced dropdown uses the actual opener, friendly role titles and 
             const point = await scrollToMiddle();
             assert.ok(point.hit && Math.abs(point.offset) < 3, JSON.stringify(point));
             await cdp.clickPoint(point.x, point.y);
-            assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).parentElement.classList.contains('wbo-dd-collapsed'), groupHead), true);
+            assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).parentElement.classList.contains('wbo-dd-collapsed'), groupHead), true, `${group}: group head must collapse after a real tap`);
             const reopened = await cdp.clickSelector(groupHead, { scroll: false });
             assert.equal(reopened.hit, true);
             assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).parentElement.classList.contains('wbo-dd-collapsed'), groupHead), false);

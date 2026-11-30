@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.235）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **109/109**（v2.35.235）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.236）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **112/112**（v2.35.236）
 - 审计专用（不计入上面三项门禁）：`node --test tests/audit/consistency.test.mjs`（1/1）；`WBO_E2E_SUITE=... node --test tests/audit-consistency.browser.mjs`（1/1）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
@@ -252,8 +252,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.235 重定）
-- 单测 **254/254**；E2E **109/109**（v2.35.235 新增 3 条：进已收藏不展开全局块 / 差集提示只一处 / 反复折叠不低于 N 行；v2.35.233 基线 106）。234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.236 重定）
+- 单测 **254/254**；E2E **112/112**（v2.35.236 新增 3 条：第三方克隆 bar / 合成视图去分组头加徽章 / 桌面进组写 single 键；v2.35.235 基线 109）。234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -287,7 +287,7 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **109/109**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **112/112**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
 
 ## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
 
@@ -298,7 +298,7 @@
   2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
-- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **109/109**、单测 **254/254**，`§23.2` 硬指标不退化。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **112/112**、单测 **254/254**，`§23.2` 硬指标不退化。
 
 ## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
 
@@ -505,3 +505,20 @@
   2. **提示只一处**：head note 带全文 + `title` 属性；body 不再出现同一句。空 body 仍渲染中性行 `暂无未全局的收藏`，不重复差集文案。
   3. **单组高度下限 N 行**：`applyPickerListCap` 的 `single` 分支 `px = min(CAP, max(contentH + 2, rowH × N))`；同时写 `--wbo-mp-list-min`，CSS `min-height: min(var(--wbo-mp-list-min,0px),480px,58vh)`。只靠 `max-height` 无法让短内容撑高。
 - **验收**：`entering the favorites pill keeps the globals block folded` / `the pinned hint appears once` / `toggling favorites repeatedly never shrinks the list below N rows`；先红后绿（v2.35.234 上分别失败：globals 未折叠、提示节点=2、折叠后 63px < 5×31）。单测 **254/254**；E2E 三文件 **109/109**。
+
+## 36. 桌面 D0 探针 / 克隆 bar / 合成视图徽章 / 进组写 single（v2.35.236）
+
+- **现象**（用户真机 v2.35.235）：
+  1. 第三方克隆全局框仍是“只有分组标题、没有胶囊行”，无法按组筛选；D0 探针实测 `bars=0, pills=0, groupHeads=1, rows=37`。
+  2. 桌面「已收藏」里出现原分组头（如「文风」），还能展开/折叠。
+  3. 桌面 Select2 点进分组后仍是折叠的（手机已展开）。
+- **根因**：
+  1. `isGlobalSelectElement()` 只认 `#world_info` / `id^="world_info"` / `#WIMultiSelector`。第三方克隆换了 id 且挂在容器外 → `select2:open` 不接管 → 只留下原生 `<optgroup>` 标题。另一个风险是 `resultsWrap.parentElement` 被第三方重排后 bar 插到游离节点。
+  2. 桌面编辑器在 pinned 视图只按 `wbo-dd-pin-hidden` 过滤，原分组 LI 与组头仍保留；没有行内 origin 徽章。
+  3. 编辑器/全局/增强弹层的 pill click 只写了 `_activePillGroupId`，没有写 `dropdownCollapsedSingle`，读侧仍按折叠渲染。
+- **必须**：
+  1. **D0**：`window.wboAuditDropdowns()` 只读返回 `[{dropdownId,bars,pills,groupHeads,rows}]`；`dropdownId` 用 `data-wbo-dd-instance`（装饰时递增分配）。同时把同一数组挂到 `wboAuditConsistency().dropdowns`。判定：`groupHeads>0 && bars===0` = 只插标题没建 bar。报告 `诊断收集/桌面下拉审计-v2.35.236.md`。
+  2. **D1**：`looksLikeWorldbookMultiSelect()` 用“多选 + 选项命中当前世界书名/分类表”兜底认克隆；`getGlobalSelectEls()` 补扫 `select[multiple]`；`insertDropdownBar()` 以该实例 `$dropdown` 为根插入并回退到 dropdown 根，禁止只用 `resultsWrap.parentElement`。
+  3. **D2**：桌面 `__pinned__` / `__globals__` 合成视图**从 DOM 移除**分组头（`li._wboSyntheticHead` 暂存，离开视图 `prepend` 还原；只隐藏会被 `display:flex !important` 压回来）。每行在 `.wbo-s2-right` 前插 `<span class="wbo-origin-badge">分组名</span>`；样式复用 `.wbo-s2-badge`，不新造配色。离开合成视图移除徽章。
+  4. **D3**：桌面两条 Select2 pill 路径（编辑器 / 全局）进入非 ALL 胶囊时，若该 gid 不在 `manualFoldSet(true)`，写 `dropdownCollapsedSingle[gid]=false` 并重渲染；与手机同键同规则。点击 active 胶囊回 ALL 时不写。增强弹层不走这条（它自己的 pill 切换已有独立语义，v2.35.236 实测加进去会打乱它的折叠手势）。
+- **验收**：`a third-party global clone outside the known containers gets the same filter bar`（D0+D1）/ `desktop 已收藏/全局视图 hide group heads and put the origin on each row`（D2）/ `1280x860: global Select2 picker entering a group writes the single store and expands it`（D3）；原 `1280x860: Select2 picker expands a folded group on entry…` 改为新语义。先红后绿：D1 `bars:0`、D2 `heads:2/badges:0`、D3 `aria-expanded=false/singleKeys=[]`。单测 **254/254**；E2E 三文件 **112/112**。
