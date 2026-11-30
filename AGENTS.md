@@ -210,7 +210,16 @@
 
 - **教训**：`await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))` 的窗口恒为 **≈33.4 ms（60fps 两帧）**。第一版卡顿报告把"同步 3.6 ms → 32.8 ms 结束"当成"27~30 ms 的工作量"，**是错的**：那 27 ms 就是第二帧的等待，去掉 rAF 复测后数字纹丝不动。
 - **必须**：衡量某个动作的真实成本用 CDP `Performance.getMetrics` 的累计计数器差值（`ScriptDuration / LayoutDuration / RecalcStyleDuration / LayoutCount / RecalcStyleCount`），或 `performance.now()` 夹住**同步段**。参考实现：`诊断收集/bench-delta.mjs`。
-- **已知结论（v2.35.210 实测）**：打开主管理器的冷启动 **layout 33.4 ms / 12 次布局**，与列表节点数无关（4461 → 468 后仍是 33.4 ms）→ 这 33 ms 花在**弹窗骨架**的"读 rect → 写样式"往返上（`pinToFixedPosition` / `clampIntoViewport` / `applyPanelAdaptiveFlags` / `syncManagerPillsExpansion`），是下一轮的目标，别再去砍列表行数。
+- **已知结论（v2.35.210 实测）**：打开主管理器的冷启动 **layout 33.4 ms / 12 次布局**，与列表节点数无关（4461 → 468 后仍是 33.4 ms）。
+- **更正（v2.35.212，第三次自我更正）**：那 33 ms 我先后归因错过两次 ——
+  1. 先说"27~30 ms 的 rAF 尾巴" → 其实是**两帧固等待**（见本条上半）；
+  2. 再说"花在 `pinToFixedPosition` / `clampIntoViewport` / `applyPanelAdaptiveFlags` / `syncManagerPillsExpansion` 的读 rect → 写样式往返" → **也不对**。
+
+  证据（`诊断收集/dbg-skeleton.mjs` 逐次读 trace）：同步段一共只有 **15 次布局读**；把那四处合并成"一次读一次写"之后，`LayoutCount` 仍是 **7（同步）/ 11（含两帧）**，纹丝不动。
+  → 这 7~11 次布局是**浏览器给新插入的 470 节点弹窗 + 233 KB 样式表排版**，以及**首屏一次性样式热身**；最硬的证据是**第二次打开只要 5~8 ms**。
+  → 要动它只能动"首屏插入的东西更小"或"样式表更少"，两者都牵动 §11/§13/§14 契约，**必须先问用户**。
+  → 经验：`LayoutCount / LayoutDuration` 把**浏览器自身排版**与**我们的强制布局**混在一起；要分清只能做"逐次读 trace"（patch `getBoundingClientRect` / `clientWidth` / `scrollTop` / `getClientRects` + 打调用栈），不能只看总数。
+- **本轮真正拿到的收益（可复验）**：`pin/clamp/adaptive` 的 `getBoundingClientRect` **3 → 1**；胶囊 `ResizeObserver` 回声**9 次读 → 0**；两帧窗口总读 **24 → 15**；`RecalcStyleCount` **18 → 15**。脚本：`dbg-skeleton.mjs` + `bench-delta.mjs`。
 
 ## 23. 发布门禁：每次改动 / 推 main 前必须过的检查（用户 2026-11-30 定）
 
@@ -243,7 +252,8 @@
 
 ### 23.5 当前基线（每次发布前更新这一行）
 - 单测 **251/251**；E2E **85/85**（v2.35.211 起，新增 4 条：延迟分组补齐 / 搜索不延迟 / 补齐行 affordance / 生命周期回收）；
-- `qsao` **6~14**；首屏节点 **468**；热开 **6.3 ms**；冷开 `LayoutCount` **12**（目标 ≤6）。
+- `qsao` **6~14**；首屏节点 **468**；热开 **6.3 ms**；冷开 `LayoutCount` **11**（v2.35.212 实测；`≤6` 这条**尚未达成**，原因与三个选项见 `docs/architecture/修复报告-第三批-弹窗骨架.md` §三，等用户拍板）；
+- 布局读（`dbg-skeleton.mjs`，确定性）：同步段 **15 次**、两帧窗口 **15 次**（RO 回声已清零）。
 
 ## 24. 视觉隐藏 ≠ 可以隐藏手势热区（v2.35.212）
 
