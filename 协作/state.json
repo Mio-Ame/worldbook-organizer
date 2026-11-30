@@ -1,27 +1,29 @@
-﻿{
-  "updatedAt": "2026-12-01T02:00:00+09:00",
-  "phase": "to-B",
-  "owner": "B",
-  "note": "v2.35.233 已复核（254/254、106/106）。B 在做 234-audit；之后做 235-ux（用户真机复报的 3 条）。main 发布排在 235 之后。",
+{
+  "updatedAt": "2026-12-01T01:58:15+09:00",
+  "phase": "to-A",
+  "owner": "A",
+  "note": "234-audit + 235-ux 完成并推 dev。单测 254/254、E2E 109/109；234 的审计测试单独 1/1 + 1/1。235 三条先红后绿。等 A 复核，之后 release-233 可排 main。",
   "branch": {
-    "main": { "head": "ac0d571", "version": "2.35.231", "state": "等 A 发布（含 230~234）" },
-    "dev": { "head": "a9a70e7", "version": "2.35.233", "state": "A 已复核通过" }
+    "main": { "head": "ac0d571", "version": "2.35.231", "state": "等 A 发布（含 230~235）" },
+    "dev": { "head": "8908c69", "version": "2.35.235", "state": "234 audit + 235 ux 已完成，等 A 复核" }
   },
   "currentBatch": {
-    "id": "234-audit",
-    "title": "只读一致性审计：多重身份 / 双份状态 / 双实例争抢 / 重复注册",
+    "id": "235-ux",
+    "title": "进已收藏时全局块不该展开 / 差集提示去重 / 折叠后不低于 N 行",
     "owner": "B",
-    "queuedIn": "inbox-B.md#批次-234-audit只读不改"
+    "status": "done",
+    "queuedIn": "inbox-B.md#批次-235-ux"
   },
   "queue": [
-    { "id": "235-ux", "title": "进已收藏时全局块不该展开 / 差集提示去重 / 折叠后不低于 N 行", "owner": "B", "status": "queued", "queuedIn": "inbox-B.md#批次-235-ux" },
-    { "id": "release-233", "title": "推 main（含 230~235）+ 打 tag", "owner": "A", "status": "blocked", "blockedBy": "等 235-ux 完工" },
-    { "id": "split-1", "title": "native-filter.js 拆分（纯移动）", "owner": "A", "status": "blocked", "blockedBy": "先完成 release-233 与 234-audit" }
+    { "id": "release-233", "title": "推 main（含 230~235）+ 打 tag", "owner": "A", "status": "blocked", "blockedBy": "等 A 复核 235" },
+    { "id": "split-1", "title": "native-filter.js 拆分（纯移动）", "owner": "A", "status": "blocked", "blockedBy": "先完成 release-233" }
   ],
   "gates": {
     "unit": "254/254",
-    "e2e": "106/106",
+    "e2e": "109/109",
     "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+    "auditUnit": "1/1",
+    "auditE2e": "1/1",
     "qsao": "<=20 (14/6/1/1)",
     "managerOpenColdNodes": "<=600 (468)",
     "managerOpenColdLayout": "<=11 (9)",
