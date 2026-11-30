@@ -1516,16 +1516,16 @@ test('Intra-group worldbook drag-reorder (bookOrders) persists, sorts, and syncs
     assert.equal(restored.bookOrders[grp.id], undefined);
 });
 
-test('the all-groups expand limit defaults: phone 3, tablet/desktop 7, explicit value wins', async () => {
+test('the all-groups expand limit defaults: phone 4, tablet/desktop 7, explicit value wins', async () => {
     const { allGroupsExpandLimit } = await import('../src/core/settings.js');
     // 默认 auto
     assert.equal(allGroupsExpandLimit({}), 7, 'desktop defaults to 7');
-    assert.equal(allGroupsExpandLimit({}, { mobile: true }), 3, 'phone defaults to 3');
+    assert.equal(allGroupsExpandLimit({}, { mobile: true }), 4, 'phone defaults to 4');
     assert.equal(allGroupsExpandLimit({}, { mobile: true, tablet: true }), 7, 'tablets (iPad / Android tablet) default to 7');
     // 显式值优先
     assert.equal(allGroupsExpandLimit({ allGroupsExpandLimit: 0 }), 0, '0 means no limit');
     assert.equal(allGroupsExpandLimit({ allGroupsExpandLimit: '0' }, { mobile: true }), 0);
     assert.equal(allGroupsExpandLimit({ allGroupsExpandLimit: 4 }, { mobile: true }), 4);
-    assert.equal(allGroupsExpandLimit({ allGroupsExpandLimit: 'custom' }, { mobile: true }), 3, 'invalid falls back to the device default');
+    assert.equal(allGroupsExpandLimit({ allGroupsExpandLimit: 'custom' }, { mobile: true }), 4, 'invalid falls back to the device default');
 });
 

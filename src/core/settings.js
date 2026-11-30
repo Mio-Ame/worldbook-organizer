@@ -599,13 +599,13 @@ export function normalizeSettings(raw) {
 /**
  * 「全部」视图默认展开的分组数（0 = 不限）。
  *
- * 默认 `auto`：**手机 3 组、电脑 7 组**（用户 2026-11-30 定稿：电脑桌面上默认摊 7 组，多出来的靠滚动；
+ * 默认 `auto`：**手机 4 组、电脑 7 组**（用户 2026-11-30 定稿：电脑桌面上默认摊 7 组，多出来的靠滚动；
  * 手机一屏放不下，必须收）。用户在设置里选了具体数字就按用户的选择走。
  */
 export function allGroupsExpandLimit(settings, { mobile = false, tablet = false } = {}) {
     // iPad 这类大屏触控设备按"桌面档"处理（默认 7 组），竖屏/横屏都一样；
     // 只有真正的手机（窄屏、phone UA）才用 3 组。
-    const fallback = (mobile && !tablet) ? 3 : 7;
+    const fallback = (mobile && !tablet) ? 4 : 7;
     const raw = settings?.allGroupsExpandLimit;
     if (raw === undefined || raw === null || raw === '' || raw === 'auto') return fallback;
     const num = Number(raw);

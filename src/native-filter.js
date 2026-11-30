@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.180';
+export const PLUGIN_VERSION = '2.35.181';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2642,13 +2642,18 @@ function applyPickerListCap(listEl) {
             const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
             // 用户 2026-11-30 实测：把顶部块高度整段加进预算会让"滚起来后"露出 6-7 行。
             // 改成**按行数**封顶：目标 ≈ (N+1) 行（N 行分组 + 一点露出余量），顶部块只在首屏占位。
-            // 用户 2026-11-30 复测：N+1 会露出 4 行。这里严格按 N 行 + 25% 露出。
-            const rowBudget = capGroups * rowH + Math.round(rowH * 0.25);
+            // 用户 2026-11-30 定稿：默认显示"前 N 个栏目"（顶部块与分组行都算），
+            // 各块高度不同，所以直接量前 N 块的真实高度求和，保证正好 N 个可见。
+            const topBlocks = [...listEl.children]
+                .filter((el) => el.classList && el.classList.contains('wbo-mp-sec'))
+                .slice(0, capGroups);
+            const stackH = topBlocks.reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0);
+            const rowBudget = stackH + 2;
             const target = anyExpanded
                 ? vhCap
                 : Math.min(vhCap, Math.max(rowH * 2, rowBudget));
             listEl.style.maxHeight = `${target}px`;
-            noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: groupCount, bareH });
+            noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: groupCount, bareH, stackH, capGroups });
         } catch { /* ignore */ }
     };
     apply();
@@ -3262,7 +3267,8 @@ function openMobileEditorPickerSheet() {
         syncExpand();
     };
 
-    const renderMpRowHtml = (b) => {
+    // inlineSub=true：副标题不再另起一行（顶部「当前角色 / 已全局」用），保证与分组行等高。
+    const renderMpRowHtml = (b, { inlineSub = false } = {}) => {
         const optVal = optValueByRealName.get(b.realName) || '';
         const isCurrent = b.realName === (getCurrentEditorWorldName() || _currentlyEditingWorld);
         const isPinned = Boolean(b.isPinned);
@@ -3271,7 +3277,7 @@ function openMobileEditorPickerSheet() {
                 <button type="button" class="wbo-mp-row-main" title="${escHtml(b.primaryTitle || b.realName)}" data-mp-val="${escHtml(optVal)}" data-mp-world="${escHtml(b.realName)}">
                     <span class="wbo-mp-row-text">
                         <span class="wbo-mp-row-title">${escHtml(b.primaryTitle)}</span>
-                        ${b.subtitle ? `<span class="wbo-mp-row-sub">${escHtml(b.subtitle)}</span>` : ''}
+                        ${b.subtitle ? `<span class="wbo-mp-row-sub${inlineSub ? ' is-inline' : ''}">${escHtml(b.subtitle)}</span>` : ''}
                     </span>
                 </button>
                 <div class="wbo-mp-row-actions">
@@ -3311,7 +3317,7 @@ function openMobileEditorPickerSheet() {
         if (currentBooks.length === 0) return;
         const leader = document.createElement('div');
         leader.className = 'wbo-mp-sec wbo-mp-bare-sec wbo-mp-current-char';
-        leader.innerHTML = `<div class="wbo-mp-sec-body">${currentBooks.map(renderMpRowHtml).join('')}</div>`;
+        leader.innerHTML = `<div class="wbo-mp-sec-body">${currentBooks.map((b) => renderMpRowHtml(b, { inlineSub: true })).join('')}</div>`;
         listEl.prepend(leader);
         const names = new Set(currentBooks.map((book) => book.realName));
         listEl.querySelectorAll('.wbo-mp-row').forEach((row) => {
@@ -3375,7 +3381,7 @@ function openMobileEditorPickerSheet() {
                         <span class="wbo-group-name">全局世界书</span>
                         <span class="wbo-group-count">${mobileGlobalBooks.length}</span>
                     </button>
-                    ${collapsed ? '' : `<div class="wbo-mp-sec-body">${mobileGlobalBooks.map(renderMpRowHtml).join('')}</div>`}
+                    ${collapsed ? '' : `<div class="wbo-mp-sec-body">${mobileGlobalBooks.map((b) => renderMpRowHtml(b, { inlineSub: true })).join('')}</div>`}
                 </div>
             `;
         };
