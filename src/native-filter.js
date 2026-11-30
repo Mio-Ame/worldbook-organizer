@@ -1284,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.226';
+export const PLUGIN_VERSION = '2.35.227';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3870,10 +3870,7 @@ function openMobileEditorPickerSheet() {
             if (globalsInGroupView) {
                 if (_isolatedFoldOverride.has(gid)) _isolatedFoldOverride.delete(gid);
                 else _isolatedFoldOverride.add(gid);
-                // 渲染侧的口径是 `collapsed = !_isolatedFoldOverride.has(gid)`（见 renderGlobalsSectionHtml），
-                // 这里原来写成 has() → 第一次点击「加进 override」却被当成「折叠」，
-                // 于是看起来点了没反应、要点第二次才展开（用户 2026-11-30 真机：只有「全部」里能点开）。
-                willCollapse = !_isolatedFoldOverride.has(gid);
+                willCollapse = _isolatedFoldOverride.has(gid);
             } else {
                 willCollapse = toggleDropdownGroupCollapsed(gid, activePillId === gid);
             }
