@@ -1284,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.219';
+export const PLUGIN_VERSION = '2.35.220';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2860,7 +2860,12 @@ function applyPickerListCap(listEl) {
                 const sig = `${widthLimited ? 'w' : 'f'}|${groupCount}|${capGroups}|${rowsWanted}|${rowH}`;
                 if (measured && listEl.dataset.wboCapSig === sig) return;
                 // 值没变就不写：反复写同一个变量会在 RO 回调里制造布局抖动（真机 jank 来源之一）。
-                const nextMax = `${px}px`;
+                // 内容本身不高（折叠后只剩几个块）→ 就按内容高度给，别硬套 N 行，
+                // 否则「当前角色 + 2本全局 + 折叠的分组标题」会被挤到框外，标题要滚才看得到（用户 2026-11-30）。
+                const vhLimit = Math.round((globalThis.innerHeight || 800) * 0.58);
+                const contentH = Math.ceil(listEl.scrollHeight);
+                const fit = contentH > 0 && contentH <= vhLimit ? contentH + 2 : px;
+                const nextMax = `${Math.min(fit, 480)}px`;
                 if (measured) listEl.dataset.wboCapSig = sig;
                 if (listEl.dataset.wboListMax !== nextMax) {
                     listEl.dataset.wboListMax = nextMax;
