@@ -2173,7 +2173,10 @@ test('dev diagnostic ball is mounted and always exports the detailed report', as
                 bottom: parseInt(style.bottom, 10) > 0,
             };
         });
-        assert.match(ball.label, /详细诊断/);
+        // 球只有一个动作：点一下弹菜单。**不支持长按**（用户 2026-11-30 明确要求），
+        // 所以 aria-label 也不许再承诺"长按/详细诊断"这类按时长区分的说法。
+        assert.match(ball.label, /诊断菜单/);
+        assert.doesNotMatch(ball.label, /长按/);
         assert.ok(ball.size >= 40, `hit target too small: ${ball.size}px`);
         assert.equal(ball.fixed, 'fixed');
         assert.equal(ball.bottom, true, 'the ball must stay off the very bottom edge');

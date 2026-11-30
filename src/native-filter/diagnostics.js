@@ -1738,17 +1738,21 @@ export function collectStrayWboNodes() {
             }
             return parts.join('>');
         };
+        // 我们自己的弹层 / 球 / 增强弹层，以及宿主的下拉：只要它们**可见地**出现在面板里就该报出来。
         const selectors = [
             '.select2-dropdown', '.select2-container--open',
             '.wbo-mp-sec', '.wbo-gs-display', '.wbo-gs-pop', '.wbo-dd-pill-scroll',
             '#wbo-mobile-picker-overlay', '#wbo-mobile-editor-trigger',
+            '.wbo-pop-sections', '[data-wbo-enhanced-world]', '.wbo-foreign-head', '[data-wbo-foreign-head]',
+            '#wbo-quick-hub-panel', '#wbo-quick-hub-ball', '#wbo-diag-ball-menu', '#wbo-diag-ball',
         ];
         for (const selector of selectors) {
             for (const el of scope.querySelectorAll(selector)) {
                 if (!(el instanceof Element)) continue;
                 if (el.closest('#wbo-mobile-picker-overlay') && selector !== '#wbo-mobile-picker-overlay') continue;
                 if (el.getClientRects().length === 0) continue;
-                strays.push(`${selector}@${chain(el)}`);
+                const pos = (() => { try { return getComputedStyle(el).position; } catch { return '?'; } })();
+                strays.push(`${selector}@${chain(el)}${pos === 'static' ? '!inline' : ''}`);
                 if (strays.length >= 6) break;
             }
             if (strays.length >= 6) break;

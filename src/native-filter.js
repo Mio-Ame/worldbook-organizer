@@ -1430,6 +1430,8 @@ function buildDiagnosticReport(mode = 'env') {
     if (mode === 'dev') {
         return JSON.stringify({
             env,
+            // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
+            strays: collectStrayWboNodes(),
             counts,
             titleStats,
             flags: {

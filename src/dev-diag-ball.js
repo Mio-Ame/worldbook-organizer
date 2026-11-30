@@ -5,7 +5,7 @@
  * 它和历史上的 `#wbo-quick-diag` 不是同一个东西（那个是调试残留，曾被整轮删掉）；这里：
  *   - 独立 id `wbo-diag-ball`，独立模块，设置里可以关掉（`showDiagBall !== false`）；
  *   - 点一下 = 导出**详细**诊断（手机优先分享文件 → 再退到下载 → 最后复制到剪贴板）；
- *   - 长按 600ms = 复制精简诊断（详细版在手机上实在导不出去时的兜底）。
+ *   - 单击 = 弹三项菜单（上传详细 / 下载详细 / 复制精炼）。**没有长按**：按多久都只是这一下。
  * 任何书名 / 角色名都不会进报告。
  */
 
@@ -14,9 +14,7 @@ import { DIAG_PRIVACY_NOTICE, resolveUploadTarget, uploadDiagnostic } from './di
 
 const BALL_ID = 'wbo-diag-ball';
 const BALL_SIZE = 44;
-const LONG_PRESS_MS = 600;
 /** 按住更久 = 自检（把一屏结论复制到剪贴板，替代 F12）。 */
-const LONG_PRESS_DEEP_MS = 1500;
 
 /**
  * 诊断直传的默认出口（作者自己的 Cloudflare Worker + KV）。
@@ -162,8 +160,8 @@ export function installDevDiagBall() {
     const ball = doc.createElement('button');
     ball.id = BALL_ID;
     ball.type = 'button';
-    ball.title = '点击：上传详细诊断 / 长按 0.6 秒：复制精简 / 长按 1.5 秒：自检';
-    ball.setAttribute('aria-label', '导出详细诊断（长按可自检）');
+    ball.title = '诊断菜单：上传详细 / 下载详细 / 复制精炼';
+    ball.setAttribute('aria-label', '打开诊断菜单');
     ball.textContent = '诊';
     // 样式写死在内联里：不碰样式分片，也避免和「不许出现调试球」的旧守卫互相牵连。
     ball.style.cssText = [
