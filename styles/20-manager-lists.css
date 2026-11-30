@@ -1117,3 +1117,39 @@
     display: flex;
     flex-wrap: wrap;
 }
+
+/* ===== 胶囊展开：用满整行宽度，且按钮不动、不消失、不闪动 =====
+   收起：flex 行，按钮 order:2（视觉仍在右侧）
+   展开：rail 变 block + 按钮绝对定位在右上角；pills 里的 .wbo-pills-gutter float:right 占 34px，
+         **只影响第一行**，后续行用满整行宽度。全部是静态 CSS，runtime 不搬 DOM。 */
+.wbo-pills-rail {
+    position: relative;
+}
+.wbo-pills-rail .wbo-pill-expand-btn {
+    order: 2;
+}
+.wbo-pills-rail.is-expanded {
+    display: block;
+}
+.wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+    margin: 0;
+}
+.wbo-pills-rail.is-expanded .wbo-pills {
+    display: block;
+    padding-right: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+.wbo-pills-rail.is-expanded .wbo-pills-gutter {
+    float: right;
+    width: 34px;
+    height: 1px;
+}
+.wbo-pills-rail.is-expanded .wbo-pill {
+    display: inline-flex;
+    vertical-align: top;
+    margin: 0 6px 6px 0;
+}

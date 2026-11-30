@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.198';
+export const PLUGIN_VERSION = '2.35.199';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2729,7 +2729,12 @@ function applyPickerListCap(listEl) {
             const widthLimited = capGroups > 0 && !isTabletViewport() && groupCount > capGroups && !anyExpanded;
             if (widthLimited) {
                 const px = rowH * capGroups + 3;
-                listEl.style.setProperty('--wbo-mp-list-max', `${px}px`);
+                // 值没变就不写：反复写同一个变量会在 RO 回调里制造布局抖动（真机 jank 来源之一）。
+                const nextMax = `${px}px`;
+                if (listEl.dataset.wboListMax !== nextMax) {
+                    listEl.dataset.wboListMax = nextMax;
+                    listEl.style.setProperty('--wbo-mp-list-max', nextMax);
+                }
                 noteDropdownLimitCap({ mode: 'n-bars', groups: groupCount, capGroups, rowH, capPx: px });
             } else {
                 listEl.style.removeProperty('--wbo-mp-list-max');
@@ -2762,10 +2767,21 @@ export function installListScrollAffordance(listEl) {
     if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return;
     listEl.dataset.wboScrollHint = '1';
     let timer = null;
+    // 只在状态真的变化时才写 class：在 ResizeObserver 回调里改样式会再触发自己，
+    // 真机上表现为 ResizeObserver loop completed with undelivered notifications。
+    let lastEnd = null;
+    let lastScrollable = null;
     const syncEnd = () => {
         const atEnd = listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 4;
-        listEl.classList.toggle('is-scroll-end', atEnd);
-        listEl.classList.toggle('is-scrollable', listEl.scrollHeight > listEl.clientHeight + 4);
+        const scrollable = listEl.scrollHeight > listEl.clientHeight + 4;
+        if (atEnd !== lastEnd) {
+            lastEnd = atEnd;
+            listEl.classList.toggle('is-scroll-end', atEnd);
+        }
+        if (scrollable !== lastScrollable) {
+            lastScrollable = scrollable;
+            listEl.classList.toggle('is-scrollable', scrollable);
+        }
     };
     listEl.addEventListener('scroll', () => {
         listEl.classList.add('is-scrolling');
@@ -3109,10 +3125,12 @@ function openMobileEditorPickerSheet() {
         </div>
         <div class="wbo-mp-pills-row">
             <div class="wbo-pills-rail">
-                <div class="wbo-pills" id="wbo-mp-pills"></div>
                 <button type="button" class="wbo-pill-expand-btn" id="wbo-mp-expand" title="展开全部分组"${sections.length < 2 ? ' hidden' : ''}>
                     <i class="fa-solid fa-chevron-down"></i>
                 </button>
+                <div class="wbo-pills" id="wbo-mp-pills">
+                    <span class="wbo-pills-gutter" aria-hidden="true"></span>
+                </div>
             </div>
         </div>
         <div class="wbo-mp-list" id="wbo-mp-list"></div>
@@ -5197,12 +5215,22 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         ev.stopPropagation();
     });
     button.addEventListener('click', (ev) => {
-        globalThis.__wboPillsGuardUntil = Date.now() + 400;
         ev.preventDefault();
         ev.stopPropagation();
         if (button.hidden) return;
+        // 立刻切换视觉状态（class + 图标 + aria），不要等 sync：
+        // 之前要等 400ms 守卫结束图标才变，手感上就是"点了半天才反应"（用户 2026-11-30）。
         preferExpanded = !expandedEl.classList.contains('is-expanded');
         if (remember) _dropdownMemory.pillsExpanded = preferExpanded;
+        expandedEl.classList.toggle('is-expanded', preferExpanded);
+        try {
+            button.closest('.wbo-pills-rail')?.classList.toggle('is-expanded', preferExpanded);
+        } catch { /* ignore */ }
+        button.setAttribute('aria-expanded', String(preferExpanded));
+        button.title = preferExpanded ? '收起为单行' : '展开查看所有分组';
+        const iconNow = button.querySelector('i');
+        if (iconNow) iconNow.className = preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+        globalThis.__wboPillsGuardUntil = Date.now() + 400;
         sync();
     });
     if (typeof globalThis.ResizeObserver === 'function') {
