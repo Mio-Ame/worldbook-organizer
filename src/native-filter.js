@@ -34,6 +34,7 @@ import {
     togglePinnedBook,
 } from './core.js';
 import { getActiveGlobalWorldSet, getCharLoreEntries, getCurrentCharacterAvatar, getCurrentEditorWorldName, getHostContext, getPowerUserSettings, getWorldNames, isTauriTavern, saveSettings } from './host.js';
+import { isPhoneLike } from './core/env.js';
 import { restoreContentAnchor, scrollContentToItem, scrollNativeWorldEntry } from './content-scroll.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 import { closeGroupVisibilityPopover } from './panel-window.js';
@@ -352,10 +353,41 @@ let removePluginSelectIsolation = null;
 const ENHANCED_GLOBAL_DISPLAY = '#WIMultiSelector .gr-select2-display[data-gr-select-id="world_info"]';
 const ENHANCED_STYLE_SELECTOR = 'style[data-gr-dropdown-style]';
 
+/**
+ * `TavernHelper.getScriptTrees()` 的短时缓存（AGENTS §26）。
+ *
+ * 它会把**所有全局脚本的源码字符串**读出来，一次可能几百 KB；而下面三个判定函数
+ * （`hasCompatibleDropdownScript` / `detectEnhancedScriptSignals` / `compatScriptEnabledState`）
+ * 在"打开一次下拉"的路径上会各调一次。缓存 5 s；设置保存 / 重新开观察器时主动失效，
+ * 所以在 TavernHelper 里开关脚本最多 5 s 生效。
+ * @type {{ at: number, trees: any[] | null }}
+ */
+const _scriptTreesCache = { at: 0, trees: null };
+const SCRIPT_TREES_TTL_MS = 5000;
+
+/** 让缓存立刻失效（设置保存、脚本被开关、重新安装观察器时调用）。 */
+export function invalidateScriptTreesCache() {
+    _scriptTreesCache.at = 0;
+    _scriptTreesCache.trees = null;
+}
+
+function readGlobalScriptTrees() {
+    const now = Date.now();
+    if (_scriptTreesCache.trees && now - _scriptTreesCache.at < SCRIPT_TREES_TTL_MS) return _scriptTreesCache.trees;
+    let trees = null;
+    try {
+        const raw = globalThis.TavernHelper?.getScriptTrees?.({ type: 'global' });
+        if (Array.isArray(raw)) trees = raw;
+    } catch { trees = null; }
+    _scriptTreesCache.trees = trees;
+    _scriptTreesCache.at = now;
+    return trees;
+}
+
 export function hasCompatibleDropdownScript() {
     if (typeof document === 'undefined') return false;
     try {
-        const scripts = globalThis.TavernHelper?.getScriptTrees?.({ type: 'global' });
+        const scripts = readGlobalScriptTrees();
         if (Array.isArray(scripts)) {
             return scripts.flatMap((item) => item?.type === 'folder' ? (item.scripts || []) : [item]).some((item) => {
                 const code = item?.content;
@@ -378,7 +410,7 @@ export function detectEnhancedScriptSignals() {
     if (typeof document === 'undefined') return { scriptTree: false, styleMarker: false, runtimeDom: false };
     let scriptTree = false;
     try {
-        const scripts = globalThis.TavernHelper?.getScriptTrees?.({ type: 'global' });
+        const scripts = readGlobalScriptTrees();
         if (Array.isArray(scripts)) {
             scriptTree = scripts.flatMap((item) => item?.type === 'folder' ? (item.scripts || []) : [item]).some((item) => {
                 const code = item?.content;
@@ -424,7 +456,7 @@ export function isEnhancedScriptActive() {
  */
 function compatScriptEnabledState() {
     try {
-        const scripts = globalThis.TavernHelper?.getScriptTrees?.({ type: 'global' });
+        const scripts = readGlobalScriptTrees();
         if (!Array.isArray(scripts)) return 'unknown';
         const flat = scripts.flatMap((item) => (item?.type === 'folder' ? (item.scripts || []) : [item]));
         const matching = flat.filter((item) => typeof item?.content === 'string'
@@ -995,14 +1027,8 @@ export function isNativeMobileSelectMode() {
     // 手机（TT/iOS/Android，短边 < 800）即使装了 select2 也走**我们自己的**选择器：
     // 原生 select2 的内联搜索会自动抢焦点、弹软键盘，用户还会以为在原生板块里搜索
     // （2026-11-30 实测：Select2=ready 时被判成桌面路径 → 打开了原生下拉，插件搜索框消失）。
-    const phoneLike = (() => {
-        try {
-            const ua = String(globalThis.navigator?.userAgent || '');
-            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
-            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
-        } catch { return false; }
-    })();
+    // 手机口径统一走 `isPhoneLike()`（AGENTS §26）：带缓存，resize/orientationchange 时失效。
+    const phoneLike = isPhoneLike();
     if (phoneLike) return true;
     const sel = document.getElementById('world_editor_select');
     if (!sel) return false;
@@ -1020,6 +1046,20 @@ let _charPopupObserver = null;
 let _resyncTimer = null;
 /** @type {any[]} */
 const _sweepPopoverTimers = new Set();
+/**
+ * 搜索框去抖的定时器登记表（AGENTS §26）：关掉选择器 / popover 时必须清掉，
+ * 否则 80 ms 后还会对已经分离的列表跑一次 `renderList()`（白渲染一整页）。
+ * @type {Set<any>}
+ */
+const _pendingSearchTimers = new Set();
+
+/** 清掉所有还没落地的搜索去抖（关闭路径调用）。 */
+function clearPendingSearchTimers() {
+    for (const timer of _pendingSearchTimers) {
+        try { clearTimeout(timer); } catch { /* ignore */ }
+    }
+    _pendingSearchTimers.clear();
+}
 
 /**
  * 同一次**同步渲染**内复用「已挂载全局书集合」与「当前编辑书」（AGENTS §17 / 卡顿 H1）。
@@ -1244,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.213';
+export const PLUGIN_VERSION = '2.35.214';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2191,14 +2231,7 @@ function syncSplitGlobalSearch() {
     const field = select?.parentElement?.querySelector('.select2-selection .select2-search__field');
     // 手机上不论哪种模式都要屏蔽原生内联搜索：它会自动抢焦点、弹软键盘，
     // 用户还会以为在原生板块里搜索（真机 2026-11-30：merged 模式下这段没跑，所以一直弹）。
-    const phoneLike = (() => {
-        try {
-            const ua = String(globalThis.navigator?.userAgent || '');
-            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
-            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
-        } catch { return false; }
-    })();
+    const phoneLike = isPhoneLike();
     const split = _latestSettings?.nativeQuickActionsMode === 'split' || phoneLike;
     if (split && field && field === _splitGlobalSearchField) return;
     _splitGlobalSearchCleanup?.();
@@ -3384,6 +3417,7 @@ function openMobileEditorPickerSheet() {
         pickerClosed = true;
         clearTimeout(searchTimer);
         searchTimer = null;
+        clearPendingSearchTimers();
         cancelScrollRestore();
         if (_closeMobileEditorPicker === closePicker) {
             _closeMobileEditorPicker = null;
@@ -4596,6 +4630,8 @@ export function attachGroupedSelectControl(
     const closePopover = () => {
         if (!openOverlay) return false;
         _openCustomPickerClosers.delete(popoverCloserEntry);
+        // 关闭时清掉搜索去抖（AGENTS §26）：否则 80ms 后还会对已分离的列表跑一次 renderList。
+        clearPendingSearchTimers();
         if (removeGlobalDismiss) {
             removeGlobalDismiss();
             removeGlobalDismiss = null;
@@ -5115,18 +5151,28 @@ export function attachGroupedSelectControl(
         if (searchInput instanceof HTMLInputElement) {
             let composing = false;
             let searchTimer = null;
+            // 关闭时清掉去抖（AGENTS §26）：否则 popover 关掉后 80ms 还会对已分离的列表跑一次 renderList。
+            const armSearchTimer = () => {
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(() => {
+                    _pendingSearchTimers.delete(searchTimer);
+                    if (!listEl?.isConnected) return;
+                    renderList();
+                }, 80);
+                _pendingSearchTimers.add(searchTimer);
+            };
             searchInput.addEventListener('compositionstart', () => { composing = true; });
             searchInput.addEventListener('compositionend', () => {
                 composing = false;
                 clearTimeout(searchTimer);
+                _pendingSearchTimers.delete(searchTimer);
                 searchQuery = searchInput.value;
                 renderList();
             });
             searchInput.addEventListener('input', () => {
                 if (composing) return;
                 searchQuery = searchInput.value;
-                clearTimeout(searchTimer);
-                searchTimer = setTimeout(() => { renderList(); }, 80);
+                armSearchTimer();
             });
         }
 
@@ -5363,6 +5409,41 @@ function createDropdownFilterBar(groupItems, activePillGroupId, extraClass = '')
     return { barEl, scrollEl };
 }
 
+/**
+ * 胶囊展开按钮的**每实例**调度状态（AGENTS §26）。
+ *
+ * 以前是 `window.__wboPillsScheduleSync` / `window.__wboPillsGuardUntil` 两个全局：
+ * 编辑器选择器与全局选择器各绑一份，后绑的会覆盖先绑的 —— 在一个里点展开，
+ * 另一个的 rAF 会被 400ms 守卫拦掉，表现为"点了没反应"或"图标不跟着变"。
+ * 现在每个 `bindDropdownPillsExpansion()` 各持一份，`window` 上不再留任何 `__wbo*`。
+ * @returns {{ guardUntil: () => number, setGuard: (ms: number) => void, schedule: (run: () => void) => void, dispose: () => void }}
+ */
+function createPillsSyncState() {
+    let guard = 0;
+    let pending = false;
+    let rafId = 0;
+    return {
+        guardUntil: () => guard,
+        setGuard(ms) { guard = Date.now() + Math.max(0, Number(ms) || 0); },
+        schedule(run) {
+            if (pending) return;
+            pending = true;
+            const fire = () => { pending = false; rafId = 0; run(); };
+            if (typeof globalThis.requestAnimationFrame === 'function') rafId = globalThis.requestAnimationFrame(fire);
+            else rafId = setTimeout(fire, 16);
+        },
+        dispose() {
+            pending = false;
+            if (!rafId) return;
+            try {
+                if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(rafId);
+                else clearTimeout(rafId);
+            } catch { /* ignore */ }
+            rafId = 0;
+        },
+    };
+}
+
 function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false, sticky = false } = {}) {
     if (!pills || !button) return () => {};
     let preferExpanded = false;
@@ -5386,15 +5467,19 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         lastMeasuredOverflow = overflows;
         return overflows;
     };
+    // 每个胶囊轨一份**本实例**的调度/守卫状态（AGENTS §26）：
+    // 以前写在 `window.__wboPillsScheduleSync` / `window.__wboPillsGuardUntil` 上，
+    // 两个选择器（编辑器 / 全局）同时开时后绑的会覆盖先绑的 —— A 的 rAF 会被 B 的 400ms 守卫拦掉。
+    const pillsState = createPillsSyncState();
     const sync = () => {
         if (!pills.isConnected || !pills.clientWidth) return;
         const { scrollLeft, scrollTop } = pills;
         // 语义保持原样（由是否溢出推导），但加一层**时间守卫**：
         // 用户点击展开后 400ms 内，忽略由布局变化触发的 sync，
         // 否则"展开 → 不溢出 → 判成收起 → 又溢出 → 再展开"会无限闪动（用户 2026-11-30）。
-        if (globalThis.__wboPillsGuardUntil && Date.now() < globalThis.__wboPillsGuardUntil) {
+        if (pillsState.guardUntil() > Date.now()) {
             // 守卫期内不翻转状态，但**排一次补算**，保证布局稳定后仍能得到正确结果。
-            const remain = globalThis.__wboPillsGuardUntil - Date.now();
+            const remain = pillsState.guardUntil() - Date.now();
             if (!syncRescheduled) { syncRescheduled = true; setTimeout(() => { syncRescheduled = false; sync(); }, remain + 30); }
             return;
         }
@@ -5441,22 +5526,15 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         button.title = preferExpanded ? '收起为单行' : '展开查看所有分组';
         const iconNow = button.querySelector('i');
         if (iconNow) iconNow.className = preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
-        globalThis.__wboPillsGuardUntil = Date.now() + 400;
-        globalThis.__wboPillsScheduleSync?.() ?? sync();
+        pillsState.setGuard(400);
+        pillsState.schedule(sync);
     });
     if (typeof globalThis.ResizeObserver === 'function') {
         // RO/MO 一律走同一个 rAF 合并入口（卡顿 H2）：RO 回调里直接调 sync 会在 RO 帧里
         // 写 class/inline style → 触发自己 → 真机上就是 `ResizeObserver loop …` 那条报错。
-        let syncPending = false;
-        const scheduleSync = () => {
-            if (syncPending) return;
-            syncPending = true;
-            requestAnimationFrame(() => { syncPending = false; sync(); });
-        };
-        globalThis.__wboPillsScheduleSync = scheduleSync;
-        const pillsObserver = new MutationObserver(scheduleSync);
+        const pillsObserver = new MutationObserver(() => pillsState.schedule(sync));
         const sizeObserver = new globalThis.ResizeObserver(() => {
-            if (pills.isConnected) scheduleSync();
+            if (pills.isConnected) pillsState.schedule(sync);
             else {
                 sizeObserver.disconnect();
                 pillsObserver.disconnect();
@@ -5468,10 +5546,10 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         sync.dispose = () => {
             try { pillsObserver.disconnect(); } catch { /* ignore */ }
             try { sizeObserver.disconnect(); } catch { /* ignore */ }
-            if (globalThis.__wboPillsScheduleSync === scheduleSync) globalThis.__wboPillsScheduleSync = null;
+            pillsState.dispose();
         };
     } else {
-        requestAnimationFrame(sync);
+        pillsState.schedule(sync);
     }
     return sync;
 }
@@ -6556,14 +6634,7 @@ function enhanceOpenGlobalDropdown() {
     let nativeSearchWasHidden = false;
     // 手机上必须用「我们自己的」搜索框：原生 select2 的搜索会把软键盘顶起来，
     // 而且用户会以为在原生板块里搜索（用户 2026-11-30 反馈）。所以手机一律走这条分支。
-    const phoneLikeSearch = (() => {
-        try {
-            const ua = String(globalThis.navigator?.userAgent || '');
-            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
-            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
-        } catch { return false; }
-    })();
+    const phoneLikeSearch = isPhoneLike();
     if (_latestSettings?.nativeQuickActionsMode === 'split' || phoneLikeSearch) {
         syncSplitGlobalSearch();
         separateSearch = document.createElement('input');
@@ -8763,6 +8834,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // A script disabled without a reload leaves its <style>/dropdown shells behind, and those
     // rules keep overriding ours: drop them as soon as we boot.
     cleanupStaleEnhancedArtifacts();
+    invalidateScriptTreesCache();
     // Console helpers: structure-only diagnostics for bug reports, plus a zero-console path
     // through the settings panel (both never emit a book, character or group name).
     if (typeof globalThis.window !== 'undefined') {

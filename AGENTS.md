@@ -86,8 +86,9 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **250/250**（v2.35.143 起）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs` → **65/65**（v2.35.157 起）
+- `node --test tests/*.test.mjs` → **251/251**（v2.35.214）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **86/86**（v2.35.214）
+- ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
 
@@ -250,12 +251,12 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.213 重定）
-- 单测 **251/251**；E2E **85/85**（v2.35.211 起，新增 4 条：延迟分组补齐 / 搜索不延迟 / 补齐行 affordance / 生命周期回收）。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.214 重定）
+- 单测 **251/251**；E2E **86/86**（v2.35.211 起新增 5 条：延迟分组补齐 / 搜索不延迟 / 补齐行 affordance / 生命周期回收 / 第三方下拉 rebuild 后标题归属）。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
-  - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **10**）、`RecalcStyleCount ≤ 16`（实测 16）；
-  - `10-manager-open-sync` 的 `LayoutCount` **≤ 6**（实测 **6**，这是"打开那一刻"真正的门禁）；
+  - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
+  - `10-manager-open-sync` 的 `LayoutCount` **≤ 6**（实测 **5**，这是"打开那一刻"真正的门禁）；
   - `dbg-skeleton.mjs` → `pin/clamp/adaptive` 的 `getBoundingClientRect` **= 1**、胶囊 RO 回声额外布局读 **= 0**；
   - `a0-probe.mjs` → `onDisable()` 之后可归属我们的 document/window 监听 **= 0**、观察器 **= 0**；开→关循环 3 次不增长。
 - **首屏 30~40 ms 是浏览器一次性样式热身（第二次打开 5~8 ms），不再作为优化目标**；要真降只能靠"首屏插入更小的东西"或"样式表更少"，两者都动 §11/§13/§14 契约，**必须先问用户**（§12 已同款约定）。
@@ -285,4 +286,15 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **251/251**、E2E **85/85**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **251/251**、E2E **86/86**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+
+## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
+
+- **现象**：两个选择器（编辑器 / 全局）同时打开时，在 A 里点"展开分组"，A 的图标和高度有时不跟着变；单独开一个却一切正常。
+- **根因**：胶囊展开用 `window.__wboPillsScheduleSync` / `window.__wboPillsGuardUntil` 两个**全局**做跨实例协调。后打开的实例会把先打开的覆盖掉 → A 的点击去调了 B 的 rAF，而 B 的 400 ms 守卫又把 A 的 sync 拦掉。
+- **必须**：
+  1. 这类"每实例都要一份"的状态一律用 `createPillsSyncState()` 这种**闭包工厂**，实例各持一份；**`window` 上不许再挂新的 `__wbo*` 协调变量**（`__wboFloatingBalls` 与 `__wboLoadedModules` 是登记表契约，不在此列）；
+  2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
+  3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
+  4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **86/86**、单测 **251/251**，`§23.2` 硬指标不退化。

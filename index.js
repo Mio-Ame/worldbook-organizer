@@ -44,6 +44,7 @@ import {
 import {
     applyAllNativeWorldFilters,
     getDetachedWorldNames,
+    invalidateScriptTreesCache,
     pruneDetachedWorldNames,
     refreshEditorWorldSelect,
     setCurrentlyEditingWorld,
@@ -67,9 +68,10 @@ import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
 import { STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
+import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
 
-export const STYLE_ASSET_VERSION = '2.35.213';
+export const STYLE_ASSET_VERSION = '2.35.214';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -775,6 +777,8 @@ async function init() {
                 if (save) saveSettings();
                 // 诊断上传地址是面包屑落盘的唯一开关（AGENTS §21），改完立刻生效。
                 syncCrumbPersistence(getSettings());
+                // 设置里可能刚开关了第三方脚本的适配（AGENTS §26）：脚本树缓存要立刻作废。
+                invalidateScriptTreesCache();
                 if (quickActionsOnly) {
                     syncNativeQuickActionsUi();
                 }
@@ -942,8 +946,9 @@ async function init() {
  */
 export function onDisable() {
     _disabled = true;
-    // 面包屑落盘随扩展一起关掉（AGENTS §12 / §21）。
+    // 面包屑落盘 + 手机判定缓存失效监听随扩展一起关掉（AGENTS §12 / §21）。
     setCrumbsPersistence(false);
+    disposePhoneLike();
     _bootCleanup?.();
     _bootCleanup = null;
     clearTimeout(_chatImportTimer);

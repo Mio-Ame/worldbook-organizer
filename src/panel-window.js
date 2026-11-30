@@ -4,6 +4,7 @@ import {
     applyTauriSurface,
     showToast,
 } from './host.js';
+import { isPhoneLike } from './core/env.js';
 
 const CHAR_TOGGLE_BTN_ID = 'wbo-hdr-show-char';
 
@@ -259,14 +260,9 @@ export function applyPanelAdaptiveFlags(modal, { measured = null } = {}) {
     if (!(modal instanceof HTMLElement)) return () => {};
     const apply = (rect, docClientWidth) => {
         try {
-            // TT 的 WebView 经常把 pointer 报成 fine，所以不能只看媒体查询：
-            // 触点数 > 0、UA 是手机、或 pointer:coarse 任一命中，且短边 < 800，就按手机处理。
-            const ua = String(globalThis.navigator?.userAgent || '');
-            const coarse = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
-            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
-            const phoneUa = /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua);
-            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-            const phone = shortSide < 800 && (coarse || touchy || phoneUa);
+            // 手机口径统一走 `isPhoneLike()`（AGENTS §26）：带缓存，resize/orientationchange 时失效。
+            // （TT 的 WebView 经常把 pointer 报成 fine，所以不能只看媒体查询 —— 那段逻辑在 env.js 里。）
+            const phone = isPhoneLike();
             const full = rect.width >= (docClientWidth || 0) - 8;
             // 只在值真的变了才写（写属性 = 失效样式 = 多一次重算）。
             if (modal.hasAttribute('data-wbo-phone') !== phone) modal.toggleAttribute('data-wbo-phone', phone);
