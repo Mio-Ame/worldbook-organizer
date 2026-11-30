@@ -104,6 +104,16 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
         gesture.active = true;
         trace('hold');
         try { modal.setPointerCapture?.(gesture.pointerId); } catch { /* ignore */ }
+        // 行内长按起手后，松手会产生一次 click；若那一下落在分组标题上会把组折叠起来。
+        // 这里在捕获阶段吞掉紧接着的一次 click（600ms 内），短按不受影响。
+        if (gesture.fromRow) {
+            const swallow = (ev) => {
+                try { ev.preventDefault(); ev.stopPropagation(); } catch { /* ignore */ }
+                doc.removeEventListener?.('click', swallow, true);
+            };
+            doc.addEventListener?.('click', swallow, true);
+            setTimeout(() => doc.removeEventListener?.('click', swallow, true), 600);
+        }
         start(makeEvent(gesture.source, gesture));
         trace('start');
         if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(scrollAtEdge);
@@ -115,7 +125,13 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
         // 桌面仍可从手柄即时拖动。
         const target = event.target && typeof event.target.closest === 'function' ? event.target : null;
         const handle = target?.closest?.('.wbo-drag-handle, .wbo-group-drag-handle') || null;
-        const rowLike = !handle && target && !target.closest('button, input, select, textarea, a, label, .wbo-book-actions')
+        // 分组标题那行的"名字/箭头"本身就是一个 <button>（.wbo-group-toggle），
+        // 之前一律排除 → 按在组名上永远起不了手，看起来就是"有概率拖不动"（用户 2026-11-30）。
+        // 现在：按钮默认排除，但 `.wbo-group-toggle` 例外——长按能起手，起手后吞掉那次 click，
+        // 所以短按仍然是"折叠/展开"。
+        const actionable = target ? target.closest('button, input, select, textarea, a, label, .wbo-book-actions') : null;
+        const groupToggle = target?.closest?.('.wbo-group-toggle') || null;
+        const rowLike = !handle && target && (!actionable || groupToggle)
             ? target.closest('.wbo-book-row[data-book], .wbo-group-header[data-drag-group-id]')
             : null;
         const source = handle || rowLike;

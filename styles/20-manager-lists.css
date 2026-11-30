@@ -1210,3 +1210,50 @@
 [data-wbo-phone] .wbo-group-header {
     padding-left: 9px !important;
 }
+
+/* ===== 拖动反馈强化（用户 2026-11-30：需要明确"正在拖动/将要落到哪") =====
+   以前只有 opacity .45 和 2~3px 的细线，手指按在行上根本看不出状态。 */
+.wbo-group.is-dragging,
+.wbo-book-row.is-dragging,
+.wbo-acc-item.is-dragging,
+.wbo-pill.is-dragging {
+    opacity: 1;
+    position: relative;
+    z-index: 6;
+    background: var(--wbo-accent-soft, rgba(120, 160, 255, 0.18)) !important;
+    box-shadow:
+        0 0 0 2px var(--wbo-accent) inset,
+        0 10px 24px rgba(0, 0, 0, 0.32),
+        0 2px 6px rgba(0, 0, 0, 0.22) !important;
+    transform: scale(1.008);
+    border-radius: 8px;
+    transition: box-shadow 0.12s ease, transform 0.12s ease, background-color 0.12s ease;
+}
+
+/* 抓手态：被拖的东西"拿起来了" */
+.wbo-modal.is-book-dragging .wbo-book-row.is-dragging,
+.wbo-modal.is-book-dragging .wbo-group.is-dragging > .wbo-group-header {
+    cursor: grabbing;
+}
+
+/* 落点：加粗到 4px + 虚线描边，一眼能看出"会插到这里" */
+.wbo-group.wbo-drop-before,
+.wbo-book-item.wbo-drop-before,
+.wbo-acc-item.wbo-drop-before {
+    box-shadow: inset 0 4px 0 0 var(--wbo-accent), 0 -1px 6px rgba(0, 0, 0, 0.18) !important;
+}
+.wbo-group.wbo-drop-after,
+.wbo-book-item.wbo-drop-after,
+.wbo-acc-item.wbo-drop-after {
+    box-shadow: inset 0 -4px 0 0 var(--wbo-accent), 0 1px 6px rgba(0, 0, 0, 0.18) !important;
+}
+.wbo-group.wbo-drop-target,
+.wbo-pill.wbo-drop-target {
+    box-shadow: 0 0 0 3px var(--wbo-accent), 0 6px 18px rgba(0, 0, 0, 0.25) !important;
+    background: var(--wbo-accent-soft, rgba(120, 160, 255, 0.18)) !important;
+}
+
+/* 拖动期间整张列表给一点"变暗"的对比，让被拖的行更突出 */
+.wbo-modal.is-book-dragging #wbo-mgr-groups-list {
+    background: color-mix(in srgb, var(--wbo-bg) 92%, #000 8%);
+}
