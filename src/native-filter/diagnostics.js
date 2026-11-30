@@ -1581,7 +1581,131 @@ export function detectDiagnosticEnv() {
     };
 }
 
+// ==================== 第三方「世界书优化」脚本的接管检测 ====================
+
 /**
- * Snapshot of the DOM the dropdown currently uses — counts only, no text.
- * @returns {Record<string, number>}
+ * 判断第三方世界书优化脚本有没有**接管渲染** —— 看效果，不看它的开关。
+ *
+ * 为什么不读它的设置：我们拿不到它的键名（还会随版本改名），跨扩展读别人的私有设置很脆；
+ * 而它的接管一定会在 DOM 上留下稳定指纹。这样也就不用再让用户回答「你那个开关开没开」。
+ *
+ * 与三个问题的对应：
+ *   1) 「世界书新布局」开/关   → `entryList`: vue / native
+ *   2) 「原版世界书优化」开/关 → `select2`: deferred|ready + `offscreen.contentVisibility`
+ *   3) 手机专属还是桌面也有    → 报告自带 `viewport` + `pointer`；**本字段只代表当前这台设备**
  */
+
+const _TAKEOVER_SAMPLE = { at: 0, data: null };
+
+function _elementRows(list) {
+    if (!list) return [];
+    return Array.from(list.children).filter((el) => el instanceof Element);
+}
+
+function _looksVueRendered(el) {
+    try {
+        if (el.__vueParentComponent || el.__vnode || el.__vue__) return true;
+        for (const attr of el.attributes || []) {
+            if (/^data-v-/.test(attr.name)) return true;
+        }
+    } catch { /* ignore */ }
+    return false;
+}
+
+/** 现场探一次（便宜：几个 getElementById + 属性扫描，不读任何正文）。 */
+export function collectRenderTakeoverDiagnostics() {
+    const out = {
+        fresh: true,
+        at: Date.now(),
+        entryList: 'unavailable',   // vue | native | foreign | empty | unavailable
+        rows: 0,
+        vueRows: 0,
+        uidRows: 0,
+        select2: 'absent',          // ready | deferred | absent
+        offscreen: null,            // { total, hidden, contentVisibility }
+        pointer: 'unknown',         // coarse | fine
+        extensionNamespaces: { count: 0, hashes: [] },
+    };
+    try {
+        if (typeof matchMedia === 'function') {
+            out.pointer = matchMedia('(pointer: coarse)').matches ? 'coarse' : 'fine';
+        }
+        const list = document.getElementById('world_popup_entries_list');
+        if (list) {
+            const rows = _elementRows(list);
+            out.rows = rows.length;
+            out.vueRows = rows.filter(_looksVueRendered).length;
+            out.uidRows = rows.filter((el) => el.hasAttribute('uid')).length;
+            if (rows.length === 0) out.entryList = 'empty';
+            else if (out.vueRows > 0) out.entryList = 'vue';
+            else if (out.uidRows > 0) out.entryList = 'native';
+            else out.entryList = 'foreign';
+            const hidden = rows.filter((el) => el.getClientRects().length === 0).length;
+            const cvis = rows.filter((el) => {
+                try { return getComputedStyle(el).contentVisibility === 'auto'; } catch { return false; }
+            }).length;
+            out.offscreen = { total: rows.length, hidden, contentVisibility: cvis };
+        }
+        const editorSel = document.getElementById('world_editor_select');
+        const globalSel = document.getElementById('world_info');
+        if (document.querySelector('.select2-container')) out.select2 = 'ready';
+        else if (editorSel || globalSel) out.select2 = 'deferred';
+        else out.select2 = 'absent';
+        // 「谁在场」：只输出**脱敏哈希**，不写第三方名字（AGENTS §8 禁名约定）。
+        const keys = Object.keys(getHostContext()?.extensionSettings || {});
+        out.extensionNamespaces = { count: keys.length, hashes: keys.slice(0, 12).map((k) => hashDiagLabel(k)) };
+    } catch { /* ignore */ }
+    return out;
+}
+
+/** 每次按下顺手记一份样本（只在条目列表真的挂出来时才探，500ms 节流）。 */
+export function noteRenderTakeoverSample() {
+    try {
+        if (Date.now() - _TAKEOVER_SAMPLE.at < 500) return;
+        if (!document.getElementById('world_popup_entries_list')) return;
+        _TAKEOVER_SAMPLE.at = Date.now();
+        _TAKEOVER_SAMPLE.data = collectRenderTakeoverDiagnostics();
+    } catch { /* ignore */ }
+}
+
+/** 报告用：优先现场探；现场拿不到条目列表就回落到最近一次按压的样本，并标 `stale`。 */
+export function readRenderTakeover() {
+    const fresh = collectRenderTakeoverDiagnostics();
+    if (fresh.entryList !== 'unavailable' && fresh.entryList !== 'empty') {
+        _TAKEOVER_SAMPLE.at = fresh.at;
+        _TAKEOVER_SAMPLE.data = fresh;
+        return fresh;
+    }
+    if (_TAKEOVER_SAMPLE.data) {
+        const staleSeconds = Math.round((Date.now() - _TAKEOVER_SAMPLE.at) / 1000);
+        return { ..._TAKEOVER_SAMPLE.data, fresh: false, staleSeconds };
+    }
+    return fresh;
+}
+
+/** 一行结论：直接回答「它那两个开关开没开」+「这是哪台设备」。 */
+export function describeRenderTakeover(d, env = null) {
+    if (!d) return '接管 unknown';
+    const layout = d.entryList === 'vue' ? 'Vue接管(新布局=开)'
+        : d.entryList === 'native' ? '原生(新布局=关)'
+            : d.entryList === 'foreign' ? '第三方结构(不认识)'
+                : d.entryList === 'empty' ? '空列表'
+                    : '未取到';
+    const cvis = d.offscreen?.contentVisibility || 0;
+    const optimize = cvis > 0 ? `开(cvis ${cvis}/${d.offscreen?.total || 0})`
+        : d.select2 === 'deferred' ? '疑似开(Select2延迟)'
+            : d.select2 === 'ready' ? '关/未开'
+                : '未取到';
+    const parts = [
+        `接管 条目列表=${layout}`,
+        `原优化=${optimize}`,
+        `Select2=${d.select2}`,
+        `离屏=${d.offscreen ? `${d.offscreen.hidden}/${d.offscreen.total}` : '-'}`,
+        `指针=${d.pointer}`,
+        `命名空间=${d.extensionNamespaces?.count ?? '-'}`,
+    ];
+    if (env?.viewport) parts.push(`视口=${env.viewport}`);
+    if (d.fresh === false) parts.push(`(样本 ${d.staleSeconds ?? '?'}s 前)`);
+    return parts.join(' ');
+}
+

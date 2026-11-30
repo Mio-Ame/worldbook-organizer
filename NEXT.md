@@ -1,3 +1,11 @@
+### 诊断新增「第三方渲染接管检测」：不用再问用户那两个开关（2026-11-30 · v2.35.168，main）
+- 以前排查「全局下拉不显示分组」要问用户三句（世界书新布局开没开 / 原版世界书优化开没开 / 手机还是桌面）。现在报告自己回答。
+- **看效果，不看它的开关**（`src/native-filter/diagnostics.js`）：条目行带 `data-v-*`/`__vueParentComponent`/`__vnode` → `entryList=vue`（新布局=开）；有 `uid` → `native`（=关）。`.select2-container` 在不在 → `select2=ready/deferred`（原版世界书优化的延迟初始化）。行数/不可见行/`content-visibility:auto` 行 → `offscreen`（离屏跳过）。
+- **出口**：`check` 自检多一行 `接管 条目列表=… 原优化=… Select2=… 离屏=… 指针=… 命名空间=… 视口=…`；`compact`（手机可导出）多一个 `takeover` 字段。每次按压顺手采样（500ms 节流），下拉关掉后再导报告也不丢。
+- **设备问题**：一份报告只代表一台设备；要判断"桌面也有"需要在桌面再点一次自检，字段完全一致可直接对比。
+- **脱敏**：`extension_settings` 的键只输出 `hashDiagLabel` 哈希，不写第三方名字（AGENTS §8）。
+- **验证**：真 Edge/CDP 注入行 —— `uid` 行 → `native`；加 `data-v-abc123` → `vue`；`content-visibility:auto` → `原优化=开(cvis 1/4)`；`runtimeError=0`。单测 250/250；E2E 61/62（那 1 条 `preset group switching…` 是 main 上本来就红的，与本轮无关）。
+
 ### 移除：`main` 分支不再有任何悬浮球代码（2026-11-30 · v2.35.168，main）
 - 用户要求：`main` 里不需要悬浮球，"任何和悬浮球有关的"都去掉。原来 `main` 已不打包那两个模块，但 `index.js` 仍整段留着装载/回收逻辑（`syncOptionalFloatingBalls` / `teardownOptionalFloatingBalls` + 4 个状态变量 + 两处调用），自检里还在读 `window.__wboFloatingBalls` 与三个球节点 id —— 都是死代码。
 - 现在：`index.js` 整段删除；`native-filter.js` 的「模块」自检行只留 `已加载=[...]`；`AGENTS.md` §8/§11 的球条款收敛为一条；`docs/architecture/悬浮球-交接给UI模型.md` 删除。
