@@ -1037,14 +1037,14 @@ test('the all view expands only the first groups and keeps the rest as scrollabl
             };
         });
         assert.equal(first.sections, 5, 'all groups must still be listed');
-        assert.equal(first.expanded, 4, 'only the first 4 groups expand by default');
-        assert.equal(first.collapsed, 1, 'the rest stay as collapsed headers');
-        assert.equal(first.bodies, 4, 'collapsed groups must not build rows at all');
+        assert.equal(first.expanded, 5, 'only the first 5 groups expand by default');
+        assert.equal(first.collapsed, 0, 'nothing is left collapsed with five groups');
+        assert.equal(first.bodies, 5, 'collapsed groups must not build rows at all');
         assert.equal(first.hasText, false, 'no textual scroll hint is allowed');
         // 诊断必须能验证这个开关（用户 2026-11-30 要求）：raw→resolved 与实际展开/收起组数。
         const limitLine = await cdp.evalFn(() => String(window.wboBuildDiagnostic('env'))
             .split('\n').find((line) => line.startsWith('限展开')) || '');
-        assert.match(limitLine, /^限展开 auto→4组\(手机\) 分组5 展开4 收起1/, limitLine);
+        assert.match(limitLine, /^限展开 auto→5组\(手机\) 分组5 展开5 收起0/, limitLine);
         await cdp.evalFn(() => {
             const list = document.getElementById('wbo-mp-list');
             list.scrollTop = list.scrollHeight;

@@ -516,7 +516,7 @@ function openSettingsModal() {
                     <div class="wbo-setting-inline-row">
                         <span>下拉「全部」显示行数</span>
                         <select class="wbo-select" data-setting-select="allGroupsExpandLimit">
-                            <option value="auto">自动（手机 4 行 / 平板与电脑 7 行）</option>
+                            <option value="auto">自动（手机 5 行 / 平板与电脑 7 行）</option>
                             <option value="2">2 行</option>
                             <option value="3">3 行</option>
                             <option value="4">4 行</option>

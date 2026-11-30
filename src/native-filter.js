@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.203';
+export const PLUGIN_VERSION = '2.35.204';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2748,11 +2748,13 @@ function applyPickerListCap(listEl) {
                 // 单个分组视图里，"一行"指的是**世界书行**（.wbo-mp-row），比分组头更高；
             // 用分组头高度乘 N 会导致长书名时只显示 3 行（用户 2026-11-30 实测）。
             const singleGroup = groupCount <= 1;
+            // 展开着的分组 = 用户正在看里面的书，行数放宽到 6 本（别再让他一直滚）。
+            const rowsWanted = anyExpanded ? Math.max(capGroups, 6) : capGroups;
             let px;
-            if (singleGroup) {
-                const rows = [...listEl.querySelectorAll('.wbo-mp-row')].slice(0, capGroups);
+            if (singleGroup || anyExpanded) {
+                const rows = [...listEl.querySelectorAll('.wbo-mp-row')].slice(0, rowsWanted);
                 const sum = rows.reduce((acc, el) => acc + Math.round(el.getBoundingClientRect().height), 0);
-                px = (sum || rowH * capGroups) + Math.max(0, rows.length - 1) + 3;
+                px = (sum || rowH * rowsWanted) + Math.max(0, rows.length - 1) + 3;
             } else {
                 px = rowH * capGroups + 3;
             }
