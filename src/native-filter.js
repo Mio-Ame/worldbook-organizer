@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.175';
+export const PLUGIN_VERSION = '2.35.176';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3412,10 +3412,15 @@ function openMobileEditorPickerSheet() {
                 const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
                 // 用户 2026-11-30：**所有分组都没展开条目时**，一屏只该看到约 N 组（多出来的靠滚）；
                 // 一旦有组是展开的，就用正常的 62% 视口高度，免得把条目截断。
-                const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.is-collapsed)'));
+                // 只算"真正的分组"：`wbo-mp-bare-sec`（当前角色 / 已全局）没有折叠状态，
+                // 以前把它当成"已展开"，导致永远走正常高度、限高失效（2026-11-30 真机踩到）。
+                const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
+                // 顶部的「当前角色 / 已全局」是固定块，它们的高度不能吃掉"3 组"的预算。
+                const bareH = [...listEl.querySelectorAll(':scope > .wbo-mp-bare-sec')]
+                    .reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0);
                 const target = anyExpanded
                     ? vhCap
-                    : Math.min(vhCap, capGroups * rowH + Math.round(rowH / 2));
+                    : Math.min(vhCap, bareH + capGroups * rowH + Math.round(rowH / 2));
                 listEl.style.maxHeight = `${target}px`;
                 noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: listEl.querySelectorAll('.wbo-mp-sec').length });
             } else if (listEl) {
@@ -4641,10 +4646,15 @@ export function attachGroupedSelectControl(
                 const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
                 // 用户 2026-11-30：**所有分组都没展开条目时**，一屏只该看到约 N 组（多出来的靠滚）；
                 // 一旦有组是展开的，就用正常的 62% 视口高度，免得把条目截断。
-                const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.is-collapsed)'));
+                // 只算"真正的分组"：`wbo-mp-bare-sec`（当前角色 / 已全局）没有折叠状态，
+                // 以前把它当成"已展开"，导致永远走正常高度、限高失效（2026-11-30 真机踩到）。
+                const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
+                // 顶部的「当前角色 / 已全局」是固定块，它们的高度不能吃掉"3 组"的预算。
+                const bareH = [...listEl.querySelectorAll(':scope > .wbo-mp-bare-sec')]
+                    .reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0);
                 const target = anyExpanded
                     ? vhCap
-                    : Math.min(vhCap, capGroups * rowH + Math.round(rowH / 2));
+                    : Math.min(vhCap, bareH + capGroups * rowH + Math.round(rowH / 2));
                 listEl.style.maxHeight = `${target}px`;
                 noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: listEl.querySelectorAll('.wbo-mp-sec').length });
             } else if (listEl) {

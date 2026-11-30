@@ -1013,3 +1013,18 @@
         padding-inline-end: 48px !important;
     }
 }
+
+/* ===== 面板自适应（用户 2026-11-30） =====
+   1) 手机上"可拖动"的手柄图标一律不显示（触摸拖拽容易误触，且占宽度）；
+   2) 面板没占满视口宽度时（窗口化，哪怕屏幕很宽），分组行的上下移动箭头也隐藏，
+      否则分组名会被挤成省略号。全屏/满宽时保留箭头。 */
+[data-wbo-phone] .wbo-drag-handle,
+[data-wbo-phone] .wbo-group-drag-handle {
+    display: none !important;
+}
+.wbo-manager-modal:not([data-wbo-full]) .wbo-group-actions [data-action="move-section-up"],
+.wbo-manager-modal:not([data-wbo-full]) .wbo-group-actions [data-action="move-section-down"],
+.wbo-modal:not([data-wbo-full]) .weg-group-actions [data-weg-move-up],
+.wbo-modal:not([data-wbo-full]) .weg-group-actions [data-weg-move-down] {
+    display: none !important;
+}

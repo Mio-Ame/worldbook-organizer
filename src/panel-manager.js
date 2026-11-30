@@ -8,6 +8,7 @@ import {
     _previewCache,
     applyThemeClass,
     attachModalWindowControls,
+    applyPanelAdaptiveFlags,
     bindDrawerSafeBubbleGuard,
     bindImeSafeEnter,
     CHAR_TOGGLE_BTN_ID,
@@ -1330,6 +1331,7 @@ function openManageGroupsModal() {
         initialMobileBox = { width: rect.width, height: Math.min(vh * 0.75, Math.ceil(shellHeight + contentHeight)) };
     }
     const gmWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, initialMobileBox });
+    const cleanupAdaptive = applyPanelAdaptiveFlags(modal);
     _modalWindowCleanupMap.set(modal, gmWinCleanup);
 }
 
