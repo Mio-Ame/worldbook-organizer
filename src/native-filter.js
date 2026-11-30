@@ -1216,7 +1216,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.208';
+export const PLUGIN_VERSION = '2.35.209';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2161,7 +2161,17 @@ let _splitGlobalSearchField = null;
 function syncSplitGlobalSearch() {
     const select = document.getElementById('world_info');
     const field = select?.parentElement?.querySelector('.select2-selection .select2-search__field');
-    const split = _latestSettings?.nativeQuickActionsMode === 'split';
+    // 手机上不论哪种模式都要屏蔽原生内联搜索：它会自动抢焦点、弹软键盘，
+    // 用户还会以为在原生板块里搜索（真机 2026-11-30：merged 模式下这段没跑，所以一直弹）。
+    const phoneLike = (() => {
+        try {
+            const ua = String(globalThis.navigator?.userAgent || '');
+            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
+            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
+            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
+        } catch { return false; }
+    })();
+    const split = _latestSettings?.nativeQuickActionsMode === 'split' || phoneLike;
     if (split && field && field === _splitGlobalSearchField) return;
     _splitGlobalSearchCleanup?.();
     _splitGlobalSearchCleanup = null;
