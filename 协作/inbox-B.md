@@ -565,3 +565,50 @@ nativeEntries.foreignWorldbook: []                                 ← 采样时
   - E2E 把现有那条扩成**三个 surface**：手机 picker（已有）、快捷面板、桌面下拉；每条断言 `|diff| <= 1`。先红：现只有 picker 那条绿。
   - 单测：合成夹具里三块的 `rowGeometry.titleLeft` 全等。
   - 回归：行高（32/36px）与胶囊 class 契约不变（§11），不新造视觉类。
+
+---
+
+## 批次 245-fitheigh（**用户真机截图 + 三条口述**；高度契约变更）
+
+> 用户 2026-12-01 04:0x 真机（电脑普通下拉截图）：切到「全局世界书」胶囊后，里面只有**一个已折叠的分组头**，下面是一大片空白（约 400px）。
+> 用户原话：「已收藏现在不塌行了但是完全不对……应该根据实际上有的行进行行数适配，只是不可以超过这个行数（限高）以及点击塌行。」
+> 契约已由 A 写进 **AGENTS §44**（并声明**取代 §28.1 的折叠行与 §35 U3 的下限**）。版本 **2.35.245**，只推 `dev`。
+
+### H. 高度：内容适配 + N 行上限（手机 picker 与桌面 select2 都要）
+1. `contentH` = **逐块高度相加**（`Σ` 组头 + 可见行），**禁止用 `scrollHeight`**（框住后恒定，§28.2 第 3 条）。
+2. `H = min(CAP, rowH × N, contentH + 2)`；`CAP = min(58vh,480px)` 保留；**N 只是上限，不是目标**。
+3. 唯一例外：某组展开时 `H = min(CAP, (barsAbove+1)×rowH + min(书数,7)×bookRowH + 8)`（§31 不变）。
+4. **点击塌行**：折叠/收起后立刻重算并缩小；收起**依然不滚动**（§28 非对称规则不变）。
+5. **桌面必须同样生效**：`syncResults()` / `layoutGlobalGroupRows()` 之后，把 `max-height` 写到当前下拉的滚动容器（`.select2-results`），并把该容器与 `.select2-dropdown` 的 `height` 归 `auto`（宿主/第三方写死 `height` 也要覆盖）。**不许**给 bar/行加 `position:absolute`。
+6. **删除下限**：v2.35.235 的「`clientHeight >= rowH × N`」断言**作废**，改成「折叠后高度必须变小，且 ≤ N 行」。
+7. **诊断**：`限高` 行改记 `mode=fit|fit-n|expanded|css-cap`、`contentH`、`boxH`、`rowH`、`N`、`capPx`，并加 `hostCss`（`.select2-results` 与 `.select2-dropdown` 的 computed `height`/`max-height`）。留白属于谁一眼看得出。
+
+### N. 全局下拉「已收藏」胶囊缺「N 本已全局，位于全局分组」
+- 现状（`src/native-filter.js`）：这句 note 只在 **「全部」分支**的 `appendGroup(SPECIAL_GROUPS.PINNED, '已收藏', …)`（约 7619-7627）里生成；用户点进「已收藏」胶囊走的是 isolated 分支（约 7584-7597），标题由 `groupHeading` / heading slot 渲染，**没有 note**。
+- 普通下拉（`buildEditorMirrorBlock`，约 6274-6284）已经有这句话 —— 说明文案与判据已存在，只是全局下拉的 isolated 分支没接。
+- 要求：抽一个 `pinnedGlobalsNote()`（或等价）**两个入口共用**，isolated 分支的标题同样渲染 `N 本已全局，位于全局分组`（N = `mountedPinnedTotal`，与「全部」同源，不许另算）；空 body 的中性提示照旧，不许重复同一句（§33/§35 U2）。
+
+### A. 桌面普通下拉两块行文本仍不齐（用户复报；244 的 title-left 只解决了一半）
+- 244 已经把 title 的 `margin/padding-left` 归零、把 `inlineSub` 限制在副标题，但**行的 `padding-left` 本身不等**：
+  ```
+  styles/30-dropdown-select2.css:296  #select2-world_editor_select-results .select2-results__option:not(--group) { padding-left: 12px !important }
+  styles/30-dropdown-select2.css:300  … .select2-results__options--nested .select2-results__option { padding-left: 22px !important }
+  ```
+  → 落在 optgroup（`--nested`）里的行 22px，顶层的镜像块行 12px，**差 10px**。哪两块进 nested 取决于宿主 optgroup 结构，所以「全局世界书」与「已收藏」会一高一低。
+- 要求：
+  1. 桌面这两块**必须落在同一层**（都在 `resultsList` 顶层，或都进同一个 nested），并用**同一个 `--wbo-s2-row-indent` 变量**统一缩进；两条 CSS 规则都改成 `padding-left: var(--wbo-s2-row-indent, 12px) !important`；
+  2. `rowGeometry` 扩到桌面：`rowPadLeft` 两块必须相等；E2E 断言 `|titleLeft diff| ≤ 1` **且** `|rowPadLeft diff| = 0`；
+  3. 夹具必须**含一个 optgroup**（不能只造顶层行，否则永远测不出 10px 差）。
+
+### 验收（先红后绿）
+- 桌面：`desktop isolated globals view shrinks to its collapsed head`（`.select2-results` 高度 ≤ 2 行，且 `boxH ≈ contentH`）；
+- 桌面：`desktop globals/favorites rows keep the same row padding`（`rowPadLeft` 相等、titleLeft ≤1）；
+- 桌面：`entering the favorites pill in the global dropdown keeps the mounted-globals note`（标题含「本已全局，位于全局分组」）；
+- 手机：`a single-group view fits three rows of content`、`a collapsed-only view fits one row`、`collapsing shrinks the box and never scrolls`（替换 235 的 `never shrinks below N rows`）；
+- 回归：单测 **254/254** + 新增；E2E 三文件 **128/128** + 新增；§23.5 硬指标不退化；§28 的「折叠不滚 / 展开被 CAP 截断才滚」与 §29/§30/§33 的折叠键、胶囊记忆不变。
+
+### 不许做的事
+- 不许为了"填满"再引入任何下限（`rowH × N` 是天花板）；
+- 不许用 `scrollHeight` 当作 contentH；
+- 不许把 `已收藏` 的 note 改成两处都写（§35 U2 只留标题栏一处）；
+- 不许写死第三方/宿主类名，class 前缀脱敏。

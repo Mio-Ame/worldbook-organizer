@@ -1,86 +1,79 @@
 {
-  "updatedAt": "2026-12-01T04:10:00+09:00",
-  "phase": "to-B",
-  "owner": "B",
+  "updatedAt": "2026-12-01T04:35:00+09:00",
+  "phase": "to-A",
+  "owner": "A",
   "aWindow": "A-new（2026-12-01 03:35 接手，A-old 上下文过长退役）",
-  "note": "244 F5 已完成并推 dev（v2.35.244）：两块行文本按标题 left 对齐，inlineSub 只作用于副标题，桌面 title 强制 firstElementChild，nativeEntries.rowGeometry 增加 titleLeft/rowPadLeft/textPadLeft/rowH。单测 254/254、E2E 128/128。F1~F4（第三方 div 全局下拉胶囊）未动，244 仍待完成。",
+  "note": "245-four 完成并推 dev：手机/桌面统一 H=min(CAP,rowH×N,contentH+2)，contentH 逐块相加且禁用 scrollHeight，折叠即缩小不滚，展开仍按 §31；桌面 applyDesktopResultsFit 写 .select2-results 与 .select2-results__options 的 max-height，dropdown height auto；isolated 已收藏标题补 mountedPinnedTotal 说明；桌面两块统一 --wbo-s2-row-indent。单测 254/254、E2E 132/132，§23.5 指标不退化。等 A-new 真机复验。",
   "branch": {
     "main": {
       "head": "ac0d571",
       "version": "2.35.229(文件实际，提交信息写的 231 并未落地)",
-      "state": "已发布，等 244 通过 + 真机复验后一次性更新；推 main 时三处版本号 + style.css 第 4 处同步，并剔除 src/dev-diag-ball.js / src/quick-hub-ball.js"
+      "state": "已发布，等 245 通过 + 真机复验后一次性更新；推 main 时三处版本号 + style.css 第 4 处同步，并剔除 src/dev-diag-ball.js / src/quick-hub-ball.js"
     },
     "dev": {
-      "head": "c683878",
-      "version": "2.35.244",
-      "state": "244 F5 已推 dev；F1~F4 第三方 div 下拉待做"
+      "head": "9ce864a",
+      "version": "2.35.245",
+      "state": "245-four 已推 dev；等 A-new 真机复验；244 F1~F4 仍欠"
     }
   },
   "currentBatch": {
-    "id": "244-foreignbar",
-    "title": "第三方 div 全局下拉也要有分组胶囊 + 行文本左对齐兜底（两块）",
+    "id": "245-four",
+    "title": "高度=内容适配+N行上限（手机+桌面）、全局下拉已收藏补差集说明、桌面两块 row padding 统一",
     "owner": "B",
-    "status": "f5-done",
-    "queuedIn": "inbox-B.md#批次-244-foreignbar243-已见效剩下第二个全局框那是第三方-div-下拉不是-select2"
+    "status": "done",
+    "queuedIn": "inbox-B.md#批次-245-fitheigh用户真机截图--三条口述高度契约变更"
+  },
+  "aContractChange": {
+    "id": "AGENTS §44",
+    "at": "2026-12-01T04:15+09:00",
+    "supersedes": ["§28.1 的 `collapsed → rowH × N + 3`", "§35 U3 的 `clientHeight >= rowH × N` 下限"],
+    "newRule": "H = min(CAP, rowH × N, contentH + 2)；展开态例外按 §31；contentH 逐块相加、禁用 scrollHeight；折叠即缩小且不滚动；桌面 select2 同样适用"
+  },
+  "aDiagnosis": {
+    "blankSpace": "桌面 select2 下拉没有任何高度控制（applyPickerListCap 只服务 #wbo-mp-list），高度由宿主/第三方 CSS 决定 → 内容再少也留白",
+    "rowIndent": "styles/30-dropdown-select2.css:296 顶层行 12px、:300 nested 行 22px；镜像块与宿主 optgroup 行不同层 → 差 10px",
+    "pinnedNote": "note 只在「全部」分支 appendGroup(PINNED) 生成（native-filter.js ~7619-7627）；isolated 分支标题由 groupHeading/slot 渲染，缺 note；普通下拉 buildEditorMirrorBlock ~6274-6284 已有"
   },
   "aVerified": {
-    "unit": "254/254（2026-12-01 03:57 实跑，exit 0）",
-    "e2e": "126/126（B 报；真机 243 已生效，A 未重跑）",
-    "device": "diag:1796064538101-93c00054 = v2.35.243，编辑器 pills=8、主全局 pills=9、owns=true、reason=ok",
-    "versions": "三处均 2.35.243，工作区干净，dev=origin/dev=e61c688"
+    "unit": "254/254（04:0x 实跑，exit 0）",
+    "e2e": "128/128（B 报，244 F5）",
+    "device": "diag:1796064538101-93c00054 = v2.35.243；243 起三条 select2 下拉已有胶囊；最新上传未覆盖 244",
+    "versions": "dev 711962b / 2.35.244，工作区干净"
   },
-  "aAudit": {
-    "at": "2026-12-01T04:02+09:00",
-    "question": "232~243 的其它有效改动是否都还在",
-    "method": "在 HEAD（e61c688）对每一批的关键标记做全仓 grep 计数",
-    "present": {
-      "232": "openedAt=4 / getGlobalSelectEls=15 / isGlobalSelectElement=8 / _syncingGlobalSelects=4",
-      "233": "dropdownCollapsedSingle=11 / manualFoldAll=6 / manualFoldSingle=6 / syncRestorePill=9 / _managerMinimized=10 / globalPillBarScrollByInstance=4",
-      "234": "wboAuditConsistency=2 / buildConsistencyAudit=5",
-      "235": "setDropdownGroupCollapsed=5 / wbo-mp-list-min=4",
-      "236": "wboAuditDropdowns=1 / wbo-origin-badge=5 / wboDdInstance（data-wbo-dd-instance 由 dataset 写入）",
-      "237": "_dropdownOpenLog=5 / classifyDropdownCauses=3 / wbo-row-indent=3",
-      "238": "ensureDropdownBar=3 / wbo-global-dd-bar=10",
-      "239": "mountBarIntoDropdown=4 / removeOtherGlobalBars=4 / barParentChain=2",
-      "240": "groupsFromSections=3 / groupsFromHeads=3 / groupsSource=10",
-      "241-242": "groupsRawFromSections=4 / filterDropped=6",
-      "243": "resolveDropdownNode=10 / barOwnsNode=9 / pillLabelsSource=5 / dropdownNodeClass=1"
-    },
-    "intentionally_removed": [
-      "mountFilter（241 删，概念不参与分组条）",
-      "notInserted（238 退役）"
-    ],
-    "deliberate_behavior_change": "239 的『全页恒 1 条 bar』取代了早期『两个框同时各留一条』（233 的用例已改写）",
-    "conclusion": "代码层面一条没丢；用户看到的差异都落在『某条路径没覆盖到』，不是『改回来了丢了』"
-  },
-  "deviceEvidence": {
-    "latest": "diag:1796064538101-93c00054（12-01 03:48，v2.35.243）",
-    "editor": "bars=1 pills=8 heads=7 rows=141",
-    "globalPrimary": "bars=1 pills=9 heads=2 groups=8 raw=8 labels=byName barH=44 owns=true",
-    "thirdBox": "div.<前缀>-wi-global-selector…-open 被点 3 次，actions 仅 open-editor-dropdown×2；foreignGrouping roots=3 rows=0 matched=0 heads=0；foreignWorldbook=[]（采样时已关闭）",
-    "conclusion": "第二个全局框是第三方 div 下拉，不进 select2 链路，也没被 foreign-grouper 识别出行；237 的行文本对齐只在手机 picker 合成夹具上验证过"
+  "bVerified": {
+    "unit": "254/254 (2026-12-01 04:30 实跑, exit 0)",
+    "e2e": "132/132 (2026-12-01 04:27 实跑, 320s, exit 0)",
+    "fit": "mobile 3-row / 1-head / shrink-no-scroll; desktop collapsed head <=2 rows; all green",
+    "metrics": "qsao 14/6/1/1; cold LayoutCount 9/nodes 468; sync 5; a0 live 0"
   },
   "queue": [
     {
-      "id": "release-244",
-      "title": "244 通过后一次性推 main（232~244）+ 打 tag + 剔球 + 版本三处同步",
+      "id": "244-f1f4",
+      "title": "第三方 div 全局下拉（-wi-global-selector 族）也要有分组胶囊：行识别兜底 + foreign 条 + census 放宽",
+      "owner": "B",
+      "status": "pending",
+      "blockedBy": "排在 245 之后；真机结构要等用户在下一次上传时保持该框展开"
+    },
+    {
+      "id": "release-245",
+      "title": "245 通过后一次性推 main（232~245）+ 打 tag + 剔球 + 版本三处同步",
       "owner": "A-new",
       "status": "blocked",
-      "blockedBy": "F1~F4 未完成；F5 已通过，仍需真机复验两块行文本"
+      "blockedBy": "等 245 完成 + 真机复验（高度 / 已收藏说明 / 两块行对齐）"
     },
     {
       "id": "split-1",
       "title": "native-filter.js 拆分（纯移动）",
       "owner": "A-new",
       "status": "blocked",
-      "blockedBy": "先完成 release-244"
+      "blockedBy": "先完成 release-245"
     }
   ],
   "gates": {
     "unit": "254/254",
-    "e2e": "128/128",
+    "e2e": "132/132",
     "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
-    "f5": "3 surfaces |titleLeft diff| <=1; rowGeometry present; inlineSub subtitle-only",
+    "fit": "H=min(CAP,rowH*N,contentH+2); mobile + desktop (results/results__options); no min-height",
     "qsao": "<=20 (14/6/1/1)",
     "managerOpenColdNodes": "<=600 (468)",
     "managerOpenColdLayout": "<=11 (9)",
@@ -90,9 +83,9 @@
   "redLines": [
     "main 必须零悬浮球（AGENTS §15）",
     "不改用户本机安装目录 F:/SillyTavern/**",
-    "推 main 前必须真机确认（三处下拉都有胶囊 + 两块行文本对齐）",
-    "先写红 E2E 再改绿；夹具必须复刻真机结构",
-    "foreign 容器不许移动行、不许代理点击、不许写 settings",
+    "N 行是上限不是目标：不许再加任何行数下限（AGENTS §44）",
+    "推 main 前必须真机确认（三处下拉胶囊 + 高度贴合内容 + 已收藏说明 + 两块行对齐）",
+    "先写红 E2E 再改绿；夹具必须复刻真机结构（含 optgroup、容器形 $dropdown[0]）",
     "第三方脚本写「第三方脚本」，class 前缀脱敏"
   ],
   "blocked": []

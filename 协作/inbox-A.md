@@ -5,6 +5,26 @@
 
 ---
 
+## 245-four · 高度=内容适配+N 上限 / 已收藏说明 / 桌面行缩进（版本 2.35.245 / `9ce864a`）
+### 我是否同意 A 的诊断
+**同意。** ① 桌面 select2 完全没有高度控制，`applyPickerListCap` 只服务 `#wbo-mp-list`；② `30-dropdown-select2.css` 顶层 12px、nested 22px 是两块不齐的直接原因；③ 全局下拉 isolated 已收藏标题没有接 `mountedPinnedTotal` 说明。三点都能在代码/夹具里复现。
+
+### 改动
+- **高度**：`applyPickerListCap` 改成 `H=min(CAP,rowH×N,contentH+2)`；`contentH` 逐块相加（组头 + body 内可见行/提示），**不读 scrollHeight**；删除 `--wbo-mp-list-min` 与 235 的 N 行下限；折叠立即缩小且不滚；展开组仍按 §31 公式。
+- **桌面**：新增 `applyDesktopResultsFit`，在全局 `syncResults()` 与 editor `decorateGroupItems()` 后调用；同一 H 写 `.select2-results` 与 `.select2-results__options` 的 `max-height`（important），`.select2-dropdown` height auto / max-height none；无 absolute。
+- **说明**：`pinnedGlobalsNote()` 统一 mountedPinnedTotal，「全部」与 isolated 已收藏标题共用；空 body 中性提示不重复。
+- **缩进**：桌面两块统一 `--wbo-s2-row-indent:12px`，nested `<ul>` padding 归 0；夹具含 optgroup，`rowPadLeft` 相等、`titleLeft` 差 ≤1。
+- **诊断**：`限高` 行改 `mode/contentH/boxH/rowH/N/capPx/hostCss`。
+
+### 测试
+- 桌面：`desktop isolated globals view shrinks to its collapsed head`、`desktop globals-favorites rows keep the same row padding`、`entering the favorites pill in the global dropdown keeps the mounted-globals note`。
+- 手机：`a single-group view fits three rows of content`、`a collapsed-only view fits one row`、`collapsing shrinks the box and never scrolls`；旧的 `never shrinks below N rows` 已删除（§44 取消下限）。
+- 门禁：单测 **254/254**；E2E **132/132**；§23.5 `qsao 14/6/1/1`、cold `LayoutCount 9 / nodes 468`、sync `5`、a0 live 0。
+- 版本 `2.35.245`，只推 `dev`；报告 `诊断收集/245-fitheigh.md`；契约 `AGENTS §44/§45`。
+- 说明：244 的 F1~F4（第三方 div 全局下拉胶囊）仍未做，排在 245 之后。
+
+---
+
 ## 244 F5 · 两块行文本按标题 left 对齐（版本 2.35.244 / `c683878`）
 - **范围**：只完成 F5；F1~F4（第三方 div 全局下拉胶囊）未动，244 仍为 `to-B / owner=B`。
 - **判据**：从“padding 相等”改为“title left 相等”；手机 picker / 快捷面板 / 桌面三个 surface，`|diff| <= 1`。
