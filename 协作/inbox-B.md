@@ -70,3 +70,40 @@
 - `native-filter.js` 拆分（**纯移动，不改逻辑**）：`picker-render` / `picker-cap` / `picker-pills` / `global-dd` / `editor-dd` / `entry-rows`。
 - 前置条件：main 已发布并打 tag；一次一个模块；每步跑全量测试；`export *` 保兼容；拆完复测 §23.2 四条硬指标。
 - **不要提前动**，等 A 把 §33 契约写进 AGENTS。
+
+---
+
+## 批次 234-audit（**先做这个，只读不改**）
+
+> 目的：把"同一件事两处记录 / 同一个东西两个身份"这类**互相打架**的 bug 一次性枚举出来，先测不改。
+> 产出：一份报告 + 一个只读探测函数，**不动任何业务逻辑**。版本 **2.35.234**，只推 `dev`。
+
+### 要做的唯一一件事
+新增 `wboAuditConsistency()`（挂在 `globalThis` 上，跟 `wboBuildDiagnostic` 同级），**只读**，返回下面四类计数与样本（书名一律脱敏为 `#1 #2`）：
+
+1. **多重身份**：同一本书同时出现在
+   `当前角色块` / `已全局块` / `已收藏块` / 某个分组 / `未分组` / 已排除 —— 输出 `book → [身份...]`（只统计重复次数，最多 5 条样本）；
+2. **双份状态不一致**：同一语义在两处存储里值不同 —— 至少覆盖：
+   - `dropdownCollapsed` vs `dropdownCollapsedSingle`（同 gid 在一处 true、另一处 false，属正常；**同视图口径下不一致**才是 bug）
+   - `manualFoldAll` vs `manualFoldSingle` 与对应 collapsed 键是否矛盾
+   - `_latestSettings.showCharBooks`（派生）vs 排除列表推导值
+   - `nativeQuickActionsMode` vs 实际存在的按钮集合
+3. **双实例争抢**：同一种 DOM 被两份逻辑管理 ——
+   `document.querySelectorAll('.wbo-global-dd-bar')` 在只打开**一个**下拉时是否 > 1；
+   `#wbo-restore-pill` 数量；
+   `#wbo-mp-list` / 两个 select2 容器里 `.wbo-pill-row` 是否重复；
+   `wbo-global-dd-bar` 的 scroll 记忆键数量 vs 打开过的实例数
+4. **重复注册**：`document`/`window` 上可归属我们的监听数 vs 生命周期基线；观察器实例数；`_openGlobalDropdownCleanups` 的 Map 大小 vs 实际打开的下拉数。
+
+### 报告格式
+`诊断收集/一致性审计-v2.35.234.md`，四张表：
+
+| 类别 | 计数 | 样本（脱敏） | 判定（正常/可疑/确认 bug） | 建议 |
+|---|---|---|---|---|
+
+**不要顺手修**。有确认 bug 就登记成条目，交回 A 排批次。
+
+### 验收
+- 单测 254/254；E2E 106/106 不变（本批不加行为，只加只读函数）；
+- 新增 1 条单测：`consistency audit reports zero conflicts on the fixture`（测试宿主里造一份干净数据，四类计数全 0）；
+- 新增 1 条 E2E：`the audit surfaces a duplicated identity`（在测试宿主里把一本书同时塞进"已收藏"和"已全局"，断言第 1 类计数 ≥ 1）。

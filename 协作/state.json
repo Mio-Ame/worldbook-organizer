@@ -1,38 +1,25 @@
-{
-  "updatedAt": "2026-12-01T01:40:00+09:00",
-  "phase": "implementing",
+﻿{
+  "updatedAt": "2026-12-01T01:45:00+09:00",
+  "phase": "to-B",
   "owner": "B",
-  "note": "B 正在处理 v2.35.233 第一批（四条用户反馈）。A 已排队第二批（克隆框同款分组条），等 B 空出来再发。",
+  "note": "v2.35.233 已由 A 复核：单测 254/254、E2E 106/106。下一批 = 234-audit（只读一致性审计，不改逻辑）。main 发布由 A 在审计后再做。",
   "branch": {
-    "main": { "head": "ac0d571", "version": "2.35.231", "state": "已热修文字泄漏，等下一批发版" },
-    "dev": { "head": "2575fa4", "version": "2.35.232", "state": "B 在改" }
+    "main": { "head": "ac0d571", "version": "2.35.231", "state": "等 A 发布（含 230~234）" },
+    "dev": { "head": "a9a70e7", "version": "2.35.233", "state": "A 已复核通过" }
   },
   "currentBatch": {
-    "id": "233-A",
-    "title": "四条用户反馈：折叠状态按视图隔离 / 进全局胶囊默认展开 / 已收藏计数与高度 / 残留恢复胶囊",
+    "id": "234-audit",
+    "title": "只读一致性审计：多重身份 / 双份状态 / 双实例争抢 / 重复注册",
     "owner": "B",
-    "queuedIn": "inbox-B.md#批次-233-A"
+    "queuedIn": "inbox-B.md#批次-234-audit只读不改"
   },
   "queue": [
-    {
-      "id": "233-B",
-      "title": "克隆全局框必须与主框完全同款（含分组切换条与点击过滤）",
-      "owner": "B",
-      "status": "queued",
-      "startWhen": "233-A 完工并写回 inbox-A.md 之后",
-      "queuedIn": "inbox-B.md#批次-233-B"
-    },
-    {
-      "id": "split-1",
-      "title": "native-filter.js 拆分（纯移动，一次一个模块）",
-      "owner": "A",
-      "status": "blocked",
-      "blockedBy": "必须先推 main 并打 tag v2.35.233+"
-    }
+    { "id": "release-233", "title": "推 main（含 230~233）+ 打 tag", "owner": "A", "status": "ready", "blockedBy": null },
+    { "id": "split-1", "title": "native-filter.js 拆分（纯移动）", "owner": "A", "status": "blocked", "blockedBy": "先完成 release-233 与 234-audit" }
   ],
   "gates": {
     "unit": "254/254",
-    "e2e": "101/101",
+    "e2e": "106/106",
     "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
     "qsao": "<=20 (14/6/1/1)",
     "managerOpenColdNodes": "<=600 (468)",
