@@ -771,8 +771,23 @@ test('desktop isolated globals view shrinks to its collapsed head', async () => 
                 .find((item) => item.querySelector('.wbo-global-dd-bar'));
             dropdown?.querySelector('.wbo-global-group-heading')?.click();
         });
+        const foldDebug = await cdp.evalFn(() => {
+            const dropdown = [...document.querySelectorAll('.select2-dropdown')]
+                .find((item) => item.querySelector('.wbo-global-dd-bar'));
+            const heading = dropdown?.querySelector('.wbo-global-group-heading');
+            const s = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            return {
+                aria: heading?.getAttribute('aria-expanded'),
+                hidden: heading?.hidden,
+                active: dropdown?.querySelector('.wbo-dd-pill.is-active')?.getAttribute('data-wbo-pill'),
+                single: s.dropdownCollapsedSingle,
+                all: s.dropdownCollapsed,
+                headings: [...document.querySelectorAll('.wbo-global-group-heading')].map((el) => `${el.parentElement?.className}|${el.getAttribute('aria-expanded')}|${el.isConnected}|${el.dataset.wboFoldClicked || ''}`),
+            };
+        });
         await waitForCondition(cdp, () => [...document.querySelectorAll('.select2-dropdown')]
-            .some((item) => item.querySelector('.wbo-global-group-heading')?.getAttribute('aria-expanded') === 'false'));
+            .some((item) => item.querySelector('.wbo-global-group-heading')?.getAttribute('aria-expanded') === 'false'))
+            .catch((error) => { throw new Error(`${error.message} ${JSON.stringify(foldDebug)}`); });
         await pause(120);
         const collapsed = await cdp.evalFn(() => {
             const dropdown = [...document.querySelectorAll('.select2-dropdown')]
@@ -1431,7 +1446,8 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
         });
         assert.equal(expanded.collapsed, false, 'entering 已收藏 must expand it');
         assert.equal(expanded.count, '0', 'the badge must show the rows actually rendered here');
-        assert.equal(expanded.hint, true, 'the head must explain where the other favorites went');
+        // 248 / ③: an expanded empty body carries the neutral line; the head must not repeat it.
+        assert.equal(expanded.hint, false, 'the expanded empty body owns the hint (once)');
         assert.equal(expanded.hasBody, true, 'an empty favorites body must be replaced by the hint');
         assert.equal(expanded.bodyRepeats, true, 'the empty body must explain the globals hint');
         assert.equal(expanded.bodyNeutral, true, 'an empty favorites body gets a neutral line');
@@ -1441,9 +1457,17 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
         assert.equal(folded.hasBody, false, 'the folded body is removed');
         assert.ok(folded.listHeight < expanded.listHeight, 'folding must shrink the list');
         assert.ok(folded.listHeight <= folded.rowH * 4 + 4, 'the mounted globals stay, the folded head adds one row');
-        const hintAfterFold = await cdp.evalFn(() => /另有\s*2\s*本已在「全局世界书」中/
-            .test(document.querySelector('#wbo-mp-list [data-mp-toggle="__pinned__"]')?.textContent || ''));
-        assert.equal(hintAfterFold, true, 'the hint stays visible while folded');
+        const hintAfterFold = await cdp.evalFn(() => {
+            const head = document.querySelector('#wbo-mp-list [data-mp-toggle="__pinned__"]');
+            const sec = head?.closest('.wbo-mp-sec');
+            return {
+                text: head?.textContent || '',
+                match: /另有\s*2\s*本已在「全局世界书」中/.test(head?.textContent || ''),
+                collapsed: Boolean(sec?.classList.contains('is-collapsed')),
+            };
+        });
+        assert.equal(hintAfterFold.match, true, 'the hint stays visible while folded ' + JSON.stringify(hintAfterFold));
+        assert.equal(hintAfterFold.collapsed, true, JSON.stringify(hintAfterFold));
     }, 'mobile=1');
 });
 
@@ -1499,10 +1523,10 @@ test('the pinned hint appears once', async () => {
             };
         });
         assert.equal(state.count, 1, `the difference hint must appear exactly once: ${JSON.stringify(state)}`);
-        assert.match(state.noteText, /另有\s*2\s*本已在「全局世界书」中/);
-        assert.match(state.noteTitle, /另有\s*2\s*本已在「全局世界书」中/);
-        assert.equal(state.bodyText.includes('已在「全局世界书」中'), false,
-            'the body must not repeat the head hint');
+        // 248 / ③: body 为空时由 body 里那一行承担提示（标题栏不再重复第二条）。
+        assert.match(state.bodyText, /2\s*本已在「全局世界书」中/);
+        assert.equal(state.noteText.includes('已在「全局世界书」中'), false,
+            'an empty favorites body must not also duplicate the note in the head');
     }, 'mobile=1');
 });
 
@@ -1748,6 +1772,9 @@ test('246 U1: inline badge and pin share one box on mobile and desktop', async (
         await withHost(viewport, seed, async (cdp) => {
             if (viewport.mobile) {
                 await cdp.clickSelector('#wbo-mobile-editor-trigger');
+                await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+                // 248 / ②: synthetic blocks start collapsed; the 全局世界书 pill opens its block.
+                await switchMobilePill(cdp, '__globals__');
                 await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-mp-list [data-wbo-global-badge]')));
             } else {
                 await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
@@ -1790,6 +1817,156 @@ test('246 U1: inline badge and pin share one box on mobile and desktop', async (
             assert.ok(measured.rowH <= 38, `${viewport.name}: row height ${JSON.stringify(measured)}`);
         }, viewport.mobile ? 'mobile=1' : '');
     }
+});
+
+test('248 ②: synthetic blocks start collapsed and expandedBlock is never __globals__', async () => {
+    const noFoldSeed = {
+        ...foldContractSeed,
+        pluginSettings: { ...foldContractSeed.pluginSettings, dropdownCollapsed: {}, dropdownCollapsedSingle: {} },
+    };
+    await withHost(VIEWPORTS.mobile, noFoldSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const state = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const globals = list.querySelector('[data-mp-globals-sec]');
+            const cap = list._wboCapInfo || {};
+            const s = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            return {
+                globalsCollapsed: Boolean(globals?.classList.contains('is-collapsed')),
+                globalsBody: Boolean(globals?.querySelector(':scope > .wbo-mp-sec-body')),
+                expandedBlock: cap.expandedBlock || '',
+                saved: s.dropdownCollapsed?.__globals__,
+                single: s.dropdownCollapsedSingle?.__globals__,
+            };
+        });
+        assert.equal(state.globalsCollapsed, true, JSON.stringify(state));
+        assert.equal(state.globalsBody, false, JSON.stringify(state));
+        assert.notEqual(state.expandedBlock, '__globals__', JSON.stringify(state));
+        assert.equal(state.saved, undefined, 'no saved key may be written by the default policy');
+        assert.equal(state.single, undefined, JSON.stringify(state));
+    }, 'mobile=1');
+});
+
+test('248 ③: favorites diagnostics are recorded and an empty body gets a neutral line', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, '__pinned__');
+        const state = await cdp.evalFn(() => {
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
+            const body = document.querySelector('#wbo-mp-list [data-mp-toggle="__pinned__"]')
+                ?.closest('.wbo-mp-sec')?.querySelector(':scope > .wbo-mp-sec-body');
+            return { favorites: dev.favorites || null, bodyText: body?.textContent || '', bodyRows: body?.querySelectorAll('.wbo-mp-row').length || 0 };
+        });
+        assert.ok(state.favorites, 'favorites diagnostics must exist');
+        for (const key of ['pinnedTotal', 'rowsRendered', 'bodyH', 'px', 'contentH']) {
+            assert.ok(Number.isFinite(state.favorites[key]), `${key}: ${JSON.stringify(state.favorites)}`);
+        }
+        assert.equal(state.favorites.bodyRendered, true, JSON.stringify(state.favorites));
+        assert.match(state.bodyText, /2\s*本已在「全局世界书」中/, JSON.stringify(state));
+        assert.equal(state.bodyRows, 0, JSON.stringify(state));
+    }, 'mobile=1');
+});
+
+test('248 ⑤: character worldbook rows keep two lines within 34px and stay 36px tall', async () => {
+    const charSeed = {
+        characters: [
+            { avatar: 'alice.png', name: '角色名甲', data: { name: '角色名甲', extensions: { world: '角色书文件名' } } },
+            { avatar: 'bob.png', name: '角色乙', data: { name: '角色乙', extensions: { world: '角色书乙文件名' } } },
+        ],
+        worldbooks: { 角色书文件名: { entries: {} }, 角色书乙文件名: { entries: {} }, 普通书: { entries: {} } },
+        selected_world_info: [],
+        pluginSettings: {
+            autoScanNewCharacters: false, showCharBooks: true, showNativeOptgroups: true,
+            charBookTitleMode: 'char_with_sub', hideCharBooksByDefault: false,
+            groups: [{ id: 'g-x', name: '分组' }], assignments: { 普通书: 'g-x' },
+            globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    };
+    await withHost(VIEWPORTS.mobile, charSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const hasCharRow = await cdp.evalFn(() => Boolean(document.querySelector('#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row')));
+        if (!hasCharRow) {
+            const dump = await cdp.evalFn(() => ({
+                text: document.getElementById('wbo-mp-list')?.textContent?.slice(0, 300),
+                sections: [...document.querySelectorAll('#wbo-mp-list .wbo-mp-sec')].map((el) => el.className),
+                pills: [...document.querySelectorAll('#wbo-mp-pills [data-mp-pill]')].map((el) => el.getAttribute('data-mp-pill')),
+                cfg: SillyTavern.getContext().extensionSettings.worldbook_organizer.showCharBooks,
+            }));
+            assert.fail(`character group row missing: ${JSON.stringify(dump)}`);
+        }
+        const measured = await cdp.evalFn(() => {
+            const row = document.querySelector('#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row');
+            const text = row.querySelector('.wbo-mp-row-text');
+            const title = row.querySelector('.wbo-mp-row-title');
+            const sub = row.querySelector('.wbo-mp-row-sub');
+            return {
+                rowH: Math.round(row.getBoundingClientRect().height),
+                textH: Math.round(text.getBoundingClientRect().height),
+                titleH: Math.round(title?.getBoundingClientRect().height || 0),
+                subH: Math.round(sub?.getBoundingClientRect().height || 0),
+                scrollH: row.scrollHeight,
+                clientH: row.clientHeight,
+                title: title?.textContent || '',
+                sub: sub?.textContent || '',
+            };
+        });
+        assert.equal(measured.rowH, 36, JSON.stringify(measured));
+        assert.ok(measured.titleH + measured.subH <= 34, `two-line block must be <= 34px: ${JSON.stringify(measured)}`);
+        assert.ok(measured.scrollH <= measured.clientH + 1, `no clipping: ${JSON.stringify(measured)}`);
+        assert.ok(measured.title && measured.sub, JSON.stringify(measured));
+    }, 'mobile=1');
+});
+
+test('248 ⑥: keyboard focus/blur never moves the mobile picker panel (rect delta <= 1px)', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const before = await cdp.evalFn(() => {
+            const popover = document.querySelector('.wbo-mp-popover');
+            const row = document.querySelector('#wbo-mp-list .wbo-mp-row');
+            const title = row?.querySelector('.wbo-mp-row-title');
+            const r = popover.getBoundingClientRect();
+            return {
+                rect: { top: Math.round(r.top), left: Math.round(r.left), h: Math.round(r.height) },
+                top: popover.style.top, maxHeight: popover.style.maxHeight,
+                titleLeft: title ? Math.round(title.getBoundingClientRect().left - row.getBoundingClientRect().left) : -1,
+            };
+        });
+        await cdp.evalFn(() => {
+            const popover = document.querySelector('.wbo-mp-popover');
+            document.querySelector('#wbo-mp-search')?.focus();
+            try { Object.defineProperty(window, 'innerHeight', { value: 460, configurable: true }); } catch { /* ignore */ }
+            window.dispatchEvent(new Event('resize'));
+            window.visualViewport?.dispatchEvent(new Event('resize'));
+        });
+        const during = await cdp.evalFn(() => {
+            const popover = document.querySelector('.wbo-mp-popover');
+            const r = popover.getBoundingClientRect();
+            return { rect: { top: Math.round(r.top), left: Math.round(r.left), h: Math.round(r.height) }, top: popover.style.top, maxHeight: popover.style.maxHeight };
+        });
+        await cdp.evalFn(() => {
+            const popover = document.querySelector('.wbo-mp-popover');
+            document.querySelector('#wbo-mp-search')?.blur();
+            try { Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true }); } catch { /* ignore */ }
+            window.dispatchEvent(new Event('resize'));
+            const r = popover.getBoundingClientRect();
+            return r;
+        });
+        const after = await cdp.evalFn(() => {
+            const popover = document.querySelector('.wbo-mp-popover');
+            const r = popover.getBoundingClientRect();
+            return { rect: { top: Math.round(r.top), left: Math.round(r.left), h: Math.round(r.height) }, top: popover.style.top, maxHeight: popover.style.maxHeight };
+        });
+        assert.ok(Math.abs(after.rect.top - before.rect.top) <= 1, `focus/blur moved the panel: ${JSON.stringify({ before, during, after })}`);
+        assert.ok(Math.abs(after.rect.left - before.rect.left) <= 1, JSON.stringify({ before, after }));
+        assert.equal(during.top, before.top, 'the keyboard must not recompute top');
+        assert.equal(during.maxHeight, before.maxHeight, 'the keyboard must not recompute maxHeight');
+        assert.ok(before.titleLeft <= 14, `row indent must be <= 14px (single source): ${before.titleLeft}`);
+    }, 'mobile=1');
 });
 
 test('a single-group view fits three rows of content', async () => {

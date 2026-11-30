@@ -981,21 +981,38 @@
     text-overflow: ellipsis;
 }
 
-/* S17′: character worldbook group keeps two lines (character name + book name). */
+/* S17′: character worldbook group keeps two lines (character name + book name).
+   248 / ⑤: 两行合计 ≤34px（13×1.15 + 11×1.1 ≈ 27px），行高仍是 36px。
+   缩进只来自 --wbo-row-indent（10px），本块不再叠加 padding（titleLeft ≤14px）。 */
 #wbo-mp-list .wbo-mp-char-sec .wbo-mp-row {
-    height: auto !important;
-    min-height: 40px !important;
-    max-height: none !important;
-    overflow: visible !important;
-}
-#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row-title,
-#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row-sub {
-    display: -webkit-box !important;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    max-height: 36px !important;
     overflow: hidden !important;
-    text-overflow: clip !important;
+}
+#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row-text {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0 !important;
+    line-height: 1 !important;
+}
+#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row-title {
+    display: block !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    margin: 0 !important;
+    font-size: 13px !important;
+    line-height: 1.15 !important;
+}
+#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row-sub {
+    display: block !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    margin: 0 !important;
+    font-size: 11px !important;
+    line-height: 1.1 !important;
 }
 
 .wbo-mp-row-title {

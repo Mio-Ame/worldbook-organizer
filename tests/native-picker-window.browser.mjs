@@ -200,14 +200,15 @@ test('desktop native global picker keeps its search, filters by group and opens 
         const groupBadges = () => cdp.evalFn(() => [...document.querySelectorAll('.select2-dropdown .wbo-s2-badge:not(.is-editing)')]
             .filter((badge) => badge.getBoundingClientRect().height > 0).map((badge) => badge.textContent.trim()));
         assert.equal(await activePill(), '已收藏 1');
-        assert.deepEqual(await visible(), [globalBook, favorite]);
-        assert.deepEqual(await groupBadges(), ['测试分组乙', '测试分组甲']);
+        // 248 / ②: synthetic blocks start collapsed without a saved key.
+        assert.deepEqual(await visible(), [favorite]);
+        assert.deepEqual(await groupBadges(), ['测试分组甲']);
         await cdp.evalFn(() => { document.querySelector('.select2-dropdown').style.width = '640px'; });
         await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar .wbo-dd-expand-btn').hidden);
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]');
         const groupHeads = () => cdp.evalFn(() => [...document.querySelectorAll('.select2-results__options > li.wbo-global-group-head')]
             .map((head) => `${head.textContent.trim()}|${head.getAttribute('aria-expanded')}`));
-        assert.deepEqual(await groupHeads(), ['已开启的全局世界书 (1)|true', '已收藏 (1)|true', '角色世界书 (1)|true', '测试分组乙 (1)|true']);
+        assert.deepEqual(await groupHeads(), ['已开启的全局世界书 (1)|false', '已收藏 (1)|false', '角色世界书 (1)|true', '测试分组乙 (1)|true']);
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('li.wbo-global-group-head')]
             .map((head) => getComputedStyle(head, '::before').width)), ['7px', '7px', '7px', '7px']);
         const desktopLimit = await cdp.evalFn(() => {
@@ -216,8 +217,20 @@ test('desktop native global picker keeps its search, filters by group and opens 
         });
         assert.ok(desktopLimit && desktopLimit.mobile === false, JSON.stringify(desktopLimit));
         assert.ok(Number(desktopLimit.listH) > 0, JSON.stringify(desktopLimit));
-        // Mounted globals open the list, favorites come right after them.
-        assert.deepEqual(await visible(), [globalBook, favorite, characterBook, other]);
+        // ①: both desktop dropdowns always expose the full recording shape (never null).
+        assert.equal(desktopLimit.blankRows, 0, JSON.stringify(desktopLimit));
+        assert.ok(Number.isFinite(desktopLimit.rowsVisible), JSON.stringify(desktopLimit));
+        assert.ok(Array.isArray(desktopLimit.heightTrail) && desktopLimit.heightTrail.length >= 1, JSON.stringify(desktopLimit));
+        assert.deepEqual(Object.keys(desktopLimit.heightTrail[0]).sort(), ['action', 'actual', 'target', 'view']);
+        const rowGeometry = await cdp.evalFn(() => JSON.parse(window.wboBuildDiagnostic('dev') || '{}').rowGeometry || null);
+        assert.ok(rowGeometry?.desktop, JSON.stringify(rowGeometry));
+        for (const key of ['globals', 'favorites', 'normal']) {
+            const entry = rowGeometry.desktop[key];
+            assert.ok(entry && Number.isFinite(entry.titleLeft) && Number.isFinite(entry.rowPadLeft)
+                && Number.isFinite(entry.textPadLeft), `${key}: ${JSON.stringify(entry)}`);
+        }
+        // Both synthetic blocks are collapsed: only the ordinary groups are visible.
+        assert.deepEqual(await visible(), [characterBook, other]);
         const foldHead = (label) => cdp.evalFn((text) => {
             const head = [...document.querySelectorAll('li.wbo-global-group-head')].find((el) => el.textContent.includes(text));
             if (!head) return false;
@@ -225,35 +238,34 @@ test('desktop native global picker keeps its search, filters by group and opens 
             return true;
         }, label);
         assert.equal(await foldHead('已收藏'), true);
-        assert.deepEqual(await visible(), [globalBook, characterBook, other]);
-        assert.deepEqual(await groupHeads(), ['已开启的全局世界书 (1)|true', '已收藏 (1)|false', '角色世界书 (1)|true', '测试分组乙 (1)|true']);
+        assert.deepEqual(await visible(), [favorite, characterBook, other]);
+        assert.deepEqual(await groupHeads(), ['已开启的全局世界书 (1)|false', '已收藏 (1)|true', '角色世界书 (1)|true', '测试分组乙 (1)|true']);
         await foldHead('已收藏');
-        assert.deepEqual(await visible(), [globalBook, favorite, characterBook, other]);
+        assert.deepEqual(await visible(), [characterBook, other]);
         await foldHead('测试分组乙');
-        assert.deepEqual(await visible(), [globalBook, favorite, characterBook]);
+        assert.deepEqual(await visible(), [characterBook]);
         await foldHead('测试分组乙');
         // v2.35.236: entering 已收藏 writes the single-view store and expands it, while the
         // manual fold made in 全部 stays in the all-view store.
-        await foldHead('已收藏');
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__pinned__"]');
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-group-heading').getAttribute('aria-expanded')), 'true');
-        assert.deepEqual(await visible(), [globalBook, favorite]);
+        assert.deepEqual(await visible(), [favorite]);
         await cdp.clickSelector('.wbo-global-group-heading');
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-group-heading').getAttribute('aria-expanded')), 'false');
-        assert.deepEqual(await visible(), [globalBook]);
+        assert.deepEqual(await visible(), []);
         await cdp.clickSelector('.wbo-global-group-heading');
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-group-heading').getAttribute('aria-expanded')), 'true');
-        assert.deepEqual(await visible(), [globalBook, favorite]);
+        assert.deepEqual(await visible(), [favorite]);
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]');
         // The manual fold is remembered instead of reopening expanded.
         assert.equal(await cdp.evalFn(() => [...document.querySelectorAll('li.wbo-global-group-head')].find((el) => el.textContent.includes('已收藏'))?.getAttribute('aria-expanded')), 'false');
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="g-b"]');
-        assert.deepEqual((await visible()).sort(), [globalBook, other].sort());
+        assert.deepEqual(await visible(), [other]);
         assert.deepEqual(await groupBadges(), []);
         await cdp.clickSelector('.wbo-global-group-heading');
-        assert.deepEqual(await visible(), [globalBook]);
+        assert.deepEqual(await visible(), []);
         await cdp.clickSelector('.wbo-global-group-heading');
-        assert.deepEqual((await visible()).sort(), [globalBook, other].sort());
+        assert.deepEqual(await visible(), [other]);
         await cdp.typeInto('.select2-dropdown .select2-search__field', '普通');
         assert.deepEqual(await visible(), [other]);
         // v2.35.42: search hits are labelled like the ordinary editor dropdown (U5).
@@ -264,7 +276,7 @@ test('desktop native global picker keeps its search, filters by group and opens 
         // The last pill chosen in this session is restored instead of resetting to favorites.
         await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar .is-active')?.getAttribute('data-wbo-pill') === '__all__');
         // Favorites stay folded as remembered, so only the open blocks are visible.
-        assert.deepEqual(await visible(), [globalBook, characterBook, other]);
+        assert.deepEqual(await visible(), [characterBook, other]);
         assert.equal(await cdp.evalFn(() => [...document.querySelectorAll('li.wbo-global-group-head')].find((el) => el.textContent.includes('已收藏'))?.getAttribute('aria-expanded')), 'false');
     });
 });
@@ -2493,13 +2505,26 @@ test('third-party worldbook dropdown gets our group headings without moving its 
         assert.match(result.heads[0].text, /文风 \(2\)/);
         assert.match(result.heads[1].text, /剧情 \(2\)/);
         assert.match(result.heads[2].text, /未分组 \(1\)/);
-        assert.ok(result.heads.every((head) => head.pointer === 'none'), 'headings must not swallow row clicks');
-        // 只插标题，绝不移动宿主的行，顺序原样。
+        // 248 / R3: heads are fold controls now (not click-through decorations).
+        assert.ok(result.heads.every((head) => head.pointer !== 'none'),
+            'headings must be clickable so the group can fold');
+        // Rows are placed under their heading (S9 allows reordering); nothing is deleted.
         assert.deepEqual(result.order, [
             '#g-style', '文风甲', '文风乙',
             '#g-plot', '剧情甲', '剧情乙',
             '#__ungrouped__', '散书',
         ]);
+        const folded = await cdp.evalFn(() => {
+            const head = document.querySelector('.probe-wi-global-selection [data-wbo-dd-group="g-style"]');
+            head.click();
+            const hidden = [...document.querySelectorAll('.probe-wi-global-selection .row')]
+                .filter((row) => getComputedStyle(row).display === 'none').length;
+            head.click();
+            return { hidden, restored: [...document.querySelectorAll('.probe-wi-global-selection .row')]
+                .every((row) => getComputedStyle(row).display !== 'none') };
+        });
+        assert.equal(folded.hidden, 2, JSON.stringify(folded));
+        assert.equal(folded.restored, true, JSON.stringify(folded));
     }, [], seedForeign);
 });
 
@@ -2533,31 +2558,14 @@ test('246 M2: a third-party listbox with trigger candidates gets group pills', a
             document.body.append(trigger, dropdown);
             document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
         }, [...styleBooks, ...plotBooks]);
-        // S13: parity is not met, so the only allowed mode is OFF (no side effects).
-        await new Promise((resolve) => setTimeout(resolve, 700));
-        const off = await cdp.evalFn(() => {
-            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
-            const fg = dev.nativeEntries?.foreignGrouping || dev.foreignGrouping || {};
-            return {
-                bars: document.querySelectorAll('.wbo-foreign-dd-bar').length,
-                heads: document.querySelectorAll('[data-wbo-foreign-head="1"]').length,
-                rows: document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option').length,
-                disabled: fg.disabled || '',
-            };
-        });
-        assert.equal(off.bars, 0, JSON.stringify(off));
-        assert.equal(off.heads, 0, JSON.stringify(off));
-        assert.equal(off.rows, 12, JSON.stringify(off));
-        assert.equal(off.disabled, 'not-parity', JSON.stringify(off));
-        return;
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-foreign-dd-bar')), 7000);
         const initial = await cdp.evalFn(() => ({
-            pills: document.querySelectorAll('.wbo-foreign-dd-bar [data-wbo-pill]').length,
-            heads: document.querySelectorAll('[data-wbo-foreign-head="1"]').length,
+            pills: [...document.querySelectorAll('.wbo-foreign-dd-bar [data-wbo-pill]')].map((el) => el.textContent.trim()),
+            heads: [...document.querySelectorAll('[data-wbo-foreign-head="1"]')].map((el) => el.getAttribute('data-wbo-dd-group')),
             order: [...document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option')].map((el) => el.textContent),
         }));
-        assert.ok(initial.pills >= 2, JSON.stringify(initial));
-        assert.ok(initial.heads >= 2, JSON.stringify(initial));
+        assert.deepEqual(initial.pills, ['全部', '文风 6', '剧情 6'], JSON.stringify(initial));
+        assert.deepEqual(initial.heads, ['g-style', 'g-plot'], JSON.stringify(initial));
         const box = await cdp.evalFn(() => {
             const dropdown = document.querySelector('.probe-wi-global-selector-dropdown');
             const bar = dropdown?.querySelector('.wbo-foreign-dd-bar');
@@ -2575,17 +2583,33 @@ test('246 M2: a third-party listbox with trigger candidates gets group pills', a
             };
         });
         assert.ok(box.boxH >= 100, JSON.stringify(box));
-        assert.ok(box.barH >= 20, JSON.stringify(box));
+        assert.ok(box.barH >= 28, JSON.stringify(box));
         assert.equal(box.barVisible, true, JSON.stringify(box));
         assert.equal(box.headVisible, true, JSON.stringify(box));
         assert.match(box.optionsFlex, /^1 1 auto/, JSON.stringify(box));
+        // Title folding: only that group's rows disappear, a second click restores them.
+        const folded = await cdp.evalFn(() => {
+            const head = document.querySelector('.probe-wi-global-selector-dropdown [data-wbo-dd-group="g-plot"]');
+            head.click();
+            const hidden = [...document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option')]
+                .filter((el) => el.getClientRects().length === 0).length;
+            const expanded = head.getAttribute('aria-expanded');
+            head.click();
+            return { hidden, expanded, restored: [...document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option')]
+                .every((el) => el.getClientRects().length > 0) };
+        });
+        assert.equal(folded.hidden, 6, JSON.stringify(folded));
+        assert.equal(folded.expanded, 'false', JSON.stringify(folded));
+        assert.equal(folded.restored, true, JSON.stringify(folded));
         await cdp.evalFn(() => document.querySelector('.wbo-foreign-dd-bar [data-wbo-pill="g-style"]')?.click());
         const filtered = await cdp.evalFn(() => ({
             visible: [...document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option')]
                 .filter((el) => el.getClientRects().length > 0).map((el) => el.textContent),
+            heads: [...document.querySelectorAll('[data-wbo-foreign-head="1"]')].map((el) => el.getAttribute('data-wbo-dd-group')),
         }));
         assert.equal(filtered.visible.length, 6, JSON.stringify(filtered));
         assert.ok(filtered.visible.every((name) => name.startsWith('文风')), JSON.stringify(filtered));
+        assert.deepEqual(filtered.heads, ['g-style'], JSON.stringify(filtered));
         await cdp.evalFn(() => {
             const input = document.querySelector('.probe-wi-global-selector-search');
             input.value = '文风';
@@ -2603,8 +2627,167 @@ test('246 M2: a third-party listbox with trigger candidates gets group pills', a
             document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
         });
         await waitForCondition(cdp, () => !document.querySelector('.wbo-foreign-dd-bar') && !document.querySelector('[data-wbo-foreign-head="1"]'), 3000);
-        assert.deepEqual(initial.order, [...styleBooks, ...plotBooks], 'rows must not move');
+        // Turning the switch off must remove everything we added (zero side effects).
+        await cdp.evalFn(() => {
+            const host = document.createElement('div');
+            host.className = 'probe-wi-global-selector-dropdown';
+            host.style.cssText = 'position:fixed;left:20px;top:180px;width:260px;height:260px;z-index:9001;background:#fff;display:flex;flex-direction:column';
+            host.innerHTML = '<div class="probe-wi-global-selector-options" style="flex:1;overflow:auto"></div>';
+            host.querySelector('.probe-wi-global-selector-options').innerHTML = ['文风书1', '剧情书1', '文风书2']
+                .map((name) => `<div class="probe-wi-global-selector-option" role="option" data-value="${name}" style="height:24px">${name}</div>`).join('');
+            document.body.append(host);
+            SillyTavern.getContext().extensionSettings.worldbook_organizer.foreignDropdownBar = false;
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        });
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-wbo-foreign-head="1"], .wbo-foreign-dd-bar').length === 0, 4000);
+        const off = await cdp.evalFn(() => ({
+            bars: document.querySelectorAll('.wbo-foreign-dd-bar').length,
+            heads: document.querySelectorAll('[data-wbo-foreign-head="1"]').length,
+            rows: document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option').length,
+            hidden: [...document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option')]
+                .filter((el) => getComputedStyle(el).display === 'none').length,
+        }));
+        assert.deepEqual(off, { bars: 0, heads: 0, rows: 3, hidden: 0 }, JSON.stringify(off));
     }, [], seedM2);
+});
+
+test('248 ①: both desktop dropdowns record dropdownLimit and rowGeometry (never null)', async () => {
+    const seedDiag = createDefaultSeed({
+        characters: [],
+        selected_world_info: ['书甲'],
+        worldbooks: Object.fromEntries(['书甲', '书乙', '书丙'].map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'g-1', name: '甲组' }], assignments: { 书乙: 'g-1' },
+            globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        const readDiag = () => cdp.evalFn(() => {
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
+            return { limit: dev.dropdownLimit || null, geometry: dev.rowGeometry || null };
+        });
+        const assertShape = (diag, label) => {
+            const limit = diag.limit;
+            assert.ok(limit && typeof limit === 'object', `${label}: dropdownLimit is null`);
+            assert.equal(limit.mobile, false, `${label}: ${JSON.stringify(limit)}`);
+            assert.match(String(limit.path || ''), /^select2-(editor|global)$/, `${label}: path ${limit.path}`);
+            assert.ok(Number.isFinite(limit.rowsVisible), `${label}: rowsVisible ${JSON.stringify(limit)}`);
+            assert.equal(limit.blankRows, 0, `${label}: blankRows must be 0`);
+            assert.ok(Array.isArray(limit.heightTrail) && limit.heightTrail.length >= 1, `${label}: heightTrail ${JSON.stringify(limit.heightTrail)}`);
+            assert.ok(limit.heightTrail.length <= 6, `${label}: heightTrail must stay <= 6`);
+            for (const entry of limit.heightTrail) {
+                assert.deepEqual(Object.keys(entry).sort(), ['action', 'actual', 'target', 'view'], `${label}: ${JSON.stringify(entry)}`);
+            }
+            const desktop = diag.geometry?.desktop;
+            assert.ok(desktop, `${label}: rowGeometry.desktop missing`);
+            for (const key of ['globals', 'favorites', 'normal']) {
+                const entry = desktop[key];
+                assert.ok(entry && Number.isFinite(entry.titleLeft) && Number.isFinite(entry.rowPadLeft)
+                    && Number.isFinite(entry.textPadLeft), `${label}: ${key} ${JSON.stringify(entry)}`);
+            }
+        };
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill')));
+        assertShape(await readDiag(), 'editor-open');
+        await cdp.evalFn(() => document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__all__"]')?.click());
+        await waitForCondition(cdp, () => document.querySelectorAll('.select2-dropdown .wbo-dd-group-head').length >= 1);
+        const foldable = await cdp.evalFn(() => {
+            const head = [...document.querySelectorAll('.select2-dropdown .wbo-dd-group-head')].at(-1);
+            if (!head) return { ok: false, heads: 0 };
+            head.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+            return { ok: true, heads: document.querySelectorAll('.select2-dropdown .wbo-dd-group-head').length };
+        });
+        assert.equal(foldable.ok, true, `a desktop group head must be foldable ${JSON.stringify(foldable)}`);
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const folded = await readDiag();
+        assertShape(folded, 'editor-fold');
+        const actions = folded.limit.heightTrail.map((entry) => entry.action);
+        assert.ok(actions.includes('open') || actions.includes('collapse') || actions.includes('expand'), JSON.stringify(actions));
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('close'));
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        assertShape(await readDiag(), 'global-open');
+    }, [], seedDiag);
+});
+
+test('248 ④: the third-party box serializes exactly like the primary global box', async () => {
+    const names = ['全局甲', '收藏乙', '剧情丙', '文风丁', '散书戊'];
+    const seedParity = createDefaultSeed({
+        characters: [],
+        selected_world_info: ['全局甲'],
+        worldbooks: Object.fromEntries(names.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'g-p', name: '剧情' }, { id: 'g-s', name: '文风' }],
+            assignments: { 剧情丙: 'g-p', 文风丁: 'g-s' },
+            pinnedBooks: ['全局甲', '收藏乙'], globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn((books) => {
+            const dropdown = document.createElement('div');
+            dropdown.className = 'probe-wi-global-selector-dropdown';
+            dropdown.style.cssText = 'position:fixed;left:20px;top:520px;width:320px;height:260px;z-index:9001;background:#fff;display:flex;flex-direction:column';
+            dropdown.innerHTML = `<div class="probe-wi-global-selector-search-box"><input class="probe-wi-global-selector-search"></div>
+                <div class="probe-wi-global-selector-options" style="flex:1;overflow:auto"></div>`;
+            dropdown.querySelector('.probe-wi-global-selector-options').innerHTML = books
+                .map((name) => `<div class="probe-wi-global-selector-option" role="option" data-value="${name}" style="height:24px">${name}</div>`).join('');
+            document.body.append(dropdown);
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, names);
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-global-dd-bar')));
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-wbo-foreign-head="1"]').length >= 3, 7000);
+        await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]');
+        await waitForCondition(cdp, () => [...document.querySelectorAll('li.wbo-global-group-head')]
+            .some((head) => head.textContent.includes('已收藏') && head.getAttribute('aria-expanded') === 'false'));
+        const serialized = await cdp.evalFn(() => {
+            const pillsOf = (root, sel) => [...(root?.querySelectorAll(sel) || [])].map((el) => el.textContent.replace(/\s+/g, ' ').trim());
+            const headsOf = (root, sel) => [...(root?.querySelectorAll(sel) || [])].map((el) => ({
+                id: el.getAttribute('data-wbo-dd-group') || '',
+                text: el.textContent.replace(/\s+/g, ' ').trim(),
+                collapsed: el.getAttribute('aria-expanded') === 'false' || el.classList.contains('is-collapsed'),
+            }));
+            const emptyOf = (root, sel) => [...(root?.querySelectorAll(sel) || [])].map((el) => el.textContent.replace(/\s+/g, ' ').trim());
+            const mainRoot = document.querySelector('.select2-dropdown');
+            const mainResults = mainRoot?.querySelector('.select2-results__options');
+            const foreignRoot = document.querySelector('.probe-wi-global-selector-dropdown');
+            const foreignOptions = foreignRoot?.querySelector('.probe-wi-global-selector-options');
+            return {
+                main: JSON.stringify({
+                    pills: pillsOf(mainRoot, '.wbo-global-dd-bar [data-wbo-pill]'),
+                    heads: headsOf(mainResults, 'li.wbo-global-group-head'),
+                    empty: emptyOf(mainResults, 'li.wbo-dd-empty'),
+                }),
+                foreign: JSON.stringify({
+                    pills: pillsOf(foreignRoot, '.wbo-foreign-dd-bar [data-wbo-pill]'),
+                    heads: headsOf(foreignOptions, '[data-wbo-foreign-head="1"]'),
+                    empty: emptyOf(foreignOptions, '[data-wbo-foreign-empty="1"]'),
+                }),
+            };
+        });
+        assert.ok(serialized.main && serialized.main !== 'MISSING', JSON.stringify(serialized));
+        assert.ok(serialized.foreign && serialized.foreign !== 'MISSING', JSON.stringify(serialized));
+        assert.equal(serialized.foreign, serialized.main, `parity mismatch:\nmain=${serialized.main}\nforeign=${serialized.foreign}`);
+        // Fold the same head in both boxes and compare again.
+        await cdp.evalFn(() => {
+            const mainHead = [...document.querySelectorAll('li.wbo-global-group-head')].find((el) => el.textContent.includes('已收藏'));
+            mainHead?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+            document.querySelector('.probe-wi-global-selector-dropdown [data-wbo-dd-group="__pinned__"]')?.click();
+        });
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        const folded = await cdp.evalFn(() => {
+            const state = (sel) => [...document.querySelectorAll(sel)].map((el) => `${el.getAttribute('data-wbo-dd-group')}:${el.getAttribute('aria-expanded')}`);
+            const s = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            return {
+                main: state('li.wbo-global-group-head'),
+                foreign: state('[data-wbo-foreign-head="1"]'),
+                mainSaved: s.dropdownCollapsed,
+            };
+        });
+        assert.deepEqual(folded.foreign, folded.main, JSON.stringify(folded));
+    }, [], seedParity);
 });
 
 test('third-party dropdown rebuild: headings land in the replacement list, not the detached one', async () => {

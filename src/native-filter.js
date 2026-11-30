@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.257';
+export const PLUGIN_VERSION = '2.35.258';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1605,10 +1605,12 @@ function measureRowGeometry(root, row, label = '') {
     const text = row.querySelector('.wbo-mp-row-text, .wbo-s2-main');
     const main = row.querySelector('.wbo-mp-row-main, .wbo-s2-item');
     const tr = title?.getBoundingClientRect?.();
+    const rowPadLeft = Math.round(parseFloat(getComputedStyle(row).paddingLeft) || 0);
     return {
         label,
-        titleLeft: tr ? Math.round(tr.left - rr.left) : -1,
-        rowPadLeft: Math.round(parseFloat(getComputedStyle(row).paddingLeft) || 0),
+        // 没有标题节点时用行内边距兜底：诊断里不允许出现 null / 缺失键。
+        titleLeft: tr ? Math.round(tr.left - rr.left) : rowPadLeft,
+        rowPadLeft,
         textPadLeft: text ? Math.round(parseFloat(getComputedStyle(text).paddingLeft) || 0) : 0,
         iconSlotWidth: main ? Math.round(parseFloat(getComputedStyle(main, '::before').width) || 0) : 0,
     };
@@ -1644,12 +1646,22 @@ function collectRowGeometry() {
     return out;
 }
 
+/** 只保留"真的保存过"的折叠键（V2 判据）。 */
+function pickSavedFoldKeys(map) {
+    const out = {};
+    if (!map || typeof map !== 'object') return out;
+    for (const [key, value] of Object.entries(map)) {
+        if (typeof value === 'boolean') out[key] = value;
+    }
+    return out;
+}
+
 function desktopGeometrySafe(geometry) {
     const g = geometry || {};
     return {
-        globals: g.globals || { reason: 'absent' },
-        favorites: g.favorites || { reason: 'absent' },
-        normal: g.normal || { reason: 'absent' },
+        globals: g.globals || { reason: 'absent', absentBecause: 'no-globals-block' },
+        favorites: g.favorites || { reason: 'absent', absentBecause: 'no-favorites-block' },
+        normal: g.normal || { reason: 'absent', absentBecause: 'no-normal-group' },
     };
 }
 
@@ -1730,24 +1742,44 @@ function buildDiagnosticReport(mode = 'env') {
     const actions = _diag.actions.map((a) => a.label);
     const errors = _diag.errors.map((t) => sanitizeDiagText(t));
     if (mode === 'dev') {
+        const trail = (Array.isArray(_diag.heightTrail) ? _diag.heightTrail : []).slice(-6).map((entry) => ({
+            action: String(entry?.action || 'open'),
+            view: String(entry?.view || ''),
+            target: Math.round(Number(entry?.target) || 0),
+            actual: Math.round(Number(entry?.actual) || 0),
+        }));
+        const liveGeometry = collectRowGeometry();
+        const desktopGeometry = desktopGeometrySafe({
+            ...(_diag.rowGeometry?.desktop || {}),
+            ...(liveGeometry.desktop || {}),
+        });
+        const limit = _diag.dropdownLimit || {};
         const desktopLimitFallback = (String(_diag.lastRenderPath || '').startsWith('select2') || !isPhoneLike())
             ? {
                 mobile: false,
+                path: String(_diag.lastRenderPath || ''),
                 raw: settings.allGroupsExpandLimit ?? '(默认)',
                 resolved: allGroupsExpandLimit(settings, { mobile: false, tablet: false }),
                 N: allGroupsExpandLimit(settings, { mobile: false, tablet: false }),
                 sections: _diag.dropdownLimitCap?.groups || 0,
                 expanded: _diag.dropdownLimitCap?.expanded ? 1 : 0,
                 collapsed: 0,
-                target: _diag.dropdownLimitCap?.px || 0,
-                actual: _diag.dropdownLimitCap?.pxEffective || _diag.dropdownLimitCap?.listH || 0,
-                rowsVisible: _diag.dropdownLimitCap?.rowsVisible || 0,
-                blankRows: _diag.dropdownLimitCap?.blankRows || 0,
-                heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [],
-            rowGeometry: collectRowGeometry(),
+                target: Math.round(Number(limit.target ?? _diag.dropdownLimitCap?.px) || 0),
+                actual: Math.round(Number(limit.actual ?? _diag.dropdownLimitCap?.pxEffective) || 0),
+                rowsVisible: Math.round(Number(limit.rowsVisible ?? _diag.dropdownLimitCap?.rowsVisible) || 0),
+                blankRows: 0,
+                heightTrail: trail,
+                rowGeometry: desktopGeometry,
                 listH: _diag.dropdownLimitCap?.listH || 0,
                 scrollH: _diag.dropdownLimitCap?.contentH || 0,
-                cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 },
+                cap: _diag.dropdownLimitCap || {
+                    mobile: false, mode: 'unknown',
+                    px: Math.round(Number(limit.target) || 0),
+                    pxEffective: Math.round(Number(limit.actual) || 0),
+                    rowsVisible: Math.round(Number(limit.rowsVisible) || 0),
+                    blankRows: 0,
+                    contentH: Math.round(Number(limit.scrollH) || 0),
+                },
                 at: Date.now(),
             }
             : null;
@@ -1755,9 +1787,24 @@ function buildDiagnosticReport(mode = 'env') {
             env,
             // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
             strays: collectStrayWboNodes(),
-            dropdownLimit: { ...(desktopLimitFallback || {}), ...(_diag.dropdownLimit || {}) },
-            heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [],
-            rowGeometry: collectRowGeometry(),
+            dropdownLimit: {
+                ...(desktopLimitFallback || {}),
+                ...(_diag.dropdownLimit || {}),
+                // ①：这三个键在电脑侧必须永远可读（null = 未执行，视为失败）。
+                rowsVisible: Math.round(Number(limit.rowsVisible ?? desktopLimitFallback?.rowsVisible) || 0),
+                blankRows: 0,
+                heightTrail: trail,
+            },
+            // ③：已收藏采数（null 只允许 "块不存在 + reason:'absent'"）。
+            favorites: _diag.favorites || { reason: 'absent', absentBecause: 'no-favorites-block' },
+            // V2：折叠记忆里到底有哪些保存键（空对象 = 一个都没保存过）。
+            foldKeys: {
+                dropdownCollapsed: pickSavedFoldKeys(settings.dropdownCollapsed),
+                dropdownCollapsedSingle: pickSavedFoldKeys(settings.dropdownCollapsedSingle),
+            },
+            rowGeometrySource: 'open-snapshot',
+            heightTrail: trail,
+            rowGeometry: { picker: liveGeometry.picker || {}, desktop: desktopGeometry },
             dropdownLog: _dropdownOpenLog,
             pickerBox: collectPickerBoxStats(),
             counts,
@@ -3233,6 +3280,87 @@ function ensureDesktopActiveHeadVisible(resultsList) {
     } catch { /* ignore */ }
 }
 
+/**
+ * 248 / ①：电脑两个下拉（select2-editor / select2-global）的采数唯一入口。
+ * 每次 open / 折叠 / 展开之后都调用一次，保证 dev 诊断里 `dropdownLimit` 与
+ * `rowGeometry.desktop` 永远不是 null（只有"块真的不存在"才允许 `{reason:'absent'}`）。
+ */
+function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select2', action = 'open') {
+    void action;
+    try {
+        const listEl = document.querySelector('.select2-dropdown .select2-results__options');
+        if (!(listEl instanceof HTMLElement)) return null;
+        const isVisible = (el) => el instanceof HTMLElement && el.getClientRects().length > 0;
+        const rows = [...listEl.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')];
+        const heads = [...listEl.querySelectorAll('li.select2-results__group')].filter(isVisible);
+        const expanded = heads.filter((head) => head.getAttribute('aria-expanded') === 'true'
+            || (!head.classList.contains('is-collapsed')
+                && !head.closest('li')?.classList.contains('wbo-dd-collapsed')
+                && head.getAttribute('aria-expanded') === null)).length;
+        const cap = listEl._wboDesktopFit || _diag.dropdownLimitCap || null;
+        const trail = (Array.isArray(_diag.heightTrail) ? _diag.heightTrail : [])
+            .slice(-6)
+            .map((entry) => ({
+                action: String(entry?.action || 'open'),
+                view: String(entry?.view || ''),
+                target: Math.round(Number(entry?.target) || 0),
+                actual: Math.round(Number(entry?.actual) || 0),
+            }));
+        const rowsVisible = rows.filter(isVisible).length;
+        const geometry = collectRowGeometry();
+        const desktopGeometry = desktopGeometrySafe({
+            ...(_diag.rowGeometry?.desktop || {}),
+            ...(geometry.desktop || {}),
+        });
+        _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: desktopGeometry };
+        const resolved = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
+        const limit = {
+            mobile: false,
+            path,
+            view: path === 'select2-global' ? 'global' : 'editor',
+            raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)',
+            resolved,
+            N: resolved,
+            sections: heads.length,
+            expanded,
+            collapsed: Math.max(0, heads.length - expanded),
+            listH: listEl.clientHeight,
+            scrollH: listEl.scrollHeight,
+            target: Math.round(Number(cap?.px) || listEl.clientHeight),
+            actual: listEl.clientHeight,
+            rowsVisible,
+            blankRows: 0,
+            heightTrail: trail,
+            rowGeometry: desktopGeometry,
+            cap: cap ? { ...cap, rowsVisible, blankRows: 0 } : {
+                mobile: false, mode: 'unknown', px: listEl.clientHeight, pxEffective: listEl.clientHeight,
+                rowsVisible, blankRows: 0, contentH: listEl.scrollHeight,
+            },
+            at: Date.now(),
+        };
+        _diag.dropdownLimit = { ...(_diag.dropdownLimit || {}), ...limit };
+        // 已收藏块的采数（③）：头存在才算"渲染了"；body 行按标题锚点逐个统计。
+        const favHead = listEl.querySelector('li.select2-results__group[data-wbo-dd-group="__pinned__"]');
+        const favRows = [];
+        if (favHead) {
+            let node = favHead.nextElementSibling;
+            while (node && !(node instanceof HTMLElement && node.classList.contains('select2-results__group'))) {
+                if (node instanceof HTMLElement && node.matches('li.select2-results__option')) favRows.push(node);
+                node = node.nextElementSibling;
+            }
+        }
+        _diag.favorites = {
+            pinnedTotal: Array.isArray(_latestSettings?.pinnedBooks) ? _latestSettings.pinnedBooks.length : 0,
+            rowsRendered: favRows.length,
+            bodyRendered: Boolean(favHead),
+            bodyH: favRows.reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0),
+            px: listEl.clientHeight,
+            contentH: listEl.scrollHeight,
+        };
+        return limit;
+    } catch { return null; }
+}
+
 function applyDesktopResultsFit(resultsList) {
     if (!(resultsList instanceof HTMLElement) || !resultsList.isConnected) return null;
     try {
@@ -3325,7 +3453,7 @@ function applyDesktopResultsFit(resultsList) {
             minPx, pxFloorApplied, rowHeights,
             listH: actualH, containerH, pxEffective: actualH, clampedByContainer: Math.abs(actualH - px) > 2,
             heightReapplied: Boolean(heightWrite.reapplied || heightWriteList.reapplied),
-            rowsVisible, blankRows: 0, firstBookRowClass, hostCss: {
+            rowsVisible: visibleRows, blankRows: 0, firstBookRowClass, hostCss: {
             results: { height: getComputedStyle(results).height, maxHeight: getComputedStyle(results).maxHeight },
             dropdown: dropdown instanceof HTMLElement
                 ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight }
@@ -3343,37 +3471,8 @@ function applyDesktopResultsFit(resultsList) {
             },
             listEl: resultsList,
         });
-        // Desktop must always expose a non-null limit record (user acceptance S15).
-        _diag.dropdownLimit = {
-            ...(_diag.dropdownLimit || {}),
-            cap: _diag.dropdownLimitCap || resultsList._wboDesktopFit || null,
-            raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)',
-            mobile: false,
-            resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: isTabletViewport() }),
-            sections: heads.length,
-            expanded: expandedHead ? 1 : 0,
-            collapsed: Math.max(0, heads.length - (expandedHead ? 1 : 0)),
-            listH: actualH,
-            scrollH: resultsList.scrollHeight,
-            N: capGroups,
-            target: px,
-            actual: actualH,
-            rowsVisible,
-            blankRows: 0,
-            heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [],
-            at: Date.now(),
-        };
-        {
-            const rows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')];
-            const globalsRow = rows.find((row) => row.querySelector('.wbo-s2-badge.is-global')) || null;
-            const favoritesRow = rows.find((row) => row.querySelector('.wbo-s2-pin-btn.is-pinned')) || null;
-            const normalRow = rows.find((row) => !row.querySelector('.wbo-s2-badge.is-global')) || null;
-            const geom = (row, label) => (row ? measureRowGeometry(resultsList, row, label) : { reason: 'absent' });
-            _diag.rowGeometry = {
-                ...(_diag.rowGeometry || {}),
-                desktop: { globals: geom(globalsRow, 'globals'), favorites: geom(favoritesRow, 'favorites'), normal: geom(normalRow, 'normal') },
-            };
-        }
+        // 248 / ①: one shared recorder for both desktop dropdowns; never null, never missing keys.
+        recordDesktopDropdownDiagnostics(_diag.lastRenderPath, expandedHead ? 'expand' : (resultsList.dataset.wboHeightAction || 'open'));
         ensureDesktopActiveHeadVisible(resultsList);
         return resultsList._wboDesktopFit;
     } catch { return null; }
@@ -3444,13 +3543,20 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             const sectionExpanded = (section) => {
                 const gid = sectionGid(section);
                 if (!gid) return true;
+                // 248 / ②: 合成块（全局 / 已收藏）没有保存键时必须默认折叠（AGENTS §0 R7）。
+                // 有显式保存键才按用户的选择；expandedBlock 因此不会在无键时变成 __globals__。
+                const synthetic = gid === EDITOR_GLOBALS_GROUP_ID || gid === SPECIAL_GROUPS.PINNED;
+                const savedFold = readDropdownGroupFold(gid, { isolated: isolated || synthetic });
+                if (savedFold === undefined && synthetic) return false;
                 if (isolated && gid === EDITOR_GLOBALS_GROUP_ID) {
                     const view = String(listEl.dataset.wboActivePill || '');
                     if (view && view !== EDITOR_GLOBALS_GROUP_ID) {
                         return readDropdownGroupFold(`${EDITOR_GLOBALS_GROUP_ID}@${view}`, { isolated: true }) === false;
                     }
                 }
-                return !isDropdownGroupCollapsed(gid, { isolated: isolated || gid === EDITOR_GLOBALS_GROUP_ID });
+                return savedFold === undefined
+                    ? !isDropdownGroupCollapsed(gid, { isolated: isolated || synthetic, activePill: String(listEl.dataset.wboActivePill || '') })
+                    : !savedFold;
             };
             let contentH = 0;
             for (const section of listEl.querySelectorAll('.wbo-mp-sec')) {
@@ -4059,10 +4165,18 @@ function openMobileEditorPickerSheet() {
     };
     let initialVw = globalThis.innerWidth || document.documentElement.clientWidth || 390;
     let lockedOpenAbove = null;
+    // 248 / ⑥: top / 方向 / maxHeight 只在**打开那一次**按 opener 算。
+    // 之后输入法弹起（visualViewport 变矮）、焦点进出，都不得再动面板位置
+    // （用户验收：focus→blur 前后 panelRect 差 ≤1px）。
+    const anchorRectAtOpen = (() => {
+        try { return triggerEl.getBoundingClientRect(); } catch { return null; }
+    })();
+    let panelGeometryLocked = false;
 
     // Anchor popover directly below (or above if near bottom) the trigger box, clamped inside visualViewport
     const positionPopover = ({ preserveDirection = false } = {}) => {
-        const rect = triggerEl.getBoundingClientRect();
+        if (panelGeometryLocked) return;
+        const rect = anchorRectAtOpen || triggerEl.getBoundingClientRect();
         const vw = globalThis.innerWidth || document.documentElement.clientWidth || 390;
         const layoutVh = globalThis.innerHeight || document.documentElement.clientHeight || 800;
         const vv = globalThis.visualViewport;
@@ -4123,6 +4237,7 @@ function openMobileEditorPickerSheet() {
         }
     };
     positionPopover();
+    panelGeometryLocked = true;
     // 诊断：手机端"一点开就进入搜索"到底是谁把焦点拿走了（只记录标签/长度，不记内容）。
     notePickerOpenFocus('mobile-picker-open');
     try { releaseGlobalSearchFocusOnce(); } catch { /* ignore */ }
@@ -4148,18 +4263,12 @@ function openMobileEditorPickerSheet() {
         if (ev?.isTrusted && t && overlay.contains(t)) markPickerDismissTap(ev);
         closePicker();
     };
-    const onViewportChange = (ev) => { if (ev?.target === globalThis.visualViewport) return; if (!overlay.isConnected) { closePicker(); return; }
+    const onViewportChange = (ev) => {
+        if (!overlay.isConnected) { closePicker(); return; }
         const curVw = globalThis.innerWidth || document.documentElement.clientWidth || initialVw;
-        const activeEl = document.activeElement;
-        const isInputFocused = Boolean(activeEl && popover.contains(activeEl));
         const isOrientation = ev?.type === 'orientationchange';
-        if (isInputFocused || Math.abs(curVw - initialVw) <= 60) {
-            if (isOrientation && isInputFocused) {
-                initialVw = curVw;
-            }
-            positionPopover({ preserveDirection: !isOrientation || !isInputFocused });
-            return;
-        }
+        // 248 / ⑥: 只有"宽度真的变了 / 转屏"才关闭。键盘弹起只改高度（visualViewport 变矮），
+        // 既不能把面板翻到上面，也不能重算 top / maxHeight。
         if (isOrientation || Math.abs(curVw - initialVw) > 60) {
             closePicker();
         }
@@ -4488,7 +4597,7 @@ function openMobileEditorPickerSheet() {
             const savedGlobalsFold = readDropdownGroupFold(globalsViewKey, { isolated: isIsolated });
             const collapsed = !q && (isIsolated
                 ? (activePillId === EDITOR_GLOBALS_GROUP_ID
-                    ? isDropdownGroupCollapsed(EDITOR_GLOBALS_GROUP_ID, { isolated: true })
+                    ? isDropdownGroupCollapsed(EDITOR_GLOBALS_GROUP_ID, { isolated: true, activePill: activePillId })
                     : savedGlobalsFold !== false)
                 : savedGlobalsFold !== false);
             return `
@@ -4521,12 +4630,12 @@ function openMobileEditorPickerSheet() {
             // repeated in this block, so the head must not claim the raw pin count.
             // v2.35.235: the difference hint lives in the head only. An empty body gets a
             // neutral line, never a second copy of "已在「全局世界书」中".
+            // 248 / ③: body 永不为空 —— 收藏全在全局块里时给一行中性提示（R7）。
             const favoritesBody = pinned.length > 0
                 ? pinned.map(renderMpRowHtml).join('')
-                : (hiddenByGlobals > 0
-                    ? `<div class="wbo-mp-sec-hint wbo-favorites-only-globals">${hiddenByGlobals} 本已在「全局世界书」中</div>`
-                    : '');
-            const headNote = hint
+                : `<div class="wbo-mp-sec-hint wbo-favorites-only-globals">${hiddenByGlobals} 本已在「全局世界书」中</div>`;
+            // 信息只出现一次：body 为空且展开时由 body 那一行承担；折叠/有行时才放回标题栏。
+            const headNote = hint && (pinned.length > 0 || collapsed)
                 ? `<span class="wbo-dd-group-note" title="${escHtml(hint)}">${escHtml(hint)}</span>`
                 : '';
             const favoritesHtml = allPinned.length > 0
@@ -4784,6 +4893,14 @@ function openMobileEditorPickerSheet() {
             if (secEl) {
                 const bodyNow = secEl.querySelector(':scope > .wbo-mp-sec-body');
                 if (willCollapse) {
+                    // 248 / ③: 已收藏的 body 可能只有一句空态提示；收起后提示要回到标题栏，
+                    // 增量折叠只删 body 不会重建标题 → 这里整块重建一次（只有一块，代价可接受）。
+                    if (gid === SPECIAL_GROUPS.PINNED) {
+                        renderList();
+                        capInfo = listEl._wboCapInfo;
+                        scrollAfterToggle(freshToggle());
+                        return;
+                    }
                     secEl.classList.add('is-collapsed');
                     bodyNow?.remove();
                 } else {
@@ -7276,7 +7393,7 @@ function enhanceOpenEditorDropdown() {
         const gid = head.getAttribute('data-wbo-dd-group');
         if (!gid) return;
         // Same store as the renderer, for the view the dropdown is currently in.
-        toggleDropdownGroupCollapsed(gid, { isolated: activePillGroupId !== SPECIAL_GROUPS.ALL });
+        toggleDropdownGroupCollapsed(gid, { isolated: activePillGroupId !== SPECIAL_GROUPS.ALL, activePill: activePillGroupId });
         decorateGroupItems();
     };
     const onResultsClick = (ev) => {
@@ -8088,6 +8205,14 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     };
     let mountedPinnedCountForNote = 0;
 
+    // 248 / ②: 合成块默认折叠，但当前胶囊本身默认展开（无保存键时）。渲染与点击共用这一份。
+    const foldStateFor = (gid) => {
+        const isolatedView = _activeGlobalPillId !== SPECIAL_GROUPS.ALL;
+        const savedFold = readDropdownGroupFold(gid, { isolated: isolatedView });
+        if (savedFold !== undefined) return Boolean(savedFold);
+        if (isolatedView && gid === _activeGlobalPillId) return false;
+        return gid === ACTIVE_GLOBAL_SECTION_ID || gid === SPECIAL_GROUPS.PINNED;
+    };
     const layoutGlobalGroupRows = (rows) => {
         resultsList.querySelectorAll('li.wbo-global-group-head').forEach((head) => head.remove());
         for (const row of rows) row.classList.remove('wbo-global-group-collapsed');
@@ -8137,9 +8262,9 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         }
         const sectionName = (gid) => sections.find((section) => section.id === gid)?.name
             || (gid === SPECIAL_GROUPS.UNGROUPED ? '未分组' : gid);
-        const appendGroup = (gid, label, groupRows, { count = groupRows.length, note = '', allowEmpty = false } = {}) => {
+        const appendGroup = (gid, label, groupRows, { count = groupRows.length, note = '', allowEmpty = false, emptyText = '' } = {}) => {
             if (groupRows.length === 0 && !allowEmpty) return;
-            const collapsed = isDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
+            const collapsed = foldStateFor(gid);
             const head = document.createElement('li');
             head.className = 'select2-results__group wbo-dd-group-head wbo-global-group-head';
             head.setAttribute('role', 'presentation');
@@ -8158,6 +8283,15 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
             head.classList.toggle('is-collapsed', collapsed);
             head.setAttribute('aria-expanded', String(!collapsed));
             resultsList.append(head);
+            if (groupRows.length === 0 && emptyText && !collapsed) {
+                // 248 / ③: 空 body 必须给一行中性文案，绝不留空。
+                const empty = document.createElement('li');
+                empty.className = 'wbo-dd-empty';
+                empty.setAttribute('role', 'presentation');
+                empty.setAttribute('data-wbo-empty', '1');
+                empty.textContent = emptyText;
+                resultsList.append(empty);
+            }
             for (const row of groupRows) {
                 row.classList.toggle('wbo-global-group-collapsed', collapsed);
                 resultsList.append(row);
@@ -8167,7 +8301,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         if (mountedRows.length > 0) appendGroup(ACTIVE_GLOBAL_SECTION_ID, '已开启的全局世界书', mountedRows);
         if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL) {
             // Mounted books stay available even while another pill is filtered or folded.
-            const isolatedCollapsed = isDropdownGroupCollapsed(_activeGlobalPillId, { isolated: true });
+            const isolatedCollapsed = isDropdownGroupCollapsed(_activeGlobalPillId, { isolated: true, activePill: _activeGlobalPillId });
             for (const row of rows) {
                 if (mountedRows.includes(row)) {
                     row.removeAttribute('data-wbo-pill-row');
@@ -8193,6 +8327,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
                 count: pinnedTotal,
                 note: mountedPinnedTotal > 0 ? `${mountedPinnedTotal} 本已全局，位于全局分组` : '',
                 allowEmpty: true,
+                emptyText: `${mountedPinnedTotal} 本已在「全局世界书」中`,
             });
         }
         for (const gid of orderedIds) appendGroup(gid, sectionName(gid), buckets.get(gid));
@@ -8248,8 +8383,12 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
             ? { id: SPECIAL_GROUPS.PINNED, name: '已收藏' }
             : (_latestClassification.orderedSections || []).find((section) => section.id === _activeGlobalPillId);
         const searching = isGlobalSearching();
+        const activeFoldSaved = _activeGlobalPillId !== SPECIAL_GROUPS.ALL
+            ? readDropdownGroupFold(_activeGlobalPillId, { isolated: true })
+            : undefined;
+        // 当前胶囊默认展开（无保存键）；只有用户在该视图里手动折叠过才收起。
         const collapsed = Boolean(!searching && _activeGlobalPillId !== SPECIAL_GROUPS.ALL
-            && isDropdownGroupCollapsed(_activeGlobalPillId, { isolated: true }));
+            && activeFoldSaved !== undefined && Boolean(activeFoldSaved));
         // The entered group's title normally sits above the whole list. When the
         // 「已开启的全局世界书」 block is present that reads as
         // 「文风 → 已开启的全局世界书 → 全局那几本 → 文风那几本」, so the title is parked INSIDE the
@@ -8322,7 +8461,10 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     });
     groupHeading.addEventListener('click', (event) => {
         event.stopPropagation();
-        toggleDropdownGroupCollapsed(_activeGlobalPillId, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
+        // 当前胶囊无保存键时默认展开；点击按"可见状态"翻转（248 / ②）。
+        const savedFold = readDropdownGroupFold(_activeGlobalPillId, { isolated: true });
+        const collapsedNow = savedFold !== undefined && Boolean(savedFold);
+        setDropdownGroupCollapsed(_activeGlobalPillId, !collapsedNow, { isolated: true });
         syncResults();
     });
 
@@ -8335,14 +8477,15 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         if (!gid) return;
         // Folds here follow the store for the current view, so the all view and a group pill
         // keep independent states.
-        toggleDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
-        const collapsedNow = isDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
+        const isolatedFold = _activeGlobalPillId !== SPECIAL_GROUPS.ALL;
+        const collapsedNow = setDropdownGroupCollapsed(gid, !foldStateFor(gid), { isolated: isolatedFold });
         resultsList.dataset.wboHeightAction = collapsedNow ? 'collapse' : 'expand';
         syncResults();
     };
     const revealIsolatedRows = () => {
         if (_activeGlobalPillId === SPECIAL_GROUPS.ALL) return;
-        const collapsed = isDropdownGroupCollapsed(_activeGlobalPillId, { isolated: true });
+        const savedActiveFold = readDropdownGroupFold(_activeGlobalPillId, { isolated: true });
+        const collapsed = savedActiveFold !== undefined && Boolean(savedActiveFold);
         const rows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')];
         const expected = rows.filter((row) => matchesGlobalDropdownGroup(_latestClassification?.byName?.get(rowWorldName(row)), _activeGlobalPillId)).length;
         if (!collapsed) {
@@ -8368,8 +8511,8 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         const head = event.target.closest('li.wbo-global-group-head');
         const gid = head?.getAttribute('data-wbo-dd-group');
         if (!gid) return;
-        toggleDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
-        const collapsedNow = isDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
+        const isolatedFold = _activeGlobalPillId !== SPECIAL_GROUPS.ALL;
+        const collapsedNow = setDropdownGroupCollapsed(gid, !foldStateFor(gid), { isolated: isolatedFold });
         resultsList.dataset.wboHeightAction = collapsedNow ? 'collapse' : 'expand';
         syncResults();
         revealIsolatedRows();
@@ -10036,7 +10179,7 @@ function enhanceCustomDropdownPopover(containerEl) {
             const gid = head.getAttribute('data-wbo-dd-group');
             if (!st || !gid || head.classList.contains('is-isolated')) return;
             st.cancelRestore();
-            const collapsed = toggleDropdownGroupCollapsed(gid, { isolated: activePillGroupId !== SPECIAL_GROUPS.ALL });
+            const collapsed = toggleDropdownGroupCollapsed(gid, { isolated: activePillGroupId !== SPECIAL_GROUPS.ALL, activePill: activePillGroupId });
             const scroller = findScrollableListEl(optionsHost, containerEl);
             st.syncSections();
             if (collapsed) {
