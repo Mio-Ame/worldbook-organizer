@@ -704,14 +704,11 @@ async function init() {
             bindingMap: _bindingMap,
             classification: _classification || classifyWorldbooks({ worldNames: [], bindingMap: new Map(), settings: getSettings() }),
         }),
-        onMutation: async ({ save = true, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false, floatingBallsOnly = false } = {}) => {
+        onMutation: async ({ save = true, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
             if (uiOnly) {
                 if (save) saveSettings();
                 if (quickActionsOnly) {
                     syncNativeQuickActionsUi();
-                }
-                if (floatingBallsOnly) {
-                    // 开 = 动态 import 再安装；关 = uninstall 并回收（DOM/监听/观察器/登记表）。
                 }
                 if (catchupScan) {
                     scheduleIdleAutoScanCatchUp(getSettings(), getCharactersInMemory());
