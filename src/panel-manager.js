@@ -8,6 +8,7 @@ import {
     _previewCache,
     applyThemeClass,
     attachModalWindowControls,
+    applyPanelAdaptiveFlags,
     bindDrawerSafeBubbleGuard,
     bindImeSafeEnter,
     CHAR_TOGGLE_BTN_ID,
@@ -60,6 +61,7 @@ import {
     matchesSearch,
     moveSectionOrder,
     partitionGroupPickerBooks,
+    setCharBooksExcluded,
     promoteSectionToTop,
     pushUndoSnapshot,
     reorderBookInGroup,
@@ -88,8 +90,16 @@ import { openAiOrganizeModal } from './panel-organize.js';
 import { openCharacterBindingModal } from './panel-binding.js';
 import { openScanAndImportModal } from './panel-scan.js';
 import { openSettingsModal } from './panel-settings.js';
-import { isEntryGroupingAvailable } from './entry-groups/lifecycle.js';
-import { ENTRY_GROUPING_STATE_CHANGED } from './entry-groups/feature-gate.js';
+import { getEntryGroupingApi } from './entry-groups/loader.js';
+
+// 与 `entry-groups/feature-gate.js` 同值：条目分组改成懒加载后，那边不再被静态 import，
+// 事件名只好两边各留一份常量（改名必须同时改两处）。
+const ENTRY_GROUPING_STATE_CHANGED = 'wbo:entry-grouping-state-changed';
+
+/** 条目分组是否真的可用：模块没加载（功能关着）就一律 false，按钮不出现。 */
+function isEntryGroupingAvailable() {
+    return Boolean(getEntryGroupingApi()?.lifecycle?.isEntryGroupingAvailable?.());
+}
 
 const SETTINGS_ROOT_ID = 'wbo-extension-settings';
 const ACTIVE_GLOBAL_SECTION_ID = '__active_globals__';
@@ -1321,6 +1331,7 @@ function openManageGroupsModal() {
         initialMobileBox = { width: rect.width, height: Math.min(vh * 0.75, Math.ceil(shellHeight + contentHeight)) };
     }
     const gmWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, initialMobileBox });
+    const cleanupAdaptive = applyPanelAdaptiveFlags(modal);
     _modalWindowCleanupMap.set(modal, gmWinCleanup);
 }
 
@@ -1644,6 +1655,7 @@ function openManagerModal() {
     // Isolate modal events from SillyTavern's unpinned-drawer auto-closer, and close ONLY via the `×` button!
     bindDrawerSafeBubbleGuard(modal);
     const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'));
+    applyPanelAdaptiveFlags(modal);
     const closeFloatingTools = bindFloatingManagerTools(modal);
     const pillsResizeObserver = typeof globalThis.ResizeObserver === 'function'
         ? new globalThis.ResizeObserver(() => {
@@ -1762,7 +1774,8 @@ function openManagerModal() {
         const cb = ev.currentTarget;
         if (!(cb instanceof HTMLInputElement)) return;
         const { settings } = _callbacks.getState();
-        settings.showCharBooks = cb.checked;
+        // 总开关：排除列表一起改，否则小人图标按列表算，会和这个复选自相矛盾。
+        setCharBooksExcluded(settings, !cb.checked);
         if (!settings.showCharBooks && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
             settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
         }
@@ -2107,7 +2120,9 @@ function openManagerModal() {
 
         switch (action) {
             case 'reveal-char-books': {
-                settings.showCharBooks = true;
+                // 管理器里点"显示角色书"= 总开关：显隐 + 两个下拉的排除列表一起放开，
+                // 否则图标按排除列表算，会依旧是划掉的小人（自相矛盾）。
+                setCharBooksExcluded(settings, false);
                 settings.charGroupCollapsed = false;
                 promoteSectionToTop(settings, SPECIAL_GROUPS.CHARACTER);
                 await _callbacks.onMutation({ save: true, charToggleOnly: true });
@@ -3653,6 +3668,21 @@ function openMoveGroupModal(bookMeta) {
  * @param {HTMLElement} anchorBtn
  * @param {object} bookMeta
  */
+/**
+ * 「全局」行内按钮是否被收起来了（与 CSS 同口径）：手机（data-wbo-phone）或视口 ≤ 560。
+ * 不同口径会造成死角：CSS 隐藏了按钮、菜单项又被条件排除 → 全屏手机上无处可点。
+ *
+ * @param {Element | null} anchorBtn
+ * @returns {boolean}
+ */
+function globalPillHidden(anchorBtn) {
+    try {
+        const modal = anchorBtn?.closest?.('.wbo-manager-modal');
+        if (modal?.hasAttribute('data-wbo-phone')) return true;
+        return (globalThis.innerWidth || 0) <= 560;
+    } catch { return false; }
+}
+
 function openBookMorePopover(anchorBtn, bookMeta) {
     const wasOpen = anchorBtn.getAttribute('aria-expanded') === 'true';
     closeGroupVisibilityPopover();
@@ -3670,6 +3700,10 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         <button type="button" class="wbo-book-more-item" data-more-act="edit-book">
             <i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span>
         </button>
+        ${globalPillHidden(anchorBtn) ? `
+        <button type="button" class="wbo-book-more-item" data-more-act="toggle-global">
+            <i class="fa-solid fa-globe" aria-hidden="true"></i><span>${bookMeta.isMounted ? '取消全局激活' : '设为全局激活'}</span>
+        </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
             <i class="fa-solid fa-globe" aria-hidden="true"></i><span>绑定到角色</span>
         </button>
@@ -3758,6 +3792,10 @@ function openBookMorePopover(anchorBtn, bookMeta) {
                 openMoveGroupModal(bookMeta);
             } else if (act === 'bind-book-to-character') {
                 openCharacterBindingModal(bookMeta.realName);
+            } else if (act === 'toggle-global') {
+                const row = document.querySelector(`.wbo-book-row[data-book="${CSS.escape(bookMeta.realName)}"]`);
+                const btn = row?.querySelector('[data-action="toggle-global"]');
+                if (btn instanceof HTMLElement) btn.click();
             } else if (act === 'delete-single-book') {
                 await confirmAndDeleteWorldbooks([bookMeta.realName]);
             }

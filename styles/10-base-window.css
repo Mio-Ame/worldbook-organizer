@@ -764,10 +764,23 @@
     background: var(--wbo-surface);
 }
 
+/* 「当前角色 / 已全局」这类无分组头的块：用户 2026-11-30 反馈上下各多一条线 + 一条窄空白带，
+   原因是这里 4px 上下内边距 + 自己的下边框，又叠上了下一个分组头 sticky 头的 1px 阴影。
+   现在：去掉空白带，只留一条分隔线，并且不让下一个分组头再画第二条。 */
 .wbo-mp-bare-sec {
-    padding: 4px 0;
-    border-bottom: 1px solid var(--wbo-border);
+    padding: 0;
+    /* 顶部块（当前角色 / 已全局）不画自己的边框：它和普通条目行一样，
+       多一条线看起来就像「多了一层描边」（用户 2026-11-30）。 */
+    border-bottom: none;
     background: var(--wbo-surface);
+}
+.wbo-mp-bare-sec + .wbo-mp-sec > .wbo-mp-sec-head {
+    box-shadow: none !important;
+}
+/* 折叠的分组只有一行头：它的 1px 阴影会与上一块的下边框叠成双线（用户 2026-11-30 反馈）。
+   展开的分组保留阴影（用来分隔"头"和"它下面的条目"）。 */
+.wbo-mp-sec.is-collapsed > .wbo-mp-sec-head {
+    box-shadow: none !important;
 }
 
 .wbo-mp-sec {
@@ -1518,4 +1531,238 @@
     width: 14px;
     height: 14px;
     cursor: nesw-resize;
-}
+}
+/* ===== 「全部」视图：高度封顶 + 滚动条只在滚动时出现 + 底部渐隐（无文字） =====
+   用户 2026-11-30 定稿：不要"点一下展开全部"，也不要有说明文字；
+   平时看起来就是一个正常高度的列表，只有真的开始滚/拖才出现滚动条。
+   渐隐只在"下面还有内容"时出现（is-scroll-end 由 installListScrollAffordance 维护）。 */
+.wbo-mp-list {
+    max-height: min(58vh, 520px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
+}
+.wbo-mp-list.is-scroll-end,
+.wbo-mp-list:not(.is-scrollable) {
+    -webkit-mask-image: none;
+    mask-image: none;
+}
+/* 滚动中才显示滚动条 */
+.wbo-mp-list::-webkit-scrollbar { width: 0; height: 0; }
+.wbo-mp-list.is-scrolling::-webkit-scrollbar { width: 8px; }
+.wbo-mp-list.is-scrolling::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, currentColor 32%, transparent);
+    border-radius: 8px;
+}
+@supports not (color: color-mix(in srgb, red, blue)) {
+    .wbo-mp-list.is-scrolling::-webkit-scrollbar-thumb { background: rgba(140, 153, 166, 0.55); }
+}
+.wbo-mp-list.is-scrolling { scrollbar-width: thin; }
+
+/* 顶部固定块（当前角色 / 已全局）：书名与副标题一律单行省略。
+   用户 2026-11-30 反馈：书名过长会换行，把整块撑高，进而把下拉框高度也顶上去。 */
+.wbo-mp-bare-sec .wbo-mp-row-title,
+.wbo-mp-bare-sec .wbo-mp-row-sub,
+.wbo-mp-bare-sec .wbo-mp-row {
+    min-width: 0;
+}
+.wbo-mp-bare-sec .wbo-mp-row-title,
+.wbo-mp-bare-sec .wbo-mp-row-sub {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    display: block !important;
+    max-width: 100%;
+}
+
+/* 顶部固定块（当前角色 / 已全局）必须等高：书名/副标题强制单行省略，
+   覆盖 .wbo-mp-row-title 上的 word-break: break-word（用户 2026-11-30：长书名换行导致两块高度不一致）。 */
+.wbo-mp-bare-sec .wbo-mp-row-text {
+    overflow: hidden !important;
+    min-width: 0 !important;
+}
+.wbo-mp-bare-sec .wbo-mp-row-title,
+.wbo-mp-bare-sec .wbo-mp-row-sub {
+    display: block !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
+    max-width: 100% !important;
+}
+
+
+
+/* 顶部块（当前角色 / 已全局）：单行显示，副标题内联，高度与分组行一致（用户 2026-11-30）。 */
+.wbo-mp-bare-sec .wbo-mp-row-title {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    word-break: normal !important;
+    display: inline !important;
+}
+.wbo-mp-bare-sec .wbo-mp-row-sub.is-inline {
+    display: inline !important;
+    margin-left: 6px;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    vertical-align: baseline;
+}
+.wbo-mp-bare-sec .wbo-mp-row-text {
+    display: block !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+}
+/* 角色世界书分组：保留双行（角色名 + 小字原名），最多两行，避免超高。 */
+.wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-sub {
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden !important;
+    white-space: normal !important;
+}
+
+/* 搜索框收紧（用户 2026-11-30：搜索框高度几乎等于分组栏两倍，太占地方）。
+   目标：整行 ≈ 34-38px，与分组栏（约 32px）相当；字号 13 → 12。 */
+.wbo-mp-top {
+    padding: 5px 8px 4px !important;
+}
+.wbo-search-input,
+.wbo-mp-popover .wbo-search-input {
+    padding: 3px 8px !important;
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+    min-height: 0 !important;
+    height: 28px !important;
+}
+.wbo-mp-clear-btn,
+.wbo-mp-done-btn {
+    height: 26px !important;
+    font-size: 11px !important;
+}
+
+/* 四个栏等高（用户 2026-11-30）：顶部块与分组行统一 32px。 */
+.wbo-mp-bare-sec .wbo-mp-row {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 8px !important;
+}
+.wbo-mp-bare-sec .wbo-mp-row-actions .wbo-icon-btn,
+.wbo-mp-bare-sec .wbo-mp-row-actions button,
+.wbo-mp-bare-sec .wbo-mp-row-actions i {
+    height: 24px !important;
+    min-height: 24px !important;
+    line-height: 24px !important;
+}
+
+/* 内联副标题：行内并排（显示名 + 小字原名），整行单行不换行。
+   用户 2026-11-30：原来 text 容器是 flex 列，导致内联副标题被挤到第二行、和单行高度打架。 */
+.wbo-mp-row-text.is-inline-sub {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: baseline !important;
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+    overflow: hidden !important;
+    min-width: 0 !important;
+}
+.wbo-mp-row-text.is-inline-sub .wbo-mp-row-title,
+.wbo-mp-row-text.is-inline-sub .wbo-mp-row-sub {
+    display: inline-block !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0 !important;
+}
+
+/* 搜索框最终收紧（用户 2026-11-30）：整行 ≈ 32px，与分组栏同高；
+   图标绝对定位在左侧，输入框用左内边距让位，避免文字跑到图标下面。 */
+.wbo-mp-top {
+    padding: 4px 8px !important;
+}
+.wbo-mp-top .wbo-search-wrap {
+    position: relative !important;
+    display: flex !important;
+    align-items: center !important;
+}
+.wbo-mp-top .wbo-search-wrap > i {
+    position: absolute !important;
+    left: 9px !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+    pointer-events: none !important;
+    opacity: 0.7;
+}
+.wbo-mp-top .wbo-search-input {
+    height: 30px !important;
+    min-height: 0 !important;
+    line-height: 28px !important;
+    padding: 0 8px 0 28px !important;
+    font-size: 12px !important;
+}
+.wbo-mp-top .wbo-search-input::placeholder {
+    font-size: 12px !important;
+    opacity: 0.75;
+}
+
+/* 顶部块虽然也带 .wbo-mp-sec，但不该有边框：
+   `.wbo-mp-sec { border-bottom }` 写在后面会覆盖 bare 的 none，所以这里提高特异性。 */
+.wbo-mp-sec.wbo-mp-bare-sec {
+    border-bottom: none !important;
+    border-top: none !important;
+    box-shadow: none !important;
+}
+
+/* 胶囊行不再画下边框：它下面紧跟「当前角色」这一块，
+   那条线会被看成"当前角色块的上边框"（用户 2026-11-30 反馈：上边还有描边、下边已无）。 */
+.wbo-mp-popover .wbo-mp-pills-row {
+    border-bottom: none !important;
+}
+
+/* ===== 2026-11-30 最终兜底：列表高度由 CSS 硬约束，任何视图都不会无限变高 ===== */
+#wbo-mp-list,
+#wbo-pop-list,
+.wbo-mp-list {
+    max-height: min(58vh, 480px) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+}
+
+/* 内联副标题（当前角色块）：**优先保证角色名完整**，放不下时截断后面的小字原名。
+   之前两者都可收缩，长书名把三个字的角色名压成了「孙…」（用户 2026-11-30）。 */
+.wbo-mp-row-text.is-inline-sub {
+    display: flex !important;
+    align-items: baseline !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+}
+.wbo-mp-row-text.is-inline-sub .wbo-mp-row-title {
+    flex: 0 0 auto !important;
+    max-width: 100% !important;
+    white-space: nowrap !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+}
+.wbo-mp-row-text.is-inline-sub .wbo-mp-row-sub {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+/* 列表高度：JS 只通过 --wbo-mp-list-max 收窄（「全部」显示 N 栏），
+   CSS 仍保留硬上限 58vh / 480px —— 任何视图都不可能无限变高。 */
+#wbo-mp-list,
+#wbo-pop-list,
+.wbo-mp-list {
+    max-height: min(var(--wbo-mp-list-max, 480px), 480px, 58vh) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+}

@@ -205,6 +205,38 @@ function bindDrawerSafeBubbleGuard(rootEl) {
  * @param {{ initialBox?: { left?: number, top?: number, width?: number, height?: number } | null, initialMobileBox?: { width: number, height: number } | null }} [opts]
  * @returns {() => void}
  */
+/**
+ * 面板自适应标记（用户 2026-11-30 要求）：
+ *   - `data-wbo-phone="1"`：触控且短边 < 700（手机）→ 主面板里"可拖动"的手柄图标整块不显示；
+ *   - `data-wbo-full="1"`：面板宽度几乎占满视口 → 保留分组上下移动箭头；
+ *     没占满（窗口化，哪怕屏幕很宽）→ 箭头不显示，免得把分组名挤成省略号。
+ * 两个标记都只是 CSS 开关，不建节点、不加计时器；用 ResizeObserver 跟窗口尺寸变化。
+ */
+export function applyPanelAdaptiveFlags(modal) {
+    if (!(modal instanceof HTMLElement)) return () => {};
+    const sync = () => {
+        try {
+            // TT 的 WebView 经常把 pointer 报成 fine，所以不能只看媒体查询：
+            // 触点数 > 0、UA 是手机、或 pointer:coarse 任一命中，且短边 < 800，就按手机处理。
+            const ua = String(globalThis.navigator?.userAgent || '');
+            const coarse = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
+            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
+            const phoneUa = /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua);
+            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
+            modal.toggleAttribute('data-wbo-phone', shortSide < 800 && (coarse || touchy || phoneUa));
+            const rect = modal.getBoundingClientRect();
+            const vw = globalThis.document?.documentElement?.clientWidth || globalThis.innerWidth || 0;
+            modal.toggleAttribute('data-wbo-full', rect.width >= vw - 8);
+        } catch { /* ignore */ }
+    };
+    sync();
+    // 不用 ResizeObserver：回调里切 data 属性会改样式 → 再触发自己（真机报 ResizeObserver loop）。
+    globalThis.addEventListener?.('resize', sync, { passive: true });
+    return () => {
+        globalThis.removeEventListener?.('resize', sync);
+    };
+}
+
 function attachModalWindowControls(modal, handleEl, { initialBox = null, initialMobileBox = null } = {}) {
     if (!modal || !handleEl) return () => {};
 

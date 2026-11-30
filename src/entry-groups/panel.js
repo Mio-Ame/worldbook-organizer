@@ -2,7 +2,8 @@
  * Worldbook Entry Groups — Group editor and chat-bound route controls.
  */
 
-import { attachModalWindowControls, closeSubModal, createSubModal, getPanelTheme, isDesktopAutoFocusAllowed, UNDO_SVG } from '../panel-window.js';
+import {
+    applyPanelAdaptiveFlags, attachModalWindowControls, closeSubModal, createSubModal, getPanelTheme, isDesktopAutoFocusAllowed, UNDO_SVG } from '../panel-window.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
 
 import {
@@ -1458,6 +1459,7 @@ export async function openEntryGroupsModal(opts = {}) {
     }
     if (modal instanceof HTMLElement && !_windowInteractCleanup) {
         _windowInteractCleanup = attachModalWindowControls(modal, modal.querySelector('[data-weg-drag-handle]'));
+    applyPanelAdaptiveFlags(modal);
     } else if (reopening) {
         modal?.dispatchEvent(new Event('wbo:window-reopened'));
     }

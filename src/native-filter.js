@@ -26,6 +26,7 @@
 
 import {
     SPECIAL_GROUPS,
+    allGroupsExpandLimit,
     compareZhCn,
     isBookVisibleInCharBindPopup,
     isBookVisibleInSelector,
@@ -34,14 +35,14 @@ import {
 } from './core.js';
 import { getActiveGlobalWorldSet, getCharLoreEntries, getCurrentCharacterAvatar, getCurrentEditorWorldName, getHostContext, getPowerUserSettings, getWorldNames, isTauriTavern, saveSettings } from './host.js';
 import { restoreContentAnchor, scrollContentToItem, scrollNativeWorldEntry } from './content-scroll.js';
-import { revealNativeEntryGroup } from './entry-groups/native-entry-point.js';
+import { getEntryGroupingApi } from './entry-groups/loader.js';
 import { closeGroupVisibilityPopover } from './panel-window.js';
 import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
-import { _gestureActive, collectNativeEntryDiagnostics, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describeRenderTakeover, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
+import { _gestureActive, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { pushCrumb } from './core/crumbs.js';
-import { noteModalGeometry, readDiagStats, readStorageFootprint } from './core/diag-stats.js';
+import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
 import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
 
@@ -283,6 +284,7 @@ function bindSelect2PinHandlers(resultsList, onAfterToggle = null) {
     resultsList.addEventListener('touchstart', onPointerBlock, { capture: true, passive: false });
     resultsList.addEventListener('click', onPinClick, true);
     return () => {
+        try { document.removeEventListener('focusin', guard, true); } catch { /* ignore */ }
         resultsList.removeEventListener('pointerdown', onPointerBlock, true);
         resultsList.removeEventListener('mousedown', onPointerBlock, true);
         resultsList.removeEventListener('mouseup', onPointerBlock, true);
@@ -972,7 +974,36 @@ let _deferredGlobalTimer = null;
  * Detect whether `#world_editor_select` lacks Select2 (e.g. mobile / TauriTavern iOS & Android).
  * @returns {boolean}
  */
+/**
+ * 平板（iPad / 大屏触控）判定：
+ *   - UA 是 iPad / iPadOS 桌面 UA（Macintosh + 触控）；或
+ *   - 指针是 coarse 且短边 ≥ 700px（覆盖 768×1024 竖屏与 1024×768 横屏）。
+ * 用于「全部」默认展开数：平板按桌面档（7 组），手机 3 组。
+ */
+export function isTabletViewport() {
+    const ua = String(globalThis.navigator?.userAgent || '');
+    if (/iPad/i.test(ua)) return true;
+    if (/Macintosh/i.test(ua) && (globalThis.navigator?.maxTouchPoints || 0) > 1) return true;
+    try {
+        const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches;
+        const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
+        return Boolean(coarse && shortSide >= 700);
+    } catch { return false; }
+}
+
 export function isNativeMobileSelectMode() {
+    // 手机（TT/iOS/Android，短边 < 800）即使装了 select2 也走**我们自己的**选择器：
+    // 原生 select2 的内联搜索会自动抢焦点、弹软键盘，用户还会以为在原生板块里搜索
+    // （2026-11-30 实测：Select2=ready 时被判成桌面路径 → 打开了原生下拉，插件搜索框消失）。
+    const phoneLike = (() => {
+        try {
+            const ua = String(globalThis.navigator?.userAgent || '');
+            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
+            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
+            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
+        } catch { return false; }
+    })();
+    if (phoneLike) return true;
     const sel = document.getElementById('world_editor_select');
     if (!sel) return false;
     const $ = globalThis.jQuery;
@@ -1185,7 +1216,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.175';
+export const PLUGIN_VERSION = '2.35.209';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1430,8 +1461,10 @@ function buildDiagnosticReport(mode = 'env') {
     if (mode === 'dev') {
         return JSON.stringify({
             env,
-            // 我们的节点有没有挂在"只该出现在下拉里"的位置（见 collectStrayWboNodes）。
+            // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
             strays: collectStrayWboNodes(),
+            dropdownLimit: _diag.dropdownLimit || null,
+            pickerBox: collectPickerBoxStats(),
             counts,
             titleStats,
             flags: {
@@ -1489,12 +1522,17 @@ function buildDiagnosticReport(mode = 'env') {
         const loaded = (() => {
             try { return (globalThis.__wboLoadedModules || []).slice(); } catch { return []; }
         })();
+        const registry = (() => {
+            try { return (globalThis.__wboFloatingBalls || []).map((item) => item?.id).filter(Boolean); } catch { return []; }
+        })();
         lines.push(`WBO 自检 v${env.pluginVersion} | ${env.host} ${env.stVersion} | ${env.browser}/${env.os} | ${env.viewport} | 渲染 ${env.renderPath}`);
         lines.push(`能力 ${caps}`);
-        lines.push(`模块 已加载=[${loaded.join(',')}]`);
+        lines.push(`模块 诊断球=${document.getElementById('wbo-diag-ball') ? 1 : 0} 快速球=${document.getElementById('wbo-quick-hub-ball') ? 1 : 0} 快速面板=${document.getElementById('wbo-quick-hub-panel') ? 1 : 0} 登记=[${registry.join(',')}] 已加载=[${loaded.join(',')}]`);
         lines.push(describeRenderTakeover(readRenderTakeover(), env));
         lines.push(`残留 ${(() => { const list = collectStrayWboNodes(); return list.length ? list.join(' ; ') : '无'; })()}`);
         lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks}`);
+        lines.push(describePickerBoxStats(collectPickerBoxStats()));
+        lines.push(`限展开 ${(() => { const lim = _diag.dropdownLimit; return lim ? `${lim.raw}→${lim.resolved} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'; })()}`);
         lines.push(`下拉 ${_diag.lastRenderPath || '未打开过'} 分组头=${document.querySelectorAll('.wbo-dd-group-head').length} 外来分组=${document.querySelectorAll('[data-wbo-foreign-head=\"1\"]').length}`);
         const crumbs = (() => { try { return readCrumbs().slice(-8); } catch { return []; } })();
         lines.push(`崩溃面包屑 ${crumbs.length ? crumbs.join(' → ') : '（无）'}` + ` raw=${(() => { try { return String(globalThis.localStorage?.getItem('wbo:crumbs:v1') || '').length; } catch { return -1; } })()}`);
@@ -1512,6 +1550,7 @@ function buildDiagnosticReport(mode = 'env') {
         const geo = noteModalGeometry();
         if (geo.length) lines.push('窗口 ' + geo.map((m) => `${m.cls}:${m.w}x${m.h}@${m.x},${m.y}`).join(' | '));
         const store = readStorageFootprint();
+        lines.push(`启动 boot=${readStartupMarks().boot ?? '-'}ms ready=${readStartupMarks().ready ?? '-'}ms 差=${readStartupMarks().bootToReady ?? '-'}ms 样式表=${readStartupMarks().styleSheets}`);
         lines.push(`存储 我们的键${store.keys}个 ${store.kb}KB ${store.names.join(',')}`);
         lines.push(`宿主 TT=${(globalThis.__TAURITAVERN_HOST__?.kind || 'n/a')} 安全模式=${globalThis.__TAURITAVERN_SAFE_MODE__ ? 1 : 0}`);
         return lines.join('\n');
@@ -1605,15 +1644,54 @@ function buildDiagnosticReport(mode = 'env') {
             const lines = [];
             lines.push(`WBO 精炼 v${env.pluginVersion} | ${env.host} ST ${env.stVersion}`
                 + ` | ${env.browser}/${env.os} | ${env.viewport} | ${env.mobileViewport ? 'mobile' : 'desktop'}`);
+            // 设备专项：TT（TauriTavern）套壳 WebView 的滚动/焦点行为与普通浏览器不同；
+            // 安卓与 iOS 的合成 click、滚动条、软键盘行为也不一样，必须一行看清。
+            {
+                const ua = String(globalThis.navigator?.userAgent || '');
+                const plat = /iPhone|iPad|iPod/i.test(ua) ? 'iOS'
+                    : /Android/i.test(ua) ? 'Android'
+                        : /Windows/i.test(ua) ? 'Windows'
+                            : /Macintosh/i.test(ua) ? 'macOS' : 'other';
+                const coarse = (() => { try { return globalThis.matchMedia?.('(pointer: coarse)')?.matches ? 1 : 0; } catch { return 0; } })();
+                const ttSafe = (() => { try { return globalThis.__TAURITAVERN_SAFE_MODE__ ? 1 : 0; } catch { return 0; } })();
+                const ttVer = (() => { try { return String(globalThis.__TAURITAVERN_HOST__?.version || env.tauriVersion || ''); } catch { return ''; } })();
+                // 版本检测（用户 2026-11-30 要求）：ST 是 1.19 还是 1.14、TT 是 2.5 还是 2.4，
+                // 这两个数字决定了滚动/焦点/选择器的行为差异，报告里必须一眼能读到。
+                const stVer = (() => {
+                    const raw = String(env.stVersion || '');
+                    const m = raw.match(/(\d+\.\d+(?:\.\d+)?)/);
+                    return m ? m[1] : (raw || '-');
+                })();
+                const ttFull = (() => {
+                    const ua = String(globalThis.navigator?.userAgent || '');
+                    const fromUa = ua.match(/(?:TauriTavern|Tauri)\s*[/ ]?(\d+\.\d+(?:\.\d+)?)/i);
+                    return String(ttVer || fromUa?.[1] || '');
+                })();
+                const ttMinor = (() => {
+                    const m = ttFull.match(/^(\d+\.\d+)/);
+                    return m ? m[1] : '';
+                })();
+                lines.push(`设备 TT=${isTauriTavern() ? 1 : 0} ST=${stVer} TT版=${ttFull || '-'}(${ttMinor || '-'}) 平台=${plat} 指针=${coarse ? 'coarse' : 'fine'} 视口=${globalThis.innerWidth || 0}x${globalThis.innerHeight || 0}@${globalThis.devicePixelRatio || 1}x 安全模式=${ttSafe}`);
+            }
             lines.push(`能力 color-mix=${globalThis.CSS?.supports?.('color', 'color-mix(in srgb, red, blue)') ? 1 : 0}`
                 + ` :has=${globalThis.CSS?.supports?.('selector(:has(*))') ? 1 : 0}`
                 + ` content-visibility=${globalThis.CSS?.supports?.('content-visibility', 'auto') ? 1 : 0}`
                 + ` | 美化脚本 ${enhancedActive ? '有' : '无'}(${settings.enhancedScriptMode || 'auto'})`);
             lines.push(takeover);
+            {
+                const lim = _diag.dropdownLimit;
+                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 ${lim.cap.needsCap ? `cap=${lim.cap.capPx}px 行高${lim.cap.rowH} 有展开${lim.cap.anyExpanded ? 1 : 0} 块数${lim.cap.groups}` : `未限高(块数${lim.cap.groups})`}` : ''}`);
+            }
+            {
+                const f = _diag.pickerOpenFocus;
+                lines.push(`开框聚焦 ${f ? `${f.source}→${f.active}${f.isSearchInput ? '(搜索框)' : ''} 值长${f.valueLen} 手机${f.mobile ? 1 : 0}` : '未记录'}`);
+            }
             lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks} 未分组${counts.ungrouped}`
                 + ` | 角色书显隐 ${settings.showCharBooks ? '显示' : '隐藏'}`);
+            // 面板几何：多出来的线 / 空白带（只报数字）
+            lines.push(describePickerBoxStats(collectPickerBoxStats()));
             // 「动作」= 最近两次按压的手势摘要（down>up>click / 位移像素 / 丢失的 click / <select> 是否抖了），
-            // 这是"点了没反应"唯一能在 0.5 KB 里带出来的证据。
+            // 这是"点了没反应"唯一能在 0.5 KB 里带出来的证据。原生动作按钮的标签附在后面（有才写）。
             const compactGesture = (record) => {
                 const g = gestureSummary(record);
                 if (!g) return null;
@@ -1632,7 +1710,6 @@ function buildDiagnosticReport(mode = 'env') {
             let actionLine = recentGestures.length ? recentGestures.join(' ; ') : '（本机还没在条目区按过）';
             if (recentLabels.length) actionLine += ` ; 按钮=${recentLabels.join(',')}`;
             lines.push(`动作 ${actionLine}`);
-            // 残留：我们的节点有没有挂在"只该出现在下拉里"的位置（用户 2026-11-30 截图那块分组清单）。
             const strays = collectStrayWboNodes();
             lines.push(`残留 ${strays.length ? strays.join(' ; ') : '无'}`);
             const lastError = (env.jsErrors || []).slice(-1)[0];
@@ -2084,7 +2161,17 @@ let _splitGlobalSearchField = null;
 function syncSplitGlobalSearch() {
     const select = document.getElementById('world_info');
     const field = select?.parentElement?.querySelector('.select2-selection .select2-search__field');
-    const split = _latestSettings?.nativeQuickActionsMode === 'split';
+    // 手机上不论哪种模式都要屏蔽原生内联搜索：它会自动抢焦点、弹软键盘，
+    // 用户还会以为在原生板块里搜索（真机 2026-11-30：merged 模式下这段没跑，所以一直弹）。
+    const phoneLike = (() => {
+        try {
+            const ua = String(globalThis.navigator?.userAgent || '');
+            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
+            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
+            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
+        } catch { return false; }
+    })();
+    const split = _latestSettings?.nativeQuickActionsMode === 'split' || phoneLike;
     if (split && field && field === _splitGlobalSearchField) return;
     _splitGlobalSearchCleanup?.();
     _splitGlobalSearchCleanup = null;
@@ -2537,6 +2624,244 @@ const MOBILE_PICKER_OVERLAY_ID = 'wbo-mobile-picker-overlay';
 /**
  * Sync the text shown inside the mobile grouped editor trigger button to match `#world_editor_select`.
  */
+/**
+ * 「全部」视图的滚动提示：不写任何文字。
+ *   - 平时滚动条完全不可见（CSS 里 width:0），一滚/一拖立刻出现，停手 800ms 后淡出；
+ *   - 底部渐隐只在"下面还有内容"时出现，滚到底自动消失。
+ * 只加一个 passive 滚动监听，且同一个列表只装一次（幂等）。
+ */
+/**
+ * 记录「全部」视图这一次实际展开了几组（用户 2026-11-30 要求：诊断里要能验证这个开关真的生效）。
+ * 只存数字与开关值，不存任何书名。
+ */
+/** 把"限高到底算出多少 / 有没有写上去"并入 dropdownLimit，便于真机一次定位。 */
+function noteDropdownLimitCap(cap) {
+    try {
+        _diag.dropdownLimitCap = { ...cap, at: Date.now() };
+        if (_diag.dropdownLimit) _diag.dropdownLimit.cap = _diag.dropdownLimitCap;
+    } catch { /* ignore */ }
+}
+
+/**
+ * 统一限高：用户选 3 组，就只显示"顶部固定块 + 3 整行分组 + 一点点露出"。
+ * 关键点（2026-11-30 真机）：行高必须**在布局稳定后**量，否则会量到 31 而真实是 45，
+ * 结果 208px 里塞了 6 行；另外 `wbo-mp-bare-sec`（当前角色/已全局）要单独计入预算，
+ * 否则有挂载时会显得过短、影响选择。
+ */
+/**
+ * 诊断「一点开原生全局框就进入搜索」（用户 2026-11-30 手机端反馈）：
+ * 打开后 250ms 记录 activeElement 是谁、是否是搜索输入框、搜索值是否非空。
+ * 只记标签/类名/长度，不记任何搜索内容。
+ */
+/** 让开"自动进入搜索"：把焦点从原生搜索框/我们自己的搜索框上撤下来，避免软键盘自动弹出。 */
+/**
+ * 我方选择器打开期间，把原生 select2 的搜索框设成 readonly + inputmode=none：
+ * 这样即使 ST 自己把焦点塞进去，也不会弹软键盘（用户 2026-11-30 反馈"点进全局就出输入法"）。
+ * 返回恢复函数，关闭选择器时调用。
+ */
+/** @type {null | (() => void)} */
+let _releaseNativeSearchLock = null;
+
+/**
+ * 打开我方选择器时，把全局区那个 select2 的搜索 textarea 的焦点让开一次。
+ * **只**针对 textarea.select2-search__field（且限定在 #WIMultiSelector 内），
+ * 不 readonly、不拦 pointerdown —— 之前的宽守卫把插件面板自己的搜索框也一起废掉了。
+ */
+function releaseGlobalSearchFocusOnce() {
+    if (typeof document === 'undefined') return;
+    const nudge = () => {
+        try {
+            const el = document.activeElement;
+            if (!el) return;
+            const inside = el.closest?.('#WIMultiSelector');
+            if (!inside) return;
+            el.blur?.();
+        } catch { /* ignore */ }
+    };
+    // ST 可能在打开后几十到几百毫秒才把焦点塞进原生搜索框，所以短窗口内多次让位。
+    [0, 60, 200, 500, 900].forEach((ms) => setTimeout(nudge, ms));
+    if (typeof document === 'undefined') return;
+    const field = document.querySelector('#WIMultiSelector textarea.select2-search__field, #WIMultiSelector .select2-search--inline input');
+    if (!field) return;
+    try { field.blur(); } catch { /* ignore */ }
+    pushDiagTrace('open:release-global-search-focus');
+}
+
+function lockNativeSearchForPicker() {
+    if (typeof document === 'undefined') return () => {};
+    // 焦点守卫：ST 可能在打开之后才创建/聚焦原生搜索框，只在打开瞬间 readonly 不够。
+    // 注意：select2 的内联搜索是 textarea，不是 input —— 以前只判 HTMLInputElement，
+    // textarea 的焦点就漏过去了，这就是点开全局照样弹输入法的原因。
+    const guard = (ev) => {
+        const el = ev.target;
+        if (!(el instanceof HTMLElement)) return;
+        if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) return;
+        if (!el.closest('.select2-search--dropdown, .select2-container, #WIMultiSelector, .select2-search--inline')) return;
+        try { el.blur(); } catch { /* ignore */ }
+    };
+    document.addEventListener('focusin', guard, true);
+    if (typeof document === 'undefined') return () => {};
+    const fields = [];
+    document.querySelectorAll('input.select2-search__field, .select2-search--dropdown input').forEach((el) => {
+        if (!(el instanceof HTMLInputElement)) return;
+        fields.push({ el, ro: el.readOnly, im: el.getAttribute("inputmode") });
+        el.readOnly = true;
+        el.setAttribute("inputmode", "none");
+    });
+    return () => {
+        for (const f of fields) {
+            try { f.el.readOnly = f.ro; if (f.im === null) f.el.removeAttribute("inputmode"); else f.el.setAttribute("inputmode", f.im); } catch { /* ignore */ }
+        }
+    };
+}
+
+function releaseSearchFocusOnOpen() {
+    if (typeof document === 'undefined') return;
+    const active = document.activeElement;
+    if (!active || active.tagName !== 'INPUT') return;
+    const isSearch = /search/i.test(active.type || '') || active.classList?.contains('select2-search__field');
+    if (!isSearch) return;
+    try { active.blur(); } catch { /* ignore */ }
+    pushDiagTrace('open:release-search-focus');
+}
+
+function notePickerOpenFocus(source) {
+    // 单测/Node 环境没有 DOM，也没有必要探测：直接返回，避免测试结束后定时器报错。
+    if (typeof document === 'undefined' || typeof globalThis.setTimeout !== 'function') return;
+    try {
+        setTimeout(() => {
+            // 单测会在测试结束后拆掉假 DOM，定时器里必须再确认一次，否则会抛 document is not defined。
+            if (typeof document === 'undefined') return;
+            const el = document.activeElement;
+            const isSearchInput = Boolean(el && el.tagName === 'INPUT' && /search/i.test(el.type || ''));
+            _diag.pickerOpenFocus = {
+                source,
+                active: el ? `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}` : 'none',
+                isSearchInput,
+                valueLen: isSearchInput ? String(el.value || '').length : 0,
+                mobile: isNativeMobileSelectMode(),
+                at: Date.now(),
+            };
+        }, 250);
+    } catch { /* ignore */ }
+}
+
+/**
+ * 统一限高（2026-11-30 定稿）：
+ *   · 「全部」多组视图：只显示 N 栏（N = 设置里的展开分组数），其余靠滚动；
+ *   · 点进单个分组 / 搜索：按视口 62% 封顶，**再多的条目也只是滚动**，不会把下拉框顶到无限高；
+ *   · 两种模式都会同步弹层自身高度，所以从「全部」切到分组时不会卡在很矮的 3 行。
+ */
+/**
+ * 只做诊断记录，**不再写任何高度样式**（2026-11-30 收尾）。
+ *
+ * 为什么撤回：JS 限高反复造成回归（无限变高 / 只显示 3 栏 / 切换视图卡高度 / 展开按钮闪动）。
+ * 现在列表高度由 CSS 的 `max-height: min(62vh, 520px)` 统一约束 —— 内容再多也只是滚动，
+ * 既不会无限变高，也不会因为 JS 反复测量而抖动。
+ */
+/**
+ * 「全部」视图按设置只显示 N 栏：只设置 CSS 变量 --wbo-mp-list-max，
+ * 真正的硬上限仍在样式表里（58vh / 480px），所以无论怎么算都不会出现无限变高。
+ * 单组 / 展开 / 搜索视图：移除该变量，回到 CSS 的 58vh 上限（内容多就滚动）。
+ */
+function applyPickerListCap(listEl) {
+    if (!(listEl instanceof HTMLElement)) return;
+    const apply = () => {
+        try {
+            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
+            const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
+            const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
+            // 只用分组头测量行高：bare 行（当前角色/已全局）会随书名与胶囊变化，量它会抖。
+            const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
+            const rowH = Math.max(28, Math.round(firstBar ? firstBar.getBoundingClientRect().height : 33));
+            // 不再依赖 anyExpanded：首次渲染时它可能在两帧之间翻转，导致第一次打开不压高度（真机 7-8 行）。
+            // 所有视图统一按设置的行数限高（分组视图行数也一样），
+            // 否则切换分组后高度会跳变（用户 2026-11-30 反馈）。
+            const widthLimited = capGroups > 0 && !isTabletViewport();
+            if (widthLimited) {
+                // 单个分组视图里，"一行"指的是**世界书行**（.wbo-mp-row），比分组头更高；
+            // 用分组头高度乘 N 会导致长书名时只显示 3 行（用户 2026-11-30 实测）。
+            const singleGroup = groupCount <= 1;
+            // 展开着的分组 = 用户正在看里面的书，行数放宽到 6 本（别再让他一直滚）。
+            const rowsWanted = anyExpanded ? Math.max(capGroups, 6) : capGroups;
+            let px;
+            if (singleGroup || anyExpanded) {
+                const rows = [...listEl.querySelectorAll('.wbo-mp-row')].slice(0, rowsWanted);
+                const sum = rows.reduce((acc, el) => acc + Math.round(el.getBoundingClientRect().height), 0);
+                px = (sum || rowH * rowsWanted) + Math.max(0, rows.length - 1) + 3;
+            } else {
+                px = rowH * capGroups + 3;
+            }
+                // 值没变就不写：反复写同一个变量会在 RO 回调里制造布局抖动（真机 jank 来源之一）。
+                const nextMax = `${px}px`;
+                if (listEl.dataset.wboListMax !== nextMax) {
+                    listEl.dataset.wboListMax = nextMax;
+                    listEl.style.setProperty('--wbo-mp-list-max', nextMax);
+                }
+                noteDropdownLimitCap({ mode: 'n-bars', groups: groupCount, capGroups, rowH, capPx: px });
+            } else {
+                listEl.style.removeProperty('--wbo-mp-list-max');
+                noteDropdownLimitCap({ mode: 'css-cap', groups: groupCount, capGroups, rowH });
+            }
+        } catch { /* ignore */ }
+    };
+    apply();
+    try { globalThis.requestAnimationFrame?.(apply); } catch { /* ignore */ }
+}
+
+function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
+    try {
+        _diag.dropdownLimit = {
+            cap: _diag.dropdownLimitCap || null,
+            raw: raw === undefined ? '(默认)' : String(raw),
+            mobile: Boolean(mobile),
+            resolved,
+            sections: stats?.sections ?? 0,
+            expanded: stats?.expanded ?? 0,
+            collapsed: stats?.collapsed ?? 0,
+            listH: listEl?.clientHeight ?? 0,
+            scrollH: listEl?.scrollHeight ?? 0,
+            at: Date.now(),
+        };
+    } catch { /* ignore */ }
+}
+
+export function installListScrollAffordance(listEl) {
+    if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return;
+    listEl.dataset.wboScrollHint = '1';
+    let timer = null;
+    // 只在状态真的变化时才写 class：在 ResizeObserver 回调里改样式会再触发自己，
+    // 真机上表现为 ResizeObserver loop completed with undelivered notifications。
+    let lastEnd = null;
+    let lastScrollable = null;
+    const syncEnd = () => {
+        const atEnd = listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 4;
+        const scrollable = listEl.scrollHeight > listEl.clientHeight + 4;
+        if (atEnd !== lastEnd) {
+            lastEnd = atEnd;
+            listEl.classList.toggle('is-scroll-end', atEnd);
+        }
+        if (scrollable !== lastScrollable) {
+            lastScrollable = scrollable;
+            listEl.classList.toggle('is-scrollable', scrollable);
+        }
+    };
+    listEl.addEventListener('scroll', () => {
+        listEl.classList.add('is-scrolling');
+        syncEnd();
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => { listEl.classList.remove('is-scrolling'); }, 800);
+    }, { passive: true });
+    // 不用 ResizeObserver：在本列表上 observe 	size 再改 class 会自激（真机报 ResizeObserver loop）。
+    // 改为「内容变化（MutationObserver）+ 窗口尺寸变化」两种时机重算，够用且绝不自激。
+    const mo = typeof MutationObserver === 'function'
+        ? new MutationObserver(() => requestAnimationFrame(syncEnd))
+        : null;
+    try { mo?.observe(listEl, { childList: true, subtree: true }); } catch { /* ignore */ }
+    // 不挂 window resize：滚动 + 内容变化（MutationObserver）已足够，避免全局监听计数与泄漏。
+    requestAnimationFrame(syncEnd);
+}
+
 export function syncMobileEditorTriggerLabel() {
     const trigger = document.getElementById(MOBILE_TRIGGER_ID);
     const selectEl = document.getElementById('world_editor_select');
@@ -2861,14 +3186,16 @@ function openMobileEditorPickerSheet() {
                 <i class="fa-solid fa-magnifying-glass"></i>
                 <input type="search" class="wbo-search-input" id="wbo-mp-search" placeholder="搜索世界书..." autocomplete="off" spellcheck="false">
             </div>
-            ${currentSelectedVal ? '<button type="button" class="wbo-mp-clear-btn" id="wbo-mp-clear" title="清除当前选择">清除</button>' : ''}
+            <button type="button" class="wbo-mp-clear-btn" id="wbo-mp-clear" title="清除当前选择"${currentSelectedVal ? '' : ' hidden'}>清除</button>
         </div>
         <div class="wbo-mp-pills-row">
             <div class="wbo-pills-rail">
-                <div class="wbo-pills" id="wbo-mp-pills"></div>
                 <button type="button" class="wbo-pill-expand-btn" id="wbo-mp-expand" title="展开全部分组"${sections.length < 2 ? ' hidden' : ''}>
                     <i class="fa-solid fa-chevron-down"></i>
                 </button>
+                <div class="wbo-pills" id="wbo-mp-pills">
+                    <span class="wbo-pills-gutter" aria-hidden="true"></span>
+                </div>
             </div>
         </div>
         <div class="wbo-mp-list" id="wbo-mp-list"></div>
@@ -2926,7 +3253,11 @@ function openMobileEditorPickerSheet() {
 
         const availTotal = Math.max(120, Math.floor(effectiveBottom - effectiveTop));
         const minClampH = Math.min(120, availTotal);
-        const capH = isTallTouchPortraitViewport() ? 640 : 420;
+        // 手机竖屏：弹层高度跟视口走（约 62%），别整屏铺开——用户要的是"看得见几组就够"。
+        const layoutVhPx = Math.round(globalThis.innerHeight || layoutVh || 800);
+        const capH = isTallTouchPortraitViewport()
+            ? Math.min(640, Math.round(layoutVhPx * 0.62))
+            : 420;
         if (openAbove) {
             const desiredEdgeFromTop = Math.max(
                 effectiveTop + minClampH,
@@ -2948,6 +3279,13 @@ function openMobileEditorPickerSheet() {
         }
     };
     positionPopover();
+    // 诊断：手机端"一点开就进入搜索"到底是谁把焦点拿走了（只记录标签/长度，不记内容）。
+    notePickerOpenFocus('mobile-picker-open');
+    try { releaseGlobalSearchFocusOnce(); } catch { /* ignore */ }
+    // 手机端点开就弹输入法：原生 select2 的搜索框会被 ST 自己聚焦；这里主动让位。
+    try {
+        releaseSearchFocusOnOpen();
+    } catch { /* ignore */ }
 
     /** @type {MutationObserver | null} */
     let wiDrawerObserver = null;
@@ -3037,7 +3375,7 @@ function openMobileEditorPickerSheet() {
 
     const pillsEl = popover.querySelector('#wbo-mp-pills');
     const expandBtn = popover.querySelector('#wbo-mp-expand');
-    const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn);
+    const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn, { sticky: true });
     const searchInput = popover.querySelector('#wbo-mp-search');
     const listEl = popover.querySelector('#wbo-mp-list');
 
@@ -3099,16 +3437,24 @@ function openMobileEditorPickerSheet() {
         syncExpand();
     };
 
-    const renderMpRowHtml = (b) => {
+    // inlineSub=true：副标题不再另起一行（顶部「当前角色 / 已全局」用），保证与分组行等高。
+    const renderMpRowHtml = (b, { inlineSub = false } = {}) => {
         const optVal = optValueByRealName.get(b.realName) || '';
+        // 标题兜底（用户 2026-11-30）：分类没给出"角色名"时（无主/卡内书/别名缺失），
+        // 用 owner 的角色名 + 小字原名，避免整行只剩世界书文件名。
+        const rowMeta = _latestClassification?.byName?.get(b.realName);
+        const ownerName = String(rowMeta?.charOwners?.[0]?.charName || rowMeta?.charOwners?.[0]?.name || '').trim();
+        const baseTitle = String(b.primaryTitle || b.realName);
+        const rowTitle = baseTitle === b.realName && ownerName ? ownerName : baseTitle;
+        const rowSub = b.subtitle || (rowTitle !== b.realName ? b.realName : '');
         const isCurrent = b.realName === (getCurrentEditorWorldName() || _currentlyEditingWorld);
         const isPinned = Boolean(b.isPinned);
         return `
             <div class="wbo-mp-row${isCurrent ? ' is-selected' : ''}">
-                <button type="button" class="wbo-mp-row-main" data-mp-val="${escHtml(optVal)}" data-mp-world="${escHtml(b.realName)}">
-                    <span class="wbo-mp-row-text">
-                        <span class="wbo-mp-row-title">${escHtml(b.primaryTitle)}</span>
-                        ${b.subtitle ? `<span class="wbo-mp-row-sub">${escHtml(b.subtitle)}</span>` : ''}
+                <button type="button" class="wbo-mp-row-main" title="${escHtml(rowTitle)}" data-mp-val="${escHtml(optVal)}" data-mp-world="${escHtml(b.realName)}">
+                    <span class="wbo-mp-row-text${inlineSub ? ' is-inline-sub' : ''}">
+                        <span class="wbo-mp-row-title">${escHtml(rowTitle)}</span>
+                        ${rowSub ? `<span class="wbo-mp-row-sub${inlineSub ? ' is-inline' : ''}">${escHtml(rowSub)}</span>` : ''}
                     </span>
                 </button>
                 <div class="wbo-mp-row-actions">
@@ -3137,7 +3483,7 @@ function openMobileEditorPickerSheet() {
             if (seen.has(meta.realName)) continue;
             seen.add(meta.realName);
             const found = pool.find((book) => book.realName === meta.realName);
-            out.push({ ...(found || { realName: meta.realName, primaryTitle: meta.primaryTitle, subtitle: "", isPinned: false }), __currentChar: true });
+            out.push({ ...(found || { realName: meta.realName, primaryTitle: meta.primaryTitle || meta.realName, subtitle: meta.subtitle || "", isPinned: Boolean(meta.isPinned) }), __currentChar: true });
         }
         return out;
     };
@@ -3148,7 +3494,7 @@ function openMobileEditorPickerSheet() {
         if (currentBooks.length === 0) return;
         const leader = document.createElement('div');
         leader.className = 'wbo-mp-sec wbo-mp-bare-sec wbo-mp-current-char';
-        leader.innerHTML = `<div class="wbo-mp-sec-body">${currentBooks.map(renderMpRowHtml).join('')}</div>`;
+        leader.innerHTML = `<div class="wbo-mp-sec-body">${currentBooks.map((b) => renderMpRowHtml(b, { inlineSub: true })).join('')}</div>`;
         listEl.prepend(leader);
         const names = new Set(currentBooks.map((book) => book.realName));
         listEl.querySelectorAll('.wbo-mp-row').forEach((row) => {
@@ -3212,7 +3558,7 @@ function openMobileEditorPickerSheet() {
                         <span class="wbo-group-name">全局世界书</span>
                         <span class="wbo-group-count">${mobileGlobalBooks.length}</span>
                     </button>
-                    ${collapsed ? '' : `<div class="wbo-mp-sec-body">${mobileGlobalBooks.map(renderMpRowHtml).join('')}</div>`}
+                    ${collapsed ? '' : `<div class="wbo-mp-sec-body">${mobileGlobalBooks.map((b) => renderMpRowHtml(b, { inlineSub: true })).join('')}</div>`}
                 </div>
             `;
         };
@@ -3237,13 +3583,32 @@ function openMobileEditorPickerSheet() {
             return;
         }
 
+        // 「全部」视图：前 N 组分展开条目，其余只留一行分组栏（零条目 DOM），靠滚动继续往下看。
+        const expandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
+        let sectionIndex = 0;
+        const mpLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
         const secHtml = sections.map((sec) => {
             if (isIsolated && sec.id !== activePillId) return '';
-            const books = tokens.length > 0
+            let books = tokens.length > 0
                 ? sec.books.filter((b) => tokens.every((tok) => (b.searchableText || b.realName.toLowerCase()).includes(tok)))
                 : sec.books;
             if (books.length === 0) return '';
-            const collapsed = !q && isDropdownGroupCollapsed(sec.id, isIsolated);
+            // 组内收藏置顶（用户 2026-11-30）：点进某个分组时，收藏的书要排在最前面。
+            books = [...books].sort((a, b) => {
+                const pa = a.isPinned ? 1 : 0;
+                const pb = b.isPinned ? 1 : 0;
+                return pb - pa;
+            });
+            // 「全部」：超出默认展开数的分组默认折叠（只渲染标题行）；用户点开过的仍尊重折叠记忆。
+            // 注意 isDropdownGroupCollapsed 的第二个参数是「单独视图」模式开关，不能当默认值用。
+            const beyondLimit = !isIsolated && expandLimit > 0 && sectionIndex >= expandLimit;
+            sectionIndex += 1;
+            const memorizedFold = _latestSettings?.dropdownCollapsed?.[sec.id];
+            const collapsed = !q && (isIsolated
+                ? isDropdownGroupCollapsed(sec.id, true)
+                : (memorizedFold === undefined ? beyondLimit : Boolean(memorizedFold)));
+            mpLimitStats.sections += 1;
+            if (collapsed) mpLimitStats.collapsed += 1; else mpLimitStats.expanded += 1;
             const rowsHtml = collapsed
                 ? ''
                 : books.map(renderMpRowHtml).join('');
@@ -3263,6 +3628,17 @@ function openMobileEditorPickerSheet() {
 
         const html = `${globalsSecHtml}${bareHtml}${secHtml}`;
         listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
+        installListScrollAffordance(listEl);
+        // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
+        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
+        applyPickerListCap(listEl);
+        noteDropdownLimitStats({
+            raw: _latestSettings?.allGroupsExpandLimit,
+            mobile: isNativeMobileSelectMode(),
+            resolved: expandLimit,
+            stats: mpLimitStats,
+            listEl,
+        });
         pinCurrentCharRows();
     };
 
@@ -3361,6 +3737,34 @@ function openMobileEditorPickerSheet() {
                 willCollapse = toggleDropdownGroupCollapsed(gid, activePillId === gid);
             }
             const prevTop = listEl.scrollTop;
+            // 只动这一组，不再整表重建：212 本书时 renderList() 会重建上千个节点，手感就是卡（用户 2026-11-30）。
+            const secEl = toggleBtn.closest('.wbo-mp-sec');
+            if (secEl) {
+                const bodyNow = secEl.querySelector(':scope > .wbo-mp-sec-body');
+                if (willCollapse) {
+                    secEl.classList.add('is-collapsed');
+                    bodyNow?.remove();
+                } else {
+                    secEl.classList.remove('is-collapsed');
+                    if (!bodyNow) {
+                        const sec = sections.find((x) => x.id === gid);
+                        const wrap = document.createElement('div');
+                        wrap.className = 'wbo-mp-sec-body';
+                        wrap.innerHTML = (sec?.books || []).map((b) => renderMpRowHtml(b)).join('');
+                        secEl.appendChild(wrap);
+                    }
+                }
+                toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
+                const chevNow = toggleBtn.querySelector('.wbo-chevron');
+                if (chevNow) chevNow.className = `fa-solid ${willCollapse ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron`;
+                applyPickerListCap(listEl);
+                if (willCollapse) {
+                    scrollContentToItem(listEl, toggleBtn);
+                } else {
+                    listEl.scrollTop = prevTop;
+                }
+                return;
+            }
             renderList();
             if (willCollapse) {
                 const nextBtn = listEl.querySelector(`[data-mp-toggle="${CSS.escape(gid)}"]`);
@@ -3659,7 +4063,8 @@ export function openWorldInNativeEditor(realName, { focusUid = null } = {}) {
             const list = document.getElementById('world_popup_entries_list');
             const entryEl = list?.querySelector(`.world_entry[uid="${CSS.escape(uidStr)}"]`);
             if (entryEl instanceof HTMLElement) {
-                revealNativeEntryGroup(clean, uidStr);
+                // 条目分组未启用（模块没加载）时这里是 no-op，与以前"功能关着但模块已加载"的表现一致。
+                getEntryGroupingApi()?.nativeEntryPoint?.revealNativeEntryGroup?.(clean, uidStr);
                 scrollNativeWorldEntry(entryEl);
                 entryEl.classList.add('wbo-entry-locate-flash');
                 setTimeout(() => entryEl.classList.remove('wbo-entry-locate-flash'), 1800);
@@ -4311,7 +4716,7 @@ export function attachGroupedSelectControl(
 
         const pillsEl = popover.querySelector('#wbo-pop-pills');
         const expandBtn = popover.querySelector('#wbo-pop-expand');
-        const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn);
+        const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn, { sticky: true });
         const clearBtn = popover.querySelector('#wbo-pop-clear');
         const searchInput = popover.querySelector('#wbo-pop-search');
         const listEl = popover.querySelector('#wbo-pop-list');
@@ -4365,7 +4770,7 @@ export function attachGroupedSelectControl(
                 return `
                     <div class="wbo-mp-row is-multi-row${isSel ? ' is-selected' : ''}" data-pop-row-val="${escHtml(b.value)}">
                         <span class="wbo-mp-row-text">
-                            <span class="wbo-mp-row-title">${escHtml(b.primaryTitle)}</span>
+                            <span class="wbo-mp-row-title">${escHtml(rowTitle)}</span>
                             ${b.subtitle ? `<span class="wbo-mp-row-sub">${escHtml(b.subtitle)}</span>` : ''}
                         </span>
                         <div class="wbo-mp-row-actions">
@@ -4379,7 +4784,7 @@ export function attachGroupedSelectControl(
             }
             return `
                 <div class="wbo-mp-row${isSel ? ' is-selected' : ''}">
-                    <button type="button" class="wbo-mp-row-main" data-pop-val="${escHtml(b.value)}">
+                    <button type="button" class="wbo-mp-row-main" title="${escHtml(b.primaryTitle || b.realName)}" data-pop-val="${escHtml(b.value)}">
                         <span class="wbo-mp-row-text">
                             <span class="wbo-mp-row-title">${escHtml(b.primaryTitle)}</span>
                             ${b.subtitle ? `<span class="wbo-mp-row-sub">${escHtml(b.subtitle)}</span>` : ''}
@@ -4418,13 +4823,21 @@ export function attachGroupedSelectControl(
                 ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${matchingBare.map((b) => renderPopRowHtml(b, selectedSet)).join('')}</div></div>`
                 : '';
 
+            // 与主选择器同一口径：全部视图只展开前 N 组，其余只留一行分组栏。
+            const popExpandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
+            let popSectionIndex = 0;
+            const popLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
             const secHtml = sections.map((sec) => {
                 if (isIsolated && sec.id !== activePillId) return '';
                 const books = tokens.length > 0
                     ? sec.books.filter((b) => tokens.every((tok) => b.searchableText.includes(tok)))
                     : sec.books;
                 if (books.length === 0) return '';
-                const collapsed = !q && Boolean(localCollapsed[sec.id]);
+                const beyondPopLimit = !isIsolated && popExpandLimit > 0 && popSectionIndex >= popExpandLimit;
+                popSectionIndex += 1;
+                popLimitStats.sections += 1;
+                const collapsed = !q && (localCollapsed[sec.id] === undefined ? beyondPopLimit : Boolean(localCollapsed[sec.id]));
+                if (collapsed) popLimitStats.collapsed += 1; else popLimitStats.expanded += 1;
                 const rowsHtml = collapsed
                     ? ''
                     : books.map((b) => renderPopRowHtml(b, selectedSet)).join('');
@@ -4444,6 +4857,17 @@ export function attachGroupedSelectControl(
 
             const html = `${bareHtml}${secHtml}`;
             listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
+            noteDropdownLimitStats({
+                raw: _latestSettings?.allGroupsExpandLimit,
+                mobile: isNativeMobileSelectMode(),
+                resolved: popExpandLimit,
+                stats: popLimitStats,
+                listEl,
+            });
+        installListScrollAffordance(listEl);
+        // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
+        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
+        applyPickerListCap(listEl);
         };
 
         const fireSelectChange = () => {
@@ -4851,24 +5275,43 @@ function createDropdownFilterBar(groupItems, activePillGroupId, extraClass = '')
     return { barEl, scrollEl };
 }
 
-function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false } = {}) {
+function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false, sticky = false } = {}) {
     if (!pills || !button) return () => {};
     let preferExpanded = false;
     button.hidden = true;
+    let syncRescheduled = false;
     const sync = () => {
         if (!pills.isConnected || !pills.clientWidth) return;
         const { scrollLeft, scrollTop } = pills;
+        // 在"强制单行 + 隐藏滚动条"下测量，得到的是**内容本身**是否需要展开，
+        // 与当前是否已展开无关。否则展开后已经换行，永远测不到溢出 → 按钮会被隐藏。
         expandedEl.classList.remove('is-expanded');
         button.style.position = 'absolute';
         const overflows = pills.scrollWidth > pills.clientWidth;
         button.style.removeProperty('position');
-        const expanded = overflows && (remember ? _dropdownMemory.pillsExpanded : preferExpanded);
-        button.hidden = !overflows;
+        // 语义保持原样（由是否溢出推导），但加一层**时间守卫**：
+        // 用户点击展开后 400ms 内，忽略由布局变化触发的 sync，
+        // 否则"展开 → 不溢出 → 判成收起 → 又溢出 → 再展开"会无限闪动（用户 2026-11-30）。
+        if (globalThis.__wboPillsGuardUntil && Date.now() < globalThis.__wboPillsGuardUntil) {
+            // 守卫期内不翻转状态，但**排一次补算**，保证布局稳定后仍能得到正确结果。
+            const remain = globalThis.__wboPillsGuardUntil - Date.now();
+            if (!syncRescheduled) { syncRescheduled = true; setTimeout(() => { syncRescheduled = false; sync(); }, remain + 30); }
+            return;
+        }
+        const expanded = sticky
+            ? (preferExpanded || Boolean(remember ? _dropdownMemory.pillsExpanded : false))
+            : (overflows && (remember ? Boolean(_dropdownMemory.pillsExpanded) : preferExpanded));
+        // 展开后 scrollWidth 不再溢出 → overflows 为 false，此时按钮必须保留，否则无法收起。
+        // 内容不需要展开时按钮才隐藏；只要还有可展开内容就一直保留（否则无法收起）。
+        button.hidden = sticky ? pills.children.length <= 1 : (!overflows && !expanded);
         button.title = expanded ? '收起为单行' : '展开查看所有分组';
         button.setAttribute('aria-expanded', String(expanded));
         const icon = button.querySelector('i');
         if (icon) icon.className = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
-        expandedEl.classList.toggle('is-expanded', expanded);
+        if (expandedEl.classList.contains('is-expanded') !== expanded) {
+            expandedEl.classList.toggle('is-expanded', expanded);
+        }
+        // 运行期不再移动 DOM、也不再切 rail 的类：那会造成 ResizeObserver 自激（展开按钮无限闪动）。
         if (expanded) pills.scrollTop = scrollTop;
         else pills.scrollLeft = scrollLeft;
     };
@@ -4880,12 +5323,31 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         ev.preventDefault();
         ev.stopPropagation();
         if (button.hidden) return;
+        // 立刻切换视觉状态（class + 图标 + aria），不要等 sync：
+        // 之前要等 400ms 守卫结束图标才变，手感上就是"点了半天才反应"（用户 2026-11-30）。
         preferExpanded = !expandedEl.classList.contains('is-expanded');
         if (remember) _dropdownMemory.pillsExpanded = preferExpanded;
-        sync();
+        expandedEl.classList.toggle('is-expanded', preferExpanded);
+        try {
+            button.closest('.wbo-pills-rail')?.classList.toggle('is-expanded', preferExpanded);
+        } catch { /* ignore */ }
+        button.setAttribute('aria-expanded', String(preferExpanded));
+        button.title = preferExpanded ? '收起为单行' : '展开查看所有分组';
+        const iconNow = button.querySelector('i');
+        if (iconNow) iconNow.className = preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+        globalThis.__wboPillsGuardUntil = Date.now() + 400;
+        globalThis.__wboPillsScheduleSync?.() ?? sync();
     });
     if (typeof globalThis.ResizeObserver === 'function') {
-        const pillsObserver = new MutationObserver(sync);
+        // 用 rAF 合并：RO/MO 每次布局变化都调用 sync 会互相触发（ResizeObserver loop），看起来就是卡顿。
+        let syncPending = false;
+        const scheduleSync = () => {
+            if (syncPending) return;
+            syncPending = true;
+            requestAnimationFrame(() => { syncPending = false; sync(); });
+        };
+        globalThis.__wboPillsScheduleSync = scheduleSync;
+        const pillsObserver = new MutationObserver(scheduleSync);
         const sizeObserver = new globalThis.ResizeObserver(() => {
             if (pills.isConnected) sync();
             else {
@@ -5855,6 +6317,8 @@ function enhanceOpenEditorDropdown() {
     );
 
     const cleanup = () => {
+        try { _releaseNativeSearchLock?.(); } catch { /* ignore */ }
+        _releaseNativeSearchLock = null;
         if (searchFrame !== null) cancelAnimationFrame(searchFrame);
         searchFrame = null;
         cancelRestore();
@@ -5977,13 +6441,23 @@ function enhanceOpenGlobalDropdown() {
     let onSeparateSearch = null;
     let nativeSearchBox = null;
     let nativeSearchWasHidden = false;
-    if (_latestSettings?.nativeQuickActionsMode === 'split') {
+    // 手机上必须用「我们自己的」搜索框：原生 select2 的搜索会把软键盘顶起来，
+    // 而且用户会以为在原生板块里搜索（用户 2026-11-30 反馈）。所以手机一律走这条分支。
+    const phoneLikeSearch = (() => {
+        try {
+            const ua = String(globalThis.navigator?.userAgent || '');
+            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
+            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
+            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
+        } catch { return false; }
+    })();
+    if (_latestSettings?.nativeQuickActionsMode === 'split' || phoneLikeSearch) {
         syncSplitGlobalSearch();
         separateSearch = document.createElement('input');
         separateSearch.type = 'search';
         separateSearch.className = 'wbo-global-search';
-        separateSearch.placeholder = '搜索全局世界书…';
-        separateSearch.setAttribute('aria-label', '搜索全局世界书');
+        separateSearch.placeholder = '搜索世界书';
+        separateSearch.setAttribute('aria-label', '搜索世界书');
         separateSearch.autocomplete = 'off';
         separateSearch.spellcheck = false;
         const nativeField = searchField;
@@ -7046,8 +7520,8 @@ function enhanceCustomDropdownPopover(containerEl) {
         searchInput = document.createElement('input');
         searchInput.type = 'search';
         searchInput.className = 'wbo-pop-search';
-        searchInput.placeholder = '搜索世界书…';
-        searchInput.setAttribute('aria-label', '搜索全局世界书');
+        searchInput.placeholder = '搜索世界书';
+        searchInput.setAttribute('aria-label', '搜索世界书');
         searchInput.setAttribute('spellcheck', 'false');
         searchInput.setAttribute('autocomplete', 'off');
         searchInput.setAttribute('data-wbo-ui', '1');

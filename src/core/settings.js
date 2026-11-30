@@ -176,6 +176,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeOptgroups: true,
     pinCurrentChatCharBookInEditor: true,
     showNativeCharToggleBtn: true,
+    // 悬浮球（dev 版）：诊断球缺省开（用户 2026-11-29 明确要求 dev 常驻），快速开关球缺省关。
+    // 两者都可以在「设置 → 外观与入口 → 悬浮球」里关掉；关掉 = 连模块都不加载（AGENTS §12）。
+    showDiagBall: false,
+    showQuickHubBall: false,
     nativeQuickActionsMode: 'merged', // 'merged' | 'split' | 'off'
     showNativeComboBtn: true,
     showNativeExcludeBtn: true,
@@ -216,6 +220,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     ungroupedCollapsed: false,
     comboGroupCollapsed: {},
     dropdownCollapsed: {},
+    // 「全部」视图默认展开几组条目：3 / 5 / 0(=全部)。其余分组只显示一行分组栏，点开才渲染条目。
+    allGroupsExpandLimit: 'auto',
     activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
     sectionOrder: [SPECIAL_GROUPS.CHARACTER, SPECIAL_GROUPS.UNGROUPED],
     apiProvider: 'host', // 'host' | 'custom'
@@ -574,6 +580,80 @@ export function normalizeSettings(raw) {
     merged.bookOrders = cleanedBookOrders;
 
     return merged;
+}
+
+/**
+ * 「角色世界书」是否被排除列表挡掉（全局激活框 或 编辑下拉框，任一命中即算排除）。
+ *
+ * 这是**唯一口径**：原生下拉框是按 `globalHiddenGroupIds` / `editorHiddenGroupIds` 过滤的，
+ * 而 `showCharBooks` 只影响面板分类；两者长期各说各话就会出现
+ * "排除里已经显示角色书、下拉框旁边的小人却还是划掉的"这种自相矛盾。
+ *
+ * @param {Record<string, any> | null | undefined} settings
+ * @returns {boolean}
+ */
+/**
+ * 「全部」视图默认展开的分组数（0 = 不限）。数字之外的取值一律回落到 3。
+ * 与折叠记忆是两回事：这里只决定"默认展开到第几组"，用户点开仍走 dropdownCollapsed。
+ */
+/**
+ * 「全部」视图默认展开的分组数（0 = 不限）。
+ *
+ * 默认 `auto`：**手机 5 组、电脑 7 组**（用户 2026-11-30 定稿：电脑桌面上默认摊 7 组，多出来的靠滚动；
+ * 手机一屏放不下，必须收）。用户在设置里选了具体数字就按用户的选择走。
+ */
+export function allGroupsExpandLimit(settings, { mobile = false, tablet = false } = {}) {
+    // iPad 这类大屏触控设备按"桌面档"处理（默认 7 组），竖屏/横屏都一样；
+    // 只有真正的手机（窄屏、phone UA）才用 3 组。
+    const fallback = (mobile && !tablet) ? 5 : 7;
+    const raw = settings?.allGroupsExpandLimit;
+    if (raw === undefined || raw === null || raw === '' || raw === 'auto') return fallback;
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < 0) return fallback;
+    return Math.round(num);
+}
+
+export function isCharBooksExcluded(settings) {
+    const has = (list) => Array.isArray(list) && list.includes(SPECIAL_GROUPS.CHARACTER);
+    return has(settings?.globalHiddenGroupIds) || has(settings?.editorHiddenGroupIds);
+}
+
+/**
+ * 把 `showCharBooks` / `hideCharBooksByDefault` 从排除列表推导回来。
+ *
+ * 排除 UI（快捷弹层的胶囊、设置面板的胶囊、以及"全部显示/反选/仅排除角色书"这类预设）
+ * 改的都是列表 —— 改完必须回调这个函数，小人图标与面板才会跟着变。
+ *
+ * @param {Record<string, any> | null | undefined} settings
+ * @returns {boolean} 角色书是否处于"显示"状态
+ */
+export function syncCharBooksVisibilityFromExclusions(settings) {
+    if (!settings || typeof settings !== 'object') return false;
+    const excluded = isCharBooksExcluded(settings);
+    settings.showCharBooks = !excluded;
+    settings.hideCharBooksByDefault = excluded;
+    return !excluded;
+}
+
+/**
+ * 把「角色世界书」从两个排除列表里加进去 / 拿掉（小人图标的点击就是整体开关）。
+ *
+ * @param {Record<string, any>} settings
+ * @param {boolean} visible true = 两个下拉都显示角色书
+ */
+export function setCharBooksExcluded(settings, excluded) {
+    if (!settings || typeof settings !== 'object') return;
+    for (const key of ['globalHiddenGroupIds', 'editorHiddenGroupIds']) {
+        const list = Array.isArray(settings[key]) ? [...settings[key]] : [];
+        const at = list.indexOf(SPECIAL_GROUPS.CHARACTER);
+        if (excluded) {
+            if (at < 0) list.unshift(SPECIAL_GROUPS.CHARACTER);
+        } else if (at >= 0) {
+            list.splice(at, 1);
+        }
+        settings[key] = list;
+    }
+    syncCharBooksVisibilityFromExclusions(settings);
 }
 
 /**

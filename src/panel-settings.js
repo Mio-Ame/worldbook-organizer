@@ -16,15 +16,30 @@ import {
     exportConfigData,
     importConfigData,
     pushUndoSnapshot,
+    isCharBooksExcluded,
+    setCharBooksExcluded,
     SPECIAL_GROUPS,
+    syncCharBooksVisibilityFromExclusions,
 } from './core.js';
 import { showToast } from './host.js';
 import { detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter.js';
 import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
-import { getNativeGroupingPreferences } from './entry-groups/host.js';
-import { canConfigureNativeGrouping, setNativeEntryButtonVisible } from './entry-groups/panel.js';
-import { isEntryGroupingEnabled, syncEntryGroupingFeatureGate } from './entry-groups/feature-gate.js';
+import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
+
+// 条目分组是默认关闭的功能，这里**不能**静态 import 它那套模块（AGENTS §12）。
+// 渲染期只能读"已加载就有的" API；真正启用/停用由 index.js 通过 onEntryGroupingToggle 负责。
+function isEntryGroupingEnabled(settings) {
+    return isEntryGroupingEnabledSetting(settings);
+}
+
+function canConfigureNativeGrouping() {
+    return Boolean(getEntryGroupingApi()?.panel?.canConfigureNativeGrouping?.());
+}
+
+function nativeEntryButtonVisible() {
+    return Boolean(getEntryGroupingApi()?.host?.getNativeGroupingPreferences?.()?.showButton);
+}
 
 // ==================== Settings Modal & Extension Settings Panel ====================
 
@@ -76,14 +91,27 @@ function syncSettingControlsInPlace(container, settings) {
     container.querySelectorAll('select[data-setting-select]').forEach((el) => {
         if (!(el instanceof HTMLSelectElement)) return;
         const key = el.getAttribute('data-setting-select');
-        if (key && settings[key] !== undefined) el.value = String(settings[key]);
+        if (!key) return;
+        const custom = container.querySelector(`[data-limit-custom="${key}"]`);
+        const raw = settings[key];
+        if (raw === undefined) { if (custom) custom.hidden = true; return; }
+        const presets = [...el.options].map((opt) => opt.value);
+        const asText = String(raw);
+        if (presets.includes(asText)) {
+            el.value = asText;
+            if (custom) custom.hidden = true;
+        } else {
+            // 自定义数字：select 停在 custom，数字框显示真实值
+            el.value = 'custom';
+            if (custom) { custom.hidden = false; custom.value = asText; }
+        }
     });
     const nativeOptions = container.querySelector('[data-entry-native-options]');
     if (nativeOptions) nativeOptions.hidden = !isEntryGroupingEnabled(settings) || !canConfigureNativeGrouping();
     const nativeButton = container.querySelector('input[data-entry-native-button]');
     if (nativeButton) {
         nativeButton.disabled = !isEntryGroupingEnabled(settings) || !canConfigureNativeGrouping();
-        nativeButton.checked = isEntryGroupingEnabled(settings) && getNativeGroupingPreferences().showButton;
+        nativeButton.checked = isEntryGroupingEnabled(settings) && nativeEntryButtonVisible();
     }
 }
 
@@ -98,6 +126,12 @@ const QUICK_ACTION_UI_ONLY_KEYS = new Set([
     'showNativeCharToggleBtn',
 ]);
 
+/**
+ * 悬浮球开关：关掉要"卸载并回收"、打开要"动态 import 再安装"，只有 index.js 知道怎么装卸，
+ * 所以这里只把意图交给 `onMutation({ floatingBallsOnly: true })`。
+ */
+const FLOATING_BALL_KEYS = new Set(['showDiagBall', 'showQuickHubBall']);
+
 function bindSettingControlListeners(container) {
     container.querySelectorAll('input[data-setting]').forEach((el) => {
         el.addEventListener('change', async () => {
@@ -109,10 +143,12 @@ function bindSettingControlListeners(container) {
             if (key === 'entryGroupsEnabled') {
                 el.disabled = true;
                 try {
-                    await syncEntryGroupingFeatureGate();
+                    // 开关由 index.js 负责：开 = 先 import 整条链再 install；关 = 逐个回收。
+                    const ok = await _callbacks?.onEntryGroupingToggle?.(el.checked);
+                    if (ok === false) throw new Error('条目分组启用失败');
                 } catch (error) {
                     settings.entryGroupsEnabled = false;
-                    await syncEntryGroupingFeatureGate();
+                    await _callbacks?.onEntryGroupingToggle?.(false);
                     showToast('error', `条目分组启用失败：${error?.message || error}`);
                 } finally {
                     el.disabled = false;
@@ -122,7 +158,6 @@ function bindSettingControlListeners(container) {
                 return;
             }
             if (key === 'hideCharBooksByDefault') {
-                settings.showCharBooks = !el.checked;
                 for (const listKey of ['globalHiddenGroupIds', 'editorHiddenGroupIds']) {
                     const curList = Array.isArray(settings[listKey]) ? [...settings[listKey]] : [];
                     if (el.checked) {
@@ -133,10 +168,16 @@ function bindSettingControlListeners(container) {
                     }
                     settings[listKey] = curList;
                 }
+                // 列表是唯一口径：显隐标志由它推出来（小人图标读同一份判定）。
+                syncCharBooksVisibilityFromExclusions(settings);
                 container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips'));
             }
             if (QUICK_ACTION_UI_ONLY_KEYS.has(key)) {
                 await _callbacks.onMutation({ save: true, uiOnly: true, quickActionsOnly: true });
+                return;
+            }
+            if (FLOATING_BALL_KEYS.has(key)) {
+                await _callbacks.onMutation({ save: true, uiOnly: true, floatingBallsOnly: true });
                 return;
             }
             if (key === 'syncEntryOrderOnDrag') {
@@ -152,11 +193,88 @@ function bindSettingControlListeners(container) {
             if (!(el instanceof HTMLSelectElement) || !_callbacks) return;
             const key = el.getAttribute('data-setting-select');
             if (!key) return;
+            const custom = container.querySelector(`[data-limit-custom="${key}"]`);
+            // 「自定义…」本身不是合法值：只负责把数字框露出来，不写进设置。
+            if (el.value === 'custom') {
+                if (custom instanceof HTMLInputElement) {
+                    custom.hidden = false;
+                    // 手机上不许抢焦点（键盘会顶起整张面板）；桌面才自动聚焦，方便直接输数字。
+                    if (isDesktopAutoFocusAllowed()) {
+                        custom.focus();
+                        custom.select?.();
+                    }
+                }
+                return;
+            }
+            if (custom instanceof HTMLInputElement) custom.hidden = true;
             const { settings } = _callbacks.getState();
             settings[key] = el.value;
             await _callbacks.onMutation({ save: true });
         });
     });
+    // 自定义数字框：1–50，输入即保存
+    container.querySelectorAll('input[data-limit-custom]').forEach((el) => {
+        if (!(el instanceof HTMLInputElement)) return;
+        const commit = async () => {
+            const key = el.getAttribute('data-limit-custom');
+            if (!key || !_callbacks) return;
+            const num = Math.round(Number(el.value));
+            if (!Number.isFinite(num) || num < 1) return;
+            const clamped = Math.min(50, num);
+            el.value = String(clamped);
+            const { settings } = _callbacks.getState();
+            settings[key] = clamped;
+            await _callbacks.onMutation({ save: true });
+        };
+        el.addEventListener('change', () => { void commit(); });
+        el.addEventListener('blur', () => { void commit(); });
+    });
+}
+
+/**
+ * 悬浮球开关卡片：**只有球模块真的存在**时才建（探测一次、结果缓存）。
+ *
+ * 为什么要探测而不是直接写死：两个球只在 `dev` 分支有实现，`main`（发布分支）里 `src/dev-diag-ball.js`
+ * 根本不存在。如果把这卡片写死在模板里，下一次 `dev → main` 合并后用户就会在设置里看到
+ * 两个开启悬浮球的勾 —— 而那两个球在 main 上压根没有（用户明确要求：用户侧完全不需要看到任何球相关的东西）。
+ * 探测失败就**一个节点都不建**，不靠 `hidden` 藏（AGENTS §12 第 5 条）。
+ */
+let _floatingBallProbe = null;
+
+async function floatingBallFeatureAvailable() {
+    if (_floatingBallProbe !== null) return _floatingBallProbe;
+    try {
+        // 模块体是纯声明（零副作用），import 一下不会安装球，只是确认文件在不在。
+        await import('./dev-diag-ball.js');
+        _floatingBallProbe = true;
+    } catch {
+        _floatingBallProbe = false;
+    }
+    return _floatingBallProbe;
+}
+
+async function mountFloatingBallSettingsCard(modal, settings) {
+    if (!(await floatingBallFeatureAvailable())) return;
+    const pane = modal.querySelector('[data-settings-pane="appearance"]');
+    if (!pane) return;
+    const card = document.createElement('div');
+    card.className = 'wbo-card';
+    card.id = 'wbo-ball-settings-card';
+    card.innerHTML = `
+        <div class="wbo-ai-section-head"><span>悬浮球（可选）</span></div>
+        <label class="wbo-check-line">
+            <input type="checkbox" data-setting="showDiagBall">
+            <span>显示诊断球（点一下导出详细诊断）</span>
+        </label>
+        <label class="wbo-check-line">
+            <input type="checkbox" data-setting="showQuickHubBall">
+            <span>显示「世界书快速开关」悬浮球</span>
+        </label>
+        <div class="wbo-subtle-tip">关掉 = 连模块都不加载、页面上不留任何节点；改完立即生效，不用重载。</div>
+    `;
+    pane.append(card);
+    syncSettingControlsInPlace(card, settings);
+    bindSettingControlListeners(card);
 }
 
 /**
@@ -281,6 +399,8 @@ function openSettingsModal() {
                     </label>
                     <div class="wbo-subtle-tip">三合一包含组合、排除分组和搜条目。</div>
                 </div>
+                <!-- 悬浮球开关卡片不写死在这里：见 mountFloatingBallSettingsCard()。
+                     球模块只存在于 dev；main 上模块不存在，这张卡片一个节点都不会建。 -->
             </div>
 
             <div class="wbo-settings-tab-pane" data-settings-pane="display"${initialSettingsTab === 'display' ? '' : ' hidden'}>
@@ -393,6 +513,24 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="showNativeOptgroups">
                         <span>编辑器下拉框按分组显示</span>
                     </label>
+                    <div class="wbo-setting-inline-row">
+                        <span>下拉「全部」显示行数</span>
+                        <select class="wbo-select" data-setting-select="allGroupsExpandLimit">
+                            <option value="auto">自动（手机 5 行 / 平板与电脑 7 行）</option>
+                            <option value="2">2 行</option>
+                            <option value="3">3 行</option>
+                            <option value="4">4 行</option>
+                            <option value="5">5 行</option>
+                            <option value="7">7 行</option>
+                            <option value="8">8 行</option>
+                            <option value="0">全部展开</option>
+                            <option value="custom">自定义…</option>
+                        </select>
+                        <input type="number" class="wbo-input" data-limit-custom="allGroupsExpandLimit"
+                            min="1" max="50" step="1" inputmode="numeric" hidden
+                            title="自定义展开分组数（1–50）" style="width:72px">
+                    </div>
+<div class="wbo-hint" style="margin-top:2px">「当前角色」「已全局」各占一行；超出部分靠滚动查看。</div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="syncEntryOrderOnDrag">
                         <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
@@ -511,8 +649,10 @@ function openSettingsModal() {
 
     syncSettingControlsInPlace(modal, settings);
     bindSettingControlListeners(modal);
+    void mountFloatingBallSettingsCard(modal, settings);
     modal.querySelector('input[data-entry-native-button]')?.addEventListener('change', (event) => {
-        setNativeEntryButtonVisible(event.target.checked);
+        // 只在条目分组已启用（模块已加载）时才会渲染这个复选框，直接走懒 API。
+        getEntryGroupingApi()?.panel?.setNativeEntryButtonVisible?.(event.target.checked);
     });
 
     const syncExcludeChips = () => {
@@ -530,9 +670,8 @@ function openSettingsModal() {
         }
         const hideCharCb = modal.querySelector('input[data-setting="hideCharBooksByDefault"]');
         if (hideCharCb instanceof HTMLInputElement) {
-            const charHiddenAnywhere =
-                (Array.isArray(cur.globalHiddenGroupIds) && cur.globalHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER)) ||
-                (Array.isArray(cur.editorHiddenGroupIds) && cur.editorHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER));
+            // 只读推导：显示态由排除列表决定（口径与小人图标、两个下拉框共用）。
+            const charHiddenAnywhere = isCharBooksExcluded(cur);
             hideCharCb.checked = charHiddenAnywhere;
             cur.hideCharBooksByDefault = charHiddenAnywhere;
         }
@@ -550,11 +689,14 @@ function openSettingsModal() {
             if (set.has(gid)) set.delete(gid);
             else set.add(gid);
             cur[targetKey] = [...set];
-            // If user just excluded a group while reveal toggle was OFF, apply immediately;
-            // if user had toggled reveal ON earlier, keep reveal state untouched or switch to hidden when excluding?
-            // Keeping `showCharBooks = false` when user actively configures default exclusions ensures instant visible effect!
-            if (set.size > 0 && cur.showCharBooks) {
-                cur.showCharBooks = false;
+            if (gid === SPECIAL_GROUPS.CHARACTER) {
+                // 角色世界书是一个总开关（下拉旁的小人）：在任一 scope 改它，两个下拉一起同步，
+                // 免得出现"只放开一边"的半开状态，图标与下拉框才会同时说真话。
+                setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
+            } else {
+                // 其它分组只改自己 scope 的列表，再把「角色书显隐」按唯一口径推回来。
+                // 以前只做了"一排除就隐藏"这半边，所以"取消排除 → 图标仍划掉"会一直不消失。
+                syncCharBooksVisibilityFromExclusions(cur);
             }
             syncExcludeChips();
             await _callbacks.onMutation({ save: true });
@@ -572,18 +714,16 @@ function openSettingsModal() {
                 cur[scopeKey] = [];
             } else if (preset === 'select-all') {
                 cur[scopeKey] = sectionOptions.map((s) => s.id);
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             } else if (preset === 'invert') {
                 const prev = new Set(Array.isArray(cur[scopeKey]) ? cur[scopeKey] : []);
                 cur[scopeKey] = sectionOptions.map((s) => s.id).filter((id) => !prev.has(id));
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             } else if (preset === 'char-only') {
                 cur[scopeKey] = [SPECIAL_GROUPS.CHARACTER];
-                cur.showCharBooks = false;
             } else if (preset === 'copy-global') {
                 cur[scopeKey] = Array.isArray(cur.globalHiddenGroupIds) ? [...cur.globalHiddenGroupIds] : [];
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             }
+            // 预设也只改列表；"全部显示 / 反选到不含角色书"必须让小人恢复未划掉态。
+            syncCharBooksVisibilityFromExclusions(cur);
             syncExcludeChips();
             await _callbacks.onMutation({ save: true });
         });
@@ -670,9 +810,9 @@ function openSettingsModal() {
         closeDiagMenu();
     };
     /**
-     * 精炼诊断（用户 2026-11-30 定的第三种格式）：环境 + 能力 + 接管判定 + 最近两次按压的手势摘要，
-     * 目标 < 1 KB，手机上必定粘得出来。结构轨迹在「详细诊断」里；`compact`（4 KB）降级为内部格式，
-     * 不上菜单（控制台 / 单测仍可直接调 `wboBuildDiagnostic('compact')`）。
+     * 精炼诊断（用户 2026-11-30 定的第三种格式）：只含环境、能力、接管判定与最近两条动作的手势摘要，
+     * 目标 < 1 KB，手机上必定粘得出来。条目/结构轨迹留给「详细诊断」，
+     * `compact`（4 KB 结构版）降级为内部排查格式，不再出现在菜单上。
      */
     const copyEnvDiagnostics = async () => {
         const text = (() => {
@@ -689,7 +829,9 @@ function openSettingsModal() {
             console.log('[worldbook-organizer] 精炼诊断\n' + text);
             showToast('warning', '自动复制失败，已打印到控制台');
         }
-    };    // 上传前让用户补两样东西：一句现象描述 + 截图（可选）。图片在本地缩到 1280px/JPEG 0.72 再上传。
+    };
+    // 内部排查仍用 `compact`（4 KB 结构轨迹版）：不暴露菜单，控制台或测试直接调 `wboBuildDiagnostic('compact')`。
+    // 上传前让用户补两样东西：一句现象描述 + 截图（可选）。图片在本地缩到 1280px/JPEG 0.72 再上传。
     // 上传前让用户补三样东西（全部可选）：现象描述、截图、录屏。
     // 交互按网页上传的通用做法来：两个大按钮（图标 + 文字）整块可点，选完显示缩略图与删除。
     const downscaleImage = (file, maxWidth = 1280, quality = 0.72) => new Promise((resolve) => {

@@ -33,10 +33,13 @@ import { openEntrySearchModal } from './panel-search.js';
 import {
     deleteGlobalPreset,
     findMatchingGlobalPreset,
+    isCharBooksExcluded,
     moveGlobalPreset,
     promoteSectionToTop,
+    setCharBooksExcluded,
     SPECIAL_GROUPS,
     suggestGlobalComboName,
+    syncCharBooksVisibilityFromExclusions,
     upsertGlobalPreset,
 } from './core.js';
 import {
@@ -129,77 +132,56 @@ function scheduleNativeCharBtnWidthSync(btn) {
  * - Optional `'split'` mode: user-selectable `组合` / `排除` / `搜条目` buttons
  * - Optional `'off'` mode: zero top-bar buttons
  */
-function ensureWorldInfoQuickActions() {
+function ensureWorldInfoQuickActions(wanted = ['merged']) {
+    const signature = wanted.join(',');
     let box = document.getElementById(WI_QUICK_ACTIONS_ID);
-    if (box) return box;
+    // 只建"当前模式真的会显示"的那几颗按钮；模式变了就整盒重建（签名不同即重建）。
+    if (box && box.dataset.wboQuickSig === signature) return box;
+    box?.remove();
 
     const wiDrawer = document.getElementById('WorldInfo');
     const pinDiv = document.getElementById('WI_panel_pin_div');
     const headerRow = pinDiv?.parentElement || wiDrawer?.querySelector(':scope > .flex-container');
     if (!headerRow) return null;
 
+    const defs = {
+        merged: '<div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局世界书组合、设置排除分组或搜条目"><i class="fa-solid fa-sliders"></i><span>快捷</span></div>',
+        combo: '<div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局世界书组合"><i class="fa-solid fa-bookmark"></i><span>组合</span></div>',
+        exclude: '<div id="wbo-wi-exclude-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速设置全局框与编辑框默认排除的分组"><i class="fa-solid fa-filter"></i><span>排除</span></div>',
+        entry: '<div id="wbo-wi-entry-search-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="跨世界书按需搜索条目内容"><i class="fa-solid fa-magnifying-glass"></i><span>搜条目</span></div>',
+    };
+
     box = document.createElement('div');
     box.id = WI_QUICK_ACTIONS_ID;
     box.className = 'wbo-wi-quick-actions';
-    box.innerHTML = `
-        <div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局世界书组合、设置排除分组或搜条目">
-            <i class="fa-solid fa-sliders"></i>
-            <span>快捷</span>
-        </div>
-        <div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局世界书组合" hidden>
-            <i class="fa-solid fa-bookmark"></i>
-            <span>组合</span>
-        </div>
-        <div id="wbo-wi-exclude-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速设置全局框与编辑框默认排除的分组" hidden>
-            <i class="fa-solid fa-filter"></i>
-            <span>排除</span>
-        </div>
-        <div id="wbo-wi-entry-search-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="跨世界书按需搜索条目内容" hidden>
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <span>搜条目</span>
-        </div>
-    `;
+    box.dataset.wboQuickSig = signature;
+    box.innerHTML = wanted.map((key) => defs[key] || '').join('');
     headerRow.appendChild(box);
 
-    const mergedBtn = box.querySelector('#wbo-wi-merged-btn');
-    mergedBtn?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        closeAllOpenWorldDropdowns();
-        if (mergedBtn instanceof HTMLElement) {
-            openQuickHubPopover(mergedBtn);
-        }
-    });
-
-    const comboBtn = box.querySelector('#wbo-wi-combo-btn');
-    comboBtn?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        closeAllOpenWorldDropdowns();
-        if (comboBtn instanceof HTMLElement) {
-            openQuickHubPopover(comboBtn, { forceTab: 'presets' });
-        }
-    });
-
-    const excludeBtn = box.querySelector('#wbo-wi-exclude-btn');
-    excludeBtn?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        closeAllOpenWorldDropdowns();
-        if (excludeBtn instanceof HTMLElement) {
-            openQuickHubPopover(excludeBtn, { forceTab: 'exclude' });
-        }
-    });
-
-    box.querySelector('#wbo-wi-entry-search-btn')?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        closeAllOpenWorldDropdowns();
-        openEntrySearchModal('');
-    });
+    const bind = (id, handler) => {
+        const btn = box.querySelector(`#${id}`);
+        btn?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            closeAllOpenWorldDropdowns();
+            handler(btn);
+        });
+    };
+    bind('wbo-wi-merged-btn', (btn) => { if (btn instanceof HTMLElement) openQuickHubPopover(btn); });
+    bind('wbo-wi-combo-btn', (btn) => { if (btn instanceof HTMLElement) openQuickHubPopover(btn, { forceTab: 'presets' }); });
+    bind('wbo-wi-exclude-btn', (btn) => { if (btn instanceof HTMLElement) openQuickHubPopover(btn, { forceTab: 'exclude' }); });
+    bind('wbo-wi-entry-search-btn', () => { openEntrySearchModal(''); });
 
     return box;
 }
 
+/** 顶部快捷区彻底不显示时：连容器和它撑开的面板一起拆掉，不留隐藏节点（AGENTS §12 第 5 条）。 */
+function removeNativeQuickActionsBox() {
+    document.getElementById(WI_QUICK_ACTIONS_ID)?.remove();
+    document.getElementById('wbo-quick-exclude-backdrop')?.remove();
+}
+
 function ensureHeaderBar() {
     ensureWandMenuEntry();
-    ensureWorldInfoQuickActions();
 
     // Remove any legacy standalone row from earlier versions
     document.getElementById('wbo-header-bar')?.remove();
@@ -264,8 +246,10 @@ function ensureHeaderBar() {
         }
         if (!_callbacks) return;
         const { settings } = _callbacks.getState();
-        const nextShown = !settings.showCharBooks;
-        settings.showCharBooks = nextShown;
+        const nextShown = !Boolean(settings.showCharBooks);
+        // 这颗按钮是"角色世界书总开关"：显隐标志和两个下拉的排除列表必须一起改，
+        // 否则只翻 showCharBooks 会出现"图标点亮了、下拉框里还是没角色书"的反向矛盾。
+        setCharBooksExcluded(settings, !nextShown);
         if (!nextShown && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
             settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
         }
@@ -278,6 +262,8 @@ function ensureHeaderBar() {
         btn.classList.toggle('fa-user-slash', !nextShown);
         btn.classList.toggle('is-active', nextShown);
         btn.setAttribute('aria-pressed', String(nextShown));
+        // 排除胶囊若正开着（设置面板的子窗口），也让它们立刻跟着变。
+        try { document.querySelector('#wbo-submodal-overlay')?.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips')); } catch { /* ignore */ }
         requestAnimationFrame(() => {
             setTimeout(() => {
                 void _callbacks?.onMutation({ save: true, charToggleOnly: true });
@@ -294,35 +280,43 @@ function ensureHeaderBar() {
  */
 function syncNativeQuickActionsUi() {
     if (!_callbacks) return;
-    const showCharBtn = ensureHeaderBar();
-
     const { settings, classification } = _callbacks.getState();
 
+    // 魔法棒菜单（进设置/管理面板的唯一常驻入口）与顶部快捷区、角色书按钮是**三件独立的事**：
+    // 关掉后两者不能把入口一起带走。
+    ensureWandMenuEntry();
+
     // Sync native WorldInfo title-bar shortcut buttons (`快捷`三合一 or `组合` / `排除` / `搜条目`分开显示)
-    const quickBox = document.getElementById(WI_QUICK_ACTIONS_ID);
-    if (quickBox) {
-        const mode = settings.nativeQuickActionsMode || 'merged';
-        const showMerged = mode === 'merged';
-        const showCombo = mode === 'split' && settings.showNativeComboBtn !== false;
-        const showExclude = mode === 'split' && settings.showNativeExcludeBtn !== false;
-        const showEntrySearch = mode === 'split' && settings.showNativeEntrySearchBtn !== false;
-
-        const mgBtn = quickBox.querySelector('#wbo-wi-merged-btn');
-        const cbBtn = quickBox.querySelector('#wbo-wi-combo-btn');
-        const exBtn = quickBox.querySelector('#wbo-wi-exclude-btn');
-        const esBtn = quickBox.querySelector('#wbo-wi-entry-search-btn');
-
-        if (mgBtn instanceof HTMLElement) mgBtn.hidden = !showMerged;
-        if (cbBtn instanceof HTMLElement) cbBtn.hidden = !showCombo;
-        if (exBtn instanceof HTMLElement) exBtn.hidden = !showExclude;
-        if (esBtn instanceof HTMLElement) esBtn.hidden = !showEntrySearch;
-        quickBox.hidden = !(showMerged || showCombo || showExclude || showEntrySearch);
+    const mode = settings.nativeQuickActionsMode || 'merged';
+    const showMerged = mode === 'merged';
+    const showCombo = mode === 'split' && settings.showNativeComboBtn !== false;
+    const showExclude = mode === 'split' && settings.showNativeExcludeBtn !== false;
+    const showEntrySearch = mode === 'split' && settings.showNativeEntrySearchBtn !== false;
+    const wanted = [];
+    if (showMerged) wanted.push('merged');
+    if (showCombo) wanted.push('combo');
+    if (showExclude) wanted.push('exclude');
+    if (showEntrySearch) wanted.push('entry');
+    if (wanted.length === 0) {
+        // 全关 = 拆掉容器（含它撑开的面板），不留 hidden 空壳。
+        removeNativeQuickActionsBox();
+    } else {
+        ensureWorldInfoQuickActions(wanted);
         syncNativeQuickComboTitles();
     }
 
+    const wantCharBtn = settings.showNativeCharToggleBtn !== false;
+    if (!wantCharBtn) {
+        // 同上：关掉就拆节点，不靠 hidden。
+        document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
+        _charBtnWidthObserver?.disconnect?.();
+        _charBtnWidthObserver = null;
+        return;
+    }
+    const showCharBtn = ensureHeaderBar();
     if (showCharBtn) {
-        showCharBtn.hidden = settings.showNativeCharToggleBtn === false;
-        const shown = Boolean(settings.showCharBooks);
+        // 图标口径与下拉框一致：只要任一排除列表还挡着「角色世界书」，就是"隐藏"态的划掉小人。
+        const shown = Boolean(settings.showCharBooks) && !isCharBooksExcluded(settings);
         showCharBtn.classList.toggle('fa-user', shown);
         showCharBtn.classList.toggle('fa-user-slash', !shown);
         showCharBtn.classList.toggle('is-active', shown);
@@ -1511,11 +1505,14 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
             if (set.has(gid)) set.delete(gid);
             else set.add(gid);
             cur[key] = [...set];
-            if (set.size > 0 && cur.showCharBooks) cur.showCharBooks = false;
             if (gid === SPECIAL_GROUPS.CHARACTER) {
-                cur.hideCharBooksByDefault =
-                    (Array.isArray(cur.globalHiddenGroupIds) && cur.globalHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER)) ||
-                    (Array.isArray(cur.editorHiddenGroupIds) && cur.editorHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER));
+                // 「角色世界书」是**一个总开关**（小人图标）：在任一排除面板里放开/排除它，
+                // 两个下拉的排除列表要一起跟上，否则会留下"全局显示、编辑框还排除"的半开状态，
+                // 图标也就没法同时说真话。
+                setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
+            } else {
+                // 其它分组只改各自 scope 的列表，然后把角色书显隐按唯一口径推回来。
+                syncCharBooksVisibilityFromExclusions(cur);
             }
             syncExcludeUi();
             await _callbacks.onMutation({ save: true });
@@ -1533,21 +1530,16 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                 cur[scopeKey] = [];
             } else if (preset === 'select-all') {
                 cur[scopeKey] = sectionOptions.map((s) => s.id);
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             } else if (preset === 'invert') {
                 const prev = new Set(Array.isArray(cur[scopeKey]) ? cur[scopeKey] : []);
                 cur[scopeKey] = sectionOptions.map((s) => s.id).filter((id) => !prev.has(id));
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             } else if (preset === 'char-only') {
                 cur[scopeKey] = [SPECIAL_GROUPS.CHARACTER];
-                cur.showCharBooks = false;
             } else if (preset === 'copy-global') {
                 cur[scopeKey] = Array.isArray(cur.globalHiddenGroupIds) ? [...cur.globalHiddenGroupIds] : [];
-                if (cur[scopeKey].length > 0) cur.showCharBooks = false;
             }
-            cur.hideCharBooksByDefault =
-                (Array.isArray(cur.globalHiddenGroupIds) && cur.globalHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER)) ||
-                (Array.isArray(cur.editorHiddenGroupIds) && cur.editorHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER));
+            // 同上：预设也只是改了列表，显隐开关由列表推出来（含"全部显示" → 小人恢复未划掉）。
+            syncCharBooksVisibilityFromExclusions(cur);
             syncExcludeUi();
             await _callbacks.onMutation({ save: true });
         });
@@ -1658,17 +1650,14 @@ function openGroupVisibilityPopover(anchorBtn, groupId, groupName) {
             if (!scopeKey) return;
             const cur = _callbacks.getState().settings;
             const set = new Set(Array.isArray(cur[scopeKey]) ? cur[scopeKey] : []);
-            if (!cb.checked) {
-                set.add(groupId);
-                if (cur.showCharBooks) cur.showCharBooks = false;
-            } else {
-                set.delete(groupId);
-            }
+            if (!cb.checked) set.add(groupId);
+            else set.delete(groupId);
             cur[scopeKey] = [...set];
             if (groupId === SPECIAL_GROUPS.CHARACTER) {
-                cur.hideCharBooksByDefault =
-                    (Array.isArray(cur.globalHiddenGroupIds) && cur.globalHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER)) ||
-                    (Array.isArray(cur.editorHiddenGroupIds) && cur.editorHiddenGroupIds.includes(SPECIAL_GROUPS.CHARACTER));
+                setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
+            } else {
+                // 与胶囊/预设同一口径：改完列表就把小人图标的显隐态推回来。
+                syncCharBooksVisibilityFromExclusions(cur);
             }
             await _callbacks.onMutation({ save: true });
         });

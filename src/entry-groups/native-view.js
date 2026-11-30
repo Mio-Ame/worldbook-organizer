@@ -43,6 +43,12 @@ function syncNativeLayout(list, pagination, button) {
     clearNativeLayout();
     if (!list && (!sizeControl || !button)) return;
     const columns = [...(heading?.children || [])].map((label) => [label, row?.querySelector(nativeColumnControls.get(label.getAttribute('data-i18n')) || ':not(*)')]);
+    // 只在值真的变了才写：ResizeObserver 回调里"读尺寸 → 写 variable"会自激布局，
+    // 加上去重之后同一次尺寸变化最多只产生一轮写入（AGENTS 性能审计：native-view 自激）。
+    const setVar = (el, prop, value) => {
+        if (!el || el.style.getPropertyValue(prop) === value) return;
+        el.style.setProperty(prop, value);
+    };
     const update = () => {
         // Contain gestures only when this list actually owns a scroll range.
         list?.classList.toggle('weg-native-scroll-boundary', list.clientHeight > 0
@@ -61,30 +67,39 @@ function syncNativeLayout(list, pagination, button) {
                 label.toggleAttribute('data-weg-column-hidden', !rect?.width);
                 if (!rect?.width) continue;
                 const { left, width } = rect;
-                label.style.setProperty('--weg-native-column-center', `${(left + width / 2 - headerLeft) / scale - heading.clientLeft}px`);
-                label.style.setProperty('--weg-native-column-width', `${width / scale}px`);
+                setVar(label, '--weg-native-column-center', `${(left + width / 2 - headerLeft) / scale - heading.clientLeft}px`);
+                setVar(label, '--weg-native-column-width', `${width / scale}px`);
             }
             heading.classList.add('weg-native-aligned-columns');
         }
         if (button && sizeControl?.offsetHeight) {
-            button.style.setProperty('--weg-native-page-height', `${sizeControl.getBoundingClientRect().height}px`);
-            button.style.setProperty('--weg-native-page-font', getComputedStyle(sizeControl).fontSize);
+            setVar(button, '--weg-native-page-height', `${sizeControl.getBoundingClientRect().height}px`);
+            setVar(button, '--weg-native-page-font', getComputedStyle(sizeControl).fontSize);
         }
     };
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+    // 观察器只负责"排一次帧"，不在回调里直接量/写；同一帧内多次尺寸变化合并成一次 update。
+    let frame = 0;
+    const schedule = () => {
+        if (typeof requestAnimationFrame !== 'function') { update(); return; }
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+            frame = 0;
+            if (nativeLayout?.schedule === schedule) update();
+        });
+    };
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
     if (list) observer?.observe(list);
     if (row) observer?.observe(row);
     for (const [, control] of columns) if (control) observer?.observe(control);
     if (sizeControl) observer?.observe(sizeControl);
-    const styleObserver = typeof MutationObserver === 'function' && list ? new MutationObserver(update) : null;
-    styleObserver?.observe(list, { attributes: true, attributeFilter: ['style'] });
-    nativeLayout = { list, heading, row, sizeControl, button, observer, styleObserver, update };
+    nativeLayout = { list, heading, row, sizeControl, button, observer, styleObserver: null, update, schedule, cancel: () => { if (frame) cancelAnimationFrame(frame); frame = 0; } };
     update();
 }
 
 function clearNativeLayout() {
     nativeLayout?.observer?.disconnect();
     nativeLayout?.styleObserver?.disconnect();
+    nativeLayout?.cancel?.();
     nativeLayout?.list?.classList.remove('weg-native-scroll-boundary');
     nativeLayout?.heading?.classList.remove('weg-native-aligned-columns');
     for (const label of nativeLayout?.heading?.children || []) {

@@ -63,11 +63,11 @@
 
 - 完整 dev JSON 真机约 200 KB，手机/Tauri 常常导不出 → 全部白抓。
 - **必须（2026-11-30 定稿，用户要求只保留三种格式）**：菜单只有「上传详细诊断 / 下载详细诊断 / 复制精炼诊断」三项。
-  - 「精炼」= `wboBuildDiagnostic('env')`：环境/能力/扩展命名空间哈希 + 接管判定 + 最近两次按压的手势摘要（`down>up>click|mv0`），**< 1 KB**，手机上必定粘得出来。
+  - 「精炼」= `wboBuildDiagnostic('env')`：只含环境/能力/扩展命名空间哈希 + 接管判定 + 最近两次按压的手势摘要（`down>up>click|mv0`），**< 1 KB**，手机上必定粘得出来。
   - 「详细」= `wboBuildDiagnostic('dev')`：全量结构/条目/动作/选择器轨迹，真机约 200 KB，走 Worker 上传或 .txt 落盘。
-  - `compact`（4 KB 单行 JSON）**降级为内部格式**：不上菜单，模式保留（控制台 / 单测直接调）。
-  - 「自检」`check` 与旧的「简要」`short` 都**不再是用户格式**：`check` 只留 API（§1 的回归验证在用），`short` 退化成未知 mode 的兜底文本。
-- **回归验证**：`native-picker-window` 断言诊断菜单为 `['upload','dev','env']`。
+  - `compact`（4 KB 单行 JSON）**降级为内部格式**：不上菜单，但模式保留（控制台 / 单测直接调），它是结构化的条目与手势快照。
+  - 「自检」`check` 与旧的「简要」`short` 都**不再是用户格式**：`check` 只留 API（AGENTS §1 的回归验证在用），`short` 退化成未知 mode 的兜底文本。
+- **回归验证**：`native-picker-window` 断言诊断菜单为 `['upload','dev','env']`，并校验 `env` 文本以「WBO 精炼」开头、含「接管 」「动作 」、6 行且 < 1 KB。
 
 ## 7. 测试环境的两个陷阱
 
@@ -77,10 +77,11 @@
 ## 8. 仓库守卫
 
 - `NEXT.md` 里**禁止出现第三方脚本名**（单测 `Forbidden third-party reference` 会红），需要提及时写“第三方脚本”并脱敏 class 前缀。
+- **只在 dev 存在的功能，UI 必须探测"模块存不存在"再渲染**：`main` 里两个悬浮球（连同 `src/dev-diag-ball.js`）是删干净的。任何 dev 独有的开关/卡片都不许写死在模板里——否则 `dev → main` 合并后发布版会多出"开不出来的开关"。做法见 `panel-settings.js#mountFloatingBallSettingsCard()`：`import()` 探测失败就一个节点都不建（不是 `hidden`）。
 - 版本号三处同步：`manifest.json` / `index.js(STYLE_ASSET_VERSION)` / `src/native-filter.js(PLUGIN_VERSION)`。
 - 推送策略：**默认只推 `dev`**；`main` 只在用户明确要求时推。
-- **`main` 分支没有任何悬浮球**（用户 2026-11-30 明确要求）：`src/dev-diag-ball.js`、`src/quick-hub-ball.js`、`index.js` 里的装载/回收、自检里的球字段、相关 E2E 用例都已删除，只存在于 `dev`。`main` 上**不要**再引入任何 `position:fixed` 的小球；诊断入口只有「设置 → 诊断」三项。
-- **诊断直传**：默认端点与令牌在 `src/diag-upload.js` 的 `DEFAULT_UPLOAD_URL` / `DEFAULT_UPLOAD_TOKEN`（设置项 `diagnosticUploadUrl` / `diagnosticUploadToken` 可覆盖）；服务端源码与运维在 `deploy/feedback-worker.js` + `deploy/README-feedback.md`。
+- **诊断球：dev 版常驻是有意为之**（用户 2026-11-29 明确要求，方便快速导出详细诊断）。它是 `src/dev-diag-ball.js` 的 `#wbo-diag-ball`：点击弹三项菜单（上传详细 / 下载详细 / 复制精炼）；`onDisable` 会移除，设置 `showDiagBall:false` 可关。历史上的 `#wbo-quick-diag` / `installQuickDiagBall` / `showInlineHint` / `DEV_QUICK_DIAG_BALL` 仍然**禁止**出现（那条 grep 必须继续为 0），不要把两者混为一谈，也不要把新球当成残留删掉。
+- **诊断直传**：默认端点与令牌在 `src/dev-diag-ball.js` 的 `DEFAULT_UPLOAD_URL` / `DEFAULT_UPLOAD_TOKEN`，服务端源码与运维在 `deploy/feedback-worker.js` + `deploy/README-feedback.md`（Worker `wbo-feedback`、KV `WBO_KV`、机密 `WBO_TOKEN`）。设置项 `diagnosticUploadUrl` / `diagnosticUploadToken` 可覆盖。
 
 ## 9. 基线验证
 
@@ -99,20 +100,38 @@
 - **回归验证**：任何需要用户在第三方面板配置的新功能，`NEXT.md` 必须写明「已用 CLI 完成」或「需要用户点哪一步（≤2 步）」。
 
 ## 11. 界面美化由别的模型负责；我们只保证功能 + 可被收纳
-- **`main` 无悬浮球**：那两个球只在 `dev`（见 §8）；本节的"可被收纳"契约对 `main` 不适用，改样式时不必为球让路。
 
-- **决定（用户 2026-11-30）**：**美化与界面（面板排版）交给另一个模型**。我们这边只做：功能正确、可交互、有一层不碍事的简单样式，并且**不要为了好看去改结构/类名/尺寸契约**——否则对方接手时要重做。
+- **决定（用户 2026-11-30）**：**美化与界面（含悬浮球的视觉、面板排版）交给另一个模型**。我们这边只做：功能正确、可交互、有一层不碍事的简单样式，并且**不要为了好看去改结构/类名/尺寸契约**——否则对方接手时要重做。
+- **悬浮球可被"收纳类插件"收走的通用判据**（对端用启发式扫描，不看我们是谁）：
+  - `position: fixed`、可见（`display` 非 none、`opacity` 非 0）；
+  - 边长在 **20–88px** 之间（我们的球 46px）；
+  - `z-index ≥ 1`；
+  - 不在 `#chat/.mes/#send_form/dialog/[role=dialog]/[role=menu]/[role=listbox]/.popup/.drawer-content` 之内；
+  - 没被别的球包含/重叠。
+- **悬浮球默认关闭**（`showQuickHubBall === true` 才动态加载）：用户 2026-11-30 决定把视觉与交互交给 UI 模型重做，代码与契约保留，交接说明见 `docs/architecture/悬浮球-交接给UI模型.md`；**不要删实现**（删掉会连收纳/尺寸/role/零痕迹四条契约一起丢）。
+- **我们的约定**：球带 `data-wbo-floating-ball="quick-hub"`，并登记到 `window.__wboFloatingBalls = [{ id, el, title, activate }]`；面板保持 `role="dialog"`（对端会排除它，不会被收走）。
+- **别抢别人的 `display`**：收纳插件用 `display:none !important` 藏球，我们只写非 important 的值，所以"他们藏、我们让位"同时成立；恢复时写回 `flex` 即可。
+- **被收纳脚本"接管"之后要彻底让位（2026-11-30 补，比上一条硬）**：
+  - 判据**只看结构**、不认任何对端类名/前缀/版本号：① 球被搬离 `document.body`（`ball.parentElement !== doc.body`，收纳的主路径就是"搬走"）；② 球上出现任意 `data-*ignore` 标记（`/^data-[\w-]*ignore$/i`）。命中任一条即**不写 `display`、不写位置**（实现：`src/quick-hub-ball.js` 与 `src/dev-diag-ball.js` 各一份 `isAdoptedByCollector()`，调用点在 `syncVisibility` 的 rAF 首行）。
+  - 上一条不足以覆盖全部情况：我们写的是**内联**样式，内联的非 important **依然压过**对端写在样式表里的规则；且"把球搬进自己容器"这条路径**根本不经过 `display`**，只防"藏"是不够的。这一段属于"对端怎么做都不许被我们拽回来"。
+  - 回归验证：我们自己的弹窗开关时球仍正常 `none`/`flex`；把球搬进任意容器或打上 `data-*-ignore` 并外部设 `display:none` 后，球的 `display` **不被我们改写**。
+- **回归验证**：`native-picker-window` 里的 quick-hub 用例断言 fixed / 20–88px / z≥1 / 标记 / 不在 dialog / 面板是 dialog / 已登记。
+- **参考实现里值得借鉴的性能手法**（来自那两个收纳插件 JSON，仅思路）：`requestIdleCallback` 分片扫描、候选结果缓存、代理图标复用而不是反复重建、拖动时对"上下边缘避让"结果做短时缓存。我们现有实现已有节流 + 幂等 sync，暂不需要照搬。
 
 ## 12. 关掉的功能必须“彻底不加载”，不是“隐藏起来”
 
-- **决定（用户 2026-11-30）**：用户关闭某个功能时，**必须彻底分离**：不建 DOM、不加监听、不开观察器/计时器、不写 localStorage、不发请求，连对应模块都**不要静态求值**。举例：用户不需要条目分组 → 条目分组那套模块与样式一点加载痕迹都不该出现。
+- **决定（用户 2026-11-30）**：用户关闭某个功能时，**必须彻底分离**：不建 DOM、不加监听、不开观察器/计时器、不写 localStorage、不发请求，连对应模块都**不要静态求值**。举例：用户不需要悬浮球 → 悬浮球与它的面板“一点加载痕迹都不能出现”。
 - **必须**：
   1. 功能模块一律**动态加载**：`if (enabled) { const mod = await import('./src/xxx.js'); mod.installXxx(); }`，**不要**在 `index.js` 顶层 `import` 一个“默认关闭”的功能模块（静态 import 会求值模块体）；
   2. 功能模块顶层**只允许声明**：常量、函数、导出；禁止顶层 `document` 操作、`setTimeout`、`addEventListener`、`localStorage`、`fetch`；
   3. 关闭 = 不安装；已在运行再关 = `uninstallXxx()` 逐个回收（DOM/监听/观察器/计时器/登记表），`onDisable` 里同样调用；
   4. 开关键用**显式屏蔽**语义：`settings.showXxx !== false`（缺省开启）或 `=== true`（缺省关闭），不要靠模糊判断；
   5. 不得“以后可能用到”就提前创建隐藏节点（隐藏节点同样参与布局/观察器/无障碍树）。
-- **回归验证**：把开关设为关，必须同时满足：目标 id/标记不存在（`getElementById(...) === null`）、对应的登记表/事件里没有该条目、对应模块无请求/无副作用。E2E 至少一条“关掉即零痕迹”的用例。
+- **回归验证**：把开关设为关，必须同时满足：目标 id/标记不存在（`getElementById(...) === null`）、`window.__wboFloatingBalls` 无该条目、对应模块无请求/无副作用。E2E 至少一条“关掉即零痕迹”的用例。
+- **懒加载后的关闭路径（2026-11-30 补，E2E 实证）**：默认关闭的功能改成 `import()` 之后，设置里的"关"必须走 `gate.sync()`（它会 `stop()` 并广播状态事件），**不能**走 `gate.dispose()` —— dispose 不广播，已经渲染出来的入口按钮不会被立刻摘掉；`dispose` 只留给 `onDisable`。
+- **"关掉 = 删节点"，不是 `hidden`**：`nativeQuickActionsMode === 'off'`、`showNativeCharToggleBtn === false` 这类开关必须 `remove()` 容器/按钮（隐藏节点同样算残留，见第 5 条），按钮集合按当前模式重建，别"先全建再隐藏"。
+- **派生状态只许有单一口径**：`showCharBooks` 是**派生值**（= 角色世界书没被任何排除列表挡掉），任何 UI 都不许直接给它赋值；改排除列表的地方一律调 `syncCharBooksVisibilityFromExclusions()`，改「角色世界书」本身则调 `setCharBooksExcluded()`（两个下拉一起翻，避免半开状态）。历史上只做了「一排除就隐藏」这半边，导致图标与下拉框长期互相矛盾（用户 2026-11-30 报的就是这条）。
+- **样式表不能只靠 JS 注入**：`style.css` 里的 8 行 `@import` 是"JS 未就绪时的兜底样式"，删掉会让第三方增强下拉在我们的样式到齐前打开时算错行（`native-picker-window` 有对应用例）。要省重复解析，只能发版时把版本号也写进 `style.css`（第 4 处同步点）。
 
 ## 13. 界面美化由别的模型负责（结构契约补充）
 

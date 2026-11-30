@@ -11,7 +11,7 @@
  */
 
 // Re-exported from core/settings.js — same names, same order as before the split.
-export { DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS, DEFAULT_SETTINGS, GROUP_COLOR_PALETTE, LOCAL_ORGANIZE_CATEGORIES, MODULE_NAME, SECTION_ORDER_VERSION, SPECIAL_GROUPS, addCustomGroup, charaFileName, compareZhCn, deepClone, getVisibleSectionMoveBounds, moveSectionOrder, normalizeImportOrganize, normalizeSettings, orderSectionsForExternalDropdown, promoteSectionToTop, reorderBookInGroup, reorderSection, suggestGlobalComboName } from './core/settings.js';
+export { DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS, DEFAULT_SETTINGS, GROUP_COLOR_PALETTE, LOCAL_ORGANIZE_CATEGORIES, MODULE_NAME, SECTION_ORDER_VERSION, SPECIAL_GROUPS, addCustomGroup, charaFileName, compareZhCn, deepClone, getVisibleSectionMoveBounds, allGroupsExpandLimit, isCharBooksExcluded, moveSectionOrder, setCharBooksExcluded, syncCharBooksVisibilityFromExclusions, normalizeImportOrganize, normalizeSettings, orderSectionsForExternalDropdown, promoteSectionToTop, reorderBookInGroup, reorderSection, suggestGlobalComboName } from './core/settings.js';
 
 // Re-exported from core/bindings.js — same names, same order as before the split.
 export { computeScanPromptState, createGroupId, extractEmbeddedCharacterBookPreview, findCardsWithUnimportedBooks, findUnboundCharacterNameMatches, findUnscannedShallowCharacters, normalizeMatchName, summarizeCharacterWorldCoverage, summarizePersonaWorldBindings, updateCachedCharBindings } from './core/bindings.js';
@@ -26,4 +26,4 @@ export { AI_ORGANIZE_CATEGORY_PRESETS, AI_ORGANIZE_NAMING_PRESETS, analyzeSensit
 export { WORLD_ENTRY_POSITIONS, compareWorldbookEntries, computeReorderedEntries, createGlobalPresetId, createNewRawWorldEntry, deleteGlobalPreset, estimateEntryTokens, exportConfigData, extractEntryListItems, extractSingleEntryForEdit, findMatchingGlobalPreset, findSensitiveTargetGroup, importConfigData, isBookPinned, mergeEntryPatchOntoRaw, moveGlobalPreset, normalizeEntryKeywordsInput, parseOptionalFiniteNumber, partitionGroupPickerBooks, reorderEntryUids, resolveEntryDisplayIndex, searchEntriesInPayload, sortEntryListItems, togglePinnedBook, upsertGlobalPreset } from './core/entries.js';
 export { makeUniqueEntryTitle, planEntryMigration } from './core/migrate.js';
 export { clearCrumbs, pushCrumb, readCrumbs } from './core/crumbs.js';
-export { noteDiagStat, noteModalGeometry, readDiagStats, readStorageFootprint } from './core/diag-stats.js';
+export { noteDiagStat, noteModalGeometry, noteStartupMark, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';

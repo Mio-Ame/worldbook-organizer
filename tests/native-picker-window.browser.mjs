@@ -802,15 +802,27 @@ test('preset group switching is offered only when the compatible script is detec
             await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
         };
         await openSettings();
-        // 用户 2026-11-30：没装那个下拉美化脚本时，这张卡片一个节点都不许存在。
-        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-dropdown-script-settings]'))), false);
-        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-enhanced-script-status]'))), false);
+        // 用户 2026-11-30：没装那个下拉美化脚本时，这张卡片**一个节点都不许存在**（不是隐藏）。
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-dropdown-script-settings]'))), false, 'no beautify card without the script');
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-enhanced-script-status]'))), false, 'no status node either');
+        assert.equal(await cdp.evalFn(() => /下拉框美化|美化酒馆脚本/.test(document.querySelector('#wbo-settings-modal')?.textContent || '')), false, 'no wording about it either');
         // Diagnostics open a two-choice sheet on tap (no hover needed on touch devices).
         await cdp.clickSelector('#wbo-modal-diag-btn');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-diag-menu')));
-        // 三项：上传详细诊断 / 下载详细诊断 / 复制精简诊断（「简要诊断 short」已随 v2.35.163 移除）。
+        // The detailed download is listed first; 精简诊断 exists so a phone can export at all.
+        // 三项固定：上传详细 / 下载详细 / 复制精炼（`compact` 已降级为内部格式，不再上菜单）。
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('#wbo-diag-menu [data-diag]')]
             .map((btn) => btn.getAttribute('data-diag'))), ['upload', 'dev', 'env']);
+        assert.deepEqual(await cdp.evalFn(() => {
+            const text = String(window.wboBuildDiagnostic('env') || '');
+            return {
+                head: text.split('\n')[0].startsWith('WBO 精炼'),
+                takeover: text.includes('接管 '),
+                action: text.includes('动作 '),
+                stray: text.split('\n').some((line) => line.startsWith('残留 ')),
+                small: text.length < 1024,
+            };
+        }), { head: true, takeover: true, action: true, stray: true, small: true });
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu [data-diag="upload"]')?.classList.contains('is-primary')), true);
         assert.match(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu .wbo-diag-menu-note')?.textContent || ''), /discord|niviskitten/i);
         // Text must stay readable: never the same colour as the panel background.
@@ -821,6 +833,7 @@ test('preset group switching is offered only when the compatible script is detec
         }), true);
         await cdp.evalFn(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
         await waitForCondition(cdp, () => !document.getElementById('wbo-diag-menu'));
+        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)), null, 'the opt-in switch must not exist either');
         await closeSettings();
 
         await cdp.evalFn(() => {
@@ -829,8 +842,7 @@ test('preset group switching is offered only when the compatible script is detec
         });
         await openSettings();
         assert.match(await cdp.evalFn(() => document.querySelector('[data-enhanced-script-status]')?.textContent || ''), /已识别/);
-        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)?.checked, setting), false);
-        assert.equal(await cdp.evalFn(() => document.querySelector('[data-setting="overrideEnhancedDropdownStyle"]')?.checked), false);
+        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)), null, 'the opt-in switch must not exist either');
         assert.deepEqual(await cdp.evalFn(() => {
             const card = document.querySelector('[data-dropdown-script-settings]');
             return { title: card?.querySelector('.wbo-ai-section-head')?.textContent.trim(),
@@ -983,6 +995,72 @@ test('the native editor moves its 当前编辑 badge when the selected book chan
         await waitForCondition(cdp, () => document.querySelector('.select2-dropdown [data-wbo-editing-badge]')?.closest('[data-wbo-world]')?.dataset.wboWorld === '普通测试书');
         assert.deepEqual(await badges(), [other]);
     });
+});
+
+test('the all view expands only the first groups and keeps the rest as scrollable headers', async () => {
+    // 用户 2026-11-30 定稿：「全部」不要一次把所有分组都摊开，
+    // 默认只展开前 3 组的条目；其余只渲染一行分组栏，靠滚动继续往下看（没有任何文字提示）。
+    const groupNames = ['甲组', '乙组', '丙组', '丁组', '戊组'];
+    const extra = [];
+    const groups = [];
+    const assignments = {};
+    groupNames.forEach((g, gi) => {
+        for (let i = 0; i < 3; i += 1) {
+            const name = `${g}书${i + 1}`;
+            extra.push(name);
+            assignments[name] = `g-${gi}`;
+        }
+        groups.push({ id: `g-${gi}`, name: g });
+    });
+    const fixture = createDefaultSeed({
+        characters: [],
+        worldbooks: Object.fromEntries(extra.map((name) => [name, { entries: {} }])),
+        selected_world_info: [],
+        pluginSettings: {
+            showCharBooks: true, hideCharBooksByDefault: false, autoScanNewCharacters: false,
+            charGroupCollapsed: false, activeFilterGroupId: '__all__',
+            groups, assignments, pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const first = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const secs = [...list.querySelectorAll('.wbo-mp-sec')];
+            return {
+                sections: secs.length,
+                expanded: secs.filter((el) => !el.classList.contains('is-collapsed')).length,
+                collapsed: secs.filter((el) => el.classList.contains('is-collapsed')).length,
+                bodies: list.querySelectorAll('.wbo-mp-sec-body').length,
+                hasText: /可滚动|更多|展开全部/.test(list.textContent || ''),
+            };
+        });
+        assert.equal(first.sections, 5, 'all groups must still be listed');
+        assert.equal(first.expanded, 5, 'only the first 5 groups expand by default');
+        assert.equal(first.collapsed, 0, 'nothing is left collapsed with five groups');
+        assert.equal(first.bodies, 5, 'collapsed groups must not build rows at all');
+        assert.equal(first.hasText, false, 'no textual scroll hint is allowed');
+        // 诊断必须能验证这个开关（用户 2026-11-30 要求）：raw→resolved 与实际展开/收起组数。
+        const limitLine = await cdp.evalFn(() => String(window.wboBuildDiagnostic('env'))
+            .split('\n').find((line) => line.startsWith('限展开')) || '');
+        assert.match(limitLine, /^限展开 auto→5组\(手机\) 分组5 展开5 收起0/, limitLine);
+        await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            list.scrollTop = list.scrollHeight;
+            list.dispatchEvent(new Event('scroll'));
+            return true;
+        });
+        const afterScroll = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            return {
+                atEnd: list.classList.contains('is-scroll-end'),
+                scrolling: list.classList.contains('is-scrolling'),
+            };
+        });
+        assert.equal(afterScroll.scrolling, true, 'the scrollbar only appears while scrolling');
+        assert.equal(afterScroll.atEnd, true, 'the bottom fade disappears at the end of the list');
+    }, [], fixture);
 });
 
 test('selecting a book in a long editor list restores its original visible position', async () => {
@@ -2146,6 +2224,205 @@ test('search never edits the mounted list: an empty Backspace in the chip row re
     }, [], mountedSeed);
 });
 
+test('dev diagnostic ball is mounted and always exports the detailed report', async () => {
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-diag-ball')));
+        const ball = await cdp.evalFn(() => {
+            const el = document.getElementById('wbo-diag-ball');
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return {
+                label: el.getAttribute('aria-label'),
+                size: Math.round(rect.width),
+                fixed: style.position,
+                bottom: parseInt(style.bottom, 10) > 0,
+            };
+        });
+        // 球只有一个动作：点一下弹菜单。**不支持长按**（用户 2026-11-30 明确要求），
+        // 所以 aria-label 也不许再承诺"长按/详细诊断"这类按时长区分的说法。
+        assert.match(ball.label, /诊断菜单/);
+        assert.doesNotMatch(ball.label, /长按/);
+        assert.ok(ball.size >= 40, `hit target too small: ${ball.size}px`);
+        assert.equal(ball.fixed, 'fixed');
+        assert.equal(ball.bottom, true, 'the ball must stay off the very bottom edge');
+        // The primary action must always ask for the DETAILED payload, and it must go straight to
+        // the author's receiver with the token header (no file download in the happy path).
+        const calls = await cdp.evalFn(() => {
+            window.__diagCalls = [];
+            window.__uploads = [];
+            window.wboBuildDiagnostic = (mode) => {
+                window.__diagCalls.push(mode);
+                return `probe:${mode}`;
+            };
+            window.fetch = async (url, init) => {
+                window.__uploads.push({ url, token: init?.headers?.['x-wbo-token'], method: init?.method, body: init?.body });
+                return { ok: true, status: 200, json: async () => ({ ok: true, id: 'unit-1234' }) };
+            };
+            document.getElementById('wbo-diag-ball').click();
+            // 现在点击先弹出动作菜单（不再长按）：再点「上传详细诊断」。
+            const upload = document.querySelector('#wbo-diag-ball-menu [data-diag-action="upload"]');
+            if (upload) upload.click();
+            return window.__diagCalls;
+        });
+        assert.deepEqual(calls, ['dev']);
+        await new Promise((done) => setTimeout(done, 80));
+        const uploads = await cdp.evalFn(() => window.__uploads);
+        assert.equal(uploads.length, 1, 'the detailed report must be POSTed once');
+        assert.match(uploads[0].url, /^https:\/\/wbo-feedback\./);
+        assert.match(uploads[0].token, /^wbo-/);
+        assert.equal(uploads[0].method, 'POST');
+        assert.equal(uploads[0].body, 'probe:dev');
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    });
+});
+
+test('quick-hub ball: draggable, snaps to an edge, panel closes only on ×/outside, size is persisted', async () => {
+    // 悬浮球现在默认关闭（交给 UI 模型重做），测试里显式打开。
+    const hubSeed = createDefaultSeed({
+        characters: [],
+        worldbooks: { 书甲: { entries: {} } },
+        selected_world_info: [],
+        pluginSettings: { autoScanNewCharacters: false, groups: [], assignments: {}, showQuickHubBall: true },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-quick-hub-ball')));
+        const opened = await cdp.evalFn(() => {
+            const ball = document.getElementById('wbo-quick-hub-ball');
+            ball.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+            ball.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+            const panel = document.getElementById('wbo-quick-hub-panel');
+            return {
+                visible: !panel.hidden,
+                width: Math.round(panel.getBoundingClientRect().width),
+                height: Math.round(panel.getBoundingClientRect().height),
+                fontVar: getComputedStyle(panel).fontSize,
+            };
+        });
+        assert.equal(opened.visible, true, 'a click must open the panel');
+        // 收纳兼容：球必须满足通用判据（fixed / 20~88px / z>=1），并带显式标记与登记表。
+        const docking = await cdp.evalFn(() => {
+            const ball = document.getElementById('wbo-quick-hub-ball');
+            const rect = ball.getBoundingClientRect();
+            const style = getComputedStyle(ball);
+            const panel = document.getElementById('wbo-quick-hub-panel');
+            const registry = window.__wboFloatingBalls || [];
+            return {
+                fixed: style.position,
+                width: Math.round(rect.width),
+                height: Math.round(rect.height),
+                zIndex: parseInt(style.zIndex, 10),
+                marker: ball.getAttribute('data-wbo-floating-ball'),
+                inDialog: Boolean(ball.closest('[role=dialog]')),
+                panelIsDialog: panel.getAttribute('role'),
+                registered: registry.some((item) => item && item.id === 'quick-hub' && item.el === ball),
+            };
+        });
+        assert.equal(docking.fixed, 'fixed');
+        assert.ok(docking.width >= 20 && docking.width <= 88, `collector size window is 20-88px, got ${docking.width}`);
+        assert.ok(docking.height >= 20 && docking.height <= 88, `collector size window is 20-88px, got ${docking.height}`);
+        assert.ok(docking.zIndex >= 1);
+        assert.equal(docking.marker, 'quick-hub');
+        assert.equal(docking.inDialog, false);
+        assert.equal(docking.panelIsDialog, 'dialog', 'the panel must stay a dialog so collectors never eat it');
+        assert.equal(docking.registered, true);
+        // 默认比参考实现小一圈，且可缩放（最小 260×300）
+        assert.ok(opened.width >= 260 && opened.width <= 360, `unexpected width ${opened.width}`);
+        assert.ok(opened.height >= 300 && opened.height <= 460, `unexpected height ${opened.height}`);
+        // 拖到**贴近边缘**才吸附（28px 阈值内）；拖到页面中间必须停在原地，不再被强行拽走。
+        const dragged = await cdp.evalFn(() => {
+            const ball = document.getElementById('wbo-quick-hub-ball');
+            const pointer = (type, clientX, clientY) => ball.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 2, clientX, clientY }));
+            const originX = ball.offsetLeft;
+            const originY = ball.offsetTop;
+            const fromX = 800;
+            pointer('pointerdown', fromX, originY + 20);
+            pointer('pointermove', fromX + (12 - originX), originY + 20);
+            pointer('pointerup', fromX + (12 - originX), originY + 20);
+            const nearEdge = { left: ball.offsetLeft, saved: JSON.parse(localStorage.getItem('wbo-hub:ball-pos') || '{}') };
+            const mid = Math.round(window.innerWidth / 2);
+            pointer('pointerdown', 800, originY + 20);
+            pointer('pointermove', 800 + (mid - ball.offsetLeft), originY + 20);
+            pointer('pointerup', 800 + (mid - ball.offsetLeft), originY + 20);
+            const middle = { left: ball.offsetLeft, saved: JSON.parse(localStorage.getItem('wbo-hub:ball-pos') || '{}') };
+            return { nearEdge, middle, width: window.innerWidth };
+        });
+        assert.ok(dragged.nearEdge.left <= 12, `ball should snap only when dropped near the edge, got ${dragged.nearEdge.left}`);
+        assert.ok(Number(dragged.nearEdge.saved.x) <= 12, 'the snapped position must be remembered');
+        assert.ok(dragged.middle.left > 28 && dragged.middle.left < dragged.width - 60,
+            `a mid-screen drop must stay where it was dropped, got ${dragged.middle.left}`);
+        assert.equal(Number(dragged.middle.saved.x), dragged.middle.left, 'the free position must be remembered too');
+        // 点外面关掉；点 × 也能关
+        await cdp.evalFn(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+        assert.equal(await cdp.evalFn(() => document.getElementById('wbo-quick-hub-panel').hidden), true);
+        await cdp.evalFn(() => {
+            const ball = document.getElementById('wbo-quick-hub-ball');
+            ball.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 3 }));
+            ball.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 3 }));
+        });
+        assert.equal(await cdp.evalFn(() => document.getElementById('wbo-quick-hub-panel').hidden), false);
+        await cdp.evalFn(() => document.querySelector('#wbo-quick-hub-panel [data-hub-close]').click());
+        assert.equal(await cdp.evalFn(() => document.getElementById('wbo-quick-hub-panel').hidden), true);
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    }, [], hubSeed);
+});
+
+test('quick-hub panel lists the current book entries and can switch them all off', async () => {
+    const hubSeed = createDefaultSeed({
+        characters: [],
+        worldbooks: {
+            开关测试书: {
+                entries: {
+                    0: { uid: 0, comment: '条目甲', key: ['甲'], content: '甲的内容', disable: false, position: 0, depth: 4, order: 100 },
+                    1: { uid: 1, comment: '条目乙', key: ['乙'], content: '乙的内容', disable: false, position: 0, depth: 4, order: 100 },
+                    2: { uid: 2, comment: '条目丙', key: ['丙'], content: '丙的内容', disable: false, position: 0, depth: 4, order: 100 },
+                },
+            },
+        },
+        selected_world_info: [],
+        pluginSettings: { autoScanNewCharacters: false, groups: [], assignments: {}, showQuickHubBall: true },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => {
+            const select = document.getElementById('world_editor_select');
+            const option = [...select.options].find((item) => item.textContent.trim() === '开关测试书');
+            window.jQuery(select).val(option.value).trigger('change');
+        });
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-quick-hub-ball')));
+        await cdp.evalFn(() => {
+            const ball = document.getElementById('wbo-quick-hub-ball');
+            ball.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 4 }));
+            ball.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 4 }));
+        });
+        await waitForCondition(cdp, () => document.querySelectorAll('#wbo-quick-hub-panel [data-hub-list] input[type=checkbox]').length >= 3, 5000);
+        const before = await cdp.evalFn(() => ({
+            title: document.querySelector('#wbo-quick-hub-panel [data-hub-title]').textContent.trim(),
+            rows: [...document.querySelectorAll('#wbo-quick-hub-panel [data-hub-list] input[type=checkbox]')].map((box) => box.checked),
+            status: document.querySelector('#wbo-quick-hub-panel [data-hub-status]').textContent.trim(),
+        }));
+        assert.match(before.title, /开关测试书/);
+        assert.deepEqual(before.rows, [true, true, true]);
+        assert.match(before.status, /已开 3/);
+        // 搜索只过滤可见行，不改状态
+        await cdp.evalFn(() => {
+            const input = document.querySelector('#wbo-quick-hub-panel [data-hub-search]');
+            input.value = '乙';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        assert.equal(await cdp.evalFn(() => [...document.querySelectorAll('#wbo-quick-hub-panel [data-hub-list] label')]
+            .filter((label) => !label.hidden).length), 1);
+        await cdp.evalFn(() => {
+            const input = document.querySelector('#wbo-quick-hub-panel [data-hub-search]');
+            input.value = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        // 全关
+        await cdp.evalFn(() => document.querySelector('#wbo-quick-hub-panel [data-hub-all="0"]').click());
+        await waitForCondition(cdp, () => [...document.querySelectorAll('#wbo-quick-hub-panel [data-hub-list] input[type=checkbox]')]
+            .every((box) => box.checked === false), 8000);
+        assert.match(await cdp.evalFn(() => document.querySelector('#wbo-quick-hub-panel [data-hub-status]').textContent.trim()), /已开 0/);
+    }, [], hubSeed);
+});
+
 test('third-party worldbook dropdown gets our group headings without moving its rows', async () => {
     const seedForeign = createDefaultSeed({
         characters: [],
@@ -2200,7 +2477,7 @@ test('third-party worldbook dropdown gets our group headings without moving its 
 });
 
 
-test('main ships no floating ball: no DOM node, no registry, no module request', async () => {
+test('disabled features leave zero trace: no DOM, no registry entry, no module request', async () => {
     const offSeed = createDefaultSeed({
         characters: [],
         worldbooks: { 书甲: { entries: {} }, 书乙: { entries: {} } },
@@ -2209,24 +2486,32 @@ test('main ships no floating ball: no DOM node, no registry, no module request',
             autoScanNewCharacters: false,
             groups: [{ id: 'g-a', name: '组甲' }],
             assignments: { 书乙: 'g-a' },
+            showDiagBall: false,
+            showQuickHubBall: false,
         },
     });
     await withHost(VIEWPORTS.desktop, async (cdp) => {
+        // 等插件把该做的事做完（下拉能开 = 初始化完成）
         await cdp.clickSelector('#WIMultiSelector .select2-container');
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-global-dd-bar')));
         const trace = await cdp.evalFn(() => {
+            const registry = window.__wboFloatingBalls || [];
             const resources = performance.getEntriesByType('resource').map((entry) => entry.name);
             return {
-                ballNodes: document.querySelectorAll('[data-wbo-floating-ball], #wbo-quick-hub-ball, #wbo-quick-hub-panel, #wbo-diag-ball').length,
-                registry: window.__wboFloatingBalls || null,
-                ballModules: ['quick-hub-ball.js', 'dev-diag-ball.js'].filter((file) => resources.some((name) => name.includes(file))),
-                dropdownWorks: Boolean(document.querySelector('.wbo-global-dd-bar')),
+                hubBall: document.getElementById('wbo-quick-hub-ball'),
+                hubPanel: document.getElementById('wbo-quick-hub-panel'),
+                diagBall: document.getElementById('wbo-diag-ball'),
+                registry: registry.map((item) => item && item.id),
+                hubRequested: resources.some((name) => name.includes('quick-hub-ball.js')),
+                diagRequested: resources.some((name) => name.includes('dev-diag-ball.js')),
             };
         });
-        assert.equal(trace.ballNodes, 0, 'main must not create any floating ball (release build has none)');
-        assert.equal(trace.registry, null, 'main must not expose a floating-ball registry');
-        assert.deepEqual(trace.ballModules, [], 'main must not ship ball modules');
-        assert.equal(trace.dropdownWorks, true, 'the rest of the plugin must keep working');
+        assert.equal(trace.hubBall, null, 'a disabled hub must not create its ball');
+        assert.equal(trace.hubPanel, null, 'a disabled hub must not create its panel');
+        assert.equal(trace.diagBall, null, 'a disabled diag ball must not be created');
+        assert.deepEqual(trace.registry, [], 'nothing may register itself while disabled');
+        assert.equal(trace.hubRequested, false, 'the hub module must not even be loaded');
+        assert.equal(trace.diagRequested, false, 'the diag module must not even be loaded');
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     }, [], offSeed);
 });

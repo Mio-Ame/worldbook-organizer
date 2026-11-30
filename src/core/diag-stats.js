@@ -62,6 +62,36 @@ export function noteModalGeometry(root = globalThis.document) {
     }
 }
 
+/**
+ * 启动耗时打点（纯数字，毫秒）。
+ * 用途：真机上量"静态 import 图 + 样式表"到底花了多少 —— 桌面浏览器看不出来，手机 WebView 才显形。
+ * `boot` = 模块体求值完毕、进入 boot()；`ready` = init() 跑完（含条目分组/悬浮球按需加载）。
+ */
+const MARKS = {};
+
+export function noteStartupMark(name) {
+    try {
+        const now = globalThis.performance?.now?.();
+        if (typeof now === 'number') MARKS[String(name)] = Math.round(now);
+    } catch { /* ignore */ }
+}
+
+export function readStartupMarks() {
+    const marks = { ...MARKS };
+    const boot = marks.boot ?? null;
+    const ready = marks.ready ?? null;
+    let styleSheets = -1;
+    try {
+        styleSheets = [...(globalThis.document?.styleSheets || [])]
+            .filter((sheet) => String(sheet.href || '').includes('worldbook-organizer')).length;
+    } catch { /* ignore */ }
+    return {
+        ...marks,
+        bootToReady: boot !== null && ready !== null ? ready - boot : null,
+        styleSheets,
+    };
+}
+
 /** localStorage 里属于我们的键（名字 + 体积），排查配额问题用。 */
 export function readStorageFootprint() {
     try {

@@ -1013,3 +1013,143 @@
         padding-inline-end: 48px !important;
     }
 }
+
+/* ===== 面板自适应（用户 2026-11-30） =====
+   1) 手机上"可拖动"的手柄图标一律不显示（触摸拖拽容易误触，且占宽度）；
+   2) 面板没占满视口宽度时（窗口化，哪怕屏幕很宽），分组行的上下移动箭头也隐藏，
+      否则分组名会被挤成省略号。全屏/满宽时保留箭头。 */
+[data-wbo-phone] .wbo-drag-handle,
+[data-wbo-phone] .wbo-group-drag-handle {
+    display: none !important;
+}
+.wbo-manager-modal:not([data-wbo-full]) .wbo-group-actions [data-action="move-section-up"],
+.wbo-manager-modal:not([data-wbo-full]) .wbo-group-actions [data-action="move-section-down"],
+.wbo-modal:not([data-wbo-full]) .weg-group-actions [data-weg-move-up],
+.wbo-modal:not([data-wbo-full]) .weg-group-actions [data-weg-move-down] {
+    display: none !important;
+}
+
+/* 兜底：窄屏（含 TT 手机 WebView）一律不显示拖动图标，哪怕 data-wbo-phone 没打上。 */
+@media (max-width: 720px) {
+    .wbo-drag-handle,
+    .wbo-group-drag-handle {
+        display: none !important;
+    }
+}
+
+/* 手机上一律隐藏分组上下移动箭头 */
+[data-wbo-phone] .wbo-group-actions [data-action="move-section-up"],
+[data-wbo-phone] .wbo-group-actions [data-action="move-section-down"],
+[data-wbo-phone] .weg-group-actions [data-weg-move-up],
+[data-wbo-phone] .weg-group-actions [data-weg-move-down] {
+    display: none !important;
+}
+
+/* 手机端：世界书条目的拖动手柄同样不显示（用户 2026-11-30）。 */
+[data-wbo-phone] .wbo-acc-drag-handle,
+[data-wbo-phone] .weg-entry-drag,
+[data-wbo-phone] [data-acc-drag-handle] {
+    display: none !important;
+}
+@media (max-width: 720px) {
+    .wbo-acc-drag-handle,
+    .weg-entry-drag,
+    [data-acc-drag-handle] {
+        display: none !important;
+    }
+}
+
+/* 只有手机或真正的窄屏才把「全局 / 已全局」收进省略号；桌面窗口化仍保留按钮入口。 */
+[data-wbo-phone] .wbo-global-pill {
+    display: none !important;
+}
+@media (max-width: 560px) {
+    .wbo-global-pill {
+        display: none !important;
+    }
+}
+
+/* 展开状态下：把展开按钮挪到单独一行（右对齐），胶囊占满整行宽度。
+   否则按钮常驻右侧会吃掉 34px，使第 2 行之后的胶囊提前折行（用户 2026-11-30 截图）。 */
+.wbo-pills-rail.is-expanded {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+.wbo-pills-rail.is-expanded .wbo-pills {
+    flex: 1 1 100%;
+    min-width: 0;
+}
+.wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
+    align-self: flex-end;
+    margin-top: 2px;
+}
+
+/* 展开状态：按钮 float 到右上角（DOM 里已在胶囊前面），
+   这样只有第一行让位，后续行用满整行宽度；按钮始终在右上角可点。 */
+.wbo-pills-rail.is-expanded {
+    display: block;
+}
+.wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
+    float: right;
+    margin: 0 0 4px 6px;
+    order: 0;
+}
+.wbo-pills-rail.is-expanded .wbo-pills {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+/* 2026-11-30 收尾：撤销展开态的 float/竖排实验，恢复"按钮在胶囊右侧、随行排列"的原始布局。
+   高度一律交给 CSS 的 max-height（62vh / 520px），不再由 JS 改写。 */
+.wbo-pills-rail.is-expanded {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+}
+.wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
+    float: none;
+    margin: 0;
+}
+.wbo-pills-rail.is-expanded .wbo-pills {
+    flex: 1 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+}
+
+/* ===== 胶囊展开：用满整行宽度，且按钮不动、不消失、不闪动 =====
+   收起：flex 行，按钮 order:2（视觉仍在右侧）
+   展开：rail 变 block + 按钮绝对定位在右上角；pills 里的 .wbo-pills-gutter float:right 占 34px，
+         **只影响第一行**，后续行用满整行宽度。全部是静态 CSS，runtime 不搬 DOM。 */
+.wbo-pills-rail {
+    position: relative;
+}
+.wbo-pills-rail .wbo-pill-expand-btn {
+    order: 2;
+}
+.wbo-pills-rail.is-expanded {
+    display: block;
+}
+.wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+    margin: 0;
+}
+.wbo-pills-rail.is-expanded .wbo-pills {
+    display: block;
+    padding-right: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+.wbo-pills-rail.is-expanded .wbo-pills-gutter {
+    float: right;
+    width: 34px;
+    height: 1px;
+}
+.wbo-pills-rail.is-expanded .wbo-pill {
+    display: inline-flex;
+    vertical-align: top;
+    margin: 0 6px 6px 0;
+}

@@ -1,7 +1,8 @@
-### 「残留」探针扩大并进入详细诊断（2026-11-30 · v2.35.168，main）
-- 起因：用户真机（ST 1.19 / Edge）世界书面板里仍有一块"按分组列出的已挂载书"，退出下拉也不消失。仅靠截图无法判断是哪段代码留下的节点。
-- 现在 `collectStrayWboNodes()` 除了下拉/移动选择器/编辑器镜像，还扫 `.wbo-pop-sections`、`[data-wbo-enhanced-world]`、`[data-wbo-foreign-head]`，并在条目后追加 `!inline`（`position:static`，即被内联进文档流）；`详细诊断`（`dev`）也带上 `strays` 字段。
-- 验证（真 Edge/CDP）：正常态 `残留 无`；往 `#WorldInfo` 注入一块 `.wbo-mp-sec` → `.wbo-mp-sec@…>div.wbo-mp-sec!inline`；去掉 `select2-hidden-accessible` → `select-visible:world_info:…`。
+### 诊断球取消长按；「残留」探针扩大（2026-11-30 · v2.35.168 追加，dev）
+- **用户明确要求**：dev 电脑端的诊断球**不要长按/短按/按时长区分**，他记不住按多久。现在球只有一个交互：点一下 → 三项菜单（上传详细 / 下载详细 / 复制精炼）。长按常量与"长按 0.6/1.5 秒"的工具提示全部删除，E2E 断言改为「aria-label 含『诊断菜单』且不含『长按』」。
+- **「残留」探针扩大**：除了下拉/移动选择器/编辑器镜像，现在还扫 `.wbo-pop-sections`、`[data-wbo-enhanced-world]`、`[data-wbo-foreign-head]`、`#wbo-quick-hub-panel`、`#wbo-quick-hub-ball`、`#wbo-diag-ball-menu`、`#wbo-diag-ball`，并在条目后追加 `!inline`（`position:static`，即被内联进文档流）。「详细诊断」也带上了 `strays` 字段。
+- **未解决**：用户真机（ST 1.19 / Edge / 207 本）面板里"按分组列出的已挂载书"那块仍在。**试过一个精准改法并回滚**：没有 select2 时不写 `分组名 (N)` 的 optgroup —— 但单测有 7 条依赖 optgroup 结构（移动选择器/标题渲染），直接改会让分组能力整体失效，故回退，等"残留"那行报出真实节点再动。
+- **真机报告里的其它线索**（尚未处理，单独排期）：`nativeEntries.rows=0` 而 `pager.pageSize=10 / pages=16`，说明 ST 1.19 的条目行探测完全没命中；`enhancedScript.active=false` 但 `compatDropdownScript=true`，两个判定口径互相矛盾。
 
 ### 诊断新增「残留」探针：分组清单挤进世界书面板时直接报出 class 链（2026-11-30 · v2.35.168 追加）
 - **用户报的现象**：全局世界书面板本体里多出一块"按分组列出的已挂载书"（`未分组 (1)` / `User 人设 (2)` 这种带数量的分组头 + 可点的行），退出下拉也不消失，挤占界面。
@@ -11,24 +12,56 @@
 - **验证（真 Edge/CDP）**：正常态 `残留 无`；往 `#WorldInfo` 塞一块 `.wbo-mp-sec` → `残留 .wbo-mp-sec@body>div#WorldInfo.>div.wbo-mp-sec`；把 `#world_info` 的 `select2-hidden-accessible` 去掉 → `select-visible:world_info:1opt/0grp`；`runtimeError=0`。
 - 顺着这条线，`env` 的「动作」行在 main 上也升级成手势摘要版（原来读 `nativeActions`，通常为空）。
 
-### 诊断格式收敛为三种：上传 / 详细 / 精炼（2026-11-30 · v2.35.168，main）
-- 用户指出当时有 4 种格式、入口不一致。现在设置 → 诊断只有三项：**上传详细诊断 / 下载详细诊断 / 复制精炼诊断**。
-- 精炼 = 新 `wboBuildDiagnostic('env')`：环境(宿主/ST/浏览器/系统/视口/指针) + 能力(color-mix/:has/content-visibility) + **接管判定一行**（世界书新布局、原版世界书优化有没有接管渲染）+ 计数 + **最近两次按压的手势摘要**（`down>up>click|mv0`，丢点击就写 `miss=no-click`）+ 最后一条报错。实测 **265 B / 6 行**，手机必能粘贴。
-- 详细 = `dev`（全量，真机约 200 KB），上传与下载同一份；`compact`（4 KB 结构化快照）降级为**内部格式**，不上菜单；`check` 只留 API；`short` 退化为未知 mode 的兜底文本。
-- 回归：`native-picker-window` 断言菜单为 `['upload','dev','env']`。
+### 诊断格式收敛为三种：上传 / 详细 / 精炼（2026-11-30 · v2.35.168 追加，dev + main）
+- **用户指出的问题**：当时实际有 4 种格式、2 个入口 —— 设置菜单是「上传 / 下载详细 / 复制精简(4 KB)」，dev 球菜单是「上传 / 复制精简 / **自检**」，另有一个**没有任何入口**的「简要 short」。互相重叠，且把"我自己的判断"当成一种格式给用户选。
+- **现在（用户定稿）**：两个入口都只有三项 —— **上传详细诊断 / 下载详细诊断 / 复制精炼诊断**。
+  - 精炼 = 新 `wboBuildDiagnostic('env')`：环境(宿主/ST/浏览器/系统/视口/指针) + 能力(color-mix/:has/content-visibility) + **接管判定一行** + 计数 + **最近两次按压的手势摘要**（`down>up>click|mv0`，点击丢失就写 `miss=no-click`）+ 最后一条报错。实测 **265 B / 6 行**。
+  - 详细 = `dev`（全量，真机约 200 KB），上传与下载走同一份，不在手机上降级。
+  - `compact`（4 KB 结构化快照）**降级为内部格式**：不上菜单、模式保留（控制台与单测可用）；`check` 只留 API；`short` 退化为未知 mode 的兜底文本。
+- **为什么精炼里要留手势摘要**（用户选「保险版」）：只报设备信息的话，"点了没反应"就只剩 200 KB 的详细报告一条路，而手机恰恰最容易在那一步失败；两次手势摘要把它压到 265 B 里，仍然能看出 `down>up` 但 `NO-CLICK`、或 `<select>` 抖动（`selectsMoved`）。
+- **顺带**：dev 球的菜单补上了「下载详细诊断」（以前只有上传），`自检` 从菜单下架。
+- **验证**：真 Edge/CDP —— 两个菜单都断言为 `[upload, dev, env]` / `[upload, download, env]`；`env` 文本 `WBO 精炼` 开头、6 行、265 B、含「接管 」「动作 」；真按一次条目区后 `动作 down>up>click|mv0`。单测 250/250；E2E 80/80。
 
-### 诊断新增「第三方渲染接管检测」：不用再问用户那两个开关（2026-11-30 · v2.35.168，main）
-- 以前排查「全局下拉不显示分组」要问用户三句（世界书新布局开没开 / 原版世界书优化开没开 / 手机还是桌面）。现在报告自己回答。
-- **看效果，不看它的开关**（`src/native-filter/diagnostics.js`）：条目行带 `data-v-*`/`__vueParentComponent`/`__vnode` → `entryList=vue`（新布局=开）；有 `uid` → `native`（=关）。`.select2-container` 在不在 → `select2=ready/deferred`（原版世界书优化的延迟初始化）。行数/不可见行/`content-visibility:auto` 行 → `offscreen`（离屏跳过）。
-- **出口**：`check` 自检多一行 `接管 条目列表=… 原优化=… Select2=… 离屏=… 指针=… 命名空间=… 视口=…`；`compact`（手机可导出）多一个 `takeover` 字段。每次按压顺手采样（500ms 节流），下拉关掉后再导报告也不丢。
-- **设备问题**：一份报告只代表一台设备；要判断"桌面也有"需要在桌面再点一次自检，字段完全一致可直接对比。
-- **脱敏**：`extension_settings` 的键只输出 `hashDiagLabel` 哈希，不写第三方名字（AGENTS §8）。
-- **验证**：真 Edge/CDP 注入行 —— `uid` 行 → `native`；加 `data-v-abc123` → `vue`；`content-visibility:auto` → `原优化=开(cvis 1/4)`；`runtimeError=0`。单测 250/250；E2E 61/62（那 1 条 `preset group switching…` 是 main 上本来就红的，与本轮无关）。
+### 诊断新增「第三方渲染接管检测」：不用再问用户那两个开关（2026-11-30 · v2.35.168 追加，dev + main）
+- **为什么**：以前排查「全局下拉不显示分组」要靠问用户三句话（世界书新布局开没开 / 原版世界书优化开没开 / 手机还是桌面）。用户不该被当诊断仪器。
+- **做法（看效果，不看它的开关）**：`src/native-filter/diagnostics.js` 新增 `collectRenderTakeoverDiagnostics()` / `readRenderTakeover()` / `describeRenderTakeover()`：
+  - `entryList`：条目行上有 `data-v-*` / `__vueParentComponent` / `__vnode` → `vue`（新布局=开）；有 `uid` 属性 → `native`（新布局=关）。
+  - `select2`：已有 `.select2-container` → `ready`；有下拉但没有 → `deferred`（原版世界书优化的延迟初始化）。
+  - `offscreen`：行数 / 不可见行数 / `content-visibility:auto` 的行数（原版世界书优化的离屏跳过）。
+  - `pointer` + 报告自带的 `viewport`：回答「手机专属还是桌面也有」——**一份报告只代表一台设备**，要对比就得在另一类设备再点一次自检。
+  - `extensionNamespaces`：`extension_settings` 的键**只出脱敏哈希**（`hashDiagLabel`），不写第三方名字（AGENTS §8）。
+- **出口**：`check` 自检多一行 `接管 条目列表=… 原优化=… Select2=… 离屏=… 指针=… 命名空间=… 视口=…`；`compact`（手机可导出）多一个 `takeover` 字段，内容就是这一行。每次按压顺手采样（500ms 节流），报告在下拉关掉之后生成也不会丢数据。
+- **验证（真 Edge/CDP，注入行）**：两行带 `uid` → `entryList=native`（新布局=关）；给其中一行加 `data-v-abc123` → `entryList=vue`（新布局=开）；一行 `content-visibility:auto` → `原优化=开(cvis 1/4)`；`check` 有该行、`compact` 有该字段、`runtimeError=0`。
+- **顺手清掉一处历史悬空注释**：`diagnostics.js` 末尾从 v2.35.143 起就挂着一个没有函数体的 JSDoc（旧的 `collectDropdownDomCounts` 被截断），没人引用；已用新代码替换。
+- **测试**：单测 250/250；E2E 80/80（65 基线 + `feedback-round` 15）。
 
-### 移除：`main` 分支不再有任何悬浮球代码（2026-11-30 · v2.35.168，main）
-- 用户要求：`main` 里不需要悬浮球，"任何和悬浮球有关的"都去掉。原来 `main` 已不打包那两个模块，但 `index.js` 仍整段留着装载/回收逻辑（`syncOptionalFloatingBalls` / `teardownOptionalFloatingBalls` + 4 个状态变量 + 两处调用），自检里还在读 `window.__wboFloatingBalls` 与三个球节点 id —— 都是死代码。
-- 现在：`index.js` 整段删除；`native-filter.js` 的「模块」自检行只留 `已加载=[...]`；`AGENTS.md` §8/§11 的球条款收敛为一条；`docs/architecture/悬浮球-交接给UI模型.md` 删除。
-- `dev` 不受影响：两个球、开关、被收纳时的让位判定都还在 `dev`。
+### 角色书显隐：小人图标与「排除」彻底同源（2026-11-30 · v2.35.168 追加，dev）
+- **现象（用户报的）**：在「排除」里把「角色世界书」设成显示之后，普通下拉框旁边的小人图标**仍然是划掉的那个**。
+- **根因**：`showCharBooks`（面板/图标用的显隐标志）与两个排除列表（`globalHiddenGroupIds` / `editorHiddenGroupIds`，原生下拉框真的按它过滤）是**两套互不同步的状态**。排除 UI 只写了「一排除就顺手把 `showCharBooks=false`」这半边，从来不做反向恢复；而图标只读 `showCharBooks` —— 所以只要在排除里放开过，图标就永远停在划掉态。
+- **改法（单一口径）**：`src/core/settings.js` 新增 `isCharBooksExcluded()` / `syncCharBooksVisibilityFromExclusions()` / `setCharBooksExcluded()`，`showCharBooks` 变成**派生值**。七个入口全部改走它们：排除胶囊、排除预设（全部显示/反选/仅排除角色书…）、每组的可见性复选、设置里的「默认隐藏角色书」、管理器「显示角色书」、`/wbo show|hide|toggle`、以及小人本体。
+- **「角色世界书」按总开关处理**：在任一排除面板里改它，两个下拉的排除列表**一起同步**，不留下「全局框显示、编辑框还排除」的半开状态 —— 否则那只图标无论怎么画都会和其中一个下拉框矛盾。
+- **验证（真 Edge + CDP，五步）**：默认 `fa-user-slash` → 排除里放开 → `fa-user` + `is-active` + `aria-pressed=true`，两个列表都清空 → 重新排除 → 回到划掉 → 两个 scope 都点「全部显示」→ 人形 → 点小人本体 → 划掉且两个列表都加回 `__char__`；`runtimeError` 为 0。
+- **测试**：单测 250/250；E2E 80/80（`native-editor-titles` + `native-picker-window` 65 条基线 + `feedback-round` 15 条排除界面用例）。
+
+### 审计修复：条目分组懒加载 / 快捷区真删 / 悬浮球开关 / 自激布局 / 启动耗时（2026-11-30 · v2.35.168 追加，dev）
+- **条目分组改成懒加载**：新增 `src/entry-groups/loader.js`（只声明函数、零副作用）；`index.js`、`panel-settings.js`、`panel-manager.js`、`native-filter.js` 四处静态引用全部改成"已加载就读、要开才 `import()`"。默认关闭时整条子图（约 3 万行）不再被求值，`performance` 里也不再出现 `entry-groups/*`。
+  - 关闭路径必须走 `gate.sync()`，**不能**用 `gate.dispose()`：dispose 不广播 `wbo:entry-grouping-state-changed`，已经渲染出来的「条目分组」按钮不会被立刻摘掉（这条是 `entry-group-feature-gate` E2E 抓到的真回归；dispose 只留给 `onDisable`）。
+  - 顺手修掉 `native-view.js` 的尺寸自激：ResizeObserver 回调改成"只排一帧"，写 CSS 变量前先比旧值，删掉盯 `list` 的 `style` 属性观察器，并用 `requestAnimationFrame` 缺失时直接同步跑兜住老环境。
+- **顶部快捷区真正拆除**：`nativeQuickActionsMode === 'off'` 与 `showNativeCharToggleBtn === false` 以前只是 `hidden = true`，现在直接 `remove()`；盒子按"当前模式需要哪几颗按钮"重建（签名不同才重建），不再先塞 4 颗再隐藏。魔法棒菜单入口不受影响（它就是本插件唯一的常驻入口）。
+- **悬浮球有开关了**：设置 →「外观与入口」→「悬浮球」两个复选（`showDiagBall` / `showQuickHubBall`），改完立刻 `syncOptionalFloatingBalls()`，不用重载；`DEFAULT_SETTINGS` 里补上这两个键（诊断球缺省开、快速开关球缺省关）。
+- **诊断球回收修复**：`_cleanup` 引用的 3 个从未声明的长按遗留标识符（第一个就抛 `ReferenceError`，被 `catch` 吞掉 → 球与 body 观察器永远留着）已删；菜单的 document 级「点外面关闭」监听改成与节点成对回收（以前每开一次菜单泄漏一个监听）。
+- **球相关 UI 不能写死在设置模板里**（用户 2026-11-30 追问后补）：设置模板里原来直接排了「悬浮球（可选）」两个勾。两个球只在 `dev` 有实现、`main` 是删干净的，就这么合并的话发布版会多出两个"开不出来的球"的勾。现在改成 `mountFloatingBallSettingsCard()`：先 `import()` 探测球模块，失败就**一个节点都不建**（不是 hidden），成功才插卡片。真浏览器验过：dev 卡片在、初始 `诊断球=true / 快速开关球=false`；模块不存在时 import reject → 不建卡片。
+- **真机量启动代价**：自检新增一行 `启动 boot=…ms ready=…ms 差=…ms 样式表=N`（`noteStartupMark` / `readStartupMarks`），用来在手机上读"静态图 + 样式表"的真实成本。
+- **未修但已写明原因**：`style.css` 的 `@import` **不能删**。删空、只靠 JS 注入 8 颗带 `?v=` 的 link 后，`native-picker-window` 的「enhanced editor includes the newly active character…」立刻变红——增强下拉在样式到齐前打开会算错行。已在 `style.css` 头注释写明约束与代价（~220 KB CSS 抓两次），防止下次又被当"重复劳动"优化掉。
+- **测试**：单测 250/250；E2E `native-editor-titles` + `native-picker-window` 65/65；`entry-group-feature-gate` 14/14（桌面 + 手机各一条开关用例）；`entry-groups.test.mjs` 72/72。
+
+### 悬浮球：被第三方收纳脚本接管后彻底让位（2026-11-30 · v2.35.168 追加，dev）
+- **原来的约定不够**：AGENTS §11 只写了"对端用 `display:none !important` 藏球，我们只写非 important 值，所以让位成立"。两处漏了：① 我们写的是**内联**样式，内联非 important **依然压过**对端写在样式表里的规则；② 对端"把球**搬进**自己容器"这条主路径**根本不经过 `display`**，所以只防"藏"没用。
+- **改法**：两个球各加一份 `isAdoptedByCollector(ball, doc)`（`src/quick-hub-ball.js`、`src/dev-diag-ball.js`），判据**只看结构**：① 球已不在 `document.body` 下（`parentElement !== doc.body`）；② 球上出现任意 `data-*ignore` 标记（`/^data-[\w-]*ignore$/i`）。命中即 `return`，**不写 `display`、不写位置**；调用点在两个 `syncVisibility` 的 rAF 首行。
+- **验证（真浏览器 Edge/CDP，7 个场景）**：基线 `flex` / 我们自己的弹窗打开 `none` / 关闭 `flex` / 被搬进容器后保持 `none`（我们不再写回）/ 搬回 `body` 恢复 `flex` / 仅打 `data-*-ignore` 时保持 `none` / 清掉标记后的下一次 DOM 变动恢复 `flex`；`runtimeError` 为 0。
+- **脱敏**：对端类名与前缀一律不写进源码、本文与报告，判据只用结构（AGENTS §8）。
+- **顺带修断链**：上一版把第三方名字从本文洗掉了，但报告文件仍用旧名，链接因此指向不存在的路径；现已把文件改名为本文引用的脱敏文件名（`git mv`，内容未删、未改写）。
+- **测试**：单测 250/250、E2E 65/65。
 
 ### 新增「第三方脚本第三方世界书优化脚本」适配与诊断报告（2026-11-30 · v2.35.168）
 - `docs/architecture/第三方脚本-第三方世界书优化脚本-适配与诊断报告.md`：把上游 README（v1.2.0）里与我们重叠的部分读完并整理成可执行文档。

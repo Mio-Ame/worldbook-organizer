@@ -5,7 +5,16 @@
  * top-level rule boundaries: the concatenation of the slices, in this order, is byte-identical
  * to the pre-split style.css. Order matters (these selectors share specificity), so this list
  * and src/style-manifest.js must stay in sync. index.js links the same files directly, one
- * <link> per file with its own ?v= query, and does not rely on these @imports.
+ * <link> per file with its own ?v= query.
+ *
+ * ⚠️ 这里的 @import **不许删**（2026-11-30 实测）：
+ *   曾把这些 @import 删空、只靠 index.js 注入 8 颗带 ?v= 的 <link>，本意是把"每次加载 9 份未版本化
+ *   + 8 份版本化 = 17 个 CSS 请求"减半。结果 `native-picker-window` 的
+ *   「enhanced editor includes the newly active character before rendering an excluded group」
+ *   立刻变红：我们的注入发生在 init 之后，第三方增强下拉如果在样式到齐之前被打开，我们的行装饰
+ *   会算错（可见性/排序）。也就是说这两条路径不是"重复劳动"，而是"JS 未就绪时的兜底样式"。
+ *   想省下这次重复解析，只能在**发版时**把版本号也写进这里（第 4 处同步点）并接受 style.css
+ *   自身可能被缓存的风险 —— 目前不做。已知代价：~220 KB CSS 会被抓两次（第二次通常命中磁盘缓存）。
  *
  * Keep this file as the manifest entry point (manifest.json#css).
  */
