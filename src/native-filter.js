@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.187';
+export const PLUGIN_VERSION = '2.35.188';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2631,6 +2631,30 @@ function noteDropdownLimitCap(cap) {
  * 只记标签/类名/长度，不记任何搜索内容。
  */
 /** 让开"自动进入搜索"：把焦点从原生搜索框/我们自己的搜索框上撤下来，避免软键盘自动弹出。 */
+/**
+ * 我方选择器打开期间，把原生 select2 的搜索框设成 readonly + inputmode=none：
+ * 这样即使 ST 自己把焦点塞进去，也不会弹软键盘（用户 2026-11-30 反馈"点进全局就出输入法"）。
+ * 返回恢复函数，关闭选择器时调用。
+ */
+/** @type {null | (() => void)} */
+let _releaseNativeSearchLock = null;
+
+function lockNativeSearchForPicker() {
+    if (typeof document === 'undefined') return () => {};
+    const fields = [];
+    document.querySelectorAll('input.select2-search__field, .select2-search--dropdown input').forEach((el) => {
+        if (!(el instanceof HTMLInputElement)) return;
+        fields.push({ el, ro: el.readOnly, im: el.getAttribute("inputmode") });
+        el.readOnly = true;
+        el.setAttribute("inputmode", "none");
+    });
+    return () => {
+        for (const f of fields) {
+            try { f.el.readOnly = f.ro; if (f.im === null) f.el.removeAttribute("inputmode"); else f.el.setAttribute("inputmode", f.im); } catch { /* ignore */ }
+        }
+    };
+}
+
 function releaseSearchFocusOnOpen() {
     if (typeof document === 'undefined') return;
     const active = document.activeElement;
@@ -2697,11 +2721,10 @@ function applyPickerListCap(listEl) {
                     : (el.querySelector('.wbo-mp-sec-head') || el);
                 bars.push(bar);
             }
-            const firstTop = bars[0] ? bars[0].getBoundingClientRect().top : 0;
-            const nextBar = bars[capGroups];
-            const stackH = nextBar
-                ? Math.ceil(nextBar.getBoundingClientRect().top - firstTop)
-                : bars.reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0) + 2;
+            // 只能用**高度相加**：分组头是 position: sticky，吸附后它们的 top 全是列表顶边，
+            // 用"第 N+1 栏顶边 - 第 1 栏顶边"会塌成一个很小的值（2026-11-30 真机：97px 而非 132px）。
+            const barH = bars.slice(0, capGroups).map((el) => Math.round(el.getBoundingClientRect().height));
+            const stackH = barH.reduce((sum, h) => sum + h, 0) + Math.max(0, barH.length - 1);
             const rowBudget = stackH + 3;
             const target = anyExpanded
                 ? vhCap
@@ -3175,6 +3198,8 @@ function openMobileEditorPickerSheet() {
     // 手机端点开就弹输入法：原生 select2 的搜索框会被 ST 自己聚焦；这里主动让位。
     try {
         releaseSearchFocusOnOpen();
+    // 打开期间锁住原生搜索框，避免软键盘；关闭时恢复。
+    _releaseNativeSearchLock = lockNativeSearchForPicker();
     } catch { /* ignore */ }
 
     /** @type {MutationObserver | null} */
@@ -6135,6 +6160,8 @@ function enhanceOpenEditorDropdown() {
     );
 
     const cleanup = () => {
+        try { _releaseNativeSearchLock?.(); } catch { /* ignore */ }
+        _releaseNativeSearchLock = null;
         if (searchFrame !== null) cancelAnimationFrame(searchFrame);
         searchFrame = null;
         cancelRestore();

@@ -1718,3 +1718,9 @@
     border-top: none !important;
     box-shadow: none !important;
 }
+
+/* 胶囊行不再画下边框：它下面紧跟「当前角色」这一块，
+   那条线会被看成"当前角色块的上边框"（用户 2026-11-30 反馈：上边还有描边、下边已无）。 */
+.wbo-mp-popover .wbo-mp-pills-row {
+    border-bottom: none !important;
+}
