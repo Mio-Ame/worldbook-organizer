@@ -45,6 +45,8 @@ export const _foreignGroupingStats = {
     listChildren: 0,
     barParent: '',
     boxH: 0,
+    barH: 0,
+    optionsH: 0,
     candidates: [],
     chosen: -1,
     reason: '',
@@ -250,7 +252,7 @@ function groupOneThirdPartyList(candidate, lookup) {
     const searching = search instanceof HTMLInputElement && Boolean(search.value.trim());
     let state = _foreignStates.get(list);
     if (!state) {
-        state = { list, root, active: '__all__', bar: null, heads: 0, sig: '', observer: null, search: null, onSearch: null, suspend: false };
+        state = { list, root, active: '__all__', collapsed: new Set(), bar: null, heads: 0, sig: '', observer: null, search: null, onSearch: null, suspend: false };
         _foreignStates.set(list, state);
         state.observer = new MutationObserver(() => {
             if (state.suspend || _refreshing) return;
@@ -323,11 +325,19 @@ function groupOneThirdPartyList(candidate, lookup) {
     // Filter only this list's rows. The active pill is per-list, never settings.
     const applyFilter = (active) => {
         state.active = active;
+        if (active === '__all__') state.collapsed.clear();
         for (const entry of entries) {
             if (!entry.meta) continue;
             const gid = entry.groupId || '__ungrouped__';
-            entry.row.classList.toggle(FOREIGN_HIDDEN_CLASS, active !== '__all__' && gid !== active);
+            const collapsed = state.collapsed.has(gid);
+            entry.row.classList.toggle(FOREIGN_HIDDEN_CLASS, active !== '__all__' && gid !== active || collapsed);
         }
+        list.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => {
+            const gid = head.getAttribute('data-wbo-dd-group') || '';
+            const collapsed = state.collapsed.has(gid);
+            head.classList.toggle('wbo-foreign-collapsed', collapsed);
+            head.setAttribute('aria-expanded', String(!collapsed));
+        });
         state.bar?.querySelectorAll('[data-wbo-pill]').forEach((pill) => {
             const on = pill.getAttribute('data-wbo-pill') === active;
             pill.classList.toggle('is-active', on);
@@ -351,8 +361,17 @@ function groupOneThirdPartyList(candidate, lookup) {
         head.setAttribute(HEAD_ATTR, '1');
         head.setAttribute('data-wbo-dd-group', gid);
         head.className = 'wbo-dd-group-head wbo-foreign-group-head';
-        head.setAttribute('role', 'presentation');
+        head.setAttribute('role', 'button');
+        head.tabIndex = 0;
         head.textContent = `${label} (${groups.find((group) => group.id === gid)?.count || 0})`;
+        const toggleForeignHead = (event) => {
+            event?.preventDefault?.();
+            event?.stopPropagation?.();
+            if (state.collapsed.has(gid)) state.collapsed.delete(gid);
+            else state.collapsed.add(gid);
+            applyFilter(state.active);
+        };
+        head.onclick = toggleForeignHead;
         styleHead(head);
         list.insertBefore(head, entry.row);
         heads += 1;
@@ -365,10 +384,18 @@ function groupOneThirdPartyList(candidate, lookup) {
     // squeeze the rows into a strip. Re-set the box height and let -options keep flexing.
     try {
         const rowH = Math.max(18, Math.round(rows[0]?.getBoundingClientRect().height || 24));
-        const barH = Math.round(bar.getBoundingClientRect().height || 28);
-        const headH = [...list.querySelectorAll(`[${HEAD_ATTR}="1"]`)]
-            .reduce((sum, head) => sum + head.getBoundingClientRect().height, 0);
-        const boxH = Math.min(Math.round((globalThis.innerHeight || 800) * 0.58), rowH * 6 + barH + headH);
+        let barH = Math.round(bar.getBoundingClientRect().height || 28);
+        if (barH < 28) {
+            bar.style.setProperty('min-height', '32px', 'important');
+            barH = 32;
+        }
+        const headEls = [...list.querySelectorAll(`[${HEAD_ATTR}="1"]`)];
+        const headH = headEls.length
+            ? Math.round(headEls.reduce((sum, head) => sum + head.getBoundingClientRect().height, 0) / headEls.length)
+            : 0;
+        const cap = Math.round((globalThis.innerHeight || 800) * 0.58);
+        const boxH = Math.min(cap, rowH * 6 + barH + headH * Math.max(1, headEls.length));
+        const optionsH = Math.max(0, boxH - barH - headH * Math.max(1, headEls.length));
         if (root instanceof HTMLElement) {
             root.style.setProperty('min-height', `${boxH}px`, 'important');
             root.style.setProperty('max-height', `${boxH}px`, 'important');
@@ -376,9 +403,15 @@ function groupOneThirdPartyList(candidate, lookup) {
         }
         list.style.setProperty('flex', '1 1 auto', 'important');
         list.style.setProperty('min-height', '0', 'important');
+        _foreignGroupingStats.barH = barH;
         _foreignGroupingStats.boxH = boxH;
+        _foreignGroupingStats.optionsH = optionsH;
         requestAnimationFrame(() => {
-            try { _foreignGroupingStats.boxH = Math.round(root?.getBoundingClientRect().height || boxH); } catch { /* ignore */ }
+            try {
+                _foreignGroupingStats.barH = Math.round(bar.getBoundingClientRect().height || barH);
+                _foreignGroupingStats.boxH = Math.round(root?.getBoundingClientRect().height || boxH);
+                _foreignGroupingStats.optionsH = Math.max(0, _foreignGroupingStats.boxH - _foreignGroupingStats.barH);
+            } catch { /* ignore */ }
         });
     } catch { /* ignore */ }
     return { matched: matched.length, heads, groups: distinct.size, bars: 1, pills: groups.length + 1 };
@@ -530,6 +563,8 @@ export function refreshForeignGrouping() {
                 listChildren: candidates[0].list.children.length,
                 barParent: _foreignStates.get(candidates[0].list)?.bar?.parentElement?.className || '',
                 boxH: _foreignGroupingStats.boxH || 0,
+                barH: _foreignGroupingStats.barH || 0,
+                optionsH: _foreignGroupingStats.optionsH || 0,
                 candidates: chosen.slice(0, 4),
                 chosen: 0,
                 reason: heads ? 'grouped' : 'no-heads',

@@ -1067,3 +1067,7 @@ li.wbo-dd-dupe-hidden {
     text-overflow: ellipsis !important;
     white-space: nowrap;
 }
+
+/* 248 S2: vendor listbox bar must never be squeezed into a seam. */
+.wbo-foreign-dd-bar { flex: 0 0 auto; min-height: 32px; }
+.wbo-foreign-group-head.wbo-foreign-collapsed { opacity: .72; }

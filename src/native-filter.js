@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.247';
+export const PLUGIN_VERSION = '2.35.248';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1902,7 +1902,7 @@ function buildDiagnosticReport(mode = 'env') {
             }
             {
                 const lim = _diag.dropdownLimit;
-                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 mode=${lim.cap.mode || 'fit'} contentH=${lim.cap.contentH || 0} boxH=${lim.cap.pxEffective || lim.cap.px || lim.cap.boxH || 0} px=${lim.cap.px || 0} rowH=${lim.cap.rowH || 0} N=${lim.cap.capGroups || 0} capPx=${lim.cap.capPx || 0} listH=${lim.cap.listH || 0} containerH=${lim.cap.containerH || 0} firstRow=${String(lim.cap.firstBookRowClass || '').slice(0, 40)}${lim.cap.hostCss ? ` hostCss=${JSON.stringify(lim.cap.hostCss)}` : ''}` : ''}`);
+                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 mode=${lim.cap.mode || 'fit'} contentH=${lim.cap.contentH || 0} block=${lim.cap.expandedBlock || '-'} boxH=${lim.cap.pxEffective || lim.cap.px || lim.cap.boxH || 0} px=${lim.cap.px || 0} rowH=${lim.cap.rowH || 0} N=${lim.cap.capGroups || 0} capPx=${lim.cap.capPx || 0} listH=${lim.cap.listH || 0} containerH=${lim.cap.containerH || 0} firstRow=${String(lim.cap.firstBookRowClass || '').slice(0, 40)}${lim.cap.hostCss ? ` hostCss=${JSON.stringify(lim.cap.hostCss)}` : ''}` : ''}`);
             }
             {
                 const f = _diag.pickerOpenFocus;
@@ -3198,6 +3198,9 @@ function applyDesktopResultsFit(resultsList) {
             }
         }
         px = Math.max(1, Math.round(px));
+        // §0 R1 supplement / S1: desktop content floor as well.
+        const contentFloor = Math.min(capPx, contentH + 2);
+        if (px < contentFloor) px = Math.ceil(contentFloor);
         const hostRect = dropdown instanceof HTMLElement ? dropdown.getBoundingClientRect() : null;
         const resultsRect = results.getBoundingClientRect();
         const containerH = hostRect
@@ -3248,6 +3251,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
             const groupSections = [...listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)')];
             const groupCount = groupSections.length;
+            const allSections = [...listEl.querySelectorAll('.wbo-mp-sec')];
             // 只用分组头测量行高：bare 行（当前角色/已全局）会随书名与胶囊变化，量它会抖。
             const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
             const measured = Boolean(firstBar);
@@ -3262,6 +3266,12 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             const sectionExpanded = (section) => {
                 const gid = sectionGid(section);
                 if (!gid) return true;
+                if (isolated && gid === EDITOR_GLOBALS_GROUP_ID) {
+                    const view = String(listEl.dataset.wboActivePill || '');
+                    if (view && view !== EDITOR_GLOBALS_GROUP_ID) {
+                        return readDropdownGroupFold(`${EDITOR_GLOBALS_GROUP_ID}@${view}`, { isolated: true }) === false;
+                    }
+                }
                 return !isDropdownGroupCollapsed(gid, { isolated: isolated || gid === EDITOR_GLOBALS_GROUP_ID });
             };
             let contentH = 0;
@@ -3280,10 +3290,14 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             contentH = Math.max(0, Math.ceil(contentH));
             const expandedSections = collapsed
                 ? []
-                : groupSections.filter((sec) => sectionExpanded(sec));
+                : allSections.filter((sec) => sectionExpanded(sec)
+                    && sec.querySelector('.wbo-mp-sec-body .wbo-mp-row'));
             const expandedSection = expandedSections[expandedSections.length - 1] || null;
-            const barsAbove = expandedSection ? groupSections.indexOf(expandedSection) : 0;
+            const barsAbove = expandedSection ? allSections.indexOf(expandedSection) : 0;
             const bookRows = expandedSection ? [...expandedSection.querySelectorAll('.wbo-mp-row')] : [];
+            const expandedBlock = expandedSection
+                ? (sectionGid(expandedSection) || expandedSection.querySelector('.wbo-group-name')?.textContent?.trim() || 'unknown')
+                : '';
             const bookRowH = Math.max(28, Math.round(bookRows[0]?.getBoundingClientRect().height || rowH - 1));
             const firstBookRowClass = String(bookRows[0]?.className || '');
             const bookCount = Math.min(bookRows.length, EXPANDED_ROWS);
@@ -3321,17 +3335,22 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             if (containerH > 0) px = Math.min(px, containerH + 2);
             if (px < beforeHostCap) mode = 'fit-host';
             px = Math.max(1, Math.round(px));
+            // §0 R1 supplement / S1: content is the truth; formula is only an estimate.
+            const contentFloor = Math.min(capPx, contentH + 2);
+            if (px < contentFloor) px = Math.ceil(contentFloor);
+            listEl.dataset.wboContentFloor = String(contentFloor);
             const sig = [
                 isolated ? 'i' : 'a', collapsed ? 'c' : 'e',
+                String(listEl.dataset.wboActivePill || ''),
                 groupCount, capGroups, contentH, rowH,
-                expandedSection ? `${barsAbove}:${bookCount}:${bookRowH}` : '-',
+                expandedSection ? `${barsAbove}:${bookCount}:${bookRowH}:${expandedBlock}` : '-',
                 px, capped ? 1 : 0,
             ].join('|');
             const info = {
                 state: mode === 'expanded' ? 'expanded' : (mode === 'n-bars' ? 'n-bars' : (isolated ? 'single' : 'fit')),
                 isolated, collapsed, capped, mode, measured,
                 groups: groupCount, capGroups, rowH, capPx, px, minPx: 0,
-                contentH, barsAbove, bookCount, bookRowH, expandedRaw,
+                contentH, barsAbove, bookCount, bookRowH, expandedRaw, expandedBlock,
                 expanded: mode === 'expanded',
                 listH: listEl.clientHeight, containerH,
                 pxEffective: px, clampedByContainer: false, firstBookRowClass,
@@ -3352,6 +3371,16 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             info.pxEffective = actualH;
             info.listH = actualH;
             info.clampedByContainer = Math.abs(actualH - px) > 2;
+            info.capStaleRecomputed = false;
+            if (info.clampedByContainer) {
+                info.capStaleRecomputed = true;
+                try {
+                    globalThis.requestAnimationFrame?.(() => {
+                        listEl.dataset.wboCapSig = '';
+                        apply();
+                    });
+                } catch { /* ignore */ }
+            }
             listEl._wboCapInfo = info;
             capTextBadges(listEl);
             if (!collapsed && isolated) ensureActiveMobileHeadVisible(listEl);
@@ -3928,9 +3957,34 @@ function openMobileEditorPickerSheet() {
         }
     };
 
+    function viewScrollKey() {
+        return String(activePillId || SPECIAL_GROUPS.ALL);
+    }
+    function saveViewScrollNow() {
+        if (listEl && !searchQuery.trim()) {
+            _dropdownMemory.scrollTopByGroup[viewScrollKey()] = listEl.scrollTop;
+        }
+    }
+    function restoreViewScroll() {
+        requestAnimationFrame(() => {
+            if (!listEl?.isConnected) return;
+            const key = viewScrollKey();
+            const saved = Number(_dropdownMemory.scrollTopByGroup[key] ?? 0);
+            const max = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
+            const applied = Math.max(0, Math.min(saved, max));
+            listEl.scrollTop = applied;
+            _diag.scrollMemory = { key, saved, applied, clamped: saved > max };
+        });
+    }
+
     const closePicker = () => {
         if (pickerClosed) return;
         pickerClosed = true;
+        saveViewScrollNow();
+        if (viewScrollTimer) {
+            clearTimeout(viewScrollTimer);
+            viewScrollTimer = null;
+        }
         clearTimeout(searchTimer);
         searchTimer = null;
         // 关闭时把还没到 150ms 的横向滚动也落进记忆，避免"滑到文风→立刻关→再开"回最左。
@@ -4220,7 +4274,10 @@ function openMobileEditorPickerSheet() {
             // v2.35.235: entering a pill only force-expands the pill that was clicked. In a
             // single-group view every other block is collapsed unless the user explicitly
             // expanded it before (saved single value === false).
-            const savedGlobalsFold = readDropdownGroupFold(EDITOR_GLOBALS_GROUP_ID, { isolated: isIsolated });
+            const globalsViewKey = activePillId === EDITOR_GLOBALS_GROUP_ID
+                ? EDITOR_GLOBALS_GROUP_ID
+                : `${EDITOR_GLOBALS_GROUP_ID}@${activePillId || SPECIAL_GROUPS.ALL}`;
+            const savedGlobalsFold = readDropdownGroupFold(globalsViewKey, { isolated: isIsolated });
             const collapsed = !q && (isIsolated
                 ? (activePillId === EDITOR_GLOBALS_GROUP_ID
                     ? isDropdownGroupCollapsed(EDITOR_GLOBALS_GROUP_ID, { isolated: true })
@@ -4328,6 +4385,7 @@ function openMobileEditorPickerSheet() {
         disposeListAffordance = installListScrollAffordance(listEl) || disposeListAffordance;
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
+        listEl.dataset.wboActivePill = String(activePillId || '');
         applyPickerListCap(listEl, { isolated: isIsolated });
         noteDropdownLimitStats({
             raw: _latestSettings?.allGroupsExpandLimit,
@@ -4336,6 +4394,7 @@ function openMobileEditorPickerSheet() {
             stats: mpLimitStats,
             listEl,
         });
+        restoreViewScroll();
     };
 
     const selectOptionValue = (val) => {
@@ -4385,8 +4444,18 @@ function openMobileEditorPickerSheet() {
         restorePillBarScroll(keepPillLeft);
         restorePillBarNextFrame(keepPillLeft);
         renderList();
-        if (listEl) listEl.scrollTop = _dropdownMemory.scrollTopByGroup[activePillId] ?? 0;
+        restoreViewScroll();
     });
+
+    // S7: debounce per-view scroll memory; closePicker flushes the last position.
+    let viewScrollTimer = null;
+    listEl?.addEventListener('scroll', () => {
+        clearTimeout(viewScrollTimer);
+        viewScrollTimer = setTimeout(() => {
+            viewScrollTimer = null;
+            saveViewScrollNow();
+        }, 150);
+    }, { passive: true });
 
     // Track touch/pointer scroll distance so swiping through a long list NEVER accidentally selects an item
     let listPointerStart = null;
@@ -4441,9 +4510,12 @@ function openMobileEditorPickerSheet() {
             const wasCollapsed = Boolean(secEl?.classList.contains('is-collapsed'));
             // Rendering and clicking must use the same store for this view (v2.35.233).
             const foldIsolated = activePillId !== SPECIAL_GROUPS.ALL;
+            const foldKey = (gid === EDITOR_GLOBALS_GROUP_ID && foldIsolated && activePillId !== EDITOR_GLOBALS_GROUP_ID)
+                ? `${EDITOR_GLOBALS_GROUP_ID}@${activePillId}`
+                : gid;
             // Use the rendered state, not `is…`: a non-active synthetic block defaults to
             // collapsed without a saved key, and its first click must expand it (v2.35.235).
-            const willCollapse = setDropdownGroupCollapsed(gid, !wasCollapsed, { isolated: foldIsolated });
+            const willCollapse = setDropdownGroupCollapsed(foldKey, !wasCollapsed, { isolated: foldIsolated });
             // Provenance only: a real manual fold must survive leaving/re-entering this view.
             // Synthetic 全局/已收藏 blocks are included; only ALL has no title to fold.
             if (gid !== SPECIAL_GROUPS.ALL && wasCollapsed !== willCollapse) {
