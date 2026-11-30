@@ -1,3 +1,16 @@
+### 诊断新增「第三方渲染接管检测」：不用再问用户那两个开关（2026-11-30 · v2.35.168 追加，dev + main）
+- **为什么**：以前排查「全局下拉不显示分组」要靠问用户三句话（世界书新布局开没开 / 原版世界书优化开没开 / 手机还是桌面）。用户不该被当诊断仪器。
+- **做法（看效果，不看它的开关）**：`src/native-filter/diagnostics.js` 新增 `collectRenderTakeoverDiagnostics()` / `readRenderTakeover()` / `describeRenderTakeover()`：
+  - `entryList`：条目行上有 `data-v-*` / `__vueParentComponent` / `__vnode` → `vue`（新布局=开）；有 `uid` 属性 → `native`（新布局=关）。
+  - `select2`：已有 `.select2-container` → `ready`；有下拉但没有 → `deferred`（原版世界书优化的延迟初始化）。
+  - `offscreen`：行数 / 不可见行数 / `content-visibility:auto` 的行数（原版世界书优化的离屏跳过）。
+  - `pointer` + 报告自带的 `viewport`：回答「手机专属还是桌面也有」——**一份报告只代表一台设备**，要对比就得在另一类设备再点一次自检。
+  - `extensionNamespaces`：`extension_settings` 的键**只出脱敏哈希**（`hashDiagLabel`），不写第三方名字（AGENTS §8）。
+- **出口**：`check` 自检多一行 `接管 条目列表=… 原优化=… Select2=… 离屏=… 指针=… 命名空间=… 视口=…`；`compact`（手机可导出）多一个 `takeover` 字段，内容就是这一行。每次按压顺手采样（500ms 节流），报告在下拉关掉之后生成也不会丢数据。
+- **验证（真 Edge/CDP，注入行）**：两行带 `uid` → `entryList=native`（新布局=关）；给其中一行加 `data-v-abc123` → `entryList=vue`（新布局=开）；一行 `content-visibility:auto` → `原优化=开(cvis 1/4)`；`check` 有该行、`compact` 有该字段、`runtimeError=0`。
+- **顺手清掉一处历史悬空注释**：`diagnostics.js` 末尾从 v2.35.143 起就挂着一个没有函数体的 JSDoc（旧的 `collectDropdownDomCounts` 被截断），没人引用；已用新代码替换。
+- **测试**：单测 250/250；E2E 80/80（65 基线 + `feedback-round` 15）。
+
 ### 角色书显隐：小人图标与「排除」彻底同源（2026-11-30 · v2.35.168 追加，dev）
 - **现象（用户报的）**：在「排除」里把「角色世界书」设成显示之后，普通下拉框旁边的小人图标**仍然是划掉的那个**。
 - **根因**：`showCharBooks`（面板/图标用的显隐标志）与两个排除列表（`globalHiddenGroupIds` / `editorHiddenGroupIds`，原生下拉框真的按它过滤）是**两套互不同步的状态**。排除 UI 只写了「一排除就顺手把 `showCharBooks=false`」这半边，从来不做反向恢复；而图标只读 `showCharBooks` —— 所以只要在排除里放开过，图标就永远停在划掉态。
