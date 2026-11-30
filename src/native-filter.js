@@ -1186,7 +1186,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.170';
+export const PLUGIN_VERSION = '2.35.171';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1614,6 +1614,19 @@ function buildDiagnosticReport(mode = 'env') {
             const lines = [];
             lines.push(`WBO 精炼 v${env.pluginVersion} | ${env.host} ST ${env.stVersion}`
                 + ` | ${env.browser}/${env.os} | ${env.viewport} | ${env.mobileViewport ? 'mobile' : 'desktop'}`);
+            // 设备专项：TT（TauriTavern）套壳 WebView 的滚动/焦点行为与普通浏览器不同；
+            // 安卓与 iOS 的合成 click、滚动条、软键盘行为也不一样，必须一行看清。
+            {
+                const ua = String(globalThis.navigator?.userAgent || '');
+                const plat = /iPhone|iPad|iPod/i.test(ua) ? 'iOS'
+                    : /Android/i.test(ua) ? 'Android'
+                        : /Windows/i.test(ua) ? 'Windows'
+                            : /Macintosh/i.test(ua) ? 'macOS' : 'other';
+                const coarse = (() => { try { return globalThis.matchMedia?.('(pointer: coarse)')?.matches ? 1 : 0; } catch { return 0; } })();
+                const ttSafe = (() => { try { return globalThis.__TAURITAVERN_SAFE_MODE__ ? 1 : 0; } catch { return 0; } })();
+                const ttVer = (() => { try { return String(globalThis.__TAURITAVERN_HOST__?.version || env.tauriVersion || ''); } catch { return ''; } })();
+                lines.push(`设备 TT=${isTauriTavern() ? 1 : 0} 平台=${plat} 指针=${coarse ? 'coarse' : 'fine'} 视口=${globalThis.innerWidth || 0}x${globalThis.innerHeight || 0}@${globalThis.devicePixelRatio || 1}x 安全模式=${ttSafe} TT版本=${ttVer || '-'}`);
+            }
             lines.push(`能力 color-mix=${globalThis.CSS?.supports?.('color', 'color-mix(in srgb, red, blue)') ? 1 : 0}`
                 + ` :has=${globalThis.CSS?.supports?.('selector(:has(*))') ? 1 : 0}`
                 + ` content-visibility=${globalThis.CSS?.supports?.('content-visibility', 'auto') ? 1 : 0}`
@@ -3344,6 +3357,18 @@ function openMobileEditorPickerSheet() {
         const html = `${globalsSecHtml}${bareHtml}${secHtml}`;
         listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
         installListScrollAffordance(listEl);
+        // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
+        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
+        {
+            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
+            const groupRowPx = 56;
+            if (capGroups > 0 && listEl) {
+                const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
+                listEl.style.maxHeight = `${Math.min(vhCap, capGroups * groupRowPx + 56)}px`;
+            } else if (listEl) {
+                listEl.style.maxHeight = '';
+            }
+        }
         noteDropdownLimitStats({
             raw: _latestSettings?.allGroupsExpandLimit,
             mobile: isNativeMobileSelectMode(),
@@ -4549,6 +4574,18 @@ export function attachGroupedSelectControl(
                 listEl,
             });
         installListScrollAffordance(listEl);
+        // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
+        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
+        {
+            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
+            const groupRowPx = 56;
+            if (capGroups > 0 && listEl) {
+                const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
+                listEl.style.maxHeight = `${Math.min(vhCap, capGroups * groupRowPx + 56)}px`;
+            } else if (listEl) {
+                listEl.style.maxHeight = '';
+            }
+        }
         };
 
         const fireSelectChange = () => {
