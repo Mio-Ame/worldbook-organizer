@@ -1,3 +1,8 @@
+### 「残留」探针扩大并进入详细诊断（2026-11-30 · v2.35.168，main）
+- 起因：用户真机（ST 1.19 / Edge）世界书面板里仍有一块"按分组列出的已挂载书"，退出下拉也不消失。仅靠截图无法判断是哪段代码留下的节点。
+- 现在 `collectStrayWboNodes()` 除了下拉/移动选择器/编辑器镜像，还扫 `.wbo-pop-sections`、`[data-wbo-enhanced-world]`、`[data-wbo-foreign-head]`，并在条目后追加 `!inline`（`position:static`，即被内联进文档流）；`详细诊断`（`dev`）也带上 `strays` 字段。
+- 验证（真 Edge/CDP）：正常态 `残留 无`；往 `#WorldInfo` 注入一块 `.wbo-mp-sec` → `.wbo-mp-sec@…>div.wbo-mp-sec!inline`；去掉 `select2-hidden-accessible` → `select-visible:world_info:…`。
+
 ### 诊断新增「残留」探针：分组清单挤进世界书面板时直接报出 class 链（2026-11-30 · v2.35.168 追加）
 - **用户报的现象**：全局世界书面板本体里多出一块"按分组列出的已挂载书"（`未分组 (1)` / `User 人设 (2)` 这种带数量的分组头 + 可点的行），退出下拉也不消失，挤占界面。
 - **为什么需要探针**：能产生这种块的代码只有三处（原生 `<select multiple>` 的 optgroup 标签 `分组名 (N)`、我们注入的下拉分组头、编辑器镜像块），光看截图无法区分是哪一处残留。
