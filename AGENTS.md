@@ -135,3 +135,26 @@
 - **根因**：这些弹窗的高度是**定位与"切标签不抖动"的基准**（`--wbo-stable-h`、`pinToFixedPosition`、`fitMobileBox` 都按它算）。改高度 = 改布局基准，收益只是"少一段空白"，代价是位置与比例全变。
 - **必须**：空档问题**不要**动全局高度规则。要么按单个弹窗单独处理（改宽度/最小高度/内容分组），要么明确放弃。任何"高度/定位"类改动，验收必须包含：打开位置与改动前逐像素对比 + 长内容仍可滚动 + 拖拽过的尺寸仍被记住。
 - **回归验证**：改完打开主管理器/分组管理/扫描/整理/搜索/设置，位置与高度应与改动前一致；E2E 保持 64 条基线。
+
+## 15. dev → main 合并检查清单（发布分支不允许任何悬浮球）
+
+用户 2026-11-30 明确要求：**main 里不许出现任何悬浮球**——不是"默认关闭"，是**文件、代码、设置项、诊断字段、测试引用全部不存在**，用户在设置里也找不到任何开关。
+
+合并 `dev → main` 后，逐条确认（`git grep` 必须为空）：
+
+```bash
+git grep -nE "dev-diag-ball|quick-hub|showDiagBall|showQuickHubBall|wbo-diag-ball|__wboFloatingBalls|floatingBallsOnly|data-wbo-floating-ball" main -- index.js src styles tests style.css
+```
+
+| 位置 | main 必须做的事 |
+|---|---|
+| `src/dev-diag-ball.js`、`src/quick-hub-ball.js` | 合并时**不要**取 dev 版本，直接 `git rm` |
+| `index.js` | 删除装载函数、模块变量、`syncOptionalFloatingBalls` 调用、`onMutation` 的 `floatingBallsOnly` 参数与分支 |
+| `src/core/settings.js` | 删除 `showDiagBall` / `showQuickHubBall` 键 |
+| `src/panel-settings.js` | 删除悬浮球卡片挂载函数、`FLOATING_BALL_KEYS`、以及只服务该卡片的注释与残留片段（曾因删半截留下 `}` 导致 `missing ) after argument list`） |
+| 诊断（`src/native-filter.js`、`src/native-filter/diagnostics.js`） | 删除「模块 诊断球=…」整行与残留扫描里的球 id；`__wboFloatingBalls` 替换为 `return []`，**保持 IIFE 结构完整** |
+| `style.css` | 删除球样式表的 `@import`；`styles/80-quick-hub-picker.css` 改名回 `styles/80-native-quick-actions.css` 并同步 `src/style-manifest.js` |
+| `tests/native-picker-window.browser.mjs` | 删除引用球的 4 条 E2E 用例 |
+| `tests/core-domain.test.mjs` | 崩溃面包屑用例里的"悬浮球"样本改成中性文案（如 `面板:打开`），**顺序要在 `readCrumbs()` 之前**凑满 3 条 |
+
+验收：`node --test tests/*.test.mjs` 全绿（当前基线 **251/251**）+ 上面那条 `git grep` 为空 + 真机上设置里找不到任何球开关。
