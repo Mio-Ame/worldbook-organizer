@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.204';
+export const PLUGIN_VERSION = '2.35.205';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2647,6 +2647,18 @@ let _releaseNativeSearchLock = null;
  */
 function releaseGlobalSearchFocusOnce() {
     if (typeof document === 'undefined') return;
+    const nudge = () => {
+        try {
+            const el = document.activeElement;
+            if (!el) return;
+            const inside = el.closest?.('#WIMultiSelector');
+            if (!inside) return;
+            el.blur?.();
+        } catch { /* ignore */ }
+    };
+    // ST 可能在打开后几十到几百毫秒才把焦点塞进原生搜索框，所以短窗口内多次让位。
+    [0, 60, 200, 500, 900].forEach((ms) => setTimeout(nudge, ms));
+    if (typeof document === 'undefined') return;
     const field = document.querySelector('#WIMultiSelector textarea.select2-search__field, #WIMultiSelector .select2-search--inline input');
     if (!field) return;
     try { field.blur(); } catch { /* ignore */ }
@@ -3150,7 +3162,7 @@ function openMobileEditorPickerSheet() {
                 <i class="fa-solid fa-magnifying-glass"></i>
                 <input type="search" class="wbo-search-input" id="wbo-mp-search" placeholder="搜索世界书..." autocomplete="off" spellcheck="false">
             </div>
-            ${currentSelectedVal ? '<button type="button" class="wbo-mp-clear-btn" id="wbo-mp-clear" title="清除当前选择">清除</button>' : ''}
+            <button type="button" class="wbo-mp-clear-btn" id="wbo-mp-clear" title="清除当前选择"${currentSelectedVal ? '' : ' hidden'}>清除</button>
         </div>
         <div class="wbo-mp-pills-row">
             <div class="wbo-pills-rail">
