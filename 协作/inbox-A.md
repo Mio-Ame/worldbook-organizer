@@ -5,6 +5,27 @@
 
 ---
 
+## 批次 236-desktop · D0 探针 / 克隆 bar / 合成视图徽章 / 桌面进组展开
+- 版本 / 提交：`2.35.236` / `cea5160`（只推了 `dev`）
+- 改动文件：
+  - `src/native-filter.js` —— 新增 `wboAuditDropdowns()` 与 `data-wbo-dd-instance`；克隆识别兜底（多选 + 世界书名/分类）；`insertDropdownBar()` 按实例 `$dropdown` 插入并回退；桌面 `__pinned__`/`__globals__` 移除分组头并加 `wbo-origin-badge`；编辑器/全局 pill 进入非 ALL 写 `dropdownCollapsedSingle[gid]=false`。
+  - `styles/30-dropdown-select2.css` —— `.wbo-origin-badge` 复用 `.wbo-s2-badge` 样式。
+  - `tests/feedback-round.browser.mjs` / `tests/native-picker-window.browser.mjs` —— 3 条新 E2E + 2 条既有桌面用例改为新语义。
+  - `诊断收集/桌面下拉审计-v2.35.236.md` —— D0 修前/修后证据。
+  - `AGENTS.md` / `NEXT.md` —— §36、基线 112。
+- 新增/变更用例（先红后绿）：
+  - `a third-party global clone outside the known containers gets the same filter bar` —— 修前 `bars:0,pills:0,groupHeads:1,rows:37` / 修后 ✅
+  - `desktop 已收藏/全局视图 hide group heads and put the origin on each row` —— 修前 `heads:2,badges:0` / 修后 ✅
+  - `1280x860: global Select2 picker entering a group writes the single store and expands it` —— 修前 `aria-expanded=false,singleKeys=[]` / 修后 ✅
+- 测试：单测 `254/254`；E2E 三文件 `112/112`；审计测试 `1/1 + 1/1`
+- 未解决 / 需要 A 决策：
+  - D0 只统计当前打开中的下拉；历史打开过的实例不计入，避免把已关闭的 bar 当成残留。
+  - 增强弹层保持自己的折叠手势，不并入 D3（实测并入会打乱它的组头点击，已回退）。
+- 用户能感知到的变化（一句话）：
+  - 克隆全局框有分组胶囊行；桌面合成视图扁平化并带原分组徽章；桌面进组直接展开。
+
+---
+
 ## 批次 235-ux · 进已收藏不展开全局块 / 差集只一处 / 折叠不低于 N 行
 - 版本 / 提交：`2.35.235` / `8908c69`（只推了 `dev`）
 - 改动文件：
