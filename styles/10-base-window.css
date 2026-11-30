@@ -1710,3 +1710,11 @@
     font-size: 12px !important;
     opacity: 0.75;
 }
+
+/* 顶部块虽然也带 .wbo-mp-sec，但不该有边框：
+   `.wbo-mp-sec { border-bottom }` 写在后面会覆盖 bare 的 none，所以这里提高特异性。 */
+.wbo-mp-sec.wbo-mp-bare-sec {
+    border-bottom: none !important;
+    border-top: none !important;
+    box-shadow: none !important;
+}

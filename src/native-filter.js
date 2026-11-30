@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.186';
+export const PLUGIN_VERSION = '2.35.187';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2702,7 +2702,7 @@ function applyPickerListCap(listEl) {
             const stackH = nextBar
                 ? Math.ceil(nextBar.getBoundingClientRect().top - firstTop)
                 : bars.reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0) + 2;
-            const rowBudget = stackH + 2;
+            const rowBudget = stackH + 3;
             const target = anyExpanded
                 ? vhCap
                 : Math.min(vhCap, Math.max(rowH * 2, rowBudget));
@@ -6257,7 +6257,17 @@ function enhanceOpenGlobalDropdown() {
     let onSeparateSearch = null;
     let nativeSearchBox = null;
     let nativeSearchWasHidden = false;
-    if (_latestSettings?.nativeQuickActionsMode === 'split') {
+    // 手机上必须用「我们自己的」搜索框：原生 select2 的搜索会把软键盘顶起来，
+    // 而且用户会以为在原生板块里搜索（用户 2026-11-30 反馈）。所以手机一律走这条分支。
+    const phoneLikeSearch = (() => {
+        try {
+            const ua = String(globalThis.navigator?.userAgent || '');
+            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
+            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
+            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
+        } catch { return false; }
+    })();
+    if (_latestSettings?.nativeQuickActionsMode === 'split' || phoneLikeSearch) {
         syncSplitGlobalSearch();
         separateSearch = document.createElement('input');
         separateSearch.type = 'search';

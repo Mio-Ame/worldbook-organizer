@@ -3668,6 +3668,21 @@ function openMoveGroupModal(bookMeta) {
  * @param {HTMLElement} anchorBtn
  * @param {object} bookMeta
  */
+/**
+ * 「全局」行内按钮是否被收起来了（与 CSS 同口径）：手机（data-wbo-phone）或视口 ≤ 560。
+ * 不同口径会造成死角：CSS 隐藏了按钮、菜单项又被条件排除 → 全屏手机上无处可点。
+ *
+ * @param {Element | null} anchorBtn
+ * @returns {boolean}
+ */
+function globalPillHidden(anchorBtn) {
+    try {
+        const modal = anchorBtn?.closest?.('.wbo-manager-modal');
+        if (modal?.hasAttribute('data-wbo-phone')) return true;
+        return (globalThis.innerWidth || 0) <= 560;
+    } catch { return false; }
+}
+
 function openBookMorePopover(anchorBtn, bookMeta) {
     const wasOpen = anchorBtn.getAttribute('aria-expanded') === 'true';
     closeGroupVisibilityPopover();
@@ -3685,10 +3700,10 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         <button type="button" class="wbo-book-more-item" data-more-act="edit-book">
             <i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span>
         </button>
-        ${anchorBtn.closest('.wbo-manager-modal')?.hasAttribute('data-wbo-full') ? '' : `
+        ${globalPillHidden(anchorBtn) ? `
         <button type="button" class="wbo-book-more-item" data-more-act="toggle-global">
             <i class="fa-solid fa-globe" aria-hidden="true"></i><span>${bookMeta.isMounted ? '取消全局激活' : '设为全局激活'}</span>
-        </button>`}
+        </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
             <i class="fa-solid fa-globe" aria-hidden="true"></i><span>绑定到角色</span>
         </button>
