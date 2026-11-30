@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.188';
+export const PLUGIN_VERSION = '2.35.189';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2730,6 +2730,16 @@ function applyPickerListCap(listEl) {
                 ? vhCap
                 : Math.min(vhCap, Math.max(rowH * 2, rowBudget));
             listEl.style.maxHeight = `${target}px`;
+            // 弹层自身高度也要跟着放宽：胶囊行换行（展开更多分组胶囊）会吃掉列表空间，
+            // 否则算好的 N 栏会被压成 2 栏（用户 2026-11-30 反馈）。
+            try {
+                const popover = listEl.closest('.wbo-mp-popover');
+                if (popover) {
+                    const chrome = Math.max(0, Math.round(popover.getBoundingClientRect().height - listEl.getBoundingClientRect().height));
+                    const vhMax = Math.round((globalThis.innerHeight || 800) * 0.92);
+                    popover.style.maxHeight = `${Math.min(vhMax, chrome + target + 2)}px`;
+                }
+            } catch { /* ignore */ }
             noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: groupCount, bareH, stackH, capGroups });
         } catch { /* ignore */ }
     };
