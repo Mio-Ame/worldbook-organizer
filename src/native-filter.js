@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.196';
+export const PLUGIN_VERSION = '2.35.197';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2643,10 +2643,13 @@ let _releaseNativeSearchLock = null;
 function lockNativeSearchForPicker() {
     if (typeof document === 'undefined') return () => {};
     // 焦点守卫：ST 可能在打开之后才创建/聚焦原生搜索框，只在打开瞬间 readonly 不够。
+    // 注意：select2 的内联搜索是 textarea，不是 input —— 以前只判 HTMLInputElement，
+    // textarea 的焦点就漏过去了，这就是点开全局照样弹输入法的原因。
     const guard = (ev) => {
         const el = ev.target;
-        if (!(el instanceof HTMLInputElement)) return;
-        if (!el.closest('.select2-search--dropdown, .select2-container, #WIMultiSelector')) return;
+        if (!(el instanceof HTMLElement)) return;
+        if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) return;
+        if (!el.closest('.select2-search--dropdown, .select2-container, #WIMultiSelector, .select2-search--inline')) return;
         try { el.blur(); } catch { /* ignore */ }
     };
     document.addEventListener('focusin', guard, true);

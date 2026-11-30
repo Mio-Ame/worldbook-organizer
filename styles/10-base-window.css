@@ -1733,3 +1733,26 @@
     overflow-y: auto !important;
     overscroll-behavior: contain !important;
 }
+
+/* 内联副标题（当前角色块）：**优先保证角色名完整**，放不下时截断后面的小字原名。
+   之前两者都可收缩，长书名把三个字的角色名压成了「孙…」（用户 2026-11-30）。 */
+.wbo-mp-row-text.is-inline-sub {
+    display: flex !important;
+    align-items: baseline !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+}
+.wbo-mp-row-text.is-inline-sub .wbo-mp-row-title {
+    flex: 0 0 auto !important;
+    max-width: 100% !important;
+    white-space: nowrap !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+}
+.wbo-mp-row-text.is-inline-sub .wbo-mp-row-sub {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
