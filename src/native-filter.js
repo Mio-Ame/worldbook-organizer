@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.202';
+export const PLUGIN_VERSION = '2.35.203';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2640,6 +2640,19 @@ function noteDropdownLimitCap(cap) {
 /** @type {null | (() => void)} */
 let _releaseNativeSearchLock = null;
 
+/**
+ * 打开我方选择器时，把全局区那个 select2 的搜索 textarea 的焦点让开一次。
+ * **只**针对 textarea.select2-search__field（且限定在 #WIMultiSelector 内），
+ * 不 readonly、不拦 pointerdown —— 之前的宽守卫把插件面板自己的搜索框也一起废掉了。
+ */
+function releaseGlobalSearchFocusOnce() {
+    if (typeof document === 'undefined') return;
+    const field = document.querySelector('#WIMultiSelector textarea.select2-search__field, #WIMultiSelector .select2-search--inline input');
+    if (!field) return;
+    try { field.blur(); } catch { /* ignore */ }
+    pushDiagTrace('open:release-global-search-focus');
+}
+
 function lockNativeSearchForPicker() {
     if (typeof document === 'undefined') return () => {};
     // 焦点守卫：ST 可能在打开之后才创建/聚焦原生搜索框，只在打开瞬间 readonly 不够。
@@ -2732,7 +2745,17 @@ function applyPickerListCap(listEl) {
             // 否则切换分组后高度会跳变（用户 2026-11-30 反馈）。
             const widthLimited = capGroups > 0 && !isTabletViewport();
             if (widthLimited) {
-                const px = rowH * capGroups + 3;
+                // 单个分组视图里，"一行"指的是**世界书行**（.wbo-mp-row），比分组头更高；
+            // 用分组头高度乘 N 会导致长书名时只显示 3 行（用户 2026-11-30 实测）。
+            const singleGroup = groupCount <= 1;
+            let px;
+            if (singleGroup) {
+                const rows = [...listEl.querySelectorAll('.wbo-mp-row')].slice(0, capGroups);
+                const sum = rows.reduce((acc, el) => acc + Math.round(el.getBoundingClientRect().height), 0);
+                px = (sum || rowH * capGroups) + Math.max(0, rows.length - 1) + 3;
+            } else {
+                px = rowH * capGroups + 3;
+            }
                 // 值没变就不写：反复写同一个变量会在 RO 回调里制造布局抖动（真机 jank 来源之一）。
                 const nextMax = `${px}px`;
                 if (listEl.dataset.wboListMax !== nextMax) {
@@ -3220,6 +3243,7 @@ function openMobileEditorPickerSheet() {
     positionPopover();
     // 诊断：手机端"一点开就进入搜索"到底是谁把焦点拿走了（只记录标签/长度，不记内容）。
     notePickerOpenFocus('mobile-picker-open');
+    try { releaseGlobalSearchFocusOnce(); } catch { /* ignore */ }
     // 手机端点开就弹输入法：原生 select2 的搜索框会被 ST 自己聚焦；这里主动让位。
     try {
         releaseSearchFocusOnOpen();
