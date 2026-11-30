@@ -1656,3 +1656,55 @@
     min-height: 24px !important;
     line-height: 24px !important;
 }
+
+/* 内联副标题：行内并排（显示名 + 小字原名），整行单行不换行。
+   用户 2026-11-30：原来 text 容器是 flex 列，导致内联副标题被挤到第二行、和单行高度打架。 */
+.wbo-mp-row-text.is-inline-sub {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: baseline !important;
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+    overflow: hidden !important;
+    min-width: 0 !important;
+}
+.wbo-mp-row-text.is-inline-sub .wbo-mp-row-title,
+.wbo-mp-row-text.is-inline-sub .wbo-mp-row-sub {
+    display: inline-block !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0 !important;
+}
+
+/* 搜索框最终收紧（用户 2026-11-30）：整行 ≈ 32px，与分组栏同高；
+   图标绝对定位在左侧，输入框用左内边距让位，避免文字跑到图标下面。 */
+.wbo-mp-top {
+    padding: 4px 8px !important;
+}
+.wbo-mp-top .wbo-search-wrap {
+    position: relative !important;
+    display: flex !important;
+    align-items: center !important;
+}
+.wbo-mp-top .wbo-search-wrap > i {
+    position: absolute !important;
+    left: 9px !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+    pointer-events: none !important;
+    opacity: 0.7;
+}
+.wbo-mp-top .wbo-search-input {
+    height: 30px !important;
+    min-height: 0 !important;
+    line-height: 28px !important;
+    padding: 0 8px 0 28px !important;
+    font-size: 12px !important;
+}
+.wbo-mp-top .wbo-search-input::placeholder {
+    font-size: 12px !important;
+    opacity: 0.75;
+}

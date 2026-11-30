@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.181';
+export const PLUGIN_VERSION = '2.35.184';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1668,6 +1668,10 @@ function buildDiagnosticReport(mode = 'env') {
             {
                 const lim = _diag.dropdownLimit;
                 lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 ${lim.cap.needsCap ? `cap=${lim.cap.capPx}px 行高${lim.cap.rowH} 有展开${lim.cap.anyExpanded ? 1 : 0} 块数${lim.cap.groups}` : `未限高(块数${lim.cap.groups})`}` : ''}`);
+            }
+            {
+                const f = _diag.pickerOpenFocus;
+                lines.push(`开框聚焦 ${f ? `${f.source}→${f.active}${f.isSearchInput ? '(搜索框)' : ''} 值长${f.valueLen} 手机${f.mobile ? 1 : 0}` : '未记录'}`);
             }
             lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks} 未分组${counts.ungrouped}`
                 + ` | 角色书显隐 ${settings.showCharBooks ? '显示' : '隐藏'}`);
@@ -2621,6 +2625,32 @@ function noteDropdownLimitCap(cap) {
  * 结果 208px 里塞了 6 行；另外 `wbo-mp-bare-sec`（当前角色/已全局）要单独计入预算，
  * 否则有挂载时会显得过短、影响选择。
  */
+/**
+ * 诊断「一点开原生全局框就进入搜索」（用户 2026-11-30 手机端反馈）：
+ * 打开后 250ms 记录 activeElement 是谁、是否是搜索输入框、搜索值是否非空。
+ * 只记标签/类名/长度，不记任何搜索内容。
+ */
+function notePickerOpenFocus(source) {
+    // 单测/Node 环境没有 DOM，也没有必要探测：直接返回，避免测试结束后定时器报错。
+    if (typeof document === 'undefined' || typeof globalThis.setTimeout !== 'function') return;
+    try {
+        setTimeout(() => {
+            // 单测会在测试结束后拆掉假 DOM，定时器里必须再确认一次，否则会抛 document is not defined。
+            if (typeof document === 'undefined') return;
+            const el = document.activeElement;
+            const isSearchInput = Boolean(el && el.tagName === 'INPUT' && /search/i.test(el.type || ''));
+            _diag.pickerOpenFocus = {
+                source,
+                active: el ? `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}` : 'none',
+                isSearchInput,
+                valueLen: isSearchInput ? String(el.value || '').length : 0,
+                mobile: isNativeMobileSelectMode(),
+                at: Date.now(),
+            };
+        }, 250);
+    } catch { /* ignore */ }
+}
+
 function applyPickerListCap(listEl) {
     if (!(listEl instanceof HTMLElement)) return;
     const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
@@ -2644,10 +2674,18 @@ function applyPickerListCap(listEl) {
             // 改成**按行数**封顶：目标 ≈ (N+1) 行（N 行分组 + 一点露出余量），顶部块只在首屏占位。
             // 用户 2026-11-30 定稿：默认显示"前 N 个栏目"（顶部块与分组行都算），
             // 各块高度不同，所以直接量前 N 块的真实高度求和，保证正好 N 个可见。
-            const topBlocks = [...listEl.children]
-                .filter((el) => el.classList && el.classList.contains('wbo-mp-sec'))
-                .slice(0, capGroups);
-            const stackH = topBlocks.reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0);
+            // 按"栏"计数：分组只取它的标题行高度、bare 块只取它的一行，**忽略展开的条目**，
+            // 否则某个分组一展开就会把预算吃光，导致只剩 3 栏（用户 2026-11-30 实测）。
+            const barHeights = [];
+            for (const el of listEl.children) {
+                if (!el.classList || !el.classList.contains('wbo-mp-sec')) continue;
+                const bar = el.classList.contains('wbo-mp-bare-sec')
+                    ? (el.querySelector('.wbo-mp-row') || el)
+                    : (el.querySelector('.wbo-mp-sec-head') || el);
+                barHeights.push(Math.round(bar.getBoundingClientRect().height));
+                if (barHeights.length >= capGroups) break;
+            }
+            const stackH = barHeights.reduce((sum, h) => sum + h, 0) + (barHeights.length - 1);
             const rowBudget = stackH + 2;
             const target = anyExpanded
                 ? vhCap
@@ -3116,6 +3154,8 @@ function openMobileEditorPickerSheet() {
         }
     };
     positionPopover();
+    // 诊断：手机端"一点开就进入搜索"到底是谁把焦点拿走了（只记录标签/长度，不记内容）。
+    notePickerOpenFocus('mobile-picker-open');
 
     /** @type {MutationObserver | null} */
     let wiDrawerObserver = null;
@@ -3270,14 +3310,21 @@ function openMobileEditorPickerSheet() {
     // inlineSub=true：副标题不再另起一行（顶部「当前角色 / 已全局」用），保证与分组行等高。
     const renderMpRowHtml = (b, { inlineSub = false } = {}) => {
         const optVal = optValueByRealName.get(b.realName) || '';
+        // 标题兜底（用户 2026-11-30）：分类没给出"角色名"时（无主/卡内书/别名缺失），
+        // 用 owner 的角色名 + 小字原名，避免整行只剩世界书文件名。
+        const rowMeta = _latestClassification?.byName?.get(b.realName);
+        const ownerName = String(rowMeta?.charOwners?.[0]?.charName || rowMeta?.charOwners?.[0]?.name || '').trim();
+        const baseTitle = String(b.primaryTitle || b.realName);
+        const rowTitle = baseTitle === b.realName && ownerName ? ownerName : baseTitle;
+        const rowSub = b.subtitle || (rowTitle !== b.realName ? b.realName : '');
         const isCurrent = b.realName === (getCurrentEditorWorldName() || _currentlyEditingWorld);
         const isPinned = Boolean(b.isPinned);
         return `
             <div class="wbo-mp-row${isCurrent ? ' is-selected' : ''}">
-                <button type="button" class="wbo-mp-row-main" title="${escHtml(b.primaryTitle || b.realName)}" data-mp-val="${escHtml(optVal)}" data-mp-world="${escHtml(b.realName)}">
-                    <span class="wbo-mp-row-text">
-                        <span class="wbo-mp-row-title">${escHtml(b.primaryTitle)}</span>
-                        ${b.subtitle ? `<span class="wbo-mp-row-sub${inlineSub ? ' is-inline' : ''}">${escHtml(b.subtitle)}</span>` : ''}
+                <button type="button" class="wbo-mp-row-main" title="${escHtml(rowTitle)}" data-mp-val="${escHtml(optVal)}" data-mp-world="${escHtml(b.realName)}">
+                    <span class="wbo-mp-row-text${inlineSub ? ' is-inline-sub' : ''}">
+                        <span class="wbo-mp-row-title">${escHtml(rowTitle)}</span>
+                        ${rowSub ? `<span class="wbo-mp-row-sub${inlineSub ? ' is-inline' : ''}">${escHtml(rowSub)}</span>` : ''}
                     </span>
                 </button>
                 <div class="wbo-mp-row-actions">
@@ -3447,7 +3494,7 @@ function openMobileEditorPickerSheet() {
         listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
         installListScrollAffordance(listEl);
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
-        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
+        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         applyPickerListCap(listEl);
         noteDropdownLimitStats({
             raw: _latestSettings?.allGroupsExpandLimit,
@@ -4559,7 +4606,7 @@ export function attachGroupedSelectControl(
                 return `
                     <div class="wbo-mp-row is-multi-row${isSel ? ' is-selected' : ''}" data-pop-row-val="${escHtml(b.value)}">
                         <span class="wbo-mp-row-text">
-                            <span class="wbo-mp-row-title">${escHtml(b.primaryTitle)}</span>
+                            <span class="wbo-mp-row-title">${escHtml(rowTitle)}</span>
                             ${b.subtitle ? `<span class="wbo-mp-row-sub">${escHtml(b.subtitle)}</span>` : ''}
                         </span>
                         <div class="wbo-mp-row-actions">
@@ -4655,7 +4702,7 @@ export function attachGroupedSelectControl(
             });
         installListScrollAffordance(listEl);
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
-        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
+        // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         applyPickerListCap(listEl);
         };
 
@@ -6195,8 +6242,8 @@ function enhanceOpenGlobalDropdown() {
         separateSearch = document.createElement('input');
         separateSearch.type = 'search';
         separateSearch.className = 'wbo-global-search';
-        separateSearch.placeholder = '搜索全局世界书…';
-        separateSearch.setAttribute('aria-label', '搜索全局世界书');
+        separateSearch.placeholder = '搜索世界书';
+        separateSearch.setAttribute('aria-label', '搜索世界书');
         separateSearch.autocomplete = 'off';
         separateSearch.spellcheck = false;
         const nativeField = searchField;
@@ -7259,8 +7306,8 @@ function enhanceCustomDropdownPopover(containerEl) {
         searchInput = document.createElement('input');
         searchInput.type = 'search';
         searchInput.className = 'wbo-pop-search';
-        searchInput.placeholder = '搜索世界书…';
-        searchInput.setAttribute('aria-label', '搜索全局世界书');
+        searchInput.placeholder = '搜索世界书';
+        searchInput.setAttribute('aria-label', '搜索世界书');
         searchInput.setAttribute('spellcheck', 'false');
         searchInput.setAttribute('autocomplete', 'off');
         searchInput.setAttribute('data-wbo-ui', '1');
