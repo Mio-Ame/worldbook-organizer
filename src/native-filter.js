@@ -1665,7 +1665,7 @@ function buildDiagnosticReport(mode = 'env') {
             const lastAction = _diag.nativeActions[_diag.nativeActions.length - 1];
             const lastGesture = gestureSummary(_diag.nativeGestures[_diag.nativeGestures.length - 1]);
             return `原生条目 分组${native.entryGroupsEnabled ? '开' : '关'}`
-                + ` 列表${native.listPresent ? '有' : '无'}行${native.rows ?? 0}`
+                + ` 列表${native.listPresent ? ('有' + (native.drawerOpen === false && (native.rows ?? 0) === 0 ? '(未打开)' : '') + '行' + (native.rows ?? 0)) : '无'}`
                 + (native.rowDetection ? `(uid${native.rowDetection.withUid}/entry${native.rowDetection.worldEntry}/child${native.rowDetection.directChildren})` : '')
                 + ` 行按钮${(native.rowButtons?.[0] || []).length}`
                 + (native.actionButtons ? ` 动作钮${native.actionButtons.visible}/${native.actionButtons.total}` : '')
