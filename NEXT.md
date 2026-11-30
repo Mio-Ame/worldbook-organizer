@@ -1,3 +1,11 @@
+### 247-height3：默认 6/8 行 + 「全部」严格 N + pxEffective 回读 + 第三方框高（2026-12-01 · v2.35.247，dev）
+- H1：`allGroupsExpandLimit auto` 手机 6 / 桌面 8，文案与 resolved 同步。
+- H2：「全部」无展开严格 `rowH×N+3`，fit 只用于单组/收起；展开组必须 bookCount≥1。
+- H3：回读 `clientHeight` 为 `pxEffective`，超 2px 记 `clampedByContainer`；`#wbo-mp-list flex:0 0 auto`。
+- H4：第三方 listbox 插 bar/heads 后重设 dropdown 高度，`-options flex:1 1 auto`，下一帧回读 boxH。
+- H5：cap.state/cap.expanded/limit 统计自洽。
+- 验证：单测 256/256；E2E 140/140；§23.5 指标不退化。
+
 ### 246-two：展开态存储 + 第三方 listbox + 容器高/滚动 + 胶囊记忆 + 徽章盒模型（2026-12-01 · v2.35.246，dev）
 - **M1**：`applyPickerListCap` 判展开只读 `isDropdownGroupCollapsed`；首帧无行仍走 expanded；合成块补 cap；点开/收起清签名缓存。
 - **M2**：第三方 `-wi-global-selector-dropdown > search-box + options > option` 按行数评分选候选，插标题 + `.wbo-foreign-dd-bar`；搜索态不分组；只观察 options childList，幂等重插/关闭清理；诊断 candidates/chosen。

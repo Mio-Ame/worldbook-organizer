@@ -856,6 +856,8 @@
 #wbo-mp-list {
     /* C3: both the globals block and the favorites block use the same 18px leading slot. */
     --wbo-row-indent: 18px;
+    /* 247 H3: never let a flex parent shrink the list below the calculated px. */
+    flex: 0 0 auto;
 }
 
 .wbo-mp-row {

@@ -1054,7 +1054,7 @@ test('the all view expands only the first groups and keeps the rest as scrollabl
         // 诊断必须能验证这个开关（用户 2026-11-30 要求）：raw→resolved 与实际展开/收起组数。
         const limitLine = await cdp.evalFn(() => String(window.wboBuildDiagnostic('env'))
             .split('\n').find((line) => line.startsWith('限展开')) || '');
-        assert.match(limitLine, /^限展开 auto→5组\(手机\) 分组5 展开5 收起0/, limitLine);
+        assert.match(limitLine, /^限展开 auto→6组\(手机\) 分组5 展开5 收起0/, limitLine);
         await cdp.evalFn(() => {
             const list = document.getElementById('wbo-mp-list');
             list.scrollTop = list.scrollHeight;
@@ -2535,6 +2535,27 @@ test('246 M2: a third-party listbox with trigger candidates gets group pills', a
         }));
         assert.ok(initial.pills >= 2, JSON.stringify(initial));
         assert.ok(initial.heads >= 2, JSON.stringify(initial));
+        const box = await cdp.evalFn(() => {
+            const dropdown = document.querySelector('.probe-wi-global-selector-dropdown');
+            const bar = dropdown?.querySelector('.wbo-foreign-dd-bar');
+            const head = dropdown?.querySelector('[data-wbo-foreign-head="1"]');
+            const options = dropdown?.querySelector('.probe-wi-global-selector-options');
+            const dr = dropdown?.getBoundingClientRect();
+            const br = bar?.getBoundingClientRect();
+            const hr = head?.getBoundingClientRect();
+            return {
+                boxH: dr ? Math.round(dr.height) : 0,
+                barH: br ? Math.round(br.height) : 0,
+                barVisible: Boolean(br && dr && br.top >= dr.top - 1 && br.bottom <= dr.bottom + 1),
+                headVisible: Boolean(hr && dr && hr.top >= dr.top - 1 && hr.bottom <= dr.bottom + 1),
+                optionsFlex: options ? getComputedStyle(options).flex : '',
+            };
+        });
+        assert.ok(box.boxH >= 100, JSON.stringify(box));
+        assert.ok(box.barH >= 20, JSON.stringify(box));
+        assert.equal(box.barVisible, true, JSON.stringify(box));
+        assert.equal(box.headVisible, true, JSON.stringify(box));
+        assert.match(box.optionsFlex, /^1 1 auto/, JSON.stringify(box));
         await cdp.evalFn(() => document.querySelector('.wbo-foreign-dd-bar [data-wbo-pill="g-style"]')?.click());
         const filtered = await cdp.evalFn(() => ({
             visible: [...document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option')]

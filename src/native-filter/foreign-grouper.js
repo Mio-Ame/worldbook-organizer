@@ -44,6 +44,7 @@ export const _foreignGroupingStats = {
     listRows: 0,
     listChildren: 0,
     barParent: '',
+    boxH: 0,
     candidates: [],
     chosen: -1,
     reason: '',
@@ -360,6 +361,26 @@ function groupOneThirdPartyList(candidate, lookup) {
     state.sig = rowSig;
     state.suspend = false;
     applyFilter(state.active);
+    // §47 H4: the vendor's listbox has its own fixed height; adding a bar/heads must not
+    // squeeze the rows into a strip. Re-set the box height and let -options keep flexing.
+    try {
+        const rowH = Math.max(18, Math.round(rows[0]?.getBoundingClientRect().height || 24));
+        const barH = Math.round(bar.getBoundingClientRect().height || 28);
+        const headH = [...list.querySelectorAll(`[${HEAD_ATTR}="1"]`)]
+            .reduce((sum, head) => sum + head.getBoundingClientRect().height, 0);
+        const boxH = Math.min(Math.round((globalThis.innerHeight || 800) * 0.58), rowH * 6 + barH + headH);
+        if (root instanceof HTMLElement) {
+            root.style.setProperty('min-height', `${boxH}px`, 'important');
+            root.style.setProperty('max-height', `${boxH}px`, 'important');
+            root.style.setProperty('height', `${boxH}px`, 'important');
+        }
+        list.style.setProperty('flex', '1 1 auto', 'important');
+        list.style.setProperty('min-height', '0', 'important');
+        _foreignGroupingStats.boxH = boxH;
+        requestAnimationFrame(() => {
+            try { _foreignGroupingStats.boxH = Math.round(root?.getBoundingClientRect().height || boxH); } catch { /* ignore */ }
+        });
+    } catch { /* ignore */ }
     return { matched: matched.length, heads, groups: distinct.size, bars: 1, pills: groups.length + 1 };
 }
 
@@ -508,6 +529,7 @@ export function refreshForeignGrouping() {
                 listRows: candidates[0].rows.length,
                 listChildren: candidates[0].list.children.length,
                 barParent: _foreignStates.get(candidates[0].list)?.bar?.parentElement?.className || '',
+                boxH: _foreignGroupingStats.boxH || 0,
                 candidates: chosen.slice(0, 4),
                 chosen: 0,
                 reason: heads ? 'grouped' : 'no-heads',
@@ -540,6 +562,7 @@ export function refreshForeignGrouping() {
             listRows: 0,
             listChildren: 0,
             barParent: '',
+            boxH: _foreignGroupingStats.boxH || 0,
             candidates: [],
             chosen: -1,
             reason: roots.length

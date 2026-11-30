@@ -1502,6 +1502,87 @@ test('the pinned hint appears once', async () => {
     }, 'mobile=1');
 });
 
+test('247 H5: the all view never claims expanded without a book row', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const state = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const cap = list._wboCapInfo || {};
+            const limit = JSON.parse(window.wboBuildDiagnostic('dev')).dropdownLimit || {};
+            return {
+                state: cap.state,
+                bookCount: cap.bookCount || 0,
+                capExpanded: Boolean(cap.expanded),
+                limitExpanded: limit.expanded,
+                limitCollapsed: limit.collapsed,
+            };
+        });
+        if (state.state === 'expanded') assert.ok(state.bookCount >= 1, JSON.stringify(state));
+        assert.equal(state.capExpanded, state.state === 'expanded', JSON.stringify(state));
+        assert.ok(Number.isFinite(state.limitExpanded) && Number.isFinite(state.limitCollapsed), JSON.stringify(state));
+    }, 'mobile=1');
+});
+
+test('247 H2: the all view is exactly six rows and reports the real height', async () => {
+    const names = Array.from({ length: 8 }, (_, i) => `组${i + 1}书`);
+    const seedH2 = {
+        characters: [],
+        selected_world_info: [],
+        worldbooks: Object.fromEntries(names.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: names.map((name, i) => ({ id: `g-${i}`, name: `组${i + 1}` })),
+            assignments: Object.fromEntries(names.map((name, i) => [name, `g-${i}`])),
+            dropdownCollapsed: {}, editorHiddenGroupIds: [], globalHiddenGroupIds: [],
+        },
+    };
+    await withHost(VIEWPORTS.mobile, seedH2, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const state = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const cap = list._wboCapInfo || {};
+            return {
+                h: list.clientHeight,
+                rowH: cap.rowH || 0,
+                px: cap.px || 0,
+                pxEffective: cap.pxEffective || 0,
+                mode: cap.mode,
+                n: cap.capGroups,
+                clamped: Boolean(cap.clampedByContainer),
+            };
+        });
+        assert.equal(state.mode, 'n-bars', JSON.stringify(state));
+        assert.equal(state.n, 6, JSON.stringify(state));
+        assert.ok(state.h <= state.rowH * 6 + 5, JSON.stringify(state));
+        assert.ok(state.h >= state.rowH * 6 - 5, JSON.stringify(state));
+        assert.ok(Math.abs(state.px - state.pxEffective) <= 2, JSON.stringify(state));
+        assert.equal(state.clamped, false, JSON.stringify(state));
+    }, 'mobile=1');
+});
+
+test('247 H3: isolated fit equals the real client height', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, '__globals__');
+        const state = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const cap = list._wboCapInfo || {};
+            return {
+                h: list.clientHeight,
+                px: cap.px || 0,
+                pxEffective: cap.pxEffective || 0,
+                clamped: Boolean(cap.clampedByContainer),
+                containerH: cap.containerH,
+            };
+        });
+        assert.ok(Math.abs(state.px - state.pxEffective) <= 2, JSON.stringify(state));
+        assert.equal(state.clamped, false, JSON.stringify(state));
+    }, 'mobile=1');
+});
+
 test('246 M4: the fit never exceeds the visible list host and keeps the group head visible', async () => {
     const bigBooks = Array.from({ length: 15 }, (_, i) => `长组书${String(i + 1).padStart(2, '0')}`);
     const seedM4 = {

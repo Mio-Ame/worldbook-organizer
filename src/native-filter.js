@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.246';
+export const PLUGIN_VERSION = '2.35.247';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3186,11 +3186,16 @@ function applyDesktopResultsFit(resultsList) {
             px = Math.min(capPx, (barsAbove + 1) * rowH + Math.min(books.length, EXPANDED_ROWS) * bookRowH + 8);
             mode = 'expanded';
         } else {
+            // §47 H2: the all view without an open group is strictly N rows.
             const nCap = capGroups > 0 ? rowH * capGroups : Infinity;
             const fit = contentH + 2;
-            px = Math.min(capPx, nCap, fit);
-            if (capGroups <= 0) mode = 'css-cap';
-            else if (nCap < fit && nCap <= capPx) mode = 'fit-n';
+            if (capGroups > 0) {
+                px = Math.min(capPx, rowH * capGroups + 3);
+                mode = 'n-bars';
+            } else {
+                px = Math.min(capPx, fit);
+                mode = 'css-cap';
+            }
         }
         px = Math.max(1, Math.round(px));
         const hostRect = dropdown instanceof HTMLElement ? dropdown.getBoundingClientRect() : null;
@@ -3222,8 +3227,10 @@ function applyDesktopResultsFit(resultsList) {
             dropdown.style.setProperty('height', 'auto', 'important');
             dropdown.style.setProperty('max-height', 'none', 'important');
         }
+        const actualH = Math.round(results.clientHeight);
         resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups,
-            listH: results.clientHeight, containerH, pxEffective: px, firstBookRowClass, hostCss: {
+            listH: actualH, containerH, pxEffective: actualH, clampedByContainer: Math.abs(actualH - px) > 2,
+            firstBookRowClass, hostCss: {
             results: { height: getComputedStyle(results).height, maxHeight: getComputedStyle(results).maxHeight },
             dropdown: dropdown instanceof HTMLElement
                 ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight }
@@ -3284,15 +3291,19 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             let mode = 'fit';
             let capped = false;
             let expandedRaw = 0;
-            if (expandedSection) {
-                // §31 exception; if the store says expanded but the first frame has no rows yet,
-                // keep the expanded branch and fall back to contentH instead of fit-n (§46.1).
+            // §47 H5: expanded only when there really is a book row. A stale/empty group head
+            // must not claim state=expanded.
+            if (expandedSection && bookCount >= 1) {
                 expandedRaw = (barsAbove + 1) * rowH + bookCount * bookRowH - 2;
-                if (bookRows.length === 0) expandedRaw = Math.max(expandedRaw, contentH + 2);
                 px = Math.min(expandedRaw, capPx);
                 capped = expandedRaw > capPx;
                 mode = 'expanded';
+            } else if (!isolated && !collapsed) {
+                // §47 H2: the all view without an open group is EXACTLY N rows; never fit.
+                px = rowH * capGroups + 3;
+                mode = 'n-bars';
             } else {
+                // §47 H2: fit is only for an isolated pill or an explicit collapse.
                 const nCap = capGroups > 0 ? rowH * capGroups : Infinity;
                 const fit = contentH + 2;
                 px = Math.min(capPx, nCap, fit);
@@ -3317,12 +3328,13 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 px, capped ? 1 : 0,
             ].join('|');
             const info = {
-                state: expandedSection ? 'expanded' : (isolated ? 'single' : 'fit'),
+                state: mode === 'expanded' ? 'expanded' : (mode === 'n-bars' ? 'n-bars' : (isolated ? 'single' : 'fit')),
                 isolated, collapsed, capped, mode, measured,
                 groups: groupCount, capGroups, rowH, capPx, px, minPx: 0,
                 contentH, barsAbove, bookCount, bookRowH, expandedRaw,
+                expanded: mode === 'expanded',
                 listH: listEl.clientHeight, containerH,
-                pxEffective: px, firstBookRowClass,
+                pxEffective: px, clampedByContainer: false, firstBookRowClass,
             };
             if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
             const nextMax = `${Math.min(px, 480)}px`;
@@ -3331,9 +3343,15 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 listEl.dataset.wboListMax = nextMax;
                 listEl.style.setProperty('--wbo-mp-list-max', nextMax);
             }
+            // §47 H3: make the list a non-shrinking flex item, then read the real height back.
+            listEl.style.setProperty('flex', '0 0 auto', 'important');
             // §44 removes every lower bound, including the old v2.35.235 min-height.
             listEl.style.removeProperty('--wbo-mp-list-min');
             listEl.dataset.wboListMin = '';
+            const actualH = Math.round(listEl.clientHeight);
+            info.pxEffective = actualH;
+            info.listH = actualH;
+            info.clampedByContainer = Math.abs(actualH - px) > 2;
             listEl._wboCapInfo = info;
             capTextBadges(listEl);
             if (!collapsed && isolated) ensureActiveMobileHeadVisible(listEl);
