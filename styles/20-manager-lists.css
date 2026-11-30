@@ -1317,3 +1317,40 @@
     background-size: 12px 6px;
     background-repeat: no-repeat;
 }
+
+/* ===== 胶囊展开布局：终止历史上所有 float/绝对定位实验（v2.35.223） =====
+   症状（用户 2026-11-30）：点开"展开"后，按钮位置会透出底下的分组名。
+   原因：过去几版叠加了 `display:block + float:right`、`position:absolute`、`flex-direction:column`
+   三套互斥规则，最后生效的那套把按钮浮到了列表上方。这里用一条 !important 收口，
+   回到最稳的"胶囊在左、按钮在右、都在同一行流里"。 */
+.wbo-pills-rail.is-expanded {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: flex-start !important;
+    position: relative !important;
+}
+.wbo-pills-rail.is-expanded .wbo-pills {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+}
+.wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
+    position: static !important;
+    float: none !important;
+    inset: auto !important;
+    align-self: flex-start !important;
+    margin: 0 !important;
+    order: 2 !important;
+    flex: 0 0 auto !important;
+    background: var(--wbo-surface, #1b1d22) !important;
+    opacity: 1 !important;
+    z-index: 3 !important;
+}
+/* 早期为 "float 让位第一行" 加的占位块：现在不需要了，直接隐藏，避免它占宽。 */
+.wbo-pills-rail.is-expanded .wbo-pills-gutter {
+    display: none !important;
+    float: none !important;
+    width: 0 !important;
+}

@@ -1284,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.222';
+export const PLUGIN_VERSION = '2.35.223';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3886,9 +3886,18 @@ function openMobileEditorPickerSheet() {
                     secEl.classList.remove('is-collapsed');
                     if (!bodyNow) {
                         const sec = sections.find((x) => x.id === gid);
+
+                        // 「全局世界书」「已收藏」是**合成分组**，不在 sections 里：
+                        // 按 sections 取书会得到空数组 → 看起来"点了展不开"（用户 2026-11-30）。
+                        // 取不到就回退整表重建，保证一定能展开。
+                        if (!sec) {
+                            renderList();
+                            keepLeadingBareSectionVisible(listEl);
+                            return;
+                        }
                         const wrap = document.createElement('div');
                         wrap.className = 'wbo-mp-sec-body';
-                        wrap.innerHTML = (sec?.books || []).map((b) => renderMpRowHtml(b)).join('');
+                        wrap.innerHTML = (sec.books || []).map((b) => renderMpRowHtml(b)).join('');
                         secEl.appendChild(wrap);
                     }
                 }
