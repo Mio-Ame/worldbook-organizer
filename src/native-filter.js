@@ -1186,7 +1186,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.171';
+export const PLUGIN_VERSION = '2.35.172';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1625,7 +1625,23 @@ function buildDiagnosticReport(mode = 'env') {
                 const coarse = (() => { try { return globalThis.matchMedia?.('(pointer: coarse)')?.matches ? 1 : 0; } catch { return 0; } })();
                 const ttSafe = (() => { try { return globalThis.__TAURITAVERN_SAFE_MODE__ ? 1 : 0; } catch { return 0; } })();
                 const ttVer = (() => { try { return String(globalThis.__TAURITAVERN_HOST__?.version || env.tauriVersion || ''); } catch { return ''; } })();
-                lines.push(`设备 TT=${isTauriTavern() ? 1 : 0} 平台=${plat} 指针=${coarse ? 'coarse' : 'fine'} 视口=${globalThis.innerWidth || 0}x${globalThis.innerHeight || 0}@${globalThis.devicePixelRatio || 1}x 安全模式=${ttSafe} TT版本=${ttVer || '-'}`);
+                // 版本检测（用户 2026-11-30 要求）：ST 是 1.19 还是 1.14、TT 是 2.5 还是 2.4，
+                // 这两个数字决定了滚动/焦点/选择器的行为差异，报告里必须一眼能读到。
+                const stVer = (() => {
+                    const raw = String(env.stVersion || '');
+                    const m = raw.match(/(\d+\.\d+(?:\.\d+)?)/);
+                    return m ? m[1] : (raw || '-');
+                })();
+                const ttFull = (() => {
+                    const ua = String(globalThis.navigator?.userAgent || '');
+                    const fromUa = ua.match(/(?:TauriTavern|Tauri)\s*[/ ]?(\d+\.\d+(?:\.\d+)?)/i);
+                    return String(ttVer || fromUa?.[1] || '');
+                })();
+                const ttMinor = (() => {
+                    const m = ttFull.match(/^(\d+\.\d+)/);
+                    return m ? m[1] : '';
+                })();
+                lines.push(`设备 TT=${isTauriTavern() ? 1 : 0} ST=${stVer} TT版=${ttFull || '-'}(${ttMinor || '-'}) 平台=${plat} 指针=${coarse ? 'coarse' : 'fine'} 视口=${globalThis.innerWidth || 0}x${globalThis.innerHeight || 0}@${globalThis.devicePixelRatio || 1}x 安全模式=${ttSafe}`);
             }
             lines.push(`能力 color-mix=${globalThis.CSS?.supports?.('color', 'color-mix(in srgb, red, blue)') ? 1 : 0}`
                 + ` :has=${globalThis.CSS?.supports?.('selector(:has(*))') ? 1 : 0}`
@@ -3362,7 +3378,9 @@ function openMobileEditorPickerSheet() {
         {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
             const groupRowPx = 56;
-            if (capGroups > 0 && listEl) {
+            // 只有"分组数真的超过限制"时才压高度；分组本来就少（或 iPad 那种大屏）就让它自然铺开。
+            const needsCap = capGroups > 0 && listEl && listEl.querySelectorAll('.wbo-mp-sec').length > capGroups;
+            if (needsCap) {
                 const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
                 listEl.style.maxHeight = `${Math.min(vhCap, capGroups * groupRowPx + 56)}px`;
             } else if (listEl) {
@@ -4579,7 +4597,9 @@ export function attachGroupedSelectControl(
         {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
             const groupRowPx = 56;
-            if (capGroups > 0 && listEl) {
+            // 只有"分组数真的超过限制"时才压高度；分组本来就少（或 iPad 那种大屏）就让它自然铺开。
+            const needsCap = capGroups > 0 && listEl && listEl.querySelectorAll('.wbo-mp-sec').length > capGroups;
+            if (needsCap) {
                 const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
                 listEl.style.maxHeight = `${Math.min(vhCap, capGroups * groupRowPx + 56)}px`;
             } else if (listEl) {
