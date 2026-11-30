@@ -1,5 +1,5 @@
 ﻿{
-  "updatedAt": "2026-12-01T03:20:00+09:00",
+  "updatedAt": "2026-12-01T03:30:00+09:00",
   "phase": "to-A",
   "owner": "A",
   "note": "240-groupsource 瀹屾垚骞舵帹 dev锛歳eadGroups 涓庢爣棰樺叡鐢ㄤ竴娆?classification 蹇収锛涚姝?option/宸叉寕杞芥帹瀵硷紱groups=0 鏃朵粠鏍囬 data-wbo-group-id 鍙嶆帹锛涘彧鏈?1 缁勬墠闅愯棌 bar锛涙棩蹇楄ˉ groupsSource/barHiddenReason銆傚崟娴?254/254銆丒2E 122/122锛屽垎缁勬簮鍗曟祴 2/2銆傜瓑 A 澶嶆牳 240銆?,
@@ -8,7 +8,7 @@
     "dev": { "head": "1ed2822", "version": "2.35.240", "state": "240-groupsource 瀹屾垚锛岀瓑 A 澶嶆牳" }
   },
   "currentBatch": {
-    "id": "241-nofilter",
+    "id": "242-selfcheck",
     "title": "groups=0 浣嗘爣棰樻湁 7 涓紝鍒嗙粍婧愬繀椤讳笌鏍囬鍚屼竴蹇収",
     "owner": "B",
     "status": "done",
@@ -41,4 +41,5 @@
   ],
   "blocked": []
 }
+
 
