@@ -186,18 +186,19 @@ const foldSeed = {
     },
 };
 
-test('390x844: entering a folded group from its pill keeps the saved fold', async () => {
+test('390x844: entering a folded group expands it once; a manual fold is saved', async () => {
     await withHost(VIEWPORTS.mobile, foldSeed, async (cdp) => {
         const rows = () => cdp.evalFn(() => [...document.querySelectorAll('#wbo-mp-list [data-mp-world]')].map((el) => el.dataset.mpWorld));
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         assert.ok(!(await rows()).includes('甲组书一'), 'folded in the all view');
         await cdp.clickSelector('#wbo-mp-pills [data-mp-pill="g-a"]');
-        assert.deepEqual(await rows(), [], 'entering the group keeps the saved fold');
+        assert.deepEqual((await rows()).sort(), ['甲组书一', '甲组书二'].sort(), 'entering the group expands it');
+        const afterEntry = await cdp.evalFn(() => SillyTavern.getContext().extensionSettings.worldbook_organizer.dropdownCollapsed['g-a']);
+        assert.equal(afterEntry, false, 'the forced expansion is saved');
         await cdp.clickSelector('#wbo-mp-list [data-mp-toggle="g-a"]');
-        assert.deepEqual((await rows()).sort(), ['甲组书一', '甲组书二'].sort(), 'can still expand inside the group');
-        await cdp.clickSelector('#wbo-mp-list [data-mp-toggle="g-a"]');
+        assert.deepEqual(await rows(), [], 'manual fold inside the group works');
         await cdp.clickSelector('#wbo-mp-pills [data-mp-pill="__all__"]');
-        assert.ok(!(await rows()).includes('甲组书一'), 'all view keeps the saved fold');
+        assert.ok(!(await rows()).includes('甲组书一'), 'all view keeps the manual fold');
         const saved = await cdp.evalFn(() => SillyTavern.getContext().extensionSettings.worldbook_organizer.dropdownCollapsed);
         assert.equal(saved['g-a'], true);
     }, 'mobile=1');
@@ -275,10 +276,11 @@ async function clickMobileFoldTitle(cdp, gid) {
 }
 
 const foldContractViews = [
-    { pill: '__all__', toggle: 'g-plot', label: '全部', rows: 2 },
-    { pill: 'g-plot', toggle: 'g-plot', label: '剧情（普通组）', rows: 2 },
-    { pill: '__globals__', toggle: '__globals__', label: '全局胶囊', rows: 3 },
-    { pill: '__pinned__', toggle: '__pinned__', label: '已收藏', rows: 0 },
+    { pill: '__all__', toggle: 'g-plot', label: '全部', rows: 2, startCollapsed: true },
+    // v2.35.229: entering a concrete group force-expands it, so the 剧情 view starts open.
+    { pill: 'g-plot', toggle: 'g-plot', label: '剧情（普通组）', rows: 2, startCollapsed: false },
+    { pill: '__globals__', toggle: '__globals__', label: '全局胶囊', rows: 3, startCollapsed: true },
+    { pill: '__pinned__', toggle: '__pinned__', label: '已收藏', rows: 0, startCollapsed: true },
 ];
 
 for (const view of foldContractViews) {
@@ -291,26 +293,221 @@ for (const view of foldContractViews) {
                 const sec = document.querySelector(`#wbo-mp-list [data-mp-toggle="${id}"]`)?.closest('.wbo-mp-sec');
                 return { present: Boolean(sec), collapsed: Boolean(sec?.classList.contains('is-collapsed')) };
             }, view.toggle);
-            assert.deepEqual(initial, { present: true, collapsed: true }, `${view.label}: the saved fold applies here`);
-            // First click: expand.
-            const expanded = await clickMobileFoldTitle(cdp, view.toggle);
-            assert.equal(expanded.missing, false, `${view.label}: fold title must exist`);
-            assert.equal(expanded.collapsed, false, `${view.label}: first click must expand`);
-            assert.equal(expanded.hasBody, true, `${view.label}: expanded section must have a body`);
-            if (view.rows > 0) {
-                assert.ok(expanded.rows > 0, `${view.label}: expanded body must contain rows`);
+            assert.deepEqual(initial, { present: true, collapsed: view.startCollapsed },
+                `${view.label}: initial fold after entering this view`);
+            const first = await clickMobileFoldTitle(cdp, view.toggle);
+            assert.equal(first.missing, false, `${view.label}: fold title must exist`);
+            if (view.startCollapsed) {
+                // 全部 / 全局 / 已收藏：第一次点击展开。
+                assert.equal(first.collapsed, false, `${view.label}: first click must expand`);
+                assert.equal(first.hasBody, true, `${view.label}: expanded section must have a body`);
+                if (view.rows > 0) {
+                    assert.ok(first.rows > 0, `${view.label}: expanded body must contain rows`);
+                } else {
+                    assert.equal(first.rows, 0, '已收藏 may be empty when every favorite is already global');
+                }
+                assert.ok(first.listHeight >= first.rowH * 2,
+                    `${view.label}: the list must not collapse to a single row (h=${first.listHeight}, rowH=${first.rowH})`);
+                const folded = await clickMobileFoldTitle(cdp, view.toggle);
+                assert.equal(folded.collapsed, true, `${view.label}: second click must fold`);
+                assert.equal(folded.hasBody, false, `${view.label}: folded section must drop its body`);
             } else {
-                assert.equal(expanded.rows, 0, '已收藏 may be empty when every favorite is already global');
+                // 普通分组：进入时已被强制展开，第一次点击是折叠。
+                assert.equal(first.collapsed, true, `${view.label}: first click must fold the entered group`);
+                assert.equal(first.hasBody, false, `${view.label}: folded section must drop its body`);
+                const expanded = await clickMobileFoldTitle(cdp, view.toggle);
+                assert.equal(expanded.collapsed, false, `${view.label}: second click must expand`);
+                assert.equal(expanded.hasBody, true, `${view.label}: expanded section must have a body`);
+                assert.ok(expanded.rows > 0, `${view.label}: expanded body must contain rows`);
+                assert.ok(expanded.listHeight >= expanded.rowH * 2,
+                    `${view.label}: the list must not collapse to a single row (h=${expanded.listHeight}, rowH=${expanded.rowH})`);
             }
-            assert.ok(expanded.listHeight >= expanded.rowH * 2,
-                `${view.label}: the list must not collapse to a single row (h=${expanded.listHeight}, rowH=${expanded.rowH})`);
-            // Second click: fold again.
-            const folded = await clickMobileFoldTitle(cdp, view.toggle);
-            assert.equal(folded.collapsed, true, `${view.label}: second click must fold`);
-            assert.equal(folded.hasBody, false, `${view.label}: folded section must drop its body`);
         }, 'mobile=1');
     });
 }
+
+// --- v2.35.229：单组视图按内容给高；进入普通分组强制展开；胶囊横向位置跨开合记忆 ---
+const sizingSeed = {
+    characters: [],
+    selected_world_info: ['全局甲', '全局乙', '全局丙'],
+    worldbooks: Object.fromEntries([
+        '全局甲', '全局乙', '全局丙',
+        '文风书一', '文风书二', '文风书三', '文风书四', '文风书五', '文风书六',
+    ].map((name) => [name, { entries: {} }])),
+    pluginSettings: {
+        autoScanNewCharacters: false, showCharBooks: true, showNativeOptgroups: true,
+        groups: [{ id: 'g-style', name: '文风' }],
+        assignments: {
+            文风书一: 'g-style', 文风书二: 'g-style', 文风书三: 'g-style',
+            文风书四: 'g-style', 文风书五: 'g-style', 文风书六: 'g-style',
+        },
+        dropdownCollapsed: { 'g-style': true },
+        editorHiddenGroupIds: [], globalHiddenGroupIds: [], pinnedBooks: [],
+    },
+};
+
+test('390x844: entering a group pill expands that group by default', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const before = await cdp.evalFn(() => {
+            const sec = document.querySelector('#wbo-mp-list [data-mp-toggle="g-plot"]')?.closest('.wbo-mp-sec');
+            return { collapsed: Boolean(sec?.classList.contains('is-collapsed')) };
+        });
+        assert.deepEqual(before, { collapsed: true }, 'the all view still honors the saved fold');
+        await switchMobilePill(cdp, 'g-plot');
+        const entered = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const sec = list.querySelector('[data-mp-toggle="g-plot"]')?.closest('.wbo-mp-sec');
+            return {
+                collapsed: Boolean(sec?.classList.contains('is-collapsed')),
+                rows: sec?.querySelectorAll('[data-mp-world]').length || 0,
+                saved: SillyTavern.getContext().extensionSettings.worldbook_organizer.dropdownCollapsed['g-plot'],
+            };
+        });
+        assert.equal(entered.collapsed, false, 'entering the group must expand it');
+        assert.ok(entered.rows > 0, 'the expanded group must render its rows');
+        assert.equal(entered.saved, false, 'the forced expansion must be written to the one saved key');
+        // Manual fold must persist; close/reopen does not re-enter the pill, so it must stay folded.
+        await cdp.evalFn(() => document.querySelector('#wbo-mp-list [data-mp-toggle="g-plot"]')?.click());
+        const folded = await cdp.evalFn(() => {
+            const sec = document.querySelector('#wbo-mp-list [data-mp-toggle="g-plot"]')?.closest('.wbo-mp-sec');
+            return {
+                collapsed: Boolean(sec?.classList.contains('is-collapsed')),
+                saved: SillyTavern.getContext().extensionSettings.worldbook_organizer.dropdownCollapsed['g-plot'],
+            };
+        });
+        assert.equal(folded.collapsed, true);
+        assert.equal(folded.saved, true, 'manual fold must be saved');
+        // Leaving and re-entering the group pill must respect the manual fold.
+        await switchMobilePill(cdp, '__all__');
+        await switchMobilePill(cdp, 'g-plot');
+        const reentered = await cdp.evalFn(() => {
+            const sec = document.querySelector('#wbo-mp-list [data-mp-toggle="g-plot"]')?.closest('.wbo-mp-sec');
+            return { collapsed: Boolean(sec?.classList.contains('is-collapsed')) };
+        });
+        assert.equal(reentered.collapsed, true, 'manual fold must survive leaving/re-entering the group pill');
+        await cdp.evalFn(() => document.querySelector('.wbo-mp-backdrop')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+        await waitForCondition(cdp, () => !document.getElementById('wbo-mobile-picker-overlay'));
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const reopened = await cdp.evalFn(() => {
+            const sec = document.querySelector('#wbo-mp-list [data-mp-toggle="g-plot"]')?.closest('.wbo-mp-sec');
+            return {
+                active: document.querySelector('#wbo-mp-pills [data-mp-pill].is-active')?.getAttribute('data-mp-pill'),
+                collapsed: Boolean(sec?.classList.contains('is-collapsed')),
+            };
+        });
+        assert.equal(reopened.active, 'g-plot');
+        assert.equal(reopened.collapsed, true, 'manual fold must survive close/reopen');
+    }, 'mobile=1');
+});
+
+test('390x844: a group view sizes to its content even when the globals block is present', async () => {
+    await withHost(VIEWPORTS.mobile, sizingSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, 'g-style');
+        // Old builds may start folded; force the same expanded state for the measurement.
+        await cdp.evalFn(() => {
+            const sec = document.querySelector('#wbo-mp-list [data-mp-toggle="g-style"]')?.closest('.wbo-mp-sec');
+            if (sec?.classList.contains('is-collapsed')) sec.querySelector('[data-mp-toggle]')?.click();
+        });
+        await pause(120);
+        const measured = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const rowH = list.querySelector('.wbo-mp-sec-head')?.getBoundingClientRect().height || 0;
+            const capRaw = list.style.getPropertyValue('--wbo-mp-list-max');
+            return {
+                cap: Number.parseFloat(capRaw),
+                capRaw,
+                contentH: list.scrollHeight,
+                rowH,
+                nBars: rowH * 5 + 3,
+                globalsSections: document.querySelectorAll('#wbo-mp-list [data-mp-globals-sec]').length,
+                collapsed: Boolean(list.querySelector('[data-mp-toggle="g-style"]')?.closest('.wbo-mp-sec')?.classList.contains('is-collapsed')),
+                rows: list.querySelectorAll('[data-mp-world]').length,
+            };
+        });
+        assert.equal(measured.globalsSections, 1, 'the synthetic globals block must be present');
+        assert.equal(measured.collapsed, false, 'the group must be expanded for this measurement');
+        assert.ok(measured.rows > 6, `expected the globals + group rows, got ${measured.rows}`);
+        assert.ok(measured.contentH > measured.nBars,
+            `content (${measured.contentH}) must exceed the N-bar cap (${measured.nBars})`);
+        assert.ok(Number.isFinite(measured.cap), `--wbo-mp-list-max must be set (${measured.capRaw})`);
+        assert.ok(measured.cap >= measured.contentH - 1,
+            `group cap (${measured.cap}) must cover content (${measured.contentH})`);
+        assert.ok(Math.abs(measured.cap - measured.nBars) > 4,
+            `group cap (${measured.cap}) must not be the N-bar cap (${measured.nBars})`);
+    }, 'mobile=1');
+});
+
+const pillScrollSeed = {
+    characters: [],
+    selected_world_info: [],
+    worldbooks: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`分组书${i + 1}`, { entries: {} }])),
+    pluginSettings: {
+        autoScanNewCharacters: false, showCharBooks: false, showNativeOptgroups: true,
+        groups: Array.from({ length: 9 }, (_, i) => ({ id: `g-${i + 1}`, name: `分组${i + 1}` })),
+        assignments: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`分组书${i + 1}`, `g-${i + 1}`])),
+        dropdownCollapsed: {}, editorHiddenGroupIds: [], globalHiddenGroupIds: [], pinnedBooks: [],
+    },
+};
+
+async function openMobileEditor(cdp) {
+    await cdp.clickSelector('#wbo-mobile-editor-trigger');
+    await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-pills')));
+}
+
+test('390x844: pills keep their horizontal scroll between opens', async () => {
+    await withHost(VIEWPORTS.mobile, pillScrollSeed, async (cdp) => {
+        await openMobileEditor(cdp);
+        const set = await cdp.evalFn(() => {
+            const pills = document.getElementById('wbo-mp-pills');
+            const max = Math.max(0, pills.scrollWidth - pills.clientWidth);
+            pills.scrollLeft = Math.min(120, max);
+            pills.dispatchEvent(new Event('scroll'));
+            return { left: pills.scrollLeft, max };
+        });
+        assert.ok(set.max > 120, `the pill row must overflow for this test (max=${set.max})`);
+        await pause(240); // 150 ms debounce + margin
+        await cdp.evalFn(() => document.querySelector('.wbo-mp-backdrop')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+        await waitForCondition(cdp, () => !document.getElementById('wbo-mobile-picker-overlay'));
+        await openMobileEditor(cdp);
+        await pause(160); // restore runs in rAF after the pill row is laid out
+        const after = await cdp.evalFn(() => {
+            const pills = document.getElementById('wbo-mp-pills');
+            return { left: pills.scrollLeft, max: Math.max(0, pills.scrollWidth - pills.clientWidth) };
+        });
+        assert.ok(Math.abs(after.left - 120) <= 4, `expected scrollLeft ≈120, got ${after.left} (max=${after.max})`);
+    }, 'mobile=1');
+});
+
+test('390x844: the all pill stays pinned while the pill row scrolls', async () => {
+    await withHost(VIEWPORTS.mobile, pillScrollSeed, async (cdp) => {
+        await openMobileEditor(cdp);
+        const state = await cdp.evalFn(() => {
+            const pills = document.getElementById('wbo-mp-pills');
+            pills.scrollLeft = Math.max(0, pills.scrollWidth - pills.clientWidth);
+            const all = pills.querySelector('[data-mp-pill="__all__"]');
+            const pr = pills.getBoundingClientRect();
+            const ar = all.getBoundingClientRect();
+            const style = getComputedStyle(all);
+            return {
+                delta: Math.abs(ar.left - pr.left),
+                max: pills.scrollWidth - pills.clientWidth,
+                position: style.position,
+                zIndex: Number(style.zIndex) || 0,
+                background: style.backgroundColor,
+            };
+        });
+        assert.ok(state.max > 0, 'the pill row must overflow for this test');
+        assert.ok(state.delta <= 2, `the all pill must stay at the left edge (delta=${state.delta}px)`);
+        assert.equal(state.position, 'sticky');
+        assert.ok(state.zIndex >= 3, `the sticky all pill must paint above the row (z=${state.zIndex})`);
+        assert.notEqual(state.background, 'rgba(0, 0, 0, 0)', 'the sticky all pill needs an opaque background');
+    }, 'mobile=1');
+});
 
 const prefix = '/scripts/extensions/third-party/worldbook-organizer/';
 
@@ -428,14 +625,19 @@ const IPAD_PORTRAIT = [
 ];
 
 for (const viewport of IPAD_PORTRAIT) {
-    test(`${viewport.name} iPad portrait: windows and picker use the tall screen and stay inside it`, async () => {
+    test(`${viewport.name} iPad portrait: windows stay inside the screen and the picker keeps its N-bar cap`, async () => {
         await withHost(viewport, tabletSeed, async (cdp) => {
             await cdp.clickSelector('#wbo-mobile-editor-trigger');
             const picker = await cdp.evalFn(() => {
-                const r = document.querySelector('.wbo-mp-popover').getBoundingClientRect();
-                return { height: r.height, left: r.left, right: r.right, bottom: r.bottom, vw: innerWidth, vh: innerHeight };
+                const pop = document.querySelector('.wbo-mp-popover');
+                const list = document.getElementById('wbo-mp-list');
+                const rowH = list?.querySelector('.wbo-mp-sec-head')?.getBoundingClientRect().height || 0;
+                const r = pop.getBoundingClientRect();
+                return { height: r.height, left: r.left, right: r.right, bottom: r.bottom, vw: innerWidth, vh: innerHeight, listH: list?.clientHeight || 0, rowH };
             });
-            assert.ok(picker.height > 430, `picker uses more height: ${JSON.stringify(picker)}`);
+            assert.ok(picker.height > 220, `picker keeps a usable list height: ${JSON.stringify(picker)}`);
+            // v2.35.229 / §28.1: 「全部」严格按 N 行封顶（手机 5、平板/电脑 7），不再按展开内容撑高。
+            assert.ok(picker.listH <= picker.rowH * 8 + 12, `list stays at the N-bar cap: ${JSON.stringify(picker)}`);
             assert.ok(picker.left >= 0 && picker.right <= picker.vw && picker.bottom <= picker.vh, JSON.stringify(picker));
             await cdp.evalFn(() => document.querySelector('.wbo-mp-backdrop')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
             await pause(100);

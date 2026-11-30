@@ -1284,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.228';
+export const PLUGIN_VERSION = '2.35.229';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2828,56 +2828,51 @@ function notePickerOpenFocus(source) {
  * 真正的硬上限仍在样式表里（58vh / 480px），所以无论怎么算都不会出现无限变高。
  * 单组 / 展开 / 搜索视图：移除该变量，回到 CSS 的 58vh 上限（内容多就滚动）。
  */
-function applyPickerListCap(listEl) {
+function applyPickerListCap(listEl, { isolated = false } = {}) {
     if (!(listEl instanceof HTMLElement)) return;
     const apply = (retryAllowed = true) => {
         try {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
             const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
-            const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
             // 只用分组头测量行高：bare 行（当前角色/已全局）会随书名与胶囊变化，量它会抖。
             const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
             // 量不到真实行高（首帧里还没有任何一行被布局）时用 33 兜底，并允许补测一次；
             // 量到了就绝不复测（卡顿 H2：原来的无条件 rAF 复测 = 每次渲染多一轮强制布局）。
             const measured = Boolean(firstBar);
             const rowH = Math.max(28, Math.round(measured ? firstBar.getBoundingClientRect().height : 33));
-            // 不再依赖 anyExpanded：首次渲染时它可能在两帧之间翻转，导致第一次打开不压高度（真机 7-8 行）。
-            // 所有视图统一按设置的行数限高（分组视图行数也一样），
-            // 否则切换分组后高度会跳变（用户 2026-11-30 反馈）。
             const widthLimited = capGroups > 0;
             if (widthLimited) {
-                // 单个分组视图里，"一行"指的是**世界书行**（.wbo-mp-row），比分组头更高；
-            // 用分组头高度乘 N 会导致长书名时只显示 3 行（用户 2026-11-30 实测）。
-            const singleGroup = groupCount <= 1;
-            // 展开着的分组 = 用户正在看里面的书，行数放宽到 6 本（别再让他一直滚）。
-            const rowsWanted = anyExpanded ? Math.max(capGroups, 6) : capGroups;
-            let px;
-            if (singleGroup || anyExpanded) {
-                const rows = [...listEl.querySelectorAll('.wbo-mp-row')].slice(0, rowsWanted);
-                const sum = rows.reduce((acc, el) => acc + Math.round(el.getBoundingClientRect().height), 0);
-                px = (sum || rowH * rowsWanted) + Math.max(0, rows.length - 1) + 3;
-            } else {
-                px = rowH * capGroups + 3;
-            }
-                // 同一次渲染的签名：视图/分组数/行数/行高都没变就整段跳过（既不算也不写）。
-                const sig = `${widthLimited ? 'w' : 'f'}|${groupCount}|${capGroups}|${rowsWanted}|${rowH}`;
-                if (measured && listEl.dataset.wboCapSig === sig) return;
-                // 值没变就不写：反复写同一个变量会在 RO 回调里制造布局抖动（真机 jank 来源之一）。
-                // 单组视图：框高按**内容**给（内容不超过 58vh 时），
-                // 否则「当前角色 + 2本全局 + 折叠的该组标题」会被 N 行的框挤到外面（用户 2026-11-30 真机）。
-                // 「全部」视图不受影响，仍按 N 行封顶。
-                if (singleGroup) {
+                let px;
+                let contentH = 0;
+                if (isolated) {
+                    // §28.1 第二行：点进单个分组 → 按内容高度给框，**永远不退回 N 行**。
+                    // 不能在函数里数分区数：分组视图里同时有「全局世界书」合成块时，
+                    // groupCount 会变成 2，从而被误判成多组（v2.35.229 真机 163px / 244px）。
                     const vhLimit = Math.round((globalThis.innerHeight || 800) * 0.58);
-                    const contentH = Math.ceil(listEl.scrollHeight);
-                    if (contentH > 0) px = Math.min(contentH + 2, vhLimit);
+                    contentH = Math.ceil(listEl.scrollHeight);
+                    px = contentH > 0 ? Math.min(contentH + 2, vhLimit) : rowH * Math.max(2, capGroups) + 3;
+                } else {
+                    // §28.1 第一行：「全部」/多胶囊混合视图严格按设置的行数 N 封顶。
+                    px = rowH * capGroups + 3;
                 }
+                // 签名必须包含 isolated / contentH：切到分组视图时内容高度变了，
+                // 只用 groupCount+rowH 会命中旧签名而拒绝改高度（v2.35.229）。
+                const sig = `${isolated ? 'i' : 'n'}|${groupCount}|${capGroups}|${contentH}|${rowH}`;
+                if (measured && listEl.dataset.wboCapSig === sig) return;
                 const nextMax = `${Math.min(px, 480)}px`;
                 if (measured) listEl.dataset.wboCapSig = sig;
                 if (listEl.dataset.wboListMax !== nextMax) {
                     listEl.dataset.wboListMax = nextMax;
                     listEl.style.setProperty('--wbo-mp-list-max', nextMax);
                 }
-                noteDropdownLimitCap({ mode: 'n-bars', groups: groupCount, capGroups, rowH, capPx: px });
+                noteDropdownLimitCap({
+                    mode: isolated ? 'css-cap' : 'n-bars',
+                    groups: groupCount,
+                    capGroups,
+                    rowH,
+                    capPx: px,
+                    contentH,
+                });
             } else {
                 listEl.style.removeProperty('--wbo-mp-list-max');
                 listEl.dataset.wboCapSig = '';
@@ -3446,6 +3441,12 @@ function openMobileEditorPickerSheet() {
         pickerClosed = true;
         clearTimeout(searchTimer);
         searchTimer = null;
+        // 关闭时把还没到 150ms 的横向滚动也落进记忆，避免"滑到文风→立刻关→再开"回最左。
+        if (pillScrollTimer) {
+            clearTimeout(pillScrollTimer);
+            pillScrollTimer = null;
+        }
+        writePillScrollMemory();
         clearPendingSearchTimers();
         cancelScrollRestore();
         if (_closeMobileEditorPicker === closePicker) {
@@ -3510,6 +3511,41 @@ function openMobileEditorPickerSheet() {
     disposePillsExpand = syncExpand;
     const searchInput = popover.querySelector('#wbo-mp-search');
     const listEl = popover.querySelector('#wbo-mp-list');
+
+    // 胶囊行横向位置（v2.35.229）：滚动 150ms 去抖后写入 _dropdownMemory.pillBarScrollLeft；
+    // 打开面板时在 rAF 里恢复（此时容器已有宽度，不会被夹成 0），并按当前可用宽度夹取。
+    // 编辑器与全局各用一份记忆，互不覆盖（AGENTS §26 的"每实例一份"）。
+    let pillScrollTimer = null;
+    function writePillScrollMemory() {
+        if (!pillsEl || !pillsEl.isConnected || !pillsEl.clientWidth) return;
+        _dropdownMemory.pillBarScrollLeft = Math.max(0, pillsEl.scrollLeft);
+    }
+    function restorePillBarScroll(value = _dropdownMemory.pillBarScrollLeft, retry = true) {
+        if (!pillsEl || !pillsEl.isConnected) return;
+        if (!pillsEl.clientWidth) {
+            if (retry && typeof globalThis.requestAnimationFrame === 'function') {
+                globalThis.requestAnimationFrame(() => restorePillBarScroll(value, false));
+            }
+            return;
+        }
+        const max = Math.max(0, pillsEl.scrollWidth - pillsEl.clientWidth);
+        const next = Math.max(0, Math.min(Number(value) || 0, max));
+        if (pillsEl.scrollLeft !== next) pillsEl.scrollLeft = next;
+    }
+    function restorePillBarNextFrame(value = _dropdownMemory.pillBarScrollLeft) {
+        if (typeof globalThis.requestAnimationFrame === 'function') {
+            globalThis.requestAnimationFrame(() => restorePillBarScroll(value));
+        } else {
+            setTimeout(() => restorePillBarScroll(value), 0);
+        }
+    }
+    pillsEl?.addEventListener('scroll', () => {
+        if (pillScrollTimer) clearTimeout(pillScrollTimer);
+        pillScrollTimer = setTimeout(() => {
+            pillScrollTimer = null;
+            writePillScrollMemory();
+        }, 150);
+    }, { passive: true });
 
     const getPinnedBooks = () => {
         const list = [];
@@ -3772,7 +3808,7 @@ function openMobileEditorPickerSheet() {
         disposeListAffordance = installListScrollAffordance(listEl) || disposeListAffordance;
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
-        applyPickerListCap(listEl);
+        applyPickerListCap(listEl, { isolated: isIsolated });
         noteDropdownLimitStats({
             raw: _latestSettings?.allGroupsExpandLimit,
             mobile: isNativeMobileSelectMode(),
@@ -3806,9 +3842,28 @@ function openMobileEditorPickerSheet() {
             _dropdownMemory.scrollTopByGroup[activePillId] = listEl.scrollTop;
         }
         const gid = btn.getAttribute('data-mp-pill') || SPECIAL_GROUPS.ALL;
-        activePillId = (gid === activePillId && gid !== SPECIAL_GROUPS.ALL) ? SPECIAL_GROUPS.ALL : gid;
+        const nextPill = (gid === activePillId && gid !== SPECIAL_GROUPS.ALL) ? SPECIAL_GROUPS.ALL : gid;
+        // Entering a concrete group shows its content once (v2.35.229), unless the user folded it
+        // by hand in this session; synthetic 全局/已收藏 blocks keep their own saved fold.
+        const isConcreteGroup = nextPill !== SPECIAL_GROUPS.ALL
+            && nextPill !== SPECIAL_GROUPS.PINNED
+            && nextPill !== EDITOR_GLOBALS_GROUP_ID;
+        if (isConcreteGroup
+            && !_dropdownMemory.manualFold.has(nextPill)
+            && _latestSettings.dropdownCollapsed?.[nextPill]) {
+            _latestSettings.dropdownCollapsed[nextPill] = false;
+            _dropdownMemory.manualFold.delete(nextPill);
+            saveSettings();
+        }
+        activePillId = nextPill;
         _dropdownMemory.activePillGroupId = activePillId;
+        // 手动点胶囊时同步更新横向记忆（否则"点了文风→关→开"会回到旧位置），
+        // 并在重建胶囊行后把当前位置还回去。
+        const keepPillLeft = pillsEl ? pillsEl.scrollLeft : _dropdownMemory.pillBarScrollLeft;
+        _dropdownMemory.pillBarScrollLeft = Math.max(0, keepPillLeft);
         renderPills();
+        restorePillBarScroll(keepPillLeft);
+        restorePillBarNextFrame(keepPillLeft);
         renderList();
         if (listEl) listEl.scrollTop = _dropdownMemory.scrollTopByGroup[activePillId] ?? 0;
     });
@@ -3851,6 +3906,7 @@ function openMobileEditorPickerSheet() {
                 }
                 const prevTop = listEl.scrollTop;
                 renderPills();
+                restorePillBarNextFrame();
                 renderList();
                 listEl.scrollTop = prevTop;
             }
@@ -3861,12 +3917,23 @@ function openMobileEditorPickerSheet() {
             if (searchQuery.trim()) return;
             const gid = toggleBtn.getAttribute('data-mp-toggle');
             if (!gid) return;
+            const secEl = toggleBtn.closest('.wbo-mp-sec');
+            const wasCollapsed = Boolean(secEl?.classList.contains('is-collapsed'));
             // One saved state, one semantics: rendering reads isDropdownGroupCollapsed(gid),
             // so the click must write the same key through toggleDropdownGroupCollapsed(gid).
             const willCollapse = toggleDropdownGroupCollapsed(gid);
+            // Provenance only (not a second fold state): a real manual fold must survive leaving
+            // and re-entering the group pill. Only mark it when the rendered state actually changed
+            // (the all-view "beyond limit" default click is otherwise a no-op).
+            const isConcreteGroup = gid !== SPECIAL_GROUPS.ALL
+                && gid !== SPECIAL_GROUPS.PINNED
+                && gid !== EDITOR_GLOBALS_GROUP_ID;
+            if (isConcreteGroup && wasCollapsed !== willCollapse) {
+                if (willCollapse) _dropdownMemory.manualFold.add(gid);
+                else _dropdownMemory.manualFold.delete(gid);
+            }
             const prevTop = listEl.scrollTop;
             // 只动这一组，不再整表重建：212 本书时 renderList() 会重建上千个节点，手感就是卡（用户 2026-11-30）。
-            const secEl = toggleBtn.closest('.wbo-mp-sec');
             if (secEl) {
                 const bodyNow = secEl.querySelector(':scope > .wbo-mp-sec-body');
                 if (willCollapse) {
@@ -3894,7 +3961,7 @@ function openMobileEditorPickerSheet() {
                 toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
                 const chevNow = toggleBtn.querySelector('.wbo-chevron');
                 if (chevNow) chevNow.className = `fa-solid ${willCollapse ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron`;
-                applyPickerListCap(listEl);
+                applyPickerListCap(listEl, { isolated: activePillId !== SPECIAL_GROUPS.ALL });
                 // 折叠时**不要**再把被折叠的那一组标题滚到列表顶部 —— 那正是把上面的
                 // 「当前角色 / 已开启的全局世界书」顶出可视区的元凶（用户 2026-11-30 真机）。
                 // 内容变短后浏览器自己会把 scrollTop 夹到合法范围，视觉上就是"往上收"。
@@ -3964,6 +4031,8 @@ function openMobileEditorPickerSheet() {
 
     renderPills();
     renderList();
+    // 胶囊行刚重建，等它拿到宽度后再恢复横向位置（不要在首帧前，否则会被夹成 0）。
+    restorePillBarNextFrame();
     if (listEl) {
         const restore = () => {
             if (!restoringScroll) return;
@@ -4650,12 +4719,18 @@ export function attachGroupedSelectControl(
     let disposePopoverAffordance = null;
     /** @type {(() => void) & { dispose?: () => void } | null} 胶囊行 MO/RO 的回收句柄 */
     let disposePopoverPills = null;
+    /** 关闭前把尚未去抖落盘的胶囊横向位置写进记忆（v2.35.229）。 */
+    let flushPopoverPillScroll = null;
     let lastSelection = null;
     const closePopover = () => {
         if (!openOverlay) return false;
         _openCustomPickerClosers.delete(popoverCloserEntry);
         // 关闭时清掉搜索去抖（AGENTS §26）：否则 80ms 后还会对已分离的列表跑一次 renderList。
         clearPendingSearchTimers();
+        if (flushPopoverPillScroll) {
+            try { flushPopoverPillScroll(); } catch { /* ignore */ }
+            flushPopoverPillScroll = null;
+        }
         if (removeGlobalDismiss) {
             removeGlobalDismiss();
             removeGlobalDismiss = null;
@@ -4869,6 +4944,47 @@ export function attachGroupedSelectControl(
         const searchInput = popover.querySelector('#wbo-pop-search');
         const listEl = popover.querySelector('#wbo-pop-list');
 
+        // 全局 pop 的胶囊横向记忆与编辑器各用一份（v2.35.229）：滚动 150ms 去抖落盘，
+        // 打开时在 rAF 里按当前宽度夹取恢复；关闭前 flush 未到点的滚动。
+        let globalPillScrollTimer = null;
+        function writeGlobalPillScrollMemory() {
+            if (!pillsEl || !pillsEl.isConnected || !pillsEl.clientWidth) return;
+            _dropdownMemory.globalPillBarScrollLeft = Math.max(0, pillsEl.scrollLeft);
+        }
+        function restoreGlobalPillBarScroll(value = _dropdownMemory.globalPillBarScrollLeft, retry = true) {
+            if (!pillsEl || !pillsEl.isConnected) return;
+            if (!pillsEl.clientWidth) {
+                if (retry && typeof globalThis.requestAnimationFrame === 'function') {
+                    globalThis.requestAnimationFrame(() => restoreGlobalPillBarScroll(value, false));
+                }
+                return;
+            }
+            const max = Math.max(0, pillsEl.scrollWidth - pillsEl.clientWidth);
+            const next = Math.max(0, Math.min(Number(value) || 0, max));
+            if (pillsEl.scrollLeft !== next) pillsEl.scrollLeft = next;
+        }
+        function restoreGlobalPillBarNextFrame(value = _dropdownMemory.globalPillBarScrollLeft) {
+            if (typeof globalThis.requestAnimationFrame === 'function') {
+                globalThis.requestAnimationFrame(() => restoreGlobalPillBarScroll(value));
+            } else {
+                setTimeout(() => restoreGlobalPillBarScroll(value), 0);
+            }
+        }
+        pillsEl?.addEventListener('scroll', () => {
+            if (globalPillScrollTimer) clearTimeout(globalPillScrollTimer);
+            globalPillScrollTimer = setTimeout(() => {
+                globalPillScrollTimer = null;
+                writeGlobalPillScrollMemory();
+            }, 150);
+        }, { passive: true });
+        flushPopoverPillScroll = () => {
+            if (globalPillScrollTimer) {
+                clearTimeout(globalPillScrollTimer);
+                globalPillScrollTimer = null;
+            }
+            writeGlobalPillScrollMemory();
+        };
+
         const getPinnedBooks = () => {
             const list = [];
             const seen = new Set();
@@ -5015,7 +5131,7 @@ export function attachGroupedSelectControl(
         disposePopoverAffordance = installListScrollAffordance(listEl) || disposePopoverAffordance;
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
-        applyPickerListCap(listEl);
+        applyPickerListCap(listEl, { isolated: isIsolated });
         };
 
         const fireSelectChange = () => {
@@ -5055,7 +5171,11 @@ export function attachGroupedSelectControl(
             if (panelRoot && activePillId === gid && sections.some((section) => section.id === gid)) {
                 localCollapsed[gid] = false;
             }
+            const keepPillLeft = pillsEl ? pillsEl.scrollLeft : _dropdownMemory.globalPillBarScrollLeft;
+            _dropdownMemory.globalPillBarScrollLeft = Math.max(0, keepPillLeft);
             renderPills();
+            restoreGlobalPillBarScroll(keepPillLeft);
+            restoreGlobalPillBarNextFrame(keepPillLeft);
             renderList();
             if (listEl) listEl.scrollTop = 0;
         });
@@ -5098,6 +5218,7 @@ export function attachGroupedSelectControl(
                     }
                     const prevTop = listEl.scrollTop;
                     renderPills();
+                    restoreGlobalPillBarNextFrame();
                     renderList();
                     listEl.scrollTop = prevTop;
                 }
@@ -5201,6 +5322,7 @@ export function attachGroupedSelectControl(
         }
 
         renderPills();
+        restoreGlobalPillBarNextFrame();
         renderList();
         if (selection && listEl) {
             const selector = `[data-pop-val="${CSS.escape(selection.value)}"]`;
@@ -5208,6 +5330,7 @@ export function attachGroupedSelectControl(
             if (!row && activePillId !== SPECIAL_GROUPS.ALL) {
                 activePillId = SPECIAL_GROUPS.ALL;
                 renderPills();
+                restoreGlobalPillBarNextFrame();
                 renderList();
                 row = listEl.querySelector(selector)?.closest('.wbo-mp-row');
             }
@@ -5283,7 +5406,17 @@ const _dropdownMemory = {
     /** The global dropdown keeps its own choice (module-level, survives container rebuilds). */
     globalPillGroupId: null,
     globalPillMemorySet: false,
+    /** Editor selector (mobile picker + desktop Select2/enhanced): independent pill row memory. */
     pillBarScrollLeft: 0,
+    /** Global selector (native global dropdown + mobile global pop): never shared with editor. */
+    globalPillBarScrollLeft: 0,
+    /**
+     * Groups the user folded by hand in this session (v2.35.229). This is provenance, not a
+     * second fold state: `dropdownCollapsed` still decides the fold. It only tells the "enter a
+     * group pill" rule to respect a manual fold instead of force-expanding it again.
+     * @type {Set<string>}
+     */
+    manualFold: new Set(),
     pillsExpanded: false,
     /** @type {Record<string, number>} */
     scrollTopByGroup: {},
@@ -7009,11 +7142,17 @@ function enhanceOpenGlobalDropdown() {
     const renderBar = () => {
         const groups = readGroups();
         if (!groups.some((group) => group.id === _activeGlobalPillId)) _activeGlobalPillId = SPECIAL_GROUPS.ALL;
-        const scrollLeft = pillScrollEl?.scrollLeft || 0;
+        const scrollLeft = pillScrollEl?.scrollLeft ?? _dropdownMemory.globalPillBarScrollLeft;
         barEl?.remove();
         const built = createDropdownFilterBar(groups, _activeGlobalPillId, 'wbo-global-dd-bar');
         barEl = built.barEl;
         pillScrollEl = built.scrollEl;
+        // Global selector keeps its own horizontal memory (never shares the editor's field).
+        pillScrollEl.addEventListener('scroll', () => {
+            if (pillScrollEl && pillScrollEl.clientWidth > 0) {
+                _dropdownMemory.globalPillBarScrollLeft = pillScrollEl.scrollLeft;
+            }
+        }, { passive: true });
         barEl.hidden = groups.length === 0;
         barEl.addEventListener('mousedown', (ev) => {
             ev.preventDefault();
@@ -7050,7 +7189,14 @@ function enhanceOpenGlobalDropdown() {
             setTimeout(restorePillScroll, 70);
         });
         resultsWrap.parentElement.insertBefore(barEl, resultsWrap);
-        pillScrollEl.scrollLeft = scrollLeft;
+        const restoreBarScroll = () => {
+            if (!pillScrollEl || !pillScrollEl.isConnected || !pillScrollEl.clientWidth) return;
+            const max = Math.max(0, pillScrollEl.scrollWidth - pillScrollEl.clientWidth);
+            pillScrollEl.scrollLeft = Math.max(0, Math.min(scrollLeft, max));
+        };
+        restoreBarScroll();
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restoreBarScroll);
+        else setTimeout(restoreBarScroll, 0);
     };
 
     const observer = new MutationObserver(syncResults);
@@ -8077,6 +8223,16 @@ function enhanceCustomDropdownPopover(containerEl) {
 
     let filterBar = null;
     let pillScrollEl = null;
+    // Editor and global enhanced popovers must not share the pill row position (v2.35.229).
+    const pillMemoryKey = containerEl.dataset.wboPopoverRole === 'global'
+        ? 'globalPillBarScrollLeft'
+        : 'pillBarScrollLeft';
+    const readPillBarScrollMemory = () => Number(_dropdownMemory[pillMemoryKey]) || 0;
+    const writePillBarScrollMemory = () => {
+        if (pillScrollEl && pillScrollEl.isConnected && pillScrollEl.clientWidth > 0) {
+            _dropdownMemory[pillMemoryKey] = pillScrollEl.scrollLeft;
+        }
+    };
     const syncPillButtons = () => {
         if (!filterBar) return;
         filterBar.querySelectorAll('.wbo-dd-pill').forEach((btn) => {
@@ -8560,9 +8716,7 @@ function enhanceCustomDropdownPopover(containerEl) {
         if (!isSearching() && host.isConnected && host.clientHeight > 0) {
             _dropdownMemory.scrollTopByGroup[activePillGroupId] = host.scrollTop;
         }
-        if (pillScrollEl && pillScrollEl.isConnected && pillScrollEl.clientWidth > 0) {
-            _dropdownMemory.pillBarScrollLeft = pillScrollEl.scrollLeft;
-        }
+        writePillBarScrollMemory();
     };
 
     containerEl._wboPopState?.cancelRestore?.();
@@ -8679,9 +8833,7 @@ function enhanceCustomDropdownPopover(containerEl) {
         });
 
         pillScrollEl.addEventListener('scroll', () => {
-            if (!isRestoringScroll && pillScrollEl.clientWidth > 0) {
-                _dropdownMemory.pillBarScrollLeft = pillScrollEl.scrollLeft;
-            }
+            if (!isRestoringScroll) writePillBarScrollMemory();
         }, { passive: true });
 
         if (!useEnhancedStyle || !mountEnhancedDropdownBar(optionsHost, filterBar, searchInput)) {
@@ -8748,7 +8900,8 @@ function enhanceCustomDropdownPopover(containerEl) {
         const role = containerEl.dataset.wboPopoverRole;
         if (role !== 'global' && role !== 'editor') return;
         if (pillScrollEl && pillScrollEl.clientWidth > 0) {
-            pillScrollEl.scrollLeft = _dropdownMemory.pillBarScrollLeft;
+            const max = Math.max(0, pillScrollEl.scrollWidth - pillScrollEl.clientWidth);
+            pillScrollEl.scrollLeft = Math.max(0, Math.min(readPillBarScrollMemory(), max));
         }
         if (role === 'editor') {
             restoreEditorListPosition(getScrollHost(), activePillGroupId, (name) =>
