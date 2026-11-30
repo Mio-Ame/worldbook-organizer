@@ -1,3 +1,17 @@
+### 诊断新增「残留」探针：分组清单挤进世界书面板时直接报出 class 链（2026-11-30 · v2.35.168 追加）
+- **用户报的现象**：全局世界书面板本体里多出一块"按分组列出的已挂载书"（`未分组 (1)` / `User 人设 (2)` 这种带数量的分组头 + 可点的行），退出下拉也不消失，挤占界面。
+- **为什么需要探针**：能产生这种块的代码只有三处（原生 `<select multiple>` 的 optgroup 标签 `分组名 (N)`、我们注入的下拉分组头、编辑器镜像块），光看截图无法区分是哪一处残留。
+- **现在**：`src/native-filter/diagnostics.js` 新增只读 `collectStrayWboNodes()`，扫 `#WorldInfo` 里是否出现本该只在下拉里的节点（`.select2-dropdown` / `.select2-container--open` / `.wbo-mp-sec` / `.wbo-gs-*` / `#wbo-mobile-picker-overlay` …），并报出**节点的 class 链**；同时检查 `#world_info` / `#world_editor_select` 是否丢了 `select2-hidden-accessible`（原生多选被暴露 ⇒ 分组 optgroup 会内联显示）。
+- **出口**：`env`（精炼）与 `check`（自检）各多一行 `残留 …`，正常态是 `残留 无`。
+- **验证（真 Edge/CDP）**：正常态 `残留 无`；往 `#WorldInfo` 塞一块 `.wbo-mp-sec` → `残留 .wbo-mp-sec@body>div#WorldInfo.>div.wbo-mp-sec`；把 `#world_info` 的 `select2-hidden-accessible` 去掉 → `select-visible:world_info:1opt/0grp`；`runtimeError=0`。
+- 顺着这条线，`env` 的「动作」行在 main 上也升级成手势摘要版（原来读 `nativeActions`，通常为空）。
+
+### 诊断格式收敛为三种：上传 / 详细 / 精炼（2026-11-30 · v2.35.168，main）
+- 用户指出当时有 4 种格式、入口不一致。现在设置 → 诊断只有三项：**上传详细诊断 / 下载详细诊断 / 复制精炼诊断**。
+- 精炼 = 新 `wboBuildDiagnostic('env')`：环境(宿主/ST/浏览器/系统/视口/指针) + 能力(color-mix/:has/content-visibility) + **接管判定一行**（世界书新布局、原版世界书优化有没有接管渲染）+ 计数 + **最近两次按压的手势摘要**（`down>up>click|mv0`，丢点击就写 `miss=no-click`）+ 最后一条报错。实测 **265 B / 6 行**，手机必能粘贴。
+- 详细 = `dev`（全量，真机约 200 KB），上传与下载同一份；`compact`（4 KB 结构化快照）降级为**内部格式**，不上菜单；`check` 只留 API；`short` 退化为未知 mode 的兜底文本。
+- 回归：`native-picker-window` 断言菜单为 `['upload','dev','env']`。
+
 ### 诊断新增「第三方渲染接管检测」：不用再问用户那两个开关（2026-11-30 · v2.35.168，main）
 - 以前排查「全局下拉不显示分组」要问用户三句（世界书新布局开没开 / 原版世界书优化开没开 / 手机还是桌面）。现在报告自己回答。
 - **看效果，不看它的开关**（`src/native-filter/diagnostics.js`）：条目行带 `data-v-*`/`__vueParentComponent`/`__vnode` → `entryList=vue`（新布局=开）；有 `uid` → `native`（=关）。`.select2-container` 在不在 → `select2=ready/deferred`（原版世界书优化的延迟初始化）。行数/不可见行/`content-visibility:auto` 行 → `offscreen`（离屏跳过）。

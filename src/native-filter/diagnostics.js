@@ -1709,3 +1709,58 @@ export function describeRenderTakeover(d, env = null) {
     return parts.join(' ');
 }
 
+
+// ==================== 残留探测：我们的节点挂在"不该出现"的地方 ====================
+
+/**
+ * 只读扫描：世界书面板里是否出现**本该只在下拉里**的节点，或者原生多选被暴露出来。
+ *
+ * 起因（用户 2026-11-30 截图）：全局世界书面板本体里多出一块"按分组列出的已挂载书"，
+ * 退出下拉也不消失，挤占界面。能产生这种块的只有三处（分组标题 optgroup / 注入的下拉分组头 /
+ * 编辑器镜像块），光看截图分不清是哪一处 —— 所以让报告直接报出**节点的 class 链**。
+ *
+ * @returns {string[]} 形如 `.select2-dropdown@div#WorldInfo>div.select2-container`，最多 6 条
+ */
+export function collectStrayWboNodes() {
+    const strays = [];
+    try {
+        const scope = document.getElementById('WorldInfo') || document.body;
+        const chain = (el) => {
+            const parts = [];
+            let node = el;
+            for (let depth = 0; node && depth < 3; depth += 1) {
+                const id = node.id ? `#${node.id}` : '';
+                const cls = typeof node.className === 'string' && node.className
+                    ? '.' + node.className.trim().split(/\s+/).filter((c) => /^wbo-|^select2|^gr-/.test(c)).slice(0, 2).join('.')
+                    : '';
+                parts.unshift(`${(node.tagName || 'node').toLowerCase()}${id}${cls}`);
+                node = node.parentElement;
+            }
+            return parts.join('>');
+        };
+        const selectors = [
+            '.select2-dropdown', '.select2-container--open',
+            '.wbo-mp-sec', '.wbo-gs-display', '.wbo-gs-pop', '.wbo-dd-pill-scroll',
+            '#wbo-mobile-picker-overlay', '#wbo-mobile-editor-trigger',
+        ];
+        for (const selector of selectors) {
+            for (const el of scope.querySelectorAll(selector)) {
+                if (!(el instanceof Element)) continue;
+                if (el.closest('#wbo-mobile-picker-overlay') && selector !== '#wbo-mobile-picker-overlay') continue;
+                if (el.getClientRects().length === 0) continue;
+                strays.push(`${selector}@${chain(el)}`);
+                if (strays.length >= 6) break;
+            }
+            if (strays.length >= 6) break;
+        }
+        // 原生多选被暴露（select2 本该用 select2-hidden-accessible 把它藏起来）
+        for (const id of ['world_info', 'world_editor_select']) {
+            const sel = document.getElementById(id);
+            if (!(sel instanceof HTMLSelectElement)) continue;
+            if (sel.classList.contains('select2-hidden-accessible')) continue;
+            if (sel.getClientRects().length === 0) continue;
+            strays.push(`select-visible:${id}:${sel.options.length}opt/${sel.querySelectorAll('optgroup').length}grp`);
+        }
+    } catch { /* ignore */ }
+    return strays.slice(0, 6);
+}

@@ -38,7 +38,7 @@ import { revealNativeEntryGroup } from './entry-groups/native-entry-point.js';
 import { closeGroupVisibilityPopover } from './panel-window.js';
 import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
-import { _gestureActive, collectNativeEntryDiagnostics, collectRenderTakeoverDiagnostics, describeRenderTakeover, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
+import { _gestureActive, collectNativeEntryDiagnostics, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describeRenderTakeover, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { pushCrumb } from './core/crumbs.js';
 import { noteModalGeometry, readDiagStats, readStorageFootprint } from './core/diag-stats.js';
@@ -1391,7 +1391,7 @@ function diagDomSnapshot() {
  * @param {'short' | 'dev'} mode
  * @returns {string} short mode returns ready-to-paste text, dev mode returns JSON
  */
-function buildDiagnosticReport(mode = 'short') {
+function buildDiagnosticReport(mode = 'env') {
     const env = detectDiagnosticEnv();
     const settings = _latestSettings || {};
     const cls = _latestClassification;
@@ -1491,6 +1491,7 @@ function buildDiagnosticReport(mode = 'short') {
         lines.push(`能力 ${caps}`);
         lines.push(`模块 已加载=[${loaded.join(',')}]`);
         lines.push(describeRenderTakeover(readRenderTakeover(), env));
+        lines.push(`残留 ${(() => { const list = collectStrayWboNodes(); return list.length ? list.join(' ; ') : '无'; })()}`);
         lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks}`);
         lines.push(`下拉 ${_diag.lastRenderPath || '未打开过'} 分组头=${document.querySelectorAll('.wbo-dd-group-head').length} 外来分组=${document.querySelectorAll('[data-wbo-foreign-head=\"1\"]').length}`);
         const crumbs = (() => { try { return readCrumbs().slice(-8); } catch { return []; } })();
@@ -1592,6 +1593,52 @@ function buildDiagnosticReport(mode = 'short') {
             trace: _diag.trace.slice(-14),
             errors: errors.slice(-3),
         });
+    }
+    // 精炼诊断（用户 2026-11-30 定的第三种格式）：只报环境与判定 + 最近两条动作的手势摘要。
+    // 体积目标 < 1 KB，手机上一定能复制出来；条目/结构轨迹在「详细诊断」里，
+    // 而 `compact`（4 KB 结构版）保留为内部排查格式，不出现在任何用户菜单。
+    if (mode === 'env') {
+        try {
+            const takeover = describeRenderTakeover(readRenderTakeover(), env);
+            const lines = [];
+            lines.push(`WBO 精炼 v${env.pluginVersion} | ${env.host} ST ${env.stVersion}`
+                + ` | ${env.browser}/${env.os} | ${env.viewport} | ${env.mobileViewport ? 'mobile' : 'desktop'}`);
+            lines.push(`能力 color-mix=${globalThis.CSS?.supports?.('color', 'color-mix(in srgb, red, blue)') ? 1 : 0}`
+                + ` :has=${globalThis.CSS?.supports?.('selector(:has(*))') ? 1 : 0}`
+                + ` content-visibility=${globalThis.CSS?.supports?.('content-visibility', 'auto') ? 1 : 0}`
+                + ` | 美化脚本 ${enhancedActive ? '有' : '无'}(${settings.enhancedScriptMode || 'auto'})`);
+            lines.push(takeover);
+            lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks} 未分组${counts.ungrouped}`
+                + ` | 角色书显隐 ${settings.showCharBooks ? '显示' : '隐藏'}`);
+            // 「动作」= 最近两次按压的手势摘要（down>up>click / 位移像素 / 丢失的 click / <select> 是否抖了），
+            // 这是"点了没反应"唯一能在 0.5 KB 里带出来的证据。
+            const compactGesture = (record) => {
+                const g = gestureSummary(record);
+                if (!g) return null;
+                const bits = [g.sequence];
+                bits.push(`mv${g.movedPx ?? '-'}`);
+                if (g.miss) bits.push(`miss=${g.miss}`);
+                if (g.selectsMoved) bits.push('selectsMoved');
+                if (g.covered) bits.push('covered');
+                if (g.ownOverlay) bits.push('ownOverlay');
+                if (g.row && g.row !== '-') bits.push(`row=${g.row}`);
+                return bits.filter(Boolean).join('|');
+            };
+            const recentGestures = (_diag.nativeGestures || []).slice(-2).map(compactGesture).filter(Boolean);
+            const recentLabels = (_diag.nativeActions || []).slice(-2)
+                .map((action) => String(action?.label || '').slice(0, 12)).filter(Boolean);
+            let actionLine = recentGestures.length ? recentGestures.join(' ; ') : '（本机还没在条目区按过）';
+            if (recentLabels.length) actionLine += ` ; 按钮=${recentLabels.join(',')}`;
+            lines.push(`动作 ${actionLine}`);
+            // 残留：我们的节点有没有挂在"只该出现在下拉里"的位置（用户 2026-11-30 截图那块分组清单）。
+            const strays = collectStrayWboNodes();
+            lines.push(`残留 ${strays.length ? strays.join(' ; ') : '无'}`);
+            const lastError = (env.jsErrors || []).slice(-1)[0];
+            lines.push(`报错 ${lastError ? `${lastError.kind}:${String(lastError.message).slice(0, 60)}` : '无'}`);
+            return lines.join('\n');
+        } catch (err) {
+            return `WBO 精炼 v${env.pluginVersion} | 生成失败: ${String(err?.message || err).slice(0, 120)}`;
+        }
     }
     return [
         `世界书分组 WBO v${env.pluginVersion}`,
@@ -8117,7 +8164,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // Console helpers: structure-only diagnostics for bug reports, plus a zero-console path
     // through the settings panel (both never emit a book, character or group name).
     if (typeof globalThis.window !== 'undefined') {
-        globalThis.window.wboBuildDiagnostic = (mode = 'short') => buildDiagnosticReport(mode);
+        globalThis.window.wboBuildDiagnostic = (mode = 'env') => buildDiagnosticReport(mode);
         installDrawerWatcher();
         installErrorCapture();
         // Sanitized UI log: enough to replay a broken interaction, no names.

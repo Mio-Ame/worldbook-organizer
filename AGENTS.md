@@ -62,8 +62,12 @@
 ## 6. 诊断必须在手机上导得出来
 
 - 完整 dev JSON 真机约 200 KB，手机/Tauri 常常导不出 → 全部白抓。
-- **必须**：保留 `wboBuildDiagnostic('compact')`（约 1.3 KB，含 `native/actions/gestures/picker/trace`）；诊断菜单三项（下载详细 / 复制精简 / 复制简要）；手机上优先 `navigator.share` → `<a download>` → 剪贴板兜底。
-- **回归验证**：`native-picker-window` 里诊断菜单断言为 `['dev','compact','short']`。
+- **必须（2026-11-30 定稿，用户要求只保留三种格式）**：菜单只有「上传详细诊断 / 下载详细诊断 / 复制精炼诊断」三项。
+  - 「精炼」= `wboBuildDiagnostic('env')`：环境/能力/扩展命名空间哈希 + 接管判定 + 最近两次按压的手势摘要（`down>up>click|mv0`），**< 1 KB**，手机上必定粘得出来。
+  - 「详细」= `wboBuildDiagnostic('dev')`：全量结构/条目/动作/选择器轨迹，真机约 200 KB，走 Worker 上传或 .txt 落盘。
+  - `compact`（4 KB 单行 JSON）**降级为内部格式**：不上菜单，模式保留（控制台 / 单测直接调）。
+  - 「自检」`check` 与旧的「简要」`short` 都**不再是用户格式**：`check` 只留 API（§1 的回归验证在用），`short` 退化成未知 mode 的兜底文本。
+- **回归验证**：`native-picker-window` 断言诊断菜单为 `['upload','dev','env']`。
 
 ## 7. 测试环境的两个陷阱
 
