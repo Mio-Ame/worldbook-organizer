@@ -836,6 +836,9 @@ test('preset group switching is offered only when the compatible script is detec
             const style = getComputedStyle(menu);
             return style.color !== style.backgroundColor && style.backgroundColor !== 'rgba(0, 0, 0, 0)';
         }), true);
+        // The menu ignores the first 150 ms of pointerdowns (same-gesture guard); let that pass
+        // before testing an intentional outside tap.
+        await new Promise((done) => setTimeout(done, 180));
         await cdp.evalFn(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
         await waitForCondition(cdp, () => !document.getElementById('wbo-diag-menu'));
         assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)), null, 'the opt-in switch must not exist either');

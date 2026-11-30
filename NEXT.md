@@ -1,3 +1,10 @@
+### 诊断菜单点不开 / 第三方克隆全局框（2026-12-01 · v2.35.232，dev）
+- **用户报的**：① main 设置里的「诊断」按钮点了没反应，菜单不弹出；② 第三方优化把全局世界书框变成两个，点**下面那个**时没有分组、直接是原生搜索。
+- **根因**：① 菜单用 `bottom = innerHeight - rect.top + 6` 定位，`rect.top=0/负值` 时菜单跑到视口外；按钮自己的 `pointerdown` 先被 outside 关掉、click 又重建，第二次点也关不掉。② 15 处 `getElementById('world_info')` 只拿重复 id 的**第一个**；第二个框没过滤/装饰，也没有选中同步。
+- **改法**：① 菜单挂载后量高，优先上方、放不下转下方，最后双轴夹进视口；`openedAt` 150ms 内忽略 outside；按钮自身 pointerdown 不关闭，click 负责 toggle。② 新增 `getGlobalSelectEls()`（含重复 id / `#WIMultiSelector select`，排除排序单选）；`select2:open` 按 `ev.target` 懒过滤 + 装饰 + 打 `data-wbo-global-decorated`；克隆框独立 detached map；document capture `change` 按 value/书名双向同步并派发原生冒泡 `change`；诊断追加 `全局框 / 选择器容器 / 已接管`。
+- **用户能感知到的变化**：诊断菜单点开就在按钮上方/视口内，再点关闭；两个全局框都有分组和筛选条，任一边勾选另一边同步；诊断里能直接看到 `全局框=2`。
+- **验证**：单测 254/254；E2E 三文件 101/101（新增 3 条：诊断菜单 clamp+toggle / 克隆框懒装饰 / 双框选中同步）；§28–§31 既有用例继续绿。契约写进 `AGENTS.md §32`。
+
 ### 展开分组高度与滚动：四态枚举 + 非对称（2026-12-01 · v2.35.230，dev）
 - **用户报的**：①「全部」展开某组后仍只有 N 行（5 行），看不到该组书；要求展开后能看到约 7 本。② 第 5 位（最下面）组展开后书在框外，要手动往上滚；要求自动展开可见但框高封顶。
 - **根因**：`applyPickerListCap` 的展开分支仍用 `Math.max(capGroups, 6)` 且没算 `barsAbove`；展开/收起滚动没分开，无法在 CAP 截断时把组标题贴顶。

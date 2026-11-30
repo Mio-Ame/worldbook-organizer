@@ -159,9 +159,11 @@ export function closeAllOpenWorldDropdowns({ except = null } = {}) {
     }
     if ($ && except !== 'global') {
         try {
-            const $gl = $('#world_info');
-            if ($gl.data('select2')?.isOpen?.()) {
-                $gl.select2('close');
+            for (const gl of getGlobalSelectEls()) {
+                const $gl = $(gl);
+                if ($gl.data('select2')?.isOpen?.()) {
+                    $gl.select2('close');
+                }
             }
         } catch { /* ignore */ }
     }
@@ -231,7 +233,7 @@ function toggleWorldPinFromNative(worldName) {
         _latestClassification.pinnedCount = pinnedBooks.length;
     }
     _pinDirtyOnClose = true;
-    _lastGlobalSignature = null;
+    resetGlobalSelectSignatures();
     _lastEditorSignature = null;
     saveSettings();
     try {
@@ -639,7 +641,8 @@ function hasOpenEnhancedGlobalPicker() {
 }
 
 function restoreGlobalPickerFromStaleDisplay(display, { open = false } = {}) {
-    const select = document.getElementById('world_info');
+    const selects = getGlobalSelectEls();
+    const select = selects.find((el) => el.parentElement?.contains(display)) || selects[0] || null;
     if (!display?.isConnected || !(select instanceof HTMLSelectElement)) return;
     const $select = globalThis.jQuery ? globalThis.jQuery(select) : null;
     const select2 = $select?.data('select2');
@@ -998,9 +1001,105 @@ let _latestClassification = null;
 let _latestSettings = null;
 let _currentlyEditingWorld = null;
 let _pendingClearedEditingWorld = false;
-let _lastGlobalSignature = null;
+let _lastGlobalSignatures = new WeakMap();
 let _lastEditorSignature = null;
 let _deferredGlobalTimer = null;
+/** Per-clone detached options. The host-owned #world_info keeps the original maps. */
+const _duplicateGlobalDetached = new Map();
+
+function isSelectElement(el) {
+    return typeof HTMLSelectElement !== 'undefined' && el instanceof HTMLSelectElement;
+}
+
+/**
+ * Every global worldbook multi-select currently in the DOM. Third-party scripts can clone
+ * `#world_info`; duplicate ids mean `getElementById` only ever returns the first one, so every
+ * global path has to enumerate all of them.
+ * @returns {HTMLSelectElement[]}
+ */
+function getGlobalSelectEls() {
+    if (typeof document === 'undefined') return [];
+    const found = [
+        ...document.querySelectorAll('#world_info, [id^="world_info"]'),
+        ...document.querySelectorAll('#WIMultiSelector select'),
+    ];
+    const out = [];
+    for (const el of found) {
+        if (!isSelectElement(el) || out.includes(el)) continue;
+        const id = String(el.id || '');
+        const inMulti = Boolean(el.closest?.('#WIMultiSelector'));
+        // `world_info_sort_order` also starts with world_info but is a single sort control.
+        const looksGlobal = id === 'world_info' || (el.multiple && id.startsWith('world_info'));
+        if (inMulti || looksGlobal) out.push(el);
+    }
+    return out;
+}
+
+function getPrimaryGlobalSelectEl() {
+    return getGlobalSelectEls()[0] || null;
+}
+
+function isGlobalSelectElement(el) {
+    if (!isSelectElement(el)) return false;
+    const id = String(el.id || '');
+    return Boolean(el.closest?.('#WIMultiSelector'))
+        || id === 'world_info'
+        || (el.multiple && id.startsWith('world_info'));
+}
+
+/** The host select owns the original detached maps; clones get their own so filtering can't mix. */
+function getGlobalDetachedMaps(selectEl) {
+    for (const el of _duplicateGlobalDetached.keys()) {
+        if (!el.isConnected) _duplicateGlobalDetached.delete(el);
+    }
+    if (selectEl === getPrimaryGlobalSelectEl()) {
+        return { map: _globalDetachedMap, index: _globalDetachedIndex };
+    }
+    let state = _duplicateGlobalDetached.get(selectEl);
+    if (!state) {
+        state = { map: new Map(), index: new Map() };
+        _duplicateGlobalDetached.set(selectEl, state);
+    }
+    return state;
+}
+
+function resetGlobalSelectSignatures() {
+    _lastGlobalSignatures = new WeakMap();
+}
+
+let _syncingGlobalSelects = false;
+
+/**
+ * Third-party scripts can leave two global `<select multiple>` boxes on screen. Selecting a book
+ * in either one must be reflected in all of them, or the user sees "I picked it but the other
+ * box still says it is off". We match by value first, then by visible world name (some clones
+ * rebuild their option values), and dispatch a native bubbling `change` on each target.
+ * @param {HTMLSelectElement} source
+ */
+function syncGlobalSelectSelection(source) {
+    if (_syncingGlobalSelects || !isGlobalSelectElement(source)) return;
+    const targets = getGlobalSelectEls().filter((el) => el !== source);
+    if (!targets.length) return;
+    const values = new Set([...source.selectedOptions].map((opt) => opt.value).filter(Boolean));
+    const names = new Set([...source.selectedOptions].map((opt) => (opt.textContent || '').trim()).filter(Boolean));
+    _syncingGlobalSelects = true;
+    try {
+        for (const target of targets) {
+            let changed = false;
+            for (const opt of target.options) {
+                if (!opt.value) continue;
+                const should = values.has(opt.value) || names.has((opt.textContent || '').trim());
+                if (opt.selected !== should) {
+                    opt.selected = should;
+                    changed = true;
+                }
+            }
+            if (changed) target.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    } finally {
+        _syncingGlobalSelects = false;
+    }
+}
 
 /**
  * Detect whether `#world_editor_select` lacks Select2 (e.g. mobile / TauriTavern iOS & Android).
@@ -1133,10 +1232,13 @@ export function restoreAllDetachedOptions() {
             restored = true;
         }
     };
-    putBack(document.getElementById('world_info'), _globalDetachedMap, _globalDetachedIndex);
+    for (const select of getGlobalSelectEls()) {
+        const { map, index } = getGlobalDetachedMaps(select);
+        putBack(select, map, index);
+    }
     putBack(document.getElementById('world_editor_select'), _editorDetachedMap, _editorDetachedIndex);
     if (restored) {
-        _lastGlobalSignature = null;
+        resetGlobalSelectSignatures();
         _lastEditorSignature = null;
         // Diagnostics only: lets a report prove that hidden options were put back *inside* a click.
         _diag.restoreRuns += 1;
@@ -1145,7 +1247,11 @@ export function restoreAllDetachedOptions() {
 }
 
 export function getDetachedWorldNames() {
-    return [...new Set([..._globalDetachedMap.keys(), ..._editorDetachedMap.keys()])];
+    const names = new Set([..._globalDetachedMap.keys(), ..._editorDetachedMap.keys()]);
+    for (const state of _duplicateGlobalDetached.values()) {
+        for (const name of state.map.keys()) names.add(name);
+    }
+    return [...names];
 }
 
 /**
@@ -1163,6 +1269,19 @@ export function pruneDetachedWorldNames(liveWorldNamesSet) {
             globalPruned = true;
         }
     }
+    for (const [select, state] of _duplicateGlobalDetached) {
+        if (!select.isConnected) {
+            _duplicateGlobalDetached.delete(select);
+            continue;
+        }
+        for (const key of [...state.map.keys()]) {
+            if (!liveWorldNamesSet.has(key)) {
+                state.map.delete(key);
+                state.index.delete(key);
+                globalPruned = true;
+            }
+        }
+    }
     for (const key of [..._editorDetachedMap.keys()]) {
         if (!liveWorldNamesSet.has(key)) {
             _editorDetachedMap.delete(key);
@@ -1174,7 +1293,7 @@ export function pruneDetachedWorldNames(liveWorldNamesSet) {
         _pendingClearedEditingWorld = true;
         editorPruned = true;
     }
-    if (globalPruned) _lastGlobalSignature = null;
+    if (globalPruned) resetGlobalSelectSignatures();
     if (editorPruned) _lastEditorSignature = null;
 }
 
@@ -1284,7 +1403,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.230';
+export const PLUGIN_VERSION = '2.35.232';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2223,23 +2342,22 @@ function restoreSelect2Options($select) {
 
 let _globalPromptObserver = null;
 let _repairedGlobalPrompts = new WeakMap();
-let _splitGlobalSearchCleanup = null;
-let _splitGlobalSearchField = null;
+/** @type {Map<HTMLSelectElement, { field: HTMLElement, cleanup: () => void }>} */
+const _splitGlobalSearchStates = new Map();
 
-function syncSplitGlobalSearch() {
-    const select = document.getElementById('world_info');
-    const field = select?.parentElement?.querySelector('.select2-selection .select2-search__field');
+function syncSplitGlobalSearch(select = getPrimaryGlobalSelectEl()) {
+    if (!isSelectElement(select)) return;
+    const field = select.parentElement?.querySelector('.select2-selection .select2-search__field');
     // 手机上不论哪种模式都要屏蔽原生内联搜索：它会自动抢焦点、弹软键盘，
     // 用户还会以为在原生板块里搜索（真机 2026-11-30：merged 模式下这段没跑，所以一直弹）。
     const phoneLike = isPhoneLike();
     const split = _latestSettings?.nativeQuickActionsMode === 'split' || phoneLike;
-    if (split && field && field === _splitGlobalSearchField) return;
-    _splitGlobalSearchCleanup?.();
-    _splitGlobalSearchCleanup = null;
-    _splitGlobalSearchField = null;
+    const previous = _splitGlobalSearchStates.get(select);
+    if (split && field && previous?.field === field) return;
+    previous?.cleanup?.();
+    _splitGlobalSearchStates.delete(select);
     if (!split) return;
     if (!(field instanceof HTMLElement)) return;
-    _splitGlobalSearchField = field;
     const selectionHost = select.parentElement;
     const before = { readOnly: field.readOnly, inputMode: field.getAttribute('inputmode') };
     field.readOnly = true;
@@ -2254,19 +2372,27 @@ function syncSplitGlobalSearch() {
         // Select2 focuses its inline input again after unselecting a chip.
         queueMicrotask(() => { if (document.activeElement === field) field.blur(); });
     };
-    selectionHost.addEventListener('click', onRemove, true);
-    _splitGlobalSearchCleanup = () => {
-        field.removeEventListener('focus', onFocus);
-        selectionHost.removeEventListener('click', onRemove, true);
-        field.readOnly = before.readOnly;
-        if (before.inputMode === null) field.removeAttribute('inputmode');
-        else field.setAttribute('inputmode', before.inputMode);
-    };
+    selectionHost?.addEventListener('click', onRemove, true);
+    _splitGlobalSearchStates.set(select, {
+        field,
+        cleanup: () => {
+            field.removeEventListener('focus', onFocus);
+            selectionHost?.removeEventListener('click', onRemove, true);
+            field.readOnly = before.readOnly;
+            if (before.inputMode === null) field.removeAttribute('inputmode');
+            else field.setAttribute('inputmode', before.inputMode);
+        },
+    });
 }
 
 function syncEnhancedGlobalPrompt() {
-    syncSplitGlobalSearch();
-    const select = document.getElementById('world_info');
+    for (const select of getGlobalSelectEls()) {
+        syncSplitGlobalSearch(select);
+        if (!select.selectedOptions.length) syncGlobalPromptForSelect(select);
+    }
+}
+
+function syncGlobalPromptForSelect(select) {
     if (!select || select.selectedOptions.length) return;
     const display = select.parentElement?.querySelector('.gr-select2-display[data-gr-select-id="world_info"]');
     const placeholder = display?.querySelector('.gr-select2-placeholder');
@@ -2282,9 +2408,10 @@ function syncEnhancedGlobalPrompt() {
 }
 
 function stopGlobalPromptSync() {
-    _splitGlobalSearchCleanup?.();
-    _splitGlobalSearchCleanup = null;
-    _splitGlobalSearchField = null;
+    for (const state of _splitGlobalSearchStates.values()) state.cleanup();
+    _splitGlobalSearchStates.clear();
+    _duplicateGlobalDetached.clear();
+    resetGlobalSelectSignatures();
     _globalPromptObserver?.disconnect();
     _globalPromptObserver = null;
     document.querySelectorAll('.gr-select2-placeholder').forEach((placeholder) => {
@@ -2295,28 +2422,41 @@ function stopGlobalPromptSync() {
 }
 
 /**
- * Apply filtering and group ordering to `#world_info` (global multi-select).
+ * Apply filtering and group ordering to every global multi-select.
  * NEVER uses `<optgroup>`, NEVER detaches selected options, and NEVER destroys native Select2!
  * @param {any} classification
  * @param {Record<string, any>} settings
  */
 function applyGlobalWorldSelectFilter(classification, settings) {
-    const $ = globalThis.jQuery;
-    const selectEl = document.getElementById('world_info');
-    if (!selectEl) return;
-    syncSplitGlobalSearch();
+    for (const selectEl of getGlobalSelectEls()) {
+        applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings);
+    }
+}
 
+/**
+ * Filter/reorder one global multi-select. Clones keep their own detached-option maps so hiding a
+ * book in one box can never pull the option out of another.
+ * @param {HTMLSelectElement} selectEl
+ * @param {any} classification
+ * @param {Record<string, any>} settings
+ */
+function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings) {
+    if (!isSelectElement(selectEl)) return;
+    const $ = globalThis.jQuery;
+    syncSplitGlobalSearch(selectEl);
+
+    const { map: detachedMap, index: detachedIndex } = getGlobalDetachedMaps(selectEl);
     const $select = $ ? $(selectEl) : null;
     const hasSelect2 = Boolean($select && ($select.data('select2') || $select.hasClass('select2-hidden-accessible')));
     // The global drawer belongs to SillyTavern. Never inject a second trigger/chips row or an
     // extra search field there — that produced duplicated rows and a stuck soft keyboard.
 
-    const sig = computeSelectSignature(selectEl, _globalDetachedMap, classification, settings, 'global');
-    if (sig === _lastGlobalSignature) return;
-    _lastGlobalSignature = sig;
+    const sig = computeSelectSignature(selectEl, detachedMap, classification, settings, 'global');
+    if (sig === _lastGlobalSignatures.get(selectEl)) return;
+    _lastGlobalSignatures.set(selectEl, sig);
 
-    restoreSelectOptions(selectEl, _globalDetachedMap);
-    syncSelectOptionsWithLiveWorldNames(selectEl, _globalDetachedMap);
+    restoreSelectOptions(selectEl, detachedMap);
+    syncSelectOptionsWithLiveWorldNames(selectEl, detachedMap);
 
     const placeholderOpts = [];
     const visibleOpts = [];
@@ -2348,9 +2488,9 @@ function applyGlobalWorldSelectFilter(classification, settings) {
         } else {
             // Remember the original index: SillyTavern maps option index ↔ world_names, so restoring
             // must put the option back where it was instead of appending it at the end.
-            _globalDetachedIndex.set(realName, [...selectEl.options].indexOf(opt));
+            detachedIndex.set(realName, [...selectEl.options].indexOf(opt));
             opt.remove();
-            _globalDetachedMap.set(realName, opt);
+            detachedMap.set(realName, opt);
         }
     }
 
@@ -4185,7 +4325,7 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
         if (!element.classList.contains('gr-select2-display')) syncEnhancedHostTheme(element, Boolean(detectEnhancedPopoverRole(element)));
     });
     if (force) {
-        _lastGlobalSignature = null;
+        resetGlobalSelectSignatures();
         _lastEditorSignature = null;
     }
     clearTimeout(_deferredGlobalTimer);
@@ -4407,7 +4547,7 @@ export function setGlobalWorldActive(realName, active) {
     const clean = String(realName ?? '').trim();
     if (!clean) return false;
 
-    const selectEl = document.getElementById('world_info');
+    const selectEl = getPrimaryGlobalSelectEl();
     if (!selectEl) return false;
 
     let targetOpt = Array.from(selectEl.querySelectorAll('option')).find(
@@ -4421,7 +4561,7 @@ export function setGlobalWorldActive(realName, active) {
             targetOpt = _globalDetachedMap.get(clean);
             _globalDetachedMap.delete(clean);
             selectEl.appendChild(targetOpt);
-            _lastGlobalSignature = null;
+            resetGlobalSelectSignatures();
         } finally {
             _globalSelectObserver?.takeRecords();
             _isApplying = false;
@@ -4486,7 +4626,7 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
                 .filter(Boolean),
         ),
     ];
-    const selectEl = document.getElementById('world_info');
+    const selectEl = getPrimaryGlobalSelectEl();
     if (!(selectEl instanceof HTMLSelectElement)) {
         return { ok: false, changed: false, prevActive: [], nextActive: [], missing: cleanTargets };
     }
@@ -4530,7 +4670,7 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
                 }
             }
             selectEl.appendChild(frag);
-            _lastGlobalSignature = null;
+            resetGlobalSelectSignatures();
         } finally {
             _globalSelectObserver?.takeRecords();
             _isApplying = false;
@@ -6794,13 +6934,12 @@ function cleanupOpenGlobalDropdown() {
 /**
  * Decorate the open global Select2 dropdown without changing its options or search field.
  */
-function enhanceOpenGlobalDropdown() {
+function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     _diag.lastRenderPath = 'select2-global';
     pushCrumb('下拉:全局打开');
     cleanupOpenGlobalDropdown();
     const $ = globalThis.jQuery;
-    const globalSel = document.getElementById('world_info');
-    if (!$ || !globalSel || !_latestClassification) return;
+    if (!$ || !isGlobalSelectElement(globalSel) || !_latestClassification) return;
 
     const inst = $(globalSel).data('select2');
     const dropdownEl = inst?.$dropdown?.[0];
@@ -6870,7 +7009,7 @@ function enhanceOpenGlobalDropdown() {
     // 而且用户会以为在原生板块里搜索（用户 2026-11-30 反馈）。所以手机一律走这条分支。
     const phoneLikeSearch = isPhoneLike();
     if (_latestSettings?.nativeQuickActionsMode === 'split' || phoneLikeSearch) {
-        syncSplitGlobalSearch();
+        syncSplitGlobalSearch(globalSel);
         separateSearch = document.createElement('input');
         separateSearch.type = 'search';
         separateSearch.className = 'wbo-global-search';
@@ -7408,6 +7547,8 @@ function enhanceOpenGlobalDropdown() {
         resultsList.classList.remove('wbo-global-results-collapsed');
         barEl?.remove();
     };
+    // Structure-only marker: diagnostics count how many global selects we have actually decorated.
+    globalSel.setAttribute('data-wbo-global-decorated', '1');
 }
 
 /**
@@ -7528,9 +7669,11 @@ function enhanceCustomDropdownPopover(containerEl) {
 
     const globalNamesByValue = new Map();
     if (isGlobalPopover) {
-        for (const option of document.getElementById('world_info')?.querySelectorAll('option') || []) {
-            const name = (option.dataset.wboRealName || option.textContent || '').trim();
-            if (option.value && _latestClassification.byName.has(name)) globalNamesByValue.set(option.value, name);
+        for (const select of getGlobalSelectEls()) {
+            for (const option of select.querySelectorAll('option')) {
+                const name = (option.dataset.wboRealName || option.textContent || '').trim();
+                if (option.value && _latestClassification.byName.has(name)) globalNamesByValue.set(option.value, name);
+            }
         }
     }
     const getOptionText = (option) => {
@@ -7937,16 +8080,18 @@ function enhanceCustomDropdownPopover(containerEl) {
     // this popover is open; without a re-render its 角色书 group stayed stale until reopen.
     if (isGlobalPopover && !containerEl._wboGlobalSyncBound) {
         containerEl._wboGlobalSyncBound = true;
-        const globalSelect = document.getElementById('world_info');
         const resync = () => {
             if (!containerEl.isConnected) return;
             pushDiagTrace('enh-sync:world-info-changed');
             try { enhanceCustomDropdownPopover(containerEl); } catch { /* ignore */ }
         };
-        globalSelect?.addEventListener('change', resync);
-        if (globalSelect) {
+        const globalSelects = getGlobalSelectEls();
+        for (const globalSelect of globalSelects) globalSelect.addEventListener('change', resync);
+        if (globalSelects.length) {
             const observer = new MutationObserver(resync);
-            observer.observe(globalSelect, { childList: true, subtree: true, attributeFilter: ['selected'] });
+            for (const globalSelect of globalSelects) {
+                observer.observe(globalSelect, { childList: true, subtree: true, attributeFilter: ['selected'] });
+            }
             containerEl._wboGlobalSyncObserver = observer;
         }
     }
@@ -8034,11 +8179,10 @@ function enhanceCustomDropdownPopover(containerEl) {
     const isActiveGlobalName = (realName) => {
         if (editorActiveGlobals.has(realName)) return true;
         try {
-            const select = document.getElementById('world_info');
-            const options = select?.options;
-            if (!options) return false;
-            const option = [...options].find((item) => (item.dataset?.wboRealName || item.textContent.trim()) === realName);
-            return Boolean(option?.selected);
+            return getGlobalSelectEls().some((select) => {
+                const option = [...select.options].find((item) => (item.dataset?.wboRealName || item.textContent.trim()) === realName);
+                return Boolean(option?.selected);
+            });
         } catch {
             return false;
         }
@@ -8585,11 +8729,10 @@ function enhanceCustomDropdownPopover(containerEl) {
     };
     const isGloballySelected = (realName) => {
         try {
-            const select = document.getElementById('world_info');
-            const options = select?.options;
-            if (!options) return false;
-            const option = [...options].find((item) => (item.dataset?.wboRealName || item.textContent.trim()) === realName);
-            return Boolean(option?.selected);
+            return getGlobalSelectEls().some((select) => {
+                const option = [...select.options].find((item) => (item.dataset?.wboRealName || item.textContent.trim()) === realName);
+                return Boolean(option?.selected);
+            });
         } catch {
             return false;
         }
@@ -9086,6 +9229,11 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             pushDiagUi(`key:${navigation.includes(event.key) ? event.key : 'text'}`, event.target instanceof Element ? event.target : null);
         };
         document.addEventListener('pointerdown', logDown, { capture: true, signal });
+        // Two global boxes (a third-party clone) must stay in lockstep. Capture runs before the
+        // host's own change handlers; the guard inside avoids feedback when we dispatch on clones.
+        document.addEventListener('change', (event) => {
+            if (isGlobalSelectElement(event.target)) syncGlobalSelectSelection(event.target);
+        }, { capture: true, signal });
         // Native entry actions (移动 / 复制) build their target list from the <select>s. Restore hidden
         // options as soon as the native entry panel opens, and again right before any click inside it,
         // so the target list is complete without the user doing anything special.
@@ -9150,7 +9298,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 const countOptions = () => (document.getElementById('world_editor_select')?.options.length ?? -1);
                 // The target list of 复制/转移 comes from these selects: their size must be stable.
                 const countGlobalOptions = () => {
-                    const select = document.getElementById('world_info');
+                    const select = getPrimaryGlobalSelectEl();
                     return select instanceof HTMLSelectElement ? select.options.length : -1;
                 };
                 const countCtxWorlds = () => {
@@ -9521,7 +9669,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         if (!display) return;
         const chip = event.target.closest('.gr-select2-chip-remove')?.closest('.gr-select2-chip');
         const chipValue = chip?.dataset.value;
-        const checked = [...(document.getElementById('world_info')?.selectedOptions || [])];
+        const checked = getGlobalSelectEls().flatMap((select) => [...select.selectedOptions]);
         const chipName = chip?.querySelector('span')?.textContent.trim();
         const activeOption = chip ? checked.find((option) => option.textContent.trim() === chipName)
             || checked.find((option) => option.value === chipValue) : null;
@@ -9580,7 +9728,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
 
     const scheduleResync = () => {
         if (_isApplying) return;
-        _lastGlobalSignature = null;
+        resetGlobalSelectSignatures();
         _lastEditorSignature = null;
         clearTimeout(_resyncTimer);
         _resyncTimer = setTimeout(() => {
@@ -9589,14 +9737,19 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         }, 180);
     };
 
-    const globalEl = document.getElementById('world_info');
-    if (globalEl) {
+    const globalEls = getGlobalSelectEls();
+    if (globalEls.length) {
         _globalSelectObserver = new MutationObserver(scheduleResync);
         // Observe direct childList ONLY (zero subtree cost)
-        _globalSelectObserver.observe(globalEl, { childList: true, subtree: false });
-        if (globalEl.parentElement) {
+        for (const globalEl of globalEls) {
+            _globalSelectObserver.observe(globalEl, { childList: true, subtree: false });
+        }
+        const promptParents = [...new Set(globalEls.map((el) => el.parentElement).filter(Boolean))];
+        if (promptParents.length) {
             _globalPromptObserver = new MutationObserver(syncEnhancedGlobalPrompt);
-            _globalPromptObserver.observe(globalEl.parentElement, { childList: true, subtree: true });
+            for (const parent of promptParents) {
+                _globalPromptObserver.observe(parent, { childList: true, subtree: true });
+            }
             syncEnhancedGlobalPrompt();
         }
     }
@@ -9628,15 +9781,24 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             if (ev?.target?.id === 'world_editor_select') {
                 closeAllOpenWorldDropdowns({ except: 'editor' });
                 syncEditorBeforeOpen();
-            } else if (ev?.target?.id === 'world_info') {
+            } else if (isGlobalSelectElement(ev?.target)) {
                 closeAllOpenWorldDropdowns({ except: 'global' });
             }
         };
         _editorSelect2OpenHandler = (ev) => {
             if (ev?.target?.id === 'world_editor_select') {
                 requestAnimationFrame(enhanceOpenEditorDropdown);
-            } else if (ev?.target?.id === 'world_info') {
-                requestAnimationFrame(enhanceOpenGlobalDropdown);
+            } else if (isGlobalSelectElement(ev?.target)) {
+                const globalSelect = ev.target;
+                requestAnimationFrame(() => {
+                    // Lazy decoration: a third-party clone may appear long after boot. Filter and
+                    // patch it on first open, then attach the same group heads/filter bar as the
+                    // host-owned #world_info.
+                    if (_latestClassification && _latestSettings) {
+                        applyGlobalWorldSelectFilterToSelect(globalSelect, _latestClassification, _latestSettings);
+                    }
+                    enhanceOpenGlobalDropdown(globalSelect);
+                });
             }
         };
         _editorSelect2CloseHandler = (ev) => {
@@ -9646,7 +9808,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     _pinDirtyOnClose = false;
                     applyAllNativeWorldFilters(_latestClassification, _latestSettings);
                 }
-            } else if (ev?.target?.id === 'world_info') {
+            } else if (isGlobalSelectElement(ev?.target)) {
                 cleanupOpenGlobalDropdown();
                 if (_pinDirtyOnClose && _latestSettings && _latestClassification) {
                     _pinDirtyOnClose = false;
@@ -10073,7 +10235,7 @@ export function teardownNativeFilters() {
     });
     _currentlyEditingWorld = null;
     _pendingClearedEditingWorld = false;
-    _lastGlobalSignature = null;
+    resetGlobalSelectSignatures();
     _lastEditorSignature = null;
     _isApplying = true;
     try {

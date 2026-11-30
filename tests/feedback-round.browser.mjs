@@ -46,6 +46,140 @@ const tabletSeed = {
     },
 };
 
+test('390x844: the diagnostic menu is clamped into the viewport and the button toggles it', async () => {
+    await withHost(VIEWPORTS.mobile, {}, async (cdp) => {
+        await openManager(cdp);
+        await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-modal-diag-btn')));
+        await cdp.evalFn(() => document.querySelector('#wbo-modal-diag-btn').click());
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-diag-menu')));
+        await pause(40);
+        const first = await cdp.evalFn(() => {
+            const menu = document.getElementById('wbo-diag-menu');
+            const button = document.querySelector('#wbo-modal-diag-btn');
+            const m = menu.getBoundingClientRect();
+            const b = button.getBoundingClientRect();
+            return {
+                items: [...menu.querySelectorAll('[data-diag]')].map((el) => el.getAttribute('data-diag')),
+                inViewport: m.top >= 0 && m.left >= 0 && m.bottom <= innerHeight + 1 && m.right <= innerWidth + 1,
+                aboveButton: m.bottom <= b.top + 2,
+                rect: { top: m.top, right: m.right, bottom: m.bottom, left: m.left, vw: innerWidth, vh: innerHeight },
+            };
+        });
+        assert.deepEqual(first.items, ['upload', 'dev', 'env']);
+        assert.equal(first.inViewport, true, `diagnostic menu must be inside the viewport: ${JSON.stringify(first.rect)}`);
+        assert.equal(first.aboveButton, true, `diagnostic menu must sit above its button: ${JSON.stringify(first.rect)}`);
+        // A real touch tap is pointerdown → pointerup → click. The outside-close handler must not
+        // eat the button's own pointerdown and then let the click recreate the menu.
+        await cdp.evalFn(() => {
+            const button = document.querySelector('#wbo-modal-diag-btn');
+            button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+            button.click();
+        });
+        await waitForCondition(cdp, () => !document.getElementById('wbo-diag-menu'));
+    }, 'mobile=1');
+});
+
+async function duplicateGlobalSelect(cdp) {
+    return cdp.evalFn(() => {
+        const first = document.getElementById('world_info');
+        if (!first) return { ok: false, count: 0 };
+        const second = first.cloneNode(true);
+        // Reproduce the real duplicate-id situation: getElementById() can only ever see the first.
+        second.id = 'world_info';
+        second.removeAttribute('data-select2-id');
+        second.removeAttribute('data-wbo-global-decorated');
+        second.removeAttribute('style');
+        second.classList.remove('select2-hidden-accessible');
+        second.dataset.wboTestClone = '1';
+        for (const option of second.options) option.selected = false;
+        first.insertAdjacentElement('afterend', second);
+        window.jQuery(second).select2({
+            width: '100%',
+            closeOnSelect: false,
+            allowClear: true,
+            placeholder: 'No Worlds active. Click here to select.',
+        });
+        return { ok: true, count: document.querySelectorAll('#world_info').length };
+    });
+}
+
+test('a duplicated global select is decorated lazily on open', async () => {
+    await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
+        const created = await duplicateGlobalSelect(cdp);
+        assert.equal(created.ok, true);
+        assert.equal(created.count, 2, 'the fixture must really contain two duplicate-id boxes');
+        await cdp.evalFn(() => {
+            const second = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            window.jQuery(second).select2('open');
+        });
+        await waitForCondition(cdp, () => {
+            const second = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            const inst = window.jQuery(second).data('select2');
+            return Boolean(inst?.$dropdown?.[0]?.querySelector('.wbo-global-group-head, .wbo-global-dd-bar'));
+        });
+        const state = await cdp.evalFn(() => {
+            const second = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            const inst = window.jQuery(second).data('select2');
+            const dropdown = inst?.$dropdown?.[0];
+            return {
+                heads: dropdown?.querySelectorAll('.wbo-global-group-head').length || 0,
+                bar: Boolean(dropdown?.querySelector('.wbo-global-dd-bar')),
+                marker: second.getAttribute('data-wbo-global-decorated'),
+                boxes: document.querySelectorAll('#world_info').length,
+                decorated: document.querySelectorAll('[data-wbo-global-decorated]').length,
+            };
+        });
+        assert.ok(state.heads > 0, `the second box must get group headings: ${JSON.stringify(state)}`);
+        assert.equal(state.bar, true, `the second box must get the group filter bar: ${JSON.stringify(state)}`);
+        assert.equal(state.marker, '1', 'the decorated select carries the diagnostic marker');
+        assert.equal(state.boxes, 2);
+        assert.equal(state.decorated, 1, 'only the opened clone is decorated');
+        const env = await cdp.evalFn(() => String(window.wboBuildDiagnostic('env') || ''));
+        assert.match(env, /全局框=2/);
+        assert.match(env, /选择器容器=2/);
+        assert.match(env, /已接管=1/);
+        await cdp.evalFn(() => {
+            const second = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
+            window.jQuery(second).select2('close');
+        });
+    });
+});
+
+test('selecting in one global box mirrors to the other', async () => {
+    await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
+        const created = await duplicateGlobalSelect(cdp);
+        assert.equal(created.ok, true);
+        const result = await cdp.evalFn(() => {
+            const [a, b] = document.querySelectorAll('#world_info');
+            const target = [...a.options].find((opt) => (opt.textContent || '').trim() === '普通测试书1')
+                || [...a.options].find((opt) => opt.value && !opt.selected);
+            target.selected = true;
+            a.dispatchEvent(new Event('change', { bubbles: true }));
+            return {
+                target: (target.textContent || '').trim(),
+                a: [...a.selectedOptions].map((opt) => (opt.textContent || '').trim()).sort(),
+                b: [...b.selectedOptions].map((opt) => (opt.textContent || '').trim()).sort(),
+            };
+        });
+        assert.ok(result.a.includes(result.target));
+        assert.deepEqual(result.b, result.a, 'A change must mirror into B');
+        const back = await cdp.evalFn(() => {
+            const [a, b] = document.querySelectorAll('#world_info');
+            for (const option of b.options) option.selected = false;
+            const target = [...b.options].find((opt) => (opt.textContent || '').trim() === '全局测试书')
+                || [...b.options].find((opt) => opt.value);
+            target.selected = true;
+            b.dispatchEvent(new Event('change', { bubbles: true }));
+            return {
+                a: [...a.selectedOptions].map((opt) => (opt.textContent || '').trim()).sort(),
+                b: [...b.selectedOptions].map((opt) => (opt.textContent || '').trim()).sort(),
+            };
+        });
+        assert.deepEqual(back.a, back.b, 'B change must mirror back into A');
+    });
+});
+
 const globalSeed = (selected) => ({
     characters: [{ avatar: 'neutral.png', name: '中性角色', data: { extensions: { world: '角色书' } } }],
     characterId: 0,

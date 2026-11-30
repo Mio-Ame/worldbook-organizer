@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.230）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **98/98**（v2.35.230）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.232）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **101/101**（v2.35.232）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
@@ -251,8 +251,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.230 重定）
-- 单测 **254/254**；E2E **98/98**（v2.35.230 新增 3 条：展开第 5 位组首书可见 / 展开最多 7 本书 / 收起不滚；v2.35.229 基线 95）。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.232 重定）
+- 单测 **254/254**；E2E **101/101**（v2.35.232 新增 3 条：诊断菜单 clamp+toggle / 克隆全局框懒装饰 / 双框选中同步；v2.35.230 基线 98）。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -286,7 +286,7 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **98/98**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **101/101**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
 
 ## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
 
@@ -297,7 +297,7 @@
   2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
-- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **98/98**、单测 **254/254**，`§23.2` 硬指标不退化。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **101/101**、单测 **254/254**，`§23.2` 硬指标不退化。
 
 ## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
 
@@ -437,3 +437,18 @@
   4. 展开被 CAP 截断时，顶部 bare 块允许暂时离开视野（用户目的是看内容）；**收起后必须立刻恢复**（`keepLeadingBareSectionVisible` + `scrollTop` 夹取）；
   5. 不要把展开/收起"统一"成同一套滚动逻辑 —— 这是刻意的非对称。
 - **回归验证**：`tests/feedback-round.browser.mjs` 的三条：`expanding the last group of the all view reveals its books without scrolling` / `expanding a group shows up to seven book rows` / `collapsing a group never scrolls the list`；另跑 §28 两条与 §29 四条。单测 **254/254**；E2E 三文件 **98/98**。
+
+## 32. 诊断菜单定位/手势 + 第三方克隆全局框（v2.35.232）
+
+- **现象**（用户 2026-12-01，main）：① 设置里的「诊断」按钮点了没反应，菜单不弹出；② 第三方优化把全局世界书框变成两个，用户点**下面那个**时没有分组、直接是原生搜索。
+- **根因**：
+  1. 诊断菜单用 `menu.style.bottom = innerHeight - rect.top + 6` 定位；`rect.top` 为 0/负值（按钮在折叠容器或异常布局里）时菜单被推到视口外。按钮自己的 `pointerdown` 还会先被 document capture 的 outside 处理器关掉，随后 click 又重建菜单 → 第二次点也关不掉。
+  2. 15 处 `document.getElementById('world_info')` 在重复 id 时只拿**第一个**；第二个框既没有被过滤/装饰，也没有选中同步。
+- **必须**：
+  1. **诊断菜单**：先 `document.body.append(menu)` 再量高；优先放按钮上方，上方不够放下方，最后 `left/top` 双轴夹进视口（`bottom:auto`，高度超过视口时 `maxHeight + overflow:auto`）。`openedAt` 150ms 内忽略 outside；按钮自身的 `pointerdown` 一律不关闭，让 click 走"有则关、无则开"的 toggle。
+  2. **所有全局框**：`getGlobalSelectEls()` = `#world_info, [id^="world_info"]` + `#WIMultiSelector select` 去重（排除 `world_info_sort_order` 这类单选排序控件）；`isGlobalSelectElement()` 只看 id/多选/`#WIMultiSelector`。
+  3. **懒装饰**：`select2:open` 用 `ev.target`（不是 `getElementById`）→ 先 `applyGlobalWorldSelectFilterToSelect(target)`（克隆独立 detached map）→ `enhanceOpenGlobalDropdown(target)` → 打 `data-wbo-global-decorated="1"`。第三个克隆出现时同样在打开时接管。
+  4. **选中同步**：document capture 的 `change` 监听所有全局框；按 value / 书名同步其余框的 `selected`，对变化的目标派发**原生冒泡** `change`（§1），用 `_syncingGlobalSelects` 防回环。
+  5. **诊断**：`describeRenderTakeover` 追加只读结构计数 `全局框=` / `选择器容器=` / `已接管=`；不读书名。
+  6. **不删第三方克隆**：只接管 + 同步，不 `remove()` 别人的 UI。
+- **回归验证**：`tests/feedback-round.browser.mjs` 的三条：`390x844: the diagnostic menu is clamped into the viewport and the button toggles it`（先红：第二次 pointerdown+click 后菜单仍存在） / `a duplicated global select is decorated lazily on open`（断言第二个框有 `.wbo-global-group-head`/`.wbo-global-dd-bar`、marker=1、`env` 里 `全局框=2`） / `selecting in one global box mirrors to the other`（A→B、B→A）。单测 **254/254**；E2E 三文件 **101/101**。

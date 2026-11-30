@@ -1730,6 +1730,12 @@ export function describeRenderTakeover(d, env = null) {
         `指针=${d.pointer}`,
         `命名空间=${d.extensionNamespaces?.count ?? '-'}`,
     ];
+    if (typeof document !== 'undefined') {
+        // Duplicate ids are exactly the third-party clone symptom; these are structure-only.
+        parts.push(`全局框=${document.querySelectorAll('#world_info').length}`);
+        parts.push(`选择器容器=${document.querySelectorAll('#WIMultiSelector .select2-container').length}`);
+        parts.push(`已接管=${document.querySelectorAll('[data-wbo-global-decorated]').length}`);
+    }
     if (env?.viewport) parts.push(`视口=${env.viewport}`);
     if (d.fresh === false) parts.push(`(样本 ${d.staleSeconds ?? '?'}s 前)`);
     return parts.join(' ');
