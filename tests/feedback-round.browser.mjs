@@ -614,7 +614,8 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
                 count: sec?.querySelector('.wbo-group-count')?.textContent?.trim() || '',
                 hint: /另有\s*2\s*本已在「全局世界书」中/.test(sec?.textContent || ''),
                 hasBody: Boolean(body),
-                bodyHint: /另有\s*2\s*本已在「全局世界书」中/.test(body?.textContent || ''),
+                bodyRepeats: /已在「全局世界书」中/.test(body?.textContent || ''),
+                bodyNeutral: (body?.textContent || '').includes('暂无未全局的收藏'),
                 listHeight: list.clientHeight,
                 rowH,
             };
@@ -623,7 +624,8 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
         assert.equal(expanded.count, '0', 'the badge must show the rows actually rendered here');
         assert.equal(expanded.hint, true, 'the head must explain where the other favorites went');
         assert.equal(expanded.hasBody, true, 'an empty favorites body must be replaced by the hint');
-        assert.equal(expanded.bodyHint, true, 'the expanded body must contain the hint');
+        assert.equal(expanded.bodyRepeats, false, 'the body must not repeat the head hint');
+        assert.equal(expanded.bodyNeutral, true, 'an empty favorites body gets a neutral line');
         assert.ok(expanded.listHeight >= expanded.rowH * 2, 'the list must keep at least two bars visible');
         const folded = await clickMobileFoldTitle(cdp, '__pinned__');
         assert.equal(folded.collapsed, true, 'the favorites block must fold');
@@ -632,6 +634,109 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
         const hintAfterFold = await cdp.evalFn(() => /另有\s*2\s*本已在「全局世界书」中/
             .test(document.querySelector('#wbo-mp-list [data-mp-toggle="__pinned__"]')?.textContent || ''));
         assert.equal(hintAfterFold, true, 'the hint stays visible while folded');
+    }, 'mobile=1');
+});
+
+test('entering the favorites pill keeps the globals block folded', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, '__pinned__');
+        const state = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const globals = list.querySelector('[data-mp-globals-sec]');
+            const pinned = list.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
+            const s = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            return {
+                globalsPresent: Boolean(globals),
+                globalsCollapsed: Boolean(globals?.classList.contains('is-collapsed')),
+                globalsHasBody: Boolean(globals?.querySelector(':scope > .wbo-mp-sec-body')),
+                pinnedCollapsed: Boolean(pinned?.classList.contains('is-collapsed')),
+                singleGlobals: s.dropdownCollapsedSingle.__globals__,
+                singlePinned: s.dropdownCollapsedSingle.__pinned__,
+            };
+        });
+        assert.equal(state.globalsPresent, true, 'the globals block is still rendered');
+        assert.equal(state.globalsCollapsed, true, 'entering 已收藏 must not expand 全局世界书');
+        assert.equal(state.globalsHasBody, false, 'the collapsed globals block has no body');
+        assert.equal(state.pinnedCollapsed, false, 'the active favorites block is expanded');
+        assert.equal(state.singleGlobals, undefined, 'only the active pill may be written');
+        assert.equal(state.singlePinned, false, 'the active pill is forced open');
+    }, 'mobile=1');
+});
+
+test('the pinned hint appears once', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, '__pinned__');
+        const state = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const phrase = '已在「全局世界书」中';
+            const directTextMatches = [...list.querySelectorAll('*')].filter((el) => {
+                const own = [...el.childNodes]
+                    .filter((node) => node.nodeType === Node.TEXT_NODE)
+                    .map((node) => node.textContent || '').join('');
+                return own.includes(phrase);
+            });
+            const note = list.querySelector('[data-mp-toggle="__pinned__"] .wbo-dd-group-note');
+            return {
+                count: directTextMatches.length,
+                noteText: note?.textContent || '',
+                noteTitle: note?.getAttribute('title') || '',
+                bodyText: list.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec')
+                    ?.querySelector(':scope > .wbo-mp-sec-body')?.textContent || '',
+            };
+        });
+        assert.equal(state.count, 1, `the difference hint must appear exactly once: ${JSON.stringify(state)}`);
+        assert.match(state.noteText, /另有\s*2\s*本已在「全局世界书」中/);
+        assert.match(state.noteTitle, /另有\s*2\s*本已在「全局世界书」中/);
+        assert.equal(state.bodyText.includes('已在「全局世界书」中'), false,
+            'the body must not repeat the head hint');
+    }, 'mobile=1');
+});
+
+test('toggling favorites repeatedly never shrinks the list below N rows', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, '__pinned__');
+        // Reproduce the real 3-row state independently of U1: make sure the globals block is
+        // folded too, then repeatedly fold/expand 已收藏. Before v2.35.235 the list could shrink
+        // to two bars because the single-view cap had a 2-row floor, not N.
+        await cdp.evalFn(() => {
+            const globals = document.querySelector('#wbo-mp-list [data-mp-globals-sec]');
+            if (globals && !globals.classList.contains('is-collapsed')) {
+                globals.querySelector('[data-mp-toggle]')?.click();
+            }
+        });
+        await pause(40);
+        for (let i = 0; i < 4; i += 1) {
+            const state = await cdp.evalFn(() => {
+                const list = document.getElementById('wbo-mp-list');
+                const button = list.querySelector('[data-mp-toggle="__pinned__"]');
+                button?.click();
+                const rowH = list.querySelector('.wbo-mp-sec-head')?.getBoundingClientRect().height || 0;
+                return {
+                    rowH,
+                    listHeight: list.clientHeight,
+                    cap: Math.min(innerHeight * 0.58, 480) + 2,
+                    collapsed: Boolean(button?.closest('.wbo-mp-sec')?.classList.contains('is-collapsed')),
+                };
+            });
+            await pause(30);
+            const measured = await cdp.evalFn(() => {
+                const list = document.getElementById('wbo-mp-list');
+                return { listHeight: list.clientHeight };
+            });
+            const n = 5; // mobile allGroupsExpandLimit
+            assert.equal(state.collapsed, i % 2 === 0,
+                `click ${i + 1} must ${i % 2 === 0 ? 'fold' : 'expand'} the favorites block`);
+            assert.ok(measured.listHeight >= state.rowH * n - 1,
+                `click ${i + 1}: list must stay at least N rows (${measured.listHeight} < ${state.rowH * n}, rowH=${state.rowH})`);
+            assert.ok(measured.listHeight <= state.cap,
+                `click ${i + 1}: list must stay under CAP (${measured.listHeight} > ${state.cap})`);
+        }
     }, 'mobile=1');
 });
 
@@ -722,6 +827,10 @@ test('390x844: a group view sizes to its content even when the globals block is 
         await cdp.evalFn(() => {
             const sec = document.querySelector('#wbo-mp-list [data-mp-toggle="g-style"]')?.closest('.wbo-mp-sec');
             if (sec?.classList.contains('is-collapsed')) sec.querySelector('[data-mp-toggle]')?.click();
+            // v2.35.235: non-active blocks default collapsed in a single-group view; this
+            // measurement needs the globals block open to verify the content-height rule.
+            const globalsSec = document.querySelector('#wbo-mp-list [data-mp-globals-sec]');
+            if (globalsSec?.classList.contains('is-collapsed')) globalsSec.querySelector('[data-mp-toggle]')?.click();
         });
         await pause(120);
         const measured = await cdp.evalFn(() => {

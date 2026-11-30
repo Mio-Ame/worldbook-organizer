@@ -86,8 +86,9 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.233）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **106/106**（v2.35.233）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.235）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **109/109**（v2.35.235）
+- 审计专用（不计入上面三项门禁）：`node --test tests/audit/consistency.test.mjs`（1/1）；`WBO_E2E_SUITE=... node --test tests/audit-consistency.browser.mjs`（1/1）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
@@ -251,8 +252,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.233 重定）
-- 单测 **254/254**；E2E **106/106**（v2.35.233 新增 5 条：视图隔离 / 进入全局胶囊展开 / 已收藏差集提示 / 管理器恢复胶囊 / 克隆框 bar 不清主框；v2.35.232 基线 101）。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.235 重定）
+- 单测 **254/254**；E2E **109/109**（v2.35.235 新增 3 条：进已收藏不展开全局块 / 差集提示只一处 / 反复折叠不低于 N 行；v2.35.233 基线 106）。234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -286,7 +287,7 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **106/106**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **109/109**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
 
 ## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
 
@@ -297,7 +298,7 @@
   2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
-- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **106/106**、单测 **254/254**，`§23.2` 硬指标不退化。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **109/109**、单测 **254/254**，`§23.2` 硬指标不退化。
 
 ## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
 
@@ -476,3 +477,31 @@
   4. **恢复胶囊单一来源**：`_managerMinimized` 是唯一布尔量；`syncRestorePill()` 幂等地建/删。`minimize / restore / close / teardown / visibilitychange / overlay hidden 变化` 都只调它；`isPhoneLike()` 时不建；胶囊自身 `pointerdown` + `click` 都先确认 overlay 仍 `hidden`，否则自删。
   5. **克隆全局框同款**：复用一个 `enhanceOpenGlobalDropdown(globalSel)` 全流程（guard → bar → 标题 → 胶囊点击 → `syncResults`）。bar 插到该实例自己的 `$dropdown`；`_openGlobalDropdownCleanups` 是按 select 的 Map，开克隆只清克隆；滚动记忆主框用 `globalPillBarScrollLeft`、克隆用 `globalPillBarScrollByInstance[instanceKey]`；克隆的 mounted 判定用本框 `option.selected`，不读主框；样式继续用 `.wbo-global-dd-bar` / `[data-wbo-pill]`，不新造 class。
 - **回归验证**：`tests/feedback-round.browser.mjs` 的 `fold state is isolated between the all view and a group pill` / `entering the globals pill expands it` / `a pinned-only hint keeps the favorites block visible` / `the clone's pill bar does not clear the primary bar`（并增强 `a duplicated global select is decorated lazily on open`：克隆 bar 的 pill ≥2、点击后可见行数变化）；`tests/native-picker-window.browser.mjs` 的 `no restore pill lingers after the manager is closed`（桌面 + 手机）。先红后绿：旧代码下前四条分别因缺 `dropdownCollapsedSingle`、合成块折叠、已收藏空 body、全局 bar 互相清除而失败。单测 **254/254**；E2E 三文件 **106/106**。
+
+## 34. 只读一致性审计（v2.35.234）
+
+- **入口**：`window.wboAuditConsistency()`（与 `wboBuildDiagnostic` 同级）；实现 `src/native-filter/diagnostics.js#buildConsistencyAudit`。**只读**，不写 settings/DOM。
+- **四类**：
+  1. 多重身份：同一本书同时出现在当前角色 / 已全局 / 已收藏 / 分组 / 未分组 / 已排除；最多 5 条样本，书名脱敏 `#1 #2`。
+  2. 双份状态：`manualFoldAll/Single` 与对应 collapsed 键、`showCharBooks` 与排除列表、`nativeQuickActionsMode` 与实际按钮集合；`dropdownCollapsed` vs `dropdownCollapsedSingle` 的跨视图差异**正常**，只作为 `crossViewDifferences` 信息，不计冲突。
+  3. 双实例争抢：单下拉时 `.wbo-global-dd-bar` >1、`#wbo-restore-pill` >1、容器内 `[data-wbo-pill-row]` 重复、bar 滚动记忆键 > 实例数。
+  4. 重复注册：`_openGlobalDropdownCleanups` > 打开中的下拉数、观察器存在但生命周期未激活。页面内不能枚举原生监听，`listeners` 保留 `null`，由外部 CDP 探针补。
+- **报告**：`诊断收集/一致性审计-v2.35.234.md`（四张表；干净夹具四类 = 0；唯一多重身份是已收藏+已全局的已知重叠）。
+- **测试**：`tests/audit/consistency.test.mjs`（干净夹具 0 冲突，1/1）；`tests/audit-consistency.browser.mjs`（同一本塞已全局+已收藏，第 1 类 ≥1，1/1）。这两条**不计入** 254/106 主门禁。
+- **不顺手修**：审计只登记，修复由后续批次排期。
+
+## 35. 235-UX：只展开被点中的块 / 差集只一处 / 折叠不低于 N 行（v2.35.235）
+
+- **现象**（用户 2026-12-01 真机复报）：
+  1. 进「★ 已收藏」时「全局世界书」块是展开的，多出一整段无关内容。
+  2. `另有 N 本已在「全局世界书」中` 在标题栏和 body 各出现一次。
+  3. 反复点「已收藏」展开/折叠后，列表塌成 3 行（三个标题）。
+- **根因**：
+  1. 单组视图里非 active 的 globals 块没有 saved key 时按“未折叠”渲染；进入胶囊只写了 activePillId 的 single 键，但读侧把 undefined 当展开。
+  2. 差集提示同时写进 head note 与 body hint。
+  3. `single` 分支只把 `px` 下限放在 `2 × rowH`，没有用 N；`max-height` 也不能让短内容撑到 N 行。
+- **必须**：
+  1. **只展开 activePillId**：单组视图里 `activePillId !== __globals__` 时，globals 块默认 `is-collapsed`，除非 `dropdownCollapsedSingle.__globals__ === false`（用户此前手动展开过）。写入侧仍然只写 `dropdownCollapsedSingle[activePillId]`，禁止遍历写。点击用**渲染态** `wasCollapsed` 调 `setDropdownGroupCollapsed(gid, !wasCollapsed, { isolated })`，不能再用 `toggle…` 从 undefined=false 推出错误方向（否则首次点默认折叠块只会写 true）。
+  2. **提示只一处**：head note 带全文 + `title` 属性；body 不再出现同一句。空 body 仍渲染中性行 `暂无未全局的收藏`，不重复差集文案。
+  3. **单组高度下限 N 行**：`applyPickerListCap` 的 `single` 分支 `px = min(CAP, max(contentH + 2, rowH × N))`；同时写 `--wbo-mp-list-min`，CSS `min-height: min(var(--wbo-mp-list-min,0px),480px,58vh)`。只靠 `max-height` 无法让短内容撑高。
+- **验收**：`entering the favorites pill keeps the globals block folded` / `the pinned hint appears once` / `toggling favorites repeatedly never shrinks the list below N rows`；先红后绿（v2.35.234 上分别失败：globals 未折叠、提示节点=2、折叠后 63px < 5×31）。单测 **254/254**；E2E 三文件 **109/109**。

@@ -1403,7 +1403,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.234';
+export const PLUGIN_VERSION = '2.35.235';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2576,15 +2576,21 @@ function isDropdownGroupCollapsed(gid, { isolated = false } = {}) {
  * @returns {boolean} the new collapsed state
  */
 function toggleDropdownGroupCollapsed(gid, { isolated = false } = {}) {
+    const next = !isDropdownGroupCollapsed(gid, { isolated });
+    return setDropdownGroupCollapsed(gid, next, { isolated });
+}
+
+/** Write an explicit value; used when the rendered default is collapsed without a saved key. */
+function setDropdownGroupCollapsed(gid, next, { isolated = false } = {}) {
     if (!_latestSettings) return false;
     const key = isolated ? 'dropdownCollapsedSingle' : 'dropdownCollapsed';
     if (!_latestSettings[key] || typeof _latestSettings[key] !== 'object') {
         _latestSettings[key] = {};
     }
-    const next = !isDropdownGroupCollapsed(gid, { isolated });
-    _latestSettings[key][gid] = next;
+    const value = Boolean(next);
+    _latestSettings[key][gid] = value;
     saveSettings();
-    return next;
+    return value;
 }
 
 /** Manual-fold provenance is per view; it never replaces the saved fold store. */
@@ -3042,10 +3048,11 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             const widthLimited = capGroups > 0;
             if (!widthLimited) {
                 listEl.style.removeProperty('--wbo-mp-list-max');
+                listEl.style.removeProperty('--wbo-mp-list-min');
                 listEl.dataset.wboCapSig = '';
                 const info = {
                     isolated, collapsed, capped: false, mode: 'css-cap', measured,
-                    groups: groupCount, capGroups, rowH, capPx, px: 0,
+                    groups: groupCount, capGroups, rowH, capPx, px: 0, minPx: 0,
                     contentH: 0, barsAbove: 0, bookCount: 0, bookRowH: 0, expandedRaw: 0,
                 };
                 listEl._wboCapInfo = info;
@@ -3068,6 +3075,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             let mode = 'n-bars';
             let capped = false;
             let expandedRaw = 0;
+            let minPx = 0;
             // One enum for the four rows of the height table (v2.35.230). Do not add a generic
             // fallback branch; each state owns its own rule.
             const viewState = isolated
@@ -3079,12 +3087,13 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                         : 'all';
             switch (viewState) {
                 case 'single': {
-                    // 单组胶囊视图：按内容高度给框，**永远不退回 N 行**（§28.1 第二行）。
-                    // At least two bars tall: a collapsed ★ 已收藏 block must never leave only its
-                    // title in view (§29.4 / v2.35.233).
+                    // 单组胶囊视图：内容再少也不低于 N 行（手机 5 / 平板 7），只有 CAP 能截断
+                    // （v2.35.235：反复折叠后不能塌成 3 行）。
                     contentH = Math.ceil(listEl.scrollHeight);
-                    const contentCap = contentH > 0 ? Math.min(contentH + 2, capPx) : rowH * Math.max(2, capGroups) + 3;
-                    px = Math.min(capPx, Math.max(rowH * 2, contentCap));
+                    const minRows = Math.max(2, capGroups);
+                    const contentCap = contentH > 0 ? contentH + 2 : 0;
+                    minPx = Math.min(capPx, rowH * minRows);
+                    px = Math.min(capPx, Math.max(minPx, contentCap));
                     mode = 'css-cap';
                     break;
                 }
@@ -3110,20 +3119,25 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 viewState,
                 groupCount, capGroups, contentH, rowH,
                 expandedSection ? `${barsAbove}:${bookCount}:${bookRowH}` : '-',
-                Math.round(px), capped ? 1 : 0,
+                Math.round(px), Math.round(minPx), capped ? 1 : 0,
             ].join('|');
             const info = {
                 state: viewState,
                 isolated, collapsed, capped, mode, measured,
-                groups: groupCount, capGroups, rowH, capPx, px,
+                groups: groupCount, capGroups, rowH, capPx, px, minPx,
                 contentH, barsAbove, bookCount, bookRowH, expandedRaw,
             };
             if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
             const nextMax = `${Math.min(px, 480)}px`;
+            const nextMin = `${Math.min(minPx, 480)}px`;
             if (measured) listEl.dataset.wboCapSig = sig;
             if (listEl.dataset.wboListMax !== nextMax) {
                 listEl.dataset.wboListMax = nextMax;
                 listEl.style.setProperty('--wbo-mp-list-max', nextMax);
+            }
+            if (listEl.dataset.wboListMin !== nextMin) {
+                listEl.dataset.wboListMin = nextMin;
+                listEl.style.setProperty('--wbo-mp-list-min', nextMin);
             }
             listEl._wboCapInfo = info;
             noteDropdownLimitCap(info);
@@ -3978,9 +3992,15 @@ function openMobileEditorPickerSheet() {
         const hasMobileGlobalSection = mobileGlobalBooks.length >= 3;
         const renderGlobalsSectionHtml = () => {
             if (!hasMobileGlobalSection) return '';
-            // Each view owns its own fold store (v2.35.233): expanding in 全部 must not expand
-            // the same block in the single-group pill, and vice versa.
-            const collapsed = !q && isDropdownGroupCollapsed(EDITOR_GLOBALS_GROUP_ID, { isolated: isIsolated });
+            // v2.35.235: entering a pill only force-expands the pill that was clicked. In a
+            // single-group view every other block is collapsed unless the user explicitly
+            // expanded it before (saved single value === false).
+            const savedGlobalsFold = readDropdownGroupFold(EDITOR_GLOBALS_GROUP_ID, { isolated: isIsolated });
+            const collapsed = !q && (isIsolated
+                ? (activePillId === EDITOR_GLOBALS_GROUP_ID
+                    ? isDropdownGroupCollapsed(EDITOR_GLOBALS_GROUP_ID, { isolated: true })
+                    : savedGlobalsFold !== false)
+                : Boolean(savedGlobalsFold));
             return `
                 <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}" data-mp-globals-sec="1">
                     <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-mp-toggle="${EDITOR_GLOBALS_GROUP_ID}" aria-expanded="${!collapsed}">
@@ -4009,11 +4029,16 @@ function openMobileEditorPickerSheet() {
             const collapsed = !q && isDropdownGroupCollapsed(SPECIAL_GROUPS.PINNED, { isolated: isIsolated });
             // Count = rows actually rendered here. A favorite that lives in 全局世界书 is not
             // repeated in this block, so the head must not claim the raw pin count.
+            // v2.35.235: the difference hint lives in the head only. An empty body gets a
+            // neutral line, never a second copy of "已在「全局世界书」中".
             const favoritesBody = pinned.length > 0
-                ? `${hint ? `<div class="wbo-mp-sec-hint">${escHtml(hint)}</div>` : ''}${pinned.map(renderMpRowHtml).join('')}`
-                : (hint ? `<div class="wbo-mp-sec-hint">${escHtml(hint)}</div>` : '');
+                ? pinned.map(renderMpRowHtml).join('')
+                : (hiddenByGlobals > 0 ? '<div class="wbo-mp-sec-hint">暂无未全局的收藏</div>' : '');
+            const headNote = hint
+                ? `<span class="wbo-dd-group-note" title="${escHtml(hint)}">${escHtml(hint)}</span>`
+                : '';
             const favoritesHtml = allPinned.length > 0
-                ? `<div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}"><button type="button" class="wbo-mp-sec-head" data-mp-toggle="${SPECIAL_GROUPS.PINNED}" aria-expanded="${!collapsed}"><i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i><span class="wbo-group-name">★ 已收藏</span><span class="wbo-group-count">${pinned.length}</span>${hint ? `<span class="wbo-dd-group-note">${escHtml(hint)}</span>` : ''}</button>${collapsed ? '' : `<div class="wbo-mp-sec-body">${favoritesBody}</div>`}</div>`
+                ? `<div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}"><button type="button" class="wbo-mp-sec-head" data-mp-toggle="${SPECIAL_GROUPS.PINNED}" aria-expanded="${!collapsed}"><i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i><span class="wbo-group-name">★ 已收藏</span><span class="wbo-group-count">${pinned.length}</span>${headNote}</button>${collapsed ? '' : `<div class="wbo-mp-sec-body">${favoritesBody}</div>`}</div>`
                 : '<div class="wbo-empty-hint">暂无收藏世界书，点击行右侧 ☆ 可收藏</div>';
             listEl.innerHTML = `${globalsSecHtml}${bareHtml}${favoritesHtml}`;
             pinCurrentCharRows();
@@ -4187,7 +4212,9 @@ function openMobileEditorPickerSheet() {
             const wasCollapsed = Boolean(secEl?.classList.contains('is-collapsed'));
             // Rendering and clicking must use the same store for this view (v2.35.233).
             const foldIsolated = activePillId !== SPECIAL_GROUPS.ALL;
-            const willCollapse = toggleDropdownGroupCollapsed(gid, { isolated: foldIsolated });
+            // Use the rendered state, not `is…`: a non-active synthetic block defaults to
+            // collapsed without a saved key, and its first click must expand it (v2.35.235).
+            const willCollapse = setDropdownGroupCollapsed(gid, !wasCollapsed, { isolated: foldIsolated });
             // Provenance only: a real manual fold must survive leaving/re-entering this view.
             // Synthetic 全局/已收藏 blocks are included; only ALL has no title to fold.
             if (gid !== SPECIAL_GROUPS.ALL && wasCollapsed !== willCollapse) {
