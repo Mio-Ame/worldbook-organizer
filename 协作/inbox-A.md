@@ -5,6 +5,31 @@
 
 ---
 
+## 批次 243-nodedrop · 真机 `$dropdown[0]` 是 `.select2-container`（版本 2.35.243 / `b1d69b8`）
+### 我是否同意 A 的根因
+**同意。** 真机 `$dropdown[0]` 是 `.select2-container`，内部才是 `.select2-dropdown`；旧 `measureDropdownBar()` 的 `barEl.closest('.select2-dropdown') === dropdownEl` 必然 false，`ensureDropdownBar()` 判 `impossible` 并删条。238~242 全部受此影响，242 的组数据修复不能救。
+- 我补的边界：`impossible` 现在只在 `mount.ok === false` 出现；挂载成功但高度被裁只记 `clipped`，不再删条。
+
+### 改动
+- `bar-mount.js` 新增 `resolveDropdownNode()`：容器 → 内部 `.select2-dropdown`；`mountBarIntoDropdown()` 支持 `.select2-dropdown > <results wrapper> > .select2-results`，插在 wrapper 前，最终断言 `bar.parentElement === dropdownNode`。
+- `native-filter.js` 所有 `$dropdown[0]` 入口（编辑器/全局增强、cleanup、record、audit、徽章同步、ensure）统一走解析；`barOwnsNode = bar.parentElement === dropdownNode`；日志补 `dropdownRawClass` / `dropdownNodeClass` / `barOwnsNode` / `pillLabelsSource`。
+- byName 计数：胶囊数字按 `_latestClassification.byName` 的 groupId 聚合，sections 只提供 id/名字/顺序；books 为空不再显示「文风 0」。
+
+### 先红后绿
+- 红夹具：把真实 `.select2-dropdown` 包进 `.select2-container`，`inst.$dropdown[0]` 指向容器；旧代码全局条 `parentIsDropdown=false`、编辑器条等待超时。
+- 新代码：两条都存活，`pills>=2`、300ms 后仍在、`barOwnsNode=true`、无 `impossible`。
+
+### 门禁 / 指标
+- 单测 `254/254`
+- 243 单测 `3/3`；克隆/挂载/分组源累计 `20/20`
+- E2E 三文件 `126/126`（124 + 2 条容器夹具）
+- §23.5：`qsao 14/6/1/1`、cold `LayoutCount 9 / nodes 468`、sync `5`、a0 live 0
+- 版本 `2.35.243`，只推 `dev`
+- 报告：`诊断收集/243-nodedrop.md`；契约：`AGENTS §42`
+- 回滚未触发；232~235 的诊断菜单、克隆接管、视图折叠、已收藏差集、恢复胶囊均保留。
+
+---
+
 ## 批次 242-selfcheck · 先自证 groups=0 的根因（版本 2.35.242 / `e3dd892`）
 - **第一步（只写测试/日志）**：`tests/clone/242.test.mjs` 复刻「7 个 section + books 为空 + 2 本已挂载 + rows≈141」，并跑 HEAD 240 的 `groupsFromSections()`：
   - `groupsRaw=7`、`groups=0`、`dropped=g-0..g-6`；

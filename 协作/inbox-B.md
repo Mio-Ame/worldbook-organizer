@@ -431,3 +431,77 @@ const groups = orderSectionsForExternalDropdown(_latestClassification.orderedSec
 
 ### S6. 顺手记录（**本次不改**，别顺手动）
 `groupsFromSections()` 旧实现里 `excludeBooks` 那段用 `book?.name || book?.title` 取书名，但 `src/core/classify.js` 造的书对象字段是 `realName / primaryTitle` → 该过滤实际**永不命中**（等于没过滤）。B 的 241 已改成 `books.length`，正好绕过；**别回退成字段名过滤**。同理：`orderedSections` 里的 `books` 一旦为空，任何"按 books 计数"的写法都会归零。
+
+---
+
+## 批次 243-nodedrop（**紧急**：真机 `$dropdown[0]` 是 `.select2-container`，所有权断言永远失败）
+
+> 2026-12-01 03:35，A-new 直接从**用户真机上传的诊断**（Worker KV `?list=1` → `diag:1796062518660-279a0d27`）读到的证据。
+> 结论先说：**242 也修不好电脑端**。不是分组数据的问题了，是"条建出来就被自己删掉"。
+> 版本 **2.35.243**，只推 `dev`。
+
+### N0. 真机事实（原文，不要转述）
+```
+env: pluginVersion=2.35.240  host=SillyTavern  stVersion=SillyTavern 1.19.0
+     viewport=1699×935@1.5x  renderPath=select2-editor  compatDropdownScript=true   ← 装了第三方脚本
+
+dropdownLog（open）:
+ dd-1  bars=0 pills=0 groupHeads=2  rows=4    groups=0 hasGroupsData=true
+       barH=34 barVisible=true barInDropdown=false  reason="noGroups|impossible"
+ dd-2  bars=0 pills=0 groupHeads=7  rows=141  groups=0 hasGroupsData=true
+       barH=34 barVisible=true barInDropdown=false  reason="noGroups|impossible"
+ 两条的 dropdownId 都是：
+   "select2-container select2-container--default select2-container--open"
+```
+`dropdownId` 的来源是 `dropdownLogId(dropdownEl) = dropdownEl.id || dropdownEl.className`，而 `dropdownEl = $(sel).data('select2').$dropdown[0]`。
+⇒ **在这台机器上 `$dropdown[0]` 是 `.select2-container`，不是 `.select2-dropdown`**（第三方脚本改写了 `$dropdown`，或该宿主就是 v3 结构）。
+
+### N1. 因此必然发生的事（代码路径，A 已逐行核过）
+`src/native-filter.js` 的 `measureDropdownBar()`：
+```js
+barInDropdown: barEl.closest('.select2-dropdown') === dropdownEl,   // ← 永远 false
+```
+`ensureDropdownBar()` 里：`mount` 成功（`dropdownEl.prepend(bar)` OK）→ 自检 `barInDropdown=false` → 重插一次仍 false → `impossible=true` → **`barEl.remove()` 并把全页 `.wbo-global-dd-bar` 全删**。
+
+⇒ 只要宿主是这种结构，**238 / 239 / 240 / 241 / 242 全部会把条删掉，一版都不可能显示**。这与用户连续 6 轮的"依旧没有"完全吻合，也解释了为什么 B 的夹具一直绿：**夹具里 `$dropdown[0]` 就是 `.select2-dropdown`，和真机结构不同**。
+
+### N2. 必须做（一处概念、三处落地）
+1. **引入唯一的解析函数**（新文件或 `bar-mount.js` 内）：
+   ```js
+   export function resolveDropdownNode(el) {
+       if (!el) return null;
+       if (el.classList?.contains('select2-dropdown')) return el;
+       return el.querySelector?.('.select2-dropdown') || el;   // 容器 → 里面的 dropdown
+   }
+   ```
+   **所有**原来直接用 `inst.$dropdown[0]` 的地方都过这一层：`enhanceOpenGlobalDropdown`、`enhanceOpenEditorDropdown`、`cleanupOpenGlobalDropdown`、`recordDropdownSnapshot`、`wboAuditDropdowns`、`ensureDropdownBar`。
+2. **所有权判据改成"是不是我们挂的那个节点"**，不再依赖 `.select2-dropdown` 类名：
+   `barOwnsNode = barEl.parentElement === dropdownNode`（或 `dropdownNode.contains(barEl)`）。
+   `barInDropdown` 字段保留，但值取 `barOwnsNode`；`impossible` **只在真正挂不上**时为真（`mount.ok === false`）。
+3. **挂载点**：`mountBarIntoDropdown(dropdownNode, barEl)` 增加一条兜底——当 `.select2-results` 的父节点是 `dropdownNode` 的后代时，插在**那个父节点之前**：
+   `dropdownNode.insertBefore(barEl, results.parentElement)`（父节点必须是 dropdownNode 的直接子节点，否则 `prepend`）。
+
+### N3. 同时修掉"胶囊数量是 0"（242 的遗留）
+真机上 `orderedSections[].books` 为空，242 用 `groupsRaw` 建条后胶囊文本会变成「文风 0」。要求：
+- 计数**优先**取 `_latestClassification.byName` 按 `meta.groupId` 聚合；`orderedSections` 只提供 **id / 名字 / 顺序**；
+- `groupsRaw` 仍是"全部 section"（含 0 本），但 `label` 里的数字必须是 byName 聚合值（若 byName 也没有该 gid，才允许 0）；
+- 日志加 `pillLabelsSource: 'byName' | 'sections'`。
+
+### N4. 诊断字段（这次必须能一眼看出）
+`dropdownStructure()` 增加：`dropdownNodeClass`（解析后的节点 `className`）、`dropdownRawClass`（解析前的 `$dropdown[0]` 类名）、`barOwnsNode`（bool）、`pillLabelsSource`。
+`reason` 里**不允许**再出现 `impossible`（除非 `mount.ok===false`）。
+
+### N5. 验收（先红后绿，夹具必须复刻真机结构）
+- **红 E2E（新）**：夹具里让 select2 桩返回 `$dropdown[0] = .select2-container`，其内是 `.select2-container > .select2-dropdown > .select2-results > .select2-results__options`。旧代码：`bars=0`、`reason` 含 `impossible`；新代码：`.wbo-global-dd-bar` 存在、`pills >= 2`、`bar.parentElement === 解析后的 dropdown`、打开 300ms 后仍在。
+- **红 E2E（编辑器同一结构）**：`#world_editor_select` 用同样的容器结构，条同样存活。
+- **单测**：`mountBarIntoDropdown(容器节点, bar)` → `bar.parentElement` 是**解析后的 dropdown**，且不被移除；`resolveDropdownNode` 对两种结构都返回 `.select2-dropdown`。
+- **单测**：`groupsRawFromSections` 的 label 在 books 为空、byName 有 7 组时是真实数量（不是 0）。
+- 回归：单测 **254/254**（新增用例另计）、E2E 三文件全绿（当前 124 + 新增条数）、§23.5 硬指标不退化。
+
+### N6. 不许做的事
+- 不许把 `barInDropdown` 的判据改成"只要条还在 DOM 就算过"（那会重新飘到别人容器里，239 的教训）；
+- 不许删第三方脚本的节点、不许 `getElementById('world_info')` 取第一个了事；
+- 不许再动分组数据源（242 已定：`groupsRaw` = 全部 section）。
+
+### N7. 回滚参考
+本批次**不触发** 235 回滚：235 的 `readGroups` 同样会被 N1 所有权断言删条，回滚救不了；真机 235 之所以"原本有"，是因为那时还没有 `barInDropdown` 这套断言。
