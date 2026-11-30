@@ -1153,3 +1153,22 @@
     vertical-align: top;
     margin: 0 6px 6px 0;
 }
+
+/* 手机端：手柄视觉隐藏后仍然要能命中（触摸拖动依赖它），并且禁止 iOS 原生选中。 */
+[data-wbo-phone] .wbo-drag-handle,
+[data-wbo-phone] .wbo-group-drag-handle {
+    display: inline-flex !important;
+    opacity: 0 !important;
+    width: 18px !important;
+    min-width: 18px !important;
+    height: 100% !important;
+    pointer-events: auto !important;
+}
+[data-wbo-phone] .wbo-book-row,
+[data-wbo-phone] .wbo-book-main,
+[data-wbo-phone] .wbo-group-header {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+    -webkit-touch-callout: none !important;
+    -webkit-tap-highlight-color: transparent;
+}

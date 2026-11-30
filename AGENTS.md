@@ -212,4 +212,48 @@
 - **必须**：衡量某个动作的真实成本用 CDP `Performance.getMetrics` 的累计计数器差值（`ScriptDuration / LayoutDuration / RecalcStyleDuration / LayoutCount / RecalcStyleCount`），或 `performance.now()` 夹住**同步段**。参考实现：`诊断收集/bench-delta.mjs`。
 - **已知结论（v2.35.210 实测）**：打开主管理器的冷启动 **layout 33.4 ms / 12 次布局**，与列表节点数无关（4461 → 468 后仍是 33.4 ms）→ 这 33 ms 花在**弹窗骨架**的"读 rect → 写样式"往返上（`pinToFixedPosition` / `clampIntoViewport` / `applyPanelAdaptiveFlags` / `syncManagerPillsExpansion`），是下一轮的目标，别再去砍列表行数。
 
+## 23. 发布门禁：每次改动 / 推 main 前必须过的检查（用户 2026-11-30 定）
 
+用户明确要求："以后做插件的时候都可以检查这些类似问题"——但不是每次都跑全量，按三个时机分级。
+
+### 23.1 日常（每改完一个功能，5~10 分钟）
+1. `node --test tests/*.test.mjs` 全绿；
+2. **不许新增全局监听**：`rg -n "addEventListener\('(pointerdown|keydown|click|resize|error|focusin|focusout)" src index.js`，新增的必须挂在 `AbortController.signal` 上，或在 `onDisable` 路径显式移除；
+3. **不许新增"每行调用宿主读取"**（AGENTS §17）：模板函数里出现 `getActiveGlobalWorldSet()` / `document.getElementById(...).querySelectorAll` 就算违规，用 `mountedGlobalsForRender()`；
+4. 观察器/计时器的安装函数**必须返回回收句柄**（AGENTS §21）。
+
+### 23.2 推 main 之前（发布门禁，约 1 小时）
+在 23.1 之上加：
+1. E2E 三文件全绿（当前基线见 §9 与本条末尾）；
+2. 四条硬指标用 `诊断收集/` 下的脚本复测，**不许比上一次差**：
+   - `bench-picker.mjs` → `layoutReads.qsao ≤ 20`（打开一次选择器）；
+   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`、`LayoutCount ≤ 6`；
+   - `a0-probe.mjs` → `onDisable()` 之后**可归属我们的 document/window 监听 = 0、观察器 = 0**；
+   - 开→关循环 3 次后监听与观察器数量**回到基线不增长**；
+3. §15 的零球 grep 为空（main）；
+4. 真机烟测清单（交给用户点，≤5 下）：开管理器 → 开下拉 → 切分组 → 关插件 → 重开。
+
+### 23.3 推 main 之后（回滚窗口内）
+1. 真机报告里不应出现 `ResizeObserver loop`；
+2. `诊断上传` 关闭时 localStorage 写入 = 0（§22）；
+3. 手感异常立即回滚到上一个 main 提交，再排查。
+
+### 23.4 为什么值得做
+本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
+
+### 23.5 当前基线（每次发布前更新这一行）
+- 单测 **251/251**；E2E **85/85**（v2.35.211 起，新增 4 条：延迟分组补齐 / 搜索不延迟 / 补齐行 affordance / 生命周期回收）；
+- `qsao` **6~14**；首屏节点 **468**；热开 **6.3 ms**；冷开 `LayoutCount` **12**（目标 ≤6）。
+
+## 24. 视觉隐藏 ≠ 可以隐藏手势热区（v2.35.212）
+
+- **现象**：手机端主面板**无法拖动调整顺序**，一拖就弹出 iOS 的原生选中框（文本被选中、出现放大镜）。
+- **根因**：触摸拖动（`src/manager-touch-drag.js`）**只认从 `.wbo-drag-handle` / `.wbo-group-drag-handle` 起手**：
+  `const handle = event.target.closest('.wbo-drag-handle, .wbo-group-drag-handle'); if (!handle) return;`
+  而用户要求"手机端不显示拖动图标"，我们用 `display:none` 把两个手柄整个隐藏 → 手指永远命不中手柄 → 拖动不启动；`preventDefault()` 也没人调，于是触发了浏览器的默认行为（长按选中）。
+- **必须**：
+  1. "视觉不显示"只能用**透明度**，不能用 `display:none` / `visibility:hidden` / `pointer-events:none`：`opacity:0` + 保留 18px 宽的可命中区域；
+  2. 同时提供**行内长按起手**（260ms，移动 <8px 才生效，超过就当作滚动让位），这样用户不必找那 18px；
+  3. 容器上加 `user-select:none` / `-webkit-touch-callout:none`，彻底避免原生选中框；
+  4. 单测宿主**没有 `Element` 全局**：手势代码里判断目标用 `typeof target.closest === 'function'`，不要 `instanceof Element`（否则 `ReferenceError` 被吞、测试只是"没触发"）。
+- **回归验证**：`tests/manager-touch-drag.test.mjs`（handle 起手 / 取消不落点 / 隐藏或脱离时停止）必须绿；真机上长按任一行可拖动，且不出现选中框。

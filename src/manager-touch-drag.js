@@ -41,6 +41,7 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
     const finish = (event) => {
         if (!gesture || (event && event.pointerId !== gesture.pointerId)) return;
         const current = gesture;
+        if (current.holdTimer) clearTimeout(current.holdTimer);
         gesture = null;
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
@@ -54,11 +55,28 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
     const down = (event) => {
         if (gesture || event.isPrimary === false || event.button !== 0
             || !(event.pointerType === 'touch' || event.pointerType === 'pen')) return;
-        const handle = event.target.closest?.('.wbo-drag-handle, .wbo-group-drag-handle');
-        if (!handle || !modal.contains(handle)) return;
+        // 手机端手柄被 CSS 视觉隐藏后，手指按在行上根本命不中手柄 —— 于是拖动不启动、
+        // 也没人 preventDefault，iOS 就弹原生选中框（用户 2026-11-30 实测）。
+        // 现在：手柄照旧即时拖动；按在行/分组头上则走「长按 260ms」起手。
+        const target = event.target && typeof event.target.closest === 'function' ? event.target : null;
+        const handle = target?.closest?.('.wbo-drag-handle, .wbo-group-drag-handle') || null;
+        const rowLike = !handle && target && !target.closest('button, input, select, textarea, a, label, .wbo-book-actions')
+            ? target.closest('.wbo-book-row[data-book], .wbo-group-header[data-drag-group-id]')
+            : null;
+        const source = handle || rowLike;
+        if (!source || !modal.contains(source)) return;
         event.preventDefault();
-        gesture = { source: handle, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
-            clientX: event.clientX, clientY: event.clientY, active: false };
+        gesture = { source, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+            clientX: event.clientX, clientY: event.clientY, active: false, holdTimer: 0 };
+        if (!handle) {
+            // 行内长按起手：手指移动超过 8px 就先当作滚动，取消长按。
+            gesture.holdTimer = setTimeout(() => {
+                if (!gesture || gesture.active) return;
+                gesture.active = true;
+                start(makeEvent(gesture.source, gesture));
+                if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(scrollAtEdge);
+            }, 260);
+        }
         modal.setPointerCapture?.(event.pointerId);
     };
     const move = (event) => {
@@ -67,7 +85,16 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
         gesture.clientX = event.clientX;
         gesture.clientY = event.clientY;
         if (!gesture.active) {
-            if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 6) return;
+            const dist = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y);
+            if (gesture.holdTimer && dist > 8) {
+                // 行内起手还没长按成功就开始滑 → 让位给滚动
+                clearTimeout(gesture.holdTimer);
+                gesture.holdTimer = 0;
+                gesture = null;
+                return;
+            }
+            if (gesture.holdTimer) return;
+            if (dist < 6) return;
             gesture.active = true;
             start(makeEvent(gesture.source, event));
             if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(scrollAtEdge);

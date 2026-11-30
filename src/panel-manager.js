@@ -9,6 +9,7 @@ import {
     applyThemeClass,
     attachModalWindowControls,
     applyPanelAdaptiveFlags,
+    measureModalGeometry,
     bindDrawerSafeBubbleGuard,
     bindImeSafeEnter,
     CHAR_TOGGLE_BTN_ID,
@@ -1561,7 +1562,8 @@ function openManagerModal() {
     applyThemeClass(modal);
     applyTauriSurface(modal, 'fullscreen-window');
     // Lock a stable height at open time so desktop tab/list shifts never bounce the window
-    const baseVh = Math.max(globalThis.innerHeight || 0, document.documentElement?.clientHeight || 0, 560);
+    // 用 innerHeight：`documentElement.clientHeight` 会强制一次布局（打开时那次布局留给真正的测量）。
+    const baseVh = Math.max(globalThis.innerHeight || 0, 560);
     const stableH = stableWindowHeight(baseVh, 0.84, 720);
     modal.style.setProperty('--wbo-stable-h', `${stableH}px`);
 
@@ -1677,15 +1679,20 @@ function openManagerModal() {
 
     // Isolate modal events from SillyTavern's unpinned-drawer auto-closer, and close ONLY via the `×` button!
     bindDrawerSafeBubbleGuard(modal);
-    const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'));
+    // 打开弹窗只量一次（AGENTS §23）：把同一份 rect 喂给"定位"和"自适应标记"，
+    // 之前这两处各自 getBoundingClientRect() 一次，中间还夹着 style 写 → 两次强制布局。
+    const measuredAtOpen = measureModalGeometry(modal);
+    const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { measured: measuredAtOpen });
     // 之前这一行把 `applyPanelAdaptiveFlags` 的返回值丢掉了（AGENTS §21）：
     // 它内部挂了一条 window.resize，于是每开一次主管理器就多一条，实测 13 → 14 → 16 从不回落。
-    const cleanupAdaptive = applyPanelAdaptiveFlags(modal);
+    const cleanupAdaptive = applyPanelAdaptiveFlags(modal, { measured: measuredAtOpen });
     const closeFloatingTools = bindFloatingManagerTools(modal);
+    // RO 回调**不能**直接调 syncManagerPillsExpansion（AGENTS §19 / §23）：
+    // 那个函数要写 class 才测得出溢出，而它观察的是 modal 本身 → 写完立刻回声，
+    // 实测一次打开会被自己的 RO 连续叫醒、每次都做 9 次布局读。
+    // 这里改成 rAF 合并 + "刚写完 250ms 内忽略回声"。
     const pillsResizeObserver = typeof globalThis.ResizeObserver === 'function'
-        ? new globalThis.ResizeObserver(() => {
-            syncManagerPillsExpansion(overlay, _callbacks?.getState()?.settings?.groupPanelExpanded);
-        })
+        ? new globalThis.ResizeObserver(() => scheduleManagerPillsSync(overlay))
         : null;
     pillsResizeObserver?.observe(modal);
     _modalWindowCleanupMap.set(modal, () => {
@@ -2569,6 +2576,31 @@ function openManagerModal() {
     triggerPanelCatchupScanIfNeeded();
 }
 
+/**
+ * 分组胶囊行展开状态的合并调度（AGENTS §19 / §23）。
+ *
+ * `syncManagerPillsExpansion()` 必须"先去掉展开态才量得到溢出"，也就是**写 class 再读**，
+ * 而它的调用方之一是观察 `modal` 的 ResizeObserver —— 直接调用会被自己的回声反复唤醒
+ * （实测一次冷开管理器：RO 连叫多次，每次都做 9 次布局读）。
+ * 所以：rAF 合并 + 刚写完 250 ms 内忽略 RO 回声。
+ * @type {boolean}
+ */
+let _pillsSyncPending = false;
+let _pillsSyncedAt = 0;
+
+function scheduleManagerPillsSync(overlay) {
+    if (!overlay || _pillsSyncPending) return;
+    _pillsSyncPending = true;
+    const run = () => {
+        _pillsSyncPending = false;
+        if (!overlay.isConnected) return;
+        if (Date.now() - _pillsSyncedAt < 250) return; // 刚写过 → 这次是回声，跳过
+        syncManagerPillsExpansion(overlay, _callbacks?.getState()?.settings?.groupPanelExpanded);
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else setTimeout(run, 16);
+}
+
 function syncManagerPillsExpansion(overlay, preferExpanded) {
     const subbar = overlay.querySelector('.wbo-mgr-subbar');
     const pills = overlay.querySelector('#wbo-mgr-pills');
@@ -2578,6 +2610,15 @@ function syncManagerPillsExpansion(overlay, preferExpanded) {
     const { scrollLeft, scrollTop } = pills;
     const scrollHost = getManagerScrollHost(overlay.querySelector('#wbo-mgr-groups-list'));
     const hostScrollTop = scrollHost?.scrollTop;
+
+    // 单行态测量会写 3 处（subbar/pills 的 class + toggle 的 inline position），
+    // 写完立刻读 scrollWidth → 一次强制布局。所以按"签名"只测一次：
+    // 子节点数 / 胶囊宽度 / 展开态都没变时，整段跳过，一个字节都不写（AGENTS §19 / §23）。
+    const wasExpanded = pills.classList.contains('is-expanded');
+    const sig = `${pills.children.length}|${pills.clientWidth}|${subbar.clientWidth}|${wasExpanded ? 1 : 0}|${preferExpanded ? 1 : 0}`;
+    if (subbar.dataset.wboPillsSig === sig) return;
+    subbar.dataset.wboPillsSig = sig;
+
     // Compare against the single row's full width before reserving room for the toggle.
     subbar.classList.remove('is-pills-expanded');
     pills.classList.remove('is-expanded');
@@ -2586,17 +2627,24 @@ function syncManagerPillsExpansion(overlay, preferExpanded) {
     toggle.style.removeProperty('position');
     const expanded = canExpand && Boolean(preferExpanded);
 
-    toggle.hidden = !canExpand;
-    toggle.title = expanded ? '收起为单行' : '展开查看全部分组';
-    toggle.setAttribute('aria-expanded', String(expanded));
+    const nextHidden = !canExpand;
+    const nextTitle = expanded ? '收起为单行' : '展开查看全部分组';
+    const nextAria = String(expanded);
+    const nextIcon = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+    // 幂等：值没变就一个属性都不碰（写属性 = 失效样式 = 多一次重算）。
+    if (toggle.hidden !== nextHidden) toggle.hidden = nextHidden;
+    if (toggle.title !== nextTitle) toggle.title = nextTitle;
+    if (toggle.getAttribute('aria-expanded') !== nextAria) toggle.setAttribute('aria-expanded', nextAria);
     const icon = toggle.querySelector('i');
-    if (icon) icon.className = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
-    subbar.classList.toggle('is-pills-expanded', expanded);
-    pills.classList.toggle('is-expanded', expanded);
-    if (expanded) pills.scrollTop = scrollTop;
-    else pills.scrollLeft = scrollLeft;
+    if (icon && icon.className !== nextIcon) icon.className = nextIcon;
+    if (subbar.classList.contains('is-pills-expanded') !== expanded) subbar.classList.toggle('is-pills-expanded', expanded);
+    if (pills.classList.contains('is-expanded') !== expanded) pills.classList.toggle('is-expanded', expanded);
+    if (expanded && pills.scrollTop !== scrollTop) pills.scrollTop = scrollTop;
+    else if (!expanded && pills.scrollLeft !== scrollLeft) pills.scrollLeft = scrollLeft;
     // The temporary single-row measurement can clamp the small window's outer scroll.
-    if (scrollHost) scrollHost.scrollTop = hostScrollTop;
+    if (scrollHost && scrollHost.scrollTop !== hostScrollTop) scrollHost.scrollTop = hostScrollTop;
+    // 记下"刚写过"的时间：RO 回声在这个窗口内直接跳过（见 scheduleManagerPillsSync）。
+    _pillsSyncedAt = Date.now();
 }
 
 /**
@@ -2747,7 +2795,12 @@ function scheduleDeferredGroupMaterialization(listEl) {
         const pending = [...listEl.querySelectorAll('[data-wbo-defer-group]')]
             .map((el) => el.getAttribute('data-wbo-defer-group'))
             .filter(Boolean)
-            .slice(0, 2);
+            // 一次补齐**所有**剩余分组（AGENTS §23.2 的 LayoutCount 门禁）：
+            // 分 2 组分片虽然"看起来更温和"，但每片都会各自触发一次布局 ——
+            // 实测 6 组 = 6 次布局，把开管理器首帧后的 LayoutCount 顶到 12。
+            // 一次补完 = 1 次布局；代价是这一片更长，但它发生在 idle 里，不影响首帧。
+            // 只有极端多的分组才会分批（>40 组），避免单帧过长。
+            .slice(0, 40);
         if (pending.length === 0) return;
         for (const id of pending) materializeDeferredGroup(id);
         if (listEl.querySelector('[data-wbo-defer-group]')) {
