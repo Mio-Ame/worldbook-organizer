@@ -284,6 +284,7 @@ function bindSelect2PinHandlers(resultsList, onAfterToggle = null) {
     resultsList.addEventListener('touchstart', onPointerBlock, { capture: true, passive: false });
     resultsList.addEventListener('click', onPinClick, true);
     return () => {
+        try { document.removeEventListener('focusin', guard, true); } catch { /* ignore */ }
         resultsList.removeEventListener('pointerdown', onPointerBlock, true);
         resultsList.removeEventListener('mousedown', onPointerBlock, true);
         resultsList.removeEventListener('mouseup', onPointerBlock, true);
@@ -1203,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.190';
+export const PLUGIN_VERSION = '2.35.192';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2641,6 +2642,15 @@ let _releaseNativeSearchLock = null;
 
 function lockNativeSearchForPicker() {
     if (typeof document === 'undefined') return () => {};
+    // 焦点守卫：ST 可能在打开之后才创建/聚焦原生搜索框，只在打开瞬间 readonly 不够。
+    const guard = (ev) => {
+        const el = ev.target;
+        if (!(el instanceof HTMLInputElement)) return;
+        if (!el.closest('.select2-search--dropdown, .select2-container, #WIMultiSelector')) return;
+        try { el.blur(); } catch { /* ignore */ }
+    };
+    document.addEventListener('focusin', guard, true);
+    if (typeof document === 'undefined') return () => {};
     const fields = [];
     document.querySelectorAll('input.select2-search__field, .select2-search--dropdown input').forEach((el) => {
         if (!(el instanceof HTMLInputElement)) return;
@@ -2686,65 +2696,41 @@ function notePickerOpenFocus(source) {
     } catch { /* ignore */ }
 }
 
+/**
+ * 统一限高（2026-11-30 定稿）：
+ *   · 「全部」多组视图：只显示 N 栏（N = 设置里的展开分组数），其余靠滚动；
+ *   · 点进单个分组 / 搜索：按视口 62% 封顶，**再多的条目也只是滚动**，不会把下拉框顶到无限高；
+ *   · 两种模式都会同步弹层自身高度，所以从「全部」切到分组时不会卡在很矮的 3 行。
+ */
 function applyPickerListCap(listEl) {
     if (!(listEl instanceof HTMLElement)) return;
     const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
     const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
-    // 平板/桌面屏幕够高，不要压高度（用户 2026-11-30：iPad 与安卓平板默认就是展开 7 组）。
-    const needsCap = capGroups > 0 && !isTabletViewport() && groupCount > capGroups;
+    const tablet = isTabletViewport();
+    const vh = Math.round(globalThis.innerHeight || 800);
+    const vhLimit = Math.round(vh * 0.62);
+    const popoverMax = Math.round(vh * 0.92);
     const apply = () => {
         try {
-            if (!needsCap) {
-                listEl.style.maxHeight = '';
-                noteDropdownLimitCap({ needsCap: false, rowH: 0, anyExpanded: null, capPx: 0, groups: groupCount });
-                return;
-            }
-            const bareH = [...listEl.querySelectorAll(':scope > .wbo-mp-bare-sec')]
-                .reduce((sum, el) => sum + Math.round(el.getBoundingClientRect().height), 0);
-            const firstGroup = listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec)');
+            const popover = listEl.closest('.wbo-mp-popover');
+            const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
+            const rowH = Math.max(28, Math.round(firstBar ? firstBar.getBoundingClientRect().height : 33));
             const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
-            const rowH = Math.max(28, Math.round(firstGroup ? firstGroup.getBoundingClientRect().height : 44));
-            const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
-            // 用户 2026-11-30 实测：把顶部块高度整段加进预算会让"滚起来后"露出 6-7 行。
-            // 改成**按行数**封顶：目标 ≈ (N+1) 行（N 行分组 + 一点露出余量），顶部块只在首屏占位。
-            // 用户 2026-11-30 定稿：默认显示"前 N 个栏目"（顶部块与分组行都算），
-            // 各块高度不同，所以直接量前 N 块的真实高度求和，保证正好 N 个可见。
-            // 按"栏"计数：分组只取它的标题行高度、bare 块只取它的一行，**忽略展开的条目**，
-            // 否则某个分组一展开就会把预算吃光，导致只剩 3 栏（用户 2026-11-30 实测）。
-            // 精确做法：量"第 N+1 栏的顶边"到"第 1 栏顶边"的距离，直接切在那里，
-            // 这样不会因为分隔线/行高取整而少显示一栏（用户 2026-11-30 实测 4 组只看到 3 行）。
-            const bars = [];
-            for (const el of listEl.children) {
-                if (!el.classList || !el.classList.contains('wbo-mp-sec')) continue;
-                const bar = el.classList.contains('wbo-mp-bare-sec')
-                    ? (el.querySelector('.wbo-mp-row') || el)
-                    : (el.querySelector('.wbo-mp-sec-head') || el);
-                bars.push(bar);
+            const multiGroup = groupCount > 1;
+            const budgetMode = capGroups > 0 && !tablet && multiGroup && !anyExpanded;
+            // 多组且都没展开 → 严格 N 栏；否则（单组 / 有展开 / 搜索）→ 视口 62%。
+            const listMax = budgetMode
+                ? Math.min(vhLimit, rowH * capGroups + Math.max(0, capGroups - 1) + 3)
+                : vhLimit;
+            listEl.style.maxHeight = `${listMax}px`;
+            if (popover) {
+                const chrome = Math.max(0, Math.round(popover.getBoundingClientRect().height - listEl.getBoundingClientRect().height));
+                popover.style.maxHeight = `${Math.min(popoverMax, chrome + listMax + 2)}px`;
             }
-            // 只能用**高度相加**：分组头是 position: sticky，吸附后它们的 top 全是列表顶边，
-            // 用"第 N+1 栏顶边 - 第 1 栏顶边"会塌成一个很小的值（2026-11-30 真机：97px 而非 132px）。
-            const barH = bars.slice(0, capGroups).map((el) => Math.round(el.getBoundingClientRect().height));
-            const stackH = barH.reduce((sum, h) => sum + h, 0) + Math.max(0, barH.length - 1);
-            const rowBudget = stackH + 3;
-            const target = anyExpanded
-                ? vhCap
-                : Math.min(vhCap, Math.max(rowH * 2, rowBudget));
-            listEl.style.maxHeight = `${target}px`;
-            // 弹层自身高度也要跟着放宽：胶囊行换行（展开更多分组胶囊）会吃掉列表空间，
-            // 否则算好的 N 栏会被压成 2 栏（用户 2026-11-30 反馈）。
-            try {
-                const popover = listEl.closest('.wbo-mp-popover');
-                if (popover) {
-                    const chrome = Math.max(0, Math.round(popover.getBoundingClientRect().height - listEl.getBoundingClientRect().height));
-                    const vhMax = Math.round((globalThis.innerHeight || 800) * 0.92);
-                    popover.style.maxHeight = `${Math.min(vhMax, chrome + target + 2)}px`;
-                }
-            } catch { /* ignore */ }
-            noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: groupCount, bareH, stackH, capGroups });
+            noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: listMax, groups: groupCount, capGroups, budgetMode });
         } catch { /* ignore */ }
     };
     apply();
-    // 布局/字体稳定后再量一次（真机上第一次量到的行高偏小）。
     try { globalThis.requestAnimationFrame?.(apply); } catch { /* ignore */ }
 }
 
@@ -5187,6 +5173,18 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         // 让 rail 也知道展开状态：展开时按钮要挪到单独一行，否则它会一直占着右侧 34px，
         // 把下面每一行的胶囊都提前折行（用户 2026-11-30 截图：User人设 / 小剧场本可同一行）。
         try { expandedEl.closest('.wbo-pills-rail')?.classList.toggle('is-expanded', expanded); } catch { /* ignore */ }
+        // 展开时把按钮放到胶囊容器**前面**并 float:right：这样只有第一行让位，
+        // 后续行能用满整行宽度（用户 2026-11-30 要求按钮仍在右上角）。
+        try {
+            const rail = expandedEl.closest('.wbo-pills-rail');
+            if (rail) {
+                if (expanded) {
+                    if (rail.firstElementChild !== button) rail.insertBefore(button, rail.firstElementChild);
+                } else if (rail.lastElementChild !== button) {
+                    rail.appendChild(button);
+                }
+            }
+        } catch { /* ignore */ }
         if (expanded) pills.scrollTop = scrollTop;
         else pills.scrollLeft = scrollLeft;
     };

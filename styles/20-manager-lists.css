@@ -1084,3 +1084,19 @@
     align-self: flex-end;
     margin-top: 2px;
 }
+
+/* 展开状态：按钮 float 到右上角（DOM 里已在胶囊前面），
+   这样只有第一行让位，后续行用满整行宽度；按钮始终在右上角可点。 */
+.wbo-pills-rail.is-expanded {
+    display: block;
+}
+.wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
+    float: right;
+    margin: 0 0 4px 6px;
+    order: 0;
+}
+.wbo-pills-rail.is-expanded .wbo-pills {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+}
