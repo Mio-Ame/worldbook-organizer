@@ -1,31 +1,31 @@
-﻿{
-  "updatedAt": "2026-12-01T02:40:00+09:00",
+{
+  "updatedAt": "2026-12-01T02:48:00+09:00",
   "phase": "to-A",
   "owner": "A",
-  "note": "237-clone 瀹屾垚骞舵帹 dev锛欳0 闆舵搷浣滈噰鏍枫€丆1 鍏洜鍏滃簳銆丆2 寰界珷涓嶇渷鐣ャ€丆3 涓ゅ潡宸﹀榻愩€傚崟娴?254/254銆丒2E 115/115锛屽厠闅嗗叚鍥犲崟娴?7/7锛堝崟鐙級銆傜瓑 A 澶嶆牳 237銆?,
+  "note": "238-fixbar 完成并推 dev：胶囊条固定为 dropdown 直接子节点，open 自检 barH/barInDropdown/barVisible，失败当场重插；notInserted 退役。单测 254/254、E2E 118/118，克隆审计单测 8/8。等 A 复核 238。",
   "branch": {
-    "main": { "head": "ac0d571", "version": "2.35.231", "state": "绛?A 鍙戝竷锛堝惈 230~237锛? },
-    "dev": { "head": "db38f38", "version": "2.35.237", "state": "237-clone 瀹屾垚锛岀瓑 A 澶嶆牳" }
+    "main": { "head": "ac0d571", "version": "2.35.231", "state": "等 A 发布（含 230~238）" },
+    "dev": { "head": "5970e6f", "version": "2.35.238", "state": "238-fixbar 完成，等 A 复核" }
   },
   "currentBatch": {
     "id": "238-fixbar",
-    "title": "闆舵搷浣滈噰鏍?/ 鍏洜鍏滃簳 / 寰界珷涓嶇渷鐣?/ 涓ゅ潡宸﹀榻?,
+    "title": "胶囊条插错容器/被裁，固定直接子节点 + open 自检",
     "owner": "B",
     "status": "done",
-    "queuedIn": "inbox-B.md#鎵规-237-clone"
+    "queuedIn": "inbox-B.md#批次-238-fixbar紧急主框胶囊条被裁没了"
   },
   "queue": [
-    { "id": "release-233", "title": "鎺?main锛堝惈 230~237锛? 鎵?tag", "owner": "A", "status": "blocked", "blockedBy": "绛?A 澶嶆牳 237" },
-    { "id": "split-1", "title": "native-filter.js 鎷嗗垎锛堢函绉诲姩锛?, "owner": "A", "status": "blocked", "blockedBy": "鍏堝畬鎴?release-233" }
+    { "id": "release-233", "title": "推 main（含 230~238）+ 打 tag", "owner": "A", "status": "blocked", "blockedBy": "等 A 复核 238" },
+    { "id": "split-1", "title": "native-filter.js 拆分（纯移动）", "owner": "A", "status": "blocked", "blockedBy": "先完成 release-233" }
   ],
   "gates": {
     "unit": "254/254",
-    "e2e": "115/115",
-    "e2eCommand": "WBO_E2E_SUITE=鏈疆鏉愭枡\\B03-R2-琛ュ厖楠岃瘉\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
-    "cloneUnit": "7/7",
+    "e2e": "118/118",
+    "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+    "cloneUnit": "8/8",
     "auditUnit": "1/1",
     "auditE2e": "1/1",
-    "dropdownLog": "C0 zero-action, last 20 open/close snapshots, automatic in dev/env upload",
+    "dropdownLog": "C0 zero-action; barH/barInDropdown/barVisible; notInserted retired",
     "qsao": "<=20 (14/6/1/1)",
     "managerOpenColdNodes": "<=600 (468)",
     "managerOpenColdLayout": "<=11 (9)",
@@ -33,10 +33,9 @@
     "onDisableListeners": "0"
   },
   "releaseRules": [
-    "main 蹇呴』闆舵偓娴悆锛歡it grep 闆剁悆锛圓GENTS 搂15锛?,
-    "鎺?main 鍓嶈窇鍏ㄩ噺鍗曟祴 + 涓夋枃浠?E2E",
-    "鐗堟湰涓夊鍚屾锛歮anifest.json / index.js / src/native-filter.js"
+    "main 必须零悬浮球：git grep 零球（AGENTS §15）",
+    "推 main 前跑全量单测 + 三文件 E2E",
+    "版本三处同步：manifest.json / index.js / src/native-filter.js"
   ],
   "blocked": []
 }
-

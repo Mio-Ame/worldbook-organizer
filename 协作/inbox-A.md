@@ -5,6 +5,27 @@
 
 ---
 
+## 批次 238-fixbar · 胶囊条插错容器/被裁，固定直接子节点 + open 自检
+- 版本 / 提交：`2.35.238` / `5970e6f`（只推了 `dev`）
+- 改动文件：
+  - `src/native-filter.js` —— `ensureDropdownBar()` 固定 bar 为 `.select2-dropdown` 直接子节点（首选 before results，兜底 prepend，失败 `impossible`）；open 自检 `barH/barInDropdown/barVisible`，失败重插一次 `reinserted`；主框/编辑器/克隆共用；`dropdownLog` 增加三个字段；`notInserted` 退役。
+  - `src/native-filter/dropdown-audit.js` —— `reinserted` / `impossible` 原因；移除 `notInserted`。
+  - `styles/30-dropdown-select2.css` —— `.wbo-global-dd-bar { position:static; flex:0 0 auto; max-height:none; overflow:visible }`；overflow:hidden 的父级由 JS 改 visible。
+  - `tests/feedback-round.browser.mjs` / `tests/clone/237.test.mjs` —— 3 条新 E2E，六因单测改为 8/8。
+  - `诊断收集/238-胶囊条修复.md` / `AGENTS.md §38` / `NEXT.md`。
+- 新增/变更用例：
+  - `the primary editor and global bars stay inside their own dropdown` —— editor/global 都 `height>=24`、`pills>=2`、`closest` 正确。
+  - `the cloned global bar also has height, pills and ownership`
+  - `a reopened dropdown survives an overflow:hidden wrapper and keeps the bar visible`
+- 测试：单测 `254/254`；克隆审计单测 `8/8`（单独）；E2E 三文件 `118/118`；审计测试 `1/1 + 1/1`
+- 未解决 / 需要 A 决策：
+  - `reinserted` 只在 open 快照出现一次（`wboBarReinsertedLogged`），close 不重复；`impossible` 只在最终失败时写。
+  - 证据里的 `reason=notInserted` 已从代码与诊断字段移除。
+- 用户能感知到的变化（一句话）：
+  - 下拉顶部分组胶囊条恢复显示，主框和克隆框都一样。
+
+---
+
 ## 批次 237-clone · 零操作采样 / 六因兜底 / 徽章不省略 / 两块左对齐
 - 版本 / 提交：`2.35.237` / `db38f38`（只推了 `dev`）
 - 改动文件：
