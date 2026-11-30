@@ -272,3 +272,31 @@ reason: "impossible"
 - E2E：打开主框 / 克隆框 → `document.querySelectorAll('.wbo-global-dd-bar').length === 1`，且 `bar.parentElement.closest('.select2-dropdown')` 就是当前打开的那条；
 - E2E：打开第二条下拉后，第一条的 bar 必须已被移除（不存在 2 个 bar）。
 - 单测 254/254；E2E **120/120**；版本 **2.35.239**，只推 `dev`。
+
+---
+
+## 批次 240-groupsource（**根因在这**：groups=0 才不建 bar）
+
+用户诊断 v2.35.239：
+```
+bars: 0  pills: 0        ← bar 没建
+groups: 0                ← 分组数据读到 0
+groupHeads: 7  rows: 142 ← 分组标题插了 7 个、行 142
+hasGroupsData: true
+reason: "noGroups|impossible"
+```
+→ **不是插入点问题**（238/239 修的是没被执行的路径）。真因：`readGroups()` 在这次 open 里返回 **0 组**，而**同一时刻**标题却插了 7 个。
+
+### 必须做
+1. **分组数据只有一个来源**：`readGroups()` 必须直接来自 `_latestClassification` 经 `orderSectionsForExternalDropdown()`（与插标题**同一个数据源**），**禁止**再用「当前 select 的 option 集合 / 已挂载集合 / mobileGlobalNames」推导组列表；后者在"已挂载"或克隆框场景会得到 0 组。
+2. **自洽断言**：每次 open 记录 `groups` 与 `groupHeads`，若 `groups === 0 && groupHeads >= 1` → `reason='groupsSourceMismatch'`，并立即**从已插入的标题 DOM 反推组 id**（标题节点带 `data-wbo-group-id`）构建胶囊条作为兜底，保证一定能显示。
+3. **禁止 `barEl.hidden = groups.length === 0` 这种"数据空就不显示"**：只要有 ≥2 个组可切（含兜底来源），就必须显示；真的只有 1 组才允许不显示。
+4. `groups` 的计算与标题插入必须**在同一个函数里、同一次读取**完成（一次 `_latestClassification` 快照），不许两处各自读。
+5. 日志补：`groupsSource`（`'classification' | 'fromHeads'`）、`barHiddenReason`。
+
+### 验收（先红后绿）
+- 单测：构造"select 里只有已挂载 option、classification 有 7 组"的夹具 → `readGroups().length === 7`（旧实现为 0）；
+- 单测：`groups` 有 7 组时 `bar` 必须存在且 `hidden === false`；
+- E2E：先挂载 2 本书再打开下拉 → `.wbo-global-dd-bar` 存在、`pills >= 2`、`bar.parentElement.closest('.select2-dropdown')` 是当前下拉；
+- E2E：日志里不出现 `noGroups`、`impossible`；`groupsSourceMismatch` 允许出现但必须伴随 `groupsSource='fromHeads'` 且 bar 可见。
+- 单测 254/254；E2E **122/122**；版本 **2.35.240**，只推 `dev`。
