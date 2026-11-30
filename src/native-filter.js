@@ -1433,6 +1433,7 @@ function buildDiagnosticReport(mode = 'env') {
             env,
             // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
             strays: collectStrayWboNodes(),
+            dropdownLimit: _diag.dropdownLimit || null,
             counts,
             titleStats,
             flags: {
@@ -1499,6 +1500,7 @@ function buildDiagnosticReport(mode = 'env') {
         lines.push(describeRenderTakeover(readRenderTakeover(), env));
         lines.push(`残留 ${(() => { const list = collectStrayWboNodes(); return list.length ? list.join(' ; ') : '无'; })()}`);
         lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks}`);
+        lines.push(`限展开 ${(() => { const lim = _diag.dropdownLimit; return lim ? `${lim.raw}→${lim.resolved} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'; })()}`);
         lines.push(`下拉 ${_diag.lastRenderPath || '未打开过'} 分组头=${document.querySelectorAll('.wbo-dd-group-head').length} 外来分组=${document.querySelectorAll('[data-wbo-foreign-head=\"1\"]').length}`);
         const crumbs = (() => { try { return readCrumbs().slice(-8); } catch { return []; } })();
         lines.push(`崩溃面包屑 ${crumbs.length ? crumbs.join(' → ') : '（无）'}` + ` raw=${(() => { try { return String(globalThis.localStorage?.getItem('wbo:crumbs:v1') || '').length; } catch { return -1; } })()}`);
@@ -1615,6 +1617,10 @@ function buildDiagnosticReport(mode = 'env') {
                 + ` content-visibility=${globalThis.CSS?.supports?.('content-visibility', 'auto') ? 1 : 0}`
                 + ` | 美化脚本 ${enhancedActive ? '有' : '无'}(${settings.enhancedScriptMode || 'auto'})`);
             lines.push(takeover);
+            {
+                const lim = _diag.dropdownLimit;
+                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}`);
+            }
             lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks} 未分组${counts.ungrouped}`
                 + ` | 角色书显隐 ${settings.showCharBooks ? '显示' : '隐藏'}`);
             // 「动作」= 最近两次按压的手势摘要（down>up>click / 位移像素 / 丢失的 click / <select> 是否抖了），
@@ -2547,6 +2553,26 @@ const MOBILE_PICKER_OVERLAY_ID = 'wbo-mobile-picker-overlay';
  *   - 底部渐隐只在"下面还有内容"时出现，滚到底自动消失。
  * 只加一个 passive 滚动监听，且同一个列表只装一次（幂等）。
  */
+/**
+ * 记录「全部」视图这一次实际展开了几组（用户 2026-11-30 要求：诊断里要能验证这个开关真的生效）。
+ * 只存数字与开关值，不存任何书名。
+ */
+function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
+    try {
+        _diag.dropdownLimit = {
+            raw: raw === undefined ? '(默认)' : String(raw),
+            mobile: Boolean(mobile),
+            resolved,
+            sections: stats?.sections ?? 0,
+            expanded: stats?.expanded ?? 0,
+            collapsed: stats?.collapsed ?? 0,
+            listH: listEl?.clientHeight ?? 0,
+            scrollH: listEl?.scrollHeight ?? 0,
+            at: Date.now(),
+        };
+    } catch { /* ignore */ }
+}
+
 export function installListScrollAffordance(listEl) {
     if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return;
     listEl.dataset.wboScrollHint = '1';
@@ -2959,7 +2985,11 @@ function openMobileEditorPickerSheet() {
 
         const availTotal = Math.max(120, Math.floor(effectiveBottom - effectiveTop));
         const minClampH = Math.min(120, availTotal);
-        const capH = isTallTouchPortraitViewport() ? 640 : 420;
+        // 手机竖屏：弹层高度跟视口走（约 62%），别整屏铺开——用户要的是"看得见几组就够"。
+        const layoutVhPx = Math.round(globalThis.innerHeight || layoutVh || 800);
+        const capH = isTallTouchPortraitViewport()
+            ? Math.min(640, Math.round(layoutVhPx * 0.62))
+            : 420;
         if (openAbove) {
             const desiredEdgeFromTop = Math.max(
                 effectiveTop + minClampH,
@@ -3273,6 +3303,7 @@ function openMobileEditorPickerSheet() {
         // 「全部」视图：前 N 组分展开条目，其余只留一行分组栏（零条目 DOM），靠滚动继续往下看。
         const expandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
         let sectionIndex = 0;
+        const mpLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
         const secHtml = sections.map((sec) => {
             if (isIsolated && sec.id !== activePillId) return '';
             const books = tokens.length > 0
@@ -3287,6 +3318,8 @@ function openMobileEditorPickerSheet() {
             const collapsed = !q && (isIsolated
                 ? isDropdownGroupCollapsed(sec.id, true)
                 : (memorizedFold === undefined ? beyondLimit : Boolean(memorizedFold)));
+            mpLimitStats.sections += 1;
+            if (collapsed) mpLimitStats.collapsed += 1; else mpLimitStats.expanded += 1;
             const rowsHtml = collapsed
                 ? ''
                 : books.map(renderMpRowHtml).join('');
@@ -3307,6 +3340,13 @@ function openMobileEditorPickerSheet() {
         const html = `${globalsSecHtml}${bareHtml}${secHtml}`;
         listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
         installListScrollAffordance(listEl);
+        noteDropdownLimitStats({
+            raw: _latestSettings?.allGroupsExpandLimit,
+            mobile: isNativeMobileSelectMode(),
+            resolved: expandLimit,
+            stats: mpLimitStats,
+            listEl,
+        });
         pinCurrentCharRows();
     };
 
@@ -4463,13 +4503,21 @@ export function attachGroupedSelectControl(
                 ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${matchingBare.map((b) => renderPopRowHtml(b, selectedSet)).join('')}</div></div>`
                 : '';
 
+            // 与主选择器同一口径：全部视图只展开前 N 组，其余只留一行分组栏。
+            const popExpandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
+            let popSectionIndex = 0;
+            const popLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
             const secHtml = sections.map((sec) => {
                 if (isIsolated && sec.id !== activePillId) return '';
                 const books = tokens.length > 0
                     ? sec.books.filter((b) => tokens.every((tok) => b.searchableText.includes(tok)))
                     : sec.books;
                 if (books.length === 0) return '';
-                const collapsed = !q && Boolean(localCollapsed[sec.id]);
+                const beyondPopLimit = !isIsolated && popExpandLimit > 0 && popSectionIndex >= popExpandLimit;
+                popSectionIndex += 1;
+                popLimitStats.sections += 1;
+                const collapsed = !q && (localCollapsed[sec.id] === undefined ? beyondPopLimit : Boolean(localCollapsed[sec.id]));
+                if (collapsed) popLimitStats.collapsed += 1; else popLimitStats.expanded += 1;
                 const rowsHtml = collapsed
                     ? ''
                     : books.map((b) => renderPopRowHtml(b, selectedSet)).join('');
@@ -4489,6 +4537,13 @@ export function attachGroupedSelectControl(
 
             const html = `${bareHtml}${secHtml}`;
             listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
+            noteDropdownLimitStats({
+                raw: _latestSettings?.allGroupsExpandLimit,
+                mobile: isNativeMobileSelectMode(),
+                resolved: popExpandLimit,
+                stats: popLimitStats,
+                listEl,
+            });
         installListScrollAffordance(listEl);
         };
 

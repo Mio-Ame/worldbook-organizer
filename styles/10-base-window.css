@@ -764,10 +764,16 @@
     background: var(--wbo-surface);
 }
 
+/* 「当前角色 / 已全局」这类无分组头的块：用户 2026-11-30 反馈上下各多一条线 + 一条窄空白带，
+   原因是这里 4px 上下内边距 + 自己的下边框，又叠上了下一个分组头 sticky 头的 1px 阴影。
+   现在：去掉空白带，只留一条分隔线，并且不让下一个分组头再画第二条。 */
 .wbo-mp-bare-sec {
-    padding: 4px 0;
+    padding: 0;
     border-bottom: 1px solid var(--wbo-border);
     background: var(--wbo-surface);
+}
+.wbo-mp-bare-sec + .wbo-mp-sec > .wbo-mp-sec-head {
+    box-shadow: none !important;
 }
 
 .wbo-mp-sec {
