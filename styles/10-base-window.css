@@ -1724,3 +1724,12 @@
 .wbo-mp-popover .wbo-mp-pills-row {
     border-bottom: none !important;
 }
+
+/* ===== 2026-11-30 最终兜底：列表高度由 CSS 硬约束，任何视图都不会无限变高 ===== */
+#wbo-mp-list,
+#wbo-pop-list,
+.wbo-mp-list {
+    max-height: min(58vh, 480px) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+}

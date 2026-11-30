@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.193';
+export const PLUGIN_VERSION = '2.35.194';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2640,6 +2640,46 @@ function noteDropdownLimitCap(cap) {
 /** @type {null | (() => void)} */
 let _releaseNativeSearchLock = null;
 
+/**
+ * 彻底掐掉原生内联搜索：select2 选择框里的搜索框设成 readonly + inputmode=none + tabindex=-1，
+ * 并在捕获阶段拦掉 pointerdown / focus。目的：点开全局框不弹软键盘、也不会在原生板块里搜索。
+ * 返回恢复函数。
+ */
+function neutralizeInlineSelectSearch() {
+    if (typeof document === 'undefined') return () => {};
+    const saved = [];
+    const selector = 'textarea.select2-search__field, .select2-selection textarea, .select2-selection input, .select2-search--inline input';
+    const block = (ev) => { try { ev.preventDefault(); ev.target?.blur?.(); } catch { /* ignore */ } };
+    const apply = () => {
+        if (typeof document === 'undefined') return;
+        document.querySelectorAll(selector).forEach((el) => {
+            if (!(el instanceof HTMLElement) || el.dataset.wboNeutral === '1') return;
+            saved.push({ el, ro: el.readOnly, im: el.getAttribute('inputmode'), ti: el.getAttribute('tabindex') });
+            el.readOnly = true;
+            el.setAttribute('inputmode', 'none');
+            el.setAttribute('tabindex', '-1');
+            el.dataset.wboNeutral = '1';
+            el.addEventListener('pointerdown', block, true);
+            el.addEventListener('focus', block, true);
+        });
+    };
+    apply();
+    const timers = [80, 250, 600].map((ms) => setTimeout(apply, ms));
+    return () => {
+        timers.forEach((t) => clearTimeout(t));
+        for (const it of saved) {
+            try {
+                delete it.el.dataset.wboNeutral;
+                it.el.removeEventListener('pointerdown', block, true);
+                it.el.removeEventListener('focus', block, true);
+                it.el.readOnly = it.ro;
+                if (it.im === null) it.el.removeAttribute('inputmode'); else it.el.setAttribute('inputmode', it.im);
+                if (it.ti === null) it.el.removeAttribute('tabindex'); else it.el.setAttribute('tabindex', it.ti);
+            } catch { /* ignore */ }
+        }
+    };
+}
+
 function lockNativeSearchForPicker() {
     if (typeof document === 'undefined') return () => {};
     // 焦点守卫：ST 可能在打开之后才创建/聚焦原生搜索框，只在打开瞬间 readonly 不够。
@@ -3189,6 +3229,8 @@ function openMobileEditorPickerSheet() {
         releaseSearchFocusOnOpen();
     // 打开期间锁住原生搜索框，避免软键盘；关闭时恢复。
     _releaseNativeSearchLock = lockNativeSearchForPicker();
+        globalThis.__wboReleaseInlineNeutral?.();
+        globalThis.__wboReleaseInlineNeutral = neutralizeInlineSelectSearch();
     } catch { /* ignore */ }
 
     /** @type {MutationObserver | null} */
@@ -5156,8 +5198,14 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         button.style.position = 'absolute';
         const overflows = pills.scrollWidth > pills.clientWidth;
         button.style.removeProperty('position');
-        const expanded = overflows && (remember ? _dropdownMemory.pillsExpanded : preferExpanded);
-        button.hidden = !overflows;
+        // 关键：展开状态**不能**每次都由"是否溢出"重新推导。
+        // 展开后胶囊换行、scrollWidth 不再溢出 → overflows 变 false → 会被判成收起 →
+        // 收起后又溢出 → 再展开…… 于是无限闪动（用户 2026-11-30 实测）。
+        // 现在：只要用户点过展开，就保持展开；只有在确实没有溢出时才不允许展开。
+        const userChose = remember ? Boolean(_dropdownMemory.pillsExpanded) : Boolean(preferExpanded);
+        const expanded = userChose;
+        // 展开后 scrollWidth 不再溢出 → overflows 为 false，此时按钮必须保留，否则无法收起。
+        button.hidden = !overflows && !expanded;
         button.title = expanded ? '收起为单行' : '展开查看所有分组';
         button.setAttribute('aria-expanded', String(expanded));
         const icon = button.querySelector('i');
