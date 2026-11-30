@@ -1574,3 +1574,35 @@
     display: block !important;
     max-width: 100%;
 }
+
+/* 顶部固定块（当前角色 / 已全局）必须等高：书名/副标题强制单行省略，
+   覆盖 .wbo-mp-row-title 上的 word-break: break-word（用户 2026-11-30：长书名换行导致两块高度不一致）。 */
+.wbo-mp-bare-sec .wbo-mp-row-text {
+    overflow: hidden !important;
+    min-width: 0 !important;
+}
+.wbo-mp-bare-sec .wbo-mp-row-title,
+.wbo-mp-bare-sec .wbo-mp-row-sub {
+    display: block !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
+    max-width: 100% !important;
+}
+
+/* 所有行统一单行（用户 2026-11-30 定的口径：等高好扫读，全名放 title 提示）。 */
+.wbo-mp-row-title,
+.wbo-mp-row-sub {
+    display: block !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
+    max-width: 100% !important;
+}
+.wbo-mp-row-text {
+    overflow: hidden !important;
+}

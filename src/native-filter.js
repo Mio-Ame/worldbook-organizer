@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.179';
+export const PLUGIN_VERSION = '2.35.180';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2642,7 +2642,8 @@ function applyPickerListCap(listEl) {
             const vhCap = Math.round((globalThis.innerHeight || 800) * 0.62);
             // 用户 2026-11-30 实测：把顶部块高度整段加进预算会让"滚起来后"露出 6-7 行。
             // 改成**按行数**封顶：目标 ≈ (N+1) 行（N 行分组 + 一点露出余量），顶部块只在首屏占位。
-            const rowBudget = (capGroups + 1) * rowH + Math.round(rowH * 0.3);
+            // 用户 2026-11-30 复测：N+1 会露出 4 行。这里严格按 N 行 + 25% 露出。
+            const rowBudget = capGroups * rowH + Math.round(rowH * 0.25);
             const target = anyExpanded
                 ? vhCap
                 : Math.min(vhCap, Math.max(rowH * 2, rowBudget));
@@ -3267,7 +3268,7 @@ function openMobileEditorPickerSheet() {
         const isPinned = Boolean(b.isPinned);
         return `
             <div class="wbo-mp-row${isCurrent ? ' is-selected' : ''}">
-                <button type="button" class="wbo-mp-row-main" data-mp-val="${escHtml(optVal)}" data-mp-world="${escHtml(b.realName)}">
+                <button type="button" class="wbo-mp-row-main" title="${escHtml(b.primaryTitle || b.realName)}" data-mp-val="${escHtml(optVal)}" data-mp-world="${escHtml(b.realName)}">
                     <span class="wbo-mp-row-text">
                         <span class="wbo-mp-row-title">${escHtml(b.primaryTitle)}</span>
                         ${b.subtitle ? `<span class="wbo-mp-row-sub">${escHtml(b.subtitle)}</span>` : ''}
@@ -3299,7 +3300,7 @@ function openMobileEditorPickerSheet() {
             if (seen.has(meta.realName)) continue;
             seen.add(meta.realName);
             const found = pool.find((book) => book.realName === meta.realName);
-            out.push({ ...(found || { realName: meta.realName, primaryTitle: meta.primaryTitle, subtitle: "", isPinned: false }), __currentChar: true });
+            out.push({ ...(found || { realName: meta.realName, primaryTitle: meta.primaryTitle || meta.realName, subtitle: meta.subtitle || "", isPinned: Boolean(meta.isPinned) }), __currentChar: true });
         }
         return out;
     };
@@ -4566,7 +4567,7 @@ export function attachGroupedSelectControl(
             }
             return `
                 <div class="wbo-mp-row${isSel ? ' is-selected' : ''}">
-                    <button type="button" class="wbo-mp-row-main" data-pop-val="${escHtml(b.value)}">
+                    <button type="button" class="wbo-mp-row-main" title="${escHtml(b.primaryTitle || b.realName)}" data-pop-val="${escHtml(b.value)}">
                         <span class="wbo-mp-row-text">
                             <span class="wbo-mp-row-title">${escHtml(b.primaryTitle)}</span>
                             ${b.subtitle ? `<span class="wbo-mp-row-sub">${escHtml(b.subtitle)}</span>` : ''}
