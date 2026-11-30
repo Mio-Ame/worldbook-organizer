@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.201';
+export const PLUGIN_VERSION = '2.35.202';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5212,7 +5212,9 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         button.setAttribute('aria-expanded', String(expanded));
         const icon = button.querySelector('i');
         if (icon) icon.className = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
-        expandedEl.classList.toggle('is-expanded', expanded);
+        if (expandedEl.classList.contains('is-expanded') !== expanded) {
+            expandedEl.classList.toggle('is-expanded', expanded);
+        }
         // 运行期不再移动 DOM、也不再切 rail 的类：那会造成 ResizeObserver 自激（展开按钮无限闪动）。
         if (expanded) pills.scrollTop = scrollTop;
         else pills.scrollLeft = scrollLeft;
@@ -5238,10 +5240,18 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         const iconNow = button.querySelector('i');
         if (iconNow) iconNow.className = preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
         globalThis.__wboPillsGuardUntil = Date.now() + 400;
-        sync();
+        globalThis.__wboPillsScheduleSync?.() ?? sync();
     });
     if (typeof globalThis.ResizeObserver === 'function') {
-        const pillsObserver = new MutationObserver(sync);
+        // 用 rAF 合并：RO/MO 每次布局变化都调用 sync 会互相触发（ResizeObserver loop），看起来就是卡顿。
+        let syncPending = false;
+        const scheduleSync = () => {
+            if (syncPending) return;
+            syncPending = true;
+            requestAnimationFrame(() => { syncPending = false; sync(); });
+        };
+        globalThis.__wboPillsScheduleSync = scheduleSync;
+        const pillsObserver = new MutationObserver(scheduleSync);
         const sizeObserver = new globalThis.ResizeObserver(() => {
             if (pills.isConnected) sync();
             else {
