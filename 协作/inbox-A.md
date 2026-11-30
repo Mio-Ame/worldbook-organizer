@@ -5,6 +5,25 @@
 
 ---
 
+## 批次 239-barhome · bar 可见但不在下拉里，唯一挂载 API + 单条 + 父链日志
+- 版本 / 提交：`2.35.239` / `24cfa8e`（只推了 `dev`）
+- 改动文件：
+  - `src/native-filter/bar-mount.js`（新）—— `mountBarIntoDropdown()`：只允许 `.select2-results` 直接子节点前插 / `dropdownEl.prepend`；断言父节点；失败 `bar.remove()` 并返回 `impossible`。
+  - `src/native-filter.js` —— 唯一挂载入口；`removeOtherGlobalBars()` 保证全页最多 1 条；impossible 清空所有 bar；`_openGlobalDropdownCleanups` 按 dropdownEl 回收；close 移除 bar；`dropdownLog` 增加 `dropdownId`、`barParentChain`。
+  - `tests/clone/239.test.mjs` —— 有 results / 无 results / 拒绝挂载时移除 stray，3/3。
+  - `tests/feedback-round.browser.mjs` —— 2 条新 E2E；旧 233 用例改为“克隆接管唯一 bar”。
+  - `诊断收集/239-barhome.md` / `AGENTS.md §39` / `NEXT.md`。
+- 新增/变更用例：
+  - `opening the clone leaves exactly one bar and it belongs to the clone dropdown` —— 打开主框再开克隆，`count===1` 且属于克隆；关闭后 count 0。
+  - `the dropdown log carries barParentChain and dropdownId` —— 父节点直连、`barH>=24`、`barInDropdown=true`、父链含 `select2-dropdown`，reason 不含 impossible/notInserted。
+- 测试：单测 `254/254`；挂载单测 `3/3`、克隆审计 `8/8`（单独）；E2E 三文件 `120/120`；审计测试 `1/1 + 1/1`
+- 未解决 / 需要 A 决策：
+  - 打开第二条下拉会移除第一条的 bar（按“全页恒 1 条”要求）；旧“两个框同时保留 bar”的用例已改为新语义。
+- 用户能感知到的变化（一句话）：
+  - 下拉顶部的分组胶囊条只出现在当前打开的那条下拉里，不再飘到别的容器。
+
+---
+
 ## 批次 238-fixbar · 胶囊条插错容器/被裁，固定直接子节点 + open 自检
 - 版本 / 提交：`2.35.238` / `5970e6f`（只推了 `dev`）
 - 改动文件：

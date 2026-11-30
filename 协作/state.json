@@ -1,31 +1,32 @@
-﻿{
-  "updatedAt": "2026-12-01T02:48:00+09:00",
+{
+  "updatedAt": "2026-12-01T02:58:00+09:00",
   "phase": "to-A",
   "owner": "A",
-  "note": "238-fixbar 瀹屾垚骞舵帹 dev锛氳兌鍥婃潯鍥哄畾涓?dropdown 鐩存帴瀛愯妭鐐癸紝open 鑷 barH/barInDropdown/barVisible锛屽け璐ュ綋鍦洪噸鎻掞紱notInserted 閫€褰广€傚崟娴?254/254銆丒2E 118/118锛屽厠闅嗗璁″崟娴?8/8銆傜瓑 A 澶嶆牳 238銆?,
+  "note": "239-barhome 完成并推 dev：bar 只允许作为当前 dropdown 直接子节点；挂载失败移除，不渲染；全页最多 1 条；日志补 barParentChain/dropdownId；cleanup 按 dropdownEl 回收。单测 254/254、E2E 120/120，挂载单测 3/3 + 克隆审计 8/8。等 A 复核 239。",
   "branch": {
-    "main": { "head": "ac0d571", "version": "2.35.231", "state": "绛?A 鍙戝竷锛堝惈 230~238锛? },
-    "dev": { "head": "5970e6f", "version": "2.35.238", "state": "238-fixbar 瀹屾垚锛岀瓑 A 澶嶆牳" }
+    "main": { "head": "ac0d571", "version": "2.35.231", "state": "等 A 发布（含 230~239）" },
+    "dev": { "head": "24cfa8e", "version": "2.35.239", "state": "239-barhome 完成，等 A 复核" }
   },
   "currentBatch": {
     "id": "239-barhome",
-    "title": "鑳跺泭鏉℃彃閿欏鍣?琚锛屽浐瀹氱洿鎺ュ瓙鑺傜偣 + open 鑷",
+    "title": "bar 可见但不在下拉里，唯一挂载 API + 单条 + 父链日志",
     "owner": "B",
     "status": "done",
-    "queuedIn": "inbox-B.md#鎵规-238-fixbar绱ф€ヤ富妗嗚兌鍥婃潯琚娌′簡"
+    "queuedIn": "inbox-B.md#批次-239-barhome紧急续bar-有-34px-高但不在下拉里"
   },
   "queue": [
-    { "id": "release-233", "title": "鎺?main锛堝惈 230~238锛? 鎵?tag", "owner": "A", "status": "blocked", "blockedBy": "绛?A 澶嶆牳 238" },
-    { "id": "split-1", "title": "native-filter.js 鎷嗗垎锛堢函绉诲姩锛?, "owner": "A", "status": "blocked", "blockedBy": "鍏堝畬鎴?release-233" }
+    { "id": "release-233", "title": "推 main（含 230~239）+ 打 tag", "owner": "A", "status": "blocked", "blockedBy": "等 A 复核 239" },
+    { "id": "split-1", "title": "native-filter.js 拆分（纯移动）", "owner": "A", "status": "blocked", "blockedBy": "先完成 release-233" }
   ],
   "gates": {
     "unit": "254/254",
-    "e2e": "118/118",
-    "e2eCommand": "WBO_E2E_SUITE=鏈疆鏉愭枡\\B03-R2-琛ュ厖楠岃瘉\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+    "e2e": "120/120",
+    "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
     "cloneUnit": "8/8",
+    "barMountUnit": "3/3",
     "auditUnit": "1/1",
     "auditE2e": "1/1",
-    "dropdownLog": "C0 zero-action; barH/barInDropdown/barVisible; notInserted retired",
+    "dropdownLog": "barH/barInDropdown/barVisible/barParentChain/dropdownId; single bar enforced",
     "qsao": "<=20 (14/6/1/1)",
     "managerOpenColdNodes": "<=600 (468)",
     "managerOpenColdLayout": "<=11 (9)",
@@ -33,10 +34,9 @@
     "onDisableListeners": "0"
   },
   "releaseRules": [
-    "main 蹇呴』闆舵偓娴悆锛歡it grep 闆剁悆锛圓GENTS 搂15锛?,
-    "鎺?main 鍓嶈窇鍏ㄩ噺鍗曟祴 + 涓夋枃浠?E2E",
-    "鐗堟湰涓夊鍚屾锛歮anifest.json / index.js / src/native-filter.js"
+    "main 必须零悬浮球：git grep 零球（AGENTS §15）",
+    "推 main 前跑全量单测 + 三文件 E2E",
+    "版本三处同步：manifest.json / index.js / src/native-filter.js"
   ],
   "blocked": []
 }
-
