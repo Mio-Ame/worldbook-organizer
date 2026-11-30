@@ -8083,10 +8083,37 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         toggleDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
         syncResults();
     };
+    const revealIsolatedRows = () => {
+        if (_activeGlobalPillId === SPECIAL_GROUPS.ALL) return;
+        const collapsed = isDropdownGroupCollapsed(_activeGlobalPillId, { isolated: true });
+        const rows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')];
+        const expected = rows.filter((row) => matchesGlobalDropdownGroup(_latestClassification?.byName?.get(rowWorldName(row)), _activeGlobalPillId)).length;
+        if (!collapsed) {
+            for (const row of rows) {
+                row.classList.remove('wbo-global-group-collapsed');
+                row.classList.remove('wbo-dd-pin-hidden');
+                row.style.removeProperty('display');
+            }
+        }
+        applyDesktopResultsFit(resultsList);
+        const visible = rows.filter((row) => row.getClientRects().length > 0).length;
+        _diag.isolatedExpand = {
+            gid: _activeGlobalPillId,
+            rowsExpected: expected,
+            rowsVisible: visible,
+            hiddenBy: collapsed ? 'collapsed' : '',
+        };
+    };
     const onGroupHeadClick = (event) => {
         if (!(event.target instanceof Element) || !event.target.closest('li.wbo-global-group-head')) return;
         event.preventDefault();
         event.stopPropagation();
+        const head = event.target.closest('li.wbo-global-group-head');
+        const gid = head?.getAttribute('data-wbo-dd-group');
+        if (!gid) return;
+        toggleDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
+        syncResults();
+        revealIsolatedRows();
     };
     resultsList.addEventListener('mousedown', onGroupHeadDown, true);
     resultsList.addEventListener('click', onGroupHeadClick, true);
