@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.197';
+export const PLUGIN_VERSION = '2.35.198';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2712,22 +2712,33 @@ function notePickerOpenFocus(source) {
  * 现在列表高度由 CSS 的 `max-height: min(62vh, 520px)` 统一约束 —— 内容再多也只是滚动，
  * 既不会无限变高，也不会因为 JS 反复测量而抖动。
  */
+/**
+ * 「全部」视图按设置只显示 N 栏：只设置 CSS 变量 --wbo-mp-list-max，
+ * 真正的硬上限仍在样式表里（58vh / 480px），所以无论怎么算都不会出现无限变高。
+ * 单组 / 展开 / 搜索视图：移除该变量，回到 CSS 的 58vh 上限（内容多就滚动）。
+ */
 function applyPickerListCap(listEl) {
     if (!(listEl instanceof HTMLElement)) return;
-    try {
-        const popover = listEl.closest('.wbo-mp-popover');
-        const cs = getComputedStyle(listEl);
-        const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
-        noteDropdownLimitCap({
-            mode: 'css-only',
-            groups: groupCount,
-            cssMaxHeight: cs.maxHeight,
-            listH: listEl.clientHeight,
-            scrollH: listEl.scrollHeight,
-            popoverH: popover ? Math.round(popover.getBoundingClientRect().height) : null,
-            vh: Math.round(globalThis.innerHeight || 0),
-        });
-    } catch { /* ignore */ }
+    const apply = () => {
+        try {
+            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
+            const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
+            const anyExpanded = Boolean(listEl.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.is-collapsed)'));
+            const firstBar = listEl.querySelector('.wbo-mp-bare-sec .wbo-mp-row') || listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
+            const rowH = Math.max(28, Math.round(firstBar ? firstBar.getBoundingClientRect().height : 33));
+            const widthLimited = capGroups > 0 && !isTabletViewport() && groupCount > capGroups && !anyExpanded;
+            if (widthLimited) {
+                const px = rowH * capGroups + 3;
+                listEl.style.setProperty('--wbo-mp-list-max', `${px}px`);
+                noteDropdownLimitCap({ mode: 'n-bars', groups: groupCount, capGroups, rowH, capPx: px });
+            } else {
+                listEl.style.removeProperty('--wbo-mp-list-max');
+                noteDropdownLimitCap({ mode: 'css-cap', groups: groupCount, capGroups, rowH });
+            }
+        } catch { /* ignore */ }
+    };
+    apply();
+    try { globalThis.requestAnimationFrame?.(apply); } catch { /* ignore */ }
 }
 
 function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {

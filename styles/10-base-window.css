@@ -1756,3 +1756,13 @@
     overflow: hidden !important;
     text-overflow: ellipsis !important;
 }
+
+/* 列表高度：JS 只通过 --wbo-mp-list-max 收窄（「全部」显示 N 栏），
+   CSS 仍保留硬上限 58vh / 480px —— 任何视图都不可能无限变高。 */
+#wbo-mp-list,
+#wbo-pop-list,
+.wbo-mp-list {
+    max-height: min(var(--wbo-mp-list-max, 480px), 480px, 58vh) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+}
