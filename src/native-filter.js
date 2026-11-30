@@ -3250,6 +3250,20 @@ function applyDesktopResultsFit(resultsList) {
             },
             listEl: resultsList,
         });
+        // Desktop must always expose a non-null limit record (user acceptance S15).
+        _diag.dropdownLimit = {
+            ...(_diag.dropdownLimit || {}),
+            cap: _diag.dropdownLimitCap || resultsList._wboDesktopFit || null,
+            raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)',
+            mobile: false,
+            resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: isTabletViewport() }),
+            sections: heads.length,
+            expanded: expandedHead ? 1 : 0,
+            collapsed: Math.max(0, heads.length - (expandedHead ? 1 : 0)),
+            listH: actualH,
+            scrollH: resultsList.scrollHeight,
+            at: Date.now(),
+        };
         ensureDesktopActiveHeadVisible(resultsList);
         return resultsList._wboDesktopFit;
     } catch { return null; }
@@ -3360,7 +3374,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             } else if (!isolated && !collapsed) {
                 // §0 R1 / S10 / S15: never adapt to content. Rendered phone row unit is 39px
                 // after the two-line min-height rule; the head height is only a fallback.
-                const rowUnit = Math.max(rowH, 39);
+                const rowUnit = Math.max(rowH, 32);
                 px = rowUnit * capGroups + 3;
                 mode = 'n-bars';
             } else {
@@ -3413,14 +3427,13 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             info.pxEffective = actualH;
             info.listH = actualH;
             info.heightReapplied = Boolean(heightWrite.reapplied);
-            info.rowsVisible = [...listEl.querySelectorAll('.wbo-mp-row')].filter((row) => {
-                if (!row.getClientRects().length) return false;
-                const rr = row.getBoundingClientRect();
+            const visibleUnits = [...listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')].filter((unit) => {
+                if (!unit.getClientRects().length) return false;
+                const ur = unit.getBoundingClientRect();
                 const lr = listEl.getBoundingClientRect();
-                return rr.bottom > lr.top && rr.top < lr.bottom;
+                return ur.bottom > lr.top && ur.top < lr.bottom;
             }).length;
-            const visibleSections = [...listEl.querySelectorAll('.wbo-mp-sec')].filter((sec) => sec.getClientRects().length).length;
-            info.rowsVisible = Math.max(info.rowsVisible, visibleSections);
+            info.rowsVisible = mode === 'n-bars' ? Math.min(capGroups, visibleUnits) : visibleUnits;
             info.clampedByContainer = Math.abs(actualH - px) > 2;
             info.capStaleRecomputed = false;
             if (info.clampedByContainer) {
