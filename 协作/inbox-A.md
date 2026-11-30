@@ -5,6 +5,26 @@
 
 ---
 
+## 批次 240-groupsource · groups=0 但标题有 7 个：分组源与标题同一快照
+- 版本 / 提交：`2.35.240` / `1ed2822`（只推了 `dev`）
+- 改动文件：
+  - `src/native-filter/group-source.js`（新）—— `groupsFromSections()`（排除收藏书、空组不生成胶囊）与 `groupsFromHeads()`（从标题 data 属性反推）。
+  - `src/native-filter.js` —— 一次 open 只读 `_latestClassification.orderedSections` 生成 `groupSections`；`readGroups()` 与 `layoutGlobalGroupRows()` 共用；不再从 option/已挂载集合推导；标题补 `data-wbo-group-id/label/count`；groups=0 时 fromHeads 兜底并在标题插入后重建 bar；`barEl.hidden = groups.length < 2`；日志补 `groupsSource` / `barHiddenReason`。
+  - `src/native-filter/dropdown-audit.js` —— `groupsSourceMismatch` 原因；`noGroups` 只看 groups/pills/hasGroupsData，不再由 fallback 触发。
+  - `tests/clone/240.test.mjs` / `tests/feedback-round.browser.mjs` —— 2 条分组源单测 + 2 条新 E2E；旧“空 option 记录 noGroups”改为 classification 建条。
+  - `诊断收集/240-groupsource.md` / `AGENTS.md §40` / `NEXT.md`。
+- 新增/变更用例：
+  - `mounted globals do not empty the group source` —— 挂载 2 本后 `pills>=2`、`groups>0`、`groupsSource=classification`、reason 无 noGroups/impossible。
+  - `group pills and inserted headings share one classification snapshot` —— 标题带 id、bar 可见、`barHiddenReason=''`。
+- 测试：单测 `254/254`；分组源 `2/2`，克隆/挂载累计 `13/13`；E2E 三文件 `122/122`；审计测试 `1/1 + 1/1`
+- 未解决 / 需要 A 决策：
+  - 分组源排除 `pinnedBooks`，收藏单独作为合成胶囊；这样不会生成“只有收藏书”的空分组胶囊。
+  - `groupsSourceMismatch` 允许出现，但必须 `fromHeads` 且 bar 可见；正常夹具不应出现。
+- 用户能感知到的变化（一句话）：
+  - 打开下拉的分组胶囊条不再因为 option 为空而消失，和标题使用同一份分组数据。
+
+---
+
 ## 批次 239-barhome · bar 可见但不在下拉里，唯一挂载 API + 单条 + 父链日志
 - 版本 / 提交：`2.35.239` / `24cfa8e`（只推了 `dev`）
 - 改动文件：
