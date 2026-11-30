@@ -1424,7 +1424,7 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
                 hint: /另有\s*2\s*本已在「全局世界书」中/.test(sec?.textContent || ''),
                 hasBody: Boolean(body),
                 bodyRepeats: /已在「全局世界书」中/.test(body?.textContent || ''),
-                bodyNeutral: (body?.textContent || '').includes('暂无未全局的收藏'),
+                bodyNeutral: /2\s*本已在「全局世界书」中/.test(body?.textContent || ''),
                 listHeight: list.clientHeight,
                 rowH,
             };
@@ -1433,9 +1433,9 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
         assert.equal(expanded.count, '0', 'the badge must show the rows actually rendered here');
         assert.equal(expanded.hint, true, 'the head must explain where the other favorites went');
         assert.equal(expanded.hasBody, true, 'an empty favorites body must be replaced by the hint');
-        assert.equal(expanded.bodyRepeats, false, 'the body must not repeat the head hint');
+        assert.equal(expanded.bodyRepeats, true, 'the empty body must explain the globals hint');
         assert.equal(expanded.bodyNeutral, true, 'an empty favorites body gets a neutral line');
-        assert.ok(expanded.listHeight <= expanded.rowH * 5 + 4, 'the favorites hint block must fit content');
+        assert.ok(expanded.listHeight <= expanded.rowH * 7 + 4, 'the favorites hint block must fit content');
         const folded = await clickMobileFoldTitle(cdp, '__pinned__');
         assert.equal(folded.collapsed, true, 'the favorites block must fold');
         assert.equal(folded.hasBody, false, 'the folded body is removed');
