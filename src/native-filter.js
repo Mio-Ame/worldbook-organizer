@@ -1284,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.223';
+export const PLUGIN_VERSION = '2.35.224';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2866,7 +2866,7 @@ function applyPickerListCap(listEl) {
                 if (singleGroup) {
                     const vhLimit = Math.round((globalThis.innerHeight || 800) * 0.58);
                     const contentH = Math.ceil(listEl.scrollHeight);
-                    if (contentH > 0 && contentH <= vhLimit) px = contentH + 2;
+                    if (contentH > 0) px = Math.min(contentH + 2, vhLimit);
                 }
                 const nextMax = `${Math.min(px, 480)}px`;
                 if (measured) listEl.dataset.wboCapSig = sig;
