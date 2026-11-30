@@ -5,6 +5,28 @@
 
 ---
 
+## 批次 237-clone · 零操作采样 / 六因兜底 / 徽章不省略 / 两块左对齐
+- 版本 / 提交：`2.35.237` / `db38f38`（只推了 `dev`）
+- 改动文件：
+  - `src/native-filter.js` —— `_dropdownOpenLog`（20 条）在 open/close 自动采样；`dev` 带 `dropdownLog`，`env` 加一行摘要；`readGroups()` 无组时全量分类兜底；`insertDropdownBar()` 处理 noWrap/notInserted/clipped；`MutationObserver` 处理 rebuiltAfterOpen；`select2` 快照记录 reason。
+  - `src/native-filter/dropdown-audit.js` —— 六因纯判定 `classifyDropdownCauses()`。
+  - `styles/30-dropdown-select2.css` —— `.wbo-origin-badge` 两行、不省略。
+  - `styles/10-base-window.css` —— `--wbo-row-indent:18px`，普通块/bare 块共用。
+  - `tests/feedback-round.browser.mjs` / `tests/clone/237.test.mjs` —— 3 条新 E2E + 六因单测 7/7。
+  - `诊断收集/克隆下拉-零操作采样-v2.35.237.md` / `AGENTS.md §37` / `NEXT.md`。
+- 新增/变更用例：
+  - `a clone with no group options keeps the group bar and logs noGroups` —— 空克隆仍 `bar=1/pill≥2`，`reason=noGroups`；env 含「下拉」且 <1 KB，dev `dropdownLog` ≤20。
+  - `long origin badges show the whole four-character group name` —— 「文风设定」完整，无 `…`，`scrollWidth <= clientWidth+1`。
+  - `globals and favorites rows share the same first-text left edge` —— 两块首行文本 left 差 ≤1px（实测 0）。
+- 测试：单测 `254/254`；克隆六因单测 `7/7`（单独）；E2E 三文件 `115/115`；审计测试 `1/1 + 1/1`
+- 未解决 / 需要 A 决策：
+  - `dropdownLog` 采 open/close 两相；重建只重挂 bar 一次（`structureRebuilt`），避免第三方反复重建时循环。
+  - C2 采用两行徽章，4 字组名不换行；更长组名最多 8em 两行，仍不省略。
+- 用户能感知到的变化（一句话）：
+  - 只需点「诊断 → 上传详细诊断」即可带回下拉采样；克隆框始终有分组条；徽章不截断；两块行文本对齐。
+
+---
+
 ## 批次 236-desktop · D0 探针 / 克隆 bar / 合成视图徽章 / 桌面进组展开
 - 版本 / 提交：`2.35.236` / `cea5160`（只推了 `dev`）
 - 改动文件：
