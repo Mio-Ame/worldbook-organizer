@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **251/251**（v2.35.214）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **86/86**（v2.35.214）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.228）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **91/91**（v2.35.228）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
@@ -251,8 +251,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.214 重定）
-- 单测 **251/251**；E2E **86/86**（v2.35.211 起新增 5 条：延迟分组补齐 / 搜索不延迟 / 补齐行 affordance / 生命周期回收 / 第三方下拉 rebuild 后标题归属）。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.228 重定）
+- 单测 **254/254**；E2E **91/91**（v2.35.228 新增 4 条折叠契约：全部 / 普通组 / 全局胶囊 / 已收藏；原基线 87）。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -286,7 +286,7 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **251/251**、E2E **86/86**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **91/91**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
 
 ## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
 
@@ -297,7 +297,7 @@
   2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
-- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **86/86**、单测 **251/251**，`§23.2` 硬指标不退化。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **91/91**、单测 **254/254**，`§23.2` 硬指标不退化。
 
 ## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
 
@@ -368,3 +368,23 @@
 - `tests/native-picker-window.browser.mjs` 的 `the all view expands only the first groups…`（N 行封顶）；
 - `tests/feedback-round.browser.mjs` 的 `390x844: folding a group in the worldbook picker keeps the current-character/globals block visible`（折叠可见）；
 - 真机两条：全部 5 行、单组折叠三块可见。
+
+## 29. 下拉分组折叠：只许一个存储、一套语义（v2.35.228）
+
+- **现象**（用户 2026-12-01）：手机世界书选择器的「全局世界书 / ★ 已收藏 / 普通分组（如"剧情"）」标题，只有在「全部」胶囊里点得开；切到「剧情 / 全局 / 已收藏」胶囊后点了没反应，或点完只剩一行（「已收藏」尤其明显）。她的收藏恰好就是那两本已全局的书，所以「已收藏」里没有独有条目。
+- **根因**：同一个折叠状态被 `settings.dropdownCollapsed` 与 `_isolatedFoldOverride` **两套存储 + 两套 `has()` 语义**同时使用，读写来源还不一致：
+
+  | 位置 | 存储 | `has()` 语义 |
+  |---|---|---|
+  | 在"别的分组胶囊"里渲染全局块 | `_isolatedFoldOverride` | **展开** |
+  | 在"全局胶囊"里渲染全局块 | `settings.dropdownCollapsed` | **折叠** |
+  | `data-mp-toggle` 的 `globalsInGroupView` 特例 | `_isolatedFoldOverride` | **折叠** |
+  | `data-mp-toggle` 的普通分支 | `settings.dropdownCollapsed` | **折叠** |
+
+  任一次点击只有一半路径被改到，于是"换个胶囊就失效"。
+- **必须**：
+  1. `settings.dropdownCollapsed[gid]` 是**唯一**折叠状态；`undefined` = 未折叠；`_isolatedFoldOverride`、`_dropdownMemory.isolatedFold`、任何 `globalsInGroupView` 特例**一律不许加回来**；
+  2. `isDropdownGroupCollapsed(gid)` / `toggleDropdownGroupCollapsed(gid)` **只接受一个参数**；渲染与点击必须调用**同一个函数、读同一个键**（这是本节的核心契约）；
+  3. 「全部」视图"超出展开数默认折叠"只能作为**缺省渲染策略**（没有 saved key 时），一旦用户点击就写入 `dropdownCollapsed`，不许另存状态；
+  4. 「★ 已收藏」在"收藏的全是已全局书"时 body 允许为空，但 `is-collapsed` 必须能切换，且 `#wbo-mp-list` 的高度不得塌到只剩一行（`clientHeight >= 2 * rowH`）。
+- **回归验证**：`tests/feedback-round.browser.mjs` 的四条 `the saved fold toggles in the … view`（全部 / 剧情（普通组）/ 全局胶囊 / 已收藏；每条都是"切胶囊 → `el.click()` 标题 → 展开 → 再点 → 折叠"）；`native-favorites-touch.browser.mjs` 的四视图收藏折叠；`native-mobile-picker-lifecycle.browser.mjs` 的"分组视图里全局块仍可折叠/展开"；`native-picker-window.browser.mjs` 的桌面 Select2 与 enhanced popover 折叠用例。

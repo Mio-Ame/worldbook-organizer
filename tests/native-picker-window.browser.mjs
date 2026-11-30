@@ -226,11 +226,16 @@ test('desktop native global picker keeps its search, filters by group and opens 
         await foldHead('测试分组乙');
         assert.deepEqual(await visible(), [globalBook, favorite, characterBook]);
         await foldHead('测试分组乙');
-        // Entering the favorites pill opens it expanded, exactly like the other groups.
+        // The favorites pill reads the same saved fold: it stays folded until the head is used.
         await foldHead('已收藏');
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__pinned__"]');
+        assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-group-heading').getAttribute('aria-expanded')), 'false');
+        assert.deepEqual(await visible(), [globalBook]);
+        await cdp.clickSelector('.wbo-global-group-heading');
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-group-heading').getAttribute('aria-expanded')), 'true');
         assert.deepEqual(await visible(), [globalBook, favorite]);
+        await cdp.clickSelector('.wbo-global-group-heading');
+        assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-group-heading').getAttribute('aria-expanded')), 'false');
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]');
         // The manual fold is remembered instead of reopening expanded.
         assert.equal(await cdp.evalFn(() => [...document.querySelectorAll('li.wbo-global-group-head')].find((el) => el.textContent.includes('已收藏'))?.getAttribute('aria-expanded')), 'false');
@@ -1771,10 +1776,18 @@ test('editor dropdown expands the globals block when its pill or its head is use
         await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__globals__"]');
         await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown li[data-wbo-dd-group="__globals__"]')?.classList.contains('wbo-dd-collapsed'));
         assert.equal(await globalsRowsVisible(), 3);
-        // Inside another group's pill it starts folded, but its head still expands it.
+        // The saved fold applies in every pill: the globals block stays expanded above the group.
         await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="g-style"]');
+        await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown li[data-wbo-dd-group="__globals__"]')?.classList.contains('wbo-dd-collapsed'));
+        assert.equal(await globalsRowsVisible(), 3);
+        // Its head folds it...
+        await cdp.evalFn(() => {
+            const head = document.querySelector('.select2-dropdown li[data-wbo-dd-group="__globals__"] .wbo-dd-group-head');
+            head.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        });
         await waitForCondition(cdp, () => document.querySelector('.select2-dropdown li[data-wbo-dd-group="__globals__"]')?.classList.contains('wbo-dd-collapsed'));
         assert.equal(await globalsRowsVisible(), 0);
+        // ...and reopens it from the same saved key.
         await cdp.evalFn(() => {
             const head = document.querySelector('.select2-dropdown li[data-wbo-dd-group="__globals__"] .wbo-dd-group-head');
             head.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
@@ -2034,16 +2047,19 @@ test('enhanced dropdown gets a globals block and a flat favorites list', async (
         assert.deepEqual(flat.rows, [true]);
         assert.equal(flat.origin, '文风');
         assert.equal(flat.groupSectionsVisible, 0);
-        // Above another group's pill the globals block folds, but its head still opens it.
+        // The globals block keeps the saved fold above another group's pill; its head toggles it.
         await cdp.evalFn(() => {
             document.querySelector('#gr-global-dropdown-container .wbo-dd-pill[data-wbo-pill="g-style"]').click();
         });
-        await waitForCondition(cdp, () => document.querySelector('#gr-global-dropdown-container .wbo-pop-section[data-wbo-dd-group="__globals__"]')?.classList.contains('wbo-dd-collapsed'));
-        await cdp.evalFn(() => {
+        await waitForCondition(cdp, () => !document.querySelector('#gr-global-dropdown-container .wbo-pop-section[data-wbo-dd-group="__globals__"]')?.classList.contains('wbo-dd-collapsed'));
+        const clickGlobalsHead = () => cdp.evalFn(() => {
             const head = document.querySelector('#gr-global-dropdown-container .wbo-pop-section[data-wbo-dd-group="__globals__"] .wbo-dd-group-head');
             head.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
             head.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
         });
+        await clickGlobalsHead();
+        await waitForCondition(cdp, () => document.querySelector('#gr-global-dropdown-container .wbo-pop-section[data-wbo-dd-group="__globals__"]')?.classList.contains('wbo-dd-collapsed'));
+        await clickGlobalsHead();
         await waitForCondition(cdp, () => !document.querySelector('#gr-global-dropdown-container .wbo-pop-section[data-wbo-dd-group="__globals__"]')?.classList.contains('wbo-dd-collapsed'));
     }, [], enhancedSeed);
 });

@@ -338,7 +338,7 @@ test('mobile picker groups mounted globals above the favorites and the opened gr
         assert.deepEqual(all.rows, [...threeGlobals].sort());
         assert.deepEqual(all.globalsInBare, []);
         assert.ok(all.pills.includes('__globals__'));
-        // Inside a group pill the globals section stays above it, folded but openable.
+        // Inside a group pill the globals section stays above it and reads the same saved fold.
         await cdp.evalFn(() => {
             [...document.querySelectorAll('#wbo-mp-pills [data-mp-pill]')]
                 .find((pill) => pill.getAttribute('data-mp-pill') === 'g-style')?.click();
@@ -351,7 +351,15 @@ test('mobile picker groups mounted globals above the favorites and the opened gr
                 rows: document.querySelectorAll('#wbo-mp-list [data-mp-globals-sec] [data-mp-world]').length,
             };
         });
-        assert.deepEqual(folded, { present: true, collapsed: true, rows: 0 });
+        assert.deepEqual(folded, { present: true, collapsed: false, rows: 3 });
+        // The head folds it...
+        await cdp.evalFn(() => {
+            document.querySelector('#wbo-mp-list [data-mp-toggle="__globals__"]')
+                ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        });
+        assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-mp-list [data-mp-globals-sec]')?.classList.contains('is-collapsed')), true);
+        assert.equal(await cdp.evalFn(() => document.querySelectorAll('#wbo-mp-list [data-mp-globals-sec] [data-mp-world]').length), 0);
+        // ...and reopens it from the same saved key.
         await cdp.evalFn(() => {
             document.querySelector('#wbo-mp-list [data-mp-toggle="__globals__"]')
                 ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));

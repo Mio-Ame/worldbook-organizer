@@ -1,3 +1,10 @@
+### 折叠契约：四个视图共用一个 dropdownCollapsed（2026-12-01 · v2.35.228，dev）
+- **用户报的**：手机世界书选择器的「全局世界书 / ★ 已收藏 / 普通分组」标题只在「全部」胶囊里点得开；切到「剧情 / 全局 / 已收藏」后点了没反应，或点完只剩一行（「已收藏」最明显，因为她的收藏恰好就是那两本已全局的书）。
+- **根因**：同一状态两套存储（`settings.dropdownCollapsed` + `_isolatedFoldOverride`）、两套 `has()` 语义；渲染在别的分组里读"展开集合"，点击写"折叠集合"，任一次点击只改到一半。
+- **改法**：只保留 `settings.dropdownCollapsed`；`_isolatedFoldOverride` / `_dropdownMemory.isolatedFold` / `globalsInGroupView` 特例整条删除；`isDropdownGroupCollapsed(gid)` / `toggleDropdownGroupCollapsed(gid)` 单参，渲染与点击同函数同键。契约写进 `AGENTS.md §29`。
+- **用户能感知到的变化**：在任何胶囊里点分组标题都能开合，切胶囊后保持你刚才的折叠选择；「已收藏」不再"点完只剩一行"。
+- **验证**：单测 254/254；E2E 三文件 91/91（新增 4 条：全部 / 剧情 / 全局 / 已收藏，各点两次）。`applyPickerListCap` 未动（§28）。
+
 ### 本轮性能优化收官（2026-11-30 · v2.35.214，dev）
 - **这一轮做了什么**（详细逐条见 `docs/architecture/本轮优化总账.md`）：
   1. 每行重复扫宿主选项 → 一次渲染只取一份快照（§17）：打开一次选择器的 `<option>` 扫描 **136/128 → 14/6**；

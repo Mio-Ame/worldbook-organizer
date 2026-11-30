@@ -1284,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.227';
+export const PLUGIN_VERSION = '2.35.228';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2389,27 +2389,30 @@ function applyGlobalWorldSelectFilter(classification, settings) {
     }
 }
 
-/** Groups the user folded again while viewing them alone; cleared when the pill selection changes. */
-const _isolatedFoldOverride = new Set();
-
 /**
- * Entering a group via its pill shows it expanded without touching the saved fold state.
+ * Fold state for every dropdown group / the synthetic 全局世界书 and ★ 已收藏 blocks.
+ *
+ * Single storage + single semantics (v2.35.228): `settings.dropdownCollapsed[gid]` is the only
+ * source of truth; a missing key means expanded. Rendering and click handlers MUST both call
+ * this function (and `toggleDropdownGroupCollapsed`) — never a per-view override set.
  * @param {string} gid
- * @param {boolean} isolated whether this group is the only one shown
+ * @returns {boolean}
  */
-function isDropdownGroupCollapsed(gid, isolated) {
-    if (isolated) return _isolatedFoldOverride.has(gid);
+function isDropdownGroupCollapsed(gid) {
     return Boolean(_latestSettings?.dropdownCollapsed?.[gid]);
 }
 
-/** @returns {boolean} the new collapsed state */
-function toggleDropdownGroupCollapsed(gid, isolated) {
-    if (isolated) {
-        if (_isolatedFoldOverride.has(gid)) _isolatedFoldOverride.delete(gid);
-        else _isolatedFoldOverride.add(gid);
-        return _isolatedFoldOverride.has(gid);
+/**
+ * Flip the one saved fold state for `gid`.
+ * @param {string} gid
+ * @returns {boolean} the new collapsed state
+ */
+function toggleDropdownGroupCollapsed(gid) {
+    if (!_latestSettings) return false;
+    if (!_latestSettings.dropdownCollapsed || typeof _latestSettings.dropdownCollapsed !== 'object') {
+        _latestSettings.dropdownCollapsed = {};
     }
-    const next = !_latestSettings.dropdownCollapsed[gid];
+    const next = !isDropdownGroupCollapsed(gid);
     _latestSettings.dropdownCollapsed[gid] = next;
     saveSettings();
     return next;
@@ -3202,7 +3205,6 @@ function openMobileEditorPickerSheet() {
     }
 
     syncEditorBeforeOpen();
-    _isolatedFoldOverride.clear();
 
     if (!_latestSettings.dropdownCollapsed || typeof _latestSettings.dropdownCollapsed !== 'object') {
         _latestSettings.dropdownCollapsed = {};
@@ -3683,9 +3685,9 @@ function openMobileEditorPickerSheet() {
         const hasMobileGlobalSection = mobileGlobalBooks.length >= 3;
         const renderGlobalsSectionHtml = () => {
             if (!hasMobileGlobalSection) return '';
-            const collapsed = !q && (isIsolated && activePillId !== EDITOR_GLOBALS_GROUP_ID
-                ? !_isolatedFoldOverride.has(EDITOR_GLOBALS_GROUP_ID)
-                : isDropdownGroupCollapsed(EDITOR_GLOBALS_GROUP_ID, false));
+            // Single saved state in every pill (v2.35.228): the synthetic globals block is the same
+            // group everywhere, so its fold must be read from the same key the click handler writes.
+            const collapsed = !q && isDropdownGroupCollapsed(EDITOR_GLOBALS_GROUP_ID);
             return `
                 <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}" data-mp-globals-sec="1">
                     <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-mp-toggle="${EDITOR_GLOBALS_GROUP_ID}" aria-expanded="${!collapsed}">
@@ -3709,7 +3711,7 @@ function openMobileEditorPickerSheet() {
         if (activePillId === SPECIAL_GROUPS.PINNED) {
             const allPinned = getPinnedBooks();
             const pinned = allPinned.filter((book) => !mobileGlobalNames.has(book.realName));
-            const collapsed = isDropdownGroupCollapsed(SPECIAL_GROUPS.PINNED, true);
+            const collapsed = !q && isDropdownGroupCollapsed(SPECIAL_GROUPS.PINNED);
             const favoritesHtml = allPinned.length > 0
                 ? `<div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}"><button type="button" class="wbo-mp-sec-head" data-mp-toggle="${SPECIAL_GROUPS.PINNED}" aria-expanded="${!collapsed}"><i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i><span class="wbo-group-name">★ 已收藏</span><span class="wbo-group-count">${allPinned.length}</span></button>${collapsed ? '' : `<div class="wbo-mp-sec-body">${pinned.map(renderMpRowHtml).join('')}</div>`}</div>`
                 : '<div class="wbo-empty-hint">暂无收藏世界书，点击行右侧 ☆ 可收藏</div>';
@@ -3735,13 +3737,13 @@ function openMobileEditorPickerSheet() {
                 return pb - pa;
             });
             // 「全部」：超出默认展开数的分组默认折叠（只渲染标题行）；用户点开过的仍尊重折叠记忆。
-            // 注意 isDropdownGroupCollapsed 的第二个参数是「单独视图」模式开关，不能当默认值用。
+            // 这里只有“没有 saved key 时的缺省渲染策略”；一旦有 key，就和点击共用同一个函数。
             const beyondLimit = !isIsolated && expandLimit > 0 && sectionIndex >= expandLimit;
             sectionIndex += 1;
             const memorizedFold = _latestSettings?.dropdownCollapsed?.[sec.id];
-            const collapsed = !q && (isIsolated
-                ? isDropdownGroupCollapsed(sec.id, true)
-                : (memorizedFold === undefined ? beyondLimit : Boolean(memorizedFold)));
+            const collapsed = !q && (memorizedFold === undefined
+                ? (!isIsolated && beyondLimit)
+                : isDropdownGroupCollapsed(sec.id));
             mpLimitStats.sections += 1;
             if (collapsed) mpLimitStats.collapsed += 1; else mpLimitStats.expanded += 1;
             const rowsHtml = collapsed
@@ -3805,7 +3807,6 @@ function openMobileEditorPickerSheet() {
         }
         const gid = btn.getAttribute('data-mp-pill') || SPECIAL_GROUPS.ALL;
         activePillId = (gid === activePillId && gid !== SPECIAL_GROUPS.ALL) ? SPECIAL_GROUPS.ALL : gid;
-        _isolatedFoldOverride.clear();
         _dropdownMemory.activePillGroupId = activePillId;
         renderPills();
         renderList();
@@ -3860,20 +3861,9 @@ function openMobileEditorPickerSheet() {
             if (searchQuery.trim()) return;
             const gid = toggleBtn.getAttribute('data-mp-toggle');
             if (!gid) return;
-            // Inside another group's pill the globals section is folded by default but must
-            // stay openable, so it keeps its own override instead of the saved state.
-            const globalsInGroupView = gid === EDITOR_GLOBALS_GROUP_ID
-                && activePillId !== SPECIAL_GROUPS.ALL
-                && activePillId !== SPECIAL_GROUPS.PINNED
-                && activePillId !== EDITOR_GLOBALS_GROUP_ID;
-            let willCollapse;
-            if (globalsInGroupView) {
-                if (_isolatedFoldOverride.has(gid)) _isolatedFoldOverride.delete(gid);
-                else _isolatedFoldOverride.add(gid);
-                willCollapse = _isolatedFoldOverride.has(gid);
-            } else {
-                willCollapse = toggleDropdownGroupCollapsed(gid, activePillId === gid);
-            }
+            // One saved state, one semantics: rendering reads isDropdownGroupCollapsed(gid),
+            // so the click must write the same key through toggleDropdownGroupCollapsed(gid).
+            const willCollapse = toggleDropdownGroupCollapsed(gid);
             const prevTop = listEl.scrollTop;
             // 只动这一组，不再整表重建：212 本书时 renderList() 会重建上千个节点，手感就是卡（用户 2026-11-30）。
             const secEl = toggleBtn.closest('.wbo-mp-sec');
@@ -5297,12 +5287,6 @@ const _dropdownMemory = {
     pillsExpanded: false,
     /** @type {Record<string, number>} */
     scrollTopByGroup: {},
-    /**
-     * Per-pill fold memory of the 「已开启的全局世界书」 block: `{ [pillId]: expanded }`. Keeps
-     * 文风 › 全局世界书 open/closed across reopenings without a page refresh.
-     * @type {Record<string, boolean>}
-     */
-    isolatedFold: {},
     editorAnchor: null,
 };
 
@@ -5618,7 +5602,6 @@ function enhanceOpenEditorDropdown() {
     // Re-check on every open: a script disabled mid-session must not keep overriding our styles.
     cleanupStaleEnhancedArtifacts();
     cleanupOpenEditorDropdown();
-    _isolatedFoldOverride.clear();
     const $ = globalThis.jQuery;
     const selectEl = document.getElementById('world_editor_select');
     if (!$ || !selectEl || !_latestSettings) return;
@@ -6118,23 +6101,14 @@ function enhanceOpenEditorDropdown() {
             if (isPinFilter) {
                 const hasPinnedChild = Boolean(li.querySelector('.select2-results__option:not(.select2-results__option--group):not(.wbo-dd-pin-hidden)'));
                 li.classList.toggle('wbo-dd-group-hidden', !hasPinnedChild);
-                li.classList.toggle('wbo-dd-collapsed', !searching && Boolean(_latestSettings.dropdownCollapsed[gid]));
+                li.classList.toggle('wbo-dd-collapsed', !searching && isDropdownGroupCollapsed(gid));
             } else {
-                // The globals block stays visible above whatever group the user opened,
-                // but it starts folded there instead of eating the whole list — unless the
-                // user opened the globals group itself, which must open expanded and stay
-                // clickable (2026-11-28 feedback).
-                const globalsIsActivePill = activePillGroupId === EDITOR_GLOBALS_GROUP_ID;
+                // The globals block stays visible above whatever group the user opened. Its fold is
+                // the same saved key in every pill (v2.35.228), so opening another group no longer
+                // forces it shut with a second store.
                 const hiddenByPill = isGroupIsolated && gid !== activePillGroupId && gid !== EDITOR_GLOBALS_GROUP_ID;
                 li.classList.toggle('wbo-dd-group-hidden', hiddenByPill);
-                const forceFold = gid === EDITOR_GLOBALS_GROUP_ID && isGroupIsolated && !globalsIsActivePill;
-                // Folded by default inside another group's pill, but the head click expands it —
-                // and that choice is remembered per pill across reopening (session memory).
-                const rememberedExpanded = Boolean(_dropdownMemory.isolatedFold[activePillGroupId]);
-                const foldedGlobalsInGroupView = forceFold
-                    && !rememberedExpanded
-                    && !_isolatedFoldOverride.has(EDITOR_GLOBALS_GROUP_ID);
-                const isCollapsed = !searching && (foldedGlobalsInGroupView || isDropdownGroupCollapsed(gid, isGroupIsolated && gid === activePillGroupId));
+                const isCollapsed = !searching && isDropdownGroupCollapsed(gid);
                 li.classList.toggle('wbo-dd-collapsed', isCollapsed);
             }
         });
@@ -6211,23 +6185,8 @@ function enhanceOpenEditorDropdown() {
         if (head.classList.contains('is-isolated')) return;
         const gid = head.getAttribute('data-wbo-dd-group');
         if (!gid) return;
-        // Inside another group's pill the globals block starts folded; a click on its head must
-        // still expand it, so that view keeps its own override instead of forcing it shut.
-        const globalsInGroupView = !isSearching()
-            && gid === EDITOR_GLOBALS_GROUP_ID
-            && activePillGroupId !== SPECIAL_GROUPS.ALL
-            && activePillGroupId !== SPECIAL_GROUPS.PINNED
-            && activePillGroupId !== EDITOR_GLOBALS_GROUP_ID;
-        if (globalsInGroupView) {
-            if (_isolatedFoldOverride.has(gid)) _isolatedFoldOverride.delete(gid);
-            else _isolatedFoldOverride.add(gid);
-            // Remember the choice for this pill, so reopening the dropdown (without refreshing the
-            // page) keeps 文风 › 已开启的全局世界书 expanded exactly as the user left it.
-            _dropdownMemory.isolatedFold[activePillGroupId] = _isolatedFoldOverride.has(gid);
-        } else {
-            const isolated = !isSearching() && activePillGroupId === gid && gid !== SPECIAL_GROUPS.PINNED && gid !== SPECIAL_GROUPS.ALL;
-            toggleDropdownGroupCollapsed(gid, isolated);
-        }
+        // Same saved key as the renderer (v2.35.228): a fold made in any pill survives every switch.
+        toggleDropdownGroupCollapsed(gid);
         decorateGroupItems();
     };
     const onResultsClick = (ev) => {
@@ -6420,7 +6379,6 @@ function enhanceOpenEditorDropdown() {
             activePillGroupId = (gid === activePillGroupId && gid !== SPECIAL_GROUPS.ALL)
                 ? SPECIAL_GROUPS.ALL
                 : gid;
-            _isolatedFoldOverride.clear();
             _dropdownMemory.activePillGroupId = activePillGroupId;
             syncPillButtons();
             decorateGroupItems();
@@ -6597,7 +6555,6 @@ function enhanceOpenGlobalDropdown() {
     _diag.lastRenderPath = 'select2-global';
     pushCrumb('下拉:全局打开');
     cleanupOpenGlobalDropdown();
-    _isolatedFoldOverride.clear();
     const $ = globalThis.jQuery;
     const globalSel = document.getElementById('world_info');
     if (!$ || !globalSel || !_latestClassification) return;
@@ -6856,9 +6813,9 @@ function enhanceOpenGlobalDropdown() {
         }
         const sectionName = (gid) => sections.find((section) => section.id === gid)?.name
             || (gid === SPECIAL_GROUPS.UNGROUPED ? '未分组' : gid);
-        const appendGroup = (gid, label, groupRows, { openByDefault = false, count = groupRows.length, note = '', allowEmpty = false } = {}) => {
+        const appendGroup = (gid, label, groupRows, { count = groupRows.length, note = '', allowEmpty = false } = {}) => {
             if (groupRows.length === 0 && !allowEmpty) return;
-            const collapsed = isDropdownGroupCollapsed(gid, openByDefault);
+            const collapsed = isDropdownGroupCollapsed(gid);
             const head = document.createElement('li');
             head.className = 'select2-results__group wbo-dd-group-head wbo-global-group-head';
             head.setAttribute('role', 'presentation');
@@ -6955,7 +6912,7 @@ function enhanceOpenGlobalDropdown() {
             ? { id: SPECIAL_GROUPS.PINNED, name: '已收藏' }
             : (_latestClassification.orderedSections || []).find((section) => section.id === _activeGlobalPillId);
         const searching = isGlobalSearching();
-        const collapsed = Boolean(group && !searching && isDropdownGroupCollapsed(group.id, true));
+        const collapsed = Boolean(group && !searching && isDropdownGroupCollapsed(group.id));
         // The entered group's title normally sits above the whole list. When the
         // 「已开启的全局世界书」 block is present that reads as
         // 「文风 → 已开启的全局世界书 → 全局那几本 → 文风那几本」, so the title is parked INSIDE the
@@ -7018,8 +6975,7 @@ function enhanceOpenGlobalDropdown() {
     });
     groupHeading.addEventListener('click', (event) => {
         event.stopPropagation();
-        _latestSettings.dropdownCollapsed ??= {};
-        toggleDropdownGroupCollapsed(_activeGlobalPillId, true);
+        toggleDropdownGroupCollapsed(_activeGlobalPillId);
         syncResults();
     });
 
@@ -7030,9 +6986,8 @@ function enhanceOpenGlobalDropdown() {
         event.stopPropagation();
         const gid = head.getAttribute('data-wbo-dd-group');
         if (!gid) return;
-        _latestSettings.dropdownCollapsed ??= {};
         // Folds here follow the saved state, so a manual fold survives pill switches.
-        toggleDropdownGroupCollapsed(gid, false);
+        toggleDropdownGroupCollapsed(gid);
         syncResults();
     };
     const onGroupHeadClick = (event) => {
@@ -7079,7 +7034,6 @@ function enhanceOpenGlobalDropdown() {
             const id = button.getAttribute('data-wbo-pill') || SPECIAL_GROUPS.ALL;
             _activeGlobalPillId = id === _activeGlobalPillId ? SPECIAL_GROUPS.ALL : id;
             _sessionGlobalPillId = _activeGlobalPillId;
-            _isolatedFoldOverride.clear();
             barEl.querySelectorAll('[data-wbo-pill]').forEach((pill) => {
                 const active = pill.getAttribute('data-wbo-pill') === _activeGlobalPillId;
                 pill.classList.toggle('is-active', active);
@@ -8051,9 +8005,9 @@ function enhanceCustomDropdownPopover(containerEl) {
 
     /**
      * Show/hide the two special sections of the enhanced editor popover.
-     * @param {{ searching: boolean, isPinFilter: boolean, isIsolated: boolean }} flags
+     * @param {{ searching: boolean, isPinFilter: boolean }} flags
      */
-    const syncSpecialSections = ({ searching, isPinFilter, isIsolated }) => {
+    const syncSpecialSections = ({ searching, isPinFilter }) => {
         for (const sectionEl of [globalsSectionEl, favoritesSectionEl]) {
             if (!sectionEl) continue;
             const gid = sectionEl.getAttribute('data-wbo-dd-group') || '';
@@ -8069,12 +8023,7 @@ function enhanceCustomDropdownPopover(containerEl) {
             }
             headEl.style.display = '';
             headEl.classList.remove('is-isolated');
-            const entered = isIsolated && activePillGroupId === gid;
-            let collapsed = isDropdownGroupCollapsed(gid, isPinFilter || entered);
-            if (gid === EDITOR_GLOBALS_GROUP_ID && isIsolated && !entered) {
-                // Folded above another group, but the user can still open it by hand.
-                collapsed = !_isolatedFoldOverride.has(gid);
-            }
+            const collapsed = isDropdownGroupCollapsed(gid);
             sectionEl.classList.remove('wbo-dd-group-hidden');
             sectionEl.classList.toggle('wbo-dd-collapsed', collapsed);
             headEl.setAttribute('aria-expanded', String(!collapsed));
@@ -8167,12 +8116,11 @@ function enhanceCustomDropdownPopover(containerEl) {
         for (const secEl of sectionEls) {
             const gid = secEl.getAttribute('data-wbo-dd-group') || '';
             const headEl = secEl.querySelector(':scope > .wbo-dd-group-head');
-            const enteredGroup = isIsolated && gid === activePillGroupId && gid !== SPECIAL_GROUPS.PINNED;
             if (headEl instanceof HTMLElement) {
                 const canCollapse = !searching;
                 headEl.classList.toggle('is-isolated', !canCollapse);
                 headEl.title = canCollapse ? '点击展开或折叠该分组' : '';
-                headEl.setAttribute('aria-expanded', String(searching || !isDropdownGroupCollapsed(gid, enteredGroup)));
+                headEl.setAttribute('aria-expanded', String(searching || !isDropdownGroupCollapsed(gid)));
             }
             const optsInSec = Array.from(secEl.querySelectorAll(ENHANCED_POPOVER_SELECTORS.optionSelector));
             for (const o of optsInSec) {
@@ -8206,19 +8154,18 @@ function enhanceCustomDropdownPopover(containerEl) {
             } else if (isPinFilter) {
                 const hasPinnedChild = optsInSec.some((o) => !o.classList.contains('wbo-dd-pin-hidden'));
                 secEl.classList.toggle('wbo-dd-group-hidden', !hasPinnedChild);
-                // Entering the favorites pill opens it expanded, like every other group.
-                secEl.classList.toggle('wbo-dd-collapsed', isDropdownGroupCollapsed(gid, gid === SPECIAL_GROUPS.PINNED));
+                secEl.classList.toggle('wbo-dd-collapsed', isDropdownGroupCollapsed(gid));
             } else if (isIsolated && gid === SPECIAL_GROUPS.PINNED) {
                 const hasOrigMatch = optsInSec.some((o) => !o.classList.contains('wbo-dd-pin-hidden'));
                 secEl.classList.toggle('wbo-dd-group-hidden', !hasOrigMatch);
-                secEl.classList.toggle('wbo-dd-collapsed', Boolean(_latestSettings.dropdownCollapsed[gid]));
+                secEl.classList.toggle('wbo-dd-collapsed', isDropdownGroupCollapsed(gid));
             } else {
                 const hiddenByPill = isIsolated && gid !== activePillGroupId;
                 secEl.classList.toggle('wbo-dd-group-hidden', hiddenByPill);
-                secEl.classList.toggle('wbo-dd-collapsed', isDropdownGroupCollapsed(gid, enteredGroup));
+                secEl.classList.toggle('wbo-dd-collapsed', isDropdownGroupCollapsed(gid));
             }
         }
-        syncSpecialSections({ searching, isPinFilter, isIsolated });
+        syncSpecialSections({ searching, isPinFilter });
         // Pill switches re-parent rows; re-assert the documented order on every sync.
         enforceShellGroupOrder(optionsHost);
         // A favorite can move from its special block after that block was filtered. Apply the
@@ -8653,21 +8600,7 @@ function enhanceCustomDropdownPopover(containerEl) {
             const gid = head.getAttribute('data-wbo-dd-group');
             if (!st || !gid || head.classList.contains('is-isolated')) return;
             st.cancelRestore();
-            const activePill = st.getActivePillId();
-            const entered = !st.isSearching() && activePill === gid && gid !== SPECIAL_GROUPS.ALL;
-            // Inside another group's pill the globals block is folded by default but stays
-            // openable, so that click keeps its own override instead of the saved state.
-            const globalsInGroupView = gid === EDITOR_GLOBALS_GROUP_ID
-                && activePill !== SPECIAL_GROUPS.ALL
-                && activePill !== SPECIAL_GROUPS.PINNED
-                && activePill !== EDITOR_GLOBALS_GROUP_ID;
-            if (globalsInGroupView) {
-                if (_isolatedFoldOverride.has(gid)) _isolatedFoldOverride.delete(gid);
-                else _isolatedFoldOverride.add(gid);
-            } else {
-                toggleDropdownGroupCollapsed(gid, entered);
-            }
-            const collapsed = !globalsInGroupView && Boolean(_latestSettings.dropdownCollapsed[gid]);
+            const collapsed = toggleDropdownGroupCollapsed(gid);
             const scroller = findScrollableListEl(optionsHost, containerEl);
             st.syncSections();
             if (collapsed) {
@@ -8737,7 +8670,6 @@ function enhanceCustomDropdownPopover(containerEl) {
             activePillGroupId = (gid === activePillGroupId && gid !== SPECIAL_GROUPS.ALL)
                 ? SPECIAL_GROUPS.ALL
                 : gid;
-            _isolatedFoldOverride.clear();
             // Persist per dropdown so reopening restores the chosen group.
             rememberPill(activePillGroupId);
             syncPillButtons();
