@@ -3125,7 +3125,7 @@ function notePickerOpenFocus(source) {
  * 真正的硬上限仍在样式表里（58vh / 480px），所以无论怎么算都不会出现无限变高。
  * 单组 / 展开 / 搜索视图：移除该变量，回到 CSS 的 58vh 上限（内容多就滚动）。
  */
-const EXPANDED_ROWS = 7;
+const EXPANDED_ROWS = 6;
 
 /**
  * List height for the mobile picker. One table, not a pile of ifs:
@@ -3277,7 +3277,7 @@ function applyDesktopResultsFit(resultsList) {
         }
         px = Math.max(1, Math.round(px));
         // §0 R1 supplement / S1: desktop content floor as well.
-        const rowHeights = [...resultsList.children].filter(visible).slice(0, capGroups).map((el) => Math.round(el.getBoundingClientRect().height)); const baseMin = rowH * capGroups + 3; const minPx = baseMin; let pxFloorApplied = false; if (mode === 'expanded') { const host = expandedHead?.closest('li.select2-results__option--group') || expandedHead?.closest('li[class*="group"]'); const addRows = host ? [...host.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')].filter(visible).slice(0, 7) : []; const addH = addRows.reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0); px = Math.min(capPx, baseMin + addH); pxFloorApplied = addH > 0; } else if (mode === 'n-bars') { px = baseMin; }
+        const rowHeights = [...resultsList.children].filter(visible).slice(0, capGroups).map((el) => Math.round(el.getBoundingClientRect().height)); const baseMin = rowH * capGroups + 3; const minPx = baseMin; let pxFloorApplied = false; if (mode === 'expanded') { const host = expandedHead?.closest('li.select2-results__option--group') || expandedHead?.closest('li[class*="group"]'); const addRows = host ? [...host.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')].filter(visible).slice(0, EXPANDED_ROWS) : []; const addH = addRows.reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0); px = Math.min(capPx, baseMin + addH); pxFloorApplied = addH > 0; } else if (mode === 'n-bars') { px = baseMin; }
         const hostRect = dropdown instanceof HTMLElement ? dropdown.getBoundingClientRect() : null;
         const resultsRect = results.getBoundingClientRect();
         const containerH = hostRect
@@ -3512,7 +3512,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             const cumulative6 = rowHeights.reduce((sum, h) => sum + h, 0);
             const contentFloor = Math.min(capPx, contentH + 2);
             if (mode !== 'n-bars' && px < contentFloor) px = Math.ceil(contentFloor);
-            const baseMin = Math.max(rowH, 32) * capGroups + 3; const minPx = isolated ? 0 : baseMin; let pxFloorApplied = false; if (!isolated && mode === 'expanded') { const addRows = bookRows.filter((row) => row.getClientRects().length > 0).slice(0, 7); const addH = addRows.reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0); px = Math.min(capPx, baseMin + addH); pxFloorApplied = addH > 0; } else if (!isolated) { px = baseMin; }
+            const baseMin = Math.max(rowH, 32) * capGroups + 3; const minPx = isolated ? 0 : baseMin; let pxFloorApplied = false; if (!isolated && mode === 'expanded') { const addRows = bookRows.filter((row) => row.getClientRects().length > 0).slice(0, EXPANDED_ROWS); const addH = addRows.reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0); px = Math.min(capPx, baseMin + addH); pxFloorApplied = addH > 0; } else if (!isolated) { px = baseMin; }
             listEl.dataset.wboContentFloor = String(contentFloor);
             const sig = [
                 isolated ? 'i' : 'a', collapsed ? 'c' : 'e',
@@ -4127,8 +4127,7 @@ function openMobileEditorPickerSheet() {
         if (ev?.isTrusted && t && overlay.contains(t)) markPickerDismissTap(ev);
         closePicker();
     };
-    const onViewportChange = (ev) => {
-        if (!overlay.isConnected) { closePicker(); return; }
+    const onViewportChange = (ev) => { if (ev?.target === globalThis.visualViewport) return; if (!overlay.isConnected) { closePicker(); return; }
         const curVw = globalThis.innerWidth || document.documentElement.clientWidth || initialVw;
         const activeEl = document.activeElement;
         const isInputFocused = Boolean(activeEl && popover.contains(activeEl));
@@ -5758,8 +5757,7 @@ export function attachGroupedSelectControl(
             }
             closePopover();
         };
-        const onViewportChange = (ev) => {
-            const isOrientation = ev?.type === 'orientationchange';
+        const onViewportChange = (ev) => { if (ev?.target === globalThis.visualViewport) return; const isOrientation = ev?.type === 'orientationchange';
             positionPopover({ preserveDirection: !isOrientation });
         };
         document.addEventListener('pointerdown', onGlobalDismiss, true);

@@ -2112,15 +2112,15 @@ test('expanding the last group of the all view reveals its books without scrolli
     }, 'mobile=1');
 });
 
-test('expanding a group shows up to seven book rows', async () => {
+test('expanding a group shows up to six book rows', async () => {
     await withHost(TALL_MOBILE, expandSeed, async (cdp) => {
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
         const state = await expandGroup(cdp, 'g-1');
         assert.equal(state.collapsed, false);
         assert.equal(state.totalRows, 12, 'the group really has twelve books');
-        assert.ok(state.visibleRows >= 7,
-            `at least seven book rows must intersect the visible list (${JSON.stringify(state)})`);
+        assert.ok(state.visibleRows >= 6,
+            `at least six book rows must intersect the visible list (${JSON.stringify(state)})`);
     }, 'mobile=1');
 });
 
