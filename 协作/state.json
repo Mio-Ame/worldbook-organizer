@@ -1,27 +1,27 @@
-{
+﻿{
   "updatedAt": "2026-12-01T03:20:00+09:00",
   "phase": "to-A",
   "owner": "A",
-  "note": "240-groupsource 完成并推 dev：readGroups 与标题共用一次 classification 快照；禁止 option/已挂载推导；groups=0 时从标题 data-wbo-group-id 反推；只有 1 组才隐藏 bar；日志补 groupsSource/barHiddenReason。单测 254/254、E2E 122/122，分组源单测 2/2。等 A 复核 240。",
+  "note": "240-groupsource 瀹屾垚骞舵帹 dev锛歳eadGroups 涓庢爣棰樺叡鐢ㄤ竴娆?classification 蹇収锛涚姝?option/宸叉寕杞芥帹瀵硷紱groups=0 鏃朵粠鏍囬 data-wbo-group-id 鍙嶆帹锛涘彧鏈?1 缁勬墠闅愯棌 bar锛涙棩蹇楄ˉ groupsSource/barHiddenReason銆傚崟娴?254/254銆丒2E 122/122锛屽垎缁勬簮鍗曟祴 2/2銆傜瓑 A 澶嶆牳 240銆?,
   "branch": {
-    "main": { "head": "ac0d571", "version": "2.35.231", "state": "等 A 发布（含 230~240）" },
-    "dev": { "head": "1ed2822", "version": "2.35.240", "state": "240-groupsource 完成，等 A 复核" }
+    "main": { "head": "ac0d571", "version": "2.35.231", "state": "绛?A 鍙戝竷锛堝惈 230~240锛? },
+    "dev": { "head": "1ed2822", "version": "2.35.240", "state": "240-groupsource 瀹屾垚锛岀瓑 A 澶嶆牳" }
   },
   "currentBatch": {
-    "id": "240-groupsource",
-    "title": "groups=0 但标题有 7 个，分组源必须与标题同一快照",
+    "id": "241-nofilter",
+    "title": "groups=0 浣嗘爣棰樻湁 7 涓紝鍒嗙粍婧愬繀椤讳笌鏍囬鍚屼竴蹇収",
     "owner": "B",
     "status": "done",
-    "queuedIn": "inbox-B.md#批次-240-groupsource根因在这groups0-才不建-bar"
+    "queuedIn": "inbox-B.md#鎵规-240-groupsource鏍瑰洜鍦ㄨ繖groups0-鎵嶄笉寤?bar"
   },
   "queue": [
-    { "id": "release-233", "title": "推 main（含 230~240）+ 打 tag", "owner": "A", "status": "blocked", "blockedBy": "等 A 复核 240" },
-    { "id": "split-1", "title": "native-filter.js 拆分（纯移动）", "owner": "A", "status": "blocked", "blockedBy": "先完成 release-233" }
+    { "id": "release-233", "title": "鎺?main锛堝惈 230~240锛? 鎵?tag", "owner": "A", "status": "blocked", "blockedBy": "绛?A 澶嶆牳 240" },
+    { "id": "split-1", "title": "native-filter.js 鎷嗗垎锛堢函绉诲姩锛?, "owner": "A", "status": "blocked", "blockedBy": "鍏堝畬鎴?release-233" }
   ],
   "gates": {
     "unit": "254/254",
     "e2e": "122/122",
-    "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+    "e2eCommand": "WBO_E2E_SUITE=鏈疆鏉愭枡\\B03-R2-琛ュ厖楠岃瘉\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
     "cloneUnit": "8/8",
     "barMountUnit": "3/3",
     "groupSourceUnit": "2/2",
@@ -35,9 +35,10 @@
     "onDisableListeners": "0"
   },
   "releaseRules": [
-    "main 必须零悬浮球：git grep 零球（AGENTS §15）",
-    "推 main 前跑全量单测 + 三文件 E2E",
-    "版本三处同步：manifest.json / index.js / src/native-filter.js"
+    "main 蹇呴』闆舵偓娴悆锛歡it grep 闆剁悆锛圓GENTS 搂15锛?,
+    "鎺?main 鍓嶈窇鍏ㄩ噺鍗曟祴 + 涓夋枃浠?E2E",
+    "鐗堟湰涓夊鍚屾锛歮anifest.json / index.js / src/native-filter.js"
   ],
   "blocked": []
 }
+

@@ -300,3 +300,34 @@ reason: "noGroups|impossible"
 - E2E：先挂载 2 本书再打开下拉 → `.wbo-global-dd-bar` 存在、`pills >= 2`、`bar.parentElement.closest('.select2-dropdown')` 是当前下拉；
 - E2E：日志里不出现 `noGroups`、`impossible`；`groupsSourceMismatch` 允许出现但必须伴随 `groupsSource='fromHeads'` 且 bar 可见。
 - 单测 254/254；E2E **122/122**；版本 **2.35.240**，只推 `dev`。
+
+---
+
+## 批次 241-nofilter（**过滤器把它滤空了，证据闭环**）
+
+用户诊断 v2.35.240：
+```
+groupsSource: "classification"
+groups: 0
+groupHeads: 7      ← 同一份 classification、同一时刻
+rows: 141
+reason: "noGroups|mountFilter"
+```
+→ 数据源已正确（classification），**但 `readGroups()` 内部有一道过滤把 7 组滤成 0 组**。`mountFilter` 已出现在 reason 里，高度怀疑是「按已挂载 / 可见书过滤组」。
+
+### 必须做
+1. **`readGroups()` 只允许一个过滤条件**：`books.length > 0`（空组不算）。**禁止**任何与「已挂载 / 当前 option 集合 / mobileGlobalNames / 可见行」相关的条件——组是否存在与"这本书此刻是否显示"无关。
+2. **日志必须同时给两个数**：`groupsRaw`（过滤前）与 `groups`（过滤后）。本次要求 `groupsRaw === groups === 7`；若不等 → `reason='filterDropped'`，并且**使用 `groupsRaw` 建 bar**（不许因为过滤结果为空就不建）。
+3. `bar` 的显示条件改为 `groupsRaw.length >= 2`（或兜底 `groupHeads >= 2`），**不再看过滤后的 `groups`**。
+4. 把那条过滤器的**原始代码行贴进报告**（一行即可），并写明它原本想过滤什么——若是"只显示有已挂载书的组"，直接删除。
+5. 删除 `reason` 里的 `mountFilter`（该概念不应参与分组条）。
+
+### 验收（先红后绿）
+- 单测：夹具"7 组、其中 0 组有已挂载书、select 里只有已挂载 option" → `readGroups().length === 7`（旧实现 0）；
+- 单测：`groupsRaw=7, groups=0` 时 bar 仍被创建且 `pills===7`；
+- E2E：真机同构夹具（2 本已挂载）打开下拉 → `.wbo-global-dd-bar` 存在、`pills >= 2`、`bar.parentElement.closest('.select2-dropdown')` 是当前下拉；
+- 日志断言：`groups === groupsRaw`，且 `reason` 不含 `noGroups` / `mountFilter`。
+- 单测 254/254；E2E **124/124**；版本 **2.35.241**，只推 `dev`。
+
+### 若本次仍失败
+立刻**回滚 236~241 的全部 bar 相关改动**到 `v2.35.233` 的实现（那一版用户确认过"原本有"），只保留"克隆框复用同一函数"这一点，不再改插入点与数据源。回滚也算交付。
