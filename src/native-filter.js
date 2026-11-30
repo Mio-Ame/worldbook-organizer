@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.250';
+export const PLUGIN_VERSION = '2.35.251';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1674,11 +1674,30 @@ function buildDiagnosticReport(mode = 'env') {
     const actions = _diag.actions.map((a) => a.label);
     const errors = _diag.errors.map((t) => sanitizeDiagText(t));
     if (mode === 'dev') {
+        const desktopLimitFallback = (String(_diag.lastRenderPath || '').startsWith('select2'))
+            ? {
+                mobile: false,
+                raw: settings.allGroupsExpandLimit ?? '(默认)',
+                resolved: allGroupsExpandLimit(settings, { mobile: false, tablet: false }),
+                N: allGroupsExpandLimit(settings, { mobile: false, tablet: false }),
+                sections: _diag.dropdownLimitCap?.groups || 0,
+                expanded: _diag.dropdownLimitCap?.expanded ? 1 : 0,
+                collapsed: 0,
+                target: _diag.dropdownLimitCap?.px || 0,
+                actual: _diag.dropdownLimitCap?.pxEffective || _diag.dropdownLimitCap?.listH || 0,
+                rowsVisible: _diag.dropdownLimitCap?.rowsVisible || 0,
+                listH: _diag.dropdownLimitCap?.listH || 0,
+                scrollH: _diag.dropdownLimitCap?.contentH || 0,
+                cap: _diag.dropdownLimitCap || null,
+                at: Date.now(),
+            }
+            : null;
         return JSON.stringify({
             env,
             // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
             strays: collectStrayWboNodes(),
-            dropdownLimit: _diag.dropdownLimit || null,
+            dropdownLimit: _diag.dropdownLimit || desktopLimitFallback,
+            heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [],
             dropdownLog: _dropdownOpenLog,
             pickerBox: collectPickerBoxStats(),
             counts,
@@ -3328,6 +3347,8 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
 }
 
 function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}) {    if (!(listEl instanceof HTMLElement)) return null;
+    // S15/2.35.251: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
+    if (!isolated) collapsed = false;
     const apply = () => {
         try {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
