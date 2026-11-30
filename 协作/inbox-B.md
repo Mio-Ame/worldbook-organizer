@@ -358,3 +358,76 @@ reason: "noGroups|mountFilter"
 - 单测 254/254；E2E **124/124**；
 - 报告含「独立根因判断」一节；
 - 版本 **2.35.242**，只推 `dev`。
+
+---
+
+## 242-selfcheck 补充（A-new 接手后的只读核对；**不改本批次范围**，只加"要打印的数"与"验收线"）
+
+> 写于 2026-12-01 03:2x（A-new）。我只读代码与 git，没动 `src/`。这一节是给 B 的**对照材料**，不是新需求。
+
+### S0. git 事实（A 侧已核）
+- `dev` = `f7dd33f`（与 `origin/dev` 同步）；`main` = `ac0d571` / 2.35.231。
+- 工作区**未提交**：`index.js` / `manifest.json` / `src/native-filter.js` / `src/native-filter/group-source.js` / `src/native-filter/dropdown-audit.js` / `tests/clone/237.test.mjs` / `tests/feedback-round.browser.mjs`（已改）+ `tests/clone/241.test.mjs`（新），三处版本号已到 **2.35.241**。
+- `d4b1a37` 存在（"report 234 audit and 235 ux complete"），**回滚口径成立**：它含 `v2.35.235`（`8908c69`）的 bar 实现。
+
+### S1. 先看清 235 的 `readGroups()` 长什么样（这决定"回滚"要回滚成什么）
+`git show d4b1a37:src/native-filter.js` 里，235 的读法是：
+
+```js
+const counts = new Map();
+for (const option of globalSel.querySelectorAll('option')) {
+    const meta = _latestClassification.byName.get((option.textContent || '').trim());
+    if (!meta) continue;
+    counts.set(meta.groupId, (counts.get(meta.groupId) || 0) + 1);
+    if (meta.isPinned) favorites++;
+}
+const groups = orderSectionsForExternalDropdown(_latestClassification.orderedSections || [])
+    .filter((section) => counts.has(section.id))
+    .map((section) => ({ id: section.id, label: `${section.name} ${counts.get(section.id)}` }));
+```
+
+→ 235 的"组是否存在"由 **`byName`（书级元数据）+ option 文本** 决定，`orderedSections` **只提供名字和顺序**。
+→ 240/241 把它换成了 `section.books` 决定存在性。**这一换，就是"235 有、240 无"的分界线。**
+
+### S2. A 的独立判断（请 B 用数据判我，不要照抄）
+四轮诊断合并起来是：`groups=0` + `groupHeads=7` + `rows≈141` + `hasGroupsData=true`。
+`section.books` 的计数要得到 0，而 `byName` 同时能给出 7 个不同 `groupId`（标题是从**行**的 `meta.groupId` 分桶来的，`layoutGlobalGroupRows()` 里的 `buckets`）——
+⇒ 只可能是**两侧数据不一致**：
+1. **`section.books` 为空/缩水**（分类时书还没进桶，之后 `byName` 才齐）；
+2. 或 **`orderedSections` 为空**（`sectionOrder` 失效）而 `byName` 正常。
+
+235 用 `byName`+option 计数，天生不受①影响 —— 这正好解释"用户说 235 本来有"。**所以 241 把数据源改成 `section.books` 只是在"同一个不可靠来源"上删过滤器，真机大概率仍是 0。** 这也是我怀疑 241 会失败的地方。
+
+### S3. 第一步（自证）请多打印这 5 个只读数字，并**分三个时刻各采一次**
+时刻：`select2:open` 同步段 → 第一次 `syncResults()`/`layoutGlobalGroupRows()` 之后 → `select2:close`。
+> 240 的诊断字段是**关闭时**读的，晚读会把"早读为 0"掩盖掉，这是我看代码时最大的疑点。
+
+1. `_latestClassification.orderedSections.length`
+2. `Σ section.books.length`（直接求和，别只看有没有）
+3. `_latestClassification.byName.size`
+4. `new Set([...byName.values()].map(m => m.groupId)).size`（**这是 235 用来判组的同一个量的近似**）
+5. `groupsRaw` / `groups` / `resultsList.querySelectorAll('li[data-wbo-group-id]').length`
+
+判定表（写进报告）：
+| 组合 | 结论 |
+|---|---|
+| (4)=7 且 (1)=7 且 (2)=0 | `section.books` 没进桶 → **根因是分桶，不是过滤器**（A 的过滤器假设错） |
+| (4)=7 且 (1)=0 | `sectionOrder` 失效 → 组来源应为 `byName` |
+| (4)=7 且 (1)=7 且 (2)>0 且 groups=0 | 真有过滤器/时序问题 → A 的判断成立 |
+
+### S4. 第二步（仍只改 `readGroups()` 一处）——把 235 的判据作为**兜底层**加回来
+优先级固定：`classification(section.books>0)` → `byName.groupId 聚合` → 已插入标题 `fromHeads`。
+- 名字/顺序仍取 `orderSectionsForExternalDropdown(orderedSections)`，**名字只能来自 sections**（不许把 gid 当标签）；
+- `bar.hidden` 用 `groupsRaw.length >= 2`；
+- 日志：`groupsSource: 'classification' | 'byName' | 'fromHeads'`、`groupsRaw`、`groupsFiltered`、`barHiddenReason`、`barInDropdown`、`barH`。
+- **不要动插入点**（238/239 已三轮，保持现状）。
+
+### S5. A 侧的验收线（B 交回后我按这个验）
+1. 单测 **254/254**、E2E **124/124**；
+2. **本项目最该有的那条回归网**（比真机夹具更狠）：夹具里 `orderedSections` 只有名字、`section.books` 为空，`byName` 有 7 组 → 断言 `readGroups().length === 7` 且 bar 存在；
+3. 反向夹具：`byName` 为空、`section.books` 有 7 组 → 同样 7 且 bar 存在（两侧任一可用都要出条）；
+4. `dropdownLog.reason` 不含 `noGroups` / `impossible` / `mountFilter`；
+5. 版本号三处同步到 2.35.242。
+
+### S6. 顺手记录（**本次不改**，别顺手动）
+`groupsFromSections()` 旧实现里 `excludeBooks` 那段用 `book?.name || book?.title` 取书名，但 `src/core/classify.js` 造的书对象字段是 `realName / primaryTitle` → 该过滤实际**永不命中**（等于没过滤）。B 的 241 已改成 `books.length`，正好绕过；**别回退成字段名过滤**。同理：`orderedSections` 里的 `books` 一旦为空，任何"按 books 计数"的写法都会归零。

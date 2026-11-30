@@ -5,6 +5,28 @@
 
 ---
 
+## 批次 242-selfcheck · 先自证 groups=0 的根因（版本 2.35.242 / `e3dd892`）
+- **第一步（只写测试/日志）**：`tests/clone/242.test.mjs` 复刻「7 个 section + books 为空 + 2 本已挂载 + rows≈141」，并跑 HEAD 240 的 `groupsFromSections()`：
+  - `groupsRaw=7`、`groups=0`、`dropped=g-0..g-6`；
+  - A 的 S3 五项：orderedSections=7、Σbooks=0、byName=7、distinct groupId=7、groupsRaw/groups/heads=7/0/7。
+- **报告原文**：「我独立判断的根因是 `orderedSections[].books` 在该时刻为空/未进桶，`count` 恒 0，`if (count <= 0) return null` 把 7 组全部丢弃；不是 `mountFilter`，也不是已挂载集合/option 集合。」
+  - 与 A 的「过滤器把组滤空」方向一致；具体 `mountFilter` 归因不一致，以证据为准。
+- **原过滤器源码**：
+  ```js
+  const count = books.filter((book) => {
+      const name = typeof book === 'string' ? book : (book?.name || book?.title || '');
+      return !excluded.has(name);
+  }).length;
+  if (count <= 0) return null;
+  ```
+  原意是过滤“只含收藏书的组”，但字段名与 classify 的 realName/primaryTitle 不符；books 为空时直接全丢。
+- **第二步**：`groupsFromSections` 只保留 `books.length>0`；`groupsRaw` 保留过滤前快照；过滤为空时 bar 用 `groupsRaw`；`bar.hidden` 看 raw/兜底；日志 `groupsRaw/groupsFiltered/filterDropped`；`mountFilter` 删除；插入点未动。
+- **回滚**：未触发。232~235 的诊断菜单 clamp、克隆接管/选中同步、视图级折叠、已收藏差集、恢复胶囊均保留；未整文件覆盖。
+- **测试**：自证单测 `2/2`；单测 `254/254`；克隆/挂载/分组源累计 `17/17`；E2E `124/124`；审计 `1/1 + 1/1`。
+- 报告：`诊断收集/242-selfcheck.md`；契约：`AGENTS §41`。
+
+---
+
 ## 批次 240-groupsource · groups=0 但标题有 7 个：分组源与标题同一快照
 - 版本 / 提交：`2.35.240` / `1ed2822`（只推了 `dev`）
 - 改动文件：

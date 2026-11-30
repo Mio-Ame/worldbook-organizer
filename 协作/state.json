@@ -1,9 +1,9 @@
 {
-  "updatedAt": "2026-12-01T03:40:00+09:00",
-  "phase": "implementing",
-  "owner": "B",
+  "updatedAt": "2026-12-01T03:50:00+09:00",
+  "phase": "to-A",
+  "owner": "A",
   "aWindow": "A-new（2026-12-01 03:35 接手，A-old 上下文过长退役）",
-  "note": "交接完成，规则见 协作/HANDOFF.md。B 正在做 241-nofilter / 242-selfcheck（工作区未提交）。唯一阻塞：下拉分组切换胶囊条不显示。回滚口径 = 只取 v2.35.235(d4b1a37) 的 bar 相关函数，保留 232~235 其它修复。禁止改动用户本机安装目录。",
+  "note": "242-selfcheck 完成并推 dev：先以 7 组/books 空/2 本已挂载夹具自证 groupsRaw=7、groups=0、dropped=g-0..g-6；根因是 section.books 未进桶，不是 mountFilter。readGroups 只保留 books.length>0，groupsRaw 兜底建 bar；插入点未动；未触发 235 回滚。版本 2.35.242。",
   "branch": {
     "main": {
       "head": "ac0d571",
@@ -11,15 +11,16 @@
       "state": "已发布，等 232~242 全部验收后一次性更新"
     },
     "dev": {
-      "head": "3e02a39",
-      "version": "2.35.240",
-      "state": "B 在工作区继续 241/242，尚未提交"
+      "head": "e3dd892",
+      "version": "2.35.242",
+      "state": "242-selfcheck 完成，等 A-new 复核"
     }
   },
   "currentBatch": {
     "id": "242-selfcheck",
     "title": "先自证根因（groupsRaw/groups + 过滤器源码）再修；回滚目标是 v2.35.235 的 bar 实现",
     "owner": "B",
+    "status": "done",
     "queuedIn": "inbox-B.md#批次-242-selfcheck先自证再动手同时纠正-241-的回滚目标"
   },
   "queue": [
@@ -28,7 +29,7 @@
       "title": "验收通过后一次性推 main（232~242）+ 打 tag",
       "owner": "A-new",
       "status": "blocked",
-      "blockedBy": "等 242 完工"
+      "blockedBy": "等 A-new 复核 242"
     },
     {
       "id": "split-1",
@@ -40,8 +41,15 @@
   ],
   "gates": {
     "unit": "254/254",
-    "e2e": "122/122",
+    "e2e": "124/124",
     "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+    "selfCheck": "242: readGroups effective=7 with books empty; HEAD 240 groups=0/dropped=7",
+    "cloneUnit": "17/17",
+    "groupSourceUnit": "2/2",
+    "barMountUnit": "3/3",
+    "auditUnit": "1/1",
+    "auditE2e": "1/1",
+    "groupsRaw": "7 (fixture); groups=0 filtered; dropped=g-0..g-6",
     "qsao": "<=20 (14/6/1/1)",
     "managerOpenColdNodes": "<=600 (468)",
     "managerOpenColdLayout": "<=11 (9)",
