@@ -1262,3 +1262,58 @@
         box-shadow: 0 0 0 2px var(--wbo-group-accent, var(--wbo-accent)) !important;
     }
 }
+
+/* ===== 落点指示 2.0（v2.35.219）：改成"真的画一条插入线 + 整行淡色底 + 左侧圆点" =====
+   上一版用 inset 阴影画线，被行自身的背景/边框吃掉，几乎看不见（用户反馈）。
+   现在用伪元素画在容器外侧，宽度 6px 并带同色光晕，方向一目了然。 */
+.wbo-group.wbo-drop-before,
+.wbo-book-item.wbo-drop-before,
+.wbo-acc-item.wbo-drop-before,
+.wbo-group.wbo-drop-after,
+.wbo-book-item.wbo-drop-after,
+.wbo-acc-item.wbo-drop-after {
+    position: relative;
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 10%, transparent) !important;
+}
+
+.wbo-group.wbo-drop-before::before,
+.wbo-book-item.wbo-drop-before::before,
+.wbo-acc-item.wbo-drop-before::before,
+.wbo-group.wbo-drop-after::after,
+.wbo-book-item.wbo-drop-after::after,
+.wbo-acc-item.wbo-drop-after::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--wbo-group-accent, var(--wbo-accent));
+    box-shadow: 0 0 10px 1px color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 70%, transparent);
+    pointer-events: none;
+    z-index: 7;
+}
+
+.wbo-group.wbo-drop-before::before,
+.wbo-book-item.wbo-drop-before::before,
+.wbo-acc-item.wbo-drop-before::before {
+    top: -3px;
+}
+
+.wbo-group.wbo-drop-after::after,
+.wbo-book-item.wbo-drop-after::after,
+.wbo-acc-item.wbo-drop-after::after {
+    bottom: -3px;
+}
+
+/* 线的左端加一个小圆点，方向更明确 */
+.wbo-group.wbo-drop-before::before,
+.wbo-book-item.wbo-drop-before::before,
+.wbo-acc-item.wbo-drop-before::before,
+.wbo-group.wbo-drop-after::after,
+.wbo-book-item.wbo-drop-after::after,
+.wbo-acc-item.wbo-drop-after::after {
+    background-image: radial-gradient(circle at 3px 50%, var(--wbo-group-accent, var(--wbo-accent)) 0 3px, transparent 3.5px);
+    background-size: 12px 6px;
+    background-repeat: no-repeat;
+}
