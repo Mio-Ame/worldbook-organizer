@@ -899,6 +899,16 @@ li.wbo-dd-dupe-hidden {
     flex-shrink: 0;
 }
 
+/* C2: the origin badge may wrap to two lines, but never truncates with an ellipsis. */
+.wbo-origin-badge {
+    white-space: normal;
+    line-height: 1.2;
+    max-width: 8em;
+    overflow: visible;
+    text-overflow: clip;
+    word-break: break-word;
+}
+
 .wbo-s2-badge.is-editing {
     background: var(--wbo-accent-soft, rgba(76, 110, 245, 0.14));
     border: 1px solid var(--wbo-border-strong, rgba(76, 110, 245, 0.32));
@@ -986,10 +996,17 @@ li.wbo-dd-dupe-hidden {
     white-space: nowrap;
 }
 
-.wbo-s2-right .wbo-s2-badge,
-.wbo-s2-right .wbo-origin-badge {
+.wbo-s2-right .wbo-s2-badge {
     max-width: 45%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.wbo-s2-right .wbo-origin-badge {
+    max-width: 8em;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    line-height: 1.2;
 }

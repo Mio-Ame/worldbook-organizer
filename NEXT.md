@@ -1,3 +1,11 @@
+### 237-clone：零操作采样 / 六因兜底 / 徽章不省略 / 两块左对齐（2026-12-01 · v2.35.237，dev）
+- **用户报的**：克隆全局框仍可能只有标题没有胶囊条；有挂载时连标题都没有；普通下拉徽章把四字分组名截成「剧…」；手机「全局世界书」与「★ 已收藏」两块行文本左边缘不齐。用户明确不想开 F12。
+- **C0 零操作采样**：`select2:open` / `close` 写 `_dropdownOpenLog`（最近 20 条，结构数字 + `reason`）；`wboBuildDiagnostic('dev')` 自动带 `dropdownLog`，`env` 多一行 `下拉 N个: …` 摘要（<1 KB）。点一次「诊断 → 上传详细诊断」即可，不需要粘代码。
+- **C1 六因**：`noGroups` 全量分类兜底；`noWrap` 用 `.select2-results` 自身插入；`notInserted` 断言 bar 属于当前 dropdown 并搬回；`clipped` 高度 <12/被 overflow 裁就移到 dropdown 顶栏；`rebuiltAfterOpen` 用 MutationObserver 只重挂 bar；`mountFilter` 分组条只看分类不看可见行。`reason` 记录命中项；纯判定在 `src/native-filter/dropdown-audit.js`。
+- **C2**：`.wbo-origin-badge` 允许两行、`text-overflow:clip`、`max-width:8em`，不再出现「…」；普通 badge 的截断规则不变。
+- **C3**：`--wbo-row-indent:18px`，普通块与 bare 块共用同一 `padding-left`；两块首行文本 left 差 0px。
+- **验证**：空克隆 C1 / 四字徽章 C2 / 两块左对齐 C3 三条 E2E；克隆六因单测 7/7（单独）；单测 254/254；E2E 三文件 115/115。报告 `诊断收集/克隆下拉-零操作采样-v2.35.237.md`；契约 `AGENTS §37`。
+
 ### 236-desktop：D0 下拉探针 / 克隆 bar / 合成视图徽章 / 桌面进组展开（2026-12-01 · v2.35.236，dev）
 - **用户报的**：① 第三方克隆全局框仍只有分组标题、没有胶囊行；② 桌面「已收藏」里出现原分组头（文风），还能折叠；③ 桌面 Select2 点进分组后仍是折叠的。
 - **D0 探针**：新增 `window.wboAuditDropdowns()`，每个打开中的 Select2 返回 `{dropdownId,bars,pills,groupHeads,rows}`，同时挂进 `wboAuditConsistency().dropdowns`。修前克隆实测 `bars:0,pills:0,groupHeads:1,rows:37`，直接证明“只插标题没建 bar”。

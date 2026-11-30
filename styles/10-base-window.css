@@ -853,6 +853,11 @@
     opacity: 0.5;
 }
 
+#wbo-mp-list {
+    /* C3: both the globals block and the favorites block use the same 18px leading slot. */
+    --wbo-row-indent: 18px;
+}
+
 .wbo-mp-row {
     display: flex !important;
     align-items: center !important;
@@ -860,7 +865,7 @@
     gap: 8px !important;
     width: 100% !important;
     min-height: 36px !important;
-    padding: 5px 10px 5px 18px !important;
+    padding: 5px 10px 5px var(--wbo-row-indent, 18px) !important;
     margin: 0 !important;
     border: none !important;
     border-top: 1px solid var(--wbo-border) !important;
@@ -1681,7 +1686,7 @@
 .wbo-mp-bare-sec .wbo-mp-row {
     height: 32px !important;
     min-height: 32px !important;
-    padding: 0 8px !important;
+    padding: 0 10px 0 var(--wbo-row-indent, 18px) !important;
 }
 .wbo-mp-bare-sec .wbo-mp-row-actions .wbo-icon-btn,
 .wbo-mp-bare-sec .wbo-mp-row-actions button,

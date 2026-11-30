@@ -226,6 +226,46 @@ test("a third-party global clone outside the known containers gets the same filt
     });
 });
 
+test('a clone with no group options keeps the group bar and logs noGroups', async () => {
+    await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
+        await cdp.evalFn(() => {
+            const clone = document.createElement('select');
+            clone.id = 'world_info_clone_empty';
+            clone.multiple = true;
+            clone.setAttribute('multiple', 'multiple');
+            document.body.append(clone);
+            window.jQuery(clone).select2({ width: '100%', closeOnSelect: false });
+            window.jQuery(clone).select2('open');
+        });
+        await waitForCondition(cdp, () => {
+            const clone = document.getElementById('world_info_clone_empty');
+            return Boolean(window.jQuery(clone).data('select2')?.$dropdown?.[0]?.querySelector('.wbo-global-dd-bar'));
+        });
+        const state = await cdp.evalFn(() => {
+            const clone = document.getElementById('world_info_clone_empty');
+            const dropdown = window.jQuery(clone).data('select2')?.$dropdown?.[0];
+            const structure = window.wboAuditDropdowns().find((entry) => entry.dropdownId === dropdown?.dataset.wboDdInstance);
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
+            const env = String(window.wboBuildDiagnostic('env'));
+            return {
+                structure,
+                bars: dropdown?.querySelectorAll('.wbo-dd-filter-bar').length || 0,
+                pills: dropdown?.querySelectorAll('[data-wbo-pill]').length || 0,
+                reason: dropdown?.dataset.wboLastReason || '',
+                log: dev.dropdownLog,
+                env,
+            };
+        });
+        assert.ok(state.structure, `D0 must see the empty clone: ${JSON.stringify(state)}`);
+        assert.ok(state.bars >= 1, `empty clone must still get a bar: ${JSON.stringify(state)}`);
+        assert.ok(state.pills >= 2, `fallback classification must supply group pills: ${JSON.stringify(state)}`);
+        assert.match(state.reason, /noGroups/, `the log must name the noGroups cause: ${JSON.stringify(state)}`);
+        assert.ok(Array.isArray(state.log) && state.log.length <= 20, 'dropdownLog is capped at 20');
+        assert.match(state.env, /下拉\s+\d+个:/);
+        assert.ok(state.env.length < 1024, `env summary must stay under 1 KB (${state.env.length})`);
+    });
+});
+
 const pinnedSyntheticSeed = {
     characters: [],
     selected_world_info: ['全局甲', '全局乙', '全局丙'],
@@ -278,6 +318,72 @@ test('desktop 已收藏/全局视图 hide group heads and put the origin on each
         assert.ok(globals.rows > 0, '全局视图 must still render its rows');
         assert.equal(globals.badgesAll, true, `every global row must carry an origin badge: ${JSON.stringify(globals)}`);
     });
+});
+
+const longBadgeSeed = {
+    ...pinnedSyntheticSeed,
+    pluginSettings: {
+        ...pinnedSyntheticSeed.pluginSettings,
+        groups: [{ id: 'g-long', name: '文风设定' }],
+        assignments: { 文风书一: 'g-long' },
+        pinnedBooks: ['文风书一'],
+    },
+};
+
+test('long origin badges show the whole four-character group name', async () => {
+    await withHost(VIEWPORTS.desktop, longBadgeSeed, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__pinned__"]')));
+        await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__pinned__"]');
+        await waitForCondition(cdp, () => Boolean([...document.querySelectorAll('.select2-dropdown .wbo-origin-badge')]
+            .find((badge) => badge.getBoundingClientRect().height > 0)));
+        const badge = await cdp.evalFn(() => {
+            const row = [...document.querySelectorAll('.select2-dropdown li.select2-results__option')]
+                .find((node) => node.getBoundingClientRect().height > 0
+                    && node.querySelector('[data-wbo-world="文风书一"]'));
+            const el = row?.querySelector('.wbo-origin-badge');
+            const cs = el ? getComputedStyle(el) : null;
+            return {
+                text: el?.textContent || '',
+                scrollWidth: el?.scrollWidth || 0,
+                clientWidth: el?.clientWidth || 0,
+                textOverflow: cs?.textOverflow || '',
+                whiteSpace: cs?.whiteSpace || '',
+            };
+        });
+        assert.equal(badge.text, '文风设定');
+        assert.equal(badge.text.includes('…'), false, `badge must not truncate: ${JSON.stringify(badge)}`);
+        assert.ok(badge.scrollWidth <= badge.clientWidth + 1,
+            `badge content must fit: ${JSON.stringify(badge)}`);
+        assert.equal(badge.textOverflow, 'clip');
+        assert.equal(badge.whiteSpace, 'normal');
+    });
+});
+
+test('globals and favorites rows share the same first-text left edge', async () => {
+    await withHost(VIEWPORTS.mobile, pinnedSyntheticSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, '__pinned__');
+        await cdp.evalFn(() => {
+            const globals = document.querySelector('#wbo-mp-list [data-mp-globals-sec]');
+            if (globals?.classList.contains('is-collapsed')) {
+                globals.querySelector('[data-mp-toggle]')?.click();
+            }
+        });
+        await waitForCondition(cdp, () => {
+            const globals = document.querySelector('#wbo-mp-list [data-mp-globals-sec]');
+            const pinned = document.querySelector('#wbo-mp-list [data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
+            return Boolean(globals?.querySelector('.wbo-mp-row-title') && pinned?.querySelector('.wbo-mp-row-title'));
+        });
+        const measured = await cdp.evalFn(() => {
+            const globals = document.querySelector('#wbo-mp-list [data-mp-globals-sec]');
+            const pinned = document.querySelector('#wbo-mp-list [data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
+            const left = (root) => root?.querySelector('.wbo-mp-row-title')?.getBoundingClientRect().left ?? -1;
+            return { globals: left(globals), pinned: left(pinned), diff: Math.abs(left(globals) - left(pinned)) };
+        });
+        assert.ok(measured.diff <= 1, `row text left edges must align: ${JSON.stringify(measured)}`);
+    }, 'mobile=1');
 });
 
 test("the clone's pill bar does not clear the primary bar", async () => {
