@@ -992,6 +992,18 @@ export function isTabletViewport() {
 }
 
 export function isNativeMobileSelectMode() {
+    // 手机（TT/iOS/Android，短边 < 800）即使装了 select2 也走**我们自己的**选择器：
+    // 原生 select2 的内联搜索会自动抢焦点、弹软键盘，用户还会以为在原生板块里搜索
+    // （2026-11-30 实测：Select2=ready 时被判成桌面路径 → 打开了原生下拉，插件搜索框消失）。
+    const phoneLike = (() => {
+        try {
+            const ua = String(globalThis.navigator?.userAgent || '');
+            const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
+            const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
+            return shortSide < 800 && (touchy || /Android|iPhone|iPod|Mobile|TauriTavern/i.test(ua));
+        } catch { return false; }
+    })();
+    if (phoneLike) return true;
     const sel = document.getElementById('world_editor_select');
     if (!sel) return false;
     const $ = globalThis.jQuery;
@@ -1204,7 +1216,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.207';
+export const PLUGIN_VERSION = '2.35.208';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
