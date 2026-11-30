@@ -1154,16 +1154,10 @@
     margin: 0 6px 6px 0;
 }
 
-/* 手机端：手柄视觉隐藏后仍然要能命中（触摸拖动依赖它），并且禁止 iOS 原生选中。 */
-[data-wbo-phone] .wbo-drag-handle,
-[data-wbo-phone] .wbo-group-drag-handle {
-    display: inline-flex !important;
-    opacity: 0 !important;
-    width: 18px !important;
-    min-width: 18px !important;
-    height: 100% !important;
-    pointer-events: auto !important;
-}
+/* 手机端：手柄已由上面的 `display:none` 彻底隐藏（AGENTS §24 修订版），
+   拖动热区完全交给「行内长按 260ms 起手」（`src/manager-touch-drag.js`）。
+   **不要**再给手柄留任何宽度 —— 那会在左侧留一条空白（用户 2026-11-30 真机）。
+   这里只保留"禁止 iOS 原生选中/长按菜单"。 */
 [data-wbo-phone] .wbo-book-row,
 [data-wbo-phone] .wbo-book-main,
 [data-wbo-phone] .wbo-group-header {

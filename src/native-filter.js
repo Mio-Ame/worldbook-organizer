@@ -1284,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.214';
+export const PLUGIN_VERSION = '2.35.215';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2898,6 +2898,25 @@ function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
     } catch { /* ignore */ }
 }
 
+/**
+ * 保证列表顶部那块「当前角色 / 已开启的全局世界书」（`.wbo-mp-bare-sec`）在可见范围内。
+ *
+ * 用户的验收标准（2026-11-30 真机）：**任何情况下**打开选择器、折叠或展开任何分组之后，
+ * 顶部都应该看得到「当前角色」和「已开启的全局世界书」。
+ * 折叠后列表变短，但 `scrollTop` 可能还停在把顶部那块顶出去的位置 —— 这里显式检查一次。
+ *
+ * 注意：**不要**用 `scrollIntoView()` —— 它会连带滚动外层容器（整个面板/抽屉跟着动）。
+ * @param {HTMLElement} listEl
+ */
+function keepLeadingBareSectionVisible(listEl) {
+    if (!(listEl instanceof HTMLElement)) return;
+    const bare = listEl.querySelector('.wbo-mp-bare-sec');
+    if (!(bare instanceof HTMLElement)) return;
+    try {
+        if (bare.getBoundingClientRect().top < listEl.getBoundingClientRect().top - 1) listEl.scrollTop = 0;
+    } catch { /* ignore */ }
+}
+
 export function installListScrollAffordance(listEl) {
     if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return null;
     listEl.dataset.wboScrollHint = '1';
@@ -3869,20 +3888,18 @@ function openMobileEditorPickerSheet() {
                 const chevNow = toggleBtn.querySelector('.wbo-chevron');
                 if (chevNow) chevNow.className = `fa-solid ${willCollapse ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron`;
                 applyPickerListCap(listEl);
-                if (willCollapse) {
-                    scrollContentToItem(listEl, toggleBtn);
-                } else {
-                    listEl.scrollTop = prevTop;
-                }
+                // 折叠时**不要**再把被折叠的那一组标题滚到列表顶部 —— 那正是把上面的
+                // 「当前角色 / 已开启的全局世界书」顶出可视区的元凶（用户 2026-11-30 真机）。
+                // 内容变短后浏览器自己会把 scrollTop 夹到合法范围，视觉上就是"往上收"。
+                // 展开时停在原处（用户希望"就在原地展开"，不要跳走）。
+                if (!willCollapse) listEl.scrollTop = prevTop;
+                keepLeadingBareSectionVisible(listEl);
                 return;
             }
             renderList();
-            if (willCollapse) {
-                const nextBtn = listEl.querySelector(`[data-mp-toggle="${CSS.escape(gid)}"]`);
-                if (nextBtn) scrollContentToItem(listEl, nextBtn);
-            } else {
-                listEl.scrollTop = prevTop;
-            }
+            // 回退分支（整表重建）保持同样的行为：折叠不滚、展开停在原处、之后做顶部保护。
+            if (!willCollapse) listEl.scrollTop = prevTop;
+            keepLeadingBareSectionVisible(listEl);
             return;
         }
         const rowBtn = target.closest('[data-mp-val]');

@@ -298,3 +298,39 @@
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
 - **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **86/86**、单测 **251/251**，`§23.2` 硬指标不退化。
+
+## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
+
+### 27.1 折叠后"当前角色"被顶出视野（手机世界书选择器）
+
+- **现象**（用户 2026-11-30 真机）：角色聊天 + 2 本已挂载全局 + 剧情分组 → 点收起剧情 → 列表只剩下方的组，顶部「当前角色世界书」要往上滚才看得到。
+- **设计理念**（用户原话）：任何情况下顶部都应该能看到「当前角色」和「已开启的全局世界书」。
+- **根因**：`src/native-filter.js` 的 `data-mp-toggle` 折叠分支在 `applyPickerListCap()` 之后调了 `scrollContentToItem(listEl, toggleBtn)` —— **主动把被折叠那一组的标题滚到列表顶部**，上面的 `.wbo-mp-bare-sec`（当前角色 / 已全局）自然被顶出去。
+- **必须**：
+  1. **折叠分支不许再 `scrollContentToItem`**：内容变短后浏览器自己会把 `scrollTop` 夹到合法范围，视觉上就是"往上收"；
+  2. 折叠/展开之后都调 `keepLeadingBareSectionVisible(listEl)`：取第一个 `.wbo-mp-bare-sec`，若 `top < listEl.top - 1` 就 `listEl.scrollTop = 0`；
+  3. **不要用 `scrollIntoView()`**（会连带滚外层容器）；
+  4. 展开分支保留"停在原处"（`listEl.scrollTop = prevTop`）；**整表重建的回退分支必须同样处理**，否则两条路径行为不一致。
+- **回归验证**：`tests/feedback-round.browser.mjs` 的 `390x844: folding a group in the worldbook picker keeps the current-character/globals block visible` —— 手机视口 + 2 个 bare 块 + 3 个分组 → 滚到底 → `el.click()` 折叠最后一个分组 → 断言 bare 块 `top >= listTop - 1`、且 `scrollLeft` 不变（无横向抖动）。**注意**：这条用例必须用 `el.click()`，自动化框架的 `clickSelector` 会先把元素滚进视野，那样测不出来。
+
+### 27.2 手机端长按拖不动：`pointercancel` 被吞 + `pointerdown` 里抢手势
+
+- **现象**：iOS 上长按任意一行 0.3 秒后拖动，顺序不变；不再弹原生选中框（那条已修好）。
+- **根因**：
+  1. iOS 判定为滚动时发 **`pointercancel`**，而手势层只处理了 `pointerup` → 手势卡在"按下过"的状态；
+  2. `pointerdown` 里就 `preventDefault()` + `setPointerCapture()` → 浏览器认为你接管了手势，**更容易**发 `pointercancel`；
+  3. `pointermove` 的 `preventDefault()` 对滚动无效 —— 只有**非被动 `touchmove`** 能真正拦住 iOS 的滚动接管。
+- **必须**（`src/manager-touch-drag.js`）：
+  1. 行内长按：`pointerdown` **不** `preventDefault`、**不**抓指针；**260 ms 到点之后**才 `preventDefault` + `setPointerCapture`；
+  2. `pointercancel` / `lostpointercapture` → 一律走 `cancel()`（绝不能 drop）；
+  3. 长按还在等时：位移 **> 8px** 就放弃并让位给滚动；**< 3px 必须成功起手**；
+  4. 长按成功后注册**非被动 `touchmove`** 并 `preventDefault()`，否则 iOS 还是会滚；
+  5. 全程打 `pushDiagTrace('drag:down|hold|start|over|drop|cancel')`，真机诊断能直接看出卡在哪一步。
+- **回归验证**：`tests/manager-touch-drag.test.mjs` 的 `row long-press arms after 260ms without preventDefault on pointerdown` / `row long-press yields to scrolling when the finger moves more than 8px` / `pointercancel and lostpointercapture abort an armed row drag instead of dropping`。
+
+### 27.3 手机端拖动图标：`display:none`，热区交给长按（§24 的修订）
+
+- **现象**：左侧多出一条空白（用户 2026-11-30）。
+- **根因**：为了让隐藏的手柄"还能命中"，CSS 给了 `opacity:0 + width:18px` —— 它在 flex 布局里**占位**，于是左侧空一块。
+- **必须**：既然行内长按已经能起手（27.2），手机端就用 **`display:none` 彻底隐藏手柄**，不要留任何宽度。只有"没有长按兜底"的界面才需要保留不可见的可命中区域，而且**不许占布局宽度**（用绝对定位）。
+- **回归验证**：`styles/20-manager-lists.css` 里 `[data-wbo-phone] .wbo-drag-handle` 不应再出现 `width` / `opacity`；列表行左侧无额外空白。

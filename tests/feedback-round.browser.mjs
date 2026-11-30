@@ -106,6 +106,75 @@ for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
     });
 }
 
+const bareSeed = {
+    // 顶部两个 bare 块（当前角色书 + 2 本已挂载全局书）+ 3 个分组：列表够高，能滚到"中间"。
+    characters: [{ avatar: 'example.png', name: '测试角色', data: { extensions: { world: '当前角色书' } } }],
+    selected_world_info: ['全局甲', '全局乙'],
+    worldbooks: Object.fromEntries(['当前角色书', '全局甲', '全局乙',
+        '剧情一甲', '剧情一乙', '剧情二甲', '剧情二乙', '剧情三甲', '剧情三乙']
+        .map((name) => [name, { entries: {} }])),
+    pluginSettings: {
+        autoScanNewCharacters: false, showCharBooks: true, showNativeOptgroups: true,
+        groups: [{ id: 'g-1', name: '剧情一' }, { id: 'g-2', name: '剧情二' }, { id: 'g-3', name: '剧情三' }],
+        assignments: {
+            剧情一甲: 'g-1', 剧情一乙: 'g-1', 剧情二甲: 'g-2', 剧情二乙: 'g-2', 剧情三甲: 'g-3', 剧情三乙: 'g-3',
+        },
+        dropdownCollapsed: {}, editorHiddenGroupIds: [], globalHiddenGroupIds: [], pinnedBooks: [],
+    },
+};
+
+test('390x844: folding a group in the worldbook picker keeps the current-character/globals block visible', async () => {
+    await withHost(VIEWPORTS.mobile, bareSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-mp-list .wbo-mp-bare-sec')));
+        // 先滚到中间/底部，让顶部 bare 块离开视口 —— 只有这样才能验证"折叠后归位"。
+        const scrolled = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            list.scrollTop = list.scrollHeight;
+            const bare = list.querySelector('.wbo-mp-bare-sec');
+            return {
+                scrollable: list.scrollHeight > list.clientHeight + 4,
+                bareVisible: bare.getBoundingClientRect().top >= list.getBoundingClientRect().top - 1,
+                scrollLeft: list.scrollLeft,
+            };
+        });
+        assert.equal(scrolled.scrollable, true, 'the picker list must be scrollable for this case to mean anything');
+        assert.equal(scrolled.bareVisible, false, 'the leading block starts out scrolled away');
+        // 折叠最后一个分组（用 el.click()：自动化点击本身会先把元素滚进视野，那样就测不出问题）
+        const after = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            list.querySelector('[data-mp-toggle="g-3"]').click();
+            const bare = list.querySelector('.wbo-mp-bare-sec');
+            const listRect = list.getBoundingClientRect();
+            const bareRect = bare.getBoundingClientRect();
+            return {
+                collapsed: Boolean(list.querySelector('.wbo-mp-sec.is-collapsed')),
+                bareTop: bareRect.top,
+                listTop: listRect.top,
+                scrollTop: list.scrollTop,
+                scrollLeft: list.scrollLeft,
+            };
+        });
+        assert.equal(after.collapsed, true, 'the clicked group must fold');
+        assert.ok(after.bareTop >= after.listTop - 1,
+            `current-character/globals block must stay visible after folding (top=${after.bareTop} listTop=${after.listTop})`);
+        assert.equal(after.scrollLeft, scrolled.scrollLeft, 'no horizontal jitter');
+        // 展开分支：停在原处，顶部块同样可见
+        const expanded = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            list.querySelector('[data-mp-toggle="g-3"]').click();
+            const bare = list.querySelector('.wbo-mp-bare-sec');
+            return {
+                bareTop: bare.getBoundingClientRect().top,
+                listTop: list.getBoundingClientRect().top,
+                collapsed: Boolean(list.querySelector('.wbo-mp-sec.is-collapsed')),
+            };
+        });
+        assert.equal(expanded.collapsed, false, 'the group must expand again');
+        assert.ok(expanded.bareTop >= expanded.listTop - 1, 'expanding must keep it visible too');
+    }, 'mobile=1');
+});
+
 const foldSeed = {
     characters: [], selected_world_info: [],
     worldbooks: Object.fromEntries(['甲组书一', '甲组书二', '乙组书一'].map((n) => [n, { entries: {} }])),
@@ -117,8 +186,7 @@ const foldSeed = {
     },
 };
 
-test('390x844: entering a folded group from its pill shows it expanded without changing the saved fold', async () => {
-    await withHost(VIEWPORTS.mobile, foldSeed, async (cdp) => {
+test('390x844: entering a folded group from its pill shows it expanded without changing the saved fold', async () => {    await withHost(VIEWPORTS.mobile, foldSeed, async (cdp) => {
         const rows = () => cdp.evalFn(() => [...document.querySelectorAll('#wbo-mp-list [data-mp-world]')].map((el) => el.dataset.mpWorld));
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         assert.ok(!(await rows()).includes('甲组书一'), 'folded in the all view');
