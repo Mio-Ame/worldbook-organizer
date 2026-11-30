@@ -21,8 +21,9 @@ A 验收    →  跑门禁；绿 → phase="releasing"；红 → inbox-B.md 写�
 A 发布    →  state.json: phase="idle", main/dev 版本更新
 ```
 
-## 每个窗口开工前必做（3 步）
+## 每个窗口开工前必做（4 步）
 
+0. **先读 `AGENTS.md` 的 §0「用户需求权威清单」**（R1~R12）——它是需求的唯一正本，与其它章节冲突时以它为准；每次改动都要能指到其中一条；
 1. 读 `协作/state.json`（只看 `phase` / `owner` / `branch` / `version`）；
 2. `owner` 不是自己 → 什么都不做，回一句「等待对方」；
 3. `owner` 是自己 → 读自己那份 inbox，执行，然后**更新 state.json 与 inbox**。

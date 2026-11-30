@@ -710,3 +710,51 @@ nativeEntries.foreignWorldbook: []                                 ← 采样时
   ③ 模拟刷新（重建页面、读同一份 settings）→ 仍是「文风」；
   ④ 点「全部」→ 关闭重开 → 停在「全部」（不得被旧值拉回文风）。
 - **验收**：与 M1/M2/M4/U1 同版本 **2.35.246**；不得改变 §29/§33 的折叠键语义。
+
+---
+
+## 批次 247-height3（真机 v2.35.246 三份证据；**行数契约重定**）
+
+> 用户两份上传：`diag:1796070993420-bf33bcbf`（手机 440×860）、`diag:1796070801426-dba463e2`（电脑 1699×935），均 v2.35.246。
+> 手机那条的 `dropdownLimit` 原文：
+> ```
+> cap: state=expanded isolated=false groups=8 capGroups=5 rowH=32 capPx=480
+>      px=290 contentH=288 barsAbove=0 bookCount=0 bookRowH=31 expandedRaw=290
+>      listH=98  containerH=452  pxEffective=290  firstBookRowClass=""
+> 外层: listH=290 scrollH=295 sections=7 expanded=0 collapsed=7
+> ```
+> 电脑那条 `dropdownLimit: null`（采样时下拉已关），`foreignGrouping.candidates: []`、`roots:0`。
+
+### H1. 默认行数改成 **手机 6 / 桌面 8**（并同步文案）
+- `allGroupsExpandLimit(settings,{mobile,tablet})` 的默认值：手机 **6**、桌面 **8**（平板沿用桌面或单独定，写明）；设置面板里对应文案、示例数字、`resolved` 一律同步，**不许出现"设置写 8、文案写 5"**。
+- 诊断 `dropdownLimit.resolved` 必须等于生效值；`env` 里那行也带上。
+
+### H2. 「全部」视图**回到严格 N 行**，fit 只允许用于 isolated / collapsed
+- 证据：真机「全部」里 `sections:7 collapsed:7`、`contentH=288`（7 个折叠头）→ 我们按内容给了 **290px ≈ 9 行**，于是"全部显示一大堆"。这就是 §44 被误用到「全部」的后果。
+- 规则（与 §28.1 一致，覆盖 §44 的适用范围）：
+  - `!isolated && !expandedSection` → `px = rowH × N + 3`（**严格 N 行**，N=手机6/桌面8）；
+  - `isolated`（单组胶囊）或 `collapsed` → `px = min(rowH × N, contentH + 2)`（内容适配，N 为上限）；
+  - 有展开组 → §31 公式，`min(CAP, …)`。
+- 判据写入 AGENTS：§44 的 fit **只适用于单组/折叠**，不适用于「全部」无展开。
+
+### H3. 计算值必须等于实际值：`listH=98` 而 `px=290` 是**当前所有高度错觉的总根源**
+- 证据：`px=290 / pxEffective=290 / containerH=452 / listH=98` —— 我们算出 290，列表实际只有 **98px（≈3 行）**；而 `pxEffective` 记的还是 290，**诊断在撒谎**。
+- 要求：
+  1. `#wbo-mp-list` 不许被父 flex 压缩：`flex: 0 0 auto`（或直接 `height: px`），父容器用 `overflow:auto` 兜底；写完后**回读** `clientHeight`；
+  2. `pxEffective = 真实 clientHeight`；与 `px` 不等时记 `clampedByContainer=true` 并写 `containerH`、`px`、`listH`；
+  3. 若 `containerH` 容不下 `px`，以容器为准并把差额写进诊断（这条是"点已收藏只显示三行"的直接原因，不许再静默）。
+- 判定：任何一次打开后 `|pxEffective − px| ≤ 2`，否则报告立刻显示 `clampedByContainer`。
+
+### H4. 第三方 listbox 只露出一窄条
+- 它自己的 `.…-options { flex:1 1 auto; min-height:0; overflow-y:auto }`，我们插了标题条与胶囊条后**容器总高没变** → 内容被挤成一条。
+- 要求：插入 bar/heads 后，给该 dropdown 设 `max-height/min-height = H`（H 按 H2 公式 + bar 高度 + 标题高度算），`-options` 保持 `flex:1 1 auto; min-height:0`，bar `flex:0 0 auto`；在下一帧回读 `getBoundingClientRect().height` 校正一次并把 `boxH` 写进 `foreignGrouping`。
+- 验收：夹具里 bar + 3 行标题 + 12 行 → dropdown 高度 ≈ H，`-options` 可滚，**bar 与首个标题完整可见**。
+
+### H5. `state=expanded` 但 `bookCount=0 / expanded=0` —— 状态机自相矛盾
+- 证据同一份上传：`state=expanded`、`bookCount=0`、`expandedRaw=290`，而外层 `expanded:0 collapsed:7`。要求 `cap.state` 与 `dropdownLimit.expanded/collapsed` **由同一次计算产出**，`expanded` 分支必须同时满足 `bookCount≥1`，否则落 `n-bars`/`fit`。
+
+### 验收
+- 单测 **254/254** + 新增（默认行数、全部=N 行、pxEffective 回读、状态机一致）；
+- E2E 三文件 **137/137** + 新增 3 条（全部严格 N 行；单组 fit 且 `pxEffective≈px`；第三方 listbox 高度）；
+- 诊断字段：`px / pxEffective / containerH / clampedByContainer / boxH / resolved` 全部可读；
+- 版本 **2.35.247**，只推 `dev`。

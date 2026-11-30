@@ -5,6 +5,17 @@
 
 ---
 
+## 247-height3 · 默认 6/8 行 / 全部严格 N / pxEffective 回读 / 第三方框高（版本 2.35.247）
+- H1：`allGroupsExpandLimit auto` 手机 6、桌面 8，设置文案与 `resolved` 同步。
+- H2：「全部」无展开 `rowH×N+3`、`mode=n-bars`，禁止 fit；fit 只给 isolated/collapsed；桌面同步。
+- H3：`#wbo-mp-list flex:0 0 auto`；写完高度读 `clientHeight` 作为 `pxEffective`，`|px-pxEffective|>2` 记 `clampedByContainer`；`listH/containerH/px` 同源。
+- H4：第三方 listbox 插 bar/heads 后设 dropdown `height/min-height/max-height = boxH`，`-options flex:1 1 auto`，rAF 回读 `foreignGrouping.boxH`；M2 断言 bar+首标题完整可见。
+- H5：`expanded` 必须 `bookCount≥1`；`cap.state/cap.expanded` 自洽。
+- 测试：单测 256/256（254 + clone/247 2 条）；E2E 140/140（137 + H2/H3/H5 三条；M2 加 H4 断言）。
+- 版本 2.35.247，只推 dev；报告 `诊断收集/247-height3.md`。
+
+---
+
 ## 246-two · 展开态存储 / 第三方 listbox / 容器高 / 胶囊记忆 / 徽章盒模型（版本 2.35.246 / `5cc3ab9`）
 ### 我是否同意 A 的诊断
 **同意。** M1 是 `applyPickerListCap` 读 DOM class 导致重算落在 class 落地前；M2 是 `refreshForeignGrouping` 的 `querySelectorAll(CANDIDATE_ROOT_SELECTOR).filter(isVisible).slice(0,3)` 被触发器子树候选占满，真正 dropdown 进不了 slice；M4 是 px 未纳入容器可用高；M5 是 saved 被当前 optgroup 否决。

@@ -1,71 +1,67 @@
 {
-  "updatedAt": "2026-12-01T05:35:00+09:00",
+  "updatedAt": "2026-12-01T06:00:00+09:00",
   "phase": "to-A",
   "owner": "A",
   "aWindow": "A-new（2026-12-01 03:35 接手，A-old 上下文过长退役）",
-  "note": "246-two 完成并推 dev：M1 展开判据改折叠存储 + 合成块补 cap；M2 第三方 listbox 候选按行数评分 + 标题/胶囊条；M4 容器高 fit-host + active 组头最小滚动 + bookRowH 压回 36；M5 editorPillGroupId 落盘；U1 星标 20/18 + 徽章 10px/最多 2 个 + 标题优先。单测 254/254、E2E 137/137，§23.5 指标不退化。等 A-new 真机复验。",
+  "note": "247-height3 完成并推 dev：默认 6/8 行；「全部」严格 rowH×N+3；pxEffective 回读 clientHeight + clampedByContainer；#wbo-mp-list flex:0 0 auto；第三方 listbox 重设 boxH；expanded 必须 bookCount≥1。单测 256/256、E2E 140/140。等 A 真机复验 diag:1796070993420 场景。",
   "branch": {
     "main": {
       "head": "ac0d571",
-      "version": "2.35.229(文件实际，提交信息写的 231 并未落地)",
-      "state": "已发布，等 246 通过 + 真机复验后一次性更新；推 main 时三处版本号 + style.css 第 4 处同步，并剔除 src/dev-diag-ball.js / src/quick-hub-ball.js"
+      "version": "2.35.229(文件实际)",
+      "state": "已发布，等 247 通过 + 真机复验后一次性更新；推 main 时三处版本号 + style.css 第 4 处同步，并剔除 src/dev-diag-ball.js / src/quick-hub-ball.js"
     },
     "dev": {
-      "head": "5cc3ab9",
-      "version": "2.35.246",
-      "state": "246-two 已推 dev；等 A-new 真机复验"
+      "head": "1587685",
+      "version": "2.35.247",
+      "state": "247-height3 已提交 dev；等 A 真机复验"
     }
   },
   "currentBatch": {
-    "id": "246-two",
-    "title": "手机展开态改读折叠存储（修收起再展开只剩3行）+ 第三方自建全局下拉适配（候选按行数评分 + 标题 + 胶囊条）",
+    "id": "247-height3",
+    "title": "默认行数 手机6/桌面8 + 「全部」严格 N 行 + pxEffective 回读 + 第三方 listbox 框高 + 状态机自洽",
     "owner": "B",
     "status": "done",
-    "queuedIn": "inbox-B.md#批次-246-two真机-v235245-复报两条a-已读第三方源码不是猜"
-  },
-  "aDiagnosis": {
-    "mobileHeight": "applyPickerListCap/applyDesktopResultsFit 用 DOM class 判展开态；点击后 class 落地与高度重算顺序不稳定 → 重算读到收起态 contentH → 只剩 3 行（AGENTS §46.1）",
-    "thirdPartyBox": "第三方为自建 listbox：…-wi-global-selector-dropdown > …-search-box + …-options > …-option；其触发器子树自身命中候选选择器，slice(0,3) 被触发器占满，dropdown 永不入选 → roots=3/rows=0/matched=0",
-    "thirdPartySource": "ST-BaiBai-Tools v1.2.0 dist/index.js（已读；类名前缀一律脱敏）",
-    "mobileHasNoVendorWidget": "手机诊断 foreignGrouping roots=0，说明手机那条与第三方无关"
+    "queuedIn": "inbox-B.md#批次-247-height3"
   },
   "aContractChange": {
-    "id": "AGENTS §46",
-    "at": "2026-12-01T04:42+09:00",
-    "covers": ["展开态只认折叠存储 + 重算时机 + 首帧守卫", "第三方自建全局下拉的真实结构与适配要求（语义片段定位、搜索态不分组、幂等重插、关闭清理）"]
+    "id": "AGENTS §47",
+    "at": "2026-12-01T05:42+09:00",
+    "supersedes": "§44 的 fit 适用范围（收窄为 isolated/collapsed）",
+    "rules": [
+      "默认行数：手机 6 / 桌面 8，设置文案与 resolved 同步",
+      "「全部」无展开 = rowH × N + 3，禁止 fit",
+      "单组/收起 = min(N, 内容)，contentH 逐块相加",
+      "pxEffective 必须回读真实 clientHeight；|px-pxEffective|>2 记 clampedByContainer",
+      "#wbo-mp-list 设 flex:0 0 auto 或显式 height，禁止被父 flex 压扁",
+      "第三方 listbox 插入 bar/heads 后必须重设其 max-height/min-height 并回读 boxH",
+      "cap.state='expanded' 必须伴随 bookCount>=1，且与 dropdownLimit.expanded/collapsed 同源"
+    ]
   },
   "aVerified": {
-    "unit": "254/254",
-    "e2e": "132/132（B 报，245）",
-    "device": "245 两份：手机 mobile-picker / 电脑 select2-global；select2 两条都 reason=ok，第三方那条 foreignGrouping roots=3 rows=0"
-  },
-  "bVerified": {
-    "unit": "254/254 (2026-12-01 05:00 实跑, exit 0)",
-    "e2e": "137/137 (serial, 2026-12-01 05:17 实跑, 387s, exit 0)",
-    "m246": "M1/M2/M4/M5/U1 green; 'single group'/'seven rows' adjusted to 246 height contract",
-    "metrics": "qsao 14/6/1/1; cold LayoutCount 9/nodes 468; sync 5; a0 live 0"
+    "phone": "diag:1796070993420-bf33bcbf（v2.35.246, mobile-picker 440x860）",
+    "desktop": "diag:1796070801426-dba463e2（v2.35.246, select2-global 1699x935, dropdownLimit=null 采样时已关）",
+    "numbers": "px=290 listH=98 containerH=452 pxEffective=290 contentH=288 sections=7 collapsed=7"
   },
   "queue": [
     {
-      "id": "release-246",
-      "title": "246 通过后一次性推 main（232~247）+ 打 tag + 剔球 + 版本三处同步",
+      "id": "release-247",
+      "title": "247 通过后一次性推 main（232~247）+ 打 tag + 剔球 + 版本三处同步",
       "owner": "A-new",
       "status": "blocked",
-      "blockedBy": "等 246 完工 + 真机复验（手机展开高度 / 电脑第二个全局框胶囊）"
+      "blockedBy": "等 247 完工 + 真机复验"
     },
     {
       "id": "split-1",
       "title": "native-filter.js 拆分（纯移动）",
       "owner": "A-new",
       "status": "blocked",
-      "blockedBy": "先完成 release-246"
+      "blockedBy": "先完成 release-247"
     }
   ],
   "gates": {
-    "unit": "254/254",
-    "e2e": "137/137",
+    "unit": "256/256",
+    "e2e": "140/140",
     "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
-    "fit": "M1 store-based expand; M4 fit-host + active head scroll; M5 editorPillGroupId; U1 20/18 chips",
     "qsao": "<=20 (14/6/1/1)",
     "managerOpenColdNodes": "<=600 (468)",
     "managerOpenColdLayout": "<=11 (9)",
@@ -74,11 +70,11 @@
   },
   "redLines": [
     "main 必须零悬浮球（AGENTS §15）",
-    "不改用户本机安装目录 F:/SillyTavern/**",
-    "展开态只认折叠存储，禁用 DOM class（AGENTS §46.1）",
-    "第三方只按语义片段定位，前缀脱敏；不移动行、不代理点击、不写 settings",
-    "先写红 E2E 再改绿；夹具必须复刻真机结构（含触发器子树候选干扰）",
-    "推 main 前必须真机确认"
+    "不改用户本机安装目录",
+    "「全部」= 严格 N 行；fit 只用于单组/折叠（AGENTS §47）",
+    "pxEffective 必须回读实际高度，不许写计算值",
+    "先写红 E2E 再改绿；夹具必须复刻真机数值",
+    "第三方脚本写「第三方脚本」，class 前缀脱敏"
   ],
   "blocked": []
 }
