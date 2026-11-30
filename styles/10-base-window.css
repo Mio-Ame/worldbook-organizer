@@ -1775,7 +1775,7 @@
 #wbo-pop-list,
 .wbo-mp-list {
     max-height: min(var(--wbo-mp-list-max, 480px), 480px, 58vh) !important;
-    min-height: min(var(--wbo-mp-list-min, 0px), 480px, 58vh) !important;
+    min-height: 0 !important;
     overflow-y: auto !important;
     overscroll-behavior: contain !important;
 }

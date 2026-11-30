@@ -293,12 +293,21 @@
     display: none !important;
 }
 
+#select2-world_editor_select-results {
+    /* 245 A: both mirror blocks and host optgroup rows use one indent variable. */
+    --wbo-s2-row-indent: 12px;
+}
+
 #select2-world_editor_select-results .select2-results__option:not(.select2-results__option--group) {
-    padding-left: 12px !important;
+    padding-left: var(--wbo-s2-row-indent, 12px) !important;
+}
+
+#select2-world_editor_select-results .select2-results__options--nested {
+    padding-left: 0 !important;
 }
 
 #select2-world_editor_select-results .select2-results__option--group .select2-results__options--nested .select2-results__option {
-    padding-left: 22px !important;
+    padding-left: var(--wbo-s2-row-indent, 12px) !important;
 }
 
 #select2-world_editor_select-results .select2-results__option--selected {

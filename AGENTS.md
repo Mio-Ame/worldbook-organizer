@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.244）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **128/128**（v2.35.244）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.245）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **132/132**（v2.35.245）
 - 审计专用（不计入上面三项门禁）：`node --test tests/audit/consistency.test.mjs`（1/1）；`WBO_E2E_SUITE=... node --test tests/audit-consistency.browser.mjs`（1/1）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
@@ -252,8 +252,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.244 重定）
-- 单测 **254/254**；E2E **128/128**（v2.35.244 新增 2 条：桌面 globals/favorites 行 title left / 快捷面板同标题盒；v2.35.243 基线 126）。克隆/挂载/分组源/容器节点单测累计 20/20 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.245 重定）
+- 单测 **254/254**；E2E **132/132**（v2.35.245 新增 4 条净增：手机 3 行内容 / 折叠头 1 行 / 折叠即缩小不滚 + 桌面折叠头/已收藏说明；替换 235 的 never-shrinks 下限；v2.35.244 基线 128）。克隆/挂载/分组源/容器节点单测累计 20/20 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -615,3 +615,30 @@
   3. **桌面 title 第一**：`.wbo-s2-main > .wbo-s2-title` 前不许有任何元素；`syncRowTitles()` 发现被插到后面时把 title 移回 `firstElementChild`。
   4. **只读几何**：`nativeEntries.rowGeometry` 对最后打开的下拉取 globals / favorites / 第一个普通组第一行：`titleLeft` / `rowPadLeft` / `textPadLeft` / `rowH`，取整。
 - **验收**：E2E 三个 surface（手机 picker / 快捷面板 / 桌面）|diff| ≤1，标题必须是 text 容器第一个元素；手机/桌面同时断言 `rowGeometry` 两块 titleLeft 差 ≤1。单测 **254/254**；E2E 三文件 **128/128**；行高 32/36 与胶囊 class 契约不变。
+
+## 44. 下拉高度改为「内容适配 + 行数上限」（用户 2026-12-01 定；**取代 §28.1 的折叠行与 §35 U3 的下限**）
+
+- **现象**（用户真机，电脑普通下拉截图）：切到「全局世界书」胶囊、里面只有一个**已折叠**的分组头时，框体仍保持一大片空白（约 400px），下面什么都没渲染。手机 picker 同样：全局（闭合）+ 已收藏只占 3 行，却按 N=5 留 2 行空白；只有「全局世界书」一个折叠头、没有当前角色行时，下面空 4 行。
+- **根因**：
+  1. 手机 `applyPickerListCap()` 的四态里 `all` / `collapsed` 写死 `rowH × N + 3`，`single` 又按 v2.35.235 加了「不低于 N 行」的下限 —— **N 行被当成目标值**，不是上限；
+  2. 桌面 select2 下拉**没有任何高度控制**（`applyPickerListCap` 只服务 `#wbo-mp-list`），高度交给宿主/第三方 CSS，所以内容再少也留白。
+- **必须（新契约：一个公式 + 一个例外；四态枚举作废）**：
+  1. `contentH` = **逐块高度相加**（`Σ` 组头 + 可见行），**不许用 `scrollHeight`**（被框住后恒定，§28.2 第 3 条）。
+  2. `H = min(CAP, rowH × N, contentH + 2)` —— 内容多高就多高，**N 只是上限**；`CAP = min(58vh, 480px)` 保留。
+  3. **唯一例外**：某组处于展开态时，`H = min(CAP, (barsAbove + 1) × rowH + min(组内书数, 7) × bookRowH + 8)`（§31 不变）。
+  4. **点击塌行**：折叠 / 收起后必须重算并**立即缩小**；收起**依然不滚动**（§28 非对称滚动规则不变，只改高度来源）。
+  5. **取消所有下限**：v2.35.235 的 `clientHeight >= rowH × N` 断言**作废**（改为"折叠后高度必须变小、且 ≤ N 行"）。
+  6. **桌面必须同样生效**：`syncResults()`/`layoutGlobalGroupRows()` 之后，把 `max-height` 写到当前下拉的滚动容器（`.select2-results`），并把该容器与 `.select2-dropdown` 的 `height` 归 `auto`（宿主/第三方写死 `height` 也要覆盖）；`H` 同公式。**不许**给 bar 或行加 `position:absolute`。
+  7. **诊断**：`限高` 行改记 `mode=fit|fit-n|expanded|css-cap`、`contentH`、`boxH`、`rowH`、`N`、`capPx`，并加 `hostCss`（`.select2-results` 与 `.select2-dropdown` 的 computed `height`/`max-height`），留白属于谁一眼看得出。
+- **回归验证**：
+  - 手机 picker：单组 3 行内容 → `clientHeight ≈ 3 行`；只有 1 个折叠头 → `≈ 1 行`；展开某组 → 回到 §31 公式；收起 → 高度变小且不滚动。
+  - 桌面：`全局世界书` 胶囊里只有一个折叠头 → `.select2-results` ≈ 一行 + 余量，无空白；切回「全部」→ 内容适配且不超过 N 行。
+  - §28 的「折叠不滚」「展开被 CAP 截断才滚」不变；§29/§30/§33 的折叠键与胶囊记忆不变。
+
+## 45. 245 高度/说明/缩进落地（v2.35.245）
+
+- `applyPickerListCap()` 已按 §44 重写：`contentH` 逐块相加（组头 + 可见行/提示），`H=min(CAP,rowH×N,contentH+2)`；`--wbo-mp-list-min` 删除，CSS `min-height:0`；展开组仍走 §31。
+- `applyDesktopResultsFit()` 在全局 `syncResults()` 与 editor `decorateGroupItems()` 后调用；同一 H 同时写 `.select2-results` 与 `.select2-results__options`（important），`.select2-dropdown` 的 height/max-height 归 auto/none，禁止 absolute。
+- 已收藏说明抽成 `pinnedGlobalsNote()`（mountedPinnedTotal），「全部」与 isolated 标题共用；普通下拉原有 note 不动。
+- 桌面行缩进统一 `--wbo-s2-row-indent`（12px），nested `<ul>` padding 归 0；夹具必须含 optgroup。
+- **回归**：手机 3 行内容 / 折叠头 1 行 / 折叠缩小不滚；桌面折叠头、rowPadLeft 相等、已收藏说明；单测 254/254、E2E 132/132。

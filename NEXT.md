@@ -1,3 +1,9 @@
+### 245-four：高度=内容适配+N 行上限（AGENTS §44）、已收藏说明、桌面行缩进（2026-12-01 · v2.35.245，dev）
+- **高度**：手机 `applyPickerListCap` 改 `H=min(CAP,rowH×N,contentH+2)`，contentH 逐块相加、禁用 scrollHeight；删除 235 的 N 行下限；折叠立即缩小且不滚；展开组仍按 §31 例外。桌面新增 `applyDesktopResultsFit`：把同一 H 写到 `.select2-results` / `.select2-results__options`，`.select2-dropdown` height auto，宿主写死也覆盖。
+- **说明**：全局下拉 isolated 已收藏标题复用 `pinnedGlobalsNote()`，与「全部」同源 mountedPinnedTotal；空 body 提示不重复。
+- **对齐**：桌面两块统一 `--wbo-s2-row-indent`，nested ul padding 归 0；夹具含 optgroup，rowPadLeft 相等 + titleLeft ≤1。
+- **验证**：手机 3 行内容 / 折叠头 1 行 / 折叠缩小不滚；桌面折叠头/已收藏说明/行 padding；单测 254/254、E2E 132/132；§23.5 指标不退化。
+
 ### 244-F5：两块行文本按标题 left 对齐（2026-12-01 · v2.35.244，dev；仅 F5，F1~F4 未动）
 - **根因**：237 只对齐手机 picker 的 padding；`inlineSub` 把 `.wbo-mp-row-text` 改成 flex row，桌面 title 可能不在 `.wbo-s2-main` 第一位；快捷面板/桌面没有几何断言。
 - **改法**：title 的 margin/padding 归零，左缩进只由 `.wbo-mp-row` 的 `--wbo-row-indent` 提供一次；`inlineSub` 只作用于 `.wbo-mp-row-sub`；桌面 title 强制 `firstElementChild`；`nativeEntries.rowGeometry` 增加 titleLeft / rowPadLeft / textPadLeft / rowH。

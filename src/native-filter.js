@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.244';
+export const PLUGIN_VERSION = '2.35.245';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1902,7 +1902,7 @@ function buildDiagnosticReport(mode = 'env') {
             }
             {
                 const lim = _diag.dropdownLimit;
-                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 ${lim.cap.needsCap ? `cap=${lim.cap.capPx}px 行高${lim.cap.rowH} 有展开${lim.cap.anyExpanded ? 1 : 0} 块数${lim.cap.groups}` : `未限高(块数${lim.cap.groups})`}` : ''}`);
+                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 mode=${lim.cap.mode || 'fit'} contentH=${lim.cap.contentH || 0} boxH=${lim.cap.px || lim.cap.boxH || 0} rowH=${lim.cap.rowH || 0} N=${lim.cap.capGroups || 0} capPx=${lim.cap.capPx || 0}${lim.cap.hostCss ? ` hostCss=${JSON.stringify(lim.cap.hostCss)}` : ''}` : ''}`);
             }
             {
                 const f = _diag.pickerOpenFocus;
@@ -3066,8 +3066,83 @@ const EXPANDED_ROWS = 7;
  *             contentH: number, barsAbove: number, bookCount: number, bookRowH: number,
  *             expandedRaw: number } | null}
  */
-function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}) {
-    if (!(listEl instanceof HTMLElement)) return null;
+/**
+ * 244 §44: the desktop Select2 dropdown had no height owner at all. Measure the visible
+ * blocks (never scrollHeight), cap by the same rowH × N and CAP, and write the fit to the
+ * scrolling `.select2-results`; the dropdown itself must stay auto-height.
+ * @param {HTMLElement} resultsList
+ * @returns {{contentH:number,rowH:number,px:number,mode:string}|null}
+ */
+function applyDesktopResultsFit(resultsList) {
+    if (!(resultsList instanceof HTMLElement) || !resultsList.isConnected) return null;
+    try {
+        const results = resultsList.closest('.select2-results');
+        const dropdown = resultsList.closest('.select2-dropdown');
+        if (!(results instanceof HTMLElement)) return null;
+        const visible = (el) => el instanceof HTMLElement && el.getClientRects().length > 0;
+        let contentH = 0;
+        for (const child of resultsList.children) {
+            if (visible(child)) contentH += child.getBoundingClientRect().height;
+        }
+        contentH = Math.max(0, Math.ceil(contentH));
+        const firstRow = resultsList.querySelector('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)');
+        const firstHead = resultsList.querySelector('li.select2-results__group');
+        const rowH = Math.max(28, Math.round((firstRow || firstHead)?.getBoundingClientRect().height || 33));
+        const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
+        const capPx = Math.min(Math.round((globalThis.innerHeight || 800) * 0.58), 480);
+        const heads = [...resultsList.querySelectorAll('li.select2-results__group')].filter(visible);
+        const expandedHead = heads.find((head) => {
+            const hostLi = head.closest('li.select2-results__option--group') || head.closest('li[class*="group"]');
+            const collapsed = head.classList.contains('is-collapsed') || Boolean(hostLi?.classList.contains('wbo-dd-collapsed'));
+            const books = hostLi?.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)') || [];
+            return !collapsed && books.length > 0;
+        }) || null;
+        let px;
+        let mode = 'fit';
+        if (expandedHead) {
+            const barsAbove = Math.max(0, heads.indexOf(expandedHead));
+            const hostLi = expandedHead.closest('li.select2-results__option--group') || expandedHead.closest('li[class*="group"]');
+            const books = hostLi ? [...hostLi.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')].filter(visible) : [];
+            const bookRowH = Math.max(28, Math.round(books[0]?.getBoundingClientRect().height || rowH - 1));
+            px = Math.min(capPx, (barsAbove + 1) * rowH + Math.min(books.length, EXPANDED_ROWS) * bookRowH + 8);
+            mode = 'expanded';
+        } else {
+            const nCap = capGroups > 0 ? rowH * capGroups : Infinity;
+            const fit = contentH + 2;
+            px = Math.min(capPx, nCap, fit);
+            if (capGroups <= 0) mode = 'css-cap';
+            else if (nCap < fit && nCap <= capPx) mode = 'fit-n';
+        }
+        px = Math.max(1, Math.round(px));
+        const next = `${px}px`;
+        if (results.dataset.wboResultsMax !== next) {
+            results.dataset.wboResultsMax = next;
+            results.style.setProperty('max-height', next, 'important');
+            results.style.setProperty('height', 'auto', 'important');
+            results.style.setProperty('overflow-y', 'auto', 'important');
+        }
+        // Host/third-party CSS may write height on either node; the fit owns the results box.
+        // The nested list is the element the long-list scroll tests (and Select2) use, so it gets
+        // the same fit; the outer .select2-results stays auto-height.
+        resultsList.style.setProperty('max-height', next, 'important');
+        resultsList.style.setProperty('height', 'auto', 'important');
+        resultsList.style.setProperty('overflow-y', 'auto', 'important');
+        if (dropdown instanceof HTMLElement) {
+            dropdown.style.setProperty('height', 'auto', 'important');
+            dropdown.style.setProperty('max-height', 'none', 'important');
+        }
+        resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups, hostCss: {
+            results: { height: getComputedStyle(results).height, maxHeight: getComputedStyle(results).maxHeight },
+            dropdown: dropdown instanceof HTMLElement
+                ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight }
+                : null,
+        } };
+        noteDropdownLimitCap(resultsList._wboDesktopFit);
+        return resultsList._wboDesktopFit;
+    } catch { return null; }
+}
+
+function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}) {    if (!(listEl instanceof HTMLElement)) return null;
     const apply = () => {
         try {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
@@ -3075,28 +3150,26 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             const groupCount = groupSections.length;
             // 只用分组头测量行高：bare 行（当前角色/已全局）会随书名与胶囊变化，量它会抖。
             const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
-            // 量不到真实行高（首帧里还没有任何一行被布局）时用 33 兜底，并允许补测一次；
-            // 量到了就绝不复测（卡顿 H2：原来的无条件 rAF 复测 = 每次渲染多一轮强制布局）。
             const measured = Boolean(firstBar);
             const rowH = Math.max(28, Math.round(measured ? firstBar.getBoundingClientRect().height : 33));
             const capPx = Math.min(Math.round((globalThis.innerHeight || 800) * 0.58), 480);
-            const widthLimited = capGroups > 0;
-            if (!widthLimited) {
-                listEl.style.removeProperty('--wbo-mp-list-max');
-                listEl.style.removeProperty('--wbo-mp-list-min');
-                listEl.dataset.wboCapSig = '';
-                const info = {
-                    isolated, collapsed, capped: false, mode: 'css-cap', measured,
-                    groups: groupCount, capGroups, rowH, capPx, px: 0, minPx: 0,
-                    contentH: 0, barsAbove: 0, bookCount: 0, bookRowH: 0, expandedRaw: 0,
-                };
-                listEl._wboCapInfo = info;
-                noteDropdownLimitCap(info);
-                return info;
+            // 244 §44: contentH is the sum of visible blocks. Never read scrollHeight: once the
+            // box is capped it stays constant and would make "content fit" impossible (§28.2-3).
+            let contentH = 0;
+            for (const section of listEl.querySelectorAll('.wbo-mp-sec')) {
+                if (!(section instanceof HTMLElement) || !section.getClientRects().length) continue;
+                const head = section.querySelector(':scope > .wbo-mp-sec-head');
+                if (head instanceof HTMLElement) contentH += head.getBoundingClientRect().height;
+                if (section.classList.contains('is-collapsed')) continue;
+                const body = section.querySelector(':scope > .wbo-mp-sec-body');
+                if (!(body instanceof HTMLElement)) continue;
+                for (const child of body.children) {
+                    if (!(child instanceof HTMLElement) || !child.getClientRects().length) continue;
+                    contentH += child.getBoundingClientRect().height;
+                }
             }
-            // The last expanded section defines the bottom of the requested box; barsAbove counts
-            // every group/global bar above it. A collapse ignores other still-expanded groups and
-            // returns to N bars (the table's "any collapse" row).
+            contentH = Math.max(0, Math.ceil(contentH));
+            // The expanded exception is §31; a collapsed section contributes only its head.
             const expandedSections = collapsed
                 ? []
                 : groupSections.filter((sec) => !sec.classList.contains('is-collapsed'));
@@ -3106,74 +3179,46 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             const bookRowH = Math.max(28, Math.round(bookRows[0]?.getBoundingClientRect().height || rowH - 1));
             const bookCount = Math.min(bookRows.length, EXPANDED_ROWS);
             let px;
-            let contentH = 0;
-            let mode = 'n-bars';
+            let mode = 'fit';
             let capped = false;
             let expandedRaw = 0;
-            let minPx = 0;
-            // One enum for the four rows of the height table (v2.35.230). Do not add a generic
-            // fallback branch; each state owns its own rule.
-            const viewState = isolated
-                ? 'single'
-                : collapsed
-                    ? 'collapsed'
-                    : expandedSection
-                        ? 'expanded'
-                        : 'all';
-            switch (viewState) {
-                case 'single': {
-                    // 单组胶囊视图：内容再少也不低于 N 行（手机 5 / 平板 7），只有 CAP 能截断
-                    // （v2.35.235：反复折叠后不能塌成 3 行）。
-                    contentH = Math.ceil(listEl.scrollHeight);
-                    const minRows = Math.max(2, capGroups);
-                    const contentCap = contentH > 0 ? contentH + 2 : 0;
-                    minPx = Math.min(capPx, rowH * minRows);
-                    px = Math.min(capPx, Math.max(minPx, contentCap));
-                    mode = 'css-cap';
-                    break;
-                }
-                case 'collapsed': {
-                    // 收起任何组：回到 N 行；绝不在这里滚（顶部保护由调用方做）。
-                    px = rowH * capGroups + 3;
-                    break;
-                }
-                case 'expanded': {
-                    // 展开：barsAbove 条 + 该组组头 + 最多 7 本书 + 8px 余量，再按 CAP 截断。
-                    expandedRaw = (barsAbove + 1) * rowH + bookCount * bookRowH + 8;
-                    px = Math.min(expandedRaw, capPx);
-                    capped = expandedRaw > capPx;
-                    mode = 'expanded';
-                    break;
-                }
-                default: {
-                    // 「全部」无任何组展开：严格 N 行。
-                    px = rowH * capGroups + 3;
-                }
+            if (expandedSection) {
+                // §31 exception: an open group gets its bars + head + up to 7 books, then CAP.
+                expandedRaw = (barsAbove + 1) * rowH + bookCount * bookRowH + 8;
+                px = Math.min(expandedRaw, capPx);
+                capped = expandedRaw > capPx;
+                mode = 'expanded';
+            } else {
+                const nCap = capGroups > 0 ? rowH * capGroups : Infinity;
+                const fit = contentH + 2;
+                px = Math.min(capPx, nCap, fit);
+                if (capGroups <= 0) mode = 'css-cap';
+                else if (nCap < fit && nCap <= capPx) mode = 'fit-n';
+                else mode = 'fit';
             }
+            px = Math.max(1, Math.round(px));
             const sig = [
-                viewState,
+                isolated ? 'i' : 'a', collapsed ? 'c' : 'e',
                 groupCount, capGroups, contentH, rowH,
                 expandedSection ? `${barsAbove}:${bookCount}:${bookRowH}` : '-',
-                Math.round(px), Math.round(minPx), capped ? 1 : 0,
+                px, capped ? 1 : 0,
             ].join('|');
             const info = {
-                state: viewState,
+                state: expandedSection ? 'expanded' : (isolated ? 'single' : 'fit'),
                 isolated, collapsed, capped, mode, measured,
-                groups: groupCount, capGroups, rowH, capPx, px, minPx,
+                groups: groupCount, capGroups, rowH, capPx, px, minPx: 0,
                 contentH, barsAbove, bookCount, bookRowH, expandedRaw,
             };
             if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
             const nextMax = `${Math.min(px, 480)}px`;
-            const nextMin = `${Math.min(minPx, 480)}px`;
             if (measured) listEl.dataset.wboCapSig = sig;
             if (listEl.dataset.wboListMax !== nextMax) {
                 listEl.dataset.wboListMax = nextMax;
                 listEl.style.setProperty('--wbo-mp-list-max', nextMax);
             }
-            if (listEl.dataset.wboListMin !== nextMin) {
-                listEl.dataset.wboListMin = nextMin;
-                listEl.style.setProperty('--wbo-mp-list-min', nextMin);
-            }
+            // §44 removes every lower bound, including the old v2.35.235 min-height.
+            listEl.style.removeProperty('--wbo-mp-list-min');
+            listEl.dataset.wboListMin = '';
             listEl._wboCapInfo = info;
             noteDropdownLimitCap(info);
             return info;
@@ -3201,6 +3246,16 @@ function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
             collapsed: stats?.collapsed ?? 0,
             listH: listEl?.clientHeight ?? 0,
             scrollH: listEl?.scrollHeight ?? 0,
+            hostCss: (() => {
+                const results = listEl?.closest?.('.select2-results');
+                const dropdown = listEl?.closest?.('.select2-dropdown');
+                if (!results) return null;
+                const style = getComputedStyle(results);
+                return {
+                    results: { height: style.height, maxHeight: style.maxHeight },
+                    dropdown: dropdown ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight } : null,
+                };
+            })(),
             at: Date.now(),
         };
     } catch { /* ignore */ }
@@ -6722,6 +6777,7 @@ function enhanceOpenEditorDropdown() {
             }
         }
         if (globalsRebuilt) _openDropdownResultsObserver?.takeRecords();
+        applyDesktopResultsFit(resultsList);
     };;
     // Keep folding in the current group filter and leave search results visible.
     const onResultsMouseDown = (ev) => {
@@ -7519,6 +7575,14 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         return true;
     };
 
+    /** One source for the 「N 本已全局，位于全局分组」 note (all view + isolated favorites). */
+    const pinnedGlobalsNote = () => {
+        const pinnedFromSettings = new Set(_latestSettings?.pinnedBooks || []);
+        const mountedPinnedFromSettings = [...readMountedNames()].filter((name) => pinnedFromSettings.has(name)).length;
+        return Math.max(mountedPinnedCountForNote, mountedPinnedFromSettings);
+    };
+    let mountedPinnedCountForNote = 0;
+
     const layoutGlobalGroupRows = (rows) => {
         resultsList.querySelectorAll('li.wbo-global-group-head').forEach((head) => head.remove());
         for (const row of rows) row.classList.remove('wbo-global-group-collapsed');
@@ -7594,9 +7658,11 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
                 resultsList.append(row);
             }
         };
+        mountedPinnedCountForNote = mountedPinnedCount;
         if (mountedRows.length > 0) appendGroup(ACTIVE_GLOBAL_SECTION_ID, '已开启的全局世界书', mountedRows);
         if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL) {
             // Mounted books stay available even while another pill is filtered or folded.
+            const isolatedCollapsed = isDropdownGroupCollapsed(_activeGlobalPillId, { isolated: true });
             for (const row of rows) {
                 if (mountedRows.includes(row)) {
                     row.removeAttribute('data-wbo-pill-row');
@@ -7604,18 +7670,18 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
                 }
                 // Marks the entered group's rows: the group title is parked right above them.
                 row.setAttribute('data-wbo-pill-row', '1');
+                row.classList.toggle('wbo-global-group-collapsed', isolatedCollapsed);
                 resultsList.append(row);
             }
             enforceSelect2GroupOrder(resultsList);
+            applyDesktopResultsFit(resultsList);
             return;
         }
         for (const row of rows) row.removeAttribute('data-wbo-pill-row');
         // Favorites follow the saved fold state here; the header counts pinned+mounted books too.
         // Recompute the "both pinned and mounted" count from the live sets: the classification can
         // lag behind a star click, and then the head lost its 「X 本已全局，位于全局分组」 note.
-        const pinnedFromSettings = new Set(_latestSettings?.pinnedBooks || []);
-        const mountedPinnedFromSettings = [...readMountedNames()].filter((name) => pinnedFromSettings.has(name)).length;
-        const mountedPinnedTotal = Math.max(mountedPinnedCount, mountedPinnedFromSettings);
+        const mountedPinnedTotal = pinnedGlobalsNote();
         const pinnedTotal = pinnedRows.length + mountedPinnedTotal;
         if (pinnedTotal > 0) {
             appendGroup(SPECIAL_GROUPS.PINNED, '已收藏', pinnedRows, {
@@ -7677,7 +7743,8 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
             ? { id: SPECIAL_GROUPS.PINNED, name: '已收藏' }
             : (_latestClassification.orderedSections || []).find((section) => section.id === _activeGlobalPillId);
         const searching = isGlobalSearching();
-        const collapsed = Boolean(group && !searching && isDropdownGroupCollapsed(group.id, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL }));
+        const collapsed = Boolean(!searching && _activeGlobalPillId !== SPECIAL_GROUPS.ALL
+            && isDropdownGroupCollapsed(_activeGlobalPillId, { isolated: true }));
         // The entered group's title normally sits above the whole list. When the
         // 「已开启的全局世界书」 block is present that reads as
         // 「文风 → 已开启的全局世界书 → 全局那几本 → 文风那几本」, so the title is parked INSIDE the
@@ -7719,6 +7786,15 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         // reads as 「文风 → 已开启的全局世界书 → …」.
         groupHeading.hidden = !group || searching;
         groupHeading.textContent = group?.name || '';
+        if (group?.id === SPECIAL_GROUPS.PINNED) {
+            const noteCount = pinnedGlobalsNote();
+            if (noteCount > 0) {
+                const noteEl = document.createElement('span');
+                noteEl.className = 'wbo-dd-group-note';
+                noteEl.textContent = `${noteCount} 本已全局，位于全局分组`;
+                groupHeading.appendChild(noteEl);
+            }
+        }
         groupHeading.setAttribute('aria-expanded', String(!collapsed));
         resultsList.classList.remove('wbo-global-results-collapsed');
         for (const row of rows) {
@@ -7731,6 +7807,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         enforceSelect2GroupOrder(resultsList);
         // Remember the geometry now: the report is usually exported after the dropdown closed,
         // and an empty probe is how four previous R-01 reports proved nothing.
+        applyDesktopResultsFit(resultsList);
         recordStickyProbe('global', resultsList);
         observer.takeRecords();
     };

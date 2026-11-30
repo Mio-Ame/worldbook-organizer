@@ -691,8 +691,10 @@ test('globals and favorites rows share the same first-text left edge', async () 
     }, 'mobile=1');
 });
 
-test('desktop globals/favorites rows keep the title left edge and title first', async () => {
+test('desktop globals-favorites rows keep the same row padding', async () => {
     await withHost(VIEWPORTS.desktop, pinnedSyntheticSeed, async (cdp) => {
+        const hasOptgroup = await cdp.evalFn(() => Boolean(document.getElementById('world_editor_select')?.querySelector('optgroup')));
+        assert.equal(hasOptgroup, true, 'the fixture must contain a real optgroup, not only top-level rows');
         await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
         await waitForCondition(cdp, () => {
             const dropdown = document.querySelector('.select2-dropdown');
@@ -707,6 +709,7 @@ test('desktop globals/favorites rows keep the title left edge and title first', 
                     || head?.nextElementSibling;
             };
             const titleLeft = (row) => row?.querySelector('.wbo-s2-title')?.getBoundingClientRect().left ?? -1;
+            const rowPadLeft = (row) => row ? Math.round(parseFloat(getComputedStyle(row).paddingLeft) || 0) : -1;
             const titleFirst = (row) => {
                 const main = row?.querySelector('.wbo-s2-main');
                 return !main || main.firstElementChild?.classList.contains('wbo-s2-title');
@@ -717,15 +720,103 @@ test('desktop globals/favorites rows keep the title left edge and title first', 
             return {
                 globals: titleLeft(globals),
                 favorites: titleLeft(favorites),
+                rowPadGlobals: rowPadLeft(globals),
+                rowPadFavorites: rowPadLeft(favorites),
                 titlesFirst: titleFirst(globals) && titleFirst(favorites),
                 geometry: dev.nativeEntries?.rowGeometry || null,
             };
         });
         assert.ok(Math.abs(measured.globals - measured.favorites) <= 1, JSON.stringify(measured));
+        assert.equal(measured.rowPadGlobals, measured.rowPadFavorites, JSON.stringify(measured));
+        assert.equal(measured.rowPadGlobals >= 0, true, JSON.stringify(measured));
         assert.equal(measured.titlesFirst, true, JSON.stringify(measured));
         assert.ok(measured.geometry?.globals && measured.geometry?.favorites, JSON.stringify(measured));
         assert.ok(Math.abs(measured.geometry.globals.titleLeft - measured.geometry.favorites.titleLeft) <= 1,
             JSON.stringify(measured.geometry));
+        assert.equal(measured.geometry.globals.rowPadLeft, measured.geometry.favorites.rowPadLeft,
+            JSON.stringify(measured.geometry));
+    });
+});
+
+test('desktop isolated globals view shrinks to its collapsed head', async () => {
+    const heightSeed = {
+        ...pinnedSyntheticSeed,
+        selected_world_info: [],
+        pluginSettings: { ...pinnedSyntheticSeed.pluginSettings, pinnedBooks: ['文风书一'] },
+    };
+    await withHost(VIEWPORTS.desktop, heightSeed, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        await cdp.evalFn(() => {
+            const dropdown = [...document.querySelectorAll('.select2-dropdown')]
+                .find((item) => item.querySelector('.wbo-global-dd-bar'));
+            const pill = dropdown?.querySelector('.wbo-dd-pill[data-wbo-pill="__pinned__"]');
+            if (pill && !pill.classList.contains('is-active')) pill.click();
+        });
+        await waitForCondition(cdp, () => [...document.querySelectorAll('.select2-dropdown')]
+            .some((item) => item.querySelector('.wbo-dd-pill[data-wbo-pill="__pinned__"]')?.classList.contains('is-active')));
+        await pause(120);
+        const expanded = await cdp.evalFn(() => {
+            const dropdown = [...document.querySelectorAll('.select2-dropdown')]
+                .find((item) => item.querySelector('.wbo-global-dd-bar'));
+            const results = dropdown?.querySelector('.select2-results');
+            const row = results?.querySelector('li.select2-results__option');
+            return {
+                h: Math.round(results?.getBoundingClientRect().height || 0),
+                rowH: Math.round(row?.getBoundingClientRect().height || 0),
+            };
+        });
+        await cdp.evalFn(() => {
+            const dropdown = [...document.querySelectorAll('.select2-dropdown')]
+                .find((item) => item.querySelector('.wbo-global-dd-bar'));
+            dropdown?.querySelector('.wbo-global-group-heading')?.click();
+        });
+        await waitForCondition(cdp, () => [...document.querySelectorAll('.select2-dropdown')]
+            .some((item) => item.querySelector('.wbo-global-group-heading')?.getAttribute('aria-expanded') === 'false'));
+        await pause(120);
+        const collapsed = await cdp.evalFn(() => {
+            const dropdown = [...document.querySelectorAll('.select2-dropdown')]
+                .find((item) => item.querySelector('.wbo-global-dd-bar'));
+            const results = dropdown?.querySelector('.select2-results');
+            const row = results?.querySelector('li.select2-results__option');
+            return {
+                h: Math.round(results?.getBoundingClientRect().height || 0),
+                rowH: Math.round(row?.getBoundingClientRect().height || 0),
+            };
+        });
+        assert.ok(collapsed.h < expanded.h, JSON.stringify({ expanded, collapsed }));
+        assert.ok(collapsed.h <= Math.max(collapsed.rowH, 28) * 2 + 4, JSON.stringify({ expanded, collapsed }));
+    });
+});
+
+test('entering the favorites pill in the global dropdown keeps the mounted-globals note', async () => {
+    const noteSeed = {
+        ...pinnedSyntheticSeed,
+        pluginSettings: { ...pinnedSyntheticSeed.pluginSettings, pinnedBooks: ['全局甲', '文风书一'] },
+    };
+    await withHost(VIEWPORTS.desktop, noteSeed, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        await cdp.evalFn(() => {
+            const dropdown = [...document.querySelectorAll('.select2-dropdown')]
+                .find((item) => item.querySelector('.wbo-global-dd-bar'));
+            const pill = dropdown?.querySelector('.wbo-dd-pill[data-wbo-pill="__pinned__"]');
+            if (pill && !pill.classList.contains('is-active')) pill.click();
+        });
+        await waitForCondition(cdp, () => [...document.querySelectorAll('.select2-dropdown')]
+            .some((item) => item.querySelector('.wbo-dd-pill[data-wbo-pill="__pinned__"]')?.classList.contains('is-active')));
+        await pause(150);
+        const state = await cdp.evalFn(() => {
+            const dropdown = [...document.querySelectorAll('.select2-dropdown')]
+                .find((item) => item.querySelector('.wbo-global-dd-bar') && item.querySelector('.wbo-global-group-heading'))
+                || document.querySelector('.select2-dropdown');
+            return {
+                text: dropdown?.querySelector('.wbo-global-group-heading')?.textContent || '',
+                all: [...(dropdown?.querySelectorAll('.wbo-global-group-heading') || [])].map((el) => el.textContent || ''),
+                pillIds: [...(dropdown?.querySelectorAll('[data-wbo-pill]') || [])].map((el) => el.getAttribute('data-wbo-pill')),
+            };
+        });
+        assert.match(state.text || state.all.join('|'), /本已全局，位于全局分组/, JSON.stringify(state));
     });
 });
 
@@ -1228,8 +1319,7 @@ for (const view of foldContractViews) {
                 } else {
                     assert.equal(first.rows, 0, '已收藏 may be empty when every favorite is already global');
                 }
-                assert.ok(first.listHeight >= first.rowH * 2,
-                    `${view.label}: the list must not collapse to a single row (h=${first.listHeight}, rowH=${first.rowH})`);
+                assert.ok(first.listHeight <= 483, `${view.label}: the list must stay under CAP`);
                 const folded = await clickMobileFoldTitle(cdp, view.toggle);
                 assert.equal(folded.collapsed, true, `${view.label}: second click must fold`);
                 assert.equal(folded.hasBody, false, `${view.label}: folded section must drop its body`);
@@ -1245,8 +1335,7 @@ for (const view of foldContractViews) {
                 } else {
                     assert.equal(expanded.rows, 0, '已收藏 may be empty when every favorite is already global');
                 }
-                assert.ok(expanded.listHeight >= expanded.rowH * 2,
-                    `${view.label}: the list must not collapse to a single row (h=${expanded.listHeight}, rowH=${expanded.rowH})`);
+                // §44: content fit, not a minimum. The old >= rowH*2 floor is gone.
             }
         }, 'mobile=1');
     });
@@ -1311,7 +1400,7 @@ test('entering the globals pill expands it', async () => {
         assert.equal(state.hasBody, true, 'the expanded globals block must have a body');
         assert.ok(state.rows > 0, 'the globals block must render rows');
         assert.equal(state.stored, false, 'the single-view store is forced to false');
-        assert.ok(state.listHeight >= state.rowH * 2, 'the list must keep at least two bars visible');
+        assert.ok(state.listHeight <= state.rowH * 5 + 4, 'the expanded globals block must fit content, not reserve N rows');
     }, 'mobile=1');
 });
 
@@ -1342,11 +1431,12 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
         assert.equal(expanded.hasBody, true, 'an empty favorites body must be replaced by the hint');
         assert.equal(expanded.bodyRepeats, false, 'the body must not repeat the head hint');
         assert.equal(expanded.bodyNeutral, true, 'an empty favorites body gets a neutral line');
-        assert.ok(expanded.listHeight >= expanded.rowH * 2, 'the list must keep at least two bars visible');
+        assert.ok(expanded.listHeight <= expanded.rowH * 3, 'the favorites hint block must fit content');
         const folded = await clickMobileFoldTitle(cdp, '__pinned__');
         assert.equal(folded.collapsed, true, 'the favorites block must fold');
         assert.equal(folded.hasBody, false, 'the folded body is removed');
-        assert.ok(folded.listHeight >= folded.rowH * 2, 'folding must not collapse the list to one bar');
+        assert.ok(folded.listHeight < expanded.listHeight, 'folding must shrink the list');
+        assert.ok(folded.listHeight <= folded.rowH * 4 + 4, 'the mounted globals stay, the folded head adds one row');
         const hintAfterFold = await cdp.evalFn(() => /另有\s*2\s*本已在「全局世界书」中/
             .test(document.querySelector('#wbo-mp-list [data-mp-toggle="__pinned__"]')?.textContent || ''));
         assert.equal(hintAfterFold, true, 'the hint stays visible while folded');
@@ -1412,47 +1502,60 @@ test('the pinned hint appears once', async () => {
     }, 'mobile=1');
 });
 
-test('toggling favorites repeatedly never shrinks the list below N rows', async () => {
+test('a single-group view fits three rows of content', async () => {
     await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
-        await switchMobilePill(cdp, '__pinned__');
-        // Reproduce the real 3-row state independently of U1: make sure the globals block is
-        // folded too, then repeatedly fold/expand 已收藏. Before v2.35.235 the list could shrink
-        // to two bars because the single-view cap had a 2-row floor, not N.
-        await cdp.evalFn(() => {
-            const globals = document.querySelector('#wbo-mp-list [data-mp-globals-sec]');
-            if (globals && !globals.classList.contains('is-collapsed')) {
-                globals.querySelector('[data-mp-toggle]')?.click();
-            }
+        await switchMobilePill(cdp, '__globals__');
+        const state = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const head = list.querySelector('.wbo-mp-sec-head');
+            const row = list.querySelector('.wbo-mp-row');
+            return {
+                listHeight: list.clientHeight,
+                rowH: head?.getBoundingClientRect().height || 0,
+                bookRowH: row?.getBoundingClientRect().height || 0,
+                rows: list.querySelectorAll('[data-mp-world]').length,
+                cap: list._wboCapInfo || null,
+            };
         });
-        await pause(40);
-        for (let i = 0; i < 4; i += 1) {
-            const state = await cdp.evalFn(() => {
-                const list = document.getElementById('wbo-mp-list');
-                const button = list.querySelector('[data-mp-toggle="__pinned__"]');
-                button?.click();
-                const rowH = list.querySelector('.wbo-mp-sec-head')?.getBoundingClientRect().height || 0;
-                return {
-                    rowH,
-                    listHeight: list.clientHeight,
-                    cap: Math.min(innerHeight * 0.58, 480) + 2,
-                    collapsed: Boolean(button?.closest('.wbo-mp-sec')?.classList.contains('is-collapsed')),
-                };
-            });
-            await pause(30);
-            const measured = await cdp.evalFn(() => {
-                const list = document.getElementById('wbo-mp-list');
-                return { listHeight: list.clientHeight };
-            });
-            const n = 5; // mobile allGroupsExpandLimit
-            assert.equal(state.collapsed, i % 2 === 0,
-                `click ${i + 1} must ${i % 2 === 0 ? 'fold' : 'expand'} the favorites block`);
-            assert.ok(measured.listHeight >= state.rowH * n - 1,
-                `click ${i + 1}: list must stay at least N rows (${measured.listHeight} < ${state.rowH * n}, rowH=${state.rowH})`);
-            assert.ok(measured.listHeight <= state.cap,
-                `click ${i + 1}: list must stay under CAP (${measured.listHeight} > ${state.cap})`);
-        }
+        assert.equal(state.rows, 3, JSON.stringify(state));
+        // head + 3 books, not the old N=5 floor.
+        assert.ok(state.listHeight <= state.rowH + state.bookRowH * 3 + 4, JSON.stringify(state));
+        assert.ok(state.listHeight < state.rowH * 5, JSON.stringify(state));
+        assert.equal(state.cap?.mode, 'expanded', JSON.stringify(state.cap));
+    }, 'mobile=1');
+});
+
+test('a collapsed-only view fits one row', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, '__globals__');
+        const folded = await clickMobileFoldTitle(cdp, '__globals__');
+        assert.equal(folded.collapsed, true, JSON.stringify(folded));
+        assert.ok(folded.listHeight <= folded.rowH * 2, JSON.stringify(folded));
+    }, 'mobile=1');
+});
+
+test('collapsing shrinks the box and never scrolls', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, '__globals__');
+        await cdp.evalFn(() => { document.getElementById('wbo-mp-list').scrollTop = 99; });
+        const before = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            return { h: list.clientHeight, scrollTop: list.scrollTop };
+        });
+        const folded = await clickMobileFoldTitle(cdp, '__globals__');
+        const after = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            return { h: list.clientHeight, scrollTop: list.scrollTop };
+        });
+        assert.equal(folded.collapsed, true, JSON.stringify(folded));
+        assert.ok(after.h < before.h, `collapse must shrink: ${JSON.stringify({ before, after })}`);
+        assert.ok(after.scrollTop <= before.scrollTop, `collapse must not scroll: ${JSON.stringify({ before, after })}`);
     }, 'mobile=1');
 });
 
@@ -1534,7 +1637,7 @@ test('390x844: entering a group pill expands that group by default', async () =>
     }, 'mobile=1');
 });
 
-test('390x844: a group view sizes to its content even when the globals block is present', async () => {
+test('390x844: a group view fits content up to the N-row cap when the globals block is present', async () => {
     await withHost(VIEWPORTS.mobile, sizingSeed, async (cdp) => {
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
@@ -1557,6 +1660,7 @@ test('390x844: a group view sizes to its content even when the globals block is 
                 cap: Number.parseFloat(capRaw),
                 capRaw,
                 contentH: list.scrollHeight,
+                capInfo: list._wboCapInfo || null,
                 rowH,
                 nBars: rowH * 5 + 3,
                 globalsSections: document.querySelectorAll('#wbo-mp-list [data-mp-globals-sec]').length,
@@ -1570,10 +1674,13 @@ test('390x844: a group view sizes to its content even when the globals block is 
         assert.ok(measured.contentH > measured.nBars,
             `content (${measured.contentH}) must exceed the N-bar cap (${measured.nBars})`);
         assert.ok(Number.isFinite(measured.cap), `--wbo-mp-list-max must be set (${measured.capRaw})`);
-        assert.ok(measured.cap >= measured.contentH - 1,
-            `group cap (${measured.cap}) must cover content (${measured.contentH})`);
-        assert.ok(Math.abs(measured.cap - measured.nBars) > 4,
-            `group cap (${measured.cap}) must not be the N-bar cap (${measured.nBars})`);
+        assert.ok(measured.cap <= (measured.capInfo?.mode === 'expanded'
+            ? (measured.capInfo?.expandedRaw || measured.cap)
+            : measured.nBars + 4),
+        `cap (${measured.cap}) exceeds its ceiling: ${JSON.stringify(measured)}`);
+        assert.ok(measured.cap <= (measured.capInfo?.contentH || 0) + 2,
+            `content fit must not exceed contentH: ${JSON.stringify(measured)}`);
+        assert.ok(['expanded', 'fit-n', 'fit'].includes(measured.capInfo?.mode), JSON.stringify(measured.capInfo));
     }, 'mobile=1');
 });
 
