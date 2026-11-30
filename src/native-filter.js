@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.248';
+export const PLUGIN_VERSION = '2.35.249';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -11258,3 +11258,4 @@ export function teardownNativeFilters() {
  * the live-binding semantics are exactly what the single-file version had.
  * ------------------------------------------------------------------------------------------- */
 export { ACTIVE_GLOBAL_SECTION_ID, EDITOR_GLOBALS_GROUP_ID, NATIVE_ACTION_HINT, NATIVE_ACTION_TEXT, NATIVE_WB_AREA_SELECTOR, SCRIPT_THEME_PROPERTIES, SPECIAL_GROUPS, _currentlyEditingWorld, _diag, _editorDetachedMap, _globalDetachedMap, _latestClassification, _latestSettings, _observersActive, bindDrawerSafeBubbleGuard, bindSelect2PinHandlers, buildPopupGroupedSections, createDropdownFilterBar, customSelect2Matcher, describeDiagTarget, detectEnhancedPopoverRole, diagNow, elChainText, elTagClass, enhanceCustomDropdownPopover, ensureSelect2RowsHavePinBtn, escHtml, getCurrentCharacterAvatar, getCurrentEditorWorldName, getEnhancedOptionNodes, getEnhancedPopoverOptionText, getHostContext, getLiveWorldIndexMap, getPowerUserSettings, hashDiagLabel, isTauriTavern, orderSectionsForExternalDropdown, patchExistingSelect2InPlace, renderSelect2OptionResult, restoreSelect2Options, unbindDrawerSafeBubbleGuard };
+

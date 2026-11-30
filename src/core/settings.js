@@ -225,6 +225,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     dropdownCollapsedSingle: {},
     // 「全部」视图默认展开几组条目：3 / 5 / 0(=全部)。其余分组只显示一行分组栏，点开才渲染条目。
     allGroupsExpandLimit: 'auto',
+    // S12/S13: opt-in only after the third-party listbox reaches full parity with the primary
+    // global dropdown. While false the adapter must produce zero side effects.
+    foreignDropdownBar: false,
     activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
     sectionOrder: [SPECIAL_GROUPS.CHARACTER, SPECIAL_GROUPS.UNGROUPED],
     apiProvider: 'host', // 'host' | 'custom'

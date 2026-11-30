@@ -532,6 +532,11 @@ function openSettingsModal() {
                     </div>
 <div class="wbo-hint" style="margin-top:2px">「当前角色」「已全局」各占一行；超出部分靠滚动查看。</div>
                     <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="foreignDropdownBar" disabled>
+                        <span>第三方自建全局下拉：同款分组（关闭 = 原生）</span>
+                    </label>
+                    <div class="wbo-hint" style="margin-top:2px">同款尚未达成，当前固定关闭（not-parity），第三方框保持原生；开启前不会产生任何分组条/标题/监听。</div>
+                    <label class="wbo-check-line">
                         <input type="checkbox" data-setting="syncEntryOrderOnDrag">
                         <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
                     </label>
