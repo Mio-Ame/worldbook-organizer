@@ -240,3 +240,35 @@ rows: 4
 
 ### 给用户的可见变化（一句话）
 下拉顶部分组胶囊条恢复显示，主框和克隆框都一样。
+
+---
+
+## 批次 239-barhome（**紧急续**：bar 有 34px 高但不在下拉里）
+
+用户诊断（v2.35.238）：
+```
+instanceId dd-2  isPrimary: true
+bars: 1  pills: 8  groups: 7  rows: 4
+barH: 34   barVisible: true
+barInDropdown: false      ← 父链里没有这条 dropdown
+reason: "impossible"
+```
+→ bar **建出来了、34px、可见**，但被挂到了**其它容器**（可能另一条下拉 / select2 容器 / body），所以用户看不到。
+
+### 必须做（不许再靠"重插"，要保证唯一正确父节点）
+1. **插入 API 只留一个**：`mountBarIntoDropdown(dropdownEl, bar)`，实现顺序固定：
+   a. `const results = dropdownEl.querySelector('.select2-results');`
+   b. `results?.parentElement === dropdownEl` → `dropdownEl.insertBefore(bar, results)`；
+   c. 否则 `dropdownEl.prepend(bar)`（**这条几乎不可能失败**）；
+   d. 插完立刻断言 `bar.parentElement === dropdownEl`，不等就再走 c；仍失败 → `reason='impossible'` **并且不渲染**（宁可没有 bar，也不要飘一个到别人家里）。
+2. **禁止**把 bar append 到：`document.body`、`.select2-container`、`results` 内部（除非 c 也失败）、另一个 dropdown、`_openGlobalDropdown**BarMap` 里缓存的旧节点。
+3. **日志补两个字段**（这次就是缺它）：`barParentChain`（向上 3 层 `tag.class` 拼接）、`dropdownId`（`dropdownEl.id || dropdownEl.className`）。下次诊断一眼看出它跑到哪去了。
+4. **`_openGlobalDropdownCleanups` 按 dropdownEl 回收**，并在 `select2:close` 时把 bar 从 DOM 移除（不要留在别人的容器里）。
+5. **同一时刻只允许存在 1 个 bar**：`document.querySelectorAll('.wbo-global-dd-bar').length > 1` → 全删，只保留当前 dropdown 里的那个。
+
+### 验收（先红后绿）
+- 单测（jsdom/宿主）：给一个 `.select2-dropdown > .select2-results` 结构 → `mountBarIntoDropdown` 后 `bar.parentElement === dropdownEl`；
+- 单测（异常结构）：dropdown 里没有 `.select2-results` → 仍 `bar.parentElement === dropdownEl`（走 prepend）；
+- E2E：打开主框 / 克隆框 → `document.querySelectorAll('.wbo-global-dd-bar').length === 1`，且 `bar.parentElement.closest('.select2-dropdown')` 就是当前打开的那条；
+- E2E：打开第二条下拉后，第一条的 bar 必须已被移除（不存在 2 个 bar）。
+- 单测 254/254；E2E **120/120**；版本 **2.35.239**，只推 `dev`。
