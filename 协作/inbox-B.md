@@ -168,3 +168,42 @@
 
 ### 验收汇总
 单测 254/254；E2E **112/112**（109 + 3）；D0 探针在两处都可用（控制台 + 审计报告）。
+
+---
+
+## 批次 237-clone（用户 v2.35.236 复报；**不需要用户打开 F12**）
+
+版本 **2.35.237**，只推 `dev`。
+
+### C0. 自动采样，用户零操作（先做）
+目标：**用户不用粘任何代码**，只要点一次「诊断 → 上传详细诊断」，就把下拉结构一起带上来。
+1. 在 `select2:open` / `select2:close` 两处打点，记录每次打开的下拉快照到环形缓冲 `_dropdownOpenLog`（保留最近 20 条）：
+   `{ at, instanceId, isPrimary, bars, pills, groupHeads, rows, groups, hasGroupsData, clipped, rebuilt }`；
+2. `wboBuildDiagnostic('dev')` 增加 `dropdownLog: _dropdownOpenLog`；
+3. `wboBuildDiagnostic('env')` 增加**一行**摘要（< 1 KB 约束不变）：
+   `下拉 2个: 主[bar1/pill12/head3/row80] 克隆[bar0/pill0/head0/row12]`；
+4. 「上传详细诊断」**自动**带上 `dropdownLog`；用户不需要知道它存在。
+- 验收：单测断言 `env` 里出现 `下拉` 那行且长度仍 < 1 KB；`dev` 里 `dropdownLog` 长度 ≤ 20。
+
+### C1. 克隆框没有分组切换条 —— 多因排查（不要只赌一个原因）
+现象：克隆框里只有分组标题、**没有胶囊条**；用户补充：**当已经有挂载时，连分组标题都没有，完全无分组**。
+请对下面每一条**逐个判定并在 `dropdownLog.reason` 里写明命中哪一条**，全部实现兜底，不要只修一个：
+1. `noGroups`：`readGroups()` 在克隆框上下文得到 **0 组**（克隆框只渲染"已挂载"的 option，分类数据与主框不同）→ 兜底：**用全量分类**（`_latestClassification.orderedSections` 的 `orderSectionsForExternalDropdown()`）而不是本框 option；
+2. `noWrap`：`resultsWrap.parentElement` 在克隆框里为 null/结构不同 → 用 `dropdownEl.querySelector('.select2-results')` 自身作为插入点；
+3. `notInserted`：`createDropdownFilterBar` 建好了但 append 到别的容器（比如主框）→ 断言 `bar.parentElement.closest('.select2-dropdown') === 当前 dropdownEl`；
+4. `clipped`：bar 在 DOM 里但 `getBoundingClientRect().height < 12` 或被 `overflow:hidden` 裁掉 → 记录 `clipped=true`，并把 bar 插到 `.select2-results` **外面**（dropdown 顶栏）；
+5. `rebuiltAfterOpen`：select2 在 open 之后重建了 dropdown 节点（第三方脚本常见）→ 用 `MutationObserver` 监听该 dropdown 的 `childList`，重建后**重新装饰一次**（只重挂我们的 bar，不重建行）；
+6. `mountFilter`：已挂载时 `mobileGlobalNames` 把行全过滤掉 → 不能因此丢掉**分组条**；分组条只依赖分类，不依赖可见行。
+- 要求：这 6 条各自有单元/E2E 覆盖；`dropdownLog.reason` 必须能在用户上传的诊断里看出是第几条。
+
+### C2. 普通下拉的徽章被截断（"剧情" → "剧…"）
+- 要求：`.wbo-origin-badge` 允许最多 **2 行**（`white-space:normal; line-height:1.2; max-width:8em`），或按可用宽度自适应；**禁止出现省略号**（`text-overflow` 去掉）。行高变化不得超过 2px，否则改用"徽章换到下一行"。
+- 验收：E2E 加一条"长分组名（4 字）完整显示"：断言 `scrollWidth <= clientWidth + 1` 且文本不含 `…`。
+
+### C3. 「全局世界书」与「★ 已收藏」的行文本不左对齐
+- 原因判断：两块的 `.wbo-mp-sec-body` 左内边距/图标占位不同（全局块用 `inlineSub`，收藏块没有）。
+- 要求：统一行内左缩进变量（如 `--wbo-row-indent: 10px`），两块的行首图标宽度固定 18px；行文本节点左边缘误差 ≤ 1px。
+- 验收：E2E 断言两块的第一个行文本 `getBoundingClientRect().left` 差值 ≤ 1。
+
+### 验收汇总
+单测 254/254；E2E **115/115**（112 + 3）；`诊断 → 上传` 自动带 `dropdownLog`，用户零操作。
