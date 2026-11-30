@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.229）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **95/95**（v2.35.229）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.230）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **98/98**（v2.35.230）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
@@ -251,8 +251,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.229 重定）
-- 单测 **254/254**；E2E **95/95**（v2.35.229 新增 4 条：单组进入强制展开 / 分组视图按内容给高 / 胶囊横向记忆 / 「全部」sticky；v2.35.228 基线 91）。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.230 重定）
+- 单测 **254/254**；E2E **98/98**（v2.35.230 新增 3 条：展开第 5 位组首书可见 / 展开最多 7 本书 / 收起不滚；v2.35.229 基线 95）。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -286,7 +286,7 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **95/95**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **98/98**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
 
 ## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
 
@@ -297,7 +297,7 @@
   2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
-- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **95/95**、单测 **254/254**，`§23.2` 硬指标不退化。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **98/98**、单测 **254/254**，`§23.2` 硬指标不退化。
 
 ## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
 
@@ -335,20 +335,30 @@
 - **必须**：既然行内长按已经能起手（27.2），手机端就用 **`display:none` 彻底隐藏手柄**，不要留任何宽度。只有"没有长按兜底"的界面才需要保留不可见的可命中区域，而且**不许占布局宽度**（用绝对定位）。
 - **回归验证**：`styles/20-manager-lists.css` 里 `[data-wbo-phone] .wbo-drag-handle` 不应再出现 `width` / `opacity`；列表行左侧无额外空白。
 
-## 28. 下拉列表高度：两种视图两套规则（反复回归 3 次以上的教训，v2.35.222 定稿）
+## 28. 下拉列表高度：四态枚举（反复回归 7 次以上的教训，v2.35.230 定稿）
 
-**这条在 2.35.197 → 2.35.222 之间反复回归至少 5 次，每次都是"改好了 A、弄坏 B"。动手前先读完本节。**
+**这条在 2.35.197 → 2.35.230 之间反复回归至少 7 次，每次都是"改好了 A、弄坏 B"。动手前先读完本节。**
 
-### 28.1 两套规则（唯一正确形态）
+### 28.1 四态枚举（唯一正确形态，v2.35.230）
 
-| 视图 | 判定 | 框高 |
+| 视图状态 | 判定 | 框高 |
 |---|---|---|
-| **「全部」/ 胶囊选多个组** | `!isolated`（activePillId 不是具体分组） | **严格按设置的行数 N 封顶**（手机默认 5、平板/电脑 7）：`rowH × N + 3px` |
-| **点进单个分组** | `isolated`（activePillId 是具体分组；**不要数分区数**） | **按内容实际高度**，上限 `min(58vh, 480px)`；内容矮就整个撑开 |
+| **「全部」+ 无任何组展开** | `!isolated && !expandedSection` | **严格按设置的行数 N**：`rowH × N + 3px` |
+| **「全部」+ 第 k 组展开** | `!isolated && expandedSection` | `min((barsAbove + 1) × rowH + min(组内书数, 7) × bookRowH + 8, CAP)` |
+| **单组胶囊** | `isolated`（activePillId 是具体分组；**不要数分区数**） | `min(contentH + 2, CAP)`；内容矮就整个撑开 |
+| **收起任何组** | `collapsed` | 回到 `rowH × N + 3`（单组视图回到内容高） |
 
-实现位置：`src/native-filter.js#applyPickerListCap(listEl, { isolated })`。写进 `--wbo-mp-list-max`，真正的硬上限仍在 CSS（`min(var(--wbo-mp-list-max,480px), 480px, 58vh)`）。`groupCount` 只用于诊断，**不参与判定**：分组视图里若同时渲染「全局世界书」合成块，`groupCount` 会是 2，数它就会误判成多组（v2.35.229 真机 `cap: mode=n-bars groups=2 capPx=163` / `scrollH=244`）。
+`EXPANDED_ROWS = 7`；`barsAbove = k - 1`（在 `.wbo-mp-sec:not(.wbo-mp-bare-sec)` 里的下标）；`CAP = min(58vh, 480px)`。
 
-### 28.2 六次回归的具体死法（别再踩）
+**滚动规则（刻意非对称，禁止"统一"）**：
+- 「全部」展开且上式 **≤ CAP**（装得下）→ **不滚**；
+- 「全部」展开且被 **CAP 截断** → **只滚到该组标题贴列表顶**：`scrollContentToItem(listEl, toggleBtn, { align: 'start' })`，仅展开时；
+- **收起任何组** → **绝不滚动**，只 `keepLeadingBareSectionVisible(listEl)`（§27 不变）；
+- **单组胶囊** → 保持现有行为（原地展开 + 顶部保护，§28/§29 不变）。
+
+实现位置：`src/native-filter.js#applyPickerListCap(listEl, { isolated, collapsed })`。写进 `--wbo-mp-list-max`，真正的硬上限仍在 CSS（`min(var(--wbo-mp-list-max,480px), 480px, 58vh)`）。`groupCount` 只用于诊断，**不参与判定**：分组视图里若同时渲染「全局世界书」合成块，`groupCount` 会是 2，数它就会误判成多组（v2.35.229 真机 `cap: mode=n-bars groups=2 capPx=163` / `scrollH=244`）。
+
+### 28.2 七次回归的具体死法（别再踩）
 
 1. **用"第 N+1 栏的顶边"量高度** → 分组头是 `position: sticky`，吸附后 `top` 全等于列表顶边，差值塌成 97px（应为 132）→ 只显示 3 行。**高度只能按"高度相加"，不能按 top 差**。
 2. **按"数到的栏数"求和** → 某些结构下只数到 3 条，于是只给 3 行的高度。**用 `rowH × N`，不要数元素**。
@@ -356,20 +366,22 @@
 4. **限高条件里带 `!isTabletViewport()`** → TT 的 pointer/短边判定会抖，判成"平板"时**整段跳过限高**（真机 `限高 未限高(块数7)`）。**只有 `capGroups > 0` 才决定要不要限高**。
 5. **折叠时 `scrollContentToItem(list, 被折叠的组)`** → 把该组滚到顶部，上面的"当前角色 / 已全局"被顶出视野；反过来"完全不滚"又会让**被折叠的组标题掉到框外**（单组视图里 N 行的框装不下 3 个块）。
 6. **用 `groupCount` 判断单组** → 分组视图同时渲染「全局世界书」合成块时 `groupCount = 2` → 误判成多组、按 N 行封顶（真机 `capPx=163` / `scrollH=244`）。**单组判定只看 `isolated`（activePillId），不看分区数**。
+7. **展开后仍落回 `rowH × N`，或 `EXPANDED_ROWS` 还写 6** → 用户看不到书 / 只看到 6 本。展开必须算 `barsAbove + 组头 + min(书数, 7)`，再按 CAP 截断；`Math.max(capGroups, 6)` 这类旧写法不许回来。
 
 ### 28.3 必须遵守
 
-1. 两套规则**分开写在各自分支里**，不许写一个"通用"公式再打补丁；
+1. 四态枚举**分开写在各自分支里**，不许写一个"通用"公式再打补丁；
 2. 任何"按内容/按视口"的兜底**只能出现在单组视图分支**；
-3. 折叠/展开之后**不许**用 `scrollContentToItem` 把某一组滚到顶；靠"框高装得下内容"来保证可见；
-4. 改完必须同时验：①「全部」是不是正好 N 行；② 点进分组 → 折叠 → 「当前角色 + 已全局 + 该组标题」三块是否同时可见；
-5. 真机诊断里 `限高` 那行是唯一判据：`mode=n-bars` 表示「全部」，`css-cap` 表示单组；出现 `未限高(块数N)` 就是又踩了 28.2 的第 3 或第 4 条。
+3. **滚动是刻意非对称的**：收起 → **绝不滚动**（只 `keepLeadingBareSectionVisible`）；展开且装得下 → **不滚**；展开且被 CAP 截断 → **只**用 `scrollContentToItem(listEl, toggleBtn, { align: 'start' })` 把该组标题贴顶。**不许"统一"成同一套逻辑**（v2.35.197→230 反复翻车就源于此）；
+4. 改完必须同时验：①「全部」无展开时正好 N 行；② 展开后能看到 7 本书 / 第 5 位组展开后第一本书可见；③ 收起后不滚且「当前角色 + 已全局 + 该组标题」三块可见；
+5. 真机诊断里 `限高` 那行是唯一判据：`mode=n-bars` 表示「全部」无展开/收起，`expanded` 表示「全部」有展开组，`css-cap` 表示单组；出现 `未限高(块数N)` 就是又踩了 28.2 的第 3 或第 4 条。
 
 ### 28.4 回归验证
 - `tests/native-picker-window.browser.mjs` 的 `the all view expands only the first groups…`（N 行封顶）；
 - `tests/feedback-round.browser.mjs` 的 `390x844: folding a group in the worldbook picker keeps the current-character/globals block visible`（折叠可见）；
 - `tests/feedback-round.browser.mjs` 的 `a group view sizes to its content even when the globals block is present`（分组视图 + 全局块仍按内容给高，v2.35.229）；
-- 真机两条：全部 5 行、单组折叠三块可见。
+- `tests/feedback-round.browser.mjs` 的三条 v2.35.230：`expanding the last group of the all view reveals its books without scrolling` / `expanding a group shows up to seven book rows` / `collapsing a group never scrolls the list`；
+- 真机两条：全部 5 行、单组折叠三块可见；展开第 5 位组后第一本书可见。
 
 ## 29. 下拉分组折叠：只许一个存储、一套语义（v2.35.228）
 
@@ -401,9 +413,27 @@
   3. 移动 picker 的胶囊行 `renderPills()` 每次重建 `innerHTML`，没有写/读横向位置；编辑器与全局共用 `_dropdownMemory.pillBarScrollLeft`；
   4. `.wbo-mp-popover .wbo-pill:first-child { position: static; }` 把「全部」的 sticky 重置掉了。
 - **必须**：
-  1. `applyPickerListCap(listEl, { isolated })`：`isolated` 由 activePillId 是否为具体分组决定（**不要数 `groupCount`**）；`isolated` 分支 `px = min(contentH + 2, 58vh)`，**永不退回 N 行**；非 isolated 严格 `rowH × N + 3`；
+  1. `applyPickerListCap(listEl, { isolated, collapsed })`：`isolated` 由 activePillId 是否为具体分组决定（**不要数 `groupCount`**）；单组分支 `px = min(contentH + 2, CAP)`；「全部」无展开/收起为 N 行，有展开组按 §31 的 `barsAbove + 7 本书` 公式；
   2. 移动 picker 进入普通分组胶囊时，若 `dropdownCollapsed[gid]` 为真 → 置 `false` 并保存；合成块（`__globals__` / `__pinned__`）不强制；手动折叠写同一个键，关闭面板再打开（同一胶囊）保持折叠；
   3. 「全部」超限默认折叠只做局部渲染策略，**不写** `dropdownCollapsed`；
   4. 胶囊横向记忆按选择器独立：编辑器 `pillBarScrollLeft`、全局 `globalPillBarScrollLeft`；滚动 **150ms 去抖**写入，打开时 **rAF** 恢复并按 `scrollWidth - clientWidth` 夹取；手动点胶囊同步记忆；关闭前 flush；
   5. 移动 picker 的「全部」胶囊 `#wbo-mp-pills > .wbo-pill:first-child` 用 `position: sticky; left:0; z-index:3; background: var(--wbo-surface)` + 轻阴影；展开态回 static；**不要用 absolute**（会让 `scrollWidth` 少算，横向记忆夹取错误），不要给其它胶囊加 sticky。
 - **回归验证**：`tests/feedback-round.browser.mjs` 新增 4 条：`entering a group pill expands that group by default` / `a group view sizes to its content even when the globals block is present` / `pills keep their horizontal scroll between opens` / `the all pill stays pinned while the pill row scrolls`；另跑 §28 两条与 §29 四条。单测 **254/254**；E2E 三文件 **95/95**。
+
+## 31. 展开分组的高度与滚动：四态 + 非对称（v2.35.230）
+
+- **现象**（用户 2026-12-01 真机）：①「全部」里展开某组后列表仍是 N 行（5 行），看不到该组的书；要求展开后能看到约 7 本书。② 被展开的组在第 5 位（最下面那条）时，书落在框外，必须手动往上滚；要求"直接在下面展开、不用滚"，但框高要封顶。
+- **根因**：
+  1. `applyPickerListCap` 的旧展开分支还在用 `Math.max(capGroups, 6)`，且没有把 `barsAbove` 算进去；展开后仍可能落回 `rowH × N`；
+  2. 展开/收起的滚动没有分开：旧代码统一"展开停在原处 / 收起不滚"，无法在 CAP 截断时把展开组标题贴顶。
+- **必须**：
+  1. 四态枚举（见 §28.1）：
+     - `all`（无展开）→ `rowH × N + 3`；
+     - `expanded` → `min((barsAbove + 1) × rowH + min(books, 7) × bookRowH + 8, CAP)`；
+     - `single` → `min(contentH + 2, CAP)`；
+     - `collapsed` → `rowH × N + 3`（单组回到内容高）。
+  2. `EXPANDED_ROWS = 7`；`barsAbove` 是展开组在 `.wbo-mp-sec:not(.wbo-mp-bare-sec)` 里的下标；`CAP = min(58vh, 480px)`；
+  3. **滚动非对称**：`expanded` 且 `expandedRaw ≤ CAP` → 不滚；`expanded` 且被 CAP 截断 → 只 `scrollContentToItem(listEl, toggleBtn, { align: 'start' })`；`collapsed` → **绝不滚动**，只 `keepLeadingBareSectionVisible`；`single` → 现有行为；
+  4. 展开被 CAP 截断时，顶部 bare 块允许暂时离开视野（用户目的是看内容）；**收起后必须立刻恢复**（`keepLeadingBareSectionVisible` + `scrollTop` 夹取）；
+  5. 不要把展开/收起"统一"成同一套滚动逻辑 —— 这是刻意的非对称。
+- **回归验证**：`tests/feedback-round.browser.mjs` 的三条：`expanding the last group of the all view reveals its books without scrolling` / `expanding a group shows up to seven book rows` / `collapsing a group never scrolls the list`；另跑 §28 两条与 §29 四条。单测 **254/254**；E2E 三文件 **98/98**。

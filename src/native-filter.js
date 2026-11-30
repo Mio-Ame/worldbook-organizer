@@ -1284,7 +1284,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.229';
+export const PLUGIN_VERSION = '2.35.230';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2828,63 +2828,139 @@ function notePickerOpenFocus(source) {
  * 真正的硬上限仍在样式表里（58vh / 480px），所以无论怎么算都不会出现无限变高。
  * 单组 / 展开 / 搜索视图：移除该变量，回到 CSS 的 58vh 上限（内容多就滚动）。
  */
-function applyPickerListCap(listEl, { isolated = false } = {}) {
-    if (!(listEl instanceof HTMLElement)) return;
-    const apply = (retryAllowed = true) => {
+const EXPANDED_ROWS = 7;
+
+/**
+ * List height for the mobile picker. One table, not a pile of ifs:
+ *
+ *   ALL + no expanded group:                 rowH × N + 3, no scroll.
+ *   ALL + group k expanded (barsAbove=k-1):  min((barsAbove + 1) × rowH + min(books, 7) × bookRowH + 8, CAP)
+ *                                            fits  -> no scroll
+ *                                            CAPed -> scroll that group head to the list top (expand only)
+ *   single-group pill:                       min(contentH + 2, CAP), existing §28/§29 behaviour.
+ *   any collapse:                            back to rowH × N + 3 (single view: content), never scroll,
+ *                                            then keepLeadingBareSectionVisible().
+ *
+ * The expand/collapse scroll asymmetry is intentional (v2.35.230): expanding may scroll to the
+ * expanded head so its books are visible; collapsing must never scroll. Do not "unify" them.
+ *
+ * @param {HTMLElement} listEl
+ * @param {{ isolated?: boolean, collapsed?: boolean }} [opts]
+ * @returns {{ isolated: boolean, collapsed: boolean, capped: boolean, mode: string,
+ *             groups: number, capGroups: number, rowH: number, capPx: number, px: number,
+ *             contentH: number, barsAbove: number, bookCount: number, bookRowH: number,
+ *             expandedRaw: number } | null}
+ */
+function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}) {
+    if (!(listEl instanceof HTMLElement)) return null;
+    const apply = () => {
         try {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-            const groupCount = listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)').length;
+            const groupSections = [...listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)')];
+            const groupCount = groupSections.length;
             // 只用分组头测量行高：bare 行（当前角色/已全局）会随书名与胶囊变化，量它会抖。
             const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
             // 量不到真实行高（首帧里还没有任何一行被布局）时用 33 兜底，并允许补测一次；
             // 量到了就绝不复测（卡顿 H2：原来的无条件 rAF 复测 = 每次渲染多一轮强制布局）。
             const measured = Boolean(firstBar);
             const rowH = Math.max(28, Math.round(measured ? firstBar.getBoundingClientRect().height : 33));
+            const capPx = Math.min(Math.round((globalThis.innerHeight || 800) * 0.58), 480);
             const widthLimited = capGroups > 0;
-            if (widthLimited) {
-                let px;
-                let contentH = 0;
-                if (isolated) {
-                    // §28.1 第二行：点进单个分组 → 按内容高度给框，**永远不退回 N 行**。
-                    // 不能在函数里数分区数：分组视图里同时有「全局世界书」合成块时，
-                    // groupCount 会变成 2，从而被误判成多组（v2.35.229 真机 163px / 244px）。
-                    const vhLimit = Math.round((globalThis.innerHeight || 800) * 0.58);
-                    contentH = Math.ceil(listEl.scrollHeight);
-                    px = contentH > 0 ? Math.min(contentH + 2, vhLimit) : rowH * Math.max(2, capGroups) + 3;
-                } else {
-                    // §28.1 第一行：「全部」/多胶囊混合视图严格按设置的行数 N 封顶。
-                    px = rowH * capGroups + 3;
-                }
-                // 签名必须包含 isolated / contentH：切到分组视图时内容高度变了，
-                // 只用 groupCount+rowH 会命中旧签名而拒绝改高度（v2.35.229）。
-                const sig = `${isolated ? 'i' : 'n'}|${groupCount}|${capGroups}|${contentH}|${rowH}`;
-                if (measured && listEl.dataset.wboCapSig === sig) return;
-                const nextMax = `${Math.min(px, 480)}px`;
-                if (measured) listEl.dataset.wboCapSig = sig;
-                if (listEl.dataset.wboListMax !== nextMax) {
-                    listEl.dataset.wboListMax = nextMax;
-                    listEl.style.setProperty('--wbo-mp-list-max', nextMax);
-                }
-                noteDropdownLimitCap({
-                    mode: isolated ? 'css-cap' : 'n-bars',
-                    groups: groupCount,
-                    capGroups,
-                    rowH,
-                    capPx: px,
-                    contentH,
-                });
-            } else {
+            if (!widthLimited) {
                 listEl.style.removeProperty('--wbo-mp-list-max');
                 listEl.dataset.wboCapSig = '';
-                noteDropdownLimitCap({ mode: 'css-cap', groups: groupCount, capGroups, rowH });
+                const info = {
+                    isolated, collapsed, capped: false, mode: 'css-cap', measured,
+                    groups: groupCount, capGroups, rowH, capPx, px: 0,
+                    contentH: 0, barsAbove: 0, bookCount: 0, bookRowH: 0, expandedRaw: 0,
+                };
+                listEl._wboCapInfo = info;
+                noteDropdownLimitCap(info);
+                return info;
             }
-            // 只在这种"首帧量不到行高"的情况下补测一次；量到了就不再排第二帧。
-            if (!measured && retryAllowed) {
-                try { globalThis.requestAnimationFrame?.(() => apply(false)); } catch { /* ignore */ }
+            // The last expanded section defines the bottom of the requested box; barsAbove counts
+            // every group/global bar above it. A collapse ignores other still-expanded groups and
+            // returns to N bars (the table's "any collapse" row).
+            const expandedSections = collapsed
+                ? []
+                : groupSections.filter((sec) => !sec.classList.contains('is-collapsed'));
+            const expandedSection = expandedSections[expandedSections.length - 1] || null;
+            const barsAbove = expandedSection ? groupSections.indexOf(expandedSection) : 0;
+            const bookRows = expandedSection ? [...expandedSection.querySelectorAll('.wbo-mp-row')] : [];
+            const bookRowH = Math.max(28, Math.round(bookRows[0]?.getBoundingClientRect().height || rowH - 1));
+            const bookCount = Math.min(bookRows.length, EXPANDED_ROWS);
+            let px;
+            let contentH = 0;
+            let mode = 'n-bars';
+            let capped = false;
+            let expandedRaw = 0;
+            // One enum for the four rows of the height table (v2.35.230). Do not add a generic
+            // fallback branch; each state owns its own rule.
+            const viewState = isolated
+                ? 'single'
+                : collapsed
+                    ? 'collapsed'
+                    : expandedSection
+                        ? 'expanded'
+                        : 'all';
+            switch (viewState) {
+                case 'single': {
+                    // 单组胶囊视图：按内容高度给框，**永远不退回 N 行**（§28.1 第二行）。
+                    contentH = Math.ceil(listEl.scrollHeight);
+                    px = contentH > 0 ? Math.min(contentH + 2, capPx) : rowH * Math.max(2, capGroups) + 3;
+                    mode = 'css-cap';
+                    break;
+                }
+                case 'collapsed': {
+                    // 收起任何组：回到 N 行；绝不在这里滚（顶部保护由调用方做）。
+                    px = rowH * capGroups + 3;
+                    break;
+                }
+                case 'expanded': {
+                    // 展开：barsAbove 条 + 该组组头 + 最多 7 本书 + 8px 余量，再按 CAP 截断。
+                    expandedRaw = (barsAbove + 1) * rowH + bookCount * bookRowH + 8;
+                    px = Math.min(expandedRaw, capPx);
+                    capped = expandedRaw > capPx;
+                    mode = 'expanded';
+                    break;
+                }
+                default: {
+                    // 「全部」无任何组展开：严格 N 行。
+                    px = rowH * capGroups + 3;
+                }
             }
-        } catch { /* ignore */ }
+            const sig = [
+                viewState,
+                groupCount, capGroups, contentH, rowH,
+                expandedSection ? `${barsAbove}:${bookCount}:${bookRowH}` : '-',
+                Math.round(px), capped ? 1 : 0,
+            ].join('|');
+            const info = {
+                state: viewState,
+                isolated, collapsed, capped, mode, measured,
+                groups: groupCount, capGroups, rowH, capPx, px,
+                contentH, barsAbove, bookCount, bookRowH, expandedRaw,
+            };
+            if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
+            const nextMax = `${Math.min(px, 480)}px`;
+            if (measured) listEl.dataset.wboCapSig = sig;
+            if (listEl.dataset.wboListMax !== nextMax) {
+                listEl.dataset.wboListMax = nextMax;
+                listEl.style.setProperty('--wbo-mp-list-max', nextMax);
+            }
+            listEl._wboCapInfo = info;
+            noteDropdownLimitCap(info);
+            return info;
+        } catch { return null; }
     };
-    apply();
+    const first = apply();
+    // 只在这种"首帧量不到行高"的情况下补测一次；量到了就不再排第二帧。
+    if (first && !first.measured) {
+        try {
+            globalThis.requestAnimationFrame?.(() => apply());
+        } catch { /* ignore */ }
+    }
+    return first;
 }
 
 function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
@@ -3933,6 +4009,41 @@ function openMobileEditorPickerSheet() {
                 else _dropdownMemory.manualFold.delete(gid);
             }
             const prevTop = listEl.scrollTop;
+            let capInfo = null;
+            const scrollAfterToggle = (target) => {
+                // 展开/收起是**刻意非对称**的（v2.35.230，别再"统一"成同一套）：
+                //   收起 → 不滚，只做顶部保护；展开且装得下 → 不滚；展开被 CAP 截断 → 只把该组标题贴顶。
+                const scrollState = willCollapse
+                    ? 'collapse'
+                    : activePillId !== SPECIAL_GROUPS.ALL
+                        ? 'single'
+                        : capInfo?.capped
+                            ? 'capped-expand'
+                            : 'fit-expand';
+                switch (scrollState) {
+                    case 'collapse': {
+                        // 收起：绝不滚动；只做顶部保护（可能把 scrollTop 夹小，不会增大）。
+                        keepLeadingBareSectionVisible(listEl);
+                        break;
+                    }
+                    case 'single': {
+                        // 单组视图：保持现有行为（原地展开 + 顶部保护，§28/§29）。
+                        listEl.scrollTop = prevTop;
+                        keepLeadingBareSectionVisible(listEl);
+                        break;
+                    }
+                    case 'capped-expand': {
+                        // 「全部」展开被 CAP 截断：只滚到该组标题贴顶；bare 块暂时让位（可接受代价）。
+                        scrollContentToItem(listEl, target, { align: 'start' });
+                        break;
+                    }
+                    default: {
+                        // 「全部」展开且装得下：不滚。
+                        listEl.scrollTop = prevTop;
+                    }
+                }
+            };
+            const freshToggle = () => listEl.querySelector(`[data-mp-toggle="${CSS.escape(gid)}"]`) || toggleBtn;
             // 只动这一组，不再整表重建：212 本书时 renderList() 会重建上千个节点，手感就是卡（用户 2026-11-30）。
             if (secEl) {
                 const bodyNow = secEl.querySelector(':scope > .wbo-mp-sec-body');
@@ -3949,7 +4060,8 @@ function openMobileEditorPickerSheet() {
                         // 取不到就回退整表重建，保证一定能展开。
                         if (!sec) {
                             renderList();
-                            keepLeadingBareSectionVisible(listEl);
+                            capInfo = listEl._wboCapInfo;
+                            scrollAfterToggle(freshToggle());
                             return;
                         }
                         const wrap = document.createElement('div');
@@ -3961,19 +4073,17 @@ function openMobileEditorPickerSheet() {
                 toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
                 const chevNow = toggleBtn.querySelector('.wbo-chevron');
                 if (chevNow) chevNow.className = `fa-solid ${willCollapse ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron`;
-                applyPickerListCap(listEl, { isolated: activePillId !== SPECIAL_GROUPS.ALL });
-                // 折叠时**不要**再把被折叠的那一组标题滚到列表顶部 —— 那正是把上面的
-                // 「当前角色 / 已开启的全局世界书」顶出可视区的元凶（用户 2026-11-30 真机）。
-                // 内容变短后浏览器自己会把 scrollTop 夹到合法范围，视觉上就是"往上收"。
-                // 展开时停在原处（用户希望"就在原地展开"，不要跳走）。
-                if (!willCollapse) listEl.scrollTop = prevTop;
-                keepLeadingBareSectionVisible(listEl);
+                capInfo = applyPickerListCap(listEl, {
+                    isolated: activePillId !== SPECIAL_GROUPS.ALL,
+                    collapsed: willCollapse,
+                });
+                scrollAfterToggle(toggleBtn);
                 return;
             }
             renderList();
-            // 回退分支（整表重建）保持同样的行为：折叠不滚、展开停在原处、之后做顶部保护。
-            if (!willCollapse) listEl.scrollTop = prevTop;
-            keepLeadingBareSectionVisible(listEl);
+            // 回退分支（整表重建）保持同样的行为：折叠不滚、展开按 CAP 决定是否贴顶。
+            capInfo = listEl._wboCapInfo;
+            scrollAfterToggle(freshToggle());
             return;
         }
         const rowBtn = target.closest('[data-mp-val]');

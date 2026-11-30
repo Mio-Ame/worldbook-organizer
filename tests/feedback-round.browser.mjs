@@ -509,6 +509,122 @@ test('390x844: the all pill stays pinned while the pill row scrolls', async () =
     }, 'mobile=1');
 });
 
+// --- v2.35.230：展开分组的高度与滚动规则（展开最多 7 本书；收起不滚） ---
+const EXPANDED_SEED_BOOKS = [
+    { group: 'g-1', books: Array.from({ length: 12 }, (_, i) => `分组1书${i + 1}`) },
+    { group: 'g-2', books: ['分组2书1'] },
+    { group: 'g-3', books: ['分组3书1'] },
+    { group: 'g-4', books: ['分组4书1'] },
+    { group: 'g-5', books: Array.from({ length: 12 }, (_, i) => `分组5书${i + 1}`) },
+    { group: 'g-6', books: ['分组6书1'] },
+    { group: 'g-7', books: ['分组7书1'] },
+];
+const TALL_MOBILE = { name: '390x1000', width: 390, height: 1000, deviceScaleFactor: 2, mobile: true };
+const expandSeed = {
+    characters: [],
+    selected_world_info: [],
+    worldbooks: Object.fromEntries(
+        EXPANDED_SEED_BOOKS.flatMap(({ books }) => books).map((name) => [name, { entries: {} }]),
+    ),
+    pluginSettings: {
+        autoScanNewCharacters: false, showCharBooks: false, showNativeOptgroups: true,
+        groups: EXPANDED_SEED_BOOKS.map(({ group }) => ({ id: group, name: `分组${group.slice(2)}` })),
+        assignments: Object.fromEntries(
+            EXPANDED_SEED_BOOKS.flatMap(({ group, books }) => books.map((name) => [name, group])),
+        ),
+        dropdownCollapsed: Object.fromEntries(EXPANDED_SEED_BOOKS.map(({ group }) => [group, true])),
+        editorHiddenGroupIds: [], globalHiddenGroupIds: [], pinnedBooks: [],
+    },
+};
+
+async function expandGroup(cdp, gid) {
+    return cdp.evalFn((groupId) => {
+        const list = document.getElementById('wbo-mp-list');
+        const rowH = list.querySelector('.wbo-mp-sec-head')?.getBoundingClientRect().height || 0;
+        list.querySelector(`[data-mp-toggle="${groupId}"]`)?.click();
+        const sec = list.querySelector(`[data-mp-toggle="${groupId}"]`)?.closest('.wbo-mp-sec');
+        const firstBook = sec?.querySelector('.wbo-mp-row');
+        const lr = list.getBoundingClientRect();
+        const br = firstBook?.getBoundingClientRect();
+        const rows = [...(sec?.querySelectorAll('.wbo-mp-row') || [])];
+        // 用户验收口径：与列表可视区相交的行数（第 7 行即使只露出 8px 也算看到）。
+        const visibleRows = rows.filter((row) => {
+            const r = row.getBoundingClientRect();
+            return r.bottom > lr.top + 1 && r.top < lr.bottom - 1;
+        }).length;
+        return {
+            rowH,
+            bookRowH: rows[0]?.getBoundingClientRect().height || 0,
+            clientHeight: list.clientHeight,
+            listBottom: lr.bottom,
+            scrollTop: list.scrollTop,
+            capHeight: innerHeight * 0.58 + 2,
+            collapsed: Boolean(sec?.classList.contains('is-collapsed')),
+            firstBookVisible: Boolean(br && br.top >= lr.top - 1 && br.bottom <= lr.bottom + 1),
+            visibleRows,
+            totalRows: rows.length,
+        };
+    }, gid);
+}
+
+test('expanding the last group of the all view reveals its books without scrolling', async () => {
+    await withHost(TALL_MOBILE, expandSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const state = await expandGroup(cdp, 'g-5');
+        assert.equal(state.collapsed, false, 'the group must expand');
+        assert.ok(state.clientHeight > state.rowH * 5,
+            `the box must grow beyond N bars (h=${state.clientHeight}, rowH=${state.rowH})`);
+        assert.ok(state.clientHeight <= state.capHeight,
+            `the box must stay under CAP (h=${state.clientHeight}, cap=${state.capHeight})`);
+        assert.equal(state.firstBookVisible, true,
+            `the first book must be visible after expansion (${JSON.stringify(state)})`);
+    }, 'mobile=1');
+});
+
+test('expanding a group shows up to seven book rows', async () => {
+    await withHost(TALL_MOBILE, expandSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const state = await expandGroup(cdp, 'g-1');
+        assert.equal(state.collapsed, false);
+        assert.equal(state.totalRows, 12, 'the group really has twelve books');
+        assert.equal(state.visibleRows, 7,
+            `exactly seven book rows must intersect the visible list (${JSON.stringify(state)})`);
+    }, 'mobile=1');
+});
+
+test('collapsing a group never scrolls the list', async () => {
+    await withHost(VIEWPORTS.mobile, bareSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const before = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            list.scrollTop = Math.min(120, Math.max(0, list.scrollHeight - list.clientHeight));
+            const sec = list.querySelector('[data-mp-toggle="g-3"]')?.closest('.wbo-mp-sec');
+            return { scrollTop: list.scrollTop, collapsed: Boolean(sec?.classList.contains('is-collapsed')) };
+        });
+        assert.equal(before.collapsed, false, 'g-3 must start expanded in the all view');
+        const after = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const beforeTop = list.scrollTop;
+            list.querySelector('[data-mp-toggle="g-3"]')?.click();
+            const sec = list.querySelector('[data-mp-toggle="g-3"]')?.closest('.wbo-mp-sec');
+            const bare = list.querySelector('.wbo-mp-bare-sec');
+            return {
+                beforeTop,
+                afterTop: list.scrollTop,
+                collapsed: Boolean(sec?.classList.contains('is-collapsed')),
+                bareVisible: Boolean(bare && bare.getBoundingClientRect().top >= list.getBoundingClientRect().top - 1),
+            };
+        });
+        assert.equal(after.collapsed, true);
+        assert.ok(after.afterTop <= after.beforeTop + 1,
+            `collapse must not scroll down (${after.beforeTop} -> ${after.afterTop})`);
+        assert.equal(after.bareVisible, true, 'the leading bare block must be visible after collapse');
+    }, 'mobile=1');
+});
+
 const prefix = '/scripts/extensions/third-party/worldbook-organizer/';
 
 async function footerOrder(cdp, confirmSel, cancelSel) {
@@ -625,7 +741,7 @@ const IPAD_PORTRAIT = [
 ];
 
 for (const viewport of IPAD_PORTRAIT) {
-    test(`${viewport.name} iPad portrait: windows stay inside the screen and the picker keeps its N-bar cap`, async () => {
+    test(`${viewport.name} iPad portrait: windows stay inside the screen and the picker keeps its list cap`, async () => {
         await withHost(viewport, tabletSeed, async (cdp) => {
             await cdp.clickSelector('#wbo-mobile-editor-trigger');
             const picker = await cdp.evalFn(() => {
@@ -633,11 +749,15 @@ for (const viewport of IPAD_PORTRAIT) {
                 const list = document.getElementById('wbo-mp-list');
                 const rowH = list?.querySelector('.wbo-mp-sec-head')?.getBoundingClientRect().height || 0;
                 const r = pop.getBoundingClientRect();
-                return { height: r.height, left: r.left, right: r.right, bottom: r.bottom, vw: innerWidth, vh: innerHeight, listH: list?.clientHeight || 0, rowH };
+                return {
+                    height: r.height, left: r.left, right: r.right, bottom: r.bottom, vw: innerWidth, vh: innerHeight,
+                    listH: list?.clientHeight || 0, rowH,
+                    capH: Math.min(innerHeight * 0.58, 480) + 2,
+                };
             });
             assert.ok(picker.height > 220, `picker keeps a usable list height: ${JSON.stringify(picker)}`);
-            // v2.35.229 / §28.1: 「全部」严格按 N 行封顶（手机 5、平板/电脑 7），不再按展开内容撑高。
-            assert.ok(picker.listH <= picker.rowH * 8 + 12, `list stays at the N-bar cap: ${JSON.stringify(picker)}`);
+            // v2.35.230: 「全部」有展开组时按 barsAbove + 7 本书给高；无论如何不超过 CAP（58vh / 480）。
+            assert.ok(picker.listH <= picker.capH, `list stays under CAP: ${JSON.stringify(picker)}`);
             assert.ok(picker.left >= 0 && picker.right <= picker.vw && picker.bottom <= picker.vh, JSON.stringify(picker));
             await cdp.evalFn(() => document.querySelector('.wbo-mp-backdrop')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
             await pause(100);

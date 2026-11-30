@@ -1,3 +1,10 @@
+### 展开分组高度与滚动：四态枚举 + 非对称（2026-12-01 · v2.35.230，dev）
+- **用户报的**：①「全部」展开某组后仍只有 N 行（5 行），看不到该组书；要求展开后能看到约 7 本。② 第 5 位（最下面）组展开后书在框外，要手动往上滚；要求自动展开可见但框高封顶。
+- **根因**：`applyPickerListCap` 的展开分支仍用 `Math.max(capGroups, 6)` 且没算 `barsAbove`；展开/收起滚动没分开，无法在 CAP 截断时把组标题贴顶。
+- **改法**：四态枚举：`all` → N 行；`expanded` → `min((barsAbove + 1) × rowH + min(books, 7) × bookRowH + 8, CAP)`；`single` → 内容高；`collapsed` → N 行。滚动非对称：展开且装得下不滚；展开被 CAP 截断只 `scrollContentToItem(..., { align: 'start' })`；收起绝不滚 + `keepLeadingBareSectionVisible`。
+- **用户能感知到的变化**：在「全部」展开分组会立刻看到最多 7 本书；最下面的组展开会自动贴顶显示内容；收起时列表不跳、顶部「当前角色/已全局」回来。
+- **验证**：单测 254/254；E2E 三文件 98/98（新增 3 条）；§28/§29 既有用例继续绿。契约写进 `AGENTS.md §31`（§28 更新为四态）。
+
 ### 单组高度 / 进入分组强制展开 / 胶囊横向记忆（2026-12-01 · v2.35.229，dev）
 - **用户报的**：① 点进「文风」普通分组后该组默认折叠（`sections=1 expanded=0 collapsed=1`）；② 「全部」偶发不按 5 行（分组视图 `cap: mode=n-bars groups=2 capPx=163` / `scrollH=244`）；③ 胶囊行右滑后关开面板跳回最左；④ 横向滚动时「全部」胶囊跟着滚走。
 - **根因**：`applyPickerListCap` 用分区数判断单组，分组视图里「全局世界书」合成块让它变成 2；进入分组读取了被「全部」默认折叠写过的键；移动 picker 的 `renderPills()` 重建 `innerHTML` 没写/读横向位置，且编辑器/全局共用一份；`.wbo-mp-popover .wbo-pill:first-child` 把 sticky 重置成 static。
