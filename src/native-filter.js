@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.194';
+export const PLUGIN_VERSION = '2.35.195';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2640,46 +2640,6 @@ function noteDropdownLimitCap(cap) {
 /** @type {null | (() => void)} */
 let _releaseNativeSearchLock = null;
 
-/**
- * 彻底掐掉原生内联搜索：select2 选择框里的搜索框设成 readonly + inputmode=none + tabindex=-1，
- * 并在捕获阶段拦掉 pointerdown / focus。目的：点开全局框不弹软键盘、也不会在原生板块里搜索。
- * 返回恢复函数。
- */
-function neutralizeInlineSelectSearch() {
-    if (typeof document === 'undefined') return () => {};
-    const saved = [];
-    const selector = 'textarea.select2-search__field, .select2-selection textarea, .select2-selection input, .select2-search--inline input';
-    const block = (ev) => { try { ev.preventDefault(); ev.target?.blur?.(); } catch { /* ignore */ } };
-    const apply = () => {
-        if (typeof document === 'undefined') return;
-        document.querySelectorAll(selector).forEach((el) => {
-            if (!(el instanceof HTMLElement) || el.dataset.wboNeutral === '1') return;
-            saved.push({ el, ro: el.readOnly, im: el.getAttribute('inputmode'), ti: el.getAttribute('tabindex') });
-            el.readOnly = true;
-            el.setAttribute('inputmode', 'none');
-            el.setAttribute('tabindex', '-1');
-            el.dataset.wboNeutral = '1';
-            el.addEventListener('pointerdown', block, true);
-            el.addEventListener('focus', block, true);
-        });
-    };
-    apply();
-    const timers = [80, 250, 600].map((ms) => setTimeout(apply, ms));
-    return () => {
-        timers.forEach((t) => clearTimeout(t));
-        for (const it of saved) {
-            try {
-                delete it.el.dataset.wboNeutral;
-                it.el.removeEventListener('pointerdown', block, true);
-                it.el.removeEventListener('focus', block, true);
-                it.el.readOnly = it.ro;
-                if (it.im === null) it.el.removeAttribute('inputmode'); else it.el.setAttribute('inputmode', it.im);
-                if (it.ti === null) it.el.removeAttribute('tabindex'); else it.el.setAttribute('tabindex', it.ti);
-            } catch { /* ignore */ }
-        }
-    };
-}
-
 function lockNativeSearchForPicker() {
     if (typeof document === 'undefined') return () => {};
     // 焦点守卫：ST 可能在打开之后才创建/聚焦原生搜索框，只在打开瞬间 readonly 不够。
@@ -3229,8 +3189,6 @@ function openMobileEditorPickerSheet() {
         releaseSearchFocusOnOpen();
     // 打开期间锁住原生搜索框，避免软键盘；关闭时恢复。
     _releaseNativeSearchLock = lockNativeSearchForPicker();
-        globalThis.__wboReleaseInlineNeutral?.();
-        globalThis.__wboReleaseInlineNeutral = neutralizeInlineSelectSearch();
     } catch { /* ignore */ }
 
     /** @type {MutationObserver | null} */
