@@ -1523,11 +1523,10 @@ function buildDiagnosticReport(mode = 'env') {
             try { return (globalThis.__wboLoadedModules || []).slice(); } catch { return []; }
         })();
         const registry = (() => {
-            try { return (globalThis.__wboFloatingBalls || []).map((item) => item?.id).filter(Boolean); } catch { return []; }
+            try { return []; } catch { return []; }
         })();
         lines.push(`WBO 自检 v${env.pluginVersion} | ${env.host} ${env.stVersion} | ${env.browser}/${env.os} | ${env.viewport} | 渲染 ${env.renderPath}`);
         lines.push(`能力 ${caps}`);
-        lines.push(`模块 诊断球=${document.getElementById('wbo-diag-ball') ? 1 : 0} 快速球=${document.getElementById('wbo-quick-hub-ball') ? 1 : 0} 快速面板=${document.getElementById('wbo-quick-hub-panel') ? 1 : 0} 登记=[${registry.join(',')}] 已加载=[${loaded.join(',')}]`);
         lines.push(describeRenderTakeover(readRenderTakeover(), env));
         lines.push(`残留 ${(() => { const list = collectStrayWboNodes(); return list.length ? list.join(' ; ') : '无'; })()}`);
         lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks}`);

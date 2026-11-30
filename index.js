@@ -332,45 +332,10 @@ function scheduleIdleAutoScanCatchUp(settings, characters) {
  * 可选悬浮功能（诊断球 / 快速开关球）按需**动态加载**：
  * 用户关掉时连模块都不 import，页面里不会出现任何该功能的痕迹（AGENTS.md §12）。
  */
-let _devDiagBallModule = null;
-let _quickHubBallModule = null;
-let _diagBallInstalled = false;
 let _quickHubInstalled = false;
 
-async function syncOptionalFloatingBalls(settings = null) {
-    const current = settings || getSettings() || {};
-    if (current.showDiagBall === false) {
-        if (_diagBallInstalled) { try { _devDiagBallModule?.uninstallDevDiagBall?.(); } catch { /* ignore */ } }
-        _diagBallInstalled = false;
-        _devDiagBallModule = null;
-    } else if (!_diagBallInstalled) {
-        try {
-            _devDiagBallModule = await import('./src/dev-diag-ball.js');
-            try { (globalThis.__wboLoadedModules || (globalThis.__wboLoadedModules = [])).push('dev-diag'); } catch { /* ignore */ }
-            _devDiagBallModule.installDevDiagBall();
-            _diagBallInstalled = true;
-        } catch { _devDiagBallModule = null; _diagBallInstalled = false; }
-    }
-    if (current.showQuickHubBall !== true) {
-        if (_quickHubInstalled) { try { _quickHubBallModule?.uninstallQuickHubBall?.(); } catch { /* ignore */ } }
-        _quickHubInstalled = false;
-        _quickHubBallModule = null;
-    } else if (!_quickHubInstalled) {
-        try {
-            _quickHubBallModule = await import('./src/quick-hub-ball.js');
-            try { (globalThis.__wboLoadedModules || (globalThis.__wboLoadedModules = [])).push('quick-hub'); } catch { /* ignore */ }
-            _quickHubBallModule.installQuickHubBall({ onOpenManager: () => { try { openManagerModal(); } catch { /* ignore */ } } });
-            _quickHubInstalled = true;
-        } catch { _quickHubBallModule = null; _quickHubInstalled = false; }
-    }
-}
 
 function teardownOptionalFloatingBalls() {
-    try { _devDiagBallModule?.uninstallDevDiagBall?.(); } catch { /* ignore */ }
-    try { _quickHubBallModule?.uninstallQuickHubBall?.(); } catch { /* ignore */ }
-    _devDiagBallModule = null;
-    _quickHubBallModule = null;
-    _diagBallInstalled = false;
     _quickHubInstalled = false;
 }
 
@@ -747,7 +712,6 @@ async function init() {
                 }
                 if (floatingBallsOnly) {
                     // 开 = 动态 import 再安装；关 = uninstall 并回收（DOM/监听/观察器/登记表）。
-                    await syncOptionalFloatingBalls(getSettings());
                 }
                 if (catchupScan) {
                     scheduleIdleAutoScanCatchUp(getSettings(), getCharactersInMemory());
@@ -898,7 +862,6 @@ async function init() {
     }
     pushCrumb(`插件:启动 v${STYLE_ASSET_VERSION}`);
     // 诊断球 / 快速开关球：按设置**动态加载**，用户关掉时连模块都不加载（AGENTS.md §12）。
-    await syncOptionalFloatingBalls();
     noteStartupMark('ready');
 }
 

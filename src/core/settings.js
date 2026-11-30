@@ -176,10 +176,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeOptgroups: true,
     pinCurrentChatCharBookInEditor: true,
     showNativeCharToggleBtn: true,
-    // 悬浮球（dev 版）：诊断球缺省开（用户 2026-11-29 明确要求 dev 常驻），快速开关球缺省关。
-    // 两者都可以在「设置 → 外观与入口 → 悬浮球」里关掉；关掉 = 连模块都不加载（AGENTS §12）。
-    showDiagBall: false,
-    showQuickHubBall: false,
     nativeQuickActionsMode: 'merged', // 'merged' | 'split' | 'off'
     showNativeComboBtn: true,
     showNativeExcludeBtn: true,

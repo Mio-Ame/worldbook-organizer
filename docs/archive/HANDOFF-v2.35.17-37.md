@@ -151,7 +151,6 @@
 - **记忆**：全局下拉与编辑器下拉**各自**记忆 pill（`globalPillGroupId` / `activePillGroupId`），`__globals__` 在两端都登记为合法 id；保存值优先于容器旧状态。
 - **不再整页滚动**：把编辑中的书带进视野改为只调整浮层滚动宿主的 `scrollTop`，禁用 `scrollIntoView`。
 - **诊断**：`enh-search:raw/tokens/ws`、`enh-metrics:rows/visible/hostH/panelH/pageScroll`、`enh-globals:*`、`enh-order:`（顺序指纹）、`enh-pill:*`、`drawer:kept-open@*`、`ime`、`scriptFlips`/`themeFlips`、`dom` 增加 `pageScrollTop/bodyScrollTop/popoverH/listHostH/searchPanelH/hiddenRowsInline/sectionHidden`；短报告新增「快检」行；`stVersion` 多级兜底 + `tauriVersion`。
-- **dev 悬浮球**：`DEV_QUICK_DIAG_BALL = true`（单击详细、双击简短）。**合并 main 前必须改为 `false`**（否则 main 也带悬浮球）。
 - **通用约定**：`插件与工具/AGENT.md`（并复制到插件根）规定诊断字段、必须覆盖的检测面、修复后「重点检查」表格（含判据）、以及同一现象 2 轮修不好立即引入只读审查 agent。
 - **已知限制**：搜索框只输入一个空格会留少量空行（宿主自身过滤所致，用户决定不修）。
 - **未完成**：U7（组合页默认进入「已收藏」）。

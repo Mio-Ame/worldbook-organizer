@@ -127,10 +127,7 @@ const QUICK_ACTION_UI_ONLY_KEYS = new Set([
 ]);
 
 /**
- * 悬浮球开关：关掉要"卸载并回收"、打开要"动态 import 再安装"，只有 index.js 知道怎么装卸，
- * 所以这里只把意图交给 `onMutation({ floatingBallsOnly: true })`。
  */
-const FLOATING_BALL_KEYS = new Set(['showDiagBall', 'showQuickHubBall']);
 
 function bindSettingControlListeners(container) {
     container.querySelectorAll('input[data-setting]').forEach((el) => {
@@ -174,10 +171,6 @@ function bindSettingControlListeners(container) {
             }
             if (QUICK_ACTION_UI_ONLY_KEYS.has(key)) {
                 await _callbacks.onMutation({ save: true, uiOnly: true, quickActionsOnly: true });
-                return;
-            }
-            if (FLOATING_BALL_KEYS.has(key)) {
-                await _callbacks.onMutation({ save: true, uiOnly: true, floatingBallsOnly: true });
                 return;
             }
             if (key === 'syncEntryOrderOnDrag') {
@@ -231,51 +224,6 @@ function bindSettingControlListeners(container) {
     });
 }
 
-/**
- * 悬浮球开关卡片：**只有球模块真的存在**时才建（探测一次、结果缓存）。
- *
- * 为什么要探测而不是直接写死：两个球只在 `dev` 分支有实现，`main`（发布分支）里 `src/dev-diag-ball.js`
- * 根本不存在。如果把这卡片写死在模板里，下一次 `dev → main` 合并后用户就会在设置里看到
- * 两个开启悬浮球的勾 —— 而那两个球在 main 上压根没有（用户明确要求：用户侧完全不需要看到任何球相关的东西）。
- * 探测失败就**一个节点都不建**，不靠 `hidden` 藏（AGENTS §12 第 5 条）。
- */
-let _floatingBallProbe = null;
-
-async function floatingBallFeatureAvailable() {
-    if (_floatingBallProbe !== null) return _floatingBallProbe;
-    try {
-        // 模块体是纯声明（零副作用），import 一下不会安装球，只是确认文件在不在。
-        await import('./dev-diag-ball.js');
-        _floatingBallProbe = true;
-    } catch {
-        _floatingBallProbe = false;
-    }
-    return _floatingBallProbe;
-}
-
-async function mountFloatingBallSettingsCard(modal, settings) {
-    if (!(await floatingBallFeatureAvailable())) return;
-    const pane = modal.querySelector('[data-settings-pane="appearance"]');
-    if (!pane) return;
-    const card = document.createElement('div');
-    card.className = 'wbo-card';
-    card.id = 'wbo-ball-settings-card';
-    card.innerHTML = `
-        <div class="wbo-ai-section-head"><span>悬浮球（可选）</span></div>
-        <label class="wbo-check-line">
-            <input type="checkbox" data-setting="showDiagBall">
-            <span>显示诊断球（点一下导出详细诊断）</span>
-        </label>
-        <label class="wbo-check-line">
-            <input type="checkbox" data-setting="showQuickHubBall">
-            <span>显示「世界书快速开关」悬浮球</span>
-        </label>
-        <div class="wbo-subtle-tip">关掉 = 连模块都不加载、页面上不留任何节点；改完立即生效，不用重载。</div>
-    `;
-    pane.append(card);
-    syncSettingControlsInPlace(card, settings);
-    bindSettingControlListeners(card);
-}
 
 /**
  * Open the Display & Behavior Settings sub-modal directly inside Group Manager.
@@ -399,7 +347,6 @@ function openSettingsModal() {
                     </label>
                     <div class="wbo-subtle-tip">三合一包含组合、排除分组和搜条目。</div>
                 </div>
-                <!-- 悬浮球开关卡片不写死在这里：见 mountFloatingBallSettingsCard()。
                      球模块只存在于 dev；main 上模块不存在，这张卡片一个节点都不会建。 -->
             </div>
 
@@ -649,7 +596,6 @@ function openSettingsModal() {
 
     syncSettingControlsInPlace(modal, settings);
     bindSettingControlListeners(modal);
-    void mountFloatingBallSettingsCard(modal, settings);
     modal.querySelector('input[data-entry-native-button]')?.addEventListener('change', (event) => {
         // 只在条目分组已启用（模块已加载）时才会渲染这个复选框，直接走懒 API。
         getEntryGroupingApi()?.panel?.setNativeEntryButtonVisible?.(event.target.checked);

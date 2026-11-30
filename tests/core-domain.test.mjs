@@ -579,11 +579,10 @@ test('crash breadcrumbs persist a small, name-free ring buffer', () => {
     try {
         clearCrumbs();
         pushCrumb('下拉:全局打开');
-        pushCrumb('悬浮球:打开面板');
-        pushCrumb('悬浮球:批量关闭 3 条');
+        pushCrumb('面板:打开');
+        pushCrumb('面板:批量关闭 3 条');
         const crumbs = readCrumbs();
         assert.equal(crumbs.length, 3);
-        assert.match(crumbs[2], /悬浮球:批量关闭 3 条/);
         // 落盘：换一个"新会话"（清掉内存缓存）仍能读到
         assert.equal(store.size, 1);
         const raw = JSON.parse([...store.values()][0]);

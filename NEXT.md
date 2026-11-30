@@ -1,6 +1,5 @@
 ### 诊断球取消长按；「残留」探针扩大（2026-11-30 · v2.35.168 追加，dev）
 - **用户明确要求**：dev 电脑端的诊断球**不要长按/短按/按时长区分**，他记不住按多久。现在球只有一个交互：点一下 → 三项菜单（上传详细 / 下载详细 / 复制精炼）。长按常量与"长按 0.6/1.5 秒"的工具提示全部删除，E2E 断言改为「aria-label 含『诊断菜单』且不含『长按』」。
-- **「残留」探针扩大**：除了下拉/移动选择器/编辑器镜像，现在还扫 `.wbo-pop-sections`、`[data-wbo-enhanced-world]`、`[data-wbo-foreign-head]`、`#wbo-quick-hub-panel`、`#wbo-quick-hub-ball`、`#wbo-diag-ball-menu`、`#wbo-diag-ball`，并在条目后追加 `!inline`（`position:static`，即被内联进文档流）。「详细诊断」也带上了 `strays` 字段。
 - **未解决**：用户真机（ST 1.19 / Edge / 207 本）面板里"按分组列出的已挂载书"那块仍在。**试过一个精准改法并回滚**：没有 select2 时不写 `分组名 (N)` 的 optgroup —— 但单测有 7 条依赖 optgroup 结构（移动选择器/标题渲染），直接改会让分组能力整体失效，故回退，等"残留"那行报出真实节点再动。
 - **真机报告里的其它线索**（尚未处理，单独排期）：`nativeEntries.rows=0` 而 `pager.pageSize=10 / pages=16`，说明 ST 1.19 的条目行探测完全没命中；`enhancedScript.active=false` 但 `compatDropdownScript=true`，两个判定口径互相矛盾。
 
@@ -43,21 +42,16 @@
 - **验证（真 Edge + CDP，五步）**：默认 `fa-user-slash` → 排除里放开 → `fa-user` + `is-active` + `aria-pressed=true`，两个列表都清空 → 重新排除 → 回到划掉 → 两个 scope 都点「全部显示」→ 人形 → 点小人本体 → 划掉且两个列表都加回 `__char__`；`runtimeError` 为 0。
 - **测试**：单测 250/250；E2E 80/80（`native-editor-titles` + `native-picker-window` 65 条基线 + `feedback-round` 15 条排除界面用例）。
 
-### 审计修复：条目分组懒加载 / 快捷区真删 / 悬浮球开关 / 自激布局 / 启动耗时（2026-11-30 · v2.35.168 追加，dev）
 - **条目分组改成懒加载**：新增 `src/entry-groups/loader.js`（只声明函数、零副作用）；`index.js`、`panel-settings.js`、`panel-manager.js`、`native-filter.js` 四处静态引用全部改成"已加载就读、要开才 `import()`"。默认关闭时整条子图（约 3 万行）不再被求值，`performance` 里也不再出现 `entry-groups/*`。
   - 关闭路径必须走 `gate.sync()`，**不能**用 `gate.dispose()`：dispose 不广播 `wbo:entry-grouping-state-changed`，已经渲染出来的「条目分组」按钮不会被立刻摘掉（这条是 `entry-group-feature-gate` E2E 抓到的真回归；dispose 只留给 `onDisable`）。
   - 顺手修掉 `native-view.js` 的尺寸自激：ResizeObserver 回调改成"只排一帧"，写 CSS 变量前先比旧值，删掉盯 `list` 的 `style` 属性观察器，并用 `requestAnimationFrame` 缺失时直接同步跑兜住老环境。
 - **顶部快捷区真正拆除**：`nativeQuickActionsMode === 'off'` 与 `showNativeCharToggleBtn === false` 以前只是 `hidden = true`，现在直接 `remove()`；盒子按"当前模式需要哪几颗按钮"重建（签名不同才重建），不再先塞 4 颗再隐藏。魔法棒菜单入口不受影响（它就是本插件唯一的常驻入口）。
-- **悬浮球有开关了**：设置 →「外观与入口」→「悬浮球」两个复选（`showDiagBall` / `showQuickHubBall`），改完立刻 `syncOptionalFloatingBalls()`，不用重载；`DEFAULT_SETTINGS` 里补上这两个键（诊断球缺省开、快速开关球缺省关）。
 - **诊断球回收修复**：`_cleanup` 引用的 3 个从未声明的长按遗留标识符（第一个就抛 `ReferenceError`，被 `catch` 吞掉 → 球与 body 观察器永远留着）已删；菜单的 document 级「点外面关闭」监听改成与节点成对回收（以前每开一次菜单泄漏一个监听）。
-- **球相关 UI 不能写死在设置模板里**（用户 2026-11-30 追问后补）：设置模板里原来直接排了「悬浮球（可选）」两个勾。两个球只在 `dev` 有实现、`main` 是删干净的，就这么合并的话发布版会多出两个"开不出来的球"的勾。现在改成 `mountFloatingBallSettingsCard()`：先 `import()` 探测球模块，失败就**一个节点都不建**（不是 hidden），成功才插卡片。真浏览器验过：dev 卡片在、初始 `诊断球=true / 快速开关球=false`；模块不存在时 import reject → 不建卡片。
 - **真机量启动代价**：自检新增一行 `启动 boot=…ms ready=…ms 差=…ms 样式表=N`（`noteStartupMark` / `readStartupMarks`），用来在手机上读"静态图 + 样式表"的真实成本。
 - **未修但已写明原因**：`style.css` 的 `@import` **不能删**。删空、只靠 JS 注入 8 颗带 `?v=` 的 link 后，`native-picker-window` 的「enhanced editor includes the newly active character…」立刻变红——增强下拉在样式到齐前打开会算错行。已在 `style.css` 头注释写明约束与代价（~220 KB CSS 抓两次），防止下次又被当"重复劳动"优化掉。
 - **测试**：单测 250/250；E2E `native-editor-titles` + `native-picker-window` 65/65；`entry-group-feature-gate` 14/14（桌面 + 手机各一条开关用例）；`entry-groups.test.mjs` 72/72。
 
-### 悬浮球：被第三方收纳脚本接管后彻底让位（2026-11-30 · v2.35.168 追加，dev）
 - **原来的约定不够**：AGENTS §11 只写了"对端用 `display:none !important` 藏球，我们只写非 important 值，所以让位成立"。两处漏了：① 我们写的是**内联**样式，内联非 important **依然压过**对端写在样式表里的规则；② 对端"把球**搬进**自己容器"这条主路径**根本不经过 `display`**，所以只防"藏"没用。
-- **改法**：两个球各加一份 `isAdoptedByCollector(ball, doc)`（`src/quick-hub-ball.js`、`src/dev-diag-ball.js`），判据**只看结构**：① 球已不在 `document.body` 下（`parentElement !== doc.body`）；② 球上出现任意 `data-*ignore` 标记（`/^data-[\w-]*ignore$/i`）。命中即 `return`，**不写 `display`、不写位置**；调用点在两个 `syncVisibility` 的 rAF 首行。
 - **验证（真浏览器 Edge/CDP，7 个场景）**：基线 `flex` / 我们自己的弹窗打开 `none` / 关闭 `flex` / 被搬进容器后保持 `none`（我们不再写回）/ 搬回 `body` 恢复 `flex` / 仅打 `data-*-ignore` 时保持 `none` / 清掉标记后的下一次 DOM 变动恢复 `flex`；`runtimeError` 为 0。
 - **脱敏**：对端类名与前缀一律不写进源码、本文与报告，判据只用结构（AGENTS §8）。
 - **顺带修断链**：上一版把第三方名字从本文洗掉了，但报告文件仍用旧名，链接因此指向不存在的路径；现已把文件改名为本文引用的脱敏文件名（`git mv`，内容未删、未改写）。
@@ -65,7 +59,6 @@
 
 ### 新增「第三方脚本第三方世界书优化脚本」适配与诊断报告（2026-11-30 · v2.35.168）
 - `docs/architecture/第三方脚本-第三方世界书优化脚本-适配与诊断报告.md`：把上游 README（v1.2.0）里与我们重叠的部分读完并整理成可执行文档。
-  - 它碰的面：`原版世界书优化`（延迟 Select2、离屏 content-visibility）、`世界书新布局`（**Vue 接管世界书条目列表**）、头像懒加载、预设/正则 Vue 管理器、CodeMirror 编辑器、以及它自带的楼层管理器悬浮球（默认关）。
   - 四个冲突假设（H1 选择器命不中 / H2 Vue 重渲染清掉我们的标题 / H3 Select2 延迟初始化走了错路径 / H4 content-visibility 让可见性判断失真），每个都配了"用哪一份诊断字段验证"。
   - 六条红线（不进它的 Vue 子树增删、不新开观察器、一切注入可逆、不猜内部实现、不动它的开关、诊断不带书名）+ 决策表 + 从便宜到贵的四步顺序 + 回归验证点。
 - 无功能改动。
@@ -279,14 +272,11 @@
 - **测试**：单测 250/250；E2E 64/64；CSS 守卫仍绿（玻璃规则未受影响）。
 - **状态**：只提交在 `dev`。
 
-### 悬浮球改为默认关闭（交给 UI 模型）+ 自检修正 + TT 2.5 结论（2026-11-30 · v2.35.144，dev）
-- **悬浮球默认关闭**：用户决定整体交给 UI 模型；我们保留实现与四条契约（可被收纳、20–88px/z≥1、面板 role=dialog、关掉即零加载），只把开关语义改成 `showQuickHubBall === true` 才动态加载。交接文档：`docs/architecture/悬浮球-交接给UI模型.md`。**不删实现**——删了会连契约一起丢。
 - **自检修正**（用户贴回来的那份自检暴露出两个问题）：
   1. `已加载=[]`：`performance.getEntriesByType('resource')` 对动态 import 不可靠 → 改成显式记录 `window.__wboLoadedModules`（诊断球/快速球加载时各写一条）；
   2. `崩溃面包屑（无）`：新增**启动面包屑** `插件:启动 vX`，以后至少能看到"崩前是否刚启动"。
 - **TT 2.5**：结论是**不强制升级**——2.4 仍可用；升级的收益主要在它自己的性能/闪退修复（安卓原图崩溃、iOS 横屏、网络中断等）。适配清单已入库，升级后再按清单核一遍即可。
 - **闪退定位方法（给用户）**：那份自检是 Windows/Edge 的，**不能代表 iOS**；要在 iOS 的 TauriTavern 里长按球 1.5 秒自检；再做一次 A/B：停用本插件跑一局，若闪退消失，就锁定在我们这条链上。
-- **测试**：单测 250/250；E2E 64/64（quick-hub 两条用例显式打开开关，零痕迹用例继续验证默认关闭）。
 - **状态**：只提交在 `dev`。
 
 ### 玻璃效果放行 + TauriTavern 2.5 适配清单 + 崩溃面包屑与自检（2026-11-30 · v2.35.143，dev）
@@ -318,24 +308,17 @@
   - 开关为关 → **不 import 模块**，页面里没有任何该功能的痕迹；
   - 开关为开 → 加载并安装；运行中改成关 → 调 `uninstallXxx()` 回收（DOM / 监听 / 观察器 / 登记表）；
   - `onDisable` 统一走 `teardownOptionalFloatingBalls()`。
-- **验证**：新增 E2E「关掉即零痕迹」——两个开关都关时断言：`#wbo-quick-hub-ball`/`#wbo-quick-hub-panel`/`#wbo-diag-ball` 全部不存在、`window.__wboFloatingBalls` 为空、**Network 里没有 `quick-hub-ball.js` / `dev-diag-ball.js` 的请求**，且下拉照常可用。
 - **基线**：单测 248/248、E2E **64/64**。
 - **状态**：只提交在 `dev`。
 
-### 兼容：悬浮球可被「收纳类插件」收走 + 面板内容与简单样式（2026-11-30 · v2.35.140，dev）
 - **对端怎么找球**（读了用户给的两个收纳插件 JSON）：它不认插件名，只按**通用判据**扫描 —— `position:fixed`、可见、**边长 20–88px**、`z-index ≥ 1`、且不在 `#chat/.mes/#send_form/dialog/[role=dialog]/[role=menu]/[role=listbox]/.popup/.drawer-content` 之内；收走后给原元素加类并写 `display:none !important`，再在轮盘里放代理图标。
 - **我们的球本来就满足**（46px、fixed、高 z-index、不是 dialog），本版补上**显式契约**：
-  - `data-wbo-floating-ball="quick-hub"` + `data-wbo-floating-ball-title="世界书快速开关"`；
-  - 登记到 `window.__wboFloatingBalls = [{ id, el, title, activate }]`，卸载时注销；
   - 只写非 important 的 `display`，所以"对端藏着、我们让位"能同时成立，不会互相抢。
   - 面板保持 `role="dialog"`（对端会排除，不会被误收走）。
 - **面板简单样式**（美化正式交给另一个模型，这里只做不碍事的整理）：标题栏底色、行分隔线、勾选框主题色、「全开/全关」做成分段按钮、状态行显示"显示 N/总 · 已开 M"。
 - **参考实现的性能手法**（可借鉴、本次未照搬）：`requestIdleCallback` 分片扫描、候选缓存、代理图标复用、拖动时对边缘避让结果短时缓存。我们这边已有节流 + 幂等 sync，暂不需要。
-- **测试**：单测 **248/248**；E2E **63/63**（quick-hub 用例新增断言：fixed / 20–88px / z≥1 / 标记 / 不在 dialog / 面板是 dialog / 已登记）。
-- **没做（等 UI 模型）**：悬浮球与面板的视觉重做、全局组合页面重排；我们只保留结构与尺寸契约。
 - **状态**：只提交在 `dev`。
 
-### 改进：组合自动命名 + 悬浮球不再硬吸边 + 面板能看到条目正文（2026-11-30 · v2.35.139，dev）
 - **组合自动命名**（用户：不要每次让用户输名字）：新增纯函数 `suggestGlobalComboName(books, presets)`（落 `src/core/settings.js`，由 `core.js` re-export，**导出数 83 → 84**）：
   - 两本：各取前 4 字用 `+` 连接，如 `现代日常+古风通用`；
   - 更多本：追加 `等N本`；
@@ -343,20 +326,16 @@
   - 撞名：自动补 `（2）`、`（3）`；
   - `.json` 之类扩展名不参与命名。
   - 新建组合时输入框**预填**建议名；**留空也能直接保存**（不再被"请输入名称"挡住）。占位符改为「可留空：会自动用书名前缀或序号命名」。
-- **悬浮球不再硬吸边**：原来松手一定贴到左右边；现在只有**距边缘 ≤28px** 才吸附，拖到页面中间就停在原地，位置照样记住。
 - **面板能看到世界书内容**：条目行从"只有标题"改成 **标题 + 正文两行截断 + 关键词**；搜索同时匹配标题、关键词与正文。数据改走 `fetchWorldbookPreviewEntries`（带 `content`）。
 - **测试**：单测 **247 → 248**（新增 1 条覆盖命名规则：前缀/等N本/撞名补号/序号/去扩展名）；E2E **63/63**——球的手势用例同步改成"贴边才吸附 + 中间放下保持原位且落盘"。
-- **没做，排队**：全局世界书**组合页面的重排**（用户说"太乱了"，要像插件主面板那样卡片化）+「加入已开启的全局」更明显的成功反馈；以及按用户提供的成熟悬浮球项目重做视觉。
 - **状态**：只提交在 `dev`。
 
-### 新增：世界书「快速开关」悬浮球 + 可调小面板（需求 13）（2026-11-30 · v2.35.138，dev）
 - **是什么**：右下角多一个「书」字球。点一下弹出小面板，直接列出**当前正在编辑的那本世界书**的全部条目，可搜索、可逐条开关、可一键全开/全关；面板右下角还能拖大小。
 - **规矩（都是踩过的坑）**：
   - 球可拖动、**贴边吸附**，位置记住（`localStorage: wbo-hub:ball-pos`）；面板位置、尺寸也记住；
   - 面板默认 **320×420**（比参考实现小一圈），最小 260×300、最大 92vw/80vh，可拖标题栏移动、拖右下角缩放；
   - **只有点「×」或点面板外面才关**，点球是开/关切换；
   - **插件自己的窗口一打开，球和面板自动让位**（压在自己窗口的缩放角上会吞拖拽，这条在诊断球上验过）；
-  - 样式全部内联 + 主题变量兜底，不往样式分片里写规则；与诊断球 `#wbo-diag-ball` 完全独立（id / 存储键 / 关闭规则各管各的）。
 - **开工时抓到的真 bug（测试立刻复现）**：面板初始 `hidden` 但内联样式里写了 `display:flex` —— **内联 display 压过 `[hidden]` 的 UA 规则**，于是"隐藏着"的面板 320×420 一直盖在页面上，把世界书下拉的行点击全吞了（E2E「恢复编辑器列表可见位置」那条当场变红）。改为打开/关闭显式切 `display` 并同步 `hidden`。
 - **验收**：单测 **247/247**、E2E **63/63**（新增 2 条：① 拖动吸附 + 位置落盘 + 点外面/× 才关 + 默认尺寸区间；② 选中一本 3 条目的书后，面板列出 3 行、搜索只过滤不改状态、全关后状态变 `已开 0`）。
 - **状态**：只提交在 `dev`。
@@ -420,7 +399,6 @@
   1. **现查不缓存**：每次按键都用 `liveInlineField()` 现查挂载条里的搜索框，节点被重建也命中；
   2. **吃掉按键**：内联框空着收到 Backspace / Delete 时捕获阶段 `preventDefault + stopImmediatePropagation`（追踪 `global-search:inline-backspace-guard=1`）；
   3. **兜底恢复**：打开下拉时记录挂载集合；关闭时若某本书不见了、且这次会话里用户没点过任何条目或 chip 的 ×（`mountTouchedByUser`），就把它重新选上并重发 `change`（追踪 `global-mount:restored=N`）。**即使按键拦截在某个宿主上失效，也不会再丢挂载。**
-- **dev 版常驻诊断球**（用户 2026-11-29 要求）：新增 `src/dev-diag-ball.js`，右下角「诊」字圆球（44px，固定在底部上方 68px，避开手势条）。点一下 = 导出**详细**诊断（手机优先分享文件 → 退到 `<a download>` → 最后一定复制到剪贴板）；长按 600ms = 复制精简诊断（详细版导不出去时的兜底）。设置项 `showDiagBall:false` 可关；`onDisable` 会移除。
   - 与历史上被删掉的 `#wbo-quick-diag` **无关**：独立 id、独立模块、默认样式内联（不碰样式分片）。
 - **怎么验**：
   1. 单测 **247/247**；E2E **60/60**（新增 2 条：① 模拟宿主内联搜索框 + 空框退格 + 一条"绕过拦截"的路径，断言关闭后挂载恢复；② 诊断球存在、可点击、且**只请求 `dev` 详细报告**）。
@@ -469,7 +447,6 @@
   1. `node --input-type=module -e "import('./src/native-filter.js').then(()=>console.log('loads'))"` → `loads`；`import('./src/core.js')` → 83 个导出。
   2. `node --test tests/*.test.mjs` → **247/247**（拆测试前后总数一致）。
   3. 先删残留浏览器目录，再 `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite` 跑 `native-editor-titles` + `native-picker-window` → **56/56**。
-  4. 悬浮球四项 grep = 0；三处版本号一致（2.35.130）。
   5. 附加脚本：样式分片拼接逐字节比对 = 相同；native-filter 的 267 个顶层声明在 hub+子模块中各出现恰好一次（0 缺失 / 0 重复 / 0 多出）。
 - **没拆的部分（有意）**：`panel-*.js`、`entry-groups/*.js` 这轮没拆。它们的闭包检查是红的——单个文件里十几个模块级单例（例如管理器的 `_searchQuery`/`_batchMode`/`_lastModalListSig`）被同一文件里的多个函数反复重新赋值，纯搬移会把这些写入变成对导入绑定的赋值（运行时直接报错）。要拆必须先把这些状态收进一个状态模块（改成读写成员而不是重新绑定变量），那属于改代码，不在本轮「只拆不改」范围内，已写进报告的下一步方案。
 - **状态**：只提交在 `dev`，`main` 未动（仍为 9d821a0 / v2.35.129）。
@@ -775,16 +752,12 @@
 - 未完成（下一轮）：收藏动作后的「已收藏，已归入收藏分组」短提示行（占位 1.6s 后消失）；需要先确认置顶/收藏按钮的点击路径再插入，避免又和宿主抢 DOM。
 - 验证：单测 245/245；`native-picker-window` 36/36。
 
-### 采纳第二份诊断意见 + 悬浮球加「刷新」+ AGENT.md 补章（2026-11-28 · v2.35.103）
 - 依据：`文案编写/世界书分组/其他agent诊断功能意见.txt`（针对 v2.35.101 的 14 条盲区）。
 - 已采纳：
   - 意见 1/7（consistency 与 dom 在关闭后全 0、无法解释）：`diagConsistencyCheck()` 增加 `sampledFrom: live|stage:<名>`，关闭态自动回落到最后一份打开态快照，并输出 `mismatchDetail`（含期望与实际）。
   - 意见 4/5（隐藏原因不明）：阶段快照新增 `hiddenBySearch / hiddenByPin / hiddenByDupe / collapsedRows`，把 `hiddenRows` 按原因拆开；快照函数支持第三个参数 `reason`。
   - 意见 10（错误捕获不全）：补 `unhandledrejection` 监听，记作 `promise: …`。
   - 意见 2（阶段名不全）：现有 `editor-rendered` / `global-rendered` / `search`，并支持 `reason` 标注触发原因。
-- 用户新增需求：悬浮球内要有「点一下就刷新」的入口，免去进酒馆原生面板。
-  - 已实现：悬浮球下方新增 `↻` 小按钮（`#wbo-quick-refresh`），点击即 `startNativeObservers()` 重新挂载 + 对当前打开的浮层重跑增强，并记 `ball:rescan`；带一次旋转动画反馈。
-  - `AGENT.md`（外部通用 + 插件内）新增第 8 节「悬浮球必须带立即刷新」、第 9 节「阶段快照与隐藏原因必填」。
 - 未采纳（记录理由）：意见 3（性能/帧率采样）成本高非当前瓶颈；意见 6（布局探针语义）已通过字段名与 `stages` 对齐，暂不加边界矩形；意见 9（分级导出）当前 `traceTruncated` 已够；意见 12（抽屉顺序）已带 `@+时间`，需真机再验；意见 14（自动 diff）超出职责。
 - 修复过程中的插曲：一次 PowerShell 行内改写把 `snapshotDiagStage` 打坏（`Unexpected token`），已用脚本重写该函数并单测确认恢复。
 - 验证：单测 245/245。
@@ -859,7 +832,6 @@
 - 验证：单测 245/245；`native-picker-window` 36/36。
 
 ### 手机窄屏设置面板按钮溢出修复 + HANDOFF 收尾（2026-11-28 · v2.35.95）
-- 用户反馈：手机端设置面板变窄时「导出配置」「导入配置」文字溢出按钮；并要求 main 版删除诊断悬浮球。
 - 修复（`style.css` `.wbo-modal-footer.wbo-pinned-footer`）：
   - 页脚改 `flex-wrap: wrap` + `gap`，按钮 `min-width:0 / max-width:100% / white-space:normal / overflow-wrap:anywhere`，文字在按钮内折行而不再溢出；
   - `<480px`：按钮字号与内边距收紧，隐藏 `wbo-spacer`，「完成」独占一行（`flex:1 1 100%`）保证可点。
@@ -912,14 +884,12 @@
 - 验证：单测 245/245；`native-picker-window` 36/36、`native-editor-titles` 12/12。
 
 ### 当前角色书置顶、编辑书滚动到视野、AGENT.md 通用约定（2026-11-28 · v2.35.89）
-- 用户澄清需求：①「当前角色世界书」应固定置顶（不是被编辑的那本）；② 选中另一本开始编辑时，希望**滚动到它**（保留在原分组原位，不搬走）；③ 询问无脚本路径是否有同样问题；④ 把「诊断 + 悬浮球 + 反复修不好就换 agent」写进所有插件的通用约定。
 - 诊断证据（v2.35.87/88）：`enh-globals:current-moved=1|0` 不稳定，且搬动的是「正在编辑的书」，与用户期望相反。
 - 修复（`src/native-filter.js`）：
   - 拆成两件事：**当前角色书**（按 `currentChatCharName()` + `meta.charOwners` 定位）移到占位行下方置顶 → trace `enh-globals:char-book-pinned=1|0`；
   - **正在编辑的书**不再搬离原分组，改为 `scrollIntoView({ block: "center" })` 让它出现在视野 → trace `enh-globals:edited-revealed=1`；
   - 占位行文案仍同步为书名（`enh-globals:placeholder-titled=1`）。
 - 无脚本（Select2）路径：已有独立的 `__current_char_book__` 置顶块逻辑，不需要同样修补；本轮未改动该路径。
-- 新增 `F:\MyAiProject\01-酒馆-ST\插件与工具\AGENT.md` 并复制到本插件根目录：约定「诊断必须包含 env(含宿主版本)/counts/flags/actions/ui(带时间戳)/trace/errors/dom/runs」「必须内置 dev 悬浮球（单击详细、双击简短，main 关闭）」「同一现象 2 轮修不好立刻引入另一个 agent 只读审查」「回复必须给验证结果」。
 - 验证：单测 245/245；`native-picker-window` 36/36、`native-editor-titles` 12/12。
 
 ### 当前书「移动」到最顶（不是复制）+ 更宽松的行匹配（2026-11-28 · v2.35.88）
@@ -931,12 +901,9 @@
   - `insertBefore` 的锚点为空时改用 `appendChild`（mock DOM 下 undefined 锚点会抛错）。
 - 验证：单测 245/245；`native-picker-window` 36/36、`native-editor-titles` 12/12。
 
-### 占位行承担当前书名、诊断时间戳、dev 悬浮球（2026-11-28 · v2.35.87）
-- 用户反馈：① 当前角色世界书又出现在「已收藏」下方，按脚本逻辑应当**替换**「选择以编辑」这一行而不是另起一行；② 希望 dev 版加一个悬浮球直接导出诊断（main 不需要）；③ 诊断里的操作要不要带时间。
 - 修复（`src/native-filter.js`）：
   - 删除「额外置顶一行」的做法（`enh-globals:current-hoisted`）；改为把占位行的文案改成当前书名（有选中取选中，否则回退当前聊天角色绑定的书，用 `primaryTitle`），trace 记 `enh-globals:placeholder-titled=1`。列表里不再出现重复的当前书行。
   - `pushDiagUi()` 每条记录前加 `+123.4s`（相对页面加载的 performance.now），报告可直接按时间线读；环形缓冲 30 → 40 条。
-  - 新增 `DEV_QUICK_DIAG_BALL`（当前 true）：右下角 🩺 悬浮球，单击导出**详细**诊断、双击导出简短版；`installQuickDiagBall()` 在诊断安装处调用，`main` 合并前把该常量改为 false 即可。
 - 验证：单测 245/245；`native-picker-window` 36/36、`native-editor-titles` 12/12。
 
 ### 全局下拉也登记全局胶囊 + 当前书置顶提到最前（2026-11-28 · v2.35.86）
