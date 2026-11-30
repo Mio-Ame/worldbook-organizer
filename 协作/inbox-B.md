@@ -135,3 +135,36 @@
 2. `the pinned hint appears once`：`document.querySelectorAll` 统计含「已在「全局世界书」中」文案的节点 = **1**；
 3. `toggling favorites repeatedly never shrinks the list below N rows`：连点标题 4 次（展开/折叠交替）→ 每次断言 `clientHeight >= rowH × N`。
 单测 254/254；E2E **109/109**（106 + 3）。
+
+---
+
+## 批次 236-desktop（用户真机 v2.35.235 复报；排 235 之后）
+
+版本 **2.35.236**，只推 `dev`。
+
+### D0. 先给一个"看得见"的诊断（必须做，5 分钟）
+新增只读探针 `wboAuditDropdowns()`（挂在 `globalThis`，与 `wboAuditConsistency` 同级），对**每个打开中的 select2 下拉**返回：
+```js
+[{ dropdownId, bars: n, pills: n, groupHeads: n, rows: n }]
+```
+`dropdownId` 用 `data-wbo-dd-instance`（给每个装饰过的下拉打一个递增 id）。判定很直接：
+- `groupHeads > 0 && bars === 0` → **克隆框只插了标题、没建 bar**（就是用户看到"平铺"）；
+- 主框与克隆框应在同一份报告里**同构**（bars/pills 都 ≥1）。
+
+### D1. 克隆全局框仍然没有分组切换条（平铺）
+- 现象：v2.35.233 声称"同款"，用户真机仍是**只有标题、没有胶囊行**，无法按组筛选。
+- 要求：用 D0 的探针**先证明**克隆框 `bars === 0`，再定位为什么 `renderBar()`/`createDropdownFilterBar` 在克隆实例上没跑（大概率仍走了 `getPrimaryGlobalSelectEl()` 或 `resultsWrap.parentElement` 取错容器）。
+- 验收：E2E 断言**克隆框**的 `bars >= 1`、`pills >= 2`（现有那条只断言了标题与 marker，不足）。
+
+### D2. 桌面「已收藏」里不该出现"原分组标题栏"，应改为徽章
+- 现象（电脑端）：收藏的书若属于「文风」，`已收藏` 视图里会渲染出一个**「文风」分组栏**（还能展开/折叠）。
+- 要求：`已收藏` / `全局世界书` 两个合成视图里**禁止插入任何分组头**；改为在该行右侧渲染一个**不可交互的徽章**：`<span class="wbo-origin-badge">文风</span>`（复用现有 badge 样式，不新造配色，§11）。
+- 验收：桌面 E2E 断言 `已收藏` 视图内 `.wbo-global-group-head`/分组头 = 0，且每行带 `.wbo-origin-badge`（有分组归属时）。
+
+### D3. 电脑端点进分组不自动展开（手机已修）
+- 现象：桌面 select2 里点进某个分组胶囊后，该组仍是折叠的；手机上已按 §33 自动展开。
+- 要求：桌面进入分组（`_activePillGroupId` / 编辑器与全局两条路径）时，写 `dropdownCollapsedSingle[gid] = false` 并重渲染；与手机**同一规则、同一个键**，不许另存。
+- 验收：桌面 E2E 断言"切到某分组胶囊 → 该组 `aria-expanded=true` 且行数 > 0"。
+
+### 验收汇总
+单测 254/254；E2E **112/112**（109 + 3）；D0 探针在两处都可用（控制台 + 审计报告）。

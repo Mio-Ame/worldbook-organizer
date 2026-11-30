@@ -47,3 +47,12 @@ A 发布    →  state.json: phase="idle", main/dev 版本更新
 2. 同一时刻**只有一个 owner**；B 在 `implementing` 时 A 不得改 `src/` 下任何文件；
 3. 规格里不写第三方脚本真名，一律「第三方脚本」并脱敏 class 前缀；
 4. 任何一方发现 `state.json` 与 `git log` 不一致 → 停下来，把差异写进 `state.json.blocked`，等人裁决。
+
+## 铁律（2026-12-01 新增）
+
+**A 窗口不再同步用户本机的 SillyTavern 安装份。**
+用户明确要求：「不要更新了吧，我手动更新，你这样更新会导致我的浏览器关闭。」
+
+- 禁止执行 `git -C F:/SillyTavern/... fetch/reset --hard` 这类"帮他更新"的命令；
+- 发布后只写「去 ST 后台/扩展目录拉取」这类**手动步骤**（≤2 步）；
+- B 同样不许动用户安装目录。

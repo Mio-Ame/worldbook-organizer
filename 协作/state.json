@@ -1,27 +1,27 @@
-{
+﻿{
   "updatedAt": "2026-12-01T01:58:15+09:00",
   "phase": "to-A",
   "owner": "A",
-  "note": "234-audit + 235-ux 完成并推 dev。单测 254/254、E2E 109/109；234 的审计测试单独 1/1 + 1/1。235 三条先红后绿。等 A 复核，之后 release-233 可排 main。",
+  "note": "234-audit + 235-ux 瀹屾垚骞舵帹 dev銆傚崟娴?254/254銆丒2E 109/109锛?34 鐨勫璁℃祴璇曞崟鐙?1/1 + 1/1銆?35 涓夋潯鍏堢孩鍚庣豢銆傜瓑 A 澶嶆牳锛屼箣鍚?release-233 鍙帓 main銆?,
   "branch": {
-    "main": { "head": "ac0d571", "version": "2.35.231", "state": "等 A 发布（含 230~235）" },
-    "dev": { "head": "8908c69", "version": "2.35.235", "state": "234 audit + 235 ux 已完成，等 A 复核" }
+    "main": { "head": "ac0d571", "version": "2.35.231", "state": "绛?A 鍙戝竷锛堝惈 230~235锛? },
+    "dev": { "head": "8908c69", "version": "2.35.235", "state": "234 audit + 235 ux 宸插畬鎴愶紝绛?A 澶嶆牳" }
   },
   "currentBatch": {
     "id": "235-ux",
-    "title": "进已收藏时全局块不该展开 / 差集提示去重 / 折叠后不低于 N 行",
+    "title": "杩涘凡鏀惰棌鏃跺叏灞€鍧椾笉璇ュ睍寮€ / 宸泦鎻愮ず鍘婚噸 / 鎶樺彔鍚庝笉浣庝簬 N 琛?,
     "owner": "B",
     "status": "done",
-    "queuedIn": "inbox-B.md#批次-235-ux"
+    "queuedIn": "inbox-B.md#鎵规-235-ux"
   },
   "queue": [
-    { "id": "release-233", "title": "推 main（含 230~235）+ 打 tag", "owner": "A", "status": "blocked", "blockedBy": "等 A 复核 235" },
-    { "id": "split-1", "title": "native-filter.js 拆分（纯移动）", "owner": "A", "status": "blocked", "blockedBy": "先完成 release-233" }
+    { "id": "release-233", "title": "鎺?main锛堝惈 230~235锛? 鎵?tag", "owner": "A", "status": "blocked", "blockedBy": "绛?A 澶嶆牳 235" },
+    { "id": "split-1", "title": "native-filter.js 鎷嗗垎锛堢函绉诲姩锛?, "owner": "A", "status": "blocked", "blockedBy": "鍏堝畬鎴?release-233" }
   ],
   "gates": {
     "unit": "254/254",
     "e2e": "109/109",
-    "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+    "e2eCommand": "WBO_E2E_SUITE=鏈疆鏉愭枡\\B03-R2-琛ュ厖楠岃瘉\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
     "auditUnit": "1/1",
     "auditE2e": "1/1",
     "qsao": "<=20 (14/6/1/1)",
@@ -31,10 +31,11 @@
     "onDisableListeners": "0"
   },
   "releaseRules": [
-    "main 必须零悬浮球：git grep 零球（AGENTS §15）",
-    "推 main 前跑全量单测 + 三文件 E2E",
-    "版本三处同步：manifest.json / index.js / src/native-filter.js"
+    "main 蹇呴』闆舵偓娴悆锛歡it grep 闆剁悆锛圓GENTS 搂15锛?,
+    "鎺?main 鍓嶈窇鍏ㄩ噺鍗曟祴 + 涓夋枃浠?E2E",
+    "鐗堟湰涓夊鍚屾锛歮anifest.json / index.js / src/native-filter.js"
   ],
   "blocked": []
 }
+
 
