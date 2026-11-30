@@ -1,46 +1,59 @@
-﻿{
-  "updatedAt": "2026-12-01T03:35:00+09:00",
-  "phase": "to-A",
-  "owner": "A",
-  "note": "240-groupsource 瀹屾垚骞舵帹 dev锛歳eadGroups 涓庢爣棰樺叡鐢ㄤ竴娆?classification 蹇収锛涚姝?option/宸叉寕杞芥帹瀵硷紱groups=0 鏃朵粠鏍囬 data-wbo-group-id 鍙嶆帹锛涘彧鏈?1 缁勬墠闅愯棌 bar锛涙棩蹇楄ˉ groupsSource/barHiddenReason銆傚崟娴?254/254銆丒2E 122/122锛屽垎缁勬簮鍗曟祴 2/2銆傜瓑 A 澶嶆牳 240銆?,
+{
+  "updatedAt": "2026-12-01T03:40:00+09:00",
+  "phase": "implementing",
+  "owner": "B",
+  "aWindow": "A-new（2026-12-01 03:35 接手，A-old 上下文过长退役）",
+  "note": "交接完成，规则见 协作/HANDOFF.md。B 正在做 241-nofilter / 242-selfcheck（工作区未提交）。唯一阻塞：下拉分组切换胶囊条不显示。回滚口径 = 只取 v2.35.235(d4b1a37) 的 bar 相关函数，保留 232~235 其它修复。禁止改动用户本机安装目录。",
   "branch": {
-    "main": { "head": "ac0d571", "version": "2.35.231", "state": "绛?A 鍙戝竷锛堝惈 230~240锛? },
-    "dev": { "head": "1ed2822", "version": "2.35.240", "state": "240-groupsource 瀹屾垚锛岀瓑 A 澶嶆牳" }
+    "main": {
+      "head": "ac0d571",
+      "version": "2.35.231",
+      "state": "已发布，等 232~242 全部验收后一次性更新"
+    },
+    "dev": {
+      "head": "3e02a39",
+      "version": "2.35.240",
+      "state": "B 在工作区继续 241/242，尚未提交"
+    }
   },
   "currentBatch": {
     "id": "242-selfcheck",
-    "title": "groups=0 浣嗘爣棰樻湁 7 涓紝鍒嗙粍婧愬繀椤讳笌鏍囬鍚屼竴蹇収",
+    "title": "先自证根因（groupsRaw/groups + 过滤器源码）再修；回滚目标是 v2.35.235 的 bar 实现",
     "owner": "B",
-    "status": "done",
-    "queuedIn": "inbox-B.md#鎵规-240-groupsource鏍瑰洜鍦ㄨ繖groups0-鎵嶄笉寤?bar"
+    "queuedIn": "inbox-B.md#批次-242-selfcheck先自证再动手同时纠正-241-的回滚目标"
   },
   "queue": [
-    { "id": "release-233", "title": "鎺?main锛堝惈 230~240锛? 鎵?tag", "owner": "A", "status": "blocked", "blockedBy": "绛?A 澶嶆牳 240" },
-    { "id": "split-1", "title": "native-filter.js 鎷嗗垎锛堢函绉诲姩锛?, "owner": "A", "status": "blocked", "blockedBy": "鍏堝畬鎴?release-233" }
+    {
+      "id": "release-242",
+      "title": "验收通过后一次性推 main（232~242）+ 打 tag",
+      "owner": "A-new",
+      "status": "blocked",
+      "blockedBy": "等 242 完工"
+    },
+    {
+      "id": "split-1",
+      "title": "native-filter.js 拆分（纯移动）",
+      "owner": "A-new",
+      "status": "blocked",
+      "blockedBy": "先完成 release-242"
+    }
   ],
   "gates": {
     "unit": "254/254",
     "e2e": "122/122",
-    "e2eCommand": "WBO_E2E_SUITE=鏈疆鏉愭枡\\B03-R2-琛ュ厖楠岃瘉\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
-    "cloneUnit": "8/8",
-    "barMountUnit": "3/3",
-    "groupSourceUnit": "2/2",
-    "auditUnit": "1/1",
-    "auditE2e": "1/1",
-    "dropdownLog": "groupsSource/barHiddenReason; groups and headings share one classification snapshot",
+    "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
     "qsao": "<=20 (14/6/1/1)",
     "managerOpenColdNodes": "<=600 (468)",
     "managerOpenColdLayout": "<=11 (9)",
     "managerOpenSyncLayout": "<=6 (5)",
     "onDisableListeners": "0"
   },
-  "releaseRules": [
-    "main 蹇呴』闆舵偓娴悆锛歡it grep 闆剁悆锛圓GENTS 搂15锛?,
-    "鎺?main 鍓嶈窇鍏ㄩ噺鍗曟祴 + 涓夋枃浠?E2E",
-    "鐗堟湰涓夊鍚屾锛歮anifest.json / index.js / src/native-filter.js"
+  "redLines": [
+    "main 必须零悬浮球（AGENTS §15）",
+    "不改用户本机安装目录 F:/SillyTavern/**",
+    "先写红 E2E 再改绿",
+    "一次只改一个关注点",
+    "第三方脚本写「第三方脚本」，class 前缀脱敏"
   ],
   "blocked": []
 }
-
-
-
