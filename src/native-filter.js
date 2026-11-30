@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.256';
+export const PLUGIN_VERSION = '2.35.257';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1644,6 +1644,15 @@ function collectRowGeometry() {
     return out;
 }
 
+function desktopGeometrySafe(geometry) {
+    const g = geometry || {};
+    return {
+        globals: g.globals || { reason: 'absent' },
+        favorites: g.favorites || { reason: 'absent' },
+        normal: g.normal || { reason: 'absent' },
+    };
+}
+
 function diagDomSnapshot() {
     if (typeof document === 'undefined') return {};
     const count = (selector) => document.querySelectorAll(selector).length;
@@ -1738,7 +1747,7 @@ function buildDiagnosticReport(mode = 'env') {
             rowGeometry: collectRowGeometry(),
                 listH: _diag.dropdownLimitCap?.listH || 0,
                 scrollH: _diag.dropdownLimitCap?.contentH || 0,
-                cap: _diag.dropdownLimitCap || null,
+                cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 },
                 at: Date.now(),
             }
             : null;
@@ -3413,7 +3422,7 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
 }
 
 function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}) {    if (!(listEl instanceof HTMLElement)) return null;
-    // S15/2.35.256: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
+    // S15/2.35.257: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
     if (!isolated) collapsed = false;
     const apply = () => {
         try {
@@ -3557,6 +3566,18 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             }).length;
             const visibleBookRows = [...listEl.querySelectorAll('.wbo-mp-row')].filter((row) => row.getClientRects().length > 0).length;
             info.rowsVisible = isolated ? visibleBookRows : visibleUnits;
+            {
+                const favSec = listEl.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
+                const favBody = favSec?.querySelector(':scope > .wbo-mp-sec-body') || null;
+                _diag.favorites = {
+                    pinnedTotal: Array.isArray(_latestSettings?.pinnedBooks) ? _latestSettings.pinnedBooks.length : 0,
+                    rowsRendered: favBody ? favBody.querySelectorAll('.wbo-mp-row').length : 0,
+                    bodyRendered: Boolean(favBody),
+                    bodyH: favBody ? Math.round(favBody.getBoundingClientRect().height) : 0,
+                    px: actualH,
+                    contentH,
+                };
+            }
             info.blankRows = 0;
             info.clampedByContainer = Math.abs(actualH - px) > 2;
             info.capStaleRecomputed = false;
@@ -3589,7 +3610,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
 function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
     try {
         _diag.dropdownLimit = {
-            cap: _diag.dropdownLimitCap || null,
+            cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 },
             raw: raw === undefined ? '(默认)' : String(raw),
             mobile: Boolean(mobile),
             resolved,
@@ -4469,7 +4490,7 @@ function openMobileEditorPickerSheet() {
                 ? (activePillId === EDITOR_GLOBALS_GROUP_ID
                     ? isDropdownGroupCollapsed(EDITOR_GLOBALS_GROUP_ID, { isolated: true })
                     : savedGlobalsFold !== false)
-                : Boolean(savedGlobalsFold));
+                : savedGlobalsFold !== false);
             return `
                 <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}" data-mp-globals-sec="1">
                     <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-mp-toggle="${EDITOR_GLOBALS_GROUP_ID}" aria-expanded="${!collapsed}">
@@ -4495,7 +4516,7 @@ function openMobileEditorPickerSheet() {
             const pinned = allPinned.filter((book) => !mobileGlobalNames.has(book.realName));
             const hiddenByGlobals = Math.max(0, allPinned.length - pinned.length);
             const hint = hiddenByGlobals > 0 ? `另有 ${hiddenByGlobals} 本已在「全局世界书」中` : '';
-            const collapsed = !q && isDropdownGroupCollapsed(SPECIAL_GROUPS.PINNED, { isolated: isIsolated });
+            const pinnedFold = readDropdownGroupFold(SPECIAL_GROUPS.PINNED, { isolated: isIsolated }); const collapsed = !q && pinnedFold !== false;
             // Count = rows actually rendered here. A favorite that lives in 全局世界书 is not
             // repeated in this block, so the head must not claim the raw pin count.
             // v2.35.235: the difference hint lives in the head only. An empty body gets a
@@ -6593,8 +6614,8 @@ function enhanceOpenEditorDropdown() {
 
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     if (!(resultsList instanceof HTMLElement)) return;
-    _diag.dropdownLimit = _diag.dropdownLimit || { mobile: false, raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)', resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), sections: 0, expanded: 0, collapsed: 0, target: 0, actual: resultsList.clientHeight, rowsVisible: 0, blankRows: 0, listH: resultsList.clientHeight, scrollH: resultsList.scrollHeight, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() };
-    _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: collectRowGeometry().desktop || { reason: 'absent' } };
+    _diag.dropdownLimit = _diag.dropdownLimit || { mobile: false, raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)', resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), sections: 0, expanded: 0, collapsed: 0, target: 0, actual: resultsList.clientHeight, rowsVisible: 0, blankRows: 0, listH: resultsList.clientHeight, scrollH: resultsList.scrollHeight, cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 }, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() };
+    _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: desktopGeometrySafe(collectRowGeometry().desktop) };
 
     const getDropdownOptionWorldName = (li) => {
         const s2Item = li.querySelector('.wbo-s2-item');
@@ -7823,8 +7844,8 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         target: 0,
         actual: resultsList.clientHeight,
         rowsVisible: 0,
-        cap: _diag.dropdownLimitCap || null,
-        blankRows: 0, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() }; _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: collectRowGeometry().desktop || { reason: 'absent' } }; bindDrawerSafeBubbleGuard(dropdownEl);
+        cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 },
+        blankRows: 0, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() }; _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: desktopGeometrySafe(collectRowGeometry().desktop) }; bindDrawerSafeBubbleGuard(dropdownEl);
 
     // Merged mode reuses the host field; split mode exposes an explicitly focused search.
     let searchField = dropdownEl.querySelector('.select2-search__field')
