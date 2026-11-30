@@ -73,6 +73,7 @@
 ## 8. 仓库守卫
 
 - `NEXT.md` 里**禁止出现第三方脚本名**（单测 `Forbidden third-party reference` 会红），需要提及时写“第三方脚本”并脱敏 class 前缀。
+- **只在 dev 存在的功能，UI 必须探测"模块存不存在"再渲染**：`main` 里两个悬浮球（连同 `src/dev-diag-ball.js`）是删干净的。任何 dev 独有的开关/卡片都不许写死在模板里——否则 `dev → main` 合并后发布版会多出"开不出来的开关"。做法见 `panel-settings.js#mountFloatingBallSettingsCard()`：`import()` 探测失败就一个节点都不建（不是 `hidden`）。
 - 版本号三处同步：`manifest.json` / `index.js(STYLE_ASSET_VERSION)` / `src/native-filter.js(PLUGIN_VERSION)`。
 - 推送策略：**默认只推 `dev`**；`main` 只在用户明确要求时推。
 - **诊断球：dev 版常驻是有意为之**（用户 2026-11-29 明确要求，方便快速导出详细诊断）。它是 `src/dev-diag-ball.js` 的 `#wbo-diag-ball`：点击 = 详细诊断（`wboBuildDiagnostic('dev')`），长按 600ms = 精简诊断；`onDisable` 会移除，设置 `showDiagBall:false` 可关。历史上的 `#wbo-quick-diag` / `installQuickDiagBall` / `showInlineHint` / `DEV_QUICK_DIAG_BALL` 仍然**禁止**出现（那条 grep 必须继续为 0），不要把两者混为一谈，也不要把新球当成残留删掉。

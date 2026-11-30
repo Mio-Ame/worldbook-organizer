@@ -5,6 +5,7 @@
 - **顶部快捷区真正拆除**：`nativeQuickActionsMode === 'off'` 与 `showNativeCharToggleBtn === false` 以前只是 `hidden = true`，现在直接 `remove()`；盒子按"当前模式需要哪几颗按钮"重建（签名不同才重建），不再先塞 4 颗再隐藏。魔法棒菜单入口不受影响（它就是本插件唯一的常驻入口）。
 - **悬浮球有开关了**：设置 →「外观与入口」→「悬浮球」两个复选（`showDiagBall` / `showQuickHubBall`），改完立刻 `syncOptionalFloatingBalls()`，不用重载；`DEFAULT_SETTINGS` 里补上这两个键（诊断球缺省开、快速开关球缺省关）。
 - **诊断球回收修复**：`_cleanup` 引用的 3 个从未声明的长按遗留标识符（第一个就抛 `ReferenceError`，被 `catch` 吞掉 → 球与 body 观察器永远留着）已删；菜单的 document 级「点外面关闭」监听改成与节点成对回收（以前每开一次菜单泄漏一个监听）。
+- **球相关 UI 不能写死在设置模板里**（用户 2026-11-30 追问后补）：设置模板里原来直接排了「悬浮球（可选）」两个勾。两个球只在 `dev` 有实现、`main` 是删干净的，就这么合并的话发布版会多出两个"开不出来的球"的勾。现在改成 `mountFloatingBallSettingsCard()`：先 `import()` 探测球模块，失败就**一个节点都不建**（不是 hidden），成功才插卡片。真浏览器验过：dev 卡片在、初始 `诊断球=true / 快速开关球=false`；模块不存在时 import reject → 不建卡片。
 - **真机量启动代价**：自检新增一行 `启动 boot=…ms ready=…ms 差=…ms 样式表=N`（`noteStartupMark` / `readStartupMarks`），用来在手机上读"静态图 + 样式表"的真实成本。
 - **未修但已写明原因**：`style.css` 的 `@import` **不能删**。删空、只靠 JS 注入 8 颗带 `?v=` 的 link 后，`native-picker-window` 的「enhanced editor includes the newly active character…」立刻变红——增强下拉在样式到齐前打开会算错行。已在 `style.css` 头注释写明约束与代价（~220 KB CSS 抓两次），防止下次又被当"重复劳动"优化掉。
 - **测试**：单测 250/250；E2E `native-editor-titles` + `native-picker-window` 65/65；`entry-group-feature-gate` 14/14（桌面 + 手机各一条开关用例）；`entry-groups.test.mjs` 72/72。
