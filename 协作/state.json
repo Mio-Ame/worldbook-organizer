@@ -1,0 +1,49 @@
+{
+  "updatedAt": "2026-12-01T01:40:00+09:00",
+  "phase": "implementing",
+  "owner": "B",
+  "note": "B 正在处理 v2.35.233 第一批（四条用户反馈）。A 已排队第二批（克隆框同款分组条），等 B 空出来再发。",
+  "branch": {
+    "main": { "head": "ac0d571", "version": "2.35.231", "state": "已热修文字泄漏，等下一批发版" },
+    "dev": { "head": "2575fa4", "version": "2.35.232", "state": "B 在改" }
+  },
+  "currentBatch": {
+    "id": "233-A",
+    "title": "四条用户反馈：折叠状态按视图隔离 / 进全局胶囊默认展开 / 已收藏计数与高度 / 残留恢复胶囊",
+    "owner": "B",
+    "queuedIn": "inbox-B.md#批次-233-A"
+  },
+  "queue": [
+    {
+      "id": "233-B",
+      "title": "克隆全局框必须与主框完全同款（含分组切换条与点击过滤）",
+      "owner": "B",
+      "status": "queued",
+      "startWhen": "233-A 完工并写回 inbox-A.md 之后",
+      "queuedIn": "inbox-B.md#批次-233-B"
+    },
+    {
+      "id": "split-1",
+      "title": "native-filter.js 拆分（纯移动，一次一个模块）",
+      "owner": "A",
+      "status": "blocked",
+      "blockedBy": "必须先推 main 并打 tag v2.35.233+"
+    }
+  ],
+  "gates": {
+    "unit": "254/254",
+    "e2e": "101/101",
+    "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+    "qsao": "<=20 (14/6/1/1)",
+    "managerOpenColdNodes": "<=600 (468)",
+    "managerOpenColdLayout": "<=11 (9)",
+    "managerOpenSyncLayout": "<=6 (5)",
+    "onDisableListeners": "0"
+  },
+  "releaseRules": [
+    "main 必须零悬浮球：git grep 零球（AGENTS §15）",
+    "推 main 前跑全量单测 + 三文件 E2E",
+    "版本三处同步：manifest.json / index.js / src/native-filter.js"
+  ],
+  "blocked": []
+}
