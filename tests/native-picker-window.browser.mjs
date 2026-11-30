@@ -2202,7 +2202,7 @@ test('third-party worldbook dropdown gets our group headings without moving its 
 });
 
 
-test('disabled features leave zero trace: no DOM, no registry entry, no module request', async () => {
+test('main ships no floating ball: no DOM node, no registry, no module request', async () => {
     const offSeed = createDefaultSeed({
         characters: [],
         worldbooks: { 书甲: { entries: {} }, 书乙: { entries: {} } },
@@ -2211,32 +2211,24 @@ test('disabled features leave zero trace: no DOM, no registry entry, no module r
             autoScanNewCharacters: false,
             groups: [{ id: 'g-a', name: '组甲' }],
             assignments: { 书乙: 'g-a' },
-            showDiagBall: false,
-            showQuickHubBall: false,
         },
     });
     await withHost(VIEWPORTS.desktop, async (cdp) => {
-        // 等插件把该做的事做完（下拉能开 = 初始化完成）
         await cdp.clickSelector('#WIMultiSelector .select2-container');
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-global-dd-bar')));
         const trace = await cdp.evalFn(() => {
-            const registry = window.__wboFloatingBalls || [];
             const resources = performance.getEntriesByType('resource').map((entry) => entry.name);
             return {
-                hubBall: document.getElementById('wbo-quick-hub-ball'),
-                hubPanel: document.getElementById('wbo-quick-hub-panel'),
-                diagBall: document.getElementById('wbo-diag-ball'),
-                registry: registry.map((item) => item && item.id),
-                hubRequested: resources.some((name) => name.includes('quick-hub-ball.js')),
-                diagRequested: resources.some((name) => name.includes('dev-diag-ball.js')),
+                ballNodes: document.querySelectorAll('[data-wbo-floating-ball], #wbo-quick-hub-ball, #wbo-quick-hub-panel, #wbo-diag-ball').length,
+                registry: window.__wboFloatingBalls || null,
+                ballModules: ['quick-hub-ball.js', 'dev-diag-ball.js'].filter((file) => resources.some((name) => name.includes(file))),
+                dropdownWorks: Boolean(document.querySelector('.wbo-global-dd-bar')),
             };
         });
-        assert.equal(trace.hubBall, null, 'a disabled hub must not create its ball');
-        assert.equal(trace.hubPanel, null, 'a disabled hub must not create its panel');
-        assert.equal(trace.diagBall, null, 'a disabled diag ball must not be created');
-        assert.deepEqual(trace.registry, [], 'nothing may register itself while disabled');
-        assert.equal(trace.hubRequested, false, 'the hub module must not even be loaded');
-        assert.equal(trace.diagRequested, false, 'the diag module must not even be loaded');
+        assert.equal(trace.ballNodes, 0, 'main must not create any floating ball (release build has none)');
+        assert.equal(trace.registry, null, 'main must not expose a floating-ball registry');
+        assert.deepEqual(trace.ballModules, [], 'main must not ship ball modules');
+        assert.equal(trace.dropdownWorks, true, 'the rest of the plugin must keep working');
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     }, [], offSeed);
 });

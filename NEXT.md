@@ -1,3 +1,8 @@
+### 移除：`main` 分支不再有任何悬浮球代码（2026-11-30 · v2.35.168，main）
+- 用户要求：`main` 里不需要悬浮球，"任何和悬浮球有关的"都去掉。原来 `main` 已不打包那两个模块，但 `index.js` 仍整段留着装载/回收逻辑（`syncOptionalFloatingBalls` / `teardownOptionalFloatingBalls` + 4 个状态变量 + 两处调用），自检里还在读 `window.__wboFloatingBalls` 与三个球节点 id —— 都是死代码。
+- 现在：`index.js` 整段删除；`native-filter.js` 的「模块」自检行只留 `已加载=[...]`；`AGENTS.md` §8/§11 的球条款收敛为一条；`docs/architecture/悬浮球-交接给UI模型.md` 删除。
+- `dev` 不受影响：两个球、开关、被收纳时的让位判定都还在 `dev`。
+
 ### 新增「第三方脚本第三方世界书优化脚本」适配与诊断报告（2026-11-30 · v2.35.168）
 - `docs/architecture/第三方脚本-第三方世界书优化脚本-适配与诊断报告.md`：把上游 README（v1.2.0）里与我们重叠的部分读完并整理成可执行文档。
   - 它碰的面：`原版世界书优化`（延迟 Select2、离屏 content-visibility）、`世界书新布局`（**Vue 接管世界书条目列表**）、头像懒加载、预设/正则 Vue 管理器、CodeMirror 编辑器、以及它自带的楼层管理器悬浮球（默认关）。
