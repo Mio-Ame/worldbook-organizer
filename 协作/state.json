@@ -11,8 +11,8 @@
                                 "state":  "等 248 通过 + 真机复验后一次性更新"
                             },
                    "dev":  {
-                               "head":  "efbe87e",
-                               "version":  "2.35.255",
+                               "head":  "49f671f",
+                               "version":  "2.35.256",
                                "state":  "248-squeeze 已推 dev；等真机复验"
                            }
                },
