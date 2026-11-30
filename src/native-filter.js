@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.252';
+export const PLUGIN_VERSION = '2.35.253';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3247,10 +3247,11 @@ function applyDesktopResultsFit(resultsList) {
         // the same fit; the outer .select2-results stays auto-height.
         const heightWriteList = applyDropdownHeight(resultsList, {
             target: px,
-            action: expandedHead ? 'expand' : 'open',
+            action: resultsList.dataset.wboHeightAction || (expandedHead ? 'expand' : 'open'),
             view: _diag.lastRenderPath === 'select2-global' ? 'global' : 'editor',
             gatedBy: mode,
         });
+        resultsList.dataset.wboHeightAction = 'open';
         resultsList.style.setProperty('height', 'auto', 'important');
         resultsList.style.setProperty('overflow-y', 'auto', 'important');
         if (dropdown instanceof HTMLElement) {
@@ -3348,7 +3349,7 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
 }
 
 function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}) {    if (!(listEl instanceof HTMLElement)) return null;
-    // S15/2.35.252: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
+    // S15/2.35.253: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
     if (!isolated) collapsed = false;
     const apply = () => {
         try {
@@ -4772,6 +4773,23 @@ function openMobileEditorPickerSheet() {
     if (searchInput instanceof HTMLInputElement) {
         let composing = false;
         searchInput.addEventListener('compositionstart', () => { composing = true; });
+        searchInput.addEventListener('focus', () => {
+            // §S17: focusing search must never move the panel; only the list may scroll.
+            const before = Math.round(popover.getBoundingClientRect().top);
+            const inlineTop = popover.style.top;
+            requestAnimationFrame(() => {
+                try {
+                    const after = Math.round(popover.getBoundingClientRect().top);
+                    if (Math.abs(after - before) > 1) {
+                        if (inlineTop) popover.style.top = inlineTop;
+                        else popover.style.top = `${before}px`;
+                        _diag.searchFocusTop = { before, after, restored: true };
+                    } else {
+                        _diag.searchFocusTop = { before, after, restored: false };
+                    }
+                } catch { /* ignore */ }
+            });
+        });
         searchInput.addEventListener('compositionend', () => {
             if (pickerClosed) return;
             composing = false;
@@ -8231,6 +8249,8 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         // Folds here follow the store for the current view, so the all view and a group pill
         // keep independent states.
         toggleDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
+        const collapsedNow = isDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
+        resultsList.dataset.wboHeightAction = collapsedNow ? 'collapse' : 'expand';
         syncResults();
     };
     const revealIsolatedRows = () => {
@@ -8262,6 +8282,8 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         const gid = head?.getAttribute('data-wbo-dd-group');
         if (!gid) return;
         toggleDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
+        const collapsedNow = isDropdownGroupCollapsed(gid, { isolated: _activeGlobalPillId !== SPECIAL_GROUPS.ALL });
+        resultsList.dataset.wboHeightAction = collapsedNow ? 'collapse' : 'expand';
         syncResults();
         revealIsolatedRows();
     };

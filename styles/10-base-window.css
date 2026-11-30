@@ -854,8 +854,8 @@
 }
 
 #wbo-mp-list {
-    /* C3: both the globals block and the favorites block use the same 18px leading slot. */
-    --wbo-row-indent: 18px;
+    /* S17: 10px leading slot; icon slot is a fixed 16px inside the main button. */
+    --wbo-row-indent: 10px;
     /* 247 H3: never let a flex parent shrink the list below the calculated px. */
     flex: 0 0 auto;
 }
@@ -866,8 +866,10 @@
     justify-content: space-between !important;
     gap: 8px !important;
     width: 100% !important;
+    height: 36px !important;
     min-height: 36px !important;
-    padding: 5px 10px 5px var(--wbo-row-indent, 18px) !important;
+    max-height: 36px !important;
+    padding: 0 10px 0 var(--wbo-row-indent, 10px) !important;
     margin: 0 !important;
     border: none !important;
     border-top: 1px solid var(--wbo-border) !important;
@@ -875,8 +877,9 @@
     color: var(--wbo-fg) !important;
     text-align: left !important;
     box-shadow: none !important;
+    overflow: hidden !important;
     content-visibility: auto;
-    contain-intrinsic-size: auto 38px;
+    contain-intrinsic-size: auto 36px;
 }
 
 .wbo-mp-row:active,
@@ -893,7 +896,7 @@
     align-items: center !important;
     flex: 1 1 auto !important;
     min-width: 0 !important;
-    padding: 2px 4px !important;
+    padding: 0 !important;
     margin: 0 !important;
     border: none !important;
     background: transparent !important;
@@ -901,6 +904,13 @@
     text-align: left !important;
     cursor: pointer !important;
     box-shadow: none !important;
+}
+.wbo-mp-row-main::before {
+    content: '';
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    margin-right: 4px;
 }
 
 .wbo-mp-row-actions {
@@ -952,24 +962,21 @@
     flex: 1 1 auto;
 }
 
-/* 246 M4: a book row stays a normal row even when its title wraps; the cap formula must not
-   inherit a 49px first row from a subtitle/flex accident. */
-#wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row {
-    /* §0 R6 / S11: two-line rows must fit their content; never clip with a fixed height. */
+/* 246 M4 / S17: one line, ellipsis, constant 36px row; no two-line clamp. */
+#wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row,
+.wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row {
+    height: 36px !important;
     min-height: 36px !important;
-    height: auto !important;
-    max-height: none !important;
-    overflow: visible !important;
+    max-height: 36px !important;
+    overflow: hidden !important;
 }
 
-/* 246 U1: normal group rows may use two lines; bare top blocks stay single-line below. */
 #wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-title,
 .wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-title {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    display: block;
+    white-space: nowrap;
     overflow: hidden;
-    white-space: normal;
+    text-overflow: ellipsis;
 }
 
 .wbo-mp-row-title {
@@ -1681,13 +1688,12 @@
     white-space: nowrap !important;
     overflow: hidden !important;
 }
-/* 角色世界书分组：保留双行（角色名 + 小字原名），最多两行，避免超高。 */
+/* S17: ordinary rows are single-line; only the title itself may ellipsis. */
 .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-sub {
-    display: -webkit-box !important;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden !important;
-    white-space: normal !important;
+    display: inline;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* 搜索框收紧（用户 2026-11-30：搜索框高度几乎等于分组栏两倍，太占地方）。
