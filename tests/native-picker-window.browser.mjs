@@ -809,8 +809,19 @@ test('preset group switching is offered only when the compatible script is detec
         await cdp.clickSelector('#wbo-modal-diag-btn');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-diag-menu')));
         // The detailed download is listed first; 精简诊断 exists so a phone can export at all.
+        // 三项固定：上传详细 / 下载详细 / 复制精炼（`compact` 已降级为内部格式，不再上菜单）。
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('#wbo-diag-menu [data-diag]')]
-            .map((btn) => btn.getAttribute('data-diag'))), ['upload', 'dev', 'compact']);
+            .map((btn) => btn.getAttribute('data-diag'))), ['upload', 'dev', 'env']);
+        assert.deepEqual(await cdp.evalFn(() => {
+            const text = String(window.wboBuildDiagnostic('env') || '');
+            return {
+                head: text.split('\n')[0].startsWith('WBO 精炼'),
+                takeover: text.includes('接管 '),
+                action: text.includes('动作 '),
+                lines: text.split('\n').length,
+                small: text.length < 1024,
+            };
+        }), { head: true, takeover: true, action: true, lines: 6, small: true });
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu [data-diag="upload"]')?.classList.contains('is-primary')), true);
         assert.match(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu .wbo-diag-menu-note')?.textContent || ''), /discord|niviskitten/i);
         // Text must stay readable: never the same colour as the panel background.

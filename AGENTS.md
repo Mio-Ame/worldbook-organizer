@@ -62,8 +62,12 @@
 ## 6. 诊断必须在手机上导得出来
 
 - 完整 dev JSON 真机约 200 KB，手机/Tauri 常常导不出 → 全部白抓。
-- **必须**：保留 `wboBuildDiagnostic('compact')`（约 1.3 KB，含 `native/actions/gestures/picker/trace`）；诊断菜单三项（下载详细 / 复制精简 / 复制简要）；手机上优先 `navigator.share` → `<a download>` → 剪贴板兜底。
-- **回归验证**：`native-picker-window` 里诊断菜单断言为 `['dev','compact','short']`。
+- **必须（2026-11-30 定稿，用户要求只保留三种格式）**：菜单只有「上传详细诊断 / 下载详细诊断 / 复制精炼诊断」三项。
+  - 「精炼」= `wboBuildDiagnostic('env')`：只含环境/能力/扩展命名空间哈希 + 接管判定 + 最近两次按压的手势摘要（`down>up>click|mv0`），**< 1 KB**，手机上必定粘得出来。
+  - 「详细」= `wboBuildDiagnostic('dev')`：全量结构/条目/动作/选择器轨迹，真机约 200 KB，走 Worker 上传或 .txt 落盘。
+  - `compact`（4 KB 单行 JSON）**降级为内部格式**：不上菜单，但模式保留（控制台 / 单测直接调），它是结构化的条目与手势快照。
+  - 「自检」`check` 与旧的「简要」`short` 都**不再是用户格式**：`check` 只留 API（AGENTS §1 的回归验证在用），`short` 退化成未知 mode 的兜底文本。
+- **回归验证**：`native-picker-window` 断言诊断菜单为 `['upload','dev','env']`，并校验 `env` 文本以「WBO 精炼」开头、含「接管 」「动作 」、6 行且 < 1 KB。
 
 ## 7. 测试环境的两个陷阱
 
@@ -76,7 +80,7 @@
 - **只在 dev 存在的功能，UI 必须探测"模块存不存在"再渲染**：`main` 里两个悬浮球（连同 `src/dev-diag-ball.js`）是删干净的。任何 dev 独有的开关/卡片都不许写死在模板里——否则 `dev → main` 合并后发布版会多出"开不出来的开关"。做法见 `panel-settings.js#mountFloatingBallSettingsCard()`：`import()` 探测失败就一个节点都不建（不是 `hidden`）。
 - 版本号三处同步：`manifest.json` / `index.js(STYLE_ASSET_VERSION)` / `src/native-filter.js(PLUGIN_VERSION)`。
 - 推送策略：**默认只推 `dev`**；`main` 只在用户明确要求时推。
-- **诊断球：dev 版常驻是有意为之**（用户 2026-11-29 明确要求，方便快速导出详细诊断）。它是 `src/dev-diag-ball.js` 的 `#wbo-diag-ball`：点击 = 详细诊断（`wboBuildDiagnostic('dev')`），长按 600ms = 精简诊断；`onDisable` 会移除，设置 `showDiagBall:false` 可关。历史上的 `#wbo-quick-diag` / `installQuickDiagBall` / `showInlineHint` / `DEV_QUICK_DIAG_BALL` 仍然**禁止**出现（那条 grep 必须继续为 0），不要把两者混为一谈，也不要把新球当成残留删掉。
+- **诊断球：dev 版常驻是有意为之**（用户 2026-11-29 明确要求，方便快速导出详细诊断）。它是 `src/dev-diag-ball.js` 的 `#wbo-diag-ball`：点击弹三项菜单（上传详细 / 下载详细 / 复制精炼）；`onDisable` 会移除，设置 `showDiagBall:false` 可关。历史上的 `#wbo-quick-diag` / `installQuickDiagBall` / `showInlineHint` / `DEV_QUICK_DIAG_BALL` 仍然**禁止**出现（那条 grep 必须继续为 0），不要把两者混为一谈，也不要把新球当成残留删掉。
 - **诊断直传**：默认端点与令牌在 `src/dev-diag-ball.js` 的 `DEFAULT_UPLOAD_URL` / `DEFAULT_UPLOAD_TOKEN`，服务端源码与运维在 `deploy/feedback-worker.js` + `deploy/README-feedback.md`（Worker `wbo-feedback`、KV `WBO_KV`、机密 `WBO_TOKEN`）。设置项 `diagnosticUploadUrl` / `diagnosticUploadToken` 可覆盖。
 
 ## 9. 基线验证

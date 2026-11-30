@@ -112,30 +112,34 @@ async function exportDetailed() {
     copyText(text, `已复制详细诊断（${sizeKb} KB）`).catch(() => {});
 }
 
-async function runSelfCheck() {
-    const text = (() => {
-        try { return globalThis.window?.wboBuildDiagnostic?.('check') || ''; } catch { return ''; }
-    })();
-    if (!text) {
-        showToast('warning', '自检尚未就绪，请先打开一次世界书下拉再试');
-        return;
-    }
-    try {
-        await navigator.clipboard.writeText(text);
-        showToast('success', '自检结果已复制（' + text.split('\n').length + ' 行）');
-    } catch {
-        console.log('[worldbook-organizer] 自检\n' + text);
-        showToast('warning', '自检结果已打印到控制台');
-    }
-}
-
-function exportCompact() {
-    const text = buildDiagnostic('compact');
+/** 下载详细诊断：与设置面板那条路用**同一份** dev 报告（不在手机上降级）。 */
+function exportDetailedDownload() {
+    const text = buildDiagnostic('dev');
     if (!text) {
         showToast('warning', '诊断尚未就绪，请先打开一次世界书下拉再试');
         return;
     }
-    copyText(text, `已复制精简诊断（${Math.max(1, Math.round(text.length / 1024))} KB）`);
+    const sizeKb = Math.max(1, Math.round(text.length / 1024));
+    try {
+        const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `wbo-diagnostic-detailed-${stamp()}.txt`;
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast('success', `已生成详细诊断文件（${sizeKb} KB）`);
+        return;
+    } catch { /* 落盘失败就走复制 */ }
+    copyText(text, `已复制详细诊断（${sizeKb} KB）`);
+}
+function exportEnv() {
+    const text = buildDiagnostic('env');
+    if (!text) {
+        showToast('warning', '诊断尚未就绪，请先打开一次世界书下拉再试');
+        return;
+    }
+    copyText(text, `已复制精炼诊断（${Math.max(1, Math.round(text.length / 1024))} KB）`);
 }
 
 /**
@@ -231,8 +235,8 @@ export function installDevDiagBall() {
             menu.append(button);
         };
         item('上传详细诊断', '只含环境与脱敏日志，不含世界书/人设', () => { void exportDetailed(); }, 'upload');
-        item('复制精简诊断', '约 1.3 KB，手机可直接粘贴', () => { exportCompact(); }, 'compact');
-        item('自检（一屏结论）', '不用打开任何下拉', () => { void runSelfCheck(); }, 'check');
+        item('下载详细诊断', '生成 .txt，自己发送', () => { exportDetailedDownload(); }, 'download');
+        item('复制精炼诊断', '约 0.5 KB，只含环境与判定', () => { exportEnv(); }, 'env');
         doc.body.append(menu);
         _menuEl = menu;
         const close = (event) => {

@@ -747,22 +747,28 @@ function openSettingsModal() {
         if (menu && event.target instanceof Node && menu.contains(event.target)) return;
         closeDiagMenu();
     };
-    const copyCompactDiagnostics = async () => {
+    /**
+     * 精炼诊断（用户 2026-11-30 定的第三种格式）：只含环境、能力、接管判定与最近两条动作的手势摘要，
+     * 目标 < 1 KB，手机上必定粘得出来。条目/结构轨迹留给「详细诊断」，
+     * `compact`（4 KB 结构版）降级为内部排查格式，不再出现在菜单上。
+     */
+    const copyEnvDiagnostics = async () => {
         const text = (() => {
-            try { return globalThis.window?.wboBuildDiagnostic?.('compact') || ''; } catch { return ''; }
+            try { return globalThis.window?.wboBuildDiagnostic?.('env') || ''; } catch { return ''; }
         })();
         if (!text) {
-            showToast('warning', '诊断尚未就绪，请先打开一次世界书下拉再试');
+            showToast('warning', '诊断尚未就绪，请稍后再试');
             return;
         }
         try {
             await navigator.clipboard.writeText(text);
-            showToast('success', `已复制精简诊断（${Math.max(1, Math.round(text.length / 1024))} KB，手机可直接粘贴）`);
+            showToast('success', `已复制精炼诊断（${Math.max(1, Math.round(text.length / 1024))} KB，手机可直接粘贴）`);
         } catch {
-            console.log('[worldbook-organizer] 精简诊断\n' + text);
+            console.log('[worldbook-organizer] 精炼诊断\n' + text);
             showToast('warning', '自动复制失败，已打印到控制台');
         }
     };
+    // 内部排查仍用 `compact`（4 KB 结构轨迹版）：不暴露菜单，控制台或测试直接调 `wboBuildDiagnostic('compact')`。
     // 上传前让用户补两样东西：一句现象描述 + 截图（可选）。图片在本地缩到 1280px/JPEG 0.72 再上传。
     // 上传前让用户补三样东西（全部可选）：现象描述、截图、录屏。
     // 交互按网页上传的通用做法来：两个大按钮（图标 + 文字）整块可点，选完显示缩略图与删除。
@@ -984,7 +990,7 @@ function openSettingsModal() {
         menu.innerHTML = `
             <button type="button" data-diag="upload" class="is-primary"><i class="fa-solid fa-cloud-arrow-up"></i> 上传详细诊断<span>可附现象描述与截图</span></button>
             <button type="button" data-diag="dev"><i class="fa-solid fa-file-arrow-down"></i> 下载详细诊断<span>生成 .txt，自己发送</span></button>
-            <button type="button" data-diag="compact"><i class="fa-solid fa-mobile-screen-button"></i> 复制精简诊断<span>约 4 KB，文字直接粘贴</span></button>
+            <button type="button" data-diag="env"><i class="fa-solid fa-mobile-screen-button"></i> 复制精炼诊断<span>约 0.5 KB，只含环境与判定</span></button>
             <div class="wbo-diag-menu-note">反馈也可以发到 Discord 帖子或私聊 <b>niviskitten</b></div>
         `;
         const maxLeft = Math.max(8, (globalThis.innerWidth || 1024) - 260);
@@ -1008,7 +1014,7 @@ function openSettingsModal() {
             closeDiagMenu();
             if (kind === 'upload') void uploadDetailedDiagnostics();
             else if (kind === 'dev') downloadDetailedDiagnostics();
-            else if (kind === 'compact') copyCompactDiagnostics();
+            else if (kind === 'env') copyEnvDiagnostics();
         });
         document.addEventListener('pointerdown', onDiagOutside, true);
     });
