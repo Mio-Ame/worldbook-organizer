@@ -5,6 +5,31 @@
 
 ---
 
+## 批次 249-six · 电脑采数 / 合成块默认折叠 / 已收藏采数 / 第三方框 parity / 手机两行与输入法（版本 2.35.258）
+- 版本 / 提交：`2.35.258` / `a6fa164`（已推 `dev`，未动 `main`）。
+- 改动文件：
+  - `src/native-filter.js` — 修复 `applyDesktopResultsFit()` 里 `rowsVisible` 未定义导致的整段 `try` 抛错（这就是电脑 `cap=null` 的第五次真因）；新增唯一采数入口 `recordDesktopDropdownDiagnostics()`（editor/global 共用，写 `dropdownLimit{rowsVisible,blankRows,heightTrail[≤6]{action,view,target,actual}}` + `rowGeometry.desktop{globals,favorites,normal}`）；dev 报告合并保存值、不再输出 null，`favorites` 与 `foldKeys` 常驻；手机/全局合成块无保存键默认折叠（当前胶囊例外），`expandedBlock` 不再取 `__globals__`；已收藏空 body 渲染「N 本已在「全局世界书」中」并保证提示只出现一次；手机面板 top/maxHeight 只在打开时按 opener 计算一次，键盘/焦点不再重排；角色世界书行 36px、两行 ≤34px。
+  - `src/native-filter/dropdown-model.js`（新）— 唯一的块/胶囊模型：已开启的全局世界书 → 已收藏 → 普通分组（未分组最后）；既收藏又挂载只出现一次；空态文案集中在这里。
+  - `src/native-filter/foreign-grouper.js` — 重写为「适配层只映射 value/text + 复用同一模型」：标题可折叠、胶囊可切换、搜索态不分组、关闭零残留；`foreignGrouping.parity` 输出四个结构哈希；关闭时 `disabled='off'` 且不碰第三方 DOM。
+  - `src/core/settings.js` / `src/panel-settings.js` — `foreignDropdownBar` 默认 `true`，设置项去掉 `disabled`，文案改为「开=同款 / 关=原生」。
+  - `styles/10-base-window.css` — 角色行 36px、两行 27px；bare 行不写第二份 padding（缩进只来自 `--wbo-row-indent: 10px`）。
+  - `tests/dropdown-248.test.mjs`（新，6 条单测）+ 三个 E2E 文件各加 2/4 条用例。
+- 新增/变更用例（先红后绿）：
+  - `248 ①: both desktop dropdowns record dropdownLimit and rowGeometry (never null)` — 修前 `cap:null / rowsVisible:0`；修后三键数字齐全、`heightTrail` 每项恰为 `{action,view,target,actual}`。
+  - `248 ②: synthetic blocks start collapsed and expandedBlock is never __globals__` — 修前 `expandedBlock=__globals__`；修后 `is-collapsed=true`、两个折叠存储都无键。
+  - `248 ③: favorites diagnostics are recorded and an empty body gets a neutral line` — 修前 `favorites=null` 且 body 空；修后六个数字齐全、body 有中性行。
+  - `248 ④: the third-party box serializes exactly like the primary global box` — 同一夹具两框的 `pills/heads(collapsed)/empty` 序列化逐字相等，折叠后再次相等；关闭开关后零副作用。
+  - `248 ⑤: character worldbook rows keep two lines within 34px and stay 36px tall` — 修前 40px 起跳；修后 `rowH=36`、两行 27px、`scrollHeight ≤ clientHeight+1`。
+  - `248 ⑥: keyboard focus/blur never moves the mobile picker panel` — 修前键盘把框翻到上方；修后 `top/maxHeight` 不变、rect 差 ≤1px、`titleLeft ≤14px`。
+- 测试：单测 **262/262**（256 + 6）；E2E 三文件 **146/146**（140 + 6）；`agents-contract` **2/2**。
+- 未解决 / 需 A 决策：
+  - V6 的「rAF 两帧后快照」目前用「写入时即存进 `_diag`、关框不丢」实现，`rowGeometrySource='open-snapshot'` 是常量标记；没有单独的 `_diag.*Snapshot` 命名，A 若要逐字段核对快照时间戳需再补。
+  - `foreignGrouping.parity` 目前给的是第三方框侧四哈希；两框逐一相等由 E2E 的序列化对比证明，真机若要同时看到主框哈希需在下一次打开两框时再采一份。
+  - 手机 `px=303 < contentH=428`（内容仍需滚）按用户「别再动公式」保持不动。
+- 用户能感知到的变化（一句话）：电脑下拉诊断终于有数字、合成块默认收起、已收藏不再空、第二个全局框与主框同款且默认开启、手机两行更紧且输入法不再顶起面板。
+
+---
+
 ## 247-height3 · 默认 6/8 行 / 全部严格 N / pxEffective 回读 / 第三方框高（版本 2.35.247）
 - H1：`allGroupsExpandLimit auto` 手机 6、桌面 8，设置文案与 `resolved` 同步。
 - H2：「全部」无展开 `rowH×N+3`、`mode=n-bars`，禁止 fit；fit 只给 isolated/collapsed；桌面同步。

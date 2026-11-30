@@ -1,9 +1,10 @@
 {
-    "updatedAt":  "2026-12-01T06:10:00+09:00",
+    "updatedAt":  "2026-12-01T08:45:00+09:00",
     "phase":  "to-A",
     "owner":  "A",
-    "aWindow":  "A-new（2026-12-01 03:35 接手，A-old 上下文过长退役）",
-    "note":  "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 \u003c contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
+    "aWindow":  "A（2026-12-01 07:40 接手的 A 窗口；只做需求/诊断/验收/发布，不写功能代码）",
+    "note":  "B 交付 v2.35.258（a6fa164，已推 dev）：电脑 select2-editor/global 采数（dropdownLimit+rowGeometry，修复 rowsVisible ReferenceError 导致的 cap=null）、合成块无键默认折叠+foldKeys、已收藏采数+空 body 中性行、第三方框默认开启并与主框序列化逐字相等、手机角色行 36px/两行27px、手机面板不被输入法顶起。门禁：单测 262/262、E2E 146/146、agents-contract 2/2。等 A 用 2.35.258 真机诊断复核（V1/V3/V6 的 snapshot 命名与主框 parity 哈希是剩余待确认项，见 inbox-A 249-six）。",
+    "legacyNote":  "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 \u003c contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
     "branch":  {
                    "main":  {
                                 "head":  "ac0d571",
@@ -11,17 +12,17 @@
                                 "state":  "等 248 通过 + 真机复验后一次性更新"
                             },
                    "dev":  {
-                               "head":  "266720e",
-                               "version":  "2.35.257",
-                               "state":  "248-squeeze 已推 dev；等真机复验"
+                               "head":  "a6fa164",
+                               "version":  "2.35.258",
+                               "state":  "249-six 已推 dev：电脑采数/合成块折叠/已收藏采数/第三方 parity/手机两行+输入法；等 A 用新真机诊断复核"
                            }
                },
     "currentBatch":  {
-                         "id":  "248-squeeze",
-                         "title":  "px 不得小于 contentH + 第三方 bar 压扁与标题折叠 + 全局块折叠按视图隔离",
+                         "id":  "249-accept",
+                         "title":  "A 验收 2.35.257 未过：V1 电脑采数 / V2 合成块默认折叠+foldKeys / V3 已收藏采数 / V4 占位值不算数字 / V5 第三方框默认开与 parity / V6 采数时机快照",
                          "owner":  "B",
-                         "status":  "done",
-                         "queuedIn":  "inbox-B.md#批次-248-squeeze真机-v235247-三份证据高度截断--第三方框被压扁--全局块折叠串视图"
+                         "status":  "delivered",
+                         "queuedIn":  "inbox-B.md#批次-249-acceptA-验收-v235257-真机证据未过返工点-v1v6"
                      },
     "aContractChange":  {
                             "id":  "AGENTS §0（R1/R3/R7 补充）",
@@ -34,17 +35,29 @@
                             "guard":  "docs/用户需求-冻结-v1.md 已同步；tests/agents-contract.test.mjs 2/2 绿"
                         },
     "aVerified":  {
-                      "phone":  "diag:1796072283001-36ed3e98（v2.35.247）px=138 contentH=172 listH=138 bookCount=3 resolved=6",
-                      "desktop":  "diag:1796072233095-6e52f0fc（v2.35.247）foreignGrouping roots=3 rows=0 bars=0 pills=0 boxH=542 candidates=[]",
-                      "contractTest":  "2/2"
+                      "verdict":  "未过（只按数字判）",
+                      "phone":  "diag:1796078219773-184914c0（v2.35.256, 440x860, mobile-picker, books=212）N=6 px=303 pxEffective=303 listH=303 rowsVisible=9 blankRows=0 minPx=195 contentH=428 capGroups=6 expandedBlock=__globals__ favorites=null rowGeometry.picker={} nativeEntries.rowGeometry 三项全 null；foldKeys 字段缺失",
+                      "desktop":  "diag:1796078244983-59185eb1（v2.35.256, 1699x935, select2-editor, books=207）N=8 target=0 actual=300 rowsVisible=0 cap=null sections=0 listH=300 scrollH=5724 rowGeometry={picker:{},desktop:{}} favorites=null；同份 dropdownLog bars=1 pills=8 groupHeads=6 rows=138 barH=44；foreignGrouping disabled=not-parity roots=0 bars=0 pills=0",
+                      "thirdParty":  "settings.js:230 foreignDropdownBar=false；panel-settings.js:535 checkbox disabled；真机 disabled=not-parity → 判未过（用户口径：只看到被关掉即未过）",
+                      "contractTest":  "2/2（A 本轮实跑）",
+                      "versionSync":  "manifest / index.js / PLUGIN_VERSION / style.css 均为 2.35.257"
                   },
+    "batchHistory":  [
+                         {
+                             "id":  "248-squeeze",
+                             "title":  "px 不得小于 contentH + 第三方 bar 压扁与标题折叠 + 全局块折叠按视图隔离",
+                             "owner":  "B",
+                             "status":  "delivered-unverified（257 无真机证据，验收转 249-accept）",
+                             "queuedIn":  "inbox-B.md 批次 248-squeeze S1–S16"
+                         }
+                     ],
     "queue":  [
                   {
                       "id":  "release-248",
-                      "title":  "248 通过后一次性推 main（232~248）+ 打 tag + 剔球 + 版本三处同步",
-                      "owner":  "A-new",
+                      "title":  "232~249 通过后一次性推 main + 打 tag + 剔球 + 版本四处同步",
+                      "owner":  "A",
                       "status":  "blocked",
-                      "blockedBy":  "等 248 完工 + 真机复验"
+                      "blockedBy":  "249-accept 未过（电脑采数 / 两端 favorites+rowGeometry / foldKeys / 第三方框默认开+parity）"
                   },
                   {
                       "id":  "split-1",
@@ -55,8 +68,8 @@
                   }
               ],
     "gates":  {
-                  "unit":  "256/256",
-                  "e2e":  "140/140",
+                  "unit":  "262/262",
+                  "e2e":  "146/146",
                   "e2eCommand":  "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
                   "contract":  "2/2",
                   "qsao":  "\u003c=20 (14/6/1/1)",
