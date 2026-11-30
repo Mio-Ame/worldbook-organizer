@@ -1,29 +1,26 @@
 /**
- * 240-groupsource: the only classification → group-pill projection.
- * Never look at select options, mounted globals, or mobileGlobalNames here.
+ * 241-nofilter: the only allowed filter is books.length > 0.
+ * Never filter by mounted state, visible rows, select options, or mobileGlobalNames.
  */
-export function groupsFromSections(sections = [], {
+export function groupsRawFromSections(sections = [], {
     pinnedCount = 0,
     pinnedId = '__pinned__',
-    excludeBooks = new Set(),
 } = {}) {
-    const excluded = excludeBooks instanceof Set ? excludeBooks : new Set(excludeBooks || []);
-    const groups = (Array.isArray(sections) ? sections : [])
+    const raw = (Array.isArray(sections) ? sections : [])
         .map((section) => {
             if (!section) return null;
-            const books = Array.isArray(section.books) ? section.books : [];
-            const count = books.filter((book) => {
-                const name = typeof book === 'string' ? book : (book?.name || book?.title || '');
-                return !excluded.has(name);
-            }).length;
-            if (count <= 0) return null;
+            const count = Array.isArray(section.books) ? section.books.length : 0;
             return { id: section.id, label: `${section.name} ${count}`, count };
         })
         .filter(Boolean);
-    if (pinnedCount > 0 && !groups.some((group) => group.id === pinnedId)) {
-        groups.unshift({ id: pinnedId, label: `已收藏 ${pinnedCount}`, count: pinnedCount });
+    if (pinnedCount > 0 && !raw.some((group) => group.id === pinnedId)) {
+        raw.unshift({ id: pinnedId, label: `已收藏 ${pinnedCount}`, count: pinnedCount });
     }
-    return groups;
+    return raw;
+}
+
+export function groupsFromSections(sections = [], options = {}) {
+    return groupsRawFromSections(sections, options).filter((group) => group.count > 0);
 }
 
 /**

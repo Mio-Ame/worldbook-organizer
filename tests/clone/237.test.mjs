@@ -8,8 +8,8 @@ const base = {
     clipped: false, rebuilt: false, mounted: 0, visibleRows: 12,
 };
 
-test('C1 noGroups: zero groups from this select falls back to full classification', () => {
-    assert.deepEqual(classifyDropdownCauses({ ...base, groups: 0, usedGroupsFallback: true }), ['noGroups']);
+test('C1 noGroups: a truly empty bar has no group pills', () => {
+    assert.deepEqual(classifyDropdownCauses({ ...base, groups: 0, pills: 1, usedGroupsFallback: true }), ['noGroups']);
 });
 
 test('C1 noWrap: results wrap has no usable parent', () => {
@@ -32,8 +32,8 @@ test('C1 rebuiltAfterOpen: the dropdown was rebuilt after opening', () => {
     assert.deepEqual(classifyDropdownCauses({ ...base, rebuilt: true }), ['rebuiltAfterOpen']);
 });
 
-test('C1 mountFilter: mounted rows are filtered out but the bar still exists', () => {
-    assert.deepEqual(classifyDropdownCauses({ ...base, mounted: 3, visibleRows: 0 }), ['mountFilter']);
+test('C1 mountFilter: mounted/visible rows no longer affect the group source', () => {
+    assert.deepEqual(classifyDropdownCauses({ ...base, mounted: 3, visibleRows: 0 }), []);
 });
 
 test('C1 clean dropdown reports no reason', () => {

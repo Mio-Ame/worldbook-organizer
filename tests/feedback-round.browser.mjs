@@ -232,6 +232,55 @@ test('group pills and inserted headings share one classification snapshot', asyn
     });
 });
 
+test('mounted rows never contribute mountFilter to the group bar', async () => {
+    await withHost(VIEWPORTS.desktop, globalSeed(['已开全局书', '隐藏组全局书']), async (cdp) => {
+        await cdp.evalFn(() => window.jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        const state = await cdp.evalFn(() => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            const bar = dropdown?.querySelector('.wbo-global-dd-bar');
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
+            const entry = [...(dev.dropdownLog || [])].reverse().find((item) => item.phase === 'open' && item.bars >= 1);
+            return {
+                count: document.querySelectorAll('.wbo-global-dd-bar').length,
+                pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
+                entry,
+            };
+        });
+        assert.equal(state.count, 1);
+        assert.ok(state.pills >= 2, JSON.stringify(state));
+        assert.ok(state.entry, 'open log entry');
+        assert.equal(state.entry.groupsRaw >= state.entry.groups, true, JSON.stringify(state.entry));
+        assert.ok(state.entry.groups > 0, JSON.stringify(state.entry));
+        assert.equal(String(state.entry.reason).includes('mountFilter'), false, JSON.stringify(state.entry));
+        assert.equal(String(state.entry.reason).includes('noGroups'), false, JSON.stringify(state.entry));
+    });
+});
+
+test('the raw group count controls bar visibility independently of book filtering', async () => {
+    await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
+        await cdp.evalFn(() => window.jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        const state = await cdp.evalFn(() => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            const bar = dropdown?.querySelector('.wbo-global-dd-bar');
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
+            const entry = [...(dev.dropdownLog || [])].reverse().find((item) => item.phase === 'open' && item.bars >= 1);
+            return {
+                hidden: bar?.hidden ?? true,
+                pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
+                entry,
+            };
+        });
+        assert.equal(state.hidden, false);
+        assert.ok(state.entry, 'open log entry');
+        assert.equal(state.entry.groupsRaw >= state.entry.groups, true, JSON.stringify(state.entry));
+        assert.equal(state.pills, state.entry.groups + 1, JSON.stringify(state));
+        assert.equal(state.entry.barHiddenReason, '');
+        assert.equal(String(state.entry.reason).includes('mountFilter'), false, JSON.stringify(state.entry));
+    });
+});
+
 test('the primary editor and global bars stay inside their own dropdown', async () => {
     await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
         const measure = (selector) => cdp.evalFn((sel) => {

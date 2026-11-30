@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.240）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **122/122**（v2.35.240）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.242）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **124/124**（v2.35.242）
 - 审计专用（不计入上面三项门禁）：`node --test tests/audit/consistency.test.mjs`（1/1）；`WBO_E2E_SUITE=... node --test tests/audit-consistency.browser.mjs`（1/1）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
@@ -252,8 +252,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.240 重定）
-- 单测 **254/254**；E2E **122/122**（v2.35.240 新增 2 条：已挂载不掏空分组源 / 胶囊与标题同一快照；v2.35.239 基线 120）。克隆/挂载/分组源单测 `tests/clone/237.test.mjs` 8/8 + `239.test.mjs` 3/3 + `240.test.mjs` 2/2 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.242 重定）
+- 单测 **254/254**；E2E **124/124**（v2.35.242 新增 2 条：已挂载不贡献 mountFilter / groupsRaw 控制 bar；v2.35.240 基线 122）。克隆/挂载/分组源自证单测累计 17/17 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -287,7 +287,7 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **122/122**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **124/124**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
 
 ## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
 
@@ -298,7 +298,7 @@
   2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
-- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **122/122**、单测 **254/254**，`§23.2` 硬指标不退化。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **124/124**、单测 **254/254**，`§23.2` 硬指标不退化。
 
 ## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
 
@@ -574,3 +574,22 @@
   3. **fromHeads 兜底**：每个标题带 `data-wbo-group-id` / `data-wbo-group-label` / `data-wbo-group-count`。若 `groups.length===0` 且已有标题，`groupsSource='fromHeads'`、`groupsSourceMismatch=true`，用 `groupsFromHeads()` 反推并重建胶囊；标题插入后 bar 缺失且标题 ≥2 个时立即 `renderBar()`。
   4. **显示规则**：`barEl.hidden = groups.length < 2`；≥2 组（含 fromHeads）必须显示，只有 1 组才允许隐藏。日志新增 `groupsSource` 与 `barHiddenReason`；`groupsSourceMismatch` 允许出现，但必须伴随 `fromHeads` 且 bar 可见。
 - **验收**：`tests/clone/240.test.mjs` 2/2（7 组投影 / fromHeads 反推）；`mounted globals do not empty the group source` / `group pills and inserted headings share one classification snapshot`；E2E 日志不得出现 `noGroups` / `impossible`。单测 **254/254**；E2E 三文件 **122/122**。
+
+## 41. 242-selfcheck：groups=0 的真因是 `section.books` 为空，不是 mountFilter（v2.35.242）
+
+- **自证夹具**：7 个 `orderedSections`（只带 id/name，`books` 为空）+ select 里仅 2 本已挂载书 + rows≈141。
+  - `groupsRaw=7`、`groups=0`、被丢弃 id 为全部 `g-0..g-6`；
+  - HEAD v2.35.240 的 `groupsFromSections()` 同夹具输出 0 组。
+- **执行丢弃的旧源码**（`HEAD:src/native-filter/group-source.js`）：
+  ```js
+  const count = books.filter((book) => {
+      const name = typeof book === 'string' ? book : (book?.name || book?.title || '');
+      return !excluded.has(name);
+  }).length;
+  if (count <= 0) return null;   // 7 组在这里被全部丢弃
+  ```
+  它原本想过滤“只含收藏书的组”，但字段名与 `classify.js` 的 `realName/primaryTitle` 对不上，且 `section.books` 为空时 `count` 恒为 0。
+- **独立根因**：`orderedSections[].books` 在该时刻为空/未进桶，计数恒 0，`count <= 0` 丢掉 7 组；**不是 `mountFilter`，也不是已挂载/option 集合**。A 的“过滤器把组滤空”方向对，但 `mountFilter` 的具体归因不对。
+- **修复边界**：只改 `readGroups` 的过滤——`groupsFromSections` 仅保留 `books.length > 0`；`groupsRawFromSections` 保留过滤前快照；过滤为空时 bar 用 `groupsRaw`；`bar.hidden` 看 `groupsRaw` / 兜底组数；日志 `groupsRaw` / `groupsFiltered` / `filterDropped`；`mountFilter` 概念删除。插入点（`insertBefore/prepend`）不动。
+- **回滚口径（未触发）**：若仍失败才只取 `v2.35.235(d4b1a37)` 的 bar 相关函数；232~235 的诊断菜单、克隆接管、视图折叠、已收藏差集、恢复胶囊必须保留。
+- **验收**：`tests/clone/242.test.mjs` 2/2（raw7/groups0/dropped7；books 有 7 组保留）；单测 **254/254**；E2E 三文件 **124/124**。

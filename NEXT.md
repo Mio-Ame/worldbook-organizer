@@ -1,3 +1,15 @@
+### 242-selfcheck：先自证 groups=0 的根因（2026-12-01 · v2.35.242，dev）
+- **先测试后结论**：7 个 section（books 为空）+ select 里 2 本已挂载书 + rows≈141；HEAD 240 的 `groupsFromSections()` 输出 `groupsRaw=7 / groups=0 / dropped=g-0..g-6`。
+- **独立根因**：`orderedSections[].books` 在该时刻为空/未进桶，`count` 恒 0，`if (count <= 0) return null` 把 7 组全丢；不是 `mountFilter`。A 的“过滤器滤空”方向一致，具体归因以证据为准。
+- **修复边界**：`readGroups` 只保留 `books.length > 0`；`groupsRaw` 保留过滤前快照，过滤为空时 bar 用 raw；`bar.hidden` 看 raw；日志 `groupsRaw/groupsFiltered/filterDropped`；插入点未动。
+- **回滚未触发**：无需取 235 的 bar 函数；232~235 的诊断菜单/克隆接管/视图折叠/已收藏差集/恢复胶囊保留。
+- **验证**：自证单测 2/2；单测 254/254；E2E 124/124。报告 `诊断收集/242-selfcheck.md`；契约 `AGENTS §41`。
+
+### 241-nofilter：过滤器把 7 组滤成 0，删到只剩 books.length>0（2026-12-01 · v2.35.241，dev）
+- **证据**：v2.35.240 `groups=0 / groupHeads=7 / reason` 含 `mountFilter`；HEAD 240 的 `groupsFromSections` 同夹具输出 0。
+- **改法**：`groupsFromSections` 只保留 `books.length>0`，删除 `excludeBooks` / name/title 过滤；`groupsRaw` 保留过滤前快照；过滤为空时 bar 用 raw；日志补 `groupsRaw/groupsFiltered/filterDropped`；`mountFilter` 退役；插入点未动。
+- **验证**：单测 254/254；E2E 124/124。报告 `诊断收集/242-selfcheck.md`（241/242 连续证据）。
+
 ### 240-groupsource：groups=0 但标题有 7 个，分组源必须与标题同一快照（2026-12-01 · v2.35.240，dev）
 - **证据**：v2.35.239 诊断 `bars=0 pills=0 groups=0 groupHeads=7 rows=142 hasGroupsData=true reason="noGroups|impossible"`。不是插入点，是 `readGroups()` 从 option 推导得到 0 组；标题却从分类插入 7 个。
 - **唯一源**：一次 open 只读 `_latestClassification.orderedSections` → `orderSectionsForExternalDropdown()` 得到 `groupSections`；`readGroups()` 与标题布局共用这个常量，禁止 option/已挂载/mobileGlobalNames 推导；`groupsFromSections()` 纯投影并排除收藏书，避免空组。

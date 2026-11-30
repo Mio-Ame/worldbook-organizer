@@ -44,7 +44,7 @@ import { _gestureActive, buildConsistencyAudit, collectNativeEntryDiagnostics, c
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { classifyDropdownCauses } from './native-filter/dropdown-audit.js';
 import { mountBarIntoDropdown } from './native-filter/bar-mount.js';
-import { groupsFromHeads, groupsFromSections } from './native-filter/group-source.js';
+import { groupsFromHeads, groupsFromSections, groupsRawFromSections } from './native-filter/group-source.js';
 import { pushCrumb } from './core/crumbs.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.240';
+export const PLUGIN_VERSION = '2.35.242';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -7368,22 +7368,36 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     let groupsSource = 'classification';
     let usedGroupsFallback = false;
     let groupsSourceMismatch = false;
+    let groupsRaw = [];
+    let groupsFilteredCount = 0;
+    let groupsFilterDropped = false;
     const readGroups = () => {
         const pinnedNames = Array.isArray(_latestSettings?.pinnedBooks) ? _latestSettings.pinnedBooks : [];
+        const raw = groupsRawFromSections(groupSections, {
+            pinnedCount: pinnedNames.length,
+            pinnedId: SPECIAL_GROUPS.PINNED,
+        });
+        groupsRaw = raw;
+        // 241-nofilter: the ONLY filter is books.length > 0. No mounted/visible/option filter.
         let groups = groupsFromSections(groupSections, {
             pinnedCount: pinnedNames.length,
             pinnedId: SPECIAL_GROUPS.PINNED,
-            excludeBooks: new Set(pinnedNames),
         });
-        // Never derive groups from the select's options or mounted set: a clone can render only
-        // mounted rows, and that made readGroups() return 0 while seven headings were inserted.
+        groupsFilteredCount = groups.length;
+        if (groups.length !== raw.length) groupsFilterDropped = true;
         if (groups.length === 0) {
-            const heads = [...resultsList.querySelectorAll('li[data-wbo-group-id]')];
-            if (heads.length > 0) {
-                groupsSource = 'fromHeads';
-                usedGroupsFallback = true;
-                groupsSourceMismatch = true;
-                groups = groupsFromHeads(heads);
+            if (raw.length > 0) {
+                // Never let the book-count filter erase a group source: use raw for the bar.
+                groups = raw.slice();
+                groupsFilterDropped = true;
+            } else {
+                const heads = [...resultsList.querySelectorAll('li[data-wbo-group-id]')];
+                if (heads.length > 0) {
+                    groupsSource = 'fromHeads';
+                    usedGroupsFallback = true;
+                    groupsSourceMismatch = true;
+                    groups = groupsFromHeads(heads);
+                }
             }
         }
         return groups;
@@ -7758,9 +7772,13 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
                 writeBarScroll(pillScrollEl.scrollLeft);
             }
         }, { passive: true });
-        barEl.hidden = groups.length < 2;
+        const rawCount = groupsRaw.length;
+        barEl.hidden = Math.max(rawCount, groups.length) < 2;
         dropdownEl.dataset.wboGroupsSource = groupsSource;
         dropdownEl.dataset.wboGroupsMismatch = groupsSourceMismatch ? '1' : '0';
+        dropdownEl.dataset.wboGroupsRaw = String(rawCount);
+        dropdownEl.dataset.wboGroupsFiltered = String(groupsFilteredCount);
+        dropdownEl.dataset.wboGroupsFilterDropped = groupsFilterDropped ? '1' : '0';
         dropdownEl.dataset.wboBarHiddenReason = barEl.hidden
             ? (groups.length === 0 ? 'noGroups' : groups.length === 1 ? 'oneGroup' : 'hidden')
             : '';
@@ -9648,6 +9666,9 @@ function dropdownStructure(dropdownEl) {
         impossible: dropdownEl.dataset.wboBarImpossible === '1',
         groupsSource: String(dropdownEl.dataset.wboGroupsSource || 'classification'),
         groupsSourceMismatch: dropdownEl.dataset.wboGroupsMismatch === '1',
+        groupsRaw: Number(dropdownEl.dataset.wboGroupsRaw || 0),
+        groupsFiltered: Number(dropdownEl.dataset.wboGroupsFiltered || 0),
+        groupsFilterDropped: dropdownEl.dataset.wboGroupsFilterDropped === '1',
         barHiddenReason: String(dropdownEl.dataset.wboBarHiddenReason || ''),
     };
 }
@@ -9701,7 +9722,9 @@ function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
             pills: s.pills,
             groupHeads: s.groupHeads,
             rows: s.rows,
-            groups: s.groups,
+            groups: s.groupsFiltered,
+            groupsRaw: s.groupsRaw,
+            groupsFiltered: s.groupsFiltered,
             hasGroupsData: Boolean(_latestClassification?.orderedSections?.length),
             clipped: s.clipped,
             rebuilt: Boolean(rebuilt),
