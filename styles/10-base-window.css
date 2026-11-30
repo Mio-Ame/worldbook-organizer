@@ -1852,3 +1852,9 @@
     overflow-y: auto !important;
     overscroll-behavior: contain !important;
 }
+
+/* 2.35.255: character-group two-line spacing; bare top block stays single-line. */
+.wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-text { display: flex !important; flex-direction: column !important; gap: 0 !important; }
+.wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-title { line-height: 1.15 !important; margin: 0 !important; }
+.wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-sub { line-height: 1.1 !important; margin: 0 !important; padding: 0 !important; font-size: 11px !important; opacity: .6; }
+.wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row { align-items: center !important; }

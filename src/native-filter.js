@@ -3350,8 +3350,21 @@ function applyDesktopResultsFit(resultsList) {
             target: px,
             actual: actualH,
             rowsVisible,
+            blankRows: 0,
+            heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [],
             at: Date.now(),
         };
+        {
+            const rows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')];
+            const globalsRow = rows.find((row) => row.querySelector('.wbo-s2-badge.is-global')) || null;
+            const favoritesRow = rows.find((row) => row.querySelector('.wbo-s2-pin-btn.is-pinned')) || null;
+            const normalRow = rows.find((row) => !row.querySelector('.wbo-s2-badge.is-global')) || null;
+            const geom = (row, label) => (row ? measureRowGeometry(resultsList, row, label) : { reason: 'absent' });
+            _diag.rowGeometry = {
+                ...(_diag.rowGeometry || {}),
+                desktop: { globals: geom(globalsRow, 'globals'), favorites: geom(favoritesRow, 'favorites'), normal: geom(normalRow, 'normal') },
+            };
+        }
         ensureDesktopActiveHeadVisible(resultsList);
         return resultsList._wboDesktopFit;
     } catch { return null; }
