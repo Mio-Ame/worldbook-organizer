@@ -2805,3 +2805,30 @@ test('open/close cycles leave no plugin listeners or observers behind', async ()
         assert.equal(await cdp.evalFn(() => window.__wboLiveObs), 0, 'onDisable must leave zero observers of ours');
     }, [], seed);
 });
+
+test('no restore pill lingers after the manager is closed', async () => {
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await openManager(cdp);
+        await cdp.clickSelector('[data-wbo-minimize-btn]');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-restore-pill')));
+        await cdp.evalFn(() => document.querySelector('#wbo-manager-overlay .wbo-modal-close')?.click());
+        await waitForCondition(cdp, () => !document.getElementById('wbo-manager-overlay'));
+        await new Promise((done) => setTimeout(done, 100));
+        assert.equal(await cdp.evalFn(() => Boolean(document.getElementById('wbo-restore-pill'))), false,
+            'closing a minimized manager must remove the restore pill');
+    });
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        // The mobile E2E viewport does not always report touch points; force the phone branch.
+        await cdp.evalFn(() => {
+            try { Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 1 }); } catch { /* ignore */ }
+            window.dispatchEvent(new Event('resize'));
+        });
+        await openManager(cdp);
+        await cdp.clickSelector('[data-wbo-minimize-btn]');
+        await new Promise((done) => setTimeout(done, 160));
+        assert.equal(await cdp.evalFn(() => Boolean(document.getElementById('wbo-restore-pill'))), false,
+            'the phone must never show a restore pill');
+        await cdp.evalFn(() => document.querySelector('#wbo-manager-overlay .wbo-modal-close')?.click());
+        await waitForCondition(cdp, () => !document.getElementById('wbo-manager-overlay'));
+    });
+});

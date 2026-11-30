@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.232）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **101/101**（v2.35.232）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.233）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **106/106**（v2.35.233）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
 ## 10. 协作规则：涉及用户账号/面板的操作，先问一句再动手
@@ -251,8 +251,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.232 重定）
-- 单测 **254/254**；E2E **101/101**（v2.35.232 新增 3 条：诊断菜单 clamp+toggle / 克隆全局框懒装饰 / 双框选中同步；v2.35.230 基线 98）。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.233 重定）
+- 单测 **254/254**；E2E **106/106**（v2.35.233 新增 5 条：视图隔离 / 进入全局胶囊展开 / 已收藏差集提示 / 管理器恢复胶囊 / 克隆框 bar 不清主框；v2.35.232 基线 101）。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -286,7 +286,7 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **101/101**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **106/106**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
 
 ## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
 
@@ -297,7 +297,7 @@
   2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
-- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **101/101**、单测 **254/254**，`§23.2` 硬指标不退化。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **106/106**、单测 **254/254**，`§23.2` 硬指标不退化。
 
 ## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
 
@@ -385,6 +385,8 @@
 
 ## 29. 下拉分组折叠：只许一个存储、一套语义（v2.35.228）
 
+> **v2.35.233 更新**：折叠存储按视图拆成两个键（「全部」= `dropdownCollapsed`，单组胶囊 = `dropdownCollapsedSingle`）；本节“渲染与点击必须同一函数、同一语义”的契约不变，只是每条路径现在要带上同一个 `isolated`，详见 §33。
+
 - **现象**（用户 2026-12-01）：手机世界书选择器的「全局世界书 / ★ 已收藏 / 普通分组（如"剧情"）」标题，只有在「全部」胶囊里点得开；切到「剧情 / 全局 / 已收藏」胶囊后点了没反应，或点完只剩一行（「已收藏」尤其明显）。她的收藏恰好就是那两本已全局的书，所以「已收藏」里没有独有条目。
 - **根因**：同一个折叠状态被 `settings.dropdownCollapsed` 与 `_isolatedFoldOverride` **两套存储 + 两套 `has()` 语义**同时使用，读写来源还不一致：
 
@@ -452,3 +454,25 @@
   5. **诊断**：`describeRenderTakeover` 追加只读结构计数 `全局框=` / `选择器容器=` / `已接管=`；不读书名。
   6. **不删第三方克隆**：只接管 + 同步，不 `remove()` 别人的 UI。
 - **回归验证**：`tests/feedback-round.browser.mjs` 的三条：`390x844: the diagnostic menu is clamped into the viewport and the button toggles it`（先红：第二次 pointerdown+click 后菜单仍存在） / `a duplicated global select is decorated lazily on open`（断言第二个框有 `.wbo-global-group-head`/`.wbo-global-dd-bar`、marker=1、`env` 里 `全局框=2`） / `selecting in one global box mirrors to the other`（A→B、B→A）。单测 **254/254**；E2E 三文件 **101/101**。
+
+## 33. 视图级折叠 / 合成块进入展开 / 已收藏差集 / 恢复胶囊 / 克隆框同款 bar（v2.35.233）
+
+- **现象**（用户 2026-12-01 真机）：
+  1. 「全部」展开「文风」→ 切到「文风」胶囊（自动展开）→ 手动折叠 → 切回「全部」，「全部」里的「文风」也变成折叠了。
+  2. 普通分组进入会展开，但「全局世界书」「★ 已收藏」进入仍是折叠。
+  3. 已收藏 4 本、3 本已全局，只剩 1 行；折叠后只剩标题，要往下滚才看得到别的块。
+  4. 右下角偶现「世界书管理 · 点击恢复」胶囊；路径没走 `closeManagerModal` 时残留。
+  5. 第三方克隆的第二个全局框只有分组标题，没有顶部分组胶囊行，不能按组筛选。
+- **根因**：
+  1. `settings.dropdownCollapsed` 被「全部」和单组视图共用；单组手动折叠把 `true` 写进了「全部」的键。
+  2. 进入胶囊的强制展开只覆盖 concrete group，两个合成块被排除。
+  3. 已收藏 head 用 `allPinned.length` 计数、body 为空时仍渲染空 body；单组高度没有 2 行下限。
+  4. `minimizeManagerModal()` 直接建 `#wbo-restore-pill`，只有 `closeManagerModal()` 直接删；其它隐藏路径各管各的。
+  5. `enhanceOpenGlobalDropdown()` 每个实例的 bar 是同一份全局 cleanup 删的；克隆的 mounted 判定也读了主框；bar 滚动记忆共用一份。
+- **必须**：
+  1. **两个折叠键**：`dropdownCollapsed`（全部/混合）与 `dropdownCollapsedSingle`（单组胶囊，含合成块）。`isDropdownGroupCollapsed(gid, { isolated })` / `toggleDropdownGroupCollapsed(gid, { isolated })` 按 `isolated` 选键；渲染与点击必须传同一个 `isolated`。旧数据只在 single 为空时**只读**兜底 legacy，不双向同步。
+  2. **进入任何胶囊**（含 `__active_globals__` / `__pinned__`）写 `dropdownCollapsedSingle[gid] = false`，不动 `dropdownCollapsed`；只有手动点标题才写 `true`。手动折叠 provenance 也按视图拆成 `manualFoldAll` / `manualFoldSingle`，别让一个视图的手动折叠把另一个视图强制展开。
+  3. **已收藏**：head 计数 = 当前实际渲染行数；差集用 `另有 N 本已在「全局世界书」中` 小字（head 右侧 + body 顶部）；`pinned.length === 0` 时 body 渲染提示，绝不渲染空 body；单组视图 `#wbo-mp-list` 高度至少 `2 × rowH`（`applyPickerListCap` 的 `single` 分支取 `max`）。
+  4. **恢复胶囊单一来源**：`_managerMinimized` 是唯一布尔量；`syncRestorePill()` 幂等地建/删。`minimize / restore / close / teardown / visibilitychange / overlay hidden 变化` 都只调它；`isPhoneLike()` 时不建；胶囊自身 `pointerdown` + `click` 都先确认 overlay 仍 `hidden`，否则自删。
+  5. **克隆全局框同款**：复用一个 `enhanceOpenGlobalDropdown(globalSel)` 全流程（guard → bar → 标题 → 胶囊点击 → `syncResults`）。bar 插到该实例自己的 `$dropdown`；`_openGlobalDropdownCleanups` 是按 select 的 Map，开克隆只清克隆；滚动记忆主框用 `globalPillBarScrollLeft`、克隆用 `globalPillBarScrollByInstance[instanceKey]`；克隆的 mounted 判定用本框 `option.selected`，不读主框；样式继续用 `.wbo-global-dd-bar` / `[data-wbo-pill]`，不新造 class。
+- **回归验证**：`tests/feedback-round.browser.mjs` 的 `fold state is isolated between the all view and a group pill` / `entering the globals pill expands it` / `a pinned-only hint keeps the favorites block visible` / `the clone's pill bar does not clear the primary bar`（并增强 `a duplicated global select is decorated lazily on open`：克隆 bar 的 pill ≥2、点击后可见行数变化）；`tests/native-picker-window.browser.mjs` 的 `no restore pill lingers after the manager is closed`（桌面 + 手机）。先红后绿：旧代码下前四条分别因缺 `dropdownCollapsedSingle`、合成块折叠、已收藏空 body、全局 bar 互相清除而失败。单测 **254/254**；E2E 三文件 **106/106**。

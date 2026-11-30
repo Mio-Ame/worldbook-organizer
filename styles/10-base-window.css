@@ -828,6 +828,25 @@
     cursor: default !important;
 }
 
+/* 「已收藏」全部已在全局块里时，用一行小字说明差集；折叠/展开都可见（v2.35.233）。 */
+.wbo-mp-sec-head .wbo-dd-group-note {
+    margin-inline-start: auto;
+    font-size: 10px;
+    font-weight: 400;
+    opacity: 0.62;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wbo-mp-sec-hint {
+    padding: 8px 10px;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.4;
+    opacity: 0.66;
+}
+
 .wbo-mp-dot-ind {
     width: 12px;
     text-align: center;

@@ -1,6 +1,7 @@
 /** Worldbook group manager and inline previews. */
 
 import { scrollContentToItem } from './content-scroll.js';
+import { isPhoneLike } from './core/env.js';
 import { bindManagerTouchDrag } from './manager-touch-drag.js';
 import {
     _callbacks,
@@ -695,10 +696,62 @@ const RESTORE_PILL_ID = 'wbo-restore-pill';
 
 /** @type {Array<{ el: HTMLElement, top: number }>} */
 let _minimizedScrollSnapshots = [];
+/** The single source of truth for "the manager is minimized" (v2.35.233). */
+let _managerMinimized = false;
 
 function removeRestorePill() {
     document.getElementById(RESTORE_PILL_ID)?.remove();
     _minimizedScrollSnapshots = [];
+}
+
+/**
+ * Idempotent pill lifecycle. Every hide/close/disable/visibility path calls this; nobody else
+ * creates or removes #wbo-restore-pill. The phone never gets one (the wand reopens the panel).
+ */
+function syncRestorePill() {
+    const overlay = document.getElementById(MANAGER_OVERLAY_ID);
+    const existing = document.getElementById(RESTORE_PILL_ID);
+    if (!_managerMinimized) {
+        if (existing) removeRestorePill();
+        return;
+    }
+    if (!(overlay instanceof HTMLElement) || !overlay.hidden) {
+        // The manager is not actually minimized (overlay removed or visible): drop the stale pill.
+        _managerMinimized = false;
+        if (existing) removeRestorePill();
+        return;
+    }
+    if (isPhoneLike()) {
+        if (existing) removeRestorePill();
+        return;
+    }
+    if (existing) return;
+
+    const pill = document.createElement('button');
+    pill.id = RESTORE_PILL_ID;
+    pill.type = 'button';
+    pill.className = 'wbo-restore-pill';
+    applyThemeClass(pill);
+    pill.innerHTML = `<i class="fa-regular fa-window-restore"></i><span>世界书管理 · 点击恢复</span>`;
+    bindDrawerSafeBubbleGuard(pill);
+    const stillMinimized = () => {
+        const current = document.getElementById(MANAGER_OVERLAY_ID);
+        const ok = _managerMinimized && current instanceof HTMLElement && current.hidden;
+        if (!ok) {
+            _managerMinimized = false;
+            syncRestorePill();
+        }
+        return ok;
+    };
+    pill.addEventListener('pointerdown', (ev) => {
+        if (!stillMinimized()) ev.preventDefault();
+    }, true);
+    pill.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (!stillMinimized()) return;
+        restoreManagerModal();
+    });
+    document.body.appendChild(pill);
 }
 
 function closeFloatingGroupManager() {
@@ -711,8 +764,9 @@ function closeFloatingGroupManager() {
 }
 
 function restoreManagerModal() {
+    _managerMinimized = false;
+    syncRestorePill();
     const overlay = document.getElementById(MANAGER_OVERLAY_ID);
-    document.getElementById(RESTORE_PILL_ID)?.remove();
     const gmOverlay = document.getElementById(GROUP_MGR_OVERLAY_ID);
     if (gmOverlay instanceof HTMLElement) {
         gmOverlay.hidden = false;
@@ -915,25 +969,14 @@ function minimizeManagerModal() {
         gmOverlay.hidden = true;
         gmOverlay.style.display = 'none';
     }
-
-    document.getElementById(RESTORE_PILL_ID)?.remove();
-    const pill = document.createElement('button');
-    pill.id = RESTORE_PILL_ID;
-    pill.type = 'button';
-    pill.className = 'wbo-restore-pill';
-    applyThemeClass(pill);
-    pill.innerHTML = `<i class="fa-regular fa-window-restore"></i><span>世界书管理 · 点击恢复</span>`;
-    bindDrawerSafeBubbleGuard(pill);
-    pill.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        restoreManagerModal();
-    });
-    document.body.appendChild(pill);
+    _managerMinimized = true;
+    syncRestorePill();
 }
 
 function closeManagerModal() {
     window.removeEventListener(ENTRY_GROUPING_STATE_CHANGED, syncPreviewEntryGrouping);
-    removeRestorePill();
+    _managerMinimized = false;
+    syncRestorePill();
     closeFloatingGroupManager();
     destroyAllPreviewControllers();
     closeSubModal({ all: true });
@@ -955,6 +998,7 @@ function closeManagerModal() {
             _modalWindowCleanupMap.delete(modal);
         }
     }
+    overlay?._wboRestorePillSyncCleanup?.();
     overlay?.remove();
 }
 
@@ -1679,6 +1723,19 @@ function openManagerModal() {
 
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
+    _managerMinimized = false;
+    syncRestorePill();
+    if (!overlay._wboRestorePillSyncBound) {
+        overlay._wboRestorePillSyncBound = true;
+        const onVisibility = () => syncRestorePill();
+        document.addEventListener('visibilitychange', onVisibility);
+        const observer = new MutationObserver(() => syncRestorePill());
+        observer.observe(overlay, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] });
+        overlay._wboRestorePillSyncCleanup = () => {
+            document.removeEventListener('visibilitychange', onVisibility);
+            observer.disconnect();
+        };
+    }
 
     // Isolate modal events from SillyTavern's unpinned-drawer auto-closer, and close ONLY via the `×` button!
     bindDrawerSafeBubbleGuard(modal);
@@ -3950,7 +4007,8 @@ function teardownPanels() {
     _isSyncingEmbeddedIndicators = false;
     _searchQuery = '';
     destroyAllPreviewControllers();
-    removeRestorePill();
+    _managerMinimized = false;
+    syncRestorePill();
     cancelManagerInlineEntrySearch();
     closeGroupVisibilityPopover();
     clearTimeout(_mgrSearchTimer);

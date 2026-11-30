@@ -220,6 +220,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     ungroupedCollapsed: false,
     comboGroupCollapsed: {},
     dropdownCollapsed: {},
+    // 单组胶囊视图的折叠状态；与「全部」的 dropdownCollapsed 完全隔离（v2.35.233）。
+    // 旧数据只有 dropdownCollapsed；首次读取时只读兜底，绝不双向同步。
+    dropdownCollapsedSingle: {},
     // 「全部」视图默认展开几组条目：3 / 5 / 0(=全部)。其余分组只显示一行分组栏，点开才渲染条目。
     allGroupsExpandLimit: 'auto',
     activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
@@ -294,7 +297,7 @@ export function normalizeSettings(raw) {
         merged.enhancedScriptMode = 'auto';
     }
 
-    for (const dictKey of ['assignments', 'aliases', 'notes', 'charBookOverrides', 'cachedCharBindings', 'dropdownCollapsed', 'bookOrders']) {
+    for (const dictKey of ['assignments', 'aliases', 'notes', 'charBookOverrides', 'cachedCharBindings', 'dropdownCollapsed', 'dropdownCollapsedSingle', 'bookOrders']) {
         if (!merged[dictKey] || typeof merged[dictKey] !== 'object' || Array.isArray(merged[dictKey])) {
             merged[dictKey] = {};
         }
