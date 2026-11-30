@@ -1744,7 +1744,7 @@ export function collectStrayWboNodes() {
             '.wbo-mp-sec', '.wbo-gs-display', '.wbo-gs-pop', '.wbo-dd-pill-scroll',
             '#wbo-mobile-picker-overlay', '#wbo-mobile-editor-trigger',
             '.wbo-pop-sections', '[data-wbo-enhanced-world]', '.wbo-foreign-head', '[data-wbo-foreign-head]',
-            '#wbo-quick-hub-panel', '#wbo-quick-hub-ball', '#wbo-diag-ball-menu', '#wbo-diag-ball',
+            // 本分支没有任何悬浮球，故不列球类选择器。
         ];
         for (const selector of selectors) {
             for (const el of scope.querySelectorAll(selector)) {

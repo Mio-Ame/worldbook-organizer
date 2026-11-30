@@ -17,5 +17,5 @@ export const STYLE_SHEETS = [
     'styles/50-entry-browser.css',
     'styles/60-responsive-media.css',
     'styles/70-accordion-editor.css',
-    'styles/80-quick-hub-picker.css',
+    'styles/80-native-quick-actions.css',
 ];
