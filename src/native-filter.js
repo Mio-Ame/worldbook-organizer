@@ -1203,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.174';
+export const PLUGIN_VERSION = '2.35.175';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1667,7 +1667,7 @@ function buildDiagnosticReport(mode = 'env') {
             lines.push(takeover);
             {
                 const lim = _diag.dropdownLimit;
-                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}`);
+                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 ${lim.cap.needsCap ? `cap=${lim.cap.capPx}px 行高${lim.cap.rowH} 有展开${lim.cap.anyExpanded ? 1 : 0} 块数${lim.cap.groups}` : `未限高(块数${lim.cap.groups})`}` : ''}`);
             }
             lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks} 未分组${counts.ungrouped}`
                 + ` | 角色书显隐 ${settings.showCharBooks ? '显示' : '隐藏'}`);
@@ -2607,9 +2607,18 @@ const MOBILE_PICKER_OVERLAY_ID = 'wbo-mobile-picker-overlay';
  * 记录「全部」视图这一次实际展开了几组（用户 2026-11-30 要求：诊断里要能验证这个开关真的生效）。
  * 只存数字与开关值，不存任何书名。
  */
+/** 把"限高到底算出多少 / 有没有写上去"并入 dropdownLimit，便于真机一次定位。 */
+function noteDropdownLimitCap(cap) {
+    try {
+        _diag.dropdownLimitCap = { ...cap, at: Date.now() };
+        if (_diag.dropdownLimit) _diag.dropdownLimit.cap = _diag.dropdownLimitCap;
+    } catch { /* ignore */ }
+}
+
 function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
     try {
         _diag.dropdownLimit = {
+            cap: _diag.dropdownLimitCap || null,
             raw: raw === undefined ? '(默认)' : String(raw),
             mobile: Boolean(mobile),
             resolved,
@@ -3408,8 +3417,10 @@ function openMobileEditorPickerSheet() {
                     ? vhCap
                     : Math.min(vhCap, capGroups * rowH + Math.round(rowH / 2));
                 listEl.style.maxHeight = `${target}px`;
+                noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: listEl.querySelectorAll('.wbo-mp-sec').length });
             } else if (listEl) {
                 listEl.style.maxHeight = '';
+                noteDropdownLimitCap({ needsCap: false, rowH: 0, anyExpanded: null, capPx: 0, groups: listEl.querySelectorAll('.wbo-mp-sec').length });
             }
         }
         noteDropdownLimitStats({
@@ -4635,8 +4646,10 @@ export function attachGroupedSelectControl(
                     ? vhCap
                     : Math.min(vhCap, capGroups * rowH + Math.round(rowH / 2));
                 listEl.style.maxHeight = `${target}px`;
+                noteDropdownLimitCap({ needsCap: true, rowH, anyExpanded, capPx: target, groups: listEl.querySelectorAll('.wbo-mp-sec').length });
             } else if (listEl) {
                 listEl.style.maxHeight = '';
+                noteDropdownLimitCap({ needsCap: false, rowH: 0, anyExpanded: null, capPx: 0, groups: listEl.querySelectorAll('.wbo-mp-sec').length });
             }
         }
         };

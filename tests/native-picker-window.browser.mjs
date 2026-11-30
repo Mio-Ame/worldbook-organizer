@@ -802,9 +802,10 @@ test('preset group switching is offered only when the compatible script is detec
             await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
         };
         await openSettings();
-        // The card is always visible now, with an explicit detection verdict.
-        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-dropdown-script-settings]'))), true);
-        assert.match(await cdp.evalFn(() => document.querySelector('[data-enhanced-script-status]')?.textContent || ''), /未识别/);
+        // 用户 2026-11-30：没装那个下拉美化脚本时，这张卡片**一个节点都不许存在**（不是隐藏）。
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-dropdown-script-settings]'))), false, 'no beautify card without the script');
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-enhanced-script-status]'))), false, 'no status node either');
+        assert.equal(await cdp.evalFn(() => /下拉框美化|美化酒馆脚本/.test(document.querySelector('#wbo-settings-modal')?.textContent || '')), false, 'no wording about it either');
         // Diagnostics open a two-choice sheet on tap (no hover needed on touch devices).
         await cdp.clickSelector('#wbo-modal-diag-btn');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-diag-menu')));
@@ -832,8 +833,7 @@ test('preset group switching is offered only when the compatible script is detec
         }), true);
         await cdp.evalFn(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
         await waitForCondition(cdp, () => !document.getElementById('wbo-diag-menu'));
-        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)?.checked, setting), false);
-        assert.equal(await cdp.evalFn(() => document.querySelector('[data-setting="overrideEnhancedDropdownStyle"]')?.checked), false);
+        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)), null, 'the opt-in switch must not exist either');
         await closeSettings();
 
         await cdp.evalFn(() => {
@@ -842,8 +842,7 @@ test('preset group switching is offered only when the compatible script is detec
         });
         await openSettings();
         assert.match(await cdp.evalFn(() => document.querySelector('[data-enhanced-script-status]')?.textContent || ''), /已识别/);
-        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)?.checked, setting), false);
-        assert.equal(await cdp.evalFn(() => document.querySelector('[data-setting="overrideEnhancedDropdownStyle"]')?.checked), false);
+        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)), null, 'the opt-in switch must not exist either');
         assert.deepEqual(await cdp.evalFn(() => {
             const card = document.querySelector('[data-dropdown-script-settings]');
             return { title: card?.querySelector('.wbo-ai-section-head')?.textContent.trim(),

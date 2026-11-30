@@ -1100,6 +1100,18 @@ function openSettingsModal() {
     });
     modal.querySelector('[data-open-import-rules]')?.addEventListener('click', () => openImportRulesModal({ stack: true }));
 
+    /**
+     * 没有装那个下拉美化脚本时，这张卡片**一个节点都不建**（用户 2026-11-30 明确要求）。
+     * 判定口径与「已识别」同一套；只有在设置里显式选了「当作已启用」时才保留，
+     * 让"脚本较新、标记不同"的人仍能手动打开适配。
+     */
+    const removeDropdownScriptCardIfUnused = () => {
+        const forcedOn = (_callbacks?.getState?.().settings?.enhancedScriptMode || 'auto') === 'on';
+        if (isEnhancedScriptActive() || forcedOn) return;
+        modal.querySelectorAll('[data-dropdown-script-settings]').forEach((node) => node.remove());
+    };
+    removeDropdownScriptCardIfUnused();
+
     // Explain the dropdown-beautify detection instead of silently hiding/showing the card.
     const renderEnhancedScriptStatus = () => {
         const signals = detectEnhancedScriptSignals();
