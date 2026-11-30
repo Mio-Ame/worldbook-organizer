@@ -86,8 +86,8 @@
 ## 9. 基线验证
 
 - `node --input-type=module -e "import('./src/native-filter.js').then(...)"` → `loads`
-- `node --test tests/*.test.mjs` → **254/254**（v2.35.243）
-- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **126/126**（v2.35.243）
+- `node --test tests/*.test.mjs` → **254/254**（v2.35.244）
+- `WBO_E2E_SUITE=本轮材料\B03-R2-补充验证\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs` → **128/128**（v2.35.244）
 - 审计专用（不计入上面三项门禁）：`node --test tests/audit/consistency.test.mjs`（1/1）；`WBO_E2E_SUITE=... node --test tests/audit-consistency.browser.mjs`（1/1）
 - ⚠️ **门禁数字一律以 §23.5 为准**，本条只写"能跑绿"的条数；不要把这里的条数当成性能验收。
 
@@ -252,8 +252,8 @@
 ### 23.4 为什么值得做
 本轮的三个最大问题——"每行扫 128~243 次宿主状态"、"一次 innerHTML 造 4461 节点"、"关掉插件后仍留 8+5 个监听"——**都不是"感觉卡"能发现的**，必须靠计数器（`Performance.getMetrics`）与"关闭后还活着吗"的反向检查。有了基线数字，以后任何人改动让数字变差都会立刻暴露。
 
-### 23.5 当前基线（每次发布前更新这一行，v2.35.243 重定）
-- 单测 **254/254**；E2E **126/126**（v2.35.243 新增 2 条：容器形 `$dropdown[0]` 的全局/编辑器条存活；v2.35.242 基线 124）。克隆/挂载/分组源/容器节点单测累计 20/20 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
+### 23.5 当前基线（每次发布前更新这一行，v2.35.244 重定）
+- 单测 **254/254**；E2E **128/128**（v2.35.244 新增 2 条：桌面 globals/favorites 行 title left / 快捷面板同标题盒；v2.35.243 基线 126）。克隆/挂载/分组源/容器节点单测累计 20/20 单独跑；234-audit 的 2 条审计测试单独跑，不改变这三个门禁数。
 - **门禁值（用户 2026-11-30 批复的"实测可守"版本）**：
   - `bench-picker.mjs` → `qsao` **≤ 20**（实测 14 / 热开 6 / 切组 1 / 搜索 1）；
   - `bench-delta.mjs` → `10-manager-open-cold` 的 `nodesAdded ≤ 600`（实测 **468**）、`LayoutCount ≤ 11`（实测 **9**）、`RecalcStyleCount ≤ 16`（实测 **15**）；
@@ -287,7 +287,7 @@
   2. 行文本 → 分组归属在一个 refresh 内用 `Map` 缓存；实际的扫描动作必须 **rAF 之后**才跑，**绝不进 `pointerdown` 同步段**（§3 红线）；
   3. 观察器回调一律**只看 `mutation.addedNodes`**（必要时含 `removedNodes`）：有移除 / 非 childList 类型 → 才退回一次全量；容器整体重建 / 角色变化 / 首次增强 → 允许全量一次；
   4. 结构观察器**不要 observe `attributes`**；真要判断"行变了"，看 `addedNodes / removedNodes` 里有没有条目行（`[data-uid]`、`li.select2-results__option`、`.world_entry`）。
-- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **126/126**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
+- **回归验证**：`native-picker-window.browser.mjs` 的 `third-party worldbook dropdown gets our group headings without moving its rows`、`enhanced …` 系列、`native-favorites-script.browser.mjs` 必须绿；单测 **254/254**、E2E **128/128**；`§23.2` 的硬指标不退化（qsao ≤20、`10-manager-open-cold` LayoutCount ≤11 / nodes ≤600）。
 
 ## 26. 不许往 `window` 上挂"临时协调变量"（v2.35.214）
 
@@ -298,7 +298,7 @@
   2. 手机判定统一走 `src/core/env.js#isPhoneLike()`（带缓存，`resize`/`orientationchange` 失效）。**`isNativeMobileSelectMode()` 保留自己的 select2 判定**，只把"手机口径"换成本函数——不要再复制那段 UA 正则；
   3. 搜索框去抖的定时器必须进 `_pendingSearchTimers`，关闭选择器 / popover 时 `clearPendingSearchTimers()`，否则 80 ms 后会对已分离的列表白渲染一页；
   4. `TavernHelper.getScriptTrees()` 这种"读全量脚本源码"的接口必须缓存（`readGlobalScriptTrees()`，5 s TTL + `invalidateScriptTreesCache()`）。
-- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **126/126**、单测 **254/254**，`§23.2` 硬指标不退化。
+- **回归验证**：`git grep -n "__wboPills" -- src` 只剩注释；`git grep -n "Android|iPhone" -- src` 只剩 `env.js` 一处；E2E **128/128**、单测 **254/254**，`§23.2` 硬指标不退化。
 
 ## 27. 折叠分组后顶部两块必须还在视野里；手机拖动只能靠行内长按（v2.35.215）
 
@@ -605,3 +605,13 @@
   5. **日志**：`dropdownRawClass` / `dropdownNodeClass` / `barOwnsNode` / `pillLabelsSource`。
 - **红夹具**：把真实 `.select2-dropdown` 包进 `.select2-container` 并把 `inst.$dropdown[0]` 指向容器；旧代码全局条父节点 false、编辑器等待超时。新代码 bars 存在、`pills>=2`、300ms 后仍在、无 impossible。
 - **验收**：`tests/clone/243.test.mjs` 3/3；E2E 三文件 **126/126**；单测 **254/254**；§23.5 指标 `qsao 14/6/1/1`、cold `LayoutCount 9 / nodes 468`、sync `5`、a0 live 0。
+
+## 43. 244 F5：两块行文本按「标题 left」对齐，inlineSub 只改副标题（v2.35.244）
+
+- **现象**：237 C3 只给手机 picker 加了 `--wbo-row-indent:18px`，并在合成种子量 `.wbo-mp-row-title`；快捷面板 / 桌面 / 带前置徽章的行没有覆盖，真机仍不齐。
+- **必须**：
+  1. **判据改 title left**：两块必须走同一个行模板、同一个 title 容器；`.wbo-mp-row-title` / `.wbo-s2-title` 的 `padding-left`/`margin-left` 归零，left 由外层 `.wbo-mp-row` 的 `--wbo-row-indent` 统一提供一次。
+  2. **inlineSub 只改副标题**：模板不再把 `is-inline-sub` 加到 `.wbo-mp-row-text`；删除该类的 `display/flex-direction/gap` 覆盖，`.wbo-mp-row-text` 保持 `display:flex; gap:6px`。`.wbo-mp-row-sub.is-inline` 只负责副标题。
+  3. **桌面 title 第一**：`.wbo-s2-main > .wbo-s2-title` 前不许有任何元素；`syncRowTitles()` 发现被插到后面时把 title 移回 `firstElementChild`。
+  4. **只读几何**：`nativeEntries.rowGeometry` 对最后打开的下拉取 globals / favorites / 第一个普通组第一行：`titleLeft` / `rowPadLeft` / `textPadLeft` / `rowH`，取整。
+- **验收**：E2E 三个 surface（手机 picker / 快捷面板 / 桌面）|diff| ≤1，标题必须是 text 容器第一个元素；手机/桌面同时断言 `rowGeometry` 两块 titleLeft 差 ≤1。单测 **254/254**；E2E 三文件 **128/128**；行高 32/36 与胶囊 class 契约不变。

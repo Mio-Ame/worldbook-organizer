@@ -1393,9 +1393,81 @@ export function collectNativeEntryDiagnostics() {
                 return `${id}:${getComputedStyle(el).position}:${offset}`;
             });
     });
+    // Read-only row geometry for the last-open picker: 244 F5 uses titleLeft, not padding.
+    section('rowGeometry', () => { result.rowGeometry = collectRowGeometry(); });
     result.partial = result.errors.length > 0;
     result.available = true;
     return result;
+}
+
+/** Read-only first-row geometry for the three user-facing row surfaces (244 F5). */
+function collectRowGeometry() {
+    const empty = { globals: null, favorites: null, normal: null };
+    const measure = (row, titleSelector, textSelector) => {
+        if (!(row instanceof HTMLElement)) return null;
+        const title = row.querySelector(titleSelector);
+        const text = row.querySelector(textSelector);
+        if (!(title instanceof HTMLElement)) return null;
+        const rowRect = row.getBoundingClientRect();
+        const titleRect = title.getBoundingClientRect();
+        const rowStyle = getComputedStyle(row);
+        const textStyle = text ? getComputedStyle(text) : null;
+        return {
+            titleLeft: Math.round(titleRect.left),
+            rowPadLeft: Math.round(parseFloat(rowStyle.paddingLeft) || 0),
+            textPadLeft: Math.round(parseFloat(textStyle?.paddingLeft) || 0),
+            rowH: Math.round(rowRect.height),
+        };
+    };
+    const firstSectionRow = (section, titleSelector, textSelector) => {
+        if (!(section instanceof HTMLElement)) return null;
+        const row = section.querySelector('.wbo-mp-row');
+        return row ? measure(row, titleSelector, textSelector) : null;
+    };
+    const findFirstRowAfterHead = (dropdown, gid) => {
+        const head = dropdown.querySelector(`li[data-wbo-dd-group="${gid}"]`);
+        if (!head) return null;
+        const nested = head.querySelector('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)');
+        if (nested) return nested;
+        let node = head.nextElementSibling;
+        while (node) {
+            if (node.matches('li[data-wbo-dd-group], li.select2-results__option--group')) break;
+            if (node.matches('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')) return node;
+            node = node.nextElementSibling;
+        }
+        return null;
+    };
+    try {
+        const lists = [...document.querySelectorAll('#wbo-mp-list, #wbo-pop-list')]
+            .filter((el) => el instanceof HTMLElement && el.getClientRects().length > 0);
+        const list = lists[lists.length - 1];
+        if (list) {
+            const sections = [...list.querySelectorAll('.wbo-mp-sec')];
+            const globals = firstSectionRow(list.querySelector('[data-mp-globals-sec]'), '.wbo-mp-row-title', '.wbo-mp-row-text');
+            const pinnedSection = list.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec') || null;
+            const favorites = firstSectionRow(pinnedSection, '.wbo-mp-row-title', '.wbo-mp-row-text');
+            const normalSections = sections.filter((section) => section.matches('.wbo-mp-sec:not(.wbo-mp-bare-sec):not([data-mp-globals-sec])')
+                && !section.querySelector('[data-mp-toggle="__pinned__"]'));
+            const normal = firstSectionRow(normalSections[0], '.wbo-mp-row-title', '.wbo-mp-row-text');
+            return { ...empty, globals, favorites, normal };
+        }
+        const dropdowns = [...document.querySelectorAll('.select2-container--open .select2-dropdown, .select2-dropdown')];
+        const dropdown = dropdowns[dropdowns.length - 1];
+        if (!dropdown) return empty;
+        const globals = measure(
+            findFirstRowAfterHead(dropdown, '__active_globals__') || findFirstRowAfterHead(dropdown, '__globals__'),
+            '.wbo-s2-title', '.wbo-s2-main',
+        );
+        const favorites = measure(findFirstRowAfterHead(dropdown, '__pinned__'), '.wbo-s2-title', '.wbo-s2-main');
+        const normalHead = [...dropdown.querySelectorAll('li[data-wbo-dd-group]')]
+            .find((head) => !['__active_globals__', '__globals__', '__pinned__', '__search_matches__'].includes(head.getAttribute('data-wbo-dd-group')));
+        const normal = normalHead
+            ? measure(findFirstRowAfterHead(dropdown, normalHead.getAttribute('data-wbo-dd-group')), '.wbo-s2-title', '.wbo-s2-main')
+            : null;
+        return { globals, favorites, normal };
+    } catch {
+        return empty;
+    }
 }
 
 /**

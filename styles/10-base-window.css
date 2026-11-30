@@ -942,8 +942,10 @@
 .wbo-mp-row-text {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 6px;
     min-width: 0;
+    padding-left: 0;
+    margin-left: 0;
     flex: 1 1 auto;
 }
 
@@ -951,6 +953,8 @@
     font-size: 13px;
     font-weight: 500;
     word-break: break-word;
+    padding-left: 0;
+    margin-left: 0;
 }
 
 .wbo-mp-row-sub {
@@ -1696,24 +1700,14 @@
     line-height: 24px !important;
 }
 
-/* 内联副标题：行内并排（显示名 + 小字原名），整行单行不换行。
-   用户 2026-11-30：原来 text 容器是 flex 列，导致内联副标题被挤到第二行、和单行高度打架。 */
-.wbo-mp-row-text.is-inline-sub {
-    display: flex !important;
-    flex-direction: row !important;
-    align-items: baseline !important;
-    gap: 6px !important;
-    flex-wrap: nowrap !important;
-    overflow: hidden !important;
-    min-width: 0 !important;
-}
-.wbo-mp-row-text.is-inline-sub .wbo-mp-row-title,
-.wbo-mp-row-text.is-inline-sub .wbo-mp-row-sub {
-    display: inline-block !important;
+/* 内联副标题只影响副标题自身；.wbo-mp-row-text 保持默认盒模型（244 F5）。 */
+.wbo-mp-row-sub.is-inline {
+    display: inline !important;
+    margin-left: 6px;
     white-space: nowrap !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
-    min-width: 0 !important;
+    vertical-align: baseline;
 }
 
 /* 搜索框最终收紧（用户 2026-11-30）：整行 ≈ 32px，与分组栏同高；
@@ -1773,26 +1767,7 @@
 
 /* 内联副标题（当前角色块）：**优先保证角色名完整**，放不下时截断后面的小字原名。
    之前两者都可收缩，长书名把三个字的角色名压成了「孙…」（用户 2026-11-30）。 */
-.wbo-mp-row-text.is-inline-sub {
-    display: flex !important;
-    align-items: baseline !important;
-    gap: 6px !important;
-    min-width: 0 !important;
-}
-.wbo-mp-row-text.is-inline-sub .wbo-mp-row-title {
-    flex: 0 0 auto !important;
-    max-width: 100% !important;
-    white-space: nowrap !important;
-    overflow: visible !important;
-    text-overflow: clip !important;
-}
-.wbo-mp-row-text.is-inline-sub .wbo-mp-row-sub {
-    flex: 1 1 auto !important;
-    min-width: 0 !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-}
+/* 244 F5: no .wbo-mp-row-text.is-inline-sub box-model override. */
 
 /* 列表高度：JS 通过 --wbo-mp-list-max / --wbo-mp-list-min 收窄，
    CSS 仍保留硬上限 58vh / 480px —— 任何视图都不可能无限变高。 */

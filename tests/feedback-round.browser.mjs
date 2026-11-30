@@ -670,10 +670,90 @@ test('globals and favorites rows share the same first-text left edge', async () 
             const globals = document.querySelector('#wbo-mp-list [data-mp-globals-sec]');
             const pinned = document.querySelector('#wbo-mp-list [data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
             const left = (root) => root?.querySelector('.wbo-mp-row-title')?.getBoundingClientRect().left ?? -1;
-            return { globals: left(globals), pinned: left(pinned), diff: Math.abs(left(globals) - left(pinned)) };
+            const titleFirst = (root) => {
+                const text = root?.querySelector('.wbo-mp-row-text');
+                return !text || text.firstElementChild?.classList.contains('wbo-mp-row-title');
+            };
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
+            return {
+                globals: left(globals),
+                pinned: left(pinned),
+                diff: Math.abs(left(globals) - left(pinned)),
+                titlesFirst: titleFirst(globals) && titleFirst(pinned),
+                geometry: dev.nativeEntries?.rowGeometry || null,
+            };
         });
         assert.ok(measured.diff <= 1, `row text left edges must align: ${JSON.stringify(measured)}`);
+        assert.equal(measured.titlesFirst, true, JSON.stringify(measured));
+        assert.ok(measured.geometry?.globals && measured.geometry?.favorites, JSON.stringify(measured));
+        assert.ok(Math.abs(measured.geometry.globals.titleLeft - measured.geometry.favorites.titleLeft) <= 1,
+            JSON.stringify(measured.geometry));
     }, 'mobile=1');
+});
+
+test('desktop globals/favorites rows keep the title left edge and title first', async () => {
+    await withHost(VIEWPORTS.desktop, pinnedSyntheticSeed, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            return Boolean(dropdown?.querySelector('li[data-wbo-dd-group="__globals__"]')
+                && dropdown?.querySelector('li[data-wbo-dd-group="__pinned__"]'));
+        });
+        const measured = await cdp.evalFn(() => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            const rowOf = (gid) => {
+                const head = dropdown?.querySelector(`li[data-wbo-dd-group="${gid}"]`);
+                return head?.querySelector('li.select2-results__option')
+                    || head?.nextElementSibling;
+            };
+            const titleLeft = (row) => row?.querySelector('.wbo-s2-title')?.getBoundingClientRect().left ?? -1;
+            const titleFirst = (row) => {
+                const main = row?.querySelector('.wbo-s2-main');
+                return !main || main.firstElementChild?.classList.contains('wbo-s2-title');
+            };
+            const globals = rowOf('__globals__');
+            const favorites = rowOf('__pinned__');
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
+            return {
+                globals: titleLeft(globals),
+                favorites: titleLeft(favorites),
+                titlesFirst: titleFirst(globals) && titleFirst(favorites),
+                geometry: dev.nativeEntries?.rowGeometry || null,
+            };
+        });
+        assert.ok(Math.abs(measured.globals - measured.favorites) <= 1, JSON.stringify(measured));
+        assert.equal(measured.titlesFirst, true, JSON.stringify(measured));
+        assert.ok(measured.geometry?.globals && measured.geometry?.favorites, JSON.stringify(measured));
+        assert.ok(Math.abs(measured.geometry.globals.titleLeft - measured.geometry.favorites.titleLeft) <= 1,
+            JSON.stringify(measured.geometry));
+    });
+});
+
+test('quick panel rows use the same title box and left edge as the picker', async () => {
+    await withHost(VIEWPORTS.desktop, pinnedSyntheticSeed, async (cdp) => {
+        const measured = await cdp.evalFn(() => {
+            const popover = document.createElement('div');
+            popover.className = 'wbo-modal wbo-mp-popover';
+            popover.innerHTML = `
+                <div class="wbo-mp-list" id="wbo-test-quick-list">
+                    <div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">
+                        <div class="wbo-mp-row"><button type="button" class="wbo-mp-row-main"><span class="wbo-mp-row-text"><span class="wbo-mp-row-title">全球标题</span></span></button></div>
+                    </div></div>
+                    <div class="wbo-mp-sec"><div class="wbo-mp-sec-body">
+                        <div class="wbo-mp-row"><button type="button" class="wbo-mp-row-main"><span class="wbo-mp-row-text"><span class="wbo-mp-row-title">收藏标题</span></span></button></div>
+                    </div></div>
+                </div>`;
+            document.body.append(popover);
+            const rows = [...popover.querySelectorAll('.wbo-mp-row')];
+            const left = (row) => row.querySelector('.wbo-mp-row-title').getBoundingClientRect().left;
+            const titlesFirst = rows.every((row) => row.querySelector('.wbo-mp-row-text').firstElementChild?.classList.contains('wbo-mp-row-title'));
+            const result = { globals: left(rows[0]), favorites: left(rows[1]), titlesFirst };
+            popover.remove();
+            return result;
+        });
+        assert.ok(Math.abs(measured.globals - measured.favorites) <= 1, JSON.stringify(measured));
+        assert.equal(measured.titlesFirst, true);
+    });
 });
 
 test('opening the clone moves the only bar to the clone', async () => {

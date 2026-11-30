@@ -1,3 +1,8 @@
+### 244-F5：两块行文本按标题 left 对齐（2026-12-01 · v2.35.244，dev；仅 F5，F1~F4 未动）
+- **根因**：237 只对齐手机 picker 的 padding；`inlineSub` 把 `.wbo-mp-row-text` 改成 flex row，桌面 title 可能不在 `.wbo-s2-main` 第一位；快捷面板/桌面没有几何断言。
+- **改法**：title 的 margin/padding 归零，左缩进只由 `.wbo-mp-row` 的 `--wbo-row-indent` 提供一次；`inlineSub` 只作用于 `.wbo-mp-row-sub`；桌面 title 强制 `firstElementChild`；`nativeEntries.rowGeometry` 增加 titleLeft / rowPadLeft / textPadLeft / rowH。
+- **验证**：手机 picker / 快捷面板 / 桌面三 surface，`|diff| <= 1`；单测 254/254；E2E 128/128；§23.5 指标不退化；行高 32/36 与胶囊 class 不变。
+
 ### 243-nodedrop：真机 `$dropdown[0]` 是 `.select2-container`，解析内部 dropdown（2026-12-01 · v2.35.243，dev）
 - **真机证据**：`dropdownId="select2-container …"`、`bars=0 / barInDropdown=false / impossible`；旧 `closest('.select2-dropdown')===dropdownEl` 永远 false，238~242 都会把条删掉。
 - **解析**：`resolveDropdownNode()` 统一把 `$dropdown[0]` 解到内部 `.select2-dropdown`；编辑器/全局/cleanup/record/audit/徽章同步全部过它。

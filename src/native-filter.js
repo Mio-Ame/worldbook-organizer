@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.243';
+export const PLUGIN_VERSION = '2.35.244';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3927,7 +3927,7 @@ function openMobileEditorPickerSheet() {
         return `
             <div class="wbo-mp-row${isCurrent ? ' is-selected' : ''}">
                 <button type="button" class="wbo-mp-row-main" title="${escHtml(rowTitle)}" data-mp-val="${escHtml(optVal)}" data-mp-world="${escHtml(b.realName)}">
-                    <span class="wbo-mp-row-text${inlineSub ? ' is-inline-sub' : ''}">
+                    <span class="wbo-mp-row-text">
                         <span class="wbo-mp-row-title">${escHtml(rowTitle)}</span>
                         ${rowSub ? `<span class="wbo-mp-row-sub${inlineSub ? ' is-inline' : ''}">${escHtml(rowSub)}</span>` : ''}
                     </span>
@@ -6473,6 +6473,11 @@ function enhanceOpenEditorDropdown() {
                     titleEl.textContent = wantedTitle;
                 }
                 const main = row.querySelector('.wbo-s2-main');
+                if (main instanceof HTMLElement && titleEl instanceof HTMLElement
+                    && main.firstElementChild !== titleEl) {
+                    // 244 F5: nothing may sit before the title inside .wbo-s2-main.
+                    main.insertBefore(titleEl, main.firstElementChild);
+                }
                 const subEl = row.querySelector('.wbo-s2-sub');
                 if (wantedSubtitle) {
                     if (subEl instanceof HTMLElement) {

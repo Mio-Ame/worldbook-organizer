@@ -1004,6 +1004,12 @@ li.wbo-dd-dupe-hidden {
     white-space: nowrap;
 }
 
+/* 244 F5: the title is the first box inside .wbo-s2-main; no left inset may be added. */
+.wbo-s2-title {
+    padding-left: 0 !important;
+    margin-left: 0 !important;
+}
+
 .wbo-s2-right .wbo-s2-badge {
     max-width: 45%;
     overflow: hidden;
