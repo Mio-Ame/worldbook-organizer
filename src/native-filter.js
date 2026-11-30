@@ -1902,7 +1902,7 @@ function buildDiagnosticReport(mode = 'env') {
             }
             {
                 const lim = _diag.dropdownLimit;
-                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 mode=${lim.cap.mode || 'fit'} contentH=${lim.cap.contentH || 0} block=${lim.cap.expandedBlock || '-'} boxH=${lim.cap.pxEffective || lim.cap.px || lim.cap.boxH || 0} px=${lim.cap.px || 0} rowH=${lim.cap.rowH || 0} N=${lim.cap.capGroups || 0} capPx=${lim.cap.capPx || 0} listH=${lim.cap.listH || 0} containerH=${lim.cap.containerH || 0} firstRow=${String(lim.cap.firstBookRowClass || '').slice(0, 40)}${lim.cap.hostCss ? ` hostCss=${JSON.stringify(lim.cap.hostCss)}` : ''}` : ''}`);
+                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 mode=${lim.cap.mode || 'fit'} contentH=${lim.cap.contentH || 0} block=${lim.cap.expandedBlock || '-'} boxH=${lim.cap.pxEffective || lim.cap.px || lim.cap.boxH || 0} px=${lim.cap.px || 0} rowH=${lim.cap.rowH || 0} N=${lim.cap.capGroups || 0} target=${lim.cap.px || 0} actual=${lim.cap.pxEffective || 0} rowsVisible=${lim.cap.rowsVisible || 0} capPx=${lim.cap.capPx || 0} listH=${lim.cap.listH || 0} containerH=${lim.cap.containerH || 0} firstRow=${String(lim.cap.firstBookRowClass || '').slice(0, 40)}${lim.cap.hostCss ? ` hostCss=${JSON.stringify(lim.cap.hostCss)}` : ''}` : ''}`);
             }
             {
                 const f = _diag.pickerOpenFocus;
@@ -3213,17 +3213,13 @@ function applyDesktopResultsFit(resultsList) {
         const firstBookRowClass = String(expandedHead
             ? expandedHead.closest('li.select2-results__option--group')?.querySelector('li.select2-results__option')?.className
             : firstRow?.className || '');
-        const next = `${px}px`;
-        if (results.dataset.wboResultsMax !== next) {
-            results.dataset.wboResultsMax = next;
-            results.style.setProperty('max-height', next, 'important');
-            results.style.setProperty('height', 'auto', 'important');
-            results.style.setProperty('overflow-y', 'auto', 'important');
-        }
+        const heightWrite = applyDropdownHeight(results, { target: px });
+        results.style.setProperty('height', 'auto', 'important');
+        results.style.setProperty('overflow-y', 'auto', 'important');
         // Host/third-party CSS may write height on either node; the fit owns the results box.
         // The nested list is the element the long-list scroll tests (and Select2) use, so it gets
         // the same fit; the outer .select2-results stays auto-height.
-        resultsList.style.setProperty('max-height', next, 'important');
+        const heightWriteList = applyDropdownHeight(resultsList, { target: px });
         resultsList.style.setProperty('height', 'auto', 'important');
         resultsList.style.setProperty('overflow-y', 'auto', 'important');
         if (dropdown instanceof HTMLElement) {
@@ -3243,6 +3239,34 @@ function applyDesktopResultsFit(resultsList) {
         ensureDesktopActiveHeadVisible(resultsList);
         return resultsList._wboDesktopFit;
     } catch { return null; }
+}
+
+/**
+ * §48/S15: the ONLY writer for dropdown/list heights. Callers compute a target; this function
+ * writes it, reads clientHeight back, and retries once when the layout clamped it.
+ */
+function applyDropdownHeight(el, { target, variable = '', property = 'max-height', onApplied = null } = {}) {
+    if (!(el instanceof HTMLElement)) return { target: 0, actual: 0, reapplied: false };
+    const px = Math.max(1, Math.round(Number(target) || 0));
+    const write = () => {
+        const next = `${px}px`;
+        if (variable) {
+            el.dataset.wboListMax = next;
+            el.style.setProperty(variable, next);
+        } else {
+            el.style.setProperty(property, next, 'important');
+        }
+    };
+    write();
+    let actual = Math.round(el.clientHeight);
+    let reapplied = false;
+    if (Math.abs(actual - px) > 2) {
+        write();
+        actual = Math.round(el.clientHeight);
+        reapplied = true;
+    }
+    if (typeof onApplied === 'function') onApplied({ target: px, actual, reapplied });
+    return { target: px, actual, reapplied };
 }
 
 function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}) {    if (!(listEl instanceof HTMLElement)) return null;
@@ -3356,20 +3380,22 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 pxEffective: px, clampedByContainer: false, firstBookRowClass,
             };
             if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
-            const nextMax = `${Math.min(px, 480)}px`;
-            if (measured) listEl.dataset.wboCapSig = sig;
-            if (listEl.dataset.wboListMax !== nextMax) {
-                listEl.dataset.wboListMax = nextMax;
-                listEl.style.setProperty('--wbo-mp-list-max', nextMax);
-            }
+            const heightWrite = applyDropdownHeight(listEl, { target: px, variable: '--wbo-mp-list-max' });
             // §47 H3: make the list a non-shrinking flex item, then read the real height back.
             listEl.style.setProperty('flex', '0 0 auto', 'important');
             // §44 removes every lower bound, including the old v2.35.235 min-height.
             listEl.style.removeProperty('--wbo-mp-list-min');
             listEl.dataset.wboListMin = '';
-            const actualH = Math.round(listEl.clientHeight);
+            const actualH = heightWrite.actual || Math.round(listEl.clientHeight);
             info.pxEffective = actualH;
             info.listH = actualH;
+            info.heightReapplied = Boolean(heightWrite.reapplied);
+            info.rowsVisible = [...listEl.querySelectorAll('.wbo-mp-row')].filter((row) => {
+                if (!row.getClientRects().length) return false;
+                const rr = row.getBoundingClientRect();
+                const lr = listEl.getBoundingClientRect();
+                return rr.bottom > lr.top && rr.top < lr.bottom;
+            }).length;
             info.clampedByContainer = Math.abs(actualH - px) > 2;
             info.capStaleRecomputed = false;
             if (info.clampedByContainer) {
