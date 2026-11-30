@@ -107,3 +107,31 @@
 - 单测 254/254；E2E 106/106 不变（本批不加行为，只加只读函数）；
 - 新增 1 条单测：`consistency audit reports zero conflicts on the fixture`（测试宿主里造一份干净数据，四类计数全 0）；
 - 新增 1 条 E2E：`the audit surfaces a duplicated identity`（在测试宿主里把一本书同时塞进"已收藏"和"已全局"，断言第 1 类计数 ≥ 1）。
+
+---
+
+## 批次 235-ux（排 234-audit 之后；用户真机 v2.35.233 复报）
+
+版本 **2.35.235**，只推 `dev`。
+
+### U1. 进「★ 已收藏」胶囊时，「全局世界书」块不该默认展开
+- 现象：点进「已收藏」胶囊，「全局世界书」块是**展开**的（多出一整段与"已收藏"无关的内容）。
+- 用户给的两种可能：① 收藏的书恰好都在全局里；② 实现上把"进入胶囊 → 展开"错误地套用到了**其它合成块**。
+- 要求：**"进入胶囊时强制展开"只对被点中的那一块（activePillId）生效**，绝不波及其它块。其它块一律按用户/保存状态渲染（默认折叠）。
+- 判据：进入 `__pinned__` 后，`__active_globals__` 必须**不含** `is-collapsed` 以外的展开态；反之亦然。写入侧只允许写 `dropdownCollapsedSingle[activePillId]`，禁止遍历写。
+
+### U2. 差集提示重复
+- 现象：`另有 3 本已在「全局世界书」中` 同时出现在①标题栏右侧、②body 顶部，重复。
+- 要求：**只保留标题栏右侧一处**（空间不够时用 `title` 属性承载全文），body 顶部那行删掉；空的 `body` 仍按 §33 渲染提示行，但**不重复**同一句话。
+
+### U3. 反复点「已收藏」展开/折叠后，列表塌成 3 行
+- 现象：连点几次后，列表只剩 3 行高（分别只看到「当前角色世界书」「全局世界书」「已收藏」三个标题）。
+- 根因判断：`applyPickerListCap` 的 `single` 分支用了 `min(contentH + 2, CAP)`；折叠后内容恰好是 3 个标题 ≈ 3 行，于是框只有 3 行——**违反了 §28「折叠后回到 N 行」的契约**（手机 N=5）。
+- 要求：`single` 分支高度 = `min(max(contentH + 2, rowH × N), CAP)`。即**内容再少也不低于 N 行**；只有 CAP 能截断它。
+- 判据：单组视图（含折叠态）`#wbo-mp-list.clientHeight >= rowH × N`（手机 ≥5 行），且 `<= CAP + 2`。
+
+### 验收（先红后绿）
+1. `entering the favorites pill keeps the globals block folded`：进「已收藏」→ 断言「全局世界书」块 `is-collapsed`、且其 body 不存在；
+2. `the pinned hint appears once`：`document.querySelectorAll` 统计含「已在「全局世界书」中」文案的节点 = **1**；
+3. `toggling favorites repeatedly never shrinks the list below N rows`：连点标题 4 次（展开/折叠交替）→ 每次断言 `clientHeight >= rowH × N`。
+单测 254/254；E2E **109/109**（106 + 3）。

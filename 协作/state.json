@@ -1,8 +1,8 @@
 ﻿{
-  "updatedAt": "2026-12-01T01:45:00+09:00",
+  "updatedAt": "2026-12-01T02:00:00+09:00",
   "phase": "to-B",
   "owner": "B",
-  "note": "v2.35.233 已由 A 复核：单测 254/254、E2E 106/106。下一批 = 234-audit（只读一致性审计，不改逻辑）。main 发布由 A 在审计后再做。",
+  "note": "v2.35.233 已复核（254/254、106/106）。B 在做 234-audit；之后做 235-ux（用户真机复报的 3 条）。main 发布排在 235 之后。",
   "branch": {
     "main": { "head": "ac0d571", "version": "2.35.231", "state": "等 A 发布（含 230~234）" },
     "dev": { "head": "a9a70e7", "version": "2.35.233", "state": "A 已复核通过" }
@@ -14,7 +14,8 @@
     "queuedIn": "inbox-B.md#批次-234-audit只读不改"
   },
   "queue": [
-    { "id": "release-233", "title": "推 main（含 230~233）+ 打 tag", "owner": "A", "status": "ready", "blockedBy": null },
+    { "id": "235-ux", "title": "进已收藏时全局块不该展开 / 差集提示去重 / 折叠后不低于 N 行", "owner": "B", "status": "queued", "queuedIn": "inbox-B.md#批次-235-ux" },
+    { "id": "release-233", "title": "推 main（含 230~235）+ 打 tag", "owner": "A", "status": "blocked", "blockedBy": "等 235-ux 完工" },
     { "id": "split-1", "title": "native-filter.js 拆分（纯移动）", "owner": "A", "status": "blocked", "blockedBy": "先完成 release-233 与 234-audit" }
   ],
   "gates": {
@@ -34,3 +35,4 @@
   ],
   "blocked": []
 }
+
