@@ -87,6 +87,34 @@ function findRowList(root) {
     return best?.el || null;
 }
 
+/**
+ * 面板内联块 ≠ 下拉（2026-11-30 真机实证）。
+ *
+ * 现象：第三方脚本在 `#WIMultiSelector` 里画了一条**内联的芯片条**（不是浮层），
+ * 它的类名族同样命中我们的候选根，于是我们把「未分组 (1) / 用户分组 (2)」这类分组头
+ * 插进了那条芯片条里 —— 用户看到的就是"分组清单挤进了世界书面板、退出下拉也不消失"。
+ *
+ * 判据只看结构，不认任何对端类名：
+ *   - 根节点在世界书面板内部；且
+ *   - 它到面板之间**没有任何 absolute/fixed 定位的祖先**（面板自己 fixed，不计入）。
+ * 浮层一定会给自己或祖先定位（Select2 会把下拉挂到 body 并绝对定位），内联块不会。
+ */
+function isInlinePanelBlock(root) {
+    const panel = document.getElementById('WorldInfo');
+    if (!panel || !panel.contains(root)) return false;
+    let node = root;
+    while (node && node !== panel) {
+        try {
+            const pos = getComputedStyle(node).position;
+            if (pos === 'absolute' || pos === 'fixed') return false; // 是浮层，允许分组
+        } catch { /* ignore */ }
+        node = node.parentElement;
+    }
+    // 注意：面板本身（#WorldInfo 抽屉）就是 position:fixed，所以**只能**看面板内部这一段祖先，
+    // 一旦把面板算进去，所有内联块都会被误判成浮层（2026-11-30 实机踩过）。
+    return true;
+}
+
 function clearHeads(list) {
     list.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => head.remove());
 }
@@ -187,7 +215,14 @@ export function refreshForeignGrouping() {
     let rows = 0;
     let matched = 0;
     let heads = 0;
+    let skippedInline = 0;
     for (const root of roots) {
+        // 内联块：把之前可能插进去的标题清掉，之后不再碰它。
+        if (isInlinePanelBlock(root)) {
+            root.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => head.remove());
+            skippedInline += 1;
+            continue;
+        }
         const result = groupOneRoot(root, lookup);
         matched += result.matched;
         heads += result.heads;
@@ -198,7 +233,9 @@ export function refreshForeignGrouping() {
         rows,
         matched,
         heads,
-        reason: roots.length ? (heads ? 'grouped' : 'no-heads') : 'no-root',
+        reason: roots.length
+            ? (skippedInline === roots.length ? `inline-skip:${skippedInline}` : (heads ? 'grouped' : 'no-heads'))
+            : 'no-root',
         at: Date.now(),
     });
     return _foreignGroupingStats;
