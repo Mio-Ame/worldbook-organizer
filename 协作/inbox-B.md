@@ -207,3 +207,36 @@
 
 ### 验收汇总
 单测 254/254；E2E **115/115**（112 + 3）；`诊断 → 上传` 自动带 `dropdownLog`，用户零操作。
+
+---
+
+## 批次 238-fixbar（**紧急**：主框胶囊条被裁没了）
+
+用户诊断（v2.35.237）已定位，不是"没建"，是**插错容器 + 被裁**：
+```
+instanceId dd-2  isPrimary: true
+bars: 1  pills: 8  groupHeads: 2  groups: 7
+reason: "notInserted"
+clipped: true          ← 关闭时也为 true
+rows: 4
+```
+→ 胶囊条建出来了（bars=1、pills=8），但 `bar.parentElement.closest('.select2-dropdown') !== 当前 dropdownEl`，且高度被 `overflow` 裁到 0。**这是 236/237 改动引入的回归**，用户原本正常的主框胶囊条也消失了。
+
+### 必须做
+1. **插入点固定**：`bar` 作为 `.select2-dropdown` 的**第一个子节点**插在 `.select2-results` 之前（不要塞进 `results` 内部，也不要塞进 `resultsWrap.parentElement`）。允许的兜底顺序：`dropdownEl > results` 之前 → `dropdownEl` 最前 → 放弃并在日志里写 `impossible`。
+2. **样式不许被裁**：`.wbo-global-dd-bar { position: static; flex: 0 0 auto; max-height: none; overflow: visible; }`；父级若 `overflow:hidden`，把我们自己的 wrapper 也设 `overflow: visible`。**禁止**给 bar 写 `position:absolute`。
+3. **每次 open 后自检**（结果写进 `dropdownLog`，字段名固定）：
+   `barH`（`getBoundingClientRect().height`）、`barInDropdown`（`bar.closest('.select2-dropdown') === dropdownEl`）、`barVisible`（`barH >= 12 && display !== 'none' && visibility !== 'hidden'`）。
+   **`barInDropdown===false` 或 `barVisible===false` 时不许静默**：立刻按第 1 条重新插入一次，并把 `reason` 写成 `reinserted`。
+4. `reason: "notInserted"` 这个值**不许再出现在诊断里**（保留 `noGroups` / `noWrap` / `clipped`（真裁切）/ `reinserted` / `impossible`）。
+5. 主框与克隆框**同一套逻辑**（同一个函数、同一个插入点），不许两份。
+
+### 验收（先红后绿）
+- **E2E（主框）**：打开编辑/全局下拉 → 断言 `.wbo-global-dd-bar` 的 `height >= 24`、`pills >= 2`、`closest('.select2-dropdown')` 就是当前下拉；
+- **E2E（克隆）**：同上，克隆框的 bar 同样 `height >= 24`、`pills >= 2`；
+- **E2E（不裁切）**：把容器临时设 `overflow:hidden` 后仍断言 `barVisible === true`；
+- 单测：`dropdownLog` 里**不出现** `notInserted`；`reinserted` 只在首次失败时出现一次。
+- 单测 254/254；E2E **118/118**（115 + 3）；版本 **2.35.238**，只推 `dev`。
+
+### 给用户的可见变化（一句话）
+下拉顶部分组胶囊条恢复显示，主框和克隆框都一样。

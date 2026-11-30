@@ -1,27 +1,27 @@
-{
+﻿{
   "updatedAt": "2026-12-01T02:40:00+09:00",
   "phase": "to-A",
   "owner": "A",
-  "note": "237-clone 完成并推 dev：C0 零操作采样、C1 六因兜底、C2 徽章不省略、C3 两块左对齐。单测 254/254、E2E 115/115，克隆六因单测 7/7（单独）。等 A 复核 237。",
+  "note": "237-clone 瀹屾垚骞舵帹 dev锛欳0 闆舵搷浣滈噰鏍枫€丆1 鍏洜鍏滃簳銆丆2 寰界珷涓嶇渷鐣ャ€丆3 涓ゅ潡宸﹀榻愩€傚崟娴?254/254銆丒2E 115/115锛屽厠闅嗗叚鍥犲崟娴?7/7锛堝崟鐙級銆傜瓑 A 澶嶆牳 237銆?,
   "branch": {
-    "main": { "head": "ac0d571", "version": "2.35.231", "state": "等 A 发布（含 230~237）" },
-    "dev": { "head": "db38f38", "version": "2.35.237", "state": "237-clone 完成，等 A 复核" }
+    "main": { "head": "ac0d571", "version": "2.35.231", "state": "绛?A 鍙戝竷锛堝惈 230~237锛? },
+    "dev": { "head": "db38f38", "version": "2.35.237", "state": "237-clone 瀹屾垚锛岀瓑 A 澶嶆牳" }
   },
   "currentBatch": {
-    "id": "237-clone",
-    "title": "零操作采样 / 六因兜底 / 徽章不省略 / 两块左对齐",
+    "id": "238-fixbar",
+    "title": "闆舵搷浣滈噰鏍?/ 鍏洜鍏滃簳 / 寰界珷涓嶇渷鐣?/ 涓ゅ潡宸﹀榻?,
     "owner": "B",
     "status": "done",
-    "queuedIn": "inbox-B.md#批次-237-clone"
+    "queuedIn": "inbox-B.md#鎵规-237-clone"
   },
   "queue": [
-    { "id": "release-233", "title": "推 main（含 230~237）+ 打 tag", "owner": "A", "status": "blocked", "blockedBy": "等 A 复核 237" },
-    { "id": "split-1", "title": "native-filter.js 拆分（纯移动）", "owner": "A", "status": "blocked", "blockedBy": "先完成 release-233" }
+    { "id": "release-233", "title": "鎺?main锛堝惈 230~237锛? 鎵?tag", "owner": "A", "status": "blocked", "blockedBy": "绛?A 澶嶆牳 237" },
+    { "id": "split-1", "title": "native-filter.js 鎷嗗垎锛堢函绉诲姩锛?, "owner": "A", "status": "blocked", "blockedBy": "鍏堝畬鎴?release-233" }
   ],
   "gates": {
     "unit": "254/254",
     "e2e": "115/115",
-    "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+    "e2eCommand": "WBO_E2E_SUITE=鏈疆鏉愭枡\\B03-R2-琛ュ厖楠岃瘉\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
     "cloneUnit": "7/7",
     "auditUnit": "1/1",
     "auditE2e": "1/1",
@@ -33,9 +33,10 @@
     "onDisableListeners": "0"
   },
   "releaseRules": [
-    "main 必须零悬浮球：git grep 零球（AGENTS §15）",
-    "推 main 前跑全量单测 + 三文件 E2E",
-    "版本三处同步：manifest.json / index.js / src/native-filter.js"
+    "main 蹇呴』闆舵偓娴悆锛歡it grep 闆剁悆锛圓GENTS 搂15锛?,
+    "鎺?main 鍓嶈窇鍏ㄩ噺鍗曟祴 + 涓夋枃浠?E2E",
+    "鐗堟湰涓夊鍚屾锛歮anifest.json / index.js / src/native-filter.js"
   ],
   "blocked": []
 }
+
