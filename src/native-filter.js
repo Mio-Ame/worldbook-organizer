@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.255';
+export const PLUGIN_VERSION = '2.35.256';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3277,7 +3277,7 @@ function applyDesktopResultsFit(resultsList) {
         }
         px = Math.max(1, Math.round(px));
         // §0 R1 supplement / S1: desktop content floor as well.
-        const contentFloor = Math.min(capPx, contentH + 2); const desktopUnits = [...resultsList.children].filter(visible).slice(0, capGroups); const rowHeights = desktopUnits.map((el) => Math.round(el.getBoundingClientRect().height)); const minPx = rowHeights.length ? rowHeights.reduce((a, b) => a + b, 0) + 3 : rowH * capGroups + 3; const pxFloorApplied = mode === 'expanded' && contentH + 2 >= minPx; if (mode === 'expanded') px = Math.min(minPx, contentFloor); if (mode === 'n-bars') px = minPx;
+        const rowHeights = [...resultsList.children].filter(visible).slice(0, capGroups).map((el) => Math.round(el.getBoundingClientRect().height)); const baseMin = rowH * capGroups + 3; const minPx = baseMin; let pxFloorApplied = false; if (mode === 'expanded') { const host = expandedHead?.closest('li.select2-results__option--group') || expandedHead?.closest('li[class*="group"]'); const addRows = host ? [...host.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')].filter(visible).slice(0, 7) : []; const addH = addRows.reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0); px = Math.min(capPx, baseMin + addH); pxFloorApplied = addH > 0; } else if (mode === 'n-bars') { px = baseMin; }
         const hostRect = dropdown instanceof HTMLElement ? dropdown.getBoundingClientRect() : null;
         const resultsRect = results.getBoundingClientRect();
         const containerH = hostRect
@@ -3413,7 +3413,7 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
 }
 
 function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}) {    if (!(listEl instanceof HTMLElement)) return null;
-    // S15/2.35.255: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
+    // S15/2.35.256: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
     if (!isolated) collapsed = false;
     const apply = () => {
         try {
@@ -3512,7 +3512,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             const cumulative6 = rowHeights.reduce((sum, h) => sum + h, 0);
             const contentFloor = Math.min(capPx, contentH + 2);
             if (mode !== 'n-bars' && px < contentFloor) px = Math.ceil(contentFloor);
-            const fallbackMin = Math.max(rowH, 32) * capGroups + 3; const minPx = isolated ? 0 : (cumulative6 > 0 ? cumulative6 + 3 : fallbackMin); const pxFloorApplied = !isolated && mode === 'expanded' && contentH + 2 >= minPx; if (!isolated && mode === 'expanded') px = Math.min(minPx, contentFloor); if (!isolated && mode === 'n-bars') px = minPx;
+            const baseMin = Math.max(rowH, 32) * capGroups + 3; const minPx = isolated ? 0 : baseMin; let pxFloorApplied = false; if (!isolated && mode === 'expanded') { const addRows = bookRows.filter((row) => row.getClientRects().length > 0).slice(0, 7); const addH = addRows.reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0); px = Math.min(capPx, baseMin + addH); pxFloorApplied = addH > 0; } else if (!isolated) { px = baseMin; }
             listEl.dataset.wboContentFloor = String(contentFloor);
             const sig = [
                 isolated ? 'i' : 'a', collapsed ? 'c' : 'e',
@@ -6595,6 +6595,8 @@ function enhanceOpenEditorDropdown() {
 
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     if (!(resultsList instanceof HTMLElement)) return;
+    _diag.dropdownLimit = _diag.dropdownLimit || { mobile: false, raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)', resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), sections: 0, expanded: 0, collapsed: 0, target: 0, actual: resultsList.clientHeight, rowsVisible: 0, blankRows: 0, listH: resultsList.clientHeight, scrollH: resultsList.scrollHeight, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() };
+    _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: collectRowGeometry().desktop || { reason: 'absent' } };
 
     const getDropdownOptionWorldName = (li) => {
         const s2Item = li.querySelector('.wbo-s2-item');
@@ -7824,9 +7826,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         actual: resultsList.clientHeight,
         rowsVisible: 0,
         cap: _diag.dropdownLimitCap || null,
-        at: Date.now(),
-    };
-    bindDrawerSafeBubbleGuard(dropdownEl);
+        blankRows: 0, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() }; _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: collectRowGeometry().desktop || { reason: 'absent' } }; bindDrawerSafeBubbleGuard(dropdownEl);
 
     // Merged mode reuses the host field; split mode exposes an explicitly focused search.
     let searchField = dropdownEl.querySelector('.select2-search__field')
