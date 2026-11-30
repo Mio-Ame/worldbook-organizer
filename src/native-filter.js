@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.205';
+export const PLUGIN_VERSION = '2.35.206';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3565,10 +3565,16 @@ function openMobileEditorPickerSheet() {
         const mpLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
         const secHtml = sections.map((sec) => {
             if (isIsolated && sec.id !== activePillId) return '';
-            const books = tokens.length > 0
+            let books = tokens.length > 0
                 ? sec.books.filter((b) => tokens.every((tok) => (b.searchableText || b.realName.toLowerCase()).includes(tok)))
                 : sec.books;
             if (books.length === 0) return '';
+            // 组内收藏置顶（用户 2026-11-30）：点进某个分组时，收藏的书要排在最前面。
+            books = [...books].sort((a, b) => {
+                const pa = a.isPinned ? 1 : 0;
+                const pb = b.isPinned ? 1 : 0;
+                return pb - pa;
+            });
             // 「全部」：超出默认展开数的分组默认折叠（只渲染标题行）；用户点开过的仍尊重折叠记忆。
             // 注意 isDropdownGroupCollapsed 的第二个参数是「单独视图」模式开关，不能当默认值用。
             const beyondLimit = !isIsolated && expandLimit > 0 && sectionIndex >= expandLimit;
@@ -3707,6 +3713,34 @@ function openMobileEditorPickerSheet() {
                 willCollapse = toggleDropdownGroupCollapsed(gid, activePillId === gid);
             }
             const prevTop = listEl.scrollTop;
+            // 只动这一组，不再整表重建：212 本书时 renderList() 会重建上千个节点，手感就是卡（用户 2026-11-30）。
+            const secEl = toggleBtn.closest('.wbo-mp-sec');
+            if (secEl) {
+                const bodyNow = secEl.querySelector(':scope > .wbo-mp-sec-body');
+                if (willCollapse) {
+                    secEl.classList.add('is-collapsed');
+                    bodyNow?.remove();
+                } else {
+                    secEl.classList.remove('is-collapsed');
+                    if (!bodyNow) {
+                        const sec = sections.find((x) => x.id === gid);
+                        const wrap = document.createElement('div');
+                        wrap.className = 'wbo-mp-sec-body';
+                        wrap.innerHTML = (sec?.books || []).map((b) => renderMpRowHtml(b)).join('');
+                        secEl.appendChild(wrap);
+                    }
+                }
+                toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
+                const chevNow = toggleBtn.querySelector('.wbo-chevron');
+                if (chevNow) chevNow.className = `fa-solid ${willCollapse ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron`;
+                applyPickerListCap(listEl);
+                if (willCollapse) {
+                    scrollContentToItem(listEl, toggleBtn);
+                } else {
+                    listEl.scrollTop = prevTop;
+                }
+                return;
+            }
             renderList();
             if (willCollapse) {
                 const nextBtn = listEl.querySelector(`[data-mp-toggle="${CSS.escape(gid)}"]`);
