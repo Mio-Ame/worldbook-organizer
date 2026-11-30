@@ -6,9 +6,10 @@ export function classifyDropdownCauses(input = {}) {
     const reasons = [];
     const groups = Number(input.groups) || 0;
     const pills = Number(input.pills) || 0;
-    if (input.usedGroupsFallback || !input.hasGroupsData || groups <= 0 || pills <= 1) {
+    if (!input.hasGroupsData || groups <= 0 || pills <= 1) {
         reasons.push('noGroups');
     }
+    if (input.groupsSourceMismatch) reasons.push('groupsSourceMismatch');
     if (input.placement === 'results' || input.noWrap) reasons.push('noWrap');
     if (input.impossible) reasons.push('impossible');
     else if (input.reinserted) reasons.push('reinserted');

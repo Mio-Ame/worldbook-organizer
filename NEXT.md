@@ -1,3 +1,10 @@
+### 240-groupsource：groups=0 但标题有 7 个，分组源必须与标题同一快照（2026-12-01 · v2.35.240，dev）
+- **证据**：v2.35.239 诊断 `bars=0 pills=0 groups=0 groupHeads=7 rows=142 hasGroupsData=true reason="noGroups|impossible"`。不是插入点，是 `readGroups()` 从 option 推导得到 0 组；标题却从分类插入 7 个。
+- **唯一源**：一次 open 只读 `_latestClassification.orderedSections` → `orderSectionsForExternalDropdown()` 得到 `groupSections`；`readGroups()` 与标题布局共用这个常量，禁止 option/已挂载/mobileGlobalNames 推导；`groupsFromSections()` 纯投影并排除收藏书，避免空组。
+- **fromHeads 兜底**：标题带 `data-wbo-group-id/label/count`；groups=0 且有标题时 `groupsSource=fromHeads`、`groupsSourceMismatch=true`，从标题反推；标题插入后 bar 缺失且标题≥2 个就立即 `renderBar()`。
+- **显示**：`barEl.hidden = groups.length < 2`；只有 1 组才隐藏；日志补 `groupsSource`、`barHiddenReason`。
+- **验证**：分组源单测 2/2；单测 254/254；E2E 122/122（挂载 2 本不掏空分组源 / 胶囊与标题同一快照）。报告 `诊断收集/240-groupsource.md`；契约 `AGENTS §40`。
+
 ### 239-barhome：bar 可见但不在下拉里，唯一挂载 API + 单条 + 父链日志（2026-12-01 · v2.35.239，dev）
 - **证据**：v2.35.238 诊断 `dd-2 bars=1 pills=8 barH=34 barVisible=true barInDropdown=false reason=impossible`。条 34px 可见，但父链没有当前 `.select2-dropdown`，被挂到别的容器。
 - **唯一挂载 API**：`mountBarIntoDropdown()` 只允许 `.select2-results` 直接子节点前插 / `dropdownEl.prepend`；插完断言 `bar.parentElement===dropdownEl`，仍失败就 `bar.remove()`，不渲染。

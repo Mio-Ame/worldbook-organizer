@@ -44,6 +44,7 @@ import { _gestureActive, buildConsistencyAudit, collectNativeEntryDiagnostics, c
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { classifyDropdownCauses } from './native-filter/dropdown-audit.js';
 import { mountBarIntoDropdown } from './native-filter/bar-mount.js';
+import { groupsFromHeads, groupsFromSections } from './native-filter/group-source.js';
 import { pushCrumb } from './core/crumbs.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
@@ -1426,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.239';
+export const PLUGIN_VERSION = '2.35.240';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -7362,36 +7363,28 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         resultsWrap.parentElement.insertBefore(separateSearch, resultsWrap);
         pushDiagTrace('global-search:separate=1');
     }
+    // 240-groupsource: groups and headings share one immutable classification snapshot.
+    const groupSections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || []);
+    let groupsSource = 'classification';
     let usedGroupsFallback = false;
+    let groupsSourceMismatch = false;
     const readGroups = () => {
-        const counts = new Map();
-        let favorites = 0;
-        for (const option of globalSel.querySelectorAll('option')) {
-            const meta = _latestClassification.byName.get((option.textContent || '').trim());
-            if (!meta) continue;
-            counts.set(meta.groupId, (counts.get(meta.groupId) || 0) + 1);
-            if (meta.isPinned) favorites++;
-        }
-        let groups = orderSectionsForExternalDropdown(_latestClassification.orderedSections || [])
-            .filter((section) => counts.has(section.id))
-            .map((section) => ({ id: section.id, label: `${section.name} ${counts.get(section.id)}` }));
+        const pinnedNames = Array.isArray(_latestSettings?.pinnedBooks) ? _latestSettings.pinnedBooks : [];
+        let groups = groupsFromSections(groupSections, {
+            pinnedCount: pinnedNames.length,
+            pinnedId: SPECIAL_GROUPS.PINNED,
+            excludeBooks: new Set(pinnedNames),
+        });
+        // Never derive groups from the select's options or mounted set: a clone can render only
+        // mounted rows, and that made readGroups() return 0 while seven headings were inserted.
         if (groups.length === 0) {
-            // A clone may render only mounted options (or none): use the full classification so
-            // the group strip never disappears with the rows (C1 noGroups/mountFilter).
-            usedGroupsFallback = true;
-            const allCounts = new Map();
-            for (const meta of (_latestClassification.byName?.values?.() || [])) {
-                const gid = meta?.groupId;
-                if (gid) allCounts.set(gid, (allCounts.get(gid) || 0) + 1);
+            const heads = [...resultsList.querySelectorAll('li[data-wbo-group-id]')];
+            if (heads.length > 0) {
+                groupsSource = 'fromHeads';
+                usedGroupsFallback = true;
+                groupsSourceMismatch = true;
+                groups = groupsFromHeads(heads);
             }
-            groups = orderSectionsForExternalDropdown(_latestClassification.orderedSections || [])
-                .filter((section) => allCounts.has(section.id))
-                .map((section) => ({ id: section.id, label: `${section.name} ${allCounts.get(section.id)}` }));
-            const pinnedFromSettings = Array.isArray(_latestSettings?.pinnedBooks) ? _latestSettings.pinnedBooks.length : 0;
-            if (pinnedFromSettings > 0) groups.unshift({ id: SPECIAL_GROUPS.PINNED, label: `已收藏 ${pinnedFromSettings}` });
-        }
-        if (favorites && !groups.some((group) => group.id === SPECIAL_GROUPS.PINNED)) {
-            groups.unshift({ id: SPECIAL_GROUPS.PINNED, label: `已收藏 ${favorites}` });
         }
         return groups;
     };
@@ -7405,6 +7398,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     const groupHeading = document.createElement('button');
     groupHeading.type = 'button';
     groupHeading.className = 'select2-results__group wbo-dd-group-head wbo-global-group-heading';
+    groupHeading.setAttribute('data-wbo-group-id', _activeGlobalPillId);
     groupHeading.hidden = true;
     resultsList.parentElement.insertBefore(groupHeading, resultsList);
 
@@ -7477,6 +7471,9 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
             globalsHead.className = 'select2-results__group wbo-dd-group-head wbo-global-group-head';
             globalsHead.setAttribute('role', 'presentation');
             globalsHead.setAttribute('data-wbo-dd-group', ACTIVE_GLOBAL_SECTION_ID);
+            globalsHead.setAttribute('data-wbo-group-id', ACTIVE_GLOBAL_SECTION_ID);
+            globalsHead.setAttribute('data-wbo-group-label', '已开启的全局世界书');
+            globalsHead.setAttribute('data-wbo-group-count', String(mountedHitRows.length));
             globalsHead.textContent = `已开启的全局世界书 (${mountedHitRows.length})`;
             resultsList.insertBefore(globalsHead, resultsList.firstElementChild);
             for (const row of mountedHitRows) resultsList.insertBefore(row, globalsHead.nextSibling);
@@ -7486,6 +7483,9 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         head.className = 'select2-results__group wbo-dd-group-head wbo-global-group-head wbo-search-matches-head';
         head.setAttribute('role', 'presentation');
         head.setAttribute('data-wbo-dd-group', SEARCH_MATCHES_GROUP_ID);
+        head.setAttribute('data-wbo-group-id', SEARCH_MATCHES_GROUP_ID);
+        head.setAttribute('data-wbo-group-label', '搜索匹配到的世界书');
+        head.setAttribute('data-wbo-group-count', String(otherHitRows.length));
         head.textContent = `搜索匹配到的世界书 (${otherHitRows.length})`;
         resultsList.insertBefore(head, otherHitRows[0]);
         return true;
@@ -7501,9 +7501,9 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         }
         if (_lastGlobalSearchSig !== '') clearGlobalSearchMatches();
 
-        // Same order the settings panel shows: 未分组 always last (this list used the raw
-        // classification order, which is why 未分组 kept appearing right under the globals block).
-        const sections = orderSectionsForExternalDropdown(_latestClassification.orderedSections || []);
+        // Same snapshot read by readGroups(): one classification pass per open, no option/mounted
+        // derivation, and headings and pills can never disagree about the source.
+        const sections = groupSections;
         const mountedNames = readMountedNames();
         const buckets = new Map();
         const pinnedRows = [];
@@ -7547,6 +7547,9 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
             head.className = 'select2-results__group wbo-dd-group-head wbo-global-group-head';
             head.setAttribute('role', 'presentation');
             head.setAttribute('data-wbo-dd-group', gid);
+            head.setAttribute('data-wbo-group-id', gid);
+            head.setAttribute('data-wbo-group-label', label);
+            head.setAttribute('data-wbo-group-count', String(count));
             head.setAttribute('title', '点击展开或折叠该分组');
             head.textContent = `${label} (${count})`;
             if (note) {
@@ -7599,6 +7602,13 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         // here as well because Select2 rebuilds this list after `syncResults` has run.
         [...resultsList.querySelectorAll('li.select2-results__group, .wbo-global-heading-slot')]
             .forEach((head, index) => { head.style.zIndex = String(10 + index); });
+        // 240-groupsource: if the classification snapshot was empty but headings were inserted,
+        // the headings are the only truth left. Rebuild the bar from their data-wbo-group-id.
+        if ((!barEl || barEl.hidden)
+            && resultsList.querySelectorAll('li[data-wbo-group-id]').length >= 2) {
+            const groups = readGroups();
+            if (groups.length >= 2) renderBar();
+        }
     };
 
     /** 搜索或重建后行模板可能丢掉「当前角色」徽章；这里按分类结果幂等补齐/移除。 */
@@ -7748,7 +7758,12 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
                 writeBarScroll(pillScrollEl.scrollLeft);
             }
         }, { passive: true });
-        barEl.hidden = groups.length === 0;
+        barEl.hidden = groups.length < 2;
+        dropdownEl.dataset.wboGroupsSource = groupsSource;
+        dropdownEl.dataset.wboGroupsMismatch = groupsSourceMismatch ? '1' : '0';
+        dropdownEl.dataset.wboBarHiddenReason = barEl.hidden
+            ? (groups.length === 0 ? 'noGroups' : groups.length === 1 ? 'oneGroup' : 'hidden')
+            : '';
         barEl.addEventListener('mousedown', (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
@@ -9631,6 +9646,9 @@ function dropdownStructure(dropdownEl) {
         noWrap: !dropdownEl.querySelector('.select2-results')?.parentElement,
         reinserted: dropdownEl.dataset.wboBarReinserted === '1',
         impossible: dropdownEl.dataset.wboBarImpossible === '1',
+        groupsSource: String(dropdownEl.dataset.wboGroupsSource || 'classification'),
+        groupsSourceMismatch: dropdownEl.dataset.wboGroupsMismatch === '1',
+        barHiddenReason: String(dropdownEl.dataset.wboBarHiddenReason || ''),
     };
 }
 
@@ -9691,6 +9709,8 @@ function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
             barInDropdown: s.barInDropdown,
             barVisible: s.barVisible,
             barParentChain: barParentChain(dropdownEl.querySelector('.wbo-global-dd-bar, .wbo-dd-filter-bar')),
+            groupsSource: s.groupsSource,
+            barHiddenReason: s.barHiddenReason,
             reason: reasons.join('|') || 'ok',
         };
         _dropdownOpenLog.push(entry);

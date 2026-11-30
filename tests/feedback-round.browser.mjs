@@ -175,6 +175,63 @@ test('a duplicated global select is decorated lazily on open', async () => {
     });
 });
 
+test('mounted globals do not empty the group source', async () => {
+    await withHost(VIEWPORTS.desktop, globalSeed(['已开全局书', '隐藏组全局书']), async (cdp) => {
+        await cdp.evalFn(() => window.jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        const state = await cdp.evalFn(() => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            const bar = dropdown?.querySelector('.wbo-global-dd-bar');
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
+            const entry = [...(dev.dropdownLog || [])].reverse().find((item) => item.phase === 'open' && item.bars >= 1);
+            return {
+                count: document.querySelectorAll('.wbo-global-dd-bar').length,
+                pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
+                inDropdown: Boolean(bar && bar.parentElement === dropdown),
+                entry,
+            };
+        });
+        assert.equal(state.count, 1);
+        assert.ok(state.pills >= 2, JSON.stringify(state));
+        assert.equal(state.inDropdown, true);
+        assert.ok(state.entry, 'open log entry');
+        assert.ok(state.entry.groups > 0, JSON.stringify(state.entry));
+        assert.equal(state.entry.groupsSource, 'classification');
+        assert.equal(String(state.entry.reason).includes('noGroups'), false, JSON.stringify(state.entry));
+        assert.equal(String(state.entry.reason).includes('impossible'), false, JSON.stringify(state.entry));
+    });
+});
+
+test('group pills and inserted headings share one classification snapshot', async () => {
+    await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
+        await cdp.evalFn(() => window.jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        const state = await cdp.evalFn(() => {
+            const dropdown = document.querySelector('.select2-dropdown');
+            const bar = dropdown?.querySelector('.wbo-global-dd-bar');
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
+            const entry = [...(dev.dropdownLog || [])].reverse().find((item) => item.phase === 'open' && item.bars >= 1);
+            const heads = [...(dropdown?.querySelectorAll('li[data-wbo-group-id]') || [])]
+                .map((head) => head.getAttribute('data-wbo-group-id'));
+            return {
+                count: document.querySelectorAll('.wbo-global-dd-bar').length,
+                pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
+                headIds: heads,
+                entry,
+            };
+        });
+        assert.equal(state.count, 1);
+        assert.ok(state.pills >= 2, JSON.stringify(state));
+        assert.ok(state.headIds.length >= 2, JSON.stringify(state));
+        assert.ok(state.entry, 'open log entry');
+        assert.ok(state.entry.groups > 0, JSON.stringify(state.entry));
+        assert.equal(state.entry.groupsSource, 'classification');
+        assert.equal(state.entry.barHiddenReason, '');
+        assert.equal(String(state.entry.reason).includes('noGroups'), false, JSON.stringify(state.entry));
+        assert.equal(String(state.entry.reason).includes('impossible'), false, JSON.stringify(state.entry));
+    });
+});
+
 test('the primary editor and global bars stay inside their own dropdown', async () => {
     await withHost(VIEWPORTS.desktop, foldSeed, async (cdp) => {
         const measure = (selector) => cdp.evalFn((sel) => {
@@ -408,7 +465,7 @@ test("a third-party global clone outside the known containers gets the same filt
     });
 });
 
-test('a clone with no group options keeps the group bar and logs noGroups', async () => {
+test('a clone with no group options draws the bar from classification', async () => {
     await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
         await cdp.evalFn(() => {
             const clone = document.createElement('select');
@@ -440,8 +497,10 @@ test('a clone with no group options keeps the group bar and logs noGroups', asyn
         });
         assert.ok(state.structure, `D0 must see the empty clone: ${JSON.stringify(state)}`);
         assert.ok(state.bars >= 1, `empty clone must still get a bar: ${JSON.stringify(state)}`);
-        assert.ok(state.pills >= 2, `fallback classification must supply group pills: ${JSON.stringify(state)}`);
-        assert.match(state.reason, /noGroups/, `the log must name the noGroups cause: ${JSON.stringify(state)}`);
+        assert.ok(state.pills >= 2, `classification must supply group pills: ${JSON.stringify(state)}`);
+        assert.equal(String(state.reason).includes('noGroups'), false,
+            `groups come from classification, not this clone's options: ${JSON.stringify(state)}`);
+        assert.equal(String(state.reason).includes('impossible'), false, JSON.stringify(state));
         assert.ok(Array.isArray(state.log) && state.log.length <= 20, 'dropdownLog is capped at 20');
         assert.match(state.env, /下拉\s+\d+个:/);
         assert.ok(state.env.length < 1024, `env summary must stay under 1 KB (${state.env.length})`);
