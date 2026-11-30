@@ -1204,7 +1204,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.195';
+export const PLUGIN_VERSION = '2.35.196';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5149,6 +5149,7 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
     if (!pills || !button) return () => {};
     let preferExpanded = false;
     button.hidden = true;
+    let syncRescheduled = false;
     const sync = () => {
         if (!pills.isConnected || !pills.clientWidth) return;
         const { scrollLeft, scrollTop } = pills;
@@ -5156,12 +5157,16 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         button.style.position = 'absolute';
         const overflows = pills.scrollWidth > pills.clientWidth;
         button.style.removeProperty('position');
-        // 关键：展开状态**不能**每次都由"是否溢出"重新推导。
-        // 展开后胶囊换行、scrollWidth 不再溢出 → overflows 变 false → 会被判成收起 →
-        // 收起后又溢出 → 再展开…… 于是无限闪动（用户 2026-11-30 实测）。
-        // 现在：只要用户点过展开，就保持展开；只有在确实没有溢出时才不允许展开。
-        const userChose = remember ? Boolean(_dropdownMemory.pillsExpanded) : Boolean(preferExpanded);
-        const expanded = userChose;
+        // 语义保持原样（由是否溢出推导），但加一层**时间守卫**：
+        // 用户点击展开后 400ms 内，忽略由布局变化触发的 sync，
+        // 否则"展开 → 不溢出 → 判成收起 → 又溢出 → 再展开"会无限闪动（用户 2026-11-30）。
+        if (globalThis.__wboPillsGuardUntil && Date.now() < globalThis.__wboPillsGuardUntil) {
+            // 守卫期内不翻转状态，但**排一次补算**，保证布局稳定后仍能得到正确结果。
+            const remain = globalThis.__wboPillsGuardUntil - Date.now();
+            if (!syncRescheduled) { syncRescheduled = true; setTimeout(() => { syncRescheduled = false; sync(); }, remain + 30); }
+            return;
+        }
+        const expanded = overflows && (remember ? _dropdownMemory.pillsExpanded : preferExpanded);
         // 展开后 scrollWidth 不再溢出 → overflows 为 false，此时按钮必须保留，否则无法收起。
         button.hidden = !overflows && !expanded;
         button.title = expanded ? '收起为单行' : '展开查看所有分组';
@@ -5178,6 +5183,7 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         ev.stopPropagation();
     });
     button.addEventListener('click', (ev) => {
+        globalThis.__wboPillsGuardUntil = Date.now() + 400;
         ev.preventDefault();
         ev.stopPropagation();
         if (button.hidden) return;
