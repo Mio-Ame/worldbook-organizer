@@ -40,7 +40,7 @@ import { getEntryGroupingApi } from './entry-groups/loader.js';
 import { closeGroupVisibilityPopover } from './panel-window.js';
 import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
-import { _gestureActive, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
+import { _gestureActive, buildConsistencyAudit, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { pushCrumb } from './core/crumbs.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
@@ -1403,7 +1403,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.233';
+export const PLUGIN_VERSION = '2.35.234';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -9285,6 +9285,35 @@ function enhanceCustomDropdownPopover(containerEl) {
  *
  * @param {() => void} onUpstreamWorldListChanged
  */
+/** Read-only snapshot for `wboAuditConsistency()` (v2.35.234). */
+function buildConsistencyAuditSnapshot() {
+    const $ = globalThis.jQuery;
+    const openGlobalDropdowns = getGlobalSelectEls().filter((sel) => {
+        try { return Boolean($?.(sel)?.data('select2')?.isOpen?.()); } catch { return false; }
+    }).length;
+    const knownObservers = [
+        _globalSelectObserver,
+        _globalPromptObserver,
+        _editorSelectObserver,
+        _openDropdownResultsObserver,
+    ].filter(Boolean).length;
+    return buildConsistencyAudit({
+        settings: _latestSettings,
+        classification: _latestClassification,
+        activeGlobals: getActiveGlobalWorldSet(),
+        manualFoldAll: _dropdownMemory.manualFoldAll,
+        manualFoldSingle: _dropdownMemory.manualFoldSingle,
+        doc: typeof document !== 'undefined' ? document : null,
+        openGlobalDropdownCount: openGlobalDropdowns,
+        cleanupMapSize: _openGlobalDropdownCleanups.size,
+        observerCount: knownObservers + _activeEnhancedObservers.size,
+        lifecycleActive: Boolean(_observersActive),
+        barScrollMemoryKeys: Object.keys(_dropdownMemory.globalPillBarScrollByInstance || {}).length,
+        globalInstanceIds: new Set([...document.querySelectorAll('[data-wbo-global-instance]')]
+            .map((el) => el.dataset.wboGlobalInstance).filter(Boolean)).size,
+    });
+}
+
 export function startNativeObservers(onUpstreamWorldListChanged) {
     stopNativeObservers();
     _observersActive = true;
@@ -9302,6 +9331,8 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // through the settings panel (both never emit a book, character or group name).
     if (typeof globalThis.window !== 'undefined') {
         globalThis.window.wboBuildDiagnostic = (mode = 'env') => buildDiagnosticReport(mode);
+        // Read-only consistency audit (v2.35.234): never writes settings or DOM.
+        globalThis.window.wboAuditConsistency = () => buildConsistencyAuditSnapshot();
         installDrawerWatcher();
         installErrorCapture({ signal });
         // Sanitized UI log: enough to replay a broken interaction, no names.
