@@ -1211,49 +1211,54 @@
     padding-left: 9px !important;
 }
 
-/* ===== 拖动反馈强化（用户 2026-11-30：需要明确"正在拖动/将要落到哪") =====
-   以前只有 opacity .45 和 2~3px 的细线，手指按在行上根本看不出状态。 */
+/* ===== 拖动反馈（v2.35.218 重做：跟分组自己的强调色走，不再突然出现红色） =====
+   设计要点：
+   1) 颜色用 --wbo-group-accent（该分组自己的色，通常是紫色），没有才回落主题色；
+   2) "正在拖"= 轻微抬起（柔和阴影 + 1px 描边），不用大面积色块；
+   3) "落点"= 4px 圆角实心条 + 一点点外发光，比原来 2px 的细线清楚；
+   4) 全部带 prefers-reduced-motion 退化。 */
 .wbo-group.is-dragging,
 .wbo-book-row.is-dragging,
 .wbo-acc-item.is-dragging,
 .wbo-pill.is-dragging {
-    opacity: 1;
     position: relative;
     z-index: 6;
-    background: var(--wbo-accent-soft, rgba(120, 160, 255, 0.18)) !important;
+    background: var(--wbo-bg-elevated) !important;
     box-shadow:
-        0 0 0 2px var(--wbo-accent) inset,
-        0 10px 24px rgba(0, 0, 0, 0.32),
-        0 2px 6px rgba(0, 0, 0, 0.22) !important;
-    transform: scale(1.008);
-    border-radius: 8px;
-    transition: box-shadow 0.12s ease, transform 0.12s ease, background-color 0.12s ease;
+        0 0 0 1px var(--wbo-group-accent, var(--wbo-accent)),
+        0 10px 22px rgba(0, 0, 0, 0.22) !important;
+    border-radius: 10px;
 }
 
-/* 抓手态：被拖的东西"拿起来了" */
-.wbo-modal.is-book-dragging .wbo-book-row.is-dragging,
-.wbo-modal.is-book-dragging .wbo-group.is-dragging > .wbo-group-header {
-    cursor: grabbing;
+.wbo-group.is-dragging > .wbo-group-header {
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 12%, var(--wbo-bg-elevated)) !important;
+    border-radius: 10px 10px 0 0;
 }
 
-/* 落点：加粗到 4px + 虚线描边，一眼能看出"会插到这里" */
+/* 落点条：用分组强调色，4px 圆角，两端略微内缩，看起来像"插入位置" */
 .wbo-group.wbo-drop-before,
 .wbo-book-item.wbo-drop-before,
 .wbo-acc-item.wbo-drop-before {
-    box-shadow: inset 0 4px 0 0 var(--wbo-accent), 0 -1px 6px rgba(0, 0, 0, 0.18) !important;
+    box-shadow: inset 0 4px 0 -1px var(--wbo-group-accent, var(--wbo-accent)) !important;
 }
 .wbo-group.wbo-drop-after,
 .wbo-book-item.wbo-drop-after,
 .wbo-acc-item.wbo-drop-after {
-    box-shadow: inset 0 -4px 0 0 var(--wbo-accent), 0 1px 6px rgba(0, 0, 0, 0.18) !important;
-}
-.wbo-group.wbo-drop-target,
-.wbo-pill.wbo-drop-target {
-    box-shadow: 0 0 0 3px var(--wbo-accent), 0 6px 18px rgba(0, 0, 0, 0.25) !important;
-    background: var(--wbo-accent-soft, rgba(120, 160, 255, 0.18)) !important;
+    box-shadow: inset 0 -4px 0 -1px var(--wbo-group-accent, var(--wbo-accent)) !important;
 }
 
-/* 拖动期间整张列表给一点"变暗"的对比，让被拖的行更突出 */
-.wbo-modal.is-book-dragging #wbo-mgr-groups-list {
-    background: color-mix(in srgb, var(--wbo-bg) 92%, #000 8%);
+/* 整组/胶囊作为落点：淡淡一层同色底，不抢眼但看得见 */
+.wbo-group.wbo-drop-target,
+.wbo-pill.wbo-drop-target {
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 14%, transparent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 55%, transparent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wbo-group.is-dragging,
+    .wbo-book-row.is-dragging,
+    .wbo-acc-item.is-dragging,
+    .wbo-pill.is-dragging {
+        box-shadow: 0 0 0 2px var(--wbo-group-accent, var(--wbo-accent)) !important;
+    }
 }

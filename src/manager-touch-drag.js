@@ -178,7 +178,13 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
             gesture.overTraced = true;
             trace('over');
         }
-        over(makeEvent(updateTarget(event), event));
+        // 落点即时计算，但**落点元素没变就不重算、不改 class**：
+        // 拖动时手指在同一行内移动会触发几十次事件，重复改 class 才是卡顿的来源（用户 2026-11-30）。
+        const hitNow = updateTarget(event);
+        if (hitNow !== gesture.lastHit) {
+            gesture.lastHit = hitNow;
+            over(makeEvent(hitNow, event));
+        }
     };
 
     /**
