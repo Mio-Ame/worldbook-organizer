@@ -1427,7 +1427,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.253';
+export const PLUGIN_VERSION = '2.35.254';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1674,7 +1674,7 @@ function buildDiagnosticReport(mode = 'env') {
     const actions = _diag.actions.map((a) => a.label);
     const errors = _diag.errors.map((t) => sanitizeDiagText(t));
     if (mode === 'dev') {
-        const desktopLimitFallback = (String(_diag.lastRenderPath || '').startsWith('select2'))
+        const desktopLimitFallback = (String(_diag.lastRenderPath || '').startsWith('select2') || !isPhoneLike())
             ? {
                 mobile: false,
                 raw: settings.allGroupsExpandLimit ?? '(默认)',
@@ -1686,6 +1686,8 @@ function buildDiagnosticReport(mode = 'env') {
                 target: _diag.dropdownLimitCap?.px || 0,
                 actual: _diag.dropdownLimitCap?.pxEffective || _diag.dropdownLimitCap?.listH || 0,
                 rowsVisible: _diag.dropdownLimitCap?.rowsVisible || 0,
+                blankRows: _diag.dropdownLimitCap?.blankRows || 0,
+                heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [],
                 listH: _diag.dropdownLimitCap?.listH || 0,
                 scrollH: _diag.dropdownLimitCap?.contentH || 0,
                 cap: _diag.dropdownLimitCap || null,
@@ -1696,7 +1698,7 @@ function buildDiagnosticReport(mode = 'env') {
             env,
             // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
             strays: collectStrayWboNodes(),
-            dropdownLimit: _diag.dropdownLimit || desktopLimitFallback,
+            dropdownLimit: { ...(desktopLimitFallback || {}), ...(_diag.dropdownLimit || {}) },
             heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [],
             dropdownLog: _dropdownOpenLog,
             pickerBox: collectPickerBoxStats(),
@@ -3349,7 +3351,7 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
 }
 
 function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}) {    if (!(listEl instanceof HTMLElement)) return null;
-    // S15/2.35.253: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
+    // S15/2.35.254: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
     if (!isolated) collapsed = false;
     const apply = () => {
         try {
@@ -3439,7 +3441,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             // list's own current clientHeight: it is the value this fit is about to change.
             const containerH = Math.max(0, Math.round((globalThis.innerHeight || 800) - listRect.top - 8));
             const beforeHostCap = px;
-            if (containerH > 0) px = Math.min(px, containerH + 2);
+            if (containerH > 0) px = Math.min(px, containerH);
             if (px < beforeHostCap) mode = 'fit-host';
             px = Math.max(1, Math.round(px));
             // §0 R1 supplement / S1: content is the truth; formula is only an estimate.
@@ -3491,7 +3493,8 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 const lr = listEl.getBoundingClientRect();
                 return ur.bottom > lr.top && ur.top < lr.bottom;
             }).length;
-            info.rowsVisible = visibleUnits;
+            const visibleBookRows = [...listEl.querySelectorAll('.wbo-mp-row')].filter((row) => row.getClientRects().length > 0).length;
+            info.rowsVisible = isolated ? visibleBookRows : visibleUnits;
             info.blankRows = 0;
             info.clampedByContainer = Math.abs(actualH - px) > 2;
             info.capStaleRecomputed = false;

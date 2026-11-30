@@ -1738,7 +1738,7 @@
 .wbo-mp-bare-sec .wbo-mp-row {
     height: 32px !important;
     min-height: 32px !important;
-    padding: 0 10px 0 var(--wbo-row-indent, 18px) !important;
+    padding: 0 10px 0 var(--wbo-row-indent, 10px) !important;
 }
 .wbo-mp-bare-sec .wbo-mp-row-actions .wbo-icon-btn,
 .wbo-mp-bare-sec .wbo-mp-row-actions button:not(.wbo-mp-pin-btn),
