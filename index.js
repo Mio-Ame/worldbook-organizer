@@ -69,7 +69,7 @@ import { STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb } from './src/core/crumbs.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
 
-export const STYLE_ASSET_VERSION = '2.35.172';
+export const STYLE_ASSET_VERSION = '2.35.173';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;

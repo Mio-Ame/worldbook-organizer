@@ -1514,12 +1514,17 @@ export function sanitizeDiagText(text) {
 
 export function detectDiagnosticEnv() {
     const ua = String(globalThis.navigator?.userAgent || '');
-    const browser = /Edg\//.test(ua) ? 'Edge'
-        : /Quark\//i.test(ua) ? 'Quark'
+    // 浏览器判定（用户 2026-11-30 要求：Edge / Firefox / Chrome / 套壳 WebView 都要能区分）。
+    // 注意：TauriTavern 与安卓套壳浏览器的 UA 里同样带 Chrome/Edg，所以先判"外壳"再判内核。
+    const isWebViewShell = /; wv\)/.test(ua) || /Tauri/i.test(ua) || Boolean(globalThis.__TAURITAVERN__ || globalThis.__TAURI_RUNNING__);
+    const browser = /FxiOS\//i.test(ua) ? 'Firefox(iOS)'
+        : /CriOS\//i.test(ua) ? 'Chrome(iOS)'
             : /Firefox\//.test(ua) ? 'Firefox'
-                : /Chrome\//.test(ua) ? 'Chrome'
-                    : /Safari\//.test(ua) ? 'Safari'
-                        : 'unknown';
+                : /Edg\//.test(ua) ? (isWebViewShell ? 'WebView2(Edge内核)' : 'Edge')
+                    : /Quark\//i.test(ua) ? 'Quark'
+                        : /Chrome\//.test(ua) ? (isWebViewShell ? 'WebView(Chrome内核)' : 'Chrome')
+                            : /Safari\//.test(ua) ? 'Safari'
+                                : 'unknown';
     const os = /Windows NT/.test(ua) ? 'Windows'
         : /Android/.test(ua) ? 'Android'
             : /iPhone|iPad|iPod/.test(ua) ? 'iOS'

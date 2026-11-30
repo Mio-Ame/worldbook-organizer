@@ -973,6 +973,23 @@ let _deferredGlobalTimer = null;
  * Detect whether `#world_editor_select` lacks Select2 (e.g. mobile / TauriTavern iOS & Android).
  * @returns {boolean}
  */
+/**
+ * 平板（iPad / 大屏触控）判定：
+ *   - UA 是 iPad / iPadOS 桌面 UA（Macintosh + 触控）；或
+ *   - 指针是 coarse 且短边 ≥ 700px（覆盖 768×1024 竖屏与 1024×768 横屏）。
+ * 用于「全部」默认展开数：平板按桌面档（7 组），手机 3 组。
+ */
+export function isTabletViewport() {
+    const ua = String(globalThis.navigator?.userAgent || '');
+    if (/iPad/i.test(ua)) return true;
+    if (/Macintosh/i.test(ua) && (globalThis.navigator?.maxTouchPoints || 0) > 1) return true;
+    try {
+        const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches;
+        const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
+        return Boolean(coarse && shortSide >= 700);
+    } catch { return false; }
+}
+
 export function isNativeMobileSelectMode() {
     const sel = document.getElementById('world_editor_select');
     if (!sel) return false;
@@ -1186,7 +1203,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.172';
+export const PLUGIN_VERSION = '2.35.173';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3334,7 +3351,7 @@ function openMobileEditorPickerSheet() {
         }
 
         // 「全部」视图：前 N 组分展开条目，其余只留一行分组栏（零条目 DOM），靠滚动继续往下看。
-        const expandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
+        const expandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
         let sectionIndex = 0;
         const mpLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
         const secHtml = sections.map((sec) => {
@@ -3376,7 +3393,7 @@ function openMobileEditorPickerSheet() {
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         {
-            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
+            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
             const groupRowPx = 56;
             // 只有"分组数真的超过限制"时才压高度；分组本来就少（或 iPad 那种大屏）就让它自然铺开。
             const needsCap = capGroups > 0 && listEl && listEl.querySelectorAll('.wbo-mp-sec').length > capGroups;
@@ -4551,7 +4568,7 @@ export function attachGroupedSelectControl(
                 : '';
 
             // 与主选择器同一口径：全部视图只展开前 N 组，其余只留一行分组栏。
-            const popExpandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
+            const popExpandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
             let popSectionIndex = 0;
             const popLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
             const secHtml = sections.map((sec) => {
@@ -4595,7 +4612,7 @@ export function attachGroupedSelectControl(
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         {
-            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
+            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
             const groupRowPx = 56;
             // 只有"分组数真的超过限制"时才压高度；分组本来就少（或 iPad 那种大屏）就让它自然铺开。
             const needsCap = capGroups > 0 && listEl && listEl.querySelectorAll('.wbo-mp-sec').length > capGroups;
