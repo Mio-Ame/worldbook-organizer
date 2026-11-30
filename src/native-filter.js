@@ -3224,18 +3224,32 @@ function applyDesktopResultsFit(resultsList) {
         resultsList.style.setProperty('overflow-y', 'auto', 'important');
         if (dropdown instanceof HTMLElement) {
             dropdown.style.setProperty('height', 'auto', 'important');
-            dropdown.style.setProperty('max-height', 'none', 'important');
+            applyDropdownHeight(dropdown, { clear: true });
         }
         const actualH = Math.round(results.clientHeight);
+        const visibleRows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')]
+            .filter((row) => row.getClientRects().length > 0).length;
         resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups,
             listH: actualH, containerH, pxEffective: actualH, clampedByContainer: Math.abs(actualH - px) > 2,
-            firstBookRowClass, hostCss: {
+            heightReapplied: Boolean(heightWrite.reapplied || heightWriteList.reapplied),
+            rowsVisible, firstBookRowClass, hostCss: {
             results: { height: getComputedStyle(results).height, maxHeight: getComputedStyle(results).maxHeight },
             dropdown: dropdown instanceof HTMLElement
                 ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight }
                 : null,
         } };
         noteDropdownLimitCap(resultsList._wboDesktopFit);
+        noteDropdownLimitStats({
+            raw: _latestSettings?.allGroupsExpandLimit,
+            mobile: false,
+            resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: isTabletViewport() }),
+            stats: {
+                sections: heads.length,
+                expanded: expandedHead ? 1 : 0,
+                collapsed: Math.max(0, heads.length - (expandedHead ? 1 : 0)),
+            },
+            listEl: resultsList,
+        });
         ensureDesktopActiveHeadVisible(resultsList);
         return resultsList._wboDesktopFit;
     } catch { return null; }
@@ -3245,17 +3259,24 @@ function applyDesktopResultsFit(resultsList) {
  * §48/S15: the ONLY writer for dropdown/list heights. Callers compute a target; this function
  * writes it, reads clientHeight back, and retries once when the layout clamped it.
  */
-function applyDropdownHeight(el, { target, variable = '', property = 'max-height', onApplied = null } = {}) {
+function applyDropdownHeight(el, { target, variable = '', property = 'max-height', clear = false, exact = false, onApplied = null } = {}) {
     if (!(el instanceof HTMLElement)) return { target: 0, actual: 0, reapplied: false };
+    if (clear) {
+        el.style.setProperty('max-height', 'none', 'important');
+        return { target: 0, actual: Math.round(el.clientHeight), reapplied: false };
+    }
     const px = Math.max(1, Math.round(Number(target) || 0));
     const write = () => {
         const next = `${px}px`;
         if (variable) {
             el.dataset.wboListMax = next;
             el.style.setProperty(variable, next);
-        } else {
-            el.style.setProperty(property, next, 'important');
         }
+        if (exact) {
+            el.style.setProperty('height', next, 'important');
+            el.style.setProperty('min-height', next, 'important');
+        }
+        el.style.setProperty('max-height', next, 'important');
     };
     write();
     let actual = Math.round(el.clientHeight);
@@ -3337,8 +3358,10 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 capped = expandedRaw > capPx;
                 mode = 'expanded';
             } else if (!isolated && !collapsed) {
-                // §47 H2: the all view without an open group is EXACTLY N rows; never fit.
-                px = rowH * capGroups + 3;
+                // §0 R1 / S10 / S15: never adapt to content. Rendered phone row unit is 39px
+                // after the two-line min-height rule; the head height is only a fallback.
+                const rowUnit = Math.max(rowH, 39);
+                px = rowUnit * capGroups + 3;
                 mode = 'n-bars';
             } else {
                 // §47 H2: fit is only for an isolated pill or an explicit collapse.
@@ -3380,7 +3403,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 pxEffective: px, clampedByContainer: false, firstBookRowClass,
             };
             if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
-            const heightWrite = applyDropdownHeight(listEl, { target: px, variable: '--wbo-mp-list-max' });
+            const heightWrite = applyDropdownHeight(listEl, { target: px, variable: '--wbo-mp-list-max', exact: mode === 'n-bars' });
             // §47 H3: make the list a non-shrinking flex item, then read the real height back.
             listEl.style.setProperty('flex', '0 0 auto', 'important');
             // §44 removes every lower bound, including the old v2.35.235 min-height.
@@ -3396,6 +3419,8 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 const lr = listEl.getBoundingClientRect();
                 return rr.bottom > lr.top && rr.top < lr.bottom;
             }).length;
+            const visibleSections = [...listEl.querySelectorAll('.wbo-mp-sec')].filter((sec) => sec.getClientRects().length).length;
+            info.rowsVisible = Math.max(info.rowsVisible, visibleSections);
             info.clampedByContainer = Math.abs(actualH - px) > 2;
             info.capStaleRecomputed = false;
             if (info.clampedByContainer) {
