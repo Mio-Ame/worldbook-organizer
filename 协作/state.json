@@ -11,8 +11,8 @@
                                 "state":  "等 248 通过 + 真机复验后一次性更新"
                             },
                    "dev":  {
-                               "head":  "f995b88",
-                               "version":  "2.35.250",
+                               "head":  "8c0bae2",
+                               "version":  "2.35.251",
                                "state":  "248-squeeze 已推 dev；等真机复验"
                            }
                },
