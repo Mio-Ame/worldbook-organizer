@@ -1554,15 +1554,16 @@ test('247 H2: the all view is exactly six rows and reports the real height', asy
                 pxEffective: cap.pxEffective || 0,
                 mode: cap.mode,
                 n: cap.capGroups,
+                rowHeights: cap.rowHeights || [],
                 rowsVisible: cap.rowsVisible || 0,
                 clamped: Boolean(cap.clampedByContainer),
             };
         });
         assert.equal(state.mode, 'n-bars', JSON.stringify(state));
         assert.equal(state.n, 6, JSON.stringify(state));
-        const expected = Math.max(state.rowH, 32) * 6 + 3;
+        const expected = (state.rowHeights || []).reduce((sum, h) => sum + h, 0) + 3;
         assert.ok(Math.abs(state.h - expected) <= 2, JSON.stringify({ ...state, expected }));
-        assert.ok(Math.abs(state.h - 195) <= 2, JSON.stringify(state));
+        assert.ok(Array.isArray(state.rowHeights) && state.rowHeights.length > 0, JSON.stringify(state));
         assert.equal(state.rowsVisible, 6, JSON.stringify(state));
         assert.ok(Math.abs(state.px - state.pxEffective) <= 2, JSON.stringify(state));
         assert.equal(state.clamped, false, JSON.stringify(state));

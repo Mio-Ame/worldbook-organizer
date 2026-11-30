@@ -962,21 +962,40 @@
     flex: 1 1 auto;
 }
 
-/* 246 M4 / S17: one line, ellipsis, constant 36px row; no two-line clamp. */
-#wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row,
-.wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row {
+/* 246 M4 / S17′: ordinary/pinned/global rows are single-line, constant height. */
+#wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row,
+.wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row,
+.wbo-mp-bare-sec .wbo-mp-row {
     height: 36px !important;
     min-height: 36px !important;
     max-height: 36px !important;
     overflow: hidden !important;
 }
 
-#wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-title,
-.wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-title {
+#wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row-title,
+.wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row-title,
+.wbo-mp-bare-sec .wbo-mp-row-title {
     display: block;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* S17′: character worldbook group keeps two lines (character name + book name). */
+#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row {
+    height: auto !important;
+    min-height: 40px !important;
+    max-height: none !important;
+    overflow: visible !important;
+}
+#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row-title,
+#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row-sub {
+    display: -webkit-box !important;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal !important;
+    overflow: hidden !important;
+    text-overflow: clip !important;
 }
 
 .wbo-mp-row-title {
@@ -1689,7 +1708,7 @@
     overflow: hidden !important;
 }
 /* S17: ordinary rows are single-line; only the title itself may ellipsis. */
-.wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row-sub {
+.wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row-sub {
     display: inline;
     white-space: nowrap;
     overflow: hidden;

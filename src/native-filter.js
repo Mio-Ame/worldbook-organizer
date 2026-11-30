@@ -1921,7 +1921,7 @@ function buildDiagnosticReport(mode = 'env') {
             }
             {
                 const lim = _diag.dropdownLimit;
-                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 mode=${lim.cap.mode || 'fit'} contentH=${lim.cap.contentH || 0} block=${lim.cap.expandedBlock || '-'} boxH=${lim.cap.pxEffective || lim.cap.px || lim.cap.boxH || 0} px=${lim.cap.px || 0} rowH=${lim.cap.rowH || 0} N=${lim.cap.capGroups || 0} target=${lim.cap.px || 0} actual=${lim.cap.pxEffective || 0} rowsVisible=${lim.cap.rowsVisible || 0} minPx=${lim.cap.minPx || 0} floorApplied=${lim.cap.pxFloorApplied ? 1 : 0} blankRows=${lim.cap.blankRows || 0} capPx=${lim.cap.capPx || 0} listH=${lim.cap.listH || 0} containerH=${lim.cap.containerH || 0} firstRow=${String(lim.cap.firstBookRowClass || '').slice(0, 40)}${lim.cap.hostCss ? ` hostCss=${JSON.stringify(lim.cap.hostCss)}` : ''}` : ''}`);
+                lines.push(`限展开 ${lim ? `${lim.raw}→${lim.resolved}${lim.mobile ? '组(手机)' : '组'} 分组${lim.sections} 展开${lim.expanded} 收起${lim.collapsed} 列表${lim.listH}/${lim.scrollH}` : '未打开过'}${lim?.cap ? ` | 限高 mode=${lim.cap.mode || 'fit'} contentH=${lim.cap.contentH || 0} block=${lim.cap.expandedBlock || '-'} boxH=${lim.cap.pxEffective || lim.cap.px || lim.cap.boxH || 0} px=${lim.cap.px || 0} rowH=${lim.cap.rowH || 0} N=${lim.cap.capGroups || 0} target=${lim.cap.px || 0} actual=${lim.cap.pxEffective || 0} rowsVisible=${lim.cap.rowsVisible || 0} minPx=${lim.cap.minPx || 0} floorApplied=${lim.cap.pxFloorApplied ? 1 : 0} blankRows=${lim.cap.blankRows || 0} rowHeights=${(lim.cap.rowHeights || []).join('/')} capPx=${lim.cap.capPx || 0} listH=${lim.cap.listH || 0} containerH=${lim.cap.containerH || 0} firstRow=${String(lim.cap.firstBookRowClass || '').slice(0, 40)}${lim.cap.hostCss ? ` hostCss=${JSON.stringify(lim.cap.hostCss)}` : ''}` : ''}`);
             }
             {
                 const f = _diag.pickerOpenFocus;
@@ -3226,7 +3226,7 @@ function applyDesktopResultsFit(resultsList) {
         }
         px = Math.max(1, Math.round(px));
         // §0 R1 supplement / S1: desktop content floor as well.
-        const contentFloor = Math.min(capPx, contentH + 2); const minPx = rowH * capGroups + 3; const pxFloorApplied = mode === 'expanded' && contentH + 2 >= minPx; if (mode === 'expanded') px = Math.min(minPx, contentFloor); if (mode === 'n-bars') px = minPx;
+        const contentFloor = Math.min(capPx, contentH + 2); const desktopUnits = [...resultsList.children].filter(visible).slice(0, capGroups); const rowHeights = desktopUnits.map((el) => Math.round(el.getBoundingClientRect().height)); const minPx = rowHeights.length ? rowHeights.reduce((a, b) => a + b, 0) + 3 : rowH * capGroups + 3; const pxFloorApplied = mode === 'expanded' && contentH + 2 >= minPx; if (mode === 'expanded') px = Math.min(minPx, contentFloor); if (mode === 'n-bars') px = minPx;
         const hostRect = dropdown instanceof HTMLElement ? dropdown.getBoundingClientRect() : null;
         const resultsRect = results.getBoundingClientRect();
         const containerH = hostRect
@@ -3262,7 +3262,7 @@ function applyDesktopResultsFit(resultsList) {
         const visibleRows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')]
             .filter((row) => row.getClientRects().length > 0).length;
         resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups,
-            minPx, pxFloorApplied,
+            minPx, pxFloorApplied, rowHeights,
             listH: actualH, containerH, pxEffective: actualH, clampedByContainer: Math.abs(actualH - px) > 2,
             heightReapplied: Boolean(heightWrite.reapplied || heightWriteList.reapplied),
             rowsVisible, blankRows: 0, firstBookRowClass, hostCss: {
@@ -3443,9 +3443,12 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
             if (px < beforeHostCap) mode = 'fit-host';
             px = Math.max(1, Math.round(px));
             // §0 R1 supplement / S1: content is the truth; formula is only an estimate.
+            const heightUnits = [...listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')].filter((el) => el.getClientRects().length > 0);
+            const rowHeights = heightUnits.slice(0, 6).map((el) => Math.round(el.getBoundingClientRect().height));
+            const cumulative6 = rowHeights.reduce((sum, h) => sum + h, 0);
             const contentFloor = Math.min(capPx, contentH + 2);
             if (mode !== 'n-bars' && px < contentFloor) px = Math.ceil(contentFloor);
-            const minPx = isolated ? 0 : Math.max(rowH, 32) * capGroups + 3; const pxFloorApplied = !isolated && mode === 'expanded' && contentH + 2 >= minPx; if (!isolated && mode === 'expanded') px = Math.min(minPx, contentFloor); if (!isolated && mode === 'n-bars') px = minPx;
+            const fallbackMin = Math.max(rowH, 32) * capGroups + 3; const minPx = isolated ? 0 : (cumulative6 > 0 ? cumulative6 + 3 : fallbackMin); const pxFloorApplied = !isolated && mode === 'expanded' && contentH + 2 >= minPx; if (!isolated && mode === 'expanded') px = Math.min(minPx, contentFloor); if (!isolated && mode === 'n-bars') px = minPx;
             listEl.dataset.wboContentFloor = String(contentFloor);
             const sig = [
                 isolated ? 'i' : 'a', collapsed ? 'c' : 'e',
@@ -3459,7 +3462,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false } = {}
                 isolated, collapsed, capped, mode, measured,
                 groups: groupCount, capGroups, rowH, capPx, px, minPx: minPx,
                 pxFloorApplied: mode === 'expanded' && pxFloorApplied,
-                contentH, barsAbove, bookCount, bookRowH, expandedRaw, expandedBlock,
+                contentH, barsAbove, bookCount, bookRowH, expandedRaw, expandedBlock, rowHeights,
                 expanded: mode === 'expanded',
                 listH: listEl.clientHeight, containerH,
                 pxEffective: px, clampedByContainer: false, firstBookRowClass,
@@ -4497,7 +4500,7 @@ function openMobileEditorPickerSheet() {
                 : books.map(renderMpRowHtml).join('');
 
             return `
-                <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}">
+                <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}${sec.id === SPECIAL_GROUPS.CHARACTER ? ' wbo-mp-char-sec' : ''}">
                     <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-mp-toggle="${escHtml(sec.id)}" aria-expanded="${!collapsed}">
                         ${q ? '<span class="wbo-mp-dot-ind">•</span>' : `<i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i>`}
                         <span class="wbo-group-dot" style="background:${escHtml(sec.color || '#8c99a6')}"></span>
