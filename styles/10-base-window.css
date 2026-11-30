@@ -1519,3 +1519,31 @@
     height: 14px;
     cursor: nesw-resize;
 }
+/* ===== 「全部」视图：高度封顶 + 滚动条只在滚动时出现 + 底部渐隐（无文字） =====
+   用户 2026-11-30 定稿：不要"点一下展开全部"，也不要有说明文字；
+   平时看起来就是一个正常高度的列表，只有真的开始滚/拖才出现滚动条。
+   渐隐只在"下面还有内容"时出现（is-scroll-end 由 installListScrollAffordance 维护）。 */
+.wbo-mp-list {
+    max-height: min(58vh, 520px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
+}
+.wbo-mp-list.is-scroll-end,
+.wbo-mp-list:not(.is-scrollable) {
+    -webkit-mask-image: none;
+    mask-image: none;
+}
+/* 滚动中才显示滚动条 */
+.wbo-mp-list::-webkit-scrollbar { width: 0; height: 0; }
+.wbo-mp-list.is-scrolling::-webkit-scrollbar { width: 8px; }
+.wbo-mp-list.is-scrolling::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, currentColor 32%, transparent);
+    border-radius: 8px;
+}
+@supports not (color: color-mix(in srgb, red, blue)) {
+    .wbo-mp-list.is-scrolling::-webkit-scrollbar-thumb { background: rgba(140, 153, 166, 0.55); }
+}
+.wbo-mp-list.is-scrolling { scrollbar-width: thin; }

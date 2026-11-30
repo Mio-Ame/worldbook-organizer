@@ -998,6 +998,68 @@ test('the native editor moves its 当前编辑 badge when the selected book chan
     });
 });
 
+test('the all view expands only the first groups and keeps the rest as scrollable headers', async () => {
+    // 用户 2026-11-30 定稿：「全部」不要一次把所有分组都摊开，
+    // 默认只展开前 3 组的条目；其余只渲染一行分组栏，靠滚动继续往下看（没有任何文字提示）。
+    const groupNames = ['甲组', '乙组', '丙组', '丁组', '戊组'];
+    const extra = [];
+    const groups = [];
+    const assignments = {};
+    groupNames.forEach((g, gi) => {
+        for (let i = 0; i < 3; i += 1) {
+            const name = `${g}书${i + 1}`;
+            extra.push(name);
+            assignments[name] = `g-${gi}`;
+        }
+        groups.push({ id: `g-${gi}`, name: g });
+    });
+    const fixture = createDefaultSeed({
+        characters: [],
+        worldbooks: Object.fromEntries(extra.map((name) => [name, { entries: {} }])),
+        selected_world_info: [],
+        pluginSettings: {
+            showCharBooks: true, hideCharBooksByDefault: false, autoScanNewCharacters: false,
+            charGroupCollapsed: false, activeFilterGroupId: '__all__',
+            groups, assignments, pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const first = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const secs = [...list.querySelectorAll('.wbo-mp-sec')];
+            return {
+                sections: secs.length,
+                expanded: secs.filter((el) => !el.classList.contains('is-collapsed')).length,
+                collapsed: secs.filter((el) => el.classList.contains('is-collapsed')).length,
+                bodies: list.querySelectorAll('.wbo-mp-sec-body').length,
+                hasText: /可滚动|更多|展开全部/.test(list.textContent || ''),
+            };
+        });
+        assert.equal(first.sections, 5, 'all groups must still be listed');
+        assert.equal(first.expanded, 3, 'only the first 3 groups expand by default');
+        assert.equal(first.collapsed, 2, 'the rest stay as collapsed headers');
+        assert.equal(first.bodies, 3, 'collapsed groups must not build rows at all');
+        assert.equal(first.hasText, false, 'no textual scroll hint is allowed');
+        await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            list.scrollTop = list.scrollHeight;
+            list.dispatchEvent(new Event('scroll'));
+            return true;
+        });
+        const afterScroll = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            return {
+                atEnd: list.classList.contains('is-scroll-end'),
+                scrolling: list.classList.contains('is-scrolling'),
+            };
+        });
+        assert.equal(afterScroll.scrolling, true, 'the scrollbar only appears while scrolling');
+        assert.equal(afterScroll.atEnd, true, 'the bottom fade disappears at the end of the list');
+    }, [], fixture);
+});
+
 test('selecting a book in a long editor list restores its original visible position', async () => {
     const books = Array.from({ length: 38 }, (_, i) => `位置测试书 ${String(i + 1).padStart(2, '0')}`);
     const selected = books[20];

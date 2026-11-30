@@ -26,6 +26,7 @@
 
 import {
     SPECIAL_GROUPS,
+    allGroupsExpandLimit,
     compareZhCn,
     isBookVisibleInCharBindPopup,
     isBookVisibleInSelector,
@@ -2540,6 +2541,35 @@ const MOBILE_PICKER_OVERLAY_ID = 'wbo-mobile-picker-overlay';
 /**
  * Sync the text shown inside the mobile grouped editor trigger button to match `#world_editor_select`.
  */
+/**
+ * 「全部」视图的滚动提示：不写任何文字。
+ *   - 平时滚动条完全不可见（CSS 里 width:0），一滚/一拖立刻出现，停手 800ms 后淡出；
+ *   - 底部渐隐只在"下面还有内容"时出现，滚到底自动消失。
+ * 只加一个 passive 滚动监听，且同一个列表只装一次（幂等）。
+ */
+export function installListScrollAffordance(listEl) {
+    if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return;
+    listEl.dataset.wboScrollHint = '1';
+    let timer = null;
+    const syncEnd = () => {
+        const atEnd = listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 4;
+        listEl.classList.toggle('is-scroll-end', atEnd);
+        listEl.classList.toggle('is-scrollable', listEl.scrollHeight > listEl.clientHeight + 4);
+    };
+    listEl.addEventListener('scroll', () => {
+        listEl.classList.add('is-scrolling');
+        syncEnd();
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => { listEl.classList.remove('is-scrolling'); }, 800);
+    }, { passive: true });
+    // 内容变化（搜索/展开）后重新量一次，但走 rAF 避免同步布局抖动。
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+        requestAnimationFrame(syncEnd);
+    }) : null;
+    try { ro?.observe(listEl); } catch { /* ignore */ }
+    requestAnimationFrame(syncEnd);
+}
+
 export function syncMobileEditorTriggerLabel() {
     const trigger = document.getElementById(MOBILE_TRIGGER_ID);
     const selectEl = document.getElementById('world_editor_select');
@@ -3240,13 +3270,23 @@ function openMobileEditorPickerSheet() {
             return;
         }
 
+        // 「全部」视图：前 N 组分展开条目，其余只留一行分组栏（零条目 DOM），靠滚动继续往下看。
+        const expandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode() });
+        let sectionIndex = 0;
         const secHtml = sections.map((sec) => {
             if (isIsolated && sec.id !== activePillId) return '';
             const books = tokens.length > 0
                 ? sec.books.filter((b) => tokens.every((tok) => (b.searchableText || b.realName.toLowerCase()).includes(tok)))
                 : sec.books;
             if (books.length === 0) return '';
-            const collapsed = !q && isDropdownGroupCollapsed(sec.id, isIsolated);
+            // 「全部」：超出默认展开数的分组默认折叠（只渲染标题行）；用户点开过的仍尊重折叠记忆。
+            // 注意 isDropdownGroupCollapsed 的第二个参数是「单独视图」模式开关，不能当默认值用。
+            const beyondLimit = !isIsolated && expandLimit > 0 && sectionIndex >= expandLimit;
+            sectionIndex += 1;
+            const memorizedFold = _latestSettings?.dropdownCollapsed?.[sec.id];
+            const collapsed = !q && (isIsolated
+                ? isDropdownGroupCollapsed(sec.id, true)
+                : (memorizedFold === undefined ? beyondLimit : Boolean(memorizedFold)));
             const rowsHtml = collapsed
                 ? ''
                 : books.map(renderMpRowHtml).join('');
@@ -3266,6 +3306,7 @@ function openMobileEditorPickerSheet() {
 
         const html = `${globalsSecHtml}${bareHtml}${secHtml}`;
         listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
+        installListScrollAffordance(listEl);
         pinCurrentCharRows();
     };
 
@@ -4448,6 +4489,7 @@ export function attachGroupedSelectControl(
 
             const html = `${bareHtml}${secHtml}`;
             listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
+        installListScrollAffordance(listEl);
         };
 
         const fireSelectChange = () => {

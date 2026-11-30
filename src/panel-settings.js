@@ -91,7 +91,20 @@ function syncSettingControlsInPlace(container, settings) {
     container.querySelectorAll('select[data-setting-select]').forEach((el) => {
         if (!(el instanceof HTMLSelectElement)) return;
         const key = el.getAttribute('data-setting-select');
-        if (key && settings[key] !== undefined) el.value = String(settings[key]);
+        if (!key) return;
+        const custom = container.querySelector(`[data-limit-custom="${key}"]`);
+        const raw = settings[key];
+        if (raw === undefined) { if (custom) custom.hidden = true; return; }
+        const presets = [...el.options].map((opt) => opt.value);
+        const asText = String(raw);
+        if (presets.includes(asText)) {
+            el.value = asText;
+            if (custom) custom.hidden = true;
+        } else {
+            // 自定义数字：select 停在 custom，数字框显示真实值
+            el.value = 'custom';
+            if (custom) { custom.hidden = false; custom.value = asText; }
+        }
     });
     const nativeOptions = container.querySelector('[data-entry-native-options]');
     if (nativeOptions) nativeOptions.hidden = !isEntryGroupingEnabled(settings) || !canConfigureNativeGrouping();
@@ -180,10 +193,41 @@ function bindSettingControlListeners(container) {
             if (!(el instanceof HTMLSelectElement) || !_callbacks) return;
             const key = el.getAttribute('data-setting-select');
             if (!key) return;
+            const custom = container.querySelector(`[data-limit-custom="${key}"]`);
+            // 「自定义…」本身不是合法值：只负责把数字框露出来，不写进设置。
+            if (el.value === 'custom') {
+                if (custom instanceof HTMLInputElement) {
+                    custom.hidden = false;
+                    // 手机上不许抢焦点（键盘会顶起整张面板）；桌面才自动聚焦，方便直接输数字。
+                    if (isDesktopAutoFocusAllowed()) {
+                        custom.focus();
+                        custom.select?.();
+                    }
+                }
+                return;
+            }
+            if (custom instanceof HTMLInputElement) custom.hidden = true;
             const { settings } = _callbacks.getState();
             settings[key] = el.value;
             await _callbacks.onMutation({ save: true });
         });
+    });
+    // 自定义数字框：1–50，输入即保存
+    container.querySelectorAll('input[data-limit-custom]').forEach((el) => {
+        if (!(el instanceof HTMLInputElement)) return;
+        const commit = async () => {
+            const key = el.getAttribute('data-limit-custom');
+            if (!key || !_callbacks) return;
+            const num = Math.round(Number(el.value));
+            if (!Number.isFinite(num) || num < 1) return;
+            const clamped = Math.min(50, num);
+            el.value = String(clamped);
+            const { settings } = _callbacks.getState();
+            settings[key] = clamped;
+            await _callbacks.onMutation({ save: true });
+        };
+        el.addEventListener('change', () => { void commit(); });
+        el.addEventListener('blur', () => { void commit(); });
     });
 }
 
@@ -469,6 +513,23 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="showNativeOptgroups">
                         <span>编辑器下拉框按分组显示</span>
                     </label>
+                    <div class="wbo-setting-inline-row">
+                        <span>下拉「全部」默认展开分组数</span>
+                        <select class="wbo-select" data-setting-select="allGroupsExpandLimit">
+                            <option value="auto">自动（手机 3 组 / 电脑 7 组）</option>
+                            <option value="2">2 组</option>
+                            <option value="3">3 组</option>
+                            <option value="4">4 组</option>
+                            <option value="5">5 组</option>
+                            <option value="7">7 组</option>
+                            <option value="8">8 组</option>
+                            <option value="0">全部展开</option>
+                            <option value="custom">自定义…</option>
+                        </select>
+                        <input type="number" class="wbo-input" data-limit-custom="allGroupsExpandLimit"
+                            min="1" max="50" step="1" inputmode="numeric" hidden
+                            title="自定义展开分组数（1–50）" style="width:72px">
+                    </div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="syncEntryOrderOnDrag">
                         <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>

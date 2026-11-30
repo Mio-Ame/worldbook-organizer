@@ -220,6 +220,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     ungroupedCollapsed: false,
     comboGroupCollapsed: {},
     dropdownCollapsed: {},
+    // 「全部」视图默认展开几组条目：3 / 5 / 0(=全部)。其余分组只显示一行分组栏，点开才渲染条目。
+    allGroupsExpandLimit: 'auto',
     activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
     sectionOrder: [SPECIAL_GROUPS.CHARACTER, SPECIAL_GROUPS.UNGROUPED],
     apiProvider: 'host', // 'host' | 'custom'
@@ -590,6 +592,25 @@ export function normalizeSettings(raw) {
  * @param {Record<string, any> | null | undefined} settings
  * @returns {boolean}
  */
+/**
+ * 「全部」视图默认展开的分组数（0 = 不限）。数字之外的取值一律回落到 3。
+ * 与折叠记忆是两回事：这里只决定"默认展开到第几组"，用户点开仍走 dropdownCollapsed。
+ */
+/**
+ * 「全部」视图默认展开的分组数（0 = 不限）。
+ *
+ * 默认 `auto`：**手机 3 组、电脑 7 组**（用户 2026-11-30 定稿：电脑桌面上默认摊 7 组，多出来的靠滚动；
+ * 手机一屏放不下，必须收）。用户在设置里选了具体数字就按用户的选择走。
+ */
+export function allGroupsExpandLimit(settings, { mobile = false } = {}) {
+    const fallback = mobile ? 3 : 7;
+    const raw = settings?.allGroupsExpandLimit;
+    if (raw === undefined || raw === null || raw === '' || raw === 'auto') return fallback;
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < 0) return fallback;
+    return Math.round(num);
+}
+
 export function isCharBooksExcluded(settings) {
     const has = (list) => Array.isArray(list) && list.includes(SPECIAL_GROUPS.CHARACTER);
     return has(settings?.globalHiddenGroupIds) || has(settings?.editorHiddenGroupIds);
