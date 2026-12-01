@@ -5,6 +5,16 @@
 
 ---
 
+## 批次 263-global-dropdown 返工 · v2.35.278（H1 / G1 / B2 / 主题诊断）
+
+- 实现提交 `0fac2be`。四处版本 **2.35.278**；仅推 dev，未动 main、未改本机安装目录；264/265/拆分/新主题功能未动。
+- **H1｜电脑 / 诗句 / 第二全局 dd-4「全部」｜组头被工具栏压住 7/8 → 组头下沉，8 个完整行盒**：`--wbo-foreign-head-top = bar 高`，组头不再藏在粘性工具栏下；`minTotal = rowSum + slack + barH + padding` 仅在视口允许时补窗口，并夹在 `height.maxPx + extra`（本次 `px=316=maxPx=316`，R16 不越界）。实测 `scrollTop=0`、`bar=34`、`visibleTop=289`、`listBottom=571`、`window=282`、`rowHeights=[31,34.25×7]`、8 个完整行盒、`rowsVisible=8`、无容器夹取；S1 遮挡/折叠不滚保持。日志 `263-v276-h1-probe.log`（7/8）→ `263-v276-h1-green3.log`（8/8）。
+- **G1｜手机/电脑 诗句 &「404 Not Found」毛玻璃｜半透明被合成实色 → 保留 alpha 与 blur**：`ensureDropdownSurface` 检测 `backdrop-filter: blur(5px+)` 时不再把半透明层合成为实色；`--wbo-dropdown-base` 可携带 alpha，组头/工具栏继承 `--wbo-dropdown-backdrop`；`paintDropdownToolbarSurface` 对真实模糊层直接让位。仅在对比度 <4.5 时补当前层。实测：根 `rgba(240,240,245,0.55)`、`rootAlpha=0.55`、`backdropFilter=blur(6px)` 保留，组头 `backdrop-filter=blur(6px)`；书行层因前景对比度 **1.68** 局部补为 `rgb(179,180,184)`（其余玻璃保留）。诊断新增 `listAlpha/rootAlpha/backdropFilter`。日志 `263-v278-g1.log`，截图 `G1-glass-foreign`。
+- **B2｜所有下拉每行最多 2 枚文字徽章，移除 +N**：`capTextBadges` 只保留优先级最高的两枚（当前编辑、已全局），其余直接隐藏，删除任何 `.is-more`/`data-wbo-badge-more`；`controls` 去掉 `plusN`，保留 `pinBtn/checkbox/badges`。B1 用例三徽章行实测 `badges≤2`、`plusN=0`，星标仍最右、右距手机 4/桌面 8。日志 `263-v278-b1.log`。
+- **G1 同时补主题诊断（R11）**：新增 `themeSignature`，主题变量/设置真实变化时写入 `themeFlips`（`+Xs <hash>`），无关 style/class 不记。A→B→C→A 四次切换（不导出）后报告记录 ≥3 次且顺序正确；T3 用例断言 `themeFlips.length ≥ 3`。日志 `263-v278-t3.log`。
+- **门禁**：单测 **279/279**、契约 **2/2**、clone **24/24**、三文件 E2E **193/193**。日志 `263-v278-unit3.log`、`263-v278-clone2.log`、`263-v278-contract2.log`、`263-v278-e2e.log`。
+- 需 A 真机复验：H1 实际 8 行 + 非零滚动/单行/展开；G1 真实「404 Not Found」毛玻璃四入口与换主题；B2 三徽章四入口与星标右距；themeFlips A→B→C→A。非零滚动当前仅由既有 seam 用例覆盖，未单独做 H1 红例——若真机仍 7 行，请回传该滚动位置 `scrollTop/listBottom/lastVisibleRowBottom`。
+
 ## 批次 263-global-dropdown 返工 · v2.35.277（H1）
 
 - 实现提交 `0d2a671`。四处版本 **2.35.277**；仅推 dev，未动 main；T3/S1 修复保留。

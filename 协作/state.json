@@ -1,33 +1,33 @@
 {
-    "updatedAt": "2026-12-01T18:15:00.000Z",
+    "updatedAt": "2026-12-01T18:45:00Z",
     "phase": "to-A",
     "owner": "A",
     "aWindow": "A（2026-12-01 17:58 交接给新 Agent；交接文档 协作/交接-新Agent.md）",
-    "note": "263 返工 v2.35.277 已回交：H1 第二全局组头下沉到粘性工具栏下，8 个完整行盒，R16 上限保持。门禁 unit 279/279、contract 2/2、clone 24/24、E2E 192/192。T3/S1 保留。待 A 真机复验。264 未恢复，265 仍排后。",
+    "note": "263 返工 v2.35.278 已回交：H1 组头下沉（8 个完整行盒，R16 上限）、G1 毛玻璃保留 alpha/blur、B2 每行最多两枚徽章且无 +N、themeFlips 真实记录。门禁 279/279、2/2、24/24、E2E 193/193。仅推 dev，main 未动。",
     "legacyNote": "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 < contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
     "branch": {
         "main": {
             "head": "ac0d571",
             "version": "2.35.229(文件实际)",
-            "state": "等 248 通过 + 真机复验后一次性更新"
+            "state": "用户已授权推 main，待 263 返工真机通过及 §23.2 无球候选门禁"
         },
         "dev": {
-            "head": "0d2a671",
-            "version": "2.35.277",
-            "state": "263 返工（H1 第二全局 8 行）已回交，门禁通过，待 A 真机复验。",
-            "codeHead": "0d2a671"
+            "head": "0fac2be",
+            "version": "2.35.278",
+            "state": "263 v2.35.278（H1/G1/B2/themeFlips）已回交，门禁通过，待 A 真机复验。",
+            "codeHead": "0fac2be"
         }
     },
     "currentBatch": {
         "id": "263-global-dropdown",
-        "title": "H1 第二全局组头与 8 个完整行盒",
+        "title": "发布前 H1 真机行数、G1 毛玻璃与主题诊断、B2 去掉 +N",
         "owner": "A",
         "status": "delivered-unverified",
-        "implementation": "0d2a671",
-        "reworkOf": "20839fb",
-        "version": "2.35.277",
-        "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235277h1",
-        "targetVersion": "2.35.277",
+        "implementation": "0fac2be",
+        "reworkOf": "0d2a671",
+        "version": "2.35.278",
+        "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235278h1--g1--b2--主题诊断",
+        "targetVersion": "2.35.278",
         "queuedIn": "inbox-B.md#批次-263-global-dropdown"
     },
     "aContractChange": {
@@ -69,6 +69,17 @@
         }
     },
     "batchHistory": [
+        {
+            "id": "263-global-dropdown",
+            "title": "H1 行数、G1 毛玻璃、B2 两枚徽章与主题诊断",
+            "owner": "A",
+            "status": "delivered-unverified",
+            "queuedIn": "inbox-B.md#批次-263-global-dropdown",
+            "implementation": "0fac2be",
+            "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235278h1--g1--b2--主题诊断",
+            "version": "2.35.278",
+            "reworkOf": "0d2a671"
+        },
         {
             "id": "263-global-dropdown",
             "title": "H1 第二全局组头与 8 个完整行盒",
@@ -235,7 +246,7 @@
             "owner": "B",
             "status": "queued",
             "queuedIn": "inbox-B.md#批次-264-manager-compact",
-            "blockedBy": "263 v2.35.273 真机验收通过",
+            "blockedBy": "本次 main 修复版发布后",
             "savedWork": "诊断收集/264-wip-v2"
         },
         {
@@ -243,7 +254,7 @@
             "title": "232~249 通过后一次性推 main + 打 tag + 剔球 + 版本四处同步",
             "owner": "A",
             "status": "blocked",
-            "blockedBy": "263 v2.35.273 顶部接缝返工通过 A 真机验收"
+            "blockedBy": "263 H1/G1/B2 和同一无球候选的 §23.2 门禁通过"
         },
         {
             "id": "split-1",
@@ -263,10 +274,10 @@
     ],
     "gates": {
         "unit": "279/279",
-        "e2e": "192/192",
+        "e2e": "193/193",
         "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite WBO_PRIVATE_THEME_FILE=诊断收集\\263-theme-short-reference.json node --test --test-concurrency=1 tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
         "contract": "2/2",
-        "logs": "诊断收集/263-v277-unit.log、263-v277-contract.log、263-v277-clone.log、263-v277-e2e.log；H1 红/绿：263-v276-h1-probe.log、263-v276-h1-green3.log；T3/S1：263-v276-t3-seam.log",
+        "logs": "诊断收集/263-v278-unit3.log、263-v278-clone2.log、263-v278-contract2.log、263-v278-e2e.log；G1/B1/T3：263-v278-g1.log、263-v278-b1.log、263-v278-t3.log",
         "qsao": "<=20 (14/6/1/1)",
         "managerOpenColdNodes": "<=600 (468)",
         "managerOpenColdLayout": "<=11 (9)",
