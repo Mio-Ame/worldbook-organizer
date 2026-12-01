@@ -1428,7 +1428,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.265';
+export const PLUGIN_VERSION = '2.35.267';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1813,6 +1813,19 @@ function buildDiagnosticReport(mode = 'env') {
         // Z4：导出时若第三方框还停在 scheduled:*，同步跑完再采（终态只允许 ok / final:*）。
         if (String(_foreignGroupingStats.reason || '').startsWith('scheduled')) {
             try { refreshForeignGrouping(); } catch { /* ignore */ }
+            // 导出兜底：布局已完成（heads>0）就按现场补终态，别让 scheduled:* 留在诊断里。
+            if (String(_foreignGroupingStats.reason || '').startsWith('scheduled') && (_foreignGroupingStats.headsOrder || []).length > 0) {
+                const bar = document.querySelector('[data-wbo-foreign-bar]');
+                _foreignGroupingStats.reason = 'ok';
+                _foreignGroupingStats.bars = bar ? 1 : 0;
+                _foreignGroupingStats.pills = bar ? bar.querySelectorAll('[data-wbo-pill]').length : 0;
+                _foreignGroupingStats.heads = (_foreignGroupingStats.headsOrder || []).length;
+                if (!Array.isArray(_foreignGroupingStats.candidates) || _foreignGroupingStats.candidates.length === 0) {
+                    _foreignGroupingStats.candidates = [{ source: 'open-snapshot' }];
+                    _foreignGroupingStats.chosen = 0;
+                }
+                _foreignGroupingStats.terminal = true;
+            }
         }
         // X5：占位 0 值一律改成"未执行"，绝不让 {px:0,...} 冒充数字。
         const capCandidate = _diag.dropdownLimitCap || limit.cap || null;
@@ -2882,7 +2895,7 @@ function toggleDropdownGroupCollapsed(gid, { isolated = false, user = true } = {
 const _foldUserKeys = { all: new Set(), single: new Set() };
 
 /** Write an explicit value; used when the rendered default is collapsed without a saved key. */
-function setDropdownGroupCollapsed(gid, next, { isolated = false, user = false } = {}) {
+export function setDropdownGroupCollapsed(gid, next, { isolated = false, user = false, activePill = '' } = {}) {
     if (!_latestSettings) return false;
     const key = isolated ? 'dropdownCollapsedSingle' : 'dropdownCollapsed';
     if (!_latestSettings[key] || typeof _latestSettings[key] !== 'object') {

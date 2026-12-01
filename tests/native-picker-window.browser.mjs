@@ -2508,7 +2508,7 @@ test('third-party worldbook dropdown gets our group headings without moving its 
                     group: head.getAttribute('data-wbo-dd-group'),
                     pointer: getComputedStyle(head).pointerEvents,
                 })),
-                order: [...rows.children].map((child) => (child.hasAttribute('data-wbo-foreign-head')
+                order: [...rows.children].filter((child) => !child.hasAttribute('data-wbo-foreign-bar')).map((child) => (child.hasAttribute('data-wbo-foreign-head')
                     ? `#${child.getAttribute('data-wbo-dd-group')}`
                     : child.textContent.trim())),
             };
@@ -3194,7 +3194,7 @@ test('third-party dropdown rebuild: headings land in the replacement list, not t
             return {
                 freshHeads: [...fresh.querySelectorAll('[data-wbo-foreign-head="1"]')]
                     .map((head) => head.getAttribute('data-wbo-dd-group')),
-                order: [...fresh.children].map((child) => (child.hasAttribute('data-wbo-foreign-head')
+                order: [...fresh.children].filter((child) => !child.hasAttribute('data-wbo-foreign-bar')).map((child) => (child.hasAttribute('data-wbo-foreign-head')
                     ? `#${child.getAttribute('data-wbo-dd-group')}`
                     : child.textContent.trim())),
             };

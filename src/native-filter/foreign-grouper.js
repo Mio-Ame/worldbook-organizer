@@ -14,7 +14,7 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings, _diag } from '../native-filter.js';
+import { _latestClassification, _latestSettings, _diag, setDropdownGroupCollapsed } from '../native-filter.js';
 import { getActiveGlobalWorldSet, saveSettings } from '../host.js';
 import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
 import { computeDropdownHeight } from './dropdown-height.js';
@@ -544,12 +544,12 @@ function groupOneThirdPartyList(candidate, lookup) {
             state.fold.set(key, nextCollapsed);
             // AB2：点击必须写进设置（foldKeys 要能看到），并落盘。
             try {
-                _latestSettings.dropdownCollapsed = { ...(_latestSettings.dropdownCollapsed || {}), [block.id]: nextCollapsed };
-                if (state.active && state.active !== ALL_PILL) {
-                    _latestSettings.dropdownCollapsedSingle = { ...(_latestSettings.dropdownCollapsedSingle || {}), [`${block.id}@${state.active}`]: nextCollapsed };
-                }
-                saveSettings();
-            } catch { /* settings may be read-only in tests */ }
+                setDropdownGroupCollapsed(block.id, nextCollapsed, {
+                    isolated: Boolean(state.active && state.active !== ALL_PILL),
+                    user: true,
+                    activePill: state.active && state.active !== ALL_PILL ? state.active : '',
+                });
+            } catch { /* ignore */ }
             _foreignGroupingStats.fold = {
                 ...(_foreignGroupingStats.fold || { hits: 0, misses: 0, lastLevel: 0, lastGid: '' }),
                 hits: ((_foreignGroupingStats.fold?.hits) || 0) + 1,
@@ -611,8 +611,33 @@ function groupOneThirdPartyList(candidate, lookup) {
         } catch { /* ignore */ }
         applyForeignVisibility(state, model);
     });
-    if (list.parentElement) list.parentElement.insertBefore(bar, list);
-    else root.append(bar);
+    // AG2/AF0b：只挂进结果容器（.select2-results）；挂载前后宿主几何变化 >2px 就卸载回滚。
+    const hostAnchor = document.querySelector('#world_editor_select');
+    const hostRectBefore = hostAnchor instanceof HTMLElement ? hostAnchor.getBoundingClientRect() : null;
+    const resultsHost = list.closest('.select2-results');
+    if (resultsHost && resultsHost !== list) resultsHost.insertBefore(bar, resultsHost.firstChild);
+    else list.prepend(bar);
+    let reverted = 0;
+    const hostRectAfter = hostAnchor instanceof HTMLElement ? hostAnchor.getBoundingClientRect() : null;
+    if (hostRectBefore && hostRectAfter
+        && (Math.abs(hostRectAfter.top - hostRectBefore.top) > 2 || Math.abs(hostRectAfter.width - hostRectBefore.width) > 2)) {
+        bar.remove();
+        reverted = 1;
+    }
+    const barParent = bar.parentElement;
+    const barAttachOk = Boolean(barParent && (barParent.matches('.select2-results, .select2-results__options, .select2-dropdown, #wbo-mp-list') || barParent.id === 'wbo-mp-list'));
+    _foreignGroupingStats.barAttachReverted = reverted;
+    _foreignGroupingStats.barAttachOk = barAttachOk && reverted === 0;
+    _foreignGroupingStats.barParentChain = (() => {
+        const chain = [];
+        let node = barParent;
+        for (let i = 0; i < 3 && node; i += 1) {
+            chain.push(node.id ? `#${node.id}` : (typeof node.className === 'string' && node.className ? `.${node.className.trim().split(/\s+/).slice(0, 2).join('.')}` : node.tagName?.toLowerCase() || ''));
+            node = node.parentElement;
+        }
+        return chain;
+    })();
+    if (reverted) return { matched, heads, groups: model.blocks.length, bars: 0, pills: model.pills.length };
     state.bar = bar;
 
     applyForeignVisibility(state, model);
@@ -739,8 +764,19 @@ function applyForeignVisibility(state, model) {
         head.classList.toggle('is-collapsed', collapsed);
         head.classList.toggle('wbo-foreign-collapsed', collapsed);
         head.setAttribute('aria-expanded', String(!collapsed));
-        const chevron = head.querySelector('.wbo-chevron');
-        if (chevron) chevron.textContent = collapsed ? '▸' : '▾';
+        // AF2：隐藏对方注入的图标（FA / chevron / svg），并保证我们自己的 .wbo-chevron 存在。
+        head.querySelectorAll('i[class*="fa-"], [class*="chevron"], svg').forEach((el) => {
+            if (el.classList.contains('wbo-chevron')) return;
+            el.style.setProperty('display', 'none', 'important');
+        });
+        let chevron = head.querySelector('.wbo-chevron');
+        if (!chevron) {
+            chevron = document.createElement('span');
+            chevron.className = 'wbo-chevron';
+            chevron.setAttribute('aria-hidden', 'true');
+            head.prepend(chevron);
+        }
+        chevron.textContent = collapsed ? '▸' : '▾';
     });
     // 诊断：head 图标来源 + 本次折叠结果（行是否真隐藏）。
     try {
@@ -810,7 +846,7 @@ export function refreshForeignGrouping() {
         const candidates = findThirdPartyCandidates();
         // AB3：关框后的一次 sync 不许把已经采到的终态覆盖成 no-root。
         if (!candidates.length && !document.querySelector('[data-wbo-foreign-bar]')
-            && _foreignGroupingStats.heads > 0 && _foreignGroupingStats.reason === 'ok') {
+            && _foreignGroupingStats.terminal) {
             return _foreignGroupingStats;
         }
         // W6：没找到容器也要给证据（候选数 + 每个候选的可见行数），不能只写 disabled。
@@ -866,6 +902,7 @@ export function refreshForeignGrouping() {
                 reason: heads ? 'ok' : 'no-heads',
                 at: Date.now(),
             });
+            if ((_foreignGroupingStats.headsOrder || []).length > 0) _foreignGroupingStats.terminal = true;
             return _foreignGroupingStats;
         }
         const roots = [...document.querySelectorAll(CANDIDATE_ROOT_SELECTOR)].filter(isVisible).slice(0, 3);

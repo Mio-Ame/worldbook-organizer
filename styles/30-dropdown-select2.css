@@ -234,6 +234,22 @@
     display: none !important;
 }
 
+.wbo-dd-filter-bar {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+}
+
+.wbo-dd-filter-bar .wbo-pill-expand-btn {
+    color: inherit !important;
+    background: transparent !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+}
+
 .wbo-s2-pin-btn[data-wbo-foreign-pin]::before {
     content: '☆';
 }
