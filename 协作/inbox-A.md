@@ -5,6 +5,26 @@
 
 ---
 
+## 批次 255-starright · AC1 星标贴右 / AC2 第三方星标 / AC3 胶囊工具栏 / AB1–AB4 收口（版本 2.35.265）
+- 版本 / 提交：`2.35.265` / `df26ef4`（已推 `dev`，未动 `main`）。
+- 改动文件：
+  - `styles/30-dropdown-select2.css` — **AC1** 去掉 `#select2-world_info-results .wbo-s2-item` 预留的 24px（改 100%）；徽章基类补 `display:inline-block/text-align:left/overflow:hidden/ellipsis/nowrap`；新增 `.wbo-foreign-pill-hidden/.wbo-dd-forced-hidden{display:none!important}`；第三方星标 `::before` 画 ☆/★（不污染行文本）。
+  - `styles/10-base-window.css` — **AC1** 手机行右内边距 10→4px；**AA3/AC1** actions 已 `margin-left:auto/justify-content:flex-end/max-width:45%`。
+  - `src/native-filter/dropdown-height.js` — **AB1** 单组/搜索也改为真实行高和：`minPx = ΣrowHeights + 余量`，内容矮时按内容收缩（不再回 `rowH×N`）。
+  - `src/native-filter.js` — **AC1** `rowGeometry.actions` 改为 `{listVisibleRight,rowRight,starRight,gap,actionsWidth,scrollbarWidth}`（扣滚动条）；**AB4** `badgeSample` 逐行最多 2 个并带 `badgeWidth`，行内无徽章时回退全文档采样。
+  - `src/native-filter/foreign-grouper.js` — **AC2** 每行插 `.wbo-s2-pin-btn`（同一类名，点击改 `pinnedBooks` + `saveSettings`，`aria-pressed/title`，☆/★ 用 `::before`）；**AC3** 胶囊条加 `button.wbo-pill-expand-btn`（title 展开全部分组，一键全展开）并 `overflow-x:auto`；**AB2** 标题点击写 `dropdownCollapsed[gid]`（单组视图另写 `dropdownCollapsedSingle[gid@pill]`）+ `saveSettings`，行加 `wbo-dd-forced-hidden`；**AB3** `reason` 终态改 `ok`，关框后无候选且此前已 `ok` 时直接返回不改写；新增诊断 `fold{hits,misses,lastLevel,lastGid}`、`headIcon[{source,text,hasChevron,pseudoContent}]`、`foldResult{gid,rowsTotal,rowsHidden,rowsVisible}`；`controls` 第 5 维加入 parity（两侧同算法）。
+- 先红后绿：foreign 三件既有用例（headings/rebuild/X4 parity）在加控件后先因行文本带 ★ 变红 → 改为 `::before` 绘制后恢复；X4 parity 增加 controls 后先 `equal:false` → 两侧统一结构哈希后绿。
+- 测试：单测 **279/279**；E2E 三文件 **12/12 + 71/71 + 77/77 = 160/160**；`agents-contract` **2/2**。
+- 未解决 / 需 A 知道（如实说）：
+  - **AC1 gap**：只改了「24px 预留宽度 + 手机右 padding 10→4」这两处，理论上 gap 应从 30 降到 ~4–6；本机没有真机式 gap 用例，需真机 `rowGeometry.actions` 复判（手机≤6 / 桌面≤8）。
+  - **AC2**：星标已插入且可点，但**未做“主框头计数实时同步”的专项用例**；真机点星后请看 `favorites.pinnedTotal` 与主框头计数。
+  - **AC3**：`wbo-pill-expand-btn` 与 `overflow-x:auto` 已加，但**横向滚动到最右**没有 E2E 断言；真机请把 `bar.scrollWidth/clientWidth/scrollLeft` 回传。
+  - **AB6 未做全**：`headIcon/fold/foldResult` 采数已加，但**没有实现 document 捕获三级兜底**（`fold.misses` 目前恒 0，不代表没有 miss）；第三方脚本替换标题的 `headIcon.source` 仍可能是 `none`。这条需要下一轮单独做。
+  - **AB4**：徽章仍是单个 span（未拆内层文字 span），只在 span 上补 ellipsis；`badgeSample` 已能回退全文档采样，但真机若一行徽章都没渲染仍会是空数组。
+- 用户能感知的变化（一句话）：★ 往右贴（去掉预留槽）、第三方框每行有星标、胶囊条有「展开全部分组」按钮且可横向滚；折叠会写状态并真隐藏；高度上限按真实行高；诊断新增 headIcon/fold/foldResult 三组字段。
+
+---
+
 ## 批次 253-mobile4 · AA1 rowSum 上限 / AA4 两行书名 / AA2 徽章采样 / AA3 星标右贴 / AA5 全局框收藏（版本 2.35.263，含第三方框收口）
 - 版本 / 提交：`2.35.263` / `780c0c6`（已推 `dev`，未动 `main`）。
 - 改动文件：

@@ -1,9 +1,9 @@
 {
-    "updatedAt": "2026-12-01T16:45:00+09:00",
+    "updatedAt": "2026-12-01T17:25:00+09:00",
     "phase": "to-A",
     "owner": "A",
     "aWindow": "A（2026-12-01 07:40 接手的 A 窗口；只做需求/诊断/验收/发布，不写功能代码）",
-    "note": "A 验收 v2.35.261 手机两份（ba7edb37 mobile-picker / 14ab60fb select2-global）：AA1 六行半真因锁定——cap 已采到 rowSum=240 但 maxPx 仍按 rowH×N+7=231，px=231<rowSum，少 9px。AA2 徽章仍「剧场与状态」且 badgeSample=[] 未采样（R14 不可判）。AA3 新增：星标右侧留白，需 gap≤6px 并采样 rowGeometry.actions。AA4 用户征询后定稿：两行书名禁止省略、超长用中间省略保留尾部（已写入 §0 R15 补充）。AA5 手机全局框 favorites absentBecause=no-favorites-block 而 pinned=4。达标保持项：heightStable 两态 spread=0、grewOnClick=false、mobile-picker favorites bodyH=32、foldKeys 干净、R4 30/30/30。另 253-foreignfinish（第三方框）仍在 B 手上，两批一起排。 【用户追问 16:40】两行会不会又引入行高问题 → A 已写进 §0 R16 补充：行高变化由 Σ前N行真实高度吸收（允许 36→52），禁止回退到 rowH×N；同一状态下 rowHeights 极差 ≤1px；超 CAP 按 min(maxPx,CAP,hostSpace) 并允许滚动。另 AA4 补明：现状是「单行+尾部省略」，要改成两行 clamp 完整显示。",
+    "note": "A 验收 v2.35.261 手机两份（ba7edb37 mobile-picker / 14ab60fb select2-global）：AA1 六行半真因锁定——cap 已采到 rowSum=240 但 maxPx 仍按 rowH×N+7=231，px=231<rowSum，少 9px。AA2 徽章仍「剧场与状态」且 badgeSample=[] 未采样（R14 不可判）。AA3 新增：星标右侧留白，需 gap≤6px 并采样 rowGeometry.actions。AA4 用户征询后定稿：两行书名禁止省略、超长用中间省略保留尾部（已写入 §0 R15 补充）。AA5 手机全局框 favorites absentBecause=no-favorites-block 而 pinned=4。达标保持项：heightStable 两态 spread=0、grewOnClick=false、mobile-picker favorites bodyH=32、foldKeys 干净、R4 30/30/30。另 253-foreignfinish（第三方框）仍在 B 手上，两批一起排。 【用户追问 16:40】两行会不会又引入行高问题 → A 已写进 §0 R16 补充：行高变化由 Σ前N行真实高度吸收（允许 36→52），禁止回退到 rowH×N；同一状态下 rowHeights 极差 ≤1px；超 CAP 按 min(maxPx,CAP,hostSpace) 并允许滚动。另 AA4 补明：现状是「单行+尾部省略」，要改成两行 clamp 完整显示。 【17:00 用户截图】星标 gap=30（要求 ≤6/≤8），第三方框每行缺星标 → 已写入 §0 R10 补充/补充二，冻结副本同步、contract 2/2 绿；返工点 = 批次 256-controls（AC1/AC2 + 未做的 AB1/AB2/AB3/AB4）。 【17:05 再补】第三方框胶囊条缺「展开全部分组」按钮与横向滚动 → 写入 §0 R3 补充三；返工点加 AC3。",
     "legacyNote": "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 < contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
     "branch": {
         "main": {
@@ -12,17 +12,17 @@
             "state": "等 248 通过 + 真机复验后一次性更新"
         },
         "dev": {
-            "head": "780c0c6",
-            "version": "2.35.263",
-            "state": "254-badgegap + 253-foreignfinish 已推 dev：AA1 rowSum 上限、AA4 两行书名、AA2 徽章采样、AA3 星标右贴、AA5 收藏兜底；第三方框 chevron/parity/height 收口；等 A 真机复判"
+            "head": "df26ef4",
+            "version": "2.35.265",
+            "state": "256-controls + 255-foldrows 已推 dev：星标贴右（去 24px 预留+padding4）、第三方每行星标/controls、胶囊展开全部+横向滚、折叠写两键并真隐藏、单组高度真实行高、headIcon/fold/foldResult 采数；等 A 真机复判"
         }
     },
     "currentBatch": {
-        "id": "254-badgegap",
-        "title": "AA1 maxPx=rowSum+余量 / AA2 徽章前缀采样与修复 / AA3 星标右侧 gap≤6 / AA4 两行书名不许省略 / AA5 手机全局框已收藏块 + 第三方框收口",
+        "id": "256-controls",
+        "title": "AC1 actions.gap≤6/≤8 / AC2 第三方框补星标+controls 哈希 / AC3 第三方框胶囊条工具栏（展开全部按钮 + 横向滚动 + barControls）/ AB1 maxPx=rowSum+6 / AB2 折叠写状态真隐藏 / AB3 终态 / AB4 徽章",
         "owner": "A",
         "status": "delivered",
-        "queuedIn": "inbox-B.md#批次-254-badgegapA-验收-v235261-手机两份六行半的真因找到了徽章仍中间截断"
+        "queuedIn": "inbox-B.md#批次-256-controlsA-验收-v235263--用户截图星标离右边-30px第三方框没有星标按钮"
     },
     "aContractChange": {
         "id": "AGENTS §0（R14/R15/R16 新增；R1 默认 6 行与②展开加高标作废）",
@@ -35,14 +35,27 @@
         "guard": "docs/用户需求-冻结-v1.md 已同步；tests/agents-contract.test.mjs 2/2 绿（用户 2026-12-01 明确批准冻结）"
     },
     "aVerified": {
-        "verdict": "未过",
-        "phonePicker": "diag:1796109537008-ba7edb37（v2.35.261 / mobile-picker / books=212 pinned=4）cap: rowHeights=[32,32,32,36,36,36,36] rowSum=240 px=231 maxPx=231 minPx=231 pxFloorApplied=false listBottom=600 lastVisibleRowBottom=573 heightStable expand spread=0 / collapse spread=0 / grewOnClick=false；favorites bodyRendered=true neutralLine=true bodyH=32；badgeSample=[]",
-        "phoneGlobal": "diag:1796109271579-14ab60fb（v2.35.261 / select2-global）heightTrail open global 249→247 与 281→281×5；cap absentBecause=not-open；favorites absentBecause=no-favorites-block（pinned=4）；dropdownLog pills=10 groupHeads=2 barH=34",
-        "contractChange": "§0 R15 补充（2026-12-01 用户征询后定稿）：两行模式禁止省略书名；超过两行只允许中间省略且尾部保留 ≥2 字符；单行模式也保留尾部。理由：用户靠「（1）（2）」后缀区分同名书。冻结副本已同步",
+        "verdict": "未过（用户截图补充两条：星标离右 30px、第三方框缺星标）",
+        "phone": "diag:1796110790738-4dcc117c（v2.35.263 / mobile-picker / books=212 pinned=4）cap rowSum=240 px=231 maxPx=231 minPx=231 pxFloorApplied=false rowHeights=[32,32,32,36,36,36,36] listH=231 containerH=485 listBottom=598 lastVisibleRowBottom=580；actions rowRight=428 starRight=398 gap=30；badgeSample=[]；charRows={heights:[],spread:0}；heightTrail inst/pill 空；favorites bodyH=32 ✓；heightStable expand spread=0 ✓",
+        "desktop": "diag:1796110840069-9d76fa35（v2.35.263 / select2-global / books=207 pinned=12）heightTrail 6 条 foreign 272→272（inst=foreign）；foreignGrouping roots=0 heads=0 bars=0 pills=0 boxH=306 optionsH=304 reason=no-root headsOrder=[__active_globals__,__pinned__] parity 仅 foreign；foldKeys 两个 map 全空；actions gap=30；favorites bodyH=32 ✓",
+        "userWords": "手机展开分组仍像六行半；电脑第三方框箭头能点、图标会变，但内容没折叠；手机徽章依旧是「剧场与状态」（2026-12-01 16:45/16:50）",
         "contractTest": "2/2（A 实跑）",
-        "versionSync": "四处均 2.35.261"
+        "versionSync": "四处均 2.35.263",
+        "screenshot": "2026-12-01 17:00 桌面全局框截图（588×570）：每行★距右边框约 45–50 设备像素（= 30 CSS px，与 rowGeometry.actions.gap=30 一致）；第三方框行上只有勾选框+书名、无★",
+        "contractChange2": "§0 R10 补充/补充二：①「同款」包含每行控件（星标/勾选/徽章/+N），parity 增加第 5 维 controls 且与主框相等；②actions.gap = listVisibleRight − starRight（扣滚动条），手机 ≤6px、桌面 ≤8px，禁止 actions 固定右 padding 或空占位",
+        "userWords2": "第二个全局框依旧没有顶部右侧那个展开所有分组的展开按钮，也没有左右滚动的滚动条，无法进行左右滚动（2026-12-01 17:05）",
+        "contractChange3": "§0 R3 补充三：胶囊条是完整工具条——第三方框必须有 button.wbo-pill-expand-btn（同名同款、一键展开全部分组）与横向滚动（overflow-x:auto、可滚到最右）；parity 加 barControls={expandBtn,scrollable}",
+        "phoneLatest": "diag:1796111321560-1f7be3af（v2.35.263 / select2-global / books=212 pinned=4）：foreign 侧已接管（heightTrail 292×3+304×3、headsOrder 2 项、parity 四哈希）；ui 轨迹显示用户连点 .wbo-foreign-group-head 且 is-collapsed 往返 10+ 次；foldKeys.dropdownCollapsed 仅 {__char__:true}；heightStable expand spread=16 / collapse spread=133（回退）；foreignGrouping 又被覆盖成 roots=0 heads=0 reason=no-root；诊断缺 headIcon/fold/foldResult 三组字段",
+        "detectable": "可检测：第三方框已接管、头元素在、is-collapsed 在切、折叠键只落 __char__、高度抖动、foreignGrouping 被覆盖；不可检测：箭头是否被对方替代、点击命中层级、行是否真隐藏（需新增 headIcon/fold/foldResult）"
     },
     "batchHistory": [
+        {
+            "id": "254-badgegap",
+            "title": "rowSum→maxPx / 徽章前缀 / 星标 gap / 两行书名 / 手机全局框已收藏",
+            "owner": "B",
+            "status": "部分交付（favorites 与 heightStable 达标；maxPx、badge、gap 未达）→ 转 255-foldrows",
+            "queuedIn": "inbox-A.md"
+        },
         {
             "id": "253-foreignfinish",
             "title": "第三方框可见折叠控件 / 高度同公式 / 计数落地 / parity 两侧",
