@@ -1,9 +1,9 @@
 {
-    "updatedAt": "2026-12-01T16:45:00.000Z",
+    "updatedAt": "2026-12-01T17:30:00.000Z",
     "phase": "to-A",
     "owner": "A",
     "aWindow": "A（2026-12-01 17:58 交接给新 Agent；交接文档 协作/交接-新Agent.md）",
-    "note": "263 补丁 v2.35.274 已回交：T2 组头跟随当前下拉表面（淡紫样本 236/246 修复）+ R11 关闭前开框快照（iOS 触摸上传/下载带 lastOpenSnapshot）。门禁 unit 279/279、contract 2/2、clone 24/24、E2E 185/185。D1/M1/T1 仍待 A 真机验收。264 未恢复，备份仍在 诊断收集/264-wip-v2，265 仍排后。",
+    "note": "263 增量 v2.35.275 已回交：T2-M 手机组头主题、R11-M staleTheme/可折叠头、T2-G 第二全局强调行、B1 徽章顺序、CB1 角色卡胶囊左对齐。门禁 unit 279/279、contract 2/2、clone 24/24、E2E 190/190。待 A 真机复验。264 未恢复，备份仍在 诊断收集/264-wip-v2，265 仍排后。",
     "legacyNote": "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 < contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
     "branch": {
         "main": {
@@ -12,22 +12,22 @@
             "state": "等 248 通过 + 真机复验后一次性更新"
         },
         "dev": {
-            "head": "09bd506",
-            "version": "2.35.274",
-            "state": "263 补丁（T2 主题跟随 + R11 关闭前快照）已回交，门禁通过，待 A 真机复验。",
-            "codeHead": "09bd506"
+            "head": "2defacb",
+            "version": "2.35.275",
+            "state": "263 增量（T2-M/R11-M/T2-G/B1/CB1）已回交，门禁通过，待 A 真机复验。",
+            "codeHead": "2defacb"
         }
     },
     "currentBatch": {
         "id": "263-global-dropdown",
-        "title": "T2 组头主题跟随 + R11 关闭前开框快照",
+        "title": "T2-M/R11-M/T2-G 主题与快照、B1 徽章顺序、CB1 绑定胶囊左对齐",
         "owner": "A",
         "status": "delivered-unverified",
-        "implementation": "09bd506",
-        "reworkOf": "c7f219b",
-        "version": "2.35.274",
-        "deliveredIn": "inbox-A.md#批次-263-global-dropdown-补丁--v235274t2-主题跟随--r11-关闭前快照",
-        "targetVersion": "2.35.274",
+        "implementation": "2defacb",
+        "reworkOf": "09bd506",
+        "version": "2.35.275",
+        "deliveredIn": "inbox-A.md#批次-263-global-dropdown-增量--v235275t2-m--r11-m--t2-g--b1--cb1",
+        "targetVersion": "2.35.275",
         "queuedIn": "inbox-B.md#批次-263-global-dropdown"
     },
     "aContractChange": {
@@ -69,6 +69,17 @@
         }
     },
     "batchHistory": [
+        {
+            "id": "263-global-dropdown",
+            "title": "T2-M/R11-M/T2-G 主题与快照、B1 徽章顺序、CB1 绑定胶囊左对齐",
+            "owner": "A",
+            "status": "delivered-unverified",
+            "queuedIn": "inbox-B.md#批次-263-global-dropdown",
+            "implementation": "2defacb",
+            "deliveredIn": "inbox-A.md#批次-263-global-dropdown-增量--v235275t2-m--r11-m--t2-g--b1--cb1",
+            "version": "2.35.275",
+            "reworkOf": "09bd506"
+        },
         {
             "id": "263-global-dropdown",
             "title": "T2 组头跟随当前下拉表面、R11 关闭前开框快照",
@@ -230,10 +241,10 @@
     ],
     "gates": {
         "unit": "279/279",
-        "e2e": "185/185",
+        "e2e": "190/190",
         "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite WBO_PRIVATE_THEME_FILE=诊断收集\\263-theme-short-reference.json node --test --test-concurrency=1 tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
         "contract": "2/2",
-        "logs": "诊断收集/263-v274-unit.log、263-v274-contract.log、263-v274-clone.log、263-v274-e2e.log；定向 6/6：263-v274-focused.log；R11 红例：263-r11-red.log",
+        "logs": "诊断收集/263-v275-unit3.log、263-v275-contract2.log、263-v275-clone2.log、263-v275-e2e-rerun.log；定向 9/9：263-v275-focused-final.log；红例：263-r11-red.log、263-v275-t2g-red2.log、263-v275-b1-red.log、263-v275-cb1-red.log",
         "qsao": "<=20 (14/6/1/1)",
         "managerOpenColdNodes": "<=600 (468)",
         "managerOpenColdLayout": "<=11 (9)",

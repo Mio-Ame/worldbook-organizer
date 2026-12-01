@@ -5,6 +5,17 @@
 
 ---
 
+## 批次 263-global-dropdown 增量 · v2.35.275（T2-M / R11-M / T2-G / B1 / CB1）
+
+- 实现提交 `2defacb`。四处版本 **2.35.275**（manifest / index.js / PLUGIN_VERSION / style.css）；仅推 dev，未动 main、未改本机安装目录。264 备份 `诊断收集/264-wip-v2` 原样保留，未恢复。
+- **T2-M｜手机 / 奶雾紫 / 普通下拉（mobile-popover）｜组头 244,244,241 固定色 → 跟随书行表面**：`.wbo-mp-sec-head` 不再用固定 `#f4f4f1/#23262f` 与覆盖渐变，改为 `--wbo-dropdown-base/ink/image*`（手机浮层也接 `ensureDropdownSurface`，行渲染/主题刷新时重算）。五主题实测（组头底＝书行）：淡紫 `246,246,248`、文字 `69,68,81`、对比度 **8.85**；浅色 255/255 15.91；深色 31,34,41 13.72；渐变保留 `linear-gradient(...)`、对比度 12.4；透明补为 `33,36,42`、13.4。折叠隐藏该组行、再展开恢复；箭头/细线取 ink。日志 `263-v275-t2m-green.log`，截图 `T2M-mobile-*`。
+- **R11-M｜iOS / 手机普通浮层｜`staleTheme` 对象比字符串恒 true → 同主题 false、换主题 true**：主题改为稳定 `theme.key`（对象取 name/id），报告同时给 `themeNow/themeNowLabel`；快照组头改为优先 `[data-mp-toggle]` 可折叠头（记录自己的 gid），首个静态标题不再顶替。红例 `263-r11-red.log`（`currentState=undefined`）；绿例 `263-v275-m-focused.log`：同主题 `staleTheme=false`、切换后 `true`、重开恢复 `false`，`heading.gid` 与可折叠头一致，上传/下载仍带 `lastOpenSnapshot`。
+- **T2-G｜电脑 / 诗句 / 第二全局 foreignGlobal｜强调行 179 被当成共享底 → 正常行/列表 242**：`visiblePaintProbe` 跳过 `aria-selected/--highlighted/is-selected` 行，无正常行时回退列表表面；强调色只留在原行。六态（初始、收起全局、展开、悬停已选、移开、再收起）组头均 `242,242,239`＝列表，正常行 242、强调行 179 不进入底色；foreign 关闭前快照已补（报告含 `lastOpenSnapshot`）。红例 `263-v275-t2g-red2.log`（组头 179），绿例 `263-v275-t2g-green.log`，截图 `T2G-foreign-*`。
+- **B1｜四入口徽章顺序｜`已全局→当前编辑→星标` → `[勾选/+N]→当前编辑→已全局→星标`**：普通 Select2、手机自有、主全局、对端入口统一；`capTextBadges` 的 `+N` 移到右对齐控件左侧；`已全局` 锚定星标左侧；空徽章不占位。手机自有/桌面两行实测：当前编辑 `check,editing,global,star`，另一行 `global,star`；已全局右缘差 0；星标右距手机 **4px**、桌面 **8px**；长书名不裁。主全局/对端展开后无 editing/global 控件（记 absent），星标仍最右、右距 ≤8/4。红例 `263-v275-b1-red.log`，绿例 `263-v275-b1-green4.log`，截图 `B1-*`。
+- **CB1｜角色卡主要知识书（单选）/ 附加世界书（多选）｜展开胶囊居中 → 左对齐 + 首行让位**：`#wbo-pop-pills` 模板补 `.wbo-pills-gutter`，展开态 `text-align:start`；仅首行给右上按钮让位，后续行用满栏宽。实测两入口：首行首颗 left＝内容左缘 63（差 0）、末行同样 63；按钮前后 `left=343/top=582`（多选 585）差 0；首行 lastRight 215/325 < 按钮 343；内容右缘 371 > 按钮左缘，后续行可用按钮下方宽度；收起恢复横滑 `max=1547/1660`。红例 `263-v275-cb1-red.log`（textAlign=center），绿例 `263-v275-cb1-green.log`，截图 `CB1-single/multi-collapsed|expanded|restored`。
+- **门禁**：单测 **279/279**、契约 **2/2**、clone **24/24**、三文件 E2E **190/190**（新增 T2-M/R11-M/T2-G/B1/CB1）。日志：`263-v275-unit3.log`、`263-v275-contract2.log`、`263-v275-clone2.log`、`263-v275-e2e-rerun.log`；定向 9/9：`263-v275-focused-final.log`。首次全套 E2E 有 1 条 clone 用例环境抖动（单跑即绿），重跑 190/190；未放宽任何断言。
+- 需 A 真机复验：T2-M（真实奶雾紫手机浮层）、R11-M（iOS 开普通→横滑→关闭→上传；再开全局→关闭→下载）、T2-G（诗句电脑第二全局收起/展开/悬停强调行）、B1（两行两本书交换当前编辑）、CB1（角色卡两入口收起→展开→收起）。`null/absent/scheduled/关框占位/旧版本数据` 仍记未执行。
+
 ## 批次 263-global-dropdown 补丁 · v2.35.274（T2 主题跟随 + R11 关闭前快照）
 
 - 实现提交 `09bd506`。四处版本一致（manifest / index.js / PLUGIN_VERSION / style.css = 2.35.274）；仅推 dev，未动 main、未改本机安装目录。A 的 §0/冻结副本/契约/deploy 改动仍未纳入；264 备份 `诊断收集/264-wip-v2` 原样保留，未恢复。
