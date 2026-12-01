@@ -701,6 +701,12 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     padding-inline-end: 2px !important;
 }
 
+/* B1/R10: the star is the last control; keep ≤8px from the visible list edge even when
+   the host option padding is 8px (the star must not float away from the right edge). */
+.select2-dropdown[data-wbo-instance-role] .select2-results__option:not(.select2-results__option--group) {
+    padding-inline-end: 4px !important;
+}
+
 .select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-s2-title,
 .wbo-foreign-option .wbo-s2-title {
     font-weight: 400 !important;

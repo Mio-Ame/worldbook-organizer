@@ -746,6 +746,9 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     applyForeignVisibility(state, !state.px && action === 'sync' ? 'open' : action, foldedGid);
     // Rows now carry .wbo-foreign-option, so re-probe the actual row surface (T2).
     state.releaseSurface?.refresh?.();
+    // R11: the vendor removes its list on close; refresh the pre-close frame on every
+    // grouping/fold pass so the export still has geometry even after teardown.
+    if (state.bar) captureOpenVisualSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
     const headsOrder = blocks.map(({ id }) => id);
     Object.assign(_foreignGroupingStats, {
         headsOrder, duplicateHeads: headsOrder.length - new Set(headsOrder).size,

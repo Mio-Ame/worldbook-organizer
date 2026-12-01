@@ -214,16 +214,21 @@ export function paintDropdownToolbarSurface(root, toolbar) {
 
 /** The surface a reader actually sees behind the rows (R16/T2 headings follow it, not an ancestor). */
 function visiblePaintProbe(list) {
-    const rows = [...list.querySelectorAll('li[role="option"]:not(.select2-results__option--group), .wbo-foreign-option, [class*="-wi-global-selector-option"], .wbo-s2-item, .wbo-mp-row')];
-    return rows.find((row) => row.getClientRects().length && row.clientHeight > 0) || list;
+    const ACCENT = '[aria-selected="true"], [aria-current], .is-selected, .is-highlighted, .select2-results__option--highlighted, [class*="selected"], [class*="highlight"]';
+    const rows = [...list.querySelectorAll('li[role="option"]:not(.select2-results__option--group), .wbo-foreign-option, [class*="-wi-global-selector-option"]:not([class*="-options"]), .wbo-s2-item, .wbo-mp-row')];
+    const visible = rows.filter((row) => row.getClientRects().length && row.clientHeight > 0);
+    // T2-G: a selected/hovered/global-highlighted row must never become the shared heading
+    // surface. Prefer a normal row; with none, fall back to the list's own theme surface.
+    return visible.find((row) => !row.matches(ACCENT) && !row.closest(ACCENT)) || list;
 }
 
 /** Copy the theme's own image/texture layer (gradient, dots) onto the sticky heading band. */
 function surfaceImage(root, probe) {
     for (let node = probe; node; node = node.parentElement) {
         const style = getComputedStyle(node);
-        if (style.backgroundImage && style.backgroundImage !== 'none') {
-            return { image: style.backgroundImage, size: style.backgroundSize, repeat: style.backgroundRepeat, position: style.backgroundPosition };
+        const image = typeof style.backgroundImage === 'string' ? style.backgroundImage : 'none';
+        if (image !== 'none') {
+            return { image, size: style.backgroundSize || 'auto', repeat: style.backgroundRepeat || 'repeat', position: style.backgroundPosition || '0% 0%' };
         }
         if (node === root) break;
     }
@@ -265,9 +270,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         const sources = [];
         for (let node = probe; node; node = node.parentElement) {
             const style = getComputedStyle(node);
-            if (colorChannels(style.backgroundColor)[3] || (style.backgroundImage && style.backgroundImage !== 'none')) {
+            const image = typeof style.backgroundImage === 'string' ? style.backgroundImage : 'none';
+            if (colorChannels(style.backgroundColor)[3] || image !== 'none') {
                 sources.push({ node: `${node.tagName}.${node.className}`, color: style.backgroundColor,
-                    image: !style.backgroundImage || style.backgroundImage === 'none' ? 'none' : style.backgroundImage.includes('gradient(') ? 'gradient' : 'image' });
+                    image: image === 'none' ? 'none' : image.includes('gradient(') ? 'gradient' : 'image' });
             }
             if (node === root || backgroundColors(style).every(color => color[3] === 1)) break;
         }
@@ -313,8 +319,10 @@ export function readDropdownBackground(root, list, theme) {
         const level = luminance(color);
         return (Math.max(level, textLuminance) + 0.05) / (Math.min(level, textLuminance) + 0.05);
     })).toFixed(2)) : null;
-    const imageType = (style) => style.backgroundImage === 'none' ? 'none'
-        : style.backgroundImage.includes('gradient(') ? 'gradient' : 'image';
+    const imageType = (style) => {
+        const image = typeof style.backgroundImage === 'string' ? style.backgroundImage : 'none';
+        return image === 'none' ? 'none' : image.includes('gradient(') ? 'gradient' : 'image';
+    };
     return { theme: theme || null, list: background, root: base, foreground, opaque, contrast, panelSource: root._wboDropdownPanelSource || null,
         surfaceSource: root._wboDropdownSurfaceSource || null,
         listImage: imageType(listStyle), rootImage: imageType(getComputedStyle(root)) };

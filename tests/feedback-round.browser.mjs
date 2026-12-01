@@ -477,6 +477,369 @@ test('263 T2: shared group headings follow the current dropdown surface in every
     assert.equal(results.length, 15);
 });
 
+test('T2-M mobile ordinary section headings follow the host theme surface', async (t) => {
+    const names = Array.from({ length: 9 }, (_, i) => `T2M书${i}`);
+    const seed = {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(names.map((name) => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, showNativeOptgroups: true, outsideDropdownFollowHostTheme: true,
+            groups: [{ id: 't2m-a', name: 'T2M分组甲' }, { id: 't2m-b', name: 'T2M分组乙' }],
+            assignments: Object.fromEntries(names.map((name, i) => [name, i < 6 ? 't2m-a' : 't2m-b'])),
+            pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
+    };
+    const variants = {
+        purple: { panel: 'rgb(244,244,241)', row: 'rgb(246,246,248)', ink: 'rgb(69,68,81)', body: '#f1eef7' },
+        light: { panel: '#ffffff', row: '#ffffff', ink: 'rgb(34,34,34)', body: '#ffffff' },
+        dark: { panel: 'rgb(35,38,47)', row: 'rgb(31,34,41)', ink: 'rgb(238,238,238)', body: '#16181a' },
+        gradient: { panel: 'linear-gradient(rgb(31,34,41),rgb(45,49,58))', row: 'transparent', ink: 'rgb(238,238,238)', body: '#16181a' },
+        transparent: { panel: 'rgba(0,0,0,0)', row: 'rgba(0,0,0,0)', ink: 'rgb(238,238,238)', body: 'rgb(42,60,58)' },
+    };
+    const cssFor = (v) => `
+        :root{--SmartThemeBodyColor:${v.ink};--SmartThemeBlurTintColor:transparent!important}
+        body{background:${v.body};color:${v.ink}}
+        .wbo-mp-popover[data-wbo-palette="host"]{background-color:${v.panel}!important;background-image:${v.panel.includes('gradient') ? v.panel : 'none'}!important;color:${v.ink}!important}
+        #wbo-mp-list .wbo-mp-row{background-color:${v.row}!important;color:${v.ink}!important}
+        #wbo-mp-list .wbo-mp-sec:first-child .wbo-mp-row{background-color:${v.row}!important}
+    `;
+    const measure = () => {
+        const popover = document.querySelector('.wbo-mp-popover');
+        const head = [...document.querySelectorAll('#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle]')].find((el) => el.getClientRects().length);
+        const section = head?.closest('.wbo-mp-sec');
+        const rows = [...(section?.querySelectorAll('.wbo-mp-row') || [])];
+        const row = rows.find((el) => el.getClientRects().length);
+        const color = (input) => { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.fillStyle = input; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].map((v, i) => i === 3 ? v / 255 : v); };
+        const blend = (a, b) => { const al = a[3] + b[3] * (1 - a[3]); return [...a.slice(0, 3).map((v, i) => al ? (v * a[3] + b[i] * b[3] * (1 - a[3])) / al : 0), al]; };
+        const lum = (c) => c.slice(0, 3).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+        const paint = (el) => {
+            let bg = [0, 0, 0, 0]; const sources = [];
+            for (let node = el; node; node = node.parentElement) {
+                const cs = getComputedStyle(node);
+                if (bg[3] < 1) { sources.push({ node: node.tagName + '.' + node.className, background: cs.backgroundColor }); bg = blend(bg, color(cs.backgroundColor)); }
+                if (node === popover) break;
+            }
+            const fg = color(getComputedStyle(el).color); const painted = blend(fg, bg);
+            const a = lum(painted), b = lum(bg);
+            return { color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, image: getComputedStyle(el).backgroundImage,
+                bg, contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05) };
+        };
+        const chevron = head?.querySelector('.wbo-chevron');
+        return {
+            popover: popover ? paint(popover) : null,
+            head: head ? paint(head) : null, row: row ? paint(row) : null,
+            headGid: head?.dataset.mpToggle || null, staticFirst: !document.querySelector('#wbo-mp-list .wbo-mp-sec-head')?.dataset.mpToggle,
+            chevron: chevron ? getComputedStyle(chevron).color : null,
+            boxShadow: head ? getComputedStyle(head).boxShadow : null,
+            base: popover ? getComputedStyle(popover).getPropertyValue('--wbo-dropdown-base') : '',
+            ink: popover ? getComputedStyle(popover).getPropertyValue('--wbo-dropdown-ink') : '',
+            source: popover?._wboDropdownSurfaceSource || null, palette: popover?.dataset.wboPalette || '',
+            hasRefresh: Boolean(popover?._wboRefreshSurface),
+            rowsTotal: rows.length, rowsVisible: rows.filter((el) => el.getClientRects().length).length,
+        };
+    };
+    const results = [];
+    await withHost(VIEWPORTS.mobile, seed, async (cdp) => {
+        for (const [variant, value] of Object.entries(variants)) {
+            await cdp.evalFn((css) => {
+                document.getElementById('t2m-theme')?.remove();
+                const style = document.createElement('style'); style.id = 't2m-theme'; style.textContent = css; document.head.append(style);
+            }, cssFor(value));
+            await cdp.clickSelector('#wbo-mobile-editor-trigger');
+            await waitForCondition(cdp, () => document.querySelector('#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle]'));
+            await pause(250);
+            const before = await cdp.evalFn(measure);
+            assert.ok(before.head, `${variant}: mobile collapsible heading missing`);
+            assert.ok(before.head.contrast >= 4.5, `${variant}: heading contrast ${before.head.contrast}`);
+            assert.ok(before.chevron, `${variant}: chevron missing`);
+            if (['purple', 'light', 'dark'].includes(variant)) {
+                assert.ok(Math.abs(before.head.bg[0] - before.row.bg[0]) <= 1
+                    && Math.abs(before.head.bg[1] - before.row.bg[1]) <= 1
+                    && Math.abs(before.head.bg[2] - before.row.bg[2]) <= 1,
+                `${variant}: heading ${JSON.stringify(before.head.bg)} vs row ${JSON.stringify(before.row.bg)} base=${before.base} ink=${before.ink} source=${JSON.stringify(before.source)} palette=${before.palette} refresh=${before.hasRefresh}`);
+            }
+            if (variant === 'gradient') assert.match(before.head.image, /gradient/i, `${variant}: gradient lost on heading`);
+            if (variant === 'transparent') assert.equal(before.head.bg[3], 1, `${variant}: heading left transparent`);
+            await cdp.evalFn((gid) => document.querySelector(`#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle="${gid}"]`), before.headGid);
+            await cdp.evalFn((gid) => document.querySelector(`#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle="${gid}"]`).click(), before.headGid);
+            await pause(180);
+            const collapsed = await cdp.evalFn(measure);
+            await cdp.evalFn((gid) => document.querySelector(`#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle="${gid}"]`).click(), before.headGid);
+            await pause(180);
+            const restored = await cdp.evalFn(measure);
+            assert.ok(collapsed.rowsVisible < before.rowsVisible, `${variant}: fold left ${collapsed.rowsVisible}/${before.rowsVisible}`);
+            assert.equal(restored.rowsVisible, before.rowsTotal, `${variant}: unfold restored ${restored.rowsVisible}/${before.rowsTotal}`);
+            assert.equal(restored.head.background, before.head.background, `${variant}: heading paint drifted after fold`);
+            results.push({ variant, gid: before.headGid });
+            t.diagnostic(JSON.stringify({ variant, gid: before.headGid, headBg: before.head.background, headColor: before.head.color,
+                rowBg: before.row.background, contrast: Number(before.head.contrast.toFixed(2)), chevron: before.chevron, image: before.head.image.slice(0, 50) }));
+            await cdp.screenshot(`T2M-mobile-${variant}`);
+            await cdp.evalFn(() => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+            await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+        }
+    }, 'mobile=1');
+    assert.equal(results.length, 5);
+});
+
+test('T2-G foreign global: accent rows never become the shared heading surface', async (t) => {
+    const names = Array.from({ length: 12 }, (_, i) => `T2G书${i}`);
+    const seed = {
+        characters: [], selected_world_info: [names[0], names[1]],
+        worldbooks: Object.fromEntries(names.map((name) => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 't2g-a', name: 'T2G分组甲' }, { id: 't2g-b', name: 'T2G分组乙' }],
+            assignments: Object.fromEntries(names.map((name, i) => [name, i < 6 ? 't2g-a' : 't2g-b'])),
+            foreignDropdownBar: true, pinnedBooks: [names[2]], globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
+    };
+    const css = `
+        :root{--SmartThemeBodyColor:rgb(51,51,51);--SmartThemeBlurTintColor:rgba(242,242,239,1)}
+        .t2g-wi-global-selector-dropdown{background:rgb(242,242,239)!important;color:rgb(51,51,51)!important}
+        .t2g-wi-global-selector-option{background:rgb(242,242,239)!important;color:rgb(51,51,51)!important}
+        .t2g-wi-global-selector-option[aria-selected="true"],.t2g-wi-global-selector-option.is-highlighted{background:rgb(179,179,177)!important}
+    `;
+    const sample = () => {
+        const root = document.getElementById('t2g-foreign');
+        const head = [...root.querySelectorAll('.wbo-dd-group-head')].find((el) => el.getClientRects().length);
+        const rows = [...root.querySelectorAll('[class*="-wi-global-selector-option"]')].filter((el) => el.getClientRects().length);
+        const color = (input) => { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.fillStyle = input; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].map((v, i) => i === 3 ? v / 255 : v); };
+        const blend = (a, b) => { const al = a[3] + b[3] * (1 - a[3]); return [...a.slice(0, 3).map((v, i) => al ? (v * a[3] + b[i] * b[3] * (1 - a[3])) / al : 0), al]; };
+        const paint = (el) => { let bg = [0, 0, 0, 0]; for (let node = el; node; node = node.parentElement) { const cs = getComputedStyle(node); if (bg[3] < 1) bg = blend(bg, color(cs.backgroundColor)); if (node === root) break; } return bg; };
+        const normal = rows.find((el) => el.getAttribute('aria-selected') !== 'true' && !el.classList.contains('is-highlighted'));
+        const accent = rows.find((el) => el.getAttribute('aria-selected') === 'true' || el.classList.contains('is-highlighted'));
+        return {
+            headBg: head ? paint(head) : null, headStyle: head ? getComputedStyle(head).backgroundColor : null,
+            listBg: paint(root), rootStyle: getComputedStyle(root).backgroundColor,
+            normalBg: normal ? paint(normal) : null, accentBg: accent ? paint(accent) : null,
+            source: root._wboDropdownSurfaceSource || null,
+            base: getComputedStyle(root).getPropertyValue('--wbo-dropdown-base'),
+            rows: rows.map((el) => ({ cls: el.className.slice(0, 80), selected: el.getAttribute('aria-selected'), bg: getComputedStyle(el).backgroundColor })),
+            visible: rows.length,
+        };
+    };
+    const states = [];
+    await withHost(VIEWPORTS.desktop, seed, async (cdp) => {
+        await cdp.evalFn((nameList, cssText) => {
+            const style = document.createElement('style'); style.id = 't2g-theme'; style.textContent = cssText; document.head.append(style);
+            const root = document.createElement('div'); root.id = 't2g-foreign'; root.className = 't2g-wi-global-selector-dropdown';
+            root.style.cssText = 'position:fixed;left:40px;top:120px;width:420px;max-height:560px;z-index:30000;display:flex;flex-direction:column';
+            root.innerHTML = '<div><input class="t2g-wi-global-selector-search" type="search" placeholder="search"></div><div class="t2g-wi-global-selector-options" style="overflow:auto"></div>';
+            nameList.forEach((name, i) => {
+                const row = document.createElement('div'); row.className = 't2g-wi-global-selector-option';
+                row.dataset.value = String(i); row.textContent = name;
+                if (i < 2) { row.setAttribute('aria-selected', 'true'); row.classList.add('is-highlighted'); }
+                root.lastElementChild.append(row);
+            });
+            document.body.append(root);
+            document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, names, css);
+        await waitForCondition(cdp, () => document.querySelector('#t2g-foreign .wbo-dd-group-head'));
+        await pause(300);
+        const capture = async (label) => {
+            const data = await cdp.evalFn(sample);
+            states.push({ label, ...data });
+            t.diagnostic(JSON.stringify({ label, head: data.headBg, list: data.listBg, normal: data.normalBg, accent: data.accentBg, source: data.source, base: data.base, rows: data.rows.slice(0, 4) }));
+            return data;
+        };
+        const initial = await capture('initial');
+        const globalsHead = await cdp.evalFn(() => {
+            const head = [...document.querySelectorAll('#t2g-foreign .wbo-dd-group-head')].find((el) => el.dataset.wboDdGroup === '__active_globals__');
+            return head ? { gid: head.dataset.wboDdGroup, expanded: head.getAttribute('aria-expanded') } : null;
+        });
+        assert.ok(globalsHead, 'the globals block head must exist');
+        if (globalsHead.expanded !== 'false') {
+            await cdp.evalFn(() => document.querySelector('#t2g-foreign .wbo-dd-group-head[data-wbo-dd-group="__active_globals__"]').click());
+            await pause(200);
+        }
+        await capture('globals-collapsed');
+        await cdp.evalFn(() => document.querySelector('#t2g-foreign .wbo-dd-group-head[data-wbo-dd-group="__active_globals__"]').click());
+        await pause(200);
+        await cdp.evalFn(() => document.getElementById('t2g-foreign')._wboRefreshSurface?.());
+        await pause(120);
+        await capture('globals-expanded');
+        const point = await cdp.evalFn(() => { const row = document.querySelector('#t2g-foreign [class*="-wi-global-selector-option"][aria-selected="true"]'); const r = row.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+        await pause(200);
+        await cdp.evalFn(() => document.getElementById('t2g-foreign')._wboRefreshSurface?.());
+        await pause(120);
+        await capture('hover-accent');
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+        await pause(200);
+        await cdp.evalFn(() => document.getElementById('t2g-foreign')._wboRefreshSurface?.());
+        await pause(120);
+        await capture('hover-away');
+        await cdp.evalFn(() => document.querySelector('#t2g-foreign .wbo-dd-group-head[data-wbo-dd-group="__active_globals__"]').click());
+        await pause(200);
+        await capture('globals-collapsed-again');
+        await cdp.screenshot('T2G-foreign-states');
+        // Close the vendor list: the pre-close snapshot must survive for foreignGlobal too.
+        await cdp.evalFn(() => document.getElementById('t2g-foreign').remove());
+        await pause(200);
+        const diag = await cdp.evalFn(() => JSON.parse(wboBuildDiagnostic('dev')));
+        const foreign = diag.dropdownInstances.foreignGlobal;
+        assert.ok(foreign?.lastOpenSnapshot, 'foreignGlobal pre-close snapshot missing');
+        assert.ok(foreign.lastOpenSnapshot.search?.rect || foreign.lastOpenSnapshot.bar?.rect, 'foreign snapshot geometry missing');
+        states.push({ label: 'snapshot', snapshot: foreign.lastOpenSnapshot });
+        await cdp.screenshot('T2G-foreign-closed');
+    });
+    for (const state of states.filter((s) => s.label !== 'snapshot')) {
+        assert.ok(state.headBg, `${state.label}: heading missing`);
+        assert.ok(Math.abs(state.headBg[0] - state.listBg[0]) <= 1 && Math.abs(state.headBg[1] - state.listBg[1]) <= 1
+            && Math.abs(state.headBg[2] - state.listBg[2]) <= 1,
+        `${state.label}: heading ${JSON.stringify(state.headBg)} vs list ${JSON.stringify(state.listBg)} (accent ${JSON.stringify(state.accentBg)}, source ${JSON.stringify(state.source)})`);
+    }
+    assert.equal(states.length, 7);
+});
+
+test('B1: editing badge sits left of the global badge and both anchor to the star', async (t) => {
+    const a = 'B1当前编辑书', b = 'B1已全局书', long = 'B1很长很长的世界书书名用于检查标题空间是否被徽章占掉';
+    const extra = Array.from({ length: 9 }, (_, i) => `B1填充书${i}`);
+    const seed = {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries([a, b, long, ...extra].map((name) => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'b1-a', name: 'B1分组一' }, { id: 'b1-b', name: 'B1分组二' }, { id: 'b1-c', name: 'B1分组三' }],
+            assignments: Object.fromEntries([a, b, long].map((name) => [name, 'b1-a'])
+                .concat(extra.map((name, i) => [name, i < 5 ? 'b1-b' : 'b1-c']))),
+            pinnedBooks: [b], globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
+    };
+    const prepare = (cdp, names) => cdp.evalFn(([current, globalA, globalB]) => {
+        const global = document.getElementById('world_info');
+        if (global) {
+            [...global.options].forEach((option) => { option.selected = [globalA, globalB].includes(option.textContent); });
+        }
+        const editor = document.getElementById('world_editor_select');
+        if (editor) {
+            const match = [...editor.options].find((option) => option.textContent === current);
+            if (match) editor.value = match.value;
+        }
+    }, [names[0], names[0], names[1]]);
+    const read = (selector, names) => {
+        const list = document.querySelector(selector);
+        const rows = [...list.querySelectorAll('[data-wbo-world],[data-mp-world],.wbo-foreign-option')]
+            .map((el) => el.closest('li.select2-results__option, .wbo-mp-row, .wbo-foreign-option')).filter(Boolean);
+        const out = [];
+        for (const row of rows) {
+            const world = row.querySelector('[data-wbo-world]')?.dataset.wboWorld
+                || row.querySelector('[data-mp-world]')?.dataset.mpWorld
+                || row.querySelector('[data-wbo-foreign-title]')?.textContent
+                || row.textContent.trim();
+            if (!names.includes(world)) continue;
+            const actions = row.querySelector('.wbo-s2-right, .wbo-mp-row-actions');
+            const kids = [...(actions?.children || [])];
+            const order = kids.map((el) => el.matches('.wbo-s2-pin-btn, .wbo-mp-pin-btn') ? 'star'
+                : el.matches('.wbo-mp-check') ? 'check'
+                    : el.classList.contains('is-more') ? 'more'
+                        : el.classList.contains('is-editing') ? 'editing'
+                            : el.classList.contains('is-global') ? 'global' : 'other');
+            const badge = kids.find((el) => el.classList.contains('is-global'));
+            const star = kids.find((el) => el.matches('.wbo-s2-pin-btn, .wbo-mp-pin-btn'));
+            const listRect = list.getBoundingClientRect();
+            out.push({ world, order, globalRight: badge?.getBoundingClientRect().right ?? null,
+                starRight: star?.getBoundingClientRect().right ?? null,
+                starGap: star ? Math.round(listRect.right - (list.offsetWidth - list.clientWidth) - star.getBoundingClientRect().right) : null,
+                rowPadRight: row ? getComputedStyle(row).paddingRight : null,
+                actionsRight: actions?.getBoundingClientRect().right ?? null,
+                rowRight: row?.getBoundingClientRect().right ?? null,
+                listMetrics: { right: listRect.right, offset: list.offsetWidth, client: list.clientWidth },
+                titleClipped: (() => { const title = row.querySelector('.wbo-s2-title, .wbo-mp-row-title'); return title ? title.scrollWidth > title.clientWidth + 1 : false; })() });
+        }
+        return out;
+    };
+    const results = {};
+    await withHost(VIEWPORTS.mobile, seed, async (cdp) => {
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mobile-editor-trigger')));
+        await prepare(cdp, [a, b]);
+        await pause(150);
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => document.querySelector('#wbo-mp-list .wbo-mp-row'));
+        await pause(200);
+        results.mobile = await cdp.evalFn(read, '#wbo-mp-list', [[a, b][0], [a, b][1]]);
+        await cdp.screenshot('B1-mobile-initial');
+        await cdp.evalFn((name) => { const select = document.getElementById('world_editor_select'); if (select) { select.value = [...select.options].find((o) => o.textContent === name)?.value; window.jQuery(select).trigger('change'); } }, b);
+        await cdp.evalFn(() => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mobile-editor-trigger')));
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => document.querySelector('#wbo-mp-list .wbo-mp-row'));
+        await pause(200);
+        results.mobileSwapped = await cdp.evalFn(read, '#wbo-mp-list', [[a, b][0], [a, b][1]]);
+        await cdp.screenshot('B1-mobile-swapped');
+    }, 'mobile=1');
+    await withHost(VIEWPORTS.desktop, seed, async (cdp) => {
+        await prepare(cdp, [a, b]);
+        await pause(150);
+        await cdp.evalFn(() => window.jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => document.querySelector('.select2-dropdown .wbo-s2-item'));
+        await pause(250);
+        results.desktop = await cdp.evalFn(read, '.select2-dropdown .select2-results__options', [[a, b][0], [a, b][1]]);
+        await cdp.screenshot('B1-desktop');
+        await cdp.evalFn(() => window.jQuery('#world_editor_select').select2('close'));
+        await cdp.evalFn((name) => { const select = document.getElementById('world_editor_select'); if (select) { const match = [...select.options].find((o) => o.textContent === name); if (match) select.value = match.value; } }, b);
+        await cdp.evalFn(() => window.jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => document.querySelector('.select2-dropdown .wbo-s2-item'));
+        await pause(250);
+        results.desktopSwapped = await cdp.evalFn(read, '.select2-dropdown .select2-results__options', [[a, b][0], [a, b][1]]);
+        await cdp.evalFn(() => window.jQuery('#world_editor_select').select2('close'));
+        await cdp.evalFn(() => window.jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-global-dd-bar'));
+        await pause(250);
+        results.primary = await cdp.evalFn(read, '.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .select2-results__options', [[a, b][0], [a, b][1]]);
+        await cdp.evalFn(() => document.querySelectorAll('.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-dd-group-head').forEach((head) => { if (head.getAttribute('aria-expanded') === 'false') head.click(); }));
+        await pause(220);
+        results.primaryExpanded = await cdp.evalFn(read, '.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .select2-results__options', [[a, b][0], [a, b][1]]);
+        await cdp.screenshot('B1-primary');
+        await cdp.evalFn(() => window.jQuery('#world_info').select2('close'));
+        await cdp.evalFn((all) => {
+            const root = document.createElement('div'); root.id = 'b1-foreign'; root.className = 'b1-wi-global-selector-dropdown';
+            root.style.cssText = 'position:fixed;left:40px;top:120px;width:420px;max-height:560px;z-index:30000;display:flex;flex-direction:column';
+            root.innerHTML = '<div><input class="b1-wi-global-selector-search" type="search" placeholder="search"></div><div class="b1-wi-global-selector-options" style="overflow:auto"></div>';
+            all.forEach((name, i) => { const row = document.createElement('div'); row.className = 'b1-wi-global-selector-option'; row.dataset.value = String(i); row.textContent = name; root.lastElementChild.append(row); });
+            document.body.append(root);
+            document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, [a, b, long, ...extra]);
+        await waitForCondition(cdp, () => document.querySelector('#b1-foreign .wbo-foreign-option'));
+        await pause(300);
+        results.foreign = await cdp.evalFn(read, '#b1-foreign .b1-wi-global-selector-options', [[a, b][0], [a, b][1]]);
+        await cdp.evalFn(() => document.querySelectorAll('#b1-foreign .wbo-dd-group-head').forEach((head) => { if (head.getAttribute('aria-expanded') === 'false') head.click(); }));
+        await pause(220);
+        results.foreignExpanded = await cdp.evalFn(read, '#b1-foreign .b1-wi-global-selector-options', [[a, b][0], [a, b][1]]);
+        await cdp.screenshot('B1-foreign');
+    });
+    for (const [key, rows] of Object.entries(results)) {
+        assert.equal(rows.length, 2, `${key}: expected both global books, got ${JSON.stringify(rows)}`);
+        const current = rows.find((row) => row.order.includes('editing'));
+        const other = rows.find((row) => !row.order.includes('editing'));
+        if (!current) {
+            const visible = rows.filter((row) => row.starRight > 0);
+            if (!visible.length) {
+                t.diagnostic(JSON.stringify({ key, rows, editing: 'absent', visible: 'none' }));
+                continue;
+            }
+            for (const row of visible) {
+                const order = row.order.filter((x) => x !== 'other');
+                assert.ok(order[order.length - 1] === 'star', `${key}: star is not last (${JSON.stringify(row.order)})`);
+                if (order.includes('global')) assert.equal(row.order.indexOf('global'), row.order.indexOf('star') - 1, `${key}: global is not adjacent to the star`);
+                assert.ok(!order.includes('editing'));
+            }
+            const limitOnly = key.startsWith('mobile') ? 6 : 8;
+            assert.ok(visible.every((row) => row.starGap !== null && row.starGap <= limitOnly), `${key}: ${JSON.stringify(visible)}`);
+            t.diagnostic(JSON.stringify({ key, rows, editing: 'absent' }));
+            continue;
+        }
+        assert.ok(current, `${key}: no editing row`);
+        assert.deepEqual(current.order.filter((x) => x !== 'other'),
+            current.order.includes('check') ? ['check', 'editing', 'global', 'star'] : ['editing', 'global', 'star'],
+            `${key}: ${JSON.stringify(current.order)}`);
+        assert.deepEqual(other.order.filter((x) => x !== 'other'), ['global', 'star'], `${key}: ${JSON.stringify(other.order)}`);
+        assert.ok(current.order.indexOf('editing') < current.order.indexOf('global'));
+        assert.equal(current.order.indexOf('global'), current.order.indexOf('star') - 1, `${key}: global is not adjacent to the star`);
+        if (current.globalRight && other.globalRight) {
+            assert.ok(Math.abs(current.globalRight - other.globalRight) <= 1, `${key}: global right edges ${current.globalRight} vs ${other.globalRight}`);
+        }
+        const limit = key.startsWith('mobile') ? 6 : 8;
+        assert.ok(current.starGap !== null && current.starGap <= limit, `${key}: star gap ${current.starGap} ${JSON.stringify(current)}`);
+        t.diagnostic(JSON.stringify({ key, rows }));
+    }
+});
+
 test('263 seam: primary, foreign and enhanced toolbars cover scrolling book rows continuously', async (t) => {
     const names = Array.from({ length: 32 }, (_, i) => `黑字接缝测试书${i}`);
     const samples = [];

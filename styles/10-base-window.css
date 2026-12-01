@@ -239,16 +239,21 @@
     --wbo-track-on: var(--wbo-accent);
 }
 
-/* Keep sticky section headers & pills 100% opaque even when host `--SmartThemeBlurTintColor` is translucent */
-.wbo-mp-popover[data-wbo-palette="host"].wbo-theme-light .wbo-mp-sec-head {
-    background-color: #f4f4f1 !important;
-    background-image: linear-gradient(var(--wbo-bg-elevated), var(--wbo-bg-elevated)) !important;
+/* Keep sticky section headers 100% opaque, but take their paint from the current host surface
+   (T2-M: the old fixed #f4f4f1/#23262f ignored the theme's actual list surface). */
+.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
+    background-color: var(--wbo-dropdown-base, var(--wbo-bg-elevated)) !important;
+    background-image: var(--wbo-dropdown-image, linear-gradient(var(--wbo-bg-elevated), var(--wbo-bg-elevated))) !important;
+    background-size: var(--wbo-dropdown-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+    color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
+    box-shadow: inset 0 -1px color-mix(in srgb, var(--wbo-dropdown-ink, var(--wbo-fg)) 16%, transparent) !important;
 }
 
-.wbo-mp-popover[data-wbo-palette="host"].wbo-theme-dark .wbo-mp-sec-head,
-.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
-    background-color: #23262f !important;
-    background-image: linear-gradient(var(--wbo-bg-elevated), var(--wbo-bg-elevated)) !important;
+.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head .wbo-chevron {
+    color: var(--wbo-dropdown-ink, currentColor) !important;
+    opacity: 1 !important;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-pill:first-child:not(.is-active) {

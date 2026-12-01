@@ -2544,6 +2544,190 @@ test('R11 iOS touch: closing a dropdown keeps its last open frame for the diagno
     });
 });
 
+test('R11-M mobile snapshot keeps the collapsible head and compares theme identity', async () => {
+    const books = Array.from({ length: 9 }, (_, i) => `R11M书${i}`);
+    const fixture = createDefaultSeed({
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true, outsideDropdownFollowHostTheme: true,
+            groups: [{ id: 'r11m-a', name: 'R11M分组甲' }, { id: 'r11m-b', name: 'R11M分组乙' }],
+            assignments: Object.fromEntries(books.map((name, i) => [name, i < 5 ? 'r11m-a' : 'r11m-b'])),
+            pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    const closeSheet = async (cdp) => {
+        await cdp.evalFn(() => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+    };
+    const openSheet = async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => document.querySelector('#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle]'));
+        await new Promise((done) => setTimeout(done, 220));
+        return cdp.evalFn(() => {
+            const head = [...document.querySelectorAll('#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle]')].find((el) => el.getClientRects().length);
+            const style = getComputedStyle(head);
+            return { gid: head.dataset.mpToggle, color: style.color, background: style.backgroundColor,
+                headCount: document.querySelectorAll('#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle]').length,
+                staticHead: Boolean(document.querySelector('#wbo-mp-list .wbo-mp-sec-head.is-static')) };
+        });
+    };
+    const exportReport = async (cdp) => {
+        await cdp.evalFn(() => {
+            window.confirm = () => true;
+            window.__uploads = [];
+            window.fetch = async (url, init) => { window.__uploads.push({ url, body: init?.body }); return { ok: true, status: 200, json: async () => ({ ok: true, id: 'r11m' }) }; };
+            document.getElementById('wbo-diag-ball').click();
+            document.querySelector('#wbo-diag-ball-menu [data-diag-action="upload"]').click();
+        });
+        await new Promise((done) => setTimeout(done, 320));
+        const body = await cdp.evalFn(() => window.__uploads[0]?.body || '');
+        assert.ok(body.length > 1000, 'upload payload missing');
+        return JSON.parse(body);
+    };
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.evalFn(() => { if (SillyTavern.getContext().powerUserSettings) SillyTavern.getContext().powerUserSettings.theme = { name: '奶雾紫' }; });
+        const firstHead = await openSheet(cdp);
+        assert.ok(firstHead.headCount > 0);
+        // Put a static title first (as the search-result block does). The snapshot must still
+        // describe the collapsible section head below it, including its own gid and paint.
+        const injected = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const head = document.createElement('button');
+            head.type = 'button';
+            head.className = 'wbo-mp-sec-head is-static';
+            head.textContent = '状态标题';
+            head.style.color = 'rgb(1, 2, 3)';
+            head.style.background = 'rgb(9, 9, 9)';
+            list.prepend(head);
+            return { gid: head.dataset.mpToggle || null, firstIsStatic: list.querySelector('.wbo-mp-sec-head') === head };
+        });
+        assert.equal(injected.gid, null);
+        assert.equal(injected.firstIsStatic, true);
+        await closeSheet(cdp);
+        const sameTheme = await exportReport(cdp);
+        const snap = sameTheme.dropdownInstances.editor.lastOpenSnapshot;
+        assert.equal(sameTheme.dropdownInstances.editor.currentState, 'closed');
+        assert.equal(sameTheme.dropdownInstances.editor.staleTheme, false, 'same theme must not be stale');
+        assert.equal(snap.heading.gid, firstHead.gid, 'snapshot must use the collapsible head, not the first static title');
+        assert.equal(snap.heading.color, firstHead.color);
+        assert.equal(snap.heading.background, firstHead.background);
+        assert.ok(snap.search.rect.width > 0 && snap.bar.rect.width > 0 && snap.rail.clientWidth > 0);
+        assert.ok(sameTheme.dropdownInstances.editor.lastOpenSnapshotAgeMs >= 0);
+
+        // A real theme switch while the sheet stays closed: the saved frame is now from another theme.
+        await cdp.evalFn(() => { SillyTavern.getContext().powerUserSettings.theme = { name: '另一个主题' }; });
+        const switched = await exportReport(cdp);
+        assert.equal(switched.dropdownInstances.editor.staleTheme, true, 'a different theme must be stale');
+        assert.equal(switched.dropdownInstances.editor.lastOpenSnapshot.theme.key, sameTheme.dropdownInstances.editor.lastOpenSnapshot.theme.key);
+
+        // Reopening under the new theme records a fresh frame and clears the stale flag.
+        const secondHead = await openSheet(cdp);
+        await closeSheet(cdp);
+        const reopened = await exportReport(cdp);
+        assert.equal(reopened.dropdownInstances.editor.staleTheme, false);
+        assert.equal(reopened.dropdownInstances.editor.lastOpenSnapshot.heading.gid, secondHead.gid);
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    });
+});
+
+test('CB1 character binding dropdowns keep expanded pills left-aligned in a centred host dialog', async (t) => {
+    const books = Array.from({ length: 14 }, (_, i) => `CB1世界书${i}`);
+    const fixture = createDefaultSeed({
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: Array.from({ length: 10 }, (_, i) => ({ id: 'cb1-' + i, name: 'CB1分组' + i + '很长的名字' })),
+            assignments: Object.fromEntries(books.map((name, i) => [name, 'cb1-' + (i % 10)])),
+            pinnedBooks: [books[3]], globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    const measure = () => {
+        const rail = document.querySelector('.wbo-mp-pills-row .wbo-pills-rail');
+        const pills = rail?.querySelector('.wbo-pills');
+        const button = rail?.querySelector('.wbo-pill-expand-btn');
+        if (!pills) return null;
+        const pillsRect = pills.getBoundingClientRect();
+        const contentLeft = pillsRect.left + parseFloat(getComputedStyle(pills).paddingLeft || 0);
+        const rows = new Map();
+        for (const pill of pills.querySelectorAll('.wbo-pill')) {
+            if (!pill.getClientRects().length) continue;
+            const top = Math.round(pill.getBoundingClientRect().top);
+            if (!rows.has(top)) rows.set(top, []);
+            rows.get(top).push(pill);
+        }
+        const rowData = [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([top, list]) => ({
+            top,
+            firstLeft: Math.round(list[0].getBoundingClientRect().left),
+            lastRight: Math.round(list[list.length - 1].getBoundingClientRect().right),
+            count: list.length,
+        }));
+        const btn = button?.getBoundingClientRect();
+        return {
+            textAlign: getComputedStyle(pills).textAlign,
+            contentLeft: Math.round(contentLeft),
+            contentRight: Math.round(pillsRect.left + pills.clientWidth),
+            rows: rowData,
+            button: btn ? { left: Math.round(btn.left), top: Math.round(btn.top), right: Math.round(btn.right) } : null,
+            scroll: { left: pills.scrollLeft, max: pills.scrollWidth - pills.clientWidth, width: pills.clientWidth },
+            expanded: pills.classList.contains('is-expanded'),
+            gutter: Boolean(pills.querySelector('.wbo-pills-gutter')),
+        };
+    };
+    const runEntry = async (cdp, multiple) => {
+        const before = await cdp.evalFn(async ([names, isMultiple]) => {
+            document.querySelector('[data-wbo-cb1-dialog]')?.remove();
+            const dialog = document.createElement('dialog'); dialog.setAttribute('data-wbo-cb1-dialog', '1');
+            dialog.style.cssText = 'position:fixed;left:360px;top:180px;width:420px;padding:12px;text-align:center';
+            const select = document.createElement('select'); select.id = isMultiple ? 'cb1-multi' : 'cb1-single'; select.multiple = isMultiple;
+            names.forEach((name, i) => select.add(new Option(name, String(i), i === 0, i === 0)));
+            dialog.append(select); document.body.append(dialog); dialog.showModal();
+            await new Promise((done) => setTimeout(done, 400));
+            const native = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+            native.attachGroupedSelectControl(select, { multiple: isMultiple, collapseCharByDefault: false });
+            dialog.querySelector('.wbo-popup-select-trigger').click();
+            return true;
+        }, [books, multiple]);
+        assert.equal(before, true);
+        await waitForCondition(cdp, () => document.querySelectorAll('#wbo-pop-pills [data-pop-pill]').length > 2);
+        await new Promise((done) => setTimeout(done, 220));
+        const collapsed = await cdp.evalFn(measure);
+        assert.ok(collapsed && collapsed.rows.length, `${multiple ? 'multi' : 'single'}: pills missing`);
+        await cdp.screenshot(`CB1-${multiple ? 'multi' : 'single'}-collapsed`);
+        await cdp.clickSelector('#wbo-pop-expand', { scroll: false });
+        await new Promise((done) => setTimeout(done, 220));
+        const expanded = await cdp.evalFn(measure);
+        await cdp.screenshot(`CB1-${multiple ? 'multi' : 'single'}-expanded`);
+        await cdp.clickSelector('#wbo-pop-expand', { scroll: false });
+        await new Promise((done) => setTimeout(done, 220));
+        const restored = await cdp.evalFn(measure);
+        await cdp.screenshot(`CB1-${multiple ? 'multi' : 'single'}-restored`);
+        await cdp.evalFn(() => document.querySelector('[data-wbo-cb1-dialog]')?.remove());
+        return { collapsed, expanded, restored };
+    };
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        for (const multiple of [false, true]) {
+            const key = multiple ? 'multi' : 'single';
+            const { collapsed, expanded, restored } = await runEntry(cdp, multiple);
+            assert.ok(expanded.rows.length >= 2, `${key}: expected wrapped pills`);
+            assert.equal(expanded.textAlign, 'start', `${key}: pills inherit centred text-align (${expanded.textAlign})`);
+            t.diagnostic(JSON.stringify({ key, collapsed, expanded, restored }));
+            for (const row of expanded.rows) {
+                assert.ok(Math.abs(row.firstLeft - expanded.contentLeft) <= 1, `${key}: row starts at ${row.firstLeft}, content ${expanded.contentLeft}`);
+            }
+            assert.ok(Math.abs(expanded.rows[expanded.rows.length - 1].firstLeft - expanded.contentLeft) <= 1, `${key}: last single pill not left-aligned`);
+            assert.ok(expanded.button && Math.abs(expanded.button.left - collapsed.button.left) <= 1 && Math.abs(expanded.button.top - collapsed.button.top) <= 1,
+                `${key}: button moved ${JSON.stringify([collapsed.button, expanded.button])}`);
+            assert.ok(expanded.rows[0].lastRight < expanded.button.left, `${key}: first row overlaps the button`);
+            assert.ok(expanded.contentRight > expanded.button.left + 4, `${key}: later rows cannot use the width under the button (${expanded.contentRight} vs ${expanded.button.left})`);
+            assert.equal(expanded.gutter, true, `${key}: expanded pills missing the first-row gutter`);
+            assert.ok(restored.scroll.max > 0);
+            assert.ok(Math.abs(restored.button.left - collapsed.button.left) <= 1 && Math.abs(restored.button.top - collapsed.button.top) <= 1, `${key}: button moved after restore`);
+        }
+    }, [], fixture);
+});
+
 test('quick-hub ball: draggable, snaps to an edge, panel closes only on ×/outside, size is persisted', async () => {
     // 悬浮球现在默认关闭（交给 UI 模型重做），测试里显式打开。
     const hubSeed = createDefaultSeed({

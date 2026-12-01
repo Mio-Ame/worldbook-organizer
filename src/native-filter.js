@@ -1448,7 +1448,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.274';
+export const PLUGIN_VERSION = '2.35.275';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2036,7 +2036,8 @@ function buildDiagnosticReport(mode = 'env') {
                     }
                 }
                 // R11: report the closed state and the pre-close frame separately, keyed by role.
-                const themeNow = getPowerUserSettings()?.theme || null;
+                const themeNow = themeIdentity(getPowerUserSettings()?.theme || null);
+                const themeNowLabel = themeLabel(getPowerUserSettings()?.theme || null);
                 for (const [role, snapshot] of Object.entries(_diag.lastOpenSnapshots || {})) {
                     if (!snapshot) continue;
                     instances[role] = {
@@ -2044,9 +2045,10 @@ function buildDiagnosticReport(mode = 'env') {
                         currentState: liveRoles.has(role) ? 'open' : 'closed',
                         lastOpenSnapshot: snapshot,
                         lastOpenSnapshotAgeMs: Math.max(0, Date.now() - snapshot.at),
-                        lastOpenSnapshotTheme: snapshot.theme ?? null,
+                        lastOpenSnapshotTheme: snapshot.theme?.key ?? snapshot.theme ?? null,
                         themeNow,
-                        staleTheme: Boolean(themeNow && snapshot.theme && themeNow !== snapshot.theme),
+                        themeNowLabel,
+                        staleTheme: Boolean(themeNow && snapshot.theme?.key && themeNow !== snapshot.theme.key),
                     };
                 }
                 return instances;
@@ -2407,9 +2409,9 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
                 ${subHtml}
             </span>
             <span class="wbo-s2-right">
+                ${groupBadge}
                 ${editingBadge}
                 ${globalBadge}
-                ${groupBadge}
                 ${pinBtnHtml}
             </span>
         </span>
@@ -3482,7 +3484,9 @@ function capTextBadges(root) {
             const labels = [previousMore?.title, ...removed.map((el) => el.textContent || '')].filter(Boolean);
             more.title = labels.join(' / ');
             more.textContent = '+' + (Number(previousMore?.textContent.slice(1) || 0) + removed.length);
-            actions.insertBefore(more, actions.querySelector('.wbo-s2-pin-btn') || null);
+            // B1: +N belongs to the left of the right-aligned control group
+            // ([check] [当前编辑] [已全局] [star]), never between 已全局 and the star.
+            actions.insertBefore(more, actions.firstElementChild);
         }
     }
 }
@@ -4972,6 +4976,8 @@ function openMobileEditorPickerSheet() {
         disposePillsExpand = null;
         // R11: keep one valid open-frame reading before the sheet nodes go away.
         captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, activePill: activePillId });
+        popover._wboRefreshSurface = null;
+        releasePopoverSurface();
         overlay.remove();
         triggerEl.classList.remove('is-open');
         flushPinDirtyOnClose();
@@ -5022,6 +5028,13 @@ function openMobileEditorPickerSheet() {
     const searchInput = popover.querySelector('#wbo-mp-search');
     const listEl = popover.querySelector('#wbo-mp-list');
     listEl.dataset.wboInstanceRole = 'editor';
+    // T2-M: the sticky section heads must use the same effective surface as the book rows,
+    // not the fixed light/dark colours that predate host-theme following.
+    const releasePopoverSurface = ensureDropdownSurface(popover, listEl, () => {
+        popover._wboRefreshToolbarSurface?.();
+        updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme) });
+    });
+    popover._wboRefreshSurface = releasePopoverSurface.refresh;
 
     // 胶囊行横向位置（v2.35.229）：滚动 150ms 去抖后写入 _dropdownMemory.pillBarScrollLeft；
     // 打开面板时在 rAF 里恢复（此时容器已有宽度，不会被夹成 0），并按当前可用宽度夹取。
@@ -5120,6 +5133,7 @@ function openMobileEditorPickerSheet() {
         `).join('');
         syncExpand();
         paintPinnedAll();
+        popover._wboRefreshSurface?.();
     };
 
     // inlineSub=true：副标题不再另起一行（顶部「当前角色 / 已全局」用），保证与分组行等高。
@@ -5146,9 +5160,9 @@ function openMobileEditorPickerSheet() {
                     ${b.__searchMatch ? '<span class="wbo-s2-badge is-search-match">搜索匹配到的世界书</span>' : ''}
                     ${b.__origin ? `<span class="wbo-s2-badge is-search-origin">${escHtml(b.__origin)}</span>` : ''}
                     ${b.__currentChar ? '<span class="wbo-s2-badge is-current-char">当前角色</span>' : ''}
-                    ${mountedGlobalsForRender().has(b.realName) ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
-                    ${isCurrent ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>' : ''}
                     ${isCurrent ? '<i class="fa-solid fa-check wbo-mp-check"></i>' : ''}
+                    ${isCurrent ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>' : ''}
+                    ${mountedGlobalsForRender().has(b.realName) ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
                     <button type="button" class="wbo-mp-pin-btn${isPinned ? ' is-pinned' : ''}" data-mp-pin="${escHtml(b.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}">${isPinned ? '★' : '☆'}</button>
                 </div>
             </div>
@@ -5380,6 +5394,8 @@ function openMobileEditorPickerSheet() {
             listEl,
         });
         restoreViewScroll();
+        // T2-M: rows now exist; re-probe the normal book-row surface for the sticky heads.
+        popover._wboRefreshSurface?.();
     };
 
     const selectOptionValue = (val) => {
@@ -6653,7 +6669,7 @@ export function attachGroupedSelectControl(
                     : []),
                 ...sections.map((s) => ({ id: s.id, label: s.name, count: s.books.length, color: s.color })),
             ];
-            pillsEl.innerHTML = items.map((p) => `
+            pillsEl.innerHTML = '<span class="wbo-pills-gutter" aria-hidden="true"></span>' + items.map((p) => `
                 <button type="button" class="wbo-pill${activePillId === p.id ? ' is-active' : ''}" data-pop-pill="${escHtml(p.id)}">
                     ${p.color ? `<span class="wbo-pill-dot" style="background:${escHtml(p.color)}"></span>` : ''}
                     <span>${escHtml(p.label)}</span>
@@ -7741,8 +7757,9 @@ function enhanceOpenEditorDropdown() {
                     el.setAttribute('data-wbo-ui', '1');
                     el.setAttribute('data-wbo-global-badge', '1');
                     el.textContent = '已全局';
-                    const editing = right.querySelector('[data-wbo-editing-badge]');
-                    if (editing) editing.after(el); else right.prepend(el);
+                    // B1: anchor it immediately left of the star (or the row's last control).
+                    const pin = right.querySelector('.wbo-s2-pin-btn');
+                    if (pin) pin.before(el); else right.append(el);
                 } else if (!wanted && badge) {
                     badge.remove();
                 }
@@ -9909,22 +9926,32 @@ function enhanceCustomDropdownPopover(containerEl) {
             rightWrap.setAttribute('data-wbo-ui', '1');
             optEl.appendChild(rightWrap);
         }
+        let editingBadge = rightWrap.querySelector('[data-wbo-editing-badge]');
         if (isEditingRow) {
-            const badge = document.createElement('span');
-            badge.className = 'wbo-s2-badge is-editing';
-            badge.setAttribute('data-wbo-ui', '1');
-            badge.setAttribute('data-wbo-editing-badge', '1');
-            badge.textContent = '当前编辑';
-            rightWrap.appendChild(badge);
-        }
-        if (!isGlobalPopover && mountedGlobalSet.has(worldName) && !rightWrap.querySelector('[data-wbo-global-badge]')) {
-            const globalBadge = document.createElement('span');
-            globalBadge.className = 'wbo-s2-badge is-global';
-            globalBadge.setAttribute('data-wbo-ui', '1');
-            globalBadge.setAttribute('data-wbo-global-badge', '1');
-            globalBadge.textContent = '已全局';
-            rightWrap.appendChild(globalBadge);
-        }
+            if (!editingBadge) {
+                editingBadge = document.createElement('span');
+                editingBadge.className = 'wbo-s2-badge is-editing';
+                editingBadge.setAttribute('data-wbo-ui', '1');
+                editingBadge.setAttribute('data-wbo-editing-badge', '1');
+                editingBadge.textContent = '当前编辑';
+            }
+            rightWrap.insertBefore(editingBadge, rightWrap.firstElementChild);
+        } else if (editingBadge) editingBadge.remove();
+        let globalBadge = rightWrap.querySelector('[data-wbo-global-badge]');
+        if (!isGlobalPopover && mountedGlobalSet.has(worldName)) {
+            if (!globalBadge) {
+                globalBadge = document.createElement('span');
+                globalBadge.className = 'wbo-s2-badge is-global';
+                globalBadge.setAttribute('data-wbo-ui', '1');
+                globalBadge.setAttribute('data-wbo-global-badge', '1');
+                globalBadge.textContent = '已全局';
+            }
+            const editing = rightWrap.querySelector('[data-wbo-editing-badge]');
+            if (editing) editing.after(globalBadge); else rightWrap.insertBefore(globalBadge, rightWrap.firstElementChild);
+        } else if (globalBadge) globalBadge.remove();
+        // B1: keep exactly one of each badge and let the star stay rightmost.
+        rightWrap.querySelectorAll('[data-wbo-global-badge]').forEach((el, index) => { if (index) el.remove(); });
+        rightWrap.querySelectorAll('[data-wbo-editing-badge]').forEach((el, index) => { if (index) el.remove(); });
         rightWrap.appendChild(pinBtn);
     }
 
@@ -11336,11 +11363,37 @@ function snapshotRect(el) {
     return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height };
 }
 
+/** R11-M: host theme values may be strings or objects; compare one stable identity, not references. */
+function themeIdentity(value) {
+    if (!value) return '';
+    if (typeof value === 'string') return value;
+    if (typeof value === 'object') {
+        for (const key of ['name', 'id', 'theme', 'title']) {
+            if (typeof value[key] === 'string' && value[key]) return value[key];
+        }
+        try {
+            const text = JSON.stringify(value);
+            if (text && text !== '{}' && text.length <= 200) return text;
+        } catch { /* ignore */ }
+    }
+    return String(value);
+}
+
+function themeLabel(value) {
+    if (typeof value === 'string') return value;
+    if (value && typeof value === 'object') return String(value.name || value.id || value.theme || '');
+    return '';
+}
+
+function themeSnapshot(value) {
+    return { key: themeIdentity(value), host: themeLabel(value) };
+}
+
 function snapshotHeading(head, root, theme) {
     if (!(head instanceof HTMLElement)) return null;
     const style = getComputedStyle(head);
     return {
-        gid: head.dataset.wboDdGroup || null,
+        gid: head.dataset.wboDdGroup || head.dataset.mpToggle || null,
         color: style.color,
         background: style.backgroundColor,
         image: style.backgroundImage,
@@ -11365,7 +11418,7 @@ export function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = nu
         const toolbar = readDropdownToolbar(bar);
         const head = [...root.querySelectorAll('.wbo-dd-group-head')].find((el) => el.getClientRects().length);
         const rail = bar.querySelector('.wbo-dd-pill-scroll, .wbo-pills');
-        const theme = getPowerUserSettings()?.theme || null;
+        const hostTheme = getPowerUserSettings()?.theme || null;
         const snapshot = {
             openState: 'open',
             capturedBeforeClose: true,
@@ -11373,7 +11426,7 @@ export function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = nu
             role,
             entry: entry || (selectEl?.id ? `#${selectEl.id}` : String(root.dataset.wboInstanceRole || 'dropdown')),
             instanceId: ensureDropdownInstanceId(root),
-            theme,
+            theme: themeSnapshot(hostTheme),
             viewport: { width: globalThis.innerWidth, height: globalThis.innerHeight, dpr: globalThis.devicePixelRatio || 1 },
             search: toolbar?.seam?.searchWrapper || toolbar?.searchWrapper || null,
             bar: toolbar?.bar || { rect: snapshotRect(bar), background: getComputedStyle(bar).backgroundColor },
@@ -11384,8 +11437,8 @@ export function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = nu
                 scrollWidth: rail?.scrollWidth ?? null,
                 clientWidth: rail?.clientWidth ?? null,
             },
-            heading: snapshotHeading(head, root, theme),
-            background: readDropdownBackground(root, list, theme),
+            heading: snapshotHeading(head, root, hostTheme),
+            background: readDropdownBackground(root, list, hostTheme),
             rowsVisible: [...list.querySelectorAll('li[role="option"], [class*="-wi-global-selector-option"]')]
                 .filter((el) => el.getClientRects().length).length,
         };
@@ -11424,9 +11477,13 @@ function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, ac
         if (!(popover instanceof HTMLElement) || !(pillsEl instanceof HTMLElement) || !(listEl instanceof HTMLElement)) return null;
         if (!pillsEl.getClientRects().length) return null;
         const pills = [...pillsEl.querySelectorAll('.wbo-pill, [data-mp-pill]')].filter((el) => el.getClientRects().length);
-        const head = [...popover.querySelectorAll('.wbo-mp-sec-head, .wbo-dd-group-head')].find((el) => el.getClientRects().length);
+        const headings = [...popover.querySelectorAll('.wbo-mp-sec-head, .wbo-dd-group-head')];
+        // R11-M: prefer a collapsible section head; the first visible head may be a static title.
+        const head = headings.find((el) => el.getClientRects().length && (el.dataset.mpToggle || el.dataset.wboDdGroup))
+            || headings.find((el) => el.getClientRects().length);
+        const hostTheme = getPowerUserSettings()?.theme || null;
         const theme = {
-            host: getPowerUserSettings()?.theme || null,
+            ...themeSnapshot(hostTheme),
             palette: popover.dataset.wboPalette || '',
             themeClass: [...popover.classList].find((name) => name.startsWith('wbo-theme-')) || '',
         };
@@ -11447,7 +11504,8 @@ function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, ac
             button: snapshotRect(button),
             rail: { scrollLeft: pillsEl.scrollLeft, scrollWidth: pillsEl.scrollWidth, clientWidth: pillsEl.clientWidth },
             pills: pills.slice(0, 40).map((pill) => ({ id: pill.dataset.mpPill || '', active: pill.classList.contains('is-active'), rect: snapshotRect(pill) })),
-            heading: snapshotHeading(head, popover, theme.host),
+            heading: snapshotHeading(head, popover, hostTheme),
+            background: readDropdownBackground(popover, listEl, hostTheme),
             rowsVisible: [...listEl.querySelectorAll('.wbo-mp-row')].filter((el) => el.getClientRects().length).length,
             activePill,
         };
@@ -12189,6 +12247,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             .forEach((element) => {
                 if (element.hasAttribute('data-wbo-editor-picker')) {
                     element._wboRefreshToolbarSurface?.();
+                    element._wboRefreshSurface?.();
                     return;
                 }
                 syncEnhancedHostTheme(element);
