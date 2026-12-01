@@ -1448,7 +1448,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.275';
+export const PLUGIN_VERSION = '2.35.276';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4312,12 +4312,6 @@ export function syncMobileEditorTriggerLabel() {
 function mirrorNativeSelectAppearance(selectEl, triggerEl) {
     if (!selectEl || !triggerEl) return;
     const vw = globalThis.innerWidth || 0;
-    const cached = _nativeAppearanceCache.get(selectEl);
-    if (cached && cached.vw === vw && cached.multiple === Boolean(selectEl.multiple)) {
-        Object.assign(triggerEl.style, cached.metrics);
-        return;
-    }
-
     const wasHidden = selectEl.classList.contains('wbo-mobile-select-hidden');
     if (wasHidden) selectEl.classList.remove('wbo-mobile-select-hidden');
     try {
@@ -4330,6 +4324,15 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
         try {
             const cs = globalThis.getComputedStyle(styleSource);
             const selfCs = styleSource === selectEl ? cs : globalThis.getComputedStyle(selectEl);
+            // T3: the cache must follow the active theme, not only viewport width. A closed trigger
+            // kept the previous theme's paint because the cached metrics were reused verbatim.
+            const signature = [cs.backgroundColor, cs.color, cs.borderTopColor, cs.borderTopWidth,
+                cs.borderRadius, cs.boxShadow, cs.fontSize, cs.fontFamily, cs.fontWeight].join('|');
+            const cached = _nativeAppearanceCache.get(selectEl);
+            if (cached && cached.vw === vw && cached.multiple === Boolean(selectEl.multiple) && cached.signature === signature) {
+                Object.assign(triggerEl.style, cached.metrics);
+                return;
+            }
             const rect = styleSource.getBoundingClientRect();
             const rawH = rect.height > 14 ? Math.round(rect.height) : parseFloat(cs.height);
             const finalH = Number.isFinite(rawH) && rawH > 14
@@ -4359,7 +4362,7 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
             };
             Object.assign(triggerEl.style, metrics);
             if (rect.height > 14) {
-                _nativeAppearanceCache.set(selectEl, { vw, multiple: Boolean(selectEl.multiple), metrics });
+                _nativeAppearanceCache.set(selectEl, { vw, multiple: Boolean(selectEl.multiple), signature, metrics });
             }
         } finally {
             if (srcWasHidden) styleSource.classList.add('wbo-mobile-select-hidden');
@@ -4443,9 +4446,12 @@ function syncMobileEditorTrigger(selectEl, enabled) {
         });
         mirrorNativeSelectAppearance(selectEl, trigger);
         _mobileEditorTrigger = trigger;
-    } else if (!_nativeAppearanceCache.has(selectEl)) {
+    } else {
+        // T3: even when the cache exists, re-check the theme signature so a closed trigger
+        // follows a theme/stylesheet change without reopening.
         mirrorNativeSelectAppearance(selectEl, trigger);
     }
+    trigger._wboSourceSelect = selectEl;
     if (_mobileEditorAnchorSelect !== selectEl) {
         _mobileEditorAnchorObserver?.disconnect();
         _mobileEditorAnchorSelect?.classList.remove('wbo-editor-trigger-anchor');
@@ -6330,6 +6336,7 @@ export function attachGroupedSelectControl(
     const trigger = document.createElement('button');
     trigger.type = 'button';
     trigger.className = 'wbo-mobile-editor-trigger wbo-popup-select-trigger';
+    trigger._wboSourceSelect = selectEl;
     trigger.setAttribute('aria-expanded', 'false');
     if (selectEl.getAttribute('aria-label')) trigger.setAttribute('aria-label', selectEl.getAttribute('aria-label'));
     trigger.innerHTML = `
@@ -12253,6 +12260,11 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 syncEnhancedHostTheme(element);
                 element._wboReleaseResultsSurface?.refresh();
             });
+        // T3: closed mirror triggers also follow stylesheet/theme updates.
+        document.querySelectorAll('#wbo-mobile-editor-trigger, .wbo-popup-select-trigger').forEach((trigger) => {
+            const selectEl = trigger._wboSourceSelect || (trigger.id === MOBILE_TRIGGER_ID ? _mobileEditorAnchorSelect : null);
+            if (selectEl) mirrorNativeSelectAppearance(selectEl, trigger);
+        });
         // T2/R11: a theme swap must re-read the effective dropdown surface for every open box,
         // otherwise headings keep the previous theme's colour until the next open.
         if (_surfaceRefreshFrame === null) {

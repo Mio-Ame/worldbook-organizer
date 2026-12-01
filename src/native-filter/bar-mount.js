@@ -52,7 +52,7 @@ export function readDropdownToolbar(bar, { includeList = true } = {}) {
     const seamHits = [];
     if (root && searchBox?.height && barBox.height) {
         const top = includeList ? rect(root).top + root.clientTop : (rect(searchWrapper)?.top ?? barBox.top);
-        for (const y of [top + 1, searchBox.bottom - 2, (searchBox.bottom + barBox.top) / 2, barBox.top + 1]) {
+        for (const y of [top + 1, searchBox.bottom - 2, (searchBox.bottom + barBox.top) / 2, barBox.top + 1, barBox.bottom - 2, barBox.bottom - 1]) {
             for (const x of [barBox.left + 3, (barBox.left + barBox.right) / 2, barBox.right - 3]) {
                 const hit = document.elementFromPoint(x, y);
                 seamHits.push({ x, y, row: Boolean(hit?.closest('.gr-option, .wbo-foreign-option, li.select2-results__option, .wbo-mp-row')) });

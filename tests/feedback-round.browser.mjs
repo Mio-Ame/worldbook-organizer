@@ -840,6 +840,84 @@ test('B1: editing badge sits left of the global badge and both anchor to the sta
     }
 });
 
+test('T3: a closed mobile mirror trigger follows theme and stylesheet changes', async (t) => {
+    const books = ['T3书甲', 'T3书乙'];
+    const seed = {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 't3-a', name: 'T3分组' }, { id: 't3-b', name: 'T3分组二' }],
+            assignments: { [books[0]]: 't3-a', [books[1]]: 't3-b' }, pinnedBooks: [],
+            globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
+    };
+    const themes = {
+        purple: { bg: 'rgb(244,244,241)', ink: 'rgb(69,68,81)', border: 'rgb(231,227,239)', shadow: 'none' },
+        light: { bg: 'rgb(255,255,255)', ink: 'rgb(34,34,34)', border: 'rgb(200,200,200)', shadow: '0 1px 2px rgb(0,0,0)' },
+        dark: { bg: 'rgb(31,34,41)', ink: 'rgb(238,238,238)', border: 'rgb(80,84,96)', shadow: '0 2px 6px rgb(0,0,0)' },
+    };
+    const cssFor = (v) => `
+        .wbo-editor-trigger-anchor{background-color:${v.bg}!important;color:${v.ink}!important;border:1px solid ${v.border}!important;box-shadow:${v.shadow}!important}
+        #wbo-mobile-editor-trigger{background-color:${v.bg}!important;color:${v.ink}!important;border:1px solid ${v.border}!important;box-shadow:${v.shadow}!important}
+    `;
+    const measure = () => {
+        const trigger = document.getElementById('wbo-mobile-editor-trigger');
+        const select = document.getElementById('world_editor_select');
+        if (!trigger) return null;
+        const cs = getComputedStyle(trigger);
+        const tr = trigger.getBoundingClientRect();
+        const sr = select?.getBoundingClientRect();
+        return {
+            bg: cs.backgroundColor, color: cs.color, border: cs.borderTopColor, shadow: cs.boxShadow,
+            rect: { left: Math.round(tr.left), top: Math.round(tr.top), width: Math.round(tr.width), height: Math.round(tr.height) },
+            anchor: sr ? { left: Math.round(sr.left), top: Math.round(sr.top), width: Math.round(sr.width) } : null,
+            value: select?.value ?? null,
+        };
+    };
+    await withHost(VIEWPORTS.mobile, seed, async (cdp) => {
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mobile-editor-trigger')));
+        await cdp.evalFn((name) => {
+            const select = document.getElementById('world_editor_select');
+            const match = [...select.options].find((option) => option.textContent === name);
+            if (match) { select.value = match.value; window.jQuery(select).trigger('change'); }
+        }, books[1]);
+        await pause(200);
+        const results = [];
+        let styleId = 't3-theme';
+        for (const name of ['purple', 'light', 'dark', 'purple']) {
+            await cdp.evalFn(([id, css]) => {
+                let style = document.getElementById(id);
+                if (!style) { style = document.createElement('style'); style.id = id; document.head.append(style); }
+                style.textContent = css;
+            }, [styleId, cssFor(themes[name])]);
+            await pause(260);
+            const closed = await cdp.evalFn(measure);
+            results.push({ name, closed });
+            t.diagnostic(JSON.stringify({ step: name, closed }));
+            if (name === 'light') {
+                await cdp.clickSelector('#wbo-mobile-editor-trigger');
+                await waitForCondition(cdp, () => document.querySelector('.wbo-mp-popover'));
+                await cdp.evalFn(() => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+                await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+                await pause(150);
+                results.push({ name: 'light-reopen', closed: await cdp.evalFn(measure) });
+            }
+        }
+        const final = results[results.length - 1].closed;
+        for (const step of results) {
+            assert.ok(step.closed, `${step.name}: trigger missing`);
+            const theme = themes[step.name === 'light-reopen' ? 'light' : step.name];
+            const norm = (value) => String(value || '').replace(/\s+/g, '');
+            assert.equal(norm(step.closed.bg), norm(theme.bg), `${step.name}: background ${step.closed.bg}`);
+            assert.equal(norm(step.closed.color), norm(theme.ink), `${step.name}: text ${step.closed.color}`);
+            assert.equal(norm(step.closed.border), norm(theme.border), `${step.name}: border ${step.closed.border}`);
+            assert.equal(step.closed.value, final.value, `${step.name}: selection changed`);
+            assert.ok(step.closed.anchor && Math.abs(step.closed.rect.left - step.closed.anchor.left) <= 2, `${step.name}: trigger left moved`);
+            assert.ok(Math.abs(step.closed.rect.width - step.closed.anchor.width) <= 2, `${step.name}: trigger width moved`);
+        }
+        await cdp.screenshot('T3-mobile-theme-mirror');
+    }, 'mobile=1');
+});
+
 test('263 seam: primary, foreign and enhanced toolbars cover scrolling book rows continuously', async (t) => {
     const names = Array.from({ length: 32 }, (_, i) => `黑字接缝测试书${i}`);
     const samples = [];

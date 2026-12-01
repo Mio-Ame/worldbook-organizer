@@ -1307,6 +1307,9 @@ li.wbo-dd-dupe-hidden {
     z-index: 1;
     min-width: 0;
     background: var(--wbo-dropdown-base, Canvas);
+    /* S1: cover the vendor search→bar gap and the bar's bottom edge so scrolling book
+       text cannot show through either seam (both were 4px / rgba(0,0,0,0) before). */
+    box-shadow: 0 -6px 0 var(--wbo-dropdown-base, Canvas), 0 6px 0 var(--wbo-dropdown-base, Canvas);
 }
 
 .wbo-foreign-dd-bar {
@@ -1314,6 +1317,7 @@ li.wbo-dd-dupe-hidden {
     min-height: 32px;
     touch-action: pan-x;
     scrollbar-gutter: auto;
+    background: var(--wbo-dropdown-base, transparent);
 }
 
 .wbo-foreign-dd-bar.is-expanded {
