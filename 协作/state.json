@@ -1,9 +1,9 @@
 {
-    "updatedAt": "2026-12-01T17:50:00+09:00",
+    "updatedAt": "2026-12-01T18:22:52+09:00",
     "phase": "to-A",
     "owner": "A",
-    "aWindow": "A（2026-12-01 07:40 接手的 A 窗口；只做需求/诊断/验收/发布，不写功能代码）",
-    "note": "A 验收 v2.35.261 手机两份（ba7edb37 mobile-picker / 14ab60fb select2-global）：AA1 六行半真因锁定——cap 已采到 rowSum=240 但 maxPx 仍按 rowH×N+7=231，px=231<rowSum，少 9px。AA2 徽章仍「剧场与状态」且 badgeSample=[] 未采样（R14 不可判）。AA3 新增：星标右侧留白，需 gap≤6px 并采样 rowGeometry.actions。AA4 用户征询后定稿：两行书名禁止省略、超长用中间省略保留尾部（已写入 §0 R15 补充）。AA5 手机全局框 favorites absentBecause=no-favorites-block 而 pinned=4。达标保持项：heightStable 两态 spread=0、grewOnClick=false、mobile-picker favorites bodyH=32、foldKeys 干净、R4 30/30/30。另 253-foreignfinish（第三方框）仍在 B 手上，两批一起排。 【用户追问 16:40】两行会不会又引入行高问题 → A 已写进 §0 R16 补充：行高变化由 Σ前N行真实高度吸收（允许 36→52），禁止回退到 rowH×N；同一状态下 rowHeights 极差 ≤1px；超 CAP 按 min(maxPx,CAP,hostSpace) 并允许滚动。另 AA4 补明：现状是「单行+尾部省略」，要改成两行 clamp 完整显示。 【17:00 用户截图】星标 gap=30（要求 ≤6/≤8），第三方框每行缺星标 → 已写入 §0 R10 补充/补充二，冻结副本同步、contract 2/2 绿；返工点 = 批次 256-controls（AC1/AC2 + 未做的 AB1/AB2/AB3/AB4）。 【17:05 再补】第三方框胶囊条缺「展开全部分组」按钮与横向滚动 → 写入 §0 R3 补充三；返工点加 AC3。 【17:30 P0】普通下拉把原生抽屉拉宽、按钮换行 → 批次 258-hotfix（AF0 宿主几何不变为第一优先）；同时记：KV 无新诊断（上传未落库）、第三方图标实为 FA 而非三角形、bar 缺 box-sizing 是溢出嫌疑。",
+    "aWindow": "A（2026-12-01 17:58 交接给新 Agent；交接文档 协作/交接-新Agent.md）",
+    "note": "260-bar-fold-parity 已交付 v2.35.268。B 自动门禁通过，A 待手机与桌面开框复验。",
     "legacyNote": "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 < contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
     "branch": {
         "main": {
@@ -12,17 +12,20 @@
             "state": "等 248 通过 + 真机复验后一次性更新"
         },
         "dev": {
-            "head": "b4db031",
-            "version": "2.35.267",
-            "state": "259-barattach 已推 dev：bar 改挂结果容器+宿主几何回滚、对方 chevron 隐藏、折叠走 native setter 落盘、terminal reason/headIcon/fold/foldResult 诊断、expand 按钮常显；等 A 真机复判"
+            "head": "77ae975",
+            "version": "2.35.268",
+            "state": "260-bar-fold-parity 实现提交，自动门禁通过，待 A 真机复验",
+            "codeHead": "77ae975"
         }
     },
     "currentBatch": {
-        "id": "259-barattach",
-        "title": "AG2 bar 挂进对端自建 dropdown → 只许挂 .select2-results 内 + 前后几何复测 / AG3 foldKeys 全空（点击不写状态）+ fold/foldResult 采数 / AG4 foreignGrouping 终态 + cap + headIcon",
+        "id": "260-bar-fold-parity",
+        "title": "P0 编辑器与对端全局挂载、非空分组折叠、工具栏与星标、开框采数",
         "owner": "A",
-        "status": "delivered",
-        "queuedIn": "inbox-B.md#批次-259-barattachA-收到-v235265-真机诊断诊断收集wechat-1txt两项达标四项未达标并锁定了框被拉宽的落点"
+        "status": "delivered-unverified",
+        "queuedIn": "inbox-B.md#批次-260-bar-fold-parity",
+        "implementation": "77ae975",
+        "deliveredIn": "inbox-A.md#批次-260-bar-fold-parity--v235268"
     },
     "aContractChange": {
         "id": "AGENTS §0（R14/R15/R16 新增；R1 默认 6 行与②展开加高标作废）",
@@ -40,7 +43,7 @@
         "desktop": "diag:1796110840069-9d76fa35（v2.35.263 / select2-global / books=207 pinned=12）heightTrail 6 条 foreign 272→272（inst=foreign）；foreignGrouping roots=0 heads=0 bars=0 pills=0 boxH=306 optionsH=304 reason=no-root headsOrder=[__active_globals__,__pinned__] parity 仅 foreign；foldKeys 两个 map 全空；actions gap=30；favorites bodyH=32 ✓",
         "userWords": "手机展开分组仍像六行半；电脑第三方框箭头能点、图标会变，但内容没折叠；手机徽章依旧是「剧场与状态」（2026-12-01 16:45/16:50）",
         "contractTest": "2/2（A 实跑）",
-        "versionSync": "四处均 2.35.263",
+        "versionSync": "dev 四处均 2.35.267",
         "screenshot": "2026-12-01 17:00 桌面全局框截图（588×570）：每行★距右边框约 45–50 设备像素（= 30 CSS px，与 rowGeometry.actions.gap=30 一致）；第三方框行上只有勾选框+书名、无★",
         "contractChange2": "§0 R10 补充/补充二：①「同款」包含每行控件（星标/勾选/徽章/+N），parity 增加第 5 维 controls 且与主框相等；②actions.gap = listVisibleRight − starRight（扣滚动条），手机 ≤6px、桌面 ≤8px，禁止 actions 固定右 padding 或空占位",
         "userWords2": "第二个全局框依旧没有顶部右侧那个展开所有分组的展开按钮，也没有左右滚动的滚动条，无法进行左右滚动（2026-12-01 17:05）",
@@ -51,9 +54,25 @@
         "thirdPartySource": "A 读过第三方脚本公开构建产物：其折叠图标为 fa-solid fa-circle-chevron-down（Font Awesome）与 bai-bai-*-chevron 自有类，非文本三角形 → 我们的 .wbo-chevron 被其覆盖",
         "hostGeoProbe": "src/native-filter.js 未向宿主写 width/minWidth/maxWidth（grep 0 行）；.wbo-dd-filter-bar 规则块无 box-sizing，含 padding:5px 8px + overflow-x:auto → 宿主 content-box 下溢出的最可能来源",
         "layoutRootCauseCandidate": "原生 select 独占一行 = bar 被挂进抽屉行容器（native-filter.js:8182 barEl.style.flex=0 0 auto）；AF0b 要求 bar 父节点只能是 .select2-results，并采 barParentChain/barAttachOk",
-        "wechat1": "诊断收集/wechat-1.txt（v2.35.265 / 手机 / select2-editor / books=212 pinned=4）：actions gap=6（手机达标）、headsOrder 10 项、parity 加 controls；foldKeys 两个 map 全空；foreignGrouping roots=0 heads=0 bars=0 reason=no-root（headsOrder 10）；barParentChain 指向对端自建 dropdown；cap absentBecause=not-open"
+        "wechat1": "诊断收集/wechat-1.txt（v2.35.265 / 手机 / select2-editor / books=212 pinned=4）：actions gap=6（手机达标）、headsOrder 10 项、parity 加 controls；foldKeys 两个 map 全空；foreignGrouping roots=0 heads=0 bars=0 reason=no-root（headsOrder 10）；barParentChain 指向对端自建 dropdown；cap absentBecause=not-open",
+        "wechat2": "诊断收集/wechat-2.txt（v2.35.267 / 手机 / renderPath=none-open）：foreignGrouping roots=1 rows=212 heads=10 bars=0 pills=0 boxH=342 optionsH=340 reason=ok parity 含 controls candidates=[{-wi-global-selector-options,212,223}] chosen=0；foldKeys.dropdownCollapsed={__pinned__:true} 其余空；rowGeometry/cap absentBecause=not-open；heightTrail foreign 303×2",
+        "latestReview": {
+            "batch": "259-barattach",
+            "verdict": "未过",
+            "phone": "wechat-2 / v2.35.267：heads=10, bars=0, pills=0, barAttachOk=false, fold=2/0/1, rowsTotal=0, cap=absent:not-open",
+            "desktop": "diag-1796110840069-9d76fa35 / v2.35.263：N=8, gap=30, cap=absent:not-open；待新版真机",
+            "kv": "limit 30，无新条目",
+            "contract": "2/2"
+        }
     },
     "batchHistory": [
+        {
+            "id": "259-barattach",
+            "title": "AG2 bar 挂进对端自建 dropdown → 只许挂 .select2-results 内 + 前后几何复测 / AG3 foldKeys 全空（点击不写状态）+ fold/foldResult 采数 / AG4 foreignGrouping 终态 + cap + headIcon",
+            "owner": "A",
+            "status": "A 验收未过（手机工具栏 0/0，普通非空组折叠及新版电脑证据缺失）",
+            "queuedIn": "inbox-B.md#批次-259-barattachA-收到-v235265-真机诊断诊断收集wechat-1txt两项达标四项未达标并锁定了框被拉宽的落点"
+        },
         {
             "id": "258-hotfix",
             "title": "P0 原生抽屉布局 / 展开按钮全黑 / 折叠图标 / 星标右对齐",
@@ -117,7 +136,7 @@
             "title": "232~249 通过后一次性推 main + 打 tag + 剔球 + 版本四处同步",
             "owner": "A",
             "status": "blocked",
-            "blockedBy": "251-rows7 未过（R14/R15/R16 + 第三方框 parity + spread/占位值/已收藏）"
+            "blockedBy": "260-bar-fold-parity 尚待 B 交付及 A 手机/电脑真机验收"
         },
         {
             "id": "split-1",
@@ -129,14 +148,15 @@
     ],
     "gates": {
         "unit": "279/279",
-        "e2e": "160/160",
+        "e2e": "163/163",
         "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
         "contract": "2/2",
         "qsao": "<=20 (14/6/1/1)",
         "managerOpenColdNodes": "<=600 (468)",
         "managerOpenColdLayout": "<=11 (9)",
         "managerOpenSyncLayout": "<=6 (5)",
-        "onDisableListeners": "0"
+        "onDisableListeners": "0",
+        "clone": "24/24"
     },
     "redLines": [
         "main 必须零悬浮球（AGENTS §15）",

@@ -5,6 +5,17 @@
 
 ---
 
+## 批次 260-bar-fold-parity · v2.35.268
+
+- 实现提交 `77ae975`，交付分支 `dev`。`manifest.json`、`index.js`、`PLUGIN_VERSION`、`style.css` 四处版本一致。
+- 实现涉及 `src/native-filter.js`、`src/native-filter/{bar-mount,fold-control,foreign-grouper}.js` 和 `styles/30-dropdown-select2.css`。回归用例在 `tests/native-picker-window.browser.mjs`、`tests/feedback-round.browser.mjs` 和 `tests/clone/`。
+- R3 / R10 / R11 挂载。编辑器和第二个全局框的胶囊条进入各自结果容器。编辑器夹具挂载前后 `top=162`、`width=18`、首排按钮 `top=162.5`、条目搜索宽 `177`、下拉搜索宽 `278`、查找替换 `top=223`，页面 `scrollWidth=clientWidth=1280`。注入 `1.5px` 宽度变化时条立即卸载，`barAttachReverted=1`。正常挂载两路均为 `barAttachOk=true`、`barAttachReverted=0`。
+- R3 / R7 / R11 折叠。替换标题后，主框 `g-b` 收起隐藏 `1/1`、再展开恢复 `1/1`。第二个全局框 `g-0` 收起隐藏 `35/35`。两路均经第三级标题文本兜底命中，`misses=0`，对应键落入 `foldKeys`。夹具覆盖 Font Awesome 与 SVG 图标、自有箭头可见、`aria-expanded` 和真实行可见性。
+- R3 / R6 / R10 工具栏。第二个全局框的 212 行、10 个标题、候选 `chosen=0` 保留。两端逐行星标 `gapMin=gapMax=4px`，点击星标使已打开的主框收藏计数由 `1` 更新到 `2`。展开全部按钮使所有标题展开，手机横滚 `1007/1007`、桌面 `1022/1022`。同胶囊夹具从实际 DOM 采集的 `controls` 与 `barControls` 两侧相等。
+- R2 / R11 / R16 采数。`dev.dropdownInstances` 按编辑器、主全局与第二个全局分别保存最后一次实测，并保留 `cap`、`rowGeometry`、`favorites` 和折叠结果。第二个框夹具手机 `N=7 / px=275 / pxEffective=275 / rowsVisible=7`，桌面 `N=8 / px=321 / pxEffective=321 / rowsVisible=8`。关框后 `reason=ok`。主全局折叠夹具最后一次 `px=172 / pxEffective=172`。
+- 先红后绿。挂载点、1px 回滚、替换标题后捕获和普通组落盘均先复现失败。最终单测 `279/279`、三文件 E2E `163/163`、冻结契约 `2/2`、克隆补充测试 `24/24`。既有浏览器用例按新挂载结构实测工具栏及内容，收起高度测试改为逐次检查不增高。
+- A 真机复验。手机和桌面同时打开对端两个开关，在主框和第二个全局框分别点有书的普通组，收起、展开后保持对应下拉打开，再导出详细诊断。查看实例内 `hostGeometry`、`foldResult`、`headIcon`、`cap` 与 `rowGeometry`，同胶囊比较 `parity`。本轮数字来自隔离浏览器夹具，真实 SillyTavern / TauriTavern 验收待 A 复判。
+
 ## 批次 259-barattach · 抽屉被拉宽/独占一行（AF0b/AG2）+ 折叠落盘（AG3/AG4）+ 对方图标（AF2）（版本 2.35.267）
 - 版本 / 提交：`2.35.267` / `b4db031`（已推 `dev`，未动 `main`）。
 - 改动文件：
