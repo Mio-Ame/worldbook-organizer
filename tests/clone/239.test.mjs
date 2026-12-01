@@ -68,15 +68,20 @@ test('mountBarIntoDropdown leaves the dropdown untouched without a results host'
     assert.equal(bar.parentElement, null);
 });
 
-test('mountBarIntoDropdown immediately rolls back a 1.5px trigger width change', () => {
+test('mountBarIntoDropdown leaves a trigger in its host layout and rolls back new page overflow', () => {
     const dropdown = new FakeNode('div', 'select2-dropdown');
     const results = new FakeNode('div', 'select2-results');
     dropdown.prepend(results);
     const bar = new FakeNode('div', 'wbo-global-dd-bar');
     const trigger = { getBoundingClientRect: () => ({ top: 20, width: bar.parentElement ? 101.5 : 100 }) };
     const result = mountBarIntoDropdown(dropdown, bar, { trigger });
-    assert.equal(result.barAttachReverted, 1);
-    assert.equal(result.ok, false);
+    assert.equal(result.ok, true);
+    assert.equal(result.hostGeometry.after.width, 101.5);
+    bar.remove();
+    trigger.ownerDocument = { documentElement: { clientWidth: 440, get scrollWidth() { return bar.parentElement ? 450 : 440; } } };
+    const overflow = mountBarIntoDropdown(dropdown, bar, { trigger });
+    assert.equal(overflow.barAttachReverted, 1);
+    assert.equal(overflow.ok, false);
     assert.equal(bar.parentElement, null);
 });
 

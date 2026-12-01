@@ -3,6 +3,7 @@
 import { noteDiagStat } from './core/diag-stats.js';
 import {
     _callbacks,
+    _modalWindowCleanupMap,
     _previewCache,
     applyThemeClass,
     bindDrawerSafeBubbleGuard,
@@ -544,6 +545,37 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
         `,
         { wide: true, pinnedLayout: true },
     );
+
+    overlay.classList.add('wbo-es-overlay');
+    modal.classList.add('wbo-es-window');
+    const sizeButton = document.createElement('button');
+    sizeButton.type = 'button';
+    sizeButton.className = 'wbo-icon-btn wbo-es-size';
+    sizeButton.dataset.wboFullscreenBtn = 'entry-search';
+    sizeButton.setAttribute('aria-label', '缩小搜索窗口');
+    sizeButton.innerHTML = '<i class="fa-solid fa-compress" aria-hidden="true"></i>';
+    modal.querySelector('.wbo-modal-header-actions')?.prepend(sizeButton);
+    sizeButton.addEventListener('click', () => {
+        const reduced = modal.classList.toggle('is-es-compact');
+        sizeButton.setAttribute('aria-label', reduced ? '恢复搜索窗口' : '缩小搜索窗口');
+        sizeButton.firstElementChild.className = reduced ? 'fa-solid fa-expand' : 'fa-solid fa-compress';
+    });
+    const viewport = globalThis.visualViewport;
+    const sizeToViewport = () => {
+        overlay.style.setProperty('--wbo-es-viewport-top', `${viewport?.offsetTop || 0}px`);
+        overlay.style.setProperty('--wbo-es-viewport-height', `${viewport?.height || globalThis.innerHeight}px`);
+    };
+    sizeToViewport();
+    viewport?.addEventListener('resize', sizeToViewport);
+    viewport?.addEventListener('scroll', sizeToViewport);
+    globalThis.addEventListener('resize', sizeToViewport);
+    const cleanupWindow = _modalWindowCleanupMap.get(modal);
+    _modalWindowCleanupMap.set(modal, () => {
+        viewport?.removeEventListener('resize', sizeToViewport);
+        viewport?.removeEventListener('scroll', sizeToViewport);
+        globalThis.removeEventListener('resize', sizeToViewport);
+        cleanupWindow?.();
+    });
 
     const queryInput = modal.querySelector('#wbo-es-query');
     const historyRow = modal.querySelector('#wbo-es-history-row');

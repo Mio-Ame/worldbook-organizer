@@ -26,6 +26,7 @@ export function matchFoldControl(target, list, groups) {
 }
 
 export function syncFoldControl(head, collapsed, { inlineText = true } = {}) {
+    head.classList.add('wbo-has-fold-icon');
     head.classList.toggle('is-collapsed', collapsed);
     head.setAttribute('role', 'button');
     head.setAttribute('aria-expanded', String(!collapsed));
@@ -65,6 +66,25 @@ export function sampleFoldIcon(head) {
         hasChevron: Boolean(chevron),
         pseudoContent: getComputedStyle(head, '::before').content,
     };
+}
+
+export function measureFoldRows(list, rows, overlay = null) {
+    const box = list.getBoundingClientRect();
+    const top = Math.max(box.top + list.clientTop, overlay?.getBoundingClientRect().bottom || 0);
+    const bottom = box.top + list.clientTop + list.clientHeight;
+    const rects = rows.flatMap((row) => [...row.getClientRects()]);
+    const rowsVisible = rects.length;
+    return {
+        rowsTotal: rows.length,
+        rowsHidden: rows.length - rowsVisible,
+        rowsVisible,
+        rowsFullyVisible: rects.filter((rect) => rect.top >= top - 1 && rect.bottom <= bottom + 1).length,
+    };
+}
+
+export function trackFoldState(previous, view, gid, collapsed, sample) {
+    const history = previous?.view === view && previous?.gid === gid ? previous : { view, gid };
+    return { ...history, [collapsed ? 'collapsed' : 'expanded']: sample };
 }
 
 export function captureSelect2Fold(list, readGroups, onFold, isSearching) {

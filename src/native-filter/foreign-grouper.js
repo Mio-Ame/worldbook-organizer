@@ -13,12 +13,12 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings, _diag, isNativeMobileSelectMode, isTabletViewport, renderSelect2OptionResult, setDropdownGroupCollapsed, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
-import { getActiveGlobalWorldSet } from '../host.js';
+import { _latestClassification, _latestSettings, _diag, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
+import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
 import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
-import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, mountBarIntoDropdown } from './bar-mount.js';
+import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, readDropdownBackground } from './bar-mount.js';
 import { computeDropdownHeight } from './dropdown-height.js';
-import { matchFoldControl, sampleFoldIcon, syncFoldControl } from './fold-control.js';
+import { matchFoldControl, measureFoldRows, sampleFoldIcon, syncFoldControl, trackFoldState } from './fold-control.js';
 import {
     ALL_PILL,
     GLOBALS_BLOCK,
@@ -213,6 +213,7 @@ function disposeForeignState(state) {
     state.handlers.abort();
     state.search?.removeEventListener('input', state.onSearch);
     state.bar?.remove();
+    state.releaseSurface?.();
     if (state.list) clearForeignArtifacts(state.list);
 }
 
@@ -320,7 +321,7 @@ function styleHead(head, collapsed) {
         'border-radius:6px',
         'opacity:0.95',
         'cursor:pointer',
-        `background:${surface}`,
+        `background:var(--wbo-dropdown-base, ${surface})`,
         'color:inherit',
         'user-select:none',
     ].join(';');
@@ -433,14 +434,14 @@ function refreshParityFor(state) {
         emptyText: hashStructure([...list.querySelectorAll('[data-wbo-foreign-empty]')].map((el) => el.textContent.trim())),
         controls: hashStructure(sampleDropdownControls(blocks.flatMap((block) => blockRows.get(block.id)))),
         barControls: sampleDropdownBarControls(bar),
-    } };
+    }, activePill: state.active };
     _foreignGroupingStats.parity = parity;
-    syncForeignPrimaryParity(_diag.primaryParity);
+    syncForeignPrimaryParity(_diag.primaryParityByPill?.[state.active], state.active);
 }
 
-export function syncForeignPrimaryParity(primary) {
+export function syncForeignPrimaryParity(primary, pill) {
     const parity = _foreignGroupingStats.parity;
-    if (!primary || !parity?.foreign) return;
+    if (!primary || !parity?.foreign || parity.activePill !== pill) return;
     parity.primary = { ...primary };
     parity.equal = Object.keys(parity.foreign).every((key) => JSON.stringify(parity.foreign[key]) === JSON.stringify(primary[key]));
 }
@@ -491,7 +492,8 @@ function fitForeignList(state, action) {
         hostSpaceH: Math.max(1, state.hostSpaceH - extra), rowHeights: heights, collapsed,
     });
     let target = height.px + extra;
-    if ((isFold || action === 'sync') && state.px) target = Math.min(state.px, target);
+    const preserveCeiling = state.active === ALL_PILL && (isFold || action === 'sync');
+    if (preserveCeiling && state.px) target = Math.min(state.px, target);
     const before = state.px;
     if (target !== before || !list.style.getPropertyValue('--wbo-foreign-list-height')) {
         list.style.setProperty('--wbo-foreign-list-height', target + 'px');
@@ -501,8 +503,9 @@ function fitForeignList(state, action) {
     const pxEffective = list.clientHeight;
     const listBottom = list.getBoundingClientRect().bottom - list.clientTop;
     const rects = visible.map((row) => row.getBoundingClientRect());
+    const visibleTop = Math.max(listBottom - pxEffective, bar?.getBoundingClientRect().bottom || 0);
     const visibleBottoms = rects
-        .filter((rect) => rect.top >= listBottom - pxEffective - 1 && rect.bottom <= listBottom + 1)
+        .filter((rect) => rect.top >= visibleTop - 1 && rect.bottom <= listBottom + 1)
         .map((rect) => rect.bottom);
     const boxH = Math.round(root.getBoundingClientRect().height);
     Object.assign(_foreignGroupingStats, {
@@ -557,20 +560,28 @@ function applyForeignVisibility(state, action, foldedGid = '') {
     _foreignGroupingStats.headIconSource = _foreignGroupingStats.headIcon[0]?.source || 'none';
     if (foldedGid) {
         const rows = blockRows.get(foldedGid);
-        const rowsHidden = rows.filter((row) => row.getClientRects().length === 0).length;
-        _foreignGroupingStats.foldResult = { gid: foldedGid, rowsTotal: rows.length, rowsHidden, rowsVisible: rows.length - rowsHidden };
+        const { rowsFullyVisible, ...visibility } = measureFoldRows(state.list, rows, bar);
+        _foreignGroupingStats.foldResult = { gid: foldedGid, ...visibility };
+        const { px, pxEffective } = _foreignGroupingStats.cap;
+        state.foldStates = trackFoldState(state.foldStates, state.active, foldedGid, action === 'collapse',
+            { ..._foreignGroupingStats.foldResult, rowsFullyVisible, px, pxEffective });
     }
     const favRows = blockRows.get(PINNED_BLOCK) || [];
     const body = [...favRows, empties.get(PINNED_BLOCK)].filter(isVisible);
     const pinHead = heads.get(PINNED_BLOCK);
     const { cap, actions, fold, foldResult, headIcon, barAttachOk, barAttachReverted, barParentChain, hostGeometry } = _foreignGroupingStats;
     if (cap.pxEffective > 0 && cap.rowHeights.length) {
+        const geometryFor = (id) => measureRowGeometry(state.list, blockRows.get(id)?.find(isVisible) || heads.get(id), id)
+            || { absentBecause: 'no-visible-row-or-heading' };
+        const normal = blocks.find(({ id }) => id !== GLOBALS_BLOCK && id !== PINNED_BLOCK);
         updateDropdownInstance('foreignGlobal', {
-            cap, rowGeometry: actions ? { actions } : { absentBecause: 'no-visible-rows' },
+            cap, rowGeometry: { ...(actions ? { actions } : {}), globals: geometryFor(GLOBALS_BLOCK),
+                favorites: geometryFor(PINNED_BLOCK), normal: geometryFor(normal?.id) },
+            background: state.background,
             favorites: pinHead ? { pinnedTotal: Number(pinHead.dataset.wboGroupCount), rowsRendered: favRows.length,
                 bodyRendered: body.length > 0, neutralLine: isVisible(empties.get(PINNED_BLOCK)),
                 bodyH: body.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0) } : { absentBecause: 'no-favorites-head' },
-            fold: { ...fold }, foldResult, headIcon: headIcon[0], barAttachOk, barAttachReverted, barParentChain, hostGeometry,
+            fold: { ...fold }, foldResult, foldStates: state.foldStates, headIcon: headIcon[0], barAttachOk, barAttachReverted, barParentChain, hostGeometry,
         });
     }
     refreshParityFor(state);
@@ -585,11 +596,9 @@ function mountForeignBar(state, bar) {
         slot.setAttribute(SLOT_ATTR, '');
         slot.setAttribute('data-wbo-foreign-bar', '1');
     }
-    const nativeEditor = document.getElementById('world_editor_select');
-    const trigger = [...document.querySelectorAll(FOREIGN_TRIGGER_SEL)].find(isVisible) || nativeEditor;
-    const icon = trigger === nativeEditor ? document.getElementById('world_import_button') : null;
+    const trigger = [...document.querySelectorAll(FOREIGN_TRIGGER_SEL)].find(isVisible);
     const mount = mountBarIntoDropdown(root === list ? list.parentElement : root, bar, {
-        results: slot, optionsHost: slot === list ? null : list, ...dropdownGeometryAnchors(root, trigger, icon),
+        results: slot, optionsHost: slot === list ? null : list, ...dropdownGeometryAnchors(root, trigger),
         ...(state.search ? { dropdownSearch: state.search } : {}),
     });
     const barParentChain = [];
@@ -638,6 +647,8 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
             foldAll: { ..._latestSettings.dropdownCollapsed }, foldSingle: { ..._latestSettings.dropdownCollapsedSingle },
         };
         _foreignStates.set(list, state);
+        state.releaseSurface = ensureDropdownSurface(root, list);
+        state.background = readDropdownBackground(root, list, getPowerUserSettings()?.theme);
         state.observer = new MutationObserver((records) => {
             if (!list.isConnected) {
                 disposeForeignState(state);

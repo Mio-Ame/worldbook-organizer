@@ -230,22 +230,9 @@
 }
 
 .wbo-foreign-pill-hidden,
-.wbo-dd-forced-hidden {
+.wbo-dd-forced-hidden,
+.wbo-inactive-editor-select2 {
     display: none !important;
-}
-
-.wbo-dd-filter-bar {
-    box-sizing: border-box !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
-    display: flex !important;
-    flex-wrap: nowrap !important;
-}
-
-.select2-dropdown .select2-results:has(> .wbo-dd-filter-bar) {
-    display: block;
-    min-width: 0;
 }
 
 .wbo-dd-filter-bar .wbo-pill-expand-btn {
@@ -1167,7 +1154,7 @@ li.wbo-dd-dupe-hidden {
     top: 0;
     z-index: 1;
     min-width: 0;
-    background: var(--SmartThemeBlurTintColor, Canvas);
+    background: var(--wbo-dropdown-base, Canvas);
 }
 
 .wbo-foreign-dd-bar {
@@ -1181,7 +1168,7 @@ li.wbo-dd-dupe-hidden {
     position: sticky;
     right: 0;
     margin-left: auto;
-    background: var(--SmartThemeBlurTintColor, Canvas) !important;
+    background: var(--wbo-dropdown-base, Canvas) !important;
 }
 
 .wbo-foreign-option {
@@ -1220,7 +1207,8 @@ li.wbo-dd-dupe-hidden {
     display: none !important;
 }
 
-.wbo-dd-group-head:has(> [data-wbo-fold-icon])::before {
+#select2-world_editor_select-results .select2-results__group.wbo-dd-group-head.wbo-has-fold-icon::before,
+.wbo-dd-group-head.wbo-has-fold-icon::before {
     content: none !important;
 }
 
