@@ -5,6 +5,15 @@
 
 ---
 
+## 批次 263-global-dropdown 返工 · v2.35.279（G2 / B3 / H2）
+
+- 实现提交 `5a4c9c6`。四处版本 **2.35.279**；仅推 dev，main 未动。
+- **G2｜毛玻璃入口一致｜手机外壳 alpha=1/无 blur、主全局工具条各自无 blur → 统一材质**：`ensureDropdownSurface` 检测到真实 blur 后，把 `--wbo-dropdown-backdrop` 同时应用到搜索区与胶囊栏（标准 + `-webkit-`）；手机自有浮层若宿主祖先带 blur，则外壳改用 `--SmartThemeBlurTintColor` 并挂同一 `backdrop-filter`，列表/组头继承。实测 G1 夹具：根 `rgba(240,240,245,0.55)`、`rootAlpha=0.55`、`blur(6px)` 保留，组头 `blur(6px)`；书行层因前景对比度 1.68 局部补为 `rgb(179,180,184)`（仅该层）。诊断新增 `listAlpha/rootAlpha/backdropFilter`。
+- **B3｜去掉「当前编辑」装饰对勾｜两处注入 → 0**：删除 `renderMpRowHtml` 与 `syncOpenEditingBadges` 的 `fa-check wbo-mp-check` 注入；功能性全局 checkbox 保留。`sampleDropdownControls` 去掉重复 `checkbox` 键，保留 `input[type=checkbox], [role=checkbox]`。B1 三徽章行实测 `check=0`、`plusN=0`、`badges≤2`，星标仅一枚且最右（手机 4px / 桌面 8px）。
+- **H2｜第二全局「已收藏」短视图｜被 H1 最低高度抬到 310/blankRows=4 → 按内容收缩**：H1 的 `minTotal` 只在 `active === ALL_PILL` 生效；短组/短搜索继续用 `fit=内容+2` 的目标。三行 `[32.5,32.5,36]`（fit≈103）+ 工具栏占位 64 ⇒ 目标约 **167px**，`blankRows=0`；长列表八行、S1 遮挡、收藏计数/差集、收起不滚保持。
+- **门禁**：单测 **279/279**、契约 **2/2**、clone **24/24**、E2E **193/193**。日志 `263-v279-unit.log`、`263-v279-clone.log`、`263-v279-contract.log`、`263-v279-e2e.log`；定向 4/4：`263-v279-focused.log`。
+- 需 A 真机复验：G2 真实 404 主题普通/两全局/桌面四入口与两胶囊态；B3 重开与切换当前编辑书后逐行；H2 「全部→长组→已收藏→全部」收起/展开。
+
 ## 批次 263-global-dropdown 返工 · v2.35.278（H1 / G1 / B2 / 主题诊断）
 
 - 实现提交 `0fac2be`。四处版本 **2.35.278**；仅推 dev，未动 main、未改本机安装目录；264/265/拆分/新主题功能未动。
