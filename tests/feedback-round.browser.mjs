@@ -918,6 +918,56 @@ test('T3: a closed mobile mirror trigger follows theme and stylesheet changes', 
     }, 'mobile=1');
 });
 
+test('H1: second global all view shows eight complete rows in the real sticky structure', async (t) => {
+    const books = Array.from({ length: 8 }, (_, i) => `H1书${i}`);
+    const seed = {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'h1-a', name: 'H1分组' }], assignments: Object.fromEntries(books.map((name) => [name, 'h1-a'])),
+            pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
+    };
+    const measure = () => {
+        const root = document.getElementById('h1-foreign');
+        const list = root?.querySelector('[class*="-wi-global-selector-options"]');
+        const bar = root?.querySelector('.wbo-foreign-dd-bar');
+        const rows = [...(root?.querySelectorAll('.wbo-foreign-option, .wbo-dd-group-head') || [])];
+        const rect = (el) => el?.getBoundingClientRect().toJSON() || null;
+        const listRect = rect(list), barRect = rect(bar);
+        const visibleTop = listRect && barRect ? Math.max(listRect.bottom - list.clientHeight, barRect.bottom) : null;
+        return {
+            scrollTop: list?.scrollTop ?? null, list: listRect, bar: barRect, visibleTop,
+            windowH: listRect && visibleTop !== null ? Math.round(listRect.bottom - visibleTop) : null,
+            rows: rows.map((row) => ({ top: row.getBoundingClientRect().top, bottom: row.getBoundingClientRect().bottom, height: row.getBoundingClientRect().height })),
+            complete: rows.filter((row) => row.getBoundingClientRect().top >= (visibleTop ?? 0) - 1
+                && row.getBoundingClientRect().bottom <= (listRect?.bottom ?? 0) + 1).length,
+            cap: window.wboBuildDiagnostic ? JSON.parse(wboBuildDiagnostic('dev')).dropdownInstances.foreignGlobal?.cap : null,
+        };
+    };
+    await withHost({ ...VIEWPORTS.desktop, width: 1699, height: 623, deviceScaleFactor: 1.5 }, seed, async (cdp) => {
+        await cdp.evalFn((names) => {
+            const style = document.createElement('style');
+            style.textContent = '.h1-wi-global-selector-option{height:34.25px!important;min-height:34.25px!important;box-sizing:border-box}';
+            document.head.append(style);
+            const root = document.createElement('div'); root.id = 'h1-foreign'; root.className = 'h1-wi-global-selector-dropdown';
+            root.style.cssText = 'position:fixed;left:40px;top:234px;width:420px;max-height:520px;z-index:30000;display:flex;flex-direction:column';
+            root.innerHTML = '<div><input class="h1-wi-global-selector-search" type="search" placeholder="search"></div><div class="h1-wi-global-selector-options" style="overflow:auto;flex:1 1 auto"></div>';
+            names.forEach((name, i) => { const row = document.createElement('div'); row.className = 'h1-wi-global-selector-option'; row.dataset.value = String(i); row.textContent = name; root.lastElementChild.append(row); });
+            document.body.append(root);
+            document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, books);
+        await waitForCondition(cdp, () => document.querySelector('#h1-foreign .wbo-foreign-option'));
+        await pause(300);
+        const sample = await cdp.evalFn(measure);
+        t.diagnostic(JSON.stringify(sample));
+        await cdp.screenshot('H1-foreign-eight-rows');
+        assert.ok(sample.cap, 'cap missing');
+        assert.equal(sample.cap.N, 8);
+        assert.ok(sample.complete >= 8, `only ${sample.complete}/8 complete rows (window ${sample.windowH}, cap ${JSON.stringify(sample.cap)})`);
+        assert.equal(sample.scrollTop, 0);
+    });
+});
+
 test('263 seam: primary, foreign and enhanced toolbars cover scrolling book rows continuously', async (t) => {
     const names = Array.from({ length: 32 }, (_, i) => `黑字接缝测试书${i}`);
     const samples = [];

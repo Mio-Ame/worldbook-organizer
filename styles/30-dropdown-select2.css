@@ -1312,6 +1312,11 @@ li.wbo-dd-dupe-hidden {
     box-shadow: 0 -6px 0 var(--wbo-dropdown-base, Canvas), 0 6px 0 var(--wbo-dropdown-base, Canvas);
 }
 
+/* H1: the sticky group head must sit below the sticky toolbar, not under it. */
+.wbo-foreign-options .wbo-dd-group-head {
+    top: var(--wbo-foreign-head-top, 0px) !important;
+}
+
 .wbo-foreign-dd-bar {
     flex: 0 0 auto;
     min-height: 32px;

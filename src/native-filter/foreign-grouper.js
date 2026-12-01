@@ -448,6 +448,15 @@ function fitForeignList(state, action) {
         hostSpaceH: Math.max(1, state.hostSpaceH - extra), rowHeights: heights, collapsed,
     });
     let target = height.px + extra;
+    // H1: the sticky bar sits inside the list, so the row window is target - barH.
+    // If the viewport has room, raise the total until N real row boxes fit; never below R16.
+    const stickyH = Math.ceil(bar?.getBoundingClientRect().height || 0);
+    const rowWindow = Math.ceil((height.rowSum || 0) + height.slack);
+    const viewportSpace = Math.max(1, window.innerHeight - list.getBoundingClientRect().top - 8);
+    const minTotal = rowWindow + stickyH + Math.ceil(padding);
+    // H1: never exceed the R16 ceiling (height.maxPx + extra); only lift a too-small frame.
+    if (!collapsed && minTotal <= viewportSpace) target = Math.min(Math.max(target, minTotal), height.maxPx + extra);
+    if (bar) list.style.setProperty('--wbo-foreign-head-top', `${stickyH}px`);
     const preserveCeiling = state.active === ALL_PILL && (isFold || action === 'sync');
     if (preserveCeiling && state.px) target = Math.min(state.px, target);
     const before = state.px;
