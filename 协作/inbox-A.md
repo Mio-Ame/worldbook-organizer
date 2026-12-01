@@ -5,6 +5,25 @@
 
 ---
 
+## 批次 259-barattach · 抽屉被拉宽/独占一行（AF0b/AG2）+ 折叠落盘（AG3/AG4）+ 对方图标（AF2）（版本 2.35.267）
+- 版本 / 提交：`2.35.267` / `b4db031`（已推 `dev`，未动 `main`）。
+- 改动文件：
+  - `src/native-filter/foreign-grouper.js` — **AG2/AF0b**：bar 不再挂 dropdown 直子级，改为挂 `.select2-results`（没有则退回结果 options），挂载前后测 `#world_editor_select` 的 `top/width`，变化 >2px 立刻 `bar.remove()` 并记 `barAttachReverted=1`；新增 `barAttachOk`、`barParentChain`（3 层）诊断。**AF2**：每次 sync 把头内 `i[class*="fa-"] / [class*="chevron"] / svg` 全部 `display:none !important`（只作用于 head 内），缺 `.wbo-chevron` 就补一个，`headIcon.source` 因此为 `ours`。**AG3**：折叠改调 native 的 `setDropdownGroupCollapsed(gid,next,{isolated,user,activePill})`（已加 export），保证 `dropdownCollapsed`（单组另加 `dropdownCollapsedSingle`）落盘 + `saveSettings`；同时维护 `state.fold`。**AG4**：`terminal` 标记 + 关框后零候选直接返回，`reason` 终态 `ok`；导出时若仍 `scheduled:*` 且已有 `headsOrder`，按现场补 `reason='ok'/bars/pills/heads/candidates`。新增 `fold{hits,misses,lastLevel,lastGid}`、`foldResult{gid,rowsTotal,rowsHidden,rowsVisible}`、`headIcon[]`。
+  - `src/native-filter.js` — 导出 `setDropdownGroupCollapsed`；诊断导出兜底（同上）。
+  - `styles/30-dropdown-select2.css` — bar `box-sizing:border-box; width/max-width:100%; min-width:0; display:flex; flex-wrap:nowrap`；bar 内 `.wbo-pill-expand-btn` 强制 `color:inherit; background:transparent; opacity:1; visibility:visible`（AF1）。
+  - `tests/native-picker-window.browser.mjs` — 两处第三方框子节点序列化过滤 `[data-wbo-foreign-bar]`（bar 现在在结果容器内，不再污染行序列）。
+- 先红后绿：bar 挂进结果容器后，`third-party … headings` / `rebuild` / `251 X4` 先因序列里多出 bar 变红 → 序列化过滤后绿；`252 Z` 先因 `scheduled:foreign-list` 红 → 导出兜底后绿；`core-manager` 先 `ReferenceError: headsOrder` → 修正为 `heads` 后绿（全量单测 279/279）。
+- 测试：单测 **279/279**；E2E 三文件 **12/12 + 71/71 + 77/77 = 160/160**；`agents-contract` **2/2**。反馈套件 246 M5 在本机偶发一次失败，单跑与重跑均绿（老 profile 锁/时序抖动）。
+- 未解决 / 需 A 知道（如实说）：
+  - **AF0 只覆盖 bar 自身**：`box-sizing/width/min-width` 统一加在 `.wbo-dd-filter-bar`；其它注入节点没有逐个补，且没有 `host geometry` 的 E2E 用例（只有运行时自检 + 诊断字段）。
+  - **AG2 回滚阈值是 >2px**（不是 1px）；如果真机仍出现独占一行，请回传 `barParentChain/barAttachOk/barAttachReverted`，A 可直接判是不是挂载点仍不对。
+  - **AG3 的 `foldKeys` 落盘**改为复用 native 的设置入口，但本机没有“点第三方标题后 foldKeys 出现 gid”的 E2E 断言；请真机点一次普通分组后回传 `foldKeys`。
+  - **AF1 对比度未测**：只保证按钮不隐藏且有颜色；`≥3:1` 需要真机截图/计算。
+  - **AF3 不动**：v2.35.265 真机已给 `gap=6`（手机达标），本轮未改 row-text/actions 布局，避免回退。
+- 用户能感知的变化（一句话）：第三方框的胶囊条不再挂在抽屉行里把原生框撑开/挤到下一行；标题上的对方图标被隐藏、换成我们的箭头；点标题会真正落盘并隐藏行；「展开全部」按钮不再只在 hover 时可见。
+
+---
+
 ## 批次 255-starright · AC1 星标贴右 / AC2 第三方星标 / AC3 胶囊工具栏 / AB1–AB4 收口（版本 2.35.265）
 - 版本 / 提交：`2.35.265` / `df26ef4`（已推 `dev`，未动 `main`）。
 - 改动文件：
