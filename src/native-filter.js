@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.289';
+export const PLUGIN_VERSION = '2.35.290';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3452,10 +3452,27 @@ function capTextBadges(root) {
         '.wbo-origin-badge, .is-origin',
         '.is-search-origin',
     ];
+    // One pass over the badges, grouped by their actions box: the per-row query used to run once
+    // for every row on the list (164 rows -> 164 querySelectorAll calls on the same list).
+    const grouped = new Map();
     for (const actions of root.querySelectorAll('.wbo-mp-row-actions, .wbo-s2-right')) {
-        if (!(actions instanceof HTMLElement)) continue;
-        const badges = [...actions.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')]
-            .filter((el) => el instanceof HTMLElement && !el.classList.contains('is-more'));
+        if (actions instanceof HTMLElement) grouped.set(actions, []);
+    }
+    if (grouped.size === 0) return;
+    for (const el of root.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')) {
+        if (!(el instanceof HTMLElement)) continue;
+        const box = el.closest('.wbo-mp-row-actions, .wbo-s2-right');
+        const bucket = box ? grouped.get(box) : null;
+        if (!bucket) continue;
+        if (el.classList.contains('is-more') || el.matches('[data-wbo-badge-more]')) {
+            bucket.push({ el, more: true });
+            continue;
+        }
+        bucket.push({ el, more: false });
+    }
+    for (const [actions, entries] of grouped) {
+        const badges = entries.filter((entry) => !entry.more).map((entry) => entry.el);
+        const moreBadges = entries.filter((entry) => entry.more).map((entry) => entry.el);
         if (badges.length === 0) continue;
         const rank = (el) => {
             for (let i = 0; i < priority.length; i += 1) if (el.matches(priority[i])) return i;
@@ -3465,7 +3482,7 @@ function capTextBadges(root) {
         const removed = badges.slice(2);
         // B2 / R6: at most two text badges; user-approved removal of +N (2026-12-02).
         for (const badge of removed) badge.remove();
-        actions.querySelectorAll('.wbo-s2-badge.is-more, [data-wbo-badge-more]').forEach((el) => el.remove());
+        for (const badge of moreBadges) badge.remove();
     }
 }
 
@@ -5202,9 +5219,14 @@ function openMobileEditorPickerSheet() {
         leader.innerHTML = `<div class="wbo-mp-sec-body">${currentBooks.map((b) => renderMpRowHtml(b, { inlineSub: true })).join('')}</div>`;
         listEl.prepend(leader);
         const names = new Set(currentBooks.map((book) => book.realName));
+        const worldByRow = new Map();
+        listEl.querySelectorAll('.wbo-mp-row [data-mp-world]').forEach((el) => {
+            const row = el.closest('.wbo-mp-row');
+            if (row && !worldByRow.has(row)) worldByRow.set(row, el.getAttribute('data-mp-world'));
+        });
         listEl.querySelectorAll('.wbo-mp-row').forEach((row) => {
             if (leader.contains(row)) return;
-            const world = row.querySelector('[data-mp-world]')?.getAttribute('data-mp-world');
+            const world = worldByRow.get(row);
             if (world && names.has(world)) row.remove();
         });
     };
