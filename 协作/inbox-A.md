@@ -5,6 +5,15 @@
 
 ---
 
+## 批次 263-global-dropdown 返工 · v2.35.277（H1）
+
+- 实现提交 `0d2a671`。四处版本 **2.35.277**；仅推 dev，未动 main；T3/S1 修复保留。
+- **H1｜电脑 / 诗句 / 第二全局 dd-1「全部」｜组头被粘性工具栏压住导致 7/8 → 组头下沉到工具栏下、8 个完整行盒**：复现结构下 `bar.bottom=289`、组头 `top=255`（被 34px 工具栏盖住），可见窗口 282 但只算 7 个完整盒。现给列表写 `--wbo-foreign-head-top = bar 高`，组头 sticky 起点从 0 改为工具栏下沿；高度仍受 R16 上限约束（`target ≤ height.maxPx + extra`，本次 `px=316=maxPx=316`，未越界），并通过 `minTotal = rowSum + slack + barH + padding` 只在视口允许时补足被工具栏吃掉的窗口。
+- 实测（1699×623 CSS / 8 行）：`scrollTop=0`、真实滚动容器 `h1-...-options`、`bar=34`、`visibleTop=289`、`listBottom=571`、`window=282`、`rowHeights=[31,34.25×7]`、8 个完整行盒（组头+7 书行），与 `rowsVisible=8` 自洽；`px/pxEffective=316/316`，无容器夹取；S1 接缝遮挡、收起不滚、R16 上限保持。
+- 红例/绿例：`263-v276-h1-probe.log`（7/8）→ `263-v276-h1-green3.log`（8/8）；截图 `H1-foreign-eight-rows`。
+- 门禁：单测 **279/279**、契约 **2/2**、clone **24/24**、三文件 E2E **192/192**；日志 `263-v277-unit.log`、`263-v277-clone.log`、`263-v277-contract.log`、`263-v277-e2e.log`。
+- 需 A 真机复验：诗句主题 dd-1「全部」实际 8 行、非零滚动、单行横滑/展开两态；主全局与其他普通下拉回归。
+
 ## 批次 263-global-dropdown 返工 · v2.35.276（T3 / S1）
 
 - 实现提交 `20839fb`。四处版本 **2.35.276**；仅推 dev，未动 main、未改本机安装目录。264 备份原样保留。
