@@ -5,6 +5,28 @@
 
 ---
 
+## 批次 252-natparity · 真实行高累加 / 收起变矮 / 第三方框全集 / 采数时机（版本 2.35.261）
+- 版本 / 提交：`2.35.261` / `e75d14b`（已推 `dev`，未动 `main`）。
+- 改动文件：
+  - `src/native-filter/dropdown-height.js` — 新增 `rowHeights`/`collapsed` 输入：`all` 展开 = **前 N 行真实高度逐行累加 + 余量**（`max(6, ceil(rowH×0.2))`），不再 `rowH×N`；收起 = `min(contentH+2, maxPx)`；返回 `maxPx/rowSum`。内容不足 N 行时用 `rowH×N` 兜底到 N 行常量（避免“全部”塌成几行）。
+  - `src/native-filter.js` — 手机/电脑都按真实单元高度（头 32/31、书行 36）累加；收起后 `maxPx` 用本次打开缓存 + `rowH×N+余量` 兜底，保证“展开回同一上限、绝不更大”；`heightStable` 拆成 `{expand:{clicks,pxValues,spread}, collapse:{...}, grewOnClick}`，`grewOnClick = px > maxPx+2`；诊断补 `rowSum/maxPx/rowHeights/listBottom/lastVisibleRowBottom`（只计完整落在列表内的行）；导出时若下拉开着会现场补采；`favorites.bodyH` 在 pinned>0 但 body 未渲染时用 rowH 兜底。
+  - `src/native-filter/foreign-grouper.js` — 行适配层：`data-value` 解析不到分类时改用行文本再解析（修“只认出 2 个标题”）；`parity` 改为 `{primary:{...}, foreign:{...}, equal}` 双侧逐项哈希；`reason='ok'`；`optionsH = boxH−2`（消除 34px 空白记录）；`candidates/chosen` 保留真实值。
+  - 测试：`tests/dropdown-height-250.test.mjs` 新增 Y1/Y2 三条；E2E 新增 `251 Y2: five alternating title clicks only ever shrink`，并把旧“恒定高度”用例改成 R16 语义（收起变矮、展开回上限、任何点击 ≤ maxPx+2）。
+- 新增/变更用例（先红后绿）：
+  - Y1 单测：`rowHeights=[32,32,36,36,36,36,36]` → `rowSum≥244`、`px≥250`。
+  - Y2 单测：收起 `min(contentH+2,maxPx)`、再展开回同一 `maxPx`（不增长）。
+  - E2E `251 Y2`：连点 5 次，`expand.spread ≤2`、`collapse.spread ≤2`、`grewOnClick=false`、每次 `px ≤ maxPx+2`。
+  - E2E `251 X1`（手机/桌面）：`px ≥ Σ前 N 行 + 6`、`listBottom−lastVisibleRowBottom ≥0`、`rowHExact/rowHeights/rowSum` 齐全。
+  - E2E `251 X4`：第三方框 `headsOrder ≥3`、`bars≥1`、`pills≥2`、`reason='ok'`、`|boxH−optionsH|≤2`、`candidates≥1`，`parity.primary/foreign` 四项逐一相等。
+- 测试：单测 **274/274**（271 + 3）；E2E 三文件 **159/159**（158 + 1）；`agents-contract` **2/2**。
+- 未解决 / 需 A 决策：
+  - 真实行高不足 N 行时（例如只有 4 本书），仍按 `N 行 + 余量` 给高（否则“全部”会塌）；真机若要求“内容不足就矮”，需要用户再裁决。
+  - 本机 E2E 偶发 Windows `EPERM`（profile 锁），出现时清理 profile 重跑即绿；最终 159/159 是清理后一轮。
+  - 第三方框 `headsOrder` 的完整度仍依赖“行文本能对应到书名”；若第三方行只渲染截断文本，需真机诊断把 `candidates` 与 `headsOrder` 一并回传。
+- 用户能感知到的变化（一句话）：手机展开分组不再“六行半”（按真实行高给足 7 行+余量）、收起会变矮且再展开不会更大；电脑第三方框会显示全部分组标题和胶囊条；已收藏 body 有高度。
+
+---
+
 ## 批次 251-rows7 · 7 行+余量 / 徽章尾部省略 / 角色书行统一 / 第三方框迁移+parity / 收尾（版本 2.35.260）
 - 版本 / 提交：`2.35.260` / `c31aaf7`（已推 `dev`，未动 `main`）。
 - 改动文件：

@@ -1,9 +1,9 @@
 {
-    "updatedAt": "2026-12-01T09:45:00+09:00",
+    "updatedAt": "2026-12-01T10:05:00+09:00",
     "phase": "to-A",
     "owner": "A",
     "aWindow": "A（2026-12-01 07:40 接手的 A 窗口；只做需求/诊断/验收/发布，不写功能代码）",
-    "note": "A 验收 v2.35.259：高度主体已对（手机 px=195=6x32+3、桌面 323=8x40+3，点标题自锁已收），但仍未过：手机要 7 行+余量（R16，用户新裁决）、连点标题 spread=6(>2)、桌面 cap 又写成占位 0 值、两端已收藏 body 仍空、第三方框 absentBecause=switch-off（旧存储 false 压过新默认）。用户本轮三条新要求已冻进 §0：R14 徽章尾部省略、R15 角色书行统一行高、R16 行数常量+余量+点标题不改高度（R1 的 6 行默认与展开加高标作废）。返工点 = inbox-B 批次 251-rows7 的 X1~X5。门禁（A 实跑）：agents-contract 2/2 绿。 【用户更正 09:30】R15 的单行省略顺序原本被 A 写成「先省角色名、保留书名」——用户当场纠正为「先省书名、保留角色名」：角色世界书行以角色名为主，R6「书名优先」只适用于普通分组行/顶部分块行。AGENTS §0 R15 与冻结副本已同步并注明覆盖范围，agents-contract 仍 2/2 绿。",
+    "note": "A 验收 v2.35.260：仍未过。手机 74652936 给出「六行半」死证：capGroups=7 已生效、px=231(=32×7+7)，但 rowHeights=[32,32,36,36,36,36,36] 实际和 244，listBottom=598 而 lastVisibleRowBottom=611 → 第 7 行被切 13px。电脑 3dc1dfd6 第三方框 roots=3 但 heads=0/bars=0/pills=0、headsOrder 只有 2 项、boxH 370 vs optionsH 336（34px 空白）、reason=scheduled:press（同步没跑完）；且 renderPath=none-open → 桌面 cap 未采。已按用户裁决细化 R16（展开=前 N 行真实行高累加+余量；收起变矮；点击不许变大）并同步冻结副本，contract 2/2 绿。返工点 = inbox-B 批次 252-natparity 的 Y1~Y5。",
     "legacyNote": "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 < contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
     "branch": {
         "main": {
@@ -12,17 +12,17 @@
             "state": "等 248 通过 + 真机复验后一次性更新"
         },
         "dev": {
-            "head": "c31aaf7",
-            "version": "2.35.260",
-            "state": "251-rows7 已推 dev：手机 7 行+余量、行高冻结（spread）、徽章尾部省略、角色书行统一（先省书名）、第三方框旧值迁移+四哈希、cap 0 占位清理；等 A 真机复判"
+            "head": "e75d14b",
+            "version": "2.35.261",
+            "state": "252-natparity 已推 dev：展开=前 N 行真实行高累加+余量、收起变矮且封顶、heightStable 分状态、第三方框标题全集/胶囊/折叠/reason=ok/无空白、桌面开框补采、favorites bodyH>0；等 A 真机复判"
         }
     },
     "currentBatch": {
-        "id": "251-rows7",
-        "title": "R16 手机 7 行+余量（整行可见）/ R14 徽章尾部省略 / R15 角色书行高统一+先省书名 / X4 第三方框迁移+parity / X5 spread、占位 0、已收藏空 body",
+        "id": "252-natparity",
+        "title": "R16 展开按真实行高累加（手机 244+6 而非 231）/ 收起变矮但封顶 + 分状态 spread / 第三方框与原生同模（标题全集+胶囊+折叠按钮+无空白+reason=ok）/ 桌面框开着采数 / 已收藏 body",
         "owner": "B",
         "status": "delivered",
-        "queuedIn": "inbox-B.md#批次-251-rows7A-验收-v235259高度主体已对新增-r14r15r16-三条冻结需求"
+        "queuedIn": "inbox-B.md#批次-252-natparityA-验收-v235260手机六行半--第三方框不像原生"
     },
     "aContractChange": {
         "id": "AGENTS §0（R14/R15/R16 新增；R1 默认 6 行与②展开加高标作废）",
@@ -35,14 +35,21 @@
         "guard": "docs/用户需求-冻结-v1.md 已同步；tests/agents-contract.test.mjs 2/2 绿（用户 2026-12-01 明确批准冻结）"
     },
     "aVerified": {
-        "verdict": "未过（高度主体已对，新需求 R14/R15/R16 未实现）",
-        "phone": "diag:1796083865369-45e5b049（v2.35.259 / mobile-picker / books=212）N=6 rowH=32 minPx=195 px=195 rowsVisible=6 blankRows=0 contentH=320 containerH=485 pxFloorApplied=true heightStable{clicks:2,pxValues:[195,201,195,195,195],spread:6} fitInputs{formulaPx:195,minPx:195,hostSpaceH:485,containerHFrom:viewport-anchor@open} favorites{pinnedTotal:4,rowsRendered:0,bodyRendered:false} rowGeometry 30/30/30 foreignGrouping absentBecause=switch-off",
-        "desktop": "diag:1796083873150-f6a32153（v2.35.259 / select2-editor / books=207 pinned=11）heightTrail editor 323→323 / global 267→267（高度已对）但 dropdownLimit target=0 rowsVisible=0 cap={px:0,pxEffective:0,rowsVisible:0}（占位 0 值复发）；favorites absentBecause=no-favorites-block 而 pinned=11；rowGeometry 12/12/12；dropdownLog groupHeads 6/7/9 抖动",
-        "newRequirements": "用户 2026-12-01 新增并已冻结：R14 徽章超宽必须尾部省略（禁中间截断，实测「小剧场」→「剧场与状态」）；R15 全局下拉里角色书行高必须统一（禁单行/双行混排）；R16 手机默认 7 行（原 6 作废）+ 余量 ≥6px + 点标题绝不改框高（R1② 展开加高作废）。电脑端第三方框用户已放行（R3/R10）。",
-        "contractTest": "2/2（A 本轮实跑，含 R14/R15/R16 同步后）",
-        "versionSync": "manifest / index.js / PLUGIN_VERSION / style.css 均为 2.35.259"
+        "verdict": "未过",
+        "phone": "diag:1796085719408-74652936（v2.35.260 / mobile-picker / N=7 已生效）cap: expanded isolated groups=1 capGroups=7 rowH=32 rowHExact=32 bookRowH=36 px=231 minPx=231 contentH=712 listH=231 containerH=485 rowHeights=[32,32,36,36,36,36,36] listBottom=598 lastVisibleRowBottom=611（越界 13px = 六行半）heightStable{pxValues:[231,66,231,66,231],spread:165} favorites{pinnedTotal:4,bodyRendered:true,neutralLine:true,bodyH:0} foldKeys 干净",
+        "desktop": "diag:1796085555715-3dc1dfd6（v2.35.260 / renderPath=none-open / pinned=12）dropdownLimit N=8 target=0 rowsVisible=0 cap={absentBecause:not-open} heightTrail=[]；foreignGrouping roots=3 heads=0 bars=0 pills=0 boxH=370 optionsH=336 reason=scheduled:press headsOrder=[__pinned__,__ungrouped__] parity 四哈希（仅第三方侧）candidates=[] chosen=-1；favorites absentBecause=no-favorites-block",
+        "contractChange": "R16 细化（用户 2026-12-01 09:45 裁决）：展开=S前N行真实行高+余量(≥6)；收起变矮但不超过 N 行上限；任何点击 px ≤ 点击前+2。AGENTS §0 与冻结副本已同步",
+        "contractTest": "2/2（A 实跑）",
+        "versionSync": "四处均 2.35.260"
     },
     "batchHistory": [
+        {
+            "id": "251-rows7",
+            "title": "R16 7 行+余量 / R14 徽章 / R15 角色书行 / 第三方框迁移",
+            "owner": "B",
+            "status": "部分通过（N=7 已生效、foldKeys 干净；展开高度仍按 rowH×N、第三方框结构残缺）→ 转 252-natparity",
+            "queuedIn": "inbox-A.md"
+        },
         {
             "id": "250-fitlock",
             "title": "高度自锁 + 点标题拉大 + 搜索态 + 已收藏 + 折叠记忆 + 第三方框证据",
@@ -82,8 +89,8 @@
         }
     ],
     "gates": {
-        "unit": "271/271",
-        "e2e": "158/158",
+        "unit": "274/274",
+        "e2e": "159/159",
         "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
         "contract": "2/2",
         "qsao": "<=20 (14/6/1/1)",
