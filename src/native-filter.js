@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.282';
+export const PLUGIN_VERSION = '2.35.283';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5024,6 +5024,31 @@ function openMobileEditorPickerSheet() {
         updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme) });
     });
     popover._wboRefreshSurface = releasePopoverSurface.refresh;
+    // S1: clip rows/heads by the real scroll viewport (from the sticky head's lower edge to
+    // the list bottom). No filter overlay, no opaque fill, and hit-testing follows the clip.
+    let mpClipFrame = null;
+    const applyMobileClip = () => {
+        mpClipFrame = null;
+        if (!listEl?.isConnected) return;
+        const listRect = listEl.getBoundingClientRect();
+        const heads = [...listEl.querySelectorAll('.wbo-mp-sec-head')].filter((el) => el.getClientRects().length);
+        const sticky = heads.find((el) => el.getBoundingClientRect().bottom > listRect.top + 1);
+        const clipTop = Math.max(listRect.top, sticky ? sticky.getBoundingClientRect().bottom : listRect.top);
+        listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head').forEach((el) => {
+            const rect = el.getBoundingClientRect();
+            const isCurrentHead = el === sticky;
+            const topBoundary = isCurrentHead ? listRect.top : clipTop;
+            const insetTop = Math.max(0, topBoundary - rect.top);
+            const insetBottom = Math.max(0, rect.bottom - listRect.bottom);
+            const next = insetTop > 0.5 || insetBottom > 0.5 ? `inset(${insetTop}px 0 ${insetBottom}px 0)` : '';
+            if (el.style.clipPath !== next) el.style.clipPath = next;
+        });
+    };
+    const scheduleMobileClip = () => {
+        if (mpClipFrame === null) mpClipFrame = requestAnimationFrame(applyMobileClip);
+    };
+    listEl.addEventListener('scroll', scheduleMobileClip, { passive: true });
+    scheduleMobileClip();
     // G2: if the host surface is glass, the mobile sheet must use the same material
     // (same alpha + blur), instead of the opaque shell from the palette rules.
     const hostGlass = (() => {
@@ -5410,6 +5435,7 @@ function openMobileEditorPickerSheet() {
         // S1: mask the strip under sticky section heads so scrolled rows/stars cannot paint over it.
         const firstHead = listEl.querySelector('.wbo-mp-sec-head');
         if (firstHead) listEl.style.setProperty('--wbo-mp-head-h', `${Math.round(firstHead.getBoundingClientRect().height)}px`);
+        scheduleMobileClip();
         // T2-M: rows now exist; re-probe the normal book-row surface for the sticky heads.
         popover._wboRefreshSurface?.();
     };

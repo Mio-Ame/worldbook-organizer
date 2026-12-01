@@ -264,29 +264,9 @@
     background-image: none !important;
 }
 
-/* S1: rows scrolling under a sticky head must be clipped at the head's lower edge. */
+/* S1: clipping is applied per row/head from the real scroll viewport in JS (no filter overlay). */
 #wbo-mp-list {
     position: relative;
-}
-#wbo-mp-list::before {
-    content: '';
-    position: sticky;
-    top: 0;
-    display: block;
-    height: var(--wbo-mp-head-h, 0px);
-    margin-bottom: calc(-1 * var(--wbo-mp-head-h, 0px));
-    background: var(--wbo-dropdown-base, #f4f4f1);
-    z-index: 3;
-    pointer-events: none;
-}
-#wbo-mp-list .wbo-mp-sec-head {
-    z-index: 4;
-}
-@supports (backdrop-filter: blur(1px)) {
-    #wbo-mp-list::before {
-        -webkit-backdrop-filter: var(--wbo-dropdown-backdrop, none);
-        backdrop-filter: var(--wbo-dropdown-backdrop, none);
-    }
 }
 
 .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head .wbo-chevron {
