@@ -57,15 +57,17 @@ export function mountBarIntoDropdown(dropdownEl, barEl, { results, optionsHost, 
 }
 
 function colorChannels(value) {
-    const rgb = value.match(/^rgba?\(([^)]+)\)$/);
-    if (rgb) {
-        const values = rgb[1].match(/[\d.]+/g)?.map(Number) || [];
-        if (values.length >= 3) return [...values.slice(0, 3), values[3] ?? 1];
+    const color = value.match(/^(rgba?|color)\((?:srgb )?([\d.,%/ +\-]+)\)$/);
+    if (color) {
+        const scale = color[1] === 'color' ? 255 : 1;
+        const values = color[2].trim().split(/[\s,/]+/);
+        const channels = values.slice(0, 3).map((part) => part.endsWith('%') ? parseFloat(part) * 2.55 : Number(part) * scale);
+        if (channels.length === 3) return [...channels, values[3]?.endsWith('%') ? parseFloat(values[3]) / 100 : Number(values[3] ?? 1)];
     }
-    const srgb = value.match(/^color\(srgb ([^)]+)\)$/);
-    if (srgb) {
-        const values = srgb[1].match(/[\d.]+/g)?.map(Number) || [];
-        if (values.length >= 3) return [...values.slice(0, 3).map((value) => value * 255), values[3] ?? 1];
+    const hex = value.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i)?.[1];
+    if (hex) {
+        const bytes = hex.length <= 4 ? [...hex].map((char) => char.repeat(2)) : hex.match(/../g);
+        return [...bytes.slice(0, 3).map((byte) => parseInt(byte, 16)), bytes[3] ? parseInt(bytes[3], 16) / 255 : 1];
     }
     return [0, 0, 0, 0];
 }
@@ -78,23 +80,82 @@ function luminance(channels) {
     }, 0);
 }
 
-/** Give a transparent dropdown an opaque surface compatible with its existing text. */
-export function ensureDropdownSurface(root, list) {
-    const rootStyle = getComputedStyle(root);
-    const text = getComputedStyle(list).color;
-    const own = rootStyle.backgroundColor;
-    const background = colorChannels(own)[3] === 1 ? own
-        : (luminance(colorChannels(text)) > 0.179 ? 'rgb(25, 28, 34)' : 'rgb(255, 255, 255)');
-    const original = root.style.getPropertyValue('background-color');
-    const priority = root.style.getPropertyPriority('background-color');
-    const overridden = background !== own;
-    if (overridden) root.style.setProperty('background-color', background, 'important');
-    root.style.setProperty('--wbo-dropdown-base', background);
+function composite(front, back) {
+    const alpha = front[3] + back[3] * (1 - front[3]);
+    if (!alpha) return front;
+    return [...front.slice(0, 3).map((value, index) =>
+        (value * front[3] + back[index] * back[3] * (1 - front[3])) / alpha), alpha];
+}
+
+function cssRgb(channels) {
+    return `rgb(${channels.slice(0, 3).map(Math.round).join(', ')})`;
+}
+
+function backgroundColors(style) {
+    const color = colorChannels(style.backgroundColor);
+    const image = style.backgroundImage;
+    // A full-size gradient with opaque stops already paints the whole surface.
+    if (/^(?:repeating-)?(?:linear|radial|conic)-gradient\(/.test(image)
+        && style.backgroundSize === 'auto' && style.backgroundClip === 'border-box') {
+        const stops = [...image.matchAll(/(?:rgba?|color)\([^)]+\)/g)].map(([stop]) => colorChannels(stop));
+        if (stops.length >= 2 && stops.every((stop) => stop[3] === 1) && !image.includes('transparent')
+            && image.split(/,(?![^()]*\))/).length <= stops.length + 1) return stops;
+    }
+    return [color];
+}
+
+function dropdownPaint(root, list) {
+    let colors = [[0, 0, 0, 0]];
+    for (let node = list; node; node = node.parentElement) {
+        const behind = backgroundColors(getComputedStyle(node));
+        colors = colors.flatMap((front) => behind.map((back) => composite(front, back)));
+        if (node === root || colors.every((color) => color[3] === 1)) break;
+    }
+    return colors;
+}
+
+function panelColor(style) {
+    for (const property of ['--SmartThemeBlurTintColor', '--SmartThemeChatTintColor']) {
+        const color = colorChannels(style.getPropertyValue(property).trim());
+        if (color[3] > 0) return [...color.slice(0, 3), 1];
+    }
+    return luminance(colorChannels(style.color)) > 0.179 ? [25, 28, 34, 1] : [255, 255, 255, 1];
+}
+
+/** Preserve theme paint and put a backing color only behind uncovered results. */
+export function ensureDropdownSurface(root, list, onChange) {
+    let saved = null;
+    const restore = () => {
+        if (!saved) return;
+        if (list.style.getPropertyValue('background-color') === saved.applied
+            && list.style.getPropertyPriority('background-color') === 'important') {
+            if (saved.value) list.style.setProperty('background-color', saved.value, saved.priority);
+            else list.style.removeProperty('background-color');
+        }
+        saved = null;
+    };
+    const refresh = () => {
+        restore();
+        const [paint, ...otherPaint] = dropdownPaint(root, list);
+        let surface = paint;
+        if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
+            surface = composite(paint, panelColor(getComputedStyle(list)));
+            const applied = cssRgb(surface);
+            saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
+            list.style.setProperty('background-color', applied, 'important');
+        }
+        root.style.setProperty('--wbo-dropdown-base', cssRgb(surface));
+        onChange?.();
+    };
+    refresh();
+    const observer = new MutationObserver(refresh);
+    for (const node of [document.documentElement, document.body]) {
+        if (node !== root && node !== list) observer.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
+    }
     return () => {
+        observer.disconnect();
+        restore();
         root.style.removeProperty('--wbo-dropdown-base');
-        if (!overridden || root.style.getPropertyValue('background-color') !== background) return;
-        if (original) root.style.setProperty('background-color', original, priority);
-        else root.style.removeProperty('background-color');
     };
 }
 
@@ -103,13 +164,29 @@ export function readDropdownBackground(root, list, theme) {
     const background = listStyle.backgroundColor;
     const base = getComputedStyle(root).backgroundColor;
     const foreground = listStyle.color;
-    const row = colorChannels(background);
-    const rootColor = colorChannels(base);
-    const opaque = row[3] === 1 || rootColor[3] === 1;
-    const rendered = row.slice(0, 3).map((value, index) => value * row[3] + rootColor[index] * (1 - row[3]));
-    const levels = [luminance(rendered), luminance(colorChannels(foreground))];
-    const contrast = opaque ? Number(((Math.max(...levels) + 0.05) / (Math.min(...levels) + 0.05)).toFixed(2)) : null;
-    return { theme: theme || null, list: background, root: base, foreground, opaque, contrast };
+    const paint = dropdownPaint(root, list);
+    const opaque = paint.every((color) => color[3] === 1);
+    const textLuminance = luminance(colorChannels(foreground));
+    const contrast = opaque ? Number(Math.min(...paint.map((color) => {
+        const level = luminance(color);
+        return (Math.max(level, textLuminance) + 0.05) / (Math.min(level, textLuminance) + 0.05);
+    })).toFixed(2)) : null;
+    const imageType = (style) => style.backgroundImage === 'none' ? 'none'
+        : style.backgroundImage.includes('gradient(') ? 'gradient' : 'image';
+    return { theme: theme || null, list: background, root: base, foreground, opaque, contrast,
+        listImage: imageType(listStyle), rootImage: imageType(getComputedStyle(root)) };
+}
+
+export function syncDropdownTypography(list, head, scope = list) {
+    const title = list.querySelector('.wbo-s2-title')
+        || list.querySelector('.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)');
+    if (!title || !head) return null;
+    const sample = (style) => ({ fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight });
+    const book = sample(getComputedStyle(title));
+    if (scope.style.getPropertyValue('--wbo-dropdown-book-size') !== book.fontSize) {
+        scope.style.setProperty('--wbo-dropdown-book-size', book.fontSize);
+    }
+    return { book, heading: sample(getComputedStyle(head)) };
 }
 
 export function dropdownGeometryAnchors(dropdown, trigger, icon = null) {

@@ -235,6 +235,27 @@
     display: none !important;
 }
 
+#world_editor_select.wbo-editor-select2-backed:not(.select2-hidden-accessible),
+#world_editor_select.wbo-editor-trigger-anchor {
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+
+#wbo-mobile-editor-trigger {
+    position: absolute;
+    top: 0;
+    left: 0;
+    min-width: 0 !important;
+    margin: 0 !important;
+}
+
+[data-wbo-mirror-sig] .wbo-dd-empty,
+[data-wbo-editor-pin-empty] {
+    padding: 6px 8px;
+    list-style: none;
+    opacity: .7;
+}
+
 .wbo-dd-filter-bar .wbo-pill-expand-btn {
     color: inherit !important;
     background: transparent !important;
@@ -609,6 +630,21 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     padding: 6px 8px;
     color: inherit;
     text-align: start;
+}
+
+.select2-results__group.wbo-dd-group-head:is(.wbo-global-group-head, .wbo-global-group-heading),
+.wbo-foreign-group-head {
+    font-size: var(--wbo-dropdown-book-size, inherit) !important;
+    font-weight: 700 !important;
+    color: inherit;
+    background-color: var(--wbo-dropdown-base, Canvas) !important;
+    background-image: none;
+    box-shadow: inset 0 -1px color-mix(in srgb, currentColor 16%, transparent);
+    transition: none;
+}
+
+.wbo-global-dd-bar {
+    background-color: var(--wbo-dropdown-base, transparent);
 }
 
 /* R-01 层 A：进入分组后，那个标题会被塞进 <li class="wbo-global-heading-slot"> 再插到组内第一行之前。
@@ -1164,11 +1200,8 @@ li.wbo-dd-dupe-hidden {
     scrollbar-gutter: auto;
 }
 
-.wbo-foreign-dd-bar > .wbo-pill-expand-btn {
-    position: sticky;
-    right: 0;
-    margin-left: auto;
-    background: var(--wbo-dropdown-base, Canvas) !important;
+.wbo-foreign-dd-bar.is-expanded {
+    touch-action: pan-y;
 }
 
 .wbo-foreign-option {
@@ -1212,13 +1245,21 @@ li.wbo-dd-dupe-hidden {
     content: none !important;
 }
 
-[data-wbo-fold-icon] {
+.wbo-has-fold-icon > [data-wbo-fold-icon] {
     display: inline-block;
-    margin-inline-end: 4px;
+    box-sizing: border-box;
+    width: .45em;
+    height: .45em;
+    margin-inline-end: .5em;
+    vertical-align: .12em;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
 }
 
-[data-wbo-fold-glyph]::before {
-    content: attr(data-wbo-fold-glyph);
+.wbo-has-fold-icon > [data-wbo-fold-direction="down"] {
+    transform: rotate(45deg);
+    vertical-align: .23em;
 }
 
 .wbo-foreign-group-head.wbo-foreign-collapsed { opacity: .72; }

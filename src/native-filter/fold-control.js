@@ -25,7 +25,7 @@ export function matchFoldControl(target, list, groups) {
     return { head: foreign, gid: '', level: 0 };
 }
 
-export function syncFoldControl(head, collapsed, { inlineText = true } = {}) {
+export function syncFoldControl(head, collapsed) {
     head.classList.add('wbo-has-fold-icon');
     head.classList.toggle('is-collapsed', collapsed);
     head.setAttribute('role', 'button');
@@ -53,16 +53,16 @@ export function syncFoldControl(head, collapsed, { inlineText = true } = {}) {
         chevron.setAttribute('aria-hidden', 'true');
         head.prepend(chevron);
     }
-    const glyph = collapsed ? '▸' : '▾';
-    if (!inlineText) chevron.dataset.wboFoldGlyph = glyph;
-    else if (chevron.textContent !== glyph) chevron.textContent = glyph;
+    const direction = collapsed ? 'right' : 'down';
+    if (chevron.dataset.wboFoldDirection !== direction) chevron.dataset.wboFoldDirection = direction;
 }
 
 export function sampleFoldIcon(head) {
     const chevron = head.querySelector(':scope > [data-wbo-fold-icon]');
     return {
         source: chevron?.getClientRects().length ? 'ours' : head.querySelector(FOREIGN_ICON_SELECTOR) ? 'foreign' : 'none',
-        text: chevron?.textContent || chevron?.dataset.wboFoldGlyph || '',
+        text: chevron?.textContent || '',
+        direction: chevron?.dataset.wboFoldDirection || null,
         hasChevron: Boolean(chevron),
         pseudoContent: getComputedStyle(head, '::before').content,
     };

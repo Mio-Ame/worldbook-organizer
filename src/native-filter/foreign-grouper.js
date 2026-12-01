@@ -13,10 +13,10 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings, _diag, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
+import { _latestClassification, _latestSettings, _diag, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
 import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
-import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, readDropdownBackground } from './bar-mount.js';
+import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, readDropdownBackground, syncDropdownTypography } from './bar-mount.js';
 import { computeDropdownHeight } from './dropdown-height.js';
 import { matchFoldControl, measureFoldRows, sampleFoldIcon, syncFoldControl, trackFoldState } from './fold-control.js';
 import {
@@ -212,8 +212,10 @@ function disposeForeignState(state) {
     state.observer.disconnect();
     state.handlers.abort();
     state.search?.removeEventListener('input', state.onSearch);
+    state.disposeBar?.();
     state.bar?.remove();
     state.releaseSurface?.();
+    state.list.style.removeProperty('--wbo-dropdown-book-size');
     if (state.list) clearForeignArtifacts(state.list);
 }
 
@@ -267,27 +269,9 @@ function syncForeignPin(button, pinned) {
     button.setAttribute('title', pinned ? '取消收藏' : '收藏世界书');
 }
 
-function makeForeignBar(pills, active, onPick, onExpand = null) {
-    const bar = document.createElement('div');
-    bar.className = `wbo-dd-filter-bar ${FOREIGN_BAR_CLASS}`;
+function makeForeignBar(pills, active, onPick) {
+    const { barEl: bar, dispose } = createDropdownFilterBar(pills, active, FOREIGN_BAR_CLASS, { remember: false });
     bar.setAttribute('data-wbo-foreign-bar', '1');
-    bar.style.setProperty('flex', '0 0 auto', 'important');
-    bar.style.setProperty('min-height', '32px', 'important');
-    bar.style.setProperty('overflow-x', 'auto', 'important');
-    bar.style.setProperty('overflow-y', 'hidden', 'important');
-    bar.addEventListener('pointerdown', (event) => {
-        if (event.target instanceof Element && event.target.closest('.wbo-dd-pill')) event.preventDefault();
-    }, true);
-    for (const pill of pills) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = `wbo-dd-pill${active === pill.id ? ' is-active' : ''}`;
-        button.setAttribute('data-wbo-pill', pill.id);
-        button.setAttribute('aria-pressed', String(active === pill.id));
-        button.setAttribute('title', pill.label);
-        button.textContent = pill.label;
-        bar.append(button);
-    }
     bar.addEventListener('click', (event) => {
         const pill = event.target instanceof Element ? event.target.closest('[data-wbo-pill]') : null;
         if (!pill) return;
@@ -295,33 +279,19 @@ function makeForeignBar(pills, active, onPick, onExpand = null) {
         event.stopPropagation();
         onPick(pill.getAttribute('data-wbo-pill') || ALL_PILL);
     });
-    bar.append(createExpandGroupsButton(onExpand));
-    return bar;
+    return { bar, dispose };
 }
 
 /** 标题也允许点击折叠（R3 补充）；不吞点击行。 */
 function styleHead(head, collapsed) {
-    const surface = (() => {
-        try {
-            const computed = getComputedStyle(document.body);
-            return computed.getPropertyValue('--SmartThemeBlurTintColor').trim()
-                || computed.backgroundColor
-                || '#1f2229';
-        } catch { return '#1f2229'; }
-    })();
     head.style.cssText = [
         'display:block',
         'box-sizing:border-box',
         'width:100%',
         'padding:5px 8px',
         'margin:2px 0',
-        'font-size:12px',
-        'font-weight:600',
         'line-height:1.5',
-        'border-radius:6px',
-        'opacity:0.95',
         'cursor:pointer',
-        `background:var(--wbo-dropdown-base, ${surface})`,
         'color:inherit',
         'user-select:none',
     ].join(';');
@@ -392,30 +362,12 @@ export function sampleDropdownControls(rows) {
 
 export function sampleDropdownBarControls(bar) {
     const scroll = bar?.querySelector('.wbo-dd-pill-scroll') || bar;
-    const expand = bar?.querySelector('button.wbo-pill-expand-btn[title="展开全部分组"]');
-    const visual = expand && getComputedStyle(expand);
+    const expand = bar?.querySelector('button.wbo-pill-expand-btn');
     return {
-        expandBtn: Boolean(expand?.getClientRects().length && !expand.disabled && visual.visibility === 'visible' && Number(visual.opacity) > 0.5),
-        scrollable: Boolean(scroll && /^(auto|scroll)$/.test(getComputedStyle(scroll).overflowX)),
+        expandBtn: Boolean(expand && !expand.disabled),
+        scrollable: Boolean(scroll && (/^(auto|scroll)$/.test(getComputedStyle(scroll).overflowX)
+            || expand?.getAttribute('aria-expanded') === 'true')),
     };
-}
-
-export function createExpandGroupsButton(onToggle) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'wbo-pill-expand-btn';
-    button.title = '展开全部分组';
-    button.setAttribute('aria-pressed', 'false');
-    const icon = document.createElement('span');
-    icon.textContent = '⇕';
-    icon.setAttribute('aria-hidden', 'true');
-    button.append(icon);
-    button.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        onToggle();
-    });
-    return button;
 }
 
 function hashStructure(value) {
@@ -551,7 +503,6 @@ function applyForeignVisibility(state, action, foldedGid = '') {
         const empty = empties.get(block.id);
         if (empty) empty.style.display = collapsed ? 'none' : '';
     }
-    bar?.querySelector('.wbo-pill-expand-btn')?.setAttribute('aria-pressed', String(blocks.every((block) => !isBlockCollapsed(state, block))));
     state.observer.takeRecords();
     fitForeignList(state, action);
     const sampled = [...heads].filter(([gid]) => gid === foldedGid);
@@ -577,7 +528,7 @@ function applyForeignVisibility(state, action, foldedGid = '') {
         updateDropdownInstance('foreignGlobal', {
             cap, rowGeometry: { ...(actions ? { actions } : {}), globals: geometryFor(GLOBALS_BLOCK),
                 favorites: geometryFor(PINNED_BLOCK), normal: geometryFor(normal?.id) },
-            background: state.background,
+            background: state.background, typography: state.typography,
             favorites: pinHead ? { pinnedTotal: Number(pinHead.dataset.wboGroupCount), rowsRendered: favRows.length,
                 bodyRendered: body.length > 0, neutralLine: isVisible(empties.get(PINNED_BLOCK)),
                 bodyH: body.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0) } : { absentBecause: 'no-favorites-head' },
@@ -647,8 +598,10 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
             foldAll: { ..._latestSettings.dropdownCollapsed }, foldSingle: { ..._latestSettings.dropdownCollapsedSingle },
         };
         _foreignStates.set(list, state);
-        state.releaseSurface = ensureDropdownSurface(root, list);
-        state.background = readDropdownBackground(root, list, getPowerUserSettings()?.theme);
+        state.releaseSurface = ensureDropdownSurface(root, list, () => {
+            state.background = readDropdownBackground(root, list, getPowerUserSettings()?.theme);
+            if (state.model) updateDropdownInstance('foreignGlobal', { background: state.background });
+        });
         state.observer = new MutationObserver((records) => {
             if (!list.isConnected) {
                 disposeForeignState(state);
@@ -675,6 +628,8 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     state.candidate = candidate;
     state.lookup = lookup;
     if (search?.value.trim()) {
+        state.disposeBar?.();
+        state.disposeBar = null;
         clearForeignArtifacts(list);
         state.model = null;
         state.bar = null;
@@ -706,6 +661,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         && [...state.heads].every(([gid, head]) => head.parentElement === list && head.getAttribute('data-wbo-dd-group') === gid && head.hasAttribute(HEAD_ATTR))
         && (state.bar ? list.contains(state.bar) && state.bar.parentElement.matches(BAR_HOST_SELECTOR) : state.mountAttempted);
     if (!intact) {
+        state.disposeBar?.();
         clearForeignArtifacts(list);
         state.rows = rows;
         state.signature = signature;
@@ -763,17 +719,16 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
             }
         }
         state.units.push(...rows.filter((row) => !placed.has(row)));
+        state.typography = syncDropdownTypography(list, state.heads.values().next().value);
         state.units.forEach((row, index) => row.style.setProperty('--wbo-foreign-order', String(index + 1)));
-        const bar = makeForeignBar(model.pills, state.active, (pill) => {
+        const { bar, dispose } = makeForeignBar(model.pills, state.active, (pill) => {
             state.active = pill === state.active && pill !== ALL_PILL ? ALL_PILL : pill;
             const result = groupOneThirdPartyList(candidate, lookup, 'pill');
             Object.assign(_foreignGroupingStats, result, { activePill: state.active });
-        }, () => {
-            const collapse = state.blocks.every((block) => !isBlockCollapsed(state, block));
-            for (const block of state.blocks) writeForeignFold(state, block.id, collapse);
-            applyForeignVisibility(state, collapse ? 'collapse' : 'expand');
         });
         state.bar = mountForeignBar(state, bar);
+        if (!state.bar) dispose?.();
+        state.disposeBar = state.bar ? dispose : null;
         state.mountAttempted = true;
     }
     applyForeignVisibility(state, !state.px && action === 'sync' ? 'open' : action, foldedGid);
