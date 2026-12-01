@@ -36,7 +36,8 @@ export function readDropdownToolbar(bar, { includeList = true } = {}) {
     const paint = el => {
         if (!el) return null;
         const cs = getComputedStyle(el);
-        return { rect: rect(el), background: cs.backgroundColor, image: cs.backgroundImage, position: cs.position, top: cs.top, zIndex: cs.zIndex };
+        return { rect: rect(el), background: cs.backgroundColor, image: cs.backgroundImage, position: cs.position, top: cs.top, zIndex: cs.zIndex,
+            backdropFilter: backdropFilterOf(el), alpha: colorChannels(cs.backgroundColor)[3] };
     };
     const searchBox = rect(search), barBox = rect(bar);
     const all = bar.querySelector('.is-pinned-all, [data-mp-pill="__all__"]');
@@ -162,6 +163,20 @@ function cssRgb(channels) {
     return `rgb(${channels.slice(0, 3).map(Math.round).join(', ')})`;
 }
 
+function cssRgba(channels) {
+    return `rgba(${channels.slice(0, 3).map(Math.round).join(', ')}, ${Number(channels[3] ?? 1).toFixed(3)})`;
+}
+
+/** G1: a material with a real blur (5px+) keeps its translucency; solid compositing would kill it. */
+function backdropFilterOf(el) {
+    const value = getComputedStyle(el).backdropFilter;
+    return value && value !== 'none' ? value : '';
+}
+
+function hasGlassBlur(el) {
+    return /blur\((?:[5-9]|[1-9]\d)(?:\.\d+)?px\)/.test(backdropFilterOf(el));
+}
+
 function backgroundColors(style) {
     const color = colorChannels(style.backgroundColor);
     const image = style.backgroundImage;
@@ -197,6 +212,8 @@ const toolbarBackings = new WeakMap();
 
 /** A sticky toolbar must paint over rows even when its opaque panel is behind those rows. */
 export function paintDropdownToolbarSurface(root, toolbar) {
+    // G1: a genuinely blurred toolbar already masks what's behind it; do not flatten it.
+    if (hasGlassBlur(toolbar)) return;
     const saved = toolbarBackings.get(toolbar);
     if (saved) {
         if (saved.value) toolbar.style.setProperty('background-color', saved.value, saved.priority);
@@ -255,13 +272,29 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         const probe = visiblePaintProbe(list);
         const [paint, ...otherPaint] = dropdownPaint(root, probe);
         let surface = paint;
-        if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
+        const glass = hasGlassBlur(probe) || hasGlassBlur(list) || hasGlassBlur(root);
+        if (paint[3] < 1 && glass) {
+            // G1: preserve the theme's translucent blurred material. Only compensate when
+            // the resulting foreground is unreadable against that same layer.
+            const fg = colorChannels(getComputedStyle(probe).color);
+            const levels = [luminance(paint), luminance(fg)];
+            const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
+            if (contrast < 4.5) {
+                surface = composite(paint, panelColor(getComputedStyle(probe)));
+                const applied = cssRgb(surface);
+                saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
+                list.style.setProperty('background-color', applied, 'important');
+            }
+        } else if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
             surface = composite(paint, panelColor(getComputedStyle(probe)));
             const applied = cssRgb(surface);
             saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
             list.style.setProperty('background-color', applied, 'important');
         }
-        root.style.setProperty('--wbo-dropdown-base', cssRgb(surface));
+        root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
+        const backdrop = backdropFilterOf(probe) || backdropFilterOf(list) || backdropFilterOf(root);
+        if (backdrop) root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
+        else root.style.removeProperty('--wbo-dropdown-backdrop');
         const image = surfaceImage(root, probe);
         root.style.setProperty('--wbo-dropdown-image', image.image);
         root.style.setProperty('--wbo-dropdown-image-size', image.size);
@@ -296,6 +329,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         restore();
         root.style.removeProperty('--wbo-dropdown-base');
         root.style.removeProperty('--wbo-dropdown-ink');
+        root.style.removeProperty('--wbo-dropdown-backdrop');
         root.style.removeProperty('--wbo-dropdown-image');
         root.style.removeProperty('--wbo-dropdown-image-size');
         root.style.removeProperty('--wbo-dropdown-image-repeat');
@@ -324,7 +358,8 @@ export function readDropdownBackground(root, list, theme) {
         return image === 'none' ? 'none' : image.includes('gradient(') ? 'gradient' : 'image';
     };
     return { theme: theme || null, list: background, root: base, foreground, opaque, contrast, panelSource: root._wboDropdownPanelSource || null,
-        surfaceSource: root._wboDropdownSurfaceSource || null,
+        surfaceSource: root._wboDropdownSurfaceSource || null, listAlpha: colorChannels(background)[3], rootAlpha: colorChannels(base)[3],
+        backdropFilter: backdropFilterOf(list) || backdropFilterOf(root) || null,
         listImage: imageType(listStyle), rootImage: imageType(getComputedStyle(root)) };
 }
 

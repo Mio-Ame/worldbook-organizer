@@ -1448,7 +1448,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.277';
+export const PLUGIN_VERSION = '2.35.278';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3475,19 +3475,9 @@ function capTextBadges(root) {
         };
         badges.sort((a, b) => rank(a) - rank(b));
         const removed = badges.slice(2);
+        // B2 / R6: at most two text badges; user-approved removal of +N (2026-12-02).
         for (const badge of removed) badge.remove();
-        const previousMore = actions.querySelector('.wbo-s2-badge.is-more');
-        if (removed.length > 0) {
-            const more = previousMore || document.createElement('span');
-            more.className = 'wbo-s2-badge is-more';
-            more.setAttribute('data-wbo-badge-more', '1');
-            const labels = [previousMore?.title, ...removed.map((el) => el.textContent || '')].filter(Boolean);
-            more.title = labels.join(' / ');
-            more.textContent = '+' + (Number(previousMore?.textContent.slice(1) || 0) + removed.length);
-            // B1: +N belongs to the left of the right-aligned control group
-            // ([check] [当前编辑] [已全局] [star]), never between 已全局 and the star.
-            actions.insertBefore(more, actions.firstElementChild);
-        }
+        actions.querySelectorAll('.wbo-s2-badge.is-more, [data-wbo-badge-more]').forEach((el) => el.remove());
     }
 }
 
@@ -12249,7 +12239,28 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         });
         enhancedStyleObserver.observe(document.head, { childList: true });
     }
+    // G1/R11: record real theme changes when they happen (not only at export time).
+    const themeSignature = () => {
+        const cs = getComputedStyle(document.documentElement);
+        const read = (name) => typeof cs?.getPropertyValue === 'function' ? cs.getPropertyValue(name) : '';
+        const host = getPowerUserSettings()?.theme;
+        const text = [read('--SmartThemeBlurTintColor'), read('--SmartThemeBodyColor'),
+            read('--SmartThemeChatTintColor'), host?.name || host || ''].join('|');
+        let hash = 5381;
+        for (let i = 0; i < text.length; i += 1) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;
+        return String(hash >>> 0);
+    };
+    const recordThemeFlip = () => {
+        const hash = themeSignature();
+        if (!_diag.lastTheme) { _diag.lastTheme = hash; return; }
+        if (hash === _diag.lastTheme) return;
+        _diag.lastTheme = hash;
+        _diag.themeFlips.push(`+${Math.round(performance.now() / 1000)}s ${hash}`);
+    };
+    recordThemeFlip();
     enhancedHostThemeObserver = new MutationObserver(() => {
+        // Only a real theme variable/setting change counts; unrelated style/class noise is ignored.
+        recordThemeFlip();
         document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style], [data-wbo-editor-picker]')
             .forEach((element) => {
                 if (element.hasAttribute('data-wbo-editor-picker')) {

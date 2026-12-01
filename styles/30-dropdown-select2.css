@@ -600,6 +600,13 @@
     color: var(--wbo-dropdown-ink, currentColor);
 }
 
+@supports (backdrop-filter: blur(1px)) {
+    :where(.wbo-dd-group-head) {
+        -webkit-backdrop-filter: var(--wbo-dropdown-backdrop, none);
+        backdrop-filter: var(--wbo-dropdown-backdrop, none);
+    }
+}
+
 .select2-results__group.wbo-dd-group-head,
 .gr-group-label.wbo-dd-group-head {
     position: sticky !important;

@@ -738,6 +738,8 @@ test('B1: editing badge sits left of the global badge and both anchor to the sta
                 rowPadRight: row ? getComputedStyle(row).paddingRight : null,
                 actionsRight: actions?.getBoundingClientRect().right ?? null,
                 rowRight: row?.getBoundingClientRect().right ?? null,
+                badges: actions ? [...actions.querySelectorAll('.wbo-s2-badge:not(.is-more), .wbo-origin-badge:not(.is-more)')].length : 0,
+                plusN: actions ? actions.querySelectorAll('.wbo-s2-badge.is-more, [data-wbo-badge-more]').length : 0,
                 listMetrics: { right: listRect.right, offset: list.offsetWidth, client: list.clientWidth },
                 titleClipped: (() => { const title = row.querySelector('.wbo-s2-title, .wbo-mp-row-title'); return title ? title.scrollWidth > title.clientWidth + 1 : false; })() });
         }
@@ -831,6 +833,10 @@ test('B1: editing badge sits left of the global badge and both anchor to the sta
         assert.deepEqual(other.order.filter((x) => x !== 'other'), ['global', 'star'], `${key}: ${JSON.stringify(other.order)}`);
         assert.ok(current.order.indexOf('editing') < current.order.indexOf('global'));
         assert.equal(current.order.indexOf('global'), current.order.indexOf('star') - 1, `${key}: global is not adjacent to the star`);
+        for (const row of rows) {
+            assert.ok(row.badges <= 2, `${key}: ${row.badges} text badges (B2 max 2)`);
+            assert.equal(row.plusN, 0, `${key}: +N must not be rendered`);
+        }
         if (current.globalRight && other.globalRight) {
             assert.ok(Math.abs(current.globalRight - other.globalRight) <= 1, `${key}: global right edges ${current.globalRight} vs ${other.globalRight}`);
         }
@@ -856,6 +862,7 @@ test('T3: a closed mobile mirror trigger follows theme and stylesheet changes', 
         dark: { bg: 'rgb(31,34,41)', ink: 'rgb(238,238,238)', border: 'rgb(80,84,96)', shadow: '0 2px 6px rgb(0,0,0)' },
     };
     const cssFor = (v) => `
+        :root{--SmartThemeBlurTintColor:${v.bg}}
         .wbo-editor-trigger-anchor{background-color:${v.bg}!important;color:${v.ink}!important;border:1px solid ${v.border}!important;box-shadow:${v.shadow}!important}
         #wbo-mobile-editor-trigger{background-color:${v.bg}!important;color:${v.ink}!important;border:1px solid ${v.border}!important;box-shadow:${v.shadow}!important}
     `;
@@ -915,6 +922,9 @@ test('T3: a closed mobile mirror trigger follows theme and stylesheet changes', 
             assert.ok(Math.abs(step.closed.rect.width - step.closed.anchor.width) <= 2, `${step.name}: trigger width moved`);
         }
         await cdp.screenshot('T3-mobile-theme-mirror');
+        const flips = await cdp.evalFn(() => JSON.parse(wboBuildDiagnostic('dev')).themeFlips);
+        assert.ok(flips.length >= 3, `themeFlips did not record real switches: ${JSON.stringify(flips)}`);
+        t.diagnostic(JSON.stringify({ themeFlips: flips }));
     }, 'mobile=1');
 });
 
@@ -965,6 +975,48 @@ test('H1: second global all view shows eight complete rows in the real sticky st
         assert.equal(sample.cap.N, 8);
         assert.ok(sample.complete >= 8, `only ${sample.complete}/8 complete rows (window ${sample.windowH}, cap ${JSON.stringify(sample.cap)})`);
         assert.equal(sample.scrollTop, 0);
+    });
+});
+
+test('G1: a blurred translucent dropdown keeps its alpha and backdrop filter', async (t) => {
+    const books = ['G1书甲', 'G1书乙', 'G1书丙'];
+    const seed = {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'g1-a', name: 'G1分组' }], assignments: Object.fromEntries(books.map((name) => [name, 'g1-a'])),
+            pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
+    };
+    await withHost(VIEWPORTS.desktop, seed, async (cdp) => {
+        await cdp.evalFn((names) => {
+            const style = document.createElement('style');
+            style.textContent = '.g1-wi-global-selector-dropdown{background:rgba(240,240,245,0.55)!important;backdrop-filter:blur(6px)!important}'
+                + '.g1-wi-global-selector-option{background:rgba(246,246,248,0.35)!important;backdrop-filter:blur(6px)!important}'
+                + '.g1-wi-global-selector-options{backdrop-filter:blur(6px)!important}';
+            document.head.append(style);
+            const root = document.createElement('div'); root.id = 'g1-foreign'; root.className = 'g1-wi-global-selector-dropdown';
+            root.style.cssText = 'position:fixed;left:40px;top:150px;width:400px;max-height:420px;z-index:30000;display:flex;flex-direction:column';
+            root.innerHTML = '<div><input class="g1-wi-global-selector-search" type="search" placeholder="search"></div><div class="g1-wi-global-selector-options" style="overflow:auto"></div>';
+            names.forEach((name, i) => { const row = document.createElement('div'); row.className = 'g1-wi-global-selector-option'; row.dataset.value = String(i); row.textContent = name; root.lastElementChild.append(row); });
+            document.body.append(root);
+            document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, books);
+        await waitForCondition(cdp, () => document.querySelector('#g1-foreign .wbo-foreign-option'));
+        await pause(300);
+        const sample = await cdp.evalFn(() => {
+            const root = document.getElementById('g1-foreign');
+            const head = root.querySelector('.wbo-dd-group-head');
+            const diag = JSON.parse(wboBuildDiagnostic('dev'));
+            return { bg: diag.dropdownInstances.foreignGlobal?.background || null,
+                rootStyle: getComputedStyle(root).backdropFilter, headBackdrop: head ? getComputedStyle(head).backdropFilter : null };
+        });
+        t.diagnostic(JSON.stringify(sample));
+        assert.ok(sample.bg, 'background diagnostics missing');
+        assert.ok(sample.bg.rootAlpha > 0.2 && sample.bg.rootAlpha < 0.95, `alpha flattened: root ${sample.bg.rootAlpha} list ${sample.bg.listAlpha}`);
+        assert.match(sample.bg.backdropFilter || '', /blur\(6px\)/);
+        assert.match(sample.rootStyle, /blur\(6px\)/);
+        assert.match(sample.headBackdrop || '', /blur\(6px\)/);
+        await cdp.screenshot('G1-glass-foreign');
     });
 });
 

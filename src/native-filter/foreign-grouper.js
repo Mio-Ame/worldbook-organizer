@@ -359,7 +359,7 @@ export function sampleDropdownControls(rows) {
         pinBtn: rows.length > 0 && rows.every((row) => row.querySelector('.wbo-s2-pin-btn')),
         checkbox: rows.some((row) => row.querySelector('input[type="checkbox"], [role="checkbox"]')),
         badges: rows.some((row) => row.querySelector('.wbo-s2-badge:not(.is-more), .wbo-origin-badge')),
-        plusN: rows.some((row) => row.querySelector('[data-wbo-badge-more], .wbo-s2-badge.is-more')),
+        checkbox: rows.some((row) => row.querySelector('input[type="checkbox"], .wbo-mp-check')),
     };
 }
 
