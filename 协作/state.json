@@ -1,101 +1,104 @@
 {
-    "updatedAt":  "2026-12-01T09:20:00+09:00",
-    "phase":  "to-A",
-    "owner":  "A",
-    "aWindow":  "A（2026-12-01 07:40 接手的 A 窗口；只做需求/诊断/验收/发布，不写功能代码）",
-    "note":  "B 交付 v2.35.259（cf3c9f9，已推 dev）：高度单公式（all=rowH×N+3，single/search=min(N,contentH+2)），hostSpace 只在 open 量一次、点击复用 → W1 自锁与 W7『点标题拉大』一起收口；搜索态强制展开 + search 诊断；折叠块 titleLeft 按标题/padding 计（R4）；favorites bodyRendered/neutralLine；foldKeys 只列用户键 + window.wboResetFoldMemory()；第三方框 absentBecause(switch-off/no-container/no-parity)+candidateProbe。门禁：单测 267/267、E2E 152/152、agents-contract 2/2。行为变更按 W7：『全部』视图高度恒定，展开不再拉高框（旧用例已改）。等 A 用 2.35.259 真机诊断按 W0 表复判。",
-    "legacyNote":  "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 \u003c contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
-    "branch":  {
-                   "main":  {
-                                "head":  "ac0d571",
-                                "version":  "2.35.229(文件实际)",
-                                "state":  "等 248 通过 + 真机复验后一次性更新"
-                            },
-                   "dev":  {
-                               "head":  "cf3c9f9",
-                               "version":  "2.35.259",
-                               "state":  "250-fitlock 已推 dev：高度单公式/点击稳定、搜索强制展开、favorites body、R4 折叠态、fold 记忆重置、第三方 absentBecause+候选证据；等 A 真机复判"
-                           }
-               },
-    "currentBatch":  {
-                         "id":  "250-fitlock",
-                         "title":  "高度自锁 + 点标题能拉大高度（W7 硬判据：连点 5 次 px 极差 ≤2）+ 搜索态被折叠类压住 + 已收藏空 body + R4 折叠态 titleLeft + 折叠记忆可重置 + 第三方框 absentBecause/parity",
-                         "owner":  "B",
-                         "status":  "delivered",
-                         "queuedIn":  "inbox-B.md#批次-250-fitlockA-验收-v235258-仍未过新现象--高度自锁--搜索态被折叠类压住"
-                     },
-    "aContractChange":  {
-                            "id":  "AGENTS §0（R1/R3/R7 补充）",
-                            "at":  "2026-12-01T06:05+09:00",
-                            "items":  [
-                                          "R1：任何视图 px 不得小于 contentH（px = min(CAP, max(公式, contentH+2))）",
-                                          "R3：第三方框标题必须可折叠、「全部」可切回、bar 不许被压扁（barH\u003e=28）",
-                                          "R7：全局块折叠状态按视图隔离（dropdownCollapsedSingle[\u0027globals@\u0027+activePill]），其它视图默认折叠"
-                                      ],
-                            "guard":  "docs/用户需求-冻结-v1.md 已同步；tests/agents-contract.test.mjs 2/2 绿"
-                        },
-    "aVerified":  {
-                      "verdict":  "未过（只按数字判）",
-                      "phone":  "diag:1796081976351-9f266ea6（v2.35.258 / 440x860 / select2-global / books=212 pinned=4 mounted=1）N=6 rowH=39 minPx=237 px=216 actual=216 containerH=214 rowsVisible=5 contentH=234 mode=fit-host pxFloorApplied=false clampedByContainer=false；favorites pinnedTotal=4 rowsRendered=0 bodyRendered=false；foldKeys 有值；nativeEntries.rowGeometry 全 null",
-                      "phone2":  "diag:1796081995142-f79084bd（v2.35.258 / select2-global，搜索态）N=6 rowH=33 minPx=201 px=83 actual=83 containerH=81 rowsVisible=3 contentH=191 collapsed=1；rowGeometry.desktop globals.titleLeft=0 vs favorites.titleLeft=30（R4 差 30px）；firstBookRowClass 带 wbo-global-group-collapsed；dropdownCollapsed[\u0027__search_matches__\u0027]=true",
-                      "desktop":  "diag:1796082040330-6110d3a0（v2.35.258 / 1699x935 / select2-editor / books=207 pinned=11）N=8 rowH=40 minPx=323 px=82 actual=80 containerH=80 rowsVisible=1 contentH=80 sections=0 rowHeights=[40,40] mode=fit-host pxFloorApplied=false；favorites pinnedTotal=11 rowsRendered=0 bodyRendered=false；dropdownLog groupHeads=6 rows=138 pills=8 与 sections=0 矛盾",
-                      "thirdParty":  "代码侧已改默认 true（core/settings.js:230）且复选框可用（panel-settings.js:535）；真机三份 foreignGrouping roots=0 heads=0 bars=0 pills=0 disabled=\"off\" parity={reason:absent,absentBecause:disabled} → 未找到容器、无四哈希，仍不可验收",
-                      "contractTest":  "2/2（A 实跑）",
-                      "unit":  "262/262（A 实跑）",
-                      "versionSync":  "manifest / index.js / PLUGIN_VERSION / style.css 均为 2.35.258"
-                  },
-    "batchHistory":  [
-                         {
-                             "id":  "249-six",
-                             "title":  "电脑采数 / 合成块默认折叠 / 已收藏采数 / 第三方 parity / 手机两行与输入法",
-                             "owner":  "B",
-                             "status":  "delivered-unverified → 250-fitlock 判未过（高度自锁/搜索态/空 body/R4）",
-                             "queuedIn":  "inbox-A.md 批次 249-six"
-                         },
-                         {
-                             "id":  "248-squeeze",
-                             "title":  "px 不得小于 contentH + 第三方 bar 压扁与标题折叠 + 全局块折叠按视图隔离",
-                             "owner":  "B",
-                             "status":  "delivered-unverified（257 无真机证据，验收转 249-accept）",
-                             "queuedIn":  "inbox-B.md 批次 248-squeeze S1–S16"
-                         }
-                     ],
-    "queue":  [
-                  {
-                      "id":  "release-248",
-                      "title":  "232~249 通过后一次性推 main + 打 tag + 剔球 + 版本四处同步",
-                      "owner":  "A",
-                      "status":  "blocked",
-                      "blockedBy":  "249-accept 未过（电脑采数 / 两端 favorites+rowGeometry / foldKeys / 第三方框默认开+parity）"
-                  },
-                  {
-                      "id":  "split-1",
-                      "title":  "native-filter.js 拆分（纯移动）",
-                      "owner":  "A-new",
-                      "status":  "blocked",
-                      "blockedBy":  "先完成 release-248"
-                  }
-              ],
-    "gates":  {
-                  "unit":  "267/267",
-                  "e2e":  "152/152",
-                  "e2eCommand":  "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
-                  "contract":  "2/2",
-                  "qsao":  "\u003c=20 (14/6/1/1)",
-                  "managerOpenColdNodes":  "\u003c=600 (468)",
-                  "managerOpenColdLayout":  "\u003c=11 (9)",
-                  "managerOpenSyncLayout":  "\u003c=6 (5)",
-                  "onDisableListeners":  "0"
-              },
-    "redLines":  [
-                     "main 必须零悬浮球（AGENTS §15）",
-                     "不改用户本机安装目录",
-                     "AGENTS §0 是冻结契约：改需求必须先问用户，并与 docs/用户需求-冻结-v1.md 同步（agents-contract 必须绿）",
-                     "px 不得小于 contentH（R1 补充）",
-                     "第三方只按语义片段定位，不移动行、不代理点击、不写 settings",
-                     "先写红 E2E 再改绿；夹具必须复刻真机数值"
-                 ],
-    "blocked":  [
-
-                ]
+    "updatedAt": "2026-12-01T09:45:00+09:00",
+    "phase": "to-A",
+    "owner": "A",
+    "aWindow": "A（2026-12-01 07:40 接手的 A 窗口；只做需求/诊断/验收/发布，不写功能代码）",
+    "note": "A 验收 v2.35.259：高度主体已对（手机 px=195=6x32+3、桌面 323=8x40+3，点标题自锁已收），但仍未过：手机要 7 行+余量（R16，用户新裁决）、连点标题 spread=6(>2)、桌面 cap 又写成占位 0 值、两端已收藏 body 仍空、第三方框 absentBecause=switch-off（旧存储 false 压过新默认）。用户本轮三条新要求已冻进 §0：R14 徽章尾部省略、R15 角色书行统一行高、R16 行数常量+余量+点标题不改高度（R1 的 6 行默认与展开加高标作废）。返工点 = inbox-B 批次 251-rows7 的 X1~X5。门禁（A 实跑）：agents-contract 2/2 绿。 【用户更正 09:30】R15 的单行省略顺序原本被 A 写成「先省角色名、保留书名」——用户当场纠正为「先省书名、保留角色名」：角色世界书行以角色名为主，R6「书名优先」只适用于普通分组行/顶部分块行。AGENTS §0 R15 与冻结副本已同步并注明覆盖范围，agents-contract 仍 2/2 绿。",
+    "legacyNote": "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 < contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
+    "branch": {
+        "main": {
+            "head": "ac0d571",
+            "version": "2.35.229(文件实际)",
+            "state": "等 248 通过 + 真机复验后一次性更新"
+        },
+        "dev": {
+            "head": "c31aaf7",
+            "version": "2.35.260",
+            "state": "251-rows7 已推 dev：手机 7 行+余量、行高冻结（spread）、徽章尾部省略、角色书行统一（先省书名）、第三方框旧值迁移+四哈希、cap 0 占位清理；等 A 真机复判"
+        }
+    },
+    "currentBatch": {
+        "id": "251-rows7",
+        "title": "R16 手机 7 行+余量（整行可见）/ R14 徽章尾部省略 / R15 角色书行高统一+先省书名 / X4 第三方框迁移+parity / X5 spread、占位 0、已收藏空 body",
+        "owner": "B",
+        "status": "delivered",
+        "queuedIn": "inbox-B.md#批次-251-rows7A-验收-v235259高度主体已对新增-r14r15r16-三条冻结需求"
+    },
+    "aContractChange": {
+        "id": "AGENTS §0（R14/R15/R16 新增；R1 默认 6 行与②展开加高标作废）",
+        "at": "2026-12-01T09:20+09:00",
+        "items": [
+            "R14：徽章超宽必须尾部省略（前缀 + …），禁止中间/两侧裁剪",
+            "R15：全局下拉里的角色世界书行必须统一行高，禁止同类行单行/双行混排；单行时**先省书名、保留角色名**（R6「书名优先」不适用于该行型）",
+            "R16：手机默认 7 行 + 余量（≥6px，整行可见）；展开/点击标题绝不改变框高（取代 R1②）"
+        ],
+        "guard": "docs/用户需求-冻结-v1.md 已同步；tests/agents-contract.test.mjs 2/2 绿（用户 2026-12-01 明确批准冻结）"
+    },
+    "aVerified": {
+        "verdict": "未过（高度主体已对，新需求 R14/R15/R16 未实现）",
+        "phone": "diag:1796083865369-45e5b049（v2.35.259 / mobile-picker / books=212）N=6 rowH=32 minPx=195 px=195 rowsVisible=6 blankRows=0 contentH=320 containerH=485 pxFloorApplied=true heightStable{clicks:2,pxValues:[195,201,195,195,195],spread:6} fitInputs{formulaPx:195,minPx:195,hostSpaceH:485,containerHFrom:viewport-anchor@open} favorites{pinnedTotal:4,rowsRendered:0,bodyRendered:false} rowGeometry 30/30/30 foreignGrouping absentBecause=switch-off",
+        "desktop": "diag:1796083873150-f6a32153（v2.35.259 / select2-editor / books=207 pinned=11）heightTrail editor 323→323 / global 267→267（高度已对）但 dropdownLimit target=0 rowsVisible=0 cap={px:0,pxEffective:0,rowsVisible:0}（占位 0 值复发）；favorites absentBecause=no-favorites-block 而 pinned=11；rowGeometry 12/12/12；dropdownLog groupHeads 6/7/9 抖动",
+        "newRequirements": "用户 2026-12-01 新增并已冻结：R14 徽章超宽必须尾部省略（禁中间截断，实测「小剧场」→「剧场与状态」）；R15 全局下拉里角色书行高必须统一（禁单行/双行混排）；R16 手机默认 7 行（原 6 作废）+ 余量 ≥6px + 点标题绝不改框高（R1② 展开加高作废）。电脑端第三方框用户已放行（R3/R10）。",
+        "contractTest": "2/2（A 本轮实跑，含 R14/R15/R16 同步后）",
+        "versionSync": "manifest / index.js / PLUGIN_VERSION / style.css 均为 2.35.259"
+    },
+    "batchHistory": [
+        {
+            "id": "250-fitlock",
+            "title": "高度自锁 + 点标题拉大 + 搜索态 + 已收藏 + 折叠记忆 + 第三方框证据",
+            "owner": "B",
+            "status": "部分通过（自锁与搜索已收口；spread/占位值/已收藏/第三方仍挂）→ 转 251-rows7",
+            "queuedIn": "inbox-A.md 批次 250-fitlock"
+        },
+        {
+            "id": "249-six",
+            "title": "电脑采数 / 合成块默认折叠 / 已收藏采数 / 第三方 parity / 手机两行与输入法",
+            "owner": "B",
+            "status": "delivered-unverified → 250-fitlock 判未过（高度自锁/搜索态/空 body/R4）",
+            "queuedIn": "inbox-A.md 批次 249-six"
+        },
+        {
+            "id": "248-squeeze",
+            "title": "px 不得小于 contentH + 第三方 bar 压扁与标题折叠 + 全局块折叠按视图隔离",
+            "owner": "B",
+            "status": "delivered-unverified（257 无真机证据，验收转 249-accept）",
+            "queuedIn": "inbox-B.md 批次 248-squeeze S1–S16"
+        }
+    ],
+    "queue": [
+        {
+            "id": "release-248",
+            "title": "232~249 通过后一次性推 main + 打 tag + 剔球 + 版本四处同步",
+            "owner": "A",
+            "status": "blocked",
+            "blockedBy": "251-rows7 未过（R14/R15/R16 + 第三方框 parity + spread/占位值/已收藏）"
+        },
+        {
+            "id": "split-1",
+            "title": "native-filter.js 拆分（纯移动）",
+            "owner": "A-new",
+            "status": "blocked",
+            "blockedBy": "先完成 release-248"
+        }
+    ],
+    "gates": {
+        "unit": "271/271",
+        "e2e": "158/158",
+        "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+        "contract": "2/2",
+        "qsao": "<=20 (14/6/1/1)",
+        "managerOpenColdNodes": "<=600 (468)",
+        "managerOpenColdLayout": "<=11 (9)",
+        "managerOpenSyncLayout": "<=6 (5)",
+        "onDisableListeners": "0"
+    },
+    "redLines": [
+        "main 必须零悬浮球（AGENTS §15）",
+        "不改用户本机安装目录",
+        "AGENTS §0 是冻结契约：改需求必须先问用户，并与 docs/用户需求-冻结-v1.md 同步（agents-contract 必须绿）",
+        "px 不得小于 contentH（R1 补充）",
+        "第三方只按语义片段定位，不移动行、不代理点击、不写 settings",
+        "先写红 E2E 再改绿；夹具必须复刻真机数值"
+    ],
+    "blocked": []
 }

@@ -5,6 +5,31 @@
 
 ---
 
+## 批次 251-rows7 · 7 行+余量 / 徽章尾部省略 / 角色书行统一 / 第三方框迁移+parity / 收尾（版本 2.35.260）
+- 版本 / 提交：`2.35.260` / `c31aaf7`（已推 `dev`，未动 `main`）。
+- 改动文件：
+  - `src/core/settings.js` — `allGroupsExpandLimit` 手机默认 **7**（R16）；新增 `foreignDropdownBarMigrated`，`normalizeSettings` 一次性把旧存储的 `false` 迁移成 `true`（迁移后用户再关就保持关）。
+  - `src/native-filter/dropdown-height.js` — 公式改为 `rowH × N + 余量`，余量 `max(6, ceil(rowH×0.2))`；「全部」不再 `+3`。
+  - `src/native-filter.js` — 行高在本次打开内**冻结**（`_wboRowHCache`，修复 39→32 让 spread=6）；诊断补 `rowHExact/listBottom/lastVisibleRowBottom/paddingTop/paddingBottom`；`cap` 的 0 占位改成 `{reason:'absent',absentBecause:'not-open'}`；`favorites.bodyRendered` 以"块存在"为准（含不在当前视图），空 body 记 `neutralLine`；dev 报告新增 `badgeSample{text,title,clipped}` 与 `charRows{heights,spread}`。
+  - `styles/30-dropdown-select2.css` / `styles/10-base-window.css` — R14：徽章 `display:inline-block; max-width:5.5em; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; text-align:left`，移动端 `justify-content:flex-start`（去掉居中裁剪）；origin 徽章同样尾部省略。R15：角色书行固定 40px 单行，**角色名完整、书名尾部省略**（按用户 09:30 更正），组徽章补 `title`。
+  - `src/native-filter/foreign-grouper.js` — `parity` 改为 `{titles,pills,folds,emptyText}`（外加 `main` 与 `equal`）；早退路径也会重算 parity；`absentBecause` 保留 `switch-off/no-container/no-parity` + `candidateProbe`。
+  - 测试：`tests/rows7-251.test.mjs`（新 3 条：迁移、徽章 CSS、角色行 CSS）；E2E 新增 6 条（X1 手机/桌面、X2、X3、X4、X5）。
+- 新增/变更用例（先红后绿）：
+  - `251 X1: the phone all view is seven rows plus slack and the 7th row is fully visible` — 修前 N=6/px=195；修后 N=7、`px = 7×rowH + 余量`、`rowHExact/listBottom/lastVisibleRowBottom` 齐全。
+  - `251 X1: desktop all view is eight rows plus slack` — 修前 323（无余量）；修后 8×rowH+余量。
+  - `251 X2` — 徽章文本以「小剧场」开头、绝不以「剧场与状态」开头；computed `text-overflow=ellipsis / text-align=left / 非 center`。
+  - `251 X3` — 角色行 `clientHeight` 极差 ≤1、`scrollHeight ≤ clientHeight+1`、角色名完整（R15 更正）。
+  - `251 X4` — 旧 `false` 迁移为 `true`；`parity.titles/pills/folds/emptyText` 有值且 `equal=true`。
+  - `251 X5` — `favorites.bodyRendered=true`、有中性行；`cap` 不再是 `{px:0,...}`。
+- 测试：单测 **271/271**（267 + 4）；E2E 三文件 **158/158**（152 + 6）；`agents-contract` **2/2**（A 已跑）。
+- 未解决 / 需 A 决策：
+  - 本机 E2E 偶发 `EPERM`（Windows 浏览器 profile 锁，见 AGENTS §7），出现时单跑该条即绿；最终一轮 158/158 是清理 profile 后的结果。
+  - `parity.main` 只在第三方框**重新渲染/刷新**时采样；主框随后切换胶囊需再触发一次刷新（真机打开两框即可）。
+  - 7 行 + 余量是 R16 常量；真机若仍看到"半行"请把 `rowHExact` 与 `lastVisibleRowBottom/listBottom` 一并回传。
+- 用户能感知到的变化（一句话）：手机默认 7 行且最后一行完整；徽章超宽只省尾部；角色书行统一单行、角色名保留；旧设置里的第三方框会自动打开并与主框同款。
+
+---
+
 ## 批次 250-fitlock · 高度自锁 / 点标题拉大 / 搜索单行 / 空 body / R4 / 折叠记忆 / 第三方证据（版本 2.35.259）
 - 版本 / 提交：`2.35.259` / `cf3c9f9`（已推 `dev`，未动 `main`）。
 - 改动文件：
