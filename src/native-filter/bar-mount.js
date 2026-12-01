@@ -12,7 +12,7 @@ export const BAR_HOST_SELECTOR = '.select2-results, .select2-results__options, #
 
 export function readDropdownToolbar(bar) {
     if (!bar) return null;
-    const rail = bar.querySelector('.wbo-dd-pill-scroll');
+    const rail = bar.querySelector('.wbo-dd-pill-scroll, .wbo-pills');
     const button = bar.querySelector('.wbo-pill-expand-btn');
     const arrow = button?.querySelector('i');
     const rect = (el) => {
@@ -21,12 +21,47 @@ export function readDropdownToolbar(bar) {
         return { left, top, right, bottom, width, height };
     };
     const style = arrow && getComputedStyle(arrow);
+    const rows = [];
+    for (const pill of bar.querySelectorAll('.wbo-dd-pill, .wbo-pill')) {
+        const box = rect(pill);
+        if (!box.height) continue;
+        let row = rows.find(row => Math.abs(row.top - box.top) <= 1);
+        if (!row) rows.push(row = { top: box.top, bottom: box.bottom, count: 0, right: box.right });
+        row.count++; row.bottom = Math.max(row.bottom, box.bottom); row.right = Math.max(row.right, box.right);
+    }
+    const root = bar.closest('.select2-dropdown, [class*="-wi-global-selector-dropdown"], #gr-global-dropdown-container, .gr-container-enhanced, .wbo-mp-popover');
+    const search = root && [...root.querySelectorAll('input[type="search"], .select2-search__field, .gr-search-input')].find(el => el.getClientRects().length);
+    const searchWrapper = search?.closest('.gr-search-box, [class*="-wi-global-selector-search-box"], .select2-search--dropdown, .wbo-search-wrap') || search;
+    const scroller = root?.querySelector('.select2-results__options, .wbo-foreign-options, .gr-options, #wbo-mp-list') || root;
+    const paint = el => {
+        if (!el) return null;
+        const cs = getComputedStyle(el);
+        return { rect: rect(el), background: cs.backgroundColor, image: cs.backgroundImage, position: cs.position, top: cs.top, zIndex: cs.zIndex };
+    };
+    const searchBox = rect(search), barBox = rect(bar);
+    const seamHits = [];
+    if (root && searchBox?.height && barBox.height) {
+        const top = rect(root).top + root.clientTop;
+        for (const y of [top + 1, searchBox.bottom - 2, (searchBox.bottom + barBox.top) / 2, barBox.top + 1]) {
+            for (const x of [barBox.left + 3, (barBox.left + barBox.right) / 2, barBox.right - 3]) {
+                const hit = document.elementFromPoint(x, y);
+                seamHits.push({ x, y, row: Boolean(hit?.closest('.gr-option, .wbo-foreign-option, li.select2-results__option, .wbo-mp-row')) });
+            }
+        }
+    }
     return {
         expanded: button?.getAttribute('aria-expanded'), buttons: bar.querySelectorAll('.wbo-pill-expand-btn').length,
         scrollLeft: rail?.scrollLeft, scrollTop: rail?.scrollTop, scrollWidth: rail?.scrollWidth, clientWidth: rail?.clientWidth,
         overflowX: rail && getComputedStyle(rail).overflowX, clip: rect(rail), all: rect(bar.querySelector('.is-pinned-all')),
         arrow: style ? { color: style.borderRightColor, opacity: style.opacity, visibility: style.visibility,
             borderWidth: style.borderRightWidth, rect: rect(arrow) } : null,
+        rows: rows.map((row, i) => ({ ...row, gapAbove: i ? row.top - rows[i - 1].bottom : null })),
+        buttonRect: rect(button),
+        seam: { searchBottom: searchBox?.bottom ?? null, barTop: barBox.top,
+            gap: searchBox?.height ? barBox.top - searchBox.bottom : null,
+            search: paint(search), searchWrapper: paint(searchWrapper), barWrapper: paint(bar.parentElement),
+            scroll: scroller ? { rect: rect(scroller), scrollTop: scroller.scrollTop, clientHeight: scroller.clientHeight, scrollHeight: scroller.scrollHeight } : null,
+            rowHitCount: seamHits.filter(hit => hit.row).length, hits: seamHits },
     };
 }
 
@@ -142,8 +177,27 @@ function panelColor(style) {
     return luminance(colorChannels(style.color)) > 0.179 ? [25, 28, 34, 1] : [255, 255, 255, 1];
 }
 
+const toolbarBackings = new WeakMap();
+
+/** A sticky toolbar must paint over rows even when its opaque panel is behind those rows. */
+export function paintDropdownToolbarSurface(root, toolbar) {
+    const saved = toolbarBackings.get(toolbar);
+    if (saved) {
+        if (saved.value) toolbar.style.setProperty('background-color', saved.value, saved.priority);
+        else toolbar.style.removeProperty('background-color');
+        toolbarBackings.delete(toolbar);
+    }
+    const style = getComputedStyle(toolbar);
+    // Keep the current paint across late stylesheet loading as well as theme refreshes.
+    // Otherwise an initially opaque fallback can become transparent after this check.
+    const [paint] = dropdownPaint(root, toolbar);
+    const surface = paint[3] === 1 ? paint : composite(paint, panelColor(style));
+    toolbarBackings.set(toolbar, { value: toolbar.style.getPropertyValue('background-color'), priority: toolbar.style.getPropertyPriority('background-color') });
+    toolbar.style.setProperty('background-color', cssRgb(surface), 'important');
+}
+
 /** Preserve theme paint and put a backing color only behind uncovered results. */
-export function ensureDropdownSurface(root, list, onChange) {
+export function ensureDropdownSurface(root, list, onChange, { observe = true } = {}) {
     let saved = null;
     const restore = () => {
         if (!saved) return;
@@ -173,16 +227,18 @@ export function ensureDropdownSurface(root, list, onChange) {
         onChange?.();
     };
     refresh();
-    const observer = new MutationObserver(refresh);
+    const observer = observe ? new MutationObserver(refresh) : null;
     for (const node of [document.documentElement, document.body]) {
-        if (node !== root && node !== list) observer.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
+        if (node !== root && node !== list) observer?.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
     }
-    return () => {
-        observer.disconnect();
+    const dispose = () => {
+        observer?.disconnect();
         restore();
         root.style.removeProperty('--wbo-dropdown-base');
         root.style.removeProperty('--wbo-dropdown-ink');
     };
+    dispose.refresh = refresh;
+    return dispose;
 }
 
 export function readDropdownBackground(root, list, theme) {

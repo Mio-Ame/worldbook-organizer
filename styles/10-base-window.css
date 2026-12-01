@@ -332,17 +332,17 @@
 /* v2.35.229：「全部」胶囊常驻最左（sticky），横向滚动时同事能看出它没动。
    只作用于 #wbo-mp-pills 的第一个胶囊；展开态回到静态，其它胶囊一律不 sticky。
    不要用 absolute：那会让 scrollWidth 少算它的宽度，A 条的 scrollLeft 夹取会错。 */
-#wbo-mp-pills > .wbo-pill:first-child {
+#wbo-mp-pills > .wbo-pill:first-of-type {
     position: sticky;
     left: 0;
     z-index: 3;
     background: var(--wbo-surface) !important;
     box-shadow: 8px 0 8px -8px rgba(0, 0, 0, .25) !important;
 }
-#wbo-mp-pills > .wbo-pill:first-child.is-active {
+#wbo-mp-pills > .wbo-pill:first-of-type.is-active {
     background: var(--wbo-on-bg) !important;
 }
-#wbo-mp-pills.is-expanded > .wbo-pill:first-child {
+#wbo-mp-pills.is-expanded > .wbo-pill:first-of-type {
     position: static;
     box-shadow: none !important;
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -45,6 +46,367 @@ const tabletSeed = {
         assignments: { '全局测试书': 'test-a', '普通测试书1': 'test-b' },
     },
 };
+
+test('263 seam: primary, foreign and enhanced toolbars cover scrolling book rows continuously', async (t) => {
+    const names = Array.from({ length: 32 }, (_, i) => `黑字接缝测试书${i}`);
+    const samples = [];
+    const folds = [];
+    await withHost(VIEWPORTS.desktop, {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(names.map(name => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, nativeQuickActionsMode: 'split',
+            groups: [{ id: 'seam-a', name: '测试分组甲' }, { id: 'seam-b', name: '测试分组乙' }],
+            assignments: Object.fromEntries(names.map((name, i) => [name, i < 3 ? 'seam-a' : 'seam-b'])),
+            pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [], foreignDropdownBar: true },
+    }, async cdp => {
+        for (const mode of ['primary', 'foreign', 'enhanced-direct', 'enhanced-wrapped']) {
+            t.diagnostic(`opening ${mode}`);
+            await cdp.evalFn((kind, books) => {
+                const style = document.createElement('style');
+                style.dataset.seamFixture = '1';
+                style.textContent = `
+                    :root { --SmartThemeBlurTintColor:#e9e1ef; --SmartThemeBodyColor:#111; }
+                    .select2-dropdown { background:#e9e1ef;color:#111; }
+                    #seam-foreign {background:#e9e1ef;color:#111;display:flex;flex-direction:column;overflow:hidden}
+                    .seam-root {position:fixed;top:110px;left:40px;width:540px;height:340px;max-height:340px;z-index:30000;background:#e9e1ef;color:#111;box-sizing:border-box;overflow:auto}
+                    .gr-option {min-height:36px;line-height:24px;padding:6px 8px;color:#111;box-sizing:border-box}
+                    .gr-search-box {position:sticky;top:0;padding:6px 8px;background:#e9e1ef}
+                    .gr-search-input {width:100%;min-height:34px;box-sizing:border-box;margin:0}
+                    .seam-root .gr-options {height:340px;overflow:auto;background:#e9e1ef}
+                    .probe-wi-global-selector-option {min-height:36px;color:#111;line-height:24px}
+                `;
+                document.head.append(style);
+                document.querySelectorAll('.seam-root').forEach(el => el.remove());
+                jQuery('#world_info').select2('close');
+                document.getElementById('WIMultiSelector').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                if (kind === 'primary') { jQuery('#world_info').select2('open'); return; }
+                const root = document.createElement('div');
+                root.className = 'seam-root';
+                if (kind === 'foreign') {
+                    root.id = 'seam-foreign';
+                    root.classList.add('probe-wi-global-selector-dropdown');
+                    root.innerHTML = '<div class="probe-wi-global-selector-search-box" style="padding:6px 8px;flex:none"><input class="probe-wi-global-selector-search" type="search" style="width:100%;min-height:34px;margin:0"></div><div class="probe-wi-global-selector-options" style="overflow:auto;flex:1"></div>';
+                    for (const [i, name] of books.entries()) {
+                        const row = document.createElement('div');
+                        row.className = 'probe-wi-global-selector-option';row.dataset.value=String(i);row.textContent=name;
+                        root.lastElementChild.append(row);
+                    }
+                } else {
+                    style.setAttribute('data-gr-dropdown-style', '');
+                    root.id = 'gr-global-dropdown-container';root.classList.add('gr-container-enhanced', 'open');
+                    root.dataset.wboSourceRole = 'global';
+                    const host = document.createElement('div');host.className='gr-options-container';
+                    for (const [i, name] of books.entries()) {
+                        const row=document.createElement('div');row.className='gr-option';row.dataset.value=String(i);row.textContent=name;host.append(row);
+                    }
+                    if (kind === 'enhanced-wrapped') {
+                        root.innerHTML='<div class="gr-options"><div class="gr-search-box"><input class="gr-search-input" type="search"></div></div>';
+                        root.firstElementChild.append(host);
+                    } else root.append(host);
+                }
+                document.body.append(root);
+                document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            }, mode, names);
+            try {
+                await waitForCondition(cdp, () => !!document.querySelector('.wbo-global-dd-bar,.wbo-foreign-dd-bar,.wbo-pop-filter-bar'));
+            } catch (error) {
+                t.diagnostic(JSON.stringify(await cdp.evalFn(()=>JSON.parse(wboBuildDiagnostic('dev')).nativeEntries.foreignGrouping)));
+                throw error;
+            }
+            await pause(350);
+            for (const fraction of [0, 0.12, 0.5, 1]) {
+                const sample = await cdp.evalFn(async (kind, amount) => {
+                    const root=document.querySelector(kind==='primary'?'.select2-dropdown':kind==='foreign'?'#seam-foreign':'#gr-global-dropdown-container');
+                    const bar=root.querySelector('.wbo-dd-filter-bar');
+                    const search=[...root.querySelectorAll('.wbo-global-search,.probe-wi-global-selector-search,.wbo-pop-search,.gr-search-input,.select2-search__field')].find(el=>el.getBoundingClientRect().height>0);
+                    const list=root.querySelector('.select2-results__options,.probe-wi-global-selector-options,.gr-options-container');
+                    let scroller=list;
+                    while(scroller!==root && !(/auto|scroll/.test(getComputedStyle(scroller).overflowY)&&scroller.scrollHeight>scroller.clientHeight)) scroller=scroller.parentElement;
+                    scroller.scrollTop=(scroller.scrollHeight-scroller.clientHeight)*amount;
+                    scroller.dispatchEvent(new Event('scroll',{bubbles:true}));
+                    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                    const s=search.getBoundingClientRect(),b=bar.getBoundingClientRect();
+                    const rowSelector='.gr-option,.probe-wi-global-selector-option,li.select2-results__option:not(.select2-results__option--group),.wbo-dd-group-head';
+                    const hits=[];
+                    // Include the input's rounded corners, its lower padding and the bar's upper edge.
+                    for(let y=root.getBoundingClientRect().top+root.clientTop;y<Math.max(s.bottom,b.top)+3;y+=1) {
+                        for(let x=Math.ceil(b.left+2);x<b.right-2;x+=8) {
+                            const hit=document.elementFromPoint(x,y);
+                            if(hit?.closest(rowSelector) && !hit.closest('.wbo-dd-filter-bar,.wbo-enhanced-sticky')) hits.push([x,y,hit.tagName]);
+                        }
+                    }
+                    const read=el=>{const cs=getComputedStyle(el),r=el.getBoundingClientRect();return {tag:el.tagName,classes:el.className,position:cs.position,top:cs.top,z:cs.zIndex,bg:cs.backgroundColor,image:cs.backgroundImage,height:r.height};};
+                    return {mode:kind, fraction:amount,searchBottom:s.bottom,barTop:b.top,gap:b.top-s.bottom,scrollTop:scroller.scrollTop,
+                        search:read(search),bar:read(bar),parent:read(bar.parentElement),scroll:read(scroller),rowHeights:[...list.querySelectorAll(rowSelector)].filter(el=>el.getClientRects().length).slice(0,8).map(el=>el.getBoundingClientRect().height),
+                        rowHits:hits.length,firstHits:hits.slice(0,4)};
+                }, mode, fraction);
+                samples.push(sample);
+                t.diagnostic(JSON.stringify(sample));
+                const screenshot = await cdp.screenshot(`263-seam-${mode}-${fraction}`);
+                if (mode.startsWith('enhanced') && fraction >= 0.5) {
+                    const before = readFileSync(screenshot).toString('base64');
+                    const regions = await cdp.evalFn(() => {
+                        const root = document.getElementById('gr-global-dropdown-container');
+                        const box = root.getBoundingClientRect();
+                        const regions = [...root.querySelectorAll('.wbo-dd-group-head')]
+                            .map(head => ({ ...head.getBoundingClientRect().toJSON(),
+                                background: getComputedStyle(head).backgroundColor,
+                                inline: head.style.backgroundColor,
+                                scriptBg: getComputedStyle(root).getPropertyValue('--wbo-script-bg') }))
+                            .filter(r => r.top >= box.top && r.bottom <= box.bottom);
+                        root.querySelectorAll('.gr-option').forEach(row => {
+                            row.dataset.probeVisibility = row.style.visibility;
+                            row.style.visibility = 'hidden';
+                        });
+                        return regions;
+                    });
+                    const withoutBooks = await cdp.send('Page.captureScreenshot', { format: 'png' });
+                    const glyphPixels = await cdp.evalFn(async (visible, hidden, boxes) => {
+                        const pixels = async data => {
+                            const image = new Image(); image.src = 'data:image/png;base64,' + data;
+                            await image.decode();
+                            const canvas = document.createElement('canvas');
+                            canvas.width = image.width; canvas.height = image.height;
+                            const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+                            return { data: context.getImageData(0, 0, image.width, image.height).data, width: image.width };
+                        };
+                        const [a, b] = await Promise.all([pixels(visible), pixels(hidden)]);
+                        let changed = 0;
+                        for (const box of boxes) {
+                            for (let y = Math.ceil(box.top + 6); y < box.bottom - 6; y++) {
+                                for (let x = Math.ceil(box.left + 10); x < box.right - 10; x++) {
+                                    const i = (y * a.width + x) * 4;
+                                    if ([0, 1, 2].some(c => Math.abs(a.data[i + c] - b.data[i + c]) > 12)) changed++;
+                                }
+                            }
+                        }
+                        document.querySelectorAll('.gr-option[data-probe-visibility]').forEach(row => {
+                            row.style.visibility = row.dataset.probeVisibility;
+                            delete row.dataset.probeVisibility;
+                        });
+                        return changed;
+                    }, before, withoutBooks.data, regions);
+                    t.diagnostic(JSON.stringify({ mode, fraction, headGlyphPixels: glyphPixels, regions }));
+                    assert.equal(glyphPixels, 0, 'book glyphs must not paint through an opaque heading');
+                }
+            }
+            if (mode === 'enhanced-direct' || mode === 'enhanced-wrapped') {
+                await cdp.evalFn(()=>document.querySelector('.wbo-pop-filter-bar [data-wbo-pill="seam-a"]').click());
+                for (const rebuild of [false, true]) {
+                    if (rebuild) await cdp.evalFn(async()=>{
+                        const native=await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+                        const root=document.getElementById('gr-global-dropdown-container');
+                        root.hidden=true;await new Promise(resolve=>requestAnimationFrame(resolve));root.hidden=false;
+                        delete root.dataset.wboPopoverReady;
+                        native.enhanceCustomDropdownPopover(root);
+                    });
+                    for (let click=0;click<2;click++) {
+                        await cdp.clickSelector('.wbo-pop-section[data-wbo-dd-group="seam-a"] > .wbo-dd-group-head');
+                        const fold=await cdp.evalFn(()=>{
+                            const root=document.getElementById('gr-global-dropdown-container');
+                            const section=root.querySelector('.wbo-pop-section[data-wbo-dd-group="seam-a"]');
+                            const rows=[...section.querySelectorAll('.gr-option')];
+                            const settings=SillyTavern.getContext().extensionSettings.worldbook_organizer;
+                            return {active:root._wboPopState.getActivePillId(),aria:section.firstElementChild.getAttribute('aria-expanded'),
+                                rowsTotal:rows.length,rowsVisible:rows.filter(el=>el.getClientRects().length).length,
+                                single:settings.dropdownCollapsedSingle['seam-a'],all:settings.dropdownCollapsed['seam-a']};
+                        });
+                        folds.push({...fold,rebuild,click});t.diagnostic(JSON.stringify(folds.at(-1)));
+                    }
+                }
+                await cdp.evalFn(async()=>{
+                    const root=document.getElementById('gr-global-dropdown-container');
+                    const native=await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+                    delete root.dataset.wboPopoverReady;native.enhanceCustomDropdownPopover(root);
+                    root.querySelector('[data-wbo-pill="__all__"]').click();
+                });
+                for(let click=0;click<2;click++) {
+                    await cdp.clickSelector('.wbo-pop-section[data-wbo-dd-group="seam-a"] > .wbo-dd-group-head');
+                    const result=await cdp.evalFn(()=>{
+                        const root=document.getElementById('gr-global-dropdown-container'),head=root.querySelector('.wbo-pop-section[data-wbo-dd-group="seam-a"] > .wbo-dd-group-head');
+                        const rows=[...head.parentElement.querySelectorAll('.gr-option')];
+                        const settings=SillyTavern.getContext().extensionSettings.worldbook_organizer;
+                        const dev=JSON.parse(wboBuildDiagnostic('dev'));
+                        return {active:root._wboPopState.getActivePillId(),all:settings.dropdownCollapsed['seam-a'],single:settings.dropdownCollapsedSingle['seam-a'],
+                            visible:rows.filter(el=>el.getClientRects().length).length,icon:head.querySelector('[data-wbo-fold-icon]')?.dataset.wboFoldDirection,
+                            instance:dev.dropdownInstances.enhancedGlobal};
+                    });t.diagnostic(JSON.stringify({direction:'single-to-all',click,result}));
+                    assert.equal(result.all,click===0);assert.equal(result.single,false);assert.equal(result.visible,click===0?0:3);
+                    assert.equal(result.icon,click===0?'right':'down');
+                }
+            }
+            if(mode==='enhanced-wrapped') {
+                const surface=await cdp.evalFn(async()=>{
+                    const root=document.getElementById('gr-global-dropdown-container');
+                    root.style.setProperty('background','transparent','important');
+                    root.querySelector('.gr-options').style.setProperty('background','transparent','important');
+                    root.querySelector('.gr-options-container').style.setProperty('background','transparent','important');
+                    root.style.setProperty('--SmartThemeBlurTintColor','rgba(233,225,239,0)');
+                    root.style.setProperty('--SmartThemeChatTintColor','rgba(233,225,239,.3)');
+                    const native=await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');native.enhanceCustomDropdownPopover(root);
+                    return {root:getComputedStyle(root).backgroundColor,list:getComputedStyle(root.querySelector('.gr-options-container')).backgroundColor,
+                        toolbar:getComputedStyle(root.querySelector('.wbo-enhanced-sticky')).backgroundColor,
+                        head:getComputedStyle(root.querySelector('.wbo-dd-group-head')).backgroundColor};
+                });t.diagnostic(JSON.stringify({transparentLavender:surface}));
+                assert.equal(surface.root,'rgba(0, 0, 0, 0)');
+                assert.ok([surface.list,surface.toolbar,surface.head].every(color=>color==='rgb(233, 225, 239)'),JSON.stringify(surface));
+                await cdp.screenshot('263-enhanced-lavender-transparent-root');
+            }
+        }
+    });
+    assert.ok(samples.every(sample=>sample.rowHits===0), JSON.stringify(samples.filter(sample=>sample.rowHits)));
+    assert.ok(folds.every(fold=>fold.rowsTotal===3 && fold.rowsVisible===(fold.click===0?0:3) && fold.single===(fold.click===0)),JSON.stringify(folds));
+});
+
+test('263 mobile editor: narrower anchored sheet, consistent character lines and spaced expanded pills', async t => {
+    const books=['短原书','角色原书非常长且必须保留可区分结尾（1）','角色原书非常长且必须保留可区分结尾（2）',...Array.from({length:12},(_,i)=>`普通书${i}`)];
+    await withHost({...VIEWPORTS.mobile,name:'440x860',width:440,height:860},{
+        characters:books.slice(0,3).map((world,i)=>({avatar:`seam-${i}.png`,name:'五字角色名称',data:{extensions:{world}}})),
+        selected_world_info:[books[0]],worldbooks:Object.fromEntries(books.map(name=>[name,{entries:{}}])),
+        pluginSettings:{autoScanNewCharacters:false,showCharBooks:true,hideCharBooksByDefault:false,editorHiddenGroupIds:[],
+            charBookTitleMode:'char_only',groups:Array.from({length:12},(_,i)=>({id:'pack-'+i,name:i%2?'较长测试分组'+i:'测试'+i})),
+            assignments:Object.fromEntries(books.slice(3).map((name,i)=>[name,'pack-'+i]))},
+    },async cdp=>{
+        await waitForCondition(cdp,()=>document.getElementById('wbo-mobile-editor-trigger'));
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp,()=>document.querySelector('#wbo-mp-list .wbo-mp-row-sub'));
+        const readRows=()=>cdp.evalFn(()=>{
+            const pop=document.querySelector('.wbo-mp-popover'),list=document.getElementById('wbo-mp-list');
+            const rows=[...list.querySelectorAll('.wbo-mp-row')].filter(el=>el.querySelector('.wbo-mp-row-sub'));
+            const box=el=>el.getBoundingClientRect().toJSON();
+            return {width:pop.getBoundingClientRect().width,popup:box(pop),trigger:box(document.getElementById('wbo-mobile-editor-trigger')),
+                rows:rows.map(el=>({height:el.clientHeight,scroll:el.scrollHeight,title:box(el.querySelector('.wbo-mp-row-title')),
+                    sub:box(el.querySelector('.wbo-mp-row-sub')),text:el.querySelector('.wbo-mp-row-sub').textContent,
+                    line: getComputedStyle(el.querySelector('.wbo-mp-row-text')).flexDirection})),cap:list._wboCapInfo};
+        });
+        const initial=await readRows();t.diagnostic(JSON.stringify(initial));
+        const button=()=>cdp.evalFn(()=>document.getElementById('wbo-mp-expand').getBoundingClientRect().toJSON());
+        const before=await button();await cdp.clickSelector('#wbo-mp-expand');
+        const packing=await cdp.evalFn(()=>{
+            const rail=document.getElementById('wbo-mp-pills'),button=document.getElementById('wbo-mp-expand');
+            const rows=[];
+            for(const el of rail.querySelectorAll('.wbo-pill')) {
+                const r=el.getBoundingClientRect();let row=rows.find(row=>Math.abs(row.top-r.top)<1);
+                if(!row) rows.push(row={top:r.top,bottom:r.bottom,count:0,firstWidth:r.width,right:r.right});
+                row.count++;row.right=r.right;row.bottom=Math.max(row.bottom,r.bottom);
+            }
+            return {rows,railRight:rail.getBoundingClientRect().right,button:button.getBoundingClientRect().toJSON(),gutter:!!rail.querySelector('.wbo-pills-gutter')};
+        });t.diagnostic(JSON.stringify(packing));
+        assert.ok(initial.width>=340 && initial.width<=350,JSON.stringify(initial.popup));
+        assert.ok(initial.rows.length>=2);
+        assert.ok(initial.rows.every(row=>row.line==='row' && Math.abs((row.title.top+row.title.height/2)-(row.sub.top+row.sub.height/2))<=2 && row.scroll<=row.height+1),JSON.stringify(initial.rows));
+        assert.ok(initial.rows.some(row=>row.text.includes('（1）'))&&initial.rows.some(row=>row.text.includes('（2）')));
+        assert.ok(packing.gutter);
+        assert.ok(Math.abs(before.top-packing.button.top)<=1 && Math.abs(before.left-packing.button.left)<=1);
+        assert.ok(packing.rows.length>=3);
+        assert.ok(packing.rows.slice(1).every((row,i)=>row.top-packing.rows[i].bottom>=4 && row.top-packing.rows[i].bottom<=6),JSON.stringify(packing.rows));
+        await cdp.screenshot('263-mobile-editor-lines-and-packing');
+        await cdp.evalFn(()=>{
+            const pop=document.querySelector('.wbo-mp-popover');pop.style.setProperty('width','210px','important');pop.style.setProperty('min-width','0','important');
+            document.querySelector('[data-mp-toggle="__char__"]').click();document.querySelector('[data-mp-toggle="__char__"]').click();
+        });
+        const narrow=await readRows();t.diagnostic(JSON.stringify({narrow}));
+        assert.ok(narrow.cap.listBottom<=narrow.popup.bottom+1,JSON.stringify({listBottom:narrow.cap.listBottom,popupBottom:narrow.popup.bottom}));
+        assert.ok(narrow.rows.every(row=>row.line==='column' && row.height>=48 && row.scroll<=row.height+1),JSON.stringify(narrow));
+        assert.ok(Math.max(...narrow.rows.map(row=>row.height))-Math.min(...narrow.rows.map(row=>row.height))<=1);
+        assert.ok(narrow.rows.some(row=>row.text.includes('（1）'))&&narrow.rows.some(row=>row.text.includes('（2）')));
+        await cdp.screenshot('263-mobile-editor-narrow-two-lines');
+    },'mobile=1');
+});
+
+test('263 global pill expansion uses full later rows and keeps one button fixed', async t => {
+    await withHost(VIEWPORTS.desktop,{},async cdp=>{
+        const samples=[];
+        for(const kind of ['wbo-global-dd-bar','wbo-foreign-dd-bar']) {
+            const sample=await cdp.evalFn(async type=>{
+                document.getElementById('pack263')?.remove();
+                const native=await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+                const root=document.createElement('div');root.id='pack263';root.style='position:fixed;top:250px;left:40px;width:440px;z-index:30001;background:#e9e1ef;color:#111';document.body.append(root);
+                const groups=Array.from({length:15},(_,i)=>({id:'pack-'+i,label:i%2?'较长普通分组'+i:'短组'+i}));
+                const {barEl,scrollEl}=native.createDropdownFilterBar(groups,'__all__',type,{namesOnly:true});root.append(barEl);
+                await new Promise(resolve=>setTimeout(resolve,100));
+                const button=barEl.querySelector('.wbo-pill-expand-btn');
+                const before=button.getBoundingClientRect().toJSON();button.click();
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const rows=[];
+                for(const el of barEl.querySelectorAll('.wbo-dd-pill')) {
+                    const r=el.getBoundingClientRect();let row=rows.find(row=>Math.abs(row.top-r.top)<1);
+                    if(!row) rows.push(row={top:r.top,bottom:r.bottom,count:0,firstWidth:r.width,right:r.right});
+                    row.count++;row.bottom=Math.max(row.bottom,r.bottom);row.right=r.right;
+                }
+                const expanded=button.getBoundingClientRect().toJSON(),bar=barEl.getBoundingClientRect();
+                const result={type,before,expanded,rows,right:bar.right-8,buttons:barEl.querySelectorAll('.wbo-pill-expand-btn').length};
+                button.click();scrollEl.scrollLeft=scrollEl.scrollWidth;
+                result.rightError=Math.abs(scrollEl.scrollLeft-(scrollEl.scrollWidth-scrollEl.clientWidth));
+                return result;
+            },kind);samples.push(sample);t.diagnostic(JSON.stringify(sample));
+        }
+        assert.ok(samples.every(s=>s.buttons===1 && s.rightError<=2));
+        assert.ok(samples.every(s=>Math.abs(s.before.top-s.expanded.top)<=1 && Math.abs(s.before.left-s.expanded.left)<=1));
+        assert.ok(samples.every(s=>s.rows.slice(1).every((row,i)=>row.top-s.rows[i].bottom>=4 && row.top-s.rows[i].bottom<=6)),JSON.stringify(samples));
+        assert.ok(samples.every(s=>s.rows.slice(1).every((row,i)=>row.firstWidth+5>(i===0?s.right-34:s.right)-s.rows[i].right)),JSON.stringify(samples));
+    });
+});
+
+test('263 iOS native global tap without a synthesized click opens once and respects cancel/remove', async t=>{
+    await withHost({...VIEWPORTS.mobile,width:440,height:860},comboSeed,async cdp=>{
+        const attempts=[];
+        await cdp.evalFn(()=>{
+            const marker=document.createElement('style');marker.setAttribute('data-gr-dropdown-style','');document.head.append(marker);
+            if(!jQuery('#world_info').data('select2'))jQuery('#world_info').select2({width:'100%',closeOnSelect:false});
+            const selection=jQuery('#world_info').data('select2').$container[0].querySelector('.select2-selection');
+            selection.id='native-global-tap263';
+            window.tap263=(kind='tap')=>{
+                const target=kind==='label'?selection.querySelector('.select2-selection__choice')||selection:selection;
+                const box=target.getBoundingClientRect();
+                const init={bubbles:true,pointerId:263,pointerType:'touch',clientX:box.left+Math.min(10,box.width/2),clientY:box.top+box.height/2};
+                target.dispatchEvent(new PointerEvent('pointerdown',init));
+                if(kind==='drag') target.dispatchEvent(new PointerEvent('pointermove',{...init,clientX:init.clientX+25}));
+                target.dispatchEvent(new PointerEvent(kind==='cancel'?'pointercancel':'pointerup',init));
+            };
+        });
+        for(const kind of ['tap','label']) {
+            await cdp.evalFn(kind=>window.tap263(kind),kind);await pause(550);
+            const sample=await cdp.evalFn(()=>{
+                const root=document.querySelector('.select2-dropdown'),r=root?.getBoundingClientRect();
+                const list=root?.querySelector('.select2-results__options'),l=list?.getBoundingClientRect();
+                const first=[...root?.querySelectorAll('li[role="option"]')||[]].find(el=>el.getClientRects().length)?.getBoundingClientRect();
+                return {open:!!r?.width&&!!r?.height,bars:root?.querySelectorAll('.wbo-global-dd-bar').length||0,
+                    rows:root?.querySelectorAll('[data-wbo-world],.wbo-s2-item').length||0,
+                    firstComplete:!!first && first.top>=l.top-1 && first.bottom<=Math.min(l.bottom,r.bottom)+1,
+                    selected:document.getElementById('world_info').selectedOptions.length,attempt:JSON.parse(wboBuildDiagnostic('dev')).globalOpenAttempts};
+            });t.diagnostic(JSON.stringify({kind,sample}));
+            attempts.push(sample);
+            assert.equal(sample.selected,1);
+            await cdp.evalFn(()=>jQuery('#world_info').select2('close'));
+        }
+        for(const kind of ['cancel','drag']) {
+            await cdp.evalFn(kind=>window.tap263(kind),kind);await pause(550);
+            assert.equal(await cdp.evalFn(()=>!!document.querySelector('.select2-dropdown')),false,kind);
+        }
+        await cdp.evalFn(()=>{
+            const selection=document.getElementById('native-global-tap263'),remove=document.createElement('button');
+            remove.className='select2-selection__choice__remove';remove.textContent='×';selection.append(remove);
+            remove.addEventListener('click',event=>{event.stopPropagation();for(const option of document.getElementById('world_info').options)option.selected=false;jQuery('#world_info').trigger('change');});
+            remove.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:264}));
+            remove.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch',pointerId:264}));remove.click();
+        });await pause(550);
+        assert.deepEqual(await cdp.evalFn(()=>[document.getElementById('world_info').selectedOptions.length,!!document.querySelector('.select2-dropdown')]),[0,false]);
+        await cdp.evalFn(()=>window.tap263('tap'));await pause(550);
+        assert.ok(await cdp.evalFn(()=>!!document.querySelector('.wbo-global-dd-bar')));
+        await cdp.evalFn(()=>jQuery('#world_info').select2('close'));
+        // A zero-size enhanced shell must not suppress recovery of a legitimate enhanced click.
+        await cdp.evalFn(()=>{
+            const display=document.createElement('div');display.className='gr-select2-display';display.dataset.grSelectId='world_info';display.textContent='全局';
+            document.getElementById('WIMultiSelector').append(display);
+            const zero=document.createElement('div');zero.id='gr-global-dropdown-container';zero.style.cssText='position:fixed;width:0!important;height:0!important;padding:0!important;border:0!important;overflow:hidden';document.body.append(zero);
+            display.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));display.click();
+        });await pause(350);
+        const zeroRecovered=await cdp.evalFn(()=>{const r=document.querySelector('.select2-dropdown')?.getBoundingClientRect();return Boolean(r?.width>0&&r?.height>0);});
+        t.diagnostic(JSON.stringify({zeroRecovered}));
+        assert.ok(attempts.every(sample=>sample.open&&sample.bars===1&&sample.rows>0&&sample.firstComplete)&&zeroRecovered,JSON.stringify({attempts,zeroRecovered}));
+    },'mobile=1');
+});
 
 test('390x844: the diagnostic menu is clamped into the viewport and the button toggles it', async () => {
     await withHost(VIEWPORTS.mobile, {}, async (cdp) => {

@@ -359,11 +359,12 @@
 
 /* Interactive in-dropdown collapsible group headers & quick filter strip inside `#world_editor_select` & custom popovers */
 .wbo-dd-filter-bar {
+    position: relative;
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
     gap: 6px;
-    padding: 5px 8px;
+    padding: 5px 44px 5px 8px;
     /* Horizontal scrolling without a janky, invisible scrollbar row: the bar keeps its height and
        the pills stay vertically centred (a raw overflow-x bar pushed the row up). */
     overflow-x: auto;
@@ -376,7 +377,7 @@
 
 /* 238-fixbar: the bar is a normal block at the top of the dropdown, never an absolute overlay. */
 .wbo-global-dd-bar {
-    position: static !important;
+    position: relative !important;
     flex: 0 0 auto !important;
     max-height: none !important;
     overflow: visible !important;
@@ -400,8 +401,21 @@
 }
 
 .wbo-dd-filter-bar.is-expanded {
-    align-items: flex-start;
+    display: block;
+    padding-right: 8px;
 }
+
+.wbo-dd-filter-bar > .wbo-pill-expand-btn {
+    position: absolute !important;
+    top: 5px;
+    right: 8px;
+}
+.wbo-dd-filter-bar.is-expanded > .is-pinned-all {
+    position: absolute;
+    top: 5px;
+    left: 8px;
+}
+.wbo-dd-filter-bar.is-expanded > .wbo-dd-divider { display: none; }
 
 .wbo-dd-filter-bar[hidden] {
     display: none !important;
@@ -420,18 +434,36 @@
     font-size: 16px !important;
 }
 
-#gr-global-dropdown-container > .wbo-pop-filter-bar,
-#gr-global-dropdown-container > .wbo-pop-search {
+.wbo-enhanced-sticky {
+    display: flow-root;
     position: sticky;
     top: 0;
-    z-index: 3;
-    background-color: var(--SmartThemeBlurTintColor, Canvas);
-    color: var(--SmartThemeBodyColor, CanvasText);
+    z-index: 6;
+    border-radius: 0;
+    isolation: isolate;
 }
 
-#gr-global-dropdown-container > .wbo-pop-search + .wbo-pop-filter-bar {
-    top: 34px;
+.wbo-enhanced-sticky > :is(.wbo-pop-search, .gr-search-box) {
+    position: static !important;
+    top: auto;
 }
+.wbo-enhanced-sticky > .wbo-pop-filter-bar {
+    position: relative !important;
+    top: auto;
+}
+[data-wbo-enhanced-style] .wbo-pop-filter-bar:not(.is-expanded) { padding-inline-end: 44px; }
+
+/* Scrolling rows can also paint through the scrollport's own padding. */
+.wbo-enhanced-sticky::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--wbo-toolbar-cover-top, 0px)) calc(-1 * var(--wbo-toolbar-cover-right, 0px)) 0 calc(-1 * var(--wbo-toolbar-cover-left, 0px));
+    z-index: -1;
+    background: inherit;
+    pointer-events: auto;
+}
+
+.gr-group-label.wbo-has-fold-icon { transition: none; }
 
 .wbo-dd-divider {
     flex: 0 0 1px;
@@ -455,10 +487,27 @@
 }
 
 .wbo-dd-filter-bar.is-expanded .wbo-dd-pill-scroll {
-    flex-wrap: wrap;
+    display: block;
+    width: calc(100% + 5px);
+    margin-right: -5px;
+    text-indent: var(--wbo-all-pill-reserve, 53px);
+    font-size: 0;
+    line-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    max-height: 108px;
+    max-height: 168px;
+    scrollbar-gutter: auto;
+}
+.wbo-dd-filter-bar.is-expanded .wbo-dd-pill-scroll::before {
+    content: "";
+    float: right;
+    width: 39px;
+    height: 23px;
+}
+.wbo-dd-filter-bar.is-expanded .wbo-dd-pill-scroll > .wbo-dd-pill {
+    vertical-align: top;
+    text-indent: 0;
+    margin: 0 5px 5px 0 !important;
 }
 
 .wbo-global-dd-bar .wbo-dd-pill,
@@ -636,6 +685,12 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
 .wbo-pop-section.wbo-dd-collapsed > .wbo-pop-group-body {
     display: none !important;
 }
+
+/* A collapsed ordinary heading stays sticky against the results host, without scrolling it. */
+[data-wbo-popover-role] .wbo-pop-section.wbo-dd-collapsed:not(.wbo-dd-group-hidden):not([data-wbo-dd-group="__active_globals__"]):not([data-wbo-dd-group="__pinned__"]) {
+    display: contents;
+}
+[data-wbo-popover-role] .wbo-dd-group-head.wbo-enhanced-fold-active { z-index: 5; }
 
 .wbo-global-group-heading {
     width: 100%;

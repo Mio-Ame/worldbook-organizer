@@ -551,6 +551,60 @@
     min-width: 0;
 }
 
+/* Ordinary mobile editor only; global and character-binding renderers keep their own rows. */
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row {
+    box-sizing: border-box;
+    height: 36px !important;
+    min-height: 36px !important;
+    max-height: none !important;
+}
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-text {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 6px !important;
+}
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-title {
+    display: block !important;
+    flex: 0 0 auto;
+    font-size: 13px !important;
+    line-height: 16px !important;
+    white-space: nowrap !important;
+    overflow: visible !important;
+}
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-sub {
+    display: block !important;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 11px !important;
+    line-height: 16px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: clip !important;
+    margin: 0 !important;
+}
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list[data-wbo-character-layout="double"] .wbo-mp-character-row {
+    height: 52px !important;
+    min-height: 52px !important;
+}
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list[data-wbo-character-layout="double"] .wbo-mp-character-row .wbo-mp-row-text {
+    flex-direction: column !important;
+    align-items: stretch;
+    gap: 0 !important;
+}
+
+.wbo-mp-popover[data-wbo-editor-picker] .wbo-pills-rail.is-expanded .wbo-pill {
+    margin: 0 5px 5px 0 !important;
+}
+.wbo-mp-popover[data-wbo-editor-picker] .wbo-pills-rail.is-expanded .wbo-pills-gutter {
+    width: 39px;
+    height: 28px;
+}
+.wbo-mp-popover[data-wbo-editor-picker] .wbo-pills-rail.is-expanded .wbo-pills {
+    width: calc(100% + 5px);
+    margin-right: -5px;
+}
+
 .wbo-s2-badge.is-search-origin {
     max-width: none;
     overflow: hidden;

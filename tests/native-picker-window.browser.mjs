@@ -389,7 +389,7 @@ test('enhanced editor includes the newly active character before rendering an ex
     }, [], fixture);
 });
 
-test('shared enhanced dropdown uses the actual opener, friendly role titles and one favorite control', async () => {
+test('shared enhanced dropdown uses the actual opener, friendly role titles and one favorite control', async (t) => {
     const secondBook = '另一角色原文件名';
     const extras = Array.from({ length: 35 }, (_, index) => `样例长列表 ${index}`);
     const statuses = ['全部状态', '仅已开启', '仅已关闭'];
@@ -553,8 +553,19 @@ test('shared enhanced dropdown uses the actual opener, friendly role titles and 
             assert.ok(point.hit && Math.abs(point.offset) < 3, JSON.stringify(point));
             await cdp.clickPoint(point.x, point.y);
             assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).parentElement.classList.contains('wbo-dd-collapsed'), groupHead), true, `${group}: group head must collapse after a real tap`);
+            t.diagnostic(JSON.stringify(await cdp.evalFn(selector=>{
+                const head=document.querySelector(selector),scroller=head.closest('.gr-options'),toolbar=scroller.querySelector('.wbo-enhanced-sticky');
+                const r=head.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                return {collapsedHead:r.toJSON(),scrollTop:scroller.scrollTop,scrollHeight:scroller.scrollHeight,clientHeight:scroller.clientHeight,
+                    toolbar:toolbar.getBoundingClientRect().toJSON(),scroll:scroller.getBoundingClientRect().toJSON(),
+                    sectionDisplay:getComputedStyle(head.parentElement).display,parent:head.parentElement.parentElement.getBoundingClientRect().toJSON(),hit:hit?.className};
+            },groupHead)));
+            await cdp.screenshot(`263-enhanced-collapsed-mid-${group}`);
             const reopened = await cdp.clickSelector(groupHead, { scroll: false });
-            assert.equal(reopened.hit, true);
+            assert.equal(reopened.hit, true, JSON.stringify({group,reopened,after:await cdp.evalFn(selector=>{
+                const head=document.querySelector(selector),scroll=head.closest('.gr-options');
+                return {head:head.getBoundingClientRect().toJSON(),scrollTop:scroll.scrollTop,toolbar:scroll.querySelector('.wbo-enhanced-sticky').getBoundingClientRect().toJSON()};
+            },groupHead)}));
             assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).parentElement.classList.contains('wbo-dd-collapsed'), groupHead), false);
         }
         const theme = await cdp.evalFn(async () => {
@@ -611,7 +622,11 @@ test('shared enhanced dropdown uses the actual opener, friendly role titles and 
         await cdp.evalFn(() => document.getElementById('fixture-native-editor-clear').remove());
         await openShared('world_editor_select');
         await waitForCondition(cdp, () => document.querySelector('#gr-global-dropdown-container .wbo-enhanced-picker-clear'));
-        await cdp.clickSelector('#gr-global-dropdown-container .wbo-enhanced-picker-clear', { scroll: false });
+        const clearClick = await cdp.clickSelector('#gr-global-dropdown-container .wbo-enhanced-picker-clear', { scroll: false });
+        t.diagnostic(JSON.stringify({clearClick,clear:await cdp.evalFn(()=>{
+            const clear=document.querySelector('.wbo-enhanced-picker-clear');
+            return clear ? {rect:clear.getBoundingClientRect().toJSON(),parent:clear.parentElement.getBoundingClientRect().toJSON(),style:getComputedStyle(clear).display} : null;
+        })}));
         assert.equal(await cdp.evalFn(() => document.getElementById('world_editor_select').value), '');
     }, [], fixture);
 });
@@ -964,7 +979,8 @@ test('mobile global dropdown handles direct option rows without native search', 
         const visible = () => cdp.evalFn(() => [...document.querySelectorAll('#gr-global-dropdown-container .gr-option')]
             .filter((row) => row.getBoundingClientRect().height > 0)
             .map((row) => row.querySelector('[data-pin-world]').getAttribute('data-pin-world')));
-        assert.equal(await activePill(), '已收藏 1');
+        assert.equal(await activePill(), '已收藏');
+        assert.match(await cdp.evalFn(() => document.querySelector('#gr-global-dropdown-container [data-wbo-dd-group="__pinned__"] > .wbo-dd-group-head')?.textContent), /收藏.*1/);
         // Mounted globals stay above favorites even when they have not been favorited.
         assert.deepEqual(await visible(), [globalBook, favorite]);
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-pop-search').getAttribute('spellcheck')), 'false');
@@ -996,6 +1012,9 @@ test('mobile global dropdown handles direct option rows without native search', 
         // mobile shell correctly stays clamped to the viewport regardless of its width.
         await cdp.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 844, deviceScaleFactor: 1, mobile: false });
         await cdp.evalFn(() => { document.getElementById('gr-global-dropdown-container').style.width = '850px'; });
+        await waitForCondition(cdp, () => document.querySelector('.wbo-pop-filter-bar .wbo-dd-expand-btn').getAttribute('aria-expanded') === 'true');
+        assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-pop-filter-bar .wbo-dd-expand-btn').hidden), false);
+        await cdp.clickSelector(`${bar} .wbo-dd-expand-btn`);
         await waitForCondition(cdp, () => document.querySelector('.wbo-pop-filter-bar .wbo-dd-expand-btn').hidden);
     });
 });
@@ -1133,6 +1152,16 @@ test('selecting a book in a long editor list restores its original visible posit
                 return rowEl.getBoundingClientRect().top - listEl.getBoundingClientRect().top;
             }, list, row, move);
             await open();
+            await cdp.evalFn(selector=>{
+                const el=document.querySelector(selector);let proto=el,descriptor;
+                while(proto&&!descriptor){descriptor=Object.getOwnPropertyDescriptor(proto,'scrollTop');proto=Object.getPrototypeOf(proto);}
+                window.wboScrollRaceTrace=[];
+                Object.defineProperty(el,'scrollTop',{get(){return descriptor.get.call(this);},set(value){
+                    window.wboScrollRaceTrace.push({top:value,at:performance.now(),stack:new Error().stack.split('\n').slice(1,5)});
+                    descriptor.set.call(this,value);
+                }});
+                el.addEventListener('scroll',()=>window.wboScrollRaceTrace.push({scroll:el.scrollTop,at:performance.now()}));
+            },list);
             // R13 的恢复任务在渲染后异步跑；先让它结束，再模拟用户滚动。
             await cdp.evalFn(() => new Promise((resolve) => setTimeout(resolve, 300)));
             // Real user scrolling cancels the opening restore jobs before choosing a new position.
@@ -1145,10 +1174,15 @@ test('selecting a book in a long editor list restores its original visible posit
             const offset = await readOffset(false);
             await cdp.evalFn(() => new Promise((resolve) => setTimeout(resolve, 240)));
             assert.ok(typeof offset === 'number', `${viewport.name} row must exist for the scroll memory check`);
-            await cdp.evalFn((listSelector, rowSelector) => {
+            await cdp.evalFn((listSelector, rowSelector, emulateHostReset) => {
                 const target = document.querySelector(listSelector)?.querySelector(rowSelector);
+                // Some host selection handlers rebuild the still-connected list before close.
+                if (emulateHostReset) target?.addEventListener('click', () => {
+                    document.querySelector(listSelector).scrollTop = 0;
+                    window.jQuery('#world_editor_select').trigger('select2:close');
+                }, { once: true });
                 target?.click();
-            }, list, row);
+            }, list, row, !viewport.mobile);
             const selectedName = await cdp.evalFn(() => document.getElementById('world_editor_select').selectedOptions[0]?.textContent);
             assert.equal(selectedName, selected);
             await open();
@@ -1159,7 +1193,8 @@ test('selecting a book in a long editor list restores its original visible posit
                 const rowEl = listEl?.querySelector(rowSelector);
                 return [listEl?.scrollTop, listEl?.clientHeight, listEl?.scrollHeight, rowEl?.closest('.wbo-mp-sec')?.className];
             }, list, row);
-            assert.ok(typeof restored === 'number' && Math.abs(restored - offset) <= 2, `${viewport.name} restored to ${restored} from ${offset} (${details.join(', ')})`);
+            const trace=await cdp.evalFn(()=>window.wboScrollRaceTrace);
+            assert.ok(typeof restored === 'number' && Math.abs(restored - offset) <= 2, `${viewport.name} restored to ${restored} from ${offset} (${details.join(', ')}) ${JSON.stringify(trace)}`);
         }, books);
     }
 });
@@ -3804,7 +3839,7 @@ test('262 mobile: a rebound editor keeps one click target through layout toggles
         });
         t.diagnostic(JSON.stringify({ matrix }));
         const popup=matrix.at(-1).popover;
-        assert.ok(popup.width>=440*.82 && popup.width<=440*.85,JSON.stringify(popup));
+        assert.ok(popup.width>=340 && popup.width<=350,JSON.stringify(popup));
         for (const sample of matrix) {
             assert.ok(sample.sameBound);
             assert.equal([sample.native, sample.bound, sample.replacement].filter((node) => node?.clickable).length, 1, JSON.stringify(sample));

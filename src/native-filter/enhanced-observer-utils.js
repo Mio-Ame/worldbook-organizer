@@ -62,6 +62,9 @@ export function rememberBorrowedLayout(host) {
 
 
 export function restoreBorrowedPopover(container) {
+    container._wboReleaseResultsSurface?.();
+    delete container._wboReleaseResultsSurface;
+    delete container._wboSurfaceHost;
     container._wboPopState?.cancelRestore?.();
     for (const host of container.querySelectorAll('[data-wbo-borrowed-layout]')) restoreBorrowedLayout(host);
     if (container.hasAttribute('data-wbo-borrowed-layout')) restoreBorrowedLayout(container);

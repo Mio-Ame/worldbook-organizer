@@ -354,7 +354,7 @@ test('R6.2 grouped enhanceCustomDropdownPopover works for global (★ 已置顶 
         assert.ok(globalFilterBar, 'global popover should receive .wbo-pop-filter-bar');
         assert.equal(globalFilterBar.querySelector('[data-wbo-pill="__pinned__"]')?.getAttribute('aria-pressed'), 'true');
         const g1Pill = Array.from(globalFilterBar.querySelectorAll('.wbo-dd-pill')).find((b) => b.getAttribute('data-wbo-pill') === 'g1');
-        assert.equal(g1Pill?.textContent, '文风 1', 'global pill count must include hoisted pinned item from that group');
+        assert.equal(g1Pill?.textContent, '文风', 'R3 supplement 5: global pills show names; rendered counts stay in list headings');
 
         // 2) Grouped editor .gr-container-enhanced (exercises isGlobalPopover === false, orderedSections >= 2)
         const editorEnhanced = dom.doc.createElement('div');
