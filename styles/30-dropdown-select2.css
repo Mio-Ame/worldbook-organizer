@@ -614,6 +614,12 @@
     background-image: none !important;
 }
 
+.select2-dropdown[data-wbo-glass] .select2-results__group.wbo-dd-group-head,
+.select2-dropdown[data-wbo-glass] .wbo-foreign-group-head {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
 .select2-results__group.wbo-dd-group-head,
 .gr-group-label.wbo-dd-group-head {
     position: sticky !important;

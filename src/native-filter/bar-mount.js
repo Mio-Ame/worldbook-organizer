@@ -174,7 +174,7 @@ function backdropFilterOf(el) {
 }
 
 function hasGlassBlur(el) {
-    return /blur\((?:[5-9]|[1-9]\d)(?:\.\d+)?px\)/.test(backdropFilterOf(el));
+    return /blur\((?:[1-9]|[1-9]\d)(?:\.\d+)?px\)/.test(backdropFilterOf(el));
 }
 
 function backgroundColors(style) {
@@ -272,7 +272,9 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         const probe = visiblePaintProbe(list);
         const [paint, ...otherPaint] = dropdownPaint(root, probe);
         let surface = paint;
-        const glass = hasGlassBlur(probe) || hasGlassBlur(list) || hasGlassBlur(root);
+        const rootAlpha = colorChannels(getComputedStyle(root).backgroundColor)[3];
+        const glass = hasGlassBlur(probe) || hasGlassBlur(list) || hasGlassBlur(root)
+            || (paint[3] < 1 && rootAlpha > 0 && rootAlpha < 0.99);
         if (paint[3] < 1 && glass) {
             // G2: the outer shell already carries the material. Children must not paint the
             // same alpha again (two .7 layers composite to .91 and look solid).

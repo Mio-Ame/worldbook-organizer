@@ -992,9 +992,9 @@ test('G1: a blurred translucent dropdown keeps its alpha and backdrop filter', a
     await withHost(VIEWPORTS.desktop, seed, async (cdp) => {
         await cdp.evalFn((names) => {
             const style = document.createElement('style');
-            style.textContent = '.g1-wi-global-selector-dropdown{background:rgba(240,240,245,0.55)!important;backdrop-filter:blur(6px)!important}'
-                + '.g1-wi-global-selector-option{background:rgba(246,246,248,0.35)!important;backdrop-filter:blur(6px)!important}'
-                + '.g1-wi-global-selector-options{backdrop-filter:blur(6px)!important}';
+            style.textContent = '.g1-wi-global-selector-dropdown{background:rgba(240,240,245,0.55)!important;backdrop-filter:blur(3px)!important}'
+                + '.g1-wi-global-selector-option{background:rgba(246,246,248,0.35)!important;backdrop-filter:blur(3px)!important}'
+                + '.g1-wi-global-selector-options{backdrop-filter:blur(3px)!important}';
             document.head.append(style);
             const root = document.createElement('div'); root.id = 'g1-foreign'; root.className = 'g1-wi-global-selector-dropdown';
             root.style.cssText = 'position:fixed;left:40px;top:150px;width:400px;max-height:420px;z-index:30000;display:flex;flex-direction:column';
@@ -1015,9 +1015,9 @@ test('G1: a blurred translucent dropdown keeps its alpha and backdrop filter', a
         t.diagnostic(JSON.stringify(sample));
         assert.ok(sample.bg, 'background diagnostics missing');
         assert.ok(sample.bg.rootAlpha > 0.2 && sample.bg.rootAlpha < 0.95, `alpha flattened: root ${sample.bg.rootAlpha} list ${sample.bg.listAlpha}`);
-        assert.match(sample.bg.backdropFilter || '', /blur\(6px\)/);
-        assert.match(sample.rootStyle, /blur\(6px\)/);
-        assert.match(sample.headBackdrop || '', /blur\(6px\)/);
+        assert.match(sample.bg.backdropFilter || '', /blur\(3px\)/);
+        assert.match(sample.rootStyle, /blur\(3px\)/);
+        assert.match(sample.headBackdrop || '', /blur\(3px\)/);
         await cdp.screenshot('G1-glass-foreign');
     });
 });
