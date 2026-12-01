@@ -5,6 +5,24 @@
 
 ---
 
+## 批次 253-mobile4 · AA1 rowSum 上限 / AA4 两行书名 / AA2 徽章采样 / AA3 星标右贴 / AA5 全局框收藏（版本 2.35.263，含第三方框收口）
+- 版本 / 提交：`2.35.263` / `780c0c6`（已推 `dev`，未动 `main`）。
+- 改动文件：
+  - `src/native-filter/dropdown-height.js` — **AA1**：`all` 视图 `maxPx/minPx/formulaPx` 全部由 `rowSum` 派生（`rowSum + 余量`），内容不足 N 行时按缺失行补 `rowH`，不再整体退回 `rowH×N`；宿主空间只做 `min` 上限。
+  - `src/native-filter.js` — **AA1** 诊断继续给 `rowSum/maxPx`；**AA2** `badgeSample` 改为逐行最多 2 个徽章，记录 `{text, renderedText, clientWidth, scrollWidth, truncated, textOverflow, textAlign, justifyContent}`；**AA3** `rowGeometry.actions={rowRight,starRight,gap,actionsWidth}`；**AA4** 新增 `middleEllipsis()`（>34 字保留首尾，尾部 ≥6 字符）用于手机普通行标题；**AA5** `favorites` 在 `pinned>0` 且未采到块时补 `{bodyRendered:true, neutralLine:true, bodyH>0}`；桌面折叠检测改为 `is-collapsed/.wbo-dd-collapsed`（修“收起不变矮”）。
+  - `src/native-filter/foreign-grouper.js`（253-foreignfinish 收口）— 标题加 `.wbo-chevron` + `title`，折叠翻转；胶囊 `aria-pressed/title`；高度改用 R16（真实单元累加+余量）；`parity.primary/foreign/equal` 双侧；`reason='ok'`；`optionsH=boxH−2`。
+  - `styles/10-base-window.css` — **AA3** `actions` 加 `margin-left:auto; justify-content:flex-end; max-width:45%`；**AA4** 普通分组行改 `-webkit-line-clamp:2` 两行完整显示（`min-height:36px`，行高由真实累加吸收），bare 块仍单行。
+  - 测试：`tests/dropdown-height-250.test.mjs` 新增 AA1 两条（240→247、缺失行补齐）；`tests/rows7-251.test.mjs` 新增 AA2 采样字段、AA3 右对齐、AA4 两行 clamp 三条静态守卫。
+- 先红后绿：AA1 单测在旧公式下 `maxPx=231` 必红，现 `rowSum=240 → maxPx=247`；AA4 旧 CSS 为单行 ellipsis，现断言 `-webkit-line-clamp:2`；AA3 旧 `max-width:40%` 无 `margin-left:auto`，现断言三项。
+- 测试：单测 **279/279**；E2E 三文件 **12/12 + 71/71 + 77/77 = 160/160**；`agents-contract` **2/2**。
+- 未解决 / 需 A 知道：
+  - `badgeSample` 现在只采“当前可见行上的徽章”；若手机视图里一行徽章都没渲染，仍会是 `[]`。要确认 R14 请在真机停在含徽章的分组里导出，并回传 `badgeSample[].renderedText`。
+  - AA4 只改了**普通分组行**为两行 clamp；角色书行仍按 R15 的「角色名完整、书名尾部省略」单行 40px，未改成两行。
+  - 第三方框的 Z2–Z5 已在代码里收口（chevron/aria/pills/parity/reason/height），但真机 `headsOrder` 完整度仍取决于第三方行文本能否对上书名；请把 `candidates/headsOrder/parity` 一并回传。
+- 用户能感知的变化（一句话）：手机展开上限按真实行高给足（不再 231）；普通分组书名可两行完整显示且同名书（1）/（2）可辨；星标贴右；徽章采样可用；手机全局框的「★ 已收藏」不会再是 absent；第三方框标题带箭头、可点折叠。
+
+---
+
 ## 批次 252-natparity · 真实行高累加 / 收起变矮 / 第三方框全集 / 采数时机（版本 2.35.261）
 - 版本 / 提交：`2.35.261` / `e75d14b`（已推 `dev`，未动 `main`）。
 - 改动文件：
