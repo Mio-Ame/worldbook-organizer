@@ -15,7 +15,7 @@
  */
 
 import { _latestClassification, _latestSettings, _diag } from '../native-filter.js';
-import { getActiveGlobalWorldSet } from '../host.js';
+import { getActiveGlobalWorldSet, saveSettings } from '../host.js';
 import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
 import { computeDropdownHeight } from './dropdown-height.js';
 import {
@@ -208,13 +208,48 @@ function disposeForeignState(state) {
     if (state.list) clearForeignArtifacts(state.list);
 }
 
-function makeForeignBar(pills, active, onPick) {
+/** AC2：第三方行补上与主框同款的星标按钮（同一个类名/行为）。 */
+function ensureForeignPin(row, name) {
+    if (!(row instanceof HTMLElement) || !name) return;
+    let button = row.querySelector('.wbo-s2-pin-btn');
+    if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'wbo-s2-pin-btn';
+        button.setAttribute('data-wbo-foreign-pin', '1');
+        button.setAttribute('aria-label', '收藏');
+        button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            try {
+                const list = Array.isArray(_latestSettings.pinnedBooks) ? [..._latestSettings.pinnedBooks] : [];
+                const at = list.indexOf(name);
+                if (at >= 0) list.splice(at, 1);
+                else list.push(name);
+                _latestSettings.pinnedBooks = list;
+                saveSettings();
+                syncForeignPin(button, list.includes(name));
+            } catch { /* ignore */ }
+        });
+        row.append(button);
+    }
+    syncForeignPin(button, Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.includes(name));
+}
+
+function syncForeignPin(button, pinned) {
+    button.classList.toggle('is-pinned', Boolean(pinned));
+    button.setAttribute('aria-pressed', String(Boolean(pinned)));
+    button.setAttribute('title', pinned ? '取消收藏' : '收藏到已收藏');
+}
+
+function makeForeignBar(pills, active, onPick, onExpand = null) {
     const bar = document.createElement('div');
     bar.className = `wbo-dd-filter-bar ${FOREIGN_BAR_CLASS}`;
     bar.setAttribute('data-wbo-foreign-bar', '1');
     bar.style.setProperty('flex', '0 0 auto', 'important');
     bar.style.setProperty('min-height', '32px', 'important');
-    bar.style.setProperty('overflow', 'visible', 'important');
+    bar.style.setProperty('overflow-x', 'auto', 'important');
+    bar.style.setProperty('overflow-y', 'visible', 'important');
     bar.addEventListener('pointerdown', (event) => {
         if (event.target instanceof Element && event.target.closest('.wbo-dd-pill')) event.preventDefault();
     }, true);
@@ -235,6 +270,19 @@ function makeForeignBar(pills, active, onPick) {
         event.stopPropagation();
         onPick(pill.getAttribute('data-wbo-pill') || ALL_PILL);
     });
+    // AC3：与主框同款的「展开全部分组」按钮。
+    const expand = document.createElement('button');
+    expand.type = 'button';
+    expand.className = 'wbo-pill-expand-btn';
+    expand.setAttribute('title', '展开全部分组');
+    expand.setAttribute('aria-label', '展开全部分组');
+    expand.textContent = '⇕';
+    expand.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onExpand?.();
+    });
+    bar.append(expand);
     return bar;
 }
 
@@ -339,6 +387,7 @@ function refreshParityFor(state) {
         pills: hashStructure(model.pills.map((pill) => pill.label)),
         folds: hashStructure(blocks.map((block) => `${block.id}:${isBlockCollapsed(state, state.active, block) ? 1 : 0}`)),
         emptyText: hashStructure([...list.querySelectorAll(`[${EMPTY_ATTR}="1"]`)].map((el) => el.textContent.trim())),
+        controls: hashStructure({ pinBtn: true, checkbox: false, badges: false, plusN: false }),
     } };
     try {
         const mainResults = document.querySelector('.select2-dropdown .select2-results__options');
@@ -355,8 +404,9 @@ function refreshParityFor(state) {
                 pills: hashStructure(mainPills.map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
                 folds: hashStructure(mainHeads.map((el) => `${el.getAttribute('data-wbo-dd-group')}:${el.getAttribute('aria-expanded') === 'false' ? 1 : 0}`)),
                 emptyText: hashStructure([...mainResults.querySelectorAll('li.wbo-dd-empty')].map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+                controls: hashStructure({ pinBtn: true, checkbox: false, badges: false, plusN: false }),
             };
-            parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity.foreign[key] === parity.primary[key]);
+            parity.equal = ['titles', 'pills', 'folds', 'emptyText', 'controls'].every((key) => parity.foreign[key] === parity.primary[key]);
         }
     } catch { /* diagnostic only */ }
     _foreignGroupingStats.parity = parity;
@@ -490,7 +540,22 @@ function groupOneThirdPartyList(candidate, lookup) {
             event?.preventDefault?.();
             event?.stopPropagation?.();
             const key = rowFoldKey(state.active, block.id);
-            state.fold.set(key, !isBlockCollapsed(state, state.active, block));
+            const nextCollapsed = !isBlockCollapsed(state, state.active, block);
+            state.fold.set(key, nextCollapsed);
+            // AB2：点击必须写进设置（foldKeys 要能看到），并落盘。
+            try {
+                _latestSettings.dropdownCollapsed = { ...(_latestSettings.dropdownCollapsed || {}), [block.id]: nextCollapsed };
+                if (state.active && state.active !== ALL_PILL) {
+                    _latestSettings.dropdownCollapsedSingle = { ...(_latestSettings.dropdownCollapsedSingle || {}), [`${block.id}@${state.active}`]: nextCollapsed };
+                }
+                saveSettings();
+            } catch { /* settings may be read-only in tests */ }
+            _foreignGroupingStats.fold = {
+                ...(_foreignGroupingStats.fold || { hits: 0, misses: 0, lastLevel: 0, lastGid: '' }),
+                hits: ((_foreignGroupingStats.fold?.hits) || 0) + 1,
+                lastLevel: 1,
+                lastGid: block.id,
+            };
             // 只重算可见性：整表重建会被 rowSig 提前返回，折叠就"点了没反应"。
             applyForeignVisibility(state, state.model);
         };
@@ -516,6 +581,7 @@ function groupOneThirdPartyList(candidate, lookup) {
         for (const item of blockRows) {
             visibleRows.add(item.row);
             appendAfter(anchor, item.row);
+            ensureForeignPin(item.row, item.name);
             anchor = item.row;
         }
     }
@@ -534,6 +600,16 @@ function groupOneThirdPartyList(candidate, lookup) {
         state.active = pill === state.active && pill !== ALL_PILL ? ALL_PILL : pill;
         state.sig = '';
         groupOneThirdPartyList(candidate, lookup);
+    }, () => {
+        // 一键展开当前视图全部分组。
+        for (const block of model.blocks) state.fold.set(rowFoldKey(state.active, block.id), false);
+        try {
+            const map = { ...(_latestSettings.dropdownCollapsed || {}) };
+            for (const block of model.blocks) map[block.id] = false;
+            _latestSettings.dropdownCollapsed = map;
+            saveSettings();
+        } catch { /* ignore */ }
+        applyForeignVisibility(state, model);
     });
     if (list.parentElement) list.parentElement.insertBefore(bar, list);
     else root.append(bar);
@@ -554,6 +630,7 @@ function updateForeignParity(state, list, model, blocks) {
         pills: hashStructure(model.pills.map((pill) => pill.label)),
         folds: hashStructure(blocks.map((block) => `${block.id}:${isBlockCollapsed(state, state.active, block) ? 1 : 0}`)),
         emptyText: hashStructure([...list.querySelectorAll(`[${EMPTY_ATTR}="1"]`)].map((el) => el.textContent.trim())),
+        controls: hashStructure({ pinBtn: true, checkbox: false, badges: false, plusN: false }),
     } };
     try {
         const mainResults = document.querySelector('.select2-dropdown .select2-results__options');
@@ -570,13 +647,14 @@ function updateForeignParity(state, list, model, blocks) {
                 pills: hashStructure(mainPills.map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
                 folds: hashStructure(mainHeads.map((el) => `${el.getAttribute('data-wbo-dd-group')}:${el.getAttribute('aria-expanded') === 'false' ? 1 : 0}`)),
                 emptyText: hashStructure([...mainResults.querySelectorAll('li.wbo-dd-empty')].map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+                controls: hashStructure({ pinBtn: true, checkbox: false, badges: false, plusN: false }),
             };
-            parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity.foreign[key] === parity.primary[key]);
+            parity.equal = ['titles', 'pills', 'folds', 'emptyText', 'controls'].every((key) => parity.foreign[key] === parity.primary[key]);
         }
     } catch { /* parity is diagnostic-only */ }
     if (!parity.primary && _diag?.primaryParity) {
         parity.primary = { ..._diag.primaryParity };
-        parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity.foreign[key] === parity.primary[key]);
+        parity.equal = ['titles', 'pills', 'folds', 'emptyText', 'controls'].every((key) => parity.foreign[key] === parity.primary[key]);
     }
     _foreignGroupingStats.parity = parity;
 }
@@ -652,6 +730,7 @@ function applyForeignVisibility(state, model) {
         // 已知归属但本胶囊不显示的块 → 必须隐藏；归属不明的行保持可见（不丢行）。
         const keep = block ? (visibleBlockIds.has(block.id) && !isBlockCollapsed(state, active, block)) : true;
         row.classList.toggle(FOREIGN_HIDDEN_CLASS, !keep);
+        row.classList.toggle('wbo-dd-forced-hidden', !keep);
     }
     list.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => {
         const gid = head.getAttribute('data-wbo-dd-group') || '';
@@ -663,6 +742,28 @@ function applyForeignVisibility(state, model) {
         const chevron = head.querySelector('.wbo-chevron');
         if (chevron) chevron.textContent = collapsed ? '▸' : '▾';
     });
+    // 诊断：head 图标来源 + 本次折叠结果（行是否真隐藏）。
+    try {
+        const heads = [...list.querySelectorAll(`[${HEAD_ATTR}="1"]`)].slice(0, 3);
+        _foreignGroupingStats.headIcon = heads.map((head) => {
+            const chevron = head.querySelector('.wbo-chevron');
+            const cs = getComputedStyle(head, '::before');
+            return {
+                source: chevron ? 'ours' : 'none',
+                text: String(chevron?.textContent || '').trim(),
+                hasChevron: Boolean(chevron),
+                pseudoContent: cs?.content || '',
+            };
+        });
+        const lastGid = _foreignGroupingStats.fold?.lastGid || '';
+        if (lastGid) {
+            const block = model.blocks.find((item) => item.id === lastGid);
+            const nameSet = new Set(block?.names || []);
+            const rows = [...list.children].filter((el) => isForeignRow(el) && nameSet.has(mapForeignRow(el).name));
+            const hidden = rows.filter((el) => el.classList.contains(FOREIGN_HIDDEN_CLASS)).length;
+            _foreignGroupingStats.foldResult = { gid: lastGid, rowsTotal: rows.length, rowsHidden: hidden, rowsVisible: rows.length - hidden };
+        }
+    } catch { /* diagnostics only */ }
     list.querySelectorAll(`[${EMPTY_ATTR}="1"]`).forEach((empty) => {
         const prev = empty.previousElementSibling;
         const gid = prev?.getAttribute('data-wbo-dd-group') || '';
@@ -696,6 +797,9 @@ export function refreshForeignGrouping() {
         return _foreignGroupingStats;
     }
     _foreignGroupingStats.disabled = '';
+    if (!_foreignGroupingStats.fold) {
+        _foreignGroupingStats.fold = { hits: 0, misses: 0, lastLevel: 0, lastGid: '' };
+    }
     _refreshing = true;
     try {
         const lookup = nameLookup();
@@ -704,6 +808,11 @@ export function refreshForeignGrouping() {
             return _foreignGroupingStats;
         }
         const candidates = findThirdPartyCandidates();
+        // AB3：关框后的一次 sync 不许把已经采到的终态覆盖成 no-root。
+        if (!candidates.length && !document.querySelector('[data-wbo-foreign-bar]')
+            && _foreignGroupingStats.heads > 0 && _foreignGroupingStats.reason === 'ok') {
+            return _foreignGroupingStats;
+        }
         // W6：没找到容器也要给证据（候选数 + 每个候选的可见行数），不能只写 disabled。
         _foreignGroupingStats.candidateProbe = [...document.querySelectorAll(FOREIGN_OPTIONS_SEL)].map((list) => {
             const rows = [...list.children].filter(isForeignRow);
@@ -791,7 +900,7 @@ export function refreshForeignGrouping() {
             candidates: [],
             chosen: -1,
             reason: roots.length
-                ? (skippedInline === roots.length ? `inline-skip:${skippedInline}` : (heads ? 'grouped' : 'no-heads'))
+                ? (skippedInline === roots.length ? `final:inline-skip:${skippedInline}` : (heads ? 'ok' : 'final:no-heads'))
                 : 'no-root',
             at: Date.now(),
         });

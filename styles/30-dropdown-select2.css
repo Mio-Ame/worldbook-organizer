@@ -229,9 +229,21 @@
     vertical-align: middle;
 }
 
+.wbo-foreign-pill-hidden,
+.wbo-dd-forced-hidden {
+    display: none !important;
+}
+
+.wbo-s2-pin-btn[data-wbo-foreign-pin]::before {
+    content: '☆';
+}
+.wbo-s2-pin-btn[data-wbo-foreign-pin].is-pinned::before {
+    content: '★';
+}
+
 #select2-world_info-results .wbo-s2-item {
-    width: calc(100% - 24px);
-    max-width: calc(100% - 24px);
+    width: 100%;
+    max-width: 100%;
     flex: 1 1 auto;
 }
 
@@ -914,7 +926,12 @@ li.wbo-dd-dupe-hidden {
 
 .wbo-s2-badge,
 .wbo-origin-badge {
-    display: inline-block;
+    display: inline-block !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
     font-size: 0.74em;
     padding: 1px 6px;
     border-radius: 4px;

@@ -1428,7 +1428,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.263';
+export const PLUGIN_VERSION = '2.35.265';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1631,12 +1631,20 @@ function measureRowGeometry(root, row, label = '') {
         rowPadLeft,
         textPadLeft: text ? Math.round(parseFloat(getComputedStyle(text).paddingLeft) || 0) : 0,
         iconSlotWidth: main ? Math.round(parseFloat(getComputedStyle(main, '::before').width) || 0) : 0,
-        actions: star ? {
-            rowRight: Math.round(rr.right),
-            starRight: Math.round(star.getBoundingClientRect().right),
-            gap: Math.round(rr.right - star.getBoundingClientRect().right),
-            actionsWidth: actions ? Math.round(actions.getBoundingClientRect().width) : 0,
-        } : null,
+        actions: star ? (() => {
+            const scroller = row.closest('#wbo-mp-list, .select2-results__options, .select2-results');
+            const scrollbarWidth = scroller ? Math.max(0, Math.round(scroller.offsetWidth - scroller.clientWidth)) : 0;
+            const listVisibleRight = scroller ? Math.round(scroller.getBoundingClientRect().right - scrollbarWidth) : Math.round(rr.right);
+            const starRect = star.getBoundingClientRect();
+            return {
+                listVisibleRight,
+                rowRight: Math.round(rr.right),
+                starRight: Math.round(starRect.right),
+                gap: Math.round(listVisibleRight - starRect.right),
+                actionsWidth: actions ? Math.round(actions.getBoundingClientRect().width) : 0,
+                scrollbarWidth,
+            };
+        })() : null,
     };
 }
 
@@ -1888,24 +1896,31 @@ function buildDiagnosticReport(mode = 'env') {
             },
             // R14 采样：每行最多 2 个徽章，记录渲染文本与盒模型（startsWith 判据）。
             badgeSample: (() => {
-                const rows = [...document.querySelectorAll('.wbo-s2-item, .wbo-mp-row')].slice(0, 40);
+                const rows = [...document.querySelectorAll('.wbo-s2-item, .wbo-mp-row, .select2-results__option')].slice(0, 60);
+                const seen = new Set();
                 const out = [];
+                const push = (badge) => {
+                    if (seen.has(badge)) return;
+                    seen.add(badge);
+                    const cs = getComputedStyle(badge);
+                    const renderedText = String(badge.innerText || badge.textContent || '').trim();
+                    out.push({
+                        text: String(badge.getAttribute('title') || renderedText),
+                        renderedText,
+                        clientWidth: Math.round(badge.clientWidth),
+                        scrollWidth: Math.round(badge.scrollWidth),
+                        truncated: badge.scrollWidth > badge.clientWidth + 1,
+                        textOverflow: cs.textOverflow,
+                        textAlign: cs.textAlign,
+                        justifyContent: cs.justifyContent,
+                        badgeWidth: Math.round(badge.getBoundingClientRect().width),
+                    });
+                };
                 for (const row of rows) {
-                    for (const badge of [...row.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')].slice(0, 2)) {
-                        const cs = getComputedStyle(badge);
-                        const renderedText = String(badge.innerText || badge.textContent || '').trim();
-                        out.push({
-                            text: String(badge.getAttribute('title') || renderedText),
-                            renderedText,
-                            clientWidth: Math.round(badge.clientWidth),
-                            scrollWidth: Math.round(badge.scrollWidth),
-                            truncated: badge.scrollWidth > badge.clientWidth + 1,
-                            textOverflow: cs.textOverflow,
-                            textAlign: cs.textAlign,
-                            justifyContent: cs.justifyContent,
-                        });
-                    }
+                    for (const badge of [...row.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')].slice(0, 2)) push(badge);
                 }
+                // 当前视图没有行徽章时，退回全文档采样（徽章可能在其它已渲染容器里）。
+                for (const badge of [...document.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')].slice(0, 12)) push(badge);
                 return out.slice(0, 24);
             })(),
             charRows: (() => {

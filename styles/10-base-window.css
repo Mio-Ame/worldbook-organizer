@@ -869,7 +869,7 @@
     height: 36px !important;
     min-height: 36px !important;
     max-height: 36px !important;
-    padding: 0 10px 0 var(--wbo-row-indent, 10px) !important;
+    padding: 0 4px 0 var(--wbo-row-indent, 10px) !important;
     margin: 0 !important;
     border: none !important;
     border-top: 1px solid var(--wbo-border) !important;

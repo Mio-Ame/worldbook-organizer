@@ -50,11 +50,11 @@ export function computeDropdownHeight({ view = 'all', rowH = 32, N = 8, contentH
             clamped: px < desired,
         };
     }
-    const minPx = safeRowH * safeN + slack;
+    // 单组 / 搜索：同样用真实行高和（AA1/AB1），只允许按内容收缩。
+    const minPx = Math.round(sumN + slack);
     const fit = Math.max(0, Math.ceil(Number(contentH) || 0)) + 2;
     const formulaPx = Math.min(minPx, fit);
     let px = Math.min(formulaPx, cap, host);
-    if (host >= minPx && cap >= minPx) px = Math.max(px, Math.min(minPx, formulaPx));
     px = Math.max(1, Math.round(px));
     return {
         px,
