@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.281';
+export const PLUGIN_VERSION = '2.35.282';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5407,6 +5407,9 @@ function openMobileEditorPickerSheet() {
             listEl,
         });
         restoreViewScroll();
+        // S1: mask the strip under sticky section heads so scrolled rows/stars cannot paint over it.
+        const firstHead = listEl.querySelector('.wbo-mp-sec-head');
+        if (firstHead) listEl.style.setProperty('--wbo-mp-head-h', `${Math.round(firstHead.getBoundingClientRect().height)}px`);
         // T2-M: rows now exist; re-probe the normal book-row surface for the sticky heads.
         popover._wboRefreshSurface?.();
     };

@@ -450,7 +450,7 @@ function fitForeignList(state, action) {
     // H1: the sticky bar sits inside the list, so the row window is target - barH.
     // If the viewport has room, raise the total until N real row boxes fit; never below R16.
     const stickyH = Math.ceil(bar?.getBoundingClientRect().height || 0);
-    const rowWindow = Math.ceil((height.rowSum || 0) + height.slack);
+    const rowWindow = Math.ceil(height.rowSum || 0);
     const viewportSpace = Math.max(1, window.innerHeight - list.getBoundingClientRect().top - 8);
     const minTotal = rowWindow + stickyH + Math.ceil(padding);
     // H1: never exceed the R16 ceiling (height.maxPx + extra); only lift a too-small frame.
