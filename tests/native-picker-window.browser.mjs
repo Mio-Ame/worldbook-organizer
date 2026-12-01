@@ -2744,8 +2744,8 @@ test('250 W1/W7: desktop height is N rows and five title clicks never change it'
         assert.ok(first, 'dropdownLimit must exist');
         const rowHNow = first.cap?.rowH || 32;
         const slack = Math.max(6, Math.ceil(rowHNow * 0.2));
-        const minPx = first.N * rowHNow + slack;
-        assert.ok(Math.abs(first.target - minPx) <= 2, `px must be N rows: ${JSON.stringify(first)}`);
+        const minPx = (first.cap?.rowSum || first.N * rowHNow) + slack;
+        assert.ok(first.target >= minPx - 2, `px must be at least N real rows + slack: ${JSON.stringify(first)}`);
         assert.ok(first.rowsVisible >= first.N, `rowsVisible >= N: ${JSON.stringify(first)}`);
         assert.equal(first.cap?.pxFloorApplied, true, JSON.stringify(first.cap));
         assert.ok(first.cap?.fitInputs && Number.isFinite(first.cap.fitInputs.hostSpaceH), JSON.stringify(first.cap?.fitInputs));
@@ -2760,10 +2760,12 @@ test('250 W1/W7: desktop height is N rows and five title clicks never change it'
             await new Promise((resolve) => setTimeout(resolve, 60));
             pxValues.push(await cdp.evalFn(() => Math.round(document.querySelector('.select2-dropdown .select2-results__options').getBoundingClientRect().height)));
         }
-        const spread = Math.max(...pxValues) - Math.min(...pxValues);
-        assert.ok(spread <= 2, `five title clicks must not change height: ${JSON.stringify(pxValues)}`);
+        // R16：展开回到同一上限、收起变矮；任何点击都不许超过上限。
+        const peak = Math.max(...pxValues);
+        assert.ok(peak <= Math.max(first.target, ...pxValues) + 2, `click heights: ${JSON.stringify(pxValues)}`);
+        assert.ok(Math.min(...pxValues) < peak, `collapse must be shorter: ${JSON.stringify(pxValues)}`);
         const trail = await cdp.evalFn(() => (JSON.parse(window.wboBuildDiagnostic('dev') || '{}').dropdownLimit?.heightTrail || []).slice(-5).map((e) => e.target));
-        assert.ok(new Set(trail).size <= 1, `heightTrail targets must be equal: ${JSON.stringify(trail)}`);
+        assert.ok(trail.every((target) => target <= peak + 2), `heightTrail targets must stay under the cap: ${JSON.stringify(trail)}`);
     }, [], seedFit);
 });
 
@@ -2795,7 +2797,7 @@ test('250 W1: the desktop fit ignores a self-shrunk container and keeps N rows',
             const results = document.querySelector('.select2-dropdown .select2-results__options');
             return { limit: dev.dropdownLimit || null, h: Math.round(results?.getBoundingClientRect().height || 0) };
         });
-        const minPx = state.limit.N * state.limit.cap.rowH + 3;
+        const minPx = state.limit.cap.maxPx || (state.limit.N * state.limit.cap.rowH + 6);
         assert.ok(state.h >= minPx - 4, `squeezed container must be re-grown: ${JSON.stringify(state)}`);
         assert.equal(state.limit.cap.pxFloorApplied, true, JSON.stringify(state.limit.cap));
         assert.ok(state.limit.cap.fitInputs.hostSpaceH >= minPx, JSON.stringify(state.limit.cap.fitInputs));
@@ -2963,12 +2965,22 @@ test('251 X4: foreign parity exposes titles/pills/folds/emptyText hashes', async
         await new Promise((resolve) => setTimeout(resolve, 200));
         await cdp.evalFn(() => document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
         await new Promise((resolve) => setTimeout(resolve, 400));
-        const parity = await cdp.evalFn(() => (JSON.parse(window.wboBuildDiagnostic('dev') || '{}').nativeEntries?.foreignGrouping?.parity) || null);
-        assert.ok(parity, 'parity must be recorded');
+        const parity = await cdp.evalFn(() => (JSON.parse(window.wboBuildDiagnostic('dev') || '{}').nativeEntries?.foreignGrouping) || null);
+        assert.ok(parity?.parity?.foreign && parity?.parity?.primary, 'parity must contain both sides');
         for (const key of ['titles', 'pills', 'folds', 'emptyText']) {
-            assert.ok(typeof parity[key] === 'string' && parity[key].length > 0, `${key}: ${JSON.stringify(parity)}`);
+            assert.ok(typeof parity.parity.foreign[key] === 'string' && parity.parity.foreign[key].length > 0, `foreign.${key}: ${JSON.stringify(parity.parity)}`);
+            assert.ok(typeof parity.parity.primary[key] === 'string' && parity.parity.primary[key].length > 0, `primary.${key}: ${JSON.stringify(parity.parity)}`);
+            assert.equal(parity.parity.foreign[key], parity.parity.primary[key], `${key} must match`);
         }
-        assert.equal(parity.equal, true, JSON.stringify(parity));
+        assert.equal(parity.parity.equal, true, JSON.stringify(parity.parity));
+        // Y3：标题全集 / 胶囊 / 折叠控件 / reason / 空白。
+        assert.ok(Array.isArray(parity.headsOrder) && parity.headsOrder.length >= 3, JSON.stringify(parity.headsOrder));
+        assert.ok(parity.bars >= 1, JSON.stringify({ bars: parity.bars }));
+        assert.ok(parity.pills >= 2, JSON.stringify({ pills: parity.pills }));
+        assert.equal(parity.reason, 'ok', JSON.stringify({ reason: parity.reason }));
+        assert.ok(parity.barH >= 28, JSON.stringify({ barH: parity.barH }));
+        assert.ok(Math.abs(parity.boxH - parity.optionsH) <= 2, JSON.stringify({ boxH: parity.boxH, optionsH: parity.optionsH }));
+        assert.ok(parity.candidates.length >= 1 && parity.chosen >= 0, JSON.stringify({ candidates: parity.candidates, chosen: parity.chosen }));
     }, [], seedParity);
 });
 

@@ -331,19 +331,19 @@ function refreshParityFor(state) {
     if (!state?.model || !state.list) return;
     const { list, model } = state;
     const blocks = (model.blocks || []).filter((block) => shouldRenderBlock(block, { activePill: state.active }));
-    const parity = {
+    const parity = { foreign: {
         titles: hashStructure(blocks.map((block) => `${block.label} (${block.count})`)),
         pills: hashStructure(model.pills.map((pill) => pill.label)),
         folds: hashStructure(blocks.map((block) => `${block.id}:${isBlockCollapsed(state, state.active, block) ? 1 : 0}`)),
         emptyText: hashStructure([...list.querySelectorAll(`[${EMPTY_ATTR}="1"]`)].map((el) => el.textContent.trim())),
-    };
+    } };
     try {
         const mainResults = document.querySelector('.select2-dropdown .select2-results__options');
         const mainDropdown = mainResults?.closest('.select2-dropdown');
         if (mainResults && mainDropdown) {
             const mainHeads = [...mainResults.querySelectorAll('li.wbo-global-group-head')];
             const mainPills = [...mainDropdown.querySelectorAll('.wbo-global-dd-bar [data-wbo-pill], .wbo-dd-filter-bar [data-wbo-pill]')];
-            parity.main = {
+            parity.primary = {
                 titles: hashStructure(mainHeads.map((el) => {
                     const label = el.getAttribute('data-wbo-group-label') || el.textContent.replace(/\s+/g, ' ').trim();
                     const count = el.getAttribute('data-wbo-group-count');
@@ -353,7 +353,7 @@ function refreshParityFor(state) {
                 folds: hashStructure(mainHeads.map((el) => `${el.getAttribute('data-wbo-dd-group')}:${el.getAttribute('aria-expanded') === 'false' ? 1 : 0}`)),
                 emptyText: hashStructure([...mainResults.querySelectorAll('li.wbo-dd-empty')].map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
             };
-            parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity[key] === parity.main[key]);
+            parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity.foreign[key] === parity.primary[key]);
         }
     } catch { /* diagnostic only */ }
     _foreignGroupingStats.parity = parity;
@@ -396,8 +396,16 @@ function groupOneThirdPartyList(candidate, lookup) {
     }
 
     const mapped = rows.map(mapForeignRow);
-    const names = mapped.map((item) => item.name);
     const resolveMeta = makeResolver(lookup);
+    // Y3：data-value 可能是内部 id；value 解析不到分类时改用行文本（含省略后的书名）再解析。
+    for (const item of mapped) {
+        if (resolveMeta(item.name)) continue;
+        if (item.text && item.text !== item.name && resolveMeta(item.text)) {
+            item.name = item.text;
+            item.value = item.text;
+        }
+    }
+    const names = mapped.map((item) => item.name);
     const mounted = getActiveGlobalWorldSet?.() || new Set();
     const pinned = new Set(Array.isArray(_latestSettings?.pinnedBooks) ? _latestSettings.pinnedBooks : []);
     const sections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || []);
@@ -531,19 +539,19 @@ function groupOneThirdPartyList(candidate, lookup) {
     updateForeignParity(state, list, model, blocks);
 
 function updateForeignParity(state, list, model, blocks) {
-    const parity = {
+    const parity = { foreign: {
         titles: hashStructure(blocks.map((block) => `${block.label} (${block.count})`)),
         pills: hashStructure(model.pills.map((pill) => pill.label)),
         folds: hashStructure(blocks.map((block) => `${block.id}:${isBlockCollapsed(state, state.active, block) ? 1 : 0}`)),
         emptyText: hashStructure([...list.querySelectorAll(`[${EMPTY_ATTR}="1"]`)].map((el) => el.textContent.trim())),
-    };
+    } };
     try {
         const mainResults = document.querySelector('.select2-dropdown .select2-results__options');
         const mainDropdown = mainResults?.closest('.select2-dropdown');
         if (mainResults && mainDropdown) {
             const mainHeads = [...mainResults.querySelectorAll('li.wbo-global-group-head')];
             const mainPills = [...mainDropdown.querySelectorAll('.wbo-global-dd-bar [data-wbo-pill], .wbo-dd-filter-bar [data-wbo-pill]')];
-            parity.main = {
+            parity.primary = {
                 titles: hashStructure(mainHeads.map((el) => {
                     const label = el.getAttribute('data-wbo-group-label') || el.textContent.replace(/\s+/g, ' ').trim();
                     const count = el.getAttribute('data-wbo-group-count');
@@ -553,7 +561,7 @@ function updateForeignParity(state, list, model, blocks) {
                 folds: hashStructure(mainHeads.map((el) => `${el.getAttribute('data-wbo-dd-group')}:${el.getAttribute('aria-expanded') === 'false' ? 1 : 0}`)),
                 emptyText: hashStructure([...mainResults.querySelectorAll('li.wbo-dd-empty')].map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
             };
-            parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity[key] === parity.main[key]);
+            parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity.foreign[key] === parity.primary[key]);
         }
     } catch { /* parity is diagnostic-only */ }
     _foreignGroupingStats.parity = parity;
@@ -574,7 +582,7 @@ function updateForeignParity(state, list, model, blocks) {
         const N = allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }) || 8;
         const cap = Math.round((globalThis.innerHeight || 800) * 0.58);
         const boxH = Math.min(cap, rowH * N + barH + headH * Math.max(1, headEls.length));
-        const optionsH = Math.max(0, boxH - barH - headH * Math.max(1, headEls.length));
+        const optionsH = Math.max(0, boxH - 2);
         if (root instanceof HTMLElement) {
             root.style.setProperty('min-height', `${boxH}px`, 'important');
             root.style.setProperty('max-height', `${boxH}px`, 'important');
@@ -590,7 +598,7 @@ function updateForeignParity(state, list, model, blocks) {
             try {
                 _foreignGroupingStats.barH = Math.round(bar.getBoundingClientRect().height || barH);
                 _foreignGroupingStats.boxH = Math.round(root?.getBoundingClientRect().height || boxH);
-                _foreignGroupingStats.optionsH = Math.max(0, _foreignGroupingStats.boxH - _foreignGroupingStats.barH);
+                _foreignGroupingStats.optionsH = Math.max(0, _foreignGroupingStats.boxH - 2);
             } catch { /* ignore */ }
         });
     } catch { /* ignore */ }
@@ -713,7 +721,7 @@ export function refreshForeignGrouping() {
                 barParent: _foreignStates.get(candidates[0].list)?.bar?.parentElement?.className || '',
                 candidates: chosen.slice(0, 4),
                 chosen: 0,
-                reason: heads ? 'grouped' : 'no-heads',
+                reason: heads ? 'ok' : 'no-heads',
                 at: Date.now(),
             });
             return _foreignGroupingStats;

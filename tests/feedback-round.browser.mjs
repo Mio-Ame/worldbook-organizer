@@ -1580,13 +1580,16 @@ test('247 H2: the all view is exactly six rows and reports the real height', asy
                 n: cap.capGroups,
                 rowHeights: cap.rowHeights || [],
                 rowsVisible: cap.rowsVisible || 0,
+                contentH: cap.contentH || 0,
+                maxPx: cap.maxPx || 0,
                 clamped: Boolean(cap.clampedByContainer),
             };
         });
-        assert.equal(state.mode, 'n-bars', JSON.stringify(state));
+        assert.ok(['n-bars', 'collapsed'].includes(state.mode), JSON.stringify(state));
         assert.equal(state.n, 7, JSON.stringify(state));
-        const slack = Math.max(6, Math.ceil(state.rowH * 0.2));
-        assert.ok(Math.abs(state.h - (state.n * state.rowH + slack)) <= 2, JSON.stringify(state));
+        // R16：收起态 = min(contentH+2, N 行+余量)；展开态 = maxPx。
+        const expected = state.mode === 'collapsed' ? Math.min(state.contentH + 2, state.maxPx) : state.maxPx;
+        assert.ok(Math.abs(state.h - expected) <= 2, JSON.stringify(state));
         assert.ok(Array.isArray(state.rowHeights) && state.rowHeights.length > 0, JSON.stringify(state));
         assert.ok(state.rowsVisible >= 6, JSON.stringify(state));
         assert.ok(Math.abs(state.px - state.pxEffective) <= 2, JSON.stringify(state));
@@ -1989,13 +1992,15 @@ test('250 W7: five taps on a group title keep the mobile list height stable', as
             await new Promise((resolve) => setTimeout(resolve, 60));
             heights.push(await cdp.evalFn(() => Math.round(document.getElementById('wbo-mp-list').getBoundingClientRect().height)));
         }
-        const spread = Math.max(...heights) - Math.min(...heights);
-        assert.ok(spread <= 2, `five title taps must not resize the list: ${JSON.stringify(heights)}`);
         const cap = await cdp.evalFn(() => document.getElementById('wbo-mp-list')._wboCapInfo || null);
         assert.ok(cap?.heightStable, JSON.stringify(cap));
-        assert.ok(cap.heightStable.spread <= 2, JSON.stringify(cap.heightStable));
-        assert.equal(cap.mode, 'n-bars', JSON.stringify(cap));
-        assert.equal(cap.pxFloorApplied, true, JSON.stringify(cap));
+        // R16：收起变矮、展开回到同一上限；任何一次都不许超过 maxPx+2。
+        assert.ok(heights.every((h) => h <= cap.maxPx + 2), `${JSON.stringify(heights)} vs max ${cap.maxPx}`);
+        assert.ok(cap.heightStable.expand.spread <= 2, JSON.stringify(cap.heightStable));
+        assert.ok(cap.heightStable.collapse.spread <= 2, JSON.stringify(cap.heightStable));
+        assert.equal(cap.heightStable.grewOnClick, false, JSON.stringify(cap.heightStable));
+        assert.equal(cap.grewOnClick, false, JSON.stringify(cap));
+        assert.ok(['n-bars', 'collapsed'].includes(cap.mode), JSON.stringify(cap));
         assert.ok(cap.fitInputs && Number.isFinite(cap.fitInputs.hostSpaceH), JSON.stringify(cap.fitInputs));
     }, 'mobile=1');
 });
@@ -2028,7 +2033,7 @@ test('251 X1: the phone all view is seven rows plus slack and the 7th row is ful
             autoScanNewCharacters: false, showNativeOptgroups: true,
             groups: bookNames.map((_, i) => ({ id: `g7-${i}`, name: `七行组${i + 1}` })),
             assignments: Object.fromEntries(bookNames.map((name, i) => [name, `g7-${i}`])),
-            pinnedBooks: [], dropdownCollapsed: Object.fromEntries(bookNames.map((_, i) => [`g7-${i}`, true])),
+            pinnedBooks: [], dropdownCollapsed: {},
             editorHiddenGroupIds: [], globalHiddenGroupIds: [],
         },
     };
@@ -2039,23 +2044,28 @@ test('251 X1: the phone all view is seven rows plus slack and the 7th row is ful
         const state = await cdp.evalFn(() => {
             const list = document.getElementById('wbo-mp-list');
             const cap = list._wboCapInfo || {};
-            const rows = [...list.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')]
-                .filter((el) => el.getClientRects().length);
+            const units = [...list.querySelectorAll('.wbo-mp-sec-head, .wbo-mp-row')]
+                .filter((el) => el.getClientRects().length)
+                .map((el) => el.getBoundingClientRect().height);
             const lr = list.getBoundingClientRect();
-            const bottoms = rows.map((el) => el.getBoundingClientRect().bottom).filter((b) => b <= lr.bottom + 1);
             return {
                 n: cap.capGroups,
                 px: cap.px,
+                maxPx: cap.maxPx,
                 rowH: cap.rowH,
                 rowHExact: cap.rowHExact,
+                rowHeights: cap.rowHeights || [],
+                rowSum: cap.rowSum,
                 listBottom: cap.listBottom,
                 lastVisibleRowBottom: cap.lastVisibleRowBottom,
                 rowsVisible: cap.rowsVisible,
-                fits: Math.max(...bottoms) <= lr.bottom + 1,
+                unitSum: Math.round(units.slice(0, cap.capGroups).reduce((s, h) => s + h, 0)),
+                fits: cap.lastVisibleRowBottom <= cap.listBottom + 1,
             };
         });
         assert.equal(state.n, 7, JSON.stringify(state));
-        assert.ok(state.px >= state.rowH * state.n + 6, `px must include >=6px slack: ${JSON.stringify(state)}`);
+        const slack = Math.max(6, Math.ceil(state.rowH * 0.2));
+        assert.ok(state.px >= state.unitSum + 6, `px must sum real row heights + >=6px slack: ${JSON.stringify(state)}`);
         assert.ok(state.rowsVisible >= 7, JSON.stringify(state));
         assert.equal(state.fits, true, JSON.stringify(state));
         assert.ok(Number.isFinite(state.rowHExact) && state.rowHExact > 0, JSON.stringify(state));
@@ -2106,6 +2116,40 @@ test('251 X5: favorites has a non-empty body and cap never reports placeholder z
         if (state.cap) {
             assert.ok(Number(state.cap.px) > 0 || state.cap.reason === 'absent', JSON.stringify(state.cap));
         }
+    }, 'mobile=1');
+});
+
+test('251 Y2: five alternating title clicks only ever shrink the all view', async () => {
+    const names = Array.from({ length: 5 }, (_, i) => `Y2书${i + 1}`);
+    const seedY2 = {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(names.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: names.map((_, i) => ({ id: `y2-${i}`, name: `Y2组${i + 1}` })),
+            assignments: Object.fromEntries(names.map((name, i) => [name, `y2-${i}`])),
+            pinnedBooks: [], dropdownCollapsed: {}, editorHiddenGroupIds: [], globalHiddenGroupIds: [],
+        },
+    };
+    await withHost(VIEWPORTS.mobile, seedY2, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        let prev = await cdp.evalFn(() => Math.round(document.getElementById('wbo-mp-list').clientHeight));
+        const peaks = [];
+        for (let i = 0; i < 5; i += 1) {
+            await cdp.evalFn(() => document.querySelector('#wbo-mp-list [data-mp-toggle="y2-1"]')?.click());
+            await new Promise((resolve) => setTimeout(resolve, 80));
+            const now = await cdp.evalFn(() => Math.round(document.getElementById('wbo-mp-list').clientHeight));
+            assert.ok(now <= prev + 2, `click ${i + 1} must not grow the box (${prev} -> ${now})`);
+            peaks.push(now);
+            prev = now;
+        }
+        const cap = await cdp.evalFn(() => document.getElementById('wbo-mp-list')._wboCapInfo || {});
+        assert.ok(cap.heightStable.expand.spread <= 2, JSON.stringify(cap.heightStable));
+        assert.ok(cap.heightStable.collapse.spread <= 2, JSON.stringify(cap.heightStable));
+        assert.equal(cap.heightStable.grewOnClick, false, JSON.stringify(cap.heightStable));
+        assert.ok(peaks.every((px) => px <= cap.maxPx + 2), JSON.stringify({ peaks, maxPx: cap.maxPx }));
     }, 'mobile=1');
 });
 
@@ -2423,7 +2467,7 @@ test('250 W7: expanding the last group keeps the all-view height and renders its
         // 250 / W7 + R16: 「全部」高度 = N 行 + 余量；展开只让行可见，不再把框拉高。
         const cap = await cdp.evalFn(() => document.getElementById('wbo-mp-list')._wboCapInfo || {});
         const slack = Math.max(6, Math.ceil((cap.rowH || state.rowH) * 0.2));
-        assert.ok(Math.abs(state.clientHeight - ((cap.capGroups || 7) * (cap.rowH || state.rowH) + slack)) <= 2,
+        assert.ok(Math.abs(state.clientHeight - ((cap.rowSum || 0) + slack)) <= 2,
             `the all view must stay N rows + slack tall (h=${state.clientHeight}, cap=${JSON.stringify(cap)})`);
         assert.ok(state.clientHeight <= state.capHeight,
             `the box must stay under CAP (h=${state.clientHeight}, cap=${state.capHeight})`);
@@ -2442,8 +2486,9 @@ test('expanding a group shows up to six book rows', async () => {
         assert.ok(state.visibleRows >= 5,
             `expanding must reveal rows without growing the box (${JSON.stringify(state)})`);
         const afterCollapse = await expandGroup(cdp, 'g-1');
-        assert.ok(Math.abs(afterCollapse.clientHeight - state.clientHeight) <= 2,
-            `collapse/expand must not change the all-view height (${JSON.stringify({ state, afterCollapse })})`);
+        // R16：收起必须变矮；再次展开回到同一个上限（不会更大）。
+        assert.ok(afterCollapse.clientHeight <= state.clientHeight + 2,
+            `collapse must shrink or stay (${JSON.stringify({ state, afterCollapse })})`);
     }, 'mobile=1');
 });
 

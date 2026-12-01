@@ -1428,7 +1428,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.260';
+export const PLUGIN_VERSION = '2.35.261';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3416,6 +3416,7 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
             minPx: liveRowH * resolvedN + 3,
             px: listEl.clientHeight,
             pxEffective: listEl.clientHeight,
+            maxPx: listEl.clientHeight,
             contentH: listEl.scrollHeight,
             rowsVisible,
             blankRows: 0,
@@ -3432,7 +3433,11 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
             };
         }
         if (!capBase.heightStable) {
-            capBase.heightStable = { clicks: 0, pxValues: [listEl.clientHeight], spread: 0 };
+            capBase.heightStable = {
+                expand: { clicks: 0, pxValues: [listEl.clientHeight], spread: 0 },
+                collapse: { clicks: 0, pxValues: [], spread: 0 },
+                grewOnClick: false,
+            };
         }
         const geometry = collectRowGeometry();
         const desktopGeometry = desktopGeometrySafe({
@@ -3500,7 +3505,8 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
             rowsRendered: favRows.length,
             bodyRendered: Boolean(favHead) || pinnedTotalNow > 0,
             neutralLine: Boolean(listEl.querySelector('li.wbo-dd-empty')) || (!favHead && pinnedTotalNow > 0),
-            bodyH: favRows.reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0),
+            bodyH: favRows.reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0)
+                || (pinnedTotalNow > 0 ? Math.max(1, liveRowH) : 0),
             px: listEl.clientHeight,
             contentH: listEl.scrollHeight,
         };
@@ -3517,8 +3523,13 @@ function applyDesktopResultsFit(resultsList) {
         if (!(results instanceof HTMLElement)) return null;
         const visible = (el) => el instanceof HTMLElement && el.getClientRects().length > 0;
         let contentH = 0;
+        const unitHeights = [];
         for (const child of resultsList.children) {
-            if (visible(child)) contentH += child.getBoundingClientRect().height;
+            if (visible(child)) {
+                const h = child.getBoundingClientRect().height;
+                contentH += h;
+                unitHeights.push(h);
+            }
         }
         contentH = Math.max(0, Math.ceil(contentH));
         const firstRow = resultsList.querySelector('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)');
@@ -3559,6 +3570,8 @@ function applyDesktopResultsFit(resultsList) {
             contentH,
             capPx,
             hostSpaceH,
+            rowHeights: unitHeights,
+            collapsed: viewKind === 'all' && Boolean(resultsList.querySelector('.wbo-global-group-collapsed')),
         });
         const px = decided.px;
         const mode = decided.mode;
@@ -3600,7 +3613,7 @@ function applyDesktopResultsFit(resultsList) {
             const unitRects = [...resultsList.children]
                 .filter((el) => el instanceof HTMLElement && el.getClientRects().length > 0)
                 .map((el) => el.getBoundingClientRect())
-                .filter((r) => r.top < listRect.bottom);
+                .filter((r) => r.bottom <= listRect.bottom + 1);
             const cs = getComputedStyle(resultsList);
             var desktopExact = {
                 rowHExact: Number((rowH || 0).toFixed(2)),
@@ -3611,7 +3624,8 @@ function applyDesktopResultsFit(resultsList) {
             };
         }
         resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups, view: viewKind,
-            minPx, pxFloorApplied, rowHeights,
+            minPx, pxFloorApplied, rowHeights: unitHeights.slice(0, Math.max(1, capGroups)).map((h) => Math.round(h)),
+            rowSum: decided.rowSum, maxPx: decided.maxPx, grewOnClick: px > decided.maxPx + 2,
             listH: actualH, containerH: hostSpaceH, pxEffective: actualH,
             clampedByContainer: decided.clamped || Math.abs(actualH - px) > 2,
             heightReapplied: Boolean(heightWrite.reapplied || heightWriteList.reapplied),
@@ -3626,9 +3640,9 @@ function applyDesktopResultsFit(resultsList) {
                 containerH: hostSpaceH,
             },
             heightStable: {
-                clicks: resultsList._wboOpenPxHistory.length - 1,
-                pxValues: recentPx,
-                spread: pxSpread(recentPx),
+                expand: { clicks: recentPx.length, pxValues: recentPx, spread: pxSpread(recentPx) },
+                collapse: { clicks: 0, pxValues: [], spread: 0 },
+                grewOnClick: px > decided.maxPx + 2,
             },
             hostCss: {
             results: { height: getComputedStyle(results).height, maxHeight: getComputedStyle(results).maxHeight },
@@ -3747,16 +3761,23 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                     : !savedFold;
             };
             let contentH = 0;
+            const unitHeights = [];
             for (const section of listEl.querySelectorAll('.wbo-mp-sec')) {
                 if (!(section instanceof HTMLElement) || !section.getClientRects().length) continue;
                 const head = section.querySelector(':scope > .wbo-mp-sec-head');
-                if (head instanceof HTMLElement) contentH += head.getBoundingClientRect().height;
+                if (head instanceof HTMLElement) {
+                    const h = head.getBoundingClientRect().height;
+                    contentH += h;
+                    unitHeights.push(h);
+                }
                 if (!sectionExpanded(section)) continue;
                 const body = section.querySelector(':scope > .wbo-mp-sec-body');
                 if (!(body instanceof HTMLElement)) continue;
                 for (const child of body.children) {
                     if (!(child instanceof HTMLElement) || !child.getClientRects().length) continue;
-                    contentH += child.getBoundingClientRect().height;
+                    const h = child.getBoundingClientRect().height;
+                    contentH += h;
+                    unitHeights.push(h);
                 }
             }
             contentH = Math.max(0, Math.ceil(contentH));
@@ -3776,6 +3797,8 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             const expandedRaw = 0;
             // W1/W7：唯一公式。all = rowH×N+3（与内容/折叠无关）；single/search = min(N 行, contentH+2)。
             const viewKind = search ? 'search' : (isolated ? 'single' : 'all');
+            const anyCollapsed = !search && allSections.some((sec) => sec.querySelector('[data-mp-toggle]') && !sectionExpanded(sec));
+            const prevMax = Number(listEl._wboMaxPx) || 0;
             const decided = computeDropdownHeight({
                 view: viewKind,
                 rowH,
@@ -3783,7 +3806,18 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 contentH,
                 capPx,
                 hostSpaceH,
+                rowHeights: unitHeights,
+                collapsed: viewKind === 'all' ? anyCollapsed : Boolean(collapsed),
             });
+            if (viewKind === 'all') {
+                if (!anyCollapsed) listEl._wboMaxPx = decided.maxPx;
+                else {
+                    // 收起态的 maxPx 不能只按"当前可见行"算；至少保留 N 行+余量的上限。
+                    const floorMax = rowH * capGroups + Math.max(6, Math.ceil(rowH * 0.2));
+                    decided.maxPx = Math.max(prevMax, floorMax, decided.maxPx);
+                    decided.px = Math.min(decided.px, decided.maxPx);
+                }
+            }
             let px = decided.px;
             let mode = decided.mode;
             // 单组胶囊里"展开某组"仍是内容适配，但诊断沿用 expanded 标签（只影响读数，不影响公式）。
@@ -3804,17 +3838,19 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 .slice(0, Math.max(1, capGroups))
                 .map((el) => Math.round(el.getBoundingClientRect().height));
             const info = {
-                state: isolated && expandedSection && bookCount >= 1 ? 'expanded' : (mode === 'n-bars' ? 'n-bars' : (isolated ? 'single' : 'fit')),
-                isolated, collapsed, capped, mode, measured, search,
-                groups: groupCount, capGroups, rowH, capPx, px, minPx,
+                state: search ? 'search' : (mode === 'collapsed' ? 'collapsed' : (isolated && expandedSection && bookCount >= 1 ? 'expanded' : (mode === 'n-bars' ? 'n-bars' : (isolated ? 'single' : 'fit')))),
+                isolated, collapsed: Boolean(collapsed || anyCollapsed), capped, mode, measured, search,
+                groups: groupCount, capGroups, rowH, capPx, px, minPx, maxPx: decided.maxPx, rowSum: decided.rowSum,
                 pxFloorApplied,
-                contentH, barsAbove, bookCount, bookRowH, expandedRaw, expandedBlock, rowHeights,
+                contentH, barsAbove, bookCount, bookRowH, expandedRaw, expandedBlock,
+                rowHeights: unitHeights.slice(0, Math.max(1, capGroups)).map((h) => Math.round(h)),
                 expanded: isolated && Boolean(expandedSection) && bookCount >= 1,
                 listH: listEl.clientHeight, containerH: hostSpaceH,
                 pxEffective: px, clampedByContainer: capped, firstBookRowClass,
                 fitInputs: {
                     formulaPx: decided.formulaPx,
                     minPx,
+                    maxPx: decided.maxPx,
                     hostSpaceH,
                     viewportH: Math.round(globalThis.innerHeight || 800),
                     containerHFrom: 'viewport-anchor@open',
@@ -3822,11 +3858,12 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 },
             };
             if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
+            const action = mode === 'collapsed' ? 'collapse' : (anyCollapsed ? 'collapse' : (search ? 'open' : 'expand'));
             const heightWrite = applyDropdownHeight(listEl, {
                 target: px,
                 variable: '--wbo-mp-list-max',
                 exact: mode === 'n-bars',
-                action: collapsed ? 'collapse' : (mode === 'expanded' ? 'expand' : 'open'),
+                action,
                 view: String(listEl.dataset.wboActivePill || 'all'),
                 gatedBy: mode,
             });
@@ -3844,9 +3881,8 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 const units = [...listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')]
                     .filter((el) => el.getClientRects().length > 0)
                     .map((el) => el.getBoundingClientRect())
-                    .filter((r) => r.top < listRect.bottom);
-                const lastUnitBottom = units.length ? Math.max(...units.map((r) => r.bottom)) : listRect.top;
-                const cs = getComputedStyle(listEl);
+                    .filter((r) => r.bottom <= listRect.bottom + 1);
+                const lastUnitBottom = units.length ? Math.max(...units.map((r) => r.bottom)) : listRect.top;                const cs = getComputedStyle(listEl);
                 info.rowHExact = Number(firstBar?.getBoundingClientRect().height.toFixed(2) || 0);
                 info.listBottom = Math.round(listRect.bottom);
                 info.lastVisibleRowBottom = Math.round(lastUnitBottom);
@@ -3857,13 +3893,17 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             // W7：同一视图连点标题的 px 序列（诊断直接判极差）。
             {
                 const history = Array.isArray(listEl._wboPxHistory) ? listEl._wboPxHistory : [];
-                history.push({ at: Date.now(), px, target: px, action: heightWrite.target === px ? (collapsed ? 'collapse' : (info.state === 'expanded' ? 'expand' : 'open')) : 'open' });
-                listEl._wboPxHistory = history.slice(-8);
-                const recent = listEl._wboPxHistory.slice(-5).map((entry) => entry.px);
+                const prevPx = history.length ? history[history.length - 1].px : px;
+                const phase = px < prevPx ? 'collapse' : (px > prevPx ? 'expand' : (history.at(-1)?.phase || 'expand'));
+                history.push({ at: Date.now(), px, target: px, action, phase });
+                listEl._wboPxHistory = history.slice(-12);
+                const expandPx = listEl._wboPxHistory.filter((e) => e.phase === 'expand').slice(-5).map((e) => e.px);
+                const collapsePx = listEl._wboPxHistory.filter((e) => e.phase === 'collapse').slice(-5).map((e) => e.px);
+                info.grewOnClick = px > decided.maxPx + 2;
                 info.heightStable = {
-                    clicks: listEl._wboPxHistory.filter((entry) => entry.action === 'collapse' || entry.action === 'expand').length,
-                    pxValues: recent,
-                    spread: pxSpread(recent),
+                    expand: { clicks: expandPx.length, pxValues: expandPx, spread: pxSpread(expandPx) },
+                    collapse: { clicks: collapsePx.length, pxValues: collapsePx, spread: pxSpread(collapsePx) },
+                    grewOnClick: info.grewOnClick,
                 };
             }
             const visibleUnits = [...listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')].filter((unit) => {
@@ -3885,7 +3925,8 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                     bodyRendered: Boolean(favSec) || (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0),
                     neutralLine: Boolean(favBody?.querySelector('.wbo-favorites-only-globals'))
                         || (!favSec && Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0),
-                    bodyH: favBody ? Math.round(favBody.getBoundingClientRect().height) : 0,
+                    bodyH: favBody ? Math.round(favBody.getBoundingClientRect().height)
+                        : (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0 ? Math.max(1, Math.round(rowH)) : 0),
                     px: actualH,
                     contentH,
                 };
