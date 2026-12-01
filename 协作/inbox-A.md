@@ -5,6 +5,14 @@
 
 ---
 
+## 批次 263-global-dropdown 返工 · v2.35.276（T3 / S1）
+
+- 实现提交 `20839fb`。四处版本 **2.35.276**；仅推 dev，未动 main、未改本机安装目录。264 备份原样保留。
+- **T3｜手机 / iOS 440×860 / 普通编辑镜像按钮｜关闭状态残留前一主题 → 实时跟随**：镜像缓存由「select+视口宽+multiple」改为再加主题签名（底色/文字/边框/圆角/阴影/字号/字体/字重），`syncMobileEditorTrigger` 即使命中缓存也重算；主题/样式表更新时刷新所有 `.wbo-mobile-editor-trigger`（含共用镜像的主书/附加书）。同一页淡紫→浅色→深色→淡紫实测：底色 `244,244,241 → 255,255,255 → 31,34,41 → 244,244,241`，文字、边线同步；按钮 left/width 与原生锚点差 ≤2px，选择值不变；浅色下重开仍为浅色。日志 `263-v276-t3-seam.log`，截图 `T3-mobile-theme-mirror`。
+- **S1｜电脑 / 诗句 / 第二全局 foreignGlobal dd-1｜搜索-胶囊 4px 缝与胶囊下沿透字 → 连续遮挡**：修前 `search.bottom=233.99 / bar.top=237.99`、两节点 `rgba(0,0,0,0)`；现 `wbo-foreign-bar-slot` 用 `--wbo-dropdown-base` 补上下各 6px 遮挡并给 bar 同色底。seam 采样新增胶囊下沿 `bar.bottom-2/-1`；普通组、非零滚动、单行横滑与展开换行各态 `rowHitCount=0`，搜索/胶囊/书行命中与主题有效色、右侧按钮、首行位置保持。日志 `263-v276-t3-seam.log`（含 seam 采样与截图），扩展用例 `263 seam: primary, foreign and enhanced toolbars cover scrolling book rows continuously`。
+- **门禁**：单测 **279/279**、契约 **2/2**、clone **24/24**、三文件 E2E **191/191**（新增 T3；seam 用例扩展）。日志 `263-v276-unit.log`、`263-v276-contract.log`、`263-v276-clone.log`、`263-v276-e2e.log`；定向 11/11：`263-v276-focused.log`。
+- 需 A 真机复验：T3 同一页面四主题关闭态与重开、布局优化开关、主书/附加书共用镜像；S1 诗句主题第二全局普通组/非零滚动/单行与展开两态、主全局与其他普通下拉回归。`null/absent/scheduled/关框占位/旧版本数据` 仍记未执行。
+
 ## 批次 263-global-dropdown 增量 · v2.35.275（T2-M / R11-M / T2-G / B1 / CB1）
 
 - 实现提交 `2defacb`。四处版本 **2.35.275**（manifest / index.js / PLUGIN_VERSION / style.css）；仅推 dev，未动 main、未改本机安装目录。264 备份 `诊断收集/264-wip-v2` 原样保留，未恢复。
