@@ -450,13 +450,12 @@ function fitForeignList(state, action) {
     // H1: the sticky bar sits inside the list, so the row window is target - barH.
     // If the viewport has room, raise the total until N real row boxes fit; never below R16.
     const stickyH = Math.ceil(bar?.getBoundingClientRect().height || 0);
-    const rowWindow = Math.ceil(height.rowSum || 0);
+    const rowWindow = Math.ceil((height.rowSum || 0) + height.slack);
     const viewportSpace = Math.max(1, window.innerHeight - list.getBoundingClientRect().top - 8);
     const minTotal = rowWindow + stickyH + Math.ceil(padding);
     // H1: never exceed the R16 ceiling (height.maxPx + extra); only lift a too-small frame.
     // H2: only the full "all" view must show N rows; short groups/search fit their content.
-    const r16Cap = Math.max(height.maxPx + extra, rowWindow + extra);
-    if (!collapsed && state.active === ALL_PILL && minTotal <= viewportSpace) target = Math.min(Math.max(target, minTotal), r16Cap);
+    if (!collapsed && state.active === ALL_PILL && minTotal <= viewportSpace) target = Math.min(Math.max(target, minTotal), height.maxPx + extra);
     if (bar) list.style.setProperty('--wbo-foreign-head-top', `${stickyH}px`);
     const preserveCeiling = state.active === ALL_PILL && (isFold || action === 'sync');
     if (preserveCeiling && state.px) target = Math.min(state.px, target);

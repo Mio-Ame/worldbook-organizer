@@ -258,17 +258,6 @@
     }
 }
 
-.wbo-mp-popover[data-wbo-glass] .wbo-mp-sec-head,
-.wbo-mp-popover[data-wbo-glass][data-wbo-palette="host"] .wbo-mp-sec-head {
-    background-color: transparent !important;
-    background-image: none !important;
-}
-
-/* S1: clipping is applied per row/head from the real scroll viewport in JS (no filter overlay). */
-#wbo-mp-list {
-    position: relative;
-}
-
 .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head .wbo-chevron {
     color: var(--wbo-dropdown-ink, currentColor) !important;
     opacity: 1 !important;

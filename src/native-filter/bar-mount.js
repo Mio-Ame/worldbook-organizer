@@ -174,7 +174,7 @@ function backdropFilterOf(el) {
 }
 
 function hasGlassBlur(el) {
-    return /blur\((?:[1-9]|[1-9]\d)(?:\.\d+)?px\)/.test(backdropFilterOf(el));
+    return /blur\((?:[5-9]|[1-9]\d)(?:\.\d+)?px\)/.test(backdropFilterOf(el));
 }
 
 function backgroundColors(style) {
@@ -272,12 +272,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         const probe = visiblePaintProbe(list);
         const [paint, ...otherPaint] = dropdownPaint(root, probe);
         let surface = paint;
-        const rootAlpha = colorChannels(getComputedStyle(root).backgroundColor)[3];
-        const glass = hasGlassBlur(probe) || hasGlassBlur(list) || hasGlassBlur(root)
-            || (paint[3] < 1 && rootAlpha > 0 && rootAlpha < 0.99);
+        const glass = hasGlassBlur(probe) || hasGlassBlur(list) || hasGlassBlur(root);
         if (paint[3] < 1 && glass) {
-            // G2: the outer shell already carries the material. Children must not paint the
-            // same alpha again (two .7 layers composite to .91 and look solid).
+            // G1: preserve the theme's translucent blurred material. Only compensate when
+            // the resulting foreground is unreadable against that same layer.
             const fg = colorChannels(getComputedStyle(probe).color);
             const levels = [luminance(paint), luminance(fg)];
             const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
@@ -286,9 +284,6 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
                 const applied = cssRgb(surface);
                 saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
                 list.style.setProperty('background-color', applied, 'important');
-            } else {
-                root.dataset.wboGlass = '1';
-                list.style.setProperty('background-color', 'transparent', 'important');
             }
         } else if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
             surface = composite(paint, panelColor(getComputedStyle(probe)));
@@ -300,11 +295,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         const backdrop = backdropFilterOf(probe) || backdropFilterOf(list) || backdropFilterOf(root);
         if (backdrop) {
             root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
-            // G2: search and pill bar get the blur, but not a second full-surface fill.
+            // G2: search and pill bar need the same material as the list, not a flat alpha layer.
             root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar').forEach((el) => {
                 el.style.setProperty('-webkit-backdrop-filter', backdrop, 'important');
                 el.style.setProperty('backdrop-filter', backdrop, 'important');
-                if (root.dataset.wboGlass === '1') el.style.setProperty('background-color', 'transparent', 'important');
             });
         } else root.style.removeProperty('--wbo-dropdown-backdrop');
         const image = surfaceImage(root, probe);
@@ -348,7 +342,6 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         root.style.removeProperty('--wbo-dropdown-image-position');
         delete root._wboDropdownPanelSource;
         delete root._wboDropdownSurfaceSource;
-        delete root.dataset.wboGlass;
     };
     dispose.refresh = refresh;
     return dispose;
