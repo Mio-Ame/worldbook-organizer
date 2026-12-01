@@ -1,9 +1,9 @@
 {
-    "updatedAt": "2026-12-01T21:38:52+09:00",
+    "updatedAt": "2026-12-01T14:56:24.160Z",
     "phase": "to-A",
     "owner": "A",
     "aWindow": "A（2026-12-01 17:58 交接给新 Agent；交接文档 协作/交接-新Agent.md）",
-    "note": "263 已以 v2.35.271 独立回交，175/175 E2E。两路全局、编辑宽度、角色附加书及无球诊断已留隔离证据，待 A 真机复验。下一项为 264 主面板。",
+    "note": "263 返工 v2.35.272 已独立回交：原生全局触摸恢复、增强当前视图折叠、接缝与主题、78%编辑浮层和胶囊行距。门禁通过，待 A 真机；264、265 保留独立队列。",
     "legacyNote": "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 < contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
     "branch": {
         "main": {
@@ -12,10 +12,10 @@
             "state": "等 248 通过 + 真机复验后一次性更新"
         },
         "dev": {
-            "head": "5c9edfa",
-            "version": "2.35.271",
-            "state": "263 实现与隔离门禁通过，待 A 真机复验。",
-            "codeHead": "5c9edfa"
+            "head": "e92f262",
+            "version": "2.35.272",
+            "state": "263 返工实现与隔离门禁通过，待 A 真机复验。",
+            "codeHead": "e92f262"
         }
     },
     "currentBatch": {
@@ -24,8 +24,11 @@
         "owner": "A",
         "status": "delivered-unverified",
         "queuedIn": "inbox-B.md#批次-263-global-dropdown",
-        "implementation": "5c9edfa",
-        "deliveredIn": "inbox-A.md#批次-263-global-dropdown--v235271"
+        "implementation": "e92f262",
+        "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235272",
+        "reworkIn": "inbox-B.md#263-返工--搜索区与胶囊栏接缝露出书行文字",
+        "version": "2.35.272",
+        "reworkOf": "5c9edfa"
     },
     "aContractChange": {
         "id": "AGENTS §0（R14/R15/R16 新增；R1 默认 6 行与②展开加高标作废）",
@@ -171,7 +174,7 @@
             "title": "232~249 通过后一次性推 main + 打 tag + 剔球 + 版本四处同步",
             "owner": "A",
             "status": "blocked",
-            "blockedBy": "263-global-dropdown 待交付并通过 A 真机验收"
+            "blockedBy": "263 顶部接缝返工并通过 A 真机验收"
         },
         {
             "id": "split-1",
@@ -179,12 +182,20 @@
             "owner": "A-new",
             "status": "blocked",
             "blockedBy": "先完成 release-248"
+        },
+        {
+            "id": "265-settings-layout",
+            "title": "设置按用途重新分区",
+            "owner": "B",
+            "status": "queued",
+            "blockedBy": "264-manager-compact 先独立回交",
+            "queuedIn": "inbox-B.md#批次-265-settings-layout"
         }
     ],
     "gates": {
         "unit": "279/279",
-        "e2e": "175/175",
-        "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+        "e2e": "179/179",
+        "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test --test-concurrency=1 tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
         "contract": "2/2",
         "qsao": "<=20 (14/6/1/1)",
         "managerOpenColdNodes": "<=600 (468)",
