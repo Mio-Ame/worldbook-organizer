@@ -5,6 +5,17 @@
 
 ---
 
+## 批次 263-global-dropdown 补丁 · v2.35.274（T2 主题跟随 + R11 关闭前快照）
+
+- 实现提交 `09bd506`。四处版本一致（manifest / index.js / PLUGIN_VERSION / style.css = 2.35.274）；仅推 dev，未动 main、未改本机安装目录。A 的 §0/冻结副本/契约/deploy 改动仍未纳入；264 备份 `诊断收集/264-wip-v2` 原样保留，未恢复。
+- **T2 组头跟随当前下拉表面**：先用 2.35.273 复现用户样本（下拉壳 `rgb(236,236,234)`、书行 `rgb(246,246,248)`），来源确认是 `--wbo-dropdown-base` 取了下拉壳的合成色而非书行表面。现 `ensureDropdownSurface` 以实际可见书行为取色探针，并同步底色、文字 `--wbo-dropdown-ink`、分隔线与线形箭头；主题的渐变/纹理层通过 `--wbo-dropdown-image*` 复制到粘性组头。实测（普通 / 主全局 / 第二全局各一，收起→展开→收起）：淡紫样本组头/书行均 `rgb(246,246,248)`、文字 `rgb(69,68,81)`、对比度 **8.85**；浅色 15.91；深色 13.72；渐变保留 `linear-gradient(...)` 且对比度 13.72；透明主题组头补为不透明 `rgb(25,28,34)`、对比度 14.71；淡紫→深色热切换后组头 `rgb(31,34,41)`、文字 `rgb(238,238,238)`、13.72。三路径折叠均隐藏该组行、再展开恢复到原行数且组头底色不漂移。用例 `263 T2: shared group headings follow the current dropdown surface in every theme`。
+- **R11 关闭前开框快照**：新增按 role 键控的 `lastOpenSnapshots`，在节点拆除前保存最后一次有效开框画面；覆盖普通 Select2、主全局/克隆全局、第三方框、增强下拉与手机普通浮层。快照含入口、实例、时间、主题、搜索/胶囊栏/「全部」/按钮矩形、轨道 `scrollLeft/scrollWidth/clientWidth`、实际可见组头颜色与来源、可见行数；报告里 `currentState`（open/closed）与 `lastOpenSnapshot.openState/capturedBeforeClose` 分开标记，`themeNow/staleTheme/lastOpenSnapshotAgeMs` 区分旧主题数据，role 分键避免串入口。
+  - iOS 触摸红例：普通下拉打开、单行胶囊横滑、点外部收起、诊断球上传；禁用快照时报告 `dropdownInstances.editor.currentState=undefined`（`诊断收集/263-r11-red.log`）。
+  - 绿例：同一路径上传后 `currentState='closed'`、`lastOpenSnapshot.entry='mobile-popover'`、搜索/胶囊栏/「全部」矩形均 >0、`rail.scrollLeft` 与关闭前差 ≤2、组头颜色/来源与可见行数齐全、快照不含书名；随后开主全局、横滑、关闭并走「下载详细诊断」，主全局快照存在且普通快照 `at` 未被覆盖（`诊断收集/263-r11-focused.log`）。用例 `R11 iOS touch: closing a dropdown keeps its last open frame for the diagnostic export`。
+- **门禁（本次实跑）**：单测 **279/279**、契约 **2/2**、clone **24/24**、三文件 E2E **185/185**（新增 T2+R11 两条）。日志：`263-v274-unit.log`、`263-v274-contract.log`、`263-v274-clone.log`、`263-v274-e2e.log`；定向 6/6（4×273 + T2 + R11）在 `263-v274-focused.log`。串行、单浏览器、Node 低优先级；E2E 前清理 suite 内旧 profile。D1/M1/T1 用例保留并随全量 E2E 通过。
+- 需 A 真机复验：①D1 电脑普通 Select2 四帧与交叠；②M1 手机自有/增强两路真实触控横滑；③T1 短框主题；④T2 用真实「淡紫」主题同入口复验组头/书行颜色与热切换（隔离样本只复刻了截图色值 `236/246`，真实主题由 A 复核）；⑤R11 真机 iOS「开普通→滑胶囊→关闭→诊断球上传」与「再开全局→关闭→下载」，确认 `lastOpenSnapshot` 与关闭状态并存。`null/absent/scheduled/关框占位/旧版本数据` 仍按未执行。
+- 未执行项：无球发布候选诊断门禁（条件项，main 未动）；真实 iOS 的 no-click 与键盘现场未在隔离环境复刻，不以夹具代替真机。
+
 ## 批次 263-global-dropdown 返工 · v2.35.273
 
 - 实现提交 `c7f219b`。四处版本一致（manifest.json / index.js / src/native-filter.js / style.css = 2.35.273）；仅推 dev，未动 main、未改本机安装目录。§0 与冻结副本、deploy、agents-contract 仍是 A 的工作区改动，未纳入本提交。264 未恢复（备份仍在 `诊断收集/264-wip-v2`），265 仍排后。
