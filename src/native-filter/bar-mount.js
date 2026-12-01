@@ -10,7 +10,7 @@ export function resolveDropdownNode(el) {
 
 export const BAR_HOST_SELECTOR = '.select2-results, .select2-results__options, #wbo-mp-list';
 
-export function readDropdownToolbar(bar) {
+export function readDropdownToolbar(bar, { includeList = true } = {}) {
     if (!bar) return null;
     const rail = bar.querySelector('.wbo-dd-pill-scroll, .wbo-pills');
     const button = bar.querySelector('.wbo-pill-expand-btn');
@@ -30,18 +30,28 @@ export function readDropdownToolbar(bar) {
         row.count++; row.bottom = Math.max(row.bottom, box.bottom); row.right = Math.max(row.right, box.right);
     }
     const root = bar.closest('.select2-dropdown, [class*="-wi-global-selector-dropdown"], #gr-global-dropdown-container, .gr-container-enhanced, .wbo-mp-popover');
-    const search = root && [...root.querySelectorAll('input[type="search"], .select2-search__field, .gr-search-input')].find(el => el.getClientRects().length);
-    const searchWrapper = search?.closest('.gr-search-box, [class*="-wi-global-selector-search-box"], .select2-search--dropdown, .wbo-search-wrap') || search;
-    const scroller = root?.querySelector('.select2-results__options, .wbo-foreign-options, .gr-options, #wbo-mp-list') || root;
+    const search = root && [...root.querySelectorAll('input[type="search"], .select2-search__field, .gr-search-input, .wbo-search-input')].find(el => el.getClientRects().length);
+    const searchWrapper = search?.closest('.gr-search-box, [class*="-wi-global-selector-search-box"], .select2-search--dropdown, .wbo-search-wrap, .wbo-mp-search-wrap') || search;
+    const scroller = includeList ? root?.querySelector('.select2-results__options, .wbo-foreign-options, .gr-options, #wbo-mp-list') || root : null;
     const paint = el => {
         if (!el) return null;
         const cs = getComputedStyle(el);
         return { rect: rect(el), background: cs.backgroundColor, image: cs.backgroundImage, position: cs.position, top: cs.top, zIndex: cs.zIndex };
     };
     const searchBox = rect(search), barBox = rect(bar);
+    const all = bar.querySelector('.is-pinned-all, [data-mp-pill="__all__"]');
+    const hit = el => {
+        const r = rect(el);
+        if (!r?.width || !r.height) return null;
+        const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { self: target === el || el.contains(target), tag: target?.tagName || null, classes: String(target?.className || '').slice(0, 100) };
+    };
+    const overlap = (a, b) => !a || !b ? null : Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left))
+        * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    const head = includeList && root && [...root.querySelectorAll('.wbo-dd-group-head')].find(el => el.getClientRects().length);
     const seamHits = [];
     if (root && searchBox?.height && barBox.height) {
-        const top = rect(root).top + root.clientTop;
+        const top = includeList ? rect(root).top + root.clientTop : (rect(searchWrapper)?.top ?? barBox.top);
         for (const y of [top + 1, searchBox.bottom - 2, (searchBox.bottom + barBox.top) / 2, barBox.top + 1]) {
             for (const x of [barBox.left + 3, (barBox.left + barBox.right) / 2, barBox.right - 3]) {
                 const hit = document.elementFromPoint(x, y);
@@ -52,14 +62,20 @@ export function readDropdownToolbar(bar) {
     return {
         expanded: button?.getAttribute('aria-expanded'), buttons: bar.querySelectorAll('.wbo-pill-expand-btn').length,
         scrollLeft: rail?.scrollLeft, scrollTop: rail?.scrollTop, scrollWidth: rail?.scrollWidth, clientWidth: rail?.clientWidth,
-        overflowX: rail && getComputedStyle(rail).overflowX, clip: rect(rail), all: rect(bar.querySelector('.is-pinned-all')),
+        overflowX: rail && getComputedStyle(rail).overflowX, clip: rect(rail), all: rect(all),
+        bar: paint(bar), allPaint: paint(all), searchWrapper: paint(searchWrapper),
+        parentChain: [bar, bar.parentElement, bar.parentElement?.parentElement].filter(Boolean).map(el => `${el.tagName}.${el.className}`),
+        hits: { search: hit(search), button: hit(button), all: hit(all) },
+        overlap: { searchAll: overlap(rect(searchWrapper), rect(all)), searchButton: overlap(rect(searchWrapper), rect(button)) },
+        heading: head ? { gid: head.dataset.wboDdGroup, fontSize: getComputedStyle(head).fontSize, fontWeight: getComputedStyle(head).fontWeight,
+            opacity: getComputedStyle(head).opacity, paint: readDropdownBackground(root, head), fallbackRule: ':where(.wbo-dd-group-head)' } : null,
         arrow: style ? { color: style.borderRightColor, opacity: style.opacity, visibility: style.visibility,
             borderWidth: style.borderRightWidth, rect: rect(arrow) } : null,
         rows: rows.map((row, i) => ({ ...row, gapAbove: i ? row.top - rows[i - 1].bottom : null })),
         buttonRect: rect(button),
         seam: { searchBottom: searchBox?.bottom ?? null, barTop: barBox.top,
             gap: searchBox?.height ? barBox.top - searchBox.bottom : null,
-            search: paint(search), searchWrapper: paint(searchWrapper), barWrapper: paint(bar.parentElement),
+            search: paint(search), searchWrapper: paint(searchWrapper), barWrapper: includeList ? paint(bar.parentElement) : null,
             scroll: scroller ? { rect: rect(scroller), scrollTop: scroller.scrollTop, clientHeight: scroller.clientHeight, scrollHeight: scroller.scrollHeight } : null,
             rowHitCount: seamHits.filter(hit => hit.row).length, hits: seamHits },
     };
@@ -219,6 +235,16 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
             list.style.setProperty('background-color', applied, 'important');
         }
         root.style.setProperty('--wbo-dropdown-base', cssRgb(surface));
+        const sources = [];
+        for (let node = list; node; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (colorChannels(style.backgroundColor)[3] || (style.backgroundImage && style.backgroundImage !== 'none')) {
+                sources.push({ node: `${node.tagName}.${node.className}`, color: style.backgroundColor,
+                    image: !style.backgroundImage || style.backgroundImage === 'none' ? 'none' : style.backgroundImage.includes('gradient(') ? 'gradient' : 'image' });
+            }
+            if (node === root || backgroundColors(style).every(color => color[3] === 1)) break;
+        }
+        root._wboDropdownPanelSource = sources;
         const foreground = colorChannels(getComputedStyle(list).color);
         const levels = [luminance(surface), luminance(foreground)];
         const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
@@ -236,6 +262,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         restore();
         root.style.removeProperty('--wbo-dropdown-base');
         root.style.removeProperty('--wbo-dropdown-ink');
+        delete root._wboDropdownPanelSource;
     };
     dispose.refresh = refresh;
     return dispose;
@@ -255,7 +282,7 @@ export function readDropdownBackground(root, list, theme) {
     })).toFixed(2)) : null;
     const imageType = (style) => style.backgroundImage === 'none' ? 'none'
         : style.backgroundImage.includes('gradient(') ? 'gradient' : 'image';
-    return { theme: theme || null, list: background, root: base, foreground, opaque, contrast,
+    return { theme: theme || null, list: background, root: base, foreground, opaque, contrast, panelSource: root._wboDropdownPanelSource || null,
         listImage: imageType(listStyle), rootImage: imageType(getComputedStyle(root)) };
 }
 

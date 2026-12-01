@@ -1446,7 +1446,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.272';
+export const PLUGIN_VERSION = '2.35.273';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1981,13 +1981,13 @@ function buildDiagnosticReport(mode = 'env') {
                 const instances = { ...(_diag.dropdownInstances || {}) };
                 for (const [role, selector] of [['primaryGlobal', '.wbo-global-dd-bar'], ['foreignGlobal', '.wbo-foreign-dd-bar'],
                     ['enhancedGlobal', '[data-wbo-popover-role="global"] .wbo-pop-filter-bar'], ['enhancedEditor', '[data-wbo-popover-role="editor"] .wbo-pop-filter-bar'],
-                    ['editor', '[data-wbo-editor-picker] .wbo-pills-rail']]) {
+                    ['editor', '.select2-dropdown[data-wbo-instance-role="editor"] .wbo-dd-filter-bar, [data-wbo-editor-picker] .wbo-pills-rail']]) {
                     const bar = document.querySelector(selector);
                     if (bar?.getClientRects().length) {
                         const toolbar = readDropdownToolbar(bar);
                         updateDropdownInstance(role, { toolbar });
                         instances[role] = { ...instances[role], toolbar };
-                        if (role === 'editor') {
+                        if (role === 'editor' && bar.closest('.wbo-mp-popover')) {
                             const list = bar.closest('.wbo-mp-popover').querySelector('#wbo-mp-list');
                             const characterRows = { layout: list.dataset.wboCharacterLayout,
                                 rows: [...list.querySelectorAll('.wbo-mp-character-row')].map(row => {
@@ -4978,6 +4978,15 @@ function openMobileEditorPickerSheet() {
     const pillsEl = popover.querySelector('#wbo-mp-pills');
     const expandBtn = popover.querySelector('#wbo-mp-expand');
     const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn, { sticky: true });
+    const paintPinnedAll = () => {
+        const all = pillsEl?.querySelector('[data-mp-pill="__all__"]');
+        if (!all || getComputedStyle(all).position !== 'sticky' || pillsEl.scrollWidth <= pillsEl.clientWidth) return;
+        // A translucent sticky pill lets the scrolling sibling text paint through it.
+        // Composite only this pill against the current visible surface; keep theme images.
+        all.style.opacity = '1';
+        paintDropdownToolbarSurface(document.body, all);
+    };
+    popover._wboRefreshToolbarSurface = paintPinnedAll;
     disposePillsExpand = syncExpand;
     const searchInput = popover.querySelector('#wbo-mp-search');
     const listEl = popover.querySelector('#wbo-mp-list');
@@ -5079,6 +5088,7 @@ function openMobileEditorPickerSheet() {
             </button>
         `).join('');
         syncExpand();
+        paintPinnedAll();
     };
 
     // inlineSub=true：副标题不再另起一行（顶部「当前角色 / 已全局」用），保证与分组行等高。
@@ -7217,6 +7227,20 @@ function createPillsSyncState() {
     };
 }
 
+function recordDropdownToolbarFrame(bar, phase) {
+    if (!bar?.isConnected) return;
+    const root = bar.closest('.select2-dropdown, [data-wbo-popover-role], [class*="-wi-global-selector-dropdown"], [data-wbo-editor-picker]');
+    if (!root) return;
+    const role = root.hasAttribute('data-wbo-editor-picker') ? 'editor'
+        : root.dataset.wboPopoverRole ? (root.dataset.wboPopoverRole === 'editor' ? 'enhancedEditor' : 'enhancedGlobal')
+            : root.dataset.wboInstanceRole || (bar.classList.contains('wbo-foreign-dd-bar') ? 'foreignGlobal' : null);
+    if (!role) return;
+    const toolbar = readDropdownToolbar(bar, { includeList: false });
+    const frames = [...(bar._wboToolbarFrames || []), { at: Date.now(), phase, ...toolbar }].slice(-4);
+    bar._wboToolbarFrames = frames;
+    updateDropdownInstance(role, { instanceId: ensureDropdownInstanceId(root), toolbar, toolbarFrames: frames });
+}
+
 function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false, sticky = false, expanded = false, persistExpanded = false } = {}) {
     if (!pills || !button) return () => {};
     let preferExpanded = expanded || Boolean(remember && _dropdownMemory.pillsExpanded);
@@ -7287,6 +7311,8 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         ev.preventDefault();
         ev.stopPropagation();
         if (button.hidden) return;
+        const bar = expandedEl.matches('.wbo-dd-filter-bar') ? expandedEl : button.closest('.wbo-pills-rail');
+        recordDropdownToolbarFrame(bar, 'before-toggle');
         // 立刻切换视觉状态（class + 图标 + aria），不要等 sync：
         // 之前要等 400ms 守卫结束图标才变，手感上就是"点了半天才反应"（用户 2026-11-30）。
         preferExpanded = !expandedEl.classList.contains('is-expanded');
@@ -7299,6 +7325,8 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         button.title = preferExpanded ? '收起为单行' : '展开查看所有分组';
         const iconNow = button.querySelector('i');
         if (iconNow) iconNow.className = preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+        button.closest('[data-wbo-editor-picker]')?._wboRefreshToolbarSurface?.();
+        recordDropdownToolbarFrame(bar, 'after-toggle');
         pillsState.setGuard(400);
         pillsState.schedule(sync);
     });
@@ -7364,11 +7392,15 @@ function enhanceOpenEditorDropdown() {
     const inst = $(selectEl).data('select2');
     const dropdownEl = resolveDropdownNode(inst?.$dropdown?.[0]);
     if (!(dropdownEl instanceof HTMLElement)) return;
+    dropdownEl.dataset.wboInstanceRole = 'editor';
     ensureDropdownInstanceId(dropdownEl);
     bindDrawerSafeBubbleGuard(dropdownEl);
 
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     if (!(resultsList instanceof HTMLElement)) return;
+    const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
+        updateDropdownInstance('editor', { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
+    });
     _dropdownHostSeq += 1;
     resultsList._wboHostSeq = _dropdownHostSeq;
     resultsList._wboOpenPxHistory = [];
@@ -8412,6 +8444,7 @@ function enhanceOpenEditorDropdown() {
     );
 
     const cleanup = () => {
+        releaseSurface();
         try { _releaseNativeSearchLock?.(); } catch { /* ignore */ }
         _releaseNativeSearchLock = null;
         if (searchFrame !== null) cancelAnimationFrame(searchFrame);
@@ -8536,7 +8569,7 @@ function ensureDropdownBar(dropdownEl, barEl, selectEl) {
         };
     }
     // The bar itself must never be clipped by Select2's result overflow.
-    barEl.style.position = 'static';
+    barEl.style.position = 'relative';
     barEl.style.flex = '0 0 auto';
     barEl.style.maxHeight = 'none';
     barEl.style.overflow = 'visible';
@@ -11984,8 +12017,12 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         enhancedStyleObserver.observe(document.head, { childList: true });
     }
     enhancedHostThemeObserver = new MutationObserver(() => {
-        document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style]')
+        document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style], [data-wbo-editor-picker]')
             .forEach((element) => {
+                if (element.hasAttribute('data-wbo-editor-picker')) {
+                    element._wboRefreshToolbarSurface?.();
+                    return;
+                }
                 syncEnhancedHostTheme(element);
                 element._wboReleaseResultsSurface?.refresh();
             });
