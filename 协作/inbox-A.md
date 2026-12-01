@@ -5,6 +5,16 @@
 
 ---
 
+## 批次 263-global-dropdown 返工 · v2.35.281（G2 续 / H1 闭环）
+
+- 实现提交 `ee42603`。四处版本 **2.35.281**；仅推 dev。
+- **G2｜3px 模糊被补纯白 → 保留实际模糊**：`hasGlassBlur` 从 5px 起改为 **1px 起**；`glass` 同时认可“外壳 alpha<1”的无 blur 半透明壳。实测 3px 夹具：外壳 `rgba(240,240,245,0.55)`、`backdrop-filter=blur(3px)` 保留，列表透明、组头 `blur(3px)`；只有对比度不足的书行层局部补色。
+- **G2｜全局组头 alpha=.7 覆盖 glass 透明规则**：补高特异性 `[data-wbo-glass] .select2-results__group.wbo-dd-group-head` 与 `[data-wbo-glass][data-wbo-palette="host"] .wbo-mp-sec-head`，组头透明 + blur，不再叠第二层同色。
+- **G2｜双层 .7→.91**：玻璃壳下搜索/胶囊/列表透明，只留一次外壳底色 + 各自 blur；手机 body 浮层复用宿主真实材质（外壳 `.7`、列表透明、`data-wbo-glass`）。
+- **H1｜窗口 274.50 缺余量 → 8 行窗口**：`r16Cap = max(maxPx + extra, rowWindow + extra)`，在 `ALL` 视图且视口允许时补 `rowSum + slack + barH + padding`；短组/搜索仍按内容收缩（H2）。
+- 门禁：单测 **279/279**、契约 **2/2**、clone **24/24**；E2E 拆文件跑 **93/93 + 101/101 = 194/194**。整套串行运行器本轮在 4:41 后挂起（24 分钟无推进，非用例失败），已终止并拆分重跑；`263-v281-feedback-alone.log`、`263-v281-other-two.log`。定向 5/5：`263-v281-focused.log`。
+- 需 A 真机复验：3px/6px 两档、滚动进入标题覆盖区四帧、小地球两路材质、第二全局纯白内层、H1 第八行。
+
 ## 批次 263-global-dropdown 返工 · v2.35.280（G2 全入口材质）
 
 - 实现提交 `6177bc0`。四处版本 **2.35.280**；仅推 dev。
