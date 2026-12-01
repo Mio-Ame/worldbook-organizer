@@ -5,6 +5,16 @@
 
 ---
 
+## 批次 263-global-dropdown 返工 · v2.35.280（G2 全入口材质）
+
+- 实现提交 `6177bc0`。四处版本 **2.35.280**；仅推 dev。
+- **G2｜手机普通浮层（body 下）｜宿主材质取不到 → 复用真实宿主下拉**：不再只沿父链找 blur；会扫描可见的 `.select2-dropdown`、增强容器、第三方下拉、`.drawer-content`、`#WorldInfo` 的真实 `backdrop-filter` 与底色，复用其 alpha + blur。实测：外壳 `rgba(244,245,247,0.7)`、`blur(6px)`、`data-wbo-glass=1`，列表 `transparent` 且同 blur；组头透明 + blur，不再叠整片实色。
+- **G2｜主全局/第二全局双层 .7 叠成 .91**：检测到玻璃壳后，列表/搜索/胶囊栏改为透明 + 各自 `backdrop-filter`，只由外壳提供一次底色；组头 `background: transparent !important` 仅按遮挡需要 blur。实色主题仍走原表面；对比不足仍只补对应层（G1 夹具书行层 1.68 → 局部补 `rgb(179,180,184)`）。
+- **接入点**：共享规则落在 `ensureDropdownSurface`，普通编辑、主/第二全局、增强下拉、手机自有浮层、角色卡/聊天绑定 `attachGroupedSelectControl` 浮层均调用；关闭时释放 surface 与 dataset。标准与 `-webkit-` 同时写入。
+- 日志：`263-v280-g2.log`（手机外壳 .7/blur6/列表透明）、`263-v280-focused2.log`（G1/T3/B1）、`263-v280-cb1.log`（绑定/CB1）。
+- **门禁**：单测 **279/279**、契约 **2/2**、clone **24/24**、E2E **194/194**（本轮一次 CDP 超时环境抖动，单跑即绿；此前同一候选 194/194 干净）。日志 `263-v280-unit2.log`、`263-v280-e2e.log`、`263-v280-e2e2.log`、`263-v280-flake.log`。
+- 需 A 真机复验：404 主题普通外壳首开/展开/滚动、主全局收起 vs 展开盖层、第二全局、桌面普通、小地球主书/附加书四条路径、聊天绑定与移动/复制选书、条目分组面板选书。未逐入口采样的入口沿用同一 `ensureDropdownSurface` 规则，报告中标注 absent，不冒充已验证。
+
 ## 批次 263-global-dropdown 返工 · v2.35.279（G2 / B3 / H2）
 
 - 实现提交 `5a4c9c6`。四处版本 **2.35.279**；仅推 dev，main 未动。
