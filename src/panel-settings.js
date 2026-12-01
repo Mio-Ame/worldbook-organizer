@@ -126,9 +126,6 @@ const QUICK_ACTION_UI_ONLY_KEYS = new Set([
     'showNativeCharToggleBtn',
 ]);
 
-/**
- */
-
 function bindSettingControlListeners(container) {
     container.querySelectorAll('input[data-setting]').forEach((el) => {
         el.addEventListener('change', async () => {
@@ -173,6 +170,7 @@ function bindSettingControlListeners(container) {
                 await _callbacks.onMutation({ save: true, uiOnly: true, quickActionsOnly: true });
                 return;
             }
+
             if (key === 'syncEntryOrderOnDrag') {
                 await _callbacks.onMutation({ save: true, uiOnly: true });
                 return;
@@ -223,7 +221,6 @@ function bindSettingControlListeners(container) {
         el.addEventListener('blur', () => { void commit(); });
     });
 }
-
 
 /**
  * Open the Display & Behavior Settings sub-modal directly inside Group Manager.
@@ -462,7 +459,7 @@ function openSettingsModal() {
                     <div class="wbo-setting-inline-row">
                         <span>下拉「全部」显示行数</span>
                         <select class="wbo-select" data-setting-select="allGroupsExpandLimit">
-                            <option value="auto">自动（手机 5 行 / 平板与电脑 7 行）</option>
+                            <option value="auto">自动（手机 7 行 / 平板与电脑 8 行）</option>
                             <option value="2">2 行</option>
                             <option value="3">3 行</option>
                             <option value="4">4 行</option>
@@ -477,6 +474,11 @@ function openSettingsModal() {
                             title="自定义展开分组数（1–50）" style="width:72px">
                     </div>
 <div class="wbo-hint" style="margin-top:2px">「当前角色」「已全局」各占一行；超出部分靠滚动查看。</div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="foreignDropdownBar">
+                        <span>第三方自建全局下拉：同款分组（关闭 = 原生）</span>
+                    </label>
+                    <div class="wbo-hint" style="margin-top:2px">开启后与主全局框同一分组模型：已开启的全局世界书 / ★ 已收藏 / 普通分组（未分组最后），标题可折叠、胶囊可切换。关闭时完全不碰第三方 DOM。</div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="syncEntryOrderOnDrag">
                         <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
@@ -744,15 +746,50 @@ function openSettingsModal() {
     // One footer button that opens a two-choice sheet, so touch devices work without hover:
     // 「复制简要诊断」 (Discord-friendly text) or 「下载详细诊断」 (a .txt file).
     // Both are structure-only — no book, character or group name ever leaves the user's machine.
+    let diagMenuOpenedAt = 0;
     const closeDiagMenu = () => {
         const menu = document.getElementById('wbo-diag-menu');
         menu?.remove();
+        diagMenuOpenedAt = 0;
         document.removeEventListener('pointerdown', onDiagOutside, true);
     };
     const onDiagOutside = (event) => {
         const menu = document.getElementById('wbo-diag-menu');
-        if (menu && event.target instanceof Node && menu.contains(event.target)) return;
+        if (!menu) return;
+        if (event.target instanceof Node && menu.contains(event.target)) return;
+        // The button's own pointerdown belongs to the same tap that the click handler toggles.
+        // Closing here first would make the click handler see "no menu" and recreate it, so the
+        // second tap looked like it did nothing.
+        if (event.target instanceof Element && event.target.closest('#wbo-modal-diag-btn')) return;
+        // Same pointer sequence that opened the menu (capture can run before the click): ignore it.
+        if (Date.now() - diagMenuOpenedAt < 150) return;
         closeDiagMenu();
+    };
+    /**
+     * Put the menu above the button when it fits, otherwise below; then clamp both axes into the
+     * visual viewport. The old `bottom = innerHeight - rect.top + 6` went negative whenever the
+     * button reported rect.top=0 (mobile collapsed container), placing the menu off-screen.
+     */
+    const positionDiagMenu = (menu, anchor) => {
+        const margin = 8;
+        const vw = Math.max(320, globalThis.innerWidth || 1024);
+        const vh = Math.max(320, globalThis.innerHeight || 768);
+        const a = anchor.getBoundingClientRect();
+        const m = menu.getBoundingClientRect();
+        const width = Math.min(m.width || 240, vw - margin * 2);
+        let height = m.height || 0;
+        if (height > vh - margin * 2) {
+            menu.style.maxHeight = `${vh - margin * 2}px`;
+            menu.style.overflowY = 'auto';
+            height = vh - margin * 2;
+        }
+        const left = Math.min(Math.max(margin, a.left), Math.max(margin, vw - width - margin));
+        let top = a.top - height - 6;
+        if (top < margin) top = a.bottom + 6;
+        top = Math.max(margin, Math.min(top, vh - height - margin));
+        menu.style.left = `${Math.round(left)}px`;
+        menu.style.top = `${Math.round(top)}px`;
+        menu.style.bottom = 'auto';
     };
     /**
      * 精炼诊断（用户 2026-11-30 定的第三种格式）：只含环境、能力、接管判定与最近两条动作的手势摘要，
@@ -990,19 +1027,16 @@ function openSettingsModal() {
         }
         const anchor = event.currentTarget;
         if (!(anchor instanceof HTMLElement)) return;
-        const rect = anchor.getBoundingClientRect();
         const menu = document.createElement('div');
         menu.id = 'wbo-diag-menu';
         menu.className = 'wbo-diag-menu';
+        menu.setAttribute('role', 'menu');
         menu.innerHTML = `
-            <button type="button" data-diag="upload" class="is-primary"><i class="fa-solid fa-cloud-arrow-up"></i> 上传详细诊断<span>可附现象描述与截图</span></button>
-            <button type="button" data-diag="dev"><i class="fa-solid fa-file-arrow-down"></i> 下载详细诊断<span>生成 .txt，自己发送</span></button>
-            <button type="button" data-diag="env"><i class="fa-solid fa-mobile-screen-button"></i> 复制精炼诊断<span>约 0.5 KB，只含环境与判定</span></button>
+            <button type="button" role="menuitem" data-diag="upload" class="is-primary"><i class="fa-solid fa-cloud-arrow-up"></i> 上传详细诊断<span>可附现象描述与截图</span></button>
+            <button type="button" role="menuitem" data-diag="dev"><i class="fa-solid fa-file-arrow-down"></i> 下载详细诊断<span>生成 .txt，自己发送</span></button>
+            <button type="button" role="menuitem" data-diag="env"><i class="fa-solid fa-mobile-screen-button"></i> 复制精炼诊断<span>约 0.5 KB，只含环境与判定</span></button>
             <div class="wbo-diag-menu-note">反馈也可以发到 Discord 帖子或私聊 <b>niviskitten</b></div>
         `;
-        const maxLeft = Math.max(8, (globalThis.innerWidth || 1024) - 260);
-        menu.style.left = `${Math.min(Math.max(8, rect.left), maxLeft)}px`;
-        menu.style.bottom = `${Math.max(8, (globalThis.innerHeight || 768) - rect.top + 6)}px`;
         // The menu lives on <body>, outside the modal that defines the theme variables, so copy
         // the modal's own colours or it renders dark-on-dark in a light theme.
         const modalStyle = globalThis.getComputedStyle(modal);
@@ -1013,6 +1047,8 @@ function openSettingsModal() {
         if (foreground) menu.style.color = foreground;
         if (borderStrong) menu.style.borderColor = borderStrong;
         document.body.append(menu);
+        positionDiagMenu(menu, anchor);
+        diagMenuOpenedAt = Date.now();
         menu.addEventListener('click', (ev) => {
             const btn = ev.target instanceof Element ? ev.target.closest('[data-diag]') : null;
             if (!btn) return;

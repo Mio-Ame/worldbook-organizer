@@ -1,3 +1,127 @@
+### 247-height3：默认 6/8 行 + 「全部」严格 N + pxEffective 回读 + 第三方框高（2026-12-01 · v2.35.247，dev）
+- H1：`allGroupsExpandLimit auto` 手机 6 / 桌面 8，文案与 resolved 同步。
+- H2：「全部」无展开严格 `rowH×N+3`，fit 只用于单组/收起；展开组必须 bookCount≥1。
+- H3：回读 `clientHeight` 为 `pxEffective`，超 2px 记 `clampedByContainer`；`#wbo-mp-list flex:0 0 auto`。
+- H4：第三方 listbox 插 bar/heads 后重设 dropdown 高度，`-options flex:1 1 auto`，下一帧回读 boxH。
+- H5：cap.state/cap.expanded/limit 统计自洽。
+- 验证：单测 256/256；E2E 140/140；§23.5 指标不退化。
+
+### 246-two：展开态存储 + 第三方 listbox + 容器高/滚动 + 胶囊记忆 + 徽章盒模型（2026-12-01 · v2.35.246，dev）
+- **M1**：`applyPickerListCap` 判展开只读 `isDropdownGroupCollapsed`；首帧无行仍走 expanded；合成块补 cap；点开/收起清签名缓存。
+- **M2**：第三方 `-wi-global-selector-dropdown > search-box + options > option` 按行数评分选候选，插标题 + `.wbo-foreign-dd-bar`；搜索态不分组；只观察 options childList，幂等重插/关闭清理；诊断 candidates/chosen。
+- **M4**：高度上限于可见视口/容器，`mode=fit-host` + `pxEffective/listH/containerH/firstBookRowClass`；active 组头最小滚动可见；行高 49 压回 36。
+- **M5**：`settings.editorPillGroupId` 落盘；组存在性只看 orderedSections/customGroups，不看 optgroup；cleanup/筛选/关开不重置；重开强制展开 + 恢复滚动；env 一行下拉记忆。
+- **U1**：星标 20/18，徽章 10px/4px/5.5em；最多 2 个文字徽章 + `+N`；标题优先 flex；正常组两行省略。
+- **验证**：单测 254/254；E2E 137/137；§23.5 指标不退化。
+
+### 245-four：高度=内容适配+N 行上限（AGENTS §44）、已收藏说明、桌面行缩进（2026-12-01 · v2.35.245，dev；已被 246 接管）
+- **高度**：手机 `applyPickerListCap` 改 `H=min(CAP,rowH×N,contentH+2)`，contentH 逐块相加、禁用 scrollHeight；删除 235 的 N 行下限；折叠立即缩小且不滚；展开组仍按 §31 例外。桌面新增 `applyDesktopResultsFit`：把同一 H 写到 `.select2-results` / `.select2-results__options`，`.select2-dropdown` height auto，宿主写死也覆盖。
+- **说明**：全局下拉 isolated 已收藏标题复用 `pinnedGlobalsNote()`，与「全部」同源 mountedPinnedTotal；空 body 提示不重复。
+- **对齐**：桌面两块统一 `--wbo-s2-row-indent`，nested ul padding 归 0；夹具含 optgroup，rowPadLeft 相等 + titleLeft ≤1。
+- **验证**：手机 3 行内容 / 折叠头 1 行 / 折叠缩小不滚；桌面折叠头/已收藏说明/行 padding；单测 254/254、E2E 132/132；§23.5 指标不退化。
+
+### 244-F5：两块行文本按标题 left 对齐（2026-12-01 · v2.35.244，dev；仅 F5，F1~F4 未动）
+- **根因**：237 只对齐手机 picker 的 padding；`inlineSub` 把 `.wbo-mp-row-text` 改成 flex row，桌面 title 可能不在 `.wbo-s2-main` 第一位；快捷面板/桌面没有几何断言。
+- **改法**：title 的 margin/padding 归零，左缩进只由 `.wbo-mp-row` 的 `--wbo-row-indent` 提供一次；`inlineSub` 只作用于 `.wbo-mp-row-sub`；桌面 title 强制 `firstElementChild`；`nativeEntries.rowGeometry` 增加 titleLeft / rowPadLeft / textPadLeft / rowH。
+- **验证**：手机 picker / 快捷面板 / 桌面三 surface，`|diff| <= 1`；单测 254/254；E2E 128/128；§23.5 指标不退化；行高 32/36 与胶囊 class 不变。
+
+### 243-nodedrop：真机 `$dropdown[0]` 是 `.select2-container`，解析内部 dropdown（2026-12-01 · v2.35.243，dev）
+- **真机证据**：`dropdownId="select2-container …"`、`bars=0 / barInDropdown=false / impossible`；旧 `closest('.select2-dropdown')===dropdownEl` 永远 false，238~242 都会把条删掉。
+- **解析**：`resolveDropdownNode()` 统一把 `$dropdown[0]` 解到内部 `.select2-dropdown`；编辑器/全局/cleanup/record/audit/徽章同步全部过它。
+- **所有权**：`barOwnsNode = bar.parentElement === dropdownNode`；`impossible` 只在 `mount.ok===false`；被裁只记 `clipped`。
+- **挂载**：支持 `.select2-dropdown > results wrapper > .select2-results`，插在 wrapper 之前；仍断言父节点。
+- **byName 计数**：胶囊数字优先按 `_latestClassification.byName` 的 groupId 聚合，`pillLabelsSource` 入日志；books 为空不再显示「文风 0」。
+- **验证**：红夹具（容器结构）旧代码失败、新代码 300ms 后条仍在；单测 254/254；E2E 126/126；§23.5 指标不退化。报告 `诊断收集/243-nodedrop.md`；契约 `AGENTS §42`。
+
+### 242-selfcheck：先自证 groups=0 的根因（2026-12-01 · v2.35.242，dev）
+- **先测试后结论**：7 个 section（books 为空）+ select 里 2 本已挂载书 + rows≈141；HEAD 240 的 `groupsFromSections()` 输出 `groupsRaw=7 / groups=0 / dropped=g-0..g-6`。
+- **独立根因**：`orderedSections[].books` 在该时刻为空/未进桶，`count` 恒 0，`if (count <= 0) return null` 把 7 组全丢；不是 `mountFilter`。A 的“过滤器滤空”方向一致，具体归因以证据为准。
+- **修复边界**：`readGroups` 只保留 `books.length > 0`；`groupsRaw` 保留过滤前快照，过滤为空时 bar 用 raw；`bar.hidden` 看 raw；日志 `groupsRaw/groupsFiltered/filterDropped`；插入点未动。
+- **回滚未触发**：无需取 235 的 bar 函数；232~235 的诊断菜单/克隆接管/视图折叠/已收藏差集/恢复胶囊保留。
+- **验证**：自证单测 2/2；单测 254/254；E2E 124/124。报告 `诊断收集/242-selfcheck.md`；契约 `AGENTS §41`。
+
+### 241-nofilter：过滤器把 7 组滤成 0，删到只剩 books.length>0（2026-12-01 · v2.35.241，dev）
+- **证据**：v2.35.240 `groups=0 / groupHeads=7 / reason` 含 `mountFilter`；HEAD 240 的 `groupsFromSections` 同夹具输出 0。
+- **改法**：`groupsFromSections` 只保留 `books.length>0`，删除 `excludeBooks` / name/title 过滤；`groupsRaw` 保留过滤前快照；过滤为空时 bar 用 raw；日志补 `groupsRaw/groupsFiltered/filterDropped`；`mountFilter` 退役；插入点未动。
+- **验证**：单测 254/254；E2E 124/124。报告 `诊断收集/242-selfcheck.md`（241/242 连续证据）。
+
+### 240-groupsource：groups=0 但标题有 7 个，分组源必须与标题同一快照（2026-12-01 · v2.35.240，dev）
+- **证据**：v2.35.239 诊断 `bars=0 pills=0 groups=0 groupHeads=7 rows=142 hasGroupsData=true reason="noGroups|impossible"`。不是插入点，是 `readGroups()` 从 option 推导得到 0 组；标题却从分类插入 7 个。
+- **唯一源**：一次 open 只读 `_latestClassification.orderedSections` → `orderSectionsForExternalDropdown()` 得到 `groupSections`；`readGroups()` 与标题布局共用这个常量，禁止 option/已挂载/mobileGlobalNames 推导；`groupsFromSections()` 纯投影并排除收藏书，避免空组。
+- **fromHeads 兜底**：标题带 `data-wbo-group-id/label/count`；groups=0 且有标题时 `groupsSource=fromHeads`、`groupsSourceMismatch=true`，从标题反推；标题插入后 bar 缺失且标题≥2 个就立即 `renderBar()`。
+- **显示**：`barEl.hidden = groups.length < 2`；只有 1 组才隐藏；日志补 `groupsSource`、`barHiddenReason`。
+- **验证**：分组源单测 2/2；单测 254/254；E2E 122/122（挂载 2 本不掏空分组源 / 胶囊与标题同一快照）。报告 `诊断收集/240-groupsource.md`；契约 `AGENTS §40`。
+
+### 239-barhome：bar 可见但不在下拉里，唯一挂载 API + 单条 + 父链日志（2026-12-01 · v2.35.239，dev）
+- **证据**：v2.35.238 诊断 `dd-2 bars=1 pills=8 barH=34 barVisible=true barInDropdown=false reason=impossible`。条 34px 可见，但父链没有当前 `.select2-dropdown`，被挂到别的容器。
+- **唯一挂载 API**：`mountBarIntoDropdown()` 只允许 `.select2-results` 直接子节点前插 / `dropdownEl.prepend`；插完断言 `bar.parentElement===dropdownEl`，仍失败就 `bar.remove()`，不渲染。
+- **单条**：挂载成功后移除其他 `.wbo-global-dd-bar`；impossible 时清空全部，宁可 0 条也不飘；`_openGlobalDropdownCleanups` 改为按 dropdownEl 回收，close 时移除 bar。
+- **日志**：新增 `dropdownId` 与 `barParentChain`（3 层 `tag#id.class`），配合 `barH/barInDropdown/barVisible`。
+- **验证**：挂载单测 3/3（有 results / 无 results / 拒绝时移除 stray）；单测 254/254；E2E 120/120（新增“唯一 bar + clone 接管”“父链+dropdownId”）。报告 `诊断收集/239-barhome.md`；契约 `AGENTS §39`。
+
+### 238-fixbar：胶囊条插错容器/被裁，固定直接子节点 + 每次 open 自检（2026-12-01 · v2.35.238，dev）
+- **证据**：v2.35.237 诊断 `instanceId dd-2 isPrimary=true bars=1 pills=8 head=2 groups=7 reason=notInserted clipped=true rows=4`。条建出来了，但不在当前 dropdown，且被 overflow 裁到 0；主框也受影响。
+- **改法**：`ensureDropdownBar()` 首选 `dropdownEl.insertBefore(bar, .select2-results)`，兜底 `dropdownEl.prepend(bar)`，再失败 `impossible`；主框/克隆共用。`.wbo-global-dd-bar` 固定 `position:static / flex:0 0 auto / max-height:none / overflow:visible`；dropdown 或直接父级 overflow:hidden 时改 visible。
+- **自检**：每次 open 记录 `barH / barInDropdown / barVisible`；不达标当场重插一次，`reason=reinserted`，仍失败 `impossible`；`notInserted` 退役，close 不重复 `reinserted`。
+- **验证**：主/编辑 bar、克隆 bar、overflow:hidden 重开三条 E2E；单测 254/254；E2E 118/118；克隆审计单测 8/8。报告 `诊断收集/238-胶囊条修复.md`；契约 `AGENTS §38`。
+
+### 237-clone：零操作采样 / 六因兜底 / 徽章不省略 / 两块左对齐（2026-12-01 · v2.35.237，dev）
+- **用户报的**：克隆全局框仍可能只有标题没有胶囊条；有挂载时连标题都没有；普通下拉徽章把四字分组名截成「剧…」；手机「全局世界书」与「★ 已收藏」两块行文本左边缘不齐。用户明确不想开 F12。
+- **C0 零操作采样**：`select2:open` / `close` 写 `_dropdownOpenLog`（最近 20 条，结构数字 + `reason`）；`wboBuildDiagnostic('dev')` 自动带 `dropdownLog`，`env` 多一行 `下拉 N个: …` 摘要（<1 KB）。点一次「诊断 → 上传详细诊断」即可，不需要粘代码。
+- **C1 六因**：`noGroups` 全量分类兜底；`noWrap` 用 `.select2-results` 自身插入；`notInserted` 断言 bar 属于当前 dropdown 并搬回；`clipped` 高度 <12/被 overflow 裁就移到 dropdown 顶栏；`rebuiltAfterOpen` 用 MutationObserver 只重挂 bar；`mountFilter` 分组条只看分类不看可见行。`reason` 记录命中项；纯判定在 `src/native-filter/dropdown-audit.js`。
+- **C2**：`.wbo-origin-badge` 允许两行、`text-overflow:clip`、`max-width:8em`，不再出现「…」；普通 badge 的截断规则不变。
+- **C3**：`--wbo-row-indent:18px`，普通块与 bare 块共用同一 `padding-left`；两块首行文本 left 差 0px。
+- **验证**：空克隆 C1 / 四字徽章 C2 / 两块左对齐 C3 三条 E2E；克隆六因单测 7/7（单独）；单测 254/254；E2E 三文件 115/115。报告 `诊断收集/克隆下拉-零操作采样-v2.35.237.md`；契约 `AGENTS §37`。
+
+### 236-desktop：D0 下拉探针 / 克隆 bar / 合成视图徽章 / 桌面进组展开（2026-12-01 · v2.35.236，dev）
+- **用户报的**：① 第三方克隆全局框仍只有分组标题、没有胶囊行；② 桌面「已收藏」里出现原分组头（文风），还能折叠；③ 桌面 Select2 点进分组后仍是折叠的。
+- **D0 探针**：新增 `window.wboAuditDropdowns()`，每个打开中的 Select2 返回 `{dropdownId,bars,pills,groupHeads,rows}`，同时挂进 `wboAuditConsistency().dropdowns`。修前克隆实测 `bars:0,pills:0,groupHeads:1,rows:37`，直接证明“只插标题没建 bar”。
+- **根因**：① `isGlobalSelectElement()` 只认 `#world_info` / `id^=world_info` / `#WIMultiSelector`，克隆换 id 且挂容器外就被跳过；bar 插入还依赖 `resultsWrap.parentElement`。② 桌面 pinned 视图只按 pin 过滤，原生分组 LI/组头仍保留，也没有行内 origin 徽章。③ 桌面 pill click 只写 `_activePillGroupId`，没写 `dropdownCollapsedSingle`。
+- **改法**：D1 增加“多选 + 选项命中世界书名/分类”的结构兜底，补扫 `select[multiple]`，bar 以该实例 `$dropdown` 为根插入并回退；D2 合成视图把组头从 DOM 移除（离开时还原），每行加 `span.wbo-origin-badge`，样式复用 `.wbo-s2-badge`；D3 编辑器/全局两条 Select2 pill 路径进入非 ALL 胶囊写 `dropdownCollapsedSingle[gid]=false`（手动折叠除外）。
+- **用户能感知到的变化**：克隆全局框和主框一样有分组胶囊行；桌面「已收藏/全局世界书」是扁平列表，每行右侧带原分组徽章，没有分组头；桌面点进分组会直接展开。
+- **验证**：先红后绿（D1 `bars:0`、D2 `heads:2/badges:0`、D3 `aria-expanded=false/singleKeys=[]`）；单测 254/254；E2E 三文件 112/112。报告 `诊断收集/桌面下拉审计-v2.35.236.md`；契约 `AGENTS §36`。
+
+### 235-UX：进已收藏不展开全局块 / 差集只一处 / 折叠不低于 N 行（2026-12-01 · v2.35.235，dev）
+- **用户报的**：① 点进「★ 已收藏」，「全局世界书」块也跟着展开，多出一整段无关内容；② `另有 N 本已在「全局世界书」中` 在标题栏和 body 各出现一次；③ 反复点展开/折叠，列表塌成 3 行（只剩三个标题）。
+- **根因**：① 单组视图里非 active 的 globals 块没有 saved key 时按“未折叠”渲染，进入胶囊只写了 activePillId 的 single 键，读侧把 undefined 当展开；② 差集提示同时写进 head note 与 body hint；③ `single` 分支的 `px` 下限只有 `2 × rowH`，且 `max-height` 无法让短内容撑到 N 行。
+- **改法**：① 只让 `activePillId` 强制展开，其它合成块默认 `is-collapsed`（用户此前手动展开过的 `single === false` 例外）；点击改用渲染态 `setDropdownGroupCollapsed(gid, !wasCollapsed, { isolated })`，不再从 undefined=false 推错方向。② 差集只在标题栏，带 `title` 全文；body 空时用中性行 `暂无未全局的收藏`。③ `single` 分支 `px = min(CAP, max(contentH + 2, rowH × N))`，并写 `--wbo-mp-list-min` + CSS `min-height`。
+- **用户能感知到的变化**：进「已收藏」只展开已收藏，全局块保持折叠；差集提示只出现一次；反复折叠/展开后列表至少 5 行（手机），不会塌成三个标题。
+- **验证**：先红后绿（v2.35.234 上分别失败：globals 未折叠、提示节点=2、折叠后 63px < 5×31）；单测 254/254；E2E 三文件 109/109（新增 3 条）。契约写进 `AGENTS.md §35`。
+
+### 只读一致性审计 234-audit（2026-12-01 · v2.35.234，dev）
+- **做了什么**：新增 `window.wboAuditConsistency()`（只读），返回四类计数 + 最多 5 条脱敏样本：多重身份 / 双份状态 / 双实例争抢 / 重复注册。
+- **报告**：`诊断收集/一致性审计-v2.35.234.md`。干净夹具四类 = 0；唯一被 surface 的是“已收藏 + 已全局”同一本书（v2.35.233 已按显示行去重，不是新的存储冲突）。
+- **测试**：`tests/audit/consistency.test.mjs` 1/1；`tests/audit-consistency.browser.mjs` 1/1。两条审计测试单独跑，不改变 254/106 主门禁。
+- **不改业务**：本批只加只读探针、报告与测试；三文件 E2E 仍 106/106。
+
+### 视图级折叠 / 合成块展开 / 已收藏差集 / 恢复胶囊 / 克隆 bar（2026-12-01 · v2.35.233，dev）
+- **用户报的**：① 单组胶囊里手动折叠「文风」后切回「全部」，「全部」里的「文风」也被折叠；② 进入「全局世界书」「★ 已收藏」仍折叠；③ 已收藏 4 本、3 本已全局时只剩 1 行，折叠后只剩标题；④ 右下角偶现「世界书管理 · 点击恢复」；⑤ 第三方克隆的第二个全局框只有分组标题，没有顶部分组胶囊行。
+- **根因**：① 两个视图共用 `dropdownCollapsed`；② 强制展开排除了合成块；③ head 用原始收藏数、空 body 仍渲染、单组高度无 2 行下限；④ `#wbo-restore-pill` 有多条建/删路径；⑤ 全局 bar 的 cleanup 是所有实例共用的，克隆的 mounted 判定和滚动记忆也读了主框。
+- **改法**：拆 `dropdownCollapsed` / `dropdownCollapsedSingle`（只读兜底旧数据，不双向同步），所有读写带同一个 `isolated`；进入任何胶囊写 single=false（手动折叠 provenance 也按视图拆）；已收藏计数改为实际渲染行数 + `另有 N 本已在「全局世界书」中`，空 body 换成提示，单组高度至少 2×rowH；`_managerMinimized` + `syncRestorePill()` 单一来源，手机不建，胶囊自检 overlay；`_openGlobalDropdownCleanups` 按 select 回收，克隆 bar 走同一 `enhanceOpenGlobalDropdown`，滚动记忆按实例，mounted 读本框 `option.selected`。
+- **用户能感知到的变化**：两个视图的展开状态互不影响；进入任何胶囊都直接看到内容；已收藏折叠后仍有差集提示且列表不塌到一行；管理器关闭后不再残留恢复胶囊（手机从不出现）；第二个全局框与第一个一样有分组胶囊行，点「文风」只筛该框。
+- **验证**：单测 254/254；E2E 三文件 106/106（新增 5 条：视图隔离 / 进入全局胶囊展开 / 已收藏差集 / 恢复胶囊 / 克隆 bar 不清主框；并增强克隆框 bar 的 pill 数与点击筛选）。契约写进 `AGENTS.md §33`（§29 加视图拆分注记）。
+
+### 诊断菜单点不开 / 第三方克隆全局框（2026-12-01 · v2.35.232，dev）
+- **用户报的**：① main 设置里的「诊断」按钮点了没反应，菜单不弹出；② 第三方优化把全局世界书框变成两个，点**下面那个**时没有分组、直接是原生搜索。
+- **根因**：① 菜单用 `bottom = innerHeight - rect.top + 6` 定位，`rect.top=0/负值` 时菜单跑到视口外；按钮自己的 `pointerdown` 先被 outside 关掉、click 又重建，第二次点也关不掉。② 15 处 `getElementById('world_info')` 只拿重复 id 的**第一个**；第二个框没过滤/装饰，也没有选中同步。
+- **改法**：① 菜单挂载后量高，优先上方、放不下转下方，最后双轴夹进视口；`openedAt` 150ms 内忽略 outside；按钮自身 pointerdown 不关闭，click 负责 toggle。② 新增 `getGlobalSelectEls()`（含重复 id / `#WIMultiSelector select`，排除排序单选）；`select2:open` 按 `ev.target` 懒过滤 + 装饰 + 打 `data-wbo-global-decorated`；克隆框独立 detached map；document capture `change` 按 value/书名双向同步并派发原生冒泡 `change`；诊断追加 `全局框 / 选择器容器 / 已接管`。
+- **用户能感知到的变化**：诊断菜单点开就在按钮上方/视口内，再点关闭；两个全局框都有分组和筛选条，任一边勾选另一边同步；诊断里能直接看到 `全局框=2`。
+- **验证**：单测 254/254；E2E 三文件 101/101（新增 3 条：诊断菜单 clamp+toggle / 克隆框懒装饰 / 双框选中同步）；§28–§31 既有用例继续绿。契约写进 `AGENTS.md §32`。
+
+### 展开分组高度与滚动：四态枚举 + 非对称（2026-12-01 · v2.35.230，dev）
+- **用户报的**：①「全部」展开某组后仍只有 N 行（5 行），看不到该组书；要求展开后能看到约 7 本。② 第 5 位（最下面）组展开后书在框外，要手动往上滚；要求自动展开可见但框高封顶。
+- **根因**：`applyPickerListCap` 的展开分支仍用 `Math.max(capGroups, 6)` 且没算 `barsAbove`；展开/收起滚动没分开，无法在 CAP 截断时把组标题贴顶。
+- **改法**：四态枚举：`all` → N 行；`expanded` → `min((barsAbove + 1) × rowH + min(books, 7) × bookRowH + 8, CAP)`；`single` → 内容高；`collapsed` → N 行。滚动非对称：展开且装得下不滚；展开被 CAP 截断只 `scrollContentToItem(..., { align: 'start' })`；收起绝不滚 + `keepLeadingBareSectionVisible`。
+- **用户能感知到的变化**：在「全部」展开分组会立刻看到最多 7 本书；最下面的组展开会自动贴顶显示内容；收起时列表不跳、顶部「当前角色/已全局」回来。
+- **验证**：单测 254/254；E2E 三文件 98/98（新增 3 条）；§28/§29 既有用例继续绿。契约写进 `AGENTS.md §31`（§28 更新为四态）。
+
+### 单组高度 / 进入分组强制展开 / 胶囊横向记忆（2026-12-01 · v2.35.229，dev）
+- **用户报的**：① 点进「文风」普通分组后该组默认折叠（`sections=1 expanded=0 collapsed=1`）；② 「全部」偶发不按 5 行（分组视图 `cap: mode=n-bars groups=2 capPx=163` / `scrollH=244`）；③ 胶囊行右滑后关开面板跳回最左；④ 横向滚动时「全部」胶囊跟着滚走。
+- **根因**：`applyPickerListCap` 用分区数判断单组，分组视图里「全局世界书」合成块让它变成 2；进入分组读取了被「全部」默认折叠写过的键；移动 picker 的 `renderPills()` 重建 `innerHTML` 没写/读横向位置，且编辑器/全局共用一份；`.wbo-mp-popover .wbo-pill:first-child` 把 sticky 重置成 static。
+- **改法**：`applyPickerListCap(listEl, { isolated })`，单组只看 activePillId；单组 `min(contentH + 2, 58vh)`，全部严格 `rowH × N + 3`；进入普通分组强制 `dropdownCollapsed[gid] = false` 并保存（手动折叠仍保存，关闭再开保持）；「全部」超限默认折叠不落盘；胶囊横向记忆按选择器独立（150ms 去抖 + rAF 恢复 + 宽度夹取）；「全部」胶囊 sticky（z-index 3 / 不透明背景 / 轻阴影）。
+- **用户能感知到的变化**：点进任意普通分组立刻看到内容；分组视图不再被 5 行截断；胶囊行关开保持横向位置，且「全部」始终钉在最左。
+- **验证**：单测 254/254；E2E 三文件 95/95（新增 4 条：进入分组展开 / 分组按内容给高 / 胶囊横向记忆 / 「全部」sticky）；§28、§29 既有用例继续绿。契约写进 `AGENTS.md §30`。
+
 ### 折叠契约：四个视图共用一个 dropdownCollapsed（2026-12-01 · v2.35.228，dev）
 - **用户报的**：手机世界书选择器的「全局世界书 / ★ 已收藏 / 普通分组」标题只在「全部」胶囊里点得开；切到「剧情 / 全局 / 已收藏」后点了没反应，或点完只剩一行（「已收藏」最明显，因为她的收藏恰好就是那两本已全局的书）。
 - **根因**：同一状态两套存储（`settings.dropdownCollapsed` + `_isolatedFoldOverride`）、两套 `has()` 语义；渲染在别的分组里读"展开集合"，点击写"折叠集合"，任一次点击只改到一半。

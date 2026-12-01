@@ -244,7 +244,7 @@ test('mobile flat ordinary selector: char_only must also control the visible nat
             const select = document.getElementById('world_editor_select');
             const option = [...select.options].find(el => el.textContent === name);
             return { picker: !!document.getElementById('wbo-mobile-editor-trigger'),
-                nativeVisible: !!select.getBoundingClientRect().height && !select.classList.contains('wbo-mobile-select-hidden'),
+                nativeVisible: Boolean(select.getClientRects().length) && getComputedStyle(select).visibility === 'visible',
                 optionText: option?.textContent, optionValue: option?.value };
         }, realName);
         t.diagnostic(JSON.stringify(result));

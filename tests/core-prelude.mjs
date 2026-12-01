@@ -141,6 +141,7 @@ export function installMockNativeFilterDom({ innerWidth = 390, innerHeight = 844
     const saved = {
         window: globalThis.window,
         document: globalThis.document,
+        Node: globalThis.Node,
         Element: globalThis.Element,
         HTMLElement: globalThis.HTMLElement,
         HTMLInputElement: globalThis.HTMLInputElement,
@@ -367,10 +368,12 @@ export function installMockNativeFilterDom({ innerWidth = 390, innerHeight = 844
             this.childNodes = [];
             this._attrs = new Map();
             this.classList = new MockClassList(this);
+            const stylePriorities = new Map();
             this.style = {
-                setProperty(k, v) { this[k] = String(v ?? ''); },
-                removeProperty(k) { delete this[k]; },
+                setProperty(k, v, priority = '') { this[k] = String(v ?? ''); stylePriorities.set(k, priority); },
+                removeProperty(k) { const old = this[k] ?? ''; delete this[k]; stylePriorities.delete(k); return old; },
                 getPropertyValue(k) { return this[k] ?? ''; },
+                getPropertyPriority(k) { return stylePriorities.get(k) ?? ''; },
             };
             this._listeners = new Map();
             this._rect = { left: 10, top: 100, right: 250, bottom: 136, width: 240, height: 36 };
@@ -827,6 +830,10 @@ export function installMockNativeFilterDom({ innerWidth = 390, innerHeight = 844
         },
     };
 
+    MockNode.ELEMENT_NODE = 1;
+    MockNode.TEXT_NODE = 3;
+    MockNode.DOCUMENT_POSITION_FOLLOWING = 4;
+    globalThis.Node = MockNode;
     globalThis.Element = MockElement;
     globalThis.HTMLElement = MockElement;
     globalThis.HTMLInputElement = MockInputElement;

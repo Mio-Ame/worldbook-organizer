@@ -23,9 +23,9 @@
             max(8px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)))
             max(8px, var(--tt-inset-left, env(safe-area-inset-left, 0px)));
     }
-    .wbo-modal:not(.wbo-mp-popover):not(.wbo-vis-popover):not(.wbo-prompt-modal):not(.is-resized),
-    .wbo-modal.is-pinned-layout:not(.is-resized),
-    .wbo-modal.is-wide:not(.is-resized),
+    .wbo-modal:not(.wbo-mp-popover):not(.wbo-vis-popover):not(.wbo-prompt-modal):not(.wbo-es-window):not(.is-resized),
+    .wbo-modal.is-pinned-layout:not(.wbo-es-window):not(.is-resized),
+    .wbo-modal.is-wide:not(.wbo-es-window):not(.is-resized),
     .wbo-modal.wbo-manager-modal:not(.is-resized) {
         width: 100%;
         max-width: 100%;
@@ -59,6 +59,24 @@
         min-height: 0;
         max-width: none;
         max-height: none;
+    }
+    .wbo-submodal-overlay.wbo-es-overlay {
+        top: var(--wbo-es-viewport-top, 0px);
+        bottom: auto;
+        height: var(--wbo-es-viewport-height, 100dvh);
+        align-items: center;
+        justify-content: center;
+    }
+    .wbo-es-overlay > .wbo-modal.wbo-es-window {
+        --wbo-es-preferred-height: min(680px, 76vh);
+        width: calc(100% - 20px);
+        height: min(var(--wbo-es-preferred-height), calc(var(--wbo-es-viewport-height, 100dvh) - 16px));
+        min-height: 0;
+        max-height: calc(var(--wbo-es-viewport-height, 100dvh) - 16px);
+        border-radius: 12px;
+    }
+    .wbo-es-overlay > .wbo-modal.wbo-es-window.is-es-compact {
+        --wbo-es-preferred-height: min(460px, 53vh);
     }
     .wbo-modal-header {
         flex-direction: column;
@@ -461,6 +479,10 @@
     }
 }
 
+@media (min-width: 681px) {
+    .wbo-es-size { display: none !important; }
+}
+
 @media (max-width: 680px), (pointer: coarse) {
     .wbo-drag-handle,
     .wbo-group-drag-handle {
@@ -489,7 +511,8 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    flex-shrink: 0;
+    flex: 0 0 auto;
+    max-width: 40%;
     margin-left: auto;
 }
 
@@ -505,14 +528,14 @@
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    width: 25px !important;
-    height: 23px !important;
-    min-width: 25px !important;
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
     padding: 0 !important;
     margin: 0 0 0 auto !important;
     border-radius: 5px !important;
-    border: 1px solid rgba(128, 128, 128, 0.22) !important;
-    background: rgba(128, 128, 128, 0.06) !important;
+    border: none !important;
+    background: transparent !important;
     color: inherit !important;
     opacity: 0.76 !important;
     font-size: 13.5px !important;
@@ -520,20 +543,20 @@
     cursor: pointer !important;
     flex-shrink: 0 !important;
     box-shadow: none !important;
-    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+    transition: color 0.12s ease, opacity 0.12s ease;
 }
 
 .wbo-s2-pin-btn:hover {
     opacity: 1 !important;
-    background: rgba(128, 128, 128, 0.18) !important;
-    border-color: rgba(128, 128, 128, 0.4) !important;
+    background: transparent !important;
+    border: none !important;
 }
 
 .wbo-s2-pin-btn.is-pinned {
     opacity: 1 !important;
     color: #d97706 !important;
-    background: rgba(217, 119, 6, 0.15) !important;
-    border-color: rgba(217, 119, 6, 0.42) !important;
+    background: transparent !important;
+    border: none !important;
 }
 
 .wbo-dd-pin-hidden,

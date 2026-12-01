@@ -1393,9 +1393,81 @@ export function collectNativeEntryDiagnostics() {
                 return `${id}:${getComputedStyle(el).position}:${offset}`;
             });
     });
+    // Read-only row geometry for the last-open picker: 244 F5 uses titleLeft, not padding.
+    section('rowGeometry', () => { result.rowGeometry = collectRowGeometry(); });
     result.partial = result.errors.length > 0;
     result.available = true;
     return result;
+}
+
+/** Read-only first-row geometry for the three user-facing row surfaces (244 F5). */
+function collectRowGeometry() {
+    const empty = { globals: null, favorites: null, normal: null };
+    const measure = (row, titleSelector, textSelector) => {
+        if (!(row instanceof HTMLElement)) return null;
+        const title = row.querySelector(titleSelector);
+        const text = row.querySelector(textSelector);
+        if (!(title instanceof HTMLElement)) return null;
+        const rowRect = row.getBoundingClientRect();
+        const titleRect = title.getBoundingClientRect();
+        const rowStyle = getComputedStyle(row);
+        const textStyle = text ? getComputedStyle(text) : null;
+        return {
+            titleLeft: Math.round(titleRect.left),
+            rowPadLeft: Math.round(parseFloat(rowStyle.paddingLeft) || 0),
+            textPadLeft: Math.round(parseFloat(textStyle?.paddingLeft) || 0),
+            rowH: Math.round(rowRect.height),
+        };
+    };
+    const firstSectionRow = (section, titleSelector, textSelector) => {
+        if (!(section instanceof HTMLElement)) return null;
+        const row = section.querySelector('.wbo-mp-row');
+        return row ? measure(row, titleSelector, textSelector) : null;
+    };
+    const findFirstRowAfterHead = (dropdown, gid) => {
+        const head = dropdown.querySelector(`li[data-wbo-dd-group="${gid}"]`);
+        if (!head) return null;
+        const nested = head.querySelector('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)');
+        if (nested) return nested;
+        let node = head.nextElementSibling;
+        while (node) {
+            if (node.matches('li[data-wbo-dd-group], li.select2-results__option--group')) break;
+            if (node.matches('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')) return node;
+            node = node.nextElementSibling;
+        }
+        return null;
+    };
+    try {
+        const lists = [...document.querySelectorAll('#wbo-mp-list, #wbo-pop-list')]
+            .filter((el) => el instanceof HTMLElement && el.getClientRects().length > 0);
+        const list = lists[lists.length - 1];
+        if (list) {
+            const sections = [...list.querySelectorAll('.wbo-mp-sec')];
+            const globals = firstSectionRow(list.querySelector('[data-mp-globals-sec]'), '.wbo-mp-row-title', '.wbo-mp-row-text');
+            const pinnedSection = list.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec') || null;
+            const favorites = firstSectionRow(pinnedSection, '.wbo-mp-row-title', '.wbo-mp-row-text');
+            const normalSections = sections.filter((section) => section.matches('.wbo-mp-sec:not(.wbo-mp-bare-sec):not([data-mp-globals-sec])')
+                && !section.querySelector('[data-mp-toggle="__pinned__"]'));
+            const normal = firstSectionRow(normalSections[0], '.wbo-mp-row-title', '.wbo-mp-row-text');
+            return { ...empty, globals, favorites, normal };
+        }
+        const dropdowns = [...document.querySelectorAll('.select2-container--open .select2-dropdown, .select2-dropdown')];
+        const dropdown = dropdowns[dropdowns.length - 1];
+        if (!dropdown) return empty;
+        const globals = measure(
+            findFirstRowAfterHead(dropdown, '__active_globals__') || findFirstRowAfterHead(dropdown, '__globals__'),
+            '.wbo-s2-title', '.wbo-s2-main',
+        );
+        const favorites = measure(findFirstRowAfterHead(dropdown, '__pinned__'), '.wbo-s2-title', '.wbo-s2-main');
+        const normalHead = [...dropdown.querySelectorAll('li[data-wbo-dd-group]')]
+            .find((head) => !['__active_globals__', '__globals__', '__pinned__', '__search_matches__'].includes(head.getAttribute('data-wbo-dd-group')));
+        const normal = normalHead
+            ? measure(findFirstRowAfterHead(dropdown, normalHead.getAttribute('data-wbo-dd-group')), '.wbo-s2-title', '.wbo-s2-main')
+            : null;
+        return { globals, favorites, normal };
+    } catch {
+        return empty;
+    }
 }
 
 /**
@@ -1730,9 +1802,182 @@ export function describeRenderTakeover(d, env = null) {
         `指针=${d.pointer}`,
         `命名空间=${d.extensionNamespaces?.count ?? '-'}`,
     ];
+    if (typeof document !== 'undefined') {
+        // Duplicate ids are exactly the third-party clone symptom; these are structure-only.
+        parts.push(`全局框=${document.querySelectorAll('#world_info').length}`);
+        parts.push(`选择器容器=${document.querySelectorAll('#WIMultiSelector .select2-container').length}`);
+        parts.push(`已接管=${document.querySelectorAll('[data-wbo-global-decorated]').length}`);
+    }
     if (env?.viewport) parts.push(`视口=${env.viewport}`);
     if (d.fresh === false) parts.push(`(样本 ${d.staleSeconds ?? '?'}s 前)`);
     return parts.join(' ');
+}
+
+/**
+ * Read-only consistency audit (v2.35.234). Returns four categories of counts + at most five
+ * redacted samples each. It never writes settings/DOM, and it never emits a real book/group name:
+ * samples use `#1`, `#2`, … in discovery order.
+ *
+ * @param {{
+ *   settings?: Record<string, any>,
+ *   classification?: { byName?: Map<string, any> },
+ *   activeGlobals?: Iterable<string>,
+ *   manualFoldAll?: Iterable<string>,
+ *   manualFoldSingle?: Iterable<string>,
+ *   doc?: Document | null,
+ *   openGlobalDropdownCount?: number,
+ *   cleanupMapSize?: number,
+ *   observerCount?: number,
+ *   lifecycleActive?: boolean,
+ *   barScrollMemoryKeys?: number,
+ *   globalInstanceIds?: number,
+ *   listenerCount?: number | null,
+ * }} [input]
+ */
+export function buildConsistencyAudit(input = {}) {
+    const settings = input.settings && typeof input.settings === 'object' ? input.settings : {};
+    const doc = input.doc || (typeof document !== 'undefined' ? document : null);
+    const multipleIdentities = [];
+    const stateConflicts = [];
+    const instanceConflicts = [];
+    const duplicateRegistrations = [];
+    const crossViewDifferences = [];
+    const active = new Set(input.activeGlobals || []);
+    const pinned = new Set(Array.isArray(settings.pinnedBooks) ? settings.pinnedBooks : []);
+    const excludedGroups = new Set([
+        ...(Array.isArray(settings.editorHiddenGroupIds) ? settings.editorHiddenGroupIds : []),
+        ...(Array.isArray(settings.globalHiddenGroupIds) ? settings.globalHiddenGroupIds : []),
+    ]);
+    let bookSeq = 0;
+
+    // 1) Multiple identities: one book shown in more than one block.
+    const byName = input.classification?.byName;
+    if (byName && typeof byName.values === 'function') {
+        for (const meta of byName.values()) {
+            const name = String(meta?.realName || meta?.primaryTitle || '').trim();
+            if (!name) continue;
+            const ids = [];
+            if (meta?.isCurrentChatCharBook) ids.push('current-char');
+            if (active.has(name)) ids.push('active-global');
+            if (pinned.has(name) || meta?.isPinned) ids.push('pinned');
+            const gid = String(meta?.groupId || '');
+            if (gid === '__char__') {
+                if (!meta?.isCurrentChatCharBook) ids.push('char-group');
+            } else if (gid === '__ungrouped__') {
+                ids.push('ungrouped');
+            } else if (gid) {
+                ids.push('group');
+            }
+            if (gid && excludedGroups.has(gid)) ids.push('excluded');
+            const unique = [...new Set(ids)];
+            if (unique.length > 1) {
+                bookSeq += 1;
+                multipleIdentities.push({ book: `#${bookSeq}`, identities: unique });
+            }
+        }
+    }
+
+    // 2) Two stores for the same semantic disagree.
+    const foldAll = settings.dropdownCollapsed && typeof settings.dropdownCollapsed === 'object' ? settings.dropdownCollapsed : {};
+    const foldSingle = settings.dropdownCollapsedSingle && typeof settings.dropdownCollapsedSingle === 'object' ? settings.dropdownCollapsedSingle : {};
+    for (const gid of (input.manualFoldAll || [])) {
+        if (foldAll[gid] !== true) stateConflicts.push({ key: 'manualFoldAll', detail: 'manual fold has no collapsed=true in dropdownCollapsed' });
+    }
+    for (const gid of (input.manualFoldSingle || [])) {
+        if (foldSingle[gid] !== true) stateConflicts.push({ key: 'manualFoldSingle', detail: 'manual fold has no collapsed=true in dropdownCollapsedSingle' });
+    }
+    for (const gid of new Set([...Object.keys(foldAll), ...Object.keys(foldSingle)])) {
+        if (Object.prototype.hasOwnProperty.call(foldAll, gid)
+            && Object.prototype.hasOwnProperty.call(foldSingle, gid)
+            && Boolean(foldAll[gid]) !== Boolean(foldSingle[gid])) {
+            // Expected by design (view-level isolation); reported for the audit table only.
+            crossViewDifferences.push({ key: 'fold', detail: 'all/single stores differ for one gid' });
+        }
+    }
+    const charExcluded = excludedGroups.has('__char__');
+    if (Boolean(settings.showCharBooks) !== !charExcluded) {
+        stateConflicts.push({ key: 'showCharBooks', detail: 'derived value differs from exclusion lists' });
+    }
+    if (doc?.getElementById) {
+        const hostReady = Boolean(doc.getElementById('WorldInfo') || doc.getElementById('WI_panel_pin_div'));
+        if (hostReady) {
+            const mode = settings.nativeQuickActionsMode || 'merged';
+            const expected = mode === 'off' ? [] : mode === 'merged' ? ['wbo-wi-merged-btn'] : [
+                ...(settings.showNativeComboBtn !== false ? ['wbo-wi-combo-btn'] : []),
+                ...(settings.showNativeExcludeBtn !== false ? ['wbo-wi-exclude-btn'] : []),
+                ...(settings.showNativeEntrySearchBtn !== false ? ['wbo-wi-entry-search-btn'] : []),
+            ].sort();
+            const box = doc.getElementById('wbo-wi-quick-actions');
+            const actual = box ? [...box.querySelectorAll('[id^="wbo-wi-"]')].map((el) => el.id).sort() : [];
+            if (expected.join('|') !== actual.join('|')) {
+                stateConflicts.push({ key: 'nativeQuickActionsMode', detail: `expected ${expected.length} buttons, found ${actual.length}` });
+            }
+        }
+    }
+
+    // 3) Two owners for one DOM surface.
+    if (doc?.querySelectorAll) {
+        const bars = doc.querySelectorAll('.wbo-global-dd-bar').length;
+        const openDropdowns = Number(input.openGlobalDropdownCount) || 0;
+        if (openDropdowns <= 1 && bars > 1) {
+            instanceConflicts.push({ key: 'global-dd-bar', detail: `${bars} bars while ${openDropdowns} dropdown(s) open` });
+        }
+        const pills = doc.querySelectorAll('#wbo-restore-pill').length;
+        if (pills > 1) instanceConflicts.push({ key: 'restore-pill', detail: `${pills} pills` });
+        const containers = [
+            doc.getElementById('wbo-mp-list'),
+            ...doc.querySelectorAll('#WIMultiSelector .select2-container'),
+        ].filter(Boolean);
+        for (const container of containers) {
+            const seen = new Set();
+            for (const row of container.querySelectorAll('[data-wbo-pill-row]')) {
+                const name = row.getAttribute('data-wbo-world') || row.textContent?.trim() || '';
+                if (!name) continue;
+                if (seen.has(name)) {
+                    instanceConflicts.push({ key: 'pill-row', detail: 'duplicate pill-marked row in one container' });
+                    break;
+                }
+                seen.add(name);
+            }
+        }
+        const memoryKeys = Number(input.barScrollMemoryKeys) || 0;
+        const instanceIds = Number(input.globalInstanceIds) || 0;
+        if (memoryKeys > instanceIds) {
+            instanceConflicts.push({ key: 'bar-scroll-memory', detail: `${memoryKeys} keys for ${instanceIds} instance(s)` });
+        }
+    }
+
+    // 4) Duplicate registration / cleanup imbalance.
+    const cleanupSize = Number(input.cleanupMapSize) || 0;
+    const openDropdowns = Number(input.openGlobalDropdownCount) || 0;
+    if (cleanupSize > openDropdowns) {
+        duplicateRegistrations.push({ key: 'global-cleanup', detail: `${cleanupSize} cleanup entries for ${openDropdowns} open dropdown(s)` });
+    }
+    const observerCount = Number(input.observerCount) || 0;
+    if (observerCount > 0 && input.lifecycleActive === false) {
+        duplicateRegistrations.push({ key: 'observers', detail: `${observerCount} observer(s) without an active lifecycle` });
+    }
+
+    const cap = (list) => list.slice(0, 5);
+    return {
+        version: PLUGIN_VERSION,
+        at: new Date().toISOString(),
+        multipleIdentities: { count: multipleIdentities.length, samples: cap(multipleIdentities) },
+        stateConflicts: { count: stateConflicts.length, samples: cap(stateConflicts) },
+        instanceConflicts: { count: instanceConflicts.length, samples: cap(instanceConflicts) },
+        duplicateRegistrations: {
+            count: duplicateRegistrations.length,
+            samples: cap(duplicateRegistrations),
+            details: {
+                lifecycleActive: input.lifecycleActive !== false,
+                observers: observerCount,
+                cleanupEntries: cleanupSize,
+                openGlobalDropdowns: openDropdowns,
+                listeners: Number.isFinite(input.listenerCount) ? input.listenerCount : null,
+            },
+        },
+        crossViewDifferences: { count: crossViewDifferences.length, samples: cap(crossViewDifferences) },
+    };
 }
 
 

@@ -1142,6 +1142,8 @@
     padding-right: 0;
     overflow-x: hidden;
     overflow-y: auto;
+    /* CB1: inside a centred host dialog the inline-flex pills would inherit center. */
+    text-align: start;
 }
 .wbo-pills-rail.is-expanded .wbo-pills-gutter {
     float: right;

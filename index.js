@@ -71,7 +71,7 @@ import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
 
-export const STYLE_ASSET_VERSION = '2.35.229';
+export const STYLE_ASSET_VERSION = '2.35.286';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -329,27 +329,6 @@ function scheduleIdleAutoScanCatchUp(settings, characters) {
  *
  * @param {{ save?: boolean }} [opts]
  */
-
-/**
- * 可选悬浮功能（诊断球 / 快速开关球）按需**动态加载**：
- * 用户关掉时连模块都不 import，页面里不会出现任何该功能的痕迹（AGENTS.md §12）。
- */
-
-/**
- * 记一条"本次会话动态加载过哪个模块"（只给诊断用）。
- * 去重 + 卸载时移除，否则关→开→关会写成 `dev-diag,dev-diag`，看起来像残留（AGENTS §21）。
- * @param {string} name
- * @param {boolean} [present]
- */
-function noteLoadedModule(name, present = true) {
-    try {
-        const list = globalThis.__wboLoadedModules || (globalThis.__wboLoadedModules = []);
-        const at = list.indexOf(name);
-        if (present && at === -1) list.push(name);
-        else if (!present && at !== -1) list.splice(at, 1);
-    } catch { /* ignore */ }
-}
-
 
 /**
  * 面包屑是否落盘（AGENTS §21）。
@@ -890,7 +869,6 @@ async function init() {
     // 面包屑默认只进内存；只有用户**显式配了**诊断上传地址才允许落盘（AGENTS §12 / §21）。
     syncCrumbPersistence(settings);
     pushCrumb(`插件:启动 v${STYLE_ASSET_VERSION}`);
-    // 诊断球 / 快速开关球：按设置**动态加载**，用户关掉时连模块都不加载（AGENTS.md §12）。
     noteStartupMark('ready');
 }
 
@@ -1026,3 +1004,4 @@ function boot() {
 }
 
 boot();
+

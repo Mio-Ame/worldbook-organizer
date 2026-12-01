@@ -229,14 +229,56 @@
     vertical-align: middle;
 }
 
+.wbo-foreign-pill-hidden,
+.wbo-dd-forced-hidden,
+.wbo-inactive-editor-select2 {
+    display: none !important;
+}
+
+#world_editor_select.wbo-editor-select2-backed:not(.select2-hidden-accessible),
+#world_editor_select.wbo-editor-trigger-anchor {
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+
+#wbo-mobile-editor-trigger {
+    position: absolute;
+    top: 0;
+    left: 0;
+    min-width: 0 !important;
+    margin: 0 !important;
+}
+
+[data-wbo-mirror-sig] .wbo-dd-empty,
+[data-wbo-editor-pin-empty] {
+    padding: 6px 8px;
+    list-style: none;
+    opacity: .7;
+}
+
+.wbo-dd-filter-bar .wbo-pill-expand-btn {
+    color: inherit !important;
+    background: transparent !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+}
+
+.wbo-s2-pin-btn[data-wbo-foreign-pin]::before {
+    content: '☆';
+}
+.wbo-s2-pin-btn[data-wbo-foreign-pin].is-pinned::before {
+    content: '★';
+}
+
 #select2-world_info-results .wbo-s2-item {
-    width: calc(100% - 24px);
-    max-width: calc(100% - 24px);
+    width: 100%;
+    max-width: 100%;
     flex: 1 1 auto;
 }
 
 .wbo-s2-main {
     display: inline-flex;
+    flex: 1 1 auto;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 6px;
@@ -293,12 +335,21 @@
     display: none !important;
 }
 
+#select2-world_editor_select-results {
+    /* 245 A: both mirror blocks and host optgroup rows use one indent variable. */
+    --wbo-s2-row-indent: 12px;
+}
+
 #select2-world_editor_select-results .select2-results__option:not(.select2-results__option--group) {
-    padding-left: 12px !important;
+    padding-left: var(--wbo-s2-row-indent, 12px) !important;
+}
+
+#select2-world_editor_select-results .select2-results__options--nested {
+    padding-left: 0 !important;
 }
 
 #select2-world_editor_select-results .select2-results__option--group .select2-results__options--nested .select2-results__option {
-    padding-left: 22px !important;
+    padding-left: var(--wbo-s2-row-indent, 12px) !important;
 }
 
 #select2-world_editor_select-results .select2-results__option--selected {
@@ -308,11 +359,12 @@
 
 /* Interactive in-dropdown collapsible group headers & quick filter strip inside `#world_editor_select` & custom popovers */
 .wbo-dd-filter-bar {
+    position: relative;
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
     gap: 6px;
-    padding: 5px 8px;
+    padding: 5px 44px 5px 8px;
     /* Horizontal scrolling without a janky, invisible scrollbar row: the bar keeps its height and
        the pills stay vertically centred (a raw overflow-x bar pushed the row up). */
     overflow-x: auto;
@@ -321,6 +373,14 @@
     scrollbar-color: color-mix(in srgb, currentColor 32%, transparent) transparent;
     scrollbar-gutter: stable;
     border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+
+/* 238-fixbar: the bar is a normal block at the top of the dropdown, never an absolute overlay. */
+.wbo-global-dd-bar {
+    position: relative !important;
+    flex: 0 0 auto !important;
+    max-height: none !important;
+    overflow: visible !important;
 }
 
 .wbo-dd-filter-bar::-webkit-scrollbar {
@@ -341,10 +401,28 @@
 }
 
 .wbo-dd-filter-bar.is-expanded {
-    align-items: flex-start;
+    display: block;
+    padding-right: 8px;
 }
 
+.wbo-dd-filter-bar > .wbo-pill-expand-btn {
+    position: absolute !important;
+    top: 5px;
+    right: 8px;
+}
+.wbo-dd-filter-bar.is-expanded > .is-pinned-all {
+    position: absolute;
+    top: 5px;
+    left: 8px;
+}
+.wbo-dd-filter-bar.is-expanded > .wbo-dd-divider { display: none; }
+
 .wbo-dd-filter-bar[hidden] {
+    display: none !important;
+}
+
+/* 246 M2: third-party listbox filter only changes row visibility; rows never move. */
+.wbo-foreign-pill-hidden {
     display: none !important;
 }
 
@@ -356,18 +434,36 @@
     font-size: 16px !important;
 }
 
-#gr-global-dropdown-container > .wbo-pop-filter-bar,
-#gr-global-dropdown-container > .wbo-pop-search {
+.wbo-enhanced-sticky {
+    display: flow-root;
     position: sticky;
     top: 0;
-    z-index: 3;
-    background-color: var(--SmartThemeBlurTintColor, Canvas);
-    color: var(--SmartThemeBodyColor, CanvasText);
+    z-index: 6;
+    border-radius: 0;
+    isolation: isolate;
 }
 
-#gr-global-dropdown-container > .wbo-pop-search + .wbo-pop-filter-bar {
-    top: 34px;
+.wbo-enhanced-sticky > :is(.wbo-pop-search, .gr-search-box) {
+    position: static !important;
+    top: auto;
 }
+.wbo-enhanced-sticky > .wbo-pop-filter-bar {
+    position: relative !important;
+    top: auto;
+}
+[data-wbo-enhanced-style] .wbo-pop-filter-bar:not(.is-expanded) { padding-inline-end: 44px; }
+
+/* Scrolling rows can also paint through the scrollport's own padding. */
+.wbo-enhanced-sticky::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--wbo-toolbar-cover-top, 0px)) calc(-1 * var(--wbo-toolbar-cover-right, 0px)) 0 calc(-1 * var(--wbo-toolbar-cover-left, 0px));
+    z-index: -1;
+    background: inherit;
+    pointer-events: auto;
+}
+
+.gr-group-label.wbo-has-fold-icon { transition: none; }
 
 .wbo-dd-divider {
     flex: 0 0 1px;
@@ -385,14 +481,44 @@
     align-items: center;
     gap: 5px;
     overflow-x: auto;
+    overflow-y: hidden;
+    contain: paint;
     scrollbar-width: thin;
 }
 
 .wbo-dd-filter-bar.is-expanded .wbo-dd-pill-scroll {
-    flex-wrap: wrap;
+    display: block;
+    width: calc(100% + 5px);
+    margin-right: -5px;
+    text-indent: var(--wbo-all-pill-reserve, 53px);
+    font-size: 0;
+    line-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    max-height: 108px;
+    max-height: 168px;
+    scrollbar-gutter: auto;
+}
+.wbo-dd-filter-bar.is-expanded .wbo-dd-pill-scroll::before {
+    content: "";
+    float: right;
+    width: 39px;
+    height: 23px;
+}
+.wbo-dd-filter-bar.is-expanded .wbo-dd-pill-scroll > .wbo-dd-pill {
+    vertical-align: top;
+    text-indent: 0;
+    margin: 0 5px 5px 0 !important;
+}
+
+.wbo-global-dd-bar .wbo-dd-pill,
+.wbo-foreign-dd-bar .wbo-dd-pill {
+    border-color: color-mix(in srgb, currentColor 48%, transparent) !important;
+}
+
+.wbo-global-dd-bar .wbo-dd-pill.is-active,
+.wbo-foreign-dd-bar .wbo-dd-pill.is-active {
+    border-color: color-mix(in srgb, currentColor 72%, transparent) !important;
+    background: color-mix(in srgb, currentColor 14%, var(--wbo-dropdown-base, Canvas)) !important;
 }
 
 .wbo-dd-expand-btn {
@@ -465,12 +591,26 @@
     border-color: color-mix(in srgb, currentColor 42%, transparent) !important;
 }
 
+:where(.wbo-dd-group-head) {
+    background-color: var(--wbo-dropdown-base, Canvas);
+    background-image: var(--wbo-dropdown-image, none);
+    background-size: var(--wbo-dropdown-image-size, auto);
+    background-repeat: var(--wbo-dropdown-image-repeat, repeat);
+    background-position: var(--wbo-dropdown-image-position, 0 0);
+    color: var(--wbo-dropdown-ink, currentColor);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+    :where(.wbo-dd-group-head) {
+        -webkit-backdrop-filter: var(--wbo-dropdown-backdrop, none);
+        backdrop-filter: var(--wbo-dropdown-backdrop, none);
+    }
+}
+
 .select2-results__group.wbo-dd-group-head,
 .gr-group-label.wbo-dd-group-head {
     position: sticky !important;
     top: 0 !important;
-    /* No !important: JS raises this per head so the group being scrolled always paints on top of
-       the blocks above it (an !important here silently defeated that inline style). */
     z-index: 4;
     display: flex !important;
     align-items: center !important;
@@ -478,29 +618,14 @@
     cursor: pointer !important;
     user-select: none;
     border-radius: 0;
-    background-color: #1f2229;
-    background-image: linear-gradient(
-        color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f2229) 94%, transparent),
-        color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f2229) 94%, transparent)
-    );
-    box-shadow: 0 1px 0 color-mix(in srgb, currentColor 12%, transparent);
+    color: var(--wbo-dropdown-ink, currentColor) !important;
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 12%, transparent);
     transition: background-color 0.12s ease;
-}
-
-@supports (color: rgb(from #1f2229 r g b / 1)) {
-    .select2-results__group.wbo-dd-group-head,
-    .gr-group-label.wbo-dd-group-head {
-        background-color: rgb(from var(--SmartThemeBlurTintColor, #1f2229) r g b / 1);
-    }
 }
 
 .select2-results__group.wbo-dd-group-head:hover,
 .gr-group-label.wbo-dd-group-head:hover {
-    background-color: #272b34;
-    background-image: linear-gradient(
-        color-mix(in srgb, currentColor 10%, var(--SmartThemeBlurTintColor, #1f2229)),
-        color-mix(in srgb, currentColor 10%, var(--SmartThemeBlurTintColor, #1f2229))
-    );
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 22%, transparent);
 }
 
 .select2-results__group.wbo-dd-group-head::before,
@@ -514,8 +639,8 @@
     box-sizing: border-box;
     margin-inline: 2px 4px;
     border: 0;
-    border-right: 2px solid currentColor;
-    border-bottom: 2px solid currentColor;
+    border-right: 2px solid var(--wbo-dropdown-ink, currentColor);
+    border-bottom: 2px solid var(--wbo-dropdown-ink, currentColor);
     background: none;
     border-radius: 0 0 2px;
     transform: rotate(45deg);
@@ -534,22 +659,6 @@ li.wbo-dd-collapsed > .select2-results__group.wbo-dd-group-head::before,
     cursor: default !important;
 }
 
-.select2-results__group.wbo-dd-group-head.is-isolated:hover,
-.gr-group-label.wbo-dd-group-head.is-isolated:hover {
-    background-color: #1f2229;
-    background-image: linear-gradient(
-        color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f2229) 94%, transparent),
-        color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f2229) 94%, transparent)
-    );
-}
-
-@supports (color: rgb(from #1f2229 r g b / 1)) {
-    .select2-results__group.wbo-dd-group-head.is-isolated:hover,
-    .gr-group-label.wbo-dd-group-head.is-isolated:hover {
-        background-color: rgb(from var(--SmartThemeBlurTintColor, #1f2229) r g b / 1);
-    }
-}
-
 .select2-results__group.wbo-dd-group-head.is-isolated::before,
 .gr-group-label.wbo-dd-group-head.is-isolated::before {
     content: '';
@@ -562,12 +671,61 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     display: none !important;
 }
 
+/* A collapsed ordinary heading stays sticky against the results host, without scrolling it. */
+[data-wbo-popover-role] .wbo-pop-section.wbo-dd-collapsed:not(.wbo-dd-group-hidden):not([data-wbo-dd-group="__active_globals__"]):not([data-wbo-dd-group="__pinned__"]) {
+    display: contents;
+}
+[data-wbo-popover-role] .wbo-dd-group-head.wbo-enhanced-fold-active { z-index: 5; }
+
 .wbo-global-group-heading {
     width: 100%;
     border: 0;
     padding: 6px 8px;
     color: inherit;
     text-align: start;
+}
+
+.select2-results__group.wbo-dd-group-head:is(.wbo-global-group-head, .wbo-global-group-heading),
+.wbo-foreign-group-head {
+    font-size: var(--wbo-dropdown-book-size, inherit) !important;
+    font-weight: 500 !important;
+    color: var(--wbo-dropdown-ink, inherit) !important;
+    background-color: var(--wbo-dropdown-base, Canvas) !important;
+    background-image: var(--wbo-dropdown-image, none) !important;
+    background-size: var(--wbo-dropdown-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+    box-shadow: inset 0 -1px color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 16%, transparent);
+    transition: none;
+}
+
+.wbo-global-dd-bar {
+    background-color: var(--wbo-dropdown-base, transparent);
+}
+
+.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .select2-results__option:not(.select2-results__option--group) {
+    padding-inline-start: 30px !important;
+    padding-inline-end: 2px !important;
+}
+
+/* B1/R10: the star is the last control; keep ≤8px from the visible list edge even when
+   the host option padding is 8px (the star must not float away from the right edge). */
+.select2-dropdown[data-wbo-instance-role] .select2-results__option:not(.select2-results__option--group) {
+    padding-inline-end: 4px !important;
+}
+
+.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-s2-title,
+.wbo-foreign-option .wbo-s2-title {
+    font-weight: 400 !important;
+}
+
+.wbo-foreign-option {
+    padding-inline-start: 8px !important;
+}
+
+.wbo-dd-group-note {
+    white-space: nowrap;
+    font-weight: 400;
 }
 
 /* R-01 层 A：进入分组后，那个标题会被塞进 <li class="wbo-global-heading-slot"> 再插到组内第一行之前。
@@ -891,17 +1049,112 @@ li.wbo-dd-dupe-hidden {
     display: none !important;
 }
 
-.wbo-s2-badge {
+.wbo-s2-badge,
+.wbo-origin-badge {
+    display: inline-block !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
     font-size: 0.74em;
     padding: 1px 6px;
     border-radius: 4px;
     background: rgba(128, 128, 128, 0.14);
     opacity: 0.82;
     flex-shrink: 0;
+    max-width: 5.5em;
+    /* R14：超宽只允许尾部省略（禁止居中裁剪 / 中间丢字）。 */
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    text-align: left;
+    justify-content: flex-start;
 }
 
-.wbo-s2-badge.is-editing {
-    background: var(--wbo-accent-soft, rgba(76, 110, 245, 0.14));
+/* R14：origin 徽章同样尾部省略（取代 C2 的两行折行）。 */
+.wbo-origin-badge {
+    max-width: 5.5em;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+}
+
+/* R15：角色世界书行全部单行、同一行高；先省角色名（title），保留书名（sub）。 */
+.wbo-s2-item.wbo-s2-char-row,
+.wbo-s2-item.wbo-s2-char-row .wbo-s2-main {
+    height: 40px !important;
+    min-height: 40px !important;
+    max-height: 40px !important;
+    align-items: center !important;
+    overflow: hidden !important;
+}
+.wbo-s2-item.wbo-s2-char-row .wbo-s2-main {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    min-width: 0 !important;
+}
+.wbo-s2-item.wbo-s2-char-row .wbo-s2-title {
+    /* R15（用户 2026-12-01 当场更正）：角色名完整可见，先省书名。 */
+    flex: 0 0 auto !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: nowrap !important;
+}
+.wbo-s2-item.wbo-s2-char-row .wbo-s2-sub {
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    max-width: 70% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+}
+
+[data-wbo-binding-instance] .is-multi-row {
+    box-sizing: border-box;
+    height: 40px !important;
+    min-height: 40px !important;
+    max-height: 40px !important;
+}
+[data-wbo-binding-instance] .is-multi-row .wbo-mp-row-text {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 6px !important;
+}
+[data-wbo-binding-instance] .is-multi-row .wbo-mp-row-title,
+[data-wbo-binding-instance] .is-multi-row .wbo-mp-row-sub {
+    display: block !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: clip !important;
+    min-width: 0;
+    line-height: 1.3 !important;
+}
+@media (max-width: 680px) {
+    [data-wbo-binding-instance] .is-multi-row,
+    .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row,
+    .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-main {
+        height: 52px !important;
+        min-height: 52px !important;
+        max-height: 52px !important;
+    }
+    [data-wbo-binding-instance] .is-multi-row .wbo-mp-row-text,
+    .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-main {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        justify-content: center;
+        gap: 0 !important;
+    }
+    .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-sub {
+        flex: 0 0 auto !important;
+        max-width: 100% !important;
+    }
+}
+
+.wbo-s2-badge.is-editing {    background: var(--wbo-accent-soft, rgba(76, 110, 245, 0.14));
     border: 1px solid var(--wbo-border-strong, rgba(76, 110, 245, 0.32));
     color: var(--wbo-accent, #4c6ef5);
     font-weight: 600;
@@ -987,9 +1240,175 @@ li.wbo-dd-dupe-hidden {
     white-space: nowrap;
 }
 
+/* 244 F5: the title is the first box inside .wbo-s2-main; no left inset may be added. */
+.wbo-s2-title {
+    padding-left: 0 !important;
+    margin-left: 0 !important;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 .wbo-s2-right .wbo-s2-badge {
     max-width: 45%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+.wbo-s2-right .wbo-origin-badge {
+    max-width: 8em;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    line-height: 1.2;
+}
+
+/* 246 U1: desktop badges share the 18px star box; the selector stays identical. */
+.select2-dropdown {
+    --wbo-inline-chip-h: 18px;
+    --wbo-inline-chip-radius: 5px;
+}
+
+.select2-dropdown .wbo-s2-badge,
+.select2-dropdown .wbo-origin-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-height: var(--wbo-inline-chip-h) !important;
+    max-height: var(--wbo-inline-chip-h) !important;
+    box-sizing: border-box !important;
+    padding: 0 4px !important;
+    border-radius: var(--wbo-inline-chip-radius) !important;
+    font-size: 10px !important;
+    line-height: 1 !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    max-width: 5.5em !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap;
+}
+
+/* 248 S2: vendor listbox bar must never be squeezed into a seam. */
+.wbo-foreign-options {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto !important;
+    box-sizing: border-box;
+    height: var(--wbo-foreign-list-height, auto) !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+}
+
+.wbo-foreign-options > * {
+    flex-shrink: 0;
+    order: var(--wbo-foreign-order, 0);
+}
+
+.wbo-foreign-bar-slot {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    min-width: 0;
+    background: var(--wbo-dropdown-base, Canvas);
+    /* S1: cover the vendor search→bar gap and the bar's bottom edge so scrolling book
+       text cannot show through either seam (both were 4px / rgba(0,0,0,0) before). */
+    box-shadow: 0 -6px 0 var(--wbo-dropdown-base, Canvas), 0 6px 0 var(--wbo-dropdown-base, Canvas);
+}
+
+/* H1: the sticky group head must sit below the sticky toolbar, not under it. */
+.wbo-foreign-options .wbo-dd-group-head {
+    top: var(--wbo-foreign-head-top, 0px) !important;
+}
+
+.wbo-foreign-dd-bar {
+    flex: 0 0 auto;
+    min-height: 32px;
+    touch-action: pan-x;
+    scrollbar-gutter: auto;
+    background: var(--wbo-dropdown-base, transparent);
+}
+
+.wbo-foreign-dd-bar.is-expanded {
+    touch-action: pan-y;
+}
+
+.wbo-foreign-option {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    padding-inline-end: 4px !important;
+}
+
+.wbo-foreign-option > .wbo-foreign-actions {
+    display: flex;
+    flex: 0 0 auto;
+    margin-left: auto;
+    justify-content: flex-end;
+    max-width: 45%;
+    padding: 0;
+}
+
+.wbo-foreign-actions > .wbo-s2-pin-btn {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.wbo-foreign-actions > [data-wbo-badge-label]::before {
+    content: attr(data-wbo-badge-label);
+}
+
+.wbo-foreign-option > [data-wbo-foreign-title] {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wbo-fold-icon-hidden,
+.wbo-fold-shadowed {
+    display: none !important;
+}
+
+#select2-world_editor_select-results .select2-results__group.wbo-dd-group-head.wbo-has-fold-icon::before,
+.wbo-dd-group-head.wbo-has-fold-icon::before {
+    content: none !important;
+}
+
+.wbo-has-fold-icon > [data-wbo-fold-icon] {
+    display: inline-block;
+    box-sizing: border-box;
+    width: .45em;
+    height: .45em;
+    margin-inline-end: .5em;
+    vertical-align: .12em;
+    color: var(--wbo-dropdown-ink, currentColor) !important;
+    opacity: 1 !important;
+    border-right: 1.5px solid currentColor !important;
+    border-bottom: 1.5px solid currentColor !important;
+    transform: rotate(-45deg);
+}
+
+.wbo-dd-expand-btn > i {
+    display: inline-block !important;
+    width: 6px;
+    height: 6px;
+    font-size: 0 !important;
+    color: var(--wbo-dropdown-ink, currentColor) !important;
+    opacity: 1 !important;
+    background: none !important;
+    border-right: 1.5px solid currentColor !important;
+    border-bottom: 1.5px solid currentColor !important;
+    transform: rotate(45deg);
+}
+.wbo-dd-expand-btn > i::before { content: none !important; }
+.wbo-dd-expand-btn[aria-expanded="true"] > i { transform: rotate(225deg); }
+
+.wbo-has-fold-icon > [data-wbo-fold-direction="down"] {
+    transform: rotate(45deg);
+    vertical-align: .23em;
+}
+
+.wbo-foreign-group-head.wbo-foreign-collapsed { opacity: .72; }

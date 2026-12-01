@@ -1,17 +1,31 @@
 /**
- * 第三方世界书下拉的"盲适配"分组器。
+ * 第三方世界书下拉的"盲适配"分组器（248-squeeze / S12 重写）。
  *
- * 背景：有的世界书优化类扩展会把原生全局下拉整个换成自己的 DOM（不再走 Select2）。
- * 那时我们的胶囊/分组头没有宿主可插，用户看到的就是"全局那里不显示分组"。
- * 我们不能问用户要 DOM，也不该照抄别人的结构 —— 所以这里用**结构性启发式**：
- *   找到「看起来很像是世界书下拉」的容器 → 找到它的滚动列表 → 把列表里那些
- *   "文字正好等于某本世界书名字"的行按我们的分组归属补上小标题。
+ * 背景：有的世界书优化类扩展会把原生全局下拉整个换成自己的 DOM（不走 Select2）。
+ * 我们不知道它的类名（也不许写死），所以只用**结构**找容器与行；找到之后：
  *
- * 只做两件事：插入分组小标题、保持原有行的顺序与点击行为不变。
- * 不移动行、不代理点击、不改宿主数据。每次重算都是幂等的（先删自己的标题再插）。
+ *   - **适配层**只做一件事：把它的每一行映射成 `{ row, name, value, text }`；
+ *   - 分组模型（已开启的全局世界书 / ★ 已收藏 / 普通分组 / 未分组最后）、胶囊、
+ *     标题折叠、空态文案全部来自 `dropdown-model.js`，与主全局框、移动选择器同源；
+ *   - 只调整显示顺序；宿主行的 DOM 顺序、data-value 与事件保持原样。
+ *
+ * 开关：`settings.foreignDropdownBar === true`（默认 true）。为 `false` 时**完全不碰**
+ * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings } from '../native-filter.js';
+import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
+import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
+import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
+import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, readDropdownBackground, syncDropdownTypography } from './bar-mount.js';
+import { computeDropdownHeight } from './dropdown-height.js';
+import { matchFoldControl, measureFoldRows, sampleFoldIcon, syncFoldControl, trackFoldState } from './fold-control.js';
+import {
+    ALL_PILL,
+    GLOBALS_BLOCK,
+    PINNED_BLOCK,
+    buildDropdownModel,
+    shouldRenderBlock,
+} from './dropdown-model.js';
 
 /** 只按结构/语义猜，不写死任何第三方类名。 */
 const CANDIDATE_ROOT_SELECTOR = [
@@ -21,7 +35,22 @@ const CANDIDATE_ROOT_SELECTOR = [
     '[class*="-wi-global-dropdown"]',
 ].join(', ');
 
+/** 246 M2: the vendor's self-built listbox (semantic fragments only; prefixes are opaque). */
+const FOREIGN_DROPDOWN_SEL = '[class*="-wi-global-selector-dropdown"]';
+const FOREIGN_OPTIONS_SEL = '[class*="-wi-global-selector-options"]';
+const FOREIGN_ROW_SEL = '[class*="-wi-global-selector-option"]:not([class*="-wi-global-selector-options"]):not([class*="-wi-global-selector-search"])';
+const FOREIGN_SEARCH_SEL = 'input[class*="-wi-global-selector-search"], [class*="-wi-global-selector-search-box"] input';
+const FOREIGN_TRIGGER_SEL = '[class*="-wi-global-selector-display"]';
+const FOREIGN_BAR_CLASS = 'wbo-foreign-dd-bar';
+const FOREIGN_HIDDEN_CLASS = 'wbo-foreign-pill-hidden';
+const FOREIGN_HEAD_CLASS = 'wbo-foreign-group-head';
+const FOREIGN_EMPTY_CLASS = 'wbo-foreign-empty';
+const FOREIGN_MAX_CANDIDATES = 4;
+
 const HEAD_ATTR = 'data-wbo-foreign-head';
+const EMPTY_ATTR = 'data-wbo-foreign-empty';
+const SLOT_ATTR = 'data-wbo-foreign-bar-slot';
+const HIDDEN_CLASS = 'wbo-dd-forced-hidden';
 const THROTTLE_MS = 160;
 
 export const _foreignGroupingStats = {
@@ -29,9 +58,30 @@ export const _foreignGroupingStats = {
     rows: 0,
     matched: 0,
     heads: 0,
+    bars: 0,
+    pills: 0,
+    activePill: '',
+    listRows: 0,
+    listChildren: 0,
+    barParent: '',
+    boxH: 0,
+    barH: 0,
+    optionsH: 0,
+    headsOrder: [],
+    duplicateHeads: 0,
+    emptyLines: [],
+    disabled: '',
+    candidates: [],
+    candidateProbe: [],
+    chosen: -1,
+    fold: { hits: 0, misses: 0, lastLevel: 0, lastGid: '' },
     reason: '',
     at: 0,
 };
+
+/** Per-list state; kept across idempotent refreshes and disposed when the list leaves the DOM. */
+const _foreignStates = new Map();
+let _refreshing = false;
 
 let _timer = null;
 let _installed = false;
@@ -66,24 +116,13 @@ function nameLookup() {
 
 /**
  * 每个容器"行列表是谁"的短时缓存（AGENTS §25 / 卡顿 M4）。
- * 原来是每次按压都把 `[root, ...root.querySelectorAll('*')]` 逐个
- * `getClientRects()` + `getComputedStyle()` —— 200 行的容器就是 200+ 次强制布局。
- * 现在：① 只看两层（根 + 直接子元素），② 不调 `getComputedStyle`（用 scrollHeight/clientHeight
- * 与内联 overflowY 代替），③ 结果按容器缓存 250 ms。
- *
- * **缓存必须自带失效判据**（v2.35.214）：第三方脚本 rebuild 时会**整体换掉**行列表，
- * 只按 `root` 做 key 会让缓存命中一个已经脱离文档的旧 list，分组标题就注到了永远不显示的节点上。
- * 命中缓存时同时校验 `root.childElementCount` 与 `list.isConnected`；任一不符就重算。
+ * ① 只看两层（根 + 直接子元素），② 不调 `getComputedStyle`，③ 结果按容器缓存 250 ms。
+ * 命中缓存时校验 `root.childElementCount` 与 `list.isConnected`。
  * @type {WeakMap<Element, { at: number, list: HTMLElement | null, rootCount: number }>}
  */
 const _rowListCache = new WeakMap();
 const ROW_LIST_TTL_MS = 250;
 
-/**
- * 在容器里找"滚动列表"。判据：直接子元素 ≥3 且（可滚动 或 行高明显）。
- * @param {Element} root
- * @param {boolean} [force] 跳过缓存（缓存里的 list 已脱离文档时用）
- */
 function findRowList(root, force = false) {
     const now = Date.now();
     const cached = force ? null : _rowListCache.get(root);
@@ -102,7 +141,6 @@ function findRowList(root, force = false) {
         try {
             scrollable = /(auto|scroll)/.test(el.style?.overflowY || '') || el.scrollHeight > el.clientHeight + 4;
         } catch { /* ignore */ }
-        // 越深的列表越可能是"行容器"：可滚动优先，其余按子元素数量最多的一层取胜。
         const score = count + (scrollable ? 1000 : 0);
         if (!best || score > best.score) best = { el, score };
     }
@@ -112,16 +150,8 @@ function findRowList(root, force = false) {
 }
 
 /**
- * 面板内联块 ≠ 下拉（2026-11-30 真机实证）。
- *
- * 现象：第三方脚本在 `#WIMultiSelector` 里画了一条**内联的芯片条**（不是浮层），
- * 它的类名族同样命中我们的候选根，于是我们把「未分组 (1) / 用户分组 (2)」这类分组头
- * 插进了那条芯片条里 —— 用户看到的就是"分组清单挤进了世界书面板、退出下拉也不消失"。
- *
- * 判据只看结构，不认任何对端类名：
- *   - 根节点在世界书面板内部；且
- *   - 它到面板之间**没有任何 absolute/fixed 定位的祖先**（面板自己 fixed，不计入）。
- * 浮层一定会给自己或祖先定位（Select2 会把下拉挂到 body 并绝对定位），内联块不会。
+ * 面板内联块 ≠ 下拉（2026-11-30 真机实证）：根在 #WorldInfo 内、且到面板之间没有
+ * absolute/fixed 祖先 → 内联芯片条，不接管。
  */
 function isInlinePanelBlock(root) {
     const panel = document.getElementById('WorldInfo');
@@ -130,175 +160,759 @@ function isInlinePanelBlock(root) {
     while (node && node !== panel) {
         try {
             const pos = getComputedStyle(node).position;
-            if (pos === 'absolute' || pos === 'fixed') return false; // 是浮层，允许分组
+            if (pos === 'absolute' || pos === 'fixed') return false;
         } catch { /* ignore */ }
         node = node.parentElement;
     }
-    // 注意：面板本身（#WorldInfo 抽屉）就是 position:fixed，所以**只能**看面板内部这一段祖先，
-    // 一旦把面板算进去，所有内联块都会被误判成浮层（2026-11-30 实机踩过）。
     return true;
 }
 
-function clearHeads(list) {
-    list.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => head.remove());
+function clearForeignArtifacts(list) {
+    list.querySelectorAll(`[${HEAD_ATTR}="1"], [${EMPTY_ATTR}="1"], [${SLOT_ATTR}]`).forEach((el) => el.remove());
+    list.querySelectorAll('.wbo-fold-shadowed').forEach((head) => head.classList.remove('wbo-fold-shadowed'));
+    for (const row of [...list.children].filter(isForeignRow)) {
+        row.classList.remove(FOREIGN_HIDDEN_CLASS, HIDDEN_CLASS, 'wbo-foreign-option');
+        row.style.removeProperty('--wbo-foreign-order');
+        row.querySelector('[data-wbo-foreign-actions]')?.remove();
+        const name = row.querySelector('[data-wbo-foreign-title]');
+        if (name) name.replaceWith(...name.childNodes);
+    }
+    list.classList.remove('wbo-foreign-options');
+    list.style.removeProperty('--wbo-foreign-list-height');
 }
 
-function styleHead(head) {
-    // 不依赖样式分片里的选择器（那是给 select2 的 li 用的），这里用最小内联样式保证
-    // 在任何主题、任何浏览器（包括不支持 color-mix 的老 WebView）下都能看见。
-    const surface = (() => {
-        try {
-            const host = document.body;
-            const computed = getComputedStyle(host);
-            return computed.getPropertyValue('--SmartThemeBlurTintColor').trim()
-                || computed.backgroundColor
-                || '#1f2229';
-        } catch { return '#1f2229'; }
-    })();
+function isForeignRow(el) {
+    return el instanceof HTMLElement
+        && !el.hasAttribute(HEAD_ATTR)
+        && !el.hasAttribute(EMPTY_ATTR)
+        && (el.matches(FOREIGN_ROW_SEL) || el.getAttribute('role') === 'option' || el.classList.contains('row'));
+}
+
+function findThirdPartyCandidates() {
+    const lists = [];
+    for (const list of document.querySelectorAll(FOREIGN_OPTIONS_SEL)) {
+        if (!(list instanceof HTMLElement) || !isVisible(list)) continue;
+        const rows = [...list.children].filter(isForeignRow);
+        if (!rows.length && !_foreignStates.has(list)) continue;
+        lists.push({
+            list,
+            rows,
+            root: list.closest(FOREIGN_DROPDOWN_SEL) || list.parentElement,
+            score: rows.length,
+            frag: '-wi-global-selector-options',
+        });
+    }
+    const filtered = lists.filter((candidate) => !lists.some((other) => other !== candidate && other.list.contains(candidate.list)));
+    filtered.sort((a, b) => b.score - a.score);
+    return filtered.slice(0, FOREIGN_MAX_CANDIDATES);
+}
+
+function disposeForeignState(state) {
+    if (!state) return;
+    // R11: the vendor removes its list on close; keep one valid open-frame reading first.
+    if (state.bar && state.list) captureOpenVisualSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
+    delete state.root._wboRefreshSurface;
+    state.observer.disconnect();
+    state.handlers.abort();
+    state.search?.removeEventListener('input', state.onSearch);
+    state.disposeBar?.();
+    state.bar?.remove();
+    state.releaseSurface?.();
+    state.list.style.removeProperty('--wbo-dropdown-book-size');
+    if (state.list) clearForeignArtifacts(state.list);
+}
+
+/** AC2：第三方行补上与主框同款的星标按钮（同一个类名/行为）。 */
+function ensureForeignActions(row, name, showGroupPill) {
+    if (!(row instanceof HTMLElement) || !name) return;
+    let button = row.querySelector('.wbo-s2-pin-btn');
+    if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'wbo-s2-pin-btn';
+        button.setAttribute('data-wbo-foreign-pin', '1');
+        button.setAttribute('data-pin-world', name);
+        button.setAttribute('aria-label', '收藏');
+        button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            syncForeignPin(button, toggleWorldPinFromNative(name, { source: 'foreign' }));
+            scheduleForeignGrouping('pin');
+        });
+        // The host selects a row on pointerup and on Enter/Space, before click can bubble.
+        for (const type of ['pointerup', 'keydown']) button.addEventListener(type, (event) => event.stopPropagation());
+        const actions = document.createElement('span');
+        actions.className = 'wbo-s2-right wbo-foreign-actions';
+        actions.dataset.wboForeignActions = '1';
+        const rendered = renderSelect2OptionResult({ id: name, text: name }, { showGroupPill });
+        rendered?.[0]?.querySelectorAll?.('.wbo-s2-badge').forEach((badge) => {
+            badge.dataset.wboBadgeLabel = badge.textContent;
+            badge.setAttribute('aria-label', badge.textContent);
+            badge.textContent = '';
+            actions.append(badge);
+        });
+        const rawTitle = [...row.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+        if (rawTitle) {
+            const title = document.createElement('span');
+            title.className = 'wbo-s2-title';
+            title.dataset.wboForeignTitle = '1';
+            title.title = name;
+            rawTitle.before(title);
+            title.append(rawTitle);
+        }
+        actions.append(button);
+        row.append(actions);
+    }
+    syncForeignPin(button, Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.includes(name));
+}
+
+function syncForeignPin(button, pinned) {
+    button.classList.toggle('is-pinned', Boolean(pinned));
+    button.setAttribute('aria-pressed', String(Boolean(pinned)));
+    button.setAttribute('title', pinned ? '取消收藏' : '收藏世界书');
+}
+
+function makeForeignBar(pills, active, onPick, expanded) {
+    const { barEl: bar, dispose } = createDropdownFilterBar(pills, active, FOREIGN_BAR_CLASS, { remember: false, expanded, namesOnly: true });
+    bar.setAttribute('data-wbo-foreign-bar', '1');
+    bar.addEventListener('click', (event) => {
+        const pill = event.target instanceof Element ? event.target.closest('[data-wbo-pill]') : null;
+        if (!pill) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onPick(pill.getAttribute('data-wbo-pill') || ALL_PILL);
+    });
+    return { bar, dispose };
+}
+
+/** 标题也允许点击折叠（R3 补充）；不吞点击行。 */
+function styleHead(head, collapsed) {
     head.style.cssText = [
         'display:block',
         'box-sizing:border-box',
         'width:100%',
         'padding:5px 8px',
         'margin:2px 0',
-        'font-size:12px',
-        'font-weight:600',
         'line-height:1.5',
-        'border-radius:6px',
-        'opacity:0.95',
-        `background:${surface}`,
+        'cursor:pointer',
         'color:inherit',
+        'user-select:none',
+    ].join(';');
+    head.className = `wbo-dd-group-head ${FOREIGN_HEAD_CLASS}${collapsed ? ' is-collapsed' : ''}`;
+    head.setAttribute('role', 'button');
+    head.tabIndex = 0;
+    head.setAttribute('aria-expanded', String(!collapsed));
+}
+
+function styleEmpty(el) {
+    el.style.cssText = [
+        'display:block',
+        'box-sizing:border-box',
+        'width:100%',
+        'padding:6px 8px',
+        'margin:0',
+        'font-size:12px',
+        'line-height:1.5',
+        'opacity:0.7',
         'pointer-events:none',
         'user-select:none',
     ].join(';');
+    el.className = FOREIGN_EMPTY_CLASS;
+    el.setAttribute(EMPTY_ATTR, '1');
 }
 
-/**
- * 给一个第三方容器补分组小标题。
- * @returns {{matched:number, heads:number, groups:number}}
- */
-function groupOneRoot(root, lookup) {
-    // 取到 list 后若已脱离文档 → 立刻**强制**重算一次（第三方 rebuild 的常见时序：
-    // 旧列表先被 remove，新列表挂上去，中间恰好被我们的缓存命中）。
-    let list = findRowList(root);
-    if (list && !list.isConnected) list = findRowList(root, true);
-    if (!list) return { matched: 0, heads: 0, groups: 0 };
-    clearHeads(list);
-    const rows = [...list.children].filter((el) => el instanceof HTMLElement && !el.hasAttribute(HEAD_ATTR));
-    const entries = [];
-    // 一次 refresh 内按"行文本"缓存归属：同一个书名（常常重复出现在多行）只查一次
-    // `lookup` 的线性回退扫描（AGENTS §25：原来每行都可能扫完整张表 = O(行数×书数)）。
-    const textCache = new Map();
-    const resolveMeta = (text) => {
-        if (textCache.has(text)) return textCache.get(text);
-        let meta = lookup.get(text);
-        if (!meta && text.length <= 80) {
-            for (const [name, candidate] of lookup) {
-                if (text === name || (text.startsWith(name) && text.length <= name.length + 6)) {
+/** 行 → { row, name, value, text }（唯一适配层）。 */
+function mapForeignRow(row) {
+    const value = String(
+        row.dataset?.value
+        || row.getAttribute('data-value')
+        || row.getAttribute('data-wbo-world')
+        || '',
+    ).trim();
+    const text = normalizeText([...row.childNodes]
+        .filter((node) => !node.hasAttribute?.('data-wbo-foreign-actions'))
+        .map((node) => node.textContent).join(''));
+    return { row, value, text, name: value || text };
+}
+
+function makeResolver(lookup) {
+    const cache = new Map();
+    return (name) => {
+        if (cache.has(name)) return cache.get(name);
+        let meta = lookup.get(name);
+        if (!meta && name.length <= 80) {
+            for (const [known, candidate] of lookup) {
+                if (name === known || (name.startsWith(known) && name.length <= known.length + 6)) {
                     meta = candidate;
                     break;
                 }
             }
         }
-        textCache.set(text, meta || null);
+        cache.set(name, meta || null);
         return meta || null;
     };
-    for (const row of rows) {
-        const text = normalizeText(row.textContent);
-        if (!text) continue;
-        // 行文字可能带计数/角标：先精确匹配，再允许"名字开头 + 少量后缀"。
-        const meta = resolveMeta(text);
-        entries.push({ row, meta, groupId: meta?.groupId || '' });
-    }
-    const matched = entries.filter((entry) => entry.meta);
-    if (matched.length < 3) return { matched: matched.length, heads: 0, groups: 0 };
-    const distinct = new Set(matched.map((entry) => entry.groupId || '__ungrouped__'));
-    if (distinct.size < 2) return { matched: matched.length, heads: 0, groups: distinct.size };
+}
 
-    let heads = 0;
-    let previous = '';
-    for (const entry of entries) {
-        if (!entry.meta) { previous = ''; continue; }
-        const groupId = entry.groupId || '__ungrouped__';
-        if (groupId === previous) continue;
-        previous = groupId;
-        const label = entry.meta.groupName || (groupId === '__ungrouped__' ? '未分组' : groupId);
-        const head = document.createElement('div');
-        head.setAttribute(HEAD_ATTR, '1');
-        head.setAttribute('data-wbo-dd-group', groupId);
-        head.className = 'wbo-dd-group-head wbo-foreign-group-head';
-        head.setAttribute('role', 'presentation');
-        head.textContent = `${label} (${matched.filter((item) => (item.groupId || '__ungrouped__') === groupId).length})`;
-        styleHead(head);
-        list.insertBefore(head, entry.row);
-        heads += 1;
+
+export function sampleDropdownControls(rows) {
+    return {
+        pinBtn: rows.length > 0 && rows.every((row) => row.querySelector('.wbo-s2-pin-btn')),
+        checkbox: rows.some((row) => row.querySelector('input[type="checkbox"], [role="checkbox"]')),
+        badges: rows.some((row) => row.querySelector('.wbo-s2-badge:not(.is-more), .wbo-origin-badge')),
+    };
+}
+
+export function sampleDropdownBarControls(bar) {
+    const scroll = bar?.querySelector('.wbo-dd-pill-scroll') || bar;
+    const expand = bar?.querySelector('button.wbo-pill-expand-btn');
+    return {
+        expandBtn: Boolean(expand && !expand.disabled),
+        scrollable: Boolean(scroll && (/^(auto|scroll)$/.test(getComputedStyle(scroll).overflowX)
+            || expand?.getAttribute('aria-expanded') === 'true')),
+    };
+}
+
+function hashStructure(value) {
+    const text = JSON.stringify(value);
+    let hash = 5381;
+    for (let i = 0; i < text.length; i += 1) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;
+    return String(hash >>> 0);
+}
+
+function refreshParityFor(state) {
+    const { list, blocks, bar, blockRows } = state;
+    const parity = { foreign: {
+        titles: hashStructure(blocks.map((block) => block.label + ' (' + block.count + ')')),
+        pills: hashStructure([...(bar?.querySelectorAll('[data-wbo-pill]') || [])].map((pill) => pill.textContent.trim())),
+        folds: hashStructure(blocks.map((block) => block.id + ':' + Number(isBlockCollapsed(state, block)))),
+        emptyText: hashStructure([...list.querySelectorAll('[data-wbo-foreign-empty]')].map((el) => el.textContent.trim())),
+        controls: hashStructure(sampleDropdownControls(blocks.flatMap((block) => blockRows.get(block.id)))),
+        barControls: sampleDropdownBarControls(bar),
+    }, activePill: state.active };
+    _foreignGroupingStats.parity = parity;
+    syncForeignPrimaryParity(_diag.primaryParityByPill?.[state.active], state.active);
+}
+
+export function syncForeignPrimaryParity(primary, pill) {
+    const parity = _foreignGroupingStats.parity;
+    if (!primary || !parity?.foreign || parity.activePill !== pill) return;
+    parity.primary = { ...primary };
+    parity.equal = Object.keys(parity.foreign).every((key) => JSON.stringify(parity.foreign[key]) === JSON.stringify(primary[key]));
+}
+
+function foldKey(pill, gid) {
+    return pill === ALL_PILL ? gid : gid + '@' + pill;
+}
+
+function isBlockCollapsed(state, block) {
+    const key = foldKey(state.active, block.id);
+    const values = state.active === ALL_PILL ? state.foldAll : state.foldSingle;
+    return Object.hasOwn(values, key) ? Boolean(values[key]) : Boolean(block.defaultCollapsed);
+}
+
+function writeForeignFold(state, gid, collapsed) {
+    const isolated = state.active !== ALL_PILL;
+    const key = foldKey(state.active, gid);
+    (isolated ? state.foldSingle : state.foldAll)[key] = collapsed;
+    setDropdownGroupCollapsed(key, collapsed, { isolated, user: true });
+}
+
+function fitForeignList(state, action) {
+    const { list, root, bar, units } = state;
+    const visible = units.filter(isVisible);
+    const beforeRects = visible.map((row) => row.getBoundingClientRect());
+    const heights = beforeRects.map((rect) => rect.height);
+    const barH = Math.round(bar?.getBoundingClientRect().height || 0);
+    const N = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
+    const collapsed = action === 'collapse' || (action === 'sync' && state.heightCollapsed);
+    const isFold = action === 'collapse' || action === 'expand';
+    const capPx = Math.min(480, Math.round(window.innerHeight * 0.58));
+    if (!isFold) {
+        const listTop = list.getBoundingClientRect().top;
+        const rootTop = root.getBoundingClientRect().top;
+        const rootMax = Number.parseFloat(getComputedStyle(root).maxHeight) || Infinity;
+        state.hostSpaceH = Math.max(1, Math.min(window.innerHeight - listTop - 8, rootMax - (listTop - rootTop)));
     }
-    return { matched: matched.length, heads, groups: distinct.size };
+    const listStyle = getComputedStyle(list);
+    const padding = (Number.parseFloat(listStyle.paddingTop) || 0) + (Number.parseFloat(listStyle.paddingBottom) || 0);
+    const firstPage = beforeRects.slice(0, N);
+    const occupied = firstPage.length ? firstPage.at(-1).bottom - firstPage[0].top : 0;
+    const leading = firstPage.length ? Math.max(barH, firstPage[0].top - list.getBoundingClientRect().top + list.scrollTop) : barH;
+    const extra = Math.ceil(leading + padding + Math.max(0, occupied - heights.slice(0, N).reduce((sum, value) => sum + value, 0)));
+    const contentH = heights.reduce((sum, height) => sum + height, 0);
+    const rowH = Math.max(18, Math.round(heights[0] || 32));
+    const height = computeDropdownHeight({
+        view: state.active === ALL_PILL ? 'all' : 'single',
+        rowH, N, contentH, capPx: Math.max(1, capPx - extra),
+        hostSpaceH: Math.max(1, state.hostSpaceH - extra), rowHeights: heights, collapsed,
+    });
+    let target = height.px + extra;
+    // H1: the sticky bar sits inside the list, so the row window is target - barH.
+    // If the viewport has room, raise the total until N real row boxes fit; never below R16.
+    const stickyH = Math.ceil(bar?.getBoundingClientRect().height || 0);
+    const rowWindow = Math.ceil((height.rowSum || 0) + height.slack);
+    const viewportSpace = Math.max(1, window.innerHeight - list.getBoundingClientRect().top - 8);
+    const minTotal = rowWindow + stickyH + Math.ceil(padding);
+    // H1: never exceed the R16 ceiling (height.maxPx + extra); only lift a too-small frame.
+    // H2: only the full "all" view must show N rows; short groups/search fit their content.
+    if (!collapsed && state.active === ALL_PILL && minTotal <= viewportSpace) target = Math.min(Math.max(target, minTotal), height.maxPx + extra);
+    if (bar) list.style.setProperty('--wbo-foreign-head-top', `${stickyH}px`);
+    const preserveCeiling = state.active === ALL_PILL && (isFold || action === 'sync');
+    if (preserveCeiling && state.px) target = Math.min(state.px, target);
+    const before = state.px;
+    if (target !== before || !list.style.getPropertyValue('--wbo-foreign-list-height')) {
+        list.style.setProperty('--wbo-foreign-list-height', target + 'px');
+    }
+    state.px = target;
+    state.heightCollapsed = collapsed;
+    const pxEffective = list.clientHeight;
+    const listBottom = list.getBoundingClientRect().bottom - list.clientTop;
+    const rects = visible.map((row) => row.getBoundingClientRect());
+    const visibleTop = Math.max(listBottom - pxEffective, bar?.getBoundingClientRect().bottom || 0);
+    const visibleBottoms = rects
+        .filter((rect) => rect.top >= visibleTop - 1 && rect.bottom <= listBottom + 1)
+        .map((rect) => rect.bottom);
+    const boxH = Math.round(root.getBoundingClientRect().height);
+    Object.assign(_foreignGroupingStats, {
+        barH, boxH, optionsH: Math.max(0, boxH - 2),
+        cap: {
+            ...height, N, px: target, pxEffective, maxPx: height.maxPx + extra, contentH: Math.round(contentH + extra), containerH: boxH,
+            hostSpaceH: state.hostSpaceH, capPx, leading, extra, visibleTop,
+            clampedByContainer: Math.abs(target - pxEffective) > 2, rowHeights: heights.slice(0, N),
+            rowHExact: heights[0] ?? null, rowsVisible: visibleBottoms.length, listBottom, lastVisibleRowBottom: visibleBottoms.at(-1) ?? null,
+            blankRows: Math.floor(Math.max(0, listBottom - (rects.at(-1)?.bottom ?? listBottom)) / rowH),
+        },
+    });
+    const scrollbarWidth = list.offsetWidth - list.clientWidth;
+    const listVisibleRight = list.getBoundingClientRect().right - scrollbarWidth;
+    const starRows = visible.flatMap((row) => {
+        const star = row.querySelector('.wbo-s2-pin-btn');
+        if (!star) return [];
+        const starRight = star.getBoundingClientRect().right;
+        return [{ row, star, starRight, gap: listVisibleRight - starRight }];
+    });
+    const first = starRows[0];
+    _foreignGroupingStats.actions = first ? { listVisibleRight, starRight: first.starRight, gap: first.gap, scrollbarWidth,
+        actionsWidth: first.star.parentElement.getBoundingClientRect().width, rowRight: first.row.getBoundingClientRect().right,
+        sampledRows: starRows.length, gapMin: Math.min(...starRows.map(({ gap }) => gap)), gapMax: Math.max(...starRows.map(({ gap }) => gap)) } : null;
+    if (action !== 'sync' || target !== before) {
+        _diag.heightTrail = [...(_diag.heightTrail || []), {
+            at: Date.now(), action, view: 'foreign', inst: 'foreign', pill: state.active, before, target, actual: pxEffective,
+        }].slice(-6);
+    }
+}
+
+function applyForeignVisibility(state, action, foldedGid = '') {
+    const { model, blocks, bar, blockRows, heads, empties } = state;
+    const visibleIds = new Set(blocks.map((block) => block.id));
+    for (const block of model.blocks) {
+        const collapsed = isBlockCollapsed(state, block);
+        const hidden = !visibleIds.has(block.id) || collapsed;
+        for (const row of blockRows.get(block.id)) {
+            row.classList.toggle(FOREIGN_HIDDEN_CLASS, hidden);
+            row.classList.toggle(HIDDEN_CLASS, hidden);
+        }
+        const head = heads.get(block.id);
+        if (head) syncFoldControl(head, collapsed);
+        const empty = empties.get(block.id);
+        if (empty) empty.style.display = collapsed ? 'none' : '';
+    }
+    state.observer.takeRecords();
+    fitForeignList(state, action);
+    const sampled = [...heads].filter(([gid]) => gid === foldedGid);
+    for (const entry of heads) if (entry[0] !== foldedGid && sampled.length < 3) sampled.push(entry);
+    _foreignGroupingStats.headIcon = sampled.map(([gid, head]) => ({ gid, ...sampleFoldIcon(head) }));
+    _foreignGroupingStats.headIconSource = _foreignGroupingStats.headIcon[0]?.source || 'none';
+    if (foldedGid) {
+        const rows = blockRows.get(foldedGid);
+        const { rowsFullyVisible, ...visibility } = measureFoldRows(state.list, rows, bar);
+        _foreignGroupingStats.foldResult = { gid: foldedGid, ...visibility };
+        const { px, pxEffective } = _foreignGroupingStats.cap;
+        state.foldStates = trackFoldState(state.foldStates, state.active, foldedGid, action === 'collapse',
+            { ..._foreignGroupingStats.foldResult, rowsFullyVisible, px, pxEffective });
+    }
+    const favRows = blockRows.get(PINNED_BLOCK) || [];
+    const body = [...favRows, empties.get(PINNED_BLOCK)].filter(isVisible);
+    const pinHead = heads.get(PINNED_BLOCK);
+    const { cap, actions, fold, foldResult, headIcon, barAttachOk, barAttachReverted, barParentChain, hostGeometry } = _foreignGroupingStats;
+    if (cap.pxEffective > 0 && cap.rowHeights.length) {
+        const geometryFor = (id) => measureRowGeometry(state.list, blockRows.get(id)?.find(isVisible) || heads.get(id), id)
+            || { absentBecause: 'no-visible-row-or-heading' };
+        const normal = blocks.find(({ id }) => id !== GLOBALS_BLOCK && id !== PINNED_BLOCK);
+        updateDropdownInstance('foreignGlobal', {
+            cap, rowGeometry: { ...(actions ? { actions } : {}), globals: geometryFor(GLOBALS_BLOCK),
+                favorites: geometryFor(PINNED_BLOCK), normal: geometryFor(normal?.id) },
+            background: state.background, typography: state.typography,
+            favorites: pinHead ? { pinnedTotal: state.model.pinnedCount, rowsRendered: favRows.length,
+                bodyRendered: body.length > 0, neutralLine: isVisible(empties.get(PINNED_BLOCK)),
+                bodyH: body.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0) } : { absentBecause: 'no-favorites-head' },
+            fold: { ...fold }, foldResult, foldStates: state.foldStates, headIcon: headIcon[0], barAttachOk, barAttachReverted, barParentChain, hostGeometry,
+        });
+    }
+    refreshParityFor(state);
+}
+
+function mountForeignBar(state, bar) {
+    const { list, root } = state;
+    let slot = list;
+    if (!list.matches(BAR_HOST_SELECTOR)) {
+        slot = document.createElement('div');
+        slot.className = 'select2-results wbo-foreign-bar-slot';
+        slot.setAttribute(SLOT_ATTR, '');
+        slot.setAttribute('data-wbo-foreign-bar', '1');
+    }
+    const trigger = [...document.querySelectorAll(FOREIGN_TRIGGER_SEL)].find(isVisible);
+    const mount = mountBarIntoDropdown(root === list ? list.parentElement : root, bar, {
+        results: slot, optionsHost: slot === list ? null : list, ...dropdownGeometryAnchors(root, trigger),
+        ...(state.search ? { dropdownSearch: state.search } : {}),
+    });
+    const barParentChain = [];
+    for (let node = bar.parentElement; node && barParentChain.length < 3; node = node.parentElement) {
+        barParentChain.push(node === list ? 'results-options' : node === root ? 'dropdown' : node.className || node.tagName.toLowerCase());
+    }
+    if (!mount.ok && slot !== list) slot.remove();
+    Object.assign(_foreignGroupingStats, {
+        barAttachOk: mount.ok, barAttachReverted: mount.barAttachReverted, hostGeometry: mount.hostGeometry, barParentChain,
+    });
+    return mount.ok ? bar : null;
+}
+
+function onForeignFold(event, state) {
+    if (!state.model || !state.list.isConnected || state.search?.value.trim()
+        || (event.type === 'keydown' && !['Enter', ' '].includes(event.key))) return;
+    const hit = matchFoldControl(event.target, state.list, state.blocks);
+    if (!hit) return;
+    const stats = _foreignGroupingStats.fold;
+    stats.lastLevel = hit.level;
+    stats.lastGid = hit.gid;
+    if (!hit.gid) {
+        stats.misses += 1;
+        return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    stats.hits += 1;
+    const block = state.blocks.find(({ id }) => id === hit.gid);
+    const next = !isBlockCollapsed(state, block);
+    writeForeignFold(state, hit.gid, next);
+    if (hit.head !== state.heads.get(hit.gid)) {
+        groupOneThirdPartyList(state.candidate, state.lookup, next ? 'collapse' : 'expand', hit.gid);
+    } else {
+        applyForeignVisibility(state, next ? 'collapse' : 'expand', hit.gid);
+    }
+}
+
+function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = '') {
+    const { list, root } = candidate;
+    const search = root.querySelector(FOREIGN_SEARCH_SEL);
+    let state = _foreignStates.get(list);
+    if (!state) {
+        state = {
+            list, root, active: ALL_PILL, heads: new Map(), handlers: new AbortController(), px: 0,
+            foldAll: { ..._latestSettings.dropdownCollapsed }, foldSingle: { ..._latestSettings.dropdownCollapsedSingle },
+        };
+        _foreignStates.set(list, state);
+        state.releaseSurface = ensureDropdownSurface(root, list, () => {
+            state.background = readDropdownBackground(root, list, getPowerUserSettings()?.theme);
+            if (state.model) updateDropdownInstance('foreignGlobal', { background: state.background });
+        });
+        root._wboRefreshSurface = state.releaseSurface.refresh;
+        state.observer = new MutationObserver((records) => {
+            if (!list.isConnected) {
+                disposeForeignState(state);
+                _foreignStates.delete(list);
+                return;
+            }
+            if (records.some(({ target }) => target === list || target.closest?.('[data-wbo-foreign-head]')
+                || (target.parentElement === list && isForeignRow(target)))) scheduleForeignGrouping();
+        });
+        state.observer.observe(list, { childList: true, subtree: true });
+        if (root !== list) state.observer.observe(root, { childList: true });
+        if (root.parentElement) state.observer.observe(root.parentElement, { childList: true });
+        for (const type of ['click', 'keydown']) {
+            document.addEventListener(type, (event) => onForeignFold(event, state), { capture: true, signal: state.handlers.signal });
+        }
+        state.onSearch = () => scheduleForeignGrouping('foreign-search');
+    }
+    if (search !== state.search) {
+        state.search?.removeEventListener('input', state.onSearch);
+        state.search = search;
+        search?.addEventListener('input', state.onSearch);
+    }
+    const rows = [...list.children].filter(isForeignRow);
+    state.candidate = candidate;
+    state.lookup = lookup;
+    if (search?.value.trim()) {
+        state.disposeBar?.();
+        state.disposeBar = null;
+        clearForeignArtifacts(list);
+        state.model = null;
+        state.bar = null;
+        state.signature = '';
+        state.mountAttempted = false;
+        state.px = 0;
+        state.observer.takeRecords();
+        return { matched: 0, heads: 0, bars: 0, pills: 0 };
+    }
+
+    const resolveMeta = makeResolver(lookup);
+    const mapped = rows.map((row) => {
+        const { name, text } = mapForeignRow(row);
+        const meta = resolveMeta(name) || resolveMeta(text);
+        return { row, meta, name: meta?.realName || (meta ? text : name) };
+    });
+    const mounted = getActiveGlobalWorldSet() || new Set();
+    const pinned = new Set(_latestSettings?.pinnedBooks || []);
+    const sections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || []);
+    const names = mapped.map(({ name }) => name);
+    const metaByName = new Map(mapped.map(({ name, meta }) => [name, meta]));
+    const model = buildDropdownModel({ names, metaFor: (name) => metaByName.get(name), mounted, pinned, sections, pinnedTotal: pinned.size, activePill: state.active });
+    if (!model.pills.some((pill) => pill.id === state.active)) state.active = ALL_PILL;
+    const blocks = model.blocks.filter((block) => shouldRenderBlock(block, { activePill: state.active }));
+    const matched = mapped.filter(({ meta }) => meta).length;
+    const signature = JSON.stringify([state.active, model.pills, model.blocks.map(({ id, names, note }) => [id, names, note])]);
+    const intact = state.signature === signature && rows.length === state.rows?.length
+        && rows.every((row, i) => row === state.rows[i] && row.querySelector('.wbo-s2-pin-btn'))
+        && [...state.heads].every(([gid, head]) => head.parentElement === list && head.getAttribute('data-wbo-dd-group') === gid && head.hasAttribute(HEAD_ATTR))
+        && (state.bar ? list.contains(state.bar) && state.bar.parentElement.matches(BAR_HOST_SELECTOR) : state.mountAttempted);
+    if (!intact) {
+        const expanded = state.bar?.querySelector('.wbo-pill-expand-btn')?.getAttribute('aria-expanded') === 'true';
+        const railTop = state.bar?.querySelector('.wbo-dd-pill-scroll')?.scrollTop || 0;
+        state.disposeBar?.();
+        clearForeignArtifacts(list);
+        state.rows = rows;
+        state.signature = signature;
+        state.heads = new Map();
+        state.empties = new Map();
+        state.blockRows = new Map();
+        state.units = [];
+        state.blocks = blocks;
+        state.model = model;
+        list.classList.add('wbo-foreign-options');
+        const byName = new Map();
+        for (const item of mapped) {
+            if (!byName.has(item.name)) byName.set(item.name, []);
+            byName.get(item.name).push(item.row);
+            item.row.classList.add('wbo-foreign-option');
+            ensureForeignActions(item.row, item.name, state.active === ALL_PILL || state.active === PINNED_BLOCK);
+        }
+        const placed = new Set();
+        const vendorHeads = [...list.children].filter((node) => node.matches('.select2-results__group, [role="button"][aria-expanded]'));
+        for (const block of model.blocks) {
+            const blockRows = block.names.flatMap((name) => byName.get(name) || []);
+            state.blockRows.set(block.id, blockRows);
+            if (blocks.includes(block)) {
+                const head = document.createElement('div');
+                head.setAttribute(HEAD_ATTR, '1');
+                head.setAttribute('data-wbo-dd-group', block.id);
+                head.setAttribute('data-wbo-group-label', block.label);
+                head.setAttribute('data-wbo-group-count', String(block.count));
+                head.textContent = block.label + ' (' + block.count + ')';
+                if (block.note) {
+                    const note = document.createElement('span');
+                    note.className = 'wbo-dd-group-note';
+                    note.textContent = block.note;
+                    head.append(note);
+                }
+                const vendorHead = vendorHeads.find((node) => matchFoldControl(node, list, [block])?.level === 3);
+                vendorHead?.classList.add('wbo-fold-shadowed');
+                styleHead(head, isBlockCollapsed(state, block));
+                list.insertBefore(head, vendorHead || blockRows[0] || null);
+                state.heads.set(block.id, head);
+                state.units.push(head);
+                if (!blockRows.length) {
+                    const empty = document.createElement('div');
+                    styleEmpty(empty);
+                    empty.textContent = block.emptyText;
+                    head.after(empty);
+                    state.empties.set(block.id, empty);
+                    state.units.push(empty);
+                }
+            }
+            for (const row of blockRows) {
+                if (placed.has(row)) continue;
+                placed.add(row);
+                state.units.push(row);
+            }
+        }
+        state.units.push(...rows.filter((row) => !placed.has(row)));
+        state.typography = syncDropdownTypography(list, state.heads.values().next().value);
+        state.units.forEach((row, index) => row.style.setProperty('--wbo-foreign-order', String(index + 1)));
+        const { bar, dispose } = makeForeignBar(model.pills, state.active, (pill) => {
+            (state.scrollByPill ??= {})[state.active] = list.scrollTop;
+            state.active = pill === state.active && pill !== ALL_PILL ? ALL_PILL : pill;
+            if (state.active !== ALL_PILL) state.foldSingle[foldKey(state.active, state.active)] = false;
+            const result = groupOneThirdPartyList(candidate, lookup, 'pill');
+            list.scrollTop = Math.min(state.scrollByPill[state.active] || 0, Math.max(0, list.scrollHeight - list.clientHeight));
+            Object.assign(_foreignGroupingStats, result, { activePill: state.active });
+        }, expanded);
+        state.bar = mountForeignBar(state, bar);
+        if (!state.bar) dispose?.();
+        state.disposeBar = state.bar ? dispose : null;
+        if (state.bar) state.bar.querySelector('.wbo-dd-pill-scroll').scrollTop = railTop;
+        state.mountAttempted = true;
+    }
+    applyForeignVisibility(state, !state.px && action === 'sync' ? 'open' : action, foldedGid);
+    // Rows now carry .wbo-foreign-option, so re-probe the actual row surface (T2).
+    state.releaseSurface?.refresh?.();
+    // R11: the vendor removes its list on close; refresh the pre-close frame on every
+    // grouping/fold pass so the export still has geometry even after teardown.
+    if (state.bar) captureOpenVisualSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
+    const headsOrder = blocks.map(({ id }) => id);
+    Object.assign(_foreignGroupingStats, {
+        headsOrder, duplicateHeads: headsOrder.length - new Set(headsOrder).size,
+        emptyLines: [...state.empties.values()].map((node) => node.textContent.trim()),
+    });
+    return { matched, heads: blocks.length, bars: Number(Boolean(state.bar)), pills: state.bar ? model.pills.length : 0 };
 }
 
 /**
- * 重算所有第三方世界书下拉的分组标题。幂等、开销可控（只在结构变化后跑）。
+ * 重算所有第三方世界书下拉的分组。幂等、开销可控。
  * @returns {typeof _foreignGroupingStats}
  */
 export function refreshForeignGrouping() {
     _timer = null;
-    const lookup = nameLookup();
-    if (!lookup.size) {
-        _foreignGroupingStats.reason = 'no-classification';
+    if (_latestSettings?.foreignDropdownBar !== true) {
+        teardownForeignGrouping();
+        _foreignGroupingStats.disabled = 'off';
+        _foreignGroupingStats.reason = 'disabled';
+        _foreignGroupingStats.absentBecause = 'switch-off';
+        _foreignGroupingStats.bars = 0;
+        _foreignGroupingStats.heads = 0;
+        _foreignGroupingStats.pills = 0;
+        _foreignGroupingStats.parity = { reason: 'absent', absentBecause: 'switch-off' };
         return _foreignGroupingStats;
     }
-    const roots = [...document.querySelectorAll(CANDIDATE_ROOT_SELECTOR)].filter(isVisible).slice(0, 3);
-    let rows = 0;
-    let matched = 0;
-    let heads = 0;
-    let skippedInline = 0;
-    for (const root of roots) {
-        // 内联块：把之前可能插进去的标题清掉，之后不再碰它。
-        if (isInlinePanelBlock(root)) {
-            root.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => head.remove());
-            skippedInline += 1;
-            continue;
+    _foreignGroupingStats.disabled = '';
+    _refreshing = true;
+    try {
+        const lookup = nameLookup();
+        if (!lookup.size) {
+            _foreignGroupingStats.reason = 'no-classification';
+            return _foreignGroupingStats;
         }
-        const result = groupOneRoot(root, lookup);
-        matched += result.matched;
-        heads += result.heads;
-        rows += result.matched + 0;
+        const candidates = findThirdPartyCandidates();
+        for (const [list, state] of _foreignStates) {
+            if (list.isConnected && isVisible(list)) continue;
+            disposeForeignState(state);
+            _foreignStates.delete(list);
+        }
+        const roots = candidates.length ? [] : [...document.querySelectorAll(CANDIDATE_ROOT_SELECTOR)].filter(isVisible).slice(0, 3);
+        const fallback = roots.flatMap((root) => {
+            if (isInlinePanelBlock(root) || root.matches(FOREIGN_TRIGGER_SEL)) return [];
+            const list = findRowList(root);
+            const rows = list ? [...list.children].filter(isForeignRow) : [];
+            return rows.length >= 3 ? [{ list, rows, root }] : [];
+        });
+        // A visible trigger can outlive its detached dropdown. Keep the last measured open state.
+        if (!candidates.length && !fallback.length && _foreignGroupingStats.terminal) return _foreignGroupingStats;
+        // W6：没找到容器也要给证据（候选数 + 每个候选的可见行数），不能只写 disabled。
+        _foreignGroupingStats.candidateProbe = [...document.querySelectorAll(FOREIGN_OPTIONS_SEL)].map((list) => {
+            const rows = [...list.children].filter(isForeignRow);
+            return {
+                visible: isVisible(list),
+                children: list.children.length,
+                rows: rows.length,
+                visibleRows: rows.filter(isVisible).length,
+            };
+        });
+        _foreignGroupingStats.absentBecause = candidates.length
+            ? ''
+            : (_foreignGroupingStats.candidateProbe.length ? 'no-parity' : 'no-container');
+        let rows = 0;
+        let matched = 0;
+        let heads = 0;
+        let bars = 0;
+        let pills = 0;
+        const chosen = [];
+        if (candidates.length) {
+            for (const candidate of candidates) {
+                const result = groupOneThirdPartyList(candidate, lookup);
+                chosen.push({ frag: candidate.frag, rows: candidate.rows.length, children: candidate.list.children.length });
+                matched += result.matched;
+                heads += result.heads;
+                bars += result.bars;
+                pills += result.pills;
+                rows += result.matched;
+            }
+            const firstState = _foreignStates.get(candidates[0].list);
+            if (firstState?.model) refreshParityFor(firstState);
+            Object.assign(_foreignGroupingStats, {
+                roots: candidates.length,
+                rows,
+                matched,
+                heads,
+                bars,
+                pills,
+                activePill: _foreignStates.get(candidates[0].list)?.active || ALL_PILL,
+                listRows: candidates[0].rows.length,
+                listChildren: candidates[0].list.children.length,
+                barParent: _foreignStates.get(candidates[0].list)?.bar?.parentElement?.className || '',
+                candidates: chosen.slice(0, 4),
+                chosen: 0,
+                reason: heads ? 'ok' : (firstState?.search?.value.trim() ? 'final:search' : 'final:no-heads'),
+                at: Date.now(),
+            });
+            if ((_foreignGroupingStats.headsOrder || []).length > 0) _foreignGroupingStats.terminal = true;
+            return _foreignGroupingStats;
+        }
+        for (const candidate of fallback) {
+            const result = groupOneThirdPartyList(candidate, lookup);
+            matched += result.matched;
+            heads += result.heads;
+            bars += result.bars;
+            pills += result.pills;
+            rows += result.matched;
+        }
+        Object.assign(_foreignGroupingStats, {
+            roots: roots.length,
+            rows,
+            matched,
+            heads,
+            bars,
+            pills,
+            activePill: '',
+            listRows: 0,
+            listChildren: 0,
+            barParent: '',
+            candidates: [],
+            chosen: -1,
+            reason: roots.length
+                ? (roots.every(isInlinePanelBlock) ? `final:inline-skip:${roots.length}` : (heads ? 'ok' : 'final:no-heads'))
+                : 'no-root',
+            at: Date.now(),
+        });
+        return _foreignGroupingStats;
+    } finally {
+        _refreshing = false;
     }
-    Object.assign(_foreignGroupingStats, {
-        roots: roots.length,
-        rows,
-        matched,
-        heads,
-        reason: roots.length
-            ? (skippedInline === roots.length ? `inline-skip:${skippedInline}` : (heads ? 'grouped' : 'no-heads'))
-            : 'no-root',
-        at: Date.now(),
-    });
-    return _foreignGroupingStats;
 }
 
 /**
- * Throttled re-run. **故意不自己开 MutationObserver**：
- * 插件已经有好几个观察器盯着 body / 抽屉 / 两个 select，多开一个既增加抖动，
- * 也会打乱测试替身里"第 N 个观察器"的假设。改由既有入口（按键/点击、过滤后）触发。
+ * Throttled re-run. 故意不自己开 MutationObserver：由既有入口（按键/点击、过滤后）触发。
  * @param {string} reason
  */
-export function scheduleForeignGrouping(reason = '') {
+export function scheduleForeignGrouping() {
+    if (_latestSettings?.foreignDropdownBar !== true) {
+        _foreignGroupingStats.disabled = 'off';
+        return;
+    }
     if (_timer !== null) return;
     _timer = setTimeout(() => {
         _timer = null;
-        // 真正的读（`isVisible` / `scrollHeight`）必须离开 pointerdown 同步段（AGENTS §3 红线），
-        // 再进 rAF 执行（AGENTS §25）：按压后的这一帧先让浏览器把手势/滚动处理完。
         const run = () => {
             try { refreshForeignGrouping(); } catch { /* never break the page */ }
         };
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
         else run();
     }, THROTTLE_MS);
-    if (reason) _foreignGroupingStats.reason = `scheduled:${reason}`;
 }
 
 export function installForeignGroupingObserver() {
+    if (_latestSettings?.foreignDropdownBar !== true) {
+        _foreignGroupingStats.disabled = 'off';
+        return;
+    }
     if (_installed) return;
     _installed = true;
     scheduleForeignGrouping('install');
@@ -310,7 +924,14 @@ export function teardownForeignGrouping() {
     _timer = null;
     _lastSignature = '';
     try {
-        document.querySelectorAll(`[${HEAD_ATTR}="1"]`).forEach((head) => head.remove());
+        for (const [list, state] of _foreignStates) {
+            disposeForeignState(state);
+            _foreignStates.delete(list);
+        }
+    } catch { /* ignore */ }
+    try {
+        document.querySelectorAll(`[${HEAD_ATTR}="1"], [${EMPTY_ATTR}="1"], .${FOREIGN_BAR_CLASS}`).forEach((head) => head.remove());
+        document.querySelectorAll(`.${FOREIGN_HIDDEN_CLASS}`).forEach((row) => row.classList.remove(FOREIGN_HIDDEN_CLASS));
     } catch { /* ignore */ }
 }
 
@@ -326,6 +947,7 @@ export function foreignGroupingSignature() {
 
 /** 供 applyAllNativeWorldFilters 之类的既有入口调用；避免重复计算。 */
 export function refreshForeignGroupingIfNeeded() {
+    if (_latestSettings?.foreignDropdownBar !== true) return refreshForeignGrouping();
     const signature = foreignGroupingSignature();
     if (signature && signature === _lastSignature && _foreignGroupingStats.heads > 0) return _foreignGroupingStats;
     _lastSignature = signature;

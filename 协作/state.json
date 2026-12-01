@@ -1,0 +1,296 @@
+{
+  "updatedAt": "2026-12-01T21:30:00Z",
+  "phase": "to-A",
+  "owner": "A",
+  "aWindow": "A（2026-12-01 17:58 交接给新 Agent；交接文档 协作/交接-新Agent.md）",
+  "note": "v282 两份真机未过：普通手机挂载书文字变糊、旧组标题透出，桌面胶囊下透书名，第二全局 316px 仍 7/8。返工按绘制与点击边界验收。",
+  "legacyNote": "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 < contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
+  "branch": {
+    "main": {
+      "head": "ac0d571",
+      "version": "2.35.229(文件实际)",
+      "state": "用户已授权推 main，待 263 返工真机通过及 §23.2 无球候选门禁"
+    },
+    "dev": {
+      "head": "f5bf64b",
+      "version": "2.35.283",
+      "state": "263 v2.35.283（S1 真视口裁剪）已回交，待 A 真机复验",
+      "codeHead": "f5bf64b"
+    }
+  },
+  "currentBatch": {
+    "id": "263-global-dropdown",
+    "title": "S1 滚动裁剪、G2 材质、H1 八行窗口",
+    "owner": "A",
+    "status": "delivered-unverified",
+    "implementation": "f5bf64b",
+    "reworkOf": "d8aba80",
+    "version": "2.35.283",
+    "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235283s1",
+    "queuedIn": "inbox-B.md#批次-263-global-dropdown"
+  },
+  "aContractChange": {
+    "id": "AGENTS §0（R14/R15/R16 新增；R1 默认 6 行与②展开加高标作废）",
+    "at": "2026-12-01T09:20+09:00",
+    "items": [
+      "R14：徽章超宽必须尾部省略（前缀 + …），禁止中间/两侧裁剪",
+      "R15：全局下拉里的角色世界书行必须统一行高，禁止同类行单行/双行混排；单行时**先省书名、保留角色名**（R6「书名优先」不适用于该行型）",
+      "R16：手机默认 7 行 + 余量（≥6px，整行可见）；展开/点击标题绝不改变框高（取代 R1②）"
+    ],
+    "guard": "docs/用户需求-冻结-v1.md 已同步；tests/agents-contract.test.mjs 2/2 绿（用户 2026-12-01 明确批准冻结）"
+  },
+  "aVerified": {
+    "verdict": "未过（用户截图补充两条：星标离右 30px、第三方框缺星标）",
+    "phone": "diag:1796110790738-4dcc117c（v2.35.263 / mobile-picker / books=212 pinned=4）cap rowSum=240 px=231 maxPx=231 minPx=231 pxFloorApplied=false rowHeights=[32,32,32,36,36,36,36] listH=231 containerH=485 listBottom=598 lastVisibleRowBottom=580；actions rowRight=428 starRight=398 gap=30；badgeSample=[]；charRows={heights:[],spread:0}；heightTrail inst/pill 空；favorites bodyH=32 ✓；heightStable expand spread=0 ✓",
+    "desktop": "diag:1796110840069-9d76fa35（v2.35.263 / select2-global / books=207 pinned=12）heightTrail 6 条 foreign 272→272（inst=foreign）；foreignGrouping roots=0 heads=0 bars=0 pills=0 boxH=306 optionsH=304 reason=no-root headsOrder=[__active_globals__,__pinned__] parity 仅 foreign；foldKeys 两个 map 全空；actions gap=30；favorites bodyH=32 ✓",
+    "userWords": "手机展开分组仍像六行半；电脑第三方框箭头能点、图标会变，但内容没折叠；手机徽章依旧是「剧场与状态」（2026-12-01 16:45/16:50）",
+    "contractTest": "2/2（A 实跑）",
+    "versionSync": "dev 四处均 2.35.268",
+    "screenshot": "2026-12-01 17:00 桌面全局框截图（588×570）：每行★距右边框约 45–50 设备像素（= 30 CSS px，与 rowGeometry.actions.gap=30 一致）；第三方框行上只有勾选框+书名、无★",
+    "contractChange2": "§0 R10 补充/补充二：①「同款」包含每行控件（星标/勾选/徽章/+N），parity 增加第 5 维 controls 且与主框相等；②actions.gap = listVisibleRight − starRight（扣滚动条），手机 ≤6px、桌面 ≤8px，禁止 actions 固定右 padding 或空占位",
+    "userWords2": "第二个全局框依旧没有顶部右侧那个展开所有分组的展开按钮，也没有左右滚动的滚动条，无法进行左右滚动（2026-12-01 17:05）",
+    "contractChange3": "§0 R3 补充三：胶囊条是完整工具条——第三方框必须有 button.wbo-pill-expand-btn（同名同款、一键展开全部分组）与横向滚动（overflow-x:auto、可滚到最右）；parity 加 barControls={expandBtn,scrollable}",
+    "phoneLatest": "diag:1796111321560-1f7be3af（v2.35.263 / select2-global / books=212 pinned=4）：foreign 侧已接管（heightTrail 292×3+304×3、headsOrder 2 项、parity 四哈希）；ui 轨迹显示用户连点 .wbo-foreign-group-head 且 is-collapsed 往返 10+ 次；foldKeys.dropdownCollapsed 仅 {__char__:true}；heightStable expand spread=16 / collapse spread=133（回退）；foreignGrouping 又被覆盖成 roots=0 heads=0 reason=no-root；诊断缺 headIcon/fold/foldResult 三组字段",
+    "detectable": "可检测：第三方框已接管、头元素在、is-collapsed 在切、折叠键只落 __char__、高度抖动、foreignGrouping 被覆盖；不可检测：箭头是否被对方替代、点击命中层级、行是否真隐藏（需新增 headIcon/fold/foldResult）",
+    "kvCheck": "2026-12-01 17:42 第三次 pull 仍『没有新条目』→ 用户三次上传都未落 KV（最近仍 4dcc117c/9d76fa35/1f7be3af）",
+    "thirdPartySource": "A 读过第三方脚本公开构建产物：其折叠图标为 fa-solid fa-circle-chevron-down（Font Awesome）与 bai-bai-*-chevron 自有类，非文本三角形 → 我们的 .wbo-chevron 被其覆盖",
+    "hostGeoProbe": "src/native-filter.js 未向宿主写 width/minWidth/maxWidth（grep 0 行）；.wbo-dd-filter-bar 规则块无 box-sizing，含 padding:5px 8px + overflow-x:auto → 宿主 content-box 下溢出的最可能来源",
+    "layoutRootCauseCandidate": "原生 select 独占一行 = bar 被挂进抽屉行容器（native-filter.js:8182 barEl.style.flex=0 0 auto）；AF0b 要求 bar 父节点只能是 .select2-results，并采 barParentChain/barAttachOk",
+    "wechat1": "诊断收集/wechat-1.txt（v2.35.265 / 手机 / select2-editor / books=212 pinned=4）：actions gap=6（手机达标）、headsOrder 10 项、parity 加 controls；foldKeys 两个 map 全空；foreignGrouping roots=0 heads=0 bars=0 reason=no-root（headsOrder 10）；barParentChain 指向对端自建 dropdown；cap absentBecause=not-open",
+    "wechat2": "诊断收集/wechat-2.txt（v2.35.267 / 手机 / renderPath=none-open）：foreignGrouping roots=1 rows=212 heads=10 bars=0 pills=0 boxH=342 optionsH=340 reason=ok parity 含 controls candidates=[{-wi-global-selector-options,212,223}] chosen=0；foldKeys.dropdownCollapsed={__pinned__:true} 其余空；rowGeometry/cap absentBecause=not-open；heightTrail foreign 303×2",
+    "latestReview": {
+      "batch": "262-dropdown-theme-controls",
+      "verdict": "未过",
+      "phone": "v2.35.270 b2b173f7，主全局 N=7 px/actual=277/277 rowsVisible=7，收藏 7/0，第二全局未采",
+      "desktop": "v2.35.270 0b805ebf，主全局 326/326 rowsVisible=8，第二全局 309.58/310 rowsVisible=7，收藏 2/0、空态 0 本，parity=false",
+      "kv": "Worker 分页已上线，生产 110 条，最近 30 条新增 7，重复拉取新增 0",
+      "contract": "2/2"
+    }
+  },
+  "batchHistory": [
+    {
+      "id": "263-global-dropdown",
+      "title": "H1 行数、G1 毛玻璃、B2 两枚徽章与主题诊断",
+      "owner": "A",
+      "status": "delivered-unverified",
+      "queuedIn": "inbox-B.md#批次-263-global-dropdown",
+      "implementation": "0fac2be",
+      "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235278h1--g1--b2--主题诊断",
+      "version": "2.35.278",
+      "reworkOf": "0d2a671"
+    },
+    {
+      "id": "263-global-dropdown",
+      "title": "H1 第二全局组头与 8 个完整行盒",
+      "owner": "A",
+      "status": "delivered-unverified",
+      "queuedIn": "inbox-B.md#批次-263-global-dropdown",
+      "implementation": "0d2a671",
+      "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235277h1",
+      "version": "2.35.277",
+      "reworkOf": "20839fb"
+    },
+    {
+      "id": "263-global-dropdown",
+      "title": "T3 手机镜像主题跟随、S1 第二全局接缝遮挡",
+      "owner": "A",
+      "status": "delivered-unverified",
+      "queuedIn": "inbox-B.md#批次-263-global-dropdown",
+      "implementation": "20839fb",
+      "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235276t3--s1",
+      "version": "2.35.276",
+      "reworkOf": "2defacb"
+    },
+    {
+      "id": "263-global-dropdown",
+      "title": "T2-M/R11-M/T2-G 主题与快照、B1 徽章顺序、CB1 绑定胶囊左对齐",
+      "owner": "A",
+      "status": "delivered-unverified",
+      "queuedIn": "inbox-B.md#批次-263-global-dropdown",
+      "implementation": "2defacb",
+      "deliveredIn": "inbox-A.md#批次-263-global-dropdown-增量--v235275t2-m--r11-m--t2-g--b1--cb1",
+      "version": "2.35.275",
+      "reworkOf": "09bd506"
+    },
+    {
+      "id": "263-global-dropdown",
+      "title": "T2 组头跟随当前下拉表面、R11 关闭前开框快照",
+      "owner": "A",
+      "status": "delivered-unverified",
+      "queuedIn": "inbox-B.md#批次-263-global-dropdown",
+      "implementation": "09bd506",
+      "deliveredIn": "inbox-A.md#批次-263-global-dropdown-补丁--v235274t2-主题跟随--r11-关闭前快照",
+      "version": "2.35.274",
+      "reworkOf": "c7f219b"
+    },
+    {
+      "id": "263-global-dropdown",
+      "title": "普通 Select2 搜索与胶囊栏重叠、手机横滑透字、透明 tint 组头",
+      "owner": "A",
+      "status": "delivered-unverified",
+      "queuedIn": "inbox-B.md#批次-263-global-dropdown",
+      "implementation": "c7f219b",
+      "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235273",
+      "reworkIn": "inbox-B.md#263-真机返工--搜索与展开胶囊重叠手机横滑与极简主题组头",
+      "version": "2.35.273",
+      "reworkOf": "e92f262"
+    },
+    {
+      "id": "263-global-dropdown",
+      "title": "全局胶囊展开状态、收藏与书行排版",
+      "owner": "A",
+      "status": "delivered-unverified",
+      "queuedIn": "inbox-B.md#批次-263-global-dropdown",
+      "implementation": "e92f262",
+      "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235272",
+      "reworkIn": "inbox-B.md#263-返工--搜索区与胶囊栏接缝露出书行文字",
+      "version": "2.35.272",
+      "reworkOf": "5c9edfa"
+    },
+    {
+      "id": "262-dropdown-theme-controls",
+      "title": "编辑框热切换、线形箭头、主题背景、胶囊单按钮与收藏同步",
+      "owner": "A",
+      "status": "A 真机未过，转 263-global-dropdown",
+      "queuedIn": "inbox-B.md#批次-262-dropdown-theme-controls",
+      "implementation": "a023fff",
+      "deliveredIn": "inbox-A.md#批次-262-dropdown-theme-controls--v235270"
+    },
+    {
+      "id": "261-live-regressions",
+      "title": "P0 电脑折叠卡死；新布局同排补丁回退、重复编辑框；单组、双图标、背景与搜条目",
+      "owner": "A",
+      "status": "A 真机复报未过（热切换仍重复、三角形、主题与字号）",
+      "queuedIn": "inbox-B.md#批次-261-live-regressions",
+      "implementation": "6e1de24",
+      "deliveredIn": "inbox-A.md#批次-261-live-regressions--v235269"
+    },
+    {
+      "id": "260-bar-fold-parity",
+      "title": "P0 编辑器与对端全局挂载、非空分组折叠、工具栏与星标、开框采数",
+      "owner": "A",
+      "status": "A 验收未过（手机布局与单组限高复现，电脑卡死阻断）",
+      "queuedIn": "inbox-B.md#批次-260-bar-fold-parity",
+      "implementation": "77ae975",
+      "deliveredIn": "inbox-A.md#批次-260-bar-fold-parity--v235268"
+    },
+    {
+      "id": "259-barattach",
+      "title": "AG2 bar 挂进对端自建 dropdown → 只许挂 .select2-results 内 + 前后几何复测 / AG3 foldKeys 全空（点击不写状态）+ fold/foldResult 采数 / AG4 foreignGrouping 终态 + cap + headIcon",
+      "owner": "A",
+      "status": "A 验收未过（手机工具栏 0/0，普通非空组折叠及新版电脑证据缺失）",
+      "queuedIn": "inbox-B.md#批次-259-barattachA-收到-v235265-真机诊断诊断收集wechat-1txt两项达标四项未达标并锁定了框被拉宽的落点"
+    },
+    {
+      "id": "258-hotfix",
+      "title": "P0 原生抽屉布局 / 展开按钮全黑 / 折叠图标 / 星标右对齐",
+      "owner": "B",
+      "status": "部分达标（gap=6、headsOrder 全集、controls 已加）；bar 挂载点与 foldKeys 未达 → 转 259-barattach",
+      "queuedIn": "inbox-B.md"
+    },
+    {
+      "id": "254-badgegap",
+      "title": "rowSum→maxPx / 徽章前缀 / 星标 gap / 两行书名 / 手机全局框已收藏",
+      "owner": "B",
+      "status": "部分交付（favorites 与 heightStable 达标；maxPx、badge、gap 未达）→ 转 255-foldrows",
+      "queuedIn": "inbox-A.md"
+    },
+    {
+      "id": "253-foreignfinish",
+      "title": "第三方框可见折叠控件 / 高度同公式 / 计数落地 / parity 两侧",
+      "owner": "B",
+      "status": "交付中（与 254 并行）",
+      "queuedIn": "inbox-B.md"
+    },
+    {
+      "id": "252-natparity",
+      "title": "真实行高累加 / 分状态 spread / 第三方框全集与 parity / 已收藏 bodyH",
+      "owner": "B",
+      "status": "部分通过（主框 328 达标；第三方框未达标）→ 转 253-foreignfinish",
+      "queuedIn": "inbox-A.md"
+    },
+    {
+      "id": "251-rows7",
+      "title": "R16 7 行+余量 / R14 徽章 / R15 角色书行 / 第三方框迁移",
+      "owner": "B",
+      "status": "部分通过（N=7 已生效、foldKeys 干净；展开高度仍按 rowH×N、第三方框结构残缺）→ 转 252-natparity",
+      "queuedIn": "inbox-A.md"
+    },
+    {
+      "id": "250-fitlock",
+      "title": "高度自锁 + 点标题拉大 + 搜索态 + 已收藏 + 折叠记忆 + 第三方框证据",
+      "owner": "B",
+      "status": "部分通过（自锁与搜索已收口；spread/占位值/已收藏/第三方仍挂）→ 转 251-rows7",
+      "queuedIn": "inbox-A.md 批次 250-fitlock"
+    },
+    {
+      "id": "249-six",
+      "title": "电脑采数 / 合成块默认折叠 / 已收藏采数 / 第三方 parity / 手机两行与输入法",
+      "owner": "B",
+      "status": "delivered-unverified → 250-fitlock 判未过（高度自锁/搜索态/空 body/R4）",
+      "queuedIn": "inbox-A.md 批次 249-six"
+    },
+    {
+      "id": "248-squeeze",
+      "title": "px 不得小于 contentH + 第三方 bar 压扁与标题折叠 + 全局块折叠按视图隔离",
+      "owner": "B",
+      "status": "delivered-unverified（257 无真机证据，验收转 249-accept）",
+      "queuedIn": "inbox-B.md 批次 248-squeeze S1–S16"
+    }
+  ],
+  "queue": [
+    {
+      "id": "264-manager-compact",
+      "title": "主面板窄窗工具箱、分组色标、首开高度与条目尺寸",
+      "owner": "B",
+      "status": "queued",
+      "queuedIn": "inbox-B.md#批次-264-manager-compact",
+      "blockedBy": "本次 main 修复版发布后",
+      "savedWork": "诊断收集/264-wip-v2"
+    },
+    {
+      "id": "release-248",
+      "title": "232~249 通过后一次性推 main + 打 tag + 剔球 + 版本四处同步",
+      "owner": "A",
+      "status": "blocked",
+      "blockedBy": "263 H1/G1/B2 和同一无球候选的 §23.2 门禁通过"
+    },
+    {
+      "id": "split-1",
+      "title": "native-filter.js 拆分（纯移动）",
+      "owner": "A-new",
+      "status": "blocked",
+      "blockedBy": "先完成 release-248"
+    },
+    {
+      "id": "265-settings-layout",
+      "title": "设置按用途重新分区",
+      "owner": "B",
+      "status": "queued",
+      "blockedBy": "264-manager-compact 先独立回交",
+      "queuedIn": "inbox-B.md#批次-265-settings-layout"
+    }
+  ],
+  "gates": {
+    "unit": "279/279",
+    "e2e": "93+100/101（1 条顺序相关抖动，单跑绿）",
+    "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite WBO_PRIVATE_THEME_FILE=诊断收集\\263-theme-short-reference.json node --test --test-concurrency=1 tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
+    "contract": "2/2",
+    "logs": "诊断收集/263-v283-unit.log、263-v283-focused.log、263-v283-feedback2.log、263-v283-other2.log、263-v283-charonly.log",
+    "qsao": "<=20 (14/6/1/1)",
+    "managerOpenColdNodes": "<=600 (468)",
+    "managerOpenColdLayout": "<=11 (9)",
+    "managerOpenSyncLayout": "<=6 (5)",
+    "onDisableListeners": "0",
+    "clone": "24/24"
+  },
+  "redLines": [
+    "main 必须零悬浮球（AGENTS §15）",
+    "不改用户本机安装目录",
+    "AGENTS §0 是冻结契约：改需求必须先问用户，并与 docs/用户需求-冻结-v1.md 同步（agents-contract 必须绿）",
+    "px 不得小于 contentH（R1 补充）",
+    "第三方只按语义片段定位，不移动行、不代理点击、不写 settings",
+    "先写红 E2E 再改绿；夹具必须复刻真机数值"
+  ],
+  "blocked": []
+}

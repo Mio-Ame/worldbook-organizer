@@ -62,6 +62,11 @@ test('R6.1 mobile editor picker keeps #wbo-mp-search open & focused during soft-
         // Focus search input to raise soft keyboard
         searchInput.focus();
         assert.equal(dom.doc.activeElement, searchInput);
+        // 248 / ⑥: top / maxHeight are computed once at open from the opener; the keyboard
+        // must not re-clamp or flip the panel (focus→blur rect delta ≤1px).
+        const openMaxH = popover.style.maxHeight;
+        const openTop = popover.style.top;
+        const openBottom = popover.style.bottom;
 
         // Simulate iOS WKWebView keyboard opening: innerHeight & visualViewport.height shrink 844 -> 460 while innerWidth stays 390
         globalThis.innerHeight = 460;
@@ -73,25 +78,21 @@ test('R6.1 mobile editor picker keeps #wbo-mp-search open & focused during soft-
         assert.equal(overlay.isConnected, true, 'overlay must stay open when soft keyboard triggers resize/scroll');
         assert.equal(dom.doc.activeElement, searchInput, '#wbo-mp-search must retain focus');
         assert.equal(overlay.querySelector('#wbo-mp-search'), searchInput, '#wbo-mp-search DOM identity must not be rebuilt');
-        const clampedMaxH = parseInt(popover.style.maxHeight, 10);
-        assert.ok(Number.isFinite(clampedMaxH) && clampedMaxH >= 120 && clampedMaxH <= 320, `maxHeight should clamp inside 460px viewport, got ${popover.style.maxHeight}`);
+        assert.equal(popover.style.maxHeight, openMaxH, 'keyboard must not re-clamp maxHeight');
+        assert.equal(popover.style.top, openTop, 'keyboard must not lift the panel (top stays as opened)');
+        assert.equal(popover.style.bottom, openBottom, 'keyboard must not flip the panel (bottom stays as opened)');
 
-        // Orientation change while #wbo-mp-search is focused updates initialVw and repositions without closing
+        // Blur must not move the panel either (focus→blur rect delta ≤1px).
+        searchInput.blur();
+        assert.equal(popover.style.top, openTop, 'blur must not move the panel');
+        assert.equal(popover.style.maxHeight, openMaxH, 'blur must not re-clamp maxHeight');
+
+        // Width/orientation change still closes cleanly (opener geometry is invalid then).
         globalThis.innerWidth = 844;
         globalThis.innerHeight = 390;
         dom.vv.height = 390;
         globalThis.dispatchEvent(new dom.MockEvent('orientationchange'));
-        assert.equal(overlay.isConnected, true, 'focused orientationchange must keep picker open');
-        assert.equal(dom.doc.activeElement, searchInput);
-
-        // Unfocused orientation/width change (844 -> 390) should close cleanly
-        searchInput.blur();
-        assert.equal(dom.doc.activeElement, dom.doc.body);
-        globalThis.innerWidth = 390;
-        globalThis.innerHeight = 844;
-        dom.vv.height = 844;
-        globalThis.dispatchEvent(new dom.MockEvent('resize'));
-        assert.equal(overlay.isConnected, false, 'unfocused width change should close the mobile picker');
+        assert.equal(overlay.isConnected, false, 'orientation/width change closes the mobile picker');
     } finally {
         nativeMod.teardownNativeFilters();
         dom.restore();
@@ -353,7 +354,7 @@ test('R6.2 grouped enhanceCustomDropdownPopover works for global (★ 已置顶 
         assert.ok(globalFilterBar, 'global popover should receive .wbo-pop-filter-bar');
         assert.equal(globalFilterBar.querySelector('[data-wbo-pill="__pinned__"]')?.getAttribute('aria-pressed'), 'true');
         const g1Pill = Array.from(globalFilterBar.querySelectorAll('.wbo-dd-pill')).find((b) => b.getAttribute('data-wbo-pill') === 'g1');
-        assert.equal(g1Pill?.textContent, '文风 1', 'global pill count must include hoisted pinned item from that group');
+        assert.equal(g1Pill?.textContent, '文风', 'R3 supplement 5: global pills show names; rendered counts stay in list headings');
 
         // 2) Grouped editor .gr-container-enhanced (exercises isGlobalPopover === false, orderedSections >= 2)
         const editorEnhanced = dom.doc.createElement('div');
