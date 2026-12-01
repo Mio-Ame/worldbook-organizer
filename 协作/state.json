@@ -1,9 +1,9 @@
 {
-    "updatedAt": "2026-12-01T18:22:52+09:00",
+    "updatedAt": "2026-12-01T19:12:29+09:00",
     "phase": "to-A",
     "owner": "A",
     "aWindow": "A（2026-12-01 17:58 交接给新 Agent；交接文档 协作/交接-新Agent.md）",
-    "note": "260-bar-fold-parity 已交付 v2.35.268。B 自动门禁通过，A 待手机与桌面开框复验。",
+    "note": "261-live-regressions 已交付 v2.35.269，隔离桌面 80 次收展完成。A 待手机与桌面真机复验，真实桌面卡死未在夹具复现。",
     "legacyNote": "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 < contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
     "branch": {
         "main": {
@@ -12,20 +12,20 @@
             "state": "等 248 通过 + 真机复验后一次性更新"
         },
         "dev": {
-            "head": "77ae975",
-            "version": "2.35.268",
-            "state": "260-bar-fold-parity 实现提交，自动门禁通过，待 A 真机复验",
-            "codeHead": "77ae975"
+            "head": "6e1de24",
+            "version": "2.35.269",
+            "state": "261-live-regressions 实现提交，自动门禁通过，待 A 真机复验",
+            "codeHead": "6e1de24"
         }
     },
     "currentBatch": {
-        "id": "260-bar-fold-parity",
-        "title": "P0 编辑器与对端全局挂载、非空分组折叠、工具栏与星标、开框采数",
+        "id": "261-live-regressions",
+        "title": "P0 电脑折叠卡死；新布局同排补丁回退、重复编辑框；单组、双图标、背景与搜条目",
         "owner": "A",
         "status": "delivered-unverified",
-        "queuedIn": "inbox-B.md#批次-260-bar-fold-parity",
-        "implementation": "77ae975",
-        "deliveredIn": "inbox-A.md#批次-260-bar-fold-parity--v235268"
+        "queuedIn": "inbox-B.md#批次-261-live-regressions",
+        "implementation": "6e1de24",
+        "deliveredIn": "inbox-A.md#批次-261-live-regressions--v235269"
     },
     "aContractChange": {
         "id": "AGENTS §0（R14/R15/R16 新增；R1 默认 6 行与②展开加高标作废）",
@@ -43,7 +43,7 @@
         "desktop": "diag:1796110840069-9d76fa35（v2.35.263 / select2-global / books=207 pinned=12）heightTrail 6 条 foreign 272→272（inst=foreign）；foreignGrouping roots=0 heads=0 bars=0 pills=0 boxH=306 optionsH=304 reason=no-root headsOrder=[__active_globals__,__pinned__] parity 仅 foreign；foldKeys 两个 map 全空；actions gap=30；favorites bodyH=32 ✓",
         "userWords": "手机展开分组仍像六行半；电脑第三方框箭头能点、图标会变，但内容没折叠；手机徽章依旧是「剧场与状态」（2026-12-01 16:45/16:50）",
         "contractTest": "2/2（A 实跑）",
-        "versionSync": "dev 四处均 2.35.267",
+        "versionSync": "dev 四处均 2.35.268",
         "screenshot": "2026-12-01 17:00 桌面全局框截图（588×570）：每行★距右边框约 45–50 设备像素（= 30 CSS px，与 rowGeometry.actions.gap=30 一致）；第三方框行上只有勾选框+书名、无★",
         "contractChange2": "§0 R10 补充/补充二：①「同款」包含每行控件（星标/勾选/徽章/+N），parity 增加第 5 维 controls 且与主框相等；②actions.gap = listVisibleRight − starRight（扣滚动条），手机 ≤6px、桌面 ≤8px，禁止 actions 固定右 padding 或空占位",
         "userWords2": "第二个全局框依旧没有顶部右侧那个展开所有分组的展开按钮，也没有左右滚动的滚动条，无法进行左右滚动（2026-12-01 17:05）",
@@ -57,15 +57,27 @@
         "wechat1": "诊断收集/wechat-1.txt（v2.35.265 / 手机 / select2-editor / books=212 pinned=4）：actions gap=6（手机达标）、headsOrder 10 项、parity 加 controls；foldKeys 两个 map 全空；foreignGrouping roots=0 heads=0 bars=0 reason=no-root（headsOrder 10）；barParentChain 指向对端自建 dropdown；cap absentBecause=not-open",
         "wechat2": "诊断收集/wechat-2.txt（v2.35.267 / 手机 / renderPath=none-open）：foreignGrouping roots=1 rows=212 heads=10 bars=0 pills=0 boxH=342 optionsH=340 reason=ok parity 含 controls candidates=[{-wi-global-selector-options,212,223}] chosen=0；foldKeys.dropdownCollapsed={__pinned__:true} 其余空；rowGeometry/cap absentBecause=not-open；heightTrail foreign 303×2",
         "latestReview": {
-            "batch": "259-barattach",
+            "batch": "260-bar-fold-parity",
             "verdict": "未过",
-            "phone": "wechat-2 / v2.35.267：heads=10, bars=0, pills=0, barAttachOk=false, fold=2/0/1, rowsTotal=0, cap=absent:not-open",
-            "desktop": "diag-1796110840069-9d76fa35 / v2.35.263：N=8, gap=30, cap=absent:not-open；待新版真机",
-            "kv": "limit 30，无新条目",
-            "contract": "2/2"
+            "phone": "直传附件 v2.35.268：编辑器 width=438/440、top=314 和 iconTop=302.5 前后不变；对端单组 312→109→109、最后 18 行恢复、2 个完整可视行",
+            "desktop": "用户报告点击即卡死，无法导出；存量桌面为 v2.35.263",
+            "kv": "limit 30，两次无新条目",
+            "unit": "279/279（A 实跑）",
+            "contract": "2/2（A 实跑）",
+            "e2e": "163/163（B 在隔离浏览器交付，非本轮 A 真机证据）",
+            "layoutAddendum": "用户关闭 WBO 后确认对端仍整行；新诊断 438/440，top/iconTop=291.5/292.5，barAttachOk=true；截图 2→3 可见控件"
         }
     },
     "batchHistory": [
+        {
+            "id": "260-bar-fold-parity",
+            "title": "P0 编辑器与对端全局挂载、非空分组折叠、工具栏与星标、开框采数",
+            "owner": "A",
+            "status": "A 验收未过（手机布局与单组限高复现，电脑卡死阻断）",
+            "queuedIn": "inbox-B.md#批次-260-bar-fold-parity",
+            "implementation": "77ae975",
+            "deliveredIn": "inbox-A.md#批次-260-bar-fold-parity--v235268"
+        },
         {
             "id": "259-barattach",
             "title": "AG2 bar 挂进对端自建 dropdown → 只许挂 .select2-results 内 + 前后几何复测 / AG3 foldKeys 全空（点击不写状态）+ fold/foldResult 采数 / AG4 foreignGrouping 终态 + cap + headIcon",
@@ -136,7 +148,7 @@
             "title": "232~249 通过后一次性推 main + 打 tag + 剔球 + 版本四处同步",
             "owner": "A",
             "status": "blocked",
-            "blockedBy": "260-bar-fold-parity 尚待 B 交付及 A 手机/电脑真机验收"
+            "blockedBy": "261-live-regressions 尚待 B 交付及 A 手机/桌面真机复验"
         },
         {
             "id": "split-1",
@@ -148,7 +160,7 @@
     ],
     "gates": {
         "unit": "279/279",
-        "e2e": "163/163",
+        "e2e": "169/169",
         "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite node --test tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
         "contract": "2/2",
         "qsao": "<=20 (14/6/1/1)",
