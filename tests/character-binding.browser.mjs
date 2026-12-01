@@ -58,9 +58,15 @@ test('scan review, primary replacement and auxiliary bindings use the intended c
         async function chooseBook(book) {
             await cdp.clickSelector(`.wbo-book-item[data-book="${book}"] [data-action="book-more-menu"]`);
             const actions = await cdp.evalFn(() => [...document.querySelectorAll('.wbo-book-more-popover [data-more-act]')].map((button) => button.dataset.moreAct));
-            assert.deepEqual(actions, ['bind-book-to-character', 'edit-book', 'rename-alias', 'move-group']);
+            assert.deepEqual(actions, ['edit-book', 'bind-book-to-character', 'move-group', 'rename-alias']);
+            const visibleFirst = await cdp.evalFn(() => {
+                const buttons = [...document.querySelectorAll('.wbo-book-more-popover [data-more-act]')]
+                    .filter((button) => button.offsetWidth > 0);
+                return { first: buttons[0]?.dataset.moreAct || '', focused: document.activeElement?.dataset?.moreAct || '' };
+            });
+            assert.deepEqual(visibleFirst, { first: 'edit-book', focused: 'edit-book' },
+                'the desktop menu focuses its first visible item');
             const bind = '[data-more-act="bind-book-to-character"]';
-            assert.equal(await cdp.evalFn((selector) => document.activeElement.matches(selector), bind), true);
             await cdp.clickSelector(bind);
             await cdp.typeInto('[data-bind-character-search]', '核对');
             assert.equal(await cdp.evalFn(() => [...document.querySelectorAll('[data-bind-avatar-choice]')].every((node) => node.tabIndex === -1)), true);
@@ -136,8 +142,21 @@ test('mobile keeps binding in the book menu and sizes the expanded sort picker t
         await cdp.clickSelector(`${row} [data-action="book-more-menu"]`);
         assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.wbo-book-more-popover [data-more-act="delete-single-book"]'))), true);
         const firstAction = '.wbo-book-more-popover [data-more-act]:first-child';
-        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).textContent.trim(), firstAction), '绑定到角色');
-        await cdp.clickSelector(firstAction);
+        const bindAction = '.wbo-book-more-popover [data-more-act="bind-book-to-character"]';
+        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).textContent.trim(), firstAction), '在编辑器中打开');
+        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).textContent.trim(), bindAction), '绑定到角色');
+        assert.deepEqual(await cdp.evalFn((selectors) => {
+            const reachable = (selector) => {
+                const button = document.querySelector(selector);
+                if (!button) return false;
+                const rect = button.getBoundingClientRect();
+                if (!(rect.width > 0 && rect.height > 0)) return false;
+                const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                return Boolean(hit && hit.closest(selector));
+            };
+            return { first: reachable(selectors.first), bind: reachable(selectors.bind) };
+        }, { first: firstAction, bind: bindAction }), { first: true, bind: true }, 'both mobile menu items must be clickable');
+        await cdp.clickSelector(bindAction);
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-bind-confirm]').disabled), true);
         await cdp.clickSelector('[data-bind-cancel]');
         assert.deepEqual((await getServerState(baseUrl)).metrics.charMergeCalls, []);
@@ -163,7 +182,7 @@ test('mobile keeps binding in the book menu and sizes the expanded sort picker t
             assert.ok(width - textWidth >= 29 && width - textWidth <= 35, `${width} / ${textWidth}`);
         }
         await cdp.clickSelector(`${row} [data-action="book-more-menu"]`);
-        await cdp.clickSelector(firstAction);
+        await cdp.clickSelector(bindAction);
         const search = '[data-bind-character-search]';
         assert.deepEqual(await cdp.evalFn(() => ({
             selectHidden: getComputedStyle(document.querySelector('[data-bind-character]')).display === 'none',
