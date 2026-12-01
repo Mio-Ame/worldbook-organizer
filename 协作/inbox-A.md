@@ -5,6 +5,30 @@
 
 ---
 
+## 批次 250-fitlock · 高度自锁 / 点标题拉大 / 搜索单行 / 空 body / R4 / 折叠记忆 / 第三方证据（版本 2.35.259）
+- 版本 / 提交：`2.35.259` / `cf3c9f9`（已推 `dev`，未动 `main`）。
+- 改动文件：
+  - `src/native-filter/dropdown-height.js`（新）— 高度唯一公式：`all` = `rowH×N+3`；`single/search` = `min(N 行, contentH+2)`；可视空间只做上限；`hostSpaceH ≥ minPx` 时 `all` 不得低于 `minPx`。导出 `pxSpread()` 供 W7 判极差。
+  - `src/native-filter.js` —
+    - W1/W7：手机与电脑共用一个决策函数；`hostSpaceH` 只在 **open** 量一次（电脑取 `innerHeight−16` 的可视预算、手机取列表首帧顶边），点击/折叠一律复用；`_wboHostSeq` 每次打开递增；电脑 `all` 视图写**精确高度**（`height/min-height/max-height`），不再只写 `max-height` 被内容压回 192。
+    - 诊断：`cap.fitInputs{formulaPx,minPx,hostSpaceH,viewportH,containerHFrom,containerH}`、`cap.heightStable{clicks,pxValues,spread}`；`heightTrail` 不再记录 `clear` 的 0；`recordDesktopDropdownDiagnostics` 支持传入 `resultsList`，导出时若有打开的下拉会现场补采。
+    - W2：搜索态强制展开，`syncResults` 不再给命中行加 `wbo-global-group-collapsed`；新增 `search{active,matches,rowsVisible,blockCollapsed,hiddenBy}`，`counts.searchBlocks` 选择器补 `.wbo-search-matches-head`。
+    - W3：折叠块退到标题按钮测量；标题是 head 时按 `padding-left` 计，`titleLeft` 不再为 0，`rowGeometry` 统一成 `{picker,desktop}` 快照（`nativeEntries.rowGeometry` 不再恒 null）。
+    - W4：手机 / 电脑 `favorites.bodyRendered` = 块存在即 true；新增 `neutralLine`；`rowsRendered` 只数书行。
+    - W5-③：`foldKeys` 只列用户真的点过标题的键（`_foldUserKeys`）；新增 `window.wboResetFoldMemory()`（清空两份折叠记忆并保存）。
+    - W6：`foreignGrouping.absentBecause` 区分 `switch-off / no-container / no-parity`，并输出 `candidateProbe`（每个候选的 visible/children/rows/visibleRows）；发现容器时输出 `parity` 四哈希。
+  - `src/native-filter/foreign-grouper.js` — 关闭时 `absentBecause='switch-off'`；每次刷新采候选证据。
+  - `tests/dropdown-height-250.test.mjs`（新，5 条）+ 三个 E2E 文件新增 6 条（W1 自锁、W1/W7 连点 5 次、W2 搜索、W3/W6、W7 手机连点、W4 空 body）。
+- 行为变更（按 W7，必须让 A 知道）：「全部」视图高度恒定 `rowH×N+3`，展开某组不再把框拉高；旧用例「展开后框变大 / 不用滚就能看到第一本」已按新契约改为「高度不变、行可见、内容可滚」。单组胶囊/搜索仍按 `min(N, contentH+2)`。
+- 测试：单测 **267/267**（262 + 5）；E2E 三文件 **152/152**（146 + 6）；`agents-contract` **2/2**。
+- 未解决 / 需 A 决策：
+  - 真机尚未复验；W7 的 `heightStable` 现在是"本次打开内最近 5 次 px"，A 的 5 连点脚本应读到 `spread ≤2`。
+  - 电脑 `hostSpaceH` 取 `innerHeight−16`（视口预算）；如果真机上希望严格按 opener 底边夹取（浮层向下展开时），需要用户先确认交互，否则会重新出现"只在窗口下半截"的观感。
+  - `foreignGrouping.parity` 仍是第三方框侧四哈希；两框逐一相等由 E2E 序列化证明，真机未打开第三方框时只会给 `candidateProbe` 证据。
+- 用户能感知到的变化（一句话）：电脑/手机下拉不再"只显示一两行"，点分组标题也不会把框越点越大；手机搜索命中全部展开；已收藏空块有一句说明；`window.wboResetFoldMemory()` 可一键清空折叠记忆。
+
+---
+
 ## 批次 249-six · 电脑采数 / 合成块默认折叠 / 已收藏采数 / 第三方框 parity / 手机两行与输入法（版本 2.35.258）
 - 版本 / 提交：`2.35.258` / `a6fa164`（已推 `dev`，未动 `main`）。
 - 改动文件：
