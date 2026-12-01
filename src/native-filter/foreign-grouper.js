@@ -591,10 +591,11 @@ export function refreshForeignGrouping() {
         teardownForeignGrouping();
         _foreignGroupingStats.disabled = 'off';
         _foreignGroupingStats.reason = 'disabled';
+        _foreignGroupingStats.absentBecause = 'switch-off';
         _foreignGroupingStats.bars = 0;
         _foreignGroupingStats.heads = 0;
         _foreignGroupingStats.pills = 0;
-        _foreignGroupingStats.parity = { reason: 'absent', absentBecause: 'disabled' };
+        _foreignGroupingStats.parity = { reason: 'absent', absentBecause: 'switch-off' };
         return _foreignGroupingStats;
     }
     _foreignGroupingStats.disabled = '';
@@ -606,6 +607,19 @@ export function refreshForeignGrouping() {
             return _foreignGroupingStats;
         }
         const candidates = findThirdPartyCandidates();
+        // W6：没找到容器也要给证据（候选数 + 每个候选的可见行数），不能只写 disabled。
+        _foreignGroupingStats.candidateProbe = [...document.querySelectorAll(FOREIGN_OPTIONS_SEL)].map((list) => {
+            const rows = [...list.children].filter(isForeignRow);
+            return {
+                visible: isVisible(list),
+                children: list.children.length,
+                rows: rows.length,
+                visibleRows: rows.filter(isVisible).length,
+            };
+        });
+        _foreignGroupingStats.absentBecause = candidates.length
+            ? ''
+            : (_foreignGroupingStats.candidateProbe.length ? 'no-parity' : 'no-container');
         for (const [list, state] of _foreignStates) {
             if (!list.isConnected) {
                 disposeForeignState(state);

@@ -2711,6 +2711,143 @@ test('248 ①: both desktop dropdowns record dropdownLimit and rowGeometry (neve
     }, [], seedDiag);
 });
 
+test('250 W1/W7: desktop height is N rows and five title clicks never change it', async () => {
+    const seedFit = createDefaultSeed({
+        characters: [],
+        selected_world_info: ['书甲'],
+        worldbooks: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`书${'甲乙丙丁戊己庚辛壬癸子丑'[i] || i}`, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'g-1', name: '甲组' }, { id: 'g-2', name: '乙组' }],
+            assignments: { 书乙: 'g-1', 书丙: 'g-1', 书丁: 'g-2', 书戊: 'g-2' },
+            globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill')));
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const first = await cdp.evalFn(() => {
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
+            return dev.dropdownLimit || null;
+        });
+        assert.ok(first, 'dropdownLimit must exist');
+        const minPx = first.N * first.cap?.rowH + 3;
+        assert.ok(Math.abs(first.target - minPx) <= 2, `px must be N rows: ${JSON.stringify(first)}`);
+        assert.ok(first.rowsVisible >= first.N, `rowsVisible >= N: ${JSON.stringify(first)}`);
+        assert.equal(first.cap?.pxFloorApplied, true, JSON.stringify(first.cap));
+        assert.ok(first.cap?.fitInputs && Number.isFinite(first.cap.fitInputs.hostSpaceH), JSON.stringify(first.cap?.fitInputs));
+        const clickHead = () => cdp.evalFn(() => {
+            const head = [...document.querySelectorAll('.select2-dropdown .wbo-dd-group-head')]
+                .find((el) => el.textContent.includes('甲组'));
+            head?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        });
+        const pxValues = [];
+        for (let i = 0; i < 5; i += 1) {
+            await clickHead();
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            pxValues.push(await cdp.evalFn(() => Math.round(document.querySelector('.select2-dropdown .select2-results__options').getBoundingClientRect().height)));
+        }
+        const spread = Math.max(...pxValues) - Math.min(...pxValues);
+        assert.ok(spread <= 2, `five title clicks must not change height: ${JSON.stringify(pxValues)}`);
+        const trail = await cdp.evalFn(() => (JSON.parse(window.wboBuildDiagnostic('dev') || '{}').dropdownLimit?.heightTrail || []).slice(-5).map((e) => e.target));
+        assert.ok(new Set(trail).size <= 1, `heightTrail targets must be equal: ${JSON.stringify(trail)}`);
+    }, [], seedFit);
+});
+
+test('250 W1: the desktop fit ignores a self-shrunk container and keeps N rows', async () => {
+    const seedTiny = createDefaultSeed({
+        characters: [],
+        selected_world_info: [],
+        worldbooks: Object.fromEntries(['甲书', '乙书', '丙书', '丁书'].map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'g-1', name: '甲组' }], assignments: { 乙书: 'g-1' },
+            globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => {
+            jQuery('#world_editor_select').select2('open');
+            // Simulate the self-locked box from the real diagnostic: results squeezed to 80px.
+            const results = document.querySelector('.select2-dropdown .select2-results__options');
+            if (results) {
+                results.style.setProperty('height', '80px', 'important');
+                results.style.setProperty('max-height', '80px', 'important');
+            }
+        });
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill')));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const state = await cdp.evalFn(() => {
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
+            const results = document.querySelector('.select2-dropdown .select2-results__options');
+            return { limit: dev.dropdownLimit || null, h: Math.round(results?.getBoundingClientRect().height || 0) };
+        });
+        const minPx = state.limit.N * state.limit.cap.rowH + 3;
+        assert.ok(state.h >= minPx - 4, `squeezed container must be re-grown: ${JSON.stringify(state)}`);
+        assert.equal(state.limit.cap.pxFloorApplied, true, JSON.stringify(state.limit.cap));
+        assert.ok(state.limit.cap.fitInputs.hostSpaceH >= minPx, JSON.stringify(state.limit.cap.fitInputs));
+    }, [], seedTiny);
+});
+
+test('250 W2: global search forces its block open and reports rows', async () => {
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-search, .select2-dropdown .select2-search__field')));
+        await cdp.evalFn(() => {
+            const input = document.querySelector('.select2-dropdown .wbo-global-search')
+                || document.querySelector('.select2-dropdown .select2-search__field');
+            input.value = '测试';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-search-matches-head')));
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const state = await cdp.evalFn(() => {
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
+            const head = document.querySelector('.wbo-search-matches-head');
+            const rows = [...document.querySelectorAll('.select2-dropdown li.select2-results__option:not(.select2-results__option--group)')];
+            return {
+                search: dev.search || null,
+                blocks: dev.counts?.searchBlocks ?? 0,
+                aria: head?.getAttribute('aria-expanded') || '',
+                hidden: rows.filter((row) => row.classList.contains('wbo-global-group-collapsed')).length,
+            };
+        });
+        assert.ok(state.search?.active, JSON.stringify(state));
+        assert.equal(state.search.blockCollapsed, false, JSON.stringify(state));
+        assert.equal(state.search.rowsVisible, state.search.matches, JSON.stringify(state));
+        assert.equal(state.hidden, 0, JSON.stringify(state));
+        assert.ok(state.blocks >= 1, JSON.stringify(state));
+    });
+});
+
+test('250 W3/W6: collapsed blocks still measure real titles; foreign absence is explained', async () => {
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const geometry = await cdp.evalFn(() => JSON.parse(window.wboBuildDiagnostic('dev') || '{}').rowGeometry || null);
+        assert.ok(geometry?.desktop, JSON.stringify(geometry));
+        const g = geometry.desktop.globals;
+        const f = geometry.desktop.favorites;
+        assert.ok(Number.isFinite(g.titleLeft) && g.titleLeft > 0, JSON.stringify(g));
+        assert.ok(Number.isFinite(f.titleLeft) && f.titleLeft > 0, JSON.stringify(f));
+        assert.ok(Math.abs(g.titleLeft - f.titleLeft) <= 1, `R4: ${JSON.stringify({ g, f })}`);
+        // Turn the switch off: the diagnostic must say switch-off (not a bare disabled).
+        const off = await cdp.evalFn(() => {
+            const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            settings.foreignDropdownBar = false;
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            return true;
+        });
+        assert.equal(off, true);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const fg = await cdp.evalFn(() => (JSON.parse(window.wboBuildDiagnostic('dev') || '{}').nativeEntries?.foreignGrouping) || null);
+        assert.equal(fg?.absentBecause, 'switch-off', JSON.stringify(fg));
+        assert.ok(Array.isArray(fg?.candidateProbe), JSON.stringify(fg));
+    });
+});
+
 test('248 ④: the third-party box serializes exactly like the primary global box', async () => {
     const names = ['全局甲', '收藏乙', '剧情丙', '文风丁', '散书戊'];
     const seedParity = createDefaultSeed({

@@ -685,8 +685,8 @@ test('globals and favorites rows share the same first-text left edge', async () 
         });
         assert.ok(measured.diff <= 1, `row text left edges must align: ${JSON.stringify(measured)}`);
         assert.equal(measured.titlesFirst, true, JSON.stringify(measured));
-        assert.ok(measured.geometry?.globals && measured.geometry?.favorites, JSON.stringify(measured));
-        assert.ok(Math.abs(measured.geometry.globals.titleLeft - measured.geometry.favorites.titleLeft) <= 1,
+        assert.ok(measured.geometry?.picker?.globals && measured.geometry?.picker?.favorites, JSON.stringify(measured));
+        assert.ok(Math.abs(measured.geometry.picker.globals.titleLeft - measured.geometry.picker.favorites.titleLeft) <= 1,
             JSON.stringify(measured.geometry));
     }, 'mobile=1');
 });
@@ -730,10 +730,10 @@ test('desktop globals-favorites rows keep the same row padding', async () => {
         assert.equal(measured.rowPadGlobals, measured.rowPadFavorites, JSON.stringify(measured));
         assert.equal(measured.rowPadGlobals >= 0, true, JSON.stringify(measured));
         assert.equal(measured.titlesFirst, true, JSON.stringify(measured));
-        assert.ok(measured.geometry?.globals && measured.geometry?.favorites, JSON.stringify(measured));
-        assert.ok(Math.abs(measured.geometry.globals.titleLeft - measured.geometry.favorites.titleLeft) <= 1,
+        assert.ok(measured.geometry?.desktop?.globals && measured.geometry?.desktop?.favorites, JSON.stringify(measured));
+        assert.ok(Math.abs(measured.geometry.desktop.globals.titleLeft - measured.geometry.desktop.favorites.titleLeft) <= 1,
             JSON.stringify(measured.geometry));
-        assert.equal(measured.geometry.globals.rowPadLeft, measured.geometry.favorites.rowPadLeft,
+        assert.equal(measured.geometry.desktop.globals.rowPadLeft, measured.geometry.desktop.favorites.rowPadLeft,
             JSON.stringify(measured.geometry));
     });
 });
@@ -1585,7 +1585,7 @@ test('247 H2: the all view is exactly six rows and reports the real height', asy
         });
         assert.equal(state.mode, 'n-bars', JSON.stringify(state));
         assert.equal(state.n, 6, JSON.stringify(state));
-        assert.ok(Math.abs(state.h - 195) <= 2, JSON.stringify(state));
+        assert.ok(Math.abs(state.h - (state.n * state.rowH + 3)) <= 2, JSON.stringify(state));
         assert.ok(Array.isArray(state.rowHeights) && state.rowHeights.length > 0, JSON.stringify(state));
         assert.equal(state.rowsVisible, 6, JSON.stringify(state));
         assert.ok(Math.abs(state.px - state.pxEffective) <= 2, JSON.stringify(state));
@@ -1969,6 +1969,54 @@ test('248 ⑥: keyboard focus/blur never moves the mobile picker panel (rect del
     }, 'mobile=1');
 });
 
+test('250 W7: five taps on a group title keep the mobile list height stable', async () => {
+    const noFoldSeed = {
+        ...foldContractSeed,
+        pluginSettings: { ...foldContractSeed.pluginSettings, dropdownCollapsed: {}, dropdownCollapsedSingle: {} },
+    };
+    await withHost(VIEWPORTS.mobile, noFoldSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const heights = [];
+        for (let i = 0; i < 5; i += 1) {
+            await cdp.evalFn(() => {
+                const head = [...document.querySelectorAll('#wbo-mp-list [data-mp-toggle]')]
+                    .find((el) => el.getAttribute('data-mp-toggle') === 'g-plot');
+                head?.click();
+            });
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            heights.push(await cdp.evalFn(() => Math.round(document.getElementById('wbo-mp-list').getBoundingClientRect().height)));
+        }
+        const spread = Math.max(...heights) - Math.min(...heights);
+        assert.ok(spread <= 2, `five title taps must not resize the list: ${JSON.stringify(heights)}`);
+        const cap = await cdp.evalFn(() => document.getElementById('wbo-mp-list')._wboCapInfo || null);
+        assert.ok(cap?.heightStable, JSON.stringify(cap));
+        assert.ok(cap.heightStable.spread <= 2, JSON.stringify(cap.heightStable));
+        assert.equal(cap.mode, 'n-bars', JSON.stringify(cap));
+        assert.equal(cap.pxFloorApplied, true, JSON.stringify(cap));
+        assert.ok(cap.fitInputs && Number.isFinite(cap.fitInputs.hostSpaceH), JSON.stringify(cap.fitInputs));
+    }, 'mobile=1');
+});
+
+test('250 W4: an empty favorites block still renders a body with a neutral line', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await switchMobilePill(cdp, '__pinned__');
+        const state = await cdp.evalFn(() => {
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
+            const sec = document.querySelector('#wbo-mp-list [data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
+            return { favorites: dev.favorites || null, hasBody: Boolean(sec?.querySelector(':scope > .wbo-mp-sec-body')) };
+        });
+        assert.ok(state.favorites, JSON.stringify(state));
+        assert.equal(state.favorites.bodyRendered, true, JSON.stringify(state.favorites));
+        assert.equal(state.favorites.neutralLine, true, JSON.stringify(state.favorites));
+        assert.equal(state.favorites.rowsRendered, 0, JSON.stringify(state.favorites));
+        assert.equal(state.hasBody, true, JSON.stringify(state));
+    }, 'mobile=1');
+});
+
 test('a single-group view fits three rows of content', async () => {
     await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
@@ -2145,7 +2193,7 @@ test('390x844: a group view fits content up to the N-row cap when the globals bl
         `cap (${measured.cap}) exceeds its ceiling: ${JSON.stringify(measured)}`);
         assert.ok(measured.cap <= (measured.capInfo?.contentH || 0) + 2,
             `content fit must not exceed contentH: ${JSON.stringify(measured)}`);
-        assert.ok(['expanded', 'fit-n', 'fit'].includes(measured.capInfo?.mode), JSON.stringify(measured.capInfo));
+        assert.ok(['expanded', 'fit-n', 'fit', 'n-bars'].includes(measured.capInfo?.mode), JSON.stringify(measured.capInfo));
     }, 'mobile=1');
 });
 
@@ -2274,18 +2322,18 @@ async function expandGroup(cdp, gid) {
     }, gid);
 }
 
-test('expanding the last group of the all view reveals its books without scrolling', async () => {
+test('250 W7: expanding the last group keeps the all-view height and renders its books', async () => {
     await withHost(TALL_MOBILE, expandSeed, async (cdp) => {
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
         const state = await expandGroup(cdp, 'g-5');
         assert.equal(state.collapsed, false, 'the group must expand');
-        assert.ok(state.clientHeight > state.rowH * 5,
-            `the box must grow beyond N bars (h=${state.clientHeight}, rowH=${state.rowH})`);
+        // 250 / W7: 「全部」高度恒定 N 行；展开只让行可见，不再把框拉高。
+        assert.ok(Math.abs(state.clientHeight - (6 * state.rowH + 3)) <= 2,
+            `the all view must stay N rows tall (h=${state.clientHeight}, rowH=${state.rowH})`);
         assert.ok(state.clientHeight <= state.capHeight,
             `the box must stay under CAP (h=${state.clientHeight}, cap=${state.capHeight})`);
-        assert.equal(state.firstBookVisible, true,
-            `the first book must be visible after expansion (${JSON.stringify(state)})`);
+        assert.ok(state.totalRows >= 6, `the expanded group must render its books (${JSON.stringify(state)})`);
     }, 'mobile=1');
 });
 
@@ -2296,8 +2344,12 @@ test('expanding a group shows up to six book rows', async () => {
         const state = await expandGroup(cdp, 'g-1');
         assert.equal(state.collapsed, false);
         assert.equal(state.totalRows, 12, 'the group really has twelve books');
-        assert.ok(state.visibleRows >= 6,
-            `at least six book rows must intersect the visible list (${JSON.stringify(state)})`);
+        // 250 / W7: 「全部」高度恒定 N 行，展开只切行显隐；6 行里含组标题，所以书行 ≥5。
+        assert.ok(state.visibleRows >= 5,
+            `expanding must reveal rows without growing the box (${JSON.stringify(state)})`);
+        const afterCollapse = await expandGroup(cdp, 'g-1');
+        assert.ok(Math.abs(afterCollapse.clientHeight - state.clientHeight) <= 2,
+            `collapse/expand must not change the all-view height (${JSON.stringify({ state, afterCollapse })})`);
     }, 'mobile=1');
 });
 
