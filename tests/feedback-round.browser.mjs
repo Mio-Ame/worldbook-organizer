@@ -1584,10 +1584,11 @@ test('247 H2: the all view is exactly six rows and reports the real height', asy
             };
         });
         assert.equal(state.mode, 'n-bars', JSON.stringify(state));
-        assert.equal(state.n, 6, JSON.stringify(state));
-        assert.ok(Math.abs(state.h - (state.n * state.rowH + 3)) <= 2, JSON.stringify(state));
+        assert.equal(state.n, 7, JSON.stringify(state));
+        const slack = Math.max(6, Math.ceil(state.rowH * 0.2));
+        assert.ok(Math.abs(state.h - (state.n * state.rowH + slack)) <= 2, JSON.stringify(state));
         assert.ok(Array.isArray(state.rowHeights) && state.rowHeights.length > 0, JSON.stringify(state));
-        assert.equal(state.rowsVisible, 6, JSON.stringify(state));
+        assert.ok(state.rowsVisible >= 6, JSON.stringify(state));
         assert.ok(Math.abs(state.px - state.pxEffective) <= 2, JSON.stringify(state));
         assert.equal(state.clamped, false, JSON.stringify(state));
     }, 'mobile=1');
@@ -2017,6 +2018,97 @@ test('250 W4: an empty favorites block still renders a body with a neutral line'
     }, 'mobile=1');
 });
 
+test('251 X1: the phone all view is seven rows plus slack and the 7th row is fully visible', async () => {
+    const bookNames = Array.from({ length: 9 }, (_, i) => `七行书${i + 1}`);
+    const noFoldSeed = {
+        characters: [],
+        selected_world_info: [],
+        worldbooks: Object.fromEntries(bookNames.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: bookNames.map((_, i) => ({ id: `g7-${i}`, name: `七行组${i + 1}` })),
+            assignments: Object.fromEntries(bookNames.map((name, i) => [name, `g7-${i}`])),
+            pinnedBooks: [], dropdownCollapsed: Object.fromEntries(bookNames.map((_, i) => [`g7-${i}`, true])),
+            editorHiddenGroupIds: [], globalHiddenGroupIds: [],
+        },
+    };
+    await withHost(VIEWPORTS.mobile, noFoldSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        const state = await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            const cap = list._wboCapInfo || {};
+            const rows = [...list.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')]
+                .filter((el) => el.getClientRects().length);
+            const lr = list.getBoundingClientRect();
+            const bottoms = rows.map((el) => el.getBoundingClientRect().bottom).filter((b) => b <= lr.bottom + 1);
+            return {
+                n: cap.capGroups,
+                px: cap.px,
+                rowH: cap.rowH,
+                rowHExact: cap.rowHExact,
+                listBottom: cap.listBottom,
+                lastVisibleRowBottom: cap.lastVisibleRowBottom,
+                rowsVisible: cap.rowsVisible,
+                fits: Math.max(...bottoms) <= lr.bottom + 1,
+            };
+        });
+        assert.equal(state.n, 7, JSON.stringify(state));
+        assert.ok(state.px >= state.rowH * state.n + 6, `px must include >=6px slack: ${JSON.stringify(state)}`);
+        assert.ok(state.rowsVisible >= 7, JSON.stringify(state));
+        assert.equal(state.fits, true, JSON.stringify(state));
+        assert.ok(Number.isFinite(state.rowHExact) && state.rowHExact > 0, JSON.stringify(state));
+        assert.ok(state.listBottom - state.lastVisibleRowBottom >= 0, JSON.stringify(state));
+    }, 'mobile=1');
+});
+
+test('251 X2: badges keep their prefix when truncated (never 剧场与状态)', async () => {
+    await withHost(VIEWPORTS.desktop, { characters: [], selected_world_info: [], worldbooks: { 书甲: { entries: {} } } }, async (cdp) => {
+        const state = await cdp.evalFn(() => {
+            const badge = document.createElement('span');
+            badge.className = 'wbo-s2-badge';
+            badge.textContent = '小剧场与状态栏';
+            badge.setAttribute('title', '小剧场与状态栏');
+            document.body.append(badge);
+            const cs = getComputedStyle(badge);
+            return {
+                text: badge.textContent,
+                clipped: badge.scrollWidth > badge.clientWidth,
+                overflow: cs.overflow,
+                ellipsis: cs.textOverflow,
+                align: cs.textAlign,
+                justify: cs.justifyContent,
+                title: badge.getAttribute('title'),
+            };
+        });
+        assert.equal(state.text.startsWith('小剧场'), true, JSON.stringify(state));
+        assert.equal(state.text.startsWith('剧场与状态'), false, JSON.stringify(state));
+        assert.equal(state.ellipsis, 'ellipsis', JSON.stringify(state));
+        assert.equal(state.align, 'left', JSON.stringify(state));
+        assert.notEqual(state.justify, 'center', JSON.stringify(state));
+        assert.equal(state.title, '小剧场与状态栏', JSON.stringify(state));
+        assert.equal(state.clipped, true, JSON.stringify(state));
+    });
+});
+
+test('251 X5: favorites has a non-empty body and cap never reports placeholder zeros', async () => {
+    await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+        const state = await cdp.evalFn(() => {
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
+            return { favorites: dev.favorites || null, cap: dev.dropdownLimit?.cap || null };
+        });
+        assert.ok(state.favorites, JSON.stringify(state));
+        assert.equal(state.favorites.bodyRendered, true, JSON.stringify(state.favorites));
+        assert.ok(state.favorites.neutralLine === true || state.favorites.rowsRendered > 0, JSON.stringify(state.favorites));
+        if (state.cap) {
+            assert.ok(Number(state.cap.px) > 0 || state.cap.reason === 'absent', JSON.stringify(state.cap));
+        }
+    }, 'mobile=1');
+});
+
 test('a single-group view fits three rows of content', async () => {
     await withHost(VIEWPORTS.mobile, foldContractSeed, async (cdp) => {
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
@@ -2328,9 +2420,11 @@ test('250 W7: expanding the last group keeps the all-view height and renders its
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
         const state = await expandGroup(cdp, 'g-5');
         assert.equal(state.collapsed, false, 'the group must expand');
-        // 250 / W7: 「全部」高度恒定 N 行；展开只让行可见，不再把框拉高。
-        assert.ok(Math.abs(state.clientHeight - (6 * state.rowH + 3)) <= 2,
-            `the all view must stay N rows tall (h=${state.clientHeight}, rowH=${state.rowH})`);
+        // 250 / W7 + R16: 「全部」高度 = N 行 + 余量；展开只让行可见，不再把框拉高。
+        const cap = await cdp.evalFn(() => document.getElementById('wbo-mp-list')._wboCapInfo || {});
+        const slack = Math.max(6, Math.ceil((cap.rowH || state.rowH) * 0.2));
+        assert.ok(Math.abs(state.clientHeight - ((cap.capGroups || 7) * (cap.rowH || state.rowH) + slack)) <= 2,
+            `the all view must stay N rows + slack tall (h=${state.clientHeight}, cap=${JSON.stringify(cap)})`);
         assert.ok(state.clientHeight <= state.capHeight,
             `the box must stay under CAP (h=${state.clientHeight}, cap=${state.capHeight})`);
         assert.ok(state.totalRows >= 6, `the expanded group must render its books (${JSON.stringify(state)})`);

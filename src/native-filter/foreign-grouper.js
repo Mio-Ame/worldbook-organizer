@@ -326,6 +326,39 @@ function hashStructure(list) {
     return String(hash >>> 0);
 }
 
+/** X4：用已缓存的状态重算四哈希（早退路径也能刷新，主框切换后立刻可比较）。 */
+function refreshParityFor(state) {
+    if (!state?.model || !state.list) return;
+    const { list, model } = state;
+    const blocks = (model.blocks || []).filter((block) => shouldRenderBlock(block, { activePill: state.active }));
+    const parity = {
+        titles: hashStructure(blocks.map((block) => `${block.label} (${block.count})`)),
+        pills: hashStructure(model.pills.map((pill) => pill.label)),
+        folds: hashStructure(blocks.map((block) => `${block.id}:${isBlockCollapsed(state, state.active, block) ? 1 : 0}`)),
+        emptyText: hashStructure([...list.querySelectorAll(`[${EMPTY_ATTR}="1"]`)].map((el) => el.textContent.trim())),
+    };
+    try {
+        const mainResults = document.querySelector('.select2-dropdown .select2-results__options');
+        const mainDropdown = mainResults?.closest('.select2-dropdown');
+        if (mainResults && mainDropdown) {
+            const mainHeads = [...mainResults.querySelectorAll('li.wbo-global-group-head')];
+            const mainPills = [...mainDropdown.querySelectorAll('.wbo-global-dd-bar [data-wbo-pill], .wbo-dd-filter-bar [data-wbo-pill]')];
+            parity.main = {
+                titles: hashStructure(mainHeads.map((el) => {
+                    const label = el.getAttribute('data-wbo-group-label') || el.textContent.replace(/\s+/g, ' ').trim();
+                    const count = el.getAttribute('data-wbo-group-count');
+                    return count === null ? label : `${label} (${count})`;
+                })),
+                pills: hashStructure(mainPills.map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+                folds: hashStructure(mainHeads.map((el) => `${el.getAttribute('data-wbo-dd-group')}:${el.getAttribute('aria-expanded') === 'false' ? 1 : 0}`)),
+                emptyText: hashStructure([...mainResults.querySelectorAll('li.wbo-dd-empty')].map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+            };
+            parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity[key] === parity.main[key]);
+        }
+    } catch { /* diagnostic only */ }
+    _foreignGroupingStats.parity = parity;
+}
+
 function isBlockCollapsed(state, pill, block) {
     const key = rowFoldKey(pill, block.id);
     if (state.fold.has(key)) return state.fold.get(key);
@@ -495,13 +528,36 @@ function groupOneThirdPartyList(candidate, lookup) {
     _foreignGroupingStats.headsOrder = headsOrder;
     _foreignGroupingStats.duplicateHeads = Math.max(0, headsOrder.length - new Set(headsOrder).size);
     _foreignGroupingStats.emptyLines = [...list.querySelectorAll(`[${EMPTY_ATTR}="1"]`)].map((el) => el.textContent.trim());
-    // V5：四哈希（标题 / 胶囊 / 折叠 / 空态），与主全局框同一模型时逐一相等。
-    _foreignGroupingStats.parity = {
-        titlesHash: hashStructure(blocks.map((block) => `${block.label} (${block.count})`)),
-        pillsHash: hashStructure(model.pills.map((pill) => pill.label)),
-        foldsHash: hashStructure(blocks.map((block) => `${block.id}:${isBlockCollapsed(state, state.active, block) ? 1 : 0}`)),
-        emptyTextHash: hashStructure([...list.querySelectorAll(`[${EMPTY_ATTR}="1"]`)].map((el) => el.textContent.trim())),
+    updateForeignParity(state, list, model, blocks);
+
+function updateForeignParity(state, list, model, blocks) {
+    const parity = {
+        titles: hashStructure(blocks.map((block) => `${block.label} (${block.count})`)),
+        pills: hashStructure(model.pills.map((pill) => pill.label)),
+        folds: hashStructure(blocks.map((block) => `${block.id}:${isBlockCollapsed(state, state.active, block) ? 1 : 0}`)),
+        emptyText: hashStructure([...list.querySelectorAll(`[${EMPTY_ATTR}="1"]`)].map((el) => el.textContent.trim())),
     };
+    try {
+        const mainResults = document.querySelector('.select2-dropdown .select2-results__options');
+        const mainDropdown = mainResults?.closest('.select2-dropdown');
+        if (mainResults && mainDropdown) {
+            const mainHeads = [...mainResults.querySelectorAll('li.wbo-global-group-head')];
+            const mainPills = [...mainDropdown.querySelectorAll('.wbo-global-dd-bar [data-wbo-pill], .wbo-dd-filter-bar [data-wbo-pill]')];
+            parity.main = {
+                titles: hashStructure(mainHeads.map((el) => {
+                    const label = el.getAttribute('data-wbo-group-label') || el.textContent.replace(/\s+/g, ' ').trim();
+                    const count = el.getAttribute('data-wbo-group-count');
+                    return count === null ? label : `${label} (${count})`;
+                })),
+                pills: hashStructure(mainPills.map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+                folds: hashStructure(mainHeads.map((el) => `${el.getAttribute('data-wbo-dd-group')}:${el.getAttribute('aria-expanded') === 'false' ? 1 : 0}`)),
+                emptyText: hashStructure([...mainResults.querySelectorAll('li.wbo-dd-empty')].map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+            };
+            parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity[key] === parity.main[key]);
+        }
+    } catch { /* parity is diagnostic-only */ }
+    _foreignGroupingStats.parity = parity;
+}
 
     // 高度：bar + 标题 + N 行（手机 6 / 桌面 8），剩余交给 -options 滚动。
     try {
@@ -642,6 +698,8 @@ export function refreshForeignGrouping() {
                 pills += result.pills;
                 rows += result.matched;
             }
+            const firstState = _foreignStates.get(candidates[0].list);
+            if (firstState) refreshParityFor(firstState);
             Object.assign(_foreignGroupingStats, {
                 roots: candidates.length,
                 rows,

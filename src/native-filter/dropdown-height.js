@@ -19,7 +19,9 @@
 export function computeDropdownHeight({ view = 'all', rowH = 32, N = 8, contentH = 0, capPx = 480, hostSpaceH = 0 } = {}) {
     const safeRowH = Math.max(1, Math.round(Number(rowH) || 0));
     const safeN = Math.max(1, Math.round(Number(N) || 0));
-    const minPx = safeRowH * safeN + 3;
+    // R16：余量 ≥6px，保证第 N 行整行可见、第 N+1 行不露出。
+    const slack = Math.max(6, Math.ceil(safeRowH * 0.2));
+    const minPx = safeRowH * safeN + slack;
     const fit = Math.max(0, Math.ceil(Number(contentH) || 0)) + 2;
     const isAll = view === 'all';
     const formulaPx = isAll ? minPx : Math.min(minPx, fit);

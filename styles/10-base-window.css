@@ -1774,7 +1774,9 @@
 .wbo-mp-popover .wbo-origin-badge {
     display: inline-flex !important;
     align-items: center !important;
-    justify-content: center !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    text-overflow: ellipsis !important;
     min-height: var(--wbo-inline-chip-h) !important;
     max-height: var(--wbo-inline-chip-h) !important;
     box-sizing: border-box !important;

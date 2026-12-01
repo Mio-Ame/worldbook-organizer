@@ -914,26 +914,63 @@ li.wbo-dd-dupe-hidden {
 
 .wbo-s2-badge,
 .wbo-origin-badge {
+    display: inline-block;
     font-size: 0.74em;
     padding: 1px 6px;
     border-radius: 4px;
     background: rgba(128, 128, 128, 0.14);
     opacity: 0.82;
     flex-shrink: 0;
+    max-width: 5.5em;
+    /* R14：超宽只允许尾部省略（禁止居中裁剪 / 中间丢字）。 */
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    text-align: left;
+    justify-content: flex-start;
 }
 
-/* C2: the origin badge may wrap to two lines, but never truncates with an ellipsis. */
+/* R14：origin 徽章同样尾部省略（取代 C2 的两行折行）。 */
 .wbo-origin-badge {
-    white-space: normal;
+    max-width: 5.5em;
     line-height: 1.2;
-    max-width: 8em;
-    overflow: visible;
-    text-overflow: clip;
-    word-break: break-word;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
 }
 
-.wbo-s2-badge.is-editing {
-    background: var(--wbo-accent-soft, rgba(76, 110, 245, 0.14));
+/* R15：角色世界书行全部单行、同一行高；先省角色名（title），保留书名（sub）。 */
+.wbo-s2-item.wbo-s2-char-row,
+.wbo-s2-item.wbo-s2-char-row .wbo-s2-main {
+    height: 40px !important;
+    min-height: 40px !important;
+    max-height: 40px !important;
+    align-items: center !important;
+    overflow: hidden !important;
+}
+.wbo-s2-item.wbo-s2-char-row .wbo-s2-main {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    min-width: 0 !important;
+}
+.wbo-s2-item.wbo-s2-char-row .wbo-s2-title {
+    /* R15（用户 2026-12-01 当场更正）：角色名完整可见，先省书名。 */
+    flex: 0 0 auto !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: nowrap !important;
+}
+.wbo-s2-item.wbo-s2-char-row .wbo-s2-sub {
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    max-width: 70% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+}
+
+.wbo-s2-badge.is-editing {    background: var(--wbo-accent-soft, rgba(76, 110, 245, 0.14));
     border: 1px solid var(--wbo-border-strong, rgba(76, 110, 245, 0.32));
     color: var(--wbo-accent, #4c6ef5);
     font-weight: 600;

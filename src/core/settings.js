@@ -228,6 +228,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // 248 / S12: the third-party listbox now shares the primary global model (titles, pills,
     // folds, empty states). Default ON; `false` = never touch the vendor DOM (zero side effects).
     foreignDropdownBar: true,
+    // X4：旧存储里的 false 会压过新默认；用一次性迁移标记区分"旧关闭"与"用户真关"。
+    foreignDropdownBarMigrated: false,
     activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
     sectionOrder: [SPECIAL_GROUPS.CHARACTER, SPECIAL_GROUPS.UNGROUPED],
     apiProvider: 'host', // 'host' | 'custom'
@@ -281,6 +283,13 @@ export function normalizeSettings(raw) {
     const base = deepClone(DEFAULT_SETTINGS);
     const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const merged = { ...base, ...source };
+
+    // X4：一次性迁移旧存储的 `foreignDropdownBar:false`（新默认是 true）。
+    // 迁移后写标记；用户之后再关就按用户的选择，不再翻回 true。
+    if (!merged.foreignDropdownBarMigrated) {
+        merged.foreignDropdownBar = true;
+        merged.foreignDropdownBarMigrated = true;
+    }
 
     if (!Array.isArray(merged.groups)) merged.groups = [];
     merged.groups = merged.groups
@@ -605,13 +614,12 @@ export function normalizeSettings(raw) {
 /**
  * 「全部」视图默认展开的分组数（0 = 不限）。
  *
- * 默认 `auto`：**手机 6 组、电脑 8 组**（用户 2026-12-01 定稿；其余靠滚动）。
+ * 默认 `auto`：**手机 7 行、电脑 8 行**（R16；其余靠滚动）。
  * 用户在设置里选了具体数字就按用户的选择走。
  */
 export function allGroupsExpandLimit(settings, { mobile = false, tablet = false } = {}) {
-    // iPad 这类大屏触控设备按"桌面档"处理（默认 8 组），竖屏/横屏都一样；
-    // 只有真正的手机（窄屏、phone UA）才用 6 组。
-    const fallback = (mobile && !tablet) ? 6 : 8;
+    // R16：手机 7 行、桌面 8 行；平板按桌面。
+    const fallback = (mobile && !tablet) ? 7 : 8;
     const raw = settings?.allGroupsExpandLimit;
     if (raw === undefined || raw === null || raw === '' || raw === 'auto') return fallback;
     const num = Number(raw);

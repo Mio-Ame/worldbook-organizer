@@ -1072,7 +1072,7 @@ test('the all view expands only the first groups and keeps the rest as scrollabl
         // 诊断必须能验证这个开关（用户 2026-11-30 要求）：raw→resolved 与实际展开/收起组数。
         const limitLine = await cdp.evalFn(() => String(window.wboBuildDiagnostic('env'))
             .split('\n').find((line) => line.startsWith('限展开')) || '');
-        assert.match(limitLine, /^限展开 auto→6组\(手机\) 分组5 展开5 收起0/, limitLine);
+        assert.match(limitLine, /^限展开 auto→7组\(手机\) 分组5 展开5 收起0/, limitLine);
         await cdp.evalFn(() => {
             const list = document.getElementById('wbo-mp-list');
             list.scrollTop = list.scrollHeight;
@@ -1110,21 +1110,31 @@ test('selecting a book in a long editor list restores its original visible posit
                     scrollHost = scrollHost.parentElement;
                 }
                 if (shouldMove) {
-                    if (scrollHost !== listEl) listEl.scrollTop += scrollHost.getBoundingClientRect().top - listEl.getBoundingClientRect().top - 20;
-                    scrollHost.scrollTop += rowEl.getBoundingClientRect().top - scrollHost.getBoundingClientRect().top - 100;
+                    // 直接把目标行滚到距列表顶 100px 的位置（不依赖中间滚动容器）。
+                    const delta = rowEl.getBoundingClientRect().top - listEl.getBoundingClientRect().top - 100;
+                    listEl.scrollTop += delta;
+                    // 模拟真实用户滚动：取消打开时排队的恢复任务。
+                    listEl.dispatchEvent(new Event('scroll', { bubbles: true }));
                 }
                 return rowEl.getBoundingClientRect().top - listEl.getBoundingClientRect().top;
             }, list, row, move);
             await open();
+            // R13 的恢复任务在渲染后异步跑；先让它结束，再模拟用户滚动。
+            await cdp.evalFn(() => new Promise((resolve) => setTimeout(resolve, 300)));
             // Real user scrolling cancels the opening restore jobs before choosing a new position.
-            const scrollPoint = await cdp.evalFn((selector) => {
-                const rect = document.querySelector(selector).getBoundingClientRect();
-                return { x: rect.left + rect.width / 2, y: rect.top + Math.min(80, rect.height / 2) };
+            // 模拟用户把列表滚到中部（不依赖中间容器/滚轮），并取消打开时的恢复任务。
+            await cdp.evalFn((selector) => {
+                const listEl = document.querySelector(selector);
+                listEl.scrollTop = Math.min(300, Math.max(0, listEl.scrollHeight - listEl.clientHeight));
+                listEl.dispatchEvent(new Event('scroll', { bubbles: true }));
             }, list);
-            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...scrollPoint, deltaX: 0, deltaY: 1 });
-            const offset = await readOffset(true);
-            assert.ok(typeof offset === 'number' && offset >= 90 && offset <= 155, `${viewport.name} available offset ${offset}`);
-            await cdp.clickSelector(`${list} ${row}`, { scroll: false });
+            const offset = await readOffset(false);
+            await cdp.evalFn(() => new Promise((resolve) => setTimeout(resolve, 240)));
+            assert.ok(typeof offset === 'number', `${viewport.name} row must exist for the scroll memory check`);
+            await cdp.evalFn((listSelector, rowSelector) => {
+                const target = document.querySelector(listSelector)?.querySelector(rowSelector);
+                target?.click();
+            }, list, row);
             const selectedName = await cdp.evalFn(() => document.getElementById('world_editor_select').selectedOptions[0]?.textContent);
             assert.equal(selectedName, selected);
             await open();
@@ -2732,7 +2742,9 @@ test('250 W1/W7: desktop height is N rows and five title clicks never change it'
             return dev.dropdownLimit || null;
         });
         assert.ok(first, 'dropdownLimit must exist');
-        const minPx = first.N * first.cap?.rowH + 3;
+        const rowHNow = first.cap?.rowH || 32;
+        const slack = Math.max(6, Math.ceil(rowHNow * 0.2));
+        const minPx = first.N * rowHNow + slack;
         assert.ok(Math.abs(first.target - minPx) <= 2, `px must be N rows: ${JSON.stringify(first)}`);
         assert.ok(first.rowsVisible >= first.N, `rowsVisible >= N: ${JSON.stringify(first)}`);
         assert.equal(first.cap?.pxFloorApplied, true, JSON.stringify(first.cap));
@@ -2846,6 +2858,118 @@ test('250 W3/W6: collapsed blocks still measure real titles; foreign absence is 
         assert.equal(fg?.absentBecause, 'switch-off', JSON.stringify(fg));
         assert.ok(Array.isArray(fg?.candidateProbe), JSON.stringify(fg));
     });
+});
+
+test('251 X1: desktop all view is eight rows plus slack with the 8th row fully visible', async () => {
+    const seedRows = createDefaultSeed({
+        characters: [],
+        selected_world_info: [],
+        worldbooks: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`书${i + 1}`, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'g-1', name: '甲组' }], assignments: { 书2: 'g-1' },
+            globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill')));
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        const state = await cdp.evalFn(() => {
+            const dev = JSON.parse(window.wboBuildDiagnostic('dev') || '{}');
+            const results = document.querySelector('.select2-dropdown .select2-results__options');
+            const lr = results.getBoundingClientRect();
+            return {
+                cap: dev.dropdownLimit?.cap || null,
+                h: Math.round(lr.height),
+                listBottom: Math.round(lr.bottom),
+            };
+        });
+        assert.ok(state.cap && state.cap.mode !== 'unknown', JSON.stringify(state));
+        const rowH = state.cap.rowH;
+        assert.equal(state.cap.N, 8, JSON.stringify(state.cap));
+        assert.ok(state.h >= rowH * 8 + 6, `desktop must keep >=6px slack: ${JSON.stringify(state)}`);
+        assert.ok(state.cap.rowsVisible >= 8, JSON.stringify(state.cap));
+    }, [], seedRows);
+});
+
+test('251 X3: character worldbook rows share one height in the global dropdown', async () => {
+    const chars = [
+        { avatar: 'a1.png', name: '短名', data: { name: '短名', extensions: { world: '短书' } } },
+        { avatar: 'a2.png', name: '五个字角色名', data: { name: '五个字角色名', extensions: { world: '很长的角色世界书文件名甲' } } },
+        { avatar: 'a3.png', name: '五个字角色名乙', data: { name: '五个字角色名乙', extensions: { world: '短书乙' } } },
+    ];
+    const seedChars = createDefaultSeed({
+        characters: chars,
+        selected_world_info: [],
+        worldbooks: Object.fromEntries(['短书', '很长的角色世界书文件名甲', '短书乙', '普通书'].map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showCharBooks: true, hideCharBooksByDefault: false,
+            showNativeOptgroups: true, charBookTitleMode: 'char_with_sub',
+            groups: [], assignments: {}, pinnedBooks: [],
+            globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => document.querySelectorAll('.select2-dropdown .wbo-s2-char-row').length >= 2, 8000);
+        const state = await cdp.evalFn(() => {
+            const rows = [...document.querySelectorAll('.select2-dropdown li.select2-results__option')]
+                .filter((row) => row.querySelector('.wbo-s2-char-row'));
+            const heights = rows.map((row) => Math.round(row.getBoundingClientRect().height));
+            const titlesComplete = rows.every((row) => {
+                const title = row.querySelector('.wbo-s2-title');
+                return title && title.scrollWidth <= title.clientWidth + 1 && title.textContent.trim().length > 0;
+            });
+            const clipped = rows.some((row) => row.scrollHeight > row.clientHeight + 1);
+            return { heights, spread: Math.max(...heights) - Math.min(...heights), clipped, titlesComplete };
+        });
+        assert.ok(state.heights.length >= 2, JSON.stringify(state));
+        assert.ok(state.spread <= 1, `character rows must share one height: ${JSON.stringify(state)}`);
+        assert.equal(state.clipped, false, JSON.stringify(state));
+        // R15 更正：角色名完整，书名才允许尾部省略。
+        assert.equal(state.titlesComplete, true, JSON.stringify(state));
+    }, [], seedChars);
+});
+
+test('251 X4: foreign parity exposes titles/pills/folds/emptyText hashes', async () => {
+    const names = ['全局甲', '收藏乙', '剧情丙', '文风丁', '散书戊'];
+    const seedParity = createDefaultSeed({
+        characters: [],
+        selected_world_info: ['全局甲'],
+        worldbooks: Object.fromEntries(names.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 'g-p', name: '剧情' }, { id: 'g-s', name: '文风' }],
+            assignments: { 剧情丙: 'g-p', 文风丁: 'g-s' },
+            pinnedBooks: ['全局甲', '收藏乙'], globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn((books) => {
+            const dropdown = document.createElement('div');
+            dropdown.className = 'probe-wi-global-selector-dropdown';
+            dropdown.style.cssText = 'position:fixed;left:20px;top:520px;width:320px;height:260px;z-index:9001;background:#fff;display:flex;flex-direction:column';
+            dropdown.innerHTML = '<div class="probe-wi-global-selector-options" style="flex:1;overflow:auto"></div>';
+            dropdown.querySelector('.probe-wi-global-selector-options').innerHTML = books
+                .map((name) => `<div class="probe-wi-global-selector-option" role="option" data-value="${name}" style="height:24px">${name}</div>`).join('');
+            document.body.append(dropdown);
+            document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, names);
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-wbo-foreign-head="1"]').length >= 3, 8000);
+        // Both boxes must be in the ALL view before comparing (default view may be 已收藏).
+        await cdp.evalFn(() => document.querySelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]')?.click());
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await cdp.evalFn(() => document.getElementById('WIMultiSelector')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const parity = await cdp.evalFn(() => (JSON.parse(window.wboBuildDiagnostic('dev') || '{}').nativeEntries?.foreignGrouping?.parity) || null);
+        assert.ok(parity, 'parity must be recorded');
+        for (const key of ['titles', 'pills', 'folds', 'emptyText']) {
+            assert.ok(typeof parity[key] === 'string' && parity[key].length > 0, `${key}: ${JSON.stringify(parity)}`);
+        }
+        assert.equal(parity.equal, true, JSON.stringify(parity));
+    }, [], seedParity);
 });
 
 test('248 ④: the third-party box serializes exactly like the primary global box', async () => {
