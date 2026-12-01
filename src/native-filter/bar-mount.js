@@ -168,13 +168,13 @@ function cssRgba(channels) {
 }
 
 /** G1: a material with a real blur (5px+) keeps its translucency; solid compositing would kill it. */
-function backdropFilterOf(el) {
-    const value = getComputedStyle(el).backdropFilter;
+function backdropFilterOf(el, style = null) {
+    const value = (style || getComputedStyle(el)).backdropFilter;
     return value && value !== 'none' ? value : '';
 }
 
-function hasGlassBlur(el) {
-    return /blur\((?:[5-9]|[1-9]\d)(?:\.\d+)?px\)/.test(backdropFilterOf(el));
+function hasGlassBlur(el, style = null) {
+    return /blur\((?:[5-9]|[1-9]\d)(?:\.\d+)?px\)/.test(backdropFilterOf(el, style));
 }
 
 function backgroundColors(style) {
@@ -190,10 +190,10 @@ function backgroundColors(style) {
     return [color];
 }
 
-function dropdownPaint(root, list) {
+function dropdownPaint(root, list, listStyle = null) {
     let colors = [[0, 0, 0, 0]];
     for (let node = list; node; node = node.parentElement) {
-        const behind = backgroundColors(getComputedStyle(node));
+        const behind = backgroundColors(node === list && listStyle ? listStyle : getComputedStyle(node));
         colors = colors.flatMap((front) => behind.map((back) => composite(front, back)));
         if (node === root || colors.every((color) => color[3] === 1)) break;
     }
@@ -212,18 +212,18 @@ const toolbarBackings = new WeakMap();
 
 /** A sticky toolbar must paint over rows even when its opaque panel is behind those rows. */
 export function paintDropdownToolbarSurface(root, toolbar) {
+    const style = getComputedStyle(toolbar);
     // G1: a genuinely blurred toolbar already masks what's behind it; do not flatten it.
-    if (hasGlassBlur(toolbar)) return;
+    if (hasGlassBlur(toolbar, style)) return;
     const saved = toolbarBackings.get(toolbar);
     if (saved) {
         if (saved.value) toolbar.style.setProperty('background-color', saved.value, saved.priority);
         else toolbar.style.removeProperty('background-color');
         toolbarBackings.delete(toolbar);
     }
-    const style = getComputedStyle(toolbar);
     // Keep the current paint across late stylesheet loading as well as theme refreshes.
     // Otherwise an initially opaque fallback can become transparent after this check.
-    const [paint] = dropdownPaint(root, toolbar);
+    const [paint] = dropdownPaint(root, toolbar, style);
     const surface = paint[3] === 1 ? paint : composite(paint, panelColor(style));
     toolbarBackings.set(toolbar, { value: toolbar.style.getPropertyValue('background-color'), priority: toolbar.style.getPropertyPriority('background-color') });
     toolbar.style.setProperty('background-color', cssRgb(surface), 'important');
@@ -235,9 +235,18 @@ function visiblePaintProbe(list) {
     // T2-G: a selected/hovered/global-highlighted row must never become the shared heading
     // surface. Prefer the first normal row; with none, fall back to the list's own theme surface.
     // Only the first match is needed, so stop at it instead of measuring every row in the list.
+    // The row is stable for a given list, so a refresh that finds it still valid reuses it instead
+    // of scanning the whole list again (the same query used to run on every surface refresh).
+    const usable = (row) => Boolean(row) && row.isConnected && list.contains(row)
+        && row.getClientRects().length > 0 && row.clientHeight > 0
+        && !row.matches(ACCENT) && !row.closest(ACCENT);
+    if (usable(list._wboPaintProbeRow)) return list._wboPaintProbeRow;
     for (const row of list.querySelectorAll('li[role="option"]:not(.select2-results__option--group), .wbo-foreign-option, [class*="-wi-global-selector-option"]:not([class*="-options"]), .wbo-s2-item, .wbo-mp-row')) {
         if (!row.getClientRects().length || !(row.clientHeight > 0)) continue;
-        if (!row.matches(ACCENT) && !row.closest(ACCENT)) return row;
+        if (!row.matches(ACCENT) && !row.closest(ACCENT)) {
+            list._wboPaintProbeRow = row;
+            return row;
+        }
     }
     return list;
 }
@@ -273,29 +282,32 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         // the rows another; using the shell made the sticky headings look like a grey band
         // (user sample: heading rgb(236,236,234) vs row rgb(246,246,248)).
         const probe = visiblePaintProbe(list);
-        const [paint, ...otherPaint] = dropdownPaint(root, probe);
+        // The probe row is never written to during a refresh, so one style read serves every
+        // consumer below (paint, glass test, foreground, panel fallback, backdrop).
+        const probeStyle = getComputedStyle(probe);
+        const [paint, ...otherPaint] = dropdownPaint(root, probe, probeStyle);
         let surface = paint;
-        const glass = hasGlassBlur(probe) || hasGlassBlur(list) || hasGlassBlur(root);
+        const glass = hasGlassBlur(probe, probeStyle) || hasGlassBlur(list) || hasGlassBlur(root);
         if (paint[3] < 1 && glass) {
             // G1: preserve the theme's translucent blurred material. Only compensate when
             // the resulting foreground is unreadable against that same layer.
-            const fg = colorChannels(getComputedStyle(probe).color);
+            const fg = colorChannels(probeStyle.color);
             const levels = [luminance(paint), luminance(fg)];
             const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
             if (contrast < 4.5) {
-                surface = composite(paint, panelColor(getComputedStyle(probe)));
+                surface = composite(paint, panelColor(probeStyle));
                 const applied = cssRgb(surface);
                 saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
                 list.style.setProperty('background-color', applied, 'important');
             }
         } else if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
-            surface = composite(paint, panelColor(getComputedStyle(probe)));
+            surface = composite(paint, panelColor(probeStyle));
             const applied = cssRgb(surface);
             saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
             list.style.setProperty('background-color', applied, 'important');
         }
         root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
-        const backdrop = backdropFilterOf(probe) || backdropFilterOf(list) || backdropFilterOf(root);
+        const backdrop = backdropFilterOf(probe, probeStyle) || backdropFilterOf(list) || backdropFilterOf(root);
         if (backdrop) {
             root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
             // G2: search and pill bar need the same material as the list, not a flat alpha layer.
@@ -320,7 +332,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
             if (node === root || backgroundColors(style).every(color => color[3] === 1)) break;
         }
         root._wboDropdownPanelSource = sources;
-        const foreground = colorChannels(getComputedStyle(probe).color);
+        const foreground = colorChannels(probeStyle.color);
         const levels = [luminance(surface), luminance(foreground)];
         const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
         root.style.setProperty('--wbo-dropdown-ink', contrast >= 3 ? cssRgb(foreground)
