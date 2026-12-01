@@ -65,7 +65,7 @@ test('mountBarIntoDropdown mounts into the resolved dropdown when $dropdown[0] i
     const bar = node('div', 'wbo-global-dd-bar');
     const mounted = mountBarIntoDropdown(container, bar);
     assert.equal(mounted.ok, true);
-    assert.equal(bar.parentElement, dropdown);
+    assert.equal(bar.parentElement, results);
     assert.equal(container.querySelector('.select2-dropdown'), dropdown);
 });
 

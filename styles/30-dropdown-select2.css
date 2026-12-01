@@ -243,6 +243,11 @@
     flex-wrap: nowrap !important;
 }
 
+.select2-dropdown .select2-results:has(> .wbo-dd-filter-bar) {
+    display: block;
+    min-width: 0;
+}
+
 .wbo-dd-filter-bar .wbo-pill-expand-btn {
     color: inherit !important;
     background: transparent !important;
@@ -1139,5 +1144,93 @@ li.wbo-dd-dupe-hidden {
 }
 
 /* 248 S2: vendor listbox bar must never be squeezed into a seam. */
-.wbo-foreign-dd-bar { flex: 0 0 auto; min-height: 32px; }
+.wbo-foreign-options {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto !important;
+    box-sizing: border-box;
+    height: var(--wbo-foreign-list-height, auto) !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+}
+
+.wbo-foreign-options > * {
+    flex-shrink: 0;
+    order: var(--wbo-foreign-order, 0);
+}
+
+.wbo-foreign-bar-slot {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    min-width: 0;
+    background: var(--SmartThemeBlurTintColor, Canvas);
+}
+
+.wbo-foreign-dd-bar {
+    flex: 0 0 auto;
+    min-height: 32px;
+    touch-action: pan-x;
+    scrollbar-gutter: auto;
+}
+
+.wbo-foreign-dd-bar > .wbo-pill-expand-btn {
+    position: sticky;
+    right: 0;
+    margin-left: auto;
+    background: var(--SmartThemeBlurTintColor, Canvas) !important;
+}
+
+.wbo-foreign-option {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    padding-inline-end: 4px !important;
+}
+
+.wbo-foreign-option > .wbo-foreign-actions {
+    display: flex;
+    flex: 0 0 auto;
+    margin-left: auto;
+    justify-content: flex-end;
+    max-width: 45%;
+    padding: 0;
+}
+
+.wbo-foreign-actions > .wbo-s2-pin-btn {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.wbo-foreign-actions > [data-wbo-badge-label]::before {
+    content: attr(data-wbo-badge-label);
+}
+
+.wbo-foreign-option > [data-wbo-foreign-title] {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wbo-fold-icon-hidden,
+.wbo-fold-shadowed {
+    display: none !important;
+}
+
+.wbo-dd-group-head:has(> [data-wbo-fold-icon])::before {
+    content: none !important;
+}
+
+[data-wbo-fold-icon] {
+    display: inline-block;
+    margin-inline-end: 4px;
+}
+
+[data-wbo-fold-glyph]::before {
+    content: attr(data-wbo-fold-glyph);
+}
+
 .wbo-foreign-group-head.wbo-foreign-collapsed { opacity: .72; }

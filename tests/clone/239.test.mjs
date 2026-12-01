@@ -48,7 +48,7 @@ class FakeNode {
     }
 }
 
-test('mountBarIntoDropdown inserts before .select2-results when it is a direct child', () => {
+test('mountBarIntoDropdown inserts inside .select2-results', () => {
     const dropdown = new FakeNode('div', 'select2-dropdown');
     const results = new FakeNode('div', 'select2-results');
     results.parentElement = dropdown;
@@ -56,16 +56,28 @@ test('mountBarIntoDropdown inserts before .select2-results when it is a direct c
     const bar = new FakeNode('div', 'wbo-global-dd-bar');
     const result = mountBarIntoDropdown(dropdown, bar);
     assert.equal(result.ok, true);
-    assert.equal(bar.parentElement, dropdown);
-    assert.equal(dropdown.children[0], bar);
+    assert.equal(bar.parentElement, results);
+    assert.equal(results.children[0], bar);
 });
 
-test('mountBarIntoDropdown prepends when .select2-results is missing', () => {
+test('mountBarIntoDropdown leaves the dropdown untouched without a results host', () => {
     const dropdown = new FakeNode('div', 'select2-dropdown');
     const bar = new FakeNode('div', 'wbo-global-dd-bar');
     const result = mountBarIntoDropdown(dropdown, bar);
-    assert.equal(result.ok, true);
-    assert.equal(bar.parentElement, dropdown);
+    assert.equal(result.ok, false);
+    assert.equal(bar.parentElement, null);
+});
+
+test('mountBarIntoDropdown immediately rolls back a 1.5px trigger width change', () => {
+    const dropdown = new FakeNode('div', 'select2-dropdown');
+    const results = new FakeNode('div', 'select2-results');
+    dropdown.prepend(results);
+    const bar = new FakeNode('div', 'wbo-global-dd-bar');
+    const trigger = { getBoundingClientRect: () => ({ top: 20, width: bar.parentElement ? 101.5 : 100 }) };
+    const result = mountBarIntoDropdown(dropdown, bar, { trigger });
+    assert.equal(result.barAttachReverted, 1);
+    assert.equal(result.ok, false);
+    assert.equal(bar.parentElement, null);
 });
 
 test('mountBarIntoDropdown removes a stray bar when the dropdown cannot accept it', () => {

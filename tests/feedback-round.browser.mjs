@@ -187,7 +187,7 @@ test('mounted globals do not empty the group source', async () => {
             return {
                 count: document.querySelectorAll('.wbo-global-dd-bar').length,
                 pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
-                inDropdown: Boolean(bar && bar.parentElement === dropdown),
+                inDropdown: Boolean(bar && bar.parentElement?.matches('.select2-results, .select2-results__options') && bar.closest('.select2-dropdown') === dropdown),
                 entry,
             };
         });
@@ -408,7 +408,7 @@ test('opening the clone leaves exactly one bar and it belongs to the clone dropd
             const bars = [...document.querySelectorAll('.wbo-global-dd-bar')];
             return {
                 count: bars.length,
-                inClone: Boolean(dropdown && bars[0]?.parentElement === dropdown),
+                inClone: Boolean(dropdown && bars[0]?.parentElement?.matches('.select2-results, .select2-results__options') && bars[0].closest('.select2-dropdown') === dropdown),
                 chains: bars.map((bar) => {
                     const parts = [];
                     let node = bar.parentElement;
@@ -445,12 +445,12 @@ test('the dropdown log carries barParentChain and dropdownId', async () => {
             const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
             const entry = [...(dev.dropdownLog || [])].reverse().find((item) => item.phase === 'open' && item.bars >= 1);
             return {
-                directChild: Boolean(dropdown && bar?.parentElement === dropdown),
+                insideResults: Boolean(dropdown && bar?.parentElement?.matches('.select2-results, .select2-results__options') && bar.closest('.select2-dropdown') === dropdown),
                 count: document.querySelectorAll('.wbo-global-dd-bar').length,
                 entry,
             };
         });
-        assert.equal(state.directChild, true);
+        assert.equal(state.insideResults, true);
         assert.equal(state.count, 1);
         assert.ok(state.entry, 'the open log entry must exist');
         assert.equal(state.entry.barInDropdown, true);
@@ -761,8 +761,10 @@ test('desktop isolated globals view shrinks to its collapsed head', async () => 
                 .find((item) => item.querySelector('.wbo-global-dd-bar'));
             const results = dropdown?.querySelector('.select2-results');
             const row = results?.querySelector('li.select2-results__option');
+            const barH = dropdown?.querySelector('.wbo-global-dd-bar').getBoundingClientRect().height || 0;
             return {
-                h: Math.round(results?.getBoundingClientRect().height || 0),
+                h: Math.round((results?.getBoundingClientRect().height || 0) - barH),
+                barH,
                 rowH: Math.round(row?.getBoundingClientRect().height || 0),
             };
         });
@@ -794,12 +796,15 @@ test('desktop isolated globals view shrinks to its collapsed head', async () => 
                 .find((item) => item.querySelector('.wbo-global-dd-bar'));
             const results = dropdown?.querySelector('.select2-results');
             const row = results?.querySelector('li.select2-results__option');
+            const barH = dropdown?.querySelector('.wbo-global-dd-bar').getBoundingClientRect().height || 0;
             return {
-                h: Math.round(results?.getBoundingClientRect().height || 0),
+                h: Math.round((results?.getBoundingClientRect().height || 0) - barH),
+                barH,
                 rowH: Math.round(row?.getBoundingClientRect().height || 0),
             };
         });
         assert.ok(collapsed.h < expanded.h, JSON.stringify({ expanded, collapsed }));
+        assert.ok(collapsed.barH > 0 && Math.abs(collapsed.barH - expanded.barH) <= 1, JSON.stringify({ expanded, collapsed }));
         assert.ok(collapsed.h <= Math.max(collapsed.rowH, 28) * 2 + 4, JSON.stringify({ expanded, collapsed }));
     });
 });
@@ -968,13 +973,13 @@ test('a container-shaped $dropdown still gets a global bar', async () => {
             const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
             const entry = [...(dev.dropdownLog || [])].reverse().find((item) => item.phase === 'open' && item.bars >= 1);
             return {
-                parentIsDropdown: Boolean(dropdown && bar?.parentElement === dropdown),
+                insideResults: Boolean(dropdown && bar?.parentElement?.matches('.select2-results, .select2-results__options') && bar.closest('.select2-dropdown') === dropdown),
                 pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
                 stillThere: Boolean(container?.querySelector('.wbo-global-dd-bar')),
                 entry,
             };
         });
-        assert.equal(state.parentIsDropdown, true, JSON.stringify(state));
+        assert.equal(state.insideResults, true, JSON.stringify(state));
         assert.ok(state.pills >= 2, JSON.stringify(state));
         assert.equal(state.stillThere, true);
         assert.ok(state.entry, 'container-shaped open log entry');
@@ -1018,11 +1023,11 @@ test('a container-shaped $dropdown still gets an editor bar', async () => {
             const dropdown = container?.querySelector('.select2-dropdown');
             const bar = dropdown?.querySelector('.wbo-dd-filter-bar');
             return {
-                parentIsDropdown: Boolean(dropdown && bar?.parentElement === dropdown),
+                insideResults: Boolean(dropdown && bar?.parentElement?.matches('.select2-results, .select2-results__options') && bar.closest('.select2-dropdown') === dropdown),
                 pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
             };
         });
-        assert.equal(state.parentIsDropdown, true, JSON.stringify(state));
+        assert.equal(state.insideResults, true, JSON.stringify(state));
         assert.ok(state.pills >= 2, JSON.stringify(state));
         await pause(300);
         assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.select2-container--open .select2-dropdown .wbo-dd-filter-bar'))), true);
