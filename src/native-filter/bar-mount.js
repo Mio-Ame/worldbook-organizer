@@ -10,6 +10,26 @@ export function resolveDropdownNode(el) {
 
 export const BAR_HOST_SELECTOR = '.select2-results, .select2-results__options, #wbo-mp-list';
 
+export function readDropdownToolbar(bar) {
+    if (!bar) return null;
+    const rail = bar.querySelector('.wbo-dd-pill-scroll');
+    const button = bar.querySelector('.wbo-pill-expand-btn');
+    const arrow = button?.querySelector('i');
+    const rect = (el) => {
+        if (!el) return null;
+        const { left, top, right, bottom, width, height } = el.getBoundingClientRect();
+        return { left, top, right, bottom, width, height };
+    };
+    const style = arrow && getComputedStyle(arrow);
+    return {
+        expanded: button?.getAttribute('aria-expanded'), buttons: bar.querySelectorAll('.wbo-pill-expand-btn').length,
+        scrollLeft: rail?.scrollLeft, scrollTop: rail?.scrollTop, scrollWidth: rail?.scrollWidth, clientWidth: rail?.clientWidth,
+        overflowX: rail && getComputedStyle(rail).overflowX, clip: rect(rail), all: rect(bar.querySelector('.is-pinned-all')),
+        arrow: style ? { color: style.borderRightColor, opacity: style.opacity, visibility: style.visibility,
+            borderWidth: style.borderRightWidth, rect: rect(arrow) } : null,
+    };
+}
+
 function readGeometry({ trigger, icon, search, dropdownSearch, replaceRow, page }) {
     const rect = trigger?.getBoundingClientRect();
     return {
@@ -145,6 +165,11 @@ export function ensureDropdownSurface(root, list, onChange) {
             list.style.setProperty('background-color', applied, 'important');
         }
         root.style.setProperty('--wbo-dropdown-base', cssRgb(surface));
+        const foreground = colorChannels(getComputedStyle(list).color);
+        const levels = [luminance(surface), luminance(foreground)];
+        const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
+        root.style.setProperty('--wbo-dropdown-ink', contrast >= 3 ? cssRgb(foreground)
+            : luminance(surface) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)');
         onChange?.();
     };
     refresh();
@@ -156,6 +181,7 @@ export function ensureDropdownSurface(root, list, onChange) {
         observer.disconnect();
         restore();
         root.style.removeProperty('--wbo-dropdown-base');
+        root.style.removeProperty('--wbo-dropdown-ink');
     };
 }
 

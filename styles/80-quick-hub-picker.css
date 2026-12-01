@@ -617,11 +617,21 @@
 }
 
 .wbo-s2-right .wbo-origin-badge {
-    max-width: 8em !important;
-    overflow: visible !important;
-    text-overflow: clip !important;
-    white-space: normal !important;
-    line-height: 1.2 !important;
+    max-width: 5.5em !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    line-height: 18px !important;
+}
+
+.select2-dropdown .wbo-s2-right .wbo-s2-badge,
+.select2-dropdown .wbo-s2-right .wbo-origin-badge,
+.wbo-foreign-actions .wbo-s2-badge {
+    display: block !important;
+    text-align: left !important;
+    justify-content: flex-start !important;
+    line-height: var(--wbo-inline-chip-h, 18px) !important;
+    flex-shrink: 1;
 }
 
 .wbo-s2-item {

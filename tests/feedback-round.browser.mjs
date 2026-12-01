@@ -645,8 +645,8 @@ test('long origin badges show the whole four-character group name', async () => 
         assert.equal(badge.text.includes('…'), false, `badge must not truncate: ${JSON.stringify(badge)}`);
         assert.ok(badge.scrollWidth <= badge.clientWidth + 1,
             `badge content must fit: ${JSON.stringify(badge)}`);
-        assert.equal(badge.textOverflow, 'clip');
-        assert.equal(badge.whiteSpace, 'normal');
+        assert.equal(badge.textOverflow, 'ellipsis');
+        assert.equal(badge.whiteSpace, 'nowrap');
     });
 });
 

@@ -46,9 +46,9 @@ test('248 ④ 模型：全局块第一、已收藏第二、未分组最后；既
     assert.equal(globals.defaultCollapsed, true, 'synthetic blocks default collapsed (248 ②)');
     const pinned = model.blocks[1];
     assert.deepEqual(pinned.names, ['收藏乙'], 'a mounted favorite stays in the globals block only');
-    assert.equal(pinned.count, 2);
+    assert.equal(pinned.count, 1);
     assert.equal(pinned.note, '1 本已全局，位于全局分组');
-    assert.equal(pinned.emptyText, '1 本已在「全局世界书」中');
+    assert.equal(pinned.emptyText, '暂无其他收藏世界书');
     assert.equal(model.blocks[4].names[0], '散书戊');
     assert.equal(model.blocks[4].defaultCollapsed, false);
 });

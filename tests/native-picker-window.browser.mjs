@@ -199,7 +199,7 @@ test('desktop native global picker keeps its search, filters by group and opens 
             .filter((row) => row.getBoundingClientRect().height > 0).map((row) => row.dataset.wboWorld));
         const groupBadges = () => cdp.evalFn(() => [...document.querySelectorAll('.select2-dropdown .wbo-s2-badge:not(.is-editing)')]
             .filter((badge) => badge.getBoundingClientRect().height > 0).map((badge) => badge.textContent.trim()));
-        assert.equal(await activePill(), '已收藏 1');
+        assert.equal(await activePill(), '已收藏');
         // 248 / ②: synthetic blocks start collapsed without a saved key.
         assert.deepEqual(await visible(), [favorite]);
         assert.deepEqual(await groupBadges(), ['测试分组甲']);
@@ -1275,6 +1275,55 @@ test('mobile manager can be resized and moved by touch and returned to full scre
         assert.deepEqual([restored.width, restored.height], [short.width, short.height]);
     }, books);
 });
+test('263 mobile character additional books render on first open and preserve selections', async (t) => {
+    const longNames = ['用于检查同名书尾部区分的角色世界书长名称（1）', '用于检查同名书尾部区分的角色世界书长名称（2）'];
+    const fixture = seed(longNames);
+    fixture.characters.push(...longNames.map((world, index) => ({
+        avatar: 'binding-' + index + '.png', name: '同名角色', data: { extensions: { world } },
+    })));
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.evalFn(async (names) => {
+            const native=await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+            const host=document.createElement('div');
+            host.style.cssText='position:fixed;left:15px;top:180px;width:320px';
+            const select=document.createElement('select');
+            select.id='binding263';
+            select.multiple=true;
+            names.forEach((name,index)=>select.add(new Option(name,String(index),index===0,index===0)));
+            host.append(select);
+            document.body.append(host);
+            native.attachGroupedSelectControl(select,{multiple:true,collapseCharByDefault:false});
+            host.querySelector('.wbo-popup-select-trigger').click();
+        },[favorite,other,globalBook,...longNames]);
+        await waitForCondition(cdp,()=>document.querySelectorAll('.wbo-mp-popover .is-multi-row').length>0);
+        const sample=await cdp.evalFn(()=>{
+            const rows=[...document.querySelectorAll('.wbo-mp-popover .is-multi-row')];
+            return {rows:rows.length,visible:rows.filter(el=>el.getClientRects().length).length,
+                heights:rows.map(el=>el.clientHeight),scroll:rows.map(el=>[el.scrollHeight,el.clientHeight]),
+                subtitles:rows.map(el=>el.querySelector('.wbo-mp-row-sub')?.textContent || '')};
+        });
+        assert.equal(sample.rows,5);
+        assert.equal(sample.visible,5);
+        assert.ok(Math.max(...sample.heights)-Math.min(...sample.heights)<=1);
+        assert.ok(sample.scroll.every(([scroll,client])=>scroll<=client+1));
+        assert.ok(sample.subtitles.some(text=>text.includes('（1）')) && sample.subtitles.some(text=>text.includes('（2）')));
+        t.diagnostic(JSON.stringify(sample));
+        await cdp.evalFn(()=>document.querySelector('[data-pop-toggle-val="1"]').click());
+        assert.deepEqual(await cdp.evalFn(()=>[...document.getElementById('binding263').selectedOptions].map(el=>el.value)),['0','1']);
+        await cdp.typeInto('#wbo-pop-search','普通');
+        await waitForCondition(cdp,()=>document.querySelectorAll('.wbo-mp-popover .is-multi-row').length===1);
+        await cdp.evalFn(()=>document.querySelector('[data-pop-toggle-val="1"]').click());
+        await cdp.evalFn(async()=>{
+            const native=await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+            native.closeGroupedSelectControl(document.getElementById('binding263'));
+            document.getElementById('binding263').parentElement.querySelector('.wbo-popup-select-trigger').click();
+        });
+        await waitForCondition(cdp,()=>document.querySelectorAll('.wbo-mp-popover .is-multi-row').length===5);
+        assert.deepEqual(await cdp.evalFn(()=>[...document.getElementById('binding263').selectedOptions].map(el=>el.value)),['0']);
+        assert.deepEqual(cdp.getErrors().runtimeErrors,[]);
+    },[],fixture);
+});
+
 test('character bind worldbook keeps the native select and only groups its options', async () => {
     await withHost(VIEWPORTS.desktop, async (cdp) => {
         await cdp.evalFn(() => {
@@ -1484,7 +1533,7 @@ test('global dropdown keeps a pinned+mounted book only in the mounted block and 
         assert.equal(await activePill(), '__pinned__');
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]');
         const heads = await cdp.evalFn(() => [...document.querySelectorAll('li.wbo-global-group-head')].map((head) => head.textContent.trim()));
-        assert.deepEqual(heads, ['已开启的全局世界书 (1)', '已收藏 (1)1 本已全局，位于全局分组', '未分组 (1)']);
+        assert.deepEqual(heads, ['已开启的全局世界书 (1)', '已收藏 (0)1 本已全局，位于全局分组', '未分组 (1)']);
         assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.select2-dropdown .wbo-global-search-wrap, .select2-dropdown .select2-search__field'))), true);
         await cdp.evalFn(() => window.jQuery('#world_info').select2('close'));
         await cdp.clickSelector('#WIMultiSelector .select2-container');
@@ -2595,7 +2644,7 @@ test('246 M2: a third-party listbox with trigger candidates gets group pills', a
             heads: [...document.querySelectorAll('[data-wbo-foreign-head="1"]')].map((el) => el.getAttribute('data-wbo-dd-group')),
             order: [...document.querySelectorAll('.probe-wi-global-selector-options > .probe-wi-global-selector-option')].map((el) => el.textContent),
         }));
-        assert.deepEqual(initial.pills, ['全部', '文风 6', '剧情 6'], JSON.stringify(initial));
+        assert.deepEqual(initial.pills, ['全部', '文风', '剧情'], JSON.stringify(initial));
         assert.deepEqual(initial.heads, ['g-style', 'g-plot'], JSON.stringify(initial));
         const box = await cdp.evalFn(() => {
             const dropdown = document.querySelector('.probe-wi-global-selector-dropdown');
@@ -2864,6 +2913,14 @@ test('250 W3/W6: collapsed blocks still measure real titles; foreign absence is 
         await cdp.evalFn(() => jQuery('#world_info').select2('open'));
         await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
         await new Promise((resolve) => setTimeout(resolve, 150));
+        await cdp.evalFn(() => {
+            const root=document.querySelector('.wbo-global-dd-bar').closest('.select2-dropdown');
+            root.querySelector('[data-wbo-pill="__all__"]').click();
+            for(const gid of ['__active_globals__','__pinned__']) {
+                const head=root.querySelector('.wbo-dd-group-head[data-wbo-dd-group="'+gid+'"]');
+                if(head?.getAttribute('aria-expanded')==='false') head.click();
+            }
+        });
         const geometry = await cdp.evalFn(() => JSON.parse(window.wboBuildDiagnostic('dev') || '{}').rowGeometry || null);
         assert.ok(geometry?.desktop, JSON.stringify(geometry));
         const g = geometry.desktop.globals;
@@ -3404,7 +3461,7 @@ test('268: rebuilt foreign rows fold through capture and keep a scrollable toolb
                 if (!native.data('select2')) native.select2({ width: '100%', closeOnSelect: false });
                 native.select2('open');
             });
-            await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar [data-wbo-pill="__pinned__"]')?.textContent.includes('1'));
+            await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar [data-wbo-pill="__pinned__"]')?.textContent === '已收藏');
             const closed = await cdp.evalFn((listSel) => {
                 const list = document.querySelector(listSel);
                 list.querySelector('[data-value="3"] .wbo-s2-pin-btn').click();
@@ -3413,7 +3470,8 @@ test('268: rebuilt foreign rows fold through capture and keep a scrollable toolb
                 return pinned;
             }, listSelector);
             assert.equal(closed, true);
-            await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar [data-wbo-pill="__pinned__"]')?.textContent.includes('2')).catch(async (error) => {
+            await waitForCondition(cdp, () => SillyTavern.getContext().extensionSettings.worldbook_organizer.pinnedBooks.length === 2
+                && document.querySelector('.wbo-global-dd-bar [data-wbo-pill="__pinned__"]')?.textContent === '已收藏').catch(async (error) => {
                 const view = await cdp.evalFn(() => ({ pins: SillyTavern.getContext().extensionSettings.worldbook_organizer.pinnedBooks.length,
                     pills: [...document.querySelectorAll('[data-wbo-pill], [data-pop-pill]')].map((pill) => pill.textContent),
                     hasDropdown: Boolean(document.querySelector('.select2-dropdown')), renderPath: JSON.parse(window.wboBuildDiagnostic('dev')).env.renderPath }));
@@ -3735,9 +3793,18 @@ test('262 mobile: a rebound editor keeps one click target through layout toggles
             out.push(await check(true, false));
             layout(true);
             out.push(await check(true, true));
+            layout(false);
+            await new Promise((done)=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+            document.getElementById('wbo-mobile-editor-trigger').click();
+            await new Promise((done)=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+            const pop=document.querySelector('#wbo-mobile-picker-overlay .wbo-mp-popover');
+            const box=pop.getBoundingClientRect();
+            out.at(-1).popover={left:box.left,right:box.right,width:box.width};
             return out;
         });
         t.diagnostic(JSON.stringify({ matrix }));
+        const popup=matrix.at(-1).popover;
+        assert.ok(popup.width>=440*.82 && popup.width<=440*.85,JSON.stringify(popup));
         for (const sample of matrix) {
             assert.ok(sample.sameBound);
             assert.equal([sample.native, sample.bound, sample.replacement].filter((node) => node?.clickable).length, 1, JSON.stringify(sample));
@@ -3960,6 +4027,107 @@ test('262 editor favorites update in the same dropdown from favorites and ordina
     }, [], fixture);
 });
 
+test('263 global favorites use rendered counts and enter expanded in both dropdowns', async (t) => {
+    for (const pins of [[favorite, other], [favorite, globalBook], [globalBook, '已挂载乙'], [favorite]]) {
+        const fixture = seed(['已挂载乙', '组内甲', '组内乙', '组内丙']);
+        fixture.extension_settings.worldbook_organizer.groups.push({id:'g-three',name:'三本普通组'});
+        Object.assign(fixture.extension_settings.worldbook_organizer.assignments, {'组内甲':'g-three','组内乙':'g-three','组内丙':'g-three'});
+        fixture.selected_world_info = [globalBook, '已挂载乙'];
+        fixture.extension_settings.worldbook_organizer.pinnedBooks = pins;
+        fixture.extension_settings.worldbook_organizer.dropdownCollapsed = { __pinned__: true };
+        await withHost(VIEWPORTS.desktop, async (cdp) => {
+            await cdp.evalFn((names) => {
+                jQuery('#world_info').select2('open');
+                const root = document.createElement('div');
+                root.className = 'probe-wi-global-selector-dropdown';
+                root.style.cssText = 'position:fixed;right:10px;top:130px;width:300px;max-height:440px;z-index:9001';
+                root.innerHTML = '<div class="probe-wi-global-selector-options"></div>';
+                root.firstChild.innerHTML = names.map((name, index) =>
+                    '<div role="option" class="probe-wi-global-selector-option" data-value="' + index + '">' + name + '</div>').join('');
+                document.body.append(root);
+                document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            }, [globalBook, favorite, other, characterBook, '已挂载乙', '组内甲','组内乙','组内丙']);
+            await waitForCondition(cdp, () => document.querySelector('.wbo-foreign-dd-bar'));
+            for (const bar of ['.wbo-global-dd-bar', '.wbo-foreign-dd-bar']) {
+                if (bar === '.wbo-global-dd-bar') await cdp.evalFn(() => {
+                    jQuery('#world_info').select2('close');
+                    jQuery('#world_info').select2('open');
+                });
+                await new Promise((done) => setTimeout(done, 100));
+                const clickState = await cdp.evalFn((sel) => {
+                    document.querySelector(sel + ' [data-wbo-pill="__all__"]').click();
+                    const node = document.querySelector(sel + ' [data-wbo-pill="__pinned__"]');
+                    const events = [];
+                    document.querySelector(sel).addEventListener('click', () => events.push(document.querySelector(sel)?.querySelector('.is-active')?.dataset.wboPill), {once:true});
+                    node.click();
+                    return { events, buttons: document.querySelectorAll(sel).length, html: node.outerHTML };
+                }, bar);
+                t.diagnostic(JSON.stringify(clickState));
+                await new Promise((done) => setTimeout(done, 150));
+                const sample = await cdp.evalFn((sel) => {
+                    const root = document.querySelector(sel).closest('.select2-dropdown, .probe-wi-global-selector-dropdown');
+                    const head = root.querySelector('.wbo-dd-group-head[data-wbo-dd-group="__pinned__"]:not([hidden])');
+                    const rows = [...root.querySelectorAll('[data-wbo-fold-row-group="__pinned__"], .wbo-foreign-option:not(.wbo-foreign-pill-hidden)')]
+                        .filter((row) => !row.matches('[data-wbo-fold-row-group="__active_globals__"]') && row.getClientRects().length);
+                    return { active: root.querySelector('[data-wbo-pill].is-active')?.dataset.wboPill,
+                        heads: [...root.querySelectorAll('[data-wbo-dd-group="__pinned__"]')].map((el) => ({ tag:el.tagName, cls:el.className,hidden:el.hidden,aria:el.getAttribute('aria-expanded') })),
+                        expanded: head?.getAttribute('aria-expanded'), title: Number(head?.dataset.wboGroupCount),
+                        count: rows.length, note: head?.querySelector('.wbo-dd-group-note')?.textContent || '',
+                        empty: [...root.querySelectorAll('.wbo-dd-empty, .wbo-foreign-empty')].filter((el) => el.getClientRects().length).map((el) => el.textContent) };
+                }, bar);
+                t.diagnostic(JSON.stringify({ bar, pins: pins.length, sample }));
+                t.diagnostic(JSON.stringify(cdp.getErrors()));
+                const difference = pins.filter((name) => [globalBook, '已挂载乙'].includes(name)).length;
+                assert.equal(sample.expanded, 'true');
+                assert.equal(sample.title, pins.length - difference);
+                assert.equal(sample.count, pins.length - difference);
+                assert.equal(sample.note, difference ? difference + ' 本已全局，位于全局分组' : '');
+                assert.ok(sample.empty.every((text) => !text.includes('0 本')));
+                const groupCounts = await cdp.evalFn((sel) => {
+                    let bar=document.querySelector(sel);
+                    const scope=bar.closest('.select2-dropdown, .probe-wi-global-selector-dropdown');
+                    bar.querySelector('[data-wbo-pill="__all__"]').click();
+                    const all=scope.querySelector('.wbo-dd-group-head[data-wbo-dd-group="g-three"]');
+                    const before={text:all?.textContent,count:Number(all?.dataset.wboGroupCount)};
+                    bar=document.querySelector(sel);
+                    const pill=bar.querySelector('[data-wbo-pill="g-three"]');
+                    const label=pill.textContent;
+                    pill.click();
+                    const single=scope.querySelector('.wbo-dd-group-head[data-wbo-dd-group="g-three"]:not([hidden])');
+                    const rows=[...scope.querySelectorAll('[data-wbo-fold-row-group="g-three"],.wbo-foreign-option:not(.wbo-foreign-pill-hidden)')]
+                        .filter(el=>el.getClientRects().length);
+                    return {before,after:{text:single?.textContent,count:Number(single?.dataset.wboGroupCount)},rows:rows.length,label};
+                },bar);
+                assert.equal(groupCounts.before.count,3);
+                assert.equal(groupCounts.after.count,3);
+                assert.equal(groupCounts.rows,3);
+                assert.equal(groupCounts.label,'三本普通组');
+                t.diagnostic(JSON.stringify({bar,groupCounts}));
+                await cdp.evalFn((sel)=>{
+                    document.querySelector(sel+' [data-wbo-pill="__pinned__"]').click();
+                },bar);
+                if (pins.length === 1) {
+                    await cdp.evalFn((sel) => {
+                        const root=document.querySelector(sel).closest('.select2-dropdown, .probe-wi-global-selector-dropdown');
+                        root.querySelector('.wbo-s2-pin-btn.is-pinned')?.click();
+                    },bar);
+                    await new Promise((done)=>setTimeout(done,350));
+                    const empty=await cdp.evalFn((sel)=>{
+                        const root=document.querySelector(sel).closest('.select2-dropdown, .probe-wi-global-selector-dropdown');
+                        return [...root.querySelectorAll('.wbo-dd-empty, .wbo-foreign-empty')].filter(el=>el.getClientRects().length).map(el=>el.textContent);
+                    },bar);
+                    assert.ok(empty.length && empty.every(text=>!text.includes('0 本')),JSON.stringify(empty));
+                    // Restore the single fixture favorite before checking the other instance.
+                    await cdp.evalFn(async (name)=>{
+                        const native=await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+                        if(!SillyTavern.getContext().extensionSettings.worldbook_organizer.pinnedBooks.includes(name)) native.toggleWorldPinFromNative(name,{source:'foreign'});
+                    },favorite);
+                }
+            }
+        }, [], fixture);
+    }
+});
+
 test('262 theme: preserve opaque inner surfaces and repair only transparent dropdowns', async (t) => {
     await withHost(VIEWPORTS.desktop, async (cdp) => {
         const samples = await cdp.evalFn(async () => {
@@ -4009,6 +4177,14 @@ test('262 globals: one wrapping control and matching heading type on stable them
         settings.assignments[name] = id;
     }
     await withHost(VIEWPORTS.desktop, async (cdp) => {
+        if (process.env.WBO_THEME_FIXTURE) {
+            const theme = JSON.parse(readFileSync(process.env.WBO_THEME_FIXTURE, 'utf8'));
+            await cdp.evalFn((css) => {
+                const style = document.createElement('style');
+                style.textContent = css.replace(/@import[^;]+;/g, '');
+                document.head.append(style);
+            }, theme.custom_css);
+        }
         await cdp.evalFn((books) => {
             const style = document.createElement('style');
             style.textContent = `
@@ -4077,6 +4253,24 @@ test('262 globals: one wrapping control and matching heading type on stable them
             assert.ok(row.end > 0 && Math.abs(row.end - row.left) <= 2, JSON.stringify(row));
         }
         t.diagnostic(JSON.stringify({ toolbar }));
+        for (const selector of ['.wbo-global-dd-bar', '.wbo-foreign-dd-bar']) {
+            await cdp.evalFn((sel) => document.querySelector(sel + ' .wbo-pill-expand-btn').click(), selector);
+            for (const gid of ['theme-0', 'theme-2', '__pinned__', '__all__']) {
+                await cdp.evalFn((sel, id) => document.querySelector(sel + ' [data-wbo-pill="' + id + '"]').click(), selector, gid);
+                await new Promise((done) => setTimeout(done, 500));
+                const state = await cdp.evalFn((sel) => {
+                    const bar = document.querySelector(sel);
+                    const rail = bar.querySelector('.wbo-dd-pill-scroll');
+                    return { expanded: bar.querySelector('.wbo-pill-expand-btn').getAttribute('aria-expanded'),
+                        pills: rail.children.length, visible: [...rail.children].filter((el) => el.getClientRects().length).length,
+                        top: rail.scrollTop, left: rail.scrollLeft };
+                }, selector);
+                t.diagnostic(JSON.stringify({ selector, gid, state }));
+                assert.equal(state.expanded, 'true', JSON.stringify({ selector, gid, state }));
+                assert.equal(state.visible, state.pills);
+            }
+            await cdp.evalFn((sel) => document.querySelector(sel + ' .wbo-pill-expand-btn').click(), selector);
+        }
         for (const [variant, root, results, foreground, panel, wanted] of [
             ['light', '#f8f2e6', 'transparent', '#222', '#f8f2e6', 'rgb(248, 242, 230)'],
             ['dark', '#161822', 'transparent', '#eee', '#161822', 'rgb(22, 24, 34)'],
@@ -4109,7 +4303,16 @@ test('262 globals: one wrapping control and matching heading type on stable them
                         size: [headStyle.fontSize, titleStyle.fontSize], weight: [headStyle.fontWeight, titleStyle.fontWeight],
                         headBackground: headStyle.backgroundColor,
                         arrows: Number(headingPseudo !== 'none') + Number(Boolean(chevron?.getClientRects().length)),
-                        icon: chevron?.dataset.wboFoldDirection };
+                        icon: chevron?.dataset.wboFoldDirection,
+                        arrowPaint: { color: getComputedStyle(chevron).borderRightColor,
+                            width: getComputedStyle(chevron).borderRightWidth,
+                            opacity: getComputedStyle(chevron).opacity, visibility: getComputedStyle(chevron).visibility },
+                        toolbarPaint: (() => {
+                            const icon = dropdown.querySelector('.wbo-pill-expand-btn > i');
+                            const style = getComputedStyle(icon);
+                            return { color: style.borderRightColor, width: style.borderRightWidth,
+                                opacity: style.opacity, visibility: style.visibility, size: icon.getBoundingClientRect().width };
+                        })() };
                 });
             }, variant, root, results, foreground, panel);
             t.diagnostic(JSON.stringify({ variant, snapshots }));
@@ -4123,11 +4326,66 @@ test('262 globals: one wrapping control and matching heading type on stable them
                 assert.equal(s.typography.heading.fontSize, s.size[0]);
                 assert.equal(s.arrows, 1);
                 assert.ok(['right', 'down'].includes(s.icon));
+                assert.equal(s.arrowPaint.opacity, '1');
+                assert.equal(s.arrowPaint.visibility, 'visible');
+                assert.equal(s.toolbarPaint.opacity, '1');
+                assert.notEqual(s.arrowPaint.color, 'rgba(0, 0, 0, 0)');
             }
             await cdp.screenshot(`262-globals-${variant}`);
         }
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     }, [], fixture);
+});
+
+test('263 badges retain the first glyph and pills clip before the pinned all button', async (t) => {
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        const result = await cdp.evalFn(async () => {
+            const { createDropdownFilterBar } = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+            const root = document.createElement('div');
+            root.className = 'select2-dropdown';
+            root.style.cssText = 'position:fixed;left:10px;top:130px;width:300px;background:rgb(233,219,246);color:#34303d';
+            document.body.append(root);
+            const { barEl, scrollEl } = createDropdownFilterBar(Array.from({length:12}, (_,i) =>
+                ({id:'g'+i,label:'世界扩展材料分组'+i})), '__all__', 'wbo-global-dd-bar', {namesOnly:true});
+            root.append(barEl);
+            root.insertAdjacentHTML('beforeend', '<span class="wbo-s2-right"><span class="wbo-s2-badge">世界扩展材料</span><span class="wbo-origin-badge">短名</span><button class="wbo-s2-pin-btn">☆</button></span>');
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const badges = [...root.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')].map((el) => {
+                el.title = el.textContent;
+                const range = document.createRange();
+                range.setStart(el.firstChild,0);
+                range.setEnd(el.firstChild,1);
+                const first = range.getBoundingClientRect(), box=el.getBoundingClientRect(), style=getComputedStyle(el);
+                return {firstLeft:first.left,boxLeft:box.left,boxRight:box.right,firstRight:first.right,
+                    display:style.display,overflow:style.overflow,textOverflow:style.textOverflow,title:el.title};
+            });
+            const all=barEl.querySelector('.is-pinned-all');
+            const scrolls=[];
+            for(const fraction of [.5,1]) {
+                scrollEl.scrollLeft=(scrollEl.scrollWidth-scrollEl.clientWidth)*fraction;
+                const rect=scrollEl.getBoundingClientRect();
+                scrolls.push({left:scrollEl.scrollLeft,max:scrollEl.scrollWidth-scrollEl.clientWidth,
+                    clipLeft:rect.left,allRight:all.getBoundingClientRect().right,contain:getComputedStyle(scrollEl).contain});
+            }
+            window.badgeProbe263=root;
+            return {badges,scrolls};
+        });
+        for(const b of result.badges) {
+            assert.ok(b.firstLeft>=b.boxLeft && b.firstRight<=b.boxRight,JSON.stringify(b));
+            assert.equal(b.display,'block');
+            assert.equal(b.textOverflow,'ellipsis');
+            assert.equal(b.overflow,'hidden');
+        }
+        for(const s of result.scrolls) assert.ok(s.clipLeft>=s.allRight && s.contain.includes('paint'),JSON.stringify(s));
+        assert.ok(Math.abs(result.scrolls[1].left-result.scrolls[1].max)<=2);
+        t.diagnostic(JSON.stringify(result));
+        await cdp.screenshot('263-lavender-badges-scroll-right');
+        await cdp.evalFn(() => {
+            const rail=document.querySelector('.wbo-global-dd-bar .wbo-dd-pill-scroll');
+            rail.scrollLeft=(rail.scrollWidth-rail.clientWidth)/2;
+        });
+        await cdp.screenshot('263-lavender-scroll-middle');
+    },[],seed());
 });
 
 test('disabled features leave zero trace: no DOM, no registry entry, no module request', async () => {

@@ -59,12 +59,17 @@ export function syncFoldControl(head, collapsed) {
 
 export function sampleFoldIcon(head) {
     const chevron = head.querySelector(':scope > [data-wbo-fold-icon]');
+    const style = chevron && getComputedStyle(chevron);
+    const rect = chevron?.getBoundingClientRect();
     return {
         source: chevron?.getClientRects().length ? 'ours' : head.querySelector(FOREIGN_ICON_SELECTOR) ? 'foreign' : 'none',
         text: chevron?.textContent || '',
         direction: chevron?.dataset.wboFoldDirection || null,
         hasChevron: Boolean(chevron),
         pseudoContent: getComputedStyle(head, '::before').content,
+        paint: style ? { color: style.color, stroke: style.borderRightColor, borderWidth: style.borderRightWidth,
+            opacity: style.opacity, visibility: style.visibility, width: rect.width, height: rect.height,
+            background: getComputedStyle(head).backgroundColor } : null,
     };
 }
 

@@ -269,8 +269,8 @@ function syncForeignPin(button, pinned) {
     button.setAttribute('title', pinned ? '取消收藏' : '收藏世界书');
 }
 
-function makeForeignBar(pills, active, onPick) {
-    const { barEl: bar, dispose } = createDropdownFilterBar(pills, active, FOREIGN_BAR_CLASS, { remember: false });
+function makeForeignBar(pills, active, onPick, expanded) {
+    const { barEl: bar, dispose } = createDropdownFilterBar(pills, active, FOREIGN_BAR_CLASS, { remember: false, expanded, namesOnly: true });
     bar.setAttribute('data-wbo-foreign-bar', '1');
     bar.addEventListener('click', (event) => {
         const pill = event.target instanceof Element ? event.target.closest('[data-wbo-pill]') : null;
@@ -435,7 +435,8 @@ function fitForeignList(state, action) {
     const padding = (Number.parseFloat(listStyle.paddingTop) || 0) + (Number.parseFloat(listStyle.paddingBottom) || 0);
     const firstPage = beforeRects.slice(0, N);
     const occupied = firstPage.length ? firstPage.at(-1).bottom - firstPage[0].top : 0;
-    const extra = barH + Math.ceil(padding + Math.max(0, occupied - heights.slice(0, N).reduce((sum, value) => sum + value, 0)));
+    const leading = firstPage.length ? Math.max(barH, firstPage[0].top - list.getBoundingClientRect().top + list.scrollTop) : barH;
+    const extra = Math.ceil(leading + padding + Math.max(0, occupied - heights.slice(0, N).reduce((sum, value) => sum + value, 0)));
     const contentH = heights.reduce((sum, height) => sum + height, 0);
     const rowH = Math.max(18, Math.round(heights[0] || 32));
     const height = computeDropdownHeight({
@@ -464,6 +465,7 @@ function fitForeignList(state, action) {
         barH, boxH, optionsH: Math.max(0, boxH - 2),
         cap: {
             ...height, N, px: target, pxEffective, maxPx: height.maxPx + extra, contentH: Math.round(contentH + extra), containerH: boxH,
+            hostSpaceH: state.hostSpaceH, capPx, leading, extra, visibleTop,
             clampedByContainer: Math.abs(target - pxEffective) > 2, rowHeights: heights.slice(0, N),
             rowHExact: heights[0] ?? null, rowsVisible: visibleBottoms.length, listBottom, lastVisibleRowBottom: visibleBottoms.at(-1) ?? null,
             blankRows: Math.floor(Math.max(0, listBottom - (rects.at(-1)?.bottom ?? listBottom)) / rowH),
@@ -529,7 +531,7 @@ function applyForeignVisibility(state, action, foldedGid = '') {
             cap, rowGeometry: { ...(actions ? { actions } : {}), globals: geometryFor(GLOBALS_BLOCK),
                 favorites: geometryFor(PINNED_BLOCK), normal: geometryFor(normal?.id) },
             background: state.background, typography: state.typography,
-            favorites: pinHead ? { pinnedTotal: Number(pinHead.dataset.wboGroupCount), rowsRendered: favRows.length,
+            favorites: pinHead ? { pinnedTotal: state.model.pinnedCount, rowsRendered: favRows.length,
                 bodyRendered: body.length > 0, neutralLine: isVisible(empties.get(PINNED_BLOCK)),
                 bodyH: body.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0) } : { absentBecause: 'no-favorites-head' },
             fold: { ...fold }, foldResult, foldStates: state.foldStates, headIcon: headIcon[0], barAttachOk, barAttachReverted, barParentChain, hostGeometry,
@@ -661,6 +663,8 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         && [...state.heads].every(([gid, head]) => head.parentElement === list && head.getAttribute('data-wbo-dd-group') === gid && head.hasAttribute(HEAD_ATTR))
         && (state.bar ? list.contains(state.bar) && state.bar.parentElement.matches(BAR_HOST_SELECTOR) : state.mountAttempted);
     if (!intact) {
+        const expanded = state.bar?.querySelector('.wbo-pill-expand-btn')?.getAttribute('aria-expanded') === 'true';
+        const railTop = state.bar?.querySelector('.wbo-dd-pill-scroll')?.scrollTop || 0;
         state.disposeBar?.();
         clearForeignArtifacts(list);
         state.rows = rows;
@@ -722,13 +726,17 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         state.typography = syncDropdownTypography(list, state.heads.values().next().value);
         state.units.forEach((row, index) => row.style.setProperty('--wbo-foreign-order', String(index + 1)));
         const { bar, dispose } = makeForeignBar(model.pills, state.active, (pill) => {
+            (state.scrollByPill ??= {})[state.active] = list.scrollTop;
             state.active = pill === state.active && pill !== ALL_PILL ? ALL_PILL : pill;
+            if (state.active !== ALL_PILL) state.foldSingle[foldKey(state.active, state.active)] = false;
             const result = groupOneThirdPartyList(candidate, lookup, 'pill');
+            list.scrollTop = Math.min(state.scrollByPill[state.active] || 0, Math.max(0, list.scrollHeight - list.clientHeight));
             Object.assign(_foreignGroupingStats, result, { activePill: state.active });
-        });
+        }, expanded);
         state.bar = mountForeignBar(state, bar);
         if (!state.bar) dispose?.();
         state.disposeBar = state.bar ? dispose : null;
+        if (state.bar) state.bar.querySelector('.wbo-dd-pill-scroll').scrollTop = railTop;
         state.mountAttempted = true;
     }
     applyForeignVisibility(state, !state.px && action === 'sync' ? 'open' : action, foldedGid);

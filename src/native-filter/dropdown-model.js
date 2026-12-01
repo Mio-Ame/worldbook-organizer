@@ -79,11 +79,11 @@ export function buildDropdownModel({
         kind: 'pinned',
         label: PINNED_LABEL,
         names: pinnedRows,
-        count: Math.max(pinnedTotal || 0, pinnedNames.length),
+        count: pinnedRows.length,
         note: mountedPinned.length > 0
             ? `${mountedPinned.length} ${PINNED_NOTE_SUFFIX}`
             : '',
-        emptyText: `${mountedPinned.length} 本已在「全局世界书」中`,
+        emptyText: '暂无其他收藏世界书',
         defaultCollapsed: true,
         order: 1,
     });
@@ -139,7 +139,7 @@ export function buildDropdownModel({
     // 胶囊：全部 → 已收藏（有收藏时）→ 各普通分组（≥2 组或存在收藏时）。
     const pills = [{ id: ALL_PILL, label: '全部', count: orderedNames.length }];
     const pinnedCount = Math.max(pinnedTotal || 0, pinnedNames.length);
-    if (pinnedCount > 0) pills.push({ id: PINNED_BLOCK, label: `${PINNED_LABEL} ${pinnedCount}`, count: pinnedCount });
+    if (pinnedCount > 0 || activePill === PINNED_BLOCK) pills.push({ id: PINNED_BLOCK, label: `${PINNED_LABEL} ${pinnedCount}`, count: pinnedCount });
     const groupSectionBlocks = uniqueBlocks.filter((block) => block.kind === 'group' && block.id !== UNGROUPED_BLOCK);
     const ungroupedBlocks = uniqueBlocks.filter((block) => block.id === UNGROUPED_BLOCK && block.names.length > 0);
     const showGroupPills = groupSectionBlocks.length >= 2 || pinnedCount > 0;
@@ -208,7 +208,7 @@ export function shouldRenderBlock(block, { activePill = ALL_PILL } = {}) {
     if (!block) return false;
     if (activePill === ALL_PILL) {
         if (block.kind === 'globals') return block.names.length > 0;
-        if (block.kind === 'pinned') return block.count > 0;
+        if (block.kind === 'pinned') return block.count > 0 || Boolean(block.note);
         return block.names.length > 0;
     }
     if (activePill === PINNED_BLOCK) return block.kind === 'globals' ? block.names.length > 0 : block.kind === 'pinned';
