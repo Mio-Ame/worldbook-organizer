@@ -607,6 +607,13 @@
     }
 }
 
+/* G2: when the shell already carries the theme material, the sticky head blurs rows
+   without painting a second full-surface alpha layer. */
+.select2-dropdown[data-wbo-glass] .wbo-dd-group-head {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
 .select2-results__group.wbo-dd-group-head,
 .gr-group-label.wbo-dd-group-head {
     position: sticky !important;

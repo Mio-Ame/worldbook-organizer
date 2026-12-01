@@ -1022,6 +1022,44 @@ test('G1: a blurred translucent dropdown keeps its alpha and backdrop filter', a
     });
 });
 
+test('G2: the body-mounted mobile sheet reuses the host dropdown material', async (t) => {
+    const books = Array.from({ length: 9 }, (_, i) => `G2书${i}`);
+    const seed = {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: Array.from({ length: 6 }, (_, i) => ({ id: 'g2-' + i, name: 'G2分组' + i })),
+            assignments: Object.fromEntries(books.map((name, i) => [name, 'g2-' + (i % 6)])),
+            pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
+    };
+    await withHost(VIEWPORTS.mobile, seed, async (cdp) => {
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mobile-editor-trigger')));
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.textContent = '.select2-dropdown{backdrop-filter:blur(6px)!important;background:rgba(244,245,247,0.7)!important}';
+            document.head.append(style);
+            const host = document.createElement('div'); host.className = 'select2-dropdown'; host.style.cssText = 'position:fixed;left:10px;top:10px;width:80px;height:30px';
+            document.body.append(host);
+        });
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => document.querySelector('.wbo-mp-popover'));
+        await pause(250);
+        const sample = await cdp.evalFn(() => {
+            const popover = document.querySelector('.wbo-mp-popover');
+            const list = popover.querySelector('#wbo-mp-list');
+            const cs = getComputedStyle(popover);
+            return { bg: cs.backgroundColor, filter: cs.backdropFilter, glass: popover.dataset.wboGlass || '',
+                listBg: getComputedStyle(list).backgroundColor, listFilter: getComputedStyle(list).backdropFilter };
+        });
+        t.diagnostic(JSON.stringify(sample));
+        assert.equal(sample.glass, '1');
+        assert.match(sample.filter, /blur\(6px\)/);
+        assert.match(sample.listFilter, /blur\(6px\)/);
+        assert.equal(sample.listBg, 'rgba(0, 0, 0, 0)');
+        assert.ok(/rgba\(244, 245, 247, 0\.7\)/.test(sample.bg), `sheet background ${sample.bg}`);
+    }, 'mobile=1');
+});
+
 test('263 seam: primary, foreign and enhanced toolbars cover scrolling book rows continuously', async (t) => {
     const names = Array.from({ length: 32 }, (_, i) => `黑字接缝测试书${i}`);
     const samples = [];

@@ -258,6 +258,11 @@
     }
 }
 
+.wbo-mp-popover[data-wbo-glass] .wbo-mp-sec-head {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
 .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head .wbo-chevron {
     color: var(--wbo-dropdown-ink, currentColor) !important;
     opacity: 1 !important;

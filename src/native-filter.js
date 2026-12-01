@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.279';
+export const PLUGIN_VERSION = '2.35.280';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5029,15 +5029,25 @@ function openMobileEditorPickerSheet() {
     const hostGlass = (() => {
         for (let node = popover.parentElement; node; node = node.parentElement) {
             const filter = getComputedStyle(node).backdropFilter;
-            if (typeof filter === 'string' && filter !== 'none') return filter;
+            if (typeof filter === 'string' && filter !== 'none') return { filter, tint: getComputedStyle(node).backgroundColor };
         }
-        return '';
+        // The sheet lives under body; the host dropdown is elsewhere. Reuse its real material.
+        for (const selector of ['.select2-dropdown', '.gr-container-enhanced', '[class*="-wi-global-selector-dropdown"]', '.drawer-content', '#WorldInfo']) {
+            const host = [...document.querySelectorAll(selector)].find((el) => el.getClientRects().length);
+            if (!host) continue;
+            const cs = getComputedStyle(host);
+            const filter = cs.backdropFilter;
+            if (typeof filter === 'string' && filter !== 'none') return { filter, tint: cs.backgroundColor };
+        }
+        return null;
     })();
     if (hostGlass) {
-        popover.style.setProperty('backdrop-filter', hostGlass, 'important');
-        popover.style.setProperty('-webkit-backdrop-filter', hostGlass, 'important');
-        popover.style.setProperty('background-color', 'var(--SmartThemeBlurTintColor)', 'important');
-        listEl.style.setProperty('backdrop-filter', hostGlass, 'important');
+        popover.dataset.wboGlass = '1';
+        popover.style.setProperty('backdrop-filter', hostGlass.filter, 'important');
+        popover.style.setProperty('-webkit-backdrop-filter', hostGlass.filter, 'important');
+        if (hostGlass.tint && hostGlass.tint !== 'rgba(0, 0, 0, 0)') popover.style.setProperty('background-color', hostGlass.tint, 'important');
+        listEl.style.setProperty('background-color', 'transparent', 'important');
+        listEl.style.setProperty('backdrop-filter', hostGlass.filter, 'important');
     }
 
     // 胶囊行横向位置（v2.35.229）：滚动 150ms 去抖后写入 _dropdownMemory.pillBarScrollLeft；
@@ -6396,6 +6406,12 @@ export function attachGroupedSelectControl(
         try { disposePopoverPills?.dispose?.(); } catch { /* ignore */ }
         disposePopoverPills = null;
         if (openOverlay) {
+            const glassPopover = openOverlay.querySelector('.wbo-mp-popover');
+            if (glassPopover) {
+                glassPopover._wboRefreshSurface = null;
+                try { glassPopover._wboReleaseSurface?.(); } catch { /* ignore */ }
+                delete glassPopover._wboReleaseSurface;
+            }
             openOverlay.remove();
             openOverlay = null;
         }
@@ -6600,6 +6616,10 @@ export function attachGroupedSelectControl(
         const searchInput = popover.querySelector('#wbo-pop-search');
         const listEl = popover.querySelector('#wbo-pop-list');
         if (selectEl === getPrimaryGlobalSelectEl()) listEl.dataset.wboInstanceRole = 'primaryGlobal';
+        // G2: character-card / chat-binding popovers use the same shared material rules.
+        const releasePopoverSurface = ensureDropdownSurface(popover, listEl, () => {});
+        popover._wboRefreshSurface = releasePopoverSurface.refresh;
+        popover._wboReleaseSurface = releasePopoverSurface;
 
         // 全局 pop 的胶囊横向记忆与编辑器各用一份（v2.35.229）：滚动 150ms 去抖落盘，
         // 打开时在 rAF 里按当前宽度夹取恢复；关闭前 flush 未到点的滚动。
