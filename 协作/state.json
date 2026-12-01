@@ -1,9 +1,9 @@
 {
-  "updatedAt": "2026-12-01T21:00:00Z",
+  "updatedAt": "2026-12-01T21:30:00Z",
   "phase": "to-A",
   "owner": "A",
   "aWindow": "A（2026-12-01 17:58 交接给新 Agent；交接文档 协作/交接-新Agent.md）",
-  "note": "v281 真机 G2/S1 未过，普通手机仍近实色，滚动有书名和旧组标题透入当前置顶标题；第二全局 H1 仍 7/8。待 B 回交及同一无球候选发布门禁。",
+  "note": "v282 两份真机未过：普通手机挂载书文字变糊、旧组标题透出，桌面胶囊下透书名，第二全局 316px 仍 7/8。返工按绘制与点击边界验收。",
   "legacyNote": "247 已落 dev。用户两份 v2.35.247 诊断给出三条硬证据：①手机 px=138 < contentH=172（listH=138）→ 内容被截断，这就是『已收藏只显示三行』；②电脑第三方框 roots=3 rows=0 candidates=[] bars=0 pills=0 boxH=542，而截图里胶囊条只剩一条缝 → bar 被 flex 压扁；③在全局胶囊里展开全局块后切剧情/文风也展开 → 折叠键跨视图串了。契约已按用户要求写进 AGENTS §0（R1/R3/R7 补充）并同步冻结副本（agents-contract 2/2 绿）。当前批次 248-squeeze。",
   "branch": {
     "main": {
@@ -12,21 +12,21 @@
       "state": "用户已授权推 main，待 263 返工真机通过及 §23.2 无球候选门禁"
     },
     "dev": {
-      "head": "d8aba80",
-      "version": "2.35.282",
-      "state": "263 v2.35.282（S1 手机裁剪/H1 窗口）已回交，待 A 真机复验",
-      "codeHead": "d8aba80"
+      "head": "f5bf64b",
+      "version": "2.35.283",
+      "state": "263 v2.35.283（S1 真视口裁剪）已回交，待 A 真机复验",
+      "codeHead": "f5bf64b"
     }
   },
   "currentBatch": {
     "id": "263-global-dropdown",
-    "title": "S1 手机滚动裁剪、G2 材质、H1 八行窗口",
+    "title": "S1 滚动裁剪、G2 材质、H1 八行窗口",
     "owner": "A",
     "status": "delivered-unverified",
-    "implementation": "d8aba80",
-    "reworkOf": "ee42603",
-    "version": "2.35.282",
-    "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235282s1--h1",
+    "implementation": "f5bf64b",
+    "reworkOf": "d8aba80",
+    "version": "2.35.283",
+    "deliveredIn": "inbox-A.md#批次-263-global-dropdown-返工--v235283s1",
     "queuedIn": "inbox-B.md#批次-263-global-dropdown"
   },
   "aContractChange": {
@@ -273,10 +273,10 @@
   ],
   "gates": {
     "unit": "279/279",
-    "e2e": "194/194（拆文件 93+101）",
+    "e2e": "93+100/101（1 条顺序相关抖动，单跑绿）",
     "e2eCommand": "WBO_E2E_SUITE=本轮材料\\B03-R2-补充验证\\formal-isolated-suite WBO_PRIVATE_THEME_FILE=诊断收集\\263-theme-short-reference.json node --test --test-concurrency=1 tests/native-editor-titles.browser.mjs tests/native-picker-window.browser.mjs tests/feedback-round.browser.mjs",
     "contract": "2/2",
-    "logs": "诊断收集/263-v282-unit.log、263-v282-feedback.log、263-v282-other.log；定向 4/4：263-v282-focused.log",
+    "logs": "诊断收集/263-v283-unit.log、263-v283-focused.log、263-v283-feedback2.log、263-v283-other2.log、263-v283-charonly.log",
     "qsao": "<=20 (14/6/1/1)",
     "managerOpenColdNodes": "<=600 (468)",
     "managerOpenColdLayout": "<=11 (9)",
