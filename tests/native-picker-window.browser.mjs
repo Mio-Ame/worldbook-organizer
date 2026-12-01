@@ -2430,6 +2430,120 @@ test('dev diagnostic ball is mounted and always exports the detailed report', as
     });
 });
 
+test('R11 iOS touch: closing a dropdown keeps its last open frame for the diagnostic export', async () => {
+    const books = Array.from({ length: 12 }, (_, i) => `R11书${i}`);
+    const fixture = createDefaultSeed({
+        characters: [], selected_world_info: [books[0], books[1]],
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: Array.from({ length: 8 }, (_, i) => ({ id: 'r11-' + i, name: 'R11分组' + i })),
+            assignments: Object.fromEntries(books.map((name, i) => [name, 'r11-' + (i % 8)])),
+            pinnedBooks: [books[0]], foreignDropdownBar: true, globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    });
+    const swipe = async (cdp, rect, reverse) => {
+        const from = reverse ? rect.left : rect.right;
+        const to = reverse ? rect.right : rect.left;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: rect.y, id: 1 }] });
+        for (let i = 1; i <= 6; i++) {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + (to - from) * i / 6, y: rect.y, id: 1 }] });
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await new Promise((done) => setTimeout(done, 320));
+    };
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mobile-editor-trigger')));
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-diag-ball')));
+        const trigger = await cdp.evalFn(() => { const r = document.getElementById('wbo-mobile-editor-trigger').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...trigger, id: 1 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await waitForCondition(cdp, () => document.querySelector('#wbo-mp-pills [data-mp-pill="__all__"]'));
+        await new Promise((done) => setTimeout(done, 220));
+        const rail = await cdp.evalFn(() => { const r = document.getElementById('wbo-mp-pills').getBoundingClientRect(); return { left: r.left + 12, right: r.right - 12, y: r.top + 12 }; });
+        await swipe(cdp, rail, false);
+        const scrolled = await cdp.evalFn(() => document.getElementById('wbo-mp-pills').scrollLeft);
+        assert.ok(scrolled > 0, `mobile pill rail did not scroll (${scrolled})`);
+        const beforeClose = await cdp.evalFn(() => ({
+            rows: [...document.querySelectorAll('#wbo-mp-list .wbo-mp-row')].filter((el) => el.getClientRects().length).length,
+            heading: document.querySelector('#wbo-mp-list .wbo-mp-sec-head')?.textContent?.slice(0, 4) || '',
+            top: Math.round(document.querySelector('.wbo-mp-popover')?.getBoundingClientRect().top || 0),
+        }));
+        assert.ok(beforeClose.rows > 0 && beforeClose.heading, 'the ordinary sheet was not open when it closed');
+        // Real close path: outside tap. The plugin must keep the frame it just saw.
+        await cdp.evalFn(() => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+        await cdp.evalFn(() => {
+            window.confirm = () => true;
+            window.__uploads = [];
+            window.fetch = async (url, init) => { window.__uploads.push({ url, body: init?.body }); return { ok: true, status: 200, json: async () => ({ ok: true, id: 'r11-probe' }) }; };
+            window.__payloads = [];
+            const original = window.wboBuildDiagnostic;
+            window.wboBuildDiagnostic = (mode) => { const text = original(mode); window.__payloads.push({ mode, text }); return text; };
+        });
+        await cdp.evalFn(() => {
+            document.getElementById('wbo-diag-ball').click();
+            document.querySelector('#wbo-diag-ball-menu [data-diag-action="upload"]').click();
+        });
+        await new Promise((done) => setTimeout(done, 350));
+        const uploadBody = await cdp.evalFn(() => window.__uploads[0]?.body || '');
+        assert.ok(uploadBody.length > 1000, 'upload payload missing');
+        const report = JSON.parse(uploadBody);
+        const editor = report.dropdownInstances.editor;
+        assert.equal(editor.currentState, 'closed', 'closed state must be marked');
+        assert.equal(editor.lastOpenSnapshot?.capturedBeforeClose, true);
+        assert.equal(editor.lastOpenSnapshot?.openState, 'open');
+        assert.equal(editor.lastOpenSnapshot.entry, 'mobile-popover');
+        assert.ok(editor.lastOpenSnapshot.search.rect.width > 0, 'search rect missing');
+        assert.ok(editor.lastOpenSnapshot.bar.rect.width > 0, 'pill bar rect missing');
+        assert.ok(editor.lastOpenSnapshot.all.width > 0, 'pinned-all rect missing');
+        assert.ok(editor.lastOpenSnapshot.heading?.background, 'heading paint missing');
+        assert.ok(editor.lastOpenSnapshot.rowsVisible > 0, 'visible rows missing');
+        assert.ok(Math.abs(editor.lastOpenSnapshot.rail.scrollLeft - scrolled) <= 2,
+            `rail scroll ${editor.lastOpenSnapshot.rail.scrollLeft} != ${scrolled}`);
+        assert.ok(editor.lastOpenSnapshot.rail.scrollWidth > editor.lastOpenSnapshot.rail.clientWidth);
+        assert.equal(report.dropdownOpenSnapshots.editor.role, 'editor');
+        assert.ok(!JSON.stringify(editor.lastOpenSnapshot).includes('R11书'), 'snapshot leaked a book title');
+        assert.ok('themeNow' in editor, 'snapshot theme vs current theme must be separable');
+        const editorAt = editor.lastOpenSnapshot.at;
+
+        // Open the global dropdown afterwards: its close must not overwrite the editor snapshot.
+        await cdp.evalFn(() => {
+            if (!window.jQuery('#world_info').data('select2')) window.jQuery('#world_info').select2({ width: '100%', closeOnSelect: false });
+            window.jQuery('#world_info').select2('open');
+        });
+        await waitForCondition(cdp, () => document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-dd-pill-scroll'), 9000);
+        await new Promise((done) => setTimeout(done, 260));
+        const globalRail = await cdp.evalFn(() => {
+            const el = document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-dd-pill-scroll');
+            const r = el.getBoundingClientRect();
+            return { left: r.left + 12, right: r.right - 12, y: r.top + 11 };
+        });
+        await swipe(cdp, globalRail, false);
+        const globalScroll = await cdp.evalFn(() => document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-dd-pill-scroll').scrollLeft);
+        assert.ok(globalScroll > 0, `global pill rail did not scroll (${globalScroll})`);
+        await cdp.evalFn(() => window.jQuery('#world_info').select2('close'));
+        await new Promise((done) => setTimeout(done, 220));
+        // Download uses the same dev report; capture its text instead of writing a file.
+        await cdp.evalFn(() => {
+            URL.createObjectURL = (blob) => { blob.text().then((text) => { window.__downloadText = text; }); return 'blob:r11-probe'; };
+            HTMLAnchorElement.prototype.click = function () {};
+            document.getElementById('wbo-diag-ball').click();
+            document.querySelector('#wbo-diag-ball-menu [data-diag-action="download"]').click();
+        });
+        await new Promise((done) => setTimeout(done, 350));
+        const downloaded = await cdp.evalFn(() => window.__downloadText || '');
+        assert.ok(downloaded.includes('lastOpenSnapshot'), 'download payload missing snapshots');
+        const dl = JSON.parse(downloaded);
+        assert.equal(dl.dropdownInstances.primaryGlobal.currentState, 'closed');
+        assert.ok(['#world_info', 'primaryGlobal'].includes(dl.dropdownInstances.primaryGlobal.lastOpenSnapshot.entry));
+        assert.ok(dl.dropdownInstances.primaryGlobal.lastOpenSnapshot.rail.scrollLeft > 0);
+        assert.equal(dl.dropdownInstances.editor.lastOpenSnapshot.at, editorAt, 'editor snapshot was overwritten by the global close');
+        assert.ok(!JSON.stringify(dl.dropdownInstances.primaryGlobal.lastOpenSnapshot).includes('R11书'));
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    });
+});
+
 test('quick-hub ball: draggable, snaps to an edge, panel closes only on ×/outside, size is persisted', async () => {
     // 悬浮球现在默认关闭（交给 UI 模型重做），测试里显式打开。
     const hubSeed = createDefaultSeed({

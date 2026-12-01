@@ -337,6 +337,146 @@ test('273 transparent tint: ordinary and global headings use the effective panel
         'ordinary theme headings must use their current list surface, not an opaque transparent tint');
 });
 
+test('263 T2: shared group headings follow the current dropdown surface in every theme', async (t) => {
+    const names = Array.from({ length: 10 }, (_, i) => `T2主题书${i}`);
+    const seed = {
+        characters: [], selected_world_info: ['T2主题书0'],
+        worldbooks: Object.fromEntries(names.map((name) => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, showNativeOptgroups: true,
+            groups: [{ id: 't2-a', name: 'T2分组甲' }, { id: 't2-b', name: 'T2分组乙' }],
+            assignments: Object.fromEntries(names.map((name, i) => [name, i < 6 ? 't2-a' : 't2-b'])),
+            foreignDropdownBar: true, pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
+    };
+    const variants = {
+        purple: { shell: 'rgb(236,236,234)', row: 'rgb(246,246,248)', ink: 'rgb(69,68,81)', body: '#f1eef7', tint: 'transparent' },
+        light: { shell: '#ffffff', row: '#ffffff', ink: 'rgb(34,34,34)', body: '#ffffff', tint: 'rgba(255,255,255,0.4)' },
+        dark: { shell: 'rgb(31,34,41)', row: 'rgb(31,34,41)', ink: 'rgb(238,238,238)', body: '#16181a', tint: 'rgba(22,24,26,0.9)' },
+        gradient: { shell: 'linear-gradient(rgb(31,34,41),rgb(45,49,58))', row: 'transparent', ink: 'rgb(238,238,238)', body: '#16181a', tint: 'rgba(22,24,26,0.9)' },
+        transparent: { shell: 'rgba(0,0,0,0)', row: 'rgba(0,0,0,0)', ink: 'rgb(238,238,238)', body: 'rgb(42,60,58)', tint: 'transparent' },
+    };
+    const cssFor = (v) => `
+        :root{--SmartThemeBodyColor:${v.ink};--SmartThemeBlurTintColor:${v.tint}!important}
+        body{background:${v.body};color:${v.ink}}
+        .select2-dropdown,.select2-container--open .select2-dropdown{background-color:${v.shell}!important;background-image:${v.shell.includes('gradient') ? v.shell : 'none'}!important;color:${v.ink}!important}
+        .select2-results__option{background-color:${v.row}!important;color:${v.ink}!important}
+        .select2-search__field{background:#fff!important;color:${v.ink}!important}
+        #t2-foreign{background:${v.shell}!important;background-image:${v.shell.includes('gradient') ? v.shell : 'none'}!important;color:${v.ink}!important}
+        #t2-foreign [class*="-wi-global-selector-option"]{background-color:${v.row}!important;color:${v.ink}!important}
+    `;
+    const measure = (role) => {
+        const root = role === 'foreign' ? document.getElementById('t2-foreign')
+            : document.querySelector(`.select2-dropdown[data-wbo-instance-role="${role}"]`);
+        const head = root?.querySelector('.wbo-dd-group-head[data-wbo-dd-group="t2-a"]');
+        const rows = [...(root?.querySelectorAll('li[role="option"], [class*="-wi-global-selector-option"]') || [])];
+        const color = (input) => { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.fillStyle = input; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].map((v, i) => i === 3 ? v / 255 : v); };
+        const blend = (a, b) => { const al = a[3] + b[3] * (1 - a[3]); return [...a.slice(0, 3).map((v, i) => al ? (v * a[3] + b[i] * b[3] * (1 - a[3])) / al : 0), al]; };
+        const lum = (c) => c.slice(0, 3).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+        const paint = (el) => {
+            let bg = [0, 0, 0, 0]; const sources = [];
+            for (let node = el; node; node = node.parentElement) {
+                const cs = getComputedStyle(node);
+                if (bg[3] < 1) { sources.push({ node: node.tagName + '.' + node.className, background: cs.backgroundColor }); bg = blend(bg, color(cs.backgroundColor)); }
+                if (node === root) break;
+            }
+            const fg = color(getComputedStyle(el).color); const painted = blend(fg, bg);
+            const a = lum(painted), b = lum(bg);
+            return { color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, image: getComputedStyle(el).backgroundImage,
+                bg, contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05) };
+        };
+        const row = rows.find((el) => el.getClientRects().length);
+        const icon = head?.querySelector('[data-wbo-fold-icon]');
+        return {
+            head: head ? paint(head) : null, row: row ? paint(row) : null,
+            base: root ? getComputedStyle(root).getPropertyValue('--wbo-dropdown-base') : null,
+            ink: root ? getComputedStyle(root).getPropertyValue('--wbo-dropdown-ink') : null,
+            surfaceSource: root?._wboDropdownSurfaceSource || null,
+            arrow: icon ? getComputedStyle(icon).borderRightColor : getComputedStyle(head, '::before').borderRightColor,
+            expanded: head?.getAttribute('aria-expanded'), rowsTotal: rows.length,
+            rowsVisible: rows.filter((el) => el.getClientRects().length).length,
+        };
+    };
+    const openRole = async (cdp, role) => {
+        if (role === 'foreign') {
+            await cdp.evalFn((list) => {
+                document.getElementById('t2-foreign')?.remove();
+                jQuery('#world_editor_select,#world_info').select2('close');
+                const root = document.createElement('div'); root.id = 't2-foreign'; root.className = 't2-wi-global-selector-dropdown';
+                root.style.cssText = 'position:fixed;left:40px;top:170px;width:400px;max-height:520px;z-index:30000;display:flex;flex-direction:column';
+                root.innerHTML = '<div><input class="t2-wi-global-selector-search" type="search" placeholder="search"></div><div class="t2-wi-global-selector-options" style="overflow:auto"></div>';
+                list.forEach((name, i) => { const row = document.createElement('div'); row.className = 't2-wi-global-selector-option'; row.dataset.value = String(i); row.textContent = name; root.lastElementChild.append(row); });
+                document.body.append(root);
+                document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            }, names);
+        } else {
+            await cdp.evalFn((r) => { jQuery('#world_editor_select,#world_info').select2('close'); jQuery(r === 'editor' ? '#world_editor_select' : '#world_info').select2('open'); }, role);
+        }
+        for (let attempt = 0; attempt < 50; attempt++) {
+            const ready = await cdp.evalFn((r) => Boolean((r === 'foreign' ? document.getElementById('t2-foreign')
+                : document.querySelector(`.select2-dropdown[data-wbo-instance-role="${r}"]`))?.querySelector('.wbo-dd-group-head[data-wbo-dd-group="t2-a"]')), role);
+            if (ready) break;
+            await pause(60);
+        }
+        await pause(220);
+    };
+    const results = [];
+    await withHost(VIEWPORTS.desktop, seed, async (cdp) => {
+        for (const [variant, value] of Object.entries(variants)) {
+            await cdp.evalFn((css) => {
+                document.getElementById('t2-theme')?.remove();
+                const style = document.createElement('style'); style.id = 't2-theme'; style.textContent = css; document.head.append(style);
+            }, cssFor(value));
+            for (const role of ['editor', 'primaryGlobal', 'foreign']) {
+                await openRole(cdp, role);
+                const before = await cdp.evalFn(measure, role);
+                assert.ok(before.head, `${variant}/${role}: heading missing`);
+                assert.ok(before.head.contrast >= 4.5, `${variant}/${role}: heading contrast ${before.head.contrast}`);
+                assert.ok(before.arrow && before.arrow !== 'rgba(0, 0, 0, 0)', `${variant}/${role}: arrow colour missing`);
+                if (['purple', 'light', 'dark'].includes(variant)) {
+                    assert.ok(Math.abs(before.head.bg[0] - before.row.bg[0]) <= 1
+                        && Math.abs(before.head.bg[1] - before.row.bg[1]) <= 1
+                        && Math.abs(before.head.bg[2] - before.row.bg[2]) <= 1,
+                    `${variant}/${role}: heading ${JSON.stringify(before.head.bg)} vs row ${JSON.stringify(before.row.bg)}`);
+                }
+                if (variant === 'gradient') {
+                    assert.match(before.head.image, /gradient/i, `${variant}/${role}: gradient lost on heading`);
+                }
+                if (variant === 'transparent') assert.equal(before.head.bg[3], 1, `${variant}/${role}: translucent heading left transparent`);
+                await cdp.evalFn((r) => {
+                    const root = r === 'foreign' ? document.getElementById('t2-foreign') : document.querySelector(`.select2-dropdown[data-wbo-instance-role="${r}"]`);
+                    root.querySelector('.wbo-dd-group-head[data-wbo-dd-group="t2-a"]').click();
+                }, role);
+                await pause(180);
+                const collapsed = await cdp.evalFn(measure, role);
+                await cdp.evalFn((r) => {
+                    const root = r === 'foreign' ? document.getElementById('t2-foreign') : document.querySelector(`.select2-dropdown[data-wbo-instance-role="${r}"]`);
+                    root.querySelector('.wbo-dd-group-head[data-wbo-dd-group="t2-a"]').click();
+                }, role);
+                await pause(180);
+                const restored = await cdp.evalFn(measure, role);
+                assert.ok(collapsed.rowsVisible < before.rowsVisible, `${variant}/${role}: fold left ${collapsed.rowsVisible}/${before.rowsVisible} rows`);
+                assert.equal(restored.rowsVisible, before.rowsVisible, `${variant}/${role}: unfold restored ${restored.rowsVisible}/${before.rowsVisible}`);
+                assert.equal(restored.head.background, before.head.background, `${variant}/${role}: heading paint drifted after fold`);
+                results.push({ variant, role });
+                t.diagnostic(JSON.stringify({ variant, role, base: before.base, ink: before.ink, headBg: before.head.background, headColor: before.head.color,
+                    contrast: Number(before.head.contrast.toFixed(2)), rowBg: before.row.background, image: before.head.image.slice(0, 60), source: before.surfaceSource }));
+            }
+            if (variant === 'purple') {
+                await openRole(cdp, 'editor');
+                await cdp.evalFn((css) => { document.getElementById('t2-theme').textContent = css; }, cssFor(variants.dark));
+                await pause(260);
+                const hot = await cdp.evalFn(measure, 'editor');
+                assert.ok(Math.abs(hot.head.bg[0] - 31) <= 1 && Math.abs(hot.head.bg[1] - 34) <= 1 && Math.abs(hot.head.bg[2] - 41) <= 1,
+                    `hot theme switch kept stale heading ${JSON.stringify(hot.head.bg)}`);
+                assert.ok(hot.head.contrast >= 4.5, `hot theme contrast ${hot.head.contrast}`);
+                t.diagnostic(JSON.stringify({ hot: 'purple->dark', headBg: hot.head.background, headColor: hot.head.color, contrast: Number(hot.head.contrast.toFixed(2)) }));
+                await cdp.evalFn((css) => { document.getElementById('t2-theme').textContent = css; }, cssFor(variants.purple));
+            }
+        }
+        await cdp.screenshot('263-t2-themes');
+    });
+    assert.equal(results.length, 15);
+});
+
 test('263 seam: primary, foreign and enhanced toolbars cover scrolling book rows continuously', async (t) => {
     const names = Array.from({ length: 32 }, (_, i) => `黑字接缝测试书${i}`);
     const samples = [];

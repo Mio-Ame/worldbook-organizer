@@ -6,7 +6,7 @@
  * only. The hub re-imports whatever it still calls, so import sites outside did not change.
  */
 
-import { SCRIPT_THEME_PROPERTIES, _observersActive, detectEnhancedPopoverRole, enhanceCustomDropdownPopover, getEnhancedOptionNodes, getEnhancedPopoverOptionText, unbindDrawerSafeBubbleGuard } from '../native-filter.js';
+import { SCRIPT_THEME_PROPERTIES, _observersActive, captureOpenVisualSnapshot, detectEnhancedPopoverRole, enhanceCustomDropdownPopover, getEnhancedOptionNodes, getEnhancedPopoverOptionText, unbindDrawerSafeBubbleGuard } from '../native-filter.js';
 
 export const _containerObserverMap = new WeakMap();
 /** @type {WeakMap<HTMLElement, MutationObserver>} */
@@ -62,8 +62,17 @@ export function rememberBorrowedLayout(host) {
 
 
 export function restoreBorrowedPopover(container) {
+    // R11: capture while the enhanced dropdown is still laid out.
+    try {
+        const bar = container.querySelector('.wbo-pop-filter-bar');
+        const list = container.querySelector('.gr-options-container, .gr-options');
+        const role = container.dataset.wboPopoverRole === 'editor' ? 'enhancedEditor'
+            : container.dataset.wboPopoverRole === 'global' ? 'enhancedGlobal' : null;
+        if (role && bar && list) captureOpenVisualSnapshot(role, { root: container, bar, list, entry: 'enhanced-dropdown' });
+    } catch { /* diagnostics must not block close */ }
     container._wboReleaseResultsSurface?.();
     delete container._wboReleaseResultsSurface;
+    delete container._wboRefreshSurface;
     delete container._wboSurfaceHost;
     container._wboPopState?.cancelRestore?.();
     for (const host of container.querySelectorAll('[data-wbo-borrowed-layout]')) restoreBorrowedLayout(host);

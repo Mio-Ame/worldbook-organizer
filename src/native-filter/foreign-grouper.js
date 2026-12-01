@@ -13,7 +13,7 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings, _diag, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
+import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
 import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
 import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, readDropdownBackground, syncDropdownTypography } from './bar-mount.js';
@@ -209,6 +209,9 @@ function findThirdPartyCandidates() {
 
 function disposeForeignState(state) {
     if (!state) return;
+    // R11: the vendor removes its list on close; keep one valid open-frame reading first.
+    if (state.bar && state.list) captureOpenVisualSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
+    delete state.root._wboRefreshSurface;
     state.observer.disconnect();
     state.handlers.abort();
     state.search?.removeEventListener('input', state.onSearch);
@@ -604,6 +607,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
             state.background = readDropdownBackground(root, list, getPowerUserSettings()?.theme);
             if (state.model) updateDropdownInstance('foreignGlobal', { background: state.background });
         });
+        root._wboRefreshSurface = state.releaseSurface.refresh;
         state.observer = new MutationObserver((records) => {
             if (!list.isConnected) {
                 disposeForeignState(state);
@@ -740,6 +744,8 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         state.mountAttempted = true;
     }
     applyForeignVisibility(state, !state.px && action === 'sync' ? 'open' : action, foldedGid);
+    // Rows now carry .wbo-foreign-option, so re-probe the actual row surface (T2).
+    state.releaseSurface?.refresh?.();
     const headsOrder = blocks.map(({ id }) => id);
     Object.assign(_foreignGroupingStats, {
         headsOrder, duplicateHeads: headsOrder.length - new Set(headsOrder).size,

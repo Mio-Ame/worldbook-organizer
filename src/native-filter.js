@@ -355,6 +355,8 @@ const ENHANCED_POPOVER_SELECTORS = Object.freeze({
 let sharedPopoverOpening = null;
 let enhancedStyleObserver = null;
 let enhancedHostThemeObserver = null;
+/** rAF coalescing for theme-driven dropdown surface refreshes (R11/T2; never per-mutation). */
+let _surfaceRefreshFrame = null;
 let enhancedGlobalRecoveryTimer = null;
 let enhancedGlobalClickHandler = null;
 let removePluginSelectIsolation = null;
@@ -1446,7 +1448,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.273';
+export const PLUGIN_VERSION = '2.35.274';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1508,6 +1510,14 @@ const _diag = {
     lastPickerWrite: null,
     /** Snapshots of the native entry list captured WHILE it was open. @type {any[]} */
     nativeSnapshots: [],
+    /**
+     * R11: the last valid open-frame reading of each dropdown, captured before close.
+     * The user cannot tap the floating ball while a dropdown is open on iOS, so the report
+     * exported afterwards must still carry search/pill geometry, rail scroll and heading paint.
+     * Keyed by role so an editor snapshot can never be reported as a global one.
+     * @type {Record<string, any>}
+     */
+    lastOpenSnapshots: {},
     /** Enable/disable flips of the compatible dropdown script, as `+12.3s on|off`. */
     scriptFlips: [],
     /** Theme switches, as `+12.3s <hash>`. */
@@ -1979,11 +1989,13 @@ function buildDiagnosticReport(mode = 'env') {
             nativeSnapshots: _diag.nativeSnapshots,
             dropdownInstances: (() => {
                 const instances = { ...(_diag.dropdownInstances || {}) };
+                const liveRoles = new Set();
                 for (const [role, selector] of [['primaryGlobal', '.wbo-global-dd-bar'], ['foreignGlobal', '.wbo-foreign-dd-bar'],
                     ['enhancedGlobal', '[data-wbo-popover-role="global"] .wbo-pop-filter-bar'], ['enhancedEditor', '[data-wbo-popover-role="editor"] .wbo-pop-filter-bar'],
                     ['editor', '.select2-dropdown[data-wbo-instance-role="editor"] .wbo-dd-filter-bar, [data-wbo-editor-picker] .wbo-pills-rail']]) {
                     const bar = document.querySelector(selector);
                     if (bar?.getClientRects().length) {
+                        liveRoles.add(role);
                         const toolbar = readDropdownToolbar(bar);
                         updateDropdownInstance(role, { toolbar });
                         instances[role] = { ...instances[role], toolbar };
@@ -2023,8 +2035,25 @@ function buildDiagnosticReport(mode = 'env') {
                         }
                     }
                 }
+                // R11: report the closed state and the pre-close frame separately, keyed by role.
+                const themeNow = getPowerUserSettings()?.theme || null;
+                for (const [role, snapshot] of Object.entries(_diag.lastOpenSnapshots || {})) {
+                    if (!snapshot) continue;
+                    instances[role] = {
+                        ...instances[role],
+                        currentState: liveRoles.has(role) ? 'open' : 'closed',
+                        lastOpenSnapshot: snapshot,
+                        lastOpenSnapshotAgeMs: Math.max(0, Date.now() - snapshot.at),
+                        lastOpenSnapshotTheme: snapshot.theme ?? null,
+                        themeNow,
+                        staleTheme: Boolean(themeNow && snapshot.theme && themeNow !== snapshot.theme),
+                    };
+                }
                 return instances;
             })(),
+            dropdownOpenSnapshots: Object.fromEntries(Object.entries(_diag.lastOpenSnapshots || {}).map(([role, snapshot]) => [
+                role, snapshot ? { ...snapshot, ageMs: Math.max(0, Date.now() - snapshot.at) } : null,
+            ])),
             editorEntrypoints: readEditorEntrypoints(),
             globalOpenAttempts: _diag.globalOpenAttempts || [],
             // The press → release → click sequence of the row buttons, oldest first. This is the
@@ -4941,6 +4970,8 @@ function openMobileEditorPickerSheet() {
         // 胶囊行的 MO/RO 也要跟着选择器一起回收（AGENTS §21）。
         try { disposePillsExpand?.dispose?.(); } catch { /* ignore */ }
         disposePillsExpand = null;
+        // R11: keep one valid open-frame reading before the sheet nodes go away.
+        captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, activePill: activePillId });
         overlay.remove();
         triggerEl.classList.remove('is-open');
         flushPinDirtyOnClose();
@@ -7007,6 +7038,8 @@ let _editorSelect2OpeningHandler = null;
 let _editorSelect2OpenHandler = null;
 /** @type {((ev: any) => void) | null} */
 let _editorSelect2CloseHandler = null;
+/** R11: snapshot the still-visible dropdown before Select2 hides it. */
+let _editorSelect2ClosingHandler = null;
 /** @type {MutationObserver | null} */
 let _openDropdownResultsObserver = null;
 /** @type {(() => void) | null} */
@@ -7239,6 +7272,8 @@ function recordDropdownToolbarFrame(bar, phase) {
     const frames = [...(bar._wboToolbarFrames || []), { at: Date.now(), phase, ...toolbar }].slice(-4);
     bar._wboToolbarFrames = frames;
     updateDropdownInstance(role, { instanceId: ensureDropdownInstanceId(root), toolbar, toolbarFrames: frames });
+    const list = root.querySelector('.select2-results__options, .wbo-foreign-options, .gr-options, .gr-options-container');
+    if (list) captureOpenVisualSnapshot(role, { root, bar, list });
 }
 
 function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false, sticky = false, expanded = false, persistExpanded = false } = {}) {
@@ -7401,6 +7436,7 @@ function enhanceOpenEditorDropdown() {
     const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
         updateDropdownInstance('editor', { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     });
+    dropdownEl._wboRefreshSurface = releaseSurface.refresh;
     _dropdownHostSeq += 1;
     resultsList._wboHostSeq = _dropdownHostSeq;
     resultsList._wboOpenPxHistory = [];
@@ -8311,6 +8347,7 @@ function enhanceOpenEditorDropdown() {
         pillScrollEl.addEventListener('scroll', () => {
             if (!isRestoringScroll && pillScrollEl.clientWidth > 0) {
                 _dropdownMemory.pillBarScrollLeft = pillScrollEl.scrollLeft;
+                scheduleOpenSnapshot('editor', { root: dropdownEl, bar: filterBar, list: resultsList });
             }
         }, { passive: true });
 
@@ -8444,6 +8481,7 @@ function enhanceOpenEditorDropdown() {
     );
 
     const cleanup = () => {
+        delete dropdownEl._wboRefreshSurface;
         releaseSurface();
         try { _releaseNativeSearchLock?.(); } catch { /* ignore */ }
         _releaseNativeSearchLock = null;
@@ -8692,6 +8730,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
         updateDropdownInstance(instance, { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     });
+    dropdownEl._wboRefreshSurface = releaseSurface.refresh;
     _dropdownHostSeq += 1;
     resultsList._wboHostSeq = _dropdownHostSeq;
     resultsList._wboOpenPxHistory = [];
@@ -9313,6 +9352,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         pillScrollEl.addEventListener('scroll', () => {
             if (pillScrollEl && pillScrollEl.clientWidth > 0) {
                 writeBarScroll(pillScrollEl.scrollLeft);
+                scheduleOpenSnapshot(instance, { root: dropdownEl, bar: barEl, list: resultsList });
             }
         }, { passive: true });
         const rawCount = groupsRaw.length;
@@ -9482,6 +9522,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     }
 
     const cleanupGlobal = () => {
+        delete dropdownEl._wboRefreshSurface;
         cancelPillScrollRestore();
         releaseSurface();
         dropdownEl.style.removeProperty('--wbo-dropdown-book-size');
@@ -9644,6 +9685,7 @@ function enhanceCustomDropdownPopover(containerEl) {
         containerEl._wboReleaseResultsSurface = ensureDropdownSurface(containerEl, optionsHost, () => {
             containerEl.querySelectorAll('.wbo-enhanced-sticky, .wbo-dd-group-head').forEach(el => paintDropdownToolbarSurface(containerEl, el));
         }, { observe: false });
+        containerEl._wboRefreshSurface = containerEl._wboReleaseResultsSurface.refresh;
     }
     const previousGlobalScrollTop = isGlobalPopover ? findScrollableListEl(optionsHost, containerEl).scrollTop : 0;
 
@@ -11288,6 +11330,132 @@ function dropdownLogId(dropdownEl) {
  * C0: record every open/close snapshot. Zero user action; the detailed upload already calls
  * `wboBuildDiagnostic('dev')`, which now carries this ring.
  */
+function snapshotRect(el) {
+    if (!(el instanceof HTMLElement)) return null;
+    const box = el.getBoundingClientRect();
+    return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height };
+}
+
+function snapshotHeading(head, root, theme) {
+    if (!(head instanceof HTMLElement)) return null;
+    const style = getComputedStyle(head);
+    return {
+        gid: head.dataset.wboDdGroup || null,
+        color: style.color,
+        background: style.backgroundColor,
+        image: style.backgroundImage,
+        boxShadow: style.boxShadow,
+        fontSize: style.fontSize,
+        fontWeight: style.fontWeight,
+        rect: snapshotRect(head),
+        icon: sampleFoldIcon(head),
+        paint: readDropdownBackground(root, head, theme),
+    };
+}
+
+/**
+ * R11: store the last valid open-frame reading for one role before its nodes are torn down.
+ * Called from every close path (and from select2:closing, before Select2 hides the dropdown).
+ * Never overwrites a good snapshot with a hidden/zero-size frame.
+ */
+export function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = null, entry = '' } = {}) {
+    try {
+        if (!role || !(root instanceof HTMLElement) || !(bar instanceof HTMLElement) || !(list instanceof HTMLElement)) return null;
+        if (!bar.isConnected || !bar.getClientRects().length) return null;
+        const toolbar = readDropdownToolbar(bar);
+        const head = [...root.querySelectorAll('.wbo-dd-group-head')].find((el) => el.getClientRects().length);
+        const rail = bar.querySelector('.wbo-dd-pill-scroll, .wbo-pills');
+        const theme = getPowerUserSettings()?.theme || null;
+        const snapshot = {
+            openState: 'open',
+            capturedBeforeClose: true,
+            at: Date.now(),
+            role,
+            entry: entry || (selectEl?.id ? `#${selectEl.id}` : String(root.dataset.wboInstanceRole || 'dropdown')),
+            instanceId: ensureDropdownInstanceId(root),
+            theme,
+            viewport: { width: globalThis.innerWidth, height: globalThis.innerHeight, dpr: globalThis.devicePixelRatio || 1 },
+            search: toolbar?.seam?.searchWrapper || toolbar?.searchWrapper || null,
+            bar: toolbar?.bar || { rect: snapshotRect(bar), background: getComputedStyle(bar).backgroundColor },
+            all: toolbar?.all || null,
+            button: toolbar?.buttonRect || null,
+            rail: {
+                scrollLeft: rail?.scrollLeft ?? null,
+                scrollWidth: rail?.scrollWidth ?? null,
+                clientWidth: rail?.clientWidth ?? null,
+            },
+            heading: snapshotHeading(head, root, theme),
+            background: readDropdownBackground(root, list, theme),
+            rowsVisible: [...list.querySelectorAll('li[role="option"], [class*="-wi-global-selector-option"]')]
+                .filter((el) => el.getClientRects().length).length,
+        };
+        (_diag.lastOpenSnapshots ??= {})[role] = snapshot;
+        return snapshot;
+    } catch { return null; }
+}
+
+/** rAF-throttled snapshot for scroll/toggle paths (never three reads in one frame). */
+function scheduleOpenSnapshot(role, { root, bar, list } = {}) {
+    if (!role || !(bar instanceof HTMLElement) || !(root instanceof HTMLElement) || !(list instanceof HTMLElement)) return;
+    if (bar._wboSnapshotFrame) return;
+    bar._wboSnapshotFrame = requestAnimationFrame(() => {
+        bar._wboSnapshotFrame = null;
+        captureOpenVisualSnapshot(role, { root, bar, list });
+    });
+}
+
+/** Resolve a Select2 select into the three nodes the snapshot needs. */
+function captureSnapshotForSelect(selectEl) {
+    try {
+        const role = selectEl?.id === 'world_editor_select' ? 'editor'
+            : isGlobalSelectElement(selectEl) ? (selectEl === getPrimaryGlobalSelectEl() ? 'primaryGlobal' : 'select2Clone') : null;
+        if (!role) return null;
+        const inst = globalThis.jQuery?.(selectEl)?.data('select2');
+        const root = resolveDropdownNode(inst?.$dropdown?.[0]);
+        const bar = root?.querySelector('.wbo-dd-filter-bar');
+        const list = root?.querySelector('.select2-results__options');
+        return root && bar && list ? captureOpenVisualSnapshot(role, { root, bar, list, selectEl }) : null;
+    } catch { return null; }
+}
+
+/** R11 mobile counterpart: the WBO in-place editor sheet has its own rail/list nodes. */
+function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, activePill = null } = {}) {
+    try {
+        if (!(popover instanceof HTMLElement) || !(pillsEl instanceof HTMLElement) || !(listEl instanceof HTMLElement)) return null;
+        if (!pillsEl.getClientRects().length) return null;
+        const pills = [...pillsEl.querySelectorAll('.wbo-pill, [data-mp-pill]')].filter((el) => el.getClientRects().length);
+        const head = [...popover.querySelectorAll('.wbo-mp-sec-head, .wbo-dd-group-head')].find((el) => el.getClientRects().length);
+        const theme = {
+            host: getPowerUserSettings()?.theme || null,
+            palette: popover.dataset.wboPalette || '',
+            themeClass: [...popover.classList].find((name) => name.startsWith('wbo-theme-')) || '',
+        };
+        const all = pills.find((el) => (el.dataset.mpPill || '') === '__all__');
+        const button = pillsEl.querySelector('.wbo-pill-expand-btn') || popover.querySelector('#wbo-mp-expand');
+        const snapshot = {
+            openState: 'open',
+            capturedBeforeClose: true,
+            at: Date.now(),
+            role: 'editor',
+            entry: 'mobile-popover',
+            instanceId: (popover.dataset.wboMpInstance ||= `mp-${++_dropdownInstanceSeq}`),
+            theme,
+            viewport: { width: globalThis.innerWidth, height: globalThis.innerHeight, dpr: globalThis.devicePixelRatio || 1 },
+            search: { rect: snapshotRect(searchInput), valueLength: String(searchInput?.value || '').length },
+            bar: { rect: snapshotRect(pillsEl), background: getComputedStyle(pillsEl).backgroundColor, image: getComputedStyle(pillsEl).backgroundImage },
+            all: snapshotRect(all),
+            button: snapshotRect(button),
+            rail: { scrollLeft: pillsEl.scrollLeft, scrollWidth: pillsEl.scrollWidth, clientWidth: pillsEl.clientWidth },
+            pills: pills.slice(0, 40).map((pill) => ({ id: pill.dataset.mpPill || '', active: pill.classList.contains('is-active'), rect: snapshotRect(pill) })),
+            heading: snapshotHeading(head, popover, theme.host),
+            rowsVisible: [...listEl.querySelectorAll('.wbo-mp-row')].filter((el) => el.getClientRects().length).length,
+            activePill,
+        };
+        (_diag.lastOpenSnapshots ??= {}).editor = snapshot;
+        return snapshot;
+    } catch { return null; }
+}
+
 function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
     if (!selectEl || typeof document === 'undefined') return null;
     try {
@@ -12026,10 +12194,21 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 syncEnhancedHostTheme(element);
                 element._wboReleaseResultsSurface?.refresh();
             });
+        // T2/R11: a theme swap must re-read the effective dropdown surface for every open box,
+        // otherwise headings keep the previous theme's colour until the next open.
+        if (_surfaceRefreshFrame === null) {
+            _surfaceRefreshFrame = requestAnimationFrame(() => {
+                _surfaceRefreshFrame = null;
+                document.querySelectorAll('.select2-dropdown[data-wbo-instance-role], [data-wbo-popover-role], [class*="-wi-global-selector-dropdown"], .gr-container-enhanced')
+                    .forEach((element) => element._wboRefreshSurface?.());
+            });
+        }
     });
     for (const element of [document.documentElement, document.body]) {
         if (element) enhancedHostThemeObserver.observe(element, { attributes: true, attributeFilter: ['style', 'class'] });
     }
+    // A theme can be applied by replacing or editing a <style> block instead of touching :root.
+    enhancedHostThemeObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
 
     const scheduleResync = () => {
         if (_isApplying) return;
@@ -12114,6 +12293,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 requestAnimationFrame(() => {
                     enhanceOpenEditorDropdown();
                     recordDropdownSnapshot(editorSelect, 'open');
+                    setTimeout(() => captureSnapshotForSelect(editorSelect), 120);
                 });
             } else if (isGlobalSelectElement(ev?.target)) {
                 const globalSelect = ev.target;
@@ -12126,8 +12306,25 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     }
                     enhanceOpenGlobalDropdown(globalSelect);
                     recordDropdownSnapshot(globalSelect, 'open');
+                    setTimeout(() => captureSnapshotForSelect(globalSelect), 120);
                 });
             }
+        };
+        // R11: Select2 hides the dropdown before `select2:close`, so read the last visible
+        // frame here (select2:closing) while the rects are still real.
+        _editorSelect2ClosingHandler = (ev) => {
+            const selectEl = ev?.target;
+            if (!selectEl) return;
+            const role = selectEl.id === 'world_editor_select' ? 'editor'
+                : isGlobalSelectElement(selectEl) ? (selectEl === getPrimaryGlobalSelectEl() ? 'primaryGlobal' : 'select2Clone') : null;
+            if (!role) return;
+            try {
+                const inst = globalThis.jQuery?.(selectEl)?.data('select2');
+                const root = resolveDropdownNode(inst?.$dropdown?.[0]);
+                const bar = root?.querySelector('.wbo-dd-filter-bar');
+                const list = root?.querySelector('.select2-results__options');
+                if (root && bar && list) captureOpenVisualSnapshot(role, { root, bar, list, selectEl });
+            } catch { /* diagnostics must never block close */ }
         };
         _editorSelect2CloseHandler = (ev) => {
             if (ev?.target?.id === 'world_editor_select') {
@@ -12148,6 +12345,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         };
         $(window).on('select2:opening.wboEditorOpen', _editorSelect2OpeningHandler);
         $(window).on('select2:open.wboEditorOpen', _editorSelect2OpenHandler);
+        $(window).on('select2:closing.wboEditorOpen', _editorSelect2ClosingHandler);
         $(window).on('select2:close.wboEditorOpen', _editorSelect2CloseHandler);
     }
 
@@ -12529,6 +12727,10 @@ export function stopNativeObservers() {
         if (_editorSelect2OpenHandler) {
             globalThis.jQuery(window).off('select2:open.wboEditorOpen', _editorSelect2OpenHandler);
             _editorSelect2OpenHandler = null;
+        }
+        if (_editorSelect2ClosingHandler) {
+            globalThis.jQuery(window).off('select2:closing.wboEditorOpen', _editorSelect2ClosingHandler);
+            _editorSelect2ClosingHandler = null;
         }
         if (_editorSelect2CloseHandler) {
             globalThis.jQuery(window).off('select2:close.wboEditorOpen', _editorSelect2CloseHandler);

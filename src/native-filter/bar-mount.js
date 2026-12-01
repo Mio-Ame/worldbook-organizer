@@ -212,6 +212,24 @@ export function paintDropdownToolbarSurface(root, toolbar) {
     toolbar.style.setProperty('background-color', cssRgb(surface), 'important');
 }
 
+/** The surface a reader actually sees behind the rows (R16/T2 headings follow it, not an ancestor). */
+function visiblePaintProbe(list) {
+    const rows = [...list.querySelectorAll('li[role="option"]:not(.select2-results__option--group), .wbo-foreign-option, [class*="-wi-global-selector-option"], .wbo-s2-item, .wbo-mp-row')];
+    return rows.find((row) => row.getClientRects().length && row.clientHeight > 0) || list;
+}
+
+/** Copy the theme's own image/texture layer (gradient, dots) onto the sticky heading band. */
+function surfaceImage(root, probe) {
+    for (let node = probe; node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.backgroundImage && style.backgroundImage !== 'none') {
+            return { image: style.backgroundImage, size: style.backgroundSize, repeat: style.backgroundRepeat, position: style.backgroundPosition };
+        }
+        if (node === root) break;
+    }
+    return { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%' };
+}
+
 /** Preserve theme paint and put a backing color only behind uncovered results. */
 export function ensureDropdownSurface(root, list, onChange, { observe = true } = {}) {
     let saved = null;
@@ -226,17 +244,26 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
     };
     const refresh = () => {
         restore();
-        const [paint, ...otherPaint] = dropdownPaint(root, list);
+        // T2: probe an actual book row. A theme may paint the dropdown shell one colour and
+        // the rows another; using the shell made the sticky headings look like a grey band
+        // (user sample: heading rgb(236,236,234) vs row rgb(246,246,248)).
+        const probe = visiblePaintProbe(list);
+        const [paint, ...otherPaint] = dropdownPaint(root, probe);
         let surface = paint;
         if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
-            surface = composite(paint, panelColor(getComputedStyle(list)));
+            surface = composite(paint, panelColor(getComputedStyle(probe)));
             const applied = cssRgb(surface);
             saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
             list.style.setProperty('background-color', applied, 'important');
         }
         root.style.setProperty('--wbo-dropdown-base', cssRgb(surface));
+        const image = surfaceImage(root, probe);
+        root.style.setProperty('--wbo-dropdown-image', image.image);
+        root.style.setProperty('--wbo-dropdown-image-size', image.size);
+        root.style.setProperty('--wbo-dropdown-image-repeat', image.repeat);
+        root.style.setProperty('--wbo-dropdown-image-position', image.position);
         const sources = [];
-        for (let node = list; node; node = node.parentElement) {
+        for (let node = probe; node; node = node.parentElement) {
             const style = getComputedStyle(node);
             if (colorChannels(style.backgroundColor)[3] || (style.backgroundImage && style.backgroundImage !== 'none')) {
                 sources.push({ node: `${node.tagName}.${node.className}`, color: style.backgroundColor,
@@ -245,11 +272,12 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
             if (node === root || backgroundColors(style).every(color => color[3] === 1)) break;
         }
         root._wboDropdownPanelSource = sources;
-        const foreground = colorChannels(getComputedStyle(list).color);
+        const foreground = colorChannels(getComputedStyle(probe).color);
         const levels = [luminance(surface), luminance(foreground)];
         const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
         root.style.setProperty('--wbo-dropdown-ink', contrast >= 3 ? cssRgb(foreground)
             : luminance(surface) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)');
+        root._wboDropdownSurfaceSource = sources.find((source) => source.color !== 'rgba(0, 0, 0, 0)' || source.image !== 'none') || null;
         onChange?.();
     };
     refresh();
@@ -262,7 +290,12 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         restore();
         root.style.removeProperty('--wbo-dropdown-base');
         root.style.removeProperty('--wbo-dropdown-ink');
+        root.style.removeProperty('--wbo-dropdown-image');
+        root.style.removeProperty('--wbo-dropdown-image-size');
+        root.style.removeProperty('--wbo-dropdown-image-repeat');
+        root.style.removeProperty('--wbo-dropdown-image-position');
         delete root._wboDropdownPanelSource;
+        delete root._wboDropdownSurfaceSource;
     };
     dispose.refresh = refresh;
     return dispose;
@@ -283,6 +316,7 @@ export function readDropdownBackground(root, list, theme) {
     const imageType = (style) => style.backgroundImage === 'none' ? 'none'
         : style.backgroundImage.includes('gradient(') ? 'gradient' : 'image';
     return { theme: theme || null, list: background, root: base, foreground, opaque, contrast, panelSource: root._wboDropdownPanelSource || null,
+        surfaceSource: root._wboDropdownSurfaceSource || null,
         listImage: imageType(listStyle), rootImage: imageType(getComputedStyle(root)) };
 }
 
