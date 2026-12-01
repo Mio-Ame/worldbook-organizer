@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.287';
+export const PLUGIN_VERSION = '2.35.288';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3963,16 +3963,21 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 if (!(section instanceof HTMLElement) || !section.getClientRects().length) continue;
                 const head = section.querySelector(':scope > .wbo-mp-sec-head');
                 if (head instanceof HTMLElement) {
-                    const h = head.getBoundingClientRect().height;
-                    contentH += h;
-                    unitHeights.push(h);
+                    const headRects = head.getClientRects();
+                    if (headRects.length) {
+                        const h = headRects[0].height;
+                        contentH += h;
+                        unitHeights.push(h);
+                    }
                 }
                 if (!sectionExpanded(section)) continue;
                 const body = section.querySelector(':scope > .wbo-mp-sec-body');
                 if (!(body instanceof HTMLElement)) continue;
                 for (const child of body.children) {
-                    if (!(child instanceof HTMLElement) || !child.getClientRects().length) continue;
-                    const h = child.getBoundingClientRect().height;
+                    if (!(child instanceof HTMLElement)) continue;
+                    const childRects = child.getClientRects();
+                    if (!childRects.length) continue;
+                    const h = childRects[0].height;
                     contentH += h;
                     unitHeights.push(h);
                 }
@@ -4030,10 +4035,6 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 expandedSection ? `${barsAbove}:${bookCount}:${bookRowH}:${expandedBlock}` : '-',
                 px, minPx, capped ? 1 : 0, hostSpaceH,
             ].join('|');
-            const rowHeights = [...listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')]
-                .filter((el) => el.getClientRects().length > 0)
-                .slice(0, Math.max(1, capGroups))
-                .map((el) => Math.round(el.getBoundingClientRect().height));
             const info = {
                 state: search ? 'search' : (mode === 'collapsed' ? 'collapsed' : (isolated && expandedSection && bookCount >= 1 ? 'expanded' : (mode === 'n-bars' ? 'n-bars' : (isolated ? 'single' : 'fit')))),
                 isolated, collapsed: Boolean(collapsed || anyCollapsed), capped, mode, measured, search,
@@ -4074,17 +4075,28 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             info.listH = actualH;
             info.heightReapplied = Boolean(heightWrite.reapplied);
             {
+                // One walk for both R2 read-back numbers (last visible unit) and the R16 counters
+                // (rowsVisible). Every unit is read with a single getClientRects() and the list rect
+                // is measured once, instead of once per row.
                 const listRect = listEl.getBoundingClientRect();
-                const units = [...listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')]
-                    .filter((el) => el.getClientRects().length > 0)
-                    .map((el) => el.getBoundingClientRect())
-                    .filter((r) => r.bottom <= listRect.bottom + 1);
-                const lastUnitBottom = units.length ? Math.max(...units.map((r) => r.bottom)) : listRect.top;                const cs = getComputedStyle(listEl);
+                let lastUnitBottom = listRect.top;
+                let visibleUnits = 0;
+                let renderedBookRows = 0;
+                for (const unit of listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')) {
+                    const rects = unit.getClientRects();
+                    if (!rects.length) continue;
+                    const r = rects[0];
+                    if (unit.classList.contains('wbo-mp-row')) renderedBookRows += 1;
+                    if (r.bottom <= listRect.bottom + 1 && r.bottom > lastUnitBottom) lastUnitBottom = r.bottom;
+                    if (r.bottom > listRect.top && r.top < listRect.bottom) visibleUnits += 1;
+                }
+                const cs = getComputedStyle(listEl);
                 info.rowHExact = Number(firstBar?.getBoundingClientRect().height.toFixed(2) || 0);
                 info.listBottom = Math.round(listRect.bottom);
                 info.lastVisibleRowBottom = Math.round(lastUnitBottom);
                 info.paddingTop = Math.round(parseFloat(cs.paddingTop) || 0);
                 info.paddingBottom = Math.round(parseFloat(cs.paddingBottom) || 0);
+                info.rowsVisible = isolated ? renderedBookRows : visibleUnits;
             }
             info.clampedByContainer = info.clampedByContainer || Math.abs(actualH - px) > 2;
             // W7：同一视图连点标题的 px 序列（诊断直接判极差）。
@@ -4103,14 +4115,6 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                     grewOnClick: info.grewOnClick,
                 };
             }
-            const visibleUnits = [...listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')].filter((unit) => {
-                if (!unit.getClientRects().length) return false;
-                const ur = unit.getBoundingClientRect();
-                const lr = listEl.getBoundingClientRect();
-                return ur.bottom > lr.top && ur.top < lr.bottom;
-            }).length;
-            const visibleBookRows = [...listEl.querySelectorAll('.wbo-mp-row')].filter((row) => row.getClientRects().length > 0).length;
-            info.rowsVisible = isolated ? visibleBookRows : visibleUnits;
             {
                 const favSec = listEl.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
                 const favBody = favSec?.querySelector(':scope > .wbo-mp-sec-body') || null;

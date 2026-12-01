@@ -232,11 +232,14 @@ export function paintDropdownToolbarSurface(root, toolbar) {
 /** The surface a reader actually sees behind the rows (R16/T2 headings follow it, not an ancestor). */
 function visiblePaintProbe(list) {
     const ACCENT = '[aria-selected="true"], [aria-current], .is-selected, .is-highlighted, .select2-results__option--highlighted, [class*="selected"], [class*="highlight"]';
-    const rows = [...list.querySelectorAll('li[role="option"]:not(.select2-results__option--group), .wbo-foreign-option, [class*="-wi-global-selector-option"]:not([class*="-options"]), .wbo-s2-item, .wbo-mp-row')];
-    const visible = rows.filter((row) => row.getClientRects().length && row.clientHeight > 0);
     // T2-G: a selected/hovered/global-highlighted row must never become the shared heading
-    // surface. Prefer a normal row; with none, fall back to the list's own theme surface.
-    return visible.find((row) => !row.matches(ACCENT) && !row.closest(ACCENT)) || list;
+    // surface. Prefer the first normal row; with none, fall back to the list's own theme surface.
+    // Only the first match is needed, so stop at it instead of measuring every row in the list.
+    for (const row of list.querySelectorAll('li[role="option"]:not(.select2-results__option--group), .wbo-foreign-option, [class*="-wi-global-selector-option"]:not([class*="-options"]), .wbo-s2-item, .wbo-mp-row')) {
+        if (!row.getClientRects().length || !(row.clientHeight > 0)) continue;
+        if (!row.matches(ACCENT) && !row.closest(ACCENT)) return row;
+    }
+    return list;
 }
 
 /** Copy the theme's own image/texture layer (gradient, dots) onto the sticky heading band. */
