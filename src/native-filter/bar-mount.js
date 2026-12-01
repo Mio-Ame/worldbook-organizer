@@ -293,8 +293,14 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         }
         root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
         const backdrop = backdropFilterOf(probe) || backdropFilterOf(list) || backdropFilterOf(root);
-        if (backdrop) root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
-        else root.style.removeProperty('--wbo-dropdown-backdrop');
+        if (backdrop) {
+            root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
+            // G2: search and pill bar need the same material as the list, not a flat alpha layer.
+            root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar').forEach((el) => {
+                el.style.setProperty('-webkit-backdrop-filter', backdrop, 'important');
+                el.style.setProperty('backdrop-filter', backdrop, 'important');
+            });
+        } else root.style.removeProperty('--wbo-dropdown-backdrop');
         const image = surfaceImage(root, probe);
         root.style.setProperty('--wbo-dropdown-image', image.image);
         root.style.setProperty('--wbo-dropdown-image-size', image.size);

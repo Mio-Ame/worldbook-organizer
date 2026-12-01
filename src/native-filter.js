@@ -1380,13 +1380,6 @@ function syncOpenEditingBadges() {
         row.classList.toggle('is-selected', current);
         const actions = row.querySelector('.wbo-mp-row-actions');
         updateBadge(actions, current);
-        const check = actions?.querySelector('.wbo-mp-check');
-        if (!current) check?.remove();
-        else if (!check && actions) {
-            const marker = document.createElement('i');
-            marker.className = 'fa-solid fa-check wbo-mp-check';
-            actions.insertBefore(marker, actions.querySelector('.wbo-mp-pin-btn'));
-        }
     });
     document.querySelectorAll('[data-wbo-popover-role="editor"]').forEach((popover) => {
         if (!popover.hidden && popover.style.display !== 'none') scheduleContainerReEnhance(popover);
@@ -1448,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.278';
+export const PLUGIN_VERSION = '2.35.279';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5031,6 +5024,21 @@ function openMobileEditorPickerSheet() {
         updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme) });
     });
     popover._wboRefreshSurface = releasePopoverSurface.refresh;
+    // G2: if the host surface is glass, the mobile sheet must use the same material
+    // (same alpha + blur), instead of the opaque shell from the palette rules.
+    const hostGlass = (() => {
+        for (let node = popover.parentElement; node; node = node.parentElement) {
+            const filter = getComputedStyle(node).backdropFilter;
+            if (typeof filter === 'string' && filter !== 'none') return filter;
+        }
+        return '';
+    })();
+    if (hostGlass) {
+        popover.style.setProperty('backdrop-filter', hostGlass, 'important');
+        popover.style.setProperty('-webkit-backdrop-filter', hostGlass, 'important');
+        popover.style.setProperty('background-color', 'var(--SmartThemeBlurTintColor)', 'important');
+        listEl.style.setProperty('backdrop-filter', hostGlass, 'important');
+    }
 
     // 胶囊行横向位置（v2.35.229）：滚动 150ms 去抖后写入 _dropdownMemory.pillBarScrollLeft；
     // 打开面板时在 rAF 里恢复（此时容器已有宽度，不会被夹成 0），并按当前可用宽度夹取。
@@ -5156,7 +5164,6 @@ function openMobileEditorPickerSheet() {
                     ${b.__searchMatch ? '<span class="wbo-s2-badge is-search-match">搜索匹配到的世界书</span>' : ''}
                     ${b.__origin ? `<span class="wbo-s2-badge is-search-origin">${escHtml(b.__origin)}</span>` : ''}
                     ${b.__currentChar ? '<span class="wbo-s2-badge is-current-char">当前角色</span>' : ''}
-                    ${isCurrent ? '<i class="fa-solid fa-check wbo-mp-check"></i>' : ''}
                     ${isCurrent ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>' : ''}
                     ${mountedGlobalsForRender().has(b.realName) ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
                     <button type="button" class="wbo-mp-pin-btn${isPinned ? ' is-pinned' : ''}" data-mp-pin="${escHtml(b.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}">${isPinned ? '★' : '☆'}</button>
@@ -6710,7 +6717,6 @@ export function attachGroupedSelectControl(
                         </span>
                     </button>
                     <div class="wbo-mp-row-actions">
-                        ${isSel ? '<i class="fa-solid fa-check wbo-mp-check"></i>' : ''}
                         ${pinHtml}
                     </div>
                 </div>

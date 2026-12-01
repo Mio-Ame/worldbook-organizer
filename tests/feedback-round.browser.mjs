@@ -740,6 +740,7 @@ test('B1: editing badge sits left of the global badge and both anchor to the sta
                 rowRight: row?.getBoundingClientRect().right ?? null,
                 badges: actions ? [...actions.querySelectorAll('.wbo-s2-badge:not(.is-more), .wbo-origin-badge:not(.is-more)')].length : 0,
                 plusN: actions ? actions.querySelectorAll('.wbo-s2-badge.is-more, [data-wbo-badge-more]').length : 0,
+                check: actions ? actions.querySelectorAll('.wbo-mp-check').length : 0,
                 listMetrics: { right: listRect.right, offset: list.offsetWidth, client: list.clientWidth },
                 titleClipped: (() => { const title = row.querySelector('.wbo-s2-title, .wbo-mp-row-title'); return title ? title.scrollWidth > title.clientWidth + 1 : false; })() });
         }
@@ -836,6 +837,7 @@ test('B1: editing badge sits left of the global badge and both anchor to the sta
         for (const row of rows) {
             assert.ok(row.badges <= 2, `${key}: ${row.badges} text badges (B2 max 2)`);
             assert.equal(row.plusN, 0, `${key}: +N must not be rendered`);
+            assert.equal(row.check, 0, `${key}: decorative check must not be rendered`);
         }
         if (current.globalRight && other.globalRight) {
             assert.ok(Math.abs(current.globalRight - other.globalRight) <= 1, `${key}: global right edges ${current.globalRight} vs ${other.globalRight}`);

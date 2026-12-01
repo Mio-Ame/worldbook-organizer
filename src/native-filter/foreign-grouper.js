@@ -359,7 +359,6 @@ export function sampleDropdownControls(rows) {
         pinBtn: rows.length > 0 && rows.every((row) => row.querySelector('.wbo-s2-pin-btn')),
         checkbox: rows.some((row) => row.querySelector('input[type="checkbox"], [role="checkbox"]')),
         badges: rows.some((row) => row.querySelector('.wbo-s2-badge:not(.is-more), .wbo-origin-badge')),
-        checkbox: rows.some((row) => row.querySelector('input[type="checkbox"], .wbo-mp-check')),
     };
 }
 
@@ -455,7 +454,8 @@ function fitForeignList(state, action) {
     const viewportSpace = Math.max(1, window.innerHeight - list.getBoundingClientRect().top - 8);
     const minTotal = rowWindow + stickyH + Math.ceil(padding);
     // H1: never exceed the R16 ceiling (height.maxPx + extra); only lift a too-small frame.
-    if (!collapsed && minTotal <= viewportSpace) target = Math.min(Math.max(target, minTotal), height.maxPx + extra);
+    // H2: only the full "all" view must show N rows; short groups/search fit their content.
+    if (!collapsed && state.active === ALL_PILL && minTotal <= viewportSpace) target = Math.min(Math.max(target, minTotal), height.maxPx + extra);
     if (bar) list.style.setProperty('--wbo-foreign-head-top', `${stickyH}px`);
     const preserveCeiling = state.active === ALL_PILL && (isFold || action === 'sync');
     if (preserveCeiling && state.px) target = Math.min(state.px, target);
