@@ -25,21 +25,24 @@ export function computeDropdownHeight({ view = 'all', rowH = 32, N = 8, contentH
     const sumHeights = heights.length
         ? heights.slice(0, safeN).reduce((sum, h) => sum + h, 0)
         : safeRowH * safeN;
-    // 内容不足 N 行时仍按 N 行常量给高（避免"全部"塌成几行）；够 N 行才逐行累加。
-    const sumN = heights.length >= safeN ? sumHeights : Math.max(sumHeights, safeRowH * safeN);
+    // 内容不足 N 行时：已渲染行按真实高度、缺的行按 rowH 补齐（禁止整体退回 rowH×N）。
+    const sumN = heights.length === 0
+        ? safeRowH * safeN
+        : (heights.length >= safeN ? sumHeights : sumHeights + (safeN - heights.length) * safeRowH);
     const cap = Math.max(1, Number(capPx) || 480);
     const host = Number(hostSpaceH) > 0 ? Math.max(1, Number(hostSpaceH)) : Infinity;
     if (view === 'all') {
+        // AA1：上限、px、fitInputs.formulaPx 三处全部由 rowSum 派生，禁止再出现 rowH×N。
         const desired = Math.max(1, Math.min(Math.round(sumN + slack), cap));
         const maxPx = Math.max(1, Math.min(desired, host));
-        // 收起 = min(contentH+2, N 行 + 余量)，立刻变矮；展开回到 maxPx（与上次相同，不会长大）。
+        const minPx = desired;
         const fit = Math.max(0, Math.ceil(Number(contentH) || 0)) + 2;
         const px = collapsed ? Math.max(1, Math.min(fit, maxPx)) : maxPx;
         return {
             px,
-            formulaPx: maxPx,
+            formulaPx: desired,
             maxPx,
-            minPx: maxPx,
+            minPx,
             rowSum: Math.round(sumN),
             slack,
             mode: collapsed && px < maxPx ? 'collapsed' : 'n-bars',

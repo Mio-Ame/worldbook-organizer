@@ -53,6 +53,24 @@ test('251 Y2: expanding again returns to the same max (never grows)', () => {
     assert.equal(a.px, b.px);
 });
 
+test('253 AA1: maxPx, minPx and formulaPx all derive from rowSum (32/32/32/36 mix)', () => {
+    const out = computeDropdownHeight({
+        view: 'all', rowH: 32, N: 7, contentH: 744, capPx: 480, hostSpaceH: 483,
+        rowHeights: [32, 32, 32, 36, 36, 36, 36], collapsed: false,
+    });
+    assert.equal(out.rowSum, 240, JSON.stringify(out));
+    assert.equal(out.maxPx, 240 + 7, JSON.stringify(out));
+    assert.equal(out.minPx, out.maxPx, JSON.stringify(out));
+    assert.equal(out.formulaPx, out.maxPx, JSON.stringify(out));
+    assert.equal(out.px, out.maxPx, JSON.stringify(out));
+});
+
+test('253 AA1: a short list is padded per missing row, never flattened to rowH x N', () => {
+    const out = computeDropdownHeight({ view: 'all', rowH: 32, N: 7, contentH: 100, capPx: 480, hostSpaceH: 900, rowHeights: [36, 36, 36] });
+    assert.equal(out.rowSum, 36 * 3 + 32 * 4, JSON.stringify(out));
+    assert.equal(out.maxPx, out.rowSum + 7, JSON.stringify(out));
+});
+
 test('250 W2: search fits content but never below one row and never above N rows', () => {
     const many = computeDropdownHeight({ view: 'search', rowH: 32, N: 6, contentH: 400, capPx: 480, hostSpaceH: 900 });
     assert.equal(many.px, 6 * 32 + 7, JSON.stringify(many));

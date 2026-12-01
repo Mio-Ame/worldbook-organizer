@@ -34,3 +34,29 @@ test('251 X3: character rows share one fixed line height', () => {
     assert.match(css, /\.wbo-s2-item\.wbo-s2-char-row[^{]*\{[\s\S]*?height:\s*40px/);
     assert.match(css, /\.wbo-s2-item\.wbo-s2-char-row \.wbo-s2-title[\s\S]*?text-overflow:\s*ellipsis/);
 });
+
+test('253 AA4: ordinary rows use a two-line clamp, never single-line ellipsis', () => {
+    const css = readStyleSource('10-base-window.css');
+    const title = css.match(/#wbo-mp-list \.wbo-mp-sec:not\(\.wbo-mp-bare-sec\):not\(\.wbo-mp-char-sec\) \.wbo-mp-row-title[\s\S]*?\{([\s\S]*?)\n\}/);
+    assert.ok(title, 'ordinary row title rule must exist');
+    assert.match(title[1], /-webkit-line-clamp:\s*2/);
+    assert.match(title[1], /white-space:\s*normal/);
+});
+
+test('253 AA3: row actions are right-aligned and keep a 45% cap', () => {
+    const css = readStyleSource('10-base-window.css');
+    const actions = css.match(/\.wbo-mp-row-actions\s*\{([\s\S]*?)\n\}/);
+    assert.ok(actions, 'actions rule must exist');
+    assert.match(actions[1], /justify-content:\s*flex-end/);
+    assert.match(actions[1], /margin-left:\s*auto/);
+    assert.match(actions[1], /max-width:\s*45%/);
+});
+
+test('253 AA2: badge text is sampled with rendered text and overflow styles', async () => {
+    const src = await import('node:fs/promises').then((fs) => fs.readFile('src/native-filter.js', 'utf8'));
+    assert.match(src, /renderedText/);
+    assert.match(src, /textOverflow/);
+    assert.match(src, /justifyContent/);
+    assert.match(src, /badgeSample/);
+});
+

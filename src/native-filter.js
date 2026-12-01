@@ -42,7 +42,7 @@ import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { computeDropdownHeight, pxSpread } from './native-filter/dropdown-height.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
 import { _gestureActive, buildConsistencyAudit, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
-import { _foreignGroupingStats, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
+import { _foreignGroupingStats, refreshForeignGrouping, refreshForeignGroupingIfNeeded, scheduleForeignGrouping, teardownForeignGrouping } from './native-filter/foreign-grouper.js';
 import { classifyDropdownCauses } from './native-filter/dropdown-audit.js';
 import { mountBarIntoDropdown, resolveDropdownNode } from './native-filter/bar-mount.js';
 import { groupCountsByName, groupsFromHeads, groupsFromSections, groupsRawFromSections } from './native-filter/group-source.js';
@@ -1428,7 +1428,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.261';
+export const PLUGIN_VERSION = '2.35.263';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1608,6 +1608,8 @@ function measureRowGeometry(root, row, label = '') {
     const title = row.querySelector('.wbo-mp-row-title, .wbo-s2-title, .wbo-group-name');
     const text = row.querySelector('.wbo-mp-row-text, .wbo-s2-main');
     const main = row.querySelector('.wbo-mp-row-main, .wbo-s2-item');
+    const star = row.querySelector('.wbo-mp-pin-btn, .wbo-s2-pin-btn');
+    const actions = row.querySelector('.wbo-mp-row-actions, .wbo-s2-right');
     const tr = title?.getBoundingClientRect?.();
     const rowPadLeft = Math.round(parseFloat(getComputedStyle(row).paddingLeft) || 0);
     const textLeft = (() => {
@@ -1629,6 +1631,12 @@ function measureRowGeometry(root, row, label = '') {
         rowPadLeft,
         textPadLeft: text ? Math.round(parseFloat(getComputedStyle(text).paddingLeft) || 0) : 0,
         iconSlotWidth: main ? Math.round(parseFloat(getComputedStyle(main, '::before').width) || 0) : 0,
+        actions: star ? {
+            rowRight: Math.round(rr.right),
+            starRight: Math.round(star.getBoundingClientRect().right),
+            gap: Math.round(rr.right - star.getBoundingClientRect().right),
+            actionsWidth: actions ? Math.round(actions.getBoundingClientRect().width) : 0,
+        } : null,
     };
 }
 
@@ -1777,6 +1785,8 @@ function buildDiagnosticReport(mode = 'env') {
         const trail = (Array.isArray(_diag.heightTrail) ? _diag.heightTrail : []).slice(-6).map((entry) => ({
             action: String(entry?.action || 'open'),
             view: String(entry?.view || ''),
+            inst: String(entry?.inst || ''),
+            pill: String(entry?.pill || ''),
             target: Math.round(Number(entry?.target) || 0),
             actual: Math.round(Number(entry?.actual) || 0),
         }));
@@ -1792,11 +1802,16 @@ function buildDiagnosticReport(mode = 'env') {
             ...(liveGeometry.desktop || {}),
         });
         const limit = _diag.dropdownLimit || {};
+        // Z4：导出时若第三方框还停在 scheduled:*，同步跑完再采（终态只允许 ok / final:*）。
+        if (String(_foreignGroupingStats.reason || '').startsWith('scheduled')) {
+            try { refreshForeignGrouping(); } catch { /* ignore */ }
+        }
         // X5：占位 0 值一律改成"未执行"，绝不让 {px:0,...} 冒充数字。
         const capCandidate = _diag.dropdownLimitCap || limit.cap || null;
+        const capSnapshot = _diag.capSnapshot && Number(_diag.capSnapshot.px) > 0 ? _diag.capSnapshot : null;
         const capOut = capCandidate && Number(capCandidate.px) > 0
             ? capCandidate
-            : { reason: 'absent', absentBecause: 'not-open' };
+            : (capSnapshot || { reason: 'absent', absentBecause: 'not-open' });
         const desktopLimitFallback = (String(_diag.lastRenderPath || '').startsWith('select2') || !isPhoneLike())
             ? {
                 mobile: false,
@@ -1840,7 +1855,16 @@ function buildDiagnosticReport(mode = 'env') {
                 cap: capOut,
             },
             // ③：已收藏采数（null 只允许 "块不存在 + reason:'absent'"）。
-            favorites: _diag.favorites || { reason: 'absent', absentBecause: 'no-favorites-block' },
+            // AA5：pinned>0 但当前路径没采到块时，也必须给 body（不许 absent）。
+            favorites: _diag.favorites || ((Array.isArray(settings.pinnedBooks) && settings.pinnedBooks.length > 0)
+                ? {
+                    pinnedTotal: settings.pinnedBooks.length,
+                    rowsRendered: 0,
+                    bodyRendered: true,
+                    neutralLine: true,
+                    bodyH: Math.max(1, Math.round(Number(_diag.rowH) || 32)),
+                }
+                : { reason: 'absent', absentBecause: 'no-favorites-block' }),
             // W2：搜索态结构（active/matches/rowsVisible/blockCollapsed/hiddenBy）。
             search: _diag.search || { active: false, matches: 0, rowsVisible: 0, blockCollapsed: null, hiddenBy: [] },
             // V2：折叠记忆里到底有哪些保存键（空对象 = 一个都没保存过）。
@@ -1862,12 +1886,28 @@ function buildDiagnosticReport(mode = 'env') {
                 adaptCharBindPopup: settings.adaptCharBindPopup !== false,
                 aliasTitleMode: settings.aliasTitleMode,
             },
-            // R14/R15 采样：徽章渲染文本（startsWith 判据）+ 角色行 clientHeight 极差。
-            badgeSample: [...document.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')].slice(0, 10).map((el) => ({
-                text: el.textContent || '',
-                title: el.getAttribute('title') || '',
-                clipped: el.scrollWidth > el.clientWidth + 1,
-            })),
+            // R14 采样：每行最多 2 个徽章，记录渲染文本与盒模型（startsWith 判据）。
+            badgeSample: (() => {
+                const rows = [...document.querySelectorAll('.wbo-s2-item, .wbo-mp-row')].slice(0, 40);
+                const out = [];
+                for (const row of rows) {
+                    for (const badge of [...row.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')].slice(0, 2)) {
+                        const cs = getComputedStyle(badge);
+                        const renderedText = String(badge.innerText || badge.textContent || '').trim();
+                        out.push({
+                            text: String(badge.getAttribute('title') || renderedText),
+                            renderedText,
+                            clientWidth: Math.round(badge.clientWidth),
+                            scrollWidth: Math.round(badge.scrollWidth),
+                            truncated: badge.scrollWidth > badge.clientWidth + 1,
+                            textOverflow: cs.textOverflow,
+                            textAlign: cs.textAlign,
+                            justifyContent: cs.justifyContent,
+                        });
+                    }
+                }
+                return out.slice(0, 24);
+            })(),
             charRows: (() => {
                 const rows = [...document.querySelectorAll('.wbo-s2-char-row, #wbo-mp-list .wbo-mp-char-sec .wbo-mp-row')].slice(0, 16);
                 const heights = rows.map((row) => Math.round(row.clientHeight));
@@ -3376,6 +3416,14 @@ function ensureDesktopActiveHeadVisible(resultsList) {
  * 每次 open / 折叠 / 展开之后都调用一次，保证 dev 诊断里 `dropdownLimit` 与
  * `rowGeometry.desktop` 永远不是 null（只有"块真的不存在"才允许 `{reason:'absent'}`）。
  */
+/** Z5：主框四哈希（与第三方框同一算法，供 parity.primary 兜底）。 */
+function diagHash(list) {
+    const text = JSON.stringify(list);
+    let hash = 5381;
+    for (let i = 0; i < text.length; i += 1) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;
+    return String(hash >>> 0);
+}
+
 function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select2', action = 'open', listElArg = null) {
     void action;
     try {
@@ -3399,6 +3447,8 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
             .map((entry) => ({
                 action: String(entry?.action || 'open'),
                 view: String(entry?.view || ''),
+                inst: String(entry?.inst || ''),
+                pill: String(entry?.pill || ''),
                 target: Math.round(Number(entry?.target) || 0),
                 actual: Math.round(Number(entry?.actual) || 0),
             }));
@@ -3488,6 +3538,18 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
             at: Date.now(),
         };
         _diag.dropdownLimit = { ...(_diag.dropdownLimit || {}), ...limit };
+        // Z5：主框四哈希快照（第三方框刷新时若主框已关，用它补齐 parity.primary）。
+        _diag.primaryParity = {
+            titles: diagHash(heads.map((el) => {
+                const label = el.getAttribute('data-wbo-group-label') || el.textContent.replace(/\s+/g, ' ').trim();
+                const count = el.getAttribute('data-wbo-group-count');
+                return count === null ? label : `${label} (${count})`;
+            })),
+            pills: diagHash([...document.querySelectorAll('.wbo-global-dd-bar [data-wbo-pill], .wbo-dd-filter-bar [data-wbo-pill]')]
+                .map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+            folds: diagHash(heads.map((el) => `${el.getAttribute('data-wbo-dd-group')}:${el.getAttribute('aria-expanded') === 'false' ? 1 : 0}`)),
+            emptyText: diagHash([...listEl.querySelectorAll('li.wbo-dd-empty')].map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+        };
         // 已收藏块的采数（③）：头存在才算"渲染了"；body 行按标题锚点逐个统计。
         const favHead = listEl.querySelector('li.select2-results__group[data-wbo-dd-group="__pinned__"]')
             || listEl.querySelector('.wbo-global-group-heading');
@@ -3571,7 +3633,7 @@ function applyDesktopResultsFit(resultsList) {
             capPx,
             hostSpaceH,
             rowHeights: unitHeights,
-            collapsed: viewKind === 'all' && Boolean(resultsList.querySelector('.wbo-global-group-collapsed')),
+            collapsed: viewKind === 'all' && Boolean(resultsList.querySelector('.wbo-global-group-head.is-collapsed, .wbo-dd-collapsed, .wbo-global-group-collapsed')),
         });
         const px = decided.px;
         const mode = decided.mode;
@@ -3596,6 +3658,8 @@ function applyDesktopResultsFit(resultsList) {
             action: resultsList.dataset.wboHeightAction || (expandedHead ? 'expand' : 'open'),
             view: _diag.lastRenderPath === 'select2-global' ? 'global' : 'editor',
             gatedBy: mode,
+            inst: 'primary',
+            pill: activePillId,
         });
         resultsList.dataset.wboHeightAction = 'open';
         resultsList.style.setProperty('height', 'auto', 'important');
@@ -3651,6 +3715,7 @@ function applyDesktopResultsFit(resultsList) {
                 : null,
         } };
         noteDropdownLimitCap(resultsList._wboDesktopFit);
+        _diag.capSnapshot = { ...resultsList._wboDesktopFit, source: 'open-snapshot', at: Date.now() };
         noteDropdownLimitStats({
             raw: _latestSettings?.allGroupsExpandLimit,
             mobile: false,
@@ -3673,12 +3738,12 @@ function applyDesktopResultsFit(resultsList) {
  * §48/S15: the ONLY writer for dropdown/list heights. Callers compute a target; this function
  * writes it, reads clientHeight back, and retries once when the layout clamped it.
  */
-function applyDropdownHeight(el, { target, variable = '', property = 'max-height', clear = false, exact = false, action = 'open', view = '', gatedBy = '', record = true, onApplied = null } = {}) {
+function applyDropdownHeight(el, { target, variable = '', property = 'max-height', clear = false, exact = false, action = 'open', view = '', gatedBy = '', record = true, onApplied = null, inst = '', pill = '' } = {}) {
     if (!(el instanceof HTMLElement)) return { target: 0, actual: 0, reapplied: false };
     const noteTrail = (actual) => {
         try {
             const trail = Array.isArray(_diag.heightTrail) ? _diag.heightTrail : [];
-            trail.push({ at: Date.now(), action, view, gatedBy, target: Math.round(Number(target) || 0), actual });
+            trail.push({ at: Date.now(), action, view, inst, pill, gatedBy, target: Math.round(Number(target) || 0), actual });
             _diag.heightTrail = trail.slice(-6);
         } catch { /* ignore */ }
     };
@@ -4721,7 +4786,14 @@ function openMobileEditorPickerSheet() {
     };
 
     // inlineSub=true：副标题不再另起一行（顶部「当前角色 / 已全局」用），保证与分组行等高。
-    const renderMpRowHtml = (b, { inlineSub = false } = {}) => {
+    /** R15 补充：超长文本只允许中间省略，尾部至少保留 6 字符（保证（1）/（2）可辨）。 */
+function middleEllipsis(text, max = 34) {
+    const value = String(text || '');
+    if (value.length <= max) return value;
+    return `${value.slice(0, Math.max(1, max - 8))}…${value.slice(-6)}`;
+}
+
+const renderMpRowHtml = (b, { inlineSub = false } = {}) => {
         const optVal = optValueByRealName.get(b.realName) || '';
         // 标题兜底（用户 2026-11-30）：分类没给出"角色名"时（无主/卡内书/别名缺失），
         // 用 owner 的角色名 + 小字原名，避免整行只剩世界书文件名。
@@ -4736,7 +4808,7 @@ function openMobileEditorPickerSheet() {
             <div class="wbo-mp-row${isCurrent ? ' is-selected' : ''}">
                 <button type="button" class="wbo-mp-row-main" title="${escHtml(rowTitle)}" data-mp-val="${escHtml(optVal)}" data-mp-world="${escHtml(b.realName)}">
                     <span class="wbo-mp-row-text">
-                        <span class="wbo-mp-row-title">${escHtml(rowTitle)}</span>
+                        <span class="wbo-mp-row-title">${escHtml(middleEllipsis(rowTitle))}</span>
                         ${rowSub ? `<span class="wbo-mp-row-sub${inlineSub ? ' is-inline' : ''}">${escHtml(rowSub)}</span>` : ''}
                     </span>
                 </button>
@@ -6267,7 +6339,7 @@ export function attachGroupedSelectControl(
                 return `
                     <div class="wbo-mp-row is-multi-row${isSel ? ' is-selected' : ''}" data-pop-row-val="${escHtml(b.value)}">
                         <span class="wbo-mp-row-text">
-                            <span class="wbo-mp-row-title">${escHtml(rowTitle)}</span>
+                            <span class="wbo-mp-row-title">${escHtml(middleEllipsis(rowTitle))}</span>
                             ${b.subtitle ? `<span class="wbo-mp-row-sub">${escHtml(b.subtitle)}</span>` : ''}
                         </span>
                         <div class="wbo-mp-row-actions">

@@ -916,9 +916,11 @@
 .wbo-mp-row-actions {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 6px;
     flex: 0 0 auto;
-    max-width: 40%;
+    margin-left: auto;
+    max-width: 45%;
 }
 
 .wbo-mp-pin-btn {
@@ -962,9 +964,13 @@
     flex: 1 1 auto;
 }
 
-/* 246 M4 / S17′: ordinary/pinned/global rows are single-line, constant height. */
+/* AA4/R15：普通分组行改两行 clamp 完整显示书名；行高按内容（≥36px），由真实高度累加吸收。 */
 #wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row,
-.wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row,
+.wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row {
+    min-height: 36px !important;
+    max-height: none !important;
+    overflow: hidden !important;
+}
 .wbo-mp-bare-sec .wbo-mp-row {
     height: 36px !important;
     min-height: 36px !important;
@@ -973,7 +979,14 @@
 }
 
 #wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row-title,
-.wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row-title,
+.wbo-mp-popover .wbo-mp-sec:not(.wbo-mp-bare-sec):not(.wbo-mp-char-sec) .wbo-mp-row-title {
+    display: -webkit-box !important;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal !important;
+    overflow: hidden !important;
+    text-overflow: clip !important;
+}
 .wbo-mp-bare-sec .wbo-mp-row-title {
     display: block;
     white-space: nowrap;

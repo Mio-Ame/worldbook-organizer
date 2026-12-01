@@ -14,9 +14,10 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings } from '../native-filter.js';
+import { _latestClassification, _latestSettings, _diag } from '../native-filter.js';
 import { getActiveGlobalWorldSet } from '../host.js';
 import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
+import { computeDropdownHeight } from './dropdown-height.js';
 import {
     ALL_PILL,
     GLOBALS_BLOCK,
@@ -222,6 +223,8 @@ function makeForeignBar(pills, active, onPick) {
         button.type = 'button';
         button.className = `wbo-dd-pill${active === pill.id ? ' is-active' : ''}`;
         button.setAttribute('data-wbo-pill', pill.id);
+        button.setAttribute('aria-pressed', String(active === pill.id));
+        button.setAttribute('title', pill.label);
         button.textContent = pill.label;
         bar.append(button);
     }
@@ -469,6 +472,13 @@ function groupOneThirdPartyList(candidate, lookup) {
         head.setAttribute('data-wbo-group-label', block.label);
         head.setAttribute('data-wbo-group-count', String(block.count));
         head.textContent = `${block.label} (${block.count})`;
+        // R3/Z2：标题必须是"看得见的折叠控件"，与主框同款（chevron + aria + is-collapsed）。
+        const chevron = document.createElement('span');
+        chevron.className = 'wbo-chevron';
+        chevron.setAttribute('aria-hidden', 'true');
+        chevron.textContent = collapsed ? '▸' : '▾';
+        head.prepend(chevron);
+        head.setAttribute('title', '点击展开或折叠该分组');
         if (block.note) {
             const note = document.createElement('span');
             note.className = 'wbo-dd-group-note';
@@ -564,36 +574,57 @@ function updateForeignParity(state, list, model, blocks) {
             parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity.foreign[key] === parity.primary[key]);
         }
     } catch { /* parity is diagnostic-only */ }
+    if (!parity.primary && _diag?.primaryParity) {
+        parity.primary = { ..._diag.primaryParity };
+        parity.equal = ['titles', 'pills', 'folds', 'emptyText'].every((key) => parity.foreign[key] === parity.primary[key]);
+    }
     _foreignGroupingStats.parity = parity;
 }
 
-    // 高度：bar + 标题 + N 行（手机 6 / 桌面 8），剩余交给 -options 滚动。
+    // Z3：与主框共用同一条 R16 公式（前 N 个真实单元高度累加 + 余量）。
     try {
+        const unitHeights = [...list.children]
+            .filter((el) => el instanceof HTMLElement && el.getClientRects().length > 0)
+            .map((el) => el.getBoundingClientRect().height);
         const rowH = Math.max(18, Math.round(rows[0]?.getBoundingClientRect().height || 24));
         let barH = Math.round(bar.getBoundingClientRect().height || 28);
         if (barH < 28) {
             bar.style.setProperty('min-height', '32px', 'important');
             barH = 32;
         }
-        const headEls = [...list.querySelectorAll(`[${HEAD_ATTR}="1"]`)];
-        const headH = headEls.length
-            ? Math.round(headEls.reduce((sum, headEl) => sum + headEl.getBoundingClientRect().height, 0) / headEls.length)
-            : 0;
         const N = allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }) || 8;
         const cap = Math.round((globalThis.innerHeight || 800) * 0.58);
-        const boxH = Math.min(cap, rowH * N + barH + headH * Math.max(1, headEls.length));
+        const decided = computeDropdownHeight({
+            view: 'all',
+            rowH,
+            N,
+            contentH: list.scrollHeight,
+            capPx: cap,
+            hostSpaceH: (globalThis.innerHeight || 800) - 16,
+            rowHeights: unitHeights,
+            collapsed: false,
+        });
+        const listH = decided.px;
+        const boxH = listH + barH;
         const optionsH = Math.max(0, boxH - 2);
+        list.style.setProperty('height', `${listH}px`, 'important');
+        list.style.setProperty('min-height', `${listH}px`, 'important');
+        list.style.setProperty('max-height', `${listH}px`, 'important');
         if (root instanceof HTMLElement) {
             root.style.setProperty('min-height', `${boxH}px`, 'important');
             root.style.setProperty('max-height', `${boxH}px`, 'important');
             root.style.setProperty('height', `${boxH}px`, 'important');
         }
-        list.style.setProperty('flex', '1 1 auto', 'important');
-        list.style.setProperty('min-height', '0', 'important');
+        list.style.setProperty('flex', '0 0 auto', 'important');
         list.style.setProperty('overflow-y', 'auto', 'important');
         _foreignGroupingStats.barH = barH;
         _foreignGroupingStats.boxH = boxH;
         _foreignGroupingStats.optionsH = optionsH;
+        try {
+            const trail = Array.isArray(_diag.heightTrail) ? _diag.heightTrail : [];
+            trail.push({ at: Date.now(), action: 'open', view: 'foreign', inst: 'foreign', pill: state.active, target: listH, actual: Math.round(list.getBoundingClientRect().height) });
+            _diag.heightTrail = trail.slice(-6);
+        } catch { /* ignore */ }
         requestAnimationFrame(() => {
             try {
                 _foreignGroupingStats.barH = Math.round(bar.getBoundingClientRect().height || barH);
@@ -629,6 +660,8 @@ function applyForeignVisibility(state, model) {
         head.classList.toggle('is-collapsed', collapsed);
         head.classList.toggle('wbo-foreign-collapsed', collapsed);
         head.setAttribute('aria-expanded', String(!collapsed));
+        const chevron = head.querySelector('.wbo-chevron');
+        if (chevron) chevron.textContent = collapsed ? '▸' : '▾';
     });
     list.querySelectorAll(`[${EMPTY_ATTR}="1"]`).forEach((empty) => {
         const prev = empty.previousElementSibling;
