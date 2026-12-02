@@ -99,7 +99,7 @@ for (const device of ['desktop', 'mobile']) {
             await assertDormant(cdp);
             await openManager(cdp);
             await cdp.clickSelector('[data-action="open-settings-modal"]');
-            await cdp.clickSelector('[data-settings-tab="appearance"]');
+            await cdp.clickSelector('[data-settings-tab="organize"]');
             assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('input[data-entry-native-grouping]'))), false,
                 'main settings must not expose a second permission switch');
             const toggle = 'input[data-entry-native-button]';
@@ -244,10 +244,10 @@ for (const device of ['desktop', 'mobile']) {
             const before = await settings(cdp);
             await openManager(cdp);
             await cdp.clickSelector('[data-action="open-settings-modal"]');
-            await cdp.clickSelector('[data-settings-tab="appearance"]');
+            await cdp.clickSelector('[data-settings-tab="organize"]');
             const recovery = 'input[data-entry-native-button]';
             assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)?.checked, recovery), false, 'main settings must offer the hidden entry switch');
-            assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).closest('.wbo-card') === document.querySelector('[data-settings-pane="appearance"] > .wbo-card'), recovery), true, 'recovery must be in the first card, above secondary settings');
+            assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).closest('.wbo-card') === document.querySelector('[data-settings-pane="organize"] > .wbo-card'), recovery), true, 'recovery must be in the first card, above secondary settings');
             assert.ok((await cdp.clickSelector(recovery)).hit);
             await waitForCondition(cdp, () => document.getElementById('weg-native-group-manager'));
             const after = await settings(cdp);

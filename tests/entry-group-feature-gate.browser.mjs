@@ -299,7 +299,8 @@ for (const device of ['desktop', 'mobile']) {
                 (await import('/scripts/extensions/third-party/worldbook-organizer/src/panel-settings.js')).openSettingsModal();
             });
             await openSettings();
-            assert.equal(await cdp.evalFn(() => document.querySelector('[data-settings-pane="appearance"] > .wbo-card .wbo-ai-section-head').textContent.trim()), '条目分组（测试）');
+            await cdp.clickSelector('[data-settings-tab="organize"]');
+            assert.equal(await cdp.evalFn(() => document.querySelector('[data-settings-pane="organize"] > .wbo-card .wbo-ai-section-head').textContent.trim()), '条目分组（测试）');
             const selector = 'input[data-setting="entryGroupsEnabled"]';
             assert.equal(await cdp.evalFn(() => document.querySelector('input[data-setting="entryGroupsEnabled"]').checked), false);
             writeFileSync(resolve(tmpdir(), `wbo-feature-gate-${device}.png`), Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

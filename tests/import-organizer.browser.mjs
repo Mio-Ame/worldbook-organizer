@@ -106,7 +106,7 @@ test('saved title rules handle a native import batch without treating new, bound
     await run(seed, async (cdp, baseUrl) => {
         await openManager(cdp);
         await cdp.clickSelector('[data-action="open-settings-modal"]');
-        await cdp.clickSelector('[data-settings-tab="behavior"]');
+        await cdp.clickSelector('[data-settings-tab="organize"]');
         await cdp.clickSelector('[data-open-import-rules]');
         await cdp.clickSelector('[data-import-add-rule]');
         await cdp.evalFn(() => {

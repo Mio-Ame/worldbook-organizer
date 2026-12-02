@@ -157,6 +157,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     aliasTitleMode: 'alias_with_sub',   // 'alias_with_sub' | 'alias_only'
     themePalette: 'classic',            // 'classic' | 'ink' | 'warm' | 'sakura' | 'host'
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
+    mainPanelFont: 'follow',            // 'follow' | 'system' | 'sans' | 'serif'
     outsideDropdownFollowHostTheme: true,
     includeExtraCharBooks: true,
     includeEmbeddedNameMatch: true,
@@ -185,7 +186,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeExcludeBtn: true,
     showNativeEntrySearchBtn: true,
     quickHubLastTab: 'presets',       // 'presets' | 'exclude'
-    settingsLastTab: 'appearance',    // 'appearance' | 'display' | 'behavior'
+    settingsLastTab: 'appearance',    // 'appearance' | 'worldbook' | 'organize' | 'advanced'
     globalHiddenGroupIds: [SPECIAL_GROUPS.CHARACTER],
     editorHiddenGroupIds: [SPECIAL_GROUPS.CHARACTER],
     localOrganizeCategories: ['user_persona', 'style', 'nsfw'],
@@ -356,6 +357,9 @@ export function normalizeSettings(raw) {
     if (!['auto', 'light', 'dark'].includes(merged.themeMode)) {
         merged.themeMode = DEFAULT_SETTINGS.themeMode;
     }
+    if (!['follow', 'system', 'sans', 'serif'].includes(merged.mainPanelFont)) {
+        merged.mainPanelFont = DEFAULT_SETTINGS.mainPanelFont;
+    }
 
     const validLocalCatIds = new Set(LOCAL_ORGANIZE_CATEGORIES.map((c) => c.id));
     if (!Array.isArray(merged.localOrganizeCategories)) {
@@ -407,7 +411,9 @@ export function normalizeSettings(raw) {
     if (!['presets', 'exclude'].includes(merged.quickHubLastTab)) {
         merged.quickHubLastTab = DEFAULT_SETTINGS.quickHubLastTab;
     }
-    if (!['appearance', 'display', 'behavior'].includes(merged.settingsLastTab)) {
+    if (merged.settingsLastTab === 'display') merged.settingsLastTab = 'worldbook';
+    else if (merged.settingsLastTab === 'behavior') merged.settingsLastTab = 'advanced';
+    if (!['appearance', 'worldbook', 'organize', 'advanced'].includes(merged.settingsLastTab)) {
         merged.settingsLastTab = DEFAULT_SETTINGS.settingsLastTab;
     }
     if (!['local', 'organize'].includes(merged.organizeLastTab)) {

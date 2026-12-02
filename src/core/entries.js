@@ -195,6 +195,7 @@ export function exportConfigData(settings) {
             aliasTitleMode: cfg.aliasTitleMode,
             themePalette: cfg.themePalette,
             themeMode: cfg.themeMode,
+            mainPanelFont: cfg.mainPanelFont,
             outsideDropdownFollowHostTheme: cfg.outsideDropdownFollowHostTheme,
             includeExtraCharBooks: cfg.includeExtraCharBooks,
             includeEmbeddedNameMatch: cfg.includeEmbeddedNameMatch,

@@ -843,7 +843,7 @@ test('compatible worldbook dropdown style override follows host colors, is rever
         const openSettings = async () => {
             await openManager(cdp);
             await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
-            await cdp.clickSelector('[data-settings-tab="behavior"]');
+            await cdp.clickSelector('[data-settings-tab="advanced"]');
         };
         const closeSettings = async () => {
             await cdp.clickSelector('#wbo-settings-close-btn');
@@ -908,7 +908,7 @@ test('preset group switching is offered only when the compatible script is detec
         const openSettings = async () => {
             await openManager(cdp);
             await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
-            await cdp.clickSelector('[data-settings-tab="behavior"]');
+            await cdp.clickSelector('[data-settings-tab="advanced"]');
         };
         const closeSettings = async () => {
             await cdp.clickSelector('#wbo-settings-close-btn');

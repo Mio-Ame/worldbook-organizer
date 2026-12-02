@@ -1594,6 +1594,32 @@
     height: var(--wbo-stable-h, min(80vh, 680px));
     max-height: calc(100svh - 24px);
 }
+.wbo-modal.wbo-manager-modal,
+.wbo-modal.wbo-settings-font-surface {
+    font-family: var(--mainFontFamily, inherit);
+}
+.wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="system"],
+.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="system"] {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="sans"],
+.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="sans"] {
+    font-family: sans-serif;
+}
+.wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="serif"],
+.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="serif"] {
+    font-family: serif;
+}
+@media (max-width: 680px) {
+    .wbo-settings-font-surface #wbo-settings-tabs .wbo-tabs {
+        gap: 3px;
+        padding: 3px;
+    }
+    .wbo-settings-font-surface #wbo-settings-tabs .wbo-tab {
+        min-width: 0;
+        padding: 0 6px !important;
+    }
+}
 .wbo-modal.is-resized,
 .wbo-modal.is-pinned-layout.is-resized,
 .wbo-modal.is-wide.is-resized,

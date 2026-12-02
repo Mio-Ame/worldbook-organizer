@@ -5360,3 +5360,143 @@ test('268 warm host panel supplies the mobile picker texture without a dropdown-
         await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
     });
 });
+
+
+
+test('270 settings: four task sections preserve legacy navigation and apply the main panel font live', async () => {
+    const viewport = { ...VIEWPORTS.mobile, width: 360 };
+    const seed = {
+        characters: [],
+        selected_world_info: [],
+        worldbooks: {},
+        pluginSettings: { autoScanNewCharacters: false, settingsLastTab: 'display', groups: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
+    };
+    await withHost(viewport, seed, async (cdp) => {
+        await cdp.evalFn(() => document.documentElement.style.setProperty('--mainFontFamily', '"Georgia", serif'));
+        await openManager(cdp);
+        await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-settings-close-btn')));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('input[data-setting="showDiagBall"]')) && Boolean(document.querySelector('input[data-setting="showQuickHubBall"]')));
+
+        const sections = await cdp.evalFn(() => {
+            const modal = document.querySelector('#wbo-settings-close-btn')?.closest('.wbo-modal');
+            const paneFor = (selector) => modal?.querySelector(selector)?.closest('[data-settings-pane]')?.getAttribute('data-settings-pane') || null;
+            return {
+                tabs: [...modal.querySelectorAll('[data-settings-tab]')].map((el) => [el.getAttribute('data-settings-tab'), el.textContent.trim()]),
+                active: modal.querySelector('[data-settings-tab].is-active')?.getAttribute('data-settings-tab') || null,
+                font: paneFor('[data-setting-select="mainPanelFont"]'),
+                palette: paneFor('[data-theme-palette]'),
+                hostDropdownTheme: paneFor('[data-setting="outsideDropdownFollowHostTheme"]'),
+                dropdownRows: paneFor('[data-setting-select="allGroupsExpandLimit"]'),
+                exclusions: paneFor('[data-exclude-list="globalHiddenGroupIds"]'),
+                title: paneFor('[data-setting-select="charBookTitleMode"]'),
+                entryGroups: paneFor('[data-setting="entryGroupsEnabled"]'),
+                entrySort: paneFor('[data-setting="syncEntryOrderOnDrag"]'),
+                importRules: paneFor('[data-open-import-rules]'),
+                optgroups: paneFor('[data-setting="showNativeOptgroups"]'),
+                compatibility: paneFor('[data-setting="adaptChatBindPopup"]'),
+                exportImport: Boolean(modal.querySelector('#wbo-modal-export-btn, #wbo-modal-import-btn')),
+                diagnostic: Boolean(modal.querySelector('#wbo-modal-diag-btn')),
+                diagnosticBall: paneFor('[data-setting="showDiagBall"]'),
+                quickHubBall: paneFor('[data-setting="showQuickHubBall"]'),
+                managerFont: getComputedStyle(document.querySelector('#wbo-manager-overlay .wbo-manager-modal')).fontFamily,
+                settingsFont: getComputedStyle(modal).fontFamily,
+                tabGeometry: [...modal.querySelectorAll('[data-settings-tab]')].map((el) => {
+                    const box = el.getBoundingClientRect();
+                    return { id: el.getAttribute('data-settings-tab'), width: box.width, left: box.left, right: box.right,
+                        clientWidth: el.clientWidth, scrollWidth: el.scrollWidth, text: el.textContent.trim() };
+                }),
+                tabsFit: [...modal.querySelectorAll('[data-settings-tab]')].every((el) => {
+                    const box = el.getBoundingClientRect();
+                    const root = modal.getBoundingClientRect();
+                    return box.width > 0 && box.left >= root.left && box.right <= root.right && el.scrollWidth <= el.clientWidth + 1;
+                }),
+            };
+        });
+        assert.deepEqual(sections.tabs, [
+            ['appearance', '外观'],
+            ['worldbook', '世界书下拉'],
+            ['organize', '整理与入口'],
+            ['advanced', '高级'],
+        ]);
+        assert.equal(sections.active, 'worldbook', 'the old display tab keeps a deliberate landing in the worldbook dropdown section');
+        assert.equal(sections.font, 'appearance');
+        assert.equal(sections.palette, 'appearance');
+        assert.equal(sections.hostDropdownTheme, 'appearance');
+        assert.equal(sections.tabsFit, true, `all four tabs fit and remain reachable in the 360px layout ${JSON.stringify(sections.tabGeometry)}`);
+        assert.equal(sections.dropdownRows, 'worldbook');
+        assert.equal(sections.exclusions, 'worldbook');
+        assert.equal(sections.title, 'organize');
+        assert.equal(sections.entryGroups, 'organize');
+        assert.equal(sections.entrySort, 'organize');
+        assert.equal(sections.importRules, 'organize');
+        assert.equal(sections.optgroups, 'worldbook');
+        assert.equal(sections.compatibility, 'advanced');
+        assert.equal(sections.exportImport, true);
+        assert.equal(sections.diagnostic, true);
+        assert.equal(sections.diagnosticBall, 'advanced');
+        assert.equal(sections.quickHubBall, 'organize');
+        assert.match(sections.managerFont, /Georgia/);
+        assert.match(sections.settingsFont, /Georgia/);
+
+        const managerMetricsBefore = await cdp.evalFn(() => {
+            const root = document.querySelector('#wbo-manager-overlay .wbo-manager-modal');
+            const text = root.querySelector('.wbo-modal-title');
+            const icon = root.querySelector('.wbo-modal-close i');
+            const style = getComputedStyle(text);
+            return { family: getComputedStyle(root).fontFamily, size: style.fontSize, lineHeight: style.lineHeight,
+                iconFont: getComputedStyle(icon).fontFamily };
+        });
+        for (const tab of ['appearance', 'worldbook', 'organize', 'advanced']) {
+            await cdp.clickSelector(`[data-settings-tab="${tab}"]`);
+            assert.equal(await cdp.evalFn((id) => document.querySelector(`[data-settings-tab="${id}"]`)?.classList.contains('is-active'), tab), true);
+        }
+        await cdp.clickSelector('[data-settings-tab="appearance"]');
+
+        await cdp.evalFn(() => {
+            const select = document.querySelector('[data-setting-select="mainPanelFont"]');
+            select.value = 'system';
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        await waitForCondition(cdp, () => getComputedStyle(document.querySelector('#wbo-manager-overlay .wbo-manager-modal')).fontFamily.includes('system-ui'));
+        assert.equal(await cdp.evalFn(() => SillyTavern.getContext().extensionSettings.worldbook_organizer.mainPanelFont), 'system');
+        const manualMetrics = await cdp.evalFn(() => {
+            const root = document.querySelector('#wbo-manager-overlay .wbo-manager-modal');
+            const text = getComputedStyle(root.querySelector('.wbo-modal-title'));
+            const icon = root.querySelector('.wbo-modal-close i');
+            return { family: getComputedStyle(root).fontFamily, size: text.fontSize, lineHeight: text.lineHeight,
+                iconFont: getComputedStyle(icon).fontFamily };
+        });
+        assert.match(manualMetrics.family, /system-ui/);
+        assert.equal(manualMetrics.size, managerMetricsBefore.size);
+        assert.equal(manualMetrics.lineHeight, managerMetricsBefore.lineHeight);
+        assert.equal(manualMetrics.iconFont, managerMetricsBefore.iconFont);
+
+        await cdp.evalFn(() => document.documentElement.style.setProperty('--mainFontFamily', '"Courier New", monospace'));
+        assert.match(await cdp.evalFn(() => getComputedStyle(document.querySelector('#wbo-manager-overlay .wbo-manager-modal')).fontFamily), /system-ui/,
+            'manual font remains independent from the host font while the panel is open');
+
+        await cdp.evalFn(() => {
+            const select = document.querySelector('[data-setting-select="mainPanelFont"]');
+            select.value = 'follow';
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        await waitForCondition(cdp, () => getComputedStyle(document.querySelector('#wbo-manager-overlay .wbo-manager-modal')).fontFamily.includes('Courier New'));
+        assert.equal(await cdp.evalFn(() => SillyTavern.getContext().extensionSettings.worldbook_organizer.mainPanelFont), 'follow');
+
+        await cdp.clickSelector('[data-settings-tab="organize"]');
+        await waitForCondition(cdp, () => SillyTavern.getContext().extensionSettings.worldbook_organizer.settingsLastTab === 'organize');
+        await cdp.clickSelector('#wbo-settings-close-btn');
+        await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
+        await waitForCondition(cdp, () => !document.getElementById('wbo-manager-overlay'));
+        await openManager(cdp);
+        const reopenedFont = await cdp.evalFn(() => getComputedStyle(document.querySelector('#wbo-manager-overlay .wbo-manager-modal')).fontFamily);
+        assert.match(reopenedFont, /Courier New/, 'reopening the panel follows the latest Tavern font');
+        await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-settings-close-btn')));
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-settings-tab].is-active')?.getAttribute('data-settings-tab')), 'organize');
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-setting-select="mainPanelFont"]')?.value), 'follow');
+        await cdp.clickSelector('#wbo-settings-close-btn');
+        await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
+    });
+});

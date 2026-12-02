@@ -979,7 +979,7 @@ test('native grouping can stay unloaded, toggles without row observers when off,
             await waitForCondition(cdp, () => document.querySelectorAll('.weg-native-group-heading').length === 0);
             await openManager(cdp);
             await cdp.clickSelector('[data-action="open-settings-modal"]');
-            await cdp.clickSelector('[data-settings-tab="appearance"]');
+            await cdp.clickSelector('[data-settings-tab="organize"]');
             const mainSetting = 'input[data-entry-native-button]';
             assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)?.checked, mainSetting), true, 'temporary hiding does not disable the feature');
             await cdp.clickSelector(mainSetting);

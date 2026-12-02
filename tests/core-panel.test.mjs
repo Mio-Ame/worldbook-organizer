@@ -8,6 +8,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS, SPECIAL_GROUPS, applyAiOrganizeProposals, classifyWorldbooks, computeReorderedEntries, computeScanPromptState, deepClone, exportConfigData, extractEntryListItems, extractSingleEntryForEdit, findUnboundCharacterNameMatches, getVisibleSectionMoveBounds, importConfigData, installMockNativeFilterDom, migrateSettingsOnWorldRename, moveBooksToNamedGroup, moveSectionOrder, normalizeMatchName, normalizeSettings, orderSectionsForExternalDropdown, pruneStaleWorldbookSettings, reorderEntryUids, sortEntryListItems, summarizeCharacterWorldCoverage } from './core-prelude.mjs';
 
+test('270 settings: font preference defaults safely and legacy tabs map to the new sections', () => {
+    assert.equal(normalizeSettings(null).mainPanelFont, 'follow');
+    for (const value of ['follow', 'system', 'sans', 'serif']) {
+        assert.equal(normalizeSettings({ mainPanelFont: value }).mainPanelFont, value);
+    }
+    assert.equal(normalizeSettings({ mainPanelFont: 'remote-font' }).mainPanelFont, 'follow');
+
+    assert.equal(normalizeSettings({ settingsLastTab: 'appearance' }).settingsLastTab, 'appearance');
+    assert.equal(normalizeSettings({ settingsLastTab: 'display' }).settingsLastTab, 'worldbook');
+    assert.equal(normalizeSettings({ settingsLastTab: 'behavior' }).settingsLastTab, 'advanced');
+    assert.equal(normalizeSettings({ settingsLastTab: 'worldbook' }).settingsLastTab, 'worldbook');
+    assert.equal(normalizeSettings({ settingsLastTab: 'organize' }).settingsLastTab, 'organize');
+    assert.equal(normalizeSettings({ settingsLastTab: 'advanced' }).settingsLastTab, 'advanced');
+    assert.equal(normalizeSettings({ settingsLastTab: 'unknown' }).settingsLastTab, 'appearance');
+
+    const settings = normalizeSettings({ mainPanelFont: 'serif', settingsLastTab: 'organize' });
+    const exported = exportConfigData(settings);
+    assert.equal(exported.data.mainPanelFont, 'serif');
+    const imported = normalizeSettings(null);
+    assert.equal(importConfigData(imported, exported).ok, true);
+    assert.equal(imported.mainPanelFont, 'serif');
+    const unknownImported = normalizeSettings(null);
+    assert.equal(importConfigData(unknownImported, { data: { groups: [], mainPanelFont: 'remote-font' } }).ok, true);
+    assert.equal(unknownImported.mainPanelFont, 'follow');
+});
 test('M1 R2: sectionOrder v3 migration, custom order preservation, external dropdown order, and visibility-aware move bounds', () => {
     // 1. v2 promoted-character default [__char__, g1, g2, __ungrouped__] migrates to [__char__, __ungrouped__, g1, g2]
     const promotedV2 = normalizeSettings({

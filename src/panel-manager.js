@@ -1605,6 +1605,7 @@ function openManagerModal() {
     const modal = document.createElement('div');
     modal.className = 'wbo-modal wbo-manager-modal';
     applyThemeClass(modal);
+    modal.dataset.wboMainPanelFont = _callbacks.getState()?.settings?.mainPanelFont || 'follow';
     applyTauriSurface(modal, 'fullscreen-window');
     // Lock a stable height at open time so desktop tab/list shifts never bounce the window
     // 用 innerHeight：`documentElement.clientHeight` 会强制一次布局（打开时那次布局留给真正的测量）。
