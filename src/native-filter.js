@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.290';
+export const PLUGIN_VERSION = '2.35.291';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -7357,7 +7357,10 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
             if (!syncRescheduled) { syncRescheduled = true; setTimeout(() => { syncRescheduled = false; sync(); }, remain + 30); }
             return;
         }
-        const overflows = measureOverflow();
+        // sticky 轨道（手机普通下拉 / 全局 pop）：展开态与按钮显隐都不依赖 overflows，
+        // 这条测量只会摘 class、临时改按钮 position 再读 scrollWidth，强制整表重排。
+        // 非 sticky 的入口（桌面选择器）仍照原样测量。
+        const overflows = sticky ? true : measureOverflow();
         const expanded = (sticky || persistExpanded || overflows) && preferExpanded;
         // 展开后 scrollWidth 不再溢出 → overflows 为 false，此时按钮必须保留，否则无法收起。
         // 内容不需要展开时按钮才隐藏；只要还有可展开内容就一直保留（否则无法收起）。
