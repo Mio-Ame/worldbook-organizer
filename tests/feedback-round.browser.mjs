@@ -990,7 +990,7 @@ test('263 paper theme: mobile ordinary popover follows host material and keeps p
         const paper = await sample();
         assert.ok(paper.popover && paper.head && paper.row, `mobile paper material missing nodes: ${JSON.stringify(paper)}`);
         assert.match(paper.popover.image, /data:image\/svg\+xml/i, `mobile panel did not inherit host texture ${JSON.stringify(paper)}`);
-        assert.match(paper.list.image, /data:image\/svg\+xml/i, `mobile list did not inherit host texture ${JSON.stringify(paper)}`);
+        assert.equal(paper.list.image, 'none', `transparent list must reveal the continuous host texture through the shell ${JSON.stringify(paper)}`);
         assert.ok(paper.search && paper.pills >= 2 && paper.refresh, `mobile picker controls/diagnostics missing ${JSON.stringify(paper)}`);
         assert.equal(paper.material?.hostContext, '#WorldInfo', `mobile material probe must resolve styles inside the live worldbook panel ${JSON.stringify(paper.material)}`);
         assert.equal(paper.head.height, 31, `paper theme changed real group-head height ${JSON.stringify(paper)}`);
@@ -1603,8 +1603,11 @@ test('263 paper opt-out: warm mobile list keeps its palette and host follow rest
         const following = await sample();
         assert.equal(following.palette, 'host', `host-follow palette did not resume ${JSON.stringify(following)}`);
         assert.equal(following.material?.hostContext, '#WorldInfo', `resumed host follow did not sample the real panel ${JSON.stringify(following.material)}`);
-        assert.match(following.list.image || '', /data:image\/svg\+xml/i, `host paper texture did not resume ${JSON.stringify(following)}`);
-        t.diagnostic(JSON.stringify({ optedOut, following }));
+        const followingPixels = await screenshotTextureEvidence(cdp, '.wbo-mp-popover .wbo-mp-row', { x: 2, y: 2, width: 24, height: 4 });
+        assert.equal(following.list.image, 'none', `host-follow list must remain transparent over the continuous panel texture ${JSON.stringify(following)}`);
+        assert.ok(followingPixels.uniqueColors > 1 && followingPixels.channelRange >= 12,
+            `host paper texture did not resume behind the result row ${JSON.stringify(followingPixels)}`);
+        t.diagnostic(JSON.stringify({ optedOut, following, followingPixels }));
     }, 'mobile=1');
 });
 
@@ -1999,8 +2002,9 @@ test('H1: second global all view shows eight complete rows in the real sticky st
         }, books);
         await waitForCondition(cdp, () => document.querySelector('#h1-foreign .wbo-foreign-option'));
         await pause(300);
+        const runtime = await assertCurrentPaperSources(cdp);
         const sample = await cdp.evalFn(measure);
-        t.diagnostic(JSON.stringify(sample));
+        t.diagnostic(JSON.stringify({ version: runtime.version, loadedHashes: Object.fromEntries(Object.entries(runtime.files).map(([file, item]) => [file, item.hash])), sample }));
         await cdp.screenshot('H1-foreign-eight-rows');
         assert.ok(sample.cap, 'cap missing');
         assert.equal(sample.cap.N, 8);
@@ -2034,6 +2038,7 @@ test('G1: a blurred translucent dropdown keeps its alpha and backdrop filter', a
         }, books);
         await waitForCondition(cdp, () => document.querySelector('#g1-foreign .wbo-foreign-option'));
         await pause(300);
+        const runtime = await assertCurrentPaperSources(cdp);
         const sample = await cdp.evalFn(() => {
             const root = document.getElementById('g1-foreign');
             const head = root.querySelector('.wbo-dd-group-head');
@@ -2041,7 +2046,7 @@ test('G1: a blurred translucent dropdown keeps its alpha and backdrop filter', a
             return { bg: diag.dropdownInstances.foreignGlobal?.background || null,
                 rootStyle: getComputedStyle(root).backdropFilter, headBackdrop: head ? getComputedStyle(head).backdropFilter : null };
         });
-        t.diagnostic(JSON.stringify(sample));
+        t.diagnostic(JSON.stringify({ version: runtime.version, loadedHashes: Object.fromEntries(Object.entries(runtime.files).map(([file, item]) => [file, item.hash])), sample }));
         assert.ok(sample.bg, 'background diagnostics missing');
         assert.ok(sample.bg.rootAlpha > 0.2 && sample.bg.rootAlpha < 0.95, `alpha flattened: root ${sample.bg.rootAlpha} list ${sample.bg.listAlpha}`);
         assert.match(sample.bg.backdropFilter || '', /blur\(6px\)/);
@@ -2063,6 +2068,7 @@ test('263 seam: primary, foreign and enhanced toolbars cover scrolling book rows
             assignments: Object.fromEntries(names.map((name, i) => [name, i < 3 ? 'seam-a' : 'seam-b'])),
             pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [], foreignDropdownBar: true },
     }, async cdp => {
+        const runtime = await assertCurrentPaperSources(cdp);
         for (const mode of ['primary', 'foreign', 'enhanced-direct', 'enhanced-wrapped']) {
             t.diagnostic(`opening ${mode}`);
             await cdp.evalFn((kind, books) => {
@@ -2145,7 +2151,7 @@ test('263 seam: primary, foreign and enhanced toolbars cover scrolling book rows
                         rowHits:hits.length,firstHits:hits.slice(0,4)};
                 }, mode, fraction);
                 samples.push(sample);
-                t.diagnostic(JSON.stringify(sample));
+                t.diagnostic(JSON.stringify({ version: runtime.version, loadedHashes: Object.fromEntries(Object.entries(runtime.files).map(([file, item]) => [file, item.hash])), sample }));
                 const screenshot = await cdp.screenshot(`263-seam-${mode}-${fraction}`);
                 if (mode.startsWith('enhanced') && fraction >= 0.5) {
                     const before = readFileSync(screenshot).toString('base64');
@@ -5121,6 +5127,7 @@ test('267 mobile ordinary picker keeps visible host-aware outlines and one divid
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-row')));
         const runtime = await assertCurrentPaperSources(cdp);
+        const loadedHash = runtime.files['styles/10-base-window.css'].hash;
         const sample = await cdp.evalFn(() => {
             const pop = document.querySelector('.wbo-mp-popover');
             const top = pop.querySelector('.wbo-mp-top');
@@ -5147,7 +5154,7 @@ test('267 mobile ordinary picker keeps visible host-aware outlines and one divid
                 })),
             };
         });
-        t.diagnostic(JSON.stringify({ runtime, sample }));
+        t.diagnostic(JSON.stringify({ version: runtime.version, loadedHash, loadedHashes: Object.fromEntries(Object.entries(runtime.files).map(([file, item]) => [file, item.hash])), sample }));
         await cdp.screenshot('267-mobile-divider-light');
         assert.equal(sample.palette, 'host');
         assert.equal(sample.top.border, '1px');
@@ -5173,5 +5180,172 @@ test('267 mobile ordinary picker keeps visible host-aware outlines and one divid
 
         assert.ok(sample.bare.every((section) => section.top === '0px' && section.bottom === '0px' && section.shadow === 'none'),
             'headless top blocks must stay unframed');
+    });
+});
+test('268 glass host material keeps the mobile results layer transparent and follows the live backdrop', async (t) => {
+    await withHost({ ...VIEWPORTS.mobile, width: 390, height: 844 }, paperThemeSeed, async (cdp) => {
+        t.diagnostic(JSON.stringify({ runtime: await assertCurrentPaperSources(cdp) }));
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = '268-glass-host-fixture';
+            style.textContent = [
+                ':root{--SmartThemeBodyColor:rgba(28,30,38,.9);--SmartThemeBlurTintColor:rgba(255,255,255,.44);--SmartThemeChatTintColor:transparent;--SmartThemeBorderColor:rgba(40,40,40,.16);--blur-md:blur(10px);--underlay-a:#343a47;--underlay-b:#e7edf4}',
+                'html,body{background:transparent!important}',
+                'body{position:relative!important;isolation:isolate!important;color:var(--SmartThemeBodyColor)!important}',
+                'body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:repeating-linear-gradient(90deg,var(--underlay-a) 0 2px,var(--underlay-b) 2px 4px);background-size:100% 100%}',
+                '.drawer-content{color:var(--SmartThemeBodyColor)!important;background-color:var(--SmartThemeBlurTintColor)!important;backdrop-filter:var(--blur-md)!important;-webkit-backdrop-filter:var(--blur-md)!important}',
+                '.select2-dropdown{color:var(--SmartThemeBodyColor)!important;background-color:var(--SmartThemeBlurTintColor)!important;background-image:none!important;backdrop-filter:blur(40px)!important;-webkit-backdrop-filter:blur(40px)!important}',
+                '.select2-results__options{background-color:transparent!important;background-image:none!important}',
+                '.select2-results__option{color:var(--SmartThemeBodyColor)!important;background-color:var(--SmartThemeBodyColor)!important}',
+                '.select2-results .select2-results__option--selectable,.select2-results .select2-results__option[data-s2-val]{background-color:unset!important;color:var(--SmartThemeBodyColor)!important}'
+            ].join('');
+            const hostSheets = [...document.styleSheets];
+            document.head.append(style);
+            const panel = document.getElementById('WorldInfo');
+            for (const sheet of hostSheets) {
+                try {
+                    for (const rule of sheet.cssRules) {
+                        if (rule.selectorText === '#WorldInfo' || rule.selectorText === '.select2-dropdown') {
+                            rule.style.removeProperty('background');
+                            rule.style.removeProperty('background-color');
+                            rule.style.removeProperty('color');
+                        }
+                    }
+                } catch { /* cross-origin stylesheets are outside the fixture */ }
+            }
+            panel?.style.removeProperty('background');
+            panel?.style.removeProperty('background-color');
+            panel?.style.removeProperty('color');
+        });
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-row')));
+        await pause(140);
+        const sample = () => cdp.evalFn(() => {
+            const pop = document.querySelector('.wbo-mp-popover');
+            const list = pop?.querySelector('#wbo-mp-list');
+            const row = list?.querySelector('.wbo-mp-row:not(.is-selected)');
+            const style = (el) => {
+                if (!el) return null;
+                const cs = getComputedStyle(el);
+                return { color: cs.color, background: cs.backgroundColor, image: cs.backgroundImage, backdrop: cs.backdropFilter,
+                    inlineBackground: el.style.getPropertyValue('background-color'), inlinePriority: el.style.getPropertyPriority('background-color') };
+            };
+            return {
+                hostContext: pop?._wboDropdownMaterialReference?.hostContext || null,
+                material: pop?._wboDropdownMaterialReference || null,
+                surfaceSource: pop?._wboDropdownSurfaceSource || null,
+                base: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-base').trim(),
+                listLayer: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-list-layer').trim(),
+                ink: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-ink').trim(),
+                popover: style(pop), list: style(list), row: style(row),
+            };
+        });
+        const glass = await sample();
+        t.diagnostic(JSON.stringify({ glass }));
+        assert.equal(glass.hostContext, '#WorldInfo', 'mobile probe must sample the worldbook host panel');
+        assert.ok(!String(glass.surfaceSource?.node || '').includes('LI.select2-results__option'),
+            'an unselected result row must not be mistaken for the shared panel surface');
+        assert.equal(glass.material?.listBackgroundColor, 'rgba(0, 0, 0, 0)', 'real host results list is transparent');
+        assert.match(glass.listLayer, /^rgba\(0, 0, 0, 0(?:\.000)?\)$/, 'host transparency must remain a separate list layer');
+        assert.equal(glass.list?.background, 'rgba(0, 0, 0, 0)', 'mobile result layer must not receive an opaque or tinted fill');
+        assert.equal(glass.list?.inlineBackground, '', 'surface sampling must not pin a background onto the live list');
+        assert.match(glass.popover?.backdrop || '', /blur\(40px\)/, 'host blur must reach the open mobile surface');
+        assert.equal(glass.list?.backdrop, 'none', 'the host keeps blur on the shell only; do not copy it to the transparent result layer');
+
+        const firstUnderlay = await screenshotPixelEvidence(cdp, '.wbo-mp-popover', { x: 8, y: 6, width: 12, height: 10 });
+        await cdp.evalFn(() => {
+            document.documentElement.style.setProperty('--underlay-a', '#8d4f3c');
+            document.documentElement.style.setProperty('--underlay-b', '#d6ae61');
+        });
+        await pause(180);
+        const secondUnderlay = await screenshotPixelEvidence(cdp, '.wbo-mp-popover', { x: 8, y: 6, width: 12, height: 10 });
+        assert.ok(firstUnderlay.found && secondUnderlay.found, 'glass pixel samples are missing');
+        assert.notDeepEqual(firstUnderlay.commonPixels, secondUnderlay.commonPixels,
+            'changing the high-frequency underlay must change the composite pixels through the translucent material');
+        await cdp.screenshot('268-glass-mobile-two-underlays');
+
+        await cdp.evalFn(() => {
+            document.documentElement.style.setProperty('--SmartThemeBodyColor', 'rgba(255,255,255,.95)');
+            document.querySelector('.wbo-mp-popover')?._wboRefreshSurface?.();
+        });
+        await pause(100);
+        const lowContrast = await sample();
+        t.diagnostic(JSON.stringify({ firstUnderlay, secondUnderlay, lowContrast }));
+        assert.equal(lowContrast.list?.background, 'rgba(0, 0, 0, 0)',
+            'low contrast must be corrected with foreground ink, not an opaque list backing');
+        assert.equal(lowContrast.list?.inlineBackground, '', 'low contrast refresh must not write a solid list background');
+        assert.equal(lowContrast.ink, 'rgb(34, 34, 34)', 'white host text over a light translucent surface needs corrected dark ink');
+        await cdp.screenshot('268-glass-mobile-readable');
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+    });
+});
+
+test('268 warm host panel supplies the mobile picker texture without a dropdown-specific rule', async (t) => {
+    await withHost({ ...VIEWPORTS.mobile, width: 390, height: 844 }, paperThemeSeed, async (cdp) => {
+        t.diagnostic(JSON.stringify({ runtime: await assertCurrentPaperSources(cdp) }));
+        await cdp.evalFn((texture) => {
+            const style = document.createElement('style');
+            style.id = '268-warm-host-fixture';
+            style.textContent = [
+                ':root{--SmartThemeBodyColor:rgb(57,70,53);--SmartThemeBlurTintColor:rgb(255,253,247);--SmartThemeChatTintColor:transparent;--SmartThemeBorderColor:rgba(57,70,53,.18)}',
+                'html,body{background:transparent!important}',
+                'body{color:var(--SmartThemeBodyColor)!important}',
+                '.drawer-content{color:var(--SmartThemeBodyColor)!important;background-color:rgb(250,245,238)!important;background-image:' + texture + '!important;background-size:16px 16px!important;background-repeat:repeat!important;background-position:0 0!important}',
+                '.select2-results__options{background-color:transparent!important;background-image:none!important}',
+                '.select2-results__option{color:var(--SmartThemeBodyColor)!important;background-color:var(--SmartThemeBodyColor)!important}',
+                '.select2-results .select2-results__option--selectable,.select2-results .select2-results__option[data-s2-val]{background-color:unset!important;color:var(--SmartThemeBodyColor)!important}'
+            ].join('');
+            const hostSheets = [...document.styleSheets];
+            document.head.append(style);
+            const panel = document.getElementById('WorldInfo');
+            for (const sheet of hostSheets) {
+                try {
+                    for (const rule of sheet.cssRules) {
+                        if (rule.selectorText === '#WorldInfo' || rule.selectorText === '.select2-dropdown') {
+                            rule.style.removeProperty('background');
+                            rule.style.removeProperty('background-color');
+                            rule.style.removeProperty('color');
+                        }
+                    }
+                } catch { /* cross-origin stylesheets are outside the fixture */ }
+            }
+            panel?.style.removeProperty('background');
+            panel?.style.removeProperty('background-color');
+            panel?.style.removeProperty('color');
+        }, paperThemeImage);
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-row')));
+        const warm = await cdp.evalFn(() => {
+            const pop = document.querySelector('.wbo-mp-popover'), list = pop?.querySelector('#wbo-mp-list');
+            const row = list?.querySelector('.wbo-mp-row:not(.is-selected)');
+            const read = (el) => {
+                if (!el) return null;
+                const cs = getComputedStyle(el);
+                return { color: cs.color, background: cs.backgroundColor, image: cs.backgroundImage };
+            };
+            return {
+                hostContext: pop?._wboDropdownMaterialReference?.hostContext || null,
+                material: pop?._wboDropdownMaterialReference || null,
+                shell: read(pop), list: read(list), row: read(row),
+                shellVar: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-shell-base').trim(),
+                listVar: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-list-layer').trim(),
+                shellImageVar: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-shell-image').trim(),
+                cssHasDropdownRule: [...(document.getElementById('268-warm-host-fixture')?.sheet?.cssRules || [])]
+                    .some(rule => rule.selectorText === '.select2-dropdown'),
+            };
+        });
+        const pixels = await screenshotTextureEvidence(cdp, '.wbo-mp-row:not(.is-selected)', { x: 2, y: 2, width: 24, height: 4 });
+        t.diagnostic(JSON.stringify({ warm, pixels }));
+        assert.equal(warm.hostContext, '#WorldInfo');
+        assert.equal(warm.cssHasDropdownRule, false, 'fixture must not manufacture dropdown-specific material');
+        assert.match(warm.shell?.image || '', /data:image\/svg\+xml/i, 'warm host panel texture must reach the picker shell');
+        assert.match(warm.listVar, /^rgba\(0, 0, 0, 0(?:\.000)?\)$/, 'transparent host results must remain transparent');
+        assert.equal(warm.list?.background, 'rgba(0, 0, 0, 0)', 'warm host result area must not get a generic solid fill');
+        assert.match(warm.shellImageVar, /data:image\/svg\+xml/i, 'diagnostics must retain the local safe texture');
+        assert.ok(pixels.uniqueColors > 1 && pixels.channelRange >= 12, 'warm texture must remain visible behind a real result row');
+        await cdp.screenshot('268-warm-mobile-texture');
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
     });
 });

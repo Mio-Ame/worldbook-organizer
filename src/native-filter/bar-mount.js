@@ -412,6 +412,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         let backdrop = '';
         let referenceRootStyle = null;
         let referenceListStyle = null;
+        let referenceContextStyle = null;
+        let referenceContextImage = null;
+        let referenceContextBackdrop = '';
+        let referenceContextPaint = [0, 0, 0, 0];
         let referenceUsable = false;
         if (referenceRoot && referenceList) {
             const { probe: referenceProbe, paint: referencePaint } = readablePaintProbe(referenceRoot, referenceList);
@@ -419,17 +423,26 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const referenceBackdrop = backdropFilterOf(referenceProbe) || backdropFilterOf(referenceList) || backdropFilterOf(referenceRoot);
             referenceRootStyle = getComputedStyle(referenceRoot);
             referenceListStyle = getComputedStyle(referenceList);
+            const referenceContext = referenceSurface?.contextSurface;
+            if (referenceContext?.isConnected) {
+                referenceContextStyle = getComputedStyle(referenceContext);
+                referenceContextPaint = colorChannels(referenceContextStyle.backgroundColor);
+                referenceContextImage = surfaceImage(referenceContext, referenceContext);
+                referenceContextBackdrop = backdropFilterOf(referenceContext);
+            }
             // Tiny translucent row fills alone do not constitute a material. A visible image,
-            // real panel backing, or actual backdrop filter does.
+            // real panel backing, or actual backdrop filter does. When the Select2 surface is
+            // intentionally transparent, its actual containing drawer/dialog is still material.
             referenceUsable = referencePaint.some((color) => color[3] >= 0.9)
-                || referenceImage.image !== 'none' || Boolean(referenceBackdrop);
+                || referenceImage.image !== 'none' || Boolean(referenceBackdrop)
+                || referenceContextPaint[3] >= 0.9 || Boolean(referenceContextImage && referenceContextImage.image !== 'none');
             if (referenceUsable) {
                 sampleRoot = referenceRoot;
                 sampleList = referenceList;
                 probe = referenceProbe;
                 sampledPaint = referencePaint;
-                image = referenceImage;
-                backdrop = referenceBackdrop;
+                image = referenceImage.image !== 'none' ? referenceImage : referenceContextImage;
+                backdrop = referenceBackdrop || referenceContextBackdrop;
             }
         }
         if (!probe) {
@@ -443,11 +456,12 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         // (user sample: heading rgb(236,236,234) vs row rgb(246,246,248)).
         try {
             const [paint, ...otherPaint] = sampledPaint || dropdownPaint(sampleRoot, probe);
-            const shellPaint = dropdownPaint(sampleRoot, sampleRoot)[0] || [0, 0, 0, 0];
+            const sampledShellPaint = dropdownPaint(sampleRoot, sampleRoot)[0] || [0, 0, 0, 0];
+            const shellPaint = sampledShellPaint[3] > 0 ? sampledShellPaint : referenceContextPaint;
             const shellStyle = getComputedStyle(sampleRoot);
             const listStyle = getComputedStyle(sampleList);
             const listLayer = colorChannels(listStyle.backgroundColor);
-            const listImage = surfaceImage(sampleList, probe);
+            let listImage = surfaceImage(sampleList, probe);
             const rowStyle = probe !== sampleList ? getComputedStyle(probe) : null;
             const rowLayer = rowStyle ? colorChannels(rowStyle.backgroundColor) : [0, 0, 0, 0];
             const rowImage = rowStyle ? {
@@ -456,9 +470,13 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 repeat: rowStyle.backgroundRepeat || 'repeat',
                 position: rowStyle.backgroundPosition || '0% 0%',
             } : { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%' };
-            const shellImage = surfaceImage(sampleRoot, sampleRoot);
-            const shellBackdrop = backdropFilterOf(sampleRoot);
-            const listBackdrop = backdropFilterOf(probe) || backdropFilterOf(sampleList);
+            image ||= surfaceImage(sampleRoot, probe);
+            let shellImage = surfaceImage(sampleRoot, sampleRoot);
+            if (shellImage.image === 'none' && referenceContextImage && referenceContextImage.image !== 'none') shellImage = referenceContextImage;
+            const shellBackdrop = backdropFilterOf(sampleRoot) || referenceContextBackdrop;
+            const listBackdrop = backdropFilterOf(sampleList);
+            const headLayer = listLayer[3] > 0 ? listLayer : rowLayer[3] > 0 ? rowLayer : shellPaint;
+            const headImage = listImage.image !== 'none' ? listImage : rowImage.image !== 'none' ? rowImage : shellImage.image !== 'none' ? shellImage : image;
             const shellEffectivePaint = shellPaint[3] < 1 ? composite(shellPaint, panelColor(shellStyle)) : shellPaint;
             const shellForeground = colorChannels(shellStyle.color);
             const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
@@ -466,8 +484,13 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const shellInk = shellContrast >= 3 ? cssRgb(shellForeground)
                 : luminance(shellEffectivePaint) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
             let surface = paint;
+            let readableSurface = surface;
             const glass = hasGlassBlur(probe) || hasGlassBlur(sampleList) || hasGlassBlur(sampleRoot);
-            if (paint[3] < 1 && glass) {
+            if (referenceUsable) {
+                // Keep host shell, list, and row layers distinct. Use a composite only for ink
+                // contrast; never bake that composite back into a transparent host results list.
+                if (surface[3] < 1) readableSurface = composite(surface, panelColor(getComputedStyle(probe)));
+            } else if (paint[3] < 1 && glass) {
                 // G1: preserve the theme's translucent blurred material. Only compensate when
                 // the resulting foreground is unreadable against that same layer.
                 const fg = colorChannels(getComputedStyle(probe).color);
@@ -475,12 +498,14 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
                 if (contrast < 4.5) {
                     surface = composite(paint, panelColor(getComputedStyle(probe)));
+                    readableSurface = surface;
                     const applied = cssRgb(surface);
                     saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
                     list.style.setProperty('background-color', applied, 'important');
                 }
             } else if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
                 surface = composite(paint, panelColor(getComputedStyle(probe)));
+                readableSurface = surface;
                 const applied = cssRgb(surface);
                 saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
                 list.style.setProperty('background-color', applied, 'important');
@@ -505,6 +530,12 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
             root.style.setProperty('--wbo-dropdown-row-image-size', rowImage.size);
             root.style.setProperty('--wbo-dropdown-row-image-repeat', rowImage.repeat);
             root.style.setProperty('--wbo-dropdown-row-image-position', rowImage.position);
+            root.style.setProperty('--wbo-dropdown-head-base', headLayer[3] < 1 ? cssRgba(headLayer) : cssRgb(headLayer));
+            root.style.setProperty('--wbo-dropdown-head-image', headImage?.image || 'none');
+            root.style.setProperty('--wbo-dropdown-head-image-size', headImage?.size || 'auto');
+            root.style.setProperty('--wbo-dropdown-head-image-repeat', headImage?.repeat || 'repeat');
+            root.style.setProperty('--wbo-dropdown-head-image-position', headImage?.position || '0% 0%');
+            root.style.setProperty('--wbo-dropdown-head-backdrop', listBackdrop || shellBackdrop || 'none');
             root.style.setProperty('--wbo-dropdown-shell-ink', shellInk);
             root.style.setProperty('--wbo-dropdown-shell-backdrop', shellBackdrop || 'none');
             root.style.setProperty('--wbo-dropdown-list-backdrop', listBackdrop || 'none');
@@ -516,7 +547,6 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
                     el.style.setProperty('backdrop-filter', backdrop, 'important');
                 });
             } else root.style.removeProperty('--wbo-dropdown-backdrop');
-            image ||= surfaceImage(sampleRoot, probe);
             root._wboDropdownSurfaceImage = { ...image };
             root._wboDropdownShellImage = { ...shellImage };
             root.style.setProperty('--wbo-dropdown-shell-image', shellImage.image);
@@ -539,10 +569,10 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
             }
             root._wboDropdownPanelSource = sources;
             const foreground = colorChannels(getComputedStyle(probe).color);
-            const levels = [luminance(surface), luminance(foreground)];
+            const levels = [luminance(readableSurface), luminance(foreground)];
             const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
             root.style.setProperty('--wbo-dropdown-ink', contrast >= inkContrastFloor ? cssRgb(foreground)
-                : luminance(surface) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)');
+                : luminance(readableSurface) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)');
             root._wboDropdownSurfaceSource = sources.find((source) => source.color !== 'rgba(0, 0, 0, 0)' || source.image !== 'none') || null;
             root._wboDropdownMaterialReference = {
                 kind: referenceUsable ? (referenceSurface?.kind || 'host-dropdown') : (referenceSurface ? 'host-unavailable' : 'target'),
@@ -636,6 +666,12 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
         root.style.removeProperty('--wbo-dropdown-row-image-size');
         root.style.removeProperty('--wbo-dropdown-row-image-repeat');
         root.style.removeProperty('--wbo-dropdown-row-image-position');
+        root.style.removeProperty('--wbo-dropdown-head-base');
+        root.style.removeProperty('--wbo-dropdown-head-image');
+        root.style.removeProperty('--wbo-dropdown-head-image-size');
+        root.style.removeProperty('--wbo-dropdown-head-image-repeat');
+        root.style.removeProperty('--wbo-dropdown-head-image-position');
+        root.style.removeProperty('--wbo-dropdown-head-backdrop');
         root.style.removeProperty('--wbo-dropdown-shell-ink');
         root.style.removeProperty('--wbo-dropdown-shell-backdrop');
         root.style.removeProperty('--wbo-dropdown-list-backdrop');

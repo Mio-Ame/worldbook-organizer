@@ -255,7 +255,8 @@
     background-image: none !important;
     color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--wbo-fg))) !important;
 }
-.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list {
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list {
     background-color: var(--wbo-dropdown-list-layer, var(--wbo-dropdown-base, var(--wbo-surface))) !important;
     background-image: var(--wbo-dropdown-list-image, var(--wbo-dropdown-image, none)) !important;
     background-size: var(--wbo-dropdown-list-image-size, var(--wbo-dropdown-image-size, auto)) !important;
@@ -263,22 +264,13 @@
     background-position: var(--wbo-dropdown-list-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
     color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
 }
-.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list {
-    background-color: var(--wbo-dropdown-base, var(--wbo-surface)) !important;
-    background-image: var(--wbo-dropdown-image, none) !important;
-    background-size: var(--wbo-dropdown-image-size, auto) !important;
-    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
-    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
-    color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
-}
-/* Keep sticky section headers 100% opaque, but take their paint from the current host surface
-   (T2-M: the old fixed #f4f4f1/#23262f ignored the theme's actual list surface). */
+/* Keep sticky headers on the actual results material while leaving the shell independent. */
 .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
-    background-color: var(--wbo-dropdown-base, var(--wbo-bg-elevated)) !important;
-    background-image: var(--wbo-dropdown-image, linear-gradient(var(--wbo-bg-elevated), var(--wbo-bg-elevated))) !important;
-    background-size: var(--wbo-dropdown-image-size, auto) !important;
-    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
-    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+    background-color: var(--wbo-dropdown-head-base, var(--wbo-dropdown-list-layer, var(--wbo-dropdown-shell-base, var(--wbo-bg-elevated)))) !important;
+    background-image: var(--wbo-dropdown-head-image, var(--wbo-dropdown-list-image, var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)))) !important;
+    background-size: var(--wbo-dropdown-head-image-size, var(--wbo-dropdown-list-image-size, var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)))) !important;
+    background-repeat: var(--wbo-dropdown-head-image-repeat, var(--wbo-dropdown-list-image-repeat, var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)))) !important;
+    background-position: var(--wbo-dropdown-head-image-position, var(--wbo-dropdown-list-image-position, var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)))) !important;
     color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
     box-shadow: inset 0 -1px color-mix(in srgb, var(--wbo-dropdown-ink, var(--wbo-fg)) 16%, transparent) !important;
 }
@@ -290,14 +282,15 @@
     }
 
     .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list,
+    .wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list,
     .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
         -webkit-backdrop-filter: var(--wbo-dropdown-list-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
         backdrop-filter: var(--wbo-dropdown-list-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
     }
 
     .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
-        -webkit-backdrop-filter: var(--wbo-dropdown-backdrop, none) !important;
-        backdrop-filter: var(--wbo-dropdown-backdrop, none) !important;
+        -webkit-backdrop-filter: var(--wbo-dropdown-head-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
+        backdrop-filter: var(--wbo-dropdown-head-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
     }
 }
 
@@ -937,14 +930,16 @@
     contain-intrinsic-size: auto 36px;
 }
 
-.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row:not(:hover):not(.is-selected) {
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row:not(:hover):not(.is-selected),
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-row:not(:hover):not(.is-selected) {
     background-color: var(--wbo-dropdown-row-base, transparent) !important;
     background-image: var(--wbo-dropdown-row-image, none) !important;
     background-size: var(--wbo-dropdown-row-image-size, auto) !important;
     background-repeat: var(--wbo-dropdown-row-image-repeat, repeat) !important;
     background-position: var(--wbo-dropdown-row-image-position, 0 0) !important;
 }
-.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row {
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-row {
     color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
 }
 
@@ -955,6 +950,19 @@
 
 .wbo-mp-row.is-selected {
     background: var(--wbo-accent-soft) !important;
+}
+
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row:hover,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row:active,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row.is-selected,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-row:hover,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-row:active,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-row.is-selected {
+    background-color: var(--wbo-dropdown-row-base, var(--wbo-dropdown-list-layer, transparent)) !important;
+    background-image: linear-gradient(color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 15%, transparent), color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 15%, transparent)), var(--wbo-dropdown-row-image, none) !important;
+    background-size: auto, var(--wbo-dropdown-row-image-size, auto) !important;
+    background-repeat: no-repeat, var(--wbo-dropdown-row-image-repeat, repeat) !important;
+    background-position: 0 0, var(--wbo-dropdown-row-image-position, 0 0) !important;
 }
 
 .wbo-mp-row-main {

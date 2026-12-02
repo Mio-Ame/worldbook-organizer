@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.295';
+export const PLUGIN_VERSION = '2.35.296';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4600,15 +4600,30 @@ function detectMobilePickerThemeClass() {
 
 /** Resolve the host's worldbook dropdown material without depending on theme names or tokens. */
 function createHostWorldbookSurfaceReference(contextRoot = null) {
+    const requestedContext = contextRoot?.isConnected ? contextRoot : null;
+    const hostPanel = document.getElementById('WorldInfo');
+    const contextSurface = (requestedContext
+        ? (requestedContext.matches?.('.drawer-content') ? requestedContext : requestedContext.closest?.('.drawer-content') || requestedContext.querySelector?.('.drawer-content') || requestedContext)
+        : hostPanel?.isConnected
+            ? (hostPanel.matches?.('.drawer-content') ? hostPanel : hostPanel.querySelector?.('.drawer-content') || hostPanel)
+            : null);
+    const identifyContext = (node) => node instanceof HTMLDialogElement
+        ? 'dialog#' + (node.id || '(anonymous)')
+        : node?.id ? '#' + node.id : node?.tagName?.toLowerCase() || null;
     const selectors = [
         '.select2-dropdown[data-wbo-instance-role="primaryGlobal"]',
         '.select2-dropdown[data-wbo-instance-role="editor"]',
         '.select2-dropdown[data-wbo-instance-role="foreignGlobal"]',
     ];
     for (const selector of selectors) {
-        const root = [...document.querySelectorAll(selector)].find((node) => node.isConnected && node.getClientRects().length);
+        const candidates = requestedContext
+            ? [...(requestedContext.matches?.(selector) ? [requestedContext] : []), ...requestedContext.querySelectorAll(selector)]
+            : [...document.querySelectorAll(selector)];
+        const root = candidates.find((node) => node.isConnected && node.getClientRects().length);
         const list = root?.querySelector('.select2-results__options');
-        if (root && list) return { root, list, kind: 'connected-worldbook-dropdown' };
+        if (root && list) return { root, list, kind: 'connected-worldbook-dropdown',
+            context: identifyContext(requestedContext || root.closest?.('#WorldInfo, dialog, .drawer, [role="dialog"]') || hostPanel),
+            contextSurface };
     }
 
     // The mobile picker replaces the native editor select, so there may be no live Select2
@@ -4619,22 +4634,19 @@ function createHostWorldbookSurfaceReference(contextRoot = null) {
     shell.dataset.wboSurfaceProbe = 'true';
     shell.setAttribute('aria-hidden', 'true');
     shell.style.cssText = 'position:fixed!important;left:-10000px!important;top:-10000px!important;width:320px!important;height:160px!important;display:block!important;visibility:hidden!important;pointer-events:none!important;z-index:-1!important;contain:layout style paint!important;';
-    shell.innerHTML = '<span class="select2-dropdown select2-dropdown--below"><span class="select2-results"><ul class="select2-results__options" role="listbox"><li class="select2-results__option" role="option" aria-selected="false"></li></ul></span></span>';
+    shell.innerHTML = '<span class="select2-dropdown select2-dropdown--below"><span class="select2-results"><ul class="select2-results__options" role="listbox"><li class="select2-results__option select2-results__option--selectable" role="option" aria-selected="false"></li></ul></span></span>';
     const root = shell.querySelector('.select2-dropdown');
     const list = shell.querySelector('.select2-results__options');
     const row = shell.querySelector('.select2-results__option');
     root.style.cssText = 'display:block!important;width:320px!important;height:160px!important;';
     list.style.cssText = 'display:block!important;width:320px!important;min-height:120px!important;max-height:120px!important;';
     row.style.cssText = 'display:block!important;width:280px!important;min-height:28px!important;';
-    const hostPanel = document.getElementById('WorldInfo');
-    const requestedContext = contextRoot?.isConnected ? contextRoot : null;
-    const mount = requestedContext || (hostPanel?.isConnected ? hostPanel : document.body);
+    const mount = contextSurface || requestedContext || (hostPanel?.isConnected ? hostPanel : document.body);
     mount.append(shell);
-    const context = requestedContext
-        ? (requestedContext instanceof HTMLDialogElement ? 'dialog#' + (requestedContext.id || '(anonymous)') : requestedContext.id ? '#' + requestedContext.id : requestedContext.tagName.toLowerCase())
+    const context = requestedContext ? identifyContext(requestedContext)
         : hostPanel?.isConnected ? '#WorldInfo' : 'body';
     return { root, list, kind: requestedContext ? 'entry-context-theme-probe' : hostPanel?.isConnected ? 'host-panel-theme-probe' : 'host-theme-probe',
-        context, dispose: () => shell.remove() };
+        context, contextSurface, dispose: () => shell.remove() };
 }
 
 /**
@@ -6346,6 +6358,7 @@ export function attachGroupedSelectControl(
     {
         multiple = false,
         role = null,
+        diagnosticRole = null,
         currentAvatar = null,
         collapseCharByDefault = true,
         prioritizeCharGroup = false,
@@ -6413,6 +6426,7 @@ export function attachGroupedSelectControl(
     let lastSelection = null;
     const closePopover = () => {
         if (!openOverlay) return false;
+        if (diagnosticRole) updateDropdownInstance('entryPicker', { currentState: 'closed' });
         _openCustomPickerClosers.delete(popoverCloserEntry);
         // 关闭时清掉搜索去抖（AGENTS §26）：否则 80ms 后还会对已分离的列表跑一次 renderList。
         clearPendingSearchTimers();
@@ -6664,7 +6678,55 @@ export function attachGroupedSelectControl(
         const searchInput = popover.querySelector('#wbo-pop-search');
         const listEl = popover.querySelector('#wbo-pop-list');
         if (selectEl === getPrimaryGlobalSelectEl()) listEl.dataset.wboInstanceRole = 'primaryGlobal';
-        disposePopoverSurface = ensureDropdownSurface(popover, listEl, () => {}, {
+        const allowedDiagnosticRoles = new Set(['move-copy-target', 'character-primary', 'character-extra', 'persona-bind', 'chat-bind']);
+        const entryDiagnosticRole = allowedDiagnosticRoles.has(diagnosticRole) ? diagnosticRole : null;
+        const diagnosticAlpha = (color) => {
+            if (!color || color === 'transparent') return 0;
+            const rgba = String(color).match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)$/i);
+            return rgba ? Math.max(0, Math.min(1, Number(rgba[1]))) : 1;
+        };
+        const diagnosticOffset = (value) => Number.isFinite(value)
+            ? Math.round(Math.max(-9999, Math.min(9999, value)) * 10) / 10 : null;
+        const recordEntryPickerDiagnostics = ({ root, probe } = {}) => {
+            if (!entryDiagnosticRole) return;
+            const materialReference = popover._wboDropdownMaterialReference || {};
+            const shellStyle = getComputedStyle(root || popover);
+            const listStyle = getComputedStyle(listEl);
+            const probeStyle = probe instanceof Element ? getComputedStyle(probe) : null;
+            const shellColor = materialReference.usable && materialReference.backgroundColor
+                ? materialReference.backgroundColor : shellStyle.backgroundColor;
+            const listColor = materialReference.usable && materialReference.listBackgroundColor
+                ? materialReference.listBackgroundColor : listStyle.backgroundColor;
+            const shellImage = materialReference.backgroundImage || shellStyle.backgroundImage || 'none';
+            const listImage = materialReference.listBackgroundImage || listStyle.backgroundImage || 'none';
+            const rowImage = probeStyle?.backgroundImage || 'none';
+            const triggerRect = trigger.getBoundingClientRect();
+            const popoverRect = popover.getBoundingClientRect();
+            const direction = popoverRect.bottom <= triggerRect.top ? 'above' : 'below';
+            const gapPx = direction === 'above'
+                ? triggerRect.top - popoverRect.bottom : popoverRect.top - triggerRect.bottom;
+            updateDropdownInstance('entryPicker', {
+                entry: entryDiagnosticRole,
+                currentState: 'open',
+                material: {
+                    type: materialReference.kind || 'plugin-surface',
+                    shellColor,
+                    shellAlpha: diagnosticAlpha(shellColor),
+                    listColor,
+                    listAlpha: diagnosticAlpha(listColor),
+                    texture: [shellImage, listImage, rowImage].some((image) => image !== 'none'),
+                    shellBackdrop: materialReference.shellBackdrop || shellStyle.backdropFilter || 'none',
+                    listBackdrop: listStyle.backdropFilter || 'none',
+                },
+                anchor: {
+                    direction,
+                    offsetX: diagnosticOffset(popoverRect.left - triggerRect.left),
+                    offsetY: diagnosticOffset(popoverRect.top - triggerRect.bottom),
+                    gapPx: diagnosticOffset(Math.abs(gapPx)),
+                },
+            });
+        };
+        disposePopoverSurface = ensureDropdownSurface(popover, listEl, recordEntryPickerDiagnostics, {
             inkContrastFloor: 4.5,
             reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference(mountRoot === document.body ? null : mountRoot) : null,
         });

@@ -489,6 +489,7 @@ export function enhanceCharBindPopup(charWorldEl) {
         if (isNativeMobileSelectMode()) {
             attachGroupedSelectControl(primarySelect, {
                 multiple: false,
+                diagnosticRole: 'character-primary',
                 currentAvatar,
                 collapseCharByDefault: false,
                 prioritizeCharGroup: true,
@@ -527,6 +528,7 @@ export function enhanceCharBindPopup(charWorldEl) {
         if (isNativeMobileSelectMode()) {
             attachGroupedSelectControl(extrasSelect, {
                 multiple: true,
+                diagnosticRole: 'character-extra',
                 currentAvatar,
                 collapseCharByDefault: false,
                 prioritizeCharGroup: false,
@@ -571,9 +573,13 @@ export function enhanceStandardWorldSelectPopup(hostContainer, selectEl, { setti
     if (!_latestClassification || !_latestSettings) return;
     if (settingKey && _latestSettings[settingKey] === false) return;
     selectEl.dataset.wboEnhanced = '1';
+    const diagnosticRole = settingKey === 'adaptMoveEntryPopup' ? 'move-copy-target'
+        : settingKey === 'adaptPersonaBindPopup' ? 'persona-bind'
+            : settingKey === 'adaptChatBindPopup' ? 'chat-bind' : null;
 
     attachGroupedSelectControl(selectEl, {
         multiple: false,
+        diagnosticRole,
         currentAvatar: null,
         collapseCharByDefault: !Boolean(_latestSettings.showCharBooks),
         prioritizeCharGroup: false,

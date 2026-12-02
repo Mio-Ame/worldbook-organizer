@@ -5276,3 +5276,159 @@ test('no restore pill lingers after the manager is closed', async () => {
         await waitForCondition(cdp, () => !document.getElementById('wbo-manager-overlay'));
     });
 });
+
+test('268 shared dialog pickers keep their own host material beside a differently painted global dropdown', async (t) => {
+    const fixture = seed();
+    const cases = [
+        { id: '268-move-target', role: 'move', diagnosticRole: 'move-copy-target', multiple: false },
+        { id: '268-copy-target', role: 'copy', diagnosticRole: 'move-copy-target', multiple: false },
+        { id: '268-character-primary', role: 'character-primary', diagnosticRole: 'character-primary', multiple: false },
+        { id: '268-character-extra', role: 'character-extra', diagnosticRole: 'character-extra', multiple: true },
+    ];
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.evalFn(async (items) => {
+            const style = document.createElement('style');
+            style.id = '268-dialog-material';
+            const texture = 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#faf3f0"/><path d="M0 0h8v8H0zm8 8h8v8H8z" fill="#e6cbb6"/></svg>') + '")';
+            style.textContent = [
+                ':root{--SmartThemeBodyColor:rgb(55,45,32);--SmartThemeBlurTintColor:rgb(255,253,247)}',
+                '.drawer-content{color:rgb(57,70,53)!important;background-color:rgb(250,245,238)!important;background-image:' + texture + '!important;background-size:16px 16px!important;background-repeat:repeat!important}',
+                '.select2-dropdown{color:var(--SmartThemeBodyColor)!important;background-color:rgba(255,253,247,.24)!important;background-image:none!important;backdrop-filter:none!important}',
+                '.select2-results__options{background-color:rgba(233,220,190,.34)!important;background-image:repeating-linear-gradient(90deg,rgba(222,185,128,.18) 0 2px,transparent 2px 5px)!important}',
+                '.select2-results__option{color:var(--SmartThemeBodyColor)!important;background-color:var(--SmartThemeBodyColor)!important}',
+                '.select2-results .select2-results__option--selectable,.select2-results .select2-results__option[data-s2-val]{background-color:unset!important}',
+            ].join('');
+            document.head.append(style);
+
+            const competitor = document.createElement('div');
+            competitor.className = 'select2-dropdown';
+            competitor.dataset.wboInstanceRole = 'primaryGlobal';
+            competitor.style.cssText = 'position:fixed;left:12px;top:12px;width:180px;height:90px;display:block!important;visibility:visible!important;background:rgb(174,28,38)!important;color:white!important;z-index:1';
+            competitor.innerHTML = '<span class="select2-results"><ul class="select2-results__options" role="listbox"><li class="select2-results__option select2-results__option--selectable" role="option" aria-selected="false"></li></ul></span>';
+            document.body.append(competitor);
+
+            const dialog = document.createElement('dialog');
+            dialog.id = '268-paper-dialog';
+            dialog.className = 'drawer-content';
+            dialog.style.cssText = 'position:fixed;left:30px;top:120px;width:330px;height:560px;margin:0;padding:12px;border:0;overflow:visible';
+            document.body.append(dialog);
+            dialog.showModal();
+            window.__wbo268Cases = items;
+            window.__wbo268Native = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+            window.__wbo268Dialog = dialog;
+        }, cases);
+
+        const records = [];
+        for (const entry of cases) {
+            await cdp.evalFn((item) => {
+                const dialog = window.__wbo268Dialog;
+                const wrapper = document.createElement('div');
+                wrapper.dataset.wbo268Entry = item.role;
+                const select = document.createElement('select');
+                select.id = item.id;
+                select.multiple = item.multiple;
+                if (!item.multiple) select.add(new Option('--- 未选择 ---', ''));
+                select.add(new Option('源书', 'source', !item.multiple, !item.multiple));
+                select.add(new Option('目标书', 'target'));
+                select.add(new Option('第三本书', 'third'));
+                window.__wbo268Events = window.__wbo268Events || {};
+                window.__wbo268Events[item.id] = [];
+                select.addEventListener('change', () => window.__wbo268Events[item.id].push(select.multiple
+                    ? [...select.selectedOptions].map(option => option.value)
+                    : select.value));
+                wrapper.append(select);
+                dialog.append(wrapper);
+                window.__wbo268Native.attachGroupedSelectControl(select, { multiple: item.multiple, role: item.role,
+                    diagnosticRole: item.diagnosticRole, collapseCharByDefault: false });
+                window.__wbo268ActiveSelect = select;
+                wrapper.querySelector('.wbo-popup-select-trigger').click();
+            }, entry);
+            await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-pop-list .wbo-mp-row')));
+            const sample = await cdp.evalFn(() => {
+                const pop = document.querySelector('.wbo-mp-popover'), list = pop?.querySelector('#wbo-pop-list');
+                const row = list?.querySelector('.wbo-mp-row:not(.is-selected)');
+                const style = row ? getComputedStyle(row) : null;
+                return {
+                    role: window.__wbo268ActiveSelect?.id || null,
+                    context: pop?._wboDropdownMaterialReference?.hostContext || null,
+                    material: pop?._wboDropdownMaterialReference || null,
+                    base: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-base').trim(),
+                    shellBase: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-shell-base').trim(),
+                    listLayer: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-list-layer').trim(),
+                    listImage: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-list-image').trim(),
+                    shellImage: getComputedStyle(pop).backgroundImage,
+                    listBackground: getComputedStyle(list).backgroundColor,
+                    rowBackground: style?.backgroundColor || null,
+                    rowImage: style?.backgroundImage || null,
+                    rowTarget: [...(list?.querySelectorAll('[data-pop-val], [data-pop-toggle-val]') || [])].map(el => el.getAttribute('data-pop-val') || el.getAttribute('data-pop-toggle-val')),
+                    competitorBackground: getComputedStyle(document.querySelector('[data-wbo-instance-role="primaryGlobal"]')).backgroundColor,
+                    diagnostic: JSON.parse(window.wboBuildDiagnostic('dev')).dropdownInstances.entryPicker || null,
+                };
+            });
+            assert.equal(sample.context, 'dialog#268-paper-dialog', entry.role + ': shared picker sampled another open dropdown ' + JSON.stringify(sample));
+            assert.notEqual(sample.base, 'rgb(174, 28, 38)', entry.role + ': global competitor material leaked into the dialog');
+            assert.match(sample.shellBase, /255, 253, 247/, entry.role + ': the dialog dropdown shell layer was not retained');
+            assert.match(sample.listLayer, /233, 220, 190/, entry.role + ': the distinct results layer was flattened into the shell');
+            assert.match(sample.listImage, /repeating-linear-gradient/i, entry.role + ': the host results texture was lost');
+            assert.match(sample.shellImage, /data:image\/svg\+xml/i, entry.role + ': the dialog texture must reach the picker');
+            assert.notEqual(sample.listBackground, sample.shellBase, entry.role + ': the results material must remain distinct from the shell');
+            assert.ok(sample.rowTarget.includes('target'), entry.role + ': target row missing');
+            assert.equal(sample.diagnostic?.entry, entry.diagnosticRole, entry.role + ': entry diagnostic role is missing');
+            assert.equal(sample.diagnostic?.currentState, 'open', entry.role + ': open state must be recorded');
+            assert.ok(sample.diagnostic?.material?.type, entry.role + ': sampled material type is missing');
+            assert.ok(sample.diagnostic?.material?.shellColor && Number.isFinite(sample.diagnostic.material.shellAlpha), entry.role + ': shell color/alpha missing');
+            assert.ok(sample.diagnostic?.material?.listColor && Number.isFinite(sample.diagnostic.material.listAlpha), entry.role + ': list color/alpha missing');
+            assert.equal(typeof sample.diagnostic?.material?.texture, 'boolean', entry.role + ': texture presence must be a boolean');
+            assert.ok(['above', 'below'].includes(sample.diagnostic?.anchor?.direction), entry.role + ': anchor direction missing');
+            assert.ok(Number.isFinite(sample.diagnostic?.anchor?.offsetX) && Number.isFinite(sample.diagnostic?.anchor?.offsetY), entry.role + ': anchor offsets missing');
+            assert.ok(Number.isFinite(sample.diagnostic?.anchor?.gapPx), entry.role + ': anchor gap missing');
+            const serializedDiagnostic = JSON.stringify(sample.diagnostic);
+            assert.ok(!serializedDiagnostic.includes('data:image/'), entry.role + ': diagnostic must not expose texture data');
+            assert.ok(!serializedDiagnostic.includes('目标书') && !serializedDiagnostic.includes('源书'), entry.role + ': diagnostic must not expose book names');
+            t.diagnostic(JSON.stringify({ entry: entry.role, sample }));
+
+            if (entry.multiple) await cdp.clickSelector('#wbo-pop-list [data-pop-toggle-val="target"]', { scroll: false });
+            else await cdp.clickSelector('#wbo-pop-list [data-pop-val="target"]', { scroll: false });
+            const writeback = await cdp.evalFn((item) => {
+                const select = window.__wbo268ActiveSelect;
+                return {
+                    value: select.value,
+                    selected: [...select.selectedOptions].map(option => option.value),
+                    changes: window.__wbo268Events[item.id],
+                    open: Boolean(document.querySelector('.wbo-mp-popover')),
+                };
+            }, entry);
+            if (entry.multiple) {
+                assert.ok(writeback.selected.includes('target'), entry.role + ': clicked target did not update the binding selection ' + JSON.stringify(writeback));
+                assert.equal(writeback.changes.length, 1, entry.role + ': binding change must fire once');
+                assert.equal(writeback.open, true, entry.role + ': multi-select picker should stay open');
+            } else {
+                assert.equal(writeback.value, 'target', entry.role + ': clicked target did not write back');
+                assert.equal(writeback.changes.length, 1, entry.role + ': native select change must fire once');
+                assert.equal(writeback.open, false, entry.role + ': single-select picker should close after writing');
+            }
+            t.diagnostic(JSON.stringify({ entry: entry.role, writeback }));
+
+            await cdp.evalFn(() => {
+                const select = window.__wbo268ActiveSelect;
+                window.__wbo268Native.closeGroupedSelectControl(select);
+                select.parentElement?.remove();
+                window.__wbo268ActiveSelect = null;
+            });
+            const closedDiagnostic = await cdp.evalFn(() => JSON.parse(window.wboBuildDiagnostic('dev')).dropdownInstances.entryPicker || null);
+            assert.equal(closedDiagnostic?.currentState, 'closed', entry.role + ': closed entry diagnostic must persist after removing the picker');
+            assert.equal(closedDiagnostic?.entry, entry.diagnosticRole, entry.role + ': close must retain the last entry identity');
+            await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+        }
+        await cdp.evalFn(() => {
+            document.getElementById('268-paper-dialog')?.close();
+            document.getElementById('268-paper-dialog')?.remove();
+            document.querySelector('[data-wbo-instance-role="primaryGlobal"]')?.remove();
+            delete window.__wbo268ActiveSelect;
+            delete window.__wbo268Dialog;
+            delete window.__wbo268Native;
+            delete window.__wbo268Events;
+        });
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    }, [], fixture);
+});
