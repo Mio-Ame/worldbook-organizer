@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.299';
+export const PLUGIN_VERSION = '2.35.300';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5156,26 +5156,20 @@ function openMobileEditorPickerSheet() {
     const renderPills = () => {
         if (!pillsEl) return;
         const mobileGlobals = getMobileGlobalBooks();
-        const mobileGlobalNames = new Set(mobileGlobals.map((book) => book.realName));
         const allPinned = getPinnedBooks();
-        // Badge counts the rows actually rendered under ★ 已收藏, not the raw pin count:
-        // a favorite that is mounted lives in the 全局世界书 block and is not repeated below.
-        const displayedPinnedCount = allPinned.filter((book) => !mobileGlobalNames.has(book.realName)).length;
-        const totalCount = bareBooks.length + sections.reduce((sum, s) => sum + s.books.length, 0);
         const items = [
-            { id: SPECIAL_GROUPS.ALL, label: '全部', count: totalCount, color: '' },
+            { id: SPECIAL_GROUPS.ALL, label: '全部', color: '' },
             ...(allPinned.length > 0 || activePillId === SPECIAL_GROUPS.PINNED
-                ? [{ id: SPECIAL_GROUPS.PINNED, label: '★ 已收藏', count: displayedPinnedCount, color: '' }]
+                ? [{ id: SPECIAL_GROUPS.PINNED, label: '已收藏', color: '' }]
                 : []),
             ...(mobileGlobals.length >= 3
-                ? [{ id: EDITOR_GLOBALS_GROUP_ID, label: '全局世界书', count: mobileGlobals.length, color: '' }]
+                ? [{ id: EDITOR_GLOBALS_GROUP_ID, label: '全局世界书', color: '' }]
                 : []),
-            ...sections.map((s) => ({ id: s.id, label: s.name, count: s.books.length, color: s.color })),
+            ...sections.map((s) => ({ id: s.id, label: s.name, color: s.color })),
         ];
         pillsEl.innerHTML = '<span class="wbo-pills-gutter" aria-hidden="true"></span>' + items.map((p) => `
             <button type="button" class="wbo-pill${activePillId === p.id ? ' is-active' : ''}" data-mp-pill="${escHtml(p.id)}">
                 <span>${escHtml(p.label)}</span>
-                <span class="wbo-pill-count">${p.count}</span>
             </button>
         `).join('');
         syncExpand();
@@ -6793,19 +6787,17 @@ export function attachGroupedSelectControl(
 
         const renderPills = () => {
             if (!pillsEl) return;
-            const totalCount = bareBooks.length + sections.reduce((sum, s) => sum + s.books.length, 0);
             const pinnedCount = getPinnedBooks().length;
             const items = [
-                { id: SPECIAL_GROUPS.ALL, label: '全部', count: totalCount, color: '' },
+                { id: SPECIAL_GROUPS.ALL, label: '全部', color: '' },
                 ...(pinnedCount > 0 || activePillId === SPECIAL_GROUPS.PINNED
-                    ? [{ id: SPECIAL_GROUPS.PINNED, label: '★ 已收藏', count: pinnedCount, color: '' }]
+                    ? [{ id: SPECIAL_GROUPS.PINNED, label: '已收藏', color: '' }]
                     : []),
-                ...sections.map((s) => ({ id: s.id, label: s.name, count: s.books.length, color: s.color })),
+                ...sections.map((s) => ({ id: s.id, label: s.name, color: s.color })),
             ];
             pillsEl.innerHTML = '<span class="wbo-pills-gutter" aria-hidden="true"></span>' + items.map((p) => `
                 <button type="button" class="wbo-pill${activePillId === p.id ? ' is-active' : ''}" data-pop-pill="${escHtml(p.id)}">
                     <span>${escHtml(p.label)}</span>
-                    <span class="wbo-pill-count">${p.count}</span>
                 </button>
             `).join('');
             syncExpand();
@@ -8408,7 +8400,8 @@ function enhanceOpenEditorDropdown() {
                 pinPill.setAttribute('data-wbo-pill', SPECIAL_GROUPS.PINNED);
                 scrollWrap.prepend(pinPill);
             }
-            const label = `★ 已收藏 ${cnt}`;
+            const label = '已收藏';
+            pinPill?.setAttribute('data-wbo-diagnostic-count', String(cnt));
             if (pinPill && pinPill.textContent !== label) pinPill.textContent = label;
         } else if (pinPill) {
             pinPill.remove();
@@ -8421,7 +8414,7 @@ function enhanceOpenEditorDropdown() {
         const bookRows = [...(head?.parentElement.querySelectorAll('.wbo-dd-global-mirror') || [])];
         return {
             settings: _latestSettings.pinnedBooks?.length || 0,
-            pill: pill ? Number(pill.textContent.match(/\d+$/u)?.[0]) : null,
+            pill: pill ? Number(pill.dataset.wboDiagnosticCount || 0) : null,
             title: head ? Number(head.dataset.wboGroupCount) : null,
             bookRows: bookRows.length,
             bookRowsVisible: bookRows.filter((row) => row.getClientRects().length).length,
@@ -8442,6 +8435,8 @@ function enhanceOpenEditorDropdown() {
         const built = createDropdownFilterBar(
             pillDescriptors,
             activePillGroupId,
+            '',
+            { namesOnly: true },
         );
         filterBar = built.barEl;
         pillScrollEl = built.scrollEl;
@@ -10330,6 +10325,7 @@ function enhanceCustomDropdownPopover(containerEl) {
         const headEl = document.createElement('div');
         headEl.className = `${ENHANCED_POPOVER_SELECTORS.groupLabelClass} wbo-dd-group-head`;
         headEl.setAttribute('data-wbo-dd-group', sec.id);
+        headEl.dataset.wboGroupLabel = sec.name;
         headEl.textContent = `${sec.name} (${items.length})`;
         headEl.title = '点击展开或折叠该分组';
 
@@ -10401,6 +10397,7 @@ function enhanceCustomDropdownPopover(containerEl) {
         const headEl = document.createElement('div');
         headEl.className = `${ENHANCED_POPOVER_SELECTORS.groupLabelClass} wbo-dd-group-head`;
         headEl.setAttribute('data-wbo-dd-group', EDITOR_GLOBALS_GROUP_ID);
+        headEl.dataset.wboGroupLabel = '已开启的全局世界书';
         headEl.textContent = `已开启的全局世界书 (${mountedGlobalOptions.length})`;
         headEl.title = '点击展开或折叠该分组';
         if (mountedAndPinned.length > 0) {
@@ -10430,7 +10427,7 @@ function enhanceCustomDropdownPopover(containerEl) {
             const headEl = document.createElement('div');
             headEl.className = `${ENHANCED_POPOVER_SELECTORS.groupLabelClass} wbo-dd-group-head`;
             headEl.setAttribute('data-wbo-dd-group', SPECIAL_GROUPS.PINNED);
-            // Count is the TOTAL favourites; the note explains how many live in the globals block.
+            headEl.dataset.wboGroupLabel = '★ 已收藏';
             const scriptPinnedFavorites = barePinnedOptions.filter((row) => pinnedNamesFromSettings.has(resolveEnhancedRowMeta(row)?.realName || getOptionText(row))).length;
             const totalPinned = pinnedNamesFromSettings.size;
             headEl.textContent = `★ 已收藏 (${totalPinned})`;
@@ -10757,6 +10754,18 @@ function enhanceCustomDropdownPopover(containerEl) {
             }
         }
         syncSpecialSections({ searching, isPinFilter });
+        for (const sectionEl of [...sectionEls, globalsSectionEl, favoritesSectionEl]) {
+            if (!(sectionEl instanceof HTMLElement)) continue;
+            const headEl = sectionEl.querySelector(':scope > .wbo-dd-group-head');
+            const bodyEl = sectionEl.querySelector(':scope > .wbo-pop-group-body');
+            if (!(headEl instanceof HTMLElement) || !(bodyEl instanceof HTMLElement)) continue;
+            const count = bodyEl.querySelectorAll(ENHANCED_POPOVER_SELECTORS.optionSelector).length;
+            headEl.setAttribute('data-wbo-group-count', String(count));
+            const headingText = `${headEl.dataset.wboGroupLabel || headEl.textContent.trim()} (${count})`;
+            const textNode = [...headEl.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+            if (textNode) textNode.textContent = headingText;
+            else headEl.insertBefore(document.createTextNode(headingText), headEl.firstChild);
+        }
         // Pill switches re-parent rows; re-assert the documented order on every sync.
         enforceShellGroupOrder(optionsHost);
         // A favorite can move from its special block after that block was filtered. Apply the
@@ -11239,7 +11248,7 @@ function enhanceCustomDropdownPopover(containerEl) {
             ],
             activePillGroupId,
             'wbo-pop-filter-bar',
-            { namesOnly: isGlobalPopover },
+            { namesOnly: true },
         );
         filterBar = built.barEl;
         pillScrollEl = built.scrollEl;

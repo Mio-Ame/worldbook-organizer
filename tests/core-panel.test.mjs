@@ -1340,7 +1340,8 @@ test('M2 F2.2, F2.4, F2.5 & v2.35.1: UNGROUPED last across 5 surfaces, zero å½“å
             mpPills.filter((id) => ['g1', 'g2', SPECIAL_GROUPS.UNGROUPED].includes(id)),
             ['g1', 'g2', SPECIAL_GROUPS.UNGROUPED],
         );
-        assert.ok(mpOverlay.querySelectorAll('.wbo-pill-count').length >= 3, 'mobile picker pill counts remain available');
+        assert.equal(mpOverlay.querySelectorAll('.wbo-pill-count').length, 0, 'mobile picker pills omit numeric count nodes');
+        assert.ok(mpOverlay.querySelectorAll('#wbo-mp-list .wbo-group-count').length >= 3, 'mobile picker group headings retain their book counts');
         const mpSecList = mpOverlay.querySelectorAll('#wbo-mp-list > .wbo-mp-sec');
         assert.equal(mpSecList[0].classList.contains('wbo-mp-bare-sec'), true, 'current-chat book renders bare at top');
         assert.equal(mpSecList[0].querySelector('.wbo-mp-sec-head'), null, 'bare top section has no header');
@@ -1381,7 +1382,8 @@ test('M2 F2.2, F2.4, F2.5 & v2.35.1: UNGROUPED last across 5 surfaces, zero å½“å
             [SPECIAL_GROUPS.CHARACTER, 'g1', 'g2', SPECIAL_GROUPS.UNGROUPED],
             'primary popup must put CHARACTER first and UNGROUPED last',
         );
-        assert.ok(popOverlay.querySelectorAll('.wbo-pill-count').length >= 4, 'shared picker pill counts remain available');
+        assert.equal(popOverlay.querySelectorAll('.wbo-pill-count').length, 0, 'shared picker pills omit numeric count nodes');
+        assert.ok(popOverlay.querySelectorAll('#wbo-pop-list .wbo-group-count').length > 0, 'shared picker group headings retain their book counts');
         const popSecs = popOverlay.querySelectorAll('#wbo-pop-list > .wbo-mp-sec');
         assert.equal(popSecs[0].classList.contains('wbo-mp-bare-sec'), true, 'current-chat book renders bare at top in popup');
         popTrigger.dispatchEvent(new dom.MockEvent('click', { bubbles: true, cancelable: true }));

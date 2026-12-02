@@ -5209,6 +5209,7 @@ test('267 mobile ordinary picker keeps visible host-aware outlines and one divid
                 pillsRow: { border: styleOf(pillsRow).borderBottomWidth, shadow: styleOf(pillsRow).boxShadow, rect: rect(pillsRow) },
                 pills: [...pop.querySelectorAll('#wbo-mp-pills .wbo-pill')].map((el) => ({
                     id: el.getAttribute('data-mp-pill'), text: el.textContent.trim(), active: el.classList.contains('is-active'),
+                    countNodes: el.querySelectorAll('.wbo-pill-count').length,
                     width: styleOf(el).borderLeftWidth, color: styleOf(el).borderLeftColor, bg: styleOf(el).backgroundColor,
                 })),
                 groups: [...list.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)')].map((el) => ({
@@ -5230,8 +5231,8 @@ test('267 mobile ordinary picker keeps visible host-aware outlines and one divid
         assert.equal(sample.pills.length, 17, 'all and sixteen ordinary groups remain represented');
         assert.ok(sample.pills.every((pill) => pill.width === '1px' && pill.color !== 'rgba(55, 45, 32, 0.01)'), 'all active and inactive pills need a visible 1px outline');
         assert.equal(sample.pills[0].id, '__all__');
-        assert.equal(sample.pills[0].text.split(/\s+/).at(-1), '17', 'ordinary all-pill count stays visible');
-        assert.ok(sample.pills.slice(1).every((pill) => pill.text.split(/\s+/).at(-1) === '1'), 'ordinary group pill counts stay visible');
+        assert.equal(sample.pills[0].text, '全部', 'ordinary all pill shows its name only');
+        assert.ok(sample.pills.every((pill) => pill.countNodes === 0), 'ordinary pills have no visible count elements');
         assert.notEqual(sample.pillsRow.shadow, 'none', 'the pills-to-results separator must not change row geometry');
         assert.ok(sample.groups.length >= 2 && sample.groups.slice(0, -1).every((group) => group.border === '1px' && group.color !== 'rgba(55, 45, 32, 0.01)'), 'adjacent groups need visible separators');
         assert.ok(sample.groups.every((group) => group.head.split(/\s+/).at(-1) === '1'), 'ordinary group headings retain their actual one-book counts');
