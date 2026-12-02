@@ -143,6 +143,41 @@ async function screenshotTextureEvidence(cdp, selector, region) {
     }, shot.data, selector, region);
 }
 
+async function screenshotPixelEvidence(cdp, selector, sample) {
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    return cdp.evalFn(async (png, targetSelector, area) => {
+        const image = new Image(); image.src = `data:image/png;base64,${png}`; await image.decode();
+        const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+        const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+        const target = document.querySelector(targetSelector);
+        if (!target) return { found: false, selector: targetSelector };
+        const rect = target.getBoundingClientRect();
+        const sx = image.width / innerWidth, sy = image.height / innerHeight;
+        const left = Math.max(0, Math.floor((rect.left + area.x) * sx));
+        const top = Math.max(0, Math.floor((rect.top + area.y) * sy));
+        const width = Math.max(1, Math.min(image.width - left, Math.ceil(area.width * sx)));
+        const height = Math.max(1, Math.min(image.height - top, Math.ceil(area.height * sy)));
+        const pixels = context.getImageData(left, top, width, height).data;
+        const histogram = new Map();
+        let minLuminance = 1, maxLuminance = 0, darkPixelCount = 0, lightPixelCount = 0;
+        const luminance = (r, g, b) => [r, g, b].map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
+        for (let i = 0; i < pixels.length; i += 4) {
+            const rgb = [pixels[i], pixels[i + 1], pixels[i + 2]];
+            const key = rgb.join(','); histogram.set(key, (histogram.get(key) || 0) + 1);
+            const level = luminance(...rgb); minLuminance = Math.min(minLuminance, level); maxLuminance = Math.max(maxLuminance, level);
+            if (level < .16) darkPixelCount++;
+            if (level > .72) lightPixelCount++;
+        }
+        return {
+            found: true,
+            region: { x: rect.left + area.x, y: rect.top + area.y, width: area.width, height: area.height },
+            devicePixels: { x: left, y: top, width, height },
+            minLuminance: Number(minLuminance.toFixed(4)), maxLuminance: Number(maxLuminance.toFixed(4)),
+            darkPixelCount, lightPixelCount,
+            commonPixels: [...histogram].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([rgb, count]) => ({ rgb, count })),
+        };
+    }, shot.data, selector, sample);
+}
 const paperSourceFiles = ['index.js', 'src/native-filter.js', 'src/native-filter/bar-mount.js',
     'styles/10-base-window.css', 'styles/30-dropdown-select2.css'];
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
@@ -1065,6 +1100,452 @@ test('263 paper theme: mobile ordinary popover follows host material and keeps p
     });
 });
 
+test('263 semantic surface: ordinary currentColor rows preserve host material and contrast', async (t) => {
+    const themes = [
+        { name: 'night', panel: 'rgb(21,21,21)', ink: 'rgb(210,210,210)', image: 'none' },
+        { name: 'beige', panel: 'rgb(247,244,237)', ink: 'rgb(57,70,53)', image: paperThemeImage },
+    ];
+    const cssFor = (theme) => ':root { --wbo-fixture-panel:' + theme.panel + '; --wbo-fixture-ink:' + theme.ink
+        + '; --SmartThemeBodyColor:' + theme.ink + ' !important; --SmartThemeBlurTintColor:' + theme.panel + ' !important; }'
+        + ' body { color:' + theme.ink + '; background:' + theme.panel + '; }'
+        + ' #WorldInfo { color:' + theme.ink + ' !important; background-color:' + theme.panel + ' !important; }'
+        + ' body .select2-dropdown { color:' + theme.ink + ' !important; background-color:' + theme.panel + ' !important; background-image:' + theme.image + ' !important; background-size:16px 16px !important; background-repeat:repeat !important; background-position:0 0 !important; backdrop-filter:none !important; }'
+        + ' body .select2-results__options { color:' + theme.ink + ' !important; background-color:transparent !important; }'
+        + ' body .select2-results__option:not(.select2-results__option--group) { color:' + theme.ink + ' !important; background-color:transparent !important; }'
+        + ' #WorldInfo .select2-dropdown { color:' + theme.ink + ' !important; background-color:' + theme.panel + ' !important; background-image:' + theme.image + ' !important; }'
+        + ' #WorldInfo .select2-results__options { color:' + theme.ink + ' !important; background-color:transparent !important; }'
+        + ' #WorldInfo .select2-results__option:not(.select2-results__option--group) { color:' + theme.ink + ' !important; background-color:currentColor !important; }';
+    const colorChannels = (value) => {
+        const srgb = value.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)/i);
+        if (srgb) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255, Number(srgb[4] ?? 1)];
+        const channels = value.match(/[\d.]+/g)?.map(Number) || [];
+        return [channels[0] || 0, channels[1] || 0, channels[2] || 0, channels[3] ?? 1];
+    };
+    const luminance = (channels) => channels.slice(0, 3).map((v) => v / 255)
+        .map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+    const contrast = (a, b, backdrop = b) => {
+        const foreground = colorChannels(a);
+        const background = colorChannels(b);
+        const under = colorChannels(backdrop);
+        const painted = background.slice(0, 3).map((value, index) => value * background[3] + under[index] * (1 - background[3]));
+        const x = luminance(foreground), y = luminance(painted);
+        return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+    };
+    const sameColor = (a, b) => {
+        const channels = (value) => value.match(/[\d.]+/g)?.slice(0, 3).map(Number) || [];
+        const x = channels(a), y = channels(b);
+        return x.length === 3 && y.length === 3 && x.every((value, index) => Math.abs(value - y[index]) <= 1);
+    };
+
+    await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, paperThemeSeed, async (cdp) => {
+        await cdp.evalFn(() => { const style = document.createElement('style'); style.id = 'semantic-surface-theme'; document.head.append(style); });
+        const records = [];
+        for (const theme of themes) {
+            await cdp.evalFn((css) => { document.getElementById('semantic-surface-theme').textContent = css; }, cssFor(theme));
+            await cdp.evalFn(() => {
+                if (!jQuery('#world_info').data('select2')) jQuery('#world_info').select2({ width: '100%', closeOnSelect: false });
+                jQuery('#world_info').select2('open');
+            });
+            await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-global-dd-bar')));
+            await pause(140);
+            const global = await cdp.evalFn(() => {
+                const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"]');
+                const list = root?.querySelector('.select2-results__options');
+                const row = [...(list?.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)') || [])].find((el) => el.getClientRects().length);
+                const all = root?.querySelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]');
+                const rect = all?.getBoundingClientRect();
+                const hit = rect?.width && rect.height ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+                return {
+                    panel: getComputedStyle(document.getElementById('WorldInfo')).backgroundColor,
+                    hostInk: getComputedStyle(document.getElementById('WorldInfo')).color,
+                    base: getComputedStyle(root).getPropertyValue('--wbo-dropdown-base').trim(),
+                    ink: getComputedStyle(root).getPropertyValue('--wbo-dropdown-ink').trim(),
+                    row: row ? { color: getComputedStyle(row).color, background: getComputedStyle(row).backgroundColor } : null,
+                    all: all ? { text: all.textContent.trim(), active: all.classList.contains('is-active'), color: getComputedStyle(all).color,
+                        background: getComputedStyle(all).backgroundColor, border: getComputedStyle(all).borderColor,
+                        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, hit: hit === all || all.contains(hit) } : null,
+                    material: root?._wboDropdownMaterialReference || null,
+                };
+            });
+            const allPixels = await screenshotPixelEvidence(cdp, '.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-global-dd-bar [data-wbo-pill="__all__"]', { x: 1, y: 1, width: 54, height: 20 });
+            assert.ok(global.all?.active && global.all.text.includes('全部') && global.all.hit,
+                theme.name + ': primary global All pill must stay visible, active, and hittable ' + JSON.stringify(global));
+            assert.ok(contrast(global.all.color, theme.panel) >= 3,
+                theme.name + ': global All foreground is not visible on host panel ' + JSON.stringify(global));
+            assert.ok(allPixels.found && allPixels.darkPixelCount > 0 && allPixels.maxLuminance > 0.5,
+                theme.name + ': All-pill screenshot must include glyph and panel pixels ' + JSON.stringify(allPixels));
+            await cdp.evalFn(() => jQuery('#world_info').select2('close'));
+
+            await cdp.clickSelector('#wbo-mobile-editor-trigger');
+            await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-row')));
+            await pause(140);
+            const ordinary = await cdp.evalFn(() => {
+                const popover = document.querySelector('.wbo-mp-popover');
+                const list = popover?.querySelector('#wbo-mp-list');
+                const all = popover?.querySelector('#wbo-mp-pills [data-mp-pill="__all__"]');
+                const allRect = all?.getBoundingClientRect();
+                const allHit = allRect?.width && allRect.height
+                    ? document.elementFromPoint(allRect.left + allRect.width / 2, allRect.top + allRect.height / 2) : null;
+                const row = list?.querySelector('.wbo-mp-row');
+                const title = row?.querySelector('.wbo-mp-row-title');
+                const head = list?.querySelector('.wbo-mp-sec-head');
+                const arrow = head?.querySelector('.wbo-chevron');
+                const host = document.getElementById('WorldInfo');
+                return {
+                    hostPanel: getComputedStyle(host).backgroundColor, hostInk: getComputedStyle(host).color,
+                    root: { base: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-base').trim(), ink: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-ink').trim(), image: getComputedStyle(popover).backgroundImage },
+                    all: all ? { text: all.textContent.trim(), active: all.classList.contains('is-active'), color: getComputedStyle(all).color,
+                        background: getComputedStyle(all).backgroundColor, border: getComputedStyle(all).borderColor,
+                        rect: { x: allRect.x, y: allRect.y, width: allRect.width, height: allRect.height }, hit: allHit === all || all.contains(allHit) } : null,
+                    book: title ? { color: getComputedStyle(title).color, background: getComputedStyle(row).backgroundColor } : null,
+                    head: head ? { color: getComputedStyle(head).color, background: getComputedStyle(head).backgroundColor } : null,
+                    arrow: arrow ? getComputedStyle(arrow).color : null,
+                    reference: popover?._wboDropdownMaterialReference || null,
+                };
+            });
+            const mobileAllPixels = await screenshotPixelEvidence(cdp, '#wbo-mp-pills [data-mp-pill="__all__"]', { x: 1, y: 1, width: 58, height: 22 });
+            const bookPixels = await screenshotPixelEvidence(cdp, '#wbo-mp-list .wbo-mp-row-title', { x: 0, y: 0, width: 140, height: 24 });
+            const headPixels = await screenshotPixelEvidence(cdp, '#wbo-mp-list .wbo-mp-sec-head', { x: 0, y: 0, width: 160, height: 30 });
+            assert.ok(sameColor(ordinary.root.base, theme.panel),
+                theme.name + ': mobile picker copied option foreground as its panel ' + JSON.stringify(ordinary));
+            assert.ok(ordinary.all?.active && ordinary.all.text.includes('全部') && ordinary.all.hit,
+                theme.name + ': ordinary All pill must be active and hit-testable ' + JSON.stringify(ordinary.all));
+            assert.ok(contrast(ordinary.all.color, ordinary.all.background, ordinary.root.base) >= 3,
+                theme.name + ': ordinary All text contrast is below 3:1 on its painted pill ' + JSON.stringify(ordinary.all));
+            assert.ok(mobileAllPixels.found && mobileAllPixels.darkPixelCount > 0 && mobileAllPixels.maxLuminance > 0.5,
+                theme.name + ': ordinary All screenshot lacks pill/text pixels ' + JSON.stringify(mobileAllPixels));
+            assert.ok(contrast(ordinary.book?.color, ordinary.root.base) >= 4.5,
+                theme.name + ': book-title contrast is below 4.5:1 ' + JSON.stringify(ordinary));
+            assert.ok(contrast(ordinary.head?.color, ordinary.root.base) >= 4.5,
+                theme.name + ': section-title contrast is below 4.5:1 ' + JSON.stringify(ordinary));
+            assert.ok(contrast(ordinary.arrow, ordinary.root.base) >= 3,
+                theme.name + ': fold-icon contrast is below 3:1 ' + JSON.stringify(ordinary));
+            assert.ok(bookPixels.found && bookPixels.darkPixelCount > 0 && bookPixels.maxLuminance > 0.5,
+                theme.name + ': book screenshot lacks readable foreground/background pixels ' + JSON.stringify(bookPixels));
+            assert.ok(headPixels.found && headPixels.darkPixelCount > 0 && headPixels.maxLuminance > 0.5,
+                theme.name + ': heading screenshot lacks readable foreground/background pixels ' + JSON.stringify(headPixels));
+            if (theme.image !== 'none') assert.match(ordinary.root.image, /data:image\/svg\+xml/i, theme.name + ': paper texture missing ' + JSON.stringify(ordinary));
+            t.diagnostic(JSON.stringify({ theme: theme.name, global, allPixels, ordinary, mobileAllPixels, bookPixels, headPixels }));
+            records.push({ theme: theme.name, global, ordinary });
+            await cdp.screenshot('263-semantic-surface-' + theme.name);
+            await cdp.clickSelector('#wbo-mobile-editor-trigger');
+            await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+        }
+        assert.equal(records.length, 2);
+    }, 'mobile=1');
+});
+test('263 open theme: a live picker follows root class, data, variables and head stylesheet changes', async (t) => {
+    const books = Array.from({ length: 40 }, (_, index) => '热切换书-' + String(index).padStart(2, '0'));
+    const seed = {
+        ...paperThemeSeed,
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            ...paperThemeSeed.pluginSettings,
+            groups: [{ id: 'hot-a', name: '热切换甲' }, { id: 'hot-b', name: '热切换乙' }],
+            assignments: Object.fromEntries(books.map((name, index) => [name, index < 20 ? 'hot-a' : 'hot-b'])),
+        },
+    };
+    const cssFor = (panel, ink, state = '') => state
+        + ':root { --fixture-panel:' + panel + '; --fixture-ink:' + ink + '; }'
+        + ' #WorldInfo { color:var(--fixture-ink) !important; background-color:var(--fixture-panel) !important; }'
+        + ' body .select2-dropdown { color:var(--fixture-ink) !important; background-color:var(--fixture-panel) !important; background-image:none !important; backdrop-filter:none !important; }'
+        + ' body .select2-results__options { color:var(--fixture-ink) !important; background-color:transparent !important; }'
+        + ' body .select2-results__option:not(.select2-results__option--group) { color:var(--fixture-ink) !important; background-color:transparent !important; }';
+    const sameColor = (a, b) => {
+        const channels = (value) => value.match(/[\d.]+/g)?.slice(0, 3).map(Number) || [];
+        const x = channels(a), y = channels(b);
+        return x.length === 3 && y.length === 3 && x.every((value, index) => Math.abs(value - y[index]) <= 1);
+    };
+    await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, seed, async (cdp) => {
+        await cdp.evalFn((css) => { const style = document.createElement('style'); style.id = 'hot-theme-fixture'; style.textContent = css; document.head.append(style); const filterStyle = document.createElement('style'); filterStyle.id = 'hot-filter-fixture'; filterStyle.textContent = 'html { filter:none !important; }'; document.head.append(filterStyle); },
+            cssFor('rgb(21,21,21)', 'rgb(210,210,210)',
+                ':root.fixture-paper { --fixture-panel:rgb(247,244,237); --fixture-ink:rgb(57,70,53); }'
+                + ':root[data-fixture-mode="slate"] { --fixture-panel:rgb(49,62,75); --fixture-ink:rgb(230,236,242); }'));
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-row')));
+        await cdp.evalFn(() => document.querySelector('#wbo-mp-pills [data-mp-pill="hot-a"]')?.click());
+        await pause(100);
+        await cdp.evalFn(() => {
+            const list = document.getElementById('wbo-mp-list');
+            list.scrollTop = Math.min(64, list.scrollHeight - list.clientHeight);
+        });
+        await pause(100);
+        const initial = await cdp.evalFn(() => {
+            const popover = document.querySelector('.wbo-mp-popover');
+            const list = document.getElementById('wbo-mp-list');
+            const head = list?.querySelector('[data-mp-toggle="hot-a"]');
+            return { base: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-base').trim(),
+                ink: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-ink').trim(),
+                activePill: document.querySelector('#wbo-mp-pills .is-active')?.getAttribute('data-mp-pill') || null,
+                scrollTop: list?.scrollTop || 0, maxScroll: list ? list.scrollHeight - list.clientHeight : 0,
+                rowCount: list?.querySelectorAll('.wbo-mp-row').length || 0,
+                visibleRows: [...(list?.querySelectorAll('.wbo-mp-row') || [])].filter(row => row.getClientRects().length).length,
+                expanded: head?.getAttribute('aria-expanded') || null };
+        });
+        assert.ok(initial.maxScroll > 20 && initial.scrollTop > 0, 'theme fixture must have a nonzero remembered scroll position ' + JSON.stringify(initial));
+        const mutations = [
+            { via: 'root-class', panel: 'rgb(247,244,237)', ink: 'rgb(57,70,53)' },
+            { via: 'root-data', panel: 'rgb(49,62,75)', ink: 'rgb(230,236,242)' },
+            { via: 'root-variables', panel: 'rgb(75,86,97)', ink: 'rgb(242,244,246)' },
+            { via: 'head-style-text', panel: 'rgb(240,232,216)', ink: 'rgb(40,44,48)' },
+            { via: 'cssom-rules', panel: 'rgb(49,62,75)', ink: 'rgb(230,236,242)', filter: 'invert(1)' },
+        ];
+        const samples = [];
+        for (const mutation of mutations) {
+            await cdp.evalFn((via) => {
+                const actions = {
+                    'root-class': () => document.documentElement.classList.add('fixture-paper'),
+                    'root-data': () => { document.documentElement.classList.remove('fixture-paper'); document.documentElement.dataset.fixtureMode = 'slate'; },
+                    'root-variables': () => { delete document.documentElement.dataset.fixtureMode; document.documentElement.style.setProperty('--fixture-panel', 'rgb(75,86,97)'); document.documentElement.style.setProperty('--fixture-ink', 'rgb(242,244,246)'); },
+                    'head-style-text': () => {
+                        document.documentElement.style.removeProperty('--fixture-panel');
+                        document.documentElement.style.removeProperty('--fixture-ink');
+                        document.getElementById('hot-theme-fixture').textContent =
+                            ':root { --fixture-panel:rgb(240,232,216); --fixture-ink:rgb(40,44,48); }'
+                            + ' #WorldInfo { color:var(--fixture-ink) !important; background-color:var(--fixture-panel) !important; }'
+                            + ' body .select2-dropdown { color:var(--fixture-ink) !important; background-color:var(--fixture-panel) !important; background-image:none !important; backdrop-filter:none !important; }'
+                            + ' body .select2-results__options { color:var(--fixture-ink) !important; background-color:transparent !important; }'
+                            + ' body .select2-results__option:not(.select2-results__option--group) { color:var(--fixture-ink) !important; background-color:transparent !important; }';
+                    },
+                    'cssom-rules': () => {
+                        const rules = [...document.getElementById('hot-theme-fixture').sheet.cssRules];
+                        const dropdown = rules.find(rule => rule.selectorText === 'body .select2-dropdown');
+                        const listRule = rules.find(rule => rule.selectorText === 'body .select2-results__options');
+                        const rowRule = rules.find(rule => rule.selectorText === 'body .select2-results__option:not(.select2-results__option--group)');
+                        const filter = [...document.getElementById('hot-filter-fixture').sheet.cssRules].find(rule => rule.selectorText === 'html');
+                        dropdown.style.setProperty('background-color', 'rgb(49,62,75)', 'important');
+                        dropdown.style.setProperty('color', 'rgb(230,236,242)', 'important');
+                        listRule.style.setProperty('color', 'rgb(230,236,242)', 'important');
+                        rowRule.style.setProperty('color', 'rgb(230,236,242)', 'important');
+                        dropdown.style.setProperty('backdrop-filter', 'blur(6px)', 'important');
+                        filter.style.setProperty('filter', 'invert(1)', 'important');
+                    },
+                };
+                actions[via]();
+            }, mutation.via);
+            await pause(mutation.via === 'cssom-rules' ? 360 : 220);
+            const sample = await cdp.evalFn(() => {
+                const popover = document.querySelector('.wbo-mp-popover');
+                const list = document.getElementById('wbo-mp-list');
+                const head = list?.querySelector('[data-mp-toggle="hot-a"]');
+                return { base: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-base').trim(),
+                    shellBase: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-shell-base').trim(),
+                    listLayer: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-list-layer').trim(),
+                    backdrop: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-shell-backdrop').trim(),
+                    filter: getComputedStyle(document.documentElement).filter,
+                    popoverFilter: getComputedStyle(popover).filter,
+                    ink: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-ink').trim(),
+                    activePill: document.querySelector('#wbo-mp-pills .is-active')?.getAttribute('data-mp-pill') || null,
+                    scrollTop: list?.scrollTop || 0, expanded: head?.getAttribute('aria-expanded') || null,
+                    hostPanel: getComputedStyle(document.getElementById('WorldInfo')).backgroundColor };
+            });
+            assert.ok(sameColor(sample.base, mutation.panel), mutation.via + ': open panel kept stale background ' + JSON.stringify(sample));
+            assert.ok(sameColor(sample.shellBase, mutation.panel), mutation.via + ': shell layer kept stale background ' + JSON.stringify(sample));
+            assert.ok(sameColor(sample.ink, mutation.ink), mutation.via + ': open panel kept stale ink ' + JSON.stringify(sample));
+            assert.equal(sample.activePill, initial.activePill, mutation.via + ': theme update changed the active group');
+            assert.equal(sample.expanded, initial.expanded, mutation.via + ': theme update changed group fold state');
+            assert.ok(Math.abs(sample.scrollTop - initial.scrollTop) <= 1, mutation.via + ': theme update changed list scroll ' + JSON.stringify({ initial, sample }));
+            samples.push({ via: mutation.via, sample });
+        }
+        const invertedPixels = await screenshotPixelEvidence(cdp, '.wbo-mp-top', { x: 1, y: 1, width: 6, height: 6 });
+        const containsPixel = (evidence, rgb) => evidence.commonPixels.some(pixel => pixel.rgb === rgb);
+        assert.equal(samples.at(-1)?.sample.filter, 'invert(1)', 'root filter CSSOM change was not applied ' + JSON.stringify(samples.at(-1)));
+        assert.equal(samples.at(-1)?.sample.popoverFilter, 'none', 'WBO picker must not apply the root compositor filter twice');
+        assert.ok(containsPixel(invertedPixels, '206,193,180'), 'root filter did not color the open body picker exactly once ' + JSON.stringify(invertedPixels));
+        await cdp.evalFn(() => {
+            const filter = [...document.getElementById('hot-filter-fixture').sheet.cssRules].find(rule => rule.selectorText === 'html');
+            filter.style.setProperty('filter', 'invert(1) hue-rotate(90deg)', 'important');
+        });
+        await pause(140);
+        const rotatedPixels = await screenshotPixelEvidence(cdp, '.wbo-mp-top', { x: 1, y: 1, width: 6, height: 6 });
+        assert.notDeepEqual(rotatedPixels.commonPixels, invertedPixels.commonPixels, 'CSSOM root filter parameter change did not update final pixels');
+        await cdp.evalFn(() => {
+            const filter = [...document.getElementById('hot-filter-fixture').sheet.cssRules].find(rule => rule.selectorText === 'html');
+            filter.style.setProperty('filter', 'none', 'important');
+        });
+        await pause(140);
+        const restoredPixels = await screenshotPixelEvidence(cdp, '.wbo-mp-top', { x: 1, y: 1, width: 6, height: 6 });
+        assert.ok(containsPixel(restoredPixels, '49,62,75'), 'turning the root filter off did not restore the host shell pixel ' + JSON.stringify(restoredPixels));
+        t.diagnostic(JSON.stringify({ initial, samples, invertedPixels, rotatedPixels, restoredPixels }));
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+    }, 'mobile=1');
+});
+
+test('263 paper checkbox outlines: unchecked pseudo and native controls meet 3:1 without moving rows', async (t) => {
+    const panel = 'rgb(236,226,201)';
+    const ink = 'rgb(49,56,47)';
+    await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, paperThemeSeed, async (cdp) => {
+        t.diagnostic(JSON.stringify({ runtime: await assertCurrentPaperSources(cdp) }));
+        await cdp.evalFn((paperImage, surface, foreground) => {
+            const style = document.createElement('style');
+            style.id = 'checkbox-outline-theme';
+            style.textContent = ':root{--checkbox-panel:' + surface + ';--checkbox-ink:' + foreground + '}'
+                + 'body{color:' + foreground + ';background:' + surface + '}'
+                + '#WorldInfo{color:' + foreground + '!important;background-color:' + surface + '!important}'
+                + 'body .select2-dropdown{color:' + foreground + '!important;background-color:' + surface + '!important;background-image:' + paperImage + '!important;background-size:16px 16px!important;background-repeat:repeat!important;background-position:0 0!important;backdrop-filter:none!important}'
+                + 'body .select2-results__options{color:' + foreground + '!important;background-color:transparent!important}'
+                + 'body .select2-results__option[role="option"]:not(.select2-results__option--group){position:relative!important;display:block!important;box-sizing:border-box!important;width:100%!important;height:36px!important;min-height:36px!important;max-height:36px!important;padding:0!important;line-height:32px!important;color:' + foreground + '!important;background-color:transparent!important}'
+                + 'body .select2-results__option[role="option"]:not(.select2-results__option--group)::before{content:""!important;display:inline-block!important;vertical-align:middle!important;width:14px!important;height:14px!important;margin:0 8px 0 4px!important;box-sizing:border-box!important;border:1px solid rgba(230,219,197,.06)!important;border-radius:2px!important;background-color:transparent!important}'
+                + '.wbo-checkbox-fixture{position:absolute!important;top:8px!important;width:14px!important;height:14px!important;margin:0!important;padding:0!important;appearance:none!important;box-sizing:border-box!important;border:1px solid rgba(230,219,197,.06)!important;background-color:transparent!important}'
+                + '.wbo-checkbox-fixture.input-unchecked{right:56px!important}'
+                + '.wbo-checkbox-fixture.input-checked{right:38px!important;border-color:rgb(166,124,67)!important;background-color:rgb(166,124,67)!important}'
+                + '.wbo-role-fixture{position:absolute!important;top:8px!important;width:14px!important;height:14px!important;box-sizing:border-box!important;border:1px solid rgba(230,219,197,.06)!important;background-color:transparent!important}'
+                + '.wbo-role-fixture[aria-checked="false"]{right:20px!important}'
+                + '.wbo-role-fixture[aria-checked="true"]{right:2px!important;border-color:rgb(166,124,67)!important;background-color:rgb(166,124,67)!important}';
+            document.head.append(style);
+            const select = document.getElementById('world_info');
+            if (select && !jQuery(select).data('select2')) jQuery(select).select2({ width: '100%', closeOnSelect: false });
+        }, paperThemeImage, panel, ink);
+        const sample = async (role) => {
+            await cdp.evalFn((name) => {
+                const select = name === 'primaryGlobal' ? document.getElementById('world_info') : document.getElementById('checkbox-second-global');
+                if (name === 'primaryGlobal') jQuery(select).select2('open');
+                else jQuery(select).select2('open');
+            }, role);
+            await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-global-dd-bar')));
+            const state = await cdp.evalFn((name) => {
+                const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="' + name + '"]');
+                const row = [...(root?.querySelectorAll('li.select2-results__option[role="option"]:not(.select2-results__option--group)') || [])]
+                    .find(item => item.getClientRects().length && item.getAttribute('aria-selected') !== 'true');
+                if (!row) return { found: false };
+                row.dataset.wboFixtureCheckbox = '1';
+                row.insertAdjacentHTML('beforeend',
+                    '<input type="checkbox" class="wbo-checkbox-fixture input-unchecked">'
+                    + '<input type="checkbox" checked class="wbo-checkbox-fixture input-checked">'
+                    + '<span role="checkbox" aria-checked="false" class="wbo-role-fixture"></span>'
+                    + '<span role="checkbox" aria-checked="true" class="wbo-role-fixture"></span>');
+                const widthBefore = row.getBoundingClientRect().width;
+                const scrollWidthBefore = row.scrollWidth;
+                const paint = () => {
+                    const pseudo = getComputedStyle(row, '::before');
+                    const input = row.querySelector('.input-unchecked');
+                    const role = row.querySelector('[role="checkbox"][aria-checked="false"]');
+                    const checkedInput = row.querySelector('.input-checked');
+                    const checkedRole = row.querySelector('[role="checkbox"][aria-checked="true"]');
+                    const border = (style) => ({ color: style.borderTopColor, borderWidth: style.borderTopWidth,
+                        boxSizing: style.boxSizing, outlineColor: style.outlineColor, outlineWidth: style.outlineWidth, outlineStyle: style.outlineStyle });
+                    return {
+                        pseudo: { ...border(pseudo), content: pseudo.content, width: pseudo.width, height: pseudo.height },
+                        input: border(getComputedStyle(input)),
+                        role: border(getComputedStyle(role)),
+                        checkedInput: { background: getComputedStyle(checkedInput).backgroundColor, border: getComputedStyle(checkedInput).borderTopColor },
+                        checkedRole: { background: getComputedStyle(checkedRole).backgroundColor, border: getComputedStyle(checkedRole).borderTopColor },
+                        width: row.getBoundingClientRect().width, scrollWidth: row.scrollWidth,
+                        panel: getComputedStyle(root).getPropertyValue('--wbo-dropdown-base').trim(),
+                        flags: { before: root.hasAttribute('data-wbo-unchecked-before'), after: root.hasAttribute('data-wbo-unchecked-after'), control: root.hasAttribute('data-wbo-unchecked-control') },
+                    };
+                };
+                const before = paint();
+                root._wboRefreshSurface?.();
+                return { before, after: paint(), widthBefore, scrollWidthBefore };
+            }, role);
+            const pixels = await screenshotPixelEvidence(cdp, 'li[data-wbo-fixture-checkbox="1"]', { x: 0, y: 0, width: 48, height: 36 });
+            await cdp.screenshot('263-checkbox-' + role);
+            t.diagnostic(JSON.stringify({ role, state, pixels }));
+            assert.notEqual(state.found, false, role + ': no visible unselected global row');
+            return { role, state, pixels };
+        };
+        const openPrimary = await sample('primaryGlobal');
+        await cdp.evalFn(() => jQuery('#world_info').select2('close'));
+        await cdp.evalFn(() => {
+            const primary = document.getElementById('world_info');
+            const clone = primary.cloneNode(true);
+            clone.id = 'checkbox-second-global';
+            clone.removeAttribute('data-select2-id');
+            clone.removeAttribute('data-wbo-global-decorated');
+            clone.removeAttribute('data-wbo-dd-instance');
+            clone.removeAttribute('style');
+            clone.classList.remove('select2-hidden-accessible');
+            for (const option of clone.options) option.selected = false;
+            document.body.append(clone);
+            jQuery(clone).select2({ width: '100%', closeOnSelect: false });
+        });
+        const openSecond = await sample('select2Clone');
+        await cdp.evalFn(() => jQuery('#checkbox-second-global').select2('close'));
+        const contrast = (foreground, background) => {
+            const rgba = (value) => {
+                const channels = value.match(/[\d.]+/g)?.map(Number) || [];
+                return [channels[0] || 0, channels[1] || 0, channels[2] || 0, channels[3] ?? 1];
+            };
+            const bg = rgba(background);
+            const fg = rgba(foreground);
+            const painted = fg.slice(0, 3).map((channel, index) => channel * fg[3] + bg[index] * (1 - fg[3]));
+            const luminance = (channels) => channels.map(channel => channel / 255)
+                .map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4)
+                .reduce((sum, channel, index) => sum + channel * [.2126, .7152, .0722][index], 0);
+            const a = luminance(painted), b = luminance(bg.slice(0, 3));
+            return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        };
+        for (const result of [openPrimary, openSecond]) {
+            const { role, state, pixels } = result;
+            assert.ok(contrast(state.before.pseudo.color, state.before.panel) < 3, role + ': fixture did not reproduce the faint paper checkbox');
+            for (const target of ['pseudo', 'input', 'role']) {
+                const outline = state.after[target].outlineColor;
+                assert.ok(contrast(outline, state.after.panel) >= 3, role + ': ' + target + ' outline remains below 3:1 ' + JSON.stringify(state.after));
+                assert.equal(state.after[target].outlineStyle, 'solid', role + ': ' + target + ' outline is not visibly drawn');
+                assert.ok(parseFloat(state.after[target].outlineWidth) >= 2, role + ': ' + target + ' outline is too thin');
+            }
+            assert.equal(state.after.pseudo.width, state.before.pseudo.width, role + ': checkbox correction changed pseudo width');
+            assert.equal(state.after.pseudo.height, state.before.pseudo.height, role + ': checkbox correction changed pseudo height');
+            assert.equal(state.after.width, state.widthBefore, role + ': row width changed after outline correction');
+            assert.equal(state.after.scrollWidth, state.scrollWidthBefore, role + ': row scroll width changed after outline correction');
+            assert.deepEqual(state.after.checkedInput, state.before.checkedInput, role + ': checked native fill changed');
+            assert.deepEqual(state.after.checkedRole, state.before.checkedRole, role + ': checked role fill changed');
+            assert.ok(pixels.found && pixels.commonPixels.some(pixel => pixel.rgb === state.after.pseudo.outlineColor.match(/[\d.]+/g).slice(0, 3).map(Number).join(',')),
+                role + ': screenshot does not contain the contrast-safe pseudo outline pixels ' + JSON.stringify({ state, pixels }));
+        }
+    });
+});
+test('263 host material: ordinary picker keeps separate shell and results-list surfaces', async (t) => {
+    await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, paperThemeSeed, async (cdp) => {
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = 'split-surface-theme';
+            style.textContent = ':root{--split-shell:rgba(255,255,255,.7);--split-list:rgb(247,244,237);--split-ink:rgb(57,70,53)}'
+                + 'body{background:rgb(21,24,30);color:var(--split-ink)}'
+                + '#WorldInfo{background-color:rgb(21,24,30)!important;color:var(--split-ink)!important}'
+                + 'body .select2-dropdown{background-color:var(--split-shell)!important;background-image:none!important;color:var(--split-ink)!important;backdrop-filter:blur(6px)!important}'
+                + 'body .select2-results__options{background-color:var(--split-list)!important;background-image:none!important;color:var(--split-ink)!important}'
+                + 'body .select2-results__option:not(.select2-results__option--group){background-color:transparent!important;color:var(--split-ink)!important}';
+            document.head.append(style);
+        });
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-row')));
+        await pause(160);
+        const state = await cdp.evalFn(() => {
+            const popover = document.querySelector('.wbo-mp-popover');
+            const list = popover?.querySelector('#wbo-mp-list');
+            const head = list?.querySelector('.wbo-mp-sec-head');
+            const style = getComputedStyle(popover);
+            return {
+                shellBase: style.getPropertyValue('--wbo-dropdown-shell-base').trim(),
+                listBase: style.getPropertyValue('--wbo-dropdown-base').trim(),
+                shellBackground: style.backgroundColor,
+                shellImage: style.backgroundImage,
+                backdrop: style.backdropFilter,
+                listBackground: getComputedStyle(list).backgroundColor,
+                headBackground: head ? getComputedStyle(head).backgroundColor : null,
+                material: popover?._wboDropdownMaterialReference || null,
+                filter: getComputedStyle(document.documentElement).filter,
+            };
+        });
+        const shellPixels = await screenshotPixelEvidence(cdp, '.wbo-mp-top', { x: 1, y: 1, width: 6, height: 6 });
+        const listPixels = await screenshotPixelEvidence(cdp, '#wbo-mp-list', { x: 1, y: 5, width: 6, height: 6 });
+        t.diagnostic(JSON.stringify({ state, shellPixels, listPixels }));
+        assert.equal(state.shellBase, 'rgba(255, 255, 255, 0.700)', 'shell material lost its translucent backing ' + JSON.stringify(state));
+        assert.equal(state.listBase, 'rgb(247, 244, 237)', 'results-list material did not retain its independent paper backing ' + JSON.stringify(state));
+        assert.equal(state.backdrop, 'blur(6px)', 'shell blur was not copied to the body-mounted picker ' + JSON.stringify(state));
+        assert.equal(state.listBackground, 'rgb(247, 244, 237)', 'results list was flattened to the shell ' + JSON.stringify(state));
+        assert.equal(state.headBackground, 'rgb(247, 244, 237)', 'sticky heading did not retain the results-list backing ' + JSON.stringify(state));
+        assert.ok(shellPixels.found && shellPixels.commonPixels.length > 0, 'first-frame shell screenshot sample missing ' + JSON.stringify(shellPixels));
+        assert.ok(listPixels.found && listPixels.commonPixels.length > 0, 'first-frame list screenshot sample missing ' + JSON.stringify(listPixels));
+        await cdp.screenshot('263-shell-list-surfaces');
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+    }, 'mobile=1');
+});
 test('263 paper opt-out: warm mobile list keeps its palette and host follow restores host material', async (t) => {
     const optOutSeed = {
         ...paperThemeSeed,

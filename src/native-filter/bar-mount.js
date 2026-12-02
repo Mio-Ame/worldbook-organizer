@@ -227,7 +227,7 @@ export function paintDropdownToolbarSurface(root, toolbar) {
     // Otherwise an initially opaque fallback can become transparent after this check.
     const [paint] = dropdownPaint(root, toolbar);
     const surface = paint[3] === 1 ? paint : composite(paint, panelColor(style));
-    const image = root?._wboDropdownSurfaceImage || surfaceImage(root, toolbar);
+    const image = (root?.matches?.('.wbo-mp-popover') ? root?._wboDropdownShellImage : null) || root?._wboDropdownSurfaceImage || surfaceImage(root, toolbar);
     const properties = ['background-color', 'background-image', 'background-size', 'background-repeat', 'background-position']
         .map((property) => [property, toolbar.style.getPropertyValue(property), toolbar.style.getPropertyPriority(property)]);
     toolbarBackings.set(toolbar, { properties });
@@ -284,9 +284,105 @@ function surfaceImage(root, probe) {
     return { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%' };
 }
 
+function contrastRatio(foreground, background) {
+    const opaqueBackground = [background[0], background[1], background[2], 1];
+    const painted = composite(foreground, opaqueBackground);
+    const foregroundLuminance = luminance(painted);
+    const backgroundLuminance = luminance(opaqueBackground);
+    return (Math.max(foregroundLuminance, backgroundLuminance) + .05)
+        / (Math.min(foregroundLuminance, backgroundLuminance) + .05);
+}
+
+/** Pick the smallest dark/light adjustment that makes a weak control edge visible. */
+function readableControlOutline(foreground, background, minimumContrast = 3) {
+    if (contrastRatio(foreground, background) >= minimumContrast) return null;
+    const start = composite(foreground, [background[0], background[1], background[2], 1]);
+    const targets = [[0, 0, 0, 1], [255, 255, 255, 1]]
+        .sort((a, b) => contrastRatio(b, background) - contrastRatio(a, background));
+    const target = targets[0];
+    let low = 0;
+    let high = 1;
+    for (let step = 0; step < 18; step++) {
+        const amount = (low + high) / 2;
+        const candidate = [...start.slice(0, 3).map((value, index) => value * (1 - amount) + target[index] * amount), 1];
+        if (contrastRatio(candidate, background) >= minimumContrast) high = amount;
+        else low = amount;
+    }
+    return cssRgb([...start.slice(0, 3).map((value, index) => value * (1 - high) + target[index] * high), 1]);
+}
+
+/** Detect only visible, square unchecked controls with a genuinely low-contrast edge. */
+function uncheckedControlMaterial(list, probe, surface) {
+    const row = probe !== list ? probe : visiblePaintProbe(list);
+    const result = { before: false, after: false, control: false, color: null };
+    if (!row || row === list || !row.getClientRects().length) return result;
+    const rowStyle = getComputedStyle(row);
+    const background = surface[3] < 1 ? composite(surface, panelColor(rowStyle)) : surface;
+    const isSquare = (width, height) => Number.isFinite(width) && Number.isFinite(height)
+        && width >= 8 && width <= 28 && height >= 8 && height <= 28
+        && Math.abs(width - height) <= Math.max(2, Math.max(width, height) * .25);
+    const weakBorder = (style) => {
+        const width = parseFloat(style.borderTopWidth) || 0;
+        if (width < .5 || style.borderTopStyle === 'none' || style.borderTopStyle === 'hidden') return null;
+        const color = colorChannels(style.borderTopColor);
+        return readableControlOutline(color, background);
+    };
+    for (const pseudoName of ['::before', '::after']) {
+        const style = getComputedStyle(row, pseudoName);
+        const width = parseFloat(style.width), height = parseFloat(style.height);
+        if (style.display === 'none' || style.content === 'none' || style.content === 'normal' || !isSquare(width, height)) continue;
+        const outline = weakBorder(style);
+        if (!outline) continue;
+        result[pseudoName === '::before' ? 'before' : 'after'] = true;
+        result.color ||= outline;
+    }
+    const controls = row.querySelectorAll('input[type="checkbox"]:not(:checked), [role="checkbox"][aria-checked="false"]');
+    for (const control of controls) {
+        if (!control.getClientRects().length) continue;
+        const rect = control.getBoundingClientRect();
+        if (!isSquare(rect.width, rect.height)) continue;
+        const outline = weakBorder(getComputedStyle(control));
+        if (!outline) continue;
+        result.control = true;
+        result.color ||= outline;
+    }
+    return result;
+}
+/** A result row styled with the same color as its own text is not a usable panel sample. */
+function readablePaintProbe(root, list) {
+    const probe = visiblePaintProbe(list);
+    const paint = dropdownPaint(root, probe);
+    if (probe === list) return { probe: list, paint };
+    const foreground = colorChannels(getComputedStyle(probe).color);
+    const opaquePaint = paint.filter(color => color[3] >= 0.99);
+    if (!opaquePaint.length) return { probe, paint };
+    const foregroundLuminance = luminance(foreground);
+    const minimumContrast = Math.min(...opaquePaint.map(color => {
+        const backgroundLuminance = luminance(color);
+        return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05)
+            / (Math.min(foregroundLuminance, backgroundLuminance) + 0.05);
+    }));
+    return minimumContrast < 1.15 ? { probe: list, paint: dropdownPaint(root, list) } : { probe, paint };
+}
+
 /** Preserve theme paint and put a backing color only behind uncovered results. */
 export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3 } = {}) {
     let saved = null;
+    let lastExternalPaintSignature = '';
+    const watchedPaintProperties = ['background-color', 'background-image', 'background-size', 'background-repeat', 'background-position', 'color', 'opacity', 'backdrop-filter', '-webkit-backdrop-filter', 'filter'];
+    const externalPaintSignature = (surface, probe = null) => {
+        if (!surface?.root || !surface?.list) return '';
+        const nodes = [document.documentElement, surface.root, surface.list, probe || visiblePaintProbe(surface.list)];
+        return nodes.map((node) => {
+            if (!node) return '';
+            const style = getComputedStyle(node);
+            return watchedPaintProperties.map((property) => {
+                if (typeof style.getPropertyValue === 'function') return style.getPropertyValue(property);
+                const camel = property.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+                return style[camel] ?? '';
+            }).join('!');
+        }).join('|');
+    };
     const restore = () => {
         if (!saved) return;
         if (list.style.getPropertyValue('background-color') === saved.applied
@@ -307,17 +403,18 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         } catch { /* use the target's own palette if the host probe cannot be created */ }
         const referenceRoot = referenceSurface?.root;
         const referenceList = referenceSurface?.list;
+        if (referenceRoot && referenceList) lastExternalPaintSignature = externalPaintSignature(referenceSurface);
         let sampleRoot = root;
         let sampleList = list;
         let probe = null;
+        let sampledPaint = null;
         let image = null;
         let backdrop = '';
         let referenceRootStyle = null;
         let referenceListStyle = null;
         let referenceUsable = false;
         if (referenceRoot && referenceList) {
-            const referenceProbe = visiblePaintProbe(referenceList);
-            const referencePaint = dropdownPaint(referenceRoot, referenceProbe);
+            const { probe: referenceProbe, paint: referencePaint } = readablePaintProbe(referenceRoot, referenceList);
             const referenceImage = surfaceImage(referenceRoot, referenceProbe);
             const referenceBackdrop = backdropFilterOf(referenceProbe) || backdropFilterOf(referenceList) || backdropFilterOf(referenceRoot);
             referenceRootStyle = getComputedStyle(referenceRoot);
@@ -330,17 +427,44 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 sampleRoot = referenceRoot;
                 sampleList = referenceList;
                 probe = referenceProbe;
+                sampledPaint = referencePaint;
                 image = referenceImage;
                 backdrop = referenceBackdrop;
             }
         }
-        if (!probe) probe = visiblePaintProbe(sampleList);
+        if (!probe) {
+            const sampled = readablePaintProbe(sampleRoot, sampleList);
+            probe = sampled.probe;
+            sampledPaint = sampled.paint;
+        }
         backdrop ||= backdropFilterOf(probe) || backdropFilterOf(sampleList) || backdropFilterOf(sampleRoot);
         // T2: probe an actual book row. A theme may paint the dropdown shell one colour and
         // the rows another; using the shell made the sticky headings look like a grey band
         // (user sample: heading rgb(236,236,234) vs row rgb(246,246,248)).
         try {
-            const [paint, ...otherPaint] = dropdownPaint(sampleRoot, probe);
+            const [paint, ...otherPaint] = sampledPaint || dropdownPaint(sampleRoot, probe);
+            const shellPaint = dropdownPaint(sampleRoot, sampleRoot)[0] || [0, 0, 0, 0];
+            const shellStyle = getComputedStyle(sampleRoot);
+            const listStyle = getComputedStyle(sampleList);
+            const listLayer = colorChannels(listStyle.backgroundColor);
+            const listImage = surfaceImage(sampleList, probe);
+            const rowStyle = probe !== sampleList ? getComputedStyle(probe) : null;
+            const rowLayer = rowStyle ? colorChannels(rowStyle.backgroundColor) : [0, 0, 0, 0];
+            const rowImage = rowStyle ? {
+                image: rowStyle.backgroundImage || 'none',
+                size: rowStyle.backgroundSize || 'auto',
+                repeat: rowStyle.backgroundRepeat || 'repeat',
+                position: rowStyle.backgroundPosition || '0% 0%',
+            } : { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%' };
+            const shellImage = surfaceImage(sampleRoot, sampleRoot);
+            const shellBackdrop = backdropFilterOf(sampleRoot);
+            const listBackdrop = backdropFilterOf(probe) || backdropFilterOf(sampleList);
+            const shellEffectivePaint = shellPaint[3] < 1 ? composite(shellPaint, panelColor(shellStyle)) : shellPaint;
+            const shellForeground = colorChannels(shellStyle.color);
+            const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
+            const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
+            const shellInk = shellContrast >= 3 ? cssRgb(shellForeground)
+                : luminance(shellEffectivePaint) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
             let surface = paint;
             const glass = hasGlassBlur(probe) || hasGlassBlur(sampleList) || hasGlassBlur(sampleRoot);
             if (paint[3] < 1 && glass) {
@@ -361,7 +485,29 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
                 list.style.setProperty('background-color', applied, 'important');
             }
+const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
+            for (const [name, enabled] of [['before', uncheckedMaterial.before], ['after', uncheckedMaterial.after], ['control', uncheckedMaterial.control]]) {
+                const attribute = `data-wbo-unchecked-${name}`;
+                if (enabled && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');
+                else if (!enabled && root.hasAttribute(attribute)) root.removeAttribute(attribute);
+            }
+            if (uncheckedMaterial.color) root.style.setProperty('--wbo-dropdown-control-outline', uncheckedMaterial.color);
+            else root.style.removeProperty('--wbo-dropdown-control-outline');
             root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
+            root.style.setProperty('--wbo-dropdown-shell-base', shellPaint[3] < 1 ? cssRgba(shellPaint) : cssRgb(shellPaint));
+            root.style.setProperty('--wbo-dropdown-list-layer', listLayer[3] < 1 ? cssRgba(listLayer) : cssRgb(listLayer));
+            root.style.setProperty('--wbo-dropdown-list-image', listImage.image);
+            root.style.setProperty('--wbo-dropdown-list-image-size', listImage.size);
+            root.style.setProperty('--wbo-dropdown-list-image-repeat', listImage.repeat);
+            root.style.setProperty('--wbo-dropdown-list-image-position', listImage.position);
+            root.style.setProperty('--wbo-dropdown-row-base', rowLayer[3] < 1 ? cssRgba(rowLayer) : cssRgb(rowLayer));
+            root.style.setProperty('--wbo-dropdown-row-image', rowImage.image);
+            root.style.setProperty('--wbo-dropdown-row-image-size', rowImage.size);
+            root.style.setProperty('--wbo-dropdown-row-image-repeat', rowImage.repeat);
+            root.style.setProperty('--wbo-dropdown-row-image-position', rowImage.position);
+            root.style.setProperty('--wbo-dropdown-shell-ink', shellInk);
+            root.style.setProperty('--wbo-dropdown-shell-backdrop', shellBackdrop || 'none');
+            root.style.setProperty('--wbo-dropdown-list-backdrop', listBackdrop || 'none');
             if (backdrop) {
                 root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
                 // G2: search and pill bar need the same material as the list, not a flat alpha layer.
@@ -372,6 +518,11 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             } else root.style.removeProperty('--wbo-dropdown-backdrop');
             image ||= surfaceImage(sampleRoot, probe);
             root._wboDropdownSurfaceImage = { ...image };
+            root._wboDropdownShellImage = { ...shellImage };
+            root.style.setProperty('--wbo-dropdown-shell-image', shellImage.image);
+            root.style.setProperty('--wbo-dropdown-shell-image-size', shellImage.size);
+            root.style.setProperty('--wbo-dropdown-shell-image-repeat', shellImage.repeat);
+            root.style.setProperty('--wbo-dropdown-shell-image-position', shellImage.position);
             root.style.setProperty('--wbo-dropdown-image', image.image);
             root.style.setProperty('--wbo-dropdown-image-size', image.size);
             root.style.setProperty('--wbo-dropdown-image-repeat', image.repeat);
@@ -401,8 +552,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 backgroundImage: referenceRootStyle?.backgroundImage || 'none',
                 listBackgroundColor: referenceListStyle?.backgroundColor || null,
                 listBackgroundImage: referenceListStyle?.backgroundImage || 'none',
+                shellBackdrop: referenceRootStyle?.backdropFilter || 'none',
+                rowBackdrop: referenceListStyle?.backdropFilter || 'none',
             };
-            onChange?.({ root, list, probe, surface, image, backdrop, referenceRoot: referenceUsable ? referenceRoot : null,
+            onChange?.({ root, list, probe, surface, image, shellPaint, shellImage, shellBackdrop, listBackdrop, shellInk, backdrop, referenceRoot: referenceUsable ? referenceRoot : null,
                 referenceList: referenceUsable ? referenceList : null, referenceRootStyle, referenceListStyle,
                 hasUsableMaterial: referenceUsable, referenceKind: root._wboDropdownMaterialReference.kind });
         } finally {
@@ -410,26 +563,86 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         }
     };
     refresh();
-    const rootPaintSignature = () => [root.className,
-        ...['background-color', 'background-image', 'background-size', 'background-repeat', 'background-position',
-            'color', 'opacity', 'backdrop-filter', '-webkit-backdrop-filter']
-            .map((property) => `${property}:${root.style.getPropertyValue(property)}!${root.style.getPropertyPriority(property)}`),
-    ].join('|');
+    const rootPaintSignature = () => {
+        let attributes = [];
+        if (typeof root.getAttributeNames === 'function') {
+            attributes = root.getAttributeNames().map(name => [name, root.getAttribute(name)]);
+        } else if (root.attributes && typeof root.attributes[Symbol.iterator] === 'function') {
+            attributes = [...root.attributes].map(attribute => [attribute.name, attribute.value]);
+        } else if (root._attrs instanceof Map) {
+            attributes = [...root._attrs.entries()];
+        }
+        const identity = attributes.filter(([name]) => name === 'class' || name.startsWith('data-'))
+            .map(([name, value]) => `${name}:${value}`).join('|');
+        return [identity,
+            ...['background-color', 'background-image', 'background-size', 'background-repeat', 'background-position',
+                'color', 'opacity', 'backdrop-filter', '-webkit-backdrop-filter']
+                .map((property) => `${property}:${root.style.getPropertyValue(property)}!${root.style.getPropertyPriority(property)}`),
+        ].join('|');
+    };
     let lastRootPaintSignature = rootPaintSignature();
+    let refreshFrame = null;
+    const scheduleRefresh = () => {
+        if (refreshFrame !== null) return;
+        refreshFrame = globalThis.requestAnimationFrame(() => {
+            refreshFrame = null;
+            refresh();
+        });
+    };
     const observer = observe ? new MutationObserver((records) => {
         const rootPaintChanged = records.some((record) => record.target === root)
             && rootPaintSignature() !== lastRootPaintSignature;
         if (rootPaintChanged) lastRootPaintSignature = rootPaintSignature();
-        if (rootPaintChanged || records.some((record) => record.target !== root)) refresh();
+        if (rootPaintChanged || records.some((record) => record.target !== root)) scheduleRefresh();
     }) : null;
     for (const node of [document.documentElement, document.body]) {
-        if (node !== root && node !== list) observer?.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
+        if (node !== root && node !== list) observer?.observe(node, { attributes: true });
     }
-    observer?.observe(root, { attributes: true, attributeFilter: ['class', 'style'] });
+    observer?.observe(root, { attributes: true });
+    if (document.head) observer?.observe(document.head, { attributes: true, childList: true, characterData: true, subtree: true });
+    const externalPaintTimer = observe && typeof reference === 'function' ? globalThis.setInterval(() => {
+        let surface = null;
+        try { surface = reference(); } catch { /* a missing host reference is not fatal */ }
+        if (!surface?.root || !surface?.list) { surface?.dispose?.(); return; }
+        let next = '';
+        try { next = externalPaintSignature(surface); } catch { /* retain the last good signature */ }
+        try { surface.dispose?.(); } catch { /* ignore */ }
+        if (next && next !== lastExternalPaintSignature) {
+            lastExternalPaintSignature = next;
+            scheduleRefresh();
+        }
+    }, 180) : null;
     const dispose = () => {
         observer?.disconnect();
+        if (externalPaintTimer !== null) globalThis.clearInterval(externalPaintTimer);
+        if (refreshFrame !== null) {
+            globalThis.cancelAnimationFrame(refreshFrame);
+            refreshFrame = null;
+        }
         restore();
         root.style.removeProperty('--wbo-dropdown-base');
+        root.style.removeProperty('--wbo-dropdown-control-outline');
+        root.removeAttribute('data-wbo-unchecked-before');
+        root.removeAttribute('data-wbo-unchecked-after');
+        root.removeAttribute('data-wbo-unchecked-control');
+        root.style.removeProperty('--wbo-dropdown-shell-base');
+        root.style.removeProperty('--wbo-dropdown-list-layer');
+        root.style.removeProperty('--wbo-dropdown-list-image');
+        root.style.removeProperty('--wbo-dropdown-list-image-size');
+        root.style.removeProperty('--wbo-dropdown-list-image-repeat');
+        root.style.removeProperty('--wbo-dropdown-list-image-position');
+        root.style.removeProperty('--wbo-dropdown-row-base');
+        root.style.removeProperty('--wbo-dropdown-row-image');
+        root.style.removeProperty('--wbo-dropdown-row-image-size');
+        root.style.removeProperty('--wbo-dropdown-row-image-repeat');
+        root.style.removeProperty('--wbo-dropdown-row-image-position');
+        root.style.removeProperty('--wbo-dropdown-shell-ink');
+        root.style.removeProperty('--wbo-dropdown-shell-backdrop');
+        root.style.removeProperty('--wbo-dropdown-list-backdrop');
+        root.style.removeProperty('--wbo-dropdown-shell-image');
+        root.style.removeProperty('--wbo-dropdown-shell-image-size');
+        root.style.removeProperty('--wbo-dropdown-shell-image-repeat');
+        root.style.removeProperty('--wbo-dropdown-shell-image-position');
         root.style.removeProperty('--wbo-dropdown-ink');
         root.style.removeProperty('--wbo-dropdown-backdrop');
         root.style.removeProperty('--wbo-dropdown-image');
@@ -440,6 +653,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         delete root._wboDropdownSurfaceSource;
         delete root._wboDropdownMaterialReference;
         delete root._wboDropdownSurfaceImage;
+        delete root._wboDropdownShellImage;
     };
     dispose.refresh = refresh;
     return dispose;

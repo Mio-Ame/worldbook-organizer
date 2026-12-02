@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.293';
+export const PLUGIN_VERSION = '2.35.294';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4599,7 +4599,7 @@ function detectMobilePickerThemeClass() {
 }
 
 /** Resolve the host's worldbook dropdown material without depending on theme names or tokens. */
-function createHostWorldbookSurfaceReference() {
+function createHostWorldbookSurfaceReference(contextRoot = null) {
     const selectors = [
         '.select2-dropdown[data-wbo-instance-role="primaryGlobal"]',
         '.select2-dropdown[data-wbo-instance-role="editor"]',
@@ -4627,10 +4627,14 @@ function createHostWorldbookSurfaceReference() {
     list.style.cssText = 'display:block!important;width:320px!important;min-height:120px!important;max-height:120px!important;';
     row.style.cssText = 'display:block!important;width:280px!important;min-height:28px!important;';
     const hostPanel = document.getElementById('WorldInfo');
-    const mount = hostPanel?.isConnected ? hostPanel : document.body;
+    const requestedContext = contextRoot?.isConnected ? contextRoot : null;
+    const mount = requestedContext || (hostPanel?.isConnected ? hostPanel : document.body);
     mount.append(shell);
-    return { root, list, kind: hostPanel?.isConnected ? 'host-panel-theme-probe' : 'host-theme-probe',
-        context: hostPanel?.isConnected ? '#WorldInfo' : 'body', dispose: () => shell.remove() };
+    const context = requestedContext
+        ? (requestedContext instanceof HTMLDialogElement ? 'dialog#' + (requestedContext.id || '(anonymous)') : requestedContext.id ? '#' + requestedContext.id : requestedContext.tagName.toLowerCase())
+        : hostPanel?.isConnected ? '#WorldInfo' : 'body';
+    return { root, list, kind: requestedContext ? 'entry-context-theme-probe' : hostPanel?.isConnected ? 'host-panel-theme-probe' : 'host-theme-probe',
+        context, dispose: () => shell.remove() };
 }
 
 /**
@@ -6399,6 +6403,7 @@ export function attachGroupedSelectControl(
 
     let openOverlay = null;
     let removeGlobalDismiss = null;
+    let disposePopoverSurface = null;
     /** @type {{ disconnect: () => void } | null} 列表 scroll affordance 的回收句柄（AGENTS §21） */
     let disposePopoverAffordance = null;
     /** @type {(() => void) & { dispose?: () => void } | null} 胶囊行 MO/RO 的回收句柄 */
@@ -6419,6 +6424,8 @@ export function attachGroupedSelectControl(
             removeGlobalDismiss();
             removeGlobalDismiss = null;
         }
+        try { disposePopoverSurface?.(); } catch { /* ignore */ }
+        disposePopoverSurface = null;
         try { disposePopoverAffordance?.disconnect?.(); } catch { /* ignore */ }
         disposePopoverAffordance = null;
         try { disposePopoverPills?.dispose?.(); } catch { /* ignore */ }
@@ -6459,7 +6466,6 @@ export function attachGroupedSelectControl(
 
         // CRITICAL: mount inside `<dialog>` when inside SillyTavern's native Popup so we stay in top-layer!
         const mountRoot = panelRoot || selectEl.closest('dialog') || document.body;
-
         const overlay = document.createElement('div');
         overlay.className = 'wbo-mp-backdrop';
         openOverlay = overlay;
@@ -6503,45 +6509,75 @@ export function attachGroupedSelectControl(
 
         let lockedOpenAbove = null;
 
-        /** Host dialogs can offset fixed boxes; nudge the panel back inside the viewport. */
+        const viewportBounds = () => {
+            const vv = globalThis.visualViewport;
+            const layoutW = globalThis.innerWidth || document.documentElement.clientWidth || 0;
+            const layoutH = globalThis.innerHeight || document.documentElement.clientHeight || 0;
+            const left = Math.max(0, vv?.offsetLeft || 0);
+            const top = Math.max(0, vv?.offsetTop || 0);
+            return {
+                left, top,
+                right: Math.min(layoutW, left + (Number.isFinite(vv?.width) ? vv.width : layoutW)),
+                bottom: Math.min(layoutH, top + (Number.isFinite(vv?.height) ? vv.height : layoutH)),
+            };
+        };
+        /** Transform/filter/contain ancestors become the fixed-position containing block. */
+        const fixedContainingBlock = () => {
+            for (let node = overlay.parentElement; node; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                const willChange = String(style.willChange || 'auto').split(',').map(value => value.trim());
+                const containsFixed = Boolean(style.transform && style.transform !== 'none') || Boolean(style.perspective && style.perspective !== 'none')
+                    || Boolean(style.filter && style.filter !== 'none') || Boolean(style.backdropFilter && style.backdropFilter !== 'none')
+                    || /(?:paint|strict|content)/.test(style.contain || '')
+                    || willChange.some(value => ['transform', 'perspective', 'filter'].includes(value));
+                if (containsFixed) {
+                    const rect = node.getBoundingClientRect();
+                    const left = rect.left + node.clientLeft;
+                    const top = rect.top + node.clientTop;
+                    return { left, top, right: left + node.clientWidth, bottom: top + node.clientHeight };
+                }
+                if (node === document.documentElement) break;
+            }
+            return { left: 0, top: 0, right: globalThis.innerWidth || 0, bottom: globalThis.innerHeight || 0 };
+        };
+        /** Clamp the actual rendered rectangle to the visual viewport, in the active fixed CB. */
         const clampPopoverIntoViewport = () => {
             const r = popover.getBoundingClientRect();
-            const vw = globalThis.innerWidth || document.documentElement.clientWidth || 0;
-            const vh = globalThis.innerHeight || document.documentElement.clientHeight || 0;
-            if (!vw || !vh) return;
+            const viewport = viewportBounds();
+            const fixedBox = fixedContainingBlock();
+            if (viewport.right <= viewport.left || viewport.bottom <= viewport.top) return;
             const margin = 8;
             let dx = 0;
-            if (r.left < margin) dx = margin - r.left;
-            else if (r.right > vw - margin) dx = vw - margin - r.right;
+            if (r.left < viewport.left + margin) dx = viewport.left + margin - r.left;
+            else if (r.right > viewport.right - margin) dx = viewport.right - margin - r.right;
             if (dx) {
                 const left = Number.parseFloat(popover.style.left) || 0;
-                popover.style.left = `${Math.round(left + dx)}px`;
+                popover.style.left = String(Math.round(left + dx)) + 'px';
             }
             let dy = 0;
-            if (r.top < margin) dy = margin - r.top;
-            else if (r.bottom > vh - margin) dy = vh - margin - r.bottom;
+            if (r.top < viewport.top + margin) dy = viewport.top + margin - r.top;
+            else if (r.bottom > viewport.bottom - margin) dy = viewport.bottom - margin - r.bottom;
             if (dy) {
                 if (popover.style.bottom && popover.style.bottom !== 'auto') {
                     const bottom = Number.parseFloat(popover.style.bottom) || 0;
-                    popover.style.bottom = `${Math.round(bottom - dy)}px`;
+                    popover.style.bottom = String(Math.round(bottom - dy)) + 'px';
                 } else {
                     const top = Number.parseFloat(popover.style.top) || 0;
-                    popover.style.top = `${Math.round(top + dy)}px`;
+                    popover.style.top = String(Math.round(top + dy)) + 'px';
                 }
             }
         };
         const positionPopover = ({ preserveDirection = false } = {}) => {
             const rect = trigger.getBoundingClientRect();
-            const vw = globalThis.innerWidth || document.documentElement.clientWidth || 390;
-            const layoutVh = globalThis.innerHeight || document.documentElement.clientHeight || 800;
-            const vv = globalThis.visualViewport;
-            const effectiveTop = vv ? Math.max(6, vv.offsetTop || 0) : 6;
-            const effectiveBottom = vv && Number.isFinite(vv.height)
-                ? Math.min(layoutVh, (vv.offsetTop || 0) + vv.height)
-                : layoutVh;
+            const viewport = viewportBounds();
+            const fixedBox = fixedContainingBlock();
+            const effectiveTop = Math.min(viewport.bottom, Math.max(6, viewport.top));
+            const effectiveBottom = viewport.bottom;
             const margin = 10;
-            const popWidth = Math.min(Math.max(rect.width, 280), vw - margin * 2);
-            const left = Math.max(margin, Math.min(rect.left, vw - popWidth - margin));
+            const visibleWidth = Math.max(1, viewport.right - viewport.left);
+            const availableWidth = Math.max(1, visibleWidth - margin * 2);
+            const popWidth = Math.min(Math.max(rect.width, 280), availableWidth);
+            const left = Math.max(viewport.left + margin, Math.min(rect.left, viewport.right - popWidth - margin));
 
             const spaceBelow = Math.max(0, effectiveBottom - rect.bottom - 10);
             const spaceAbove = Math.max(0, rect.top - effectiveTop - 10);
@@ -6561,29 +6597,29 @@ export function attachGroupedSelectControl(
                 }
             }
 
-            popover.style.width = `${Math.round(popWidth)}px`;
-            popover.style.left = `${Math.round(left)}px`;
+            popover.style.width = String(Math.round(popWidth)) + 'px';
+            popover.style.left = String(Math.round(left - fixedBox.left)) + 'px';
 
-            const availTotal = Math.max(120, Math.floor(effectiveBottom - effectiveTop));
+            const availTotal = Math.max(1, Math.floor(effectiveBottom - effectiveTop));
             const minClampH = Math.min(120, availTotal);
             if (openAbove) {
                 const desiredEdgeFromTop = Math.max(
                     effectiveTop + minClampH,
                     Math.min(rect.top - 4, effectiveBottom - 6),
                 );
-                const availAbove = Math.max(120, Math.floor(desiredEdgeFromTop - effectiveTop));
-                const maxH = Math.max(120, Math.min(390, availAbove));
+                const availAbove = Math.max(1, Math.floor(desiredEdgeFromTop - effectiveTop));
+                const maxH = Math.min(390, availAbove);
                 popover.style.top = 'auto';
-                popover.style.bottom = `${Math.round(layoutVh - desiredEdgeFromTop)}px`;
-                popover.style.maxHeight = `${maxH}px`;
+                popover.style.bottom = String(Math.round(fixedBox.bottom - desiredEdgeFromTop)) + 'px';
+                popover.style.maxHeight = String(maxH) + 'px';
             } else {
                 const maxTopAllowed = Math.max(effectiveTop, effectiveBottom - minClampH - 6);
                 const topPx = Math.max(effectiveTop, Math.min(rect.bottom + 4, maxTopAllowed));
-                const availBelow = Math.max(120, Math.floor(effectiveBottom - topPx - 6));
-                const maxH = Math.max(120, Math.min(390, availBelow));
+                const availBelow = Math.max(1, Math.floor(effectiveBottom - topPx - 6));
+                const maxH = Math.min(390, availBelow);
                 popover.style.bottom = 'auto';
-                popover.style.top = `${Math.round(topPx)}px`;
-                popover.style.maxHeight = `${maxH}px`;
+                popover.style.top = String(Math.round(topPx - fixedBox.top)) + 'px';
+                popover.style.maxHeight = String(maxH) + 'px';
             }
             clampPopoverIntoViewport();
         };
@@ -6599,7 +6635,7 @@ export function attachGroupedSelectControl(
             }
             closePopover();
         };
-        const onViewportChange = (ev) => { if (ev?.target === globalThis.visualViewport) return; const isOrientation = ev?.type === 'orientationchange';
+        const onViewportChange = (ev) => { const isOrientation = ev?.type === 'orientationchange';
             positionPopover({ preserveDirection: !isOrientation });
         };
         document.addEventListener('pointerdown', onGlobalDismiss, true);
@@ -6628,6 +6664,11 @@ export function attachGroupedSelectControl(
         const searchInput = popover.querySelector('#wbo-pop-search');
         const listEl = popover.querySelector('#wbo-pop-list');
         if (selectEl === getPrimaryGlobalSelectEl()) listEl.dataset.wboInstanceRole = 'primaryGlobal';
+        disposePopoverSurface = ensureDropdownSurface(popover, listEl, () => {}, {
+            inkContrastFloor: 4.5,
+            reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference(mountRoot === document.body ? null : mountRoot) : null,
+        });
+        popover._wboRefreshSurface = disposePopoverSurface.refresh;
 
         // 全局 pop 的胶囊横向记忆与编辑器各用一份（v2.35.229）：滚动 150ms 去抖落盘，
         // 打开时在 rAF 里按当前宽度夹取恢复；关闭前 flush 未到点的滚动。

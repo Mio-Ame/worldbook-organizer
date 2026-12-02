@@ -11,6 +11,56 @@ const { createMockStServer } = await load('mock-server.mjs');
 const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed } = await load('fixtures.mjs');
 const { openManager, resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function screenshotRegions(cdp, regions) {
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    return cdp.evalFn(async (png, samples) => {
+        const image = new Image(); image.src = 'data:image/png;base64,' + png; await image.decode();
+        const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+        const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+        const sx = image.width / innerWidth, sy = image.height / innerHeight;
+        return samples.map((sample) => {
+            const target = document.querySelector(sample.selector);
+            if (!target) return { name: sample.name, found: false, commonPixels: [] };
+            const rect = target.getBoundingClientRect();
+            const left = Math.max(0, Math.floor((rect.left + sample.area.x) * sx));
+            const top = Math.max(0, Math.floor((rect.top + sample.area.y) * sy));
+            const width = Math.max(1, Math.min(image.width - left, Math.ceil(sample.area.width * sx)));
+            const height = Math.max(1, Math.min(image.height - top, Math.ceil(sample.area.height * sy)));
+            const pixels = context.getImageData(left, top, width, height).data;
+            const counts = new Map();
+            for (let index = 0; index < pixels.length; index += 4) {
+                const rgb = pixels[index] + ',' + pixels[index + 1] + ',' + pixels[index + 2];
+                counts.set(rgb, (counts.get(rgb) || 0) + 1);
+            }
+            return { name: sample.name, found: true,
+                commonPixels: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([rgb, count]) => ({ rgb, count })) };
+        });
+    }, shot.data, regions);
+}
+async function screenshotColors(cdp, selector, area) {
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    return cdp.evalFn(async (png, targetSelector, sample) => {
+        const image = new Image(); image.src = 'data:image/png;base64,' + png; await image.decode();
+        const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+        const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+        const target = document.querySelector(targetSelector);
+        if (!target) return { found: false, commonPixels: [] };
+        const rect = target.getBoundingClientRect();
+        const sx = image.width / innerWidth, sy = image.height / innerHeight;
+        const left = Math.max(0, Math.floor((rect.left + sample.x) * sx));
+        const top = Math.max(0, Math.floor((rect.top + sample.y) * sy));
+        const width = Math.max(1, Math.min(image.width - left, Math.ceil(sample.width * sx)));
+        const height = Math.max(1, Math.min(image.height - top, Math.ceil(sample.height * sy)));
+        const pixels = context.getImageData(left, top, width, height).data;
+        const counts = new Map();
+        for (let index = 0; index < pixels.length; index += 4) {
+            const rgb = pixels[index] + ',' + pixels[index + 1] + ',' + pixels[index + 2];
+            counts.set(rgb, (counts.get(rgb) || 0) + 1);
+        }
+        return { found: true, commonPixels: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([rgb, count]) => ({ rgb, count })) };
+    }, shot.data, selector, area);
+}
 
 const favorite = '收藏测试书';
 const globalBook = '全局测试书';
@@ -1357,6 +1407,239 @@ test('263 mobile character additional books render on first open and preserve se
         assert.deepEqual(await cdp.evalFn(()=>[...document.getElementById('binding263').selectedOptions].map(el=>el.value)),['0']);
         assert.deepEqual(cdp.getErrors().runtimeErrors,[]);
     },[],fixture);
+});
+
+test('263 grouped picker: host material and visual viewport anchoring in body and dialog contexts', async (t) => {
+    const fixture = seed();
+    const names = [favorite, globalBook, other, characterBook];
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = 'grouped-picker-theme';
+            style.textContent = 'html{filter:none!important}:root{--grouped-panel:rgb(247,244,237);--grouped-ink:rgb(57,70,53)}'
+                + '#WorldInfo{color:var(--grouped-ink)!important;background-color:var(--grouped-panel)!important}'
+                + 'dialog#grouped-picker-dialog{--grouped-panel:rgb(241,231,219);--grouped-ink:rgb(50,40,30);filter:none!important}'
+                + 'body .select2-dropdown{color:var(--grouped-ink)!important;background-color:var(--grouped-panel)!important;background-image:none!important;backdrop-filter:none!important}'
+                + 'body .select2-results__options{color:var(--grouped-ink)!important;background-color:transparent!important}'
+                + 'body .select2-results__option:not(.select2-results__option--group){color:var(--grouped-ink)!important;background-color:currentColor!important}';
+            document.head.append(style);
+        });
+        const records = [];
+        for (const mode of ['body', 'dialog']) {
+            await cdp.evalFn(async (where, bookNames) => {
+                document.getElementById('grouped-picker-dialog')?.remove();
+                document.getElementById('grouped-picker-body-host')?.remove();
+                const native = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+                const mount = document.createElement(where === 'dialog' ? 'dialog' : 'div');
+                if (where === 'dialog') {
+                    mount.id = 'grouped-picker-dialog';
+                    mount.style.cssText = 'position:fixed;left:28px;top:24px;width:340px;height:760px;margin:0;padding:0;border:0;transform:translate(20px,0) translateZ(0);overflow:visible';
+                } else {
+                    mount.id = 'grouped-picker-body-host';
+                    mount.style.cssText = 'position:fixed;left:28px;top:0;width:340px;height:100vh;z-index:10000';
+                }
+                const host = document.createElement('div');
+                host.style.cssText = 'position:absolute;left:12px;top:280px;width:300px';
+                const select = document.createElement('select');
+                select.id = 'grouped-picker-' + where;
+                select.multiple = true;
+                for (const [index, name] of bookNames.entries()) select.add(new Option(name, String(index)));
+                host.append(select);
+                mount.append(host);
+                document.body.append(mount);
+                if (where === 'dialog') mount.showModal();
+                native.attachGroupedSelectControl(select, { multiple: true, collapseCharByDefault: false });
+                window.__groupedPickerSelect = select;
+            }, mode, names);
+            let nativeDialogOpenEvidence = null;
+            if (mode === 'dialog') {
+                const before = await cdp.evalFn(() => {
+                    const dialog = document.getElementById('grouped-picker-dialog');
+                    return { inlineFilter: dialog.style.getPropertyValue('filter'), computedFilter: getComputedStyle(dialog).filter };
+                });
+                const beforePixels = await screenshotRegions(cdp, [{ name: 'dialog', selector: '#grouped-picker-dialog', area: { x: 10, y: 10, width: 20, height: 20 } }]);
+                await pause(80);
+                await cdp.evalFn(() => window.__groupedPickerSelect.parentElement.querySelector('.wbo-popup-select-trigger').click());
+                await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-pop-list .wbo-mp-row')));
+                const after = await cdp.evalFn(() => {
+                    const dialog = document.getElementById('grouped-picker-dialog');
+                    return { inlineFilter: dialog.style.getPropertyValue('filter'), computedFilter: getComputedStyle(dialog).filter };
+                });
+                const sameFramePixels = await screenshotRegions(cdp, [
+                    { name: 'dialog', selector: '#grouped-picker-dialog', area: { x: 10, y: 10, width: 20, height: 20 } },
+                    { name: 'popover', selector: '.wbo-mp-top', area: { x: 1, y: 1, width: 6, height: 6 } },
+                ]);
+                assert.equal(after.inlineFilter, before.inlineFilter, 'opening grouped picker changed native dialog inline filter');
+                assert.equal(after.computedFilter, before.computedFilter, 'opening grouped picker changed native dialog filter');
+                assert.ok(beforePixels[0]?.found && sameFramePixels[0]?.found, 'native dialog pixel samples missing before/after open');
+                assert.deepEqual(sameFramePixels[0].commonPixels, beforePixels[0].commonPixels, 'opening grouped picker changed neighboring native dialog pixels');
+                assert.ok(sameFramePixels[1]?.found && sameFramePixels[1].commonPixels.length, 'same-frame picker pixels missing');
+                nativeDialogOpenEvidence = { before, after, beforePixels, sameFramePixels };
+            } else {
+                await cdp.evalFn(() => window.__groupedPickerSelect.parentElement.querySelector('.wbo-popup-select-trigger').click());
+                await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-pop-list .wbo-mp-row')));
+            }
+            await pause(120);
+            const initial = await cdp.evalFn(() => {
+                const popover = document.querySelector('.wbo-mp-popover');
+                const trigger = window.__groupedPickerSelect?.parentElement.querySelector('.wbo-popup-select-trigger');
+                const search = popover?.querySelector('#wbo-pop-search');
+                const p = popover?.getBoundingClientRect(), t = trigger?.getBoundingClientRect(), s = search?.getBoundingClientRect();
+                const gap = p && t ? (p.top >= t.bottom ? p.top - t.bottom : t.top - p.bottom) : null;
+                return {
+                    base: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-base').trim(),
+                    ink: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-ink').trim(),
+                    material: popover?._wboDropdownMaterialReference || null,
+                    trigger: t ? { left:t.left,top:t.top,right:t.right,bottom:t.bottom } : null,
+                    popover: p ? { left:p.left,top:p.top,right:p.right,bottom:p.bottom,width:p.width,height:p.height,
+                        cssTop:popover.style.top,cssBottom:popover.style.bottom, maxHeight:popover.style.maxHeight } : null,
+                    search: s ? { top:s.top,bottom:s.bottom,height:s.height,focused:document.activeElement===search } : null,
+                    direction: p && t ? (p.bottom <= t.top ? 'above' : 'below') : null,
+                    gap,
+                    pickerHit: p ? (() => { const hit=document.elementFromPoint(p.left+12,p.top+12); return hit && (popover.contains(hit)); })() : false,
+                };
+            });
+            t.diagnostic(JSON.stringify({ mode, initial }));
+            const filterSelector = '.wbo-mp-top';
+            const filterArea = { x: 1, y: 1, width: 6, height: 6 };
+            const filterBefore = await screenshotColors(cdp, filterSelector, filterArea);
+            assert.ok(filterBefore.found && filterBefore.commonPixels.length > 0, mode + ': initial filtered-surface pixels missing');
+            const filterColorBefore = filterBefore.commonPixels[0].rgb;
+            const inverseColor = filterColorBefore.split(',').map(channel => 255 - Number(channel)).join(',');
+            await cdp.evalFn(() => {
+                const rule = [...document.getElementById('grouped-picker-theme').sheet.cssRules].find(item => item.selectorText === 'html');
+                rule.style.setProperty('filter', 'invert(1)', 'important');
+            });
+            await pause(100);
+            const filterInverted = await screenshotColors(cdp, filterSelector, filterArea);
+            const filterState = await cdp.evalFn(() => ({
+                root: getComputedStyle(document.documentElement).filter,
+                popover: getComputedStyle(document.querySelector('.wbo-mp-popover')).filter,
+                mountRoot: window.__groupedPickerSelect?.closest('dialog') ? getComputedStyle(window.__groupedPickerSelect.closest('dialog')).filter : 'none',
+            }));
+            assert.equal(filterState.root, 'invert(1)', mode + ': root filter CSSOM change was not applied');
+            assert.equal(filterState.popover, 'none', mode + ': surface must not apply a second local filter');
+            if (mode === 'body') {
+                assert.ok(filterInverted.commonPixels.some(pixel => pixel.rgb === inverseColor),
+                    mode + ': body surface pixels were not inverted exactly once ' + JSON.stringify({ filterBefore, filterInverted, inverseColor }));
+            } else {
+                assert.deepEqual(filterInverted.commonPixels, filterBefore.commonPixels,
+                    mode + ': html filter escaped into the native top layer and recolored its host surface');
+            }
+            await cdp.evalFn(() => {
+                const rule = [...document.getElementById('grouped-picker-theme').sheet.cssRules].find(item => item.selectorText === 'html');
+                rule.style.setProperty('filter', 'invert(1) hue-rotate(90deg)', 'important');
+            });
+            await pause(100);
+            const filterRotated = await screenshotColors(cdp, filterSelector, filterArea);
+            if (mode === 'body') assert.notDeepEqual(filterRotated.commonPixels, filterInverted.commonPixels, mode + ': root filter parameter change did not update painted pixels');
+            else assert.deepEqual(filterRotated.commonPixels, filterBefore.commonPixels, mode + ': root filter parameters should not alter top-layer host pixels');
+            await cdp.evalFn(() => {
+                const rule = [...document.getElementById('grouped-picker-theme').sheet.cssRules].find(item => item.selectorText === 'html');
+                rule.style.setProperty('filter', 'none', 'important');
+            });
+            await pause(100);
+            const filterRestored = await screenshotColors(cdp, filterSelector, filterArea);
+            assert.equal(filterRestored.commonPixels[0]?.rgb, filterColorBefore, mode + ': disabling root filter did not restore original pixels');
+            let dialogFilterInverted = null, dialogFilterRotated = null, dialogFilterRestored = null;
+            if (mode === 'dialog') {
+                const setDialogFilter = async (value) => {
+                    await cdp.evalFn((next) => {
+                        const rule = [...document.getElementById('grouped-picker-theme').sheet.cssRules].find(item => item.selectorText === 'dialog#grouped-picker-dialog');
+                        rule.style.setProperty('filter', next, 'important');
+                    }, value);
+                    await pause(120);
+                    return screenshotColors(cdp, filterSelector, filterArea);
+                };
+                dialogFilterInverted = await setDialogFilter('invert(1)');
+                assert.ok(dialogFilterInverted.commonPixels.some(pixel => pixel.rgb === inverseColor),
+                    'dialog-owned filter did not color plugin and neighboring dialog surfaces once ' + JSON.stringify({ filterBefore, dialogFilterInverted, inverseColor }));
+                dialogFilterRotated = await setDialogFilter('invert(1) hue-rotate(90deg)');
+                assert.notDeepEqual(dialogFilterRotated.commonPixels, dialogFilterInverted.commonPixels,
+                    'dialog-owned filter parameter change did not reach the open picker');
+                dialogFilterRestored = await setDialogFilter('none');
+                assert.equal(dialogFilterRestored.commonPixels[0]?.rgb, filterColorBefore,
+                    'disabling dialog-owned filter did not restore the open picker');
+            }
+            assert.ok(Math.abs(initial.popover.left - initial.trigger.left) <= 1,
+                mode + ': horizontal fixed containing-block translation shifted the popover away from its trigger ' + JSON.stringify(initial));
+            assert.ok(initial.popover && initial.search && initial.pickerHit, mode + ': grouped picker missing or not hit-testable ' + JSON.stringify(initial));
+            assert.ok(Math.abs(initial.gap - 4) <= 2, mode + ': popover does not stay next to its trigger ' + JSON.stringify(initial));
+
+            const resize = async (height) => {
+                const supported = await cdp.evalFn((nextHeight) => {
+                    const vv = window.visualViewport;
+                    if (!vv) return { supported: false, reason: 'visualViewport missing' };
+                    if (!Object.prototype.hasOwnProperty.call(vv, '__wboOriginalHeight')) {
+                        Object.defineProperty(vv, '__wboOriginalHeight', { value: vv.height, configurable: true });
+                    }
+                    try {
+                        Object.defineProperty(vv, 'height', { configurable: true, value: nextHeight });
+                        vv.dispatchEvent(new Event('resize'));
+                        return { supported: true, height: vv.height };
+                    } catch (error) {
+                        return { supported: false, reason: String(error) };
+                    }
+                }, height);
+                assert.equal(supported.supported, true, mode + ': could not simulate visualViewport resize ' + JSON.stringify(supported));
+                await pause(100);
+                return cdp.evalFn(() => {
+                    const popover = document.querySelector('.wbo-mp-popover');
+                    const trigger = window.__groupedPickerSelect?.parentElement.querySelector('.wbo-popup-select-trigger');
+                    const search = popover?.querySelector('#wbo-pop-search');
+                    const p = popover?.getBoundingClientRect(), t = trigger?.getBoundingClientRect(), s = search?.getBoundingClientRect();
+                    const vv = window.visualViewport;
+                    return { viewport: { height: vv.height, offsetTop: vv.offsetTop || 0 },
+                        popover: p ? { top:p.top,bottom:p.bottom,height:p.height,cssTop:popover.style.top,cssBottom:popover.style.bottom,maxHeight:popover.style.maxHeight } : null,
+                        trigger: t ? { top:t.top,bottom:t.bottom } : null,
+                        search: s ? { top:s.top,bottom:s.bottom } : null,
+                        searchVisible: Boolean(s && s.top >= (vv.offsetTop || 0) - 1 && s.bottom <= (vv.offsetTop || 0) + vv.height + 1),
+                        direction: p && t ? (p.bottom <= t.top ? 'above' : 'below') : null,
+                        gap: p && t ? (p.top >= t.bottom ? p.top - t.bottom : t.top - p.bottom) : null };
+                });
+            };
+            const keyboard = await resize(360);
+            assert.ok(keyboard.searchVisible, mode + ': search was clipped after keyboard resize ' + JSON.stringify(keyboard));
+            assert.equal(keyboard.direction, 'above', mode + ': picker did not flip above the trigger when the visual viewport shrank ' + JSON.stringify(keyboard));
+            assert.ok(Math.abs(keyboard.gap - 4) <= 2, mode + ': keyboard resize broke anchor gap ' + JSON.stringify(keyboard));
+            await cdp.evalFn(() => document.getElementById('wbo-pop-search').focus());
+            await cdp.typeInto('#wbo-pop-search', '普通');
+            await waitForCondition(cdp, () => document.querySelectorAll('#wbo-pop-list .wbo-mp-row').length <= 2);
+            const narrow = await resize(250);
+            assert.ok(narrow.searchVisible, mode + ': short list/keyboard state clipped the search input ' + JSON.stringify(narrow));
+            const selected = await cdp.evalFn(() => {
+                const row = [...document.querySelectorAll('#wbo-pop-list [data-pop-row-val]')].find(el => el.textContent.includes('普通测试书'));
+                row?.querySelector('[data-pop-toggle-val]')?.click();
+                return { values: [...window.__groupedPickerSelect.selectedOptions].map(option => option.value), rowFound: Boolean(row) };
+            });
+            assert.ok(selected.rowFound && selected.values.includes('2'), mode + ': multi-select write was lost after viewport resizing ' + JSON.stringify(selected));
+            const restored = await resize(844);
+            assert.ok(restored.searchVisible, mode + ': search was clipped when the keyboard closed ' + JSON.stringify(restored));
+            await cdp.evalFn(() => {
+                const vv = window.visualViewport;
+                delete vv.height;
+                vv.dispatchEvent(new Event('resize'));
+                document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            });
+            await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+            const result = { mode, initial, nativeDialogOpenEvidence, filterBefore, filterInverted, filterRotated, filterRestored, dialogFilterInverted, dialogFilterRotated, dialogFilterRestored, filterState, keyboard, narrow, restored, selected };
+            records.push(result);
+            await cdp.screenshot('263-grouped-picker-' + mode);
+            await cdp.evalFn(() => {
+                const dialog = document.getElementById('grouped-picker-dialog');
+                const host = document.getElementById('grouped-picker-body-host');
+                dialog?.close(); dialog?.remove(); host?.remove();
+                delete window.__groupedPickerSelect;
+            });
+        }
+        assert.equal(records.length, 2);
+        const materialSamples = records.map(record => ({ mode: record.mode, initial: record.initial }));
+        assert.ok(records.every(record => (record.mode === 'dialog'
+            ? record.initial.base === 'rgb(241, 231, 219)' && record.initial.ink === 'rgb(50, 40, 30)'
+            : record.initial.base === 'rgb(247, 244, 237)' && record.initial.ink === 'rgb(57, 70, 53)')
+            && record.initial.material?.hostContext === (record.mode === 'dialog' ? 'dialog#grouped-picker-dialog' : '#WorldInfo')), JSON.stringify(materialSamples));
+        t.diagnostic(JSON.stringify(records));
+    }, [], fixture);
 });
 
 test('character bind worldbook keeps the native select and only groups its options', async () => {

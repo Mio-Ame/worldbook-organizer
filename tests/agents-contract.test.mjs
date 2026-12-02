@@ -33,13 +33,29 @@ test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同
     );
 });
 
-test('§0 必须覆盖 R1~R12 且每条都有可测判据', () => {
+test('§0 必须覆盖 R1~R18 且保留验收判据', () => {
     const agents = read('../AGENTS.md');
-    for (let i = 1; i <= 12; i += 1) {
+    for (let i = 1; i <= 18; i += 1) {
         const head = `### R${i} `;
         assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
     }
     const block = sectionZero(agents);
+    const r3 = block.slice(block.indexOf('### R3 '), block.indexOf('### R4 '));
+    assert.ok(r3.includes('只展开或收回胶囊栏'), 'R3 胶囊按钮只能改变胶囊栏');
+    assert.ok(r3.includes('各组书行的可见性及折叠记忆保持不变'), 'R3 必须保护书行原状态');
+    assert.ok(r3.includes('`bar.scrollLeft` 可到 `scrollWidth - clientWidth`（±2px）'), 'R3 必须保留横滚验收');
+    assert.ok(r3.includes('主全局与第二全局下拉的胶囊**只显示组名**，包括「全部」'), 'R3 两个全局下拉的胶囊只显示组名');
+    assert.ok(r3.includes('胶囊内可见的彩色圆点与计数元素均为零'), 'R3 全局胶囊不显示圆点和数量');
+    assert.ok(r3.includes('每个列表分组标题显示该组数量') && r3.includes('点进具体分组后，当前组标题旁仍显示该组数量'), 'R3 全部视图和单组视图都在标题旁显示计数');
+    const r6 = block.slice(block.indexOf('### R6 '), block.indexOf('### R7 '));
+    assert.ok(r6.includes('一行最多 2 个文字徽章') && r6.includes('优先保留「当前编辑」「已全局」'), 'R6 必须限制文字徽章并保留状态优先级');
+    assert.ok(r6.includes('`+N` 徽章可见数为 0'), 'R6 所有世界书下拉不得显示 +N');
+    const r10 = block.slice(block.indexOf('### R10 '), block.indexOf('### R11 '));
+    assert.ok(r10.includes('`{ pinBtn, checkbox, badges }`') && r10.includes('两个入口每行的 `+N` 徽章可见数均为 0'), 'R10 主框与对端保持控件一致并去掉 +N');
+    const r17 = block.slice(block.indexOf('### R17 '), block.indexOf('### R18 '));
+    assert.ok(r17.includes('所有由插件接管的选书下拉') && r17.includes('即使酒馆所选主题名没有改变'), 'R17 必须包括所有接管入口和脚本独立切色');
+    const r18 = block.slice(block.indexOf('### R18 '), block.indexOf('### 变更记录'));
+    assert.ok(r18.includes('软键盘弹出或收起') && r18.includes('触发框的相邻边仅有设计间距'), 'R18 必须验收键盘变化后的选择框贴锚');
     for (const token of ['判据', '手机默认 6 行', '桌面默认 8 行', '严格', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
     }
