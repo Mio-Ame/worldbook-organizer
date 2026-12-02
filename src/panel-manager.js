@@ -3960,11 +3960,50 @@ function openBookMorePopover(anchorBtn, bookMeta) {
             anchorBtn.focus({ preventScroll: true });
         }
     };
+    let outsidePointer = null;
+    const isOutsidePopoverTarget = (target) => {
+        if (!(target instanceof Node)) return false;
+        return !pop.contains(target) && !anchorBtn.contains(target);
+    };
+    const shouldPreserveOutsideFocus = (target) => {
+        const element = target instanceof Element ? target : target?.parentElement;
+        return Boolean(element?.closest(
+            'button, input, select, textarea, a[href], summary, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"]), [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"]',
+        ));
+    };
+    const onOutsidePointerDown = (ev) => {
+        if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+        outsidePointer = isOutsidePopoverTarget(ev.target)
+            ? { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY }
+            : null;
+    };
+    const onOutsidePointerUp = (ev) => {
+        if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+        const start = outsidePointer;
+        if (!start || start.pointerId !== ev.pointerId) return;
+        outsidePointer = null;
+        if (!isOutsidePopoverTarget(ev.target)) return;
+        if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 10) return;
+        const restoreFocus = !shouldPreserveOutsideFocus(ev.target);
+        globalThis.setTimeout(() => {
+            if (backdrop.isConnected) cleanup(restoreFocus);
+        }, 0);
+    };
+    const onOutsidePointerCancel = (ev) => {
+        if (outsidePointer && outsidePointer.pointerId === ev.pointerId) outsidePointer = null;
+    };
     backdrop.addEventListener('wbo:popover-close', () => {
         anchorBtn.setAttribute('aria-expanded', 'false');
         document.removeEventListener('keydown', onKeyDown, true);
+        document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+        document.removeEventListener('pointerup', onOutsidePointerUp, true);
+        document.removeEventListener('pointercancel', onOutsidePointerCancel, true);
+        outsidePointer = null;
     }, { once: true });
     document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('pointerdown', onOutsidePointerDown, true);
+    document.addEventListener('pointerup', onOutsidePointerUp, true);
+    document.addEventListener('pointercancel', onOutsidePointerCancel, true);
 
     backdrop.addEventListener('click', (ev) => {
         ev.stopPropagation();

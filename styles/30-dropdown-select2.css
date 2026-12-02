@@ -1436,3 +1436,41 @@ html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__opti
     outline: 2px solid var(--wbo-dropdown-control-outline) !important;
     outline-offset: 0 !important;
 }
+/* 267: broad host button/textarea rules must not paint the global Select2 trigger controls. */
+#WIMultiSelector .select2-selection--multiple {
+    position: relative !important;
+}
+#WIMultiSelector .select2-selection--multiple .select2-selection__clear {
+    position: absolute !important;
+    top: 50% !important;
+    right: 5px !important;
+    transform: translateY(-50%) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    width: 24px !important;
+    height: 24px !important;
+    min-width: 24px !important;
+    min-height: 24px !important;
+    float: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    line-height: 1 !important;
+    text-align: center !important;
+}
+#WIMultiSelector .select2-selection--multiple .select2-selection__clear > span {
+    display: inline-block;
+    line-height: 1;
+}
+#WIMultiSelector .select2-selection--multiple .select2-search__field {
+    background-color: transparent !important;
+    background-image: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}

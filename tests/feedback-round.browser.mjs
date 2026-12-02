@@ -5098,3 +5098,80 @@ for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
         }, viewport.mobile ? 'mobile=1' : '');
     });
 }
+
+test('267 mobile ordinary picker keeps visible host-aware outlines and one divider per boundary', async (t) => {
+    const books = [...Object.keys(ordinaryToolbarSeed.worldbooks), '角色书'];
+    const seed = {
+        ...ordinaryToolbarSeed,
+        characters: [{ avatar: 'example.png', name: '测试角色', data: { extensions: { world: '角色书' } } }],
+        worldbooks: { ...ordinaryToolbarSeed.worldbooks, '角色书': { entries: {} } },
+        pluginSettings: { ...ordinaryToolbarSeed.pluginSettings, showCharBooks: true },
+    };
+    await withHost({ ...VIEWPORTS.mobile, width: 390, height: 844 }, seed, async (cdp) => {
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = '267-faint-divider-theme';
+            style.textContent = `
+                :root { --SmartThemeBodyColor: rgb(55,45,32) !important; --SmartThemeBlurTintColor: rgba(250,248,244,.08) !important; --SmartThemeBorderColor: rgba(55,45,32,.01) !important; }
+                body { color: rgb(55,45,32) !important; background: rgb(250,248,244) !important; }
+                #WorldInfo { color: rgb(55,45,32) !important; background: rgba(250,248,244,.92) !important; backdrop-filter: blur(4px) !important; }
+            `;
+            document.head.append(style);
+        });
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-row')));
+        const runtime = await assertCurrentPaperSources(cdp);
+        const sample = await cdp.evalFn(() => {
+            const pop = document.querySelector('.wbo-mp-popover');
+            const top = pop.querySelector('.wbo-mp-top');
+            const pillsRow = pop.querySelector('.wbo-mp-pills-row');
+            const list = pop.querySelector('#wbo-mp-list');
+            const styleOf = (el) => getComputedStyle(el);
+            const rect = (el) => { const r = el.getBoundingClientRect(); return { x:r.x, y:r.y, width:r.width, height:r.height }; };
+            return {
+                palette: pop.dataset.wboPalette,
+                top: { border: styleOf(top).borderBottomWidth, color: styleOf(top).borderBottomColor, bg: styleOf(top).backgroundColor, rect: rect(top) },
+                pillsRow: { border: styleOf(pillsRow).borderBottomWidth, shadow: styleOf(pillsRow).boxShadow, rect: rect(pillsRow) },
+                pills: [...pop.querySelectorAll('#wbo-mp-pills .wbo-pill')].map((el) => ({
+                    id: el.getAttribute('data-mp-pill'), text: el.textContent.trim(), active: el.classList.contains('is-active'),
+                    width: styleOf(el).borderLeftWidth, color: styleOf(el).borderLeftColor, bg: styleOf(el).backgroundColor,
+                })),
+                groups: [...list.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)')].map((el) => ({
+                    border: styleOf(el).borderBottomWidth, color: styleOf(el).borderBottomColor,
+                    bg: styleOf(el).backgroundColor, rect: rect(el),
+                    head: el.querySelector('.wbo-mp-sec-head')?.textContent.trim(),
+                    rows: el.querySelectorAll('.wbo-mp-row').length,
+                })),
+                bare: [...list.querySelectorAll('.wbo-mp-bare-sec')].map((el) => ({
+                    top: styleOf(el).borderTopWidth, bottom: styleOf(el).borderBottomWidth, shadow: styleOf(el).boxShadow,
+                })),
+            };
+        });
+        t.diagnostic(JSON.stringify({ runtime, sample }));
+        await cdp.screenshot('267-mobile-divider-light');
+        assert.equal(sample.palette, 'host');
+        assert.equal(sample.top.border, '1px');
+        assert.notEqual(sample.top.color, 'rgba(55, 45, 32, 0.01)', 'search-to-pills divider remains nearly invisible');
+        assert.equal(sample.pills.length, 17, 'all and sixteen ordinary groups remain represented');
+        assert.ok(sample.pills.every((pill) => pill.width === '1px' && pill.color !== 'rgba(55, 45, 32, 0.01)'), 'all active and inactive pills need a visible 1px outline');
+        assert.equal(sample.pills[0].id, '__all__');
+        assert.equal(sample.pills[0].text.split(/\s+/).at(-1), '17', 'ordinary all-pill count stays visible');
+        assert.ok(sample.pills.slice(1).every((pill) => pill.text.split(/\s+/).at(-1) === '1'), 'ordinary group pill counts stay visible');
+        assert.notEqual(sample.pillsRow.shadow, 'none', 'the pills-to-results separator must not change row geometry');
+        assert.ok(sample.groups.length >= 2 && sample.groups.slice(0, -1).every((group) => group.border === '1px' && group.color !== 'rgba(55, 45, 32, 0.01)'), 'adjacent groups need visible separators');
+        assert.ok(sample.groups.every((group) => group.head.split(/\s+/).at(-1) === '1'), 'ordinary group headings retain their actual one-book counts');
+        assert.ok(Math.abs(sample.top.rect.height - 43) <= 1 && Math.abs(sample.pillsRow.rect.height - 42) <= 1
+            && Math.abs(sample.groups[0].rect.height - 68) <= 1, 'new separators must preserve the fixed fixture geometry');
+        await cdp.clickSelector('#wbo-mp-pills [data-mp-pill="ordinary-0"]');
+        await waitForCondition(cdp, () => [...document.querySelectorAll('#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle]')].some((head) => head.getClientRects().length));
+        const selectedGroup = await cdp.evalFn(() => [...document.querySelectorAll('#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle]')]
+            .filter((head) => head.getClientRects().length).map((head) => head.textContent.trim()));
+        assert.equal(selectedGroup.length, 1, 'entering a group pill must isolate its heading');
+        assert.equal(selectedGroup[0].split(/\s+/).at(-1), '1', 'single-group heading keeps its book count');
+        await cdp.clickSelector('#wbo-mp-pills [data-mp-pill="__all__"]');
+        await cdp.screenshot('267-mobile-divider-group-count');
+
+        assert.ok(sample.bare.every((section) => section.top === '0px' && section.bottom === '0px' && section.shadow === 'none'),
+            'headless top blocks must stay unframed');
+    });
+});

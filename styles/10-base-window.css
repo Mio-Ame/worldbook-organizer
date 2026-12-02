@@ -1921,10 +1921,24 @@
     box-shadow: none !important;
 }
 
-/* 胶囊行不再画下边框：它下面紧跟「当前角色」这一块，
-   那条线会被看成"当前角色块的上边框"（用户 2026-11-30 反馈：上边还有描边、下边已无）。 */
+/* 267: separators reuse the host border first and strengthen only its faint contribution.
+   The pills-to-results line is an inset shadow so it does not add height or frame bare blocks. */
+.wbo-mp-popover {
+    --wbo-mp-divider-color: color-mix(in srgb, var(--wbo-border) 35%, var(--wbo-border-strong) 65%);
+    --wbo-mp-pill-outline-color: color-mix(in srgb, var(--wbo-border-strong) 70%, var(--wbo-fg) 30%);
+}
+.wbo-mp-popover .wbo-mp-top {
+    border-bottom-color: var(--wbo-mp-divider-color) !important;
+}
 .wbo-mp-popover .wbo-mp-pills-row {
     border-bottom: none !important;
+    box-shadow: inset 0 -1px var(--wbo-mp-divider-color) !important;
+}
+.wbo-mp-popover #wbo-mp-pills > .wbo-pill {
+    border-color: var(--wbo-mp-pill-outline-color) !important;
+}
+.wbo-mp-popover #wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec):not(:last-child) {
+    border-bottom-color: var(--wbo-mp-divider-color) !important;
 }
 
 /* ===== 2026-11-30 最终兜底：列表高度由 CSS 硬约束，任何视图都不会无限变高 ===== */
