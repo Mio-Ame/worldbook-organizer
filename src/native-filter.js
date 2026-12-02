@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.296';
+export const PLUGIN_VERSION = '2.35.297';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5174,7 +5174,6 @@ function openMobileEditorPickerSheet() {
         ];
         pillsEl.innerHTML = '<span class="wbo-pills-gutter" aria-hidden="true"></span>' + items.map((p) => `
             <button type="button" class="wbo-pill${activePillId === p.id ? ' is-active' : ''}" data-mp-pill="${escHtml(p.id)}">
-                ${p.color ? `<span class="wbo-pill-dot" style="background:${escHtml(p.color)}"></span>` : ''}
                 <span>${escHtml(p.label)}</span>
                 <span class="wbo-pill-count">${p.count}</span>
             </button>
@@ -5413,7 +5412,6 @@ function openMobileEditorPickerSheet() {
                 <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}${sec.id === SPECIAL_GROUPS.CHARACTER ? ' wbo-mp-char-sec' : ''}">
                     <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-mp-toggle="${escHtml(sec.id)}" aria-expanded="${!collapsed}">
                         ${q ? '<span class="wbo-mp-dot-ind">•</span>' : `<i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i>`}
-                        <span class="wbo-group-dot" style="background:${escHtml(sec.color || '#8c99a6')}"></span>
                         <span class="wbo-group-name">${escHtml(sec.name)}</span>
                         <span class="wbo-group-count">${books.length}</span>
                     </button>
@@ -6806,7 +6804,6 @@ export function attachGroupedSelectControl(
             ];
             pillsEl.innerHTML = '<span class="wbo-pills-gutter" aria-hidden="true"></span>' + items.map((p) => `
                 <button type="button" class="wbo-pill${activePillId === p.id ? ' is-active' : ''}" data-pop-pill="${escHtml(p.id)}">
-                    ${p.color ? `<span class="wbo-pill-dot" style="background:${escHtml(p.color)}"></span>` : ''}
                     <span>${escHtml(p.label)}</span>
                     <span class="wbo-pill-count">${p.count}</span>
                 </button>
@@ -6902,7 +6899,6 @@ export function attachGroupedSelectControl(
                     <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}">
                         <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-pop-toggle="${escHtml(sec.id)}" aria-expanded="${!collapsed}">
                             ${q ? '<span class="wbo-mp-dot-ind">•</span>' : `<i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i>`}
-                            <span class="wbo-group-dot" style="background:${escHtml(sec.color)}"></span>
                             <span class="wbo-group-name">${escHtml(sec.name)}</span>
                             <span class="wbo-group-count">${books.length}</span>
                         </button>

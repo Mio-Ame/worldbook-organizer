@@ -1309,10 +1309,13 @@ test('M2 F2.2, F2.4, F2.5 & v2.35.1: UNGROUPED last across 5 surfaces, zero 当�
         assert.ok(mpOverlay);
         const mpPills = mpOverlay.querySelectorAll('.wbo-pill').map((p) => p.getAttribute('data-mp-pill'));
         assert.equal(mpPills.includes('__current_char__'), false, 'mobile pills must not include 当前角色');
+        assert.equal(mpOverlay.querySelectorAll('.wbo-pill-dot').length, 0, 'mobile picker pills must not render decorative group color dots');
+        assert.equal(mpOverlay.querySelectorAll('#wbo-mp-list .wbo-group-dot').length, 0, 'mobile picker group headings must not render decorative color dots');
         assert.deepEqual(
             mpPills.filter((id) => ['g1', 'g2', SPECIAL_GROUPS.UNGROUPED].includes(id)),
             ['g1', 'g2', SPECIAL_GROUPS.UNGROUPED],
         );
+        assert.ok(mpOverlay.querySelectorAll('.wbo-pill-count').length >= 3, 'mobile picker pill counts remain available');
         const mpSecList = mpOverlay.querySelectorAll('#wbo-mp-list > .wbo-mp-sec');
         assert.equal(mpSecList[0].classList.contains('wbo-mp-bare-sec'), true, 'current-chat book renders bare at top');
         assert.equal(mpSecList[0].querySelector('.wbo-mp-sec-head'), null, 'bare top section has no header');
@@ -1346,11 +1349,14 @@ test('M2 F2.2, F2.4, F2.5 & v2.35.1: UNGROUPED last across 5 surfaces, zero 当�
         assert.ok(popOverlay);
         const popPills = popOverlay.querySelectorAll('.wbo-pill').map((p) => p.getAttribute('data-pop-pill'));
         assert.equal(popPills.includes('__current_char__'), false, 'popup pills must not include 当前角色');
+        assert.equal(popOverlay.querySelectorAll('.wbo-pill-dot').length, 0, 'shared picker pills must not render decorative group color dots');
+        assert.equal(popOverlay.querySelectorAll('#wbo-pop-list .wbo-group-dot').length, 0, 'shared picker group headings must not render decorative color dots');
         assert.deepEqual(
             popPills.filter((id) => [SPECIAL_GROUPS.CHARACTER, 'g1', 'g2', SPECIAL_GROUPS.UNGROUPED].includes(id)),
             [SPECIAL_GROUPS.CHARACTER, 'g1', 'g2', SPECIAL_GROUPS.UNGROUPED],
             'primary popup must put CHARACTER first and UNGROUPED last',
         );
+        assert.ok(popOverlay.querySelectorAll('.wbo-pill-count').length >= 4, 'shared picker pill counts remain available');
         const popSecs = popOverlay.querySelectorAll('#wbo-pop-list > .wbo-mp-sec');
         assert.equal(popSecs[0].classList.contains('wbo-mp-bare-sec'), true, 'current-chat book renders bare at top in popup');
         popTrigger.dispatchEvent(new dom.MockEvent('click', { bubbles: true, cancelable: true }));

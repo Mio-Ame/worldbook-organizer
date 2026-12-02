@@ -659,7 +659,6 @@ function renderGroupSectionHtml({
         ? `
             ${batchGroupCheckHtml}
             <div class="wbo-group-toggle is-static">
-                <span class="wbo-group-dot" style="background:${esc(color)}"></span>
                 <span class="wbo-group-name">${esc(name)}</span>
                 <span class="wbo-group-count">${esc(countLabel)}</span>
             </div>
@@ -669,7 +668,6 @@ function renderGroupSectionHtml({
             ${batchGroupCheckHtml}
             <button type="button" class="wbo-group-toggle" data-action="toggle-group-collapse" data-group-id="${esc(id)}" aria-expanded="${!collapsed}">
                 <i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i>
-                <span class="wbo-group-dot" style="background:${esc(color)}"></span>
                 <span class="wbo-group-name">${esc(name)}</span>
                 <span class="wbo-group-count">${esc(countLabel)}</span>
             </button>

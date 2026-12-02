@@ -244,6 +244,15 @@ test('desktop native global picker keeps its search, filters by group and opens 
         await cdp.clickSelector('.wbo-manager-modal .wbo-modal-close');
         await cdp.clickSelector('#WIMultiSelector .select2-container');
         await waitForCondition(cdp, () => !!document.querySelector('.wbo-global-dd-bar'));
+        const pillDecoration = await cdp.evalFn(() => {
+            const bar = document.querySelector('.wbo-global-dd-bar');
+            return {
+                dots: bar.querySelectorAll('.wbo-pill-dot, .wbo-group-dot').length,
+                countNodes: bar.querySelectorAll('.wbo-pill-count').length,
+                allLabel: bar.querySelector('[data-wbo-pill="__all__"]')?.textContent.trim(),
+            };
+        });
+        assert.deepEqual(pillDecoration, { dots: 0, countNodes: 0, allLabel: '全部' }, 'primary global pills keep names only');
         const activePill = () => cdp.evalFn(() => document.querySelector('.wbo-global-dd-bar .is-active')?.textContent);
         const visible = () => cdp.evalFn(() => [...document.querySelectorAll('.select2-dropdown [data-wbo-world]')]
             .filter((row) => row.getBoundingClientRect().height > 0).map((row) => row.dataset.wboWorld));

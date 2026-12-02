@@ -178,8 +178,8 @@ async function screenshotPixelEvidence(cdp, selector, sample) {
         };
     }, shot.data, selector, sample);
 }
-const paperSourceFiles = ['index.js', 'src/native-filter.js', 'src/native-filter/bar-mount.js',
-    'styles/10-base-window.css', 'styles/30-dropdown-select2.css'];
+const paperSourceFiles = ['index.js', 'src/panel-manager.js', 'src/native-filter.js', 'src/native-filter/bar-mount.js',
+    'src/native-filter/desktop-extras.js', 'styles/10-base-window.css', 'styles/30-dropdown-select2.css'];
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 async function assertCurrentPaperSources(cdp) {
     const repo = resolve(process.env.WBO_C_PLUGIN_DIR || '.');
@@ -200,6 +200,8 @@ async function assertCurrentPaperSources(cdp) {
     assert.ok(Object.values(served.files).every((value) => value.status === 200), `source fetch failed ${JSON.stringify(served)}`);
     assert.ok(served.loadedModules.some((path) => path.endsWith('/src/native-filter.js')),
         `native-filter module was not loaded by the page ${JSON.stringify(served)}`);
+    assert.ok(served.loadedModules.some((path) => path.endsWith('/src/native-filter/desktop-extras.js')),
+        `desktop entry module was not loaded by the page ${JSON.stringify(served)}`);
     return { version: JSON.parse(readFileSync(resolve(repo, 'manifest.json'), 'utf8')).version, ...served, expected };
 }
 
@@ -2688,8 +2690,10 @@ test('the primary editor and global bars stay inside their own dropdown', async 
     });
 });
 
-test('the cloned global bar also has height, pills and ownership', async () => {
+test('the cloned global bar also has height, pills and ownership', async (t) => {
     await withHost(VIEWPORTS.desktop, comboSeed, async (cdp) => {
+        await openManager(cdp);
+        await cdp.clickSelector('.wbo-manager-modal .wbo-modal-close');
         const created = await duplicateGlobalSelect(cdp);
         assert.equal(created.ok, true);
         await cdp.evalFn(() => {
@@ -2700,6 +2704,7 @@ test('the cloned global bar also has height, pills and ownership', async () => {
             const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
             return Boolean(window.jQuery(clone).data('select2')?.$dropdown?.[0]?.querySelector('.wbo-global-dd-bar'));
         });
+        t.diagnostic(JSON.stringify({ runtime: await assertCurrentPaperSources(cdp) }));
         const state = await cdp.evalFn(() => {
             const clone = document.querySelector('#WIMultiSelector select[data-wbo-test-clone="1"]');
             const dropdown = window.jQuery(clone).data('select2')?.$dropdown?.[0];
@@ -2708,11 +2713,17 @@ test('the cloned global bar also has height, pills and ownership', async () => {
                 height: bar?.getBoundingClientRect().height || 0,
                 pills: bar?.querySelectorAll('[data-wbo-pill]').length || 0,
                 inDropdown: Boolean(bar && bar.closest('.select2-dropdown') === dropdown),
+                decorativeDots: bar?.querySelectorAll('.wbo-pill-dot, .wbo-group-dot').length || 0,
+                countNodes: bar?.querySelectorAll('.wbo-pill-count').length || 0,
+                allLabel: bar?.querySelector('[data-wbo-pill="__all__"]')?.textContent.trim() || '',
             };
         });
         assert.ok(state.height >= 24, `clone bar height: ${JSON.stringify(state)}`);
         assert.ok(state.pills >= 2, `clone bar pills: ${JSON.stringify(state)}`);
         assert.equal(state.inDropdown, true);
+        assert.equal(state.decorativeDots, 0, 'secondary global pills have no decorative dots');
+        assert.equal(state.countNodes, 0, 'secondary global pills have no inline count nodes');
+        assert.equal(state.allLabel, '全部');
     });
 });
 
