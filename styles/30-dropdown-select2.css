@@ -701,6 +701,17 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
 
 .wbo-global-dd-bar {
     background-color: var(--wbo-dropdown-base, transparent);
+    background-image: var(--wbo-dropdown-image, none) !important;
+    background-size: var(--wbo-dropdown-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+}
+
+.select2-dropdown[data-wbo-instance-role] .select2-results__options {
+    background-image: var(--wbo-dropdown-image, none) !important;
+    background-size: var(--wbo-dropdown-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
 }
 
 .select2-dropdown[data-wbo-instance-role="primaryGlobal"] .select2-results__option:not(.select2-results__option--group) {

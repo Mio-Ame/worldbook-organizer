@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.285';
+export const PLUGIN_VERSION = '2.35.293';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4416,6 +4416,12 @@ function syncMobileEditorTrigger(selectEl, enabled) {
             <span class="wbo-mobile-trigger-text">--- 选择以编辑 ---</span>
             <i class="fa-solid fa-chevron-down wbo-mobile-trigger-chev"></i>
         `;
+        trigger.addEventListener('pointerdown', (ev) => {
+            // A dismissing tap can remove the full-screen backdrop before its synthesized click
+            // is retargeted. If that click never reaches this button, expire the marker on the
+            // next physical tap so a quick deliberate reopen is not swallowed as the old tap.
+            if (ev.isTrusted && trigger.dataset.wboDismissedTapAt) delete trigger.dataset.wboDismissedTapAt;
+        }, true);
         trigger.addEventListener('click', (ev) => {
             if (consumeRecentDismissedTap(trigger)) {
                 ev.preventDefault();
@@ -4590,6 +4596,41 @@ function detectMobilePickerThemeClass() {
         }
     } catch { /* ignore */ }
     return 'wbo-theme-dark';
+}
+
+/** Resolve the host's worldbook dropdown material without depending on theme names or tokens. */
+function createHostWorldbookSurfaceReference() {
+    const selectors = [
+        '.select2-dropdown[data-wbo-instance-role="primaryGlobal"]',
+        '.select2-dropdown[data-wbo-instance-role="editor"]',
+        '.select2-dropdown[data-wbo-instance-role="foreignGlobal"]',
+    ];
+    for (const selector of selectors) {
+        const root = [...document.querySelectorAll(selector)].find((node) => node.isConnected && node.getClientRects().length);
+        const list = root?.querySelector('.select2-results__options');
+        if (root && list) return { root, list, kind: 'connected-worldbook-dropdown' };
+    }
+
+    // The mobile picker replaces the native editor select, so there may be no live Select2
+    // dropdown to sample. Build a hidden real-shaped Select2 surface so host selectors still
+    // resolve against the current theme. It is short-lived and never receives plugin paint.
+    const shell = document.createElement('span');
+    shell.className = 'select2-container select2-container--default select2-container--open';
+    shell.dataset.wboSurfaceProbe = 'true';
+    shell.setAttribute('aria-hidden', 'true');
+    shell.style.cssText = 'position:fixed!important;left:-10000px!important;top:-10000px!important;width:320px!important;height:160px!important;display:block!important;visibility:hidden!important;pointer-events:none!important;z-index:-1!important;contain:layout style paint!important;';
+    shell.innerHTML = '<span class="select2-dropdown select2-dropdown--below"><span class="select2-results"><ul class="select2-results__options" role="listbox"><li class="select2-results__option" role="option" aria-selected="false"></li></ul></span></span>';
+    const root = shell.querySelector('.select2-dropdown');
+    const list = shell.querySelector('.select2-results__options');
+    const row = shell.querySelector('.select2-results__option');
+    root.style.cssText = 'display:block!important;width:320px!important;height:160px!important;';
+    list.style.cssText = 'display:block!important;width:320px!important;min-height:120px!important;max-height:120px!important;';
+    row.style.cssText = 'display:block!important;width:280px!important;min-height:28px!important;';
+    const hostPanel = document.getElementById('WorldInfo');
+    const mount = hostPanel?.isConnected ? hostPanel : document.body;
+    mount.append(shell);
+    return { root, list, kind: hostPanel?.isConnected ? 'host-panel-theme-probe' : 'host-theme-probe',
+        context: hostPanel?.isConnected ? '#WorldInfo' : 'body', dispose: () => shell.remove() };
 }
 
 /**
@@ -5010,7 +5051,7 @@ function openMobileEditorPickerSheet() {
         // A translucent sticky pill lets the scrolling sibling text paint through it.
         // Composite only this pill against the current visible surface; keep theme images.
         all.style.opacity = '1';
-        paintDropdownToolbarSurface(document.body, all);
+        paintDropdownToolbarSurface(popover, all);
     };
     popover._wboRefreshToolbarSurface = paintPinnedAll;
     disposePillsExpand = syncExpand;
@@ -5021,24 +5062,11 @@ function openMobileEditorPickerSheet() {
     // not the fixed light/dark colours that predate host-theme following.
     const releasePopoverSurface = ensureDropdownSurface(popover, listEl, () => {
         popover._wboRefreshToolbarSurface?.();
-        updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme) });
-    });
+        updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
+            material: popover._wboDropdownMaterialReference || null });
+    }, { inkContrastFloor: 4.5,
+        reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference() : null });
     popover._wboRefreshSurface = releasePopoverSurface.refresh;
-    // G2: if the host surface is glass, the mobile sheet must use the same material
-    // (same alpha + blur), instead of the opaque shell from the palette rules.
-    const hostGlass = (() => {
-        for (let node = popover.parentElement; node; node = node.parentElement) {
-            const filter = getComputedStyle(node).backdropFilter;
-            if (typeof filter === 'string' && filter !== 'none') return filter;
-        }
-        return '';
-    })();
-    if (hostGlass) {
-        popover.style.setProperty('backdrop-filter', hostGlass, 'important');
-        popover.style.setProperty('-webkit-backdrop-filter', hostGlass, 'important');
-        popover.style.setProperty('background-color', 'var(--SmartThemeBlurTintColor)', 'important');
-        listEl.style.setProperty('backdrop-filter', hostGlass, 'important');
-    }
 
     // 胶囊行横向位置（v2.35.229）：滚动 150ms 去抖后写入 _dropdownMemory.pillBarScrollLeft；
     // 打开面板时在 rAF 里恢复（此时容器已有宽度，不会被夹成 0），并按当前可用宽度夹取。
@@ -11485,6 +11513,9 @@ function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, ac
         const head = headings.find((el) => el.getClientRects().length && (el.dataset.mpToggle || el.dataset.wboDdGroup))
             || headings.find((el) => el.getClientRects().length);
         const hostTheme = getPowerUserSettings()?.theme || null;
+        const normalRow = [...listEl.querySelectorAll('.wbo-mp-row')]
+            .find((row) => row.getClientRects().length && !row.classList.contains('is-selected'));
+        const normalBookText = normalRow?.querySelector('.wbo-mp-row-title') || null;
         const theme = {
             ...themeSnapshot(hostTheme),
             palette: popover.dataset.wboPalette || '',
@@ -11508,6 +11539,8 @@ function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, ac
             rail: { scrollLeft: pillsEl.scrollLeft, scrollWidth: pillsEl.scrollWidth, clientWidth: pillsEl.clientWidth },
             pills: pills.slice(0, 40).map((pill) => ({ id: pill.dataset.mpPill || '', active: pill.classList.contains('is-active'), rect: snapshotRect(pill) })),
             heading: snapshotHeading(head, popover, hostTheme),
+            bookText: normalBookText ? { color: getComputedStyle(normalBookText).color,
+                paint: readDropdownBackground(popover, normalBookText, hostTheme) } : null,
             background: readDropdownBackground(popover, listEl, hostTheme),
             rowsVisible: [...listEl.querySelectorAll('.wbo-mp-row')].filter((el) => el.getClientRects().length).length,
             activePill,

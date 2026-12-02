@@ -216,8 +216,10 @@ export function paintDropdownToolbarSurface(root, toolbar) {
     if (hasGlassBlur(toolbar)) return;
     const saved = toolbarBackings.get(toolbar);
     if (saved) {
-        if (saved.value) toolbar.style.setProperty('background-color', saved.value, saved.priority);
-        else toolbar.style.removeProperty('background-color');
+        for (const [property, value, priority] of saved.properties) {
+            if (value) toolbar.style.setProperty(property, value, priority);
+            else toolbar.style.removeProperty(property);
+        }
         toolbarBackings.delete(toolbar);
     }
     const style = getComputedStyle(toolbar);
@@ -225,8 +227,17 @@ export function paintDropdownToolbarSurface(root, toolbar) {
     // Otherwise an initially opaque fallback can become transparent after this check.
     const [paint] = dropdownPaint(root, toolbar);
     const surface = paint[3] === 1 ? paint : composite(paint, panelColor(style));
-    toolbarBackings.set(toolbar, { value: toolbar.style.getPropertyValue('background-color'), priority: toolbar.style.getPropertyPriority('background-color') });
+    const image = root?._wboDropdownSurfaceImage || surfaceImage(root, toolbar);
+    const properties = ['background-color', 'background-image', 'background-size', 'background-repeat', 'background-position']
+        .map((property) => [property, toolbar.style.getPropertyValue(property), toolbar.style.getPropertyPriority(property)]);
+    toolbarBackings.set(toolbar, { properties });
     toolbar.style.setProperty('background-color', cssRgb(surface), 'important');
+    if (image.image !== 'none') {
+        toolbar.style.setProperty('background-image', image.image, 'important');
+        toolbar.style.setProperty('background-size', image.size, 'important');
+        toolbar.style.setProperty('background-repeat', image.repeat, 'important');
+        toolbar.style.setProperty('background-position', image.position, 'important');
+    }
 }
 
 /** The surface a reader actually sees behind the rows (R16/T2 headings follow it, not an ancestor). */
@@ -241,19 +252,40 @@ function visiblePaintProbe(list) {
 
 /** Copy the theme's own image/texture layer (gradient, dots) onto the sticky heading band. */
 function surfaceImage(root, probe) {
+    const snapshot = (style) => ({
+        image: typeof style.backgroundImage === 'string' ? style.backgroundImage : 'none',
+        size: style.backgroundSize || 'auto',
+        repeat: style.backgroundRepeat || 'repeat',
+        position: style.backgroundPosition || '0% 0%',
+    });
     for (let node = probe; node; node = node.parentElement) {
-        const style = getComputedStyle(node);
-        const image = typeof style.backgroundImage === 'string' ? style.backgroundImage : 'none';
-        if (image !== 'none') {
-            return { image, size: style.backgroundSize || 'auto', repeat: style.backgroundRepeat || 'repeat', position: style.backgroundPosition || '0% 0%' };
+        let source = null;
+        if (node.matches?.('.select2-results__options') && root?.hasAttribute?.('data-wbo-instance-role')) {
+            // The role-scoped rule paints the results list from --wbo-dropdown-image. Read the
+            // host's underlying list style without that WBO-only selector. Snapshot every paint
+            // property before restoring the role: ComputedStyle declarations are live in Chromium.
+            const role = root.getAttribute('data-wbo-instance-role');
+            root.removeAttribute('data-wbo-instance-role');
+            try {
+                source = snapshot(getComputedStyle(node));
+            } finally {
+                root.setAttribute('data-wbo-instance-role', role);
+            }
+        } else if (node.matches?.('.wbo-global-dd-bar, .wbo-dd-group-head, .wbo-mp-top, .wbo-mp-pills-row, #wbo-mp-list, .wbo-mp-sec-head')
+            || (node === root && node.matches?.('.wbo-mp-popover[data-wbo-palette="host"]'))) {
+            // These surfaces consume our custom property; they are outputs, never theme sources.
+            source = { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%' };
+        } else {
+            source = snapshot(getComputedStyle(node));
         }
+        if (source.image !== 'none') return source;
         if (node === root) break;
     }
     return { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%' };
 }
 
 /** Preserve theme paint and put a backing color only behind uncovered results. */
-export function ensureDropdownSurface(root, list, onChange, { observe = true } = {}) {
+export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3 } = {}) {
     let saved = null;
     const restore = () => {
         if (!saved) return;
@@ -266,70 +298,134 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
     };
     const refresh = () => {
         restore();
+        // A body-mounted picker cannot inherit the host Select2 material through its ancestors.
+        // Sample a connected host dropdown when available, otherwise let the caller provide a
+        // short-lived, structurally equivalent theme probe. The target still owns all writes.
+        let referenceSurface = null;
+        try {
+            referenceSurface = typeof reference === 'function' ? reference() : reference;
+        } catch { /* use the target's own palette if the host probe cannot be created */ }
+        const referenceRoot = referenceSurface?.root;
+        const referenceList = referenceSurface?.list;
+        let sampleRoot = root;
+        let sampleList = list;
+        let probe = null;
+        let image = null;
+        let backdrop = '';
+        let referenceRootStyle = null;
+        let referenceListStyle = null;
+        let referenceUsable = false;
+        if (referenceRoot && referenceList) {
+            const referenceProbe = visiblePaintProbe(referenceList);
+            const referencePaint = dropdownPaint(referenceRoot, referenceProbe);
+            const referenceImage = surfaceImage(referenceRoot, referenceProbe);
+            const referenceBackdrop = backdropFilterOf(referenceProbe) || backdropFilterOf(referenceList) || backdropFilterOf(referenceRoot);
+            referenceRootStyle = getComputedStyle(referenceRoot);
+            referenceListStyle = getComputedStyle(referenceList);
+            // Tiny translucent row fills alone do not constitute a material. A visible image,
+            // real panel backing, or actual backdrop filter does.
+            referenceUsable = referencePaint.some((color) => color[3] >= 0.9)
+                || referenceImage.image !== 'none' || Boolean(referenceBackdrop);
+            if (referenceUsable) {
+                sampleRoot = referenceRoot;
+                sampleList = referenceList;
+                probe = referenceProbe;
+                image = referenceImage;
+                backdrop = referenceBackdrop;
+            }
+        }
+        if (!probe) probe = visiblePaintProbe(sampleList);
+        backdrop ||= backdropFilterOf(probe) || backdropFilterOf(sampleList) || backdropFilterOf(sampleRoot);
         // T2: probe an actual book row. A theme may paint the dropdown shell one colour and
         // the rows another; using the shell made the sticky headings look like a grey band
         // (user sample: heading rgb(236,236,234) vs row rgb(246,246,248)).
-        const probe = visiblePaintProbe(list);
-        const [paint, ...otherPaint] = dropdownPaint(root, probe);
-        let surface = paint;
-        const glass = hasGlassBlur(probe) || hasGlassBlur(list) || hasGlassBlur(root);
-        if (paint[3] < 1 && glass) {
-            // G1: preserve the theme's translucent blurred material. Only compensate when
-            // the resulting foreground is unreadable against that same layer.
-            const fg = colorChannels(getComputedStyle(probe).color);
-            const levels = [luminance(paint), luminance(fg)];
-            const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
-            if (contrast < 4.5) {
+        try {
+            const [paint, ...otherPaint] = dropdownPaint(sampleRoot, probe);
+            let surface = paint;
+            const glass = hasGlassBlur(probe) || hasGlassBlur(sampleList) || hasGlassBlur(sampleRoot);
+            if (paint[3] < 1 && glass) {
+                // G1: preserve the theme's translucent blurred material. Only compensate when
+                // the resulting foreground is unreadable against that same layer.
+                const fg = colorChannels(getComputedStyle(probe).color);
+                const levels = [luminance(paint), luminance(fg)];
+                const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
+                if (contrast < 4.5) {
+                    surface = composite(paint, panelColor(getComputedStyle(probe)));
+                    const applied = cssRgb(surface);
+                    saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
+                    list.style.setProperty('background-color', applied, 'important');
+                }
+            } else if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
                 surface = composite(paint, panelColor(getComputedStyle(probe)));
                 const applied = cssRgb(surface);
                 saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
                 list.style.setProperty('background-color', applied, 'important');
             }
-        } else if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
-            surface = composite(paint, panelColor(getComputedStyle(probe)));
-            const applied = cssRgb(surface);
-            saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
-            list.style.setProperty('background-color', applied, 'important');
-        }
-        root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
-        const backdrop = backdropFilterOf(probe) || backdropFilterOf(list) || backdropFilterOf(root);
-        if (backdrop) {
-            root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
-            // G2: search and pill bar need the same material as the list, not a flat alpha layer.
-            root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar').forEach((el) => {
-                el.style.setProperty('-webkit-backdrop-filter', backdrop, 'important');
-                el.style.setProperty('backdrop-filter', backdrop, 'important');
-            });
-        } else root.style.removeProperty('--wbo-dropdown-backdrop');
-        const image = surfaceImage(root, probe);
-        root.style.setProperty('--wbo-dropdown-image', image.image);
-        root.style.setProperty('--wbo-dropdown-image-size', image.size);
-        root.style.setProperty('--wbo-dropdown-image-repeat', image.repeat);
-        root.style.setProperty('--wbo-dropdown-image-position', image.position);
-        const sources = [];
-        for (let node = probe; node; node = node.parentElement) {
-            const style = getComputedStyle(node);
-            const image = typeof style.backgroundImage === 'string' ? style.backgroundImage : 'none';
-            if (colorChannels(style.backgroundColor)[3] || image !== 'none') {
-                sources.push({ node: `${node.tagName}.${node.className}`, color: style.backgroundColor,
-                    image: image === 'none' ? 'none' : image.includes('gradient(') ? 'gradient' : 'image' });
+            root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
+            if (backdrop) {
+                root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
+                // G2: search and pill bar need the same material as the list, not a flat alpha layer.
+                root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar').forEach((el) => {
+                    el.style.setProperty('-webkit-backdrop-filter', backdrop, 'important');
+                    el.style.setProperty('backdrop-filter', backdrop, 'important');
+                });
+            } else root.style.removeProperty('--wbo-dropdown-backdrop');
+            image ||= surfaceImage(sampleRoot, probe);
+            root._wboDropdownSurfaceImage = { ...image };
+            root.style.setProperty('--wbo-dropdown-image', image.image);
+            root.style.setProperty('--wbo-dropdown-image-size', image.size);
+            root.style.setProperty('--wbo-dropdown-image-repeat', image.repeat);
+            root.style.setProperty('--wbo-dropdown-image-position', image.position);
+            const sources = [];
+            for (let node = probe; node; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                const sourceImage = typeof style.backgroundImage === 'string' ? style.backgroundImage : 'none';
+                if (colorChannels(style.backgroundColor)[3] || sourceImage !== 'none') {
+                    sources.push({ node: `${node.tagName}.${node.className}`, color: style.backgroundColor,
+                        image: sourceImage === 'none' ? 'none' : sourceImage.includes('gradient(') ? 'gradient' : 'image' });
+                }
+                if (node === sampleRoot || backgroundColors(style).every(color => color[3] === 1)) break;
             }
-            if (node === root || backgroundColors(style).every(color => color[3] === 1)) break;
+            root._wboDropdownPanelSource = sources;
+            const foreground = colorChannels(getComputedStyle(probe).color);
+            const levels = [luminance(surface), luminance(foreground)];
+            const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
+            root.style.setProperty('--wbo-dropdown-ink', contrast >= inkContrastFloor ? cssRgb(foreground)
+                : luminance(surface) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)');
+            root._wboDropdownSurfaceSource = sources.find((source) => source.color !== 'rgba(0, 0, 0, 0)' || source.image !== 'none') || null;
+            root._wboDropdownMaterialReference = {
+                kind: referenceUsable ? (referenceSurface?.kind || 'host-dropdown') : (referenceSurface ? 'host-unavailable' : 'target'),
+                usable: referenceUsable,
+                hostContext: referenceSurface?.context || null,
+                backgroundColor: referenceRootStyle?.backgroundColor || null,
+                backgroundImage: referenceRootStyle?.backgroundImage || 'none',
+                listBackgroundColor: referenceListStyle?.backgroundColor || null,
+                listBackgroundImage: referenceListStyle?.backgroundImage || 'none',
+            };
+            onChange?.({ root, list, probe, surface, image, backdrop, referenceRoot: referenceUsable ? referenceRoot : null,
+                referenceList: referenceUsable ? referenceList : null, referenceRootStyle, referenceListStyle,
+                hasUsableMaterial: referenceUsable, referenceKind: root._wboDropdownMaterialReference.kind });
+        } finally {
+            referenceSurface?.dispose?.();
         }
-        root._wboDropdownPanelSource = sources;
-        const foreground = colorChannels(getComputedStyle(probe).color);
-        const levels = [luminance(surface), luminance(foreground)];
-        const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
-        root.style.setProperty('--wbo-dropdown-ink', contrast >= 3 ? cssRgb(foreground)
-            : luminance(surface) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)');
-        root._wboDropdownSurfaceSource = sources.find((source) => source.color !== 'rgba(0, 0, 0, 0)' || source.image !== 'none') || null;
-        onChange?.();
     };
     refresh();
-    const observer = observe ? new MutationObserver(refresh) : null;
+    const rootPaintSignature = () => [root.className,
+        ...['background-color', 'background-image', 'background-size', 'background-repeat', 'background-position',
+            'color', 'opacity', 'backdrop-filter', '-webkit-backdrop-filter']
+            .map((property) => `${property}:${root.style.getPropertyValue(property)}!${root.style.getPropertyPriority(property)}`),
+    ].join('|');
+    let lastRootPaintSignature = rootPaintSignature();
+    const observer = observe ? new MutationObserver((records) => {
+        const rootPaintChanged = records.some((record) => record.target === root)
+            && rootPaintSignature() !== lastRootPaintSignature;
+        if (rootPaintChanged) lastRootPaintSignature = rootPaintSignature();
+        if (rootPaintChanged || records.some((record) => record.target !== root)) refresh();
+    }) : null;
     for (const node of [document.documentElement, document.body]) {
         if (node !== root && node !== list) observer?.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
     }
+    observer?.observe(root, { attributes: true, attributeFilter: ['class', 'style'] });
     const dispose = () => {
         observer?.disconnect();
         restore();
@@ -342,6 +438,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true } =
         root.style.removeProperty('--wbo-dropdown-image-position');
         delete root._wboDropdownPanelSource;
         delete root._wboDropdownSurfaceSource;
+        delete root._wboDropdownMaterialReference;
+        delete root._wboDropdownSurfaceImage;
     };
     dispose.refresh = refresh;
     return dispose;

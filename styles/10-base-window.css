@@ -239,6 +239,24 @@
     --wbo-track-on: var(--wbo-accent);
 }
 
+/* The mobile picker lives under body rather than under Select2. Reuse the sampled host material
+   for its shell, search row, pills and results so the host texture remains visible end to end. */
+.wbo-mp-popover[data-wbo-palette="host"] {
+    background-color: var(--wbo-dropdown-base, var(--wbo-bg)) !important;
+    background-image: var(--wbo-dropdown-image, none) !important;
+    background-size: var(--wbo-dropdown-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-top,
+.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-pills-row,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list {
+    background-color: var(--wbo-dropdown-base, var(--wbo-surface)) !important;
+    background-image: var(--wbo-dropdown-image, none) !important;
+    background-size: var(--wbo-dropdown-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+}
 /* Keep sticky section headers 100% opaque, but take their paint from the current host surface
    (T2-M: the old fixed #f4f4f1/#23262f ignored the theme's actual list surface). */
 .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
@@ -252,6 +270,12 @@
 }
 
 @supports (backdrop-filter: blur(1px)) {
+    .wbo-mp-popover[data-wbo-palette="host"],
+    .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list {
+        -webkit-backdrop-filter: var(--wbo-dropdown-backdrop, none) !important;
+        backdrop-filter: var(--wbo-dropdown-backdrop, none) !important;
+    }
+
     .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
         -webkit-backdrop-filter: var(--wbo-dropdown-backdrop, none) !important;
         backdrop-filter: var(--wbo-dropdown-backdrop, none) !important;
@@ -892,6 +916,10 @@
     overflow: hidden !important;
     content-visibility: auto;
     contain-intrinsic-size: auto 36px;
+}
+
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row {
+    color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
 }
 
 .wbo-mp-row:active,
