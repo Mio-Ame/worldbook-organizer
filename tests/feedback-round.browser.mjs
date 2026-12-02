@@ -1426,12 +1426,34 @@ test('263 paper checkbox outlines: unchecked pseudo and native controls meet 3:1
                     const role = row.querySelector('[role="checkbox"][aria-checked="false"]');
                     const checkedInput = row.querySelector('.input-checked');
                     const checkedRole = row.querySelector('[role="checkbox"][aria-checked="true"]');
+                    const bounds = (element) => {
+                        const rect = element.getBoundingClientRect();
+                        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+                    };
+                    const centerHit = (element) => {
+                        const rect = element.getBoundingClientRect();
+                        const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                        return {
+                            self: target === element,
+                            tag: target?.tagName || null,
+                            role: target?.getAttribute?.('role') || null,
+                            className: typeof target?.className === 'string' ? target.className : null,
+                        };
+                    };
+                    const rowRect = row.getBoundingClientRect();
+                    const pseudoWidth = parseFloat(pseudo.width) || 0;
+                    const pseudoHeight = parseFloat(pseudo.height) || 0;
+                    const pseudoX = rowRect.left + (parseFloat(pseudo.marginLeft) || 0) + pseudoWidth / 2;
+                    const pseudoY = rowRect.top + Math.max(0, (rowRect.height - pseudoHeight) / 2);
+                    const pseudoHit = document.elementFromPoint(pseudoX, pseudoY);
                     const border = (style) => ({ color: style.borderTopColor, borderWidth: style.borderTopWidth,
                         boxSizing: style.boxSizing, outlineColor: style.outlineColor, outlineWidth: style.outlineWidth, outlineStyle: style.outlineStyle });
                     return {
                         pseudo: { ...border(pseudo), content: pseudo.content, width: pseudo.width, height: pseudo.height },
                         input: border(getComputedStyle(input)),
                         role: border(getComputedStyle(role)),
+                        bounds: { input: bounds(input), role: bounds(role) },
+                        hitTargets: { pseudoInRow: pseudoHit === row || row.contains(pseudoHit), input: centerHit(input), role: centerHit(role) },
                         checkedInput: { background: getComputedStyle(checkedInput).backgroundColor, border: getComputedStyle(checkedInput).borderTopColor },
                         checkedRole: { background: getComputedStyle(checkedRole).backgroundColor, border: getComputedStyle(checkedRole).borderTopColor },
                         width: row.getBoundingClientRect().width, scrollWidth: row.scrollWidth,
@@ -1461,7 +1483,11 @@ test('263 paper checkbox outlines: unchecked pseudo and native controls meet 3:1
             clone.removeAttribute('style');
             clone.classList.remove('select2-hidden-accessible');
             for (const option of clone.options) option.selected = false;
-            document.body.append(clone);
+            const host = document.createElement('div');
+            host.id = 'checkbox-second-global-host';
+            host.style.cssText = 'position:fixed;left:8px;top:8px;width:270px;z-index:999999';
+            host.append(clone);
+            document.body.append(host);
             jQuery(clone).select2({ width: '100%', closeOnSelect: false });
         });
         const openSecond = await sample('select2Clone');
@@ -1487,10 +1513,14 @@ test('263 paper checkbox outlines: unchecked pseudo and native controls meet 3:1
                 const outline = state.after[target].outlineColor;
                 assert.ok(contrast(outline, state.after.panel) >= 3, role + ': ' + target + ' outline remains below 3:1 ' + JSON.stringify(state.after));
                 assert.equal(state.after[target].outlineStyle, 'solid', role + ': ' + target + ' outline is not visibly drawn');
-                assert.ok(parseFloat(state.after[target].outlineWidth) >= 2, role + ': ' + target + ' outline is too thin');
+                assert.equal(parseFloat(state.after[target].outlineWidth), 1, role + ': ' + target + ' compensation should be exactly 1px');
             }
             assert.equal(state.after.pseudo.width, state.before.pseudo.width, role + ': checkbox correction changed pseudo width');
             assert.equal(state.after.pseudo.height, state.before.pseudo.height, role + ': checkbox correction changed pseudo height');
+            assert.deepEqual(state.after.bounds, state.before.bounds, role + ': checkbox correction moved a control');
+            assert.deepEqual(state.after.hitTargets, state.before.hitTargets, role + ': checkbox correction changed center hit targets');
+            assert.ok(state.after.hitTargets.pseudoInRow && state.after.hitTargets.input.self && state.after.hitTargets.role.self,
+                role + ': pseudo or real checkbox center is not hit-testable ' + JSON.stringify(state.after.hitTargets));
             assert.equal(state.after.width, state.widthBefore, role + ': row width changed after outline correction');
             assert.equal(state.after.scrollWidth, state.scrollWidthBefore, role + ': row scroll width changed after outline correction');
             assert.deepEqual(state.after.checkedInput, state.before.checkedInput, role + ': checked native fill changed');
@@ -1498,6 +1528,33 @@ test('263 paper checkbox outlines: unchecked pseudo and native controls meet 3:1
             assert.ok(pixels.found && pixels.commonPixels.some(pixel => pixel.rgb === state.after.pseudo.outlineColor.match(/[\d.]+/g).slice(0, 3).map(Number).join(',')),
                 role + ': screenshot does not contain the contrast-safe pseudo outline pixels ' + JSON.stringify({ state, pixels }));
         }
+        await cdp.evalFn(() => {
+            const theme = document.getElementById('checkbox-outline-theme');
+            theme.textContent = theme.textContent.replaceAll('rgba(230,219,197,.06)', 'rgb(49,56,47)');
+            jQuery('#world_info').select2('open');
+        });
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"] li.select2-results__option[role="option"]')));
+        const normalTheme = await cdp.evalFn(() => {
+            const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"]');
+            const row = [...root.querySelectorAll('li.select2-results__option[role="option"]')]
+                .find(item => item.getClientRects().length && item.getAttribute('aria-selected') !== 'true');
+            row.insertAdjacentHTML('beforeend',
+                '<input type="checkbox" class="wbo-checkbox-fixture input-unchecked">'
+                + '<span role="checkbox" aria-checked="false" class="wbo-role-fixture"></span>');
+            root._wboRefreshSurface?.();
+            const pseudo = getComputedStyle(row, '::before');
+            const input = row.querySelector('.input-unchecked');
+            const role = row.querySelector('[role="checkbox"][aria-checked="false"]');
+            return {
+                flags: ['data-wbo-unchecked-before', 'data-wbo-unchecked-after', 'data-wbo-unchecked-control'].map(name => root.hasAttribute(name)),
+                borderWidths: [pseudo.borderTopWidth, getComputedStyle(input).borderTopWidth, getComputedStyle(role).borderTopWidth],
+                outlineStyles: [pseudo.outlineStyle, getComputedStyle(input).outlineStyle, getComputedStyle(role).outlineStyle],
+            };
+        });
+        t.diagnostic(JSON.stringify({ normalTheme }));
+        assert.deepEqual(normalTheme.flags, [false, false, false], 'normal-contrast paper controls should not receive compensation');
+        assert.deepEqual(normalTheme.borderWidths, ['1px', '1px', '1px'], 'normal theme checkbox border width changed');
+        assert.ok(normalTheme.outlineStyles.every(style => style !== 'solid'), 'normal theme checkbox received an extra outline');
     });
 });
 test('263 host material: ordinary picker keeps separate shell and results-list surfaces', async (t) => {

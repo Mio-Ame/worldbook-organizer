@@ -1427,13 +1427,13 @@ li.wbo-dd-dupe-hidden {
 /* Boost only detected low-contrast unchecked boxes; outline paint does not affect row geometry. */
 html body .select2-dropdown[data-wbo-unchecked-before] li.select2-results__option[role="option"]:not(.select2-results__option--group):not([aria-selected="true"])::before,
 html body .select2-dropdown[data-wbo-unchecked-after] li.select2-results__option[role="option"]:not(.select2-results__option--group):not([aria-selected="true"])::after {
-    outline: 2px solid var(--wbo-dropdown-control-outline) !important;
+    outline: 1px solid var(--wbo-dropdown-control-outline) !important;
     outline-offset: 0 !important;
 }
 
 html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__option[role="option"]:not(.select2-results__option--group):not([aria-selected="true"]) input[type="checkbox"]:not(:checked),
 html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__option[role="option"]:not(.select2-results__option--group):not([aria-selected="true"]) [role="checkbox"][aria-checked="false"] {
-    outline: 2px solid var(--wbo-dropdown-control-outline) !important;
+    outline: 1px solid var(--wbo-dropdown-control-outline) !important;
     outline-offset: 0 !important;
 }
 /* 267: broad host button/textarea rules must not paint the global Select2 trigger controls. */
