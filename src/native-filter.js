@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.291';
+export const PLUGIN_VERSION = '2.35.292';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5152,7 +5152,8 @@ function openMobileEditorPickerSheet() {
             </button>
         `).join('');
         syncExpand();
-        paintPinnedAll();
+        // 表面刷新结束时会同步回调 `_wboRefreshToolbarSurface`（= paintPinnedAll），
+        // 同一 tick 内先单独画一次是重复工作：输入相同、结果相同，只留刷新那一遍。
         popover._wboRefreshSurface?.();
     };
 
