@@ -160,11 +160,14 @@ async function screenshotPixelEvidence(cdp, selector, sample) {
         const pixels = context.getImageData(left, top, width, height).data;
         const histogram = new Map();
         let minLuminance = 1, maxLuminance = 0, darkPixelCount = 0, lightPixelCount = 0;
+        let darkestPixel = null, lightestPixel = null;
         const luminance = (r, g, b) => [r, g, b].map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
         for (let i = 0; i < pixels.length; i += 4) {
             const rgb = [pixels[i], pixels[i + 1], pixels[i + 2]];
             const key = rgb.join(','); histogram.set(key, (histogram.get(key) || 0) + 1);
-            const level = luminance(...rgb); minLuminance = Math.min(minLuminance, level); maxLuminance = Math.max(maxLuminance, level);
+            const level = luminance(...rgb);
+            if (darkestPixel === null || level < minLuminance) { minLuminance = level; darkestPixel = rgb; }
+            if (lightestPixel === null || level > maxLuminance) { maxLuminance = level; lightestPixel = rgb; }
             if (level < .16) darkPixelCount++;
             if (level > .72) lightPixelCount++;
         }
@@ -173,6 +176,7 @@ async function screenshotPixelEvidence(cdp, selector, sample) {
             region: { x: rect.left + area.x, y: rect.top + area.y, width: area.width, height: area.height },
             devicePixels: { x: left, y: top, width, height },
             minLuminance: Number(minLuminance.toFixed(4)), maxLuminance: Number(maxLuminance.toFixed(4)),
+            darkestPixel, lightestPixel,
             darkPixelCount, lightPixelCount,
             commonPixels: [...histogram].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([rgb, count]) => ({ rgb, count })),
         };
@@ -1576,7 +1580,7 @@ test('263 host material: ordinary picker keeps separate shell and results-list s
         const state = await cdp.evalFn(() => {
             const popover = document.querySelector('.wbo-mp-popover');
             const list = popover?.querySelector('#wbo-mp-list');
-            const head = list?.querySelector('.wbo-mp-sec-head');
+            const head = list?.querySelector('.wbo-mp-sec-head:not(.is-static)');
             const style = getComputedStyle(popover);
             return {
                 shellBase: style.getPropertyValue('--wbo-dropdown-shell-base').trim(),
@@ -1592,14 +1596,45 @@ test('263 host material: ordinary picker keeps separate shell and results-list s
         });
         const shellPixels = await screenshotPixelEvidence(cdp, '.wbo-mp-top', { x: 1, y: 1, width: 6, height: 6 });
         const listPixels = await screenshotPixelEvidence(cdp, '#wbo-mp-list', { x: 1, y: 5, width: 6, height: 6 });
-        t.diagnostic(JSON.stringify({ state, shellPixels, listPixels }));
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = '263-host-surface-pixel-probe';
+            style.textContent = `
+                #wbo-mp-list .wbo-mp-sec-head:not(.is-static) > *,
+                #wbo-mp-list .wbo-mp-sec-head:not(.is-static)::before,
+                #wbo-mp-list .wbo-mp-sec-head:not(.is-static)::after,
+                #wbo-mp-list .wbo-mp-row:not(.is-selected) > *,
+                #wbo-mp-list .wbo-mp-row:not(.is-selected)::before,
+                #wbo-mp-list .wbo-mp-row:not(.is-selected)::after { visibility: hidden !important; }
+            `;
+            document.head.append(style);
+        });
+        const probeRects = await cdp.evalFn(() => {
+            const rect = selector => {
+                const value = document.querySelector(selector)?.getBoundingClientRect();
+                return value ? { width: value.width, height: value.height } : null;
+            };
+            return {
+                head: rect('#wbo-mp-list .wbo-mp-sec-head:not(.is-static)'),
+                row: rect('#wbo-mp-list .wbo-mp-row:not(.is-selected)'),
+            };
+        });
+        const centerSample = rect => ({ x: Math.max(0, Math.floor((rect.width - 6) / 2)),
+            y: Math.max(0, Math.floor((rect.height - 6) / 2)), width: 6, height: 6 });
+        const headPixels = await screenshotPixelEvidence(cdp, '#wbo-mp-list .wbo-mp-sec-head:not(.is-static)', centerSample(probeRects.head));
+        const rowPixels = await screenshotPixelEvidence(cdp, '#wbo-mp-list .wbo-mp-row:not(.is-selected)', centerSample(probeRects.row));
+        await cdp.evalFn(() => document.getElementById('263-host-surface-pixel-probe')?.remove());
+        t.diagnostic(JSON.stringify({ state, shellPixels, listPixels, headPixels, rowPixels }));
         assert.equal(state.shellBase, 'rgba(255, 255, 255, 0.700)', 'shell material lost its translucent backing ' + JSON.stringify(state));
         assert.equal(state.listBase, 'rgb(247, 244, 237)', 'results-list material did not retain its independent paper backing ' + JSON.stringify(state));
         assert.equal(state.backdrop, 'blur(6px)', 'shell blur was not copied to the body-mounted picker ' + JSON.stringify(state));
         assert.equal(state.listBackground, 'rgb(247, 244, 237)', 'results list was flattened to the shell ' + JSON.stringify(state));
-        assert.equal(state.headBackground, 'rgb(247, 244, 237)', 'sticky heading did not retain the results-list backing ' + JSON.stringify(state));
+        assert.equal(state.headBackground, 'rgba(0, 0, 0, 0)', 'sticky heading must remain transparent while the independent results list supplies its backing ' + JSON.stringify(state));
         assert.ok(shellPixels.found && shellPixels.commonPixels.length > 0, 'first-frame shell screenshot sample missing ' + JSON.stringify(shellPixels));
         assert.ok(listPixels.found && listPixels.commonPixels.length > 0, 'first-frame list screenshot sample missing ' + JSON.stringify(listPixels));
+        const hasPaperPixel = pixels => pixels.commonPixels.some(pixel => pixel.rgb === '247,244,237');
+        assert.ok(headPixels.found && hasPaperPixel(headPixels), 'transparent sticky heading must reveal the actual paper list pixel ' + JSON.stringify(headPixels));
+        assert.ok(rowPixels.found && hasPaperPixel(rowPixels), 'ordinary rows must continue to reveal the independent paper list pixel ' + JSON.stringify(rowPixels));
         await cdp.screenshot('263-shell-list-surfaces');
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
@@ -5293,6 +5328,19 @@ test('268 glass host material keeps the mobile results layer transparent and fol
             const pop = document.querySelector('.wbo-mp-popover');
             const list = pop?.querySelector('#wbo-mp-list');
             const row = list?.querySelector('.wbo-mp-row:not(.is-selected)');
+            const textPaint = (el) => {
+                if (!el) return null;
+                const cs = getComputedStyle(el);
+                let opacity = 1;
+                for (let node = el; node; node = node.parentElement) {
+                    const nodeOpacity = Number(getComputedStyle(node).opacity);
+                    opacity *= Number.isFinite(nodeOpacity) ? nodeOpacity : 1;
+                    if (node === pop) break;
+                }
+                const rect = el.getBoundingClientRect();
+                return { color: cs.color, textFillColor: cs.getPropertyValue('-webkit-text-fill-color'),
+                    opacity, width: rect.width, height: rect.height, textShadow: cs.textShadow };
+            };
             const style = (el) => {
                 if (!el) return null;
                 const cs = getComputedStyle(el);
@@ -5306,6 +5354,10 @@ test('268 glass host material keeps the mobile results layer transparent and fol
                 base: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-base').trim(),
                 listLayer: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-list-layer').trim(),
                 ink: getComputedStyle(pop).getPropertyValue('--wbo-dropdown-ink').trim(),
+                textPaint: {
+                    book: textPaint(row?.querySelector('.wbo-mp-row-title')),
+                    heading: textPaint(list?.querySelector('.wbo-mp-sec-head:not(.is-static)[data-mp-toggle] .wbo-group-name')),
+                },
                 popover: style(pop), list: style(list), row: style(row),
             };
         });
@@ -5343,7 +5395,59 @@ test('268 glass host material keeps the mobile results layer transparent and fol
         assert.equal(lowContrast.list?.background, 'rgba(0, 0, 0, 0)',
             'low contrast must be corrected with foreground ink, not an opaque list backing');
         assert.equal(lowContrast.list?.inlineBackground, '', 'low contrast refresh must not write a solid list background');
-        assert.equal(lowContrast.ink, 'rgb(34, 34, 34)', 'white host text over a light translucent surface needs corrected dark ink');
+        const paintProbeStyle = '268-glass-text-pixel-probe';
+        await cdp.evalFn((id) => {
+            const style = document.createElement('style');
+            style.id = id;
+            style.textContent = '#wbo-mp-list .wbo-mp-row:not(.is-selected) .wbo-mp-row-title,'
+                + '#wbo-mp-list .wbo-mp-sec-head:not(.is-static)[data-mp-toggle] .wbo-group-name'
+                + '{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}';
+            document.head.append(style);
+        }, paintProbeStyle);
+        let bookPixels, headingPixels;
+        try {
+            bookPixels = await screenshotPixelEvidence(cdp, '#wbo-mp-list .wbo-mp-row:not(.is-selected) .wbo-mp-row-title',
+                { x: 0, y: 0, width: lowContrast.textPaint.book?.width || 1, height: lowContrast.textPaint.book?.height || 1 });
+            headingPixels = await screenshotPixelEvidence(cdp, '#wbo-mp-list .wbo-mp-sec-head:not(.is-static)[data-mp-toggle] .wbo-group-name',
+                { x: 0, y: 0, width: lowContrast.textPaint.heading?.width || 1, height: lowContrast.textPaint.heading?.height || 1 });
+        } finally {
+            await cdp.evalFn((id) => document.getElementById(id)?.remove(), paintProbeStyle);
+        }
+        const parseColor = (value) => {
+            const match = String(value || '').match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/i);
+            return match ? [Number(match[1]), Number(match[2]), Number(match[3]), match[4] === undefined ? 1 : Number(match[4])] : null;
+        };
+        const luminance = (rgb) => rgb.map((value) => value / 255)
+            .map((value) => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+            .reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+        const contrast = (first, second) => (Math.max(luminance(first), luminance(second)) + .05)
+            / (Math.min(luminance(first), luminance(second)) + .05);
+        const actualPaintContrast = (paint, pixels) => {
+            const foreground = parseColor(paint?.textFillColor) || parseColor(paint?.color);
+            const backgrounds = [pixels?.darkestPixel, pixels?.lightestPixel,
+                ...(pixels?.commonPixels || []).map((pixel) => pixel.rgb.split(',').map(Number))]
+                .filter((rgb) => Array.isArray(rgb) && rgb.length === 3);
+            if (!foreground || !backgrounds.length) return { foreground, minimum: 0, backgrounds };
+            const alpha = foreground[3] * (paint.opacity ?? 1);
+            const ratios = backgrounds.map((background) => {
+                const rendered = foreground.slice(0, 3).map((channel, index) => channel * alpha + background[index] * (1 - alpha));
+                return { background, contrast: contrast(rendered, background) };
+            });
+            return { foreground, opacity: paint.opacity, minimum: Math.min(...ratios.map((entry) => entry.contrast)),
+                worst: ratios.reduce((worst, entry) => entry.contrast < worst.contrast ? entry : worst, ratios[0]),
+                sampledBackgrounds: backgrounds.length };
+        };
+        const textReadability = {
+            book: { paint: lowContrast.textPaint?.book, pixels: bookPixels,
+                ...actualPaintContrast(lowContrast.textPaint?.book, bookPixels) },
+            heading: { paint: lowContrast.textPaint?.heading, pixels: headingPixels,
+                ...actualPaintContrast(lowContrast.textPaint?.heading, headingPixels) },
+        };
+        t.diagnostic(JSON.stringify({ lowContrast, textReadability }));
+        assert.ok(textReadability.book.pixels?.found && textReadability.book.minimum >= 4.5,
+            'book text must reach 4.5:1 against screenshot pixels from its actual glass backing ' + JSON.stringify(textReadability.book));
+        assert.ok(textReadability.heading.pixels?.found && textReadability.heading.minimum >= 4.5,
+            'group heading must reach 4.5:1 against screenshot pixels from its actual glass backing ' + JSON.stringify(textReadability.heading));
         await cdp.screenshot('268-glass-mobile-readable');
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));

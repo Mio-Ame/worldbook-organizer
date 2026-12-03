@@ -39,6 +39,617 @@ const seed = createDefaultSeed({
         assignments: Object.fromEntries(books.map((name, index) => [name, index < 10 ? 'night-a' : 'night-b'])),
     },
 });
+const singleGlobalSeed = createDefaultSeed({
+    characters: [],
+    selected_world_info: [books[0]],
+    worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+    pluginSettings: {
+        autoScanNewCharacters: false,
+        showNativeOptgroups: true,
+        themeMode: 'light',
+        themePalette: 'host',
+        outsideDropdownFollowHostTheme: true,
+        globalHiddenGroupIds: [],
+        editorHiddenGroupIds: [],
+        pinnedBooks: [],
+        groups: [{ id: 'night-a', name: '夜间文字组' }, { id: 'night-b', name: '磨砂正文组' }],
+        assignments: Object.fromEntries(books.map((name, index) => [name, index < 10 ? 'night-a' : 'night-b'])),
+    },
+});
+const waterGroups = Array.from({ length: 8 }, (_, index) => ({ id: `texture-${index + 1}`, name: `山水纹理分组${index + 1}` }));
+const waterInkSeed = createDefaultSeed({
+    characters: [],
+    selected_world_info: [],
+    worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+    pluginSettings: {
+        autoScanNewCharacters: false,
+        showNativeOptgroups: true,
+        themeMode: 'light',
+        themePalette: 'host',
+        outsideDropdownFollowHostTheme: true,
+        globalHiddenGroupIds: [],
+        editorHiddenGroupIds: [],
+        pinnedBooks: [],
+        groups: waterGroups,
+        assignments: Object.fromEntries(books.map((name, index) => [name, waterGroups[index % waterGroups.length].id])),
+    },
+});
+
+test('272 mobile ordinary one-global bare block follows translucent host material', async (t) => {
+    assert.equal(manifest.version, expectedVersion, 'the test target version must match the fixed plugin snapshot');
+    await withHost(async (cdp) => {
+        const runtime = await assertLoadedSource(cdp);
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = '272-one-global-bare-material-semantics';
+            style.textContent = [
+                ':root { --SmartThemeBodyColor:rgba(255,255,255,.76)!important; --SmartThemeBlurTintColor:rgba(255,255,255,.76)!important; --r272-page-underlay:#182537; }',
+                'html,body { background:transparent!important; }',
+                'body { position:relative!important; isolation:isolate!important; }',
+                'body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; background:var(--r272-page-underlay)!important; }',
+                '#WorldInfo { color:rgb(42,46,52)!important; background-color:rgba(255,255,255,.76)!important; background-image:none!important; backdrop-filter:blur(20px)!important; -webkit-backdrop-filter:blur(20px)!important; }',
+                '.select2-dropdown { color:rgb(42,46,52)!important; background-color:rgba(255,255,255,.76)!important; background-image:none!important; backdrop-filter:blur(20px)!important; -webkit-backdrop-filter:blur(20px)!important; }',
+                '.select2-results__options,.select2-results__option,.select2-results .select2-results__option--selectable { background-color:transparent!important; background-image:none!important; }',
+            ].join('\n');
+            document.head.append(style);
+            const host = document.getElementById('WorldInfo');
+            for (const property of ['background', 'background-color', 'color', 'backdrop-filter', '-webkit-backdrop-filter']) host?.style.removeProperty(property);
+        });
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-bare-sec .wbo-mp-row')));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 420, y: 20 });
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const setup = await cdp.evalFn(() => {
+            const list = document.querySelector('.wbo-mp-popover #wbo-mp-list');
+            const bare = list?.querySelector(':scope > .wbo-mp-bare-sec');
+            const bareRow = bare?.querySelector('.wbo-mp-row');
+            const normalRow = list?.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-mp-row');
+            if (!list || !bare || !bareRow || !normalRow) return null;
+            const rect = (node) => {
+                const value = node.getBoundingClientRect();
+                return { x: value.x, y: value.y, width: value.width, height: value.height };
+            };
+            const patchFor = (row) => {
+                const rowRect = row.getBoundingClientRect();
+                const title = row.querySelector('.wbo-mp-row-title');
+                const actions = row.querySelector('.wbo-mp-row-actions');
+                const textRange = document.createRange();
+                if (title) textRange.selectNodeContents(title);
+                const textRect = title ? textRange.getBoundingClientRect() : rowRect;
+                const actionsRect = actions?.getBoundingClientRect() || rowRect;
+                const left = Math.max(rowRect.left + 8, textRect.right + 6);
+                const right = Math.min(rowRect.right - 8, actionsRect.left - 6);
+                const x = right - left >= 8 ? (left + right - 8) / 2 : rowRect.left + 8;
+                return { x, y: rowRect.top + rowRect.height / 2 - 4, width: 8, height: 8 };
+            };
+            const bareRect = rect(bareRow), normalRect = rect(normalRow);
+            const paint = (node) => {
+                const value = getComputedStyle(node);
+                return {
+                    backgroundColor: value.backgroundColor,
+                    backgroundImage: value.backgroundImage,
+                    backdropFilter: value.backdropFilter,
+                    color: value.color,
+                    hovered: node.matches(':hover'),
+                };
+            };
+            const badges = [...bareRow.querySelectorAll('[data-wbo-global-badge]')].map((node) => node.textContent.trim());
+            return {
+                bareCount: bare.querySelectorAll('.wbo-mp-row').length,
+                globalSectionCount: list.querySelectorAll('[data-mp-globals-sec]').length,
+                popoverPaint: paint(list.closest('.wbo-mp-popover')),
+                listPaint: paint(list),
+                barePaint: paint(bare),
+                bareRowPaint: paint(bareRow),
+                normalSectionPaint: paint(normalRow.closest('.wbo-mp-sec')),
+                normalRowPaint: paint(normalRow),
+                hostPaint: paint(document.getElementById('WorldInfo')),
+                bareRect,
+                normalRect,
+                globalBadges: badges,
+                barePatch: patchFor(bareRow),
+                normalPatch: patchFor(normalRow),
+            };
+        });
+        assert.ok(setup, 'one globally enabled book must render in the bare top block beside normal grouped rows');
+        const darkBare = await samplePixels(cdp, setup.barePatch);
+        const darkNormal = await samplePixels(cdp, setup.normalPatch);
+        await cdp.evalFn(() => document.documentElement.style.setProperty('--r272-page-underlay', '#e9ddc7'));
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        const warmBare = await samplePixels(cdp, setup.barePatch);
+        const warmNormal = await samplePixels(cdp, setup.normalPatch);
+        const shift = (before, after) => after.average.map((value, index) => value - before.average[index]);
+        const bareShift = shift(darkBare, warmBare), normalShift = shift(darkNormal, warmNormal);
+        const magnitude = (values) => Math.hypot(...values);
+        t.diagnostic(JSON.stringify({ runtime, setup, darkBare, warmBare, darkNormal, warmNormal, bareShift, normalShift }));
+        assert.equal(setup.bareCount, 1, JSON.stringify(setup));
+        assert.equal(setup.globalSectionCount, 0, JSON.stringify(setup));
+        assert.deepEqual(setup.globalBadges, ['已全局'], JSON.stringify(setup));
+        assert.equal(cssRgb(setup.barePaint.backgroundColor)?.a, 0,
+            'the one-book bare block must not paint its own solid material: ' + JSON.stringify(setup));
+        assert.equal(setup.bareRowPaint.hovered, false, 'the bare row sample must not be hover-painted: ' + JSON.stringify(setup));
+        assert.equal(setup.normalRowPaint.hovered, false, 'the control row sample must not be hover-painted: ' + JSON.stringify(setup));
+        assert.ok(magnitude(normalShift) >= 8, 'the normal row control must expose the changed page material: ' + JSON.stringify({ setup, darkNormal, warmNormal }));
+        assert.ok(magnitude(bareShift) >= 8 && bareShift.every((channel) => channel > 0),
+            'the one-book global top block must expose the changed host material instead of painting a solid white stripe: '
+                + JSON.stringify({ setup, darkBare, warmBare, bareShift }));
+    }, singleGlobalSeed);
+});
+
+test('272 mobile fixed host texture stays aligned on collapsed and expanded pills', async (t) => {
+    assert.equal(manifest.version, expectedVersion, 'the test target version must match the fixed plugin snapshot');
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="440" height="860" viewBox="0 0 440 860">'
+        + '<rect width="220" height="430" fill="#12457a"/><rect x="220" width="220" height="430" fill="#e5b33e"/>'
+        + '<rect y="430" width="220" height="430" fill="#b6203c"/><rect x="220" y="430" width="220" height="430" fill="#22835d"/>'
+        + '</svg>';
+    const texture = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
+    await withHost(async (cdp) => {
+        const runtime = await assertLoadedSource(cdp);
+        await cdp.evalFn((image) => {
+            const style = document.createElement('style');
+            style.id = '272-fixed-host-texture-semantics';
+            style.textContent = `
+                :root { --SmartThemeBodyColor: rgb(34,34,34) !important; --SmartThemeBlurTintColor: transparent !important; }
+                html, body { background: transparent !important; }
+                #WorldInfo {
+                    color: rgb(34,34,34) !important; background-color: transparent !important;
+                    background-image: ${image} !important; background-size: cover !important;
+                    background-repeat: no-repeat !important; background-position: center center !important;
+                    background-attachment: fixed !important; backdrop-filter: none !important;
+                }
+                .select2-dropdown { color: rgb(34,34,34) !important; background: transparent !important; backdrop-filter: none !important; }
+                .select2-results__options, .select2-results__option,
+                .select2-results .select2-results__option--selectable { background: transparent !important; }
+            `;
+            document.head.append(style);
+            const host = document.getElementById('WorldInfo');
+            for (const property of ['background', 'background-color', 'background-image', 'background-size', 'background-repeat', 'background-position', 'background-attachment', 'backdrop-filter', 'color']) {
+                host?.style.removeProperty(property);
+            }
+        }, texture);
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => {
+            const pills = document.getElementById('wbo-mp-pills');
+            return pills?.scrollWidth > pills?.clientWidth && pills.querySelector('[data-mp-pill="__all__"]');
+        });
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 420, y: 20 });
+
+        const readPills = async (phase) => cdp.evalFn((phaseName) => {
+            const popover = document.querySelector('.wbo-mp-popover[data-wbo-palette="host"]');
+            const pills = document.getElementById('wbo-mp-pills');
+            const all = pills?.querySelector('[data-mp-pill="__all__"]');
+            const styleOf = (element) => {
+                const style = getComputedStyle(element);
+                const rect = element.getBoundingClientRect();
+                const label = element.querySelector('span:not(.wbo-pill-dot)') || element;
+                const range = document.createRange();
+                range.selectNodeContents(label);
+                const text = range.getBoundingClientRect();
+                const patchX = text.width && text.right + 2 + 6 <= rect.right - 2 ? text.right + 2 : rect.left + 4;
+                return {
+                    id: element.dataset.mpPill,
+                    active: element.classList.contains('is-active'),
+                    position: style.position,
+                    backgroundColor: style.backgroundColor,
+                    backgroundImagePresent: style.backgroundImage !== 'none',
+                    backgroundAttachment: style.backgroundAttachment,
+                    backgroundSize: style.backgroundSize,
+                    rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+                    patch: { x: patchX, y: rect.y + rect.height / 2 - 3, width: 6, height: 6 },
+                };
+            };
+            const rootStyle = popover && getComputedStyle(popover);
+            const hostStyle = getComputedStyle(document.getElementById('WorldInfo'));
+            return {
+                phase: phaseName,
+                hostAttachment: hostStyle.backgroundAttachment,
+                root: rootStyle && {
+                    imagePresent: rootStyle.backgroundImage !== 'none',
+                    attachment: rootStyle.backgroundAttachment,
+                    size: rootStyle.backgroundSize,
+                    imageCaptured: popover?._wboDropdownShellImage?.image !== 'none',
+                    shellImageAttachment: popover?._wboDropdownShellImage?.attachment || null,
+                },
+                overflow: { scrollWidth: pills?.scrollWidth || 0, clientWidth: pills?.clientWidth || 0 },
+                expanded: pills?.classList.contains('is-expanded') || false,
+                all: all && styleOf(all),
+                pills: [...(pills?.querySelectorAll(':scope > .wbo-pill') || [])].map(styleOf),
+            };
+        }, phase);
+
+        const collapsed = await readPills('collapsed');
+        const collapsedPixel = await samplePixels(cdp, collapsed.all.patch);
+        const scrolled = await cdp.evalFn(() => {
+            const pills = document.getElementById('wbo-mp-pills');
+            const all = pills?.querySelector('[data-mp-pill="__all__"]');
+            if (!pills || !all) return null;
+            pills.scrollLeft = pills.scrollWidth - pills.clientWidth;
+            const viewport = pills.getBoundingClientRect();
+            const allRect = all.getBoundingClientRect();
+            const others = [...pills.querySelectorAll(':scope > .wbo-pill:not([data-mp-pill="__all__"])')]
+                .map((pill) => pill.getBoundingClientRect())
+                .filter((rect) => rect.right > viewport.left && rect.left < viewport.right)
+                .sort((left, right) => left.left - right.left);
+            return {
+                scrollLeft: pills.scrollLeft,
+                maxScrollLeft: pills.scrollWidth - pills.clientWidth,
+                railLeft: viewport.left,
+                railRight: viewport.right,
+                allLeft: allRect.left,
+                allRight: allRect.right,
+                allAttachment: getComputedStyle(all).backgroundAttachment,
+                firstVisibleOtherLeft: others[0]?.left ?? null,
+            };
+        });
+        const scrolledPixel = await samplePixels(cdp, {
+            x: scrolled.allLeft + 37,
+            y: collapsed.all.rect.y + 11,
+            width: 6,
+            height: 6,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        await cdp.evalFn(() => { const pills = document.getElementById('wbo-mp-pills'); if (pills) pills.scrollLeft = 0; });
+        await cdp.clickSelector('#wbo-mp-expand');
+        await waitForCondition(cdp, () => document.getElementById('wbo-mp-pills')?.classList.contains('is-expanded'));
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 420, y: 20 });
+        const expanded = await readPills('expanded');
+        const expandedPixel = await samplePixels(cdp, expanded.all.patch);
+        t.diagnostic(JSON.stringify({ runtime, collapsed, collapsedPixel, scrolled, scrolledPixel, expanded, expandedPixel }));
+
+        assert.equal(collapsed.hostAttachment, 'fixed', JSON.stringify(collapsed));
+        assert.equal(collapsed.expanded, false, JSON.stringify(collapsed));
+        assert.ok(collapsed.overflow.scrollWidth > collapsed.overflow.clientWidth, JSON.stringify(collapsed));
+        assert.equal(collapsed.all.position, 'sticky', JSON.stringify(collapsed));
+        assert.ok(scrolled && scrolled.scrollLeft >= scrolled.maxScrollLeft - 2,
+            `the pill rail must still reach its right edge: ${JSON.stringify(scrolled)}`);
+        assert.ok(Math.abs(scrolled.allLeft - scrolled.railLeft) <= 1 && scrolled.allRight <= scrolled.railRight,
+            `the All pill stays pinned inside the pill rail during horizontal scroll: ${JSON.stringify(scrolled)}`);
+        assert.equal(scrolled.allAttachment, 'fixed', `the pinned All texture keeps its coordinate when scrolling: ${JSON.stringify(scrolled)}`);
+        assert.equal(scrolledPixel.mode, collapsedPixel.mode,
+            `the pinned All pill must keep the same viewport texture while horizontal scrolling: ${JSON.stringify({ collapsedPixel, scrolled, scrolledPixel })}`);
+        assert.equal(collapsed.root?.imageCaptured, true, JSON.stringify(collapsed));
+        for (const state of [collapsed, expanded]) {
+            assert.equal(state.root?.attachment, 'fixed', `popover shell must use the host's fixed image coordinate: ${JSON.stringify(state)}`);
+            assert.equal(state.root?.shellImageAttachment, 'fixed', JSON.stringify(state));
+            assert.ok(state.pills.length >= 8, JSON.stringify(state));
+            for (const pill of state.pills) {
+                assert.ok(pill.backgroundImagePresent, `every pill must show the shared host texture: ${JSON.stringify({ state, pill })}`);
+                assert.ok(pill.backgroundAttachment.split(',').every((value) => value.trim() === 'fixed'),
+                    `every pill image layer must preserve fixed attachment: ${JSON.stringify({ state, pill })}`);
+                assert.equal(cssRgb(pill.backgroundColor)?.a, 0,
+                    `pill fills must not cover the host texture with a separate opaque surface: ${JSON.stringify({ state, pill })}`);
+            }
+        }
+        assert.equal(expanded.expanded, true, JSON.stringify(expanded));
+        assert.equal(expanded.all.position, 'static', JSON.stringify(expanded));
+        assert.equal(collapsedPixel.mode, expandedPixel.mode,
+            `the All pill's texture patch must stay at the same fixed viewport coordinate through expand/collapse: ${JSON.stringify({ collapsed, collapsedPixel, expanded, expandedPixel })}`);
+    }, waterInkSeed);
+});
+
+test('272 mobile host-context CSSOM attachment changes refresh the open picker', async (t) => {
+    assert.equal(manifest.version, expectedVersion, 'the test target version must match the fixed plugin snapshot');
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="20" height="20" fill="#12457a"/><rect x="20" y="20" width="20" height="20" fill="#e5b33e"/><rect x="20" width="20" height="20" fill="#b6203c"/><rect y="20" width="20" height="20" fill="#22835d"/></svg>';
+    const texture = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
+    await withHost(async (cdp) => {
+        const runtime = await assertLoadedSource(cdp);
+        await cdp.evalFn((image) => {
+            const panel = document.getElementById('WorldInfo');
+            const context = panel?.matches('.drawer-content') ? panel : panel?.querySelector('.drawer-content') || panel;
+            context.classList.add('r272-cssom-context');
+            const style = document.createElement('style');
+            style.id = '272-cssom-context-material';
+            style.textContent = [
+                ':root{--SmartThemeBodyColor:rgb(34,34,34)!important;--SmartThemeBlurTintColor:transparent!important}',
+                '.r272-cssom-context{color:rgb(34,34,34)!important;background-color:transparent!important;background-image:' + image + '!important;background-size:cover!important;background-repeat:no-repeat!important;background-position:center center!important;background-attachment:scroll!important;backdrop-filter:none!important}',
+                '.select2-dropdown{color:rgb(34,34,34)!important;background:transparent!important;backdrop-filter:none!important}',
+                '.select2-results__options,.select2-results__option,.select2-results .select2-results__option--selectable{background:transparent!important}',
+            ].join('\n');
+            document.head.append(style);
+        }, texture);
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-pills [data-mp-pill="__all__"]')));
+        const initial = await cdp.evalFn(() => {
+            const context = document.querySelector('.r272-cssom-context');
+            const root = document.querySelector('.wbo-mp-popover');
+            const rule = [...document.getElementById('272-cssom-context-material').sheet.cssRules]
+                .find((item) => item.selectorText === '.r272-cssom-context');
+            return {
+                contextAttachment: getComputedStyle(context).backgroundAttachment,
+                shellAttachment: root?._wboDropdownShellImage?.attachment || null,
+                cssVariable: root?.style.getPropertyValue('--wbo-dropdown-shell-image-attachment').trim() || null,
+                fixedFlag: root?.hasAttribute('data-wbo-fixed-host-texture') || false,
+                contextClass: context?.className || '',
+                contextStyle: context?.getAttribute('style'),
+                htmlClass: document.documentElement.className,
+                bodyClass: document.body.className,
+                rule: rule?.cssText || null,
+            };
+        });
+        assert.equal(initial.contextAttachment, 'scroll', JSON.stringify(initial));
+        assert.equal(initial.shellAttachment, 'scroll', JSON.stringify(initial));
+
+        await cdp.evalFn(() => {
+            const rule = [...document.getElementById('272-cssom-context-material').sheet.cssRules]
+                .find((item) => item.selectorText === '.r272-cssom-context');
+            rule.style.setProperty('background-attachment', 'fixed', 'important');
+        });
+        await waitForCondition(cdp, () => document.querySelector('.wbo-mp-popover')?.style
+            .getPropertyValue('--wbo-dropdown-shell-image-attachment').trim() === 'fixed');
+        const fixed = await cdp.evalFn(() => {
+            const context = document.querySelector('.r272-cssom-context');
+            const root = document.querySelector('.wbo-mp-popover');
+            const all = root?.querySelector('#wbo-mp-pills [data-mp-pill="__all__"]');
+            return {
+                contextAttachment: getComputedStyle(context).backgroundAttachment,
+                shellAttachment: root?._wboDropdownShellImage?.attachment || null,
+                cssVariable: root?.style.getPropertyValue('--wbo-dropdown-shell-image-attachment').trim() || null,
+                fixedFlag: root?.hasAttribute('data-wbo-fixed-host-texture') || false,
+                allAttachment: getComputedStyle(all).backgroundAttachment,
+                contextClass: context?.className || '',
+                contextStyle: context?.getAttribute('style'),
+                htmlClass: document.documentElement.className,
+                bodyClass: document.body.className,
+            };
+        });
+        t.diagnostic(JSON.stringify({ runtime, initial, fixed }));
+        assert.equal(fixed.contextAttachment, 'fixed', JSON.stringify(fixed));
+        assert.equal(fixed.shellAttachment, 'fixed', JSON.stringify(fixed));
+        assert.equal(fixed.cssVariable, 'fixed', JSON.stringify(fixed));
+        assert.equal(fixed.allAttachment, 'fixed', JSON.stringify(fixed));
+        assert.equal(fixed.fixedFlag, true, JSON.stringify(fixed));
+        assert.equal(fixed.contextClass, initial.contextClass, 'only the existing CSSStyleRule changed');
+        assert.equal(fixed.contextStyle, initial.contextStyle, 'the real host context inline style stayed unchanged');
+        assert.equal(fixed.htmlClass, initial.htmlClass, JSON.stringify(fixed));
+        assert.equal(fixed.bodyClass, initial.bodyClass, JSON.stringify(fixed));
+    }, waterInkSeed);
+});
+
+test('272 fixed host textures keep non-mobile sticky headings opaque', async (t) => {
+    assert.equal(manifest.version, expectedVersion, 'the test target version must match the fixed plugin snapshot');
+    await withHost(async (cdp) => {
+        const runtime = await assertLoadedSource(cdp);
+        const paints = await cdp.evalFn(async () => {
+            const module = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter/bar-mount.js');
+            const style = document.createElement('style');
+            style.id = '272-non-mobile-fixed-toolbar-semantics';
+            style.textContent = [
+                '.r272-toolbar-root{position:fixed;left:-10000px;top:0;width:80px;height:80px;background-color:transparent!important;background-image:repeating-linear-gradient(135deg,rgb(32,82,124) 0 4px,rgb(232,185,67) 4px 8px)!important;background-size:8px 8px!important;background-attachment:fixed!important}',
+                '.r272-toolbar{background-color:rgba(255,255,255,.4);background-image:none;background-attachment:scroll;color:rgb(42,46,52)}',
+            ].join('\n');
+            document.head.append(style);
+            const texture = 'repeating-linear-gradient(135deg,rgb(32,82,124) 0 4px,rgb(232,185,67) 4px 8px)';
+            const run = (rootClass, toolbarClass, mobileAll = false) => {
+                const root = document.createElement('div');
+                root.className = `r272-toolbar-root ${rootClass}`;
+                if (mobileAll) root.dataset.wboPalette = 'host';
+                root.style.setProperty('background-color', 'transparent', 'important');
+                const toolbar = document.createElement('button');
+                toolbar.className = `r272-toolbar ${toolbarClass}`;
+                toolbar.style.setProperty('background-color', 'rgba(255,255,255,.4)', 'important');
+                toolbar.style.setProperty('background-image', 'none', 'important');
+                if (mobileAll) {
+                    toolbar.classList.add('wbo-pill');
+                    toolbar.dataset.mpPill = '__all__';
+                    const rail = document.createElement('div');
+                    rail.id = 'wbo-mp-pills';
+                    rail.append(toolbar);
+                    root.append(rail);
+                } else root.append(toolbar);
+                document.body.append(root);
+                if (mobileAll) {
+                    root._wboDropdownShellImage = { image: texture, size: '8px 8px', repeat: 'repeat', position: '0% 0%', attachment: 'fixed' };
+                    root._wboDropdownSurfaceImage = root._wboDropdownShellImage;
+                }
+                module.paintDropdownToolbarSurface(root, toolbar);
+                const style = getComputedStyle(toolbar);
+                const paint = { color: style.backgroundColor, image: style.backgroundImage, attachment: style.backgroundAttachment };
+                root.remove();
+                return paint;
+            };
+            return {
+                primaryHead: run('select2-dropdown', 'wbo-dd-group-head'),
+                enhancedSticky: run('gr-container-enhanced', 'wbo-enhanced-sticky'),
+                mobileAll: run('wbo-mp-popover', 'wbo-pill', true),
+            };
+        });
+        t.diagnostic(JSON.stringify({ runtime, paints }));
+        assert.ok(cssRgb(paints.primaryHead.color)?.a >= .99,
+            `primary-global group headings must retain an opaque row-masking backing: ${JSON.stringify(paints.primaryHead)}`);
+        assert.ok(cssRgb(paints.enhancedSticky.color)?.a >= .99,
+            `enhanced clone toolbars must retain an opaque row-masking backing: ${JSON.stringify(paints.enhancedSticky)}`);
+        assert.equal(cssRgb(paints.mobileAll.color)?.a, .4,
+            `only the ordinary mobile All pill may retain translucent fixed texture paint: ${JSON.stringify(paints.mobileAll)}`);
+        assert.equal(paints.primaryHead.attachment, 'fixed', JSON.stringify(paints.primaryHead));
+        assert.equal(paints.enhancedSticky.attachment, 'fixed', JSON.stringify(paints.enhancedSticky));
+    });
+});
+
+test('272 daytime frost material stays consistent across ordinary, primary global, and clone pickers', async (t) => {
+    assert.equal(manifest.version, expectedVersion, 'the test target version must match the fixed plugin snapshot');
+    await withHost(async (cdp) => {
+        const runtime = await assertLoadedSource(cdp);
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = '272-day-frost-semantics';
+            style.textContent = [
+                ':root{--r272-frost-a:#17436b;--r272-frost-b:#c87f3d;--SmartThemeBodyColor:rgba(255,255,255,.4)!important;--SmartThemeBlurTintColor:rgba(255,255,255,.4)!important}',
+                'html,body{background:transparent!important}',
+                'body{isolation:isolate!important}',
+                'body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:repeating-linear-gradient(90deg,var(--r272-frost-a) 0 6px,var(--r272-frost-b) 6px 12px)!important;background-size:12px 100%!important}',
+                '.drawer-content{color:rgb(48,50,55)!important;background-color:rgba(255,255,255,.4)!important;background-image:none!important;backdrop-filter:blur(30px)!important;-webkit-backdrop-filter:blur(30px)!important}',
+                'body .select2-dropdown{color:rgb(48,50,55)!important;background-color:rgba(255,255,255,.4)!important;background-image:none!important;backdrop-filter:blur(30px)!important;-webkit-backdrop-filter:blur(30px)!important}',
+                'body .select2-search--dropdown,body .wbo-mp-search-wrap{color:rgb(48,50,55)!important;background-color:rgba(255,255,255,.21)!important;background-image:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}',
+                'body .select2-results__options,body .select2-results__option:not(.select2-results__option--group){background-color:transparent!important;background-image:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}',
+            ].join('\n');
+            document.head.append(style);
+            const select = document.getElementById('world_info');
+            if (select && !jQuery(select).data('select2')) jQuery(select).select2({ width: '100%', closeOnSelect: false });
+        });
+
+        const setUnderlay = async (colors) => {
+            await cdp.evalFn((values) => {
+                document.documentElement.style.setProperty('--r272-frost-a', values[0]);
+                document.documentElement.style.setProperty('--r272-frost-b', values[1]);
+            }, colors);
+            await new Promise((resolve) => setTimeout(resolve, 220));
+        };
+        const capture = async (route, phase) => {
+            const selectors = route === 'ordinary' ? {
+                root: '.wbo-mp-popover', search: '.wbo-mp-search-wrap', bar: '.wbo-mp-pills-row', pill: '#wbo-mp-pills > .wbo-pill',
+                head: '#wbo-mp-list .wbo-mp-sec-head:not(.is-static)', list: '#wbo-mp-list', row: '#wbo-mp-list .wbo-mp-row:not(.is-selected)',
+            } : {
+                root: `.select2-dropdown[data-wbo-instance-role="${route === 'primary' ? 'primaryGlobal' : 'select2Clone'}"]`,
+                search: '.select2-search--dropdown', bar: '.wbo-global-dd-bar', pill: '.wbo-global-dd-bar .wbo-dd-pill',
+                head: '.wbo-dd-group-head', list: '.select2-results__options',
+                row: 'li.select2-results__option:not(.select2-results__option--group)',
+            };
+            const state = await cdp.evalFn((query, phaseName) => {
+                const root = document.querySelector(query.root);
+                const layer = (selector, firstVisible = true) => {
+                    const candidates = [...(root?.querySelectorAll(selector) || [])].filter((node) => node.getClientRects().length);
+                    const element = candidates[firstVisible ? 0 : candidates.length - 1];
+                    if (!element) return null;
+                    const style = getComputedStyle(element);
+                    const rect = element.getBoundingClientRect();
+                    const chain = [];
+                    for (let node = element; node && node !== document.body; node = node.parentElement) {
+                        const backdrop = getComputedStyle(node).backdropFilter || getComputedStyle(node).getPropertyValue('-webkit-backdrop-filter');
+                        if (backdrop && backdrop !== 'none') chain.push({ node: node.className || node.tagName, backdrop });
+                    }
+                    return {
+                        backgroundColor: style.backgroundColor,
+                        backgroundImage: style.backgroundImage,
+                        backgroundAttachment: style.backgroundAttachment,
+                        backdrop: style.backdropFilter || style.getPropertyValue('-webkit-backdrop-filter'),
+                        color: style.color,
+                        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+                        blurChain: chain,
+                    };
+                };
+                const rootStyle = root && getComputedStyle(root);
+                const host = document.getElementById('WorldInfo');
+                const context = host?.matches('.drawer-content') ? host : host?.querySelector('.drawer-content') || host;
+                const contextStyle = context && getComputedStyle(context);
+                const parts = {
+                    root: { selector: query.root, firstVisible: false },
+                    search: { selector: query.search }, bar: { selector: query.bar }, pill: { selector: query.pill },
+                    head: { selector: query.head }, list: { selector: query.list }, row: { selector: query.row },
+                };
+                const output = { route: phaseName, host: contextStyle && {
+                    backgroundColor: contextStyle.backgroundColor,
+                    backdrop: contextStyle.backdropFilter || contextStyle.getPropertyValue('-webkit-backdrop-filter'),
+                } };
+                for (const [name, descriptor] of Object.entries(parts)) {
+                    const item = name === 'root' ? root : layer(descriptor.selector, descriptor.firstVisible !== false);
+                    if (!item) { output[name] = null; continue; }
+                    const rect = name === 'root' ? item.getBoundingClientRect() : item.rect;
+                    const paint = name === 'root' ? {
+                        backgroundColor: rootStyle.backgroundColor, backgroundImage: rootStyle.backgroundImage,
+                        backgroundAttachment: rootStyle.backgroundAttachment, backdrop: rootStyle.backdropFilter || rootStyle.getPropertyValue('-webkit-backdrop-filter'),
+                        color: rootStyle.color, blurChain: [{ node: root.className || root.tagName, backdrop: rootStyle.backdropFilter || rootStyle.getPropertyValue('-webkit-backdrop-filter') }],
+                        shellBase: rootStyle.getPropertyValue('--wbo-dropdown-shell-base').trim(),
+                        surfaceBase: rootStyle.getPropertyValue('--wbo-dropdown-base').trim(),
+                        panelSource: root?._wboDropdownPanelSource || null,
+                        material: root?._wboDropdownMaterialReference || null,
+                    } : item;
+                    output[name] = paint;
+                    const inset = Math.max(2, Math.min(8, rect.width / 4));
+                    output[`${name}Patch`] = {
+                        x: Math.max(0, Math.min(innerWidth - 8, name === 'head'
+                            ? rect.x + rect.width * .62 : rect.x + rect.width - inset - 6)),
+                        y: Math.max(0, Math.min(innerHeight - 8, rect.y + Math.max(2, Math.min(rect.height - 8, rect.height / 2 - 3)))),
+                        width: 6, height: 6,
+                    };
+                }
+                output.externalPatch = { x: innerWidth - 10, y: innerHeight - 10, width: 6, height: 6 };
+                return output;
+            }, selectors, `${route}:${phase}`);
+            const patches = Object.fromEntries(['root', 'search', 'bar', 'pill', 'head', 'list', 'row', 'external'].map((name) => [name, state[`${name}Patch`]]).filter(([, rect]) => rect));
+            return { state, pixels: await samplePixelRegions(cdp, patches) };
+        };
+
+        const records = [];
+        const exercise = async (route) => {
+            await setUnderlay(['#17436b', '#c87f3d']);
+            const before = await capture(route, 'blue-warm');
+            await setUnderlay(['#304f29', '#e0c95a']);
+            const after = await capture(route, 'green-gold');
+            records.push({ route, before, after });
+            const layers = route === 'ordinary' ? ['root', 'search', 'bar', 'pill', 'head', 'list', 'row']
+                : ['root', 'bar', 'pill', 'head', 'list', 'row'];
+            for (const layer of layers) {
+                assert.ok(before.state[layer], `${route}: missing ${layer} layer ${JSON.stringify(before.state)}`);
+                assert.ok(after.state[layer], `${route}: missing ${layer} after host underlay change`);
+            }
+        };
+
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-row')));
+        await exercise('ordinary');
+        await cdp.evalFn(() => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+
+        await setUnderlay(['#17436b', '#c87f3d']);
+        await cdp.evalFn(() => jQuery('#world_info').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-global-dd-bar')));
+        await exercise('primary');
+        await cdp.evalFn(() => jQuery('#world_info').select2('close'));
+        await cdp.evalFn(() => {
+            const primary = document.getElementById('world_info');
+            const clone = primary.cloneNode(true);
+            clone.id = 'r272-day-frost-clone';
+            clone.removeAttribute('data-select2-id');
+            clone.removeAttribute('data-wbo-global-decorated');
+            clone.removeAttribute('data-wbo-dd-instance');
+            clone.removeAttribute('style');
+            clone.classList.remove('select2-hidden-accessible');
+            for (const option of clone.options) option.selected = false;
+            document.body.append(clone);
+            jQuery(clone).select2({ width: '100%', closeOnSelect: false });
+        });
+        await setUnderlay(['#17436b', '#c87f3d']);
+        await cdp.evalFn(() => jQuery('#r272-day-frost-clone').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="select2Clone"] .wbo-global-dd-bar')));
+        await exercise('clone');
+
+        const difference = (left, right) => left && right
+            ? left.reduce((sum, value, index) => sum + Math.abs(value - right[index]), 0) / left.length : 0;
+        t.diagnostic(JSON.stringify({ runtime, records: records.map(({ route, before, after }) => ({
+            route,
+            before: { state: Object.fromEntries(['root', 'search', 'bar', 'pill', 'head', 'list', 'row'].map((key) => [key, before.state[key] && {
+                backgroundColor: before.state[key].backgroundColor, backdrop: before.state[key].backdrop,
+                blurChain: before.state[key].blurChain, shellBase: before.state[key].shellBase, surfaceBase: before.state[key].surfaceBase,
+                panelSource: before.state[key].panelSource, material: before.state[key].material,
+            }])), pixels: before.pixels },
+            after: { pixels: after.pixels },
+        })) }));
+        for (const record of records) {
+            assert.equal(cssRgb(record.before.state.root.backgroundColor)?.a, .4,
+                `${record.route}: host shell must retain alpha .4 ${JSON.stringify(record.before.state.root)}`);
+            assert.match(record.before.state.root.backdrop || '', /blur\(30px\)/,
+                `${record.route}: shell blur30 missing ${JSON.stringify(record.before.state.root)}`);
+            if (record.route === 'ordinary') {
+                assert.equal(cssRgb(record.before.state.search.backgroundColor)?.a, .21,
+                    `${record.route}: search alpha .21 missing ${JSON.stringify(record.before.state.search)}`);
+                assert.ok(record.before.state.search.blurChain.length <= 1,
+                    `${record.route}: search must not repeat the shell's blur ${JSON.stringify(record.before.state.search.blurChain)}`);
+            }
+            assert.ok(record.before.state.head.blurChain.length <= 1,
+                `${record.route}: sticky heading must not repeat the shell's blur ${JSON.stringify(record.before.state.head.blurChain)}`);
+            assert.ok(difference(record.before.pixels.root.average, record.after.pixels.root.average) >= 2.5,
+                `${record.route}: internal shell pixel did not follow the external underlay ${JSON.stringify({ before: record.before.pixels.root, after: record.after.pixels.root })}`);
+            assert.ok(difference(record.before.pixels.head.average, record.after.pixels.head.average) >= 2.5,
+                `${record.route}: internal heading pixel did not retain the host glass composite ${JSON.stringify({ before: record.before.pixels.head, after: record.after.pixels.head })}`);
+            if (record.route === 'ordinary') assert.ok(difference(record.before.pixels.search.average, record.after.pixels.search.average) >= 2.5,
+                `${record.route}: search pixel did not retain its translucent host tint ${JSON.stringify({ before: record.before.pixels.search, after: record.after.pixels.search })}`);
+            assert.ok(difference(record.before.pixels.external.average, record.after.pixels.external.average) >= 20,
+                `${record.route}: the external high-frequency underlay fixture did not switch ${JSON.stringify({ before: record.before.pixels.external, after: record.after.pixels.external })}`);
+        }
+    }, seed);
+});
 
 test('272 mobile ordinary sticky heading masks scrolling book glyphs while retaining host backdrop', async (t) => {
     assert.equal(manifest.version, expectedVersion, 'the test target version must match the fixed plugin snapshot');
@@ -376,7 +987,7 @@ test('272 mobile ordinary sticky heading masks scrolling book glyphs while retai
     });
 });
 
-async function withHost(run) {
+async function withHost(run, seedOverride = seed) {
     const server = createMockStServer();
     const baseUrl = await server.start();
     let cdp;
@@ -384,7 +995,7 @@ async function withHost(run) {
         cdp = await launchEdgeCdp();
         await resetAndBoot(cdp, baseUrl, {
             viewport: { ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 },
-            seed,
+            seed: seedOverride,
         });
         await run(cdp);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
@@ -455,6 +1066,45 @@ async function samplePixels(cdp, rect) {
             uniqueColors: counts.size,
         };
     }, screenshot.data, rect);
+}
+
+async function samplePixelRegions(cdp, regions) {
+    const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    return cdp.evalFn(async (png, samples) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${png}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const scaleX = image.width / innerWidth;
+        const scaleY = image.height / innerHeight;
+        return Object.fromEntries(Object.entries(samples).map(([name, sampleRect]) => {
+            const left = Math.max(0, Math.floor(sampleRect.x * scaleX));
+            const top = Math.max(0, Math.floor(sampleRect.y * scaleY));
+            const width = Math.max(1, Math.min(image.width - left, Math.ceil(sampleRect.width * scaleX)));
+            const height = Math.max(1, Math.min(image.height - top, Math.ceil(sampleRect.height * scaleY)));
+            const pixels = context.getImageData(left, top, width, height).data;
+            const totals = [0, 0, 0];
+            const counts = new Map();
+            let amount = 0;
+            for (let index = 0; index < pixels.length; index += 4) {
+                const color = [pixels[index], pixels[index + 1], pixels[index + 2]];
+                const key = color.join(',');
+                counts.set(key, (counts.get(key) || 0) + 1);
+                for (let channel = 0; channel < 3; channel++) totals[channel] += color[channel];
+                amount++;
+            }
+            return [name, {
+                cssRect: sampleRect,
+                mode: [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || null,
+                average: amount ? totals.map((value) => Math.round(value / amount)) : null,
+                uniqueColors: counts.size,
+            }];
+        }));
+    }, screenshot.data, regions);
 }
 
 function cssRgb(color) {
