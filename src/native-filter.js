@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.301';
+export const PLUGIN_VERSION = '2.35.302';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4219,12 +4219,91 @@ function keepLeadingBareSectionVisible(listEl) {
 export function installListScrollAffordance(listEl) {
     if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return null;
     listEl.dataset.wboScrollHint = '1';
+    const hasStickyHeadOcclusion = listEl.id === 'wbo-mp-list';
     let timer = null;
+    let syncFrame = null;
+    let disposed = false;
+    const clippedBodies = new Map();
+    const restoreBodyClip = (body) => {
+        const saved = clippedBodies.get(body);
+        if (!saved) return;
+        for (const [property, value] of Object.entries(saved)) {
+            if (value.value) body.style.setProperty(property, value.value, value.priority);
+            else body.style.removeProperty(property);
+        }
+        body.removeAttribute('data-wbo-sticky-head-clip-px');
+        clippedBodies.delete(body);
+    };
+    const syncStickyHeadOcclusion = () => {
+        if (!hasStickyHeadOcclusion || disposed) return;
+        const popover = listEl.closest('.wbo-mp-popover');
+        if (!(popover instanceof HTMLElement) || popover.dataset.wboPalette !== 'host') {
+            for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
+            listEl._wboStickyHeadOcclusion = { enabled: false, clippedBodies: 0, maxClipPx: 0 };
+            return;
+        }
+        const scrollTop = Math.round(listEl.scrollTop * 10) / 10;
+        // At the initial top position, no row can have scrolled under the sticky heading.
+        // Avoid measuring headings and section bodies until a real overlap is possible.
+        if (scrollTop <= 0.5) {
+            for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
+            listEl._wboStickyHeadOcclusion = { enabled: true, scrollTop, headId: null,
+                headTop: null, headBottom: null, clippedBodies: 0, maxClipPx: 0 };
+            return;
+        }
+        const listRect = listEl.getBoundingClientRect();
+        const listTop = listRect.top + listEl.clientTop;
+        const listBottom = listRect.bottom - listEl.clientTop;
+        const nextClips = new Map();
+        // Hit testing at the list edge finds the active sticky heading without measuring
+        // every heading or scanning all section bodies/book rows on each scroll frame.
+        const hit = document.elementFromPoint(listRect.left + listEl.clientLeft + 2, listTop + 1);
+        const stickyHead = hit instanceof Element ? hit.closest('.wbo-mp-sec-head') : null;
+        const headRect = stickyHead instanceof HTMLElement && listEl.contains(stickyHead)
+            ? stickyHead.getBoundingClientRect() : null;
+        const isStickyAtEdge = headRect && headRect.top <= listTop + 1 && headRect.bottom > listTop + 1;
+        const body = isStickyAtEdge
+            ? stickyHead.closest('.wbo-mp-sec')?.querySelector(':scope > .wbo-mp-sec-body')
+            : null;
+        const bodyRect = body instanceof HTMLElement ? body.getBoundingClientRect() : null;
+        if (bodyRect && bodyRect.bottom > listTop && bodyRect.top < listBottom) {
+            const clipPx = Math.max(0, Math.min(bodyRect.height, headRect.bottom - bodyRect.top));
+            if (clipPx >= 1) nextClips.set(body, Math.round(clipPx * 10) / 10);
+        }
+        for (const body of [...clippedBodies.keys()]) {
+            if (!nextClips.has(body)) restoreBodyClip(body);
+        }
+        for (const [body, clipPx] of nextClips) {
+            if (!clippedBodies.has(body)) {
+                clippedBodies.set(body, Object.fromEntries(['clip-path', '-webkit-clip-path'].map((property) => [property, {
+                    value: body.style.getPropertyValue(property),
+                    priority: body.style.getPropertyPriority(property),
+                }])));
+            }
+            const value = 'inset(' + clipPx + 'px 0px 0px 0px)';
+            if (body.style.getPropertyValue('clip-path') !== value
+                || body.style.getPropertyPriority('clip-path') !== 'important') {
+                body.style.setProperty('clip-path', value, 'important');
+                body.style.setProperty('-webkit-clip-path', value, 'important');
+                body.setAttribute('data-wbo-sticky-head-clip-px', String(clipPx));
+            }
+        }
+        listEl._wboStickyHeadOcclusion = {
+            enabled: true,
+            scrollTop,
+            headId: isStickyAtEdge ? stickyHead.dataset.mpToggle || stickyHead.dataset.popToggle || null : null,
+            headTop: isStickyAtEdge ? Math.round(headRect.top * 10) / 10 : null,
+            headBottom: isStickyAtEdge ? Math.round(headRect.bottom * 10) / 10 : null,
+            clippedBodies: nextClips.size,
+            maxClipPx: nextClips.size ? Math.max(...nextClips.values()) : 0,
+        };
+    };
     // 只在状态真的变化时才写 class：在 ResizeObserver 回调里改样式会再触发自己，
     // 真机上表现为 ResizeObserver loop completed with undelivered notifications。
     let lastEnd = null;
     let lastScrollable = null;
     const syncEnd = () => {
+        if (disposed || !listEl.isConnected) return;
         const atEnd = listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 4;
         const scrollable = listEl.scrollHeight > listEl.clientHeight + 4;
         if (atEnd !== lastEnd) {
@@ -4236,38 +4315,63 @@ export function installListScrollAffordance(listEl) {
             listEl.classList.toggle('is-scrollable', scrollable);
         }
     };
-    listEl.addEventListener('scroll', () => {
-        listEl.classList.add('is-scrolling');
+    let mo = null;
+    const disconnect = () => {
+        if (disposed) return;
+        disposed = true;
+        try { mo?.disconnect(); } catch { /* ignore */ }
+        listEl.removeEventListener('scroll', onScroll);
+        if (syncFrame !== null) {
+            cancelAnimationFrame(syncFrame);
+            syncFrame = null;
+        }
+        for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
+        listEl._wboStickyHeadOcclusion = null;
+        if (timer) { clearTimeout(timer); timer = null; }
+        delete listEl.dataset.wboScrollHint;
+    };
+    const runSyncFrame = () => {
+        syncFrame = null;
+        if (disposed || !listEl.isConnected) return;
         syncEnd();
+        if (hasStickyHeadOcclusion) syncStickyHeadOcclusion();
+    };
+    const scheduleSyncFrame = () => {
+        if (disposed || syncFrame !== null || !listEl.isConnected) return;
+        syncFrame = requestAnimationFrame(runSyncFrame);
+    };
+    const onScroll = () => {
+        if (disposed) return;
+        listEl.classList.add('is-scrolling');
+        if (hasStickyHeadOcclusion) scheduleSyncFrame();
+        else syncEnd();
         if (timer) clearTimeout(timer);
-        timer = setTimeout(() => { listEl.classList.remove('is-scrolling'); }, 800);
-    }, { passive: true });
+        timer = setTimeout(() => {
+            timer = null;
+            if (!disposed && listEl.isConnected) listEl.classList.remove('is-scrolling');
+        }, 800);
+    };
+    listEl.addEventListener('scroll', onScroll, { passive: true });
     // 不用 ResizeObserver：在本列表上 observe 	size 再改 class 会自激（真机报 ResizeObserver loop）。
     // 改为「内容变化（MutationObserver）+ 窗口尺寸变化」两种时机重算，够用且绝不自激。
-    const mo = typeof MutationObserver === 'function'
-        ? new MutationObserver(() => {
+    if (typeof MutationObserver === 'function') {
+        mo = new MutationObserver(() => {
+            if (disposed) return;
             // 列表已被移出文档 → 自己断开（AGENTS §21 的第二道保险：
             // 关闭路径若因任何原因没跑到 dispose，也不会把观察器挂在 detached 节点上）。
             if (!listEl.isConnected) {
-                try { mo.disconnect(); } catch { /* ignore */ }
-                if (timer) { clearTimeout(timer); timer = null; }
+                disconnect();
                 return;
             }
-            requestAnimationFrame(syncEnd);
-        })
-        : null;
+            scheduleSyncFrame();
+        });
+    }
     try { mo?.observe(listEl, { childList: true, subtree: true }); } catch { /* ignore */ }
     // 不挂 window resize：滚动 + 内容变化（MutationObserver）已足够，避免全局监听计数与泄漏。
-    requestAnimationFrame(syncEnd);
+    scheduleSyncFrame();
     // 返回回收句柄（AGENTS §21）：列表被移除时若不断开，这个 MO 会跟着 detached 节点一直活着。
     // 实测：开→关一次选择器 = MutationObserver created 3 / live 1（每次开合 +1）。
-    return {
-        disconnect() {
-            try { mo?.disconnect(); } catch { /* ignore */ }
-            if (timer) { clearTimeout(timer); timer = null; }
-            delete listEl.dataset.wboScrollHint;
-        },
-    };
+    return { disconnect };
 }
 
 export function syncMobileEditorTriggerLabel() {
@@ -11651,6 +11755,7 @@ function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, ac
                 paint: readDropdownBackground(popover, normalBookText, hostTheme) } : null,
             background: readDropdownBackground(popover, listEl, hostTheme),
             rowsVisible: [...listEl.querySelectorAll('.wbo-mp-row')].filter((el) => el.getClientRects().length).length,
+            stickyHeadOcclusion: listEl._wboStickyHeadOcclusion || null,
             activePill,
         };
         (_diag.lastOpenSnapshots ??= {}).editor = snapshot;

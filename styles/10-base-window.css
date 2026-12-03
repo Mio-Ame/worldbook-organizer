@@ -274,6 +274,11 @@
     color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
     box-shadow: inset 0 -1px color-mix(in srgb, var(--wbo-dropdown-ink, var(--wbo-fg)) 16%, transparent) !important;
 }
+/* Only the ordinary picker clips scrolling rows beneath its translucent sticky heading.
+   Keep shared #wbo-pop-list popovers on their established host-backed heading paint. */
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-sec-head {
+    background-color: transparent !important;
+}
 .wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] .wbo-mp-sec-head {
     background-image: linear-gradient(var(--wbo-dropdown-contrast-backing), var(--wbo-dropdown-contrast-backing)),
         var(--wbo-dropdown-head-image, var(--wbo-dropdown-list-image, var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)))) !important;
@@ -298,6 +303,11 @@
     .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
         -webkit-backdrop-filter: var(--wbo-dropdown-head-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
         backdrop-filter: var(--wbo-dropdown-head-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
+    }
+
+    .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-sec-head {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
     }
 }
 

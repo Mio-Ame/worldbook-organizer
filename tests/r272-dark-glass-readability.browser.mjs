@@ -40,6 +40,342 @@ const seed = createDefaultSeed({
     },
 });
 
+test('272 mobile ordinary sticky heading masks scrolling book glyphs while retaining host backdrop', async (t) => {
+    assert.equal(manifest.version, expectedVersion, 'the test target version must match the fixed plugin snapshot');
+    await withHost(async (cdp) => {
+        const runtime = await assertLoadedSource(cdp);
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = '272-sticky-heading-leak-semantics';
+            style.textContent = [
+                ':root { --SmartThemeBodyColor:rgba(255,255,255,.984)!important; --SmartThemeBlurTintColor:rgba(255,255,255,.76)!important; --SmartThemeChatTintColor:transparent!important; --r272-page-underlay:#17212c; }',
+                'html,body { background:transparent!important; }',
+                'body { position:relative!important; isolation:isolate!important; }',
+                'body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; background:var(--r272-page-underlay)!important; }',
+                '#WorldInfo { color:rgb(42,46,52)!important; background-color:rgba(255,255,255,.76)!important; background-image:none!important; backdrop-filter:blur(20px)!important; -webkit-backdrop-filter:blur(20px)!important; }',
+                '.select2-dropdown { color:rgb(42,46,52)!important; background-color:rgba(255,255,255,.76)!important; background-image:none!important; backdrop-filter:blur(20px)!important; -webkit-backdrop-filter:blur(20px)!important; }',
+                '.select2-results__options,.select2-results__option,.select2-results .select2-results__option--selectable { background-color:transparent!important; background-image:none!important; }',
+            ].join('\n');
+            document.head.append(style);
+            const host = document.getElementById('WorldInfo');
+            for (const property of ['background', 'background-color', 'color', 'backdrop-filter', '-webkit-backdrop-filter']) host?.style.removeProperty(property);
+        });
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-row')));
+
+        const setup = await cdp.evalFn(() => {
+            const list = document.querySelector('.wbo-mp-popover #wbo-mp-list');
+            const section = list?.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec)');
+            const head = section?.querySelector(':scope > .wbo-mp-sec-head');
+            const row = section?.querySelector(':scope > .wbo-mp-sec-body > .wbo-mp-row:not(.is-selected)');
+            if (!list || !head || !row) return null;
+            row.style.setProperty('position', 'relative', 'important');
+            const marker = document.createElement('span');
+            marker.dataset.r272LeakMarker = '1';
+            marker.textContent = 'MMMMMMMM';
+            for (const [name, value] of [
+                ['position', 'absolute'], ['left', '50%'], ['top', '2px'], ['z-index', '0'],
+                ['display', 'block'], ['width', '120px'], ['height', '24px'], ['overflow', 'visible'],
+                ['font', '700 18px/24px monospace'], ['letter-spacing', '1px'], ['white-space', 'nowrap'],
+                ['color', 'rgb(255, 0, 255)'], ['-webkit-text-fill-color', 'rgb(255, 0, 255)'],
+                ['opacity', '1'], ['pointer-events', 'none'],
+            ]) marker.style.setProperty(name, value, 'important');
+            row.append(marker);
+            const rect = (element) => {
+                const value = element.getBoundingClientRect();
+                return { x: value.x, y: value.y, width: value.width, height: value.height };
+            };
+            const h = rect(head), m = rect(marker);
+            list.scrollTop = Math.max(0, Math.min(list.scrollHeight - list.clientHeight,
+                list.scrollTop + m.y + m.height / 2 - (h.y + h.height / 2)));
+            const computed = getComputedStyle(head);
+            const host = getComputedStyle(document.getElementById('WorldInfo'));
+            const listPaint = getComputedStyle(list);
+            const popoverPaint = getComputedStyle(list.closest('.wbo-mp-popover'));
+            const rowPaint = getComputedStyle(row);
+            const rowRect = rect(row);
+            return {
+                head: rect(head), marker: rect(marker), list: rect(list), scrollTop: list.scrollTop,
+                row: rowRect,
+                headPaint: {
+                    backgroundColor: computed.backgroundColor,
+                    backgroundImage: computed.backgroundImage,
+                    backdrop: computed.backdropFilter || computed.getPropertyValue('-webkit-backdrop-filter'),
+                },
+                listPaint: {
+                    backgroundColor: listPaint.backgroundColor,
+                    backgroundImage: listPaint.backgroundImage,
+                    backdrop: listPaint.backdropFilter || listPaint.getPropertyValue('-webkit-backdrop-filter'),
+                },
+                popoverPaint: {
+                    backgroundColor: popoverPaint.backgroundColor,
+                    backgroundImage: popoverPaint.backgroundImage,
+                    backdrop: popoverPaint.backdropFilter || popoverPaint.getPropertyValue('-webkit-backdrop-filter'),
+                },
+                rowPaint: {
+                    backgroundColor: rowPaint.backgroundColor,
+                    backgroundImage: rowPaint.backgroundImage,
+                    backdrop: rowPaint.backdropFilter || rowPaint.getPropertyValue('-webkit-backdrop-filter'),
+                },
+                hostPaint: {
+                    backgroundColor: host.backgroundColor,
+                    backdrop: host.backdropFilter || host.getPropertyValue('-webkit-backdrop-filter'),
+                },
+            };
+        });
+        assert.ok(setup, 'the ordinary mobile picker must render a grouped book row and sticky heading');
+        const idleGeometryReads = await cdp.evalFn(async (resumeTop) => {
+            const list = document.querySelector('.wbo-mp-popover #wbo-mp-list');
+            if (!list) return null;
+            list.scrollTop = 0;
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            const heads = [...list.querySelectorAll('.wbo-mp-sec-head')];
+            const bodies = [...list.querySelectorAll('.wbo-mp-sec-body')];
+            let headReads = 0, bodyReads = 0;
+            const originals = [...heads.map((el) => [el, 'head']), ...bodies.map((el) => [el, 'body'])]
+                .map(([el, kind]) => {
+                    const original = el.getBoundingClientRect.bind(el);
+                    Object.defineProperty(el, 'getBoundingClientRect', { configurable: true, value: () => {
+                        if (kind === 'head') headReads += 1;
+                        else bodyReads += 1;
+                        return original();
+                    } });
+                    return el;
+                });
+            list.appendChild(document.createComment('r272-idle-geometry-probe'));
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            const result = { headReads, bodyReads, scrollTop: list.scrollTop };
+            originals.forEach((el) => delete el.getBoundingClientRect);
+            list.scrollTop = resumeTop;
+            return result;
+        }, setup.scrollTop);
+        assert.ok(idleGeometryReads, 'the ordinary picker must remain available for idle geometry sampling');
+        assert.equal(idleGeometryReads.headReads, 0, JSON.stringify(idleGeometryReads));
+        assert.equal(idleGeometryReads.bodyReads, 0, JSON.stringify(idleGeometryReads));
+        await new Promise((done) => setTimeout(done, 120));
+        const positioned = await cdp.evalFn(() => {
+            const list = document.querySelector('.wbo-mp-popover #wbo-mp-list');
+            const head = list?.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head');
+            const marker = list?.querySelector('[data-r272-leak-marker]');
+            const rect = (element) => {
+                const value = element.getBoundingClientRect();
+                return { x: value.x, y: value.y, width: value.width, height: value.height };
+            };
+            if (!list || !head || !marker) return null;
+            const h = rect(head), m = rect(marker), l = rect(list);
+            const row = marker.closest('.wbo-mp-row');
+            return {
+                head: h, marker: m, list: l, row: row ? rect(row) : null, scrollTop: list.scrollTop,
+                occlusion: list._wboStickyHeadOcclusion || null,
+                bodyClip: marker.closest('.wbo-mp-sec-body')?.getAttribute('data-wbo-sticky-head-clip-px') || null,
+                bodyClipPath: getComputedStyle(marker.closest('.wbo-mp-sec-body')).clipPath,
+                overlap: {
+                    x: Math.max(h.x, m.x),
+                    y: Math.max(h.y, m.y),
+                    width: Math.min(h.x + h.width, m.x + m.width) - Math.max(h.x, m.x),
+                    height: Math.min(h.y + h.height, m.y + m.height) - Math.max(h.y, m.y),
+                },
+            };
+        });
+        assert.ok(positioned, 'the heading and marker must remain mounted after scrolling');
+        assert.ok(positioned.scrollTop > 0, JSON.stringify(positioned));
+        assert.ok(positioned.head.y <= positioned.list.y + 1 && positioned.head.y + positioned.head.height > positioned.list.y,
+            'the group heading must be sticky at the list edge: ' + JSON.stringify(positioned));
+        assert.equal(positioned.row?.height, setup.row.height, 'the paint clip must not change real book-row height');
+        assert.equal(positioned.row?.width, setup.row.width, 'the paint clip must not change real book-row width');
+        assert.ok(positioned.overlap.width >= 60 && positioned.overlap.height >= 12,
+            'the row marker must pass behind a blank portion of the sticky heading: ' + JSON.stringify(positioned));
+
+        const captureMagenta = async (rect) => {
+            const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+            return cdp.evalFn(async (png, sampleRect) => {
+                const image = new Image();
+                image.src = 'data:image/png;base64,' + png;
+                await image.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = image.width;
+                canvas.height = image.height;
+                const context = canvas.getContext('2d');
+                context.drawImage(image, 0, 0);
+                const scaleX = image.width / innerWidth, scaleY = image.height / innerHeight;
+                const left = Math.max(0, Math.floor(sampleRect.x * scaleX));
+                const top = Math.max(0, Math.floor(sampleRect.y * scaleY));
+                const width = Math.max(1, Math.min(image.width - left, Math.ceil(sampleRect.width * scaleX)));
+                const height = Math.max(1, Math.min(image.height - top, Math.ceil(sampleRect.height * scaleY)));
+                const pixels = context.getImageData(left, top, width, height).data;
+                let magentaPixels = 0, total = 0;
+                const sums = [0, 0, 0];
+                for (let i = 0; i < pixels.length; i += 4) {
+                    const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+                    if (r > g + 14 && b > g + 14 && Math.abs(r - b) < 100) magentaPixels += 1;
+                    sums[0] += r; sums[1] += g; sums[2] += b; total += 1;
+                }
+                return {
+                    rect: sampleRect, total, magentaPixels,
+                    magentaFraction: total ? magentaPixels / total : 0,
+                    average: total ? sums.map((value) => Math.round(value / total)) : null,
+                };
+            }, screenshot.data, rect);
+        };
+
+        const originalHeadPaint = await cdp.evalFn(() => {
+            const head = document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head');
+            const body = document.querySelector('.wbo-mp-popover #wbo-mp-list [data-r272-leak-marker]')?.closest('.wbo-mp-sec-body');
+            if (!head || !body) return null;
+            const properties = ['background-color', 'background-image', 'backdrop-filter', '-webkit-backdrop-filter', 'box-shadow'];
+            const headSaved = Object.fromEntries(properties.map((name) => [name, {
+                value: head.style.getPropertyValue(name), priority: head.style.getPropertyPriority(name),
+            }]));
+            const bodySaved = Object.fromEntries(['clip-path', '-webkit-clip-path'].map((name) => [name, {
+                value: body.style.getPropertyValue(name), priority: body.style.getPropertyPriority(name),
+            }]));
+            head.style.setProperty('background-color', 'transparent', 'important');
+            head.style.setProperty('background-image', 'none', 'important');
+            head.style.setProperty('backdrop-filter', 'none', 'important');
+            head.style.setProperty('-webkit-backdrop-filter', 'none', 'important');
+            head.style.setProperty('box-shadow', 'none', 'important');
+            body.style.setProperty('clip-path', 'none', 'important');
+            body.style.setProperty('-webkit-clip-path', 'none', 'important');
+            return { headSaved, bodySaved };
+        });
+        assert.ok(originalHeadPaint, 'the probe must expose the exact marker area for its control sample');
+        await new Promise((done) => setTimeout(done, 80));
+        const exposedControl = await captureMagenta(positioned.overlap);
+        await cdp.evalFn((saved) => {
+            const head = document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head');
+            const body = document.querySelector('.wbo-mp-popover #wbo-mp-list [data-r272-leak-marker]')?.closest('.wbo-mp-sec-body');
+            if (!head || !body) return;
+            for (const [name, value] of Object.entries(saved.headSaved)) {
+                if (value.value) head.style.setProperty(name, value.value, value.priority);
+                else head.style.removeProperty(name);
+            }
+            for (const [name, value] of Object.entries(saved.bodySaved)) {
+                if (value.value) body.style.setProperty(name, value.value, value.priority);
+                else body.style.removeProperty(name);
+            }
+        }, originalHeadPaint);
+        await new Promise((done) => setTimeout(done, 80));
+        const paintedHead = await captureMagenta(positioned.overlap);
+        const backdropPatch = {
+            x: positioned.head.x + positioned.head.width * 0.82,
+            y: positioned.head.y + positioned.head.height / 2 - 4,
+            width: 8,
+            height: 8,
+        };
+        const darkBackdrop = await samplePixels(cdp, backdropPatch);
+        await cdp.evalFn(() => document.documentElement.style.setProperty('--r272-page-underlay', '#f4ecdb'));
+        await new Promise((done) => setTimeout(done, 120));
+        const warmBackdrop = await samplePixels(cdp, backdropPatch);
+        const backdropDelta = darkBackdrop.average && warmBackdrop.average
+            ? Math.hypot(...darkBackdrop.average.map((value, index) => value - warmBackdrop.average[index]))
+            : 0;
+
+        t.diagnostic(JSON.stringify({
+            runtime, setup, positioned, exposedControl, paintedHead,
+            backdropPatch, darkBackdrop, warmBackdrop, backdropDelta,
+        }));
+        assert.ok(exposedControl.magentaPixels >= 20,
+            'the control sample must prove row glyphs occupy the exact heading area: ' + JSON.stringify(exposedControl));
+        assert.ok(positioned.occlusion?.enabled && positioned.occlusion.clippedBodies >= 1
+            && Number(positioned.bodyClip) >= positioned.overlap.height,
+        'the sticky heading paint guard must clip the scrolling row body without changing row geometry: ' + JSON.stringify(positioned));
+        assert.ok(paintedHead.magentaFraction <= exposedControl.magentaFraction * 0.08,
+            'the painted sticky heading must hide row glyphs: control=' + JSON.stringify(exposedControl) + ' painted=' + JSON.stringify(paintedHead));
+        assert.ok(backdropDelta >= 8,
+            'the sticky heading must still composite changed host backdrops: ' + JSON.stringify({ darkBackdrop, warmBackdrop, backdropDelta, setup }));
+        assert.match(setup.hostPaint.backdrop || '', /blur\(20px\)/, JSON.stringify(setup));
+        assert.equal(setup.headPaint.backdrop, 'none', JSON.stringify(setup));
+        assert.match(setup.popoverPaint.backdrop || '', /blur\(20px\)/, JSON.stringify(setup));
+
+        const hit = await cdp.evalFn((point) => {
+            const list = document.querySelector('.wbo-mp-popover #wbo-mp-list');
+            const head = list?.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head');
+            const target = document.elementFromPoint(point.x, point.y);
+            return {
+                target: target?.tagName || null,
+                hitsHead: Boolean(head && target && (target === head || head.contains(target))),
+                ariaExpanded: head?.getAttribute('aria-expanded') || null,
+            };
+        }, { x: positioned.overlap.x + positioned.overlap.width / 2, y: positioned.overlap.y + positioned.overlap.height / 2 });
+        assert.equal(hit.hitsHead, true,
+            'the sticky heading remains the hit target where scrolling row pixels were clipped: ' + JSON.stringify(hit));
+        await cdp.clickSelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head[data-mp-toggle]');
+        await waitForCondition(cdp, () => document.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head[data-mp-toggle]')?.getAttribute('aria-expanded') === 'false');
+        const collapsed = await cdp.evalFn(() => {
+            const head = document.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head[data-mp-toggle]');
+            const section = head?.closest('.wbo-mp-sec');
+            return {
+                ariaExpanded: head?.getAttribute('aria-expanded') || null,
+                visibleRows: [...(section?.querySelectorAll('.wbo-mp-row') || [])].filter((row) => row.getClientRects().length).length,
+            };
+        });
+        assert.equal(collapsed.ariaExpanded, 'false', JSON.stringify(collapsed));
+        assert.equal(collapsed.visibleRows, 0, JSON.stringify(collapsed));
+        await cdp.clickSelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head[data-mp-toggle]');
+        await waitForCondition(cdp, () => document.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head[data-mp-toggle]')?.getAttribute('aria-expanded') === 'true');
+        const reopenedRows = await cdp.evalFn(() => {
+            const head = document.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head[data-mp-toggle]');
+            return [...(head?.closest('.wbo-mp-sec')?.querySelectorAll('.wbo-mp-row') || [])].filter((row) => row.getClientRects().length).length;
+        });
+        assert.equal(reopenedRows, 10, 'the same group rows must return after the sticky head is expanded');
+
+        const afterDisconnect = await cdp.evalFn(async () => {
+            const overlay = document.querySelector('.wbo-mp-backdrop');
+            const list = document.querySelector('.wbo-mp-popover #wbo-mp-list');
+            if (!overlay || !list) return null;
+            const writes = [];
+            const observer = new MutationObserver((records) => {
+                writes.push(...records.map((record) => ({ name: record.attributeName,
+                    target: record.target.id || record.target.className || record.target.tagName })));
+            });
+            observer.observe(list, { attributes: true, subtree: true,
+                attributeFilter: ['class', 'style', 'data-wbo-sticky-head-clip-px', 'data-wbo-scroll-hint'] });
+            list.appendChild(document.createComment('r272-queue-list-sync'));
+            // Let the list observer queue its RAF, then close before the next paint.
+            await Promise.resolve();
+            overlay.click();
+            await Promise.resolve();
+            writes.length = 0;
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            await Promise.resolve();
+            observer.disconnect();
+            return { connected: list.isConnected, writes };
+        });
+        assert.ok(afterDisconnect && !afterDisconnect.connected, JSON.stringify(afterDisconnect));
+        assert.deepEqual(afterDisconnect.writes, [],
+            'queued list synchronization must not write attributes after its disposer runs: ' + JSON.stringify(afterDisconnect));
+
+        const sharedCanary = await cdp.evalFn(() => {
+            const popover = document.createElement('div');
+            popover.className = 'wbo-modal wbo-mp-popover';
+            popover.dataset.wboPalette = 'host';
+            popover.style.cssText = [
+                'position:fixed', 'left:4px', 'top:4px', 'visibility:hidden',
+                '--wbo-dropdown-head-base:rgb(29, 43, 61)',
+                '--wbo-dropdown-head-backdrop:blur(7px)',
+                '--wbo-dropdown-list-backdrop:blur(19px)',
+                '--wbo-bg-elevated:rgb(90, 80, 70)',
+            ].join(';');
+            popover.innerHTML = '<div id="wbo-pop-list" class="wbo-mp-list">'
+                + '<div class="wbo-mp-sec"><button class="wbo-mp-sec-head">shared canary</button></div></div>';
+            document.body.append(popover);
+            const head = popover.querySelector('.wbo-mp-sec-head');
+            const style = getComputedStyle(head);
+            const result = {
+                backgroundColor: style.backgroundColor,
+                backdrop: style.backdropFilter || style.getPropertyValue('-webkit-backdrop-filter'),
+            };
+            popover.remove();
+            return result;
+        });
+        t.diagnostic(JSON.stringify({ idleGeometryReads, afterDisconnect, sharedCanary }));
+        assert.equal(sharedCanary.backgroundColor, 'rgb(29, 43, 61)',
+            'the shared #wbo-pop-list keeps its pre-existing host head background: ' + JSON.stringify(sharedCanary));
+        assert.match(sharedCanary.backdrop || '', /blur\(7px\)/,
+            'the shared #wbo-pop-list keeps its own head backdrop token: ' + JSON.stringify(sharedCanary));
+    });
+});
+
 async function withHost(run) {
     const server = createMockStServer();
     const baseUrl = await server.start();
