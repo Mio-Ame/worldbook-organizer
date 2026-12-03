@@ -714,6 +714,15 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     background-position: var(--wbo-dropdown-image-position, 0 0) !important;
 }
 
+/* R19/R17: editor text follows the current host font; native icon fonts remain explicit. */
+.select2-container.wbo-editor-font-follow .select2-selection__rendered,
+.select2-dropdown[data-wbo-instance-role] {
+    font-family: inherit;
+}
+.select2-dropdown[data-wbo-instance-role] :where(button, input, select, textarea) {
+    font-family: inherit;
+}
+
 .select2-dropdown[data-wbo-instance-role="primaryGlobal"] .select2-results__option:not(.select2-results__option--group) {
     padding-inline-start: 30px !important;
     padding-inline-end: 2px !important;

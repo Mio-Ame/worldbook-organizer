@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.303';
+export const PLUGIN_VERSION = '2.35.304';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4623,6 +4623,7 @@ function reconcileEditorEntrypoint(selectEl) {
     for (const shell of copies) shell.classList.add('wbo-inactive-editor-select2');
     const active = Boolean(bound?.getClientRects().length && getComputedStyle(bound).visibility === 'visible');
     selectEl.classList.toggle('wbo-editor-select2-backed', active);
+    bound?.classList.toggle('wbo-editor-font-follow', active);
     return bound;
 }
 

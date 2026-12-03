@@ -1662,7 +1662,11 @@
 }
 .wbo-modal.wbo-manager-modal,
 .wbo-modal.wbo-settings-font-surface {
-    font-family: var(--mainFontFamily, inherit);
+    font-family: inherit;
+}
+.wbo-modal.wbo-manager-modal :where(button, input, select, textarea),
+.wbo-modal.wbo-settings-font-surface :where(button, input, select, textarea) {
+    font-family: inherit;
 }
 .wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="system"],
 .wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="system"] {
@@ -1675,6 +1679,31 @@
 .wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="serif"],
 .wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="serif"] {
     font-family: serif;
+}
+.wbo-settings-font-surface [data-settings-section] {
+    border-color: color-mix(in srgb, var(--wbo-border) 45%, var(--wbo-fg) 55%);
+}
+.wbo-settings-font-surface .wbo-settings-section-divider,
+.wbo-settings-font-surface .wbo-settings-subsection {
+    border-top: 1px solid color-mix(in srgb, var(--wbo-border) 45%, var(--wbo-fg) 55%);
+}
+.wbo-settings-font-surface .wbo-settings-section-divider {
+    flex: 0 0 1px;
+    height: 1px;
+    margin-block: 5px;
+    border: 0;
+    background: color-mix(in srgb, var(--wbo-border) 45%, var(--wbo-fg) 55%);
+}
+.wbo-settings-font-surface .wbo-settings-subsection {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 8px;
+}
+.wbo-settings-font-surface .wbo-settings-subsection-title {
+    color: var(--wbo-fg-muted);
+    font-size: 12px;
+    font-weight: 600;
 }
 @media (max-width: 680px) {
     .wbo-settings-font-surface #wbo-settings-tabs .wbo-tabs {
