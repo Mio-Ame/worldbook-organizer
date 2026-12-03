@@ -1,0 +1,601 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import test from 'node:test';
+
+const suite = process.env.WBO_E2E_SUITE;
+if (!suite) throw new Error('Set WBO_E2E_SUITE to the retained browser regression suite');
+const pluginRoot = resolve(process.env.WBO_C_PLUGIN_DIR || '.');
+const load = (name) => import(pathToFileURL(resolve(suite, 'lib', name)).href);
+const { createMockStServer } = await load('mock-server.mjs');
+const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
+const { createDefaultSeed } = await load('fixtures.mjs');
+const { resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+const sourceFiles = ['manifest.json', 'index.js', 'src/native-filter.js', 'src/native-filter/bar-mount.js',
+    'styles/10-base-window.css', 'styles/30-dropdown-select2.css'];
+const sha256 = (value) => createHash('sha256').update(value).digest('hex');
+const contrastRatio = (foreground, background) => {
+    const channels = (value) => {
+        const parts = value.match(/rgba?\(([^)]+)\)/)?.[1].split(/[\s,/]+/).map(Number);
+        return parts?.length >= 3 ? parts.slice(0, 3) : null;
+    };
+    const fg = channels(foreground);
+    const bg = channels(background);
+    if (!fg || !bg) return null;
+    const luminance = (rgb) => rgb.reduce((sum, channel, index) => {
+        const value = channel / 255;
+        return sum + [0.2126, 0.7152, 0.0722][index] * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    const [a, b] = [luminance(fg), luminance(bg)].sort((x, y) => y - x);
+    return (a + 0.05) / (b + 0.05);
+};
+const expectedHashes = Object.fromEntries(sourceFiles.map((file) => [file, sha256(readFileSync(resolve(pluginRoot, file)))]));
+const manifest = JSON.parse(readFileSync(resolve(pluginRoot, 'manifest.json'), 'utf8'));
+const books = Array.from({ length: 40 }, (_, index) => 'R275材质书-' + String(index + 1).padStart(2, '0'));
+const groups = Array.from({ length: 8 }, (_, index) => ({ id: 'r275-group-' + index, name: '主题分组-' + index }));
+const seed = {
+    characters: [],
+    // Keep ordinary group rows in the scrollable sections so the sticky-title probe can hand off between groups.
+    selected_world_info: [],
+    worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+    pluginSettings: {
+        autoScanNewCharacters: false,
+        showNativeOptgroups: true,
+        themeMode: 'light',
+        themePalette: 'host',
+        outsideDropdownFollowHostTheme: true,
+        globalHiddenGroupIds: [],
+        editorHiddenGroupIds: [],
+        pinnedBooks: [],
+        groups,
+        assignments: Object.fromEntries(books.map((name, index) => [name, groups[Math.floor(index / 5)].id])),
+    },
+};
+
+const paperSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#fff4f2"/><path d="M0 0h16v16H0zm16 16h16v16H16z" fill="#f0c6cf"/></svg>';
+const paperTexture = 'url("data:image/svg+xml,' + encodeURIComponent(paperSvg) + '")';
+const alternatePaperSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#e4f4ff"/><path d="M0 0h16v16H0zm16 16h16v16H16z" fill="#78b9e2"/><text x="1" y="30">R275ALT</text></svg>';
+const alternatePaperTexture = 'url("data:image/svg+xml,' + encodeURIComponent(alternatePaperSvg) + '")';
+const daylightCss = [
+    ':root{--SmartThemeBodyColor:rgba(28,30,38,.9)!important;--SmartThemeBlurTintColor:rgba(255,255,255,.4)!important;--SmartThemeChatTintColor:rgba(155,179,207,.21)!important;--SmartThemeBorderColor:rgba(28,30,38,.2)!important}',
+    'html,body{background:#536b86!important;color:rgb(28,30,38)!important}',
+    '#WorldInfo{color:rgba(28,30,38,.9)!important;background-color:rgba(255,255,255,.4)!important;background-image:none!important;backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important}',
+    '.select2-dropdown{color:rgba(28,30,38,.9)!important;background-color:rgba(255,255,255,.4)!important;background-image:none!important;backdrop-filter:blur(30px)!important;-webkit-backdrop-filter:blur(30px)!important}',
+    '.select2-results__options{background-color:transparent!important;background-image:none!important}',
+    '.select2-results__option--selectable{background-color:transparent!important}',
+    '.select2-search--dropdown,.wbo-global-search{background-color:rgba(155,179,207,.21)!important}',
+].join('\n');
+const pinkDrawerCss = [
+    ':root{--SmartThemeBodyColor:rgb(99,66,54)!important;--SmartThemeBlurTintColor:rgb(255,253,247)!important;--SmartThemeChatTintColor:transparent!important;--SmartThemeBorderColor:rgba(99,66,54,.2)!important}',
+    'html,body{background:transparent!important;color:rgb(99,66,54)!important}',
+    'body{position:relative!important;isolation:isolate!important}',
+    'body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:#f7e9e9!important}',
+    '.drawer-content{color:rgb(99,66,54)!important;background-color:#fff4f2!important;background-image:' + paperTexture + '!important;background-size:32px 32px!important;background-repeat:repeat!important;background-position:center!important}',
+    '.select2-results__options{background-color:transparent!important;background-image:none!important}',
+    '.select2-results__option{color:var(--SmartThemeBodyColor)!important;background-color:var(--SmartThemeBodyColor)!important}',
+    '.select2-results .select2-results__option--selectable,.select2-results .select2-results__option[data-s2-val]{background-color:unset!important;color:var(--SmartThemeBodyColor)!important}',
+].join('\n');
+async function withHost(viewport, run) {
+    const server = createMockStServer();
+    const baseUrl = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        await resetAndBoot(cdp, baseUrl, { viewport, seed: createDefaultSeed(seed) });
+        const result = await run(cdp);
+        assert.deepEqual(cdp.getErrors().runtimeErrors, [], 'browser runtime errors');
+        return result;
+    } finally {
+        await cdp?.close();
+        await server.stop();
+    }
+}
+
+async function assertLoadedSources(cdp) {
+    const runtime = await cdp.evalFn(async (files) => {
+        const prefix = '/scripts/extensions/third-party/worldbook-organizer/';
+        const entries = await Promise.all(files.map(async (file) => {
+            const response = await fetch(prefix + file, { cache: 'no-store' });
+            if (!response.ok) throw new Error(file + ' returned ' + response.status);
+            const bytes = await response.arrayBuffer();
+            const digest = await crypto.subtle.digest('SHA-256', bytes);
+            return [file, { text: file === 'manifest.json' ? new TextDecoder().decode(bytes) : undefined,
+                hash: [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, '0')).join('') }];
+        }));
+        return Object.fromEntries(entries);
+    }, sourceFiles);
+    const hashes = Object.fromEntries(sourceFiles.map((file) => [file, runtime[file].hash]));
+    assert.deepEqual(hashes, expectedHashes, 'served plugin source must match this isolated candidate');
+    const version = JSON.parse(runtime['manifest.json'].text).version;
+    assert.equal(version, manifest.version, 'served plugin version must match manifest');
+    return { version, hashes };
+}
+
+async function installCss(cdp, id, css) {
+    await cdp.evalFn((styleId, source) => {
+        const style = document.createElement('style');
+        style.id = styleId;
+        style.textContent = source;
+        document.head.append(style);
+        const host = document.getElementById('WorldInfo');
+        for (const property of ['background', 'background-color', 'background-image', 'background-size',
+            'background-repeat', 'background-position', 'color', 'backdrop-filter', '-webkit-backdrop-filter']) {
+            host?.style.removeProperty(property);
+        }
+    }, id, css);
+}
+
+async function openGlobal(cdp) {
+    await cdp.evalFn(() => {
+        const select = jQuery('#world_info');
+        if (!select.data('select2')) select.select2({ width: '100%', closeOnSelect: false });
+        select.select2('open');
+    });
+    await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-global-dd-bar')));
+}
+
+async function closePrimaryGlobal(cdp) {
+    await cdp.evalFn(() => jQuery('#world_info').select2('close'));
+    await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"]'));
+}
+
+async function openCloneGlobal(cdp) {
+    await cdp.evalFn(() => {
+        const primary = document.getElementById('world_info');
+        const clone = primary.cloneNode(true);
+        clone.id = 'wbo-r275-global-clone';
+        clone.removeAttribute('data-select2-id');
+        clone.removeAttribute('data-wbo-global-decorated');
+        clone.removeAttribute('data-wbo-dd-instance');
+        clone.removeAttribute('style');
+        clone.classList.remove('select2-hidden-accessible');
+        for (const option of clone.options) option.selected = false;
+        document.body.append(clone);
+        jQuery(clone).select2({ width: '100%', closeOnSelect: false });
+        jQuery(clone).select2('open');
+    });
+    await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="select2Clone"] .wbo-global-dd-bar')));
+}
+
+async function closeCloneGlobal(cdp) {
+    await cdp.evalFn(() => jQuery('#wbo-r275-global-clone').select2('close'));
+    await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown[data-wbo-instance-role="select2Clone"]'));
+}
+
+async function openOrdinary(cdp) {
+    await cdp.clickSelector('#wbo-mobile-editor-trigger');
+    await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-mp-popover #wbo-mp-list .wbo-mp-row')));
+    await pause(120);
+}
+
+async function closeOrdinary(cdp) {
+    await cdp.clickSelector('#wbo-mobile-editor-trigger');
+    await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+}
+
+async function pixelsInElement(cdp, selector, area) {
+    const rect = await cdp.evalFn((targetSelector) => {
+        const candidates = [...document.querySelectorAll(targetSelector)];
+        const element = candidates.find((candidate) => {
+            const bounds = candidate.getBoundingClientRect();
+            return candidate.getClientRects().length > 0 && bounds.width > 1 && bounds.height > 1;
+        });
+        if (!element) return { missing: true, candidates: candidates.map((candidate) => {
+            const bounds = candidate.getBoundingClientRect();
+            return { className: String(candidate.className || ''), width: bounds.width, height: bounds.height,
+                display: getComputedStyle(candidate).display, visibility: getComputedStyle(candidate).visibility };
+        }) };
+        const value = element.getBoundingClientRect();
+        return { x: value.x, y: value.y, width: value.width, height: value.height };
+    }, selector);
+    if (!rect || rect.missing) return { found: false, selector, candidates: rect?.candidates || [] };
+    return pixelsInRect(cdp, {
+        x: rect.x + area.x,
+        y: rect.y + area.y,
+        width: Math.min(area.width, Math.max(1, rect.width - area.x)),
+        height: Math.min(area.height, Math.max(1, rect.height - area.y)),
+    });
+}
+
+async function pixelsInRect(cdp, rect) {
+    const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    return cdp.evalFn(async (png, sampleRect) => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + png;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const sx = image.width / innerWidth, sy = image.height / innerHeight;
+        const left = Math.max(0, Math.floor(sampleRect.x * sx));
+        const top = Math.max(0, Math.floor(sampleRect.y * sy));
+        const width = Math.max(1, Math.min(image.width - left, Math.ceil(sampleRect.width * sx)));
+        const height = Math.max(1, Math.min(image.height - top, Math.ceil(sampleRect.height * sy)));
+        const data = context.getImageData(left, top, width, height).data;
+        const histogram = new Map();
+        const sums = [0, 0, 0];
+        let min = [255, 255, 255], max = [0, 0, 0], total = 0;
+        for (let i = 0; i < data.length; i += 4) {
+            const rgb = [data[i], data[i + 1], data[i + 2]];
+            const key = rgb.join(',');
+            histogram.set(key, (histogram.get(key) || 0) + 1);
+            for (let channel = 0; channel < 3; channel++) {
+                sums[channel] += rgb[channel];
+                min[channel] = Math.min(min[channel], rgb[channel]);
+                max[channel] = Math.max(max[channel], rgb[channel]);
+            }
+            total++;
+        }
+        return {
+            found: true, rect: sampleRect, devicePixels: { x: left, y: top, width, height }, total,
+            uniqueColors: histogram.size, commonPixels: [...histogram].sort((a, b) => b[1] - a[1]).slice(0, 8)
+                .map(([rgb, count]) => ({ rgb, count })),
+            average: total ? sums.map((value) => Math.round(value / total)) : null,
+            channelRange: Math.max(...max) - Math.min(...min),
+        };
+    }, screenshot.data, rect);
+}
+
+async function surfaceOverpaintEvidence(cdp, selector, id, xOffset = 8) {
+    const probeSelector = '[data-r275-paint-probe="' + id + '"]';
+    const region = await cdp.evalFn((targetSelector, styleId) => {
+        const target = [...document.querySelectorAll(targetSelector)].find((element) => {
+            const rect = element.getBoundingClientRect();
+            return element.getClientRects().length && rect.width > 0 && rect.height > 0;
+        });
+        if (!target) return null;
+        target.dataset.r275PaintProbe = styleId;
+        const properties = ['background-color', 'background-image', 'background-size', 'background-repeat',
+            'background-position', 'backdrop-filter', '-webkit-backdrop-filter', 'box-shadow', 'color',
+            '-webkit-text-fill-color', 'text-shadow'];
+        target._wboR275SavedPaint = Object.fromEntries(properties.map((property) => [property, {
+            value: target.style.getPropertyValue(property), priority: target.style.getPropertyPriority(property),
+        }]));
+        const children = [...target.querySelectorAll('*')];
+        target._wboR275SavedChildren = children.map((child) => ({ child,
+            visibility: [child.style.getPropertyValue('visibility'), child.style.getPropertyPriority('visibility')],
+            color: [child.style.getPropertyValue('color'), child.style.getPropertyPriority('color')],
+            textFill: [child.style.getPropertyValue('-webkit-text-fill-color'), child.style.getPropertyPriority('-webkit-text-fill-color')],
+        }));
+        for (const child of children) {
+            child.style.setProperty('visibility', 'hidden', 'important');
+            child.style.setProperty('color', 'transparent', 'important');
+            child.style.setProperty('-webkit-text-fill-color', 'transparent', 'important');
+        }
+        target.style.setProperty('color', 'transparent', 'important');
+        target.style.setProperty('-webkit-text-fill-color', 'transparent', 'important');
+        target.style.setProperty('text-shadow', 'none', 'important');
+        const rect = target.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+    }, selector, id);
+    if (!region) return { found: false, selector };
+    const area = { x: Math.max(2, Math.min(xOffset, Math.floor(region.width / 2))), y: 3, width: 8, height: 6 };
+    let painted;
+    let underlay;
+    try {
+        painted = await pixelsInElement(cdp, probeSelector, area);
+        await cdp.evalFn((targetSelector) => {
+            const target = document.querySelector(targetSelector);
+            if (!target) return;
+            for (const [property, value] of Object.entries({
+                'background-color': 'transparent', 'background-image': 'none',
+                'backdrop-filter': 'none', '-webkit-backdrop-filter': 'none', 'box-shadow': 'none',
+            })) target.style.setProperty(property, value, 'important');
+        }, probeSelector);
+        underlay = await pixelsInElement(cdp, probeSelector, area);
+    } finally {
+        await cdp.evalFn((targetSelector, styleId) => {
+            const target = document.querySelector(targetSelector);
+            const saved = target?._wboR275SavedPaint;
+            if (saved) {
+                for (const [property, value] of Object.entries(saved)) {
+                    if (value.value) target.style.setProperty(property, value.value, value.priority);
+                    else target.style.removeProperty(property);
+                }
+                delete target._wboR275SavedPaint;
+            }
+            for (const savedChild of target?._wboR275SavedChildren || []) {
+                for (const [property, [value, priority]] of Object.entries({
+                    visibility: savedChild.visibility, color: savedChild.color,
+                    '-webkit-text-fill-color': savedChild.textFill,
+                })) {
+                    if (value) savedChild.child.style.setProperty(property, value, priority);
+                    else savedChild.child.style.removeProperty(property);
+                }
+            }
+            if (target) delete target._wboR275SavedChildren;
+            target?.removeAttribute('data-r275-paint-probe');
+        }, probeSelector, id);
+    }
+    const rgbDelta = painted?.average && underlay?.average
+        ? Math.max(...painted.average.map((value, index) => Math.abs(value - underlay.average[index])))
+        : null;
+    return { selector, area, painted, underlay, rgbDelta };
+}
+
+async function textureVariation(cdp, selector, id, area) {
+    await cdp.evalFn((targetSelector, styleId) => {
+        const style = document.createElement('style');
+        style.id = styleId;
+        style.textContent = targetSelector + '>*{visibility:hidden!important;color:transparent!important;-webkit-text-fill-color:transparent!important}'
+            + targetSelector + '::before,' + targetSelector + '::after{visibility:hidden!important}'
+            + targetSelector + '{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}';
+        document.head.append(style);
+    }, selector, id);
+    try {
+        return await pixelsInElement(cdp, selector, area);
+    } finally {
+        await cdp.evalFn((styleId) => document.getElementById(styleId)?.remove(), id);
+    }
+}
+
+async function readSurface(cdp, role) {
+    return cdp.evalFn((name) => {
+        const root = name === 'ordinary'
+            ? document.querySelector('.wbo-mp-popover')
+            : document.querySelector('.select2-dropdown[data-wbo-instance-role="' + name + '"]');
+        const bar = root?.querySelector(name === 'ordinary' ? '#wbo-mp-pills' : '.wbo-global-dd-bar');
+        const list = root?.querySelector(name === 'ordinary' ? '#wbo-mp-list' : '.select2-results__options');
+        const head = [...(root?.querySelectorAll(name === 'ordinary' ? '.wbo-mp-sec-head:not(.is-static)' : '.wbo-dd-group-head') || [])]
+            .find((element) => { const rect = element.getBoundingClientRect(); return element.getClientRects().length && rect.width > 10 && rect.height > 10; });
+        const row = [...(root?.querySelectorAll(name === 'ordinary' ? '.wbo-mp-row' : 'li.select2-results__option:not(.select2-results__option--group)') || [])]
+            .find((element) => element.getClientRects().length);
+        const search = name === 'ordinary'
+            ? root?.querySelector('#wbo-mp-search, .wbo-mp-top')
+            : [...(root?.querySelectorAll('.select2-search--dropdown, .select2-search__field, .wbo-global-search') || [])]
+                .find((element) => { const rect = element.getBoundingClientRect(); return element.getClientRects().length && rect.width > 1 && rect.height > 1; });
+        const paint = (element) => {
+            if (!element) return null;
+            const style = getComputedStyle(element);
+            return { color: style.color, textFillColor: style.getPropertyValue('-webkit-text-fill-color'),
+                background: style.backgroundColor, image: style.backgroundImage, backdrop: style.backdropFilter,
+                rect: (() => { const rect = element.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }; })() };
+        };
+        const matchingPaintRules = (element) => {
+            const matches = [];
+            const visit = (rules) => {
+                for (const rule of rules || []) {
+                    if (rule.cssRules) { visit(rule.cssRules); continue; }
+                    if (!rule.selectorText || !/(select2-results__group|wbo-dd-group-head|wbo-global-group-head)/.test(rule.selectorText)) continue;
+                    let applies = false;
+                    try { applies = element.matches(rule.selectorText); } catch { /* unsupported selector in this browser */ }
+                    if (!applies) continue;
+                    const declarations = ['background', 'background-color', 'background-image', 'backdrop-filter', '-webkit-backdrop-filter']
+                        .map((property) => [property, rule.style.getPropertyValue(property), rule.style.getPropertyPriority(property)])
+                        .filter(([, value]) => value);
+                    if (declarations.length) matches.push({ selector: rule.selectorText, declarations });
+                }
+            };
+            for (const sheet of document.styleSheets) {
+                try { visit(sheet.cssRules); } catch { /* cross-origin sheet */ }
+            }
+            return matches;
+        };
+        const rail = bar?.querySelector('.wbo-dd-pill-scroll') || bar;
+        const activeHeads = [...(root?.querySelectorAll('.wbo-dd-group-head[aria-expanded], .wbo-mp-sec-head[data-mp-toggle]') || [])]
+            .filter((element) => element.getClientRects().length)
+            .map((element) => element.getAttribute('aria-expanded'));
+        return {
+            role: name, host: paint(document.getElementById('WorldInfo')), root: paint(root),
+            search: paint(search), bar: paint(bar), list: paint(list), head: paint(head), row: paint(row),
+            activePills: bar?.querySelectorAll('.is-active, [aria-pressed="true"]').length || 0,
+            pillExpandButton: Boolean(bar?.querySelector('.wbo-pill-expand-btn')),
+            horizontal: rail ? { scrollWidth: rail.scrollWidth, clientWidth: rail.clientWidth, scrollLeft: rail.scrollLeft,
+                overflowX: getComputedStyle(rail).overflowX } : null,
+            activeHeads,
+            material: root?._wboDropdownMaterialReference || null,
+            surfaceSource: root?._wboDropdownSurfaceSource || null,
+            shellImage: root?._wboDropdownShellImage || null,
+            parentContext: root?.parentElement ? { id: root.parentElement.id || null, className: root.parentElement.className,
+                inWorldInfo: Boolean(root.closest('#WorldInfo')) } : null,
+            inlineHeadStyle: head?.getAttribute('style') || '',
+            headClass: head?.className || '',
+            headPaintRules: head ? matchingPaintRules(head) : [],
+            headBaseVar: root ? getComputedStyle(root).getPropertyValue('--wbo-dropdown-head-base').trim() : '',
+            headImageVar: root ? getComputedStyle(root).getPropertyValue('--wbo-dropdown-head-image').trim() : '',
+            shellBaseVar: root ? getComputedStyle(root).getPropertyValue('--wbo-dropdown-shell-base').trim() : '',
+            shellInkVar: root ? getComputedStyle(root).getPropertyValue('--wbo-dropdown-shell-ink').trim() : '',
+            rowBaseVar: root ? getComputedStyle(root).getPropertyValue('--wbo-dropdown-row-base').trim() : '',
+            headPseudo: head ? ['::before', '::after'].map((pseudo) => {
+                const style = getComputedStyle(head, pseudo);
+                return { content: style.content, background: style.backgroundColor, image: style.backgroundImage, border: style.borderColor };
+            }) : [],
+            barPseudo: bar ? ['::before', '::after'].map((pseudo) => {
+                const style = getComputedStyle(bar, pseudo);
+                return { content: style.content, background: style.backgroundColor, image: style.backgroundImage };
+            }) : [],
+        };
+    }, role);
+}
+
+test('275 daylight glass: global bar and sticky heads do not add another translucent coat', async (t) => {
+    const runtimeEvidence = await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, async (cdp) => {
+        const runtime = await assertLoadedSources(cdp);
+        await installCss(cdp, 'r275-daylight-glass-fixture', daylightCss);
+        await openGlobal(cdp);
+        const roles = ['primaryGlobal'];
+        const reports = [];
+        const sampleRole = async (role, sampleExpansion) => {
+            const state = await readSurface(cdp, role);
+            const rootSelector = '.select2-dropdown[data-wbo-instance-role="' + role + '"]';
+            const barSelector = rootSelector + ' .wbo-global-dd-bar';
+            const headSelector = rootSelector + ' .wbo-dd-group-head';
+        const waitForBarMode = async (expanded) => {
+            const started = Date.now();
+            while (Date.now() - started < 5000) {
+                const ready = await cdp.evalFn((name, expected) => {
+                    const bar = document.querySelector('.select2-dropdown[data-wbo-instance-role="' + name + '"] .wbo-global-dd-bar');
+                    return bar?.classList.contains('is-expanded') === expected;
+                }, role, expanded);
+                if (ready) return;
+                await pause(60);
+            }
+            throw new Error(role + ' toolbar did not reach expanded=' + expanded);
+        };
+            const barPaint = await surfaceOverpaintEvidence(cdp, barSelector, 'r275-bar-' + role);
+            const headPaint = await surfaceOverpaintEvidence(cdp, headSelector, 'r275-head-' + role);
+            assert.ok(state.root && state.bar && state.head && state.row, role + ' material sample incomplete ' + JSON.stringify(state));
+            assert.match(state.root.backdrop, /blur\(30px\)/, role + ' shell must keep the host 30px blur ' + JSON.stringify(state));
+            assert.ok(state.activePills > 0, role + ' selected pill disappeared');
+            assert.ok(barPaint.painted?.found && headPaint.painted?.found, role + ' screenshot samples missing');
+            assert.ok(barPaint.rgbDelta <= 5, role + ' toolbar adds a visible second tint over the same shell pixels '
+                + JSON.stringify({ barPaint, state }));
+            assert.ok(headPaint.rgbDelta <= 5, role + ' sticky heading adds a visible second tint over the same shell pixels '
+                + JSON.stringify({ headPaint, headBaseVar: state.headBaseVar, headImageVar: state.headImageVar,
+                    rowBaseVar: state.rowBaseVar, inlineHeadStyle: state.inlineHeadStyle }));
+            if (sampleExpansion) {
+                const beforeHeads = JSON.stringify(state.activeHeads);
+                assert.ok(state.pillExpandButton, role + ' fixture must expose the existing pill expand control');
+                await cdp.evalFn((name) => document.querySelector('.select2-dropdown[data-wbo-instance-role="' + name + '"] .wbo-pill-expand-btn').click(), role);
+                await waitForBarMode(true);
+                const expanded = await readSurface(cdp, role);
+                const expandedBar = await surfaceOverpaintEvidence(cdp, barSelector, 'r275-bar-expanded-' + role);
+                const expandedHead = await surfaceOverpaintEvidence(cdp, headSelector, 'r275-head-expanded-' + role);
+                assert.ok(expandedBar.rgbDelta <= 5, role + ' expanded pill mode changed its backing pixels ' + JSON.stringify(expandedBar));
+                assert.ok(expandedHead.rgbDelta <= 5, role + ' expanded pill mode changed group-head backing pixels ' + JSON.stringify(expandedHead));
+                assert.deepEqual(expanded.activeHeads, JSON.parse(beforeHeads), role + ' expanding the pill rail changed group-fold state');
+                assert.ok(expanded.activePills > 0, role + ' expansion lost the selected pill');
+                reports.push({ role, state, barPaint, headPaint, expanded: { state: expanded, barPaint: expandedBar, headPaint: expandedHead } });
+                await cdp.evalFn((name) => document.querySelector('.select2-dropdown[data-wbo-instance-role="' + name + '"] .wbo-pill-expand-btn').click(), role);
+                await waitForBarMode(false);
+            } else reports.push({ role, state, barPaint, headPaint });
+        };
+        await sampleRole('primaryGlobal', true);
+        await closePrimaryGlobal(cdp);
+        await openCloneGlobal(cdp);
+        await sampleRole('select2Clone', false);
+        await closeCloneGlobal(cdp);
+        await openOrdinary(cdp);
+        const ordinary = await readSurface(cdp, 'ordinary');
+        assert.ok(ordinary.root && ordinary.search && ordinary.head && ordinary.row, 'ordinary daylight picker must remain a live control ' + JSON.stringify(ordinary));
+        assert.match(ordinary.root.backdrop, /blur\(30px\)/, 'ordinary control must keep its host shell blur ' + JSON.stringify(ordinary));
+        t.diagnostic(JSON.stringify({ runtime, reports, ordinary }));
+        await closeOrdinary(cdp);
+        return runtime;
+    });
+    assert.equal(runtimeEvidence.version, manifest.version);
+});
+
+test('275 pink drawer material: primary and cloned global popovers inherit the real host texture', async (t) => {
+    await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, async (cdp) => {
+        const runtime = await assertLoadedSources(cdp);
+        await installCss(cdp, 'r275-pink-drawer-fixture', pinkDrawerCss);
+        const hostImage = await cdp.evalFn(() => getComputedStyle(document.getElementById('WorldInfo')).backgroundImage);
+        assert.notEqual(hostImage, 'none', 'the real drawer-content fixture must provide the local paper texture');
+        const reports = [];
+        const checkGlobal = async (role) => {
+            const state = await readSurface(cdp, role);
+            const rootSelector = '.select2-dropdown[data-wbo-instance-role="' + role + '"]';
+            const rootTexture = await textureVariation(cdp, rootSelector, 'r275-root-texture-' + role,
+                { x: 34, y: 42, width: 56, height: 42 });
+            const barTexture = await textureVariation(cdp, rootSelector + ' .wbo-global-dd-bar', 'r275-bar-texture-' + role,
+                { x: 4, y: 3, width: 60, height: 26 });
+            const headTexture = await textureVariation(cdp, rootSelector + ' .wbo-dd-group-head', 'r275-head-texture-' + role,
+                { x: 4, y: 2, width: 60, height: 24 });
+            assert.ok(state.root && state.head && state.bar, role + ' global surface is incomplete ' + JSON.stringify(state));
+            assert.notEqual(state.root.image, 'none', role + ' shell did not sample the host drawer texture ' + JSON.stringify(state));
+            assert.ok(rootTexture.uniqueColors > 1 && rootTexture.channelRange >= 12, role + ' root pixels do not show the drawer texture ' + JSON.stringify(rootTexture));
+            assert.ok(barTexture.uniqueColors > 1 && barTexture.channelRange >= 12, role + ' toolbar pixels do not show the drawer texture ' + JSON.stringify(barTexture));
+            assert.ok(headTexture.uniqueColors > 1 && headTexture.channelRange >= 12, role + ' heading pixels do not show the drawer texture ' + JSON.stringify(headTexture));
+            assert.equal(state.head.color, 'rgb(99, 66, 54)', role + ' host foreground should remain readable ' + JSON.stringify(state));
+            const foreground = state.head.textFillColor === 'none' ? state.head.color : state.head.textFillColor;
+            const headContrast = Math.min(...headTexture.commonPixels.map(({ rgb }) => contrastRatio(foreground, 'rgb(' + rgb.replaceAll(',', ', ') + ')')));
+            assert.ok(headContrast >= 4.5, role + ' heading text must remain readable over the sampled paper pixels ' + JSON.stringify({ foreground, headTexture, headContrast }));
+            reports.push({ role, state, rootTexture, barTexture, headTexture, headContrast });
+        };
+        await openGlobal(cdp);
+        await cdp.evalFn(() => {
+            const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"]');
+            document.getElementById('WorldInfo')?.append(root);
+            root?._wboRefreshSurface?.();
+        });
+        await checkGlobal('primaryGlobal');
+        const switchedHostImage = await cdp.evalFn((styleId, nextImage) => {
+            const sheet = document.getElementById(styleId)?.sheet;
+            const drawerRule = [...(sheet?.cssRules || [])].find((rule) => rule.selectorText === '.drawer-content');
+            if (!drawerRule) throw new Error('pink drawer fixture rule missing');
+            drawerRule.style.setProperty('background-image', nextImage, 'important');
+            return getComputedStyle(document.getElementById('WorldInfo')).backgroundImage;
+        }, 'r275-pink-drawer-fixture', alternatePaperTexture);
+        const hotStarted = Date.now();
+        let hotState;
+        while (Date.now() - hotStarted < 4000) {
+            hotState = await readSurface(cdp, 'primaryGlobal');
+            if (hotState.shellImage?.image === switchedHostImage) break;
+            await pause(80);
+        }
+        assert.equal(hotState?.shellImage?.image, switchedHostImage,
+            'open drawer-mounted global dropdown must refresh from the host after CSSOM changes, not reuse its own painted shell ' + JSON.stringify(hotState));
+        const hotTexture = await textureVariation(cdp, '.select2-dropdown[data-wbo-instance-role="primaryGlobal"]',
+            'r275-hot-drawer-texture', { x: 34, y: 42, width: 56, height: 42 });
+        assert.ok(hotTexture.uniqueColors > 1 && hotTexture.channelRange >= 12,
+            'CSSOM-switched host texture must reach the open dropdown pixels ' + JSON.stringify(hotTexture));
+        const hotPixelDelta = Math.max(...hotTexture.average.map((value, index) => Math.abs(value - reports[0].rootTexture.average[index])));
+        assert.ok(hotPixelDelta >= 20, 'CSSOM hot switch must change actual open-dropdown pixels ' + JSON.stringify({ hotTexture, initial: reports[0].rootTexture, hotPixelDelta }));
+        const returnedHostImage = await cdp.evalFn((styleId, originalImage) => {
+            const sheet = document.getElementById(styleId)?.sheet;
+            const drawerRule = [...(sheet?.cssRules || [])].find((rule) => rule.selectorText === '.drawer-content');
+            drawerRule?.style.setProperty('background-image', originalImage, 'important');
+            return getComputedStyle(document.getElementById('WorldInfo')).backgroundImage;
+        }, 'r275-pink-drawer-fixture', hostImage);
+        const returnStarted = Date.now();
+        while (Date.now() - returnStarted < 4000) {
+            hotState = await readSurface(cdp, 'primaryGlobal');
+            if (hotState.shellImage?.image === returnedHostImage) break;
+            await pause(80);
+        }
+        assert.equal(hotState?.shellImage?.image, returnedHostImage,
+            'open dropdown must restore the original host texture when the theme returns ' + JSON.stringify(hotState));
+        const restoredTexture = await textureVariation(cdp, '.select2-dropdown[data-wbo-instance-role="primaryGlobal"]',
+            'r275-restored-drawer-texture', { x: 34, y: 42, width: 56, height: 42 });
+        const restoredPixelDelta = Math.max(...restoredTexture.average.map((value, index) => Math.abs(value - reports[0].rootTexture.average[index])));
+        assert.ok(restoredPixelDelta <= 2, 'switching the host back must restore actual dropdown pixels ' + JSON.stringify({ restoredTexture, initial: reports[0].rootTexture, restoredPixelDelta }));
+        reports.push({ role: 'primaryGlobal-cssom-hot-switch', switchedHostImage, returnedHostImage, shellImage: hotState.shellImage,
+            hotTexture, hotPixelDelta, restoredTexture, restoredPixelDelta });
+        const explicitSurface = await cdp.evalFn((styleId, texture) => {
+            const sheet = document.getElementById(styleId)?.sheet;
+            if (!sheet) throw new Error('pink drawer stylesheet missing');
+            const index = sheet.insertRule('.select2-dropdown{color:rgb(20,60,110)!important;background-color:#dfeeff!important;background-image:'
+                + texture + '!important;background-size:32px 32px!important}', sheet.cssRules.length);
+            const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"]');
+            root?._wboRefreshSurface?.();
+            return { index, hostImage: getComputedStyle(document.getElementById('WorldInfo')).backgroundImage,
+                dropdown: { color: getComputedStyle(root).color, background: getComputedStyle(root).backgroundColor,
+                    image: getComputedStyle(root).backgroundImage } };
+        }, 'r275-pink-drawer-fixture', paperTexture);
+        const explicitState = await readSurface(cdp, 'primaryGlobal');
+        assert.equal(explicitState.shellBaseVar, 'rgb(223, 238, 255)',
+            'an explicit Select2 base color must stay independent when it reuses the drawer image ' + JSON.stringify({ explicitSurface, explicitState }));
+        assert.equal(explicitState.shellInkVar, 'rgb(20, 60, 110)',
+            'an explicit Select2 foreground must stay independent when its image matches the drawer ' + JSON.stringify({ explicitSurface, explicitState }));
+        reports.push({ role: 'explicit-select2-same-image', explicitSurface,
+            shellBaseVar: explicitState.shellBaseVar, shellInkVar: explicitState.shellInkVar, shellImage: explicitState.shellImage });
+        await cdp.evalFn((styleId, index) => {
+            document.getElementById(styleId)?.sheet?.deleteRule(index);
+            document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"]')?._wboRefreshSurface?.();
+        }, 'r275-pink-drawer-fixture', explicitSurface.index);
+        await closePrimaryGlobal(cdp);
+        await openCloneGlobal(cdp);
+        await checkGlobal('select2Clone');
+        await closeCloneGlobal(cdp);
+        await openOrdinary(cdp);
+        const ordinary = await readSurface(cdp, 'ordinary');
+        const ordinaryTexture = await textureVariation(cdp, '.wbo-mp-popover .wbo-mp-sec-head:not(.is-static)',
+            'r275-ordinary-texture', { x: 8, y: 2, width: 70, height: 24 });
+        assert.notEqual(ordinary.root.image, 'none', 'ordinary picker is the local texture control ' + JSON.stringify(ordinary));
+        assert.ok(ordinaryTexture.uniqueColors > 1 && ordinaryTexture.channelRange >= 12,
+            'ordinary control must continue to show its host texture ' + JSON.stringify(ordinaryTexture));
+        const ordinaryContrast = Math.min(...ordinaryTexture.commonPixels.map(({ rgb }) =>
+            contrastRatio(ordinary.head.textFillColor === 'none' ? ordinary.head.color : ordinary.head.textFillColor,
+                'rgb(' + rgb.replaceAll(',', ', ') + ')')));
+        assert.ok(ordinaryContrast >= 4.5, 'ordinary heading text must remain readable over sampled host pixels ' + JSON.stringify({ ordinary, ordinaryTexture, ordinaryContrast }));
+        t.diagnostic(JSON.stringify({ runtime, hostImage, reports, ordinary, ordinaryTexture, ordinaryContrast }));
+        await closeOrdinary(cdp);
+    });
+});

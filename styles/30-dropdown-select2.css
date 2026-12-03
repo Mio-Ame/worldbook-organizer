@@ -592,11 +592,11 @@
 }
 
 :where(.wbo-dd-group-head) {
-    background-color: var(--wbo-dropdown-base, Canvas);
-    background-image: var(--wbo-dropdown-image, none);
-    background-size: var(--wbo-dropdown-image-size, auto);
-    background-repeat: var(--wbo-dropdown-image-repeat, repeat);
-    background-position: var(--wbo-dropdown-image-position, 0 0);
+    background-color: var(--wbo-dropdown-head-base, transparent);
+    background-image: var(--wbo-dropdown-head-image, none);
+    background-size: var(--wbo-dropdown-head-image-size, auto);
+    background-repeat: var(--wbo-dropdown-head-image-repeat, repeat);
+    background-position: var(--wbo-dropdown-head-image-position, 0 0);
     color: var(--wbo-dropdown-ink, currentColor);
 }
 
@@ -690,28 +690,45 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     font-size: var(--wbo-dropdown-book-size, inherit) !important;
     font-weight: 500 !important;
     color: var(--wbo-dropdown-ink, inherit) !important;
-    background-color: var(--wbo-dropdown-base, Canvas) !important;
-    background-image: var(--wbo-dropdown-image, none) !important;
-    background-size: var(--wbo-dropdown-image-size, auto) !important;
-    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
-    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+    background-color: var(--wbo-dropdown-head-base, transparent) !important;
+    background-image: var(--wbo-dropdown-head-image, none) !important;
+    background-size: var(--wbo-dropdown-head-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-head-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-head-image-position, 0 0) !important;
     box-shadow: inset 0 -1px color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 16%, transparent);
     transition: none;
 }
 
 .wbo-global-dd-bar {
-    background-color: var(--wbo-dropdown-base, transparent);
-    background-image: var(--wbo-dropdown-image, none) !important;
-    background-size: var(--wbo-dropdown-image-size, auto) !important;
-    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
-    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+    background-color: var(--wbo-dropdown-list-layer, transparent);
+    background-image: var(--wbo-dropdown-list-image, none) !important;
+    background-size: var(--wbo-dropdown-list-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-list-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-list-image-position, 0 0) !important;
+}
+
+.select2-dropdown[data-wbo-instance-role] {
+    color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, currentColor)) !important;
+    background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, transparent)) !important;
+    background-image: var(--wbo-dropdown-shell-image, none) !important;
+    background-size: var(--wbo-dropdown-shell-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-shell-image-position, 0 0) !important;
+    background-attachment: var(--wbo-dropdown-shell-image-attachment, scroll) !important;
+}
+
+@supports (backdrop-filter: blur(1px)) {
+    .select2-dropdown[data-wbo-instance-role] {
+        -webkit-backdrop-filter: var(--wbo-dropdown-shell-backdrop, none) !important;
+        backdrop-filter: var(--wbo-dropdown-shell-backdrop, none) !important;
+    }
 }
 
 .select2-dropdown[data-wbo-instance-role] .select2-results__options {
-    background-image: var(--wbo-dropdown-image, none) !important;
-    background-size: var(--wbo-dropdown-image-size, auto) !important;
-    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
-    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+    background-image: var(--wbo-dropdown-list-image, none) !important;
+    background-size: var(--wbo-dropdown-list-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-list-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-list-image-position, 0 0) !important;
 }
 
 /* R19/R17: editor text follows the current host font; native icon fonts remain explicit. */

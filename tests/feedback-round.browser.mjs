@@ -740,6 +740,7 @@ test('263 paper theme: primary and cloned global bars and rows paint the host te
                 const root = document.querySelector(`.select2-dropdown[data-wbo-instance-role="${r}"]`);
                 const bar = root?.querySelector('.wbo-global-dd-bar');
                 const list = root?.querySelector('.select2-results__options');
+                const head = root?.querySelector('.wbo-dd-group-head');
                 const row = [...(root?.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)') || [])].find((el) => el.getClientRects().length);
                 const pin = row?.querySelector('.wbo-s2-pin-btn');
                 return {
@@ -748,15 +749,17 @@ test('263 paper theme: primary and cloned global bars and rows paint the host te
                         repeat: getComputedStyle(bar).backgroundRepeat, position: getComputedStyle(bar).backgroundPosition } : null,
                     list: list ? { image: getComputedStyle(list).backgroundImage, size: getComputedStyle(list).backgroundSize,
                         repeat: getComputedStyle(list).backgroundRepeat, position: getComputedStyle(list).backgroundPosition } : null,
+                    head: head ? { image: getComputedStyle(head).backgroundImage } : null,
                     row: row ? { height: row.clientHeight, image: getComputedStyle(row).backgroundImage, pin: Boolean(pin) } : null,
                     activePills: bar?.querySelectorAll('.wbo-dd-pill.is-active').length || 0,
                 };
             }, role);
             assert.ok(state.bar && state.list && state.row, `${label}: global material sample incomplete ${JSON.stringify(state)}`);
-            assert.match(state.bar.image, /data:image\/svg\+xml/i, `${label}: toolbar texture missing ${JSON.stringify(state)}`);
-            assert.match(state.list.image, /data:image\/svg\+xml/i, `${label}: results texture missing ${JSON.stringify(state)}`);
-            assert.equal(state.bar.size, '16px 16px', `${label}: toolbar tile size`);
-            assert.equal(state.bar.repeat, 'repeat', `${label}: toolbar tile repeat`);
+            assert.match(state.rootImage, /data:image\/svg\+xml/i, `${label}: dropdown shell lost the host texture ${JSON.stringify(state)}`);
+            for (const [layer, image] of Object.entries({ bar: state.bar.image, list: state.list.image,
+                head: state.head?.image, row: state.row.image })) {
+                assert.equal(image, 'none', `${label}: ${layer} must reveal the shell texture without painting a duplicate ${JSON.stringify(state)}`);
+            }
             assert.equal(state.row.pin, true, `${label}: row favorite control disappeared`);
             assert.ok(state.activePills >= 1, `${label}: selected pill missing`);
             const barPixels = await screenshotTextureEvidence(cdp, `${root} .wbo-global-dd-bar`, { x: 2, y: 1, width: 32, height: 4 });
@@ -823,23 +826,25 @@ test('263 paper theme switch: global WBO layers clear copied texture but retain 
                 refresh: Boolean(root?._wboRefreshSurface),
             };
         }, role);
-        const assertCopiedTexture = (state, expected, label) => {
+        const assertTextureOwnership = (state, { shell = 'none', row = 'none' } = {}, label) => {
+            if (shell === 'paper') assert.match(state.rootImage || '', /data:image\/svg\+xml/i, `${label}: shell lost its host texture ${JSON.stringify(state)}`);
+            else assert.equal(state.rootImage, 'none', `${label}: shell retained a removed host texture ${JSON.stringify(state)}`);
             for (const key of ['barImage', 'listImage', 'headImage']) {
-                if (expected === 'paper') assert.match(state[key] || '', /data:image\/svg\+xml/i, `${label} ${key} did not use host texture ${JSON.stringify(state)}`);
-                else assert.equal(state[key], 'none', `${label} retained WBO-copied texture in ${key}: ${JSON.stringify(state)}`);
+                assert.equal(state[key], 'none', `${label}: ${key} must not duplicate a texture owned by another layer ${JSON.stringify(state)}`);
             }
+            if (row === 'paper') assert.match(state.rowImage || '', /data:image\/svg\+xml/i, `${label}: host row lost its own texture ${JSON.stringify(state)}`);
+            else assert.equal(state.rowImage, 'none', `${label}: row retained a removed host texture ${JSON.stringify(state)}`);
         };
 
         await open('primaryGlobal');
         await pause(120);
         let state = await sample('primaryGlobal');
-        assert.match(state.rootImage || '', /data:image\/svg\+xml/i);
-        assertCopiedTexture(state, 'paper', 'primary paper');
+        assertTextureOwnership(state, { shell: 'paper' }, 'primary paper');
         await cdp.evalFn(() => { document.body.classList.add('paper-surface-plain'); document.body.classList.remove('paper-surface-paper'); });
         await waitForCondition(cdp, () => getComputedStyle(document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"]')).backgroundImage === 'none');
         await pause(120);
         state = await sample('primaryGlobal');
-        assertCopiedTexture(state, 'plain', 'primary plain');
+        assertTextureOwnership(state, {}, 'primary plain');
 
         const hostImage = await cdp.evalFn((name, image) => {
             const root = document.querySelector(`.select2-dropdown[data-wbo-instance-role="${name}"]`);
@@ -851,7 +856,7 @@ test('263 paper theme switch: global WBO layers clear copied texture but retain 
         }, 'primaryGlobal', paperThemeImage);
         assert.match(hostImage || '', /data:image\/svg\+xml/i, 'host-provided row texture was not present in the fixture');
         state = await sample('primaryGlobal');
-        assertCopiedTexture(state, 'paper', 'primary host-row texture');
+        assertTextureOwnership(state, { row: 'paper' }, 'primary host-row texture');
         await cdp.evalFn(() => {
             const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"]');
             const row = [...(root?.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)') || [])]
@@ -860,7 +865,7 @@ test('263 paper theme switch: global WBO layers clear copied texture but retain 
             root?._wboRefreshSurface?.();
         });
         state = await sample('primaryGlobal');
-        assertCopiedTexture(state, 'plain', 'primary host-row texture removed');
+        assertTextureOwnership(state, {}, 'primary host-row texture removed');
         await cdp.evalFn(() => jQuery('#world_info').select2('close'));
 
         await cdp.evalFn(() => {
@@ -876,12 +881,12 @@ test('263 paper theme switch: global WBO layers clear copied texture but retain 
         await open('select2Clone');
         await pause(120);
         state = await sample('select2Clone');
-        assertCopiedTexture(state, 'paper', 'clone paper');
+        assertTextureOwnership(state, { shell: 'paper' }, 'clone paper');
         await cdp.evalFn(() => { document.body.classList.add('paper-surface-plain'); document.body.classList.remove('paper-surface-paper'); });
         await waitForCondition(cdp, () => getComputedStyle(document.querySelector('.select2-dropdown[data-wbo-instance-role="select2Clone"]')).backgroundImage === 'none');
         await pause(120);
         state = await sample('select2Clone');
-        assertCopiedTexture(state, 'plain', 'clone plain');
+        assertTextureOwnership(state, {}, 'clone plain');
         t.diagnostic(JSON.stringify({ primaryPlain: state, hostImage: Boolean(hostImage) }));
         await cdp.evalFn(() => jQuery('#wbo-paper-global-clone').select2('close'));
     });
@@ -1098,7 +1103,7 @@ test('263 paper theme: mobile ordinary popover follows host material and keeps p
             return { rootImage: getComputedStyle(root).backgroundImage, listImage: getComputedStyle(list).backgroundImage, rowHeight: row?.clientHeight || 0 };
         });
         assert.match(desktop.rootImage, /data:image\/svg\+xml/i, `desktop host shell lost paper material ${JSON.stringify(desktop)}`);
-        assert.match(desktop.listImage, /data:image\/svg\+xml/i, `desktop results lost paper material ${JSON.stringify(desktop)}`);
+        assert.equal(desktop.listImage, 'none', `desktop results must reveal the shell texture without painting a duplicate ${JSON.stringify(desktop)}`);
         const desktopPixels = await screenshotTextureEvidence(cdp, '.select2-dropdown[data-wbo-instance-role="editor"] li.select2-results__option:not(.select2-results__option--group)', { x: 2, y: 2, width: 24, height: 4 });
         assert.ok(desktopPixels.uniqueColors > 1 && desktopPixels.channelRange >= 12, `desktop results screenshot has no visible paper texture ${JSON.stringify(desktopPixels)}`);
         await cdp.screenshot('263-paper-desktop-ordinary');

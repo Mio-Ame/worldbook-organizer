@@ -587,7 +587,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         try {
             const [paint, ...otherPaint] = sampledPaint || dropdownPaint(sampleRoot, probe);
             const sampledShellPaint = dropdownPaint(sampleRoot, sampleRoot)[0] || [0, 0, 0, 0];
-            const shellPaint = sampledShellPaint[3] > 0 ? sampledShellPaint : referenceContextPaint;
+            let shellPaint = sampledShellPaint[3] > 0 ? sampledShellPaint : referenceContextPaint;
             const shellStyle = getComputedStyle(sampleRoot);
             const listStyle = getComputedStyle(sampleList);
             const listLayer = colorChannels(listStyle.backgroundColor);
@@ -603,13 +603,20 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             } : { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%', attachment: 'scroll' };
             image ||= surfaceImage(sampleRoot, probe);
             let shellImage = surfaceImage(sampleRoot, sampleRoot);
-            if (shellImage.image === 'none' && referenceContextImage && referenceContextImage.image !== 'none') shellImage = referenceContextImage;
+            let shellImageFromContext = false;
+            if (shellImage.image === 'none' && referenceContextImage && referenceContextImage.image !== 'none') {
+                shellImage = referenceContextImage;
+                shellImageFromContext = true;
+            }
+            if (shellImageFromContext && referenceContextPaint[3] > 0) shellPaint = referenceContextPaint;
             const shellBackdrop = backdropFilterOf(sampleRoot) || referenceContextBackdrop;
             const listBackdrop = backdropFilterOf(sampleList);
-            const headLayer = listLayer[3] > 0 ? listLayer : rowLayer[3] > 0 ? rowLayer : shellPaint;
-            const headImage = listImage.image !== 'none' ? listImage : rowImage.image !== 'none' ? rowImage : shellImage.image !== 'none' ? shellImage : image;
+            const headLayer = listLayer[3] > 0 ? listLayer : rowLayer[3] > 0 ? rowLayer : [0, 0, 0, 0];
+            const headImage = listImage.image !== 'none' ? listImage : rowImage.image !== 'none' ? rowImage
+                : { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%', attachment: 'scroll' };
             const shellEffectivePaint = shellPaint[3] < 1 ? composite(shellPaint, panelColor(shellStyle)) : shellPaint;
-            const shellForeground = colorChannels(shellStyle.color);
+            const shellForeground = colorChannels(shellImageFromContext && referenceContextStyle
+                ? referenceContextStyle.color : shellStyle.color);
             const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
             const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
             const shellInk = shellContrast >= 3 ? cssRgb(shellForeground)
@@ -620,7 +627,14 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             if (referenceUsable) {
                 // Keep host shell, list, and row layers distinct. Use a composite only for ink
                 // contrast; never bake that composite back into a transparent host results list.
-                if (surface[3] < 1) readableSurface = composite(surface, panelColor(getComputedStyle(probe)));
+                if (shellImageFromContext && referenceContextPaint[3] > 0
+                    && listLayer[3] === 0 && rowLayer[3] === 0) {
+                    // A drawer-owned texture paints the open shell beneath transparent rows.
+                    // Pair its own base color and foreground for contrast instead of the
+                    // unrelated default .select2-dropdown color underneath the image.
+                    surface = shellPaint;
+                    readableSurface = shellPaint;
+                } else if (surface[3] < 1) readableSurface = composite(surface, panelColor(getComputedStyle(probe)));
             } else if (paint[3] < 1 && glass) {
                 // G1: preserve the theme's translucent blurred material. Only compensate when
                 // the resulting foreground is unreadable against that same layer.

@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.304';
+export const PLUGIN_VERSION = '2.35.305';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4704,7 +4704,7 @@ function detectMobilePickerThemeClass() {
 }
 
 /** Resolve the host's worldbook dropdown material without depending on theme names or tokens. */
-function createHostWorldbookSurfaceReference(contextRoot = null) {
+function createHostWorldbookSurfaceReference(contextRoot = null, { excludeRoot = null } = {}) {
     const requestedContext = contextRoot?.isConnected ? contextRoot : null;
     const hostPanel = document.getElementById('WorldInfo');
     const contextSurface = (requestedContext
@@ -4724,7 +4724,7 @@ function createHostWorldbookSurfaceReference(contextRoot = null) {
         const candidates = requestedContext
             ? [...(requestedContext.matches?.(selector) ? [requestedContext] : []), ...requestedContext.querySelectorAll(selector)]
             : [...document.querySelectorAll(selector)];
-        const root = candidates.find((node) => node.isConnected && node.getClientRects().length);
+        const root = candidates.find((node) => node !== excludeRoot && node.isConnected && node.getClientRects().length);
         const list = root?.querySelector('.select2-results__options');
         if (root && list) return { root, list, kind: 'connected-worldbook-dropdown',
             context: identifyContext(requestedContext || root.closest?.('#WorldInfo, dialog, .drawer, [role="dialog"]') || hostPanel),
@@ -8974,9 +8974,13 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     const resultsWrap = dropdownEl.querySelector('.select2-results');
     if (!(resultsList instanceof HTMLElement) || !resultsWrap?.parentElement) return;
+    const surfaceContext = globalSel.closest?.('.drawer-content, #WorldInfo, .drawer, dialog, [role="dialog"]')
+        || document.getElementById('WorldInfo');
     const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
         updateDropdownInstance(instance, { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
-    });
+    }, { reference: () => getOutsideDropdownPalette() === 'host'
+        ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl })
+        : null });
     dropdownEl._wboRefreshSurface = releaseSurface.refresh;
     _dropdownHostSeq += 1;
     resultsList._wboHostSeq = _dropdownHostSeq;
