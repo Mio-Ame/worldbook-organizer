@@ -1741,7 +1741,13 @@ function openManagerModal() {
     // 打开弹窗只量一次（AGENTS §23）：把同一份 rect 喂给"定位"和"自适应标记"，
     // 之前这两处各自 getBoundingClientRect() 一次，中间还夹着 style 写 → 两次强制布局。
     const measuredAtOpen = measureModalGeometry(modal);
-    const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { measured: measuredAtOpen });
+    const initialMobileBox = {
+        width: Math.round((globalThis.innerWidth || measuredAtOpen.docClientWidth || 390) * 0.96),
+        height: Math.round((globalThis.innerHeight || 844) * 0.96),
+    };
+    const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), {
+        initialMobileBox, measured: measuredAtOpen,
+    });
     // 之前这一行把 `applyPanelAdaptiveFlags` 的返回值丢掉了（AGENTS §21）：
     // 它内部挂了一条 window.resize，于是每开一次主管理器就多一条，实测 13 → 14 → 16 从不回落。
     const cleanupAdaptive = applyPanelAdaptiveFlags(modal, { measured: measuredAtOpen });

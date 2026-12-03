@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -60,6 +61,64 @@ async function screenshotColors(cdp, selector, area) {
         }
         return { found: true, commonPixels: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([rgb, count]) => ({ rgb, count })) };
     }, shot.data, selector, area);
+}
+
+async function screenshotSectionEdges(cdp, selectors) {
+    const regions = await cdp.evalFn((targets) => targets.flatMap((target) => {
+        const selector = typeof target === 'string' ? target : target.selector;
+        const axis = typeof target === 'string' ? 'left' : target.axis || 'left';
+        return [...document.querySelectorAll(selector)]
+        .flatMap((element) => {
+            const rect = element.getBoundingClientRect();
+            if (!element.getClientRects().length || rect.width < 28 || rect.height < 28) return [];
+            const x = axis === 'bottom' ? Math.ceil(rect.left + 20) : Math.floor(rect.left);
+            const y = axis === 'bottom' ? Math.floor(rect.bottom) - 1 : Math.ceil(rect.top + 20);
+            if (x < 3 || x + 5 >= innerWidth || y < 66 || y + 3 > innerHeight - 70) return [];
+            const style = getComputedStyle(element);
+            return [{ selector, name: element.querySelector('.wbo-ai-section-head, .wbo-group-name')?.textContent.trim() ?? null,
+                axis, x, y, border: axis === 'bottom' ? style.borderBottomColor : style.borderLeftColor,
+                borderWidth: axis === 'bottom' ? style.borderBottomWidth : style.borderLeftWidth, background: style.backgroundColor }];
+        });
+    }), selectors);
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    return cdp.evalFn(async (png, samples) => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + png;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const scaleX = image.naturalWidth / innerWidth;
+        const scaleY = image.naturalHeight / innerHeight;
+        const pixel = (x, y) => [...context.getImageData(Math.round(x * scaleX), Math.round(y * scaleY), 1, 1).data].slice(0, 3);
+        const difference = (a, b) => Math.max(...a.map((channel, index) => Math.abs(channel - b[index])));
+        return samples.map(({ x, y, axis, ...sample }) => {
+            const points = axis === 'bottom'
+                ? [pixel(x, y + 2), pixel(x, y), pixel(x, y - 3)]
+                : [pixel(x - 2, y), pixel(x, y), pixel(x + 4, y)];
+            const [outer, edge, inner] = points;
+            const midpoint = outer.map((value, index) => Math.round((value + inner[index]) / 2));
+            return { ...sample, axis, outer, edge, inner,
+                separation: Math.max(difference(outer, edge), difference(edge, inner), difference(outer, inner)),
+                edgeContrast: difference(edge, midpoint) };
+        });
+    }, data, regions);
+}
+
+async function assertServedManagerSources(cdp, paths) {
+    const root = resolve(process.env.WBO_C_PLUGIN_DIR || '.');
+    const expected = Object.fromEntries(paths.map((path) => [path,
+        createHash('sha256').update(readFileSync(resolve(root, path))).digest('hex')]));
+    const actual = await cdp.evalFn(async (files) => Object.fromEntries(await Promise.all(files.map(async (path) => {
+        const response = await fetch(`/scripts/extensions/third-party/worldbook-organizer/${path}`);
+        if (!response.ok) throw new Error(`could not fetch test source: ${path} (${response.status})`);
+        const digest = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
+        return [path, [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')];
+    }))), paths);
+    assert.deepEqual(actual, expected, 'browser must serve the exact candidate sources selected by WBO_C_PLUGIN_DIR');
+    return actual;
 }
 
 const favorite = '收藏测试书';
@@ -1261,6 +1320,20 @@ test('selecting a book in a long editor list restores its original visible posit
 test('mobile manager can be resized and moved by touch and returned to full screen', async () => {
     const books = Array.from({ length: 32 }, (_, index) => `小窗滚动示例 ${index}`);
     await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.evalFn(() => {
+            window.__wboManagerFirstFrame = null;
+            const observer = new MutationObserver(() => {
+                const modal = document.querySelector('.wbo-manager-modal');
+                if (!modal) return;
+                observer.disconnect();
+                requestAnimationFrame(() => {
+                    const rect = modal.getBoundingClientRect();
+                    window.__wboManagerFirstFrame = { left: rect.left, top: rect.top,
+                        right: rect.right, bottom: rect.bottom };
+                });
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+        });
         await openManager(cdp);
         const panel = '.wbo-manager-modal';
         const rect = (selector) => cdp.evalFn((target) => document.querySelector(target).getBoundingClientRect().toJSON(), selector);
@@ -1277,8 +1350,22 @@ test('mobile manager can be resized and moved by touch and returned to full scre
             }
             await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         };
-        const full = await rect(panel);
         const windowButton = '[data-wbo-fullscreen-btn="manager"]';
+        const firstFrame = await cdp.evalFn(() => window.__wboManagerFirstFrame);
+        const initial = await rect(panel);
+        const viewport = await cdp.evalFn(() => ({ width: innerWidth, height: innerHeight }));
+        assert.ok(firstFrame && firstFrame.top > 0 && firstFrame.bottom < viewport.height,
+            `the first visible manager frame must leave a margin: ${JSON.stringify(firstFrame)}`);
+        assert.ok(initial.left > 0 && initial.top > 0 && initial.right < viewport.width && initial.bottom < viewport.height,
+            `fresh mobile manager must open as a floating window: ${JSON.stringify(initial)}`);
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-wbo-fullscreen-btn="manager"]').getAttribute('aria-label')), '最大化');
+        const initialClose = await rect(`${panel} .wbo-modal-close`);
+        assert.ok(initialClose.left >= initial.left && initialClose.right <= initial.right
+            && initialClose.top >= initial.top && initialClose.bottom <= initial.bottom,
+        `close control must remain inside the initial window: ${JSON.stringify({ initial, initialClose })}`);
+        await cdp.clickSelector(windowButton);
+        const full = await rect(panel);
+        assert.ok(full.height > initial.height, 'manual maximize must still be available from the initial floating window');
         assert.deepEqual(await cdp.evalFn(() => {
             const restore = document.querySelector('[data-wbo-fullscreen-btn="manager"]');
             const minimize = document.querySelector('[data-wbo-minimize-btn]');
@@ -1286,7 +1373,7 @@ test('mobile manager can be resized and moved by touch and returned to full scre
                 getComputedStyle(restore).border === getComputedStyle(minimize).border];
         }), ['还原窗口', 30, 30, true]);
         await cdp.clickSelector(windowButton);
-        assert.ok((await rect(panel)).height < full.height);
+        assert.deepEqual(await rect(panel), initial, 'manual restore returns to the initial near-fullscreen window');
         await cdp.clickSelector(windowButton);
         assert.deepEqual(await rect(panel), full);
         await drag(`${panel} .wbo-resize-se`, -55, -240);
@@ -1363,12 +1450,153 @@ test('mobile manager can be resized and moved by touch and returned to full scre
         assert.equal((await rect(panel)).height, full.height);
         await cdp.navigate(await cdp.evalFn(() => location.href));
         await openManager(cdp);
-        assert.deepEqual(await rect(panel), full);
+        const reopened = await rect(panel);
+        assert.deepEqual([reopened.width, reopened.height], [short.width, short.height],
+            'a saved manual size takes priority over the near-fullscreen default after reload');
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-wbo-fullscreen-btn="manager"]').getAttribute('aria-label')), '最大化');
+        await cdp.clickSelector(windowButton);
+        assert.ok((await rect(panel)).height > reopened.height, 'the saved window can still maximize after reload');
         await cdp.clickSelector(windowButton);
         const restored = await rect(panel);
         assert.deepEqual([restored.width, restored.height], [short.width, short.height]);
     }, books);
 });
+
+test('276 mobile manager first open respects the short safe area', async () => {
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.resizeViewport(390, 500);
+        await cdp.evalFn(() => {
+            const root = document.documentElement;
+            root.style.setProperty('--tt-inset-top', '44px');
+            root.style.setProperty('--tt-inset-bottom', '34px');
+            localStorage.removeItem('wbo-window-size:manager');
+            window.__wboManagerFirstFrame = null;
+            const observer = new MutationObserver(() => {
+                const modal = document.querySelector('.wbo-manager-modal');
+                if (!modal) return;
+                observer.disconnect();
+                requestAnimationFrame(() => {
+                    const rect = modal.getBoundingClientRect();
+                    window.__wboManagerFirstFrame = { left: rect.left, top: rect.top,
+                        right: rect.right, bottom: rect.bottom };
+                });
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+        });
+        await openManager(cdp);
+        const state = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-manager-modal');
+            const rect = modal.getBoundingClientRect();
+            const close = modal.querySelector('.wbo-modal-close').getBoundingClientRect();
+            return { viewport: { width: innerWidth, height: innerHeight },
+                safe: { top: 44, bottom: 34 },
+                frame: window.__wboManagerFirstFrame,
+                rect: rect.toJSON(), close: close.toJSON(), resized: modal.classList.contains('is-resized'),
+                label: modal.querySelector('[data-wbo-fullscreen-btn="manager"]').getAttribute('aria-label') };
+        });
+        assert.ok(state.frame?.top >= 44 && state.frame?.bottom <= state.viewport.height - 34,
+            `first frame must stay within the simulated safe area: ${JSON.stringify(state)}`);
+        assert.ok(state.rect.top >= 44 && state.rect.bottom <= state.viewport.height - 34,
+            `stable window must stay within the simulated safe area: ${JSON.stringify(state)}`);
+        assert.ok(state.rect.left > 0 && state.rect.right < state.viewport.width && state.resized && state.label === '最大化');
+        assert.ok(state.close.left >= state.rect.left && state.close.right <= state.rect.right
+            && state.close.top >= state.rect.top && state.close.bottom <= state.rect.bottom);
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    });
+});
+
+test('276 host palette keeps manager and all settings section edges visible through live recolors', async (t) => {
+    const books = Object.fromEntries(Array.from({ length: 15 }, (_, index) => [`区块边界测试书 ${index + 1}`, { entries: {} }]));
+    const groups = ['全局', '常用', '角色'].map((name, index) => ({ name, id: `r276-${index}` }));
+    const fixture = createDefaultSeed({ worldbooks: books, selected_world_info: [], characters: [], pluginSettings: {
+        themePalette: 'host', themeMode: 'light', autoScanNewCharacters: false,
+        groups, assignments: Object.fromEntries(Object.keys(books).map((name, index) => [name, groups[index % groups.length].id])),
+    } });
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.evalFn(() => {
+            const root = document.documentElement;
+            root.style.setProperty('--SmartThemeBlurTintColor', '#fefefe');
+            root.style.setProperty('--SmartThemeBodyColor', '#202124');
+            root.style.setProperty('--SmartThemeBorderColor', 'transparent');
+        });
+        await openManager(cdp);
+        const servedManifest = await cdp.evalFn(() => fetch('/scripts/extensions/third-party/worldbook-organizer/manifest.json')
+            .then((response) => response.json()));
+        const localManifest = JSON.parse(readFileSync(resolve(process.env.WBO_C_PLUGIN_DIR || '.', 'manifest.json'), 'utf8'));
+        assert.equal(servedManifest.version, localManifest.version);
+        const sourceHashes = await assertServedManagerSources(cdp,
+            ['src/panel-manager.js', 'src/panel-window.js', 'styles/10-base-window.css', 'styles/60-responsive-media.css']);
+
+        const managerEdges = await screenshotSectionEdges(cdp, [
+            '#wbo-mgr-groups-list .wbo-group', { selector: '.wbo-mgr-subbar', axis: 'bottom' },
+        ]);
+        assert.ok(managerEdges.some((entry) => entry.selector.includes('.wbo-group')),
+            `main panel group boundaries should be sampled: ${JSON.stringify(managerEdges)}`);
+        assert.ok(managerEdges.filter((entry) => entry.selector.includes('.wbo-group')).every((entry) => entry.separation >= 6),
+            `main panel group boundaries must remain visible: ${JSON.stringify(managerEdges)}`);
+        const toolbarBoundary = managerEdges.find((entry) => entry.axis === 'bottom');
+        assert.ok(toolbarBoundary && toolbarBoundary.edgeContrast >= 12,
+            `main panel tools/list divider must be visible in screenshot pixels: ${JSON.stringify(managerEdges)}`);
+
+        await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-settings-font-surface [data-settings-tab="appearance"]')));
+        const settingsEdges = [];
+        for (const view of ['appearance', 'worldbook', 'organize', 'advanced']) {
+            await cdp.clickSelector(`.wbo-settings-font-surface [data-settings-tab="${view}"]`);
+            await cdp.evalFn(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const entries = await screenshotSectionEdges(cdp,
+                [`.wbo-settings-font-surface [data-settings-pane="${view}"] > .wbo-card`]);
+            assert.ok(entries.length > 0, `${view} must expose at least one settings card boundary`);
+            assert.ok(entries.every((entry) => entry.separation >= 6), `${view} card boundary pixels: ${JSON.stringify(entries)}`);
+            settingsEdges.push({ view, entries });
+        }
+        const original = settingsEdges.at(-1).entries;
+        await cdp.evalFn(() => {
+            const root = document.documentElement;
+            root.style.setProperty('--SmartThemeBlurTintColor', '#1c2024');
+            root.style.setProperty('--SmartThemeBodyColor', '#ebeef0');
+            root.style.setProperty('--SmartThemeBorderColor', 'transparent');
+        });
+        const themeSwitched = await screenshotSectionEdges(cdp,
+            ['.wbo-settings-font-surface [data-settings-pane="advanced"] > .wbo-card']);
+        assert.ok(themeSwitched.length > 0 && themeSwitched.every((entry) => entry.separation >= 6),
+            `boundaries must remain visible after live host recolor: ${JSON.stringify(themeSwitched)}`);
+        assert.notDeepEqual(themeSwitched.map((entry) => entry.edge), original.map((entry) => entry.edge),
+            'section edges must follow live host colors while the settings pane is open');
+        await cdp.evalFn(() => {
+            const root = document.documentElement;
+            root.style.setProperty('--SmartThemeBlurTintColor', '#fefefe');
+            root.style.setProperty('--SmartThemeBodyColor', '#202124');
+            root.style.setProperty('--SmartThemeBorderColor', 'transparent');
+        });
+        const themeRestored = await screenshotSectionEdges(cdp,
+            ['.wbo-settings-font-surface [data-settings-pane="advanced"] > .wbo-card']);
+        assert.deepEqual(themeRestored.map((entry) => entry.edge), original.map((entry) => entry.edge));
+
+        const customPalette = await cdp.evalFn(async () => {
+            const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            settings.themePalette = 'warm';
+            settings.themeMode = 'light';
+            const { syncAllOpenModalsTheme } = await import('/scripts/extensions/third-party/worldbook-organizer/src/panel-window.js');
+            syncAllOpenModalsTheme();
+            const modal = document.querySelector('.wbo-settings-font-surface');
+            const card = modal.querySelector('[data-settings-pane="appearance"] > .wbo-card');
+            const probe = document.createElement('span');
+            probe.hidden = true;
+            probe.style.color = 'var(--wbo-border)';
+            modal.append(probe);
+            const token = getComputedStyle(probe).color;
+            probe.remove();
+            return { palette: modal.dataset.wboPalette, border: getComputedStyle(card).borderLeftColor, token };
+        });
+        assert.equal(customPalette.palette, 'warm');
+        assert.equal(customPalette.border, customPalette.token, 'non-host palettes keep their original card border token');
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+        t.diagnostic(JSON.stringify({ version: servedManifest.version, sourceHashes, managerEdges, settingsEdges,
+            themeSwitched, themeRestored, customPalette }));
+    }, [], fixture);
+});
+
 test('263 mobile character additional books render on first open and preserve selections', async (t) => {
     const longNames = ['用于检查同名书尾部区分的角色世界书长名称（1）', '用于检查同名书尾部区分的角色世界书长名称（2）'];
     const fixture = seed(longNames);

@@ -263,7 +263,8 @@ export function applyPanelAdaptiveFlags(modal, { measured = null } = {}) {
             // 手机口径统一走 `isPhoneLike()`（AGENTS §26）：带缓存，resize/orientationchange 时失效。
             // （TT 的 WebView 经常把 pointer 报成 fine，所以不能只看媒体查询 —— 那段逻辑在 env.js 里。）
             const phone = isPhoneLike();
-            const full = rect.width >= (docClientWidth || 0) - 8;
+            const touchManager = modal.classList.contains('wbo-touch-window') && modal.classList.contains('wbo-manager-modal');
+            const full = touchManager ? !modal.classList.contains('is-resized') : rect.width >= (docClientWidth || 0) - 8;
             // 只在值真的变了才写（写属性 = 失效样式 = 多一次重算）。
             if (modal.hasAttribute('data-wbo-phone') !== phone) modal.toggleAttribute('data-wbo-phone', phone);
             if (modal.hasAttribute('data-wbo-full') !== full) modal.toggleAttribute('data-wbo-full', full);
@@ -325,10 +326,12 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
     const updateFullscreenButton = () => {
         if (!fullScreen) return;
-        const label = isMobileFloating() ? '最大化' : '还原窗口';
+        const floating = isMobileFloating();
+        const label = floating ? '最大化' : '还原窗口';
         fullScreen.setAttribute('aria-label', label);
-        fullScreen.title = isMobileFloating() ? '最大化' : '还原窗口后可移动和调整大小';
-        fullScreen.querySelector('i').className = `fa-solid ${isMobileFloating() ? 'fa-expand' : 'fa-compress'}`;
+        fullScreen.title = floating ? '最大化' : '还原窗口后可移动和调整大小';
+        fullScreen.querySelector('i').className = `fa-solid ${floating ? 'fa-expand' : 'fa-compress'}`;
+        if (isManager && modal.classList.contains('wbo-touch-window')) modal.toggleAttribute('data-wbo-full', !floating);
     };
 
     const getMobileArea = ({ vw, vh }) => {

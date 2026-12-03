@@ -418,6 +418,26 @@
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg)) !important;
 }
 
+/* R276: keep the manager and its settings readable when a host theme supplies a near-transparent border. */
+.wbo-manager-modal[data-wbo-palette="host"],
+.wbo-settings-font-surface[data-wbo-palette="host"] {
+    --wbo-section-border: color-mix(in srgb, var(--wbo-border) 65%, var(--wbo-fg) 35%);
+    --wbo-section-surface: color-mix(in srgb, var(--wbo-surface) 98%, var(--wbo-fg) 2%);
+}
+
+.wbo-manager-modal[data-wbo-palette="host"] .wbo-mgr-subbar {
+    border-bottom-color: var(--wbo-section-border) !important;
+}
+
+.wbo-settings-font-surface[data-wbo-palette="host"] .wbo-settings-tab-pane > .wbo-card {
+    border-color: var(--wbo-section-border);
+    background-color: var(--wbo-section-surface);
+}
+
+.wbo-settings-font-surface[data-wbo-palette="host"] .wbo-settings-tab-pane > .wbo-entry-settings-card {
+    border-color: color-mix(in srgb, var(--wbo-accent) 65%, var(--wbo-fg) 35%);
+}
+
 /* v2.35.229：「全部」胶囊常驻最左（sticky），横向滚动时同事能看出它没动。
    只作用于 #wbo-mp-pills 的第一个胶囊；展开态回到静态，其它胶囊一律不 sticky。
    不要用 absolute：那会让 scrollWidth 少算它的宽度，A 条的 scrollLeft 夹取会错。 */

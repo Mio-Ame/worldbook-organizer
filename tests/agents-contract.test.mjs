@@ -33,9 +33,9 @@ test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同
     );
 });
 
-test('§0 必须覆盖 R1~R20 且保留验收判据', () => {
+test('§0 必须覆盖 R1~R22 且保留验收判据', () => {
     const agents = read('../AGENTS.md');
-    for (let i = 1; i <= 20; i += 1) {
+    for (let i = 1; i <= 22; i += 1) {
         const head = `### R${i} `;
         assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
     }
@@ -59,8 +59,12 @@ test('§0 必须覆盖 R1~R20 且保留验收判据', () => {
     assert.ok(r18.includes('软键盘弹出或收起') && r18.includes('触发框的相邻边仅有设计间距'), 'R18 必须验收键盘变化后的选择框贴锚');
     const r19 = block.slice(block.indexOf('### R19 '), block.indexOf('### R20 '));
     assert.ok(r19.includes('默认跟随酒馆界面字体') && r19.includes('允许用户单独覆盖') && r19.includes('恢复跟随后立即回到当前酒馆字体'), 'R19 必须保留主面板字体跟随、覆盖和恢复');
-    const r20 = block.slice(block.indexOf('### R20 '), block.indexOf('### 变更记录'));
+    const r20 = block.slice(block.indexOf('### R20 '), block.indexOf('### R21 '));
     assert.ok(r20.includes('装饰性彩色圆点可见数和残留占位数均为 0') && r20.includes('计数沿用 R3、R7'), 'R20 移除装饰圆点并保持分组计数');
+    const r21 = block.slice(block.indexOf('### R21 '), block.indexOf('### R22 '));
+    assert.ok(r21.includes('设置各页的卡片、原有分块仍有可见边界') && r21.includes('分隔样式随主题切换'), 'R21 保留随宿主更新的主面板与设置区块边界');
+    const r22 = block.slice(block.indexOf('### R22 '), block.indexOf('### 变更记录'));
+    assert.ok(r22.includes('默认打开留边窗口') && r22.includes('保留手动全屏、还原和有效的已保存窗口尺寸'), 'R22 保留首开留边及用户的手动窗口操作');
     for (const token of ['判据', '手机默认 6 行', '桌面默认 8 行', '严格', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
     }
