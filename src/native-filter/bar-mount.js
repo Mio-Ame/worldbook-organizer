@@ -200,12 +200,123 @@ function dropdownPaint(root, list) {
     return colors;
 }
 
-function panelColor(style) {
+function panelColorReference(style) {
     for (const property of ['--SmartThemeBlurTintColor', '--SmartThemeChatTintColor']) {
-        const color = colorChannels(style.getPropertyValue(property).trim());
-        if (color[3] > 0) return [...color.slice(0, 3), 1];
+        const cssTint = typeof style.getPropertyValue === 'function' ? style.getPropertyValue(property).trim() : '';
+        const color = colorChannels(cssTint);
+        if (color[3] > 0) return {
+            color: [...color.slice(0, 3), 1], cssTint, property, estimated: true,
+        };
     }
-    return luminance(colorChannels(style.color)) > 0.179 ? [25, 28, 34, 1] : [255, 255, 255, 1];
+    const color = luminance(colorChannels(style.color)) > 0.179 ? [25, 28, 34, 1] : [255, 255, 255, 1];
+    return { color, cssTint: null, property: null, estimated: true };
+}
+
+function panelColor(style) {
+    return panelColorReference(style).color;
+}
+
+function contrastRatioFor(foreground, background) {
+    const paintedForeground = composite(foreground, background);
+    const levels = [luminance(paintedForeground), luminance(background)];
+    return (Math.max(...levels) + 0.05) / (Math.min(...levels) + 0.05);
+}
+
+function splitBackgroundImageColors(image) {
+    if (!image || image === 'none') return [];
+    if (image.length > 4096 || !image.includes('gradient(') || (image.match(/gradient\(/g) || []).length !== 1
+        || /url\(|color-mix\(|color\(|var\(|hsl\(|lab\(|oklab\(/i.test(image)
+        || /\b(?:white|black|red|blue|green|yellow|orange|purple|gray|grey|currentcolor|canvas)\b/i.test(image)) return null;
+    const supportedIdentifiers = new Set(['linear', 'radial', 'conic', 'repeating', 'gradient', 'to', 'left', 'right', 'top', 'bottom',
+        'deg', 'grad', 'rad', 'turn', 'rgb', 'rgba', 'transparent']);
+    const identifiers = image.match(/[a-z][a-z-]*/gi) || [];
+    if (identifiers.some((identifier) => !supportedIdentifiers.has(identifier.toLowerCase()))) return null;
+    const values = [...image.matchAll(/rgba?\([^)]+\)|#[0-9a-f]{3,8}\b|transparent/gi)].map(([value]) => value);
+    if (values.length < 2 || values.length > 12) return null;
+    const stops = values.map((value) => value.toLowerCase() === 'transparent' ? [0, 0, 0, 0] : colorChannels(value));
+    if (stops.length < 2 || stops.some((color) => color.some((channel) => !Number.isFinite(channel)))) return null;
+    const samples = [...stops];
+    for (let index = 1; index < stops.length; index++) {
+        const before = stops[index - 1];
+        const after = stops[index];
+        samples.push(before.map((value, channel) => (value + after[channel]) / 2));
+    }
+    return samples;
+}
+
+function compositedSurfaceCandidates(layers) {
+    const extremes = [[0, 0, 0, 1], [255, 255, 255, 1]];
+    const maximumCandidates = 24;
+    const keyOf = (surface) => surface.map((value) => Number(value.toFixed(2))).join(',');
+    let surfaces = [[0, 0, 0, 1], [255, 255, 255, 1]];
+    let estimated = false;
+    let bounded = false;
+    for (const layer of layers) {
+        const color = layer.color || [0, 0, 0, 0];
+        if (color[3] > 0) surfaces = surfaces.map((surface) => composite(color, surface));
+        if (!layer.image || layer.image === 'none') continue;
+        estimated = true;
+        const imageColors = splitBackgroundImageColors(layer.image);
+        if (!imageColors) {
+            // An external texture is unknown at runtime; bound its visible result by both extremes.
+            surfaces = extremes;
+            bounded = true;
+        } else {
+            const candidates = new Map();
+            let exceededBudget = false;
+            candidateLoop: for (const surface of surfaces) {
+                for (const imageColor of imageColors) {
+                    const candidate = composite(imageColor, surface);
+                    candidates.set(keyOf(candidate), candidate);
+                    if (candidates.size > maximumCandidates) {
+                        exceededBudget = true;
+                        break candidateLoop;
+                    }
+                }
+            }
+            if (exceededBudget) {
+                // Never truncate a color range: a full black/white bound remains conservative.
+                surfaces = extremes;
+                bounded = true;
+            } else surfaces = [...candidates.values()];
+        }
+    }
+    return { surfaces, estimated, bounded };
+}
+
+function glassContrastBacking(foreground, floor = 4.5, layers = []) {
+    const { surfaces, estimated, bounded } = compositedSurfaceCandidates(layers);
+    const minimumFor = (color, alpha) => {
+        const backing = [...color, alpha];
+        return Math.min(...surfaces.flatMap((background) => {
+            const rowSurface = composite(backing, background);
+            const selectedSurface = composite([...foreground.slice(0, 3), 0.15], rowSurface);
+            return [contrastRatioFor(foreground, rowSurface), contrastRatioFor(foreground, selectedSurface)];
+        }));
+    };
+    const minimumWithoutBacking = Math.min(...surfaces.flatMap((background) => {
+        const selectedSurface = composite([...foreground.slice(0, 3), 0.15], background);
+        return [contrastRatioFor(foreground, background), contrastRatioFor(foreground, selectedSurface)];
+    }));
+    if (minimumWithoutBacking >= floor) return { color: null, alpha: 0, minimumContrast: minimumWithoutBacking, estimated, bounded };
+
+    const candidates = [[0, 0, 0], [255, 255, 255]].map((color) => {
+        let low = 0;
+        let high = 1;
+        if (minimumFor(color, high) < floor) return null;
+        for (let index = 0; index < 20; index++) {
+            const middle = (low + high) / 2;
+            if (minimumFor(color, middle) >= floor) high = middle;
+            else low = middle;
+        }
+        const alpha = Math.min(1, high + 0.005);
+        return { color: [...color, alpha], alpha, minimumContrast: minimumFor(color, alpha), estimated, bounded };
+    }).filter(Boolean);
+    candidates.sort((a, b) => a.alpha - b.alpha);
+    const selected = candidates[0];
+    return selected
+        ? { ...selected, color: cssRgba(selected.color) }
+        : { color: null, alpha: 0, minimumContrast: minimumWithoutBacking, estimated, bounded, satisfiable: false };
 }
 
 const toolbarBackings = new WeakMap();
@@ -568,11 +679,52 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
                 if (node === sampleRoot || backgroundColors(style).every(color => color[3] === 1)) break;
             }
             root._wboDropdownPanelSource = sources;
-            const foreground = colorChannels(getComputedStyle(probe).color);
+            const foregroundStyle = getComputedStyle(probe);
+            const textFill = foregroundStyle.webkitTextFillColor
+                || (typeof foregroundStyle.getPropertyValue === 'function' ? foregroundStyle.getPropertyValue('-webkit-text-fill-color') : '');
+            const textFillChannels = colorChannels(textFill || '');
+            const foreground = textFillChannels[3] > 0 ? textFillChannels : colorChannels(foregroundStyle.color);
+            const foregroundSource = textFillChannels[3] > 0 ? '-webkit-text-fill-color' : 'color';
             const levels = [luminance(readableSurface), luminance(foreground)];
             const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
-            root.style.setProperty('--wbo-dropdown-ink', contrast >= inkContrastFloor ? cssRgb(foreground)
-                : luminance(readableSurface) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)');
+            const tintReference = panelColorReference(foregroundStyle);
+            const needsGlassBacking = Boolean(root.matches?.('.wbo-mp-popover') && referenceUsable && glass && shellPaint[3] < 1);
+            const contrastLayers = [
+                // The picker is rendered under body, so the reference drawer is not an
+                // ancestor layer. Mirror the one shell paint actually drawn by the picker;
+                // when the host shell is transparent, shellPaint already falls back to its
+                // context's paint. Its image fallback is likewise captured by shellImage.
+                { color: shellPaint, image: shellImage.image },
+                { color: listLayer, image: listImage.image },
+                ...(rowStyle ? [{ color: rowLayer, image: rowStyle.backgroundImage }] : []),
+            ];
+            const backingPlan = needsGlassBacking ? glassContrastBacking(foreground, inkContrastFloor, contrastLayers) : null;
+            const canApplyGlassBacking = Boolean(backingPlan?.color && root.matches?.('.wbo-mp-popover'));
+            if (canApplyGlassBacking) {
+                root.setAttribute('data-wbo-contrast-backing', '');
+                root.style.setProperty('--wbo-dropdown-contrast-backing', backingPlan.color);
+            } else {
+                root.removeAttribute('data-wbo-contrast-backing');
+                root.style.removeProperty('--wbo-dropdown-contrast-backing');
+            }
+            const backingContrast = backingPlan?.minimumContrast ?? contrast;
+            const ink = canApplyGlassBacking || (backingPlan && backingPlan.minimumContrast >= inkContrastFloor)
+                || contrast >= inkContrastFloor ? cssRgb(foreground)
+                : luminance(readableSurface) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
+            root.style.setProperty('--wbo-dropdown-ink', ink);
+            const comparisonBaseEstimated = surface[3] < 1 || Boolean(backdrop) || image?.image !== 'none';
+            root._wboDropdownContrastReference = {
+                comparisonBase: readableSurface[3] < 1 ? cssRgba(readableSurface) : cssRgb(readableSurface),
+                comparisonBaseEstimated,
+                cssTint: tintReference.cssTint,
+                cssTintProperty: tintReference.property,
+                foreground: cssRgba(foreground), foregroundSource,
+                estimated: comparisonBaseEstimated || Boolean(backingPlan?.estimated || backingPlan?.bounded),
+                actualBackdropSampled: false,
+                candidateBounded: Boolean(backingPlan?.bounded),
+                backing: canApplyGlassBacking ? { color: backingPlan.color, alpha: Number(backingPlan.alpha.toFixed(3)) } : null,
+                minimumContrastEstimate: Number(backingContrast.toFixed(2)),
+            };
             root._wboDropdownSurfaceSource = sources.find((source) => source.color !== 'rgba(0, 0, 0, 0)' || source.image !== 'none') || null;
             root._wboDropdownMaterialReference = {
                 kind: referenceUsable ? (referenceSurface?.kind || 'host-dropdown') : (referenceSurface ? 'host-unavailable' : 'target'),
@@ -584,6 +736,7 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
                 listBackgroundImage: referenceListStyle?.backgroundImage || 'none',
                 shellBackdrop: referenceRootStyle?.backdropFilter || 'none',
                 rowBackdrop: referenceListStyle?.backdropFilter || 'none',
+                contrastReference: root._wboDropdownContrastReference,
             };
             onChange?.({ root, list, probe, surface, image, shellPaint, shellImage, shellBackdrop, listBackdrop, shellInk, backdrop, referenceRoot: referenceUsable ? referenceRoot : null,
                 referenceList: referenceUsable ? referenceList : null, referenceRootStyle, referenceListStyle,
@@ -680,6 +833,9 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
         root.style.removeProperty('--wbo-dropdown-shell-image-repeat');
         root.style.removeProperty('--wbo-dropdown-shell-image-position');
         root.style.removeProperty('--wbo-dropdown-ink');
+        root.style.removeProperty('--wbo-dropdown-contrast-backing');
+        root.removeAttribute('data-wbo-contrast-backing');
+        delete root._wboDropdownContrastReference;
         root.style.removeProperty('--wbo-dropdown-backdrop');
         root.style.removeProperty('--wbo-dropdown-image');
         root.style.removeProperty('--wbo-dropdown-image-size');
@@ -713,6 +869,7 @@ export function readDropdownBackground(root, list, theme) {
     };
     return { theme: theme || null, list: background, root: base, foreground, opaque, contrast, panelSource: root._wboDropdownPanelSource || null,
         surfaceSource: root._wboDropdownSurfaceSource || null, listAlpha: colorChannels(background)[3], rootAlpha: colorChannels(base)[3],
+        contrastReference: root._wboDropdownContrastReference || null,
         backdropFilter: backdropFilterOf(list) || backdropFilterOf(root) || null,
         listImage: imageType(listStyle), rootImage: imageType(getComputedStyle(root)) };
 }

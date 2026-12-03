@@ -274,6 +274,13 @@
     color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
     box-shadow: inset 0 -1px color-mix(in srgb, var(--wbo-dropdown-ink, var(--wbo-fg)) 16%, transparent) !important;
 }
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] .wbo-mp-sec-head {
+    background-image: linear-gradient(var(--wbo-dropdown-contrast-backing), var(--wbo-dropdown-contrast-backing)),
+        var(--wbo-dropdown-head-image, var(--wbo-dropdown-list-image, var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)))) !important;
+    background-size: auto, var(--wbo-dropdown-head-image-size, var(--wbo-dropdown-list-image-size, var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)))) !important;
+    background-repeat: no-repeat, var(--wbo-dropdown-head-image-repeat, var(--wbo-dropdown-list-image-repeat, var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)))) !important;
+    background-position: 0 0, var(--wbo-dropdown-head-image-position, var(--wbo-dropdown-list-image-position, var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)))) !important;
+}
 
 @supports (backdrop-filter: blur(1px)) {
     .wbo-mp-popover[data-wbo-palette="host"] {
@@ -963,6 +970,27 @@
     background-size: auto, var(--wbo-dropdown-row-image-size, auto) !important;
     background-repeat: no-repeat, var(--wbo-dropdown-row-image-repeat, repeat) !important;
     background-position: 0 0, var(--wbo-dropdown-row-image-position, 0 0) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-mp-list .wbo-mp-row:not(:hover):not(.is-selected),
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-pop-list .wbo-mp-row:not(:hover):not(.is-selected) {
+    background-image: linear-gradient(var(--wbo-dropdown-contrast-backing), var(--wbo-dropdown-contrast-backing)),
+        var(--wbo-dropdown-row-image, none) !important;
+    background-size: auto, var(--wbo-dropdown-row-image-size, var(--wbo-dropdown-image-size, auto)) !important;
+    background-repeat: no-repeat, var(--wbo-dropdown-row-image-repeat, repeat) !important;
+    background-position: 0 0, var(--wbo-dropdown-row-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-mp-list .wbo-mp-row:hover,
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-mp-list .wbo-mp-row:active,
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-mp-list .wbo-mp-row.is-selected,
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-pop-list .wbo-mp-row:hover,
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-pop-list .wbo-mp-row:active,
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-pop-list .wbo-mp-row.is-selected {
+    background-image: linear-gradient(color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 15%, transparent), color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 15%, transparent)),
+        linear-gradient(var(--wbo-dropdown-contrast-backing), var(--wbo-dropdown-contrast-backing)),
+        var(--wbo-dropdown-row-image, none) !important;
+    background-size: auto, auto, var(--wbo-dropdown-row-image-size, var(--wbo-dropdown-image-size, auto)) !important;
+    background-repeat: no-repeat, no-repeat, var(--wbo-dropdown-row-image-repeat, repeat) !important;
+    background-position: 0 0, 0 0, var(--wbo-dropdown-row-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
 }
 
 .wbo-mp-row-main {
