@@ -27,7 +27,6 @@ import {
     EDITOR_GLOBALS_GROUP_ID,
     SEARCH_MATCHES_GROUP_ID,
     _diag,
-    _dropdownHostSeq,
     _dropdownMemory,
     _latestClassification,
     _latestSettings,
@@ -51,6 +50,7 @@ import {
     isDropdownGroupCollapsed,
     manualFoldSet,
     matchKnownWorldName,
+    nextDropdownHostSeq,
     rememberEditorListAnchor,
     restoreEditorListPosition,
     scheduleOpenSnapshot,
@@ -108,8 +108,7 @@ export function enhanceOpenEditorDropdown() {
         updateDropdownInstance('editor', { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     }, { fontSource: selectEl });
     dropdownEl._wboRefreshSurface = releaseSurface.refresh;
-    _dropdownHostSeq += 1;
-    resultsList._wboHostSeq = _dropdownHostSeq;
+    resultsList._wboHostSeq = nextDropdownHostSeq();
     resultsList._wboOpenPxHistory = [];
     resultsList._wboRowHCache = 0;
     _diag.dropdownLimit = _diag.dropdownLimit || { mobile: false, raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)', resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), sections: 0, expanded: 0, collapsed: 0, target: 0, actual: resultsList.clientHeight, rowsVisible: 0, blankRows: 0, listH: resultsList.clientHeight, scrollH: resultsList.scrollHeight, cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 }, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() };

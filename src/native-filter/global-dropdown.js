@@ -47,6 +47,7 @@ import {
     _latestClassification,
     _latestSettings,
     _openGlobalDropdownCleanups,
+    _sessionGlobalPillId,
     applyDesktopResultsFit,
     bindDrawerSafeBubbleGuard,
     bindSelect2PinHandlers,
@@ -238,8 +239,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl })
         : null });
     dropdownEl._wboRefreshSurface = releaseSurface.refresh;
-    _dropdownHostSeq += 1;
-    resultsList._wboHostSeq = _dropdownHostSeq;
+    resultsList._wboHostSeq = nextDropdownHostSeq();
     resultsList._wboOpenPxHistory = [];
     resultsList._wboRowHCache = 0;
     // Desktop diagnostics must never be null: record the limit frame as soon as the dropdown exists;
