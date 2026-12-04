@@ -1363,6 +1363,11 @@ test('mobile manager can be resized and moved by touch and returned to full scre
             `the first visible manager frame must leave a margin: ${JSON.stringify(firstFrame)}`);
         assert.ok(initial.left > 0 && initial.top > 0 && initial.right < viewport.width && initial.bottom < viewport.height,
             `fresh mobile manager must open as a floating window: ${JSON.stringify(initial)}`);
+        const gutters = (box) => [box.left, box.top, viewport.width - box.right, viewport.height - box.bottom];
+        for (const box of [firstFrame, initial]) {
+            assert.ok(gutters(box).every((edge) => edge >= 8 && edge <= 9),
+                `the fresh manager should use the available mobile area with an 8px gutter: ${JSON.stringify(box)}`);
+        }
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-wbo-fullscreen-btn="manager"]').getAttribute('aria-label')), '最大化');
         const initialClose = await rect(`${panel} .wbo-modal-close`);
         assert.ok(initialClose.left >= initial.left && initialClose.right <= initial.right
@@ -1371,6 +1376,7 @@ test('mobile manager can be resized and moved by touch and returned to full scre
         await cdp.clickSelector(windowButton);
         const full = await rect(panel);
         assert.ok(full.height > initial.height, 'manual maximize must still be available from the initial floating window');
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
         assert.deepEqual(await cdp.evalFn(() => {
             const restore = document.querySelector('[data-wbo-fullscreen-btn="manager"]');
             const minimize = document.querySelector('[data-wbo-minimize-btn]');
@@ -4583,6 +4589,66 @@ test('261 desktop: primary and foreign folding stay responsive across 20 clicks 
         assert.equal(parity.primary.controls, parity.foreign.controls, JSON.stringify(parity));
         assert.deepEqual(parity.primary.barControls, parity.foreign.barControls);
     }, [], fixture);
+});
+
+test('mobile editor shares its toolbar with six actions under a full-width host select rule', async (t) => {
+    const phone = { ...VIEWPORTS.mobile, width: 440, height: 860 };
+    await withHost(phone, async (cdp) => {
+        await cdp.evalFn(() => {
+            const select = document.getElementById('world_editor_select');
+            const toolbar = document.createElement('div');
+            toolbar.className = 'flex-container wbo-test-editor-toolbar';
+            select.parentElement.before(toolbar);
+            const style = document.createElement('style');
+            style.textContent = `
+                .wbo-test-editor-toolbar { display:flex; flex-wrap:wrap; gap:4px; width:426px; max-width:100%; }
+                .wbo-test-editor-toolbar button:not(#wbo-mobile-editor-trigger) { flex:none; height:28px; }
+                #world_editor_select {
+                    min-width:calc(100vw - 5.5em - 40px)!important;
+                    max-width:calc(100vw - 5.5em - 20px)!important;
+                }
+            `;
+            document.head.append(style);
+            const create = document.createElement('button');
+            create.id = 'world_create_button';
+            create.style.width = '58px';
+            create.textContent = '创建';
+            const choice = document.createElement('small');
+            choice.textContent = '或';
+            toolbar.append(create, choice, select);
+            toolbar.append(...Array.from({ length: 6 }, (_, index) => {
+                const button = index === 1 ? document.getElementById('world_import_button') : document.createElement('button');
+                button.type = 'button';
+                button.textContent = String(index + 1);
+                button.dataset.testEditorAction = '';
+                button.style.width = '29px';
+                return button;
+            }));
+        });
+        await waitForCondition(cdp, () => {
+            const select = document.getElementById('world_editor_select').getBoundingClientRect();
+            const trigger = document.getElementById('wbo-mobile-editor-trigger')?.getBoundingClientRect();
+            return trigger && select.width > 0 && Math.abs(select.width - trigger.width) < 1;
+        });
+        const layout = await cdp.evalFn(() => {
+            const toolbar = document.querySelector('.wbo-test-editor-toolbar');
+            const trigger = document.getElementById('wbo-mobile-editor-trigger');
+            const coordinates = (element) => {
+                const { top, bottom, right, left, width, height } = element.getBoundingClientRect();
+                return { top, bottom, right, left, width, hit: element.contains(document.elementFromPoint(left + width / 2, top + height / 2)) };
+            };
+            return { toolbar: coordinates(toolbar), trigger: coordinates(trigger),
+                actions: [...toolbar.querySelectorAll('[data-test-editor-action]')].map(coordinates) };
+        });
+        t.diagnostic(JSON.stringify(layout));
+        assert.equal(layout.actions.length, 6);
+        assert.ok(layout.trigger.hit && layout.trigger.width >= 64, JSON.stringify(layout));
+        assert.ok(layout.actions.every((action) => action.hit && action.left >= layout.trigger.right - 1
+            && action.top < layout.trigger.bottom && action.bottom > layout.trigger.top && action.right <= layout.toolbar.right + 1),
+        `all six fitting worldbook actions should remain beside the editor: ${JSON.stringify(layout)}`);
+        await cdp.clickSelector('#wbo-mobile-editor-trigger', { scroll: false });
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-search')));
+    });
 });
 
 test('262 mobile: a rebound editor keeps one click target through layout toggles', async (t) => {

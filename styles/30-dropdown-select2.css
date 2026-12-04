@@ -241,6 +241,12 @@
     pointer-events: none !important;
 }
 
+/* The mobile trigger mirrors this select's box. A theme's viewport-wide minimum must not push the toolbar actions away. */
+#world_popup .flex-container > #world_create_button ~ #world_editor_select.wbo-editor-trigger-anchor {
+    flex: 1 1 64px !important;
+    min-width: 0 !important;
+}
+
 #wbo-mobile-editor-trigger {
     position: absolute;
     top: 0;

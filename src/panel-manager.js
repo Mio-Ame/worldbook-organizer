@@ -1764,9 +1764,10 @@ function openManagerModal() {
     // 打开弹窗只量一次（AGENTS §23）：把同一份 rect 喂给"定位"和"自适应标记"，
     // 之前这两处各自 getBoundingClientRect() 一次，中间还夹着 style 写 → 两次强制布局。
     const measuredAtOpen = measureModalGeometry(modal);
+    // The window controller clamps the initial request to the safe area and keeps its gutters.
     const initialMobileBox = {
-        width: Math.round((globalThis.innerWidth || measuredAtOpen.docClientWidth || 390) * 0.96),
-        height: Math.round((globalThis.innerHeight || 844) * 0.96),
+        width: globalThis.innerWidth || measuredAtOpen.docClientWidth || 390,
+        height: globalThis.innerHeight || 844,
     };
     const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), {
         initialMobileBox, measured: measuredAtOpen,
