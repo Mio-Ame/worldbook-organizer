@@ -173,8 +173,8 @@ function backdropFilterOf(el) {
     return value && value !== 'none' ? value : '';
 }
 
-function hasGlassBlur(el) {
-    return /blur\((?:[5-9]|[1-9]\d)(?:\.\d+)?px\)/.test(backdropFilterOf(el));
+function hasGlassBlur(el, filter = backdropFilterOf(el)) {
+    return /blur\((?:[5-9]|[1-9]\d)(?:\.\d+)?px\)/.test(filter);
 }
 
 function backgroundColors(style) {
@@ -300,7 +300,7 @@ function glassContrastBacking(foreground, floor = 4.5, layers = []) {
     }));
     if (minimumWithoutBacking >= floor) return { color: null, alpha: 0, minimumContrast: minimumWithoutBacking, estimated, bounded };
 
-    const candidates = [[0, 0, 0], [255, 255, 255]].map((color) => {
+    const solve = (color) => {
         let low = 0;
         let high = 1;
         if (minimumFor(color, high) < floor) return null;
@@ -311,9 +311,16 @@ function glassContrastBacking(foreground, floor = 4.5, layers = []) {
         }
         const alpha = Math.min(1, high + 0.005);
         return { color: [...color, alpha], alpha, minimumContrast: minimumFor(color, alpha), estimated, bounded };
-    }).filter(Boolean);
+    };
+    const candidates = [[0, 0, 0], [255, 255, 255]].map(solve).filter(Boolean);
     candidates.sort((a, b) => a.alpha - b.alpha);
-    const selected = candidates[0];
+    let selected = candidates[0];
+    if (selected?.color[0] === 0) {
+        // Keep dark glass away from pure black when a translucent graphite tint
+        // still meets the same text contrast bound over every sampled backdrop.
+        const gray = solve([48, 48, 48]);
+        if (gray && gray.alpha <= .85) selected = gray;
+    }
     return selected
         ? { ...selected, color: cssRgba(selected.color) }
         : { color: null, alpha: 0, minimumContrast: minimumWithoutBacking, estimated, bounded, satisfiable: false };
@@ -487,6 +494,9 @@ function readablePaintProbe(root, list) {
 export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null } = {}) {
     let saved = null;
     let lastExternalPaintSignature = '';
+    const externalFontSignature = () => fontSource?.isConnected
+        ? [fontSource, fontSource.parentElement || document.body].map((el) => getComputedStyle(el).fontFamily).join('|') : '';
+    let lastExternalFontSignature = '';
     const watchedPaintProperties = ['background-color', 'background-image', 'background-size', 'background-repeat', 'background-position', 'background-attachment', 'color', 'opacity', 'backdrop-filter', '-webkit-backdrop-filter', 'filter'];
     const externalPaintSignature = (surface, probe = null) => {
         if (!surface?.root || !surface?.list) return '';
@@ -505,7 +515,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 return style[camel] ?? '';
             }).join('!');
         }).join('|');
-        return fontSource ? `${paint}|${getComputedStyle(fontSource).fontFamily}` : paint;
+        return paint;
     };
     const restore = () => {
         if (!saved) return;
@@ -518,6 +528,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
     };
     const refresh = () => {
         restore();
+        lastExternalFontSignature = externalFontSignature();
         // A body-mounted picker cannot inherit the host Select2 material through its ancestors.
         // Sample a connected host dropdown when available, otherwise let the caller provide a
         // short-lived, structurally equivalent theme probe. The target still owns all writes.
@@ -587,7 +598,16 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         // (user sample: heading rgb(236,236,234) vs row rgb(246,246,248)).
         try {
             const [paint, ...otherPaint] = sampledPaint || dropdownPaint(sampleRoot, probe);
-            const sampledShellPaint = dropdownPaint(sampleRoot, sampleRoot)[0] || [0, 0, 0, 0];
+            let nativeEditorShell = null;
+            if (sampleRoot === root && root.dataset?.wboInstanceRole === 'editor') {
+                // The scoped stylesheet is an output. Read the host shell before it can
+                // turn a theme's real backdrop filter into our own fallback value.
+                root.removeAttribute('data-wbo-instance-role');
+                try {
+                    nativeEditorShell = { paint: dropdownPaint(root, root)[0], image: surfaceImage(root, root), backdrop: backdropFilterOf(root) };
+                } finally { root.setAttribute('data-wbo-instance-role', 'editor'); }
+            }
+            const sampledShellPaint = nativeEditorShell?.paint || dropdownPaint(sampleRoot, sampleRoot)[0] || [0, 0, 0, 0];
             let shellPaint = sampledShellPaint[3] > 0 ? sampledShellPaint : referenceContextPaint;
             const shellStyle = getComputedStyle(sampleRoot);
             const listStyle = getComputedStyle(sampleList);
@@ -603,28 +623,23 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 attachment: rowStyle.backgroundAttachment || 'scroll',
             } : { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%', attachment: 'scroll' };
             image ||= surfaceImage(sampleRoot, probe);
-            let shellImage = surfaceImage(sampleRoot, sampleRoot);
+            let shellImage = nativeEditorShell?.image || surfaceImage(sampleRoot, sampleRoot);
             let shellImageFromContext = false;
             if (shellImage.image === 'none' && referenceContextImage && referenceContextImage.image !== 'none') {
                 shellImage = referenceContextImage;
                 shellImageFromContext = true;
             }
             if (shellImageFromContext && referenceContextPaint[3] > 0) shellPaint = referenceContextPaint;
-            const shellBackdrop = backdropFilterOf(sampleRoot) || referenceContextBackdrop;
+            const shellBackdrop = (nativeEditorShell ? nativeEditorShell.backdrop : backdropFilterOf(sampleRoot)) || referenceContextBackdrop;
             const listBackdrop = backdropFilterOf(sampleList);
             const headLayer = listLayer[3] > 0 ? listLayer : rowLayer[3] > 0 ? rowLayer : [0, 0, 0, 0];
             const headImage = listImage.image !== 'none' ? listImage : rowImage.image !== 'none' ? rowImage
                 : { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%', attachment: 'scroll' };
-            const shellEffectivePaint = shellPaint[3] < 1 ? composite(shellPaint, panelColor(shellStyle)) : shellPaint;
             const shellForeground = colorChannels(shellImageFromContext && referenceContextStyle
                 ? referenceContextStyle.color : shellStyle.color);
-            const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
-            const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
-            const shellInk = shellContrast >= 3 ? cssRgb(shellForeground)
-                : luminance(shellEffectivePaint) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
             let surface = paint;
             let readableSurface = surface;
-            const glass = hasGlassBlur(probe) || hasGlassBlur(sampleList) || hasGlassBlur(sampleRoot);
+            const glass = hasGlassBlur(probe) || hasGlassBlur(sampleList) || hasGlassBlur(sampleRoot, shellBackdrop);
             if (referenceUsable) {
                 // Keep host shell, list, and row layers distinct. Use a composite only for ink
                 // contrast; never bake that composite back into a transparent host results list.
@@ -656,7 +671,16 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
                 list.style.setProperty('background-color', applied, 'important');
             }
-const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
+            // A desktop editor theme can paint only the results, leaving its controls over the
+            // underlying host toolbar. Use the existing results color behind that bare shell.
+            if (root.dataset?.wboInstanceRole === 'editor' && shellPaint[3] === 0 && (saved || headLayer[3] > 0)
+                && !shellBackdrop && !glass && shellImage.image === 'none' && surface[3] === 1) shellPaint = surface;
+            const shellEffectivePaint = shellPaint[3] < 1 ? composite(shellPaint, panelColor(shellStyle)) : shellPaint;
+            const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
+            const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
+            const shellInk = shellContrast >= 3 ? cssRgb(shellForeground)
+                : luminance(shellEffectivePaint) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
+            const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
             for (const [name, enabled] of [['before', uncheckedMaterial.before], ['after', uncheckedMaterial.after], ['control', uncheckedMaterial.control]]) {
                 const attribute = `data-wbo-unchecked-${name}`;
                 if (enabled && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');
@@ -836,7 +860,9 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
     }
     observer?.observe(root, { attributes: true });
     if (document.head) observer?.observe(document.head, { attributes: true, childList: true, characterData: true, subtree: true });
-    const externalPaintTimer = observe && typeof reference === 'function' ? globalThis.setInterval(() => {
+    const externalPaintTimer = observe && (typeof reference === 'function' || fontSource) ? globalThis.setInterval(() => {
+        if (externalFontSignature() !== lastExternalFontSignature) scheduleRefresh();
+        if (typeof reference !== 'function') return;
         let surface = null;
         try { surface = reference(); } catch { /* a missing host reference is not fatal */ }
         if (!surface?.root || !surface?.list) { surface?.dispose?.(); return; }
@@ -857,6 +883,7 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
         }
         restore();
         root.style.removeProperty('--wbo-dropdown-base');
+        root.style.removeProperty('--wbo-picker-font');
         root.style.removeProperty('--wbo-dropdown-control-outline');
         root.removeAttribute('data-wbo-unchecked-before');
         root.removeAttribute('data-wbo-unchecked-after');

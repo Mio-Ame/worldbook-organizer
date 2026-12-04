@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.312';
+export const PLUGIN_VERSION = '2.35.313';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4391,6 +4391,37 @@ export function syncMobileEditorTriggerLabel() {
  * @param {HTMLSelectElement} selectEl
  * @param {HTMLElement} triggerEl
  */
+function readWorldbookControlFont(selectEl) {
+    const nativeFont = getComputedStyle(selectEl).fontFamily;
+    const parent = selectEl.parentElement;
+    if (!parent) return nativeFont;
+    const themeFont = getComputedStyle(parent).fontFamily;
+    if (!nativeFont || !themeFont || nativeFont === themeFont) return nativeFont || themeFont;
+
+    // A generic host control rule can keep a stock font even when drawer text has a theme font.
+    // Keep a select-specific theme override when it differs from a generic select in the same scope.
+    const neutral = document.createElement('select');
+    neutral.multiple = selectEl.multiple;
+    neutral.setAttribute('aria-hidden', 'true');
+    neutral.style.setProperty('display', 'none', 'important');
+    parent.append(neutral);
+    try {
+        if (getComputedStyle(neutral).fontFamily !== nativeFont) return nativeFont;
+        // An unstyled document may use the browser's default serif. Keep the host
+        // control font in that case so plain themes retain their existing row metrics.
+        if (themeFont !== getComputedStyle(document.documentElement).fontFamily) return themeFont;
+        neutral.style.setProperty('font-family', 'initial', 'important');
+        return getComputedStyle(neutral).fontFamily === themeFont ? nativeFont : themeFont;
+    } finally { neutral.remove(); }
+}
+
+function syncWorldbookPickerFont(root, selectEl) {
+    const font = getOutsideDropdownPalette() === 'host' && readWorldbookControlFont(selectEl);
+    if (font) root.style.setProperty('--wbo-picker-font', font);
+    else root.style.removeProperty('--wbo-picker-font');
+    return font;
+}
+
 function mirrorNativeSelectAppearance(selectEl, triggerEl) {
     if (!selectEl || !triggerEl) return;
     const vw = globalThis.innerWidth || 0;
@@ -4406,10 +4437,11 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
         try {
             const cs = globalThis.getComputedStyle(styleSource);
             const selfCs = styleSource === selectEl ? cs : globalThis.getComputedStyle(selectEl);
+            const fontFamily = getOutsideDropdownPalette() === 'host' ? readWorldbookControlFont(styleSource) : cs.fontFamily;
             // T3: the cache must follow the active theme, not only viewport width. A closed trigger
             // kept the previous theme's paint because the cached metrics were reused verbatim.
             const signature = [cs.backgroundColor, cs.color, cs.borderTopColor, cs.borderTopWidth,
-                cs.borderRadius, cs.boxShadow, cs.fontSize, cs.fontFamily, cs.fontWeight].join('|');
+                cs.borderRadius, cs.boxShadow, cs.fontSize, fontFamily, cs.fontWeight].join('|');
             const cached = _nativeAppearanceCache.get(selectEl);
             if (cached && cached.vw === vw && cached.multiple === Boolean(selectEl.multiple) && cached.signature === signature) {
                 Object.assign(triggerEl.style, cached.metrics);
@@ -4431,7 +4463,7 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
                 backgroundColor: cs.backgroundColor,
                 color: cs.color,
                 fontSize: cs.fontSize,
-                fontFamily: cs.fontFamily,
+                fontFamily,
                 fontWeight: cs.fontWeight,
                 boxShadow: cs.boxShadow,
                 padding: `0 ${Math.max(8, Math.round(padLeft))}px`,
@@ -5177,9 +5209,8 @@ function openMobileEditorPickerSheet() {
     // T2-M: the sticky section heads must use the same effective surface as the book rows,
     // not the fixed light/dark colours that predate host-theme following.
     const releasePopoverSurface = ensureDropdownSurface(popover, listEl, () => {
-        if (getOutsideDropdownPalette() === 'host') {
-            popover.style.setProperty('--wbo-picker-font', getComputedStyle(selectEl).fontFamily);
-        } else popover.style.removeProperty('--wbo-picker-font');
+        const font = syncWorldbookPickerFont(popover, selectEl);
+        if (font && triggerEl.style.fontFamily !== font) triggerEl.style.fontFamily = font;
         popover._wboRefreshToolbarSurface?.();
         updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
             material: popover._wboDropdownMaterialReference || null });
@@ -6821,8 +6852,13 @@ export function attachGroupedSelectControl(
                 },
             });
         };
-        disposePopoverSurface = ensureDropdownSurface(popover, listEl, recordEntryPickerDiagnostics, {
+        disposePopoverSurface = ensureDropdownSurface(popover, listEl, () => {
+            const font = syncWorldbookPickerFont(popover, selectEl);
+            if (font && trigger.style.fontFamily !== font) trigger.style.fontFamily = font;
+            recordEntryPickerDiagnostics();
+        }, {
             inkContrastFloor: 4.5,
+            fontSource: selectEl,
             reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference(mountRoot === document.body ? null : mountRoot) : null,
         });
         popover._wboRefreshSurface = disposePopoverSurface.refresh;
@@ -7675,8 +7711,9 @@ function enhanceOpenEditorDropdown() {
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     if (!(resultsList instanceof HTMLElement)) return;
     const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
+        syncWorldbookPickerFont(dropdownEl, selectEl);
         updateDropdownInstance('editor', { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
-    });
+    }, { fontSource: selectEl });
     dropdownEl._wboRefreshSurface = releaseSurface.refresh;
     _dropdownHostSeq += 1;
     resultsList._wboHostSeq = _dropdownHostSeq;
@@ -11665,6 +11702,8 @@ export function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = nu
         const head = [...root.querySelectorAll('.wbo-dd-group-head')].find((el) => el.getClientRects().length);
         const rail = bar.querySelector('.wbo-dd-pill-scroll, .wbo-pills');
         const hostTheme = getPowerUserSettings()?.theme || null;
+        const editorSelect = role === 'editor' ? (selectEl || document.getElementById('world_editor_select')) : null;
+        const fontOf = (node) => node ? getComputedStyle(node).fontFamily : null;
         const snapshot = {
             openState: 'open',
             capturedBeforeClose: true,
@@ -11684,6 +11723,9 @@ export function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = nu
                 clientWidth: rail?.clientWidth ?? null,
             },
             heading: snapshotHeading(head, root, hostTheme),
+            ...(editorSelect && { typography: { native: fontOf(editorSelect), host: fontOf(editorSelect.parentElement),
+                search: fontOf(root.querySelector('.select2-search__field')), pill: fontOf(bar.querySelector('.wbo-dd-pill')),
+                heading: fontOf(head), book: fontOf(list.querySelector('.wbo-s2-title')) } }),
             background: readDropdownBackground(root, list, hostTheme),
             rowsVisible: [...list.querySelectorAll('li[role="option"], [class*="-wi-global-selector-option"]')]
                 .filter((el) => el.getClientRects().length).length,
@@ -11758,7 +11800,9 @@ function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, ac
             bookText: normalBookText ? { color: getComputedStyle(normalBookText).color,
                 paint: readDropdownBackground(popover, normalBookText, hostTheme) } : null,
             typography: { native: getComputedStyle(document.getElementById('world_editor_select') || popover).fontFamily,
+                host: getComputedStyle(document.getElementById('world_editor_select')?.parentElement || document.body).fontFamily,
                 search: searchInput ? getComputedStyle(searchInput).fontFamily : null,
+                pill: pills.length ? getComputedStyle(pills[0]).fontFamily : null,
                 heading: head ? getComputedStyle(head).fontFamily : null,
                 book: normalBookText ? getComputedStyle(normalBookText).fontFamily : null },
             favorite: star ? { color: getComputedStyle(star).color, artworkKeyline: popover.hasAttribute('data-wbo-artwork-star') } : null,

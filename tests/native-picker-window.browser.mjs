@@ -1665,8 +1665,9 @@ test('263 grouped picker: host material and visual viewport anchoring in body an
             const style = document.createElement('style');
             style.id = 'grouped-picker-theme';
             style.textContent = 'html{filter:none!important}:root{--grouped-panel:rgb(247,244,237);--grouped-ink:rgb(57,70,53)}'
+                + 'body{font-family:Georgia,serif}select,input,button{font-family:Arial,sans-serif}'
                 + '#WorldInfo{color:var(--grouped-ink)!important;background-color:var(--grouped-panel)!important}'
-                + 'dialog#grouped-picker-dialog{--grouped-panel:rgb(241,231,219);--grouped-ink:rgb(50,40,30);filter:none!important}'
+                + 'dialog#grouped-picker-dialog{--grouped-panel:rgb(241,231,219);--grouped-ink:rgb(50,40,30);filter:none!important;font-family:"Courier New",monospace}'
                 + 'body .select2-dropdown{color:var(--grouped-ink)!important;background-color:var(--grouped-panel)!important;background-image:none!important;backdrop-filter:none!important}'
                 + 'body .select2-results__options{color:var(--grouped-ink)!important;background-color:transparent!important}'
                 + 'body .select2-results__option:not(.select2-results__option--group){color:var(--grouped-ink)!important;background-color:currentColor!important}';
@@ -1738,6 +1739,7 @@ test('263 grouped picker: host material and visual viewport anchoring in body an
                     base: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-base').trim(),
                     ink: getComputedStyle(popover).getPropertyValue('--wbo-dropdown-ink').trim(),
                     material: popover?._wboDropdownMaterialReference || null,
+                    font: getComputedStyle(search).fontFamily,
                     trigger: t ? { left:t.left,top:t.top,right:t.right,bottom:t.bottom } : null,
                     popover: p ? { left:p.left,top:p.top,right:p.right,bottom:p.bottom,width:p.width,height:p.height,
                         cssTop:popover.style.top,cssBottom:popover.style.bottom, maxHeight:popover.style.maxHeight } : null,
@@ -1748,6 +1750,7 @@ test('263 grouped picker: host material and visual viewport anchoring in body an
                 };
             });
             t.diagnostic(JSON.stringify({ mode, initial }));
+            assert.match(initial.font, mode === 'dialog' ? /Courier New/ : /Georgia/);
             const filterSelector = '.wbo-mp-top';
             const filterArea = { x: 1, y: 1, width: 6, height: 6 };
             const filterBefore = await screenshotColors(cdp, filterSelector, filterArea);

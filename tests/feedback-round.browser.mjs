@@ -5768,6 +5768,181 @@ test('273 ordinary editor dropdown: label, search, and group heading follow dire
     });
 });
 
+test('mobile dark glass keeps the original book name legible over a gray heading surface', async (t) => {
+    const name = '原始世界书名称';
+    const fixture = { ...paperThemeSeed,
+        characters: [{ avatar: 'owner.png', name: '角色名称', data: { extensions: { world: name } } }],
+        worldbooks: { ...paperThemeSeed.worldbooks, [name]: { entries: {} } },
+        pluginSettings: { ...paperThemeSeed.pluginSettings, showCharBooks: true, hideCharBooksByDefault: false, charBookTitleMode: 'char_with_sub' },
+    };
+    await withHost(VIEWPORTS.mobile, fixture, async (cdp) => {
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.textContent = `:root{--SmartThemeBlurTintColor:rgba(232,233,234,.76);--SmartThemeBodyColor:rgb(18,18,20)}
+                html,body{background:#101012!important}
+                #WorldInfo{color:white!important;background:rgba(18,18,23,.18)!important}
+                .select2-dropdown{color:white!important;-webkit-text-fill-color:white!important;
+                    background:rgba(18,18,23,.18) linear-gradient(#ffffff06,#0000000e)!important;backdrop-filter:blur(26px)!important}
+                .select2-results__options,.select2-results__option{background:transparent!important;color:white!important;-webkit-text-fill-color:white!important}`;
+            document.head.append(style);
+        });
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => document.querySelector('#wbo-mp-list .wbo-mp-row-sub'));
+        const state = await cdp.evalFn(() => {
+            const popover = document.querySelector('.wbo-mp-popover');
+            const sub = document.querySelector('#wbo-mp-list .wbo-mp-row-sub');
+            const style = getComputedStyle(sub);
+            return { text: sub.textContent, fontSize: style.fontSize, ink: style.color, fill: style.webkitTextFillColor, opacity: style.opacity,
+                primary: getComputedStyle(sub.closest('.wbo-mp-row').querySelector('.wbo-mp-row-title')).color,
+                shellBackdrop: getComputedStyle(popover).backdropFilter, contrast: popover._wboDropdownContrastReference };
+        });
+        const selector = '#wbo-mp-list .wbo-mp-sec-head';
+        const point = { x: 140, y: 4, width: 8, height: 2 };
+        const dark = await screenshotPixelEvidence(cdp, selector, point);
+        await cdp.evalFn(() => document.body.style.setProperty('background', '#fff', 'important'));
+        const light = await screenshotPixelEvidence(cdp, selector, point);
+        t.diagnostic(JSON.stringify({ state, dark: dark.commonPixels, light: light.commonPixels }));
+        assert.equal(state.text, name);
+        assert.equal(state.ink, state.primary);
+        assert.equal(state.fill, state.primary);
+        assert.equal(state.opacity, '1');
+        assert.equal(state.shellBackdrop, 'blur(26px)');
+        assert.ok(state.contrast?.minimumContrastEstimate >= 4.5);
+        assert.match(state.contrast?.backing?.color || '', /^rgba\(48, 48, 48,/);
+        assert.notEqual(dark.commonPixels[0]?.rgb, light.commonPixels[0]?.rgb);
+    });
+});
+
+test('mobile ordinary resolves a body theme font when native controls keep the host default', async (t) => {
+    await withHost(VIEWPORTS.mobile, paperThemeSeed, async (cdp) => {
+        await assertCurrentPaperSources(cdp);
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = 'wbo-body-font-fixture';
+            style.textContent = 'body{font-family:Georgia,serif}select,input,button{font-family:"Noto Sans",sans-serif}';
+            document.head.append(style);
+        });
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => document.querySelector('#wbo-mp-list .wbo-mp-row-title'));
+        const readFonts = () => cdp.evalFn(() => Object.fromEntries([
+            ['host', '#WorldInfo'], ['native', '#world_editor_select'], ['trigger', '#wbo-mobile-editor-trigger'],
+            ['search', '#wbo-mp-search'], ['pill', '#wbo-mp-pills .wbo-pill'], ['heading', '#wbo-mp-list .wbo-mp-sec-head'], ['book', '#wbo-mp-list .wbo-mp-row-title'],
+        ].map(([key, selector]) => [key, getComputedStyle(document.querySelector(selector)).fontFamily])));
+        const initial = await readFonts();
+        t.diagnostic(JSON.stringify(initial));
+        assert.match(initial.host, /Georgia/);
+        assert.match(initial.native, /Noto Sans/);
+        for (const key of ['trigger', 'search', 'pill', 'heading', 'book']) assert.equal(initial[key], initial.host, key);
+        await cdp.evalFn(() => document.getElementById('wbo-body-font-fixture').sheet.cssRules[0].style.fontFamily = '"Courier New", monospace');
+        await waitForCondition(cdp, () => getComputedStyle(document.querySelector('#wbo-mp-search')).fontFamily.includes('Courier New'));
+        const changed = await readFonts();
+        assert.match(changed.host, /Courier New/);
+        for (const key of ['search', 'pill', 'heading', 'book']) assert.equal(changed[key], changed.host, key);
+        assert.equal(changed.native, initial.native);
+        await cdp.evalFn(() => {
+            const sheet = document.getElementById('wbo-body-font-fixture').sheet;
+            const rule = sheet.cssRules[0];
+            rule.selectorText = ':root';
+            rule.style.fontFamily = 'Georgia, serif';
+            sheet.insertRule('body{font-family:inherit}', sheet.cssRules.length);
+        });
+        await waitForCondition(cdp, () => getComputedStyle(document.querySelector('#wbo-mp-search')).fontFamily.includes('Georgia'));
+        const rooted = await readFonts();
+        for (const key of ['trigger', 'search', 'pill', 'heading', 'book']) assert.equal(rooted[key], rooted.host, key);
+    });
+});
+
+test('desktop ordinary controls mask the host toolbar when only the results are painted', async (t) => {
+    await withHost(VIEWPORTS.desktop, ordinaryToolbarSeed, async (cdp) => {
+        await assertCurrentPaperSources(cdp);
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = 'wbo-desktop-results-paint';
+            style.textContent = `:root{--SmartThemeBlurTintColor:rgba(242,242,239,.98)}
+                body{font-family:Georgia,serif}select,button,input{font-family:Arial,sans-serif}
+                .select2-dropdown,.select2-search--dropdown,.select2-search__field,.wbo-dd-filter-bar{background-color:transparent!important}
+                .select2-search--dropdown,.select2-results{display:block}
+                .select2-results__options > li.select2-results__option--group{background-color:rgba(242,242,239,.98)!important}`;
+            document.head.append(style);
+            const underlying = document.createElement('div');
+            underlying.id = 'wbo-test-underlying-editor-bar';
+            underlying.style.cssText = 'position:fixed;inset:0;pointer-events:none;background:#e500c8';
+            document.body.prepend(underlying);
+        });
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"] .wbo-dd-filter-bar'));
+        const root = '.select2-dropdown[data-wbo-instance-role="editor"]';
+        const search = await screenshotPixelEvidence(cdp, `${root} .select2-search--dropdown`, { x: 3, y: 5, width: 8, height: 8 });
+        const bar = await screenshotPixelEvidence(cdp, `${root} .wbo-dd-filter-bar`, { x: 2, y: 3, width: 5, height: 7 });
+        const paint = await cdp.evalFn((selector) => {
+            const dropdown = document.querySelector(selector);
+            const style = getComputedStyle(dropdown);
+            return { shell: style.backgroundColor, list: getComputedStyle(dropdown.querySelector('.select2-results__options')).backgroundColor,
+                base: style.getPropertyValue('--wbo-dropdown-base'), listLayer: style.getPropertyValue('--wbo-dropdown-list-layer'),
+                head: style.getPropertyValue('--wbo-dropdown-head-base'), backdrop: style.backdropFilter,
+                fonts: [...dropdown.querySelectorAll('.select2-search__field,.wbo-dd-pill,.wbo-dd-group-head,.wbo-s2-title')]
+                    .map((node) => getComputedStyle(node).fontFamily) };
+        }, root);
+        t.diagnostic(JSON.stringify({ paint: { ...paint, fonts: [...new Set(paint.fonts)] }, search: search.commonPixels, bar: bar.commonPixels }));
+        assert.equal(paint.shell, 'rgb(242, 242, 239)');
+        assert.equal(search.commonPixels[0]?.rgb, '242,242,239');
+        assert.equal(bar.commonPixels[0]?.rgb, '242,242,239');
+        assert.ok(paint.fonts.length > 4 && paint.fonts.every((font) => font === 'Georgia, serif'));
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('close'));
+        await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"]'));
+        await cdp.evalFn(() => {
+            document.getElementById('wbo-desktop-results-paint').textContent += '.select2-dropdown{background-color:rgba(255,255,255,.4)!important;backdrop-filter:blur(10px)!important}';
+            jQuery('#world_editor_select').select2('open');
+        });
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"] .wbo-dd-filter-bar')));
+        const glass = await cdp.evalFn((selector) => {
+            const style = getComputedStyle(document.querySelector(selector));
+            return [style.backgroundColor, style.backdropFilter];
+        }, root);
+        assert.deepEqual(glass, ['rgba(255, 255, 255, 0.4)', 'blur(10px)']);
+    });
+});
+
+test('desktop ordinary group separators remain visible immediately after a fold and while hovered', async (t) => {
+    await withHost(VIEWPORTS.desktop, ordinaryToolbarSeed, async (cdp) => {
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.textContent = '.select2-results__option--group{background:#f2f2ef}';
+            document.head.append(style);
+        });
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        const selector = '.select2-dropdown[data-wbo-instance-role="editor"] .select2-results__group.wbo-dd-group-head';
+        await waitForCondition(cdp, () => document.querySelectorAll('.select2-dropdown[data-wbo-instance-role="editor"] .select2-results__group.wbo-dd-group-head').length > 1);
+        const begin = await cdp.evalFn((selector) => {
+            const head = document.querySelector(selector);
+            const paint = () => ({ open: head.getAttribute('aria-expanded'), height: head.clientHeight, shadow: getComputedStyle(head).boxShadow });
+            const initial = paint();
+            head.click();
+            const afterFirst = paint();
+            return { initial, closed: afterFirst };
+        }, selector);
+        const bounds = await cdp.evalFn((selector) => {
+            const { x, y, height } = document.querySelector(selector).getBoundingClientRect();
+            return { x, y, height };
+        }, selector);
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bounds.x + 20, y: bounds.y + 8 });
+        const line = await screenshotPixelEvidence(cdp, selector, { x: 140, y: bounds.height - 1, width: 12, height: 1 });
+        const interior = await screenshotPixelEvidence(cdp, selector, { x: 140, y: bounds.height - 3, width: 12, height: 1 });
+        const reopened = await cdp.evalFn((selector) => {
+            const head = document.querySelector(selector);
+            head.click();
+            return { open: head.getAttribute('aria-expanded'), height: head.clientHeight, shadow: getComputedStyle(head).boxShadow };
+        }, selector);
+        t.diagnostic(JSON.stringify({ begin, reopened, line: line.commonPixels, interior: interior.commonPixels }));
+        assert.equal(begin.initial.open, 'true');
+        assert.equal(begin.closed.open, 'false');
+        assert.equal(reopened.open, 'true');
+        assert.equal(reopened.height, begin.initial.height);
+        for (const state of [begin.initial, begin.closed, reopened]) assert.match(state.shadow, /inset/);
+        assert.notEqual(line.commonPixels[0]?.rgb, interior.commonPixels[0]?.rgb);
+    });
+});
+
 test('mobile ordinary inherits the live native font and keeps a favorite legible over the dark part of host artwork', async (t) => {
     await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, paperThemeSeed, async (cdp) => {
         await assertCurrentPaperSources(cdp);
@@ -5812,7 +5987,7 @@ test('mobile ordinary inherits the live native font and keeps a favorite legible
             const diagnostic = typeof value === 'string' ? JSON.parse(value) : value;
             return diagnostic.dropdownOpenSnapshots.editor;
         });
-        assert.deepEqual(report.typography, { native: changedFonts.native, search: changedFonts.search,
+        assert.deepEqual(report.typography, { native: changedFonts.native, host: 'Georgia, serif', search: changedFonts.search, pill: changedFonts.pill,
             heading: changedFonts.heading, book: changedFonts.book });
         assert.equal(report.favorite.artworkKeyline, true);
         assert.equal(report.stickyHeadOcclusion.enabled, true);
