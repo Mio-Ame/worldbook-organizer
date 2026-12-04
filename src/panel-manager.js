@@ -302,10 +302,14 @@ function syncEmbeddedPanelIndicators() {
             row.classList.toggle('is-editing', isEditing);
             if (state?.settings.managerBookShortcut === 'toggle-global') {
                 const shortcut = row.querySelector('[data-book-shortcut="toggle-global"]');
-                const label = isActive ? '取消全局激活' : '设为全局激活';
-                shortcut?.setAttribute('aria-pressed', String(isActive));
-                shortcut?.setAttribute('aria-label', label);
-                shortcut?.setAttribute('title', label);
+                if (shortcut && shortcut.getAttribute('aria-pressed') !== String(isActive)) {
+                    const label = isActive ? '取消全局激活' : '设为全局激活';
+                    shortcut.setAttribute('aria-pressed', String(isActive));
+                    shortcut.setAttribute('aria-label', label);
+                    shortcut.setAttribute('title', label);
+                    shortcut.textContent = isActive ? '已全局' : '全局';
+                    shortcut.classList.toggle('is-on', isActive);
+                }
             }
             const titleLine = row.querySelector('.wbo-book-title-line');
             if (titleLine) {
@@ -406,10 +410,13 @@ function renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet 
     const mainTitle = _batchMode ? '点击勾选或取消勾选' : '点击展开条目列表，可拖动调序或拖入分组';
     const shortcut = shortcutAction && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, shortcutAction)
         ? MANAGER_BOOK_SHORTCUTS[shortcutAction] : null;
-    const shortcutLabel = shortcutAction === 'toggle-global' ? (isActive ? '取消全局激活' : '设为全局激活') : shortcut?.label;
-    const shortcutPressed = shortcutAction === 'toggle-global' ? ` aria-pressed="${isActive}"` : '';
-    const shortcutHtml = shortcut && !_batchMode && !(shortcutAction === 'toggle-global' && book.isInCharGroup)
-        ? `<button type="button" class="wbo-icon-btn wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${shortcutAction}" title="${esc(shortcutLabel)}" aria-label="${esc(shortcutLabel)}"${shortcutPressed}${shortcutAction === 'entry-groups' && !isEntryGroupingAvailable() ? ' hidden' : ''}><i class="fa-solid ${shortcut.icon}" aria-hidden="true"></i></button>`
+    const globalShortcut = shortcutAction === 'toggle-global';
+    const shortcutLabel = globalShortcut ? (isActive ? '取消全局激活' : '设为全局激活') : shortcut?.label;
+    const shortcutPressed = globalShortcut ? ` aria-pressed="${isActive}"` : '';
+    const shortcutClass = globalShortcut ? `wbo-global-pill${isActive ? ' is-on' : ''}` : 'wbo-icon-btn';
+    const shortcutContent = globalShortcut ? (isActive ? '已全局' : '全局') : `<i class="fa-solid ${shortcut?.icon}" aria-hidden="true"></i>`;
+    const shortcutHtml = shortcut && !_batchMode && !(globalShortcut && book.isInCharGroup)
+        ? `<button type="button" class="${shortcutClass} wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${shortcutAction}" title="${esc(shortcutLabel)}" aria-label="${esc(shortcutLabel)}"${shortcutPressed}${shortcutAction === 'entry-groups' && !isEntryGroupingAvailable() ? ' hidden' : ''}>${shortcutContent}</button>`
         : '';
 
     return `
@@ -3925,26 +3932,6 @@ function openMoveGroupModal(bookMeta) {
     modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', closeSubModal);
 }
 
-/**
- * Overflow popover (`···`) for secondary worldbook row actions.
- * @param {HTMLElement} anchorBtn
- * @param {object} bookMeta
- */
-/**
- * 「全局」行内按钮是否被收起来了（与 CSS 同口径）：手机（data-wbo-phone）或视口 ≤ 560。
- * 不同口径会造成死角：CSS 隐藏了按钮、菜单项又被条件排除 → 全屏手机上无处可点。
- *
- * @param {Element | null} anchorBtn
- * @returns {boolean}
- */
-function globalPillHidden(anchorBtn) {
-    try {
-        const modal = anchorBtn?.closest?.('.wbo-manager-modal');
-        if (modal?.hasAttribute('data-wbo-phone')) return true;
-        return (globalThis.innerWidth || 0) <= 560;
-    } catch { return false; }
-}
-
 function toggleManagerBookGlobal(bookName) {
     setGlobalWorldActive(bookName, !getActiveGlobalWorldSet().has(bookName));
     syncEmbeddedPanelIndicators();
@@ -3981,17 +3968,21 @@ function openBookMorePopover(anchorBtn, bookMeta) {
     const pop = document.createElement('div');
     pop.className = 'wbo-modal wbo-vis-popover wbo-book-more-popover';
     applyThemeClass(pop);
-    const deleteInMenu = !anchorBtn.parentElement?.querySelector('.wbo-book-delete-btn')?.offsetWidth;
+    const actions = anchorBtn.parentElement;
+    const deleteInMenu = !actions?.querySelector('.wbo-book-delete-btn')?.offsetWidth;
+    const globalInMenu = !bookMeta.isInCharGroup
+        && !actions?.querySelector('.wbo-global-pill:not(.wbo-book-shortcut)')?.offsetWidth;
+    const globalActive = globalInMenu && getActiveGlobalWorldSet().has(bookMeta.realName);
     pop.innerHTML = `
         <button type="button" class="wbo-book-more-item" data-more-act="edit-book">
             <i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span>
         </button>
-        ${globalPillHidden(anchorBtn) ? `
+        ${globalInMenu ? `
         <button type="button" class="wbo-book-more-item" data-more-act="toggle-global">
-            <i class="fa-solid fa-globe" aria-hidden="true"></i><span>${bookMeta.isMounted ? '取消全局激活' : '设为全局激活'}</span>
+            <i class="fa-solid fa-globe" aria-hidden="true"></i><span>${globalActive ? '取消全局激活' : '设为全局激活'}</span>
         </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
-            <i class="fa-solid fa-globe" aria-hidden="true"></i><span>绑定到角色</span>
+            <i class="fa-solid fa-user" aria-hidden="true"></i><span>绑定到角色</span>
         </button>
         <button type="button" class="wbo-book-more-item" data-more-act="move-group">
             <i class="fa-solid fa-folder-open"></i><span>移动分组</span>
@@ -4016,24 +4007,33 @@ function openBookMorePopover(anchorBtn, bookMeta) {
     bindDrawerSafeBubbleGuard(backdrop);
     bindDrawerSafeBubbleGuard(pop);
 
-    const rect = anchorBtn.getBoundingClientRect();
-    const vw = globalThis.innerWidth || document.documentElement.clientWidth || 390;
-    const vh = globalThis.innerHeight || document.documentElement.clientHeight || 800;
-    const popW = 164;
-    const left = Math.max(10, Math.min(rect.right - popW, vw - popW - 10));
-    pop.style.width = `${popW}px`;
-    pop.style.left = `${Math.round(left)}px`;
-    const below = vh - rect.bottom - 14;
-    const above = rect.top - 14;
-    const openAbove = pop.offsetHeight > below && above > below;
-    pop.style.setProperty('max-height', `${Math.max(0, Math.floor(openAbove ? above : below))}px`, 'important');
-    if (openAbove) {
-        pop.style.bottom = `${Math.round(vh - rect.top + 4)}px`;
-        pop.style.top = 'auto';
-    } else {
-        pop.style.top = `${Math.round(rect.bottom + 4)}px`;
-        pop.style.bottom = 'auto';
-    }
+    const viewport = window.visualViewport;
+    const position = () => {
+        const anchor = anchorBtn.getBoundingClientRect();
+        const origin = backdrop.getBoundingClientRect();
+        const viewportX = viewport?.offsetLeft ?? 0;
+        const viewportY = viewport?.offsetTop ?? 0;
+        const left = Math.max(origin.left, viewportX) + 10;
+        const right = Math.min(origin.right, viewportX + (viewport?.width || window.innerWidth)) - 10;
+        const top = Math.max(origin.top, viewportY) + 10;
+        const bottom = Math.min(origin.bottom, viewportY + (viewport?.height || window.innerHeight)) - 10;
+        const width = Math.max(0, Math.min(164, right - left));
+        const gap = 4;
+        const above = Math.max(0, Math.min(anchor.top - gap, bottom) - top);
+        const below = Math.max(0, bottom - Math.max(anchor.bottom + gap, top));
+        pop.style.width = `${width}px`;
+        pop.style.left = `${Math.max(left, Math.min(anchor.right - width, right - width)) - origin.left}px`;
+        const openAbove = pop.scrollHeight + pop.offsetHeight - pop.clientHeight > below && above > below;
+        pop.style.setProperty('max-height', `${openAbove ? above : below}px`, 'important');
+        const y = openAbove
+            ? Math.min(anchor.top - gap, bottom) - pop.offsetHeight
+            : Math.max(anchor.bottom + gap, top);
+        pop.style.top = `${Math.min(Math.max(y, top), Math.max(top, bottom - pop.offsetHeight)) - origin.top}px`;
+    };
+    position();
+    viewport?.addEventListener('resize', position);
+    viewport?.addEventListener('scroll', position);
+    window.addEventListener('resize', position);
 
     const onKeyDown = (ev) => {
         if (!backdrop.isConnected) {
@@ -4089,6 +4089,9 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         document.removeEventListener('pointerdown', onOutsidePointerDown, true);
         document.removeEventListener('pointerup', onOutsidePointerUp, true);
         document.removeEventListener('pointercancel', onOutsidePointerCancel, true);
+        viewport?.removeEventListener('resize', position);
+        viewport?.removeEventListener('scroll', position);
+        window.removeEventListener('resize', position);
         outsidePointer = null;
     }, { once: true });
     document.addEventListener('keydown', onKeyDown, true);

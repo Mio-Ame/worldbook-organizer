@@ -68,7 +68,8 @@ test('§0 必须覆盖 R1~R24 且保留验收判据', () => {
     const r23 = block.slice(block.indexOf('### R23 '), block.indexOf('### R24 '));
     assert.ok(r23.includes('默认关闭') && r23.includes('减少透明度时滤镜关闭'), 'R23 磨砂是可选的，并尊重减少透明度设置');
     const r24 = block.slice(block.indexOf('### R24 '), block.indexOf('### 变更记录'));
-    assert.ok(r24.includes('选一个常用操作') && r24.includes('宽度不足时在「更多」里继续使用'), 'R24 一项行快捷操作保留窄窗回退');
+    assert.ok(r24.includes('选一个常用操作') && r24.includes('宽窗和窄窗均显示于适用书行的行尾'), 'R24 一项行快捷操作在宽窄窗均可见');
+    assert.ok(r24.includes('「全局／已全局」文字按钮') && r24.includes('保留收藏与原有菜单动作'), 'R24 全局快捷操作用文字，保留原菜单和收藏');
     for (const token of ['判据', '手机默认 6 行', '桌面默认 8 行', '严格', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
     }

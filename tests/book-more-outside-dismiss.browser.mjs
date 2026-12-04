@@ -15,18 +15,18 @@ const book = '更多菜单点外关闭测试书';
 const row = '.wbo-book-item[data-book="' + book + '"]';
 const menuButton = row + ' [data-action="book-more-menu"]';
 
-async function boot(device) {
+async function boot(device, { openMenu = true, extraBooks = {} } = {}) {
     const server = createMockStServer();
     const baseUrl = await server.start();
     let cdp;
     try {
         cdp = await launchEdgeCdp();
         await resetAndBoot(cdp, baseUrl, {
-            viewport: VIEWPORTS[device],
+            viewport: typeof device === 'string' ? VIEWPORTS[device] : device,
             seed: createDefaultSeed({
                 characters: [],
                 selected_world_info: [],
-                worldbooks: { [book]: makeBook([makeEntry(0, { comment: '点击菜单外关闭' })]) },
+                worldbooks: { ...extraBooks, [book]: makeBook([makeEntry(0, { comment: '点击菜单外关闭' })]) },
                 pluginSettings: { autoScanNewCharacters: false },
             }),
         });
@@ -43,9 +43,11 @@ async function boot(device) {
             loadedHashPrinted = true;
         }
         await openManager(cdp);
-        await cdp.clickSelector(menuButton);
-        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.wbo-book-more-popover'))), true);
-        return { server, cdp };
+        if (openMenu) {
+            await cdp.clickSelector(menuButton);
+            assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.wbo-book-more-popover'))), true);
+        }
+        return { server, cdp, baseUrl };
     } catch (error) {
         await cdp?.close();
         await server.stop();
@@ -364,6 +366,96 @@ test('mobile: scrolling inside the open menu keeps it open', async () => {
         assert.equal(after.expanded, 'true');
     } finally {
         await cdp?.close();
+        await server.stop();
+    }
+});
+
+
+test('Android-sized viewport: bottom row More stays visible within the shrunken visual viewport', async () => {
+    const extraBooks = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [
+        '滚动定位测试书 ' + String(index).padStart(2, '0'), makeBook([makeEntry(0)]),
+    ]));
+    const { server, cdp } = await boot({ ...VIEWPORTS.mobile, width: 360, height: 844, deviceScaleFactor: 3 }, {
+        openMenu: false, extraBooks,
+    });
+    try {
+        for (const yTarget of [380, 443]) {
+            const point = await cdp.evalFn(async (wantedY) => {
+                const rows = [...document.querySelectorAll('.wbo-book-more-btn')];
+                const button = rows[Math.floor(rows.length / 2)];
+                const scroller = button.closest('.wbo-mgr-window-scroll');
+                scroller.scrollTop += button.getBoundingClientRect().top - wantedY;
+                Object.defineProperty(window, 'visualViewport', {
+                    configurable: true,
+                    value: Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, width: 360, height: 477 }),
+                });
+                await new Promise((resolve) => requestAnimationFrame(resolve));
+                const rect = button.getBoundingClientRect();
+                const x = Math.round(rect.left + rect.width / 2);
+                const y = Math.round(rect.top + rect.height / 2);
+                return { x, y, hit: button.contains(document.elementFromPoint(x, y)) };
+            }, yTarget);
+            assert.ok(point.hit && point.y > 340 && point.y < 477, JSON.stringify(point));
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.x, y: point.y, id: 7 }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            const result = await cdp.evalFn(() => {
+                const pop = document.querySelector('.wbo-book-more-popover');
+                const rect = pop?.getBoundingClientRect();
+                const action = pop?.querySelector('[data-more-act="toggle-global"]');
+                const actionRect = action?.getBoundingClientRect();
+                return {
+                    expanded: Boolean(document.querySelector('.wbo-book-more-btn[aria-expanded="true"]')),
+                    top: rect?.top, bottom: rect?.bottom,
+                    actionHit: Boolean(actionRect && action.contains(document.elementFromPoint(actionRect.left + 16, actionRect.top + actionRect.height / 2))),
+                };
+            });
+            assert.ok(result.expanded && result.top >= 0 && result.bottom < point.y && result.actionHit, JSON.stringify({ point, result }));
+            await cdp.clickPoint(8, 8);
+            await waitForCondition(cdp, () => !document.querySelector('.wbo-book-more-popover'));
+        }
+    } finally {
+        await cdp.close();
+        await server.stop();
+    }
+});
+
+test('global row shortcut saves and uses a text button on phones and desktops', async () => {
+    const { server, cdp, baseUrl } = await boot({ ...VIEWPORTS.mobile, width: 360, height: 477, deviceScaleFactor: 3 }, { openMenu: false });
+    const select = '[data-setting-select="managerBookShortcut"]';
+    const globalShortcut = row + ' [data-book-shortcut="toggle-global"]';
+    const globalMenu = '.wbo-book-more-popover [data-more-act="toggle-global"]';
+    try {
+        await cdp.clickSelector('.wbo-manager-modal [data-action="open-settings-modal"]');
+        await cdp.clickSelector('[data-settings-tab="organize"]');
+        await cdp.evalFn((selector) => {
+            const control = document.querySelector(selector);
+            control.value = 'toggle-global';
+            control.dispatchEvent(new Event('change', { bubbles: true }));
+        }, select);
+        await cdp.clickSelector('#wbo-settings-close-btn');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-book-shortcut[data-book-shortcut="toggle-global"]')));
+        const label = () => cdp.evalFn((selector) => {
+            const btn = document.querySelector(selector);
+            return { text: btn?.textContent.trim(), pressed: btn?.getAttribute('aria-pressed'), visible: Boolean(btn?.getClientRects().length) };
+        }, globalShortcut);
+        assert.deepEqual(await label(), { text: '全局', pressed: 'false', visible: true });
+        const phoneTap = await cdp.clickSelector(globalShortcut);
+        assert.equal(phoneTap.hit, true);
+        assert.deepEqual(await label(), { text: '已全局', pressed: 'true', visible: true });
+        await cdp.clickSelector(menuButton);
+        assert.match(await cdp.evalFn((selector) => document.querySelector(selector).textContent, globalMenu), /取消全局激活/);
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-more-act="bind-book-to-character"] i')?.classList.contains('fa-user')), true);
+        await cdp.clickSelector(globalMenu);
+        assert.deepEqual(await label(), { text: '全局', pressed: 'false', visible: true });
+        await cdp.setViewport(VIEWPORTS.desktop);
+        await cdp.navigate(baseUrl + '/');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-wand-entry')));
+        await openManager(cdp);
+        assert.deepEqual(await label(), { text: '全局', pressed: 'false', visible: true });
+        await cdp.clickSelector(globalShortcut);
+        assert.deepEqual(await label(), { text: '已全局', pressed: 'true', visible: true });
+    } finally {
+        await cdp.close();
         await server.stop();
     }
 });

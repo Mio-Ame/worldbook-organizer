@@ -6081,7 +6081,7 @@ test('mobile ordinary inherits the live native font and keeps a favorite legible
     });
 });
 
-test('manager glass is opt-in and a chosen row action falls back to More in a narrow window', async () => {
+test('manager glass is opt-in and a chosen row action stays in the row in a narrow window', async () => {
     await withHost(VIEWPORTS.desktop, paperThemeSeed, async (cdp) => {
         await openManager(cdp);
         const panel = '.wbo-manager-modal';
@@ -6128,7 +6128,10 @@ test('manager glass is opt-in and a chosen row action falls back to More in a na
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-alias-input')));
         await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
         await cdp.resizeViewport(390, 844);
-        await waitForCondition(cdp, () => !document.querySelector('.wbo-book-shortcut')?.getClientRects().length);
+        await waitForCondition(cdp, () => document.querySelector('.wbo-book-shortcut')?.getClientRects().length);
+        assert.equal((await cdp.clickSelector(shortcut)).hit, true);
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-alias-input')));
+        await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
         await cdp.clickSelector('.wbo-book-more-btn');
         await cdp.clickSelector('.wbo-book-more-popover [data-more-act="rename-alias"]');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-alias-input')));

@@ -1060,30 +1060,21 @@
 }
 
 /* 只有手机或真正的窄屏才把「全局 / 已全局」收进省略号；桌面窗口化仍保留按钮入口。 */
-[data-wbo-phone] .wbo-global-pill {
+[data-wbo-phone] .wbo-global-pill:not(.wbo-book-shortcut) {
     display: none !important;
 }
 @media (max-width: 560px) {
-    .wbo-global-pill {
+    .wbo-global-pill:not(.wbo-book-shortcut) {
         display: none !important;
     }
 }
 
-.wbo-manager-modal .wbo-book-shortcut {
+.wbo-manager-modal .wbo-book-shortcut[hidden] {
     display: none !important;
 }
 
-@container plugin-win (min-width: 420px) {
-    .wbo-manager-modal .wbo-book-shortcut:not([hidden]) {
-        display: inline-flex !important;
-    }
-    .wbo-manager-modal .wbo-book-actions:has(.wbo-book-shortcut[data-book-shortcut="toggle-global"]) .wbo-global-pill {
-        display: none !important;
-    }
-}
-
-.wbo-manager-modal .wbo-book-shortcut[aria-pressed="true"] {
-    color: var(--wbo-accent);
+.wbo-manager-modal .wbo-book-actions:has(.wbo-book-shortcut[data-book-shortcut="toggle-global"]) .wbo-global-pill:not(.wbo-book-shortcut) {
+    display: none !important;
 }
 
 /* 展开状态下：把展开按钮挪到单独一行（右对齐），胶囊占满整行宽度。

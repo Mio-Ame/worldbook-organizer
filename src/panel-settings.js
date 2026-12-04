@@ -483,6 +483,7 @@ function openSettingsModal() {
                             ${Object.entries(MANAGER_BOOK_SHORTCUTS).map(([action, { label }]) => `<option value="${action}">${label}</option>`).join('')}
                         </select>
                     </label>
+                    <p class="wbo-hint">常用操作显示在适用世界书的行尾。</p>
                 </div>
             </div>
 
