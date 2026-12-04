@@ -27,8 +27,10 @@ import {
 } from './panel-manager.js';
 import {
     closeAllOpenWorldDropdowns,
+    createHostWorldbookSurfaceReference,
     setGlobalWorldsBatch,
 } from './native-filter.js';
+import { ensureDropdownSurface } from './native-filter/bar-mount.js';
 import { openEntrySearchModal } from './panel-search.js';
 import {
     deleteGlobalPreset,
@@ -456,25 +458,29 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
 
             <div class="wbo-ai-step wbo-cmb-step" id="wbo-cmb-step-edit"${startInEdit ? '' : ' hidden'}>
                 <div class="wbo-pinned-top wbo-cmb-edit-top">
-                    <div class="wbo-eb-topbar">
+                    <div class="wbo-eb-topbar wbo-cmb-edit-head">
                         <button type="button" class="wbo-btn" id="wbo-cmb-back-list-btn">
-                            <i class="fa-solid fa-arrow-left"></i> 返回组合列表
+                            <i class="fa-solid fa-arrow-left"></i> 返回列表
                         </button>
                         <span class="wbo-ai-subview-title" id="wbo-cmb-edit-heading">新建全局组合</span>
+                        <span class="wbo-tag wbo-cmb-picked-badge" id="wbo-cmb-picked-badge">已选 0 本</span>
                         <span class="wbo-spacer"></span>
                     </div>
                     <div class="wbo-cmb-name-bar">
-                        <input type="text" class="wbo-input" id="wbo-cmb-name-input" placeholder="可留空：会自动用书名前缀或序号命名" spellcheck="false">
-                        <button type="button" class="wbo-btn" id="wbo-cmb-seed-active-btn">加入已开启的全局世界书</button>
-                        <button type="button" class="wbo-btn" id="wbo-cmb-clear-pick-btn">清空勾选</button>
+                        <label class="wbo-cmb-field-label" for="wbo-cmb-name-input">组合名称</label>
+                        <input type="text" class="wbo-input" id="wbo-cmb-name-input" placeholder="可留空：自动用书名前缀或序号命名" spellcheck="false">
                     </div>
                     <div class="wbo-cmb-pill-rows" id="wbo-cmb-pill-rows">
                         <div class="wbo-gp-pills wbo-book-group-switcher" id="wbo-cmb-group-pills" role="group" aria-label="世界书分组"></div>
                         <div class="wbo-gp-pills wbo-book-group-switcher" id="wbo-cmb-pills" role="group" aria-label="世界书范围"></div>
                     </div>
-                    <div class="wbo-gp-toolbar">
+                    <div class="wbo-gp-toolbar wbo-cmb-toolbar">
                         <input type="search" class="wbo-input wbo-group-pick-filter" id="wbo-cmb-book-filter" placeholder="搜索世界书名 / 显示名 / 分组..." autocomplete="off" spellcheck="false">
-                        <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-toggle-visible-btn">全选当前可见</button>
+                        <div class="wbo-cmb-toolbar-actions">
+                            <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-seed-active-btn" title="把当前已开启的全局世界书加入勾选">加入已开全局</button>
+                            <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-toggle-visible-btn">全选当前可见</button>
+                            <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-clear-pick-btn">清空勾选</button>
+                        </div>
                     </div>
                     <div class="wbo-cmb-pick-feedback" id="wbo-cmb-pick-feedback" role="status" hidden></div>
                 </div>
@@ -1218,6 +1224,16 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
     document.body.appendChild(backdrop);
     bindDrawerSafeBubbleGuard(backdrop);
     bindDrawerSafeBubbleGuard(pop);
+    // WHY: When the host theme sets --SmartThemeBlurTintColor to transparent (e.g. textured
+    // paper themes), .wbo-qhub-popover[data-wbo-palette="host"] falls back to near-transparent
+    // --wbo-bg unless it samples the real host drawer surface and opaque backing.
+    if (settings.outsideDropdownFollowHostTheme !== false) {
+        try {
+            ensureDropdownSurface(pop, {
+                reference: () => createHostWorldbookSurfaceReference(anchorEl),
+            });
+        } catch { /* fallback to opaque CSS surface */ }
+    }
 
     const rect = anchorEl.getBoundingClientRect();
     const vw = globalThis.innerWidth || document.documentElement.clientWidth || 390;

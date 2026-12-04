@@ -347,7 +347,17 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         pushDiagTrace('global-search:separate=1');
     }
     // 240-groupsource: groups and headings share one immutable classification snapshot.
-    const groupSections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || []);
+    // WHY: When showCharBooks is off, filterGlobalSelect detaches unselected books of hidden groups
+    // (including 角色世界书). Exclude those hidden groups here too so native global pills match the
+    // third-party global dropdown instead of showing hidden groups.
+    const globalHiddenSet = new Set(
+        Array.isArray(_latestSettings?.globalHiddenGroupIds)
+            ? _latestSettings.globalHiddenGroupIds
+            : (_latestSettings?.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : []),
+    );
+    const hideExcludedGroups = !Boolean(_latestSettings?.showCharBooks) && globalHiddenSet.size > 0;
+    const groupSections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || [])
+        .filter((sec) => !hideExcludedGroups || !globalHiddenSet.has(sec.id));
     let groupsSource = 'classification';
     let usedGroupsFallback = false;
     let groupsSourceMismatch = false;

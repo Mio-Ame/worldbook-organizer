@@ -798,13 +798,18 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
                     <details class="wbo-es-entry">
                         <summary class="wbo-es-entry-sum">
                             <span class="wbo-es-entry-head">
-                                <span class="wbo-es-entry-title">${highlightTokensHtml(h.title, tokens)}</span>
-                                ${h.disabled ? '<span class="wbo-tag">已禁用</span>' : ''}
-                                ${h.matchedIn.map((m) => `<span class="wbo-tag">${esc(m)}</span>`).join('')}
-                                <button type="button" class="wbo-link-btn wbo-es-jump-uid" data-es-inplugin="${esc(worldName)}" data-es-uid="${esc(h.uid)}">插件内编辑</button>
-                                <button type="button" class="wbo-link-btn" data-es-open="${esc(worldName)}" data-es-uid="${esc(h.uid)}" title="跳去酒馆原生编辑器定位此条目">原生定位</button>
+                                <span class="wbo-es-entry-title-group">
+                                    <i class="fa-solid fa-chevron-right wbo-es-entry-caret" aria-hidden="true"></i>
+                                    <span class="wbo-es-entry-title">${highlightTokensHtml(h.title, tokens)}</span>
+                                    ${h.disabled ? '<span class="wbo-tag wbo-es-tag-muted">已禁用</span>' : ''}
+                                    ${h.matchedIn.map((m) => `<span class="wbo-tag wbo-es-tag-hit">${esc(m)}</span>`).join('')}
+                                </span>
+                                <span class="wbo-es-entry-actions">
+                                    <button type="button" class="wbo-link-btn wbo-es-jump-uid" data-es-inplugin="${esc(worldName)}" data-es-uid="${esc(h.uid)}">插件内编辑</button>
+                                    <button type="button" class="wbo-link-btn" data-es-open="${esc(worldName)}" data-es-uid="${esc(h.uid)}" title="跳去酒馆原生编辑器定位此条目">原生定位</button>
+                                </span>
                             </span>
-                            ${h.keys.length > 0 ? `<div class="wbo-es-entry-keys">触发词：${highlightTokensHtml(h.keys.join('、'), tokens)}</div>` : ''}
+                            ${h.keys.length > 0 ? `<div class="wbo-es-entry-keys"><span class="wbo-es-meta-label">触发词</span>${highlightTokensHtml(h.keys.join('、'), tokens)}</div>` : ''}
                             ${h.snippet ? `<div class="wbo-es-entry-snip">${highlightTokensHtml(h.snippet, tokens)}</div>` : ''}
                         </summary>
                         <div class="wbo-es-entry-body">${highlightTokensHtml(h.content || '(无正文)', tokens)}</div>
