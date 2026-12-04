@@ -1,0 +1,240 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    disposeAllDropdownSurfaces,
+    ensureDropdownSurface,
+    syncDropdownTypography,
+} from '../src/native-filter/bar-mount.js';
+
+function createMockStyle(initial = {}) {
+    const map = new Map(Object.entries(initial));
+    return {
+        fontSize: initial.fontSize || '',
+        fontWeight: initial.fontWeight || '',
+        lineHeight: initial.lineHeight || '',
+        fontFamily: initial.fontFamily || 'sans-serif',
+        backgroundColor: initial.backgroundColor || 'rgb(255, 255, 255)',
+        backgroundImage: initial.backgroundImage || 'none',
+        backgroundSize: initial.backgroundSize || 'auto',
+        backgroundRepeat: initial.backgroundRepeat || 'repeat',
+        backgroundPosition: initial.backgroundPosition || '0% 0%',
+        backgroundAttachment: initial.backgroundAttachment || 'scroll',
+        color: initial.color || 'rgb(34, 34, 34)',
+        opacity: initial.opacity || '1',
+        backdropFilter: initial.backdropFilter || 'none',
+        filter: initial.filter || 'none',
+        getPropertyValue(prop) {
+            return map.get(prop) ?? '';
+        },
+        getPropertyPriority() {
+            return '';
+        },
+        setProperty(prop, val) {
+            map.set(prop, String(val));
+        },
+        removeProperty(prop) {
+            map.delete(prop);
+        },
+    };
+}
+
+function createMockEl(tagName = 'DIV', { className = '', style = {} } = {}) {
+    const attrs = new Map();
+    const el = {
+        tagName,
+        className,
+        isConnected: true,
+        dataset: {},
+        style: createMockStyle(style),
+        children: [],
+        get childElementCount() {
+            return this.children.length;
+        },
+        getAttribute(name) {
+            return attrs.has(name) ? attrs.get(name) : null;
+        },
+        setAttribute(name, value) {
+            attrs.set(name, String(value));
+        },
+        removeAttribute(name) {
+            attrs.delete(name);
+        },
+        hasAttribute(name) {
+            return attrs.has(name);
+        },
+        getAttributeNames() {
+            return [...attrs.keys()];
+        },
+        matches() {
+            return false;
+        },
+        closest() {
+            return null;
+        },
+        querySelector() {
+            return this.children[0] || null;
+        },
+        querySelectorAll() {
+            return this.children;
+        },
+    };
+    return el;
+}
+
+test('syncDropdownTypography caches computed style reads until invalidated', () => {
+    const prevDoc = globalThis.document;
+    const prevGcs = globalThis.getComputedStyle;
+    const prevW = globalThis.innerWidth;
+    const prevH = globalThis.innerHeight;
+
+    let gcsCalls = 0;
+    let bookFontSize = '14px';
+    const docEl = createMockEl('HTML');
+    const bodyEl = createMockEl('BODY');
+    globalThis.document = { documentElement: docEl, body: bodyEl, styleSheets: [] };
+    globalThis.innerWidth = 390;
+    globalThis.innerHeight = 844;
+    globalThis.getComputedStyle = (el) => {
+        gcsCalls++;
+        if (el.className.includes('wbo-s2-title')) {
+            return createMockStyle({ fontSize: bookFontSize, fontWeight: '400', lineHeight: '20px' });
+        }
+        return createMockStyle({ fontSize: '13px', fontWeight: '600', lineHeight: '18px' });
+    };
+
+    try {
+        const scope = createMockEl('DIV');
+        const list = createMockEl('UL');
+        const title = createMockEl('SPAN', { className: 'wbo-s2-title' });
+        const head = createMockEl('LI', { className: 'wbo-global-group-head' });
+        list.children.push(title);
+
+        const first = syncDropdownTypography(list, head, scope);
+        assert.equal(first.book.fontSize, '14px');
+        assert.equal(gcsCalls, 2);
+
+        // Repeated calls under unchanged epoch/viewport/theme must hit cache (0 getComputedStyle).
+        const second = syncDropdownTypography(list, head, scope);
+        assert.deepEqual(second, first);
+        assert.equal(gcsCalls, 2);
+
+        // Mutating returned object must not corrupt cached values.
+        second.book.fontSize = '99px';
+        assert.equal(syncDropdownTypography(list, head, scope).book.fontSize, '14px');
+        assert.equal(gcsCalls, 2);
+
+        // Epoch bump (triggered by ensureDropdownSurface.refresh) invalidates cache.
+        bookFontSize = '16px';
+        scope._wboTypographyEpoch = (scope._wboTypographyEpoch || 0) + 1;
+        const third = syncDropdownTypography(list, head, scope);
+        assert.equal(third.book.fontSize, '16px');
+        assert.equal(scope.style.getPropertyValue('--wbo-dropdown-book-size'), '16px');
+        assert.equal(gcsCalls, 4);
+
+        // Viewport width change also invalidates cache.
+        globalThis.innerWidth = 1024;
+        syncDropdownTypography(list, head, scope);
+        assert.equal(gcsCalls, 6);
+    } finally {
+        globalThis.document = prevDoc;
+        globalThis.getComputedStyle = prevGcs;
+        globalThis.innerWidth = prevW;
+        globalThis.innerHeight = prevH;
+    }
+});
+
+test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up on detach or global dispose', () => {
+    const prevDoc = globalThis.document;
+    const prevGcs = globalThis.getComputedStyle;
+    const prevSetInterval = globalThis.setInterval;
+    const prevClearInterval = globalThis.clearInterval;
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevCancelRaf = globalThis.cancelAnimationFrame;
+    const prevMO = globalThis.MutationObserver;
+
+    const intervals = new Map();
+    let nextId = 1;
+    let referenceCalls = 0;
+    let cssText = 'body .select2-dropdown { background-color: rgb(255, 255, 255); }';
+    const docEl = createMockEl('HTML');
+    const bodyEl = createMockEl('BODY');
+    const styleSheet = {
+        ownerNode: { tagName: 'STYLE' },
+        cssRules: [{
+            selectorText: 'body .select2-dropdown',
+            get cssText() { return cssText; },
+        }],
+    };
+    globalThis.document = {
+        documentElement: docEl,
+        body: bodyEl,
+        head: null,
+        hidden: false,
+        styleSheets: [styleSheet],
+    };
+    globalThis.getComputedStyle = (el) => el.style || createMockStyle();
+    globalThis.setInterval = (fn) => {
+        const id = nextId++;
+        intervals.set(id, fn);
+        return id;
+    };
+    globalThis.clearInterval = (id) => {
+        intervals.delete(id);
+    };
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.MutationObserver = class {
+        observe() {}
+        disconnect() {}
+    };
+
+    try {
+        const root = createMockEl('DIV');
+        const list = createMockEl('UL');
+        const makeRef = () => {
+            referenceCalls++;
+            const refRoot = createMockEl('DIV');
+            const refList = createMockEl('UL');
+            return { root: refRoot, list: refList, dispose() {} };
+        };
+
+        const dispose = ensureDropdownSurface(root, list, null, { observe: true, reference: makeRef });
+        assert.equal(referenceCalls, 1, 'initial refresh calls reference() once');
+        assert.equal(intervals.size, 1, 'registers one externalPaintTimer');
+
+        const [tick] = [...intervals.values()];
+        // Unchanged CSSOM: 3 ticks should NOT call reference() again.
+        tick();
+        tick();
+        tick();
+        assert.equal(referenceCalls, 1, 'unchanged CSSOM ticks skip reference() DOM probe');
+
+        // Simulated CSSOM rule edit: next tick MUST probe reference().
+        cssText = 'body .select2-dropdown { background-color: rgb(49, 62, 75); }';
+        tick();
+        assert.equal(referenceCalls, 2, 'CSSOM rule change triggers reference() probe');
+
+        // Detached root self-disposes on next tick.
+        root.isConnected = false;
+        tick();
+        assert.equal(intervals.size, 0, 'detached root clears its interval automatically');
+        dispose();
+
+        // disposeAllDropdownSurfaces clears any still-open surface intervals.
+        const root2 = createMockEl('DIV');
+        const list2 = createMockEl('UL');
+        ensureDropdownSurface(root2, list2, null, { observe: true, reference: makeRef });
+        assert.equal(intervals.size, 1);
+        disposeAllDropdownSurfaces();
+        assert.equal(intervals.size, 0, 'disposeAllDropdownSurfaces clears all remaining intervals');
+    } finally {
+        disposeAllDropdownSurfaces();
+        globalThis.document = prevDoc;
+        globalThis.getComputedStyle = prevGcs;
+        globalThis.setInterval = prevSetInterval;
+        globalThis.clearInterval = prevClearInterval;
+        globalThis.requestAnimationFrame = prevRaf;
+        globalThis.cancelAnimationFrame = prevCancelRaf;
+        globalThis.MutationObserver = prevMO;
+    }
+});
