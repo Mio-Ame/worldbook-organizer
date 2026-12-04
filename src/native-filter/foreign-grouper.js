@@ -41,6 +41,7 @@ const FOREIGN_OPTIONS_SEL = '[class*="-wi-global-selector-options"]';
 const FOREIGN_ROW_SEL = '[class*="-wi-global-selector-option"]:not([class*="-wi-global-selector-options"]):not([class*="-wi-global-selector-search"])';
 const FOREIGN_SEARCH_SEL = 'input[class*="-wi-global-selector-search"], [class*="-wi-global-selector-search-box"] input';
 const FOREIGN_TRIGGER_SEL = '[class*="-wi-global-selector-display"]';
+const FOREIGN_OPEN_TRIGGER_SEL = `${FOREIGN_TRIGGER_SEL}, [class*="-wi-global-selector-placeholder"], [role="button"][class*="-wi-global-selector"]`;
 const FOREIGN_BAR_CLASS = 'wbo-foreign-dd-bar';
 const FOREIGN_HIDDEN_CLASS = 'wbo-foreign-pill-hidden';
 const FOREIGN_HEAD_CLASS = 'wbo-foreign-group-head';
@@ -905,15 +906,33 @@ export function scheduleForeignGrouping() {
     }, THROTTLE_MS);
 }
 
-export function watchForeignDropdownOpen(target) {
-    if (_latestSettings?.foreignDropdownBar !== true || !target?.closest?.(FOREIGN_TRIGGER_SEL)
-        || typeof MutationObserver !== 'function') return;
+export function watchForeignDropdownOpen(event) {
+    if (_latestSettings?.foreignDropdownBar !== true || typeof MutationObserver !== 'function') return;
+    // Native dispatch preserves the trigger in the event path even if an earlier capture
+    // listener detached its pressed child while opening the popup.
+    const path = event.composedPath?.();
+    const hits = (selector) => event.target?.closest?.(selector)
+        || path?.some((node) => node instanceof HTMLElement && node.matches(selector));
+    if (!hits(FOREIGN_OPEN_TRIGGER_SEL) || hits(FOREIGN_DROPDOWN_SEL)) return;
+    if (event.type === 'click' && pendingOpen) return;
     pendingOpen?.stop();
+    const startedAt = performance.now();
     let timeout = null;
     const stop = () => {
         observer.disconnect();
         if (timeout !== null) clearTimeout(timeout);
         if (pendingOpen?.stop === stop) pendingOpen = null;
+    };
+    const groupReadyLists = (lists, detection) => {
+        if (_latestSettings?.foreignDropdownBar !== true || !_latestClassification?.byName?.size) return;
+        const ready = [...lists].filter((list) => !_foreignStates.has(list) && isVisible(list)
+            && [...list.children].some(isForeignRow));
+        if (!ready.length) return;
+        stop();
+        try {
+            const { bars, heads } = refreshForeignGrouping(ready);
+            _foreignGroupingStats.firstOpen = { event: event.type, detection, elapsedMs: Math.round(performance.now() - startedAt), bars, heads };
+        } catch { scheduleForeignGrouping('open-fallback'); }
     };
     const observer = new MutationObserver((records) => {
         const addedLists = new Set();
@@ -925,15 +944,16 @@ export function watchForeignDropdownOpen(target) {
                 else node.querySelectorAll(FOREIGN_OPTIONS_SEL).forEach((list) => addedLists.add(list));
             }
         }
-        const ready = [...addedLists].filter((list) => [...list.children].some(isForeignRow) && isVisible(list));
-        if (!ready.length || !_latestClassification?.byName?.size) return;
-        // The list is mounted and may paint in this frame. Only these newly added lists
-        // are inspected here; generic discovery and subsequent rebuilds keep their own scheduler.
-        stop();
-        try { refreshForeignGrouping(ready); } catch { scheduleForeignGrouping('open-fallback'); }
+        groupReadyLists(addedLists, 'mounted-after-event');
     });
     pendingOpen = { stop };
     observer.observe(document.body, { childList: true, subtree: true });
+    // The host may already have attached the list during its own capture phase.
+    // Check once in a microtask without touching the trigger in the pointerdown listener.
+    queueMicrotask(() => {
+        if (pendingOpen?.stop !== stop) return;
+        groupReadyLists(document.querySelectorAll(`${FOREIGN_DROPDOWN_SEL} ${FOREIGN_OPTIONS_SEL}`), 'mounted-before-observer');
+    });
     timeout = setTimeout(stop, 500);
 }
 

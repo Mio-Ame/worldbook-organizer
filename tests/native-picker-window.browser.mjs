@@ -3472,22 +3472,25 @@ test('third-party worldbook dropdown gets our group headings without moving its 
     }, [], seedForeign);
 });
 
-test('third-party global listbox first visible frame already has grouping after a deferred open', async (t) => {
+async function assertForeignOpeningFrame(opening, t) {
     const assignments = { 甲书: 'first', 乙书: 'first', 丙书: 'second', 丁书: 'second' };
     const seed = createDefaultSeed({ characters: [], selected_world_info: [],
         worldbooks: Object.fromEntries(Object.keys(assignments).map((name) => [name, { entries: {} }])),
         pluginSettings: { autoScanNewCharacters: false, foreignDropdownBar: true, foreignDropdownBarMigrated: true,
             assignments, groups: [{ id: 'first', name: '首组' }, { id: 'second', name: '次组' }] },
     });
-    await withHost(VIEWPORTS.mobile, async (cdp) => {
-        await cdp.evalFn((names) => {
+    await withHost(opening.endsWith('pointerdown') ? VIEWPORTS.desktop : VIEWPORTS.mobile, async (cdp) => {
+        await cdp.evalFn((names, opening) => {
+            const onPress = opening.endsWith('pointerdown');
             const trigger = document.createElement('button');
             trigger.id = 'foreign-frame-trigger';
             trigger.className = 'probe-wi-global-selector-display';
             trigger.style.cssText = 'position:fixed;inset:80px auto auto 16px;z-index:9000';
-            trigger.textContent = '打开全局世界书';
+            trigger.innerHTML = '<span class="probe-wi-global-selector-placeholder">打开全局世界书</span>';
             document.body.append(trigger);
-            trigger.addEventListener('click', () => {
+            trigger.clicks = 0;
+            trigger.addEventListener('click', () => trigger.clicks++);
+            const start = () => {
                 const started = performance.now();
                 trigger.frames = [];
                 const frame = () => requestAnimationFrame(() => setTimeout(() => {
@@ -3502,7 +3505,7 @@ test('third-party global listbox first visible frame already has grouping after 
                     else trigger.finished = true;
                 }, 0));
                 frame();
-                setTimeout(() => {
+                const mount = () => {
                     const root = document.createElement('div');
                     root.id = 'foreign-frame-dropdown';
                     root.className = 'probe-wi-global-selector-dropdown';
@@ -3511,17 +3514,49 @@ test('third-party global listbox first visible frame already has grouping after 
                         + '<div class="probe-wi-global-selector-options" style="flex:1;overflow:auto">'
                         + names.map((name) => `<div class="probe-wi-global-selector-option" role="option" data-value="${name}" style="height:26px">${name}</div>`).join('') + '</div>';
                     document.body.append(root);
-                }, 45);
+                };
+                if (opening === 'capture-phase pointerdown') mount();
+                else setTimeout(mount, 45);
+            };
+            if (onPress) {
+                window.addEventListener('pointerdown', (event) => {
+                    if (!trigger.contains(event.target)) return;
+                    // The earlier host capture listener replaces the pressed node before
+                    // the extension receives pointerdown. The gesture never emits a click.
+                    event.preventDefault();
+                    event.target.replaceWith(event.target.cloneNode(true));
+                    start();
+                }, { capture: true });
+            } else trigger.addEventListener('click', start);
+        }, Object.keys(assignments), opening);
+        if (opening.endsWith('pointerdown')) {
+            const point = await cdp.evalFn(() => {
+                const { x, y, width, height } = document.querySelector('#foreign-frame-trigger span').getBoundingClientRect();
+                return { x: x + width / 2, y: y + height / 2 };
             });
-        }, Object.keys(assignments));
-        await cdp.clickSelector('#foreign-frame-trigger');
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 1, y: 1, button: 'left', clickCount: 1 });
+        } else await cdp.evalFn(() => document.querySelector('#foreign-frame-trigger span').click());
         await waitForCondition(cdp, () => document.getElementById('foreign-frame-trigger').finished);
-        const frames = await cdp.evalFn(() => document.getElementById('foreign-frame-trigger').frames);
-        t.diagnostic(JSON.stringify({ frames }));
+        const { frames, clicks, firstOpen } = await cdp.evalFn(() => {
+            const trigger = document.getElementById('foreign-frame-trigger');
+            return { frames: trigger.frames, clicks: trigger.clicks,
+                firstOpen: JSON.parse(window.wboBuildDiagnostic('dev')).nativeEntries.foreignGrouping.firstOpen };
+        });
+        t.diagnostic(JSON.stringify({ frames, clicks, firstOpen }));
         assert.ok(frames.at(-1)?.grouped, 'the fixture must eventually be grouped');
         assert.equal(frames[0]?.grouped, true, `native flat rows were visible before the bar: ${JSON.stringify(frames)}`);
+        if (opening.endsWith('pointerdown')) assert.equal(clicks, 0);
+        assert.equal(firstOpen?.event, opening.endsWith('pointerdown') ? 'pointerdown' : 'click');
+        assert.equal(firstOpen?.detection, opening.startsWith('capture') ? 'mounted-before-observer' : 'mounted-after-event');
+        assert.equal(firstOpen?.bars, 1);
+        assert.equal(firstOpen?.heads, 2);
     }, [], seed);
-});
+}
+
+for (const opening of ['deferred click', 'capture-phase pointerdown', 'deferred pointerdown']) {
+    test(`third-party global listbox first visible frame already has grouping on ${opening}`, (t) => assertForeignOpeningFrame(opening, t));
+}
 
 test('246 M2: a third-party listbox with trigger candidates gets group pills', async () => {
     const styleBooks = Array.from({ length: 6 }, (_, i) => `文风书${i + 1}`);

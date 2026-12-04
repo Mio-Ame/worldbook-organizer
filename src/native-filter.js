@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.311';
+export const PLUGIN_VERSION = '2.35.312';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -11895,16 +11895,17 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             noteNativeGestureDown(event);
             // 顺手记一份渲染接管样本：报告常常是在下拉关掉之后才生成的。
             noteRenderTakeoverSample();
-            // 已知的第三方触发器在点击时接管首帧；这里保留其余入口的节流发现。
+            // Some host selectors open and replace their pressed node before a click can occur.
+            if (event.button === 0 && event.isPrimary !== false) watchForeignDropdownOpen(event);
             scheduleForeignGrouping('press');
         };
         const logKey = (event) => {
             const navigation = ['Tab', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'];
             pushDiagUi(`key:${navigation.includes(event.key) ? event.key : 'text'}`, event.target instanceof Element ? event.target : null);
-            if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) watchForeignDropdownOpen(event.target);
+            if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) watchForeignDropdownOpen(event);
         };
         document.addEventListener('pointerdown', logDown, { capture: true, signal });
-        document.addEventListener('click', (event) => watchForeignDropdownOpen(event.target), { capture: true, signal });
+        document.addEventListener('click', watchForeignDropdownOpen, { capture: true, signal });
         // Two global boxes (a third-party clone) must stay in lockstep. Capture runs before the
         // host's own change handlers; the guard inside avoids feedback when we dispatch on clones.
         document.addEventListener('change', (event) => {
