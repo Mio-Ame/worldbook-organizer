@@ -3461,6 +3461,57 @@ test('third-party worldbook dropdown gets our group headings without moving its 
     }, [], seedForeign);
 });
 
+test('third-party global listbox first visible frame already has grouping after a deferred open', async (t) => {
+    const assignments = { 甲书: 'first', 乙书: 'first', 丙书: 'second', 丁书: 'second' };
+    const seed = createDefaultSeed({ characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(Object.keys(assignments).map((name) => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, foreignDropdownBar: true, foreignDropdownBarMigrated: true,
+            assignments, groups: [{ id: 'first', name: '首组' }, { id: 'second', name: '次组' }] },
+    });
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.evalFn((names) => {
+            const trigger = document.createElement('button');
+            trigger.id = 'foreign-frame-trigger';
+            trigger.className = 'probe-wi-global-selector-display';
+            trigger.style.cssText = 'position:fixed;inset:80px auto auto 16px;z-index:9000';
+            trigger.textContent = '打开全局世界书';
+            document.body.append(trigger);
+            trigger.addEventListener('click', () => {
+                const started = performance.now();
+                trigger.frames = [];
+                const frame = () => requestAnimationFrame(() => setTimeout(() => {
+                    const dropdown = document.getElementById('foreign-frame-dropdown');
+                    if (dropdown?.getClientRects().length && dropdown.querySelector('[role="option"]')?.getClientRects().length) {
+                        const bar = dropdown.querySelector('.wbo-foreign-dd-bar');
+                        const head = dropdown.querySelector('[data-wbo-foreign-head="1"]');
+                        trigger.frames.push({ elapsed: Math.round(performance.now() - started),
+                            grouped: Boolean(bar?.getClientRects().length && head?.getClientRects().length) });
+                    }
+                    if (!trigger.frames.at(-1)?.grouped && performance.now() - started < 1200) frame();
+                    else trigger.finished = true;
+                }, 0));
+                frame();
+                setTimeout(() => {
+                    const root = document.createElement('div');
+                    root.id = 'foreign-frame-dropdown';
+                    root.className = 'probe-wi-global-selector-dropdown';
+                    root.style.cssText = 'position:fixed;inset:120px auto auto 16px;width:300px;height:260px;z-index:9001;background:white;display:flex;flex-direction:column';
+                    root.innerHTML = '<div class="probe-wi-global-selector-search-box"><input class="probe-wi-global-selector-search"></div>'
+                        + '<div class="probe-wi-global-selector-options" style="flex:1;overflow:auto">'
+                        + names.map((name) => `<div class="probe-wi-global-selector-option" role="option" data-value="${name}" style="height:26px">${name}</div>`).join('') + '</div>';
+                    document.body.append(root);
+                }, 45);
+            });
+        }, Object.keys(assignments));
+        await cdp.clickSelector('#foreign-frame-trigger');
+        await waitForCondition(cdp, () => document.getElementById('foreign-frame-trigger').finished);
+        const frames = await cdp.evalFn(() => document.getElementById('foreign-frame-trigger').frames);
+        t.diagnostic(JSON.stringify({ frames }));
+        assert.ok(frames.at(-1)?.grouped, 'the fixture must eventually be grouped');
+        assert.equal(frames[0]?.grouped, true, `native flat rows were visible before the bar: ${JSON.stringify(frames)}`);
+    }, [], seed);
+});
+
 test('246 M2: a third-party listbox with trigger candidates gets group pills', async () => {
     const styleBooks = Array.from({ length: 6 }, (_, i) => `文风书${i + 1}`);
     const plotBooks = Array.from({ length: 6 }, (_, i) => `剧情书${i + 1}`);
