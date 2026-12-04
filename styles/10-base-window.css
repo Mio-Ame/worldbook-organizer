@@ -760,6 +760,14 @@
     overflow: hidden;
 }
 
+.wbo-mp-popover[data-wbo-editor-picker][data-wbo-palette="host"] {
+    font-family: var(--wbo-picker-font, inherit);
+}
+
+.wbo-mp-popover[data-wbo-editor-picker][data-wbo-palette="host"] :where(button, input) {
+    font-family: inherit !important;
+}
+
 .wbo-mp-top {
     display: flex;
     align-items: center;
@@ -1112,6 +1120,17 @@
     color: #d97706 !important;
     background: transparent !important;
     border: none !important;
+}
+
+.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-pin-btn:not(.is-pinned) {
+    color: var(--wbo-dropdown-ink, var(--wbo-fg-muted)) !important;
+}
+
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-artwork-star] .wbo-mp-pin-btn {
+    /* A glyph-only keyline keeps the star legible where dark artwork crosses the action edge. */
+    --wbo-star-keyline: color-mix(in srgb, var(--wbo-dropdown-base, var(--wbo-bg)) 80%, Canvas);
+    text-shadow: 0 -0.65px var(--wbo-star-keyline), 0 0.65px var(--wbo-star-keyline),
+        -0.65px 0 var(--wbo-star-keyline), 0.65px 0 var(--wbo-star-keyline) !important;
 }
 
 .wbo-mp-row-text {

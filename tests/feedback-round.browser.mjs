@@ -5768,6 +5768,57 @@ test('273 ordinary editor dropdown: label, search, and group heading follow dire
     });
 });
 
+test('mobile ordinary inherits the live native font and keeps a favorite legible over the dark part of host artwork', async (t) => {
+    await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, paperThemeSeed, async (cdp) => {
+        await assertCurrentPaperSources(cdp);
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = 'mobile-native-font-ink-fixture';
+            style.textContent = `body{font-family:Georgia,serif!important}
+                #world_editor_select{font-family:Georgia,serif!important}
+                #WorldInfo{background-color:#fafafa!important;color:#292929!important;
+                    background-image:linear-gradient(90deg,#fafafa 0 74%,#151515 74%)!important}
+                .select2-results__options,.select2-results__option{background-color:transparent!important}`;
+            document.head.append(style);
+        });
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        await waitForCondition(cdp, () => document.querySelector('#wbo-mp-list .wbo-mp-row .wbo-mp-pin-btn'));
+        const fonts = () => cdp.evalFn(() => Object.fromEntries([
+            ['native', '#world_editor_select'], ['search', '#wbo-mp-search'], ['pill', '#wbo-mp-pills .wbo-pill'],
+            ['heading', '#wbo-mp-list .wbo-mp-sec-head'], ['book', '#wbo-mp-list .wbo-mp-row-title'],
+        ].map(([key, selector]) => [key, getComputedStyle(document.querySelector(selector)).fontFamily])));
+        const initialFonts = await fonts();
+        const action = '#wbo-mp-list .wbo-mp-row .wbo-mp-pin-btn:not(.is-pinned)';
+        const marker = await screenshotPixelEvidence(cdp, action, { x: 0, y: 0, width: 20, height: 20 });
+        const markerBackground = await cdp.evalFn((action) => getComputedStyle(document.querySelector(action)).backgroundColor, action);
+        t.diagnostic(JSON.stringify({ initialFonts, marker, markerBackground }));
+        for (const actual of Object.values(initialFonts)) assert.equal(actual, initialFonts.native, 'ordinary picker text must follow native font');
+        assert.equal(markerBackground, 'rgba(0, 0, 0, 0)', 'the star should have no filled badge behind it');
+        assert.ok(marker.darkPixelCount > 100 && marker.lightPixelCount > 0, 'unselected star must have visible contrast against the dark artwork: ' + JSON.stringify(marker));
+        await cdp.evalFn(() => {
+            const sheet = document.getElementById('mobile-native-font-ink-fixture').sheet;
+            const rule = [...sheet.cssRules].find((rule) => rule.selectorText === '#world_editor_select');
+            rule.style.setProperty('font-family', '"Courier New", monospace', 'important');
+        });
+        await waitForCondition(cdp, () => getComputedStyle(document.querySelector('.wbo-mp-row-title')).fontFamily.includes('Courier New'));
+        const changedFonts = await fonts();
+        for (const actual of Object.values(changedFonts)) assert.equal(actual, changedFonts.native, 'live theme font change must reach the open picker');
+        await cdp.clickSelector(action);
+        const favorite = await cdp.evalFn(() => document.querySelector('#wbo-mp-list .wbo-mp-pin-btn.is-pinned')?.getAttribute('aria-pressed'));
+        assert.equal(favorite, 'true');
+        await cdp.clickSelector('#wbo-mobile-editor-trigger');
+        const report = await cdp.evalFn(() => {
+            const value = window.wboBuildDiagnostic('dev');
+            const diagnostic = typeof value === 'string' ? JSON.parse(value) : value;
+            return diagnostic.dropdownOpenSnapshots.editor;
+        });
+        assert.deepEqual(report.typography, { native: changedFonts.native, search: changedFonts.search,
+            heading: changedFonts.heading, book: changedFonts.book });
+        assert.equal(report.favorite.artworkKeyline, true);
+        assert.equal(report.stickyHeadOcclusion.enabled, true);
+    });
+});
+
 test('273 settings: dropdown behavior, scoped exclusions, recognition, and compatibility stay separated at mobile widths', async () => {
     for (const width of [360, 440]) {
         const viewport = { ...VIEWPORTS.mobile, width };

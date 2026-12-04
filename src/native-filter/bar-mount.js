@@ -484,7 +484,7 @@ function readablePaintProbe(root, list) {
 }
 
 /** Preserve theme paint and put a backing color only behind uncovered results. */
-export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3 } = {}) {
+export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null } = {}) {
     let saved = null;
     let lastExternalPaintSignature = '';
     const watchedPaintProperties = ['background-color', 'background-image', 'background-size', 'background-repeat', 'background-position', 'background-attachment', 'color', 'opacity', 'backdrop-filter', '-webkit-backdrop-filter', 'filter'];
@@ -497,7 +497,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             surface.list,
             probe || visiblePaintProbe(surface.list),
         ].filter(Boolean))];
-        return nodes.map((node) => {
+        const paint = nodes.map((node) => {
             const style = getComputedStyle(node);
             return watchedPaintProperties.map((property) => {
                 if (typeof style.getPropertyValue === 'function') return style.getPropertyValue(property);
@@ -505,6 +505,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 return style[camel] ?? '';
             }).join('!');
         }).join('|');
+        return fontSource ? `${paint}|${getComputedStyle(fontSource).fontFamily}` : paint;
     };
     const restore = () => {
         if (!saved) return;
@@ -708,6 +709,11 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
             root.style.setProperty('--wbo-dropdown-image-repeat', image.repeat);
             root.style.setProperty('--wbo-dropdown-image-position', image.position);
             root.style.setProperty('--wbo-dropdown-image-attachment', image.attachment);
+            if (root.matches?.('.wbo-mp-popover')) {
+                const hasArtwork = [shellImage, listImage, rowImage, image].some((layer) => layer?.image && layer.image !== 'none');
+                if (hasArtwork) root.setAttribute('data-wbo-artwork-star', '');
+                else root.removeAttribute('data-wbo-artwork-star');
+            }
             const fixedHostTexture = [image, shellImage, listImage, rowImage, headImage]
                 .some(layer => layer?.image !== 'none' && String(layer?.attachment || '').split(',').some(value => value.trim() === 'fixed'));
             if (fixedHostTexture) root.setAttribute('data-wbo-fixed-host-texture', '');
@@ -884,6 +890,7 @@ const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
         root.style.removeProperty('--wbo-dropdown-shell-image-position');
         root.style.removeProperty('--wbo-dropdown-shell-image-attachment');
         root.removeAttribute('data-wbo-fixed-host-texture');
+        root.removeAttribute('data-wbo-artwork-star');
         root.style.removeProperty('--wbo-dropdown-ink');
         root.style.removeProperty('--wbo-dropdown-contrast-backing');
         root.removeAttribute('data-wbo-contrast-backing');

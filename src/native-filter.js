@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.307';
+export const PLUGIN_VERSION = '2.35.308';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5118,6 +5118,8 @@ function openMobileEditorPickerSheet() {
         globalThis.visualViewport?.removeEventListener('scroll', onViewportChange);
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && overlay.contains(focused)) focused.blur();
+        // R11: capture material and the current sticky clipping before cleanup clears them.
+        captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, activePill: activePillId });
         // 列表的 scroll affordance 观察器必须跟着列表一起回收（AGENTS §21）：
         // 否则每开合一次选择器就多一个挂在 detached 节点上的 MutationObserver。
         try { disposeListAffordance?.disconnect?.(); } catch { /* ignore */ }
@@ -5125,8 +5127,6 @@ function openMobileEditorPickerSheet() {
         // 胶囊行的 MO/RO 也要跟着选择器一起回收（AGENTS §21）。
         try { disposePillsExpand?.dispose?.(); } catch { /* ignore */ }
         disposePillsExpand = null;
-        // R11: keep one valid open-frame reading before the sheet nodes go away.
-        captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, activePill: activePillId });
         popover._wboRefreshSurface = null;
         releasePopoverSurface();
         overlay.remove();
@@ -5182,10 +5182,13 @@ function openMobileEditorPickerSheet() {
     // T2-M: the sticky section heads must use the same effective surface as the book rows,
     // not the fixed light/dark colours that predate host-theme following.
     const releasePopoverSurface = ensureDropdownSurface(popover, listEl, () => {
+        if (getOutsideDropdownPalette() === 'host') {
+            popover.style.setProperty('--wbo-picker-font', getComputedStyle(selectEl).fontFamily);
+        } else popover.style.removeProperty('--wbo-picker-font');
         popover._wboRefreshToolbarSurface?.();
         updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
             material: popover._wboDropdownMaterialReference || null });
-    }, { inkContrastFloor: 4.5,
+    }, { inkContrastFloor: 4.5, fontSource: selectEl,
         reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference() : null });
     popover._wboRefreshSurface = releasePopoverSurface.refresh;
 
@@ -11733,6 +11736,7 @@ function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, ac
         const normalRow = [...listEl.querySelectorAll('.wbo-mp-row')]
             .find((row) => row.getClientRects().length && !row.classList.contains('is-selected'));
         const normalBookText = normalRow?.querySelector('.wbo-mp-row-title') || null;
+        const star = normalRow?.querySelector('.wbo-mp-pin-btn');
         const theme = {
             ...themeSnapshot(hostTheme),
             palette: popover.dataset.wboPalette || '',
@@ -11758,6 +11762,11 @@ function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, ac
             heading: snapshotHeading(head, popover, hostTheme),
             bookText: normalBookText ? { color: getComputedStyle(normalBookText).color,
                 paint: readDropdownBackground(popover, normalBookText, hostTheme) } : null,
+            typography: { native: getComputedStyle(document.getElementById('world_editor_select') || popover).fontFamily,
+                search: searchInput ? getComputedStyle(searchInput).fontFamily : null,
+                heading: head ? getComputedStyle(head).fontFamily : null,
+                book: normalBookText ? getComputedStyle(normalBookText).fontFamily : null },
+            favorite: star ? { color: getComputedStyle(star).color, artworkKeyline: popover.hasAttribute('data-wbo-artwork-star') } : null,
             background: readDropdownBackground(popover, listEl, hostTheme),
             rowsVisible: [...listEl.querySelectorAll('.wbo-mp-row')].filter((el) => el.getClientRects().length).length,
             stickyHeadOcclusion: listEl._wboStickyHeadOcclusion || null,
