@@ -42,6 +42,7 @@
 }
 
 .wbo-manager-modal.wbo-touch-window .wbo-icon-btn.wbo-mgr-floating-tools-btn:not([hidden]),
+.wbo-manager-modal.is-compact-tools .wbo-icon-btn.wbo-mgr-floating-tools-btn:not([hidden]),
 .wbo-manager-modal.wbo-touch-window .wbo-icon-btn.wbo-modal-fullscreen-btn,
 .weg-modal.wbo-touch-window [data-wbo-fullscreen-btn] {
     display: inline-flex !important;
@@ -59,15 +60,25 @@
     display: none !important;
 }
 
-.wbo-manager-modal.wbo-touch-window .wbo-mgr-floating-tools-btn:not([hidden]) {
+.wbo-manager-modal.wbo-touch-window .wbo-mgr-floating-tools-btn:not([hidden]),
+.wbo-manager-modal.is-compact-tools .wbo-mgr-floating-tools-btn:not([hidden]) {
     border-color: var(--wbo-accent) !important;
     background: var(--wbo-accent-soft) !important;
     color: var(--wbo-accent) !important;
 }
 
-.wbo-manager-modal.wbo-touch-window .wbo-mgr-floating-tools-btn[aria-expanded="true"] {
+.wbo-manager-modal.wbo-touch-window .wbo-mgr-floating-tools-btn[aria-expanded="true"],
+.wbo-manager-modal.is-compact-tools .wbo-mgr-floating-tools-btn[aria-expanded="true"] {
     background: var(--wbo-accent) !important;
     color: var(--wbo-accent-fg) !important;
+}
+
+/* WHY: In narrow/short manager windows, collapse top tools & group pills by default so the
+   worldbook list owns the viewport; opening the toolbox flyout portals them outside
+   .wbo-mgr-window-scroll where they render normally. */
+.wbo-manager-modal.is-compact-tools .wbo-mgr-window-scroll .wbo-mgr-header-tools,
+.wbo-manager-modal.is-compact-tools .wbo-mgr-window-scroll .wbo-mgr-subbar {
+    display: none !important;
 }
 
 .wbo-touch-window:not(.is-resized) {
@@ -159,7 +170,7 @@
     display: contents;
 }
 
-.wbo-manager-modal.wbo-touch-window {
+.wbo-manager-modal {
     --wbo-floating-title-height: 44px;
 }
 

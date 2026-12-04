@@ -863,24 +863,41 @@ function bindFloatingManagerTools(modal) {
             && rect.top >= top - 1 && rect.bottom <= bottom + 1;
     };
 
+    // WHY: On narrow (<= 540px) or short (<= 560px) manager windows, collapse the top tool
+    // bars & group pills by default and surface the toolbox icon immediately — even at scrollTop 0.
+    const isCompactWindow = () => {
+        const rect = modal.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        return rect.width <= 540 || rect.height <= 560;
+    };
+
     const sync = () => {
-        if (frame) cancelAnimationFrame(frame);
+        if (frame && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(frame);
         frame = 0;
         if (!observing || disposed) return;
-        const needed = tools.some((controls) => !isAvailable(controls));
+        const compact = isCompactWindow();
+        if (modal.classList.contains('is-compact-tools') !== compact) {
+            modal.classList.toggle('is-compact-tools', compact);
+        }
+        const needed = compact
+            || (modal.matches('.wbo-touch-window') && tools.some((controls) => !isAvailable(controls)));
         if (!needed) close();
         toggle.hidden = !needed;
     };
     const schedule = () => {
-        if (observing && !frame && !disposed) frame = requestAnimationFrame(sync);
+        if (!observing || frame || disposed) return;
+        if (typeof globalThis.requestAnimationFrame === 'function') {
+            frame = globalThis.requestAnimationFrame(sync);
+        } else {
+            sync();
+        }
     };
     const resizeObserver = typeof globalThis.ResizeObserver === 'function'
         ? new globalThis.ResizeObserver(schedule) : null;
     const scrollOptions = { passive: true, capture: true };
     const refresh = () => {
         const active = !disposed && !document.hidden && modal.isConnected && !overlay.hidden
-            && overlay.style.display !== 'none' && modal.getClientRects().length > 0
-            && modal.matches('.wbo-touch-window');
+            && overlay.style.display !== 'none' && modal.getClientRects().length > 0;
         if (active !== observing) {
             observing = active;
             if (active) {
@@ -897,13 +914,16 @@ function bindFloatingManagerTools(modal) {
                 window.visualViewport?.removeEventListener('resize', schedule);
                 window.visualViewport?.removeEventListener('scroll', schedule);
                 resizeObserver?.disconnect();
-                if (frame) cancelAnimationFrame(frame);
+                if (frame && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(frame);
                 frame = 0;
                 close();
             }
         }
         if (active) schedule();
-        else toggle.hidden = true;
+        else {
+            modal.classList.remove('is-compact-tools');
+            toggle.hidden = true;
+        }
     };
 
     const onToggle = () => {
@@ -916,9 +936,10 @@ function bindFloatingManagerTools(modal) {
         sync();
         if (toggle.hidden) return;
         const top = scrollHost.scrollTop;
+        const compact = modal.classList.contains('is-compact-tools');
         locations = tools.map((controls) => {
             const placeholder = document.createElement('div');
-            placeholder.style.height = `${controls.getBoundingClientRect().height}px`;
+            placeholder.style.height = compact ? '0px' : `${controls.getBoundingClientRect().height}px`;
             placeholder.style.flexShrink = '0';
             placeholder.setAttribute('aria-hidden', 'true');
             return [placeholder, controls];
