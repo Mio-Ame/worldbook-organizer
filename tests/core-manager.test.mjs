@@ -170,7 +170,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         await new Promise((r) => prevSetTimeout(r, 10));
         assert.equal(settings.charBookOverrides['同名角色甲'], 'include_in_char');
         assert.equal(dom.doc.getElementById('wbo-mgr-scan-prompt').hidden, true, 'prompt hides once same-name book is classified');
-        dom.doc.querySelector('#wbo-scan-close-btn')?.click();
+        dom.doc.querySelector('#wbo-submodal-overlay .wbo-modal-close')?.click();
         assert.notEqual(dom.doc.activeElement, scanBtn, 'closing scan modal blurs #wbo-mgr-scan-btn');
 
         // 7. R3 移动到分组 includes 角色世界书 and R4 footer has no .wbo-spacer inside .wbo-footer-pair
@@ -196,7 +196,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         await new Promise((r) => prevSetTimeout(r, 5));
         assert.equal(mutationCalls[beforeMutLen]?.uiOnly, true);
         assert.equal(mutationCalls[beforeMutLen]?.quickActionsOnly, true);
-        dom.doc.querySelector('#wbo-settings-close-btn')?.click();
+        settingsOverlay.querySelector('.wbo-modal-close')?.click();
 
         // 9. R5 Quick Hub split-mode isolation + direct combo delete
         const cbBtn = dom.doc.getElementById('wbo-wi-combo-btn');

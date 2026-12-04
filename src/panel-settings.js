@@ -597,8 +597,6 @@ function openSettingsModal() {
                 <button type="button" class="wbo-btn" id="wbo-modal-diag-btn" title="生成问题诊断信息">
                     <i class="fa-solid fa-clipboard-list"></i> 诊断
                 </button>
-                <span class="wbo-spacer"></span>
-                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-settings-close-btn">完成</button>
             </div>
         `,
         { pinnedLayout: true, floating: true },

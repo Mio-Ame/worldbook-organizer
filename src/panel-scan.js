@@ -503,15 +503,14 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             ${coverageHtml}
             ${unimportedSection}
             </div>
-
-            <div class="wbo-modal-footer wbo-pinned-footer">
-                <button type="button" class="wbo-btn" id="wbo-scan-close-btn">关闭</button>
-            </div>
         `;
     };
 
     const { modal } = createSubModal('扫描角色世界书', renderModalBody(), { wide: true, pinnedLayout: true });
     const cancelSignal = { cancelled: false };
+    modal.querySelector('.wbo-modal-close')?.addEventListener('click', () => {
+        cancelSignal.cancelled = true;
+    });
 
     const bindHandlers = () => {
         const statusEl = modal.querySelector('#wbo-scan-status');

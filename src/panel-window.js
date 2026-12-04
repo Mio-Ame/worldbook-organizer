@@ -5,6 +5,7 @@ import {
     showToast,
 } from './host.js';
 import { isPhoneLike } from './core/env.js';
+import { ensureDropdownSurface } from './native-filter/bar-mount.js';
 
 const CHAR_TOGGLE_BTN_ID = 'wbo-hdr-show-char';
 
@@ -132,6 +133,86 @@ const THEME_PALETTES = Object.freeze([
  * Sync the active palette & light/dark mode onto a modal element.
  * @param {HTMLElement | null} el
  */
+const _modalHostSurfaces = new WeakMap();
+
+/**
+ * Parse an rgb/rgba string and composite it over an opaque fallback so modal shells never go transparent.
+ * @param {string} raw
+ * @param {[number, number, number]} fallbackRgb
+ * @returns {string}
+ */
+function opaqueHostRgb(raw, fallbackRgb) {
+    const match = String(raw || '').match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+    if (!match) return `rgb(${fallbackRgb[0]}, ${fallbackRgb[1]}, ${fallbackRgb[2]})`;
+    const r = Number(match[1]);
+    const g = Number(match[2]);
+    const b = Number(match[3]);
+    const a = match[4] !== undefined ? Math.max(0, Math.min(1, Number(match[4]))) : 1;
+    if (a >= 0.99) return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
+    const cr = Math.round(r * a + fallbackRgb[0] * (1 - a));
+    const cg = Math.round(g * a + fallbackRgb[1] * (1 - a));
+    const cb = Math.round(b * a + fallbackRgb[2] * (1 - a));
+    return `rgb(${cr}, ${cg}, ${cb})`;
+}
+
+/**
+ * Sample the real host drawer/body background & paper texture onto plugin modals when the user
+ * chooses the `host` ("跟随酒馆") palette, and cleanly dispose when switching away.
+ * @param {HTMLElement} el
+ * @param {string} palette
+ */
+function syncModalHostSurface(el, palette) {
+    if (!el || el.classList.contains('wbo-mp-popover') || el.classList.contains('wbo-qhub-popover')) return;
+    const existing = _modalHostSurfaces.get(el);
+    if (palette !== 'host') {
+        if (typeof existing === 'function') {
+            try { existing(); } catch { /* ignore */ }
+            _modalHostSurfaces.delete(el);
+        }
+        el.style.removeProperty('--wbo-modal-host-bg');
+        return;
+    }
+    if (!el.isConnected) {
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+                if (el.isConnected && el.getAttribute('data-wbo-palette') === 'host') {
+                    syncModalHostSurface(el, 'host');
+                }
+            });
+        }
+        return;
+    }
+    if (typeof existing === 'function') {
+        try { existing(); } catch { /* ignore */ }
+        _modalHostSurfaces.delete(el);
+    }
+    try {
+        const listEl = el.querySelector('.wbo-mgr-window-scroll, .wbo-modal-body') || el;
+        const syncOpaqueBacking = () => {
+            const isLight = el.classList.contains('wbo-theme-light');
+            const fallback = isLight ? [250, 248, 244] : [28, 31, 38];
+            const shellRaw = el.style.getPropertyValue('--wbo-dropdown-shell-base').trim();
+            const blurRaw = globalThis.getComputedStyle?.(document.documentElement)?.getPropertyValue('--SmartThemeBlurTintColor')?.trim() || '';
+            // Prefer non-transparent shell sample, then SmartThemeBlurTintColor, composited to 100% opaque.
+            const source = (shellRaw && !/rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)/i.test(shellRaw)) ? shellRaw : blurRaw;
+            el.style.setProperty('--wbo-modal-host-bg', opaqueHostRgb(source, fallback));
+        };
+        // WHY: ensureDropdownSurface returns a dispose function (not an object). Store and invoke
+        // it directly so switching away from "跟随酒馆" cleanly restores built-in palette styling.
+        const dispose = ensureDropdownSurface(el, listEl, syncOpaqueBacking, {
+            reference: () => {
+                const hostRoot = document.getElementById('WorldInfo')
+                    || document.querySelector('.drawer-content.openDrawer')
+                    || document.querySelector('.drawer-content')
+                    || document.body;
+                return { root: hostRoot, list: hostRoot, contextSurface: hostRoot };
+            },
+        });
+        syncOpaqueBacking();
+        if (typeof dispose === 'function') _modalHostSurfaces.set(el, dispose);
+    } catch { /* fallback to CSS host tokens */ }
+}
+
 function applyThemeClass(el) {
     if (!el) return;
     const { mode, palette } = getPanelTheme();
@@ -142,6 +223,7 @@ function applyThemeClass(el) {
         if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');
         else el.removeAttribute('data-wbo-manager-glass');
     }
+    syncModalHostSurface(el, palette);
 }
 
 function getPanelTheme() {

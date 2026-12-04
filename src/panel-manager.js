@@ -871,24 +871,44 @@ function bindFloatingManagerTools(modal) {
             && rect.top >= top - 1 && rect.bottom <= bottom + 1;
     };
 
+    // WHY: Only collapse top tools into the toolbox by default on truly cramped windows:
+    // - touch/mobile windows: normal portrait phones stay expanded at top (scroll triggers toolbox);
+    //   only very narrow (<= 320px) or short (<= 460px) resized windows auto-collapse.
+    // - desktop windows: only narrow (<= 420px) or short (<= 460px) windows auto-collapse.
+    const isCompactWindow = () => {
+        const rect = modal.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        const maxWidth = modal.matches('.wbo-touch-window') ? 320 : 420;
+        return rect.width <= maxWidth || rect.height <= 460;
+    };
+
     const sync = () => {
-        if (frame) cancelAnimationFrame(frame);
+        if (frame && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(frame);
         frame = 0;
         if (!observing || disposed) return;
-        const needed = tools.some((controls) => !isAvailable(controls));
+        const compact = isCompactWindow();
+        if (modal.classList.contains('is-compact-tools') !== compact) {
+            modal.classList.toggle('is-compact-tools', compact);
+        }
+        const needed = compact
+            || (modal.matches('.wbo-touch-window') && tools.some((controls) => !isAvailable(controls)));
         if (!needed) close();
         toggle.hidden = !needed;
     };
     const schedule = () => {
-        if (observing && !frame && !disposed) frame = requestAnimationFrame(sync);
+        if (!observing || frame || disposed) return;
+        if (typeof globalThis.requestAnimationFrame === 'function') {
+            frame = globalThis.requestAnimationFrame(sync);
+        } else {
+            sync();
+        }
     };
     const resizeObserver = typeof globalThis.ResizeObserver === 'function'
         ? new globalThis.ResizeObserver(schedule) : null;
     const scrollOptions = { passive: true, capture: true };
     const refresh = () => {
         const active = !disposed && !document.hidden && modal.isConnected && !overlay.hidden
-            && overlay.style.display !== 'none' && modal.getClientRects().length > 0
-            && modal.matches('.wbo-touch-window');
+            && overlay.style.display !== 'none' && modal.getClientRects().length > 0;
         if (active !== observing) {
             observing = active;
             if (active) {
@@ -905,13 +925,16 @@ function bindFloatingManagerTools(modal) {
                 window.visualViewport?.removeEventListener('resize', schedule);
                 window.visualViewport?.removeEventListener('scroll', schedule);
                 resizeObserver?.disconnect();
-                if (frame) cancelAnimationFrame(frame);
+                if (frame && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(frame);
                 frame = 0;
                 close();
             }
         }
         if (active) schedule();
-        else toggle.hidden = true;
+        else {
+            modal.classList.remove('is-compact-tools');
+            toggle.hidden = true;
+        }
     };
 
     const onToggle = () => {
@@ -924,9 +947,10 @@ function bindFloatingManagerTools(modal) {
         sync();
         if (toggle.hidden) return;
         const top = scrollHost.scrollTop;
+        const compact = modal.classList.contains('is-compact-tools');
         locations = tools.map((controls) => {
             const placeholder = document.createElement('div');
-            placeholder.style.height = `${controls.getBoundingClientRect().height}px`;
+            placeholder.style.height = compact ? '0px' : `${controls.getBoundingClientRect().height}px`;
             placeholder.style.flexShrink = '0';
             placeholder.setAttribute('aria-hidden', 'true');
             return [placeholder, controls];
@@ -942,7 +966,13 @@ function bindFloatingManagerTools(modal) {
     };
 
     const onPointerDown = (event) => {
-        if (!flyout.contains(event.target) && !toggle.contains(event.target)) close();
+        if (flyout.hidden) return;
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target || flyout.contains(target) || toggle.contains(target)) return;
+        // WHY: Allow users to grab a book row / drag handle and drag it straight into a group pill
+        // inside the open toolbox flyout instead of closing the toolbox on pointerdown.
+        if (target.closest('.wbo-drag-handle, .wbo-book-row[data-book]')) return;
+        close();
     };
     const onKeyDown = (event) => {
         if (event.key === 'Escape' && !event.isComposing && !_isComposing && !flyout.hidden) {
@@ -1172,9 +1202,6 @@ function openManageGroupsModal() {
                     <button type="button" class="wbo-btn wbo-btn-danger" id="wbo-gm-del-selected" disabled>
                         <i class="fa-regular fa-trash-can"></i> 解除所选分组
                     </button>
-                </div>
-                <div class="wbo-ai-footer-right">
-                    <button type="button" class="wbo-btn" id="wbo-gm-close-btn">完成</button>
                 </div>
             </div>
         </div>
@@ -2241,10 +2268,38 @@ function openManagerModal() {
         clearDropHighlights();
         dragState = null;
     };
-    modal.addEventListener('dragstart', startManagerDrag);
-    modal.addEventListener('dragover', updateManagerDrag);
-    modal.addEventListener('drop', dropManagerDrag);
-    modal.addEventListener('dragend', cancelManagerDrag);
+    // WHY: Prevent internal HTML5 row/group drags from bubbling to SillyTavern's global
+    // document/window file-drop listeners, which otherwise flash a white full-page drop mask.
+    const stopHostFileDropOverlay = (ev) => {
+        if (!dragState) return;
+        ev.stopPropagation();
+    };
+    const stopHostFileDragOver = (ev) => {
+        if (!dragState) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+    };
+    overlay.addEventListener('dragenter', stopHostFileDropOverlay);
+    overlay.addEventListener('dragover', stopHostFileDragOver);
+    overlay.addEventListener('dragleave', stopHostFileDropOverlay);
+    overlay.addEventListener('drop', stopHostFileDropOverlay);
+    modal.addEventListener('dragstart', (ev) => {
+        startManagerDrag(ev);
+        if (dragState) ev.stopPropagation();
+    });
+    modal.addEventListener('dragenter', stopHostFileDropOverlay);
+    modal.addEventListener('dragover', (ev) => {
+        if (dragState) ev.stopPropagation();
+        updateManagerDrag(ev);
+    });
+    modal.addEventListener('drop', (ev) => {
+        if (dragState) ev.stopPropagation();
+        void dropManagerDrag(ev);
+    });
+    modal.addEventListener('dragend', (ev) => {
+        ev.stopPropagation();
+        cancelManagerDrag();
+    });
     const cleanupTouchDrag = bindManagerTouchDrag(modal, {
         start: startManagerDrag, over: updateManagerDrag, drop: dropManagerDrag, cancel: cancelManagerDrag,
     });

@@ -236,3 +236,67 @@ test('desktop extras cannot attach after disable wins delayed Select2 initializa
         });
     });
 });
+
+test('desktop extras injects a dropdown search box above pills that filters and cleans up', async () => {
+    await withHost(async (cdp) => {
+        await cdp.evalFn(() => {
+            window.__ST_TEST_HELPERS__.openCharacterWorldPopup(0);
+        });
+        await waitForCondition(cdp, () => {
+            const el = document.querySelector('#mock-char-world-dialog .character_extra_world_info_selector');
+            return Boolean(el && el.querySelector('optgroup[data-wbo-group]') && jQuery(el).data('select2'));
+        });
+        await cdp.evalFn((selector) => {
+            const $sel = jQuery(selector);
+            $sel.select2('open');
+            // Real Select2 4.1 multi-select omits .select2-search--dropdown inside the popup.
+            $sel.data('select2').$dropdown[0].querySelector('.select2-search--dropdown')?.remove();
+        }, extrasSelector);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-extras-search-input')));
+
+        const flow = await cdp.evalFn(async (selector) => {
+            const dropdown = jQuery(selector).data('select2').$dropdown[0];
+            const wrap = dropdown.querySelector('.wbo-extras-search-wrap');
+            const input = dropdown.querySelector('.wbo-extras-search-input');
+            const clearBtn = dropdown.querySelector('.wbo-extras-search-clear');
+            const bar = dropdown.querySelector('.wbo-dd-filter-bar');
+            const countVisibleRows = () => Array.from(dropdown.querySelectorAll('.select2-results__option:not(.select2-results__option--group)'))
+                .filter((row) => row.style.display !== 'none' && row.closest('.select2-results__option--group')?.style.display !== 'none').length;
+            const totalBefore = countVisibleRows();
+            const firstTitle = dropdown.querySelector('.select2-results__option:not(.select2-results__option--group) .wbo-s2-title')?.textContent?.trim()
+                || dropdown.querySelector('.select2-results__option:not(.select2-results__option--group)')?.textContent?.trim()
+                || '';
+            const query = firstTitle;
+            const searchAboveBar = Boolean(wrap && bar && (wrap.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING));
+            input.value = query;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const filteredCount = countVisibleRows();
+            const clearVisible = !clearBtn.hidden;
+            clearBtn.click();
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const restoredCount = countVisibleRows();
+            const clearHiddenAfter = clearBtn.hidden;
+            jQuery(selector).select2('close');
+            const wrapAfterClose = Boolean(dropdown.querySelector('.wbo-extras-search-wrap'));
+            return {
+                searchAboveBar,
+                totalBefore,
+                query,
+                filteredCount,
+                clearVisible,
+                restoredCount,
+                clearHiddenAfter,
+                wrapAfterClose,
+            };
+        }, extrasSelector);
+
+        assert.equal(flow.searchAboveBar, true, `search box should sit above pill bar: ${JSON.stringify(flow)}`);
+        assert.ok(flow.totalBefore >= 2, `fixture should have multiple rows: ${JSON.stringify(flow)}`);
+        assert.ok(flow.filteredCount >= 1 && flow.filteredCount < flow.totalBefore, `search should narrow visible rows: ${JSON.stringify(flow)}`);
+        assert.equal(flow.clearVisible, true);
+        assert.equal(flow.restoredCount, flow.totalBefore);
+        assert.equal(flow.clearHiddenAfter, true);
+        assert.equal(flow.wrapAfterClose, false);
+    });
+});

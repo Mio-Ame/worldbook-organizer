@@ -53,7 +53,7 @@ test('253 AA3: row actions are right-aligned and keep a 45% cap', () => {
 });
 
 test('253 AA2: badge text is sampled with rendered text and overflow styles', async () => {
-    const src = await import('node:fs/promises').then((fs) => fs.readFile('src/native-filter.js', 'utf8'));
+    const src = await import('node:fs/promises').then((fs) => fs.readFile('src/native-filter/diag-report.js', 'utf8'));
     assert.match(src, /renderedText/);
     assert.match(src, /textOverflow/);
     assert.match(src, /justifyContent/);

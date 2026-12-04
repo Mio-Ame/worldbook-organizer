@@ -15,6 +15,41 @@
 }
 
 /* 3-in-1 Quick Hub Popover (`全局组合 | 排除分组` + pinned footer) */
+/* WHY: Host paper/glass themes often leave --SmartThemeBlurTintColor transparent; paint the
+   sampled host shell color + texture directly on the Quick Hub with an opaque fallback. */
+.wbo-qhub-popover[data-wbo-palette="host"].wbo-theme-light {
+    --wbo-bg: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #faf8f4));
+    --wbo-fg: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--SmartThemeBodyColor, #1f2329)));
+    --wbo-surface: color-mix(in srgb, var(--wbo-fg) 5%, transparent);
+    --wbo-bg-elevated: color-mix(in srgb, var(--wbo-fg) 7%, transparent);
+    background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #faf8f4)) !important;
+    background-image: var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)) !important;
+    background-size: var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)) !important;
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)) !important;
+    background-position: var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
+    background-attachment: var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-qhub-popover[data-wbo-palette="host"].wbo-theme-dark,
+.wbo-qhub-popover[data-wbo-palette="host"] {
+    --wbo-bg: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #1c1f26));
+    --wbo-fg: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--SmartThemeBodyColor, #e2e8f0)));
+    --wbo-surface: color-mix(in srgb, var(--wbo-fg) 6%, transparent);
+    --wbo-bg-elevated: color-mix(in srgb, var(--wbo-fg) 9%, transparent);
+    background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #1c1f26)) !important;
+    background-image: var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)) !important;
+    background-size: var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)) !important;
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)) !important;
+    background-position: var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
+    background-attachment: var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-qhub-popover[data-wbo-palette="host"] :is(.wbo-qe-head, .wbo-qhub-body, .wbo-qe-foot) {
+    background: transparent !important;
+}
+
 .wbo-qhub-head {
     padding: 7px 10px !important;
 }
@@ -406,16 +441,72 @@
     gap: 6px;
 }
 
+.wbo-cmb-edit-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wbo-cmb-picked-badge {
+    font-weight: 600;
+    color: var(--wbo-accent);
+    border-color: color-mix(in srgb, var(--wbo-accent) 40%, var(--wbo-border));
+    background: var(--wbo-accent-soft);
+}
+
 .wbo-cmb-name-bar {
     display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-bg-elevated);
+}
+
+.wbo-cmb-field-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--wbo-fg);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.wbo-cmb-name-bar > .wbo-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 32px !important;
+    min-height: 32px !important;
+}
+
+.wbo-cmb-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.wbo-cmb-toolbar > .wbo-group-pick-filter {
+    flex: 1 1 190px;
+    min-width: 140px;
+    width: auto !important;
+    height: 30px !important;
+    min-height: 30px !important;
+}
+
+.wbo-cmb-toolbar-actions {
+    display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
 }
 
-.wbo-cmb-name-bar > .wbo-input {
-    flex: 1 1 200px;
-    min-width: 140px;
+.wbo-cmb-toolbar-actions > .wbo-gp-quick-btn {
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+    white-space: nowrap;
 }
 
 .wbo-cmb-pick-feedback {

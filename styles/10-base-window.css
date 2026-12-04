@@ -239,6 +239,31 @@
     --wbo-track-on: var(--wbo-accent);
 }
 
+/* WHY: Paint sampled host background texture ONLY onto main/sub modals in "跟随酒馆" mode,
+   never onto .wbo-mp-popover (mobile picker has its own shell/pill/search surface rules).
+   Always keep an opaque --wbo-modal-host-bg base so transparent host drawers never bleed through. */
+.wbo-modal[data-wbo-palette="host"]:not(.wbo-mp-popover):not(.wbo-qhub-popover) {
+    --wbo-bg: var(--wbo-modal-host-bg, color-mix(in srgb, var(--SmartThemeBlurTintColor, #faf8f4) 92%, #faf8f4));
+    --wbo-fg: var(--wbo-dropdown-shell-ink, var(--SmartThemeBodyColor, #1f2329));
+    background-color: var(--wbo-modal-host-bg, #faf8f4) !important;
+    background-image: var(--wbo-dropdown-shell-image, none) !important;
+    background-size: var(--wbo-dropdown-shell-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-shell-image-position, 0 0) !important;
+    background-attachment: var(--wbo-dropdown-shell-image-attachment, scroll) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark:not(.wbo-mp-popover):not(.wbo-qhub-popover) {
+    --wbo-bg: var(--wbo-modal-host-bg, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1e2128) 94%, #16181e));
+    --wbo-fg: var(--wbo-dropdown-shell-ink, var(--SmartThemeBodyColor, #e2e8f0));
+    background-color: var(--wbo-modal-host-bg, #1c1f26) !important;
+}
+
+.wbo-modal[data-wbo-palette="host"]:not(.wbo-mp-popover):not(.wbo-qhub-popover) :is(.wbo-mgr-window-scroll, .wbo-groups-list) {
+    background-color: transparent !important;
+}
+
 /* The mobile picker lives under body rather than under Select2. Reuse the sampled host material
    for its shell, search row, pills and results so the host texture remains visible end to end. */
 .wbo-mp-popover[data-wbo-palette="host"] {
@@ -385,21 +410,31 @@
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg));
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-header,
+/* WHY: Harmonize host-palette modal headers & group headers with the host's own tint
+   (--SmartThemeUserMesBlurTintColor / --wbo-modal-host-bg) instead of hardcoded cool grey #ebedf0. */
+.wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-header {
+    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #faf8f4) 86%, transparent);
+    background-image: none;
+}
+
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-group-header,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-preview-group-head {
-    background-color: #ebedf0;
-    background-image: linear-gradient(var(--wbo-bg-elevated), var(--wbo-bg-elevated));
+    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, var(--wbo-modal-host-bg, #faf8f4)) 78%, var(--wbo-modal-host-bg, #faf8f4));
+    background-image: none;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-header,
-.wbo-modal[data-wbo-palette="host"] .wbo-modal-header,
+.wbo-modal[data-wbo-palette="host"] .wbo-modal-header {
+    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #1c1f26) 86%, transparent);
+    background-image: none;
+}
+
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-group-header,
 .wbo-modal[data-wbo-palette="host"] .wbo-group-header,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-preview-group-head,
 .wbo-modal[data-wbo-palette="host"] .wbo-preview-group-head {
-    background-color: #242730;
-    background-image: linear-gradient(var(--wbo-bg-elevated), var(--wbo-bg-elevated));
+    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, var(--wbo-fg)) 16%, var(--wbo-modal-host-bg, #1c1f26));
+    background-image: none;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-mgr-subbar,
@@ -407,8 +442,8 @@
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-pinned-tabs-bar,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-footer.wbo-pinned-footer,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer {
-    background-color: #f4f5f7 !important;
-    background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg)) !important;
+    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #faf8f4) 88%, transparent) !important;
+    background-image: none !important;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-mgr-subbar,
@@ -421,8 +456,8 @@
 .wbo-modal[data-wbo-palette="host"] .wbo-modal-footer.wbo-pinned-footer,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer,
 .wbo-modal[data-wbo-palette="host"] .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer {
-    background-color: #1c1f26 !important;
-    background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg)) !important;
+    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #1c1f26) 88%, transparent) !important;
+    background-image: none !important;
 }
 
 /* R276: keep the manager and its settings readable when a host theme supplies a near-transparent border. */

@@ -168,8 +168,8 @@ function cssRgba(channels) {
 }
 
 /** G1: a material with a real blur (5px+) keeps its translucency; solid compositing would kill it. */
-function backdropFilterOf(el, style = null) {
-    const value = (style || getComputedStyle(el)).backdropFilter;
+function backdropFilterOf(el) {
+    const value = getComputedStyle(el).backdropFilter;
     return value && value !== 'none' ? value : '';
 }
 
@@ -190,10 +190,10 @@ function backgroundColors(style) {
     return [color];
 }
 
-function dropdownPaint(root, list, listStyle = null) {
+function dropdownPaint(root, list) {
     let colors = [[0, 0, 0, 0]];
     for (let node = list; node; node = node.parentElement) {
-        const behind = backgroundColors(node === list && listStyle ? listStyle : getComputedStyle(node));
+        const behind = backgroundColors(getComputedStyle(node));
         colors = colors.flatMap((front) => behind.map((back) => composite(front, back)));
         if (node === root || colors.every((color) => color[3] === 1)) break;
     }
@@ -328,7 +328,10 @@ function glassContrastBacking(foreground, floor = 4.5, layers = []) {
 
 const toolbarBackings = new WeakMap();
 
-export function clearDropdownToolbarSurface(toolbar) {
+/** A sticky toolbar must paint over rows even when its opaque panel is behind those rows. */
+export function paintDropdownToolbarSurface(root, toolbar) {
+    // G1: a genuinely blurred toolbar already masks what's behind it; do not flatten it.
+    if (hasGlassBlur(toolbar)) return;
     const saved = toolbarBackings.get(toolbar);
     if (saved) {
         for (const [property, value, priority] of saved.properties) {
@@ -337,17 +340,10 @@ export function clearDropdownToolbarSurface(toolbar) {
         }
         toolbarBackings.delete(toolbar);
     }
-}
-
-/** A sticky toolbar must paint over rows even when its opaque panel is behind those rows. */
-export function paintDropdownToolbarSurface(root, toolbar) {
     const style = getComputedStyle(toolbar);
-    // G1: a genuinely blurred toolbar already masks what's behind it; do not flatten it.
-    if (hasGlassBlur(toolbar, backdropFilterOf(toolbar, style))) return;
-    clearDropdownToolbarSurface(toolbar);
     // Keep the current paint across late stylesheet loading as well as theme refreshes.
     // Otherwise an initially opaque fallback can become transparent after this check.
-    const [paint] = dropdownPaint(root, toolbar, style);
+    const [paint] = dropdownPaint(root, toolbar);
     const image = (root?.matches?.('.wbo-mp-popover') ? root?._wboDropdownShellImage : null) || root?._wboDropdownSurfaceImage || surfaceImage(root, toolbar);
     const mobileAllPill = root?.matches?.('.wbo-mp-popover[data-wbo-palette="host"]')
         && toolbar?.matches?.('.wbo-pill[data-mp-pill="__all__"]')
@@ -371,23 +367,11 @@ export function paintDropdownToolbarSurface(root, toolbar) {
 /** The surface a reader actually sees behind the rows (R16/T2 headings follow it, not an ancestor). */
 function visiblePaintProbe(list) {
     const ACCENT = '[aria-selected="true"], [aria-current], .is-selected, .is-highlighted, .select2-results__option--highlighted, [class*="selected"], [class*="highlight"]';
+    const rows = [...list.querySelectorAll('li[role="option"]:not(.select2-results__option--group), .wbo-foreign-option, [class*="-wi-global-selector-option"]:not([class*="-options"]), .wbo-s2-item, .wbo-mp-row')];
+    const visible = rows.filter((row) => row.getClientRects().length && row.clientHeight > 0);
     // T2-G: a selected/hovered/global-highlighted row must never become the shared heading
-    // surface. Prefer the first normal row; with none, fall back to the list's own theme surface.
-    // Only the first match is needed, so stop at it instead of measuring every row in the list.
-    // The row is stable for a given list, so a refresh that finds it still valid reuses it instead
-    // of scanning the whole list again (the same query used to run on every surface refresh).
-    const usable = (row) => Boolean(row) && row.isConnected && list.contains(row)
-        && row.getClientRects().length > 0 && row.clientHeight > 0
-        && !row.matches(ACCENT) && !row.closest(ACCENT);
-    if (usable(list._wboPaintProbeRow)) return list._wboPaintProbeRow;
-    for (const row of list.querySelectorAll('li[role="option"]:not(.select2-results__option--group), .wbo-foreign-option, [class*="-wi-global-selector-option"]:not([class*="-options"]), .wbo-s2-item, .wbo-mp-row')) {
-        if (!row.getClientRects().length || !(row.clientHeight > 0)) continue;
-        if (!row.matches(ACCENT) && !row.closest(ACCENT)) {
-            list._wboPaintProbeRow = row;
-            return row;
-        }
-    }
-    return list;
+    // surface. Prefer a normal row; with none, fall back to the list's own theme surface.
+    return visible.find((row) => !row.matches(ACCENT) && !row.closest(ACCENT)) || list;
 }
 
 /** Copy the theme's own image/texture layer (gradient, dots) onto the sticky heading band. */
@@ -453,9 +437,10 @@ function readableControlOutline(foreground, background, minimumContrast = 3) {
 }
 
 /** Detect only visible, square unchecked controls with a genuinely low-contrast edge. */
-function uncheckedControlMaterial(row, surface) {
+function uncheckedControlMaterial(list, probe, surface) {
+    const row = probe !== list ? probe : visiblePaintProbe(list);
     const result = { before: false, after: false, control: false, color: null };
-    if (!row?.matches?.('li.select2-results__option[role="option"]')) return result;
+    if (!row || row === list || !row.getClientRects().length) return result;
     const rowStyle = getComputedStyle(row);
     const background = surface[3] < 1 ? composite(surface, panelColor(rowStyle)) : surface;
     const isSquare = (width, height) => Number.isFinite(width) && Number.isFinite(height)
@@ -502,7 +487,7 @@ function readablePaintProbe(root, list) {
         return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05)
             / (Math.min(foregroundLuminance, backgroundLuminance) + 0.05);
     }));
-    return minimumContrast < 1.15 ? { probe: list, rowProbe: probe, paint: dropdownPaint(root, list) } : { probe, paint };
+    return minimumContrast < 1.15 ? { probe: list, paint: dropdownPaint(root, list) } : { probe, paint };
 }
 
 const activeDropdownSurfaces = new Set();
@@ -661,12 +646,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 backdrop = referenceBackdrop;
             }
         }
-        let visibleRow;
         if (!probe) {
             const sampled = readablePaintProbe(sampleRoot, sampleList);
             probe = sampled.probe;
             sampledPaint = sampled.paint;
-            visibleRow = sampled.rowProbe || sampled.probe;
         }
         backdrop ||= backdropFilterOf(probe) || backdropFilterOf(sampleList);
         // T2: probe an actual book row. A theme may paint the dropdown shell one colour and
@@ -756,18 +739,14 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
             const shellInk = shellContrast >= 3 ? cssRgb(shellForeground)
                 : luminance(shellEffectivePaint) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
-            // Only Select2 results can paint the checkbox compensation rules.
-            if (root.matches('.select2-dropdown')) {
-                const row = visibleRow || visiblePaintProbe(list);
-                const uncheckedMaterial = uncheckedControlMaterial(row, surface);
-                for (const [name, enabled] of [['before', uncheckedMaterial.before], ['after', uncheckedMaterial.after], ['control', uncheckedMaterial.control]]) {
-                    const attribute = `data-wbo-unchecked-${name}`;
-                    if (enabled && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');
-                    else if (!enabled && root.hasAttribute(attribute)) root.removeAttribute(attribute);
-                }
-                if (uncheckedMaterial.color) root.style.setProperty('--wbo-dropdown-control-outline', uncheckedMaterial.color);
-                else root.style.removeProperty('--wbo-dropdown-control-outline');
+            const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
+            for (const [name, enabled] of [['before', uncheckedMaterial.before], ['after', uncheckedMaterial.after], ['control', uncheckedMaterial.control]]) {
+                const attribute = `data-wbo-unchecked-${name}`;
+                if (enabled && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');
+                else if (!enabled && root.hasAttribute(attribute)) root.removeAttribute(attribute);
             }
+            if (uncheckedMaterial.color) root.style.setProperty('--wbo-dropdown-control-outline', uncheckedMaterial.color);
+            else root.style.removeProperty('--wbo-dropdown-control-outline');
             root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
             root.style.setProperty('--wbo-dropdown-shell-base', shellPaint[3] < 1 ? cssRgba(shellPaint) : cssRgb(shellPaint));
             root.style.setProperty('--wbo-dropdown-list-layer', listLayer[3] < 1 ? cssRgba(listLayer) : cssRgb(listLayer));
@@ -783,9 +762,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             root.style.setProperty('--wbo-dropdown-row-image-position', rowImage.position);
             root.style.setProperty('--wbo-dropdown-row-image-attachment', rowImage.attachment);
             root.style.setProperty('--wbo-dropdown-head-base', headLayer[3] < 1 ? cssRgba(headLayer) : cssRgb(headLayer));
-            if ((list.id === 'wbo-pop-list' || root.dataset?.wboInstanceRole === 'character-extra-desktop')
-                && !shellBackdrop && !listBackdrop && shellPaint[3] === 1) {
-                root.style.setProperty('--wbo-shared-head-cover', cssRgb(composite(headLayer, shellPaint)));
+            if (list.id === 'wbo-pop-list' || root.dataset?.wboInstanceRole === 'character-extra-desktop') {
+                // WHY: Sticky group headers in extra-worldbook & shared pickers must always paint an
+                // opaque cover so scrolling row titles never bleed through behind the group title bar.
+                root.style.setProperty('--wbo-shared-head-cover', cssRgb(composite(headLayer, shellEffectivePaint)));
             } else root.style.removeProperty('--wbo-shared-head-cover');
             root.style.setProperty('--wbo-dropdown-head-image', headImage?.image || 'none');
             root.style.setProperty('--wbo-dropdown-head-image-size', headImage?.size || 'auto');

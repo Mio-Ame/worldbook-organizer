@@ -1,4 +1,4 @@
-/* Worldbook Organizer styles v2.35.324 */
+/* Worldbook Organizer styles v2.35.338 */
 /*
  * Worldbook Organizer — stylesheet index.
  *
@@ -26,4 +26,4 @@
 @import url('./styles/50-entry-browser.css');
 @import url('./styles/60-responsive-media.css');
 @import url('./styles/70-accordion-editor.css');
-@import url('./styles/80-native-quick-actions.css');
+@import url('./styles/80-quick-hub-picker.css');

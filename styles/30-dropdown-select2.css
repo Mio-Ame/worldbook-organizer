@@ -412,6 +412,13 @@
     padding-right: 8px;
 }
 
+/* WHY: only reserve trailing clearance when pills sit directly in the bar (without a dedicated .wbo-dd-pill-scroll rail, which already stops before the 44px right padding). */
+.wbo-dd-filter-bar:not(.is-expanded):not(:has(> .wbo-dd-pill-scroll)):has(> .wbo-pill-expand-btn:not([hidden]))::after {
+    content: '';
+    flex: 0 0 34px;
+    pointer-events: none;
+}
+
 .wbo-dd-filter-bar > .wbo-pill-expand-btn {
     position: absolute !important;
     top: 5px;
@@ -775,9 +782,55 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     color: var(--wbo-dropdown-ink, currentColor);
 }
 
+/* WHY: Sticky group headers in desktop extra worldbooks must paint an opaque cover
+   (plus host texture when present) so scrolling book names never bleed through. */
 .select2-dropdown[data-wbo-instance-role="character-extra-desktop"] .wbo-dd-group-head {
-    background-color: var(--wbo-shared-head-cover, var(--wbo-dropdown-head-base, transparent));
+    background-color: var(--wbo-shared-head-cover, var(--wbo-dropdown-head-base, var(--wbo-bg-elevated, #faf8f4))) !important;
+    background-image: var(--wbo-dropdown-head-image, var(--wbo-dropdown-shell-image, none)) !important;
     transition-property: box-shadow;
+}
+
+.select2-dropdown[data-wbo-instance-role="character-extra-desktop"] .wbo-extras-search-wrap {
+    position: relative;
+    display: block;
+    padding: 6px 8px 4px;
+    box-sizing: border-box;
+}
+
+.select2-dropdown[data-wbo-instance-role="character-extra-desktop"] .wbo-extras-search-input {
+    width: 100% !important;
+    box-sizing: border-box;
+    padding-inline-end: 26px !important;
+    text-align: left !important;
+}
+
+.select2-dropdown[data-wbo-instance-role="character-extra-desktop"] .wbo-extras-search-clear {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    transform: translateY(-50%);
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    opacity: 0.65;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.select2-dropdown[data-wbo-instance-role="character-extra-desktop"] .wbo-extras-search-clear:hover {
+    opacity: 1;
+}
+
+.select2-dropdown[data-wbo-instance-role="character-extra-desktop"] .wbo-extras-search-clear[hidden] {
+    display: none;
 }
 
 .select2-dropdown[data-wbo-instance-role="editor"] :where(.select2-search__field, .wbo-dd-pill, .wbo-dd-group-head, .wbo-s2-title, .wbo-s2-sub) {
@@ -1219,7 +1272,9 @@ li.wbo-dd-dupe-hidden {
     display: flex !important;
     flex-direction: row !important;
     align-items: center;
+    justify-content: flex-start !important;
     gap: 6px !important;
+    text-align: left !important;
 }
 [data-wbo-binding-instance] .is-multi-row .wbo-mp-row-title,
 [data-wbo-binding-instance] .is-multi-row .wbo-mp-row-sub {
@@ -1231,23 +1286,30 @@ li.wbo-dd-dupe-hidden {
     line-height: 1.3 !important;
 }
 @media (max-width: 680px) {
+    /* WHY: keep two-line character rows compact and immune to large host body line-height. */
     [data-wbo-binding-instance] .is-multi-row,
     .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row,
     .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-main {
-        height: 52px !important;
-        min-height: 52px !important;
-        max-height: 52px !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        max-height: 40px !important;
     }
     [data-wbo-binding-instance] .is-multi-row .wbo-mp-row-text,
     .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-main {
         flex-direction: column !important;
         align-items: stretch !important;
         justify-content: center;
-        gap: 0 !important;
+        gap: 2px !important;
+    }
+    .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-title {
+        line-height: 1.2 !important;
+        margin: 0 !important;
     }
     .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-sub {
         flex: 0 0 auto !important;
         max-width: 100% !important;
+        line-height: 1.15 !important;
+        margin: 0 !important;
     }
 }
 
@@ -1337,12 +1399,41 @@ li.wbo-dd-dupe-hidden {
     white-space: nowrap;
 }
 
+/* WHY: host <dialog class="popup"> inherits text-align:center, which centered binding row titles. */
+.select2-dropdown[data-wbo-instance-role] :where(.select2-results__option, .wbo-s2-item, .wbo-s2-main, .wbo-s2-title, .wbo-s2-sub),
+[data-wbo-binding-instance] :where(.wbo-mp-row, .wbo-mp-row-text, .wbo-mp-row-title, .wbo-mp-row-sub) {
+    text-align: left !important;
+}
+
 /* 244 F5: the title is the first box inside .wbo-s2-main; no left inset may be added. */
 .wbo-s2-title {
     padding-left: 0 !important;
     margin-left: 0 !important;
     flex: 1 1 auto;
     min-width: 0;
+    text-align: left !important;
+}
+
+/* WHY: when a row has a subtitle (.wbo-s2-sub), flex:1 on title pushed the subtitle far right with a huge gap. */
+.wbo-s2-main:has(> .wbo-s2-sub) > .wbo-s2-title {
+    flex: 0 1 auto;
+}
+
+/* WHY: host Select2 options add tall top/bottom padding; combined with title+sub rows it created huge vertical gaps between rows. */
+.select2-dropdown[data-wbo-instance-role] .select2-results__option:not(.select2-results__option--group):has(.wbo-s2-sub) {
+    padding-top: 3px !important;
+    padding-bottom: 3px !important;
+}
+.select2-dropdown[data-wbo-instance-role] .wbo-s2-main:has(> .wbo-s2-sub) {
+    row-gap: 1px !important;
+}
+.select2-dropdown[data-wbo-instance-role] .wbo-s2-main:has(> .wbo-s2-sub) > .wbo-s2-title {
+    line-height: 1.25 !important;
+    margin: 0 !important;
+}
+.select2-dropdown[data-wbo-instance-role] .wbo-s2-main:has(> .wbo-s2-sub) > .wbo-s2-sub {
+    line-height: 1.15 !important;
+    margin: 0 !important;
 }
 
 .wbo-s2-right .wbo-s2-badge {
