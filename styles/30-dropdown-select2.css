@@ -848,6 +848,11 @@ li.wbo-global-heading-slot > .wbo-global-group-heading {
     transform: rotate(-45deg);
 }
 
+:is(.wbo-global-group-head, .wbo-global-group-heading)[style*="--wbo-global-title-clip"] {
+    -webkit-clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
+    clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
+}
+
 .wbo-global-group-heading[hidden],
 .wbo-global-results-collapsed {
     display: none !important;

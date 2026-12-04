@@ -79,13 +79,13 @@ const pinkDrawerCss = [
     '.select2-results__option{color:var(--SmartThemeBodyColor)!important;background-color:var(--SmartThemeBodyColor)!important}',
     '.select2-results .select2-results__option--selectable,.select2-results .select2-results__option[data-s2-val]{background-color:unset!important;color:var(--SmartThemeBodyColor)!important}',
 ].join('\n');
-async function withHost(viewport, run) {
+async function withHost(viewport, run, fixture = seed) {
     const server = createMockStServer();
     const baseUrl = await server.start();
     let cdp;
     try {
         cdp = await launchEdgeCdp();
-        await resetAndBoot(cdp, baseUrl, { viewport, seed: createDefaultSeed(seed) });
+        await resetAndBoot(cdp, baseUrl, { viewport, seed: createDefaultSeed(fixture) });
         const result = await run(cdp);
         assert.deepEqual(cdp.getErrors().runtimeErrors, [], 'browser runtime errors');
         return result;
@@ -143,9 +143,10 @@ async function closePrimaryGlobal(cdp) {
     await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown[data-wbo-instance-role="primaryGlobal"]'));
 }
 
-async function openCloneGlobal(cdp) {
-    await cdp.evalFn(() => {
+async function openCloneGlobal(cdp, keepSelection = false) {
+    await cdp.evalFn((keepSelection) => {
         const primary = document.getElementById('world_info');
+        const selected = new Set([...primary.selectedOptions].map((option) => option.value));
         const clone = primary.cloneNode(true);
         clone.id = 'wbo-r275-global-clone';
         clone.removeAttribute('data-select2-id');
@@ -153,11 +154,11 @@ async function openCloneGlobal(cdp) {
         clone.removeAttribute('data-wbo-dd-instance');
         clone.removeAttribute('style');
         clone.classList.remove('select2-hidden-accessible');
-        for (const option of clone.options) option.selected = false;
+        for (const option of clone.options) option.selected = keepSelection && selected.has(option.value);
         document.body.append(clone);
         jQuery(clone).select2({ width: '100%', closeOnSelect: false });
         jQuery(clone).select2('open');
-    });
+    }, keepSelection);
     await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="select2Clone"] .wbo-global-dd-bar')));
 }
 
@@ -480,6 +481,98 @@ test('275 daylight glass: global bar and sticky heads do not add another translu
         return runtime;
     });
     assert.equal(runtimeEvidence.version, manifest.version);
+});
+
+test('global sticky titles do not paint over the next title on paper or glass', async (t) => {
+    const fixture = {
+        ...seed, selected_world_info: [books[0]],
+        pluginSettings: { ...seed.pluginSettings, pinnedBooks: [books[0]],
+            dropdownCollapsed: { __active_globals__: true, __pinned__: true } },
+    };
+    await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, async (cdp) => {
+        const runtime = await assertLoadedSources(cdp);
+        const reports = [];
+        for (const { role, edge, open, close } of [
+            { role: 'primaryGlobal', edge: pinkDrawerCss, open: openGlobal, close: closePrimaryGlobal },
+            { role: 'select2Clone', edge: daylightCss, open: (cdp) => openCloneGlobal(cdp, true), close: closeCloneGlobal },
+        ]) {
+            await cdp.evalFn(() => document.getElementById('wbo-global-sticky-handoff-fixture')?.remove());
+            await installCss(cdp, 'wbo-global-sticky-handoff-fixture', edge);
+            await open(cdp);
+            await cdp.clickSelector(`.select2-dropdown[data-wbo-instance-role="${role}"] .wbo-dd-pill[data-wbo-pill="__all__"]`);
+            const state = await cdp.evalFn((role) => {
+                const root = document.querySelector(`.select2-dropdown[data-wbo-instance-role="${role}"]`);
+                const list = root.querySelector('.select2-results__options');
+                list.style.setProperty('height', '60px', 'important');
+                list.style.setProperty('max-height', '60px', 'important');
+                list.style.setProperty('overflow-y', 'auto', 'important');
+                const global = list.querySelector('[data-wbo-dd-group="__active_globals__"]');
+                const favorite = list.querySelector('[data-wbo-dd-group="__pinned__"]');
+                const marker = document.createElement('span');
+                marker.style.cssText = 'position:absolute;left:150px;top:0;width:45px;height:100%;background:rgb(255,0,255);pointer-events:none';
+                global.append(marker);
+                return { startsAt: list.scrollTop, distance: favorite.getBoundingClientRect().top - global.getBoundingClientRect().top,
+                    scrollRange: list.scrollHeight - list.clientHeight,
+                    clientHeight: list.clientHeight, children: list.children.length,
+                    heads: [...list.querySelectorAll('li.wbo-global-group-head')].map((head) => head.dataset.wboDdGroup),
+                    shell: getComputedStyle(root).backgroundColor, image: getComputedStyle(root).backgroundImage,
+                    backdrop: getComputedStyle(root).backdropFilter };
+            }, role);
+            assert.equal(state.startsAt, 0);
+            assert.ok(state.distance >= 20, JSON.stringify(state));
+            if (role === 'primaryGlobal') assert.notEqual(state.image, 'none');
+            else assert.equal(state.backdrop, 'blur(30px)');
+            const sample = async (scroll) => {
+                const layout = await cdp.evalFn(async (role, scroll) => {
+                    const root = document.querySelector(`.select2-dropdown[data-wbo-instance-role="${role}"]`);
+                    const list = root.querySelector('.select2-results__options');
+                    const global = list.querySelector('[data-wbo-dd-group="__active_globals__"]');
+                    const favorite = list.querySelector('[data-wbo-dd-group="__pinned__"]');
+                    list.scrollTop = scroll;
+                    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+                    const first = global.getBoundingClientRect();
+                    const next = favorite.getBoundingClientRect();
+                    const band = Math.max(first.top, next.top);
+                    const overlap = Math.min(first.bottom, next.bottom) - band;
+                    return { scrollTop: list.scrollTop, overlap, clip: getComputedStyle(global).clipPath,
+                        hit: document.elementFromPoint(first.left + 170, band + 4)?.closest('[data-wbo-dd-group]')?.dataset.wboDdGroup,
+                        rect: { x: first.left + 153, y: (overlap > 6 ? band : first.top) + 3,
+                            width: 21, height: overlap > 6 ? overlap - 6 : 6 } };
+                }, role, scroll);
+                const pixels = await pixelsInRect(cdp, layout.rect);
+                return { ...layout, marker: pixels.commonPixels.find(({ rgb }) => rgb === '255,0,255')?.count || 0 };
+            };
+            const unscrolled = await sample(0);
+            const partial = await sample(Math.round(state.distance * 0.65));
+            const stuck = await sample(Math.ceil(state.distance));
+            const restored = await sample(0);
+            reports.push({ role, state, unscrolled, partial, stuck, restored });
+            t.diagnostic(JSON.stringify(reports.at(-1)));
+            assert.ok(unscrolled.marker > 0 && restored.marker > 0, 'the lead title remains visible in its own row');
+            assert.ok(partial.overlap > 6 && stuck.overlap >= 20, 'the scroll path must produce partial and full title overlap');
+            assert.equal(partial.marker, 0, role + ' leaks the earlier heading during handoff');
+            assert.equal(stuck.marker, 0, role + ' leaks the earlier heading when the next heading sticks');
+            assert.equal(stuck.hit, '__pinned__');
+            const fold = await cdp.evalFn(async (role, scroll) => {
+                const root = document.querySelector(`.select2-dropdown[data-wbo-instance-role="${role}"]`);
+                const list = root.querySelector('.select2-results__options');
+                list.scrollTop = scroll;
+                await new Promise((done) => requestAnimationFrame(done));
+                const heading = list.querySelector('[data-wbo-dd-group="__pinned__"]');
+                const before = heading.getAttribute('aria-expanded');
+                const rect = heading.getBoundingClientRect();
+                document.elementFromPoint(rect.left + 23, rect.top + 10)?.click();
+                return { before, after: list.querySelector('[data-wbo-dd-group="__pinned__"]')?.getAttribute('aria-expanded') };
+            }, role, stuck.scrollTop);
+            assert.ok(['true', 'false'].includes(fold.before));
+            assert.equal(fold.after, String(fold.before === 'false'), 'the front heading remains clickable at the sticky edge');
+            await close(cdp);
+            const diagnostic = await cdp.evalFn((role) =>
+                JSON.parse(window.wboBuildDiagnostic('dev')).dropdownInstances[role]?.titleOcclusion ?? null, role);
+            assert.ok(diagnostic?.clippedTitles >= 1 && diagnostic.largestCut >= 18, JSON.stringify(diagnostic));
+        }
+        t.diagnostic(JSON.stringify({ runtime, reports }));
+    }, fixture);
 });
 
 test('275 pink drawer material: primary and cloned global popovers inherit the real host texture', async (t) => {

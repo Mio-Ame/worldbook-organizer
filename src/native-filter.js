@@ -1442,7 +1442,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.318';
+export const PLUGIN_VERSION = '2.35.319';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -9003,9 +9003,63 @@ function storeDropdownBarCheck(dropdownEl, check, instance) {
     });
 }
 
-/**
- * Decorate the open global Select2 dropdown without changing its options or search field.
- */
+function installGlobalTitleOcclusion(list, instance) {
+    const property = '--wbo-global-title-clip';
+    const clipped = new Map();
+    let headings = [];
+
+    const clear = (heading) => {
+        heading.style.removeProperty(property);
+        clipped.delete(heading);
+    };
+    const sync = () => {
+        if (list.scrollTop <= 0 || !list.isConnected) {
+            for (const heading of clipped.keys()) clear(heading);
+            return;
+        }
+        // Later headings paint above earlier ones. Trim only the shared part of
+        // the earlier title so the theme beneath both headings remains visible.
+        const geometry = headings.map((heading) => heading.getBoundingClientRect());
+        const scale = globalThis.devicePixelRatio || 1;
+        let frontTop = Infinity;
+        let largestCut = 0;
+        for (let index = headings.length - 1; index >= 0; index--) {
+            const heading = headings[index];
+            const rect = geometry[index];
+            const overlap = rect.height > 0 ? Math.min(rect.height, rect.bottom - frontTop) : 0;
+            if (overlap > 0) {
+                const cut = Math.ceil(overlap * scale) / scale;
+                if (clipped.get(heading) !== cut) {
+                    heading.style.setProperty(property, `${cut}px`);
+                    clipped.set(heading, cut);
+                }
+                largestCut = Math.max(largestCut, cut);
+            } else if (clipped.has(heading)) clear(heading);
+            if (rect.height > 0) frontTop = Math.min(frontTop, rect.top);
+        }
+        if (largestCut > 0) {
+            list._wboGlobalTitleOcclusion = {
+                scrollTop: Math.round(list.scrollTop), clippedTitles: clipped.size, largestCut,
+            };
+            updateDropdownInstance(instance, { titleOcclusion: list._wboGlobalTitleOcclusion });
+        }
+    };
+    list.addEventListener('scroll', sync, { passive: true });
+    return {
+        refresh() {
+            headings = [...list.querySelectorAll(':scope > .wbo-global-group-head, :scope > .wbo-global-heading-slot > .wbo-global-group-heading:not([hidden])')];
+            for (const heading of clipped.keys()) if (!headings.includes(heading)) clear(heading);
+            sync();
+        },
+        dispose() {
+            list.removeEventListener('scroll', sync);
+            for (const heading of clipped.keys()) clear(heading);
+            delete list._wboGlobalTitleOcclusion;
+        },
+    };
+}
+
+/** Decorate the open global Select2 dropdown without changing its options or search field. */
 function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     _diag.lastRenderPath = 'select2-global';
     pushCrumb('下拉:全局打开');
@@ -9048,6 +9102,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     const resultsWrap = dropdownEl.querySelector('.select2-results');
     if (!(resultsList instanceof HTMLElement) || !resultsWrap?.parentElement) return;
+    const titleOcclusion = installGlobalTitleOcclusion(resultsList, instance);
     const surfaceContext = globalSel.closest?.('.drawer-content, #WorldInfo, .drawer, dialog, [role="dialog"]')
         || document.getElementById('WorldInfo');
     const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
@@ -9592,11 +9647,11 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
                 row.style.removeProperty('display');
             }
         }
+        enforceSelect2GroupOrder(resultsList);
         // Every head is sticky at top:0; the one that must win is the group the user is scrolling
         // inside. Painting order follows z-index, so later heads get a higher one.
         [...resultsList.querySelectorAll('li.select2-results__group, .wbo-global-heading-slot')]
             .forEach((head, index) => { head.style.zIndex = String(10 + index); });
-        enforceSelect2GroupOrder(resultsList);
         // Remember the geometry now: the report is usually exported after the dropdown closed,
         // and an empty probe is how four previous R-01 reports proved nothing.
         const typography = syncDropdownTypography(resultsList,
@@ -9604,6 +9659,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
         if (typography) updateDropdownInstance(instance, { typography });
         fitBookLabels(resultsList);
         applyDesktopResultsFit(resultsList);
+        titleOcclusion.refresh();
         if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL && !searching) {
             const pillRows = rows.filter((row) => row.dataset.wboPillRow === '1'
                 && matchesGlobalDropdownGroup(_latestClassification?.byName?.get(rowWorldName(row)), _activeGlobalPillId));
@@ -9849,6 +9905,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
 
     const cleanupGlobal = () => {
         delete dropdownEl._wboRefreshSurface;
+        titleOcclusion.dispose();
         cancelPillScrollRestore();
         releaseSurface();
         dropdownEl.style.removeProperty('--wbo-dropdown-book-size');
@@ -11764,6 +11821,7 @@ export function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = nu
                 clientWidth: rail?.clientWidth ?? null,
             },
             heading: snapshotHeading(head, root, hostTheme),
+            ...(list._wboGlobalTitleOcclusion && { titleOcclusion: list._wboGlobalTitleOcclusion }),
             ...(editorSelect && { typography: { native: fontOf(editorSelect), host: fontOf(editorSelect.parentElement),
                 search: fontOf(root.querySelector('.select2-search__field')), pill: fontOf(bar.querySelector('.wbo-dd-pill')),
                 heading: fontOf(head), book: fontOf(list.querySelector('.wbo-s2-title')) } }),
