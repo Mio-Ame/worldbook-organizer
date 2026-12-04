@@ -781,8 +781,11 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     color: var(--wbo-dropdown-ink, currentColor);
 }
 
+/* WHY: Sticky group headers in desktop extra worldbooks must paint an opaque cover
+   (plus host texture when present) so scrolling book names never bleed through. */
 .select2-dropdown[data-wbo-instance-role="character-extra-desktop"] .wbo-dd-group-head {
-    background-color: var(--wbo-shared-head-cover, var(--wbo-dropdown-head-base, transparent));
+    background-color: var(--wbo-shared-head-cover, var(--wbo-dropdown-head-base, var(--wbo-bg-elevated, #faf8f4))) !important;
+    background-image: var(--wbo-dropdown-head-image, var(--wbo-dropdown-shell-image, none)) !important;
     transition-property: box-shadow;
 }
 

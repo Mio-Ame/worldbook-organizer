@@ -1165,9 +1165,6 @@ function openManageGroupsModal() {
                         <i class="fa-regular fa-trash-can"></i> 解除所选分组
                     </button>
                 </div>
-                <div class="wbo-ai-footer-right">
-                    <button type="button" class="wbo-btn" id="wbo-gm-close-btn">完成</button>
-                </div>
             </div>
         </div>
     `;

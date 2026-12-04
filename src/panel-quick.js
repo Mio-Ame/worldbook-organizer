@@ -451,8 +451,6 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                 </div>
                 <div class="wbo-modal-footer wbo-pinned-footer">
                     <span class="wbo-subtle-tip">切换组合只会开关全局激活状态，不会改动世界书内容或分组。</span>
-                    <span class="wbo-spacer"></span>
-                    <button type="button" class="wbo-btn" id="wbo-cmb-close-btn">完成</button>
                 </div>
             </div>
 

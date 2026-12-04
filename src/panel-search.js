@@ -376,9 +376,6 @@ function openBookEntryBrowserModal(bookMetaOrName, { initialUid = null, stack = 
             <div class="wbo-step-scroll wbo-eb-scroll">
                 <div class="wbo-eb-acc-host" id="wbo-eb-acc-host"></div>
             </div>
-            <div class="wbo-modal-footer wbo-pinned-footer">
-                <button type="button" class="wbo-btn" id="wbo-eb-close-btn">关闭</button>
-            </div>
         `,
         { wide: true, pinnedLayout: true, stack },
     );
@@ -537,10 +534,6 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
 
             <div class="wbo-es-results wbo-es-results-pinned" id="wbo-es-results">
                 <div class="wbo-empty-hint">输入关键词开始搜索</div>
-            </div>
-
-            <div class="wbo-modal-footer wbo-pinned-footer">
-                <button type="button" class="wbo-btn" id="wbo-es-close-btn">关闭</button>
             </div>
         `,
         { wide: true, pinnedLayout: true },
