@@ -4010,25 +4010,28 @@ function openBookMorePopover(anchorBtn, bookMeta) {
     const viewport = window.visualViewport;
     const position = () => {
         const anchor = anchorBtn.getBoundingClientRect();
-        const origin = backdrop.getBoundingClientRect();
+        const backdropRect = backdrop.getBoundingClientRect();
+        // The backdrop supplies the absolute positioning origin, even when its box collapses.
+        const originX = backdropRect.left + backdrop.clientLeft;
+        const originY = backdropRect.top + backdrop.clientTop;
         const viewportX = viewport?.offsetLeft ?? 0;
         const viewportY = viewport?.offsetTop ?? 0;
-        const left = Math.max(origin.left, viewportX) + 10;
-        const right = Math.min(origin.right, viewportX + (viewport?.width || window.innerWidth)) - 10;
-        const top = Math.max(origin.top, viewportY) + 10;
-        const bottom = Math.min(origin.bottom, viewportY + (viewport?.height || window.innerHeight)) - 10;
+        const left = viewportX + 10;
+        const right = viewportX + (viewport?.width || window.innerWidth) - 10;
+        const top = viewportY + 10;
+        const bottom = viewportY + (viewport?.height || window.innerHeight) - 10;
         const width = Math.max(0, Math.min(164, right - left));
         const gap = 4;
         const above = Math.max(0, Math.min(anchor.top - gap, bottom) - top);
         const below = Math.max(0, bottom - Math.max(anchor.bottom + gap, top));
         pop.style.width = `${width}px`;
-        pop.style.left = `${Math.max(left, Math.min(anchor.right - width, right - width)) - origin.left}px`;
+        pop.style.left = `${Math.max(left, Math.min(anchor.right - width, right - width)) - originX}px`;
         const openAbove = pop.scrollHeight + pop.offsetHeight - pop.clientHeight > below && above > below;
         pop.style.setProperty('max-height', `${openAbove ? above : below}px`, 'important');
         const y = openAbove
             ? Math.min(anchor.top - gap, bottom) - pop.offsetHeight
             : Math.max(anchor.bottom + gap, top);
-        pop.style.top = `${Math.min(Math.max(y, top), Math.max(top, bottom - pop.offsetHeight)) - origin.top}px`;
+        pop.style.top = `${Math.min(Math.max(y, top), Math.max(top, bottom - pop.offsetHeight)) - originY}px`;
     };
     position();
     viewport?.addEventListener('resize', position);

@@ -371,7 +371,7 @@ test('mobile: scrolling inside the open menu keeps it open', async () => {
 });
 
 
-test('Android-sized viewport: bottom row More stays visible within the shrunken visual viewport', async () => {
+test('Android-sized viewport: More stays anchored with a shortened viewport and collapsed backdrop', async () => {
     const extraBooks = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [
         '滚动定位测试书 ' + String(index).padStart(2, '0'), makeBook([makeEntry(0)]),
     ]));
@@ -379,8 +379,20 @@ test('Android-sized viewport: bottom row More stays visible within the shrunken 
         openMenu: false, extraBooks,
     });
     try {
-        for (const yTarget of [380, 443]) {
-            const point = await cdp.evalFn(async (wantedY) => {
+        for (const { wantedY, collapsed, above } of [
+            { wantedY: 380, collapsed: false, above: true },
+            { wantedY: 443, collapsed: false, above: true },
+            { wantedY: 180, collapsed: true, above: false },
+            { wantedY: 443, collapsed: true, above: true },
+        ]) {
+            const point = await cdp.evalFn(async ({ wantedY, collapsed }) => {
+                document.getElementById('wbo-test-more-backdrop-style')?.remove();
+                if (collapsed) {
+                    const style = document.createElement('style');
+                    style.id = 'wbo-test-more-backdrop-style';
+                    style.textContent = '#wbo-vis-popover-backdrop { height: 0 !important; top: 29px; left: 16px; }';
+                    document.head.append(style);
+                }
                 const rows = [...document.querySelectorAll('.wbo-book-more-btn')];
                 const button = rows[Math.floor(rows.length / 2)];
                 const scroller = button.closest('.wbo-mgr-window-scroll');
@@ -394,8 +406,8 @@ test('Android-sized viewport: bottom row More stays visible within the shrunken 
                 const x = Math.round(rect.left + rect.width / 2);
                 const y = Math.round(rect.top + rect.height / 2);
                 return { x, y, hit: button.contains(document.elementFromPoint(x, y)) };
-            }, yTarget);
-            assert.ok(point.hit && point.y > 340 && point.y < 477, JSON.stringify(point));
+            }, { wantedY, collapsed });
+            assert.ok(point.hit && Math.abs(point.y - wantedY) < 25, JSON.stringify({ wantedY, point }));
             await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.x, y: point.y, id: 7 }] });
             await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
             const result = await cdp.evalFn(() => {
@@ -403,13 +415,21 @@ test('Android-sized viewport: bottom row More stays visible within the shrunken 
                 const rect = pop?.getBoundingClientRect();
                 const action = pop?.querySelector('[data-more-act="toggle-global"]');
                 const actionRect = action?.getBoundingClientRect();
+                const trigger = document.querySelector('.wbo-book-more-btn[aria-expanded="true"]')?.getBoundingClientRect();
                 return {
                     expanded: Boolean(document.querySelector('.wbo-book-more-btn[aria-expanded="true"]')),
-                    top: rect?.top, bottom: rect?.bottom,
+                    top: rect?.top, bottom: rect?.bottom, left: rect?.left, right: rect?.right,
+                    triggerTop: trigger?.top, triggerBottom: trigger?.bottom, triggerRight: trigger?.right,
+                    backdropHeight: pop?.parentElement.getBoundingClientRect().height,
                     actionHit: Boolean(actionRect && action.contains(document.elementFromPoint(actionRect.left + 16, actionRect.top + actionRect.height / 2))),
                 };
             });
-            assert.ok(result.expanded && result.top >= 0 && result.bottom < point.y && result.actionHit, JSON.stringify({ point, result }));
+            if (collapsed) assert.equal(result.backdropHeight, 0);
+            const gap = above ? result.triggerTop - result.bottom : result.top - result.triggerBottom;
+            assert.ok(result.expanded && result.actionHit && result.bottom - result.top > 100
+                && result.top >= 10 && result.bottom <= 467 && result.left >= 10 && result.right <= 350
+                && Math.abs(result.right - Math.min(result.triggerRight, 350)) <= 1 && Math.abs(gap - 4) <= 1,
+            JSON.stringify({ wantedY, collapsed, above, point, result }));
             await cdp.clickPoint(8, 8);
             await waitForCondition(cdp, () => !document.querySelector('.wbo-book-more-popover'));
         }
@@ -436,24 +456,40 @@ test('global row shortcut saves and uses a text button on phones and desktops', 
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-book-shortcut[data-book-shortcut="toggle-global"]')));
         const label = () => cdp.evalFn((selector) => {
             const btn = document.querySelector(selector);
-            return { text: btn?.textContent.trim(), pressed: btn?.getAttribute('aria-pressed'), visible: Boolean(btn?.getClientRects().length) };
+            return {
+                text: btn?.textContent.trim(), pressed: btn?.getAttribute('aria-pressed'),
+                visible: Boolean(btn?.getClientRects().length), globe: Boolean(btn?.querySelector('.fa-globe')),
+            };
         }, globalShortcut);
-        assert.deepEqual(await label(), { text: '全局', pressed: 'false', visible: true });
+        const inactive = { text: '全局', pressed: 'false', visible: true, globe: false };
+        const active = { text: '已全局', pressed: 'true', visible: true, globe: false };
+        assert.deepEqual(await label(), inactive);
         const phoneTap = await cdp.clickSelector(globalShortcut);
         assert.equal(phoneTap.hit, true);
-        assert.deepEqual(await label(), { text: '已全局', pressed: 'true', visible: true });
+        assert.deepEqual(await label(), active);
         await cdp.clickSelector(menuButton);
         assert.match(await cdp.evalFn((selector) => document.querySelector(selector).textContent, globalMenu), /取消全局激活/);
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-more-act="bind-book-to-character"] i')?.classList.contains('fa-user')), true);
         await cdp.clickSelector(globalMenu);
-        assert.deepEqual(await label(), { text: '全局', pressed: 'false', visible: true });
+        assert.deepEqual(await label(), inactive);
+
+        await cdp.setViewport({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 });
+        await cdp.navigate(baseUrl + '/');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-wand-entry')));
+        await openManager(cdp);
+        assert.deepEqual(await label(), inactive);
+        assert.equal((await cdp.clickSelector(globalShortcut)).hit, true);
+        assert.deepEqual(await label(), active);
+        assert.equal((await cdp.clickSelector(globalShortcut)).hit, true);
+        assert.deepEqual(await label(), inactive);
+
         await cdp.setViewport(VIEWPORTS.desktop);
         await cdp.navigate(baseUrl + '/');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-wand-entry')));
         await openManager(cdp);
-        assert.deepEqual(await label(), { text: '全局', pressed: 'false', visible: true });
+        assert.deepEqual(await label(), inactive);
         await cdp.clickSelector(globalShortcut);
-        assert.deepEqual(await label(), { text: '已全局', pressed: 'true', visible: true });
+        assert.deepEqual(await label(), active);
     } finally {
         await cdp.close();
         await server.stop();
