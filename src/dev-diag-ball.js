@@ -141,14 +141,18 @@ function exportEnv() {
 }
 
 /**
- * 第三方收纳脚本接管判定（只看结构，不认任何具体类名/前缀，也不认版本号）：
- *   1) 球已被搬离 `document.body` —— 说明它被收进了别人的容器；
- *   2) 球上出现任意 `data-*ignore` 标记 —— 对端在要求各方让位。
- * 命中任一条即完全放手：不写 display、不写位置，避免每帧与对端互相抢夺同一只球（AGENTS §11）。
+ * 第三方悬浮球收纳器接管判定（只看结构与内联 !important 状态，不认任何具体类名/前缀）：
+ *   1) 球已被搬离 `document.body`；
+ *   2) 球被外端用 `display:none !important`、`opacity:0 !important` 或 `pointer-events:none !important` 隐藏；
+ *   3) 球上出现任意 `data-*ignore` 标记。
+ * 命中任一条即完全放手，不再覆写 display/位置，避免与收纳器互相抢夺（AGENTS §11）。
  */
 function isAdoptedByCollector(ball, doc) {
     if (!ball || !doc?.body) return false;
     if (ball.parentElement !== doc.body) return true;
+    if (ball.style.getPropertyPriority('display') === 'important' && ball.style.display === 'none') return true;
+    if (ball.style.getPropertyPriority('opacity') === 'important' && ball.style.opacity === '0') return true;
+    if (ball.style.getPropertyPriority('pointer-events') === 'important' && ball.style.pointerEvents === 'none') return true;
     return Array.from(ball.attributes || []).some((attr) => /^data-[\w-]*ignore$/i.test(attr.name));
 }
 
@@ -159,9 +163,12 @@ export function installDevDiagBall() {
     doc.getElementById(BALL_ID)?.remove();
     const ball = doc.createElement('button');
     ball.id = BALL_ID;
+    ball.className = 'wbo-floating-ball wbo-diag-floating-ball';
     ball.type = 'button';
-    ball.title = '诊断菜单：上传详细 / 下载详细 / 复制精炼';
-    ball.setAttribute('aria-label', '打开诊断菜单');
+    ball.title = '世界书诊断菜单';
+    ball.setAttribute('aria-label', '世界书诊断');
+    ball.setAttribute('data-wbo-floating-ball', 'dev-diag');
+    ball.setAttribute('data-wbo-floating-ball-title', '世界书诊断');
     ball.textContent = '诊';
     // 样式写死在内联里：不碰样式分片，也避免和「不许出现调试球」的旧守卫互相牵连。
     ball.style.cssText = [
@@ -210,8 +217,20 @@ export function installDevDiagBall() {
             'gap:4px',
         ].join(';');
         const rect = ball.getBoundingClientRect();
-        menu.style.left = Math.max(8, Math.min(rect.left - 140, (globalThis.innerWidth || 800) - 200)) + 'px';
-        menu.style.top = Math.max(8, rect.top - 8 - 132) + 'px';
+        const vw = globalThis.innerWidth || 800;
+        const vh = globalThis.innerHeight || 600;
+        const ballOnScreen = rect.width > 0 && rect.height > 0
+            && rect.left >= 0 && rect.left <= vw
+            && rect.top >= 0 && rect.top <= vh;
+        if (ballOnScreen) {
+            menu.style.left = Math.max(8, Math.min(rect.left - 140, vw - 200)) + 'px';
+            menu.style.top = Math.max(8, rect.top - 8 - 132) + 'px';
+        } else {
+            // WHY: When triggered from a floating-ball collector, the original ball may be
+            // hidden or offscreen (-9999px). Anchor cleanly inside the visible viewport.
+            menu.style.right = '16px';
+            menu.style.bottom = '72px';
+        }
         const item = (label, hint, onClick, action = '') => {
             const button = doc.createElement('button');
             button.type = 'button';

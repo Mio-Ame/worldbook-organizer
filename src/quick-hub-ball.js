@@ -58,14 +58,18 @@ function themeVars(el) {
 }
 
 /**
- * 第三方收纳脚本接管判定（只看结构，不认任何具体类名/前缀，也不认版本号）：
- *   1) 球已被搬离 `document.body` —— 说明它被收进了别人的容器；
- *   2) 球上出现任意 `data-*ignore` 标记 —— 对端在要求各方让位。
- * 命中任一条即完全放手：不写 display、不写位置，避免每帧与对端互相抢夺同一只球（AGENTS §11）。
+ * 第三方悬浮球收纳器接管判定（只看结构与内联 !important 状态，不认任何具体类名/前缀）：
+ *   1) 球已被搬离 `document.body`；
+ *   2) 球被外端用 `display:none !important`、`opacity:0 !important` 或 `pointer-events:none !important` 隐藏；
+ *   3) 球上出现任意 `data-*ignore` 标记。
+ * 命中任一条即完全放手，不再覆写 display/位置，避免与收纳器互相抢夺（AGENTS §11）。
  */
 function isAdoptedByCollector(ball, doc) {
     if (!ball || !doc?.body) return false;
     if (ball.parentElement !== doc.body) return true;
+    if (ball.style.getPropertyPriority('display') === 'important' && ball.style.display === 'none') return true;
+    if (ball.style.getPropertyPriority('opacity') === 'important' && ball.style.opacity === '0') return true;
+    if (ball.style.getPropertyPriority('pointer-events') === 'important' && ball.style.pointerEvents === 'none') return true;
     return Array.from(ball.attributes || []).some((attr) => /^data-[\w-]*ignore$/i.test(attr.name));
 }
 
@@ -83,6 +87,7 @@ export function installQuickHubBall({ onOpenManager } = {}) {
     /* ---------- 球 ---------- */
     const ball = doc.createElement('button');
     ball.id = BALL_ID;
+    ball.className = 'wbo-floating-ball wbo-quick-hub-floating-ball';
     ball.type = 'button';
     ball.textContent = '书';
     ball.title = '快速开关当前世界书的条目（可拖动）';
@@ -350,14 +355,24 @@ export function installQuickHubBall({ onOpenManager } = {}) {
         else if (x >= globalThis.innerWidth - BALL_SIZE - SNAP) finalX = globalThis.innerWidth - BALL_SIZE - 10;
         ball.style.left = `${finalX}px`;
         writeJSON(POS_KEY, { x: finalX, y });
-        if (moved < 5) {
-            if (panel.hidden) openPanel(); else closePanel();
+        if (moved >= 5) {
+            suppressNextClickUntil = Date.now() + 250;
         }
+    };
+    let suppressNextClickUntil = 0;
+    // WHY: Floating-ball collectors activate collected balls via native/synthetic `click`
+    // (not pointerup). Handle `click` directly so clicking inside any collector reliably toggles.
+    const onBallClick = (event) => {
+        if (Date.now() < suppressNextClickUntil) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (panel.hidden) openPanel(); else closePanel();
     };
     ball.addEventListener('pointerdown', onBallDown);
     ball.addEventListener('pointermove', onBallMove);
     ball.addEventListener('pointerup', onBallUp);
     ball.addEventListener('pointercancel', onBallUp);
+    ball.addEventListener('click', onBallClick);
 
     /* ---------- 面板：拖动标题栏 / 拖右下角缩放 ---------- */
     const header = panel.querySelector('[data-hub-header]');
