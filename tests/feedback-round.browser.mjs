@@ -5819,6 +5819,66 @@ test('mobile ordinary inherits the live native font and keeps a favorite legible
     });
 });
 
+test('manager glass is opt-in and a chosen row action falls back to More in a narrow window', async () => {
+    await withHost(VIEWPORTS.desktop, paperThemeSeed, async (cdp) => {
+        await openManager(cdp);
+        const panel = '.wbo-manager-modal';
+        const glass = '[data-setting="mainPanelGlass"]';
+        const select = '[data-setting-select="managerBookShortcut"]';
+        const shortcut = '.wbo-book-shortcut[data-book-shortcut="rename-alias"]';
+        const state = () => cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-manager-modal');
+            const style = getComputedStyle(modal);
+            const header = getComputedStyle(modal.querySelector('.wbo-modal-header'));
+            return { filter: getComputedStyle(modal, '::before').backdropFilter, shellFilter: style.backdropFilter, headerFilter: header.backdropFilter,
+                glass: modal.hasAttribute('data-wbo-manager-glass') };
+        });
+        assert.equal((await state()).glass, false);
+        await cdp.clickSelector(`${panel} [data-action="open-settings-modal"]`);
+        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)?.checked, glass), false);
+        await cdp.clickSelector(glass);
+        assert.deepEqual(await state(), { filter: 'blur(18px)', shellFilter: 'none', headerFilter: 'none', glass: true });
+        await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+        assert.equal((await state()).filter, 'none');
+        await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+        await cdp.evalFn(() => {
+            const backdrop = document.createElement('div');
+            backdrop.id = 'manager-glass-contrast-probe';
+            backdrop.style.cssText = 'position:fixed;inset:0;z-index:9990;pointer-events:none;background:#9a3939';
+            document.body.append(backdrop);
+        });
+        const sample = { x: 8, y: 170, width: 4, height: 6 };
+        const red = await screenshotPixelEvidence(cdp, panel, sample);
+        await cdp.evalFn(() => { document.getElementById('manager-glass-contrast-probe').style.backgroundColor = '#39699a'; });
+        const blue = await screenshotPixelEvidence(cdp, panel, sample);
+        assert.ok(red.commonPixels[0] && blue.commonPixels[0] && red.commonPixels[0].rgb !== blue.commonPixels[0].rgb,
+            'actual shell pixels must respond to the background behind the window');
+        await cdp.evalFn(() => document.getElementById('manager-glass-contrast-probe').remove());
+        await cdp.clickSelector('[data-settings-tab="organize"]');
+        await cdp.evalFn((selector) => {
+            const control = document.querySelector(selector);
+            control.value = 'rename-alias';
+            control.dispatchEvent(new Event('change', { bubbles: true }));
+        }, select);
+        await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
+        await waitForCondition(cdp, () => document.querySelector('.wbo-book-shortcut[data-book-shortcut="rename-alias"]')?.getClientRects().length);
+        await cdp.clickSelector(shortcut);
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-alias-input')));
+        await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
+        await cdp.resizeViewport(390, 844);
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-book-shortcut')?.getClientRects().length);
+        await cdp.clickSelector('.wbo-book-more-btn');
+        await cdp.clickSelector('.wbo-book-more-popover [data-more-act="rename-alias"]');
+        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-alias-input')));
+        await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
+        await cdp.clickSelector(`${panel} [data-action="open-settings-modal"]`);
+        await cdp.clickSelector('[data-settings-tab="organize"]');
+        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).value, select), 'rename-alias');
+        await cdp.clickSelector('[data-settings-tab="appearance"]');
+        assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).checked, glass), true);
+    });
+});
+
 test('273 settings: dropdown behavior, scoped exclusions, recognition, and compatibility stay separated at mobile widths', async () => {
     for (const width of [360, 440]) {
         const viewport = { ...VIEWPORTS.mobile, width };

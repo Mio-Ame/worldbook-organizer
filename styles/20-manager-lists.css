@@ -1069,6 +1069,23 @@
     }
 }
 
+.wbo-manager-modal .wbo-book-shortcut {
+    display: none !important;
+}
+
+@container plugin-win (min-width: 420px) {
+    .wbo-manager-modal .wbo-book-shortcut:not([hidden]) {
+        display: inline-flex !important;
+    }
+    .wbo-manager-modal .wbo-book-actions:has(.wbo-book-shortcut[data-book-shortcut="toggle-global"]) .wbo-global-pill {
+        display: none !important;
+    }
+}
+
+.wbo-manager-modal .wbo-book-shortcut[aria-pressed="true"] {
+    color: var(--wbo-accent);
+}
+
 /* 展开状态下：把展开按钮挪到单独一行（右对齐），胶囊占满整行宽度。
    否则按钮常驻右侧会吃掉 34px，使第 2 行之后的胶囊提前折行（用户 2026-11-30 截图）。 */
 .wbo-pills-rail.is-expanded {

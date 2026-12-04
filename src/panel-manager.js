@@ -2,6 +2,7 @@
 
 import { scrollContentToItem } from './content-scroll.js';
 import { isPhoneLike } from './core/env.js';
+import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
 import { bindManagerTouchDrag } from './manager-touch-drag.js';
 import {
     _callbacks,
@@ -153,6 +154,11 @@ function syncPreviewEntryGrouping() {
         controller.setEntryGroupingAction?.(available ? () => openEntryGroupsForBook(bookName) : null);
     }
     if (!available) document.querySelector('.wbo-book-more-popover [data-more-act="entry-groups"]')?.remove();
+    if (_callbacks?.getState?.()?.settings?.managerBookShortcut === 'entry-groups') {
+        document.querySelectorAll('.wbo-book-shortcut[data-book-shortcut="entry-groups"]').forEach((button) => {
+            button.hidden = !available;
+        });
+    }
 }
 
 let _hasPendingPinResort = false;
@@ -251,9 +257,10 @@ function syncEmbeddedPanelIndicators() {
 
         const activeGlobals = getActiveGlobalWorldSet();
         const currentEditor = getCurrentEditorWorldName();
+        const state = _callbacks?.getState();
 
-        if (_callbacks) {
-            const { settings, classification } = _callbacks.getState();
+        if (state) {
+            const { settings, classification } = state;
             const isAllView = settings.activeFilterGroupId === SPECIAL_GROUPS.ALL ||
                 (settings.activeFilterGroupId === SPECIAL_GROUPS.DEFAULT && settings.showCharBooks);
             if (isAllView && listEl.dataset.wboActiveGlobals !== JSON.stringify([...activeGlobals])) {
@@ -292,6 +299,13 @@ function syncEmbeddedPanelIndicators() {
             const globalBtn = row.querySelector('[data-action="toggle-global"]');
             row.classList.toggle('is-active', Boolean(globalBtn && isActive));
             row.classList.toggle('is-editing', isEditing);
+            if (state?.settings.managerBookShortcut === 'toggle-global') {
+                const shortcut = row.querySelector('[data-book-shortcut="toggle-global"]');
+                const label = isActive ? '取消全局激活' : '设为全局激活';
+                shortcut?.setAttribute('aria-pressed', String(isActive));
+                shortcut?.setAttribute('aria-label', label);
+                shortcut?.setAttribute('title', label);
+            }
             const titleLine = row.querySelector('.wbo-book-title-line');
             if (titleLine) {
                 const existingBadge = titleLine.querySelector('.wbo-s2-badge.is-editing');
@@ -345,7 +359,7 @@ function syncEmbeddedPanelIndicators() {
  * - Character worldbooks have NO global activation toggle (prevents accidental global enabling!)
  * - Non-character worldbooks use an explicit right-side `全局 / 已全局` button instead of a misclick-prone left checkbox
  */
-function renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet = null) {
+function renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet = null, shortcutAction = '') {
     const isActive = activeGlobals.has(book.realName);
     const isEditing = currentEditor === book.realName;
     const isExtraChar = book.isInCharGroup && book.charOwners?.every((o) => o.source === 'extra');
@@ -389,6 +403,13 @@ function renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet 
 
     const mainAction = _batchMode ? 'toggle-batch-row' : 'toggle-book-preview';
     const mainTitle = _batchMode ? '点击勾选或取消勾选' : '点击展开条目列表，可拖动调序或拖入分组';
+    const shortcut = shortcutAction && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, shortcutAction)
+        ? MANAGER_BOOK_SHORTCUTS[shortcutAction] : null;
+    const shortcutLabel = shortcutAction === 'toggle-global' ? (isActive ? '取消全局激活' : '设为全局激活') : shortcut?.label;
+    const shortcutPressed = shortcutAction === 'toggle-global' ? ` aria-pressed="${isActive}"` : '';
+    const shortcutHtml = shortcut && !_batchMode && !(shortcutAction === 'toggle-global' && book.isInCharGroup)
+        ? `<button type="button" class="wbo-icon-btn wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${shortcutAction}" title="${esc(shortcutLabel)}" aria-label="${esc(shortcutLabel)}"${shortcutPressed}${shortcutAction === 'entry-groups' && !isEntryGroupingAvailable() ? ' hidden' : ''}><i class="fa-solid ${shortcut.icon}" aria-hidden="true"></i></button>`
+        : '';
 
     return `
         <div class="wbo-book-item" data-book="${esc(book.realName)}">
@@ -412,6 +433,7 @@ function renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet 
                 </div>
                 <div class="wbo-book-actions">
                     ${globalBtnHtml}
+                    ${shortcutHtml}
                     <button type="button" class="wbo-icon-btn wbo-icon-danger wbo-book-delete-btn" data-action="delete-single-book" title="删除世界书" aria-label="删除世界书">
                         <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
                     </button>
@@ -577,6 +599,7 @@ function renderGroupSectionHtml({
     activeGlobals,
     currentEditor,
     embeddedMatchSet = null,
+    shortcutAction = '',
     deferRows = false,
 }) {
     const activeCount = books.filter((b) => activeGlobals.has(b.realName)).length;
@@ -648,7 +671,7 @@ function renderGroupSectionHtml({
                     _deferredGroupRows.set(id, { books, embeddedMatchSet });
                     return `<div class="wbo-group-body wbo-group-body-deferred" data-wbo-defer-group="${esc(id)}"></div>`;
                 })()
-                : `<div class="wbo-group-body">${books.map((b) => renderBookRowHtml(b, activeGlobals, currentEditor, embeddedMatchSet)).join('')}</div>`)
+                : `<div class="wbo-group-body">${books.map((b) => renderBookRowHtml(b, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('')}</div>`)
             : `<div class="wbo-group-body wbo-empty-hint">暂无世界书，可直接拖动世界书到此处</div>`);
 
     const batchGroupCheckHtml = _batchMode
@@ -2362,9 +2385,7 @@ function openManagerModal() {
                 const row = target.closest('.wbo-book-row');
                 const bookName = row?.getAttribute('data-book');
                 if (!bookName) return;
-                const nextActive = !getActiveGlobalWorldSet().has(bookName);
-                setGlobalWorldActive(bookName, nextActive);
-                syncEmbeddedPanelIndicators();
+                toggleManagerBookGlobal(bookName);
                 break;
             }
             case 'toggle-batch-mode': {
@@ -2600,6 +2621,13 @@ function openManagerModal() {
                 if (meta && target instanceof HTMLElement) {
                     openBookMorePopover(target, meta);
                 }
+                break;
+            }
+            case 'book-shortcut': {
+                const action = target.getAttribute('data-book-shortcut');
+                const bookName = target.closest('.wbo-book-row')?.getAttribute('data-book');
+                const meta = bookName ? classification.byName.get(bookName) : null;
+                if (meta && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, action)) await runBookMoreAction(action, meta);
                 break;
             }
             case 'open-ai-organize': {
@@ -2843,7 +2871,8 @@ function materializeDeferredGroup(id) {
     const currentEditor = getCurrentEditorWorldName();
     body.classList.remove('wbo-group-body-deferred');
     body.removeAttribute('data-wbo-defer-group');
-    body.innerHTML = spec.books.map((b) => renderBookRowHtml(b, activeGlobals, currentEditor, spec.embeddedMatchSet)).join('');
+    const shortcutAction = _callbacks?.getState?.()?.settings?.managerBookShortcut;
+    body.innerHTML = spec.books.map((b) => renderBookRowHtml(b, activeGlobals, currentEditor, spec.embeddedMatchSet, shortcutAction)).join('');
     return true;
 }
 
@@ -2935,6 +2964,7 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
         settings.activeFilterGroupId,
         settings.charBookTitleMode,
         settings.aliasTitleMode,
+        settings.managerBookShortcut,
         Boolean(settings.showCharBooks),
         Boolean(settings.charGroupCollapsed),
         Boolean(settings.currentCharGroupCollapsed),
@@ -3135,7 +3165,7 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
             if (editingMeta?.isInCharGroup && (!q || matchesSearch(editingMeta, q, searchOpts))) {
                 renderSpecs.push({
                     type: 'raw',
-                    html: `<div class="wbo-mgr-bare-editing">${renderBookRowHtml(editingMeta, activeGlobals, currentEditor, embeddedMatchSet)}</div>`,
+                    html: `<div class="wbo-mgr-bare-editing">${renderBookRowHtml(editingMeta, activeGlobals, currentEditor, embeddedMatchSet, settings.managerBookShortcut)}</div>`,
                 });
             }
         }
@@ -3186,6 +3216,7 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
         const deferRows = deferAllowed && !spec.isSingleView && !spec.collapsed && syncGroupBudget <= 0;
         if (!deferRows && !spec.collapsed) syncGroupBudget -= 1;
         return renderGroupSectionHtml({
+            shortcutAction: settings.managerBookShortcut,
             id: spec.id,
             name: spec.name,
             color: spec.color,
@@ -3883,6 +3914,30 @@ function globalPillHidden(anchorBtn) {
     } catch { return false; }
 }
 
+function toggleManagerBookGlobal(bookName) {
+    setGlobalWorldActive(bookName, !getActiveGlobalWorldSet().has(bookName));
+    syncEmbeddedPanelIndicators();
+}
+
+async function runBookMoreAction(action, book) {
+    switch (action) {
+        case 'edit-book':
+            openWorldInNativeEditor(book.realName);
+            closeManagerModal();
+            break;
+        case 'entry-groups':
+            if (isEntryGroupingAvailable()) openEntryGroupsForBook(book.realName);
+            break;
+        case 'rename-alias': openAliasNoteModal(book); break;
+        case 'move-group': openMoveGroupModal(book); break;
+        case 'bind-book-to-character': openCharacterBindingModal(book.realName); break;
+        case 'toggle-global':
+            if (!book.isInCharGroup) toggleManagerBookGlobal(book.realName);
+            break;
+        case 'delete-single-book': await confirmAndDeleteWorldbooks([book.realName]); break;
+    }
+}
+
 function openBookMorePopover(anchorBtn, bookMeta) {
     const wasOpen = anchorBtn.getAttribute('aria-expanded') === 'true';
     closeGroupVisibilityPopover();
@@ -4020,24 +4075,7 @@ function openBookMorePopover(anchorBtn, bookMeta) {
             ev.stopPropagation();
             const act = btn.getAttribute('data-more-act');
             cleanup();
-            if (act === 'edit-book') {
-                openWorldInNativeEditor(bookMeta.realName);
-                closeManagerModal();
-            } else if (act === 'entry-groups') {
-                openEntryGroupsForBook(bookMeta.realName);
-            } else if (act === 'rename-alias') {
-                openAliasNoteModal(bookMeta);
-            } else if (act === 'move-group') {
-                openMoveGroupModal(bookMeta);
-            } else if (act === 'bind-book-to-character') {
-                openCharacterBindingModal(bookMeta.realName);
-            } else if (act === 'toggle-global') {
-                const row = document.querySelector(`.wbo-book-row[data-book="${CSS.escape(bookMeta.realName)}"]`);
-                const btn = row?.querySelector('[data-action="toggle-global"]');
-                if (btn instanceof HTMLElement) btn.click();
-            } else if (act === 'delete-single-book') {
-                await confirmAndDeleteWorldbooks([bookMeta.realName]);
-            }
+            await runBookMoreAction(act, bookMeta);
         });
     });
     if (isDesktopAutoFocusAllowed()) {

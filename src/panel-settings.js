@@ -26,6 +26,7 @@ import { detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScr
 import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
+import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
 
 // 条目分组是默认关闭的功能，这里**不能**静态 import 它那套模块（AGENTS §12）。
 // 渲染期只能读"已加载就有的" API；真正启用/停用由 index.js 通过 onEntryGroupingToggle 负责。
@@ -140,6 +141,11 @@ function bindSettingControlListeners(container) {
             if (!key) return;
             const { settings } = _callbacks.getState();
             settings[key] = el.checked;
+            if (key === 'mainPanelGlass') {
+                syncAllOpenModalsTheme();
+                await _callbacks.onMutation({ save: true, uiOnly: true });
+                return;
+            }
             if (key === 'entryGroupsEnabled') {
                 el.disabled = true;
                 try {
@@ -361,7 +367,7 @@ function openSettingsModal() {
             <div class="wbo-step-scroll">
             <div class="wbo-settings-tab-pane" data-settings-pane="appearance"${initialSettingsTab === 'appearance' ? '' : ' hidden'}>
                 <div class="wbo-card">
-                    <div class="wbo-ai-section-head"><span>主面板字体</span></div>
+                    <div class="wbo-ai-section-head"><span>主面板外观</span></div>
                     <label class="wbo-setting-inline-row">
                         <span>字体来源</span>
                         <select class="wbo-select" data-setting-select="mainPanelFont">
@@ -370,6 +376,10 @@ function openSettingsModal() {
                             <option value="sans">无衬线</option>
                             <option value="serif">衬线</option>
                         </select>
+                    </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="mainPanelGlass">
+                        <span>主面板磨砂</span>
                     </label>
                 </div>
                 <div class="wbo-card wbo-entry-settings-card">
@@ -534,7 +544,18 @@ function openSettingsModal() {
                 </div>
             </div>
 
-            <div class="wbo-settings-tab-pane" data-settings-pane="organize"${initialSettingsTab === 'organize' ? '' : ' hidden'}></div>
+            <div class="wbo-settings-tab-pane" data-settings-pane="organize"${initialSettingsTab === 'organize' ? '' : ' hidden'}>
+                <div class="wbo-card">
+                    <div class="wbo-ai-section-head"><span>世界书行操作</span></div>
+                    <label class="wbo-setting-inline-row">
+                        <span>常用操作</span>
+                        <select class="wbo-select" data-setting-select="managerBookShortcut">
+                            <option value="">仅在更多菜单中显示</option>
+                            ${Object.entries(MANAGER_BOOK_SHORTCUTS).map(([action, { label }]) => `<option value="${action}">${label}</option>`).join('')}
+                        </select>
+                    </label>
+                </div>
+            </div>
 
             <div class="wbo-settings-tab-pane" data-settings-pane="advanced"${initialSettingsTab === 'advanced' ? '' : ' hidden'}>
                 <div class="wbo-card" data-settings-section="role-automation">

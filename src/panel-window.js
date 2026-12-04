@@ -138,6 +138,10 @@ function applyThemeClass(el) {
     el.classList.remove('wbo-theme-light', 'wbo-theme-dark');
     el.classList.add(`wbo-theme-${mode}`);
     el.setAttribute('data-wbo-palette', palette);
+    if (el.classList.contains('wbo-manager-modal')) {
+        if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');
+        else el.removeAttribute('data-wbo-manager-glass');
+    }
 }
 
 function getPanelTheme() {

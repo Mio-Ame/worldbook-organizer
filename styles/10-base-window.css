@@ -1699,6 +1699,27 @@
     height: var(--wbo-stable-h, min(80vh, 680px));
     max-height: calc(100svh - 24px);
 }
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    @media not (prefers-reduced-transparency: reduce) {
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass] {
+            isolation: isolate;
+            background-color: transparent;
+            background-image: none;
+        }
+
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            pointer-events: none;
+            background-color: color-mix(in srgb, var(--wbo-bg) 88%, transparent);
+            -webkit-backdrop-filter: blur(18px);
+            backdrop-filter: blur(18px);
+        }
+    }
+}
 .wbo-modal.wbo-manager-modal,
 .wbo-modal.wbo-settings-font-surface {
     font-family: inherit;
