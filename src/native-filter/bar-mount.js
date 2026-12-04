@@ -490,10 +490,69 @@ function readablePaintProbe(root, list) {
     return minimumContrast < 1.15 ? { probe: list, paint: dropdownPaint(root, list) } : { probe, paint };
 }
 
+const activeDropdownSurfaces = new Set();
+const typographyCache = new WeakMap();
+const CSSOM_RELEVANT_SELECTOR = /select2|world|html|body|:root|smarttheme/i;
+
+function fnv1aHash(hash, text) {
+    let h = hash >>> 0;
+    for (let i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h;
+}
+
+/** Lightweight zero-DOM fingerprint for inline CSSOM rule edits and root paint shifts. */
+function cssomSheetSignature() {
+    let hash = 2166136261;
+    const doc = globalThis.document;
+    if (!doc) return '';
+    for (const el of [doc.documentElement, doc.body]) {
+        if (!el) continue;
+        const style = getComputedStyle(el);
+        hash = fnv1aHash(hash, `${style.filter}|${style.backgroundColor}|${style.color}|`);
+    }
+    const sheets = doc.styleSheets;
+    if (sheets) {
+        hash = fnv1aHash(hash, `s:${sheets.length}|`);
+        for (let i = 0; i < sheets.length; i++) {
+            const sheet = sheets[i];
+            let rules;
+            try {
+                rules = sheet.cssRules;
+            } catch {
+                hash = fnv1aHash(hash, `x:${i}|`);
+                continue;
+            }
+            if (!rules) continue;
+            const len = rules.length;
+            hash = fnv1aHash(hash, `l:${len}|`);
+            if (sheet.ownerNode?.tagName !== 'STYLE') continue;
+            const filterRelevant = len > 200;
+            for (let j = 0; j < len; j++) {
+                const rule = rules[j];
+                if (filterRelevant && rule.selectorText && !CSSOM_RELEVANT_SELECTOR.test(rule.selectorText)) continue;
+                hash = fnv1aHash(hash, rule.cssText || '');
+            }
+        }
+    }
+    return String(hash >>> 0);
+}
+
+/** Dispose every tracked dropdown surface (safety net on extension disable). */
+export function disposeAllDropdownSurfaces() {
+    for (const dispose of [...activeDropdownSurfaces]) {
+        try { dispose(); } catch { /* ignore */ }
+    }
+    activeDropdownSurfaces.clear();
+}
+
 /** Preserve theme paint and put a backing color only behind uncovered results. */
 export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null } = {}) {
     let saved = null;
     let lastExternalPaintSignature = '';
+    let lastCssomSignature = '';
     const externalFontSignature = () => fontSource?.isConnected
         ? [fontSource, fontSource.parentElement || document.body].map((el) => getComputedStyle(el).fontFamily).join('|') : '';
     let lastExternalFontSignature = '';
@@ -818,6 +877,9 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 rowBackdrop: referenceListStyle?.backdropFilter || 'none',
                 contrastReference: root._wboDropdownContrastReference,
             };
+            root._wboTypographyEpoch = (root._wboTypographyEpoch || 0) + 1;
+            if (list && list !== root) list._wboTypographyEpoch = (list._wboTypographyEpoch || 0) + 1;
+            lastCssomSignature = cssomSheetSignature();
             onChange?.({ root, list, probe, surface, image, shellPaint, shellImage, shellBackdrop, listBackdrop, shellInk, backdrop, referenceRoot: referenceUsable ? referenceRoot : null,
                 referenceList: referenceUsable ? referenceList : null, referenceRootStyle, referenceListStyle,
                 hasUsableMaterial: referenceUsable, referenceKind: root._wboDropdownMaterialReference.kind });
@@ -864,9 +926,19 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
     }
     observer?.observe(root, { attributes: true });
     if (document.head) observer?.observe(document.head, { attributes: true, childList: true, characterData: true, subtree: true });
+    let disposed = false;
     const externalPaintTimer = observe && (typeof reference === 'function' || fontSource) ? globalThis.setInterval(() => {
-        if (externalFontSignature() !== lastExternalFontSignature) scheduleRefresh();
+        if (disposed || !root.isConnected) {
+            dispose();
+            return;
+        }
+        if (globalThis.document?.hidden) return;
+        const fontChanged = externalFontSignature() !== lastExternalFontSignature;
+        if (fontChanged) scheduleRefresh();
         if (typeof reference !== 'function') return;
+        const nextCssom = cssomSheetSignature();
+        if (!fontChanged && nextCssom === lastCssomSignature) return;
+        lastCssomSignature = nextCssom;
         let surface = null;
         try { surface = reference(); } catch { /* a missing host reference is not fatal */ }
         if (!surface?.root || !surface?.list) { surface?.dispose?.(); return; }
@@ -879,12 +951,19 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         }
     }, 180) : null;
     const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        activeDropdownSurfaces.delete(dispose);
         observer?.disconnect();
         if (externalPaintTimer !== null) globalThis.clearInterval(externalPaintTimer);
         if (refreshFrame !== null) {
             globalThis.cancelAnimationFrame(refreshFrame);
             refreshFrame = null;
         }
+        typographyCache.delete(root);
+        if (list) typographyCache.delete(list);
+        delete root._wboTypographyEpoch;
+        if (list && list !== root) delete list._wboTypographyEpoch;
         restore();
         root.style.removeProperty('--wbo-dropdown-base');
         root.style.removeProperty('--wbo-picker-font');
@@ -941,6 +1020,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         delete root._wboDropdownShellImage;
     };
     dispose.refresh = refresh;
+    activeDropdownSurfaces.add(dispose);
     return dispose;
 }
 
@@ -968,15 +1048,41 @@ export function readDropdownBackground(root, list, theme) {
 }
 
 export function syncDropdownTypography(list, head, scope = list) {
+    if (!list || !head) return null;
+    const doc = globalThis.document;
+    const cacheKey = [
+        scope._wboTypographyEpoch || 0,
+        list._wboTypographyEpoch || 0,
+        globalThis.innerWidth || 0,
+        globalThis.innerHeight || 0,
+        scope.style?.getPropertyValue?.('--wbo-picker-font') || '',
+        scope.getAttribute?.('data-wbo-picker-font-follow') ?? '',
+        scope.style?.fontSize || '',
+        head.tagName || '',
+        head.className || '',
+        head.style?.fontSize || '',
+        doc?.documentElement?.className || '',
+        doc?.documentElement?.dataset?.theme || '',
+        doc?.body?.className || '',
+    ].join('|');
+    const cached = typographyCache.get(scope);
+    if (cached && cached.key === cacheKey && cached.list === list && list.childElementCount > 0) {
+        if (scope.style.getPropertyValue('--wbo-dropdown-book-size') !== cached.book.fontSize) {
+            scope.style.setProperty('--wbo-dropdown-book-size', cached.book.fontSize);
+        }
+        return { book: { ...cached.book }, heading: { ...cached.heading } };
+    }
     const title = list.querySelector('.wbo-s2-title')
         || list.querySelector('.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)');
-    if (!title || !head) return null;
+    if (!title) return null;
     const sample = (style) => ({ fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight });
     const book = sample(getComputedStyle(title));
     if (scope.style.getPropertyValue('--wbo-dropdown-book-size') !== book.fontSize) {
         scope.style.setProperty('--wbo-dropdown-book-size', book.fontSize);
     }
-    return { book, heading: sample(getComputedStyle(head)) };
+    const heading = sample(getComputedStyle(head));
+    typographyCache.set(scope, { key: cacheKey, list, book, heading });
+    return { book: { ...book }, heading: { ...heading } };
 }
 
 export function dropdownGeometryAnchors(dropdown, trigger, icon = null) {
