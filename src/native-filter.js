@@ -5163,6 +5163,7 @@ function openMobileEditorPickerSheet() {
         writePillScrollMemory();
         clearPendingSearchTimers();
         cancelScrollRestore();
+        cancelDeferredRows();
         if (_closeMobileEditorPicker === closePicker) {
             _closeMobileEditorPicker = null;
         }
@@ -5414,8 +5415,50 @@ function openMobileEditorPickerSheet() {
         });
     };
 
+    // Two-stage rendering for large libraries: paint the first visible budget synchronously so
+    // the initial frame & R16 height calculation stay exact, then append offscreen rows on the next frame.
+    const DEFERRED_ROW_THRESHOLD = 48;
+    const INITIAL_SYNC_ROW_BUDGET = 24;
+    let deferredRowsFrame = null;
+    let deferredRowsTimer = null;
+    /** @type {Array<{ secId: string, books: any[] }> | null} */
+    let deferredRowsQueue = null;
+    let renderListGen = 0;
+
+    function cancelDeferredRows() {
+        if (deferredRowsFrame !== null && typeof globalThis.cancelAnimationFrame === 'function') {
+            globalThis.cancelAnimationFrame(deferredRowsFrame);
+        }
+        deferredRowsFrame = null;
+        if (deferredRowsTimer !== null) {
+            clearTimeout(deferredRowsTimer);
+            deferredRowsTimer = null;
+        }
+        deferredRowsQueue = null;
+    }
+
+    function flushDeferredRows() {
+        const queue = deferredRowsQueue;
+        cancelDeferredRows();
+        if (!queue?.length || pickerClosed || !listEl?.isConnected) return;
+        let appendedCharacterRow = false;
+        for (const item of queue) {
+            const toggle = listEl.querySelector(`[data-mp-toggle="${CSS.escape(item.secId)}"]`);
+            const secEl = toggle?.closest('.wbo-mp-sec');
+            if (!secEl || secEl.classList.contains('is-collapsed')) continue;
+            const body = secEl.querySelector(':scope > .wbo-mp-sec-body');
+            if (!body) continue;
+            body.insertAdjacentHTML('beforeend', item.books.map(renderMpRowHtml).join(''));
+            body.removeAttribute('data-wbo-deferred-rows');
+            if (secEl.classList.contains('wbo-mp-char-sec')) appendedCharacterRow = true;
+        }
+        if (appendedCharacterRow) syncMobileEditorCharacterRows(listEl);
+    }
+
     const renderList = () => {
         if (!listEl) return;
+        cancelDeferredRows();
+        const myGen = ++renderListGen;
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
         if (q) {
@@ -5541,12 +5584,14 @@ function openMobileEditorPickerSheet() {
         const expandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
         let sectionIndex = 0;
         const mpLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
-        const secHtml = sections.map((sec) => {
-            if (isIsolated && sec.id !== activePillId) return '';
+        const preparedSections = [];
+        let totalExpandedBooks = 0;
+        for (const sec of sections) {
+            if (isIsolated && sec.id !== activePillId) continue;
             let books = tokens.length > 0
                 ? sec.books.filter((b) => tokens.every((tok) => (b.searchableText || b.realName.toLowerCase()).includes(tok)))
                 : sec.books;
-            if (books.length === 0) return '';
+            if (books.length === 0) continue;
             // 组内收藏置顶（用户 2026-11-30）：点进某个分组时，收藏的书要排在最前面。
             books = [...books].sort((a, b) => {
                 const pa = a.isPinned ? 1 : 0;
@@ -5564,10 +5609,38 @@ function openMobileEditorPickerSheet() {
                 ? (!isIsolated && beyondLimit)
                 : memorizedFold);
             mpLimitStats.sections += 1;
-            if (collapsed) mpLimitStats.collapsed += 1; else mpLimitStats.expanded += 1;
-            const rowsHtml = collapsed
-                ? ''
-                : books.map(renderMpRowHtml).join('');
+            if (collapsed) mpLimitStats.collapsed += 1;
+            else {
+                mpLimitStats.expanded += 1;
+                totalExpandedBooks += books.length;
+            }
+            preparedSections.push({ sec, books, collapsed });
+        }
+
+        const savedScrollTop = Number(_dropdownMemory.scrollTopByGroup[viewScrollKey()] || 0);
+        const shouldDefer = !q && savedScrollTop <= 0 && totalExpandedBooks > DEFERRED_ROW_THRESHOLD;
+        let syncRowBudget = shouldDefer ? INITIAL_SYNC_ROW_BUDGET : Infinity;
+        /** @type {Array<{ secId: string, books: any[] }>} */
+        const pendingDeferred = [];
+
+        const secHtml = preparedSections.map(({ sec, books, collapsed }) => {
+            let rowsHtml = '';
+            let deferredAttr = '';
+            if (!collapsed) {
+                if (syncRowBudget >= books.length) {
+                    rowsHtml = books.map(renderMpRowHtml).join('');
+                    syncRowBudget -= books.length;
+                } else {
+                    const immediate = syncRowBudget > 0 ? books.slice(0, syncRowBudget) : [];
+                    const rest = syncRowBudget > 0 ? books.slice(syncRowBudget) : books;
+                    syncRowBudget = 0;
+                    rowsHtml = immediate.map(renderMpRowHtml).join('');
+                    if (rest.length > 0) {
+                        pendingDeferred.push({ secId: sec.id, books: rest });
+                        deferredAttr = ` data-wbo-deferred-rows="${rest.length}"`;
+                    }
+                }
+            }
 
             return `
                 <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}${sec.id === SPECIAL_GROUPS.CHARACTER ? ' wbo-mp-char-sec' : ''}">
@@ -5576,10 +5649,10 @@ function openMobileEditorPickerSheet() {
                         <span class="wbo-group-name">${escHtml(sec.name)}</span>
                         <span class="wbo-group-count">${books.length}</span>
                     </button>
-                    ${collapsed ? '' : `<div class="wbo-mp-sec-body">${rowsHtml}</div>`}
+                    ${collapsed ? '' : `<div class="wbo-mp-sec-body"${deferredAttr}>${rowsHtml}</div>`}
                 </div>
             `;
-        }).filter(Boolean).join('');
+        }).join('');
 
         const html = `${globalsSecHtml}${bareHtml}${secHtml}`;
         listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
@@ -5602,6 +5675,25 @@ function openMobileEditorPickerSheet() {
         restoreViewScroll();
         // T2-M: rows now exist; re-probe the normal book-row surface for the sticky heads.
         popover._wboRefreshSurface?.();
+
+        if (pendingDeferred.length > 0 && !pickerClosed) {
+            deferredRowsQueue = pendingDeferred;
+            const runFlush = () => {
+                if (myGen !== renderListGen || pickerClosed) return;
+                flushDeferredRows();
+            };
+            if (typeof globalThis.requestAnimationFrame === 'function') {
+                deferredRowsFrame = globalThis.requestAnimationFrame(() => {
+                    deferredRowsFrame = null;
+                    runFlush();
+                });
+            } else {
+                deferredRowsTimer = setTimeout(() => {
+                    deferredRowsTimer = null;
+                    runFlush();
+                }, 0);
+            }
+        }
     };
 
     const selectOptionValue = (val) => {
@@ -5657,6 +5749,7 @@ function openMobileEditorPickerSheet() {
     // S7: debounce per-view scroll memory; closePicker flushes the last position.
     let viewScrollTimer = null;
     listEl?.addEventListener('scroll', () => {
+        if (deferredRowsQueue?.length) flushDeferredRows();
         clearTimeout(viewScrollTimer);
         viewScrollTimer = setTimeout(() => {
             viewScrollTimer = null;
@@ -5668,6 +5761,7 @@ function openMobileEditorPickerSheet() {
     let listPointerStart = null;
     let listMovedDuringGesture = false;
     listEl?.addEventListener('pointerdown', (ev) => {
+        if (deferredRowsQueue?.length) flushDeferredRows();
         listPointerStart = { x: ev.clientX, y: ev.clientY };
         listMovedDuringGesture = false;
     }, { passive: true });
@@ -5780,6 +5874,9 @@ function openMobileEditorPickerSheet() {
                     }
                     secEl.classList.add('is-collapsed');
                     bodyNow?.remove();
+                    if (deferredRowsQueue?.length) {
+                        deferredRowsQueue = deferredRowsQueue.filter((item) => item.secId !== gid);
+                    }
                 } else {
                     secEl.classList.remove('is-collapsed');
                     if (!bodyNow) {
