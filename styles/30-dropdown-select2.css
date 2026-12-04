@@ -411,6 +411,13 @@
     padding-right: 8px;
 }
 
+/* WHY: reserve trailing scroll clearance so the rightmost pill stops to the left of the expand button. */
+.wbo-dd-filter-bar:not(.is-expanded):has(> .wbo-pill-expand-btn:not([hidden]))::after {
+    content: '';
+    flex: 0 0 34px;
+    pointer-events: none;
+}
+
 .wbo-dd-filter-bar > .wbo-pill-expand-btn {
     position: absolute !important;
     top: 5px;
@@ -1218,7 +1225,9 @@ li.wbo-dd-dupe-hidden {
     display: flex !important;
     flex-direction: row !important;
     align-items: center;
+    justify-content: flex-start !important;
     gap: 6px !important;
+    text-align: left !important;
 }
 [data-wbo-binding-instance] .is-multi-row .wbo-mp-row-title,
 [data-wbo-binding-instance] .is-multi-row .wbo-mp-row-sub {
@@ -1336,12 +1345,19 @@ li.wbo-dd-dupe-hidden {
     white-space: nowrap;
 }
 
+/* WHY: host <dialog class="popup"> inherits text-align:center, which centered binding row titles. */
+.select2-dropdown[data-wbo-instance-role] :where(.select2-results__option, .wbo-s2-item, .wbo-s2-main, .wbo-s2-title, .wbo-s2-sub),
+[data-wbo-binding-instance] :where(.wbo-mp-row, .wbo-mp-row-text, .wbo-mp-row-title, .wbo-mp-row-sub) {
+    text-align: left !important;
+}
+
 /* 244 F5: the title is the first box inside .wbo-s2-main; no left inset may be added. */
 .wbo-s2-title {
     padding-left: 0 !important;
     margin-left: 0 !important;
     flex: 1 1 auto;
     min-width: 0;
+    text-align: left !important;
 }
 
 .wbo-s2-right .wbo-s2-badge {
