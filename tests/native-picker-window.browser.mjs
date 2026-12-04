@@ -1230,6 +1230,11 @@ test('the all view expands only the first groups and keeps the rest as scrollabl
             list.dispatchEvent(new Event('scroll'));
             return true;
         });
+        await waitForCondition(cdp, () => {
+            const list = document.getElementById('wbo-mp-list');
+            return list.scrollHeight - list.clientHeight - list.scrollTop <= 1
+                && list.classList.contains('is-scroll-end');
+        });
         const afterScroll = await cdp.evalFn(() => {
             const list = document.getElementById('wbo-mp-list');
             return {

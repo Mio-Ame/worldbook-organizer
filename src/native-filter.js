@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.309';
+export const PLUGIN_VERSION = '2.35.310';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4035,10 +4035,6 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 expandedSection ? `${barsAbove}:${bookCount}:${bookRowH}:${expandedBlock}` : '-',
                 px, minPx, capped ? 1 : 0, hostSpaceH,
             ].join('|');
-            const rowHeights = [...listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')]
-                .filter((el) => el.getClientRects().length > 0)
-                .slice(0, Math.max(1, capGroups))
-                .map((el) => Math.round(el.getBoundingClientRect().height));
             const info = {
                 state: search ? 'search' : (mode === 'collapsed' ? 'collapsed' : (isolated && expandedSection && bookCount >= 1 ? 'expanded' : (mode === 'n-bars' ? 'n-bars' : (isolated ? 'single' : 'fit')))),
                 isolated, collapsed: Boolean(collapsed || anyCollapsed), capped, mode, measured, search,
@@ -4078,16 +4074,22 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             info.pxEffective = actualH;
             info.listH = actualH;
             info.heightReapplied = Boolean(heightWrite.reapplied);
+            let visibleUnits = 0;
+            let visibleBookRows = 0;
             {
                 const listRect = listEl.getBoundingClientRect();
-                const units = [...listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')]
-                    .filter((el) => el.getClientRects().length > 0)
-                    .map((el) => el.getBoundingClientRect())
-                    .filter((r) => r.bottom <= listRect.bottom + 1);
-                const lastUnitBottom = units.length ? Math.max(...units.map((r) => r.bottom)) : listRect.top;                const cs = getComputedStyle(listEl);
+                let lastUnitBottom = null;
+                for (const unit of listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')) {
+                    if (!unit.getClientRects().length) continue;
+                    const { top, bottom } = unit.getBoundingClientRect();
+                    if (bottom <= listRect.bottom + 1) lastUnitBottom = Math.max(lastUnitBottom ?? bottom, bottom);
+                    if (bottom > listRect.top && top < listRect.bottom) visibleUnits++;
+                    if (isolated && unit.classList.contains('wbo-mp-row')) visibleBookRows++;
+                }
+                const cs = getComputedStyle(listEl);
                 info.rowHExact = Number(firstBar?.getBoundingClientRect().height.toFixed(2) || 0);
                 info.listBottom = Math.round(listRect.bottom);
-                info.lastVisibleRowBottom = Math.round(lastUnitBottom);
+                info.lastVisibleRowBottom = Math.round(lastUnitBottom ?? listRect.top);
                 info.paddingTop = Math.round(parseFloat(cs.paddingTop) || 0);
                 info.paddingBottom = Math.round(parseFloat(cs.paddingBottom) || 0);
             }
@@ -4108,13 +4110,6 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                     grewOnClick: info.grewOnClick,
                 };
             }
-            const visibleUnits = [...listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')].filter((unit) => {
-                if (!unit.getClientRects().length) return false;
-                const ur = unit.getBoundingClientRect();
-                const lr = listEl.getBoundingClientRect();
-                return ur.bottom > lr.top && ur.top < lr.bottom;
-            }).length;
-            const visibleBookRows = [...listEl.querySelectorAll('.wbo-mp-row')].filter((row) => row.getClientRects().length > 0).length;
             info.rowsVisible = isolated ? visibleBookRows : visibleUnits;
             {
                 const favSec = listEl.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
