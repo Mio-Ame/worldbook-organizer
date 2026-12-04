@@ -1239,23 +1239,30 @@ li.wbo-dd-dupe-hidden {
     line-height: 1.3 !important;
 }
 @media (max-width: 680px) {
+    /* WHY: keep two-line character rows compact and immune to large host body line-height. */
     [data-wbo-binding-instance] .is-multi-row,
     .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row,
     .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-main {
-        height: 52px !important;
-        min-height: 52px !important;
-        max-height: 52px !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        max-height: 40px !important;
     }
     [data-wbo-binding-instance] .is-multi-row .wbo-mp-row-text,
     .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-main {
         flex-direction: column !important;
         align-items: stretch !important;
         justify-content: center;
-        gap: 0 !important;
+        gap: 2px !important;
+    }
+    .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-title {
+        line-height: 1.2 !important;
+        margin: 0 !important;
     }
     .select2-dropdown[data-wbo-instance-role] .wbo-s2-char-row .wbo-s2-sub {
         flex: 0 0 auto !important;
         max-width: 100% !important;
+        line-height: 1.15 !important;
+        margin: 0 !important;
     }
 }
 
@@ -1358,6 +1365,28 @@ li.wbo-dd-dupe-hidden {
     flex: 1 1 auto;
     min-width: 0;
     text-align: left !important;
+}
+
+/* WHY: when a row has a subtitle (.wbo-s2-sub), flex:1 on title pushed the subtitle far right with a huge gap. */
+.wbo-s2-main:has(> .wbo-s2-sub) > .wbo-s2-title {
+    flex: 0 1 auto;
+}
+
+/* WHY: host Select2 options add tall top/bottom padding; combined with title+sub rows it created huge vertical gaps between rows. */
+.select2-dropdown[data-wbo-instance-role] .select2-results__option:not(.select2-results__option--group):has(.wbo-s2-sub) {
+    padding-top: 3px !important;
+    padding-bottom: 3px !important;
+}
+.select2-dropdown[data-wbo-instance-role] .wbo-s2-main:has(> .wbo-s2-sub) {
+    row-gap: 1px !important;
+}
+.select2-dropdown[data-wbo-instance-role] .wbo-s2-main:has(> .wbo-s2-sub) > .wbo-s2-title {
+    line-height: 1.25 !important;
+    margin: 0 !important;
+}
+.select2-dropdown[data-wbo-instance-role] .wbo-s2-main:has(> .wbo-s2-sub) > .wbo-s2-sub {
+    line-height: 1.15 !important;
+    margin: 0 !important;
 }
 
 .wbo-s2-right .wbo-s2-badge {
