@@ -564,7 +564,7 @@ export function disposeAllDropdownSurfaces() {
 }
 
 /** Preserve theme paint and put a backing color only behind uncovered results. */
-export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null } = {}) {
+export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null, deferInitialRefresh = false } = {}) {
     let saved = null;
     let lastExternalPaintSignature = '';
     let lastCssomSignature = '';
@@ -909,7 +909,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             referenceSurface?.dispose?.();
         }
     };
-    refresh();
+    if (!deferInitialRefresh) refresh();
     const rootPaintSignature = () => {
         let attributes = [];
         if (typeof root.getAttributeNames === 'function') {

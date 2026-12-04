@@ -5279,7 +5279,7 @@ function openMobileEditorPickerSheet() {
         popover._wboRefreshToolbarSurface?.();
         updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
             material: popover._wboDropdownMaterialReference || null });
-    }, { inkContrastFloor: 4.5, fontSource: selectEl,
+    }, { inkContrastFloor: 4.5, fontSource: selectEl, deferInitialRefresh: true,
         reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference() : null });
     popover._wboRefreshSurface = releasePopoverSurface.refresh;
 
@@ -5352,7 +5352,7 @@ function openMobileEditorPickerSheet() {
         return out;
     };
 
-    const renderPills = () => {
+    const renderPills = ({ refreshSurface = true } = {}) => {
         if (!pillsEl) return;
         const mobileGlobals = getMobileGlobalBooks();
         const allPinned = getPinnedBooks();
@@ -5373,8 +5373,8 @@ function openMobileEditorPickerSheet() {
         `).join('');
         syncExpand();
         // 表面刷新结束时会同步回调 `_wboRefreshToolbarSurface`（= paintPinnedAll），
-        // 同一 tick 内先单独画一次是重复工作：输入相同、结果相同，只留刷新那一遍。
-        popover._wboRefreshSurface?.();
+        // 同一 tick 内若紧接着要 renderList()，跳过此处重复刷新，统一由 renderList 末尾刷新一次。
+        if (refreshSurface) popover._wboRefreshSurface?.();
     };
 
     // inlineSub=true：副标题不再另起一行（顶部「当前角色 / 已全局」用），保证与分组行等高。
@@ -5614,6 +5614,7 @@ function openMobileEditorPickerSheet() {
                 px: favCap.px || 0,
                 contentH: favCap.contentH || 0,
             };
+            popover._wboRefreshSurface?.();
             return;
         }
 
@@ -5777,7 +5778,7 @@ function openMobileEditorPickerSheet() {
         const keepPillLeft = pillsEl.classList.contains('is-expanded')
             ? _dropdownMemory.pillBarScrollLeft : pillsScroll.scrollLeft;
         _dropdownMemory.pillBarScrollLeft = Math.max(0, keepPillLeft);
-        renderPills();
+        renderPills({ refreshSurface: false });
         restorePillBarScroll(keepPillLeft);
         restorePillBarNextFrame(keepPillLeft);
         renderList();
@@ -6022,7 +6023,7 @@ function openMobileEditorPickerSheet() {
         });
     }
 
-    renderPills();
+    renderPills({ refreshSurface: false });
     renderList();
     // 胶囊行刚重建，等它拿到宽度后再恢复横向位置（不要在首帧前，否则会被夹成 0）。
     restorePillBarNextFrame();
