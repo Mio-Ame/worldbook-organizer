@@ -410,22 +410,23 @@
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg));
 }
 
-/* WHY: Harmonize host-palette modal headers & group headers with the host's own tint
-   (--SmartThemeUserMesBlurTintColor / --wbo-modal-host-bg) instead of hardcoded cool grey #ebedf0. */
+/* WHY: Use a subtle neutral scrim (instead of 88% --wbo-modal-host-bg) on host-palette
+   headers/subbars so textured paper themes flow seamlessly top-to-bottom without a yellow
+   two-tone split, while still keeping title text legible over high-contrast ink art. */
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-header {
-    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #faf8f4) 86%, transparent);
+    background-color: rgba(255, 255, 255, 0.42);
     background-image: none;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-group-header,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-preview-group-head {
-    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, var(--wbo-modal-host-bg, #faf8f4)) 78%, var(--wbo-modal-host-bg, #faf8f4));
+    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, #ffffff) 42%, rgba(255, 255, 255, 0.52));
     background-image: none;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-header,
 .wbo-modal[data-wbo-palette="host"] .wbo-modal-header {
-    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #1c1f26) 86%, transparent);
+    background-color: rgba(18, 20, 26, 0.48);
     background-image: none;
 }
 
@@ -433,7 +434,7 @@
 .wbo-modal[data-wbo-palette="host"] .wbo-group-header,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-preview-group-head,
 .wbo-modal[data-wbo-palette="host"] .wbo-preview-group-head {
-    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, var(--wbo-fg)) 16%, var(--wbo-modal-host-bg, #1c1f26));
+    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, var(--wbo-fg)) 14%, rgba(28, 31, 38, 0.72));
     background-image: none;
 }
 
@@ -442,7 +443,7 @@
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-pinned-tabs-bar,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-footer.wbo-pinned-footer,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer {
-    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #faf8f4) 88%, transparent) !important;
+    background-color: rgba(255, 255, 255, 0.36) !important;
     background-image: none !important;
 }
 
@@ -456,7 +457,7 @@
 .wbo-modal[data-wbo-palette="host"] .wbo-modal-footer.wbo-pinned-footer,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer,
 .wbo-modal[data-wbo-palette="host"] .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer {
-    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #1c1f26) 88%, transparent) !important;
+    background-color: rgba(18, 20, 26, 0.44) !important;
     background-image: none !important;
 }
 
