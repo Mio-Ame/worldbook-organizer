@@ -863,12 +863,15 @@ function bindFloatingManagerTools(modal) {
             && rect.top >= top - 1 && rect.bottom <= bottom + 1;
     };
 
-    // WHY: On narrow (<= 540px) or short (<= 560px) manager windows, collapse the top tool
-    // bars & group pills by default and surface the toolbox icon immediately — even at scrollTop 0.
+    // WHY: Only collapse top tools into the toolbox by default on truly cramped windows:
+    // - touch/mobile windows: normal portrait phones stay expanded at top (scroll triggers toolbox);
+    //   only very narrow (<= 320px) or short (<= 460px) resized windows auto-collapse.
+    // - desktop windows: only narrow (<= 420px) or short (<= 460px) windows auto-collapse.
     const isCompactWindow = () => {
         const rect = modal.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return false;
-        return rect.width <= 540 || rect.height <= 560;
+        const maxWidth = modal.matches('.wbo-touch-window') ? 320 : 420;
+        return rect.width <= maxWidth || rect.height <= 460;
     };
 
     const sync = () => {
