@@ -1,22 +1,27 @@
 # NEXT · Worldbook Organizer
 
 ## 1. 当前目标与基线
-- 分支：`dev`（版本 `2.35.324`），`main` 保持 `2.35.323`（`32d0923`）未动。
-- 目标：在真机（iOS TauriTavern / Android / 桌面）验证三项性能优化与文档瘦身后的稳定性。
+- `dev`：`v2.35.325`（已完成 `src/native-filter.js` 六刀模块化拆分，瘦身超 50%）。
+- `main`：`v2.35.324`（`51e933a`，零悬浮球正式版，含三项性能优化）。
 
-## 2. 已完成与改动文件
-- [src/native-filter/bar-mount.js](src/native-filter/bar-mount.js)：`syncDropdownTypography` 缓存；`externalPaintTimer` 增加零 DOM CSSOM 指纹预检、脱离 DOM 自毁与 `disposeAllDropdownSurfaces()`；支持 `deferInitialRefresh`。
-- [src/native-filter.js](src/native-filter.js)：手机普通下拉 >48 展开书行时首帧两段式渲染（先染 24 行，下一帧补齐）；跳过开框/切胶囊空列表冗余表面刷新；`teardownNativeFilters()` 接入表面兜底清理。
-- [tests/bar-mount-perf.test.mjs](tests/bar-mount-perf.test.mjs)：新增字体缓存与 CSSOM 轮询/清理单测。
-- [AGENTS.md](AGENTS.md) 与 `docs/archive/`：保留 `§0` 冻结契约不动，归档历史流水账与过期交接文件。
+## 2. 本轮已完成
+- 将 `src/native-filter.js` 从 **712 KB 拆瘦至 353 KB（-6,488 行 / -50.4%）**，拆出 6 个独立职责模块：
+  - `src/native-filter/grouped-select-control.js`（共用分组选书弹层）
+  - `src/native-filter/mobile-editor-picker.js`（手机普通下拉弹层）
+  - `src/native-filter/global-dropdown.js`（主全局 & 克隆 Select2 下拉）
+  - `src/native-filter/editor-dropdown.js`（桌面普通 Select2 下拉）
+  - `src/native-filter/enhanced-popover.js`（第三方增强浮层适配）
+  - `src/native-filter/diag-report.js`（只读诊断报告与行几何采样）
+- 评估 `startNativeObservers`/`stopNativeObservers` 耦合 29 个内核生命周期句柄，按“不为缩短文件硬加胶水”原则保留在内核。
+- 验证：全量单测 282/282（4 并发 6.84s）、隔离 Edge 400 本烟测冷开 **48.5 ms / 0 长任务 / 热开 8.5 ms / 0 运行错误**。
 
 ## 3. 不可碰红线
 - `AGENTS.md §0`（R1~R24）为冻结需求正本，改前必先征询用户并同步 `docs/用户需求-冻结-v1.md`。
-- `main` 零悬浮球；绝不直接修改用户本机 SillyTavern/TauriTavern 安装目录；测试串行 `--test-concurrency=1`。
+- `main` 零悬浮球；绝不直接修改用户本机 SillyTavern/TauriTavern 安装目录。
 
-## 4. 未解决阻塞与未验边界
-- 尚未在真实 iOS TauriTavern / Android 设备复验 `2.35.324` 的开框、快滚与换主题表现。
-- 后续待办：主目录清理与历史 29 个 worktree 清理；`src/native-filter.js`（684 KB）按职责分拆；R277 快速惯性滚动吸顶透字方案接入。
+## 4. 未验边界与后续待办
+- 真机（iOS TauriTavern / Android）尚未实测 `dev v2.35.325` 的 6 模块拆分加载。
+- 后续体验优化：R277 快速惯性滚动吸顶透字（固定滚动视口/遮罩方案）接入生产。
 
 ## 5. 下一步最小动作
-- 用户更新 `dev` 至 `2.35.324` 后做真机烟测（开管理器 → 开手机普通/全局下拉 → 切分组/快滚 → 换主题 → 关插件重开）；确认无回退后再决定是否合入 `main`。
+- 用户在真机更新 `dev 2.35.325` 烟测确认各下拉入口正常后，按需决定是否合入 `main` 或推进 R277 滚动优化。
