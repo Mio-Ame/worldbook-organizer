@@ -146,6 +146,14 @@ export const DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS = Object.freeze(
 
 export const SECTION_ORDER_VERSION = 3;
 
+export const MANAGER_BOOK_SHORTCUTS = Object.freeze({
+    'edit-book': { label: '在编辑器中打开', icon: 'fa-arrow-up-right-from-square' },
+    'toggle-global': { label: '全局激活／取消', icon: 'fa-globe' },
+    'move-group': { label: '移动分组', icon: 'fa-folder-open' },
+    'bind-book-to-character': { label: '绑定到角色', icon: 'fa-user' },
+    'entry-groups': { label: '条目分组', icon: 'fa-layer-group' },
+    'rename-alias': { label: '编辑名称与备注', icon: 'fa-pen-to-square' },
+});
 
 export const DEFAULT_SETTINGS = Object.freeze({
     version: 1,
@@ -157,6 +165,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     aliasTitleMode: 'alias_with_sub',   // 'alias_with_sub' | 'alias_only'
     themePalette: 'classic',            // 'classic' | 'ink' | 'warm' | 'sakura' | 'host'
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
+    mainPanelFont: 'follow',            // 'follow' | 'system' | 'sans' | 'serif'
+    mainPanelGlass: false,
+    managerBookShortcut: '',
     outsideDropdownFollowHostTheme: true,
     includeExtraCharBooks: true,
     includeEmbeddedNameMatch: true,
@@ -181,7 +192,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeExcludeBtn: true,
     showNativeEntrySearchBtn: true,
     quickHubLastTab: 'presets',       // 'presets' | 'exclude'
-    settingsLastTab: 'appearance',    // 'appearance' | 'display' | 'behavior'
+    settingsLastTab: 'appearance',    // 'appearance' | 'worldbook' | 'organize' | 'advanced'
     globalHiddenGroupIds: [SPECIAL_GROUPS.CHARACTER],
     editorHiddenGroupIds: [SPECIAL_GROUPS.CHARACTER],
     localOrganizeCategories: ['user_persona', 'style', 'nsfw'],
@@ -352,6 +363,13 @@ export function normalizeSettings(raw) {
     if (!['auto', 'light', 'dark'].includes(merged.themeMode)) {
         merged.themeMode = DEFAULT_SETTINGS.themeMode;
     }
+    if (!['follow', 'system', 'sans', 'serif'].includes(merged.mainPanelFont)) {
+        merged.mainPanelFont = DEFAULT_SETTINGS.mainPanelFont;
+    }
+    merged.mainPanelGlass = merged.mainPanelGlass === true;
+    if (typeof merged.managerBookShortcut !== 'string' || !Object.hasOwn(MANAGER_BOOK_SHORTCUTS, merged.managerBookShortcut)) {
+        merged.managerBookShortcut = '';
+    }
 
     const validLocalCatIds = new Set(LOCAL_ORGANIZE_CATEGORIES.map((c) => c.id));
     if (!Array.isArray(merged.localOrganizeCategories)) {
@@ -403,7 +421,9 @@ export function normalizeSettings(raw) {
     if (!['presets', 'exclude'].includes(merged.quickHubLastTab)) {
         merged.quickHubLastTab = DEFAULT_SETTINGS.quickHubLastTab;
     }
-    if (!['appearance', 'display', 'behavior'].includes(merged.settingsLastTab)) {
+    if (merged.settingsLastTab === 'display') merged.settingsLastTab = 'worldbook';
+    else if (merged.settingsLastTab === 'behavior') merged.settingsLastTab = 'advanced';
+    if (!['appearance', 'worldbook', 'organize', 'advanced'].includes(merged.settingsLastTab)) {
         merged.settingsLastTab = DEFAULT_SETTINGS.settingsLastTab;
     }
     if (!['local', 'organize'].includes(merged.organizeLastTab)) {

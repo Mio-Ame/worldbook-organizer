@@ -241,6 +241,12 @@
     pointer-events: none !important;
 }
 
+/* The mobile trigger mirrors this select's box. A theme's viewport-wide minimum must not push the toolbar actions away. */
+#world_popup .flex-container > #world_create_button ~ #world_editor_select.wbo-editor-trigger-anchor {
+    flex: 1 1 64px !important;
+    min-width: 0 !important;
+}
+
 #wbo-mobile-editor-trigger {
     position: absolute;
     top: 0;
@@ -592,11 +598,11 @@
 }
 
 :where(.wbo-dd-group-head) {
-    background-color: var(--wbo-dropdown-base, Canvas);
-    background-image: var(--wbo-dropdown-image, none);
-    background-size: var(--wbo-dropdown-image-size, auto);
-    background-repeat: var(--wbo-dropdown-image-repeat, repeat);
-    background-position: var(--wbo-dropdown-image-position, 0 0);
+    background-color: var(--wbo-dropdown-head-base, transparent);
+    background-image: var(--wbo-dropdown-head-image, none);
+    background-size: var(--wbo-dropdown-head-image-size, auto);
+    background-repeat: var(--wbo-dropdown-head-image-repeat, repeat);
+    background-position: var(--wbo-dropdown-head-image-position, 0 0);
     color: var(--wbo-dropdown-ink, currentColor);
 }
 
@@ -619,7 +625,7 @@
     user-select: none;
     border-radius: 0;
     color: var(--wbo-dropdown-ink, currentColor) !important;
-    box-shadow: 0 1px 0 color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 12%, transparent);
+    box-shadow: inset 0 -1px color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 16%, transparent);
     transition: background-color 0.12s ease;
 }
 
@@ -690,17 +696,97 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     font-size: var(--wbo-dropdown-book-size, inherit) !important;
     font-weight: 500 !important;
     color: var(--wbo-dropdown-ink, inherit) !important;
-    background-color: var(--wbo-dropdown-base, Canvas) !important;
-    background-image: var(--wbo-dropdown-image, none) !important;
-    background-size: var(--wbo-dropdown-image-size, auto) !important;
-    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
-    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+    background-color: var(--wbo-dropdown-head-base, transparent) !important;
+    background-image: var(--wbo-dropdown-head-image, none) !important;
+    background-size: var(--wbo-dropdown-head-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-head-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-head-image-position, 0 0) !important;
     box-shadow: inset 0 -1px color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 16%, transparent);
     transition: none;
 }
 
 .wbo-global-dd-bar {
-    background-color: var(--wbo-dropdown-base, transparent);
+    background-color: var(--wbo-dropdown-list-layer, transparent);
+    background-image: var(--wbo-dropdown-list-image, none) !important;
+    background-size: var(--wbo-dropdown-list-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-list-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-list-image-position, 0 0) !important;
+}
+
+.select2-dropdown[data-wbo-instance-role] {
+    color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, currentColor)) !important;
+    background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, transparent)) !important;
+    background-image: var(--wbo-dropdown-shell-image, none) !important;
+    background-size: var(--wbo-dropdown-shell-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-shell-image-position, 0 0) !important;
+    background-attachment: var(--wbo-dropdown-shell-image-attachment, scroll) !important;
+}
+
+@supports (backdrop-filter: blur(1px)) {
+    .select2-dropdown[data-wbo-instance-role] {
+        -webkit-backdrop-filter: var(--wbo-dropdown-shell-backdrop, none) !important;
+        backdrop-filter: var(--wbo-dropdown-shell-backdrop, none) !important;
+    }
+}
+
+.select2-dropdown[data-wbo-instance-role] .select2-results__options {
+    background-image: var(--wbo-dropdown-list-image, none) !important;
+    background-size: var(--wbo-dropdown-list-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-list-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-list-image-position, 0 0) !important;
+}
+
+/* R19/R17: editor text follows the current host font; native icon fonts remain explicit. */
+.select2-container.wbo-editor-font-follow .select2-selection__rendered,
+.select2-dropdown[data-wbo-instance-role] {
+    font-family: inherit;
+}
+.select2-dropdown[data-wbo-instance-role] :where(button, input, select, textarea) {
+    font-family: inherit;
+}
+
+.select2-dropdown:is([data-wbo-instance-role="editor"], [data-wbo-instance-role^="character-"]) {
+    font-family: var(--wbo-picker-font, inherit);
+}
+
+.select2-dropdown[data-wbo-picker-font-follow]:is([data-wbo-instance-role="primaryGlobal"], [data-wbo-instance-role="select2Clone"]) {
+    font-family: var(--wbo-picker-font, inherit);
+}
+
+.select2-dropdown[data-wbo-picker-font-follow]:is([data-wbo-instance-role="primaryGlobal"], [data-wbo-instance-role="select2Clone"])
+    :where(.select2-search__field, .wbo-dd-pill, .wbo-dd-group-head, .select2-results__option, .wbo-s2-title, .wbo-s2-sub) {
+    font-family: inherit !important;
+}
+
+[data-wbo-picker-font-follow]:not(.select2-dropdown)
+    :where(.wbo-dd-pill, .wbo-dd-group-head, [data-wbo-foreign-title], .wbo-enhanced-search-panel, .gr-search-box input, .wbo-pop-search input,
+        input[class*="-wi-global-selector-search"], [class*="-wi-global-selector-search-box"] input) {
+    font-family: inherit !important;
+}
+
+.select2-dropdown[data-wbo-instance-role^="character-"]
+    :where(.select2-search__field, .wbo-dd-pill, .select2-results__group, .select2-results__option, .wbo-s2-title, .wbo-s2-sub) {
+    font-family: inherit !important;
+}
+
+.select2-dropdown[data-wbo-instance-role^="character-"] :where(.select2-results__group, .select2-results__option, .wbo-s2-sub) {
+    color: var(--wbo-dropdown-ink, currentColor);
+}
+
+.select2-dropdown[data-wbo-instance-role="character-extra-desktop"] .wbo-dd-group-head {
+    background-color: var(--wbo-shared-head-cover, var(--wbo-dropdown-head-base, transparent));
+    transition-property: box-shadow;
+}
+
+.select2-dropdown[data-wbo-instance-role="editor"] :where(.select2-search__field, .wbo-dd-pill, .wbo-dd-group-head, .wbo-s2-title, .wbo-s2-sub) {
+    font-family: inherit !important;
+}
+
+.select2-dropdown[data-wbo-instance-role="editor"] .wbo-s2-sub {
+    color: inherit !important;
+    -webkit-text-fill-color: currentColor !important;
+    opacity: 1;
 }
 
 .select2-dropdown[data-wbo-instance-role="primaryGlobal"] .select2-results__option:not(.select2-results__option--group) {
@@ -760,6 +846,16 @@ li.wbo-global-heading-slot > .wbo-global-group-heading {
 
 .wbo-global-group-head.is-collapsed::before {
     transform: rotate(-45deg);
+}
+
+:is(.wbo-global-group-head, .wbo-global-group-heading)[style*="--wbo-global-title-clip"] {
+    -webkit-clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
+    clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
+}
+
+.select2-results__option[style*="--wbo-global-book-clip"] {
+    -webkit-clip-path: inset(var(--wbo-global-book-clip) 0 0);
+    clip-path: inset(var(--wbo-global-book-clip) 0 0);
 }
 
 .wbo-global-group-heading[hidden],
@@ -1412,3 +1508,54 @@ li.wbo-dd-dupe-hidden {
 }
 
 .wbo-foreign-group-head.wbo-foreign-collapsed { opacity: .72; }
+
+/* Boost only detected low-contrast unchecked boxes; outline paint does not affect row geometry. */
+html body .select2-dropdown[data-wbo-unchecked-before] li.select2-results__option[role="option"]:not(.select2-results__option--group):not([aria-selected="true"])::before,
+html body .select2-dropdown[data-wbo-unchecked-after] li.select2-results__option[role="option"]:not(.select2-results__option--group):not([aria-selected="true"])::after {
+    outline: 1px solid var(--wbo-dropdown-control-outline) !important;
+    outline-offset: 0 !important;
+}
+
+html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__option[role="option"]:not(.select2-results__option--group):not([aria-selected="true"]) input[type="checkbox"]:not(:checked),
+html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__option[role="option"]:not(.select2-results__option--group):not([aria-selected="true"]) [role="checkbox"][aria-checked="false"] {
+    outline: 1px solid var(--wbo-dropdown-control-outline) !important;
+    outline-offset: 0 !important;
+}
+/* 267: broad host button/textarea rules must not paint the global Select2 trigger controls. */
+#WIMultiSelector .select2-selection--multiple {
+    position: relative !important;
+}
+#WIMultiSelector .select2-selection--multiple .select2-selection__clear {
+    position: absolute !important;
+    top: 50% !important;
+    right: 5px !important;
+    transform: translateY(-50%) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    width: 24px !important;
+    height: 24px !important;
+    min-width: 24px !important;
+    min-height: 24px !important;
+    float: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    line-height: 1 !important;
+    text-align: center !important;
+}
+#WIMultiSelector .select2-selection--multiple .select2-selection__clear > span {
+    display: inline-block;
+    line-height: 1;
+}
+#WIMultiSelector .select2-selection--multiple .select2-search__field {
+    background-color: transparent !important;
+    background-image: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}

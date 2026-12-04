@@ -239,22 +239,106 @@
     --wbo-track-on: var(--wbo-accent);
 }
 
-/* Keep sticky section headers 100% opaque, but take their paint from the current host surface
-   (T2-M: the old fixed #f4f4f1/#23262f ignored the theme's actual list surface). */
+/* The mobile picker lives under body rather than under Select2. Reuse the sampled host material
+   for its shell, search row, pills and results so the host texture remains visible end to end. */
+.wbo-mp-popover[data-wbo-palette="host"] {
+    background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, var(--wbo-bg))) !important;
+    background-image: var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)) !important;
+    background-size: var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)) !important;
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)) !important;
+    background-position: var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
+    background-attachment: var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
+    color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--wbo-fg))) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-top,
+.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-pills-row {
+    background-color: transparent !important;
+    background-image: none !important;
+    color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--wbo-fg))) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list {
+    background-color: var(--wbo-dropdown-list-layer, var(--wbo-dropdown-base, var(--wbo-surface))) !important;
+    background-image: var(--wbo-dropdown-list-image, var(--wbo-dropdown-image, none)) !important;
+    background-size: var(--wbo-dropdown-list-image-size, var(--wbo-dropdown-image-size, auto)) !important;
+    background-repeat: var(--wbo-dropdown-list-image-repeat, var(--wbo-dropdown-image-repeat, repeat)) !important;
+    background-position: var(--wbo-dropdown-list-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
+    background-attachment: var(--wbo-dropdown-list-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
+    color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
+}
+/* One or two enabled books render as a bare top block rather than the 3+ global section.
+   Keep that block transparent so it cannot become a solid strip over host glass/texture. */
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-bare-sec {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+.wbo-mp-popover[data-wbo-fixed-host-texture] #wbo-mp-pills .wbo-pill {
+    background-color: transparent !important;
+    background-image: var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)) !important;
+    background-size: var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)) !important;
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)) !important;
+    background-position: var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
+    background-attachment: var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, fixed)) !important;
+}
+.wbo-mp-popover[data-wbo-fixed-host-texture] #wbo-mp-pills .wbo-pill.is-active {
+    background-color: transparent !important;
+    border-color: var(--wbo-mp-pill-outline-color, var(--wbo-border-strong)) !important;
+    box-shadow: inset 0 0 0 1px var(--wbo-mp-pill-outline-color, var(--wbo-border-strong)) !important;
+    font-weight: 700 !important;
+}
+/* Keep sticky headers on the actual results material while leaving the shell independent. */
 .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
-    background-color: var(--wbo-dropdown-base, var(--wbo-bg-elevated)) !important;
-    background-image: var(--wbo-dropdown-image, linear-gradient(var(--wbo-bg-elevated), var(--wbo-bg-elevated))) !important;
-    background-size: var(--wbo-dropdown-image-size, auto) !important;
-    background-repeat: var(--wbo-dropdown-image-repeat, repeat) !important;
-    background-position: var(--wbo-dropdown-image-position, 0 0) !important;
+    background-color: var(--wbo-dropdown-head-base, var(--wbo-dropdown-list-layer, var(--wbo-dropdown-shell-base, var(--wbo-bg-elevated)))) !important;
+    background-image: var(--wbo-dropdown-head-image, var(--wbo-dropdown-list-image, var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)))) !important;
+    background-size: var(--wbo-dropdown-head-image-size, var(--wbo-dropdown-list-image-size, var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)))) !important;
+    background-repeat: var(--wbo-dropdown-head-image-repeat, var(--wbo-dropdown-list-image-repeat, var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)))) !important;
+    background-position: var(--wbo-dropdown-head-image-position, var(--wbo-dropdown-list-image-position, var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)))) !important;
+    background-attachment: var(--wbo-dropdown-head-image-attachment, var(--wbo-dropdown-list-image-attachment, var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)))) !important;
     color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
     box-shadow: inset 0 -1px color-mix(in srgb, var(--wbo-dropdown-ink, var(--wbo-fg)) 16%, transparent) !important;
 }
+/* Keep the ordinary heading translucent, and cover solid shared headings with the dialog paint. */
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-sec-head {
+    background-color: transparent !important;
+}
+
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-sec-head:not(.is-static) {
+    min-height: 31px;
+}
+
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-sec-head {
+    background-color: var(--wbo-shared-head-cover, var(--wbo-dropdown-head-base, var(--wbo-bg-elevated))) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] .wbo-mp-sec-head {
+    background-image: linear-gradient(var(--wbo-dropdown-contrast-backing), var(--wbo-dropdown-contrast-backing)),
+        var(--wbo-dropdown-head-image, var(--wbo-dropdown-list-image, var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)))) !important;
+    background-size: auto, var(--wbo-dropdown-head-image-size, var(--wbo-dropdown-list-image-size, var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)))) !important;
+    background-repeat: no-repeat, var(--wbo-dropdown-head-image-repeat, var(--wbo-dropdown-list-image-repeat, var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)))) !important;
+    background-position: 0 0, var(--wbo-dropdown-head-image-position, var(--wbo-dropdown-list-image-position, var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)))) !important;
+    background-attachment: scroll, var(--wbo-dropdown-head-image-attachment, var(--wbo-dropdown-list-image-attachment, var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)))) !important;
+}
 
 @supports (backdrop-filter: blur(1px)) {
+    .wbo-mp-popover[data-wbo-palette="host"] {
+        -webkit-backdrop-filter: var(--wbo-dropdown-shell-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
+        backdrop-filter: var(--wbo-dropdown-shell-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
+    }
+
+    .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list,
+    .wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list,
     .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
-        -webkit-backdrop-filter: var(--wbo-dropdown-backdrop, none) !important;
-        backdrop-filter: var(--wbo-dropdown-backdrop, none) !important;
+        -webkit-backdrop-filter: var(--wbo-dropdown-list-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
+        backdrop-filter: var(--wbo-dropdown-list-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
+    }
+
+    .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
+        -webkit-backdrop-filter: var(--wbo-dropdown-head-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
+        backdrop-filter: var(--wbo-dropdown-head-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
+    }
+
+    .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-sec-head {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
     }
 }
 
@@ -341,18 +425,73 @@
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg)) !important;
 }
 
-/* v2.35.229：「全部」胶囊常驻最左（sticky），横向滚动时同事能看出它没动。
-   只作用于 #wbo-mp-pills 的第一个胶囊；展开态回到静态，其它胶囊一律不 sticky。
-   不要用 absolute：那会让 scrollWidth 少算它的宽度，A 条的 scrollLeft 夹取会错。 */
+/* R276: keep the manager and its settings readable when a host theme supplies a near-transparent border. */
+.wbo-manager-modal[data-wbo-palette="host"],
+.wbo-settings-font-surface[data-wbo-palette="host"] {
+    --wbo-section-border: color-mix(in srgb, var(--wbo-border) 65%, var(--wbo-fg) 35%);
+    --wbo-section-surface: color-mix(in srgb, var(--wbo-surface) 98%, var(--wbo-fg) 2%);
+}
+
+.wbo-manager-modal[data-wbo-palette="host"] .wbo-mgr-subbar {
+    border-bottom-color: var(--wbo-section-border) !important;
+}
+
+.wbo-manager-modal[data-wbo-palette="host"] #wbo-mgr-pills > .wbo-pill:not(.is-active, .wbo-drop-target) {
+    border-color: var(--wbo-section-border) !important;
+}
+
+.wbo-manager-modal[data-wbo-palette="host"] #wbo-mgr-pills > .wbo-pill.is-active:not(.wbo-drop-target) {
+    border-color: color-mix(in srgb, var(--wbo-border-strong) 55%, var(--wbo-on-fg) 45%) !important;
+}
+
+.wbo-settings-font-surface[data-wbo-palette="host"] .wbo-settings-tab-pane > .wbo-card {
+    border-color: var(--wbo-section-border);
+    background-color: var(--wbo-section-surface);
+}
+
+.wbo-settings-font-surface[data-wbo-palette="host"] .wbo-settings-tab-pane > .wbo-entry-settings-card {
+    border-color: color-mix(in srgb, var(--wbo-accent) 65%, var(--wbo-fg) 35%);
+}
+
+/* The collapsed editor toolbar keeps “全部” outside the horizontal clipping region.
+   Expanded groups take part in the same wrapping flow as the fixed pill. */
+#wbo-mp-pills:not(.is-expanded):has(> .wbo-mp-pills-scroll) {
+    overflow: visible;
+    padding-bottom: 0;
+}
+#wbo-mp-pills:not(.is-expanded):has(> .wbo-mp-pills-scroll) > .wbo-pills-gutter {
+    display: none;
+}
+.wbo-mp-pills-scroll {
+    display: flex;
+    align-items: center;
+    gap: inherit;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    padding-bottom: 2px;
+}
+.wbo-mp-pills-scroll:empty {
+    display: none;
+}
+#wbo-mp-pills > .wbo-mp-pills-scroll > .wbo-pill:first-child {
+    position: static;
+    box-shadow: none !important;
+}
+#wbo-mp-pills.is-expanded > .wbo-mp-pills-scroll {
+    display: contents;
+}
 #wbo-mp-pills > .wbo-pill:first-of-type {
-    position: sticky;
-    left: 0;
+    position: relative;
+    align-self: flex-start;
     z-index: 3;
-    background: var(--wbo-surface) !important;
+    background-color: var(--wbo-surface) !important;
     box-shadow: 8px 0 8px -8px rgba(0, 0, 0, .25) !important;
 }
 #wbo-mp-pills > .wbo-pill:first-of-type.is-active {
-    background: var(--wbo-on-bg) !important;
+    background-color: var(--wbo-on-bg) !important;
 }
 #wbo-mp-pills.is-expanded > .wbo-pill:first-of-type {
     position: static;
@@ -663,6 +802,14 @@
     overflow: hidden;
 }
 
+.wbo-mp-popover[data-wbo-palette="host"] {
+    font-family: var(--wbo-picker-font, inherit);
+}
+
+.wbo-mp-popover[data-wbo-palette="host"] :where(button, input, .wbo-mp-row-title, .wbo-mp-row-sub, .wbo-group-name) {
+    font-family: inherit !important;
+}
+
 .wbo-mp-top {
     display: flex;
     align-items: center;
@@ -894,6 +1041,20 @@
     contain-intrinsic-size: auto 36px;
 }
 
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row:not(:hover):not(.is-selected),
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-row:not(:hover):not(.is-selected) {
+    background-color: var(--wbo-dropdown-row-base, transparent) !important;
+    background-image: var(--wbo-dropdown-row-image, none) !important;
+    background-size: var(--wbo-dropdown-row-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-row-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-row-image-position, 0 0) !important;
+    background-attachment: var(--wbo-dropdown-row-image-attachment, scroll) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-row {
+    color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
+}
+
 .wbo-mp-row:active,
 .wbo-mp-row:hover {
     background: var(--wbo-surface-hover) !important;
@@ -901,6 +1062,43 @@
 
 .wbo-mp-row.is-selected {
     background: var(--wbo-accent-soft) !important;
+}
+
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row:hover,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row:active,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row.is-selected,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-row:hover,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-row:active,
+.wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list .wbo-mp-row.is-selected {
+    background-color: var(--wbo-dropdown-row-base, var(--wbo-dropdown-list-layer, transparent)) !important;
+    background-image: linear-gradient(color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 15%, transparent), color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 15%, transparent)), var(--wbo-dropdown-row-image, none) !important;
+    background-size: auto, var(--wbo-dropdown-row-image-size, auto) !important;
+    background-repeat: no-repeat, var(--wbo-dropdown-row-image-repeat, repeat) !important;
+    background-position: 0 0, var(--wbo-dropdown-row-image-position, 0 0) !important;
+    background-attachment: scroll, var(--wbo-dropdown-row-image-attachment, scroll) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-mp-list .wbo-mp-row:not(:hover):not(.is-selected),
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-pop-list .wbo-mp-row:not(:hover):not(.is-selected) {
+    background-image: linear-gradient(var(--wbo-dropdown-contrast-backing), var(--wbo-dropdown-contrast-backing)),
+        var(--wbo-dropdown-row-image, none) !important;
+    background-size: auto, var(--wbo-dropdown-row-image-size, var(--wbo-dropdown-image-size, auto)) !important;
+    background-repeat: no-repeat, var(--wbo-dropdown-row-image-repeat, repeat) !important;
+    background-position: 0 0, var(--wbo-dropdown-row-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
+    background-attachment: scroll, var(--wbo-dropdown-row-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-mp-list .wbo-mp-row:hover,
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-mp-list .wbo-mp-row:active,
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-mp-list .wbo-mp-row.is-selected,
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-pop-list .wbo-mp-row:hover,
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-pop-list .wbo-mp-row:active,
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-contrast-backing] #wbo-pop-list .wbo-mp-row.is-selected {
+    background-image: linear-gradient(color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 15%, transparent), color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 15%, transparent)),
+        linear-gradient(var(--wbo-dropdown-contrast-backing), var(--wbo-dropdown-contrast-backing)),
+        var(--wbo-dropdown-row-image, none) !important;
+    background-size: auto, auto, var(--wbo-dropdown-row-image-size, var(--wbo-dropdown-image-size, auto)) !important;
+    background-repeat: no-repeat, no-repeat, var(--wbo-dropdown-row-image-repeat, repeat) !important;
+    background-position: 0 0, 0 0, var(--wbo-dropdown-row-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
+    background-attachment: scroll, scroll, var(--wbo-dropdown-row-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
 }
 
 .wbo-mp-row-main {
@@ -964,6 +1162,17 @@
     color: #d97706 !important;
     background: transparent !important;
     border: none !important;
+}
+
+.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-pin-btn:not(.is-pinned) {
+    color: var(--wbo-dropdown-ink, var(--wbo-fg-muted)) !important;
+}
+
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-artwork-star] .wbo-mp-pin-btn {
+    /* A glyph-only keyline keeps the star legible where dark artwork crosses the action edge. */
+    --wbo-star-keyline: color-mix(in srgb, var(--wbo-dropdown-base, var(--wbo-bg)) 80%, Canvas);
+    text-shadow: 0 -0.65px var(--wbo-star-keyline), 0 0.65px var(--wbo-star-keyline),
+        -0.65px 0 var(--wbo-star-keyline), 0.65px 0 var(--wbo-star-keyline) !important;
 }
 
 .wbo-mp-row-text {
@@ -1054,6 +1263,12 @@
     word-break: break-word;
 }
 
+.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-row-sub {
+    color: inherit !important;
+    -webkit-text-fill-color: currentColor !important;
+    opacity: 1 !important;
+}
+
 .wbo-mp-check {
     color: var(--wbo-accent);
     flex-shrink: 0;
@@ -1113,6 +1328,16 @@
     border-color: var(--wbo-accent) !important;
     color: var(--wbo-fg) !important;
     font-weight: 600 !important;
+}
+
+.wbo-manager-modal[data-wbo-palette="host"] :where(.wbo-mgr-header-tools, .wbo-mgr-subbar, .wbo-mgr-floating-tools)
+    :where(.wbo-tool-btn, .wbo-tool-switch):not(.is-active) {
+    border-color: var(--wbo-section-border) !important;
+}
+
+.wbo-manager-modal[data-wbo-palette="host"] :where(.wbo-mgr-header-tools, .wbo-mgr-subbar, .wbo-mgr-floating-tools)
+    :where(.wbo-tool-btn, .wbo-tool-switch):not(.is-active):hover {
+    border-color: color-mix(in srgb, var(--wbo-border-strong) 55%, var(--wbo-fg) 45%) !important;
 }
 
 .wbo-tool-btn:focus:not(:focus-visible),
@@ -1532,6 +1757,82 @@
     height: var(--wbo-stable-h, min(80vh, 680px));
     max-height: calc(100svh - 24px);
 }
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    @media not (prefers-reduced-transparency: reduce) {
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass] {
+            isolation: isolate;
+            background-color: transparent;
+            background-image: none;
+        }
+
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            pointer-events: none;
+            background-color: color-mix(in srgb, var(--wbo-bg) 88%, transparent);
+            -webkit-backdrop-filter: blur(18px);
+            backdrop-filter: blur(18px);
+        }
+    }
+}
+.wbo-modal.wbo-manager-modal,
+.wbo-modal.wbo-settings-font-surface {
+    font-family: inherit;
+}
+.wbo-modal.wbo-manager-modal :where(button, input, select, textarea),
+.wbo-modal.wbo-settings-font-surface :where(button, input, select, textarea) {
+    font-family: inherit;
+}
+.wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="system"],
+.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="system"] {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="sans"],
+.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="sans"] {
+    font-family: sans-serif;
+}
+.wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="serif"],
+.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="serif"] {
+    font-family: serif;
+}
+.wbo-settings-font-surface [data-settings-section] {
+    border-color: color-mix(in srgb, var(--wbo-border) 45%, var(--wbo-fg) 55%);
+}
+.wbo-settings-font-surface .wbo-settings-section-divider,
+.wbo-settings-font-surface .wbo-settings-subsection {
+    border-top: 1px solid color-mix(in srgb, var(--wbo-border) 45%, var(--wbo-fg) 55%);
+}
+.wbo-settings-font-surface .wbo-settings-section-divider {
+    flex: 0 0 1px;
+    height: 1px;
+    margin-block: 5px;
+    border: 0;
+    background: color-mix(in srgb, var(--wbo-border) 45%, var(--wbo-fg) 55%);
+}
+.wbo-settings-font-surface .wbo-settings-subsection {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 8px;
+}
+.wbo-settings-font-surface .wbo-settings-subsection-title {
+    color: var(--wbo-fg-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+@media (max-width: 680px) {
+    .wbo-settings-font-surface #wbo-settings-tabs .wbo-tabs {
+        gap: 3px;
+        padding: 3px;
+    }
+    .wbo-settings-font-surface #wbo-settings-tabs .wbo-tab {
+        min-width: 0;
+        padding: 0 6px !important;
+    }
+}
 .wbo-modal.is-resized,
 .wbo-modal.is-pinned-layout.is-resized,
 .wbo-modal.is-wide.is-resized,
@@ -1867,10 +2168,28 @@
     box-shadow: none !important;
 }
 
-/* 胶囊行不再画下边框：它下面紧跟「当前角色」这一块，
-   那条线会被看成"当前角色块的上边框"（用户 2026-11-30 反馈：上边还有描边、下边已无）。 */
+/* 267: separators reuse the host border first and strengthen only its faint contribution.
+   The pills-to-results line is an inset shadow so it does not add height or frame bare blocks. */
+.wbo-mp-popover {
+    --wbo-mp-divider-color: color-mix(in srgb, var(--wbo-border) 35%, var(--wbo-border-strong) 65%);
+    --wbo-mp-pill-outline-color: color-mix(in srgb, var(--wbo-border-strong) 70%, var(--wbo-fg) 30%);
+}
+.wbo-mp-popover .wbo-mp-top {
+    border-bottom-color: var(--wbo-mp-divider-color) !important;
+}
 .wbo-mp-popover .wbo-mp-pills-row {
     border-bottom: none !important;
+    box-shadow: inset 0 -1px var(--wbo-mp-divider-color) !important;
+}
+.wbo-mp-popover #wbo-mp-pills .wbo-pill {
+    border-color: var(--wbo-mp-pill-outline-color) !important;
+}
+
+.wbo-mp-popover #wbo-pop-pills > .wbo-pill:not(.is-active) {
+    border-color: var(--wbo-mp-pill-outline-color) !important;
+}
+.wbo-mp-popover #wbo-mp-list .wbo-mp-sec:not(.wbo-mp-bare-sec):not(:last-child) {
+    border-bottom-color: var(--wbo-mp-divider-color) !important;
 }
 
 /* ===== 2026-11-30 最终兜底：列表高度由 CSS 硬约束，任何视图都不会无限变高 ===== */

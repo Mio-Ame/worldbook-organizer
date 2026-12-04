@@ -2239,7 +2239,7 @@ function renderModalContents() {
                 .map((n) => `<option value="${esc(n)}"${n === _currentBook ? ' selected' : ''}>${esc(n)}</option>`)
                 .join('');
         }
-        attachGroupedSelectControl(bookSelect, { collapseCharByDefault: false });
+        attachGroupedSelectControl(bookSelect, { collapseCharByDefault: false, diagnosticRole: 'entry-group' });
     }
 
     renderBodyAndFooterOnly();

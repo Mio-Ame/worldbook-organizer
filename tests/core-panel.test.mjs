@@ -8,6 +8,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS, SPECIAL_GROUPS, applyAiOrganizeProposals, classifyWorldbooks, computeReorderedEntries, computeScanPromptState, deepClone, exportConfigData, extractEntryListItems, extractSingleEntryForEdit, findUnboundCharacterNameMatches, getVisibleSectionMoveBounds, importConfigData, installMockNativeFilterDom, migrateSettingsOnWorldRename, moveBooksToNamedGroup, moveSectionOrder, normalizeMatchName, normalizeSettings, orderSectionsForExternalDropdown, pruneStaleWorldbookSettings, reorderEntryUids, sortEntryListItems, summarizeCharacterWorldCoverage } from './core-prelude.mjs';
 
+test('270 settings: font preference defaults safely and legacy tabs map to the new sections', () => {
+    assert.equal(normalizeSettings(null).mainPanelFont, 'follow');
+    for (const value of ['follow', 'system', 'sans', 'serif']) {
+        assert.equal(normalizeSettings({ mainPanelFont: value }).mainPanelFont, value);
+    }
+    assert.equal(normalizeSettings({ mainPanelFont: 'remote-font' }).mainPanelFont, 'follow');
+
+    assert.equal(normalizeSettings({ settingsLastTab: 'appearance' }).settingsLastTab, 'appearance');
+    assert.equal(normalizeSettings({ settingsLastTab: 'display' }).settingsLastTab, 'worldbook');
+    assert.equal(normalizeSettings({ settingsLastTab: 'behavior' }).settingsLastTab, 'advanced');
+    assert.equal(normalizeSettings({ settingsLastTab: 'worldbook' }).settingsLastTab, 'worldbook');
+    assert.equal(normalizeSettings({ settingsLastTab: 'organize' }).settingsLastTab, 'organize');
+    assert.equal(normalizeSettings({ settingsLastTab: 'advanced' }).settingsLastTab, 'advanced');
+    assert.equal(normalizeSettings({ settingsLastTab: 'unknown' }).settingsLastTab, 'appearance');
+
+    const settings = normalizeSettings({ mainPanelFont: 'serif', settingsLastTab: 'organize' });
+    const exported = exportConfigData(settings);
+    assert.equal(exported.data.mainPanelFont, 'serif');
+    const imported = normalizeSettings(null);
+    assert.equal(importConfigData(imported, exported).ok, true);
+    assert.equal(imported.mainPanelFont, 'serif');
+    const unknownImported = normalizeSettings(null);
+    assert.equal(importConfigData(unknownImported, { data: { groups: [], mainPanelFont: 'remote-font' } }).ok, true);
+    assert.equal(unknownImported.mainPanelFont, 'follow');
+});
 test('M1 R2: sectionOrder v3 migration, custom order preservation, external dropdown order, and visibility-aware move bounds', () => {
     // 1. v2 promoted-character default [__char__, g1, g2, __ungrouped__] migrates to [__char__, __ungrouped__, g1, g2]
     const promotedV2 = normalizeSettings({
@@ -1309,10 +1334,14 @@ test('M2 F2.2, F2.4, F2.5 & v2.35.1: UNGROUPED last across 5 surfaces, zero 当�
         assert.ok(mpOverlay);
         const mpPills = mpOverlay.querySelectorAll('.wbo-pill').map((p) => p.getAttribute('data-mp-pill'));
         assert.equal(mpPills.includes('__current_char__'), false, 'mobile pills must not include 当前角色');
+        assert.equal(mpOverlay.querySelectorAll('.wbo-pill-dot').length, 0, 'mobile picker pills must not render decorative group color dots');
+        assert.equal(mpOverlay.querySelectorAll('#wbo-mp-list .wbo-group-dot').length, 0, 'mobile picker group headings must not render decorative color dots');
         assert.deepEqual(
             mpPills.filter((id) => ['g1', 'g2', SPECIAL_GROUPS.UNGROUPED].includes(id)),
             ['g1', 'g2', SPECIAL_GROUPS.UNGROUPED],
         );
+        assert.equal(mpOverlay.querySelectorAll('.wbo-pill-count').length, 0, 'mobile picker pills omit numeric count nodes');
+        assert.ok(mpOverlay.querySelectorAll('#wbo-mp-list .wbo-group-count').length >= 3, 'mobile picker group headings retain their book counts');
         const mpSecList = mpOverlay.querySelectorAll('#wbo-mp-list > .wbo-mp-sec');
         assert.equal(mpSecList[0].classList.contains('wbo-mp-bare-sec'), true, 'current-chat book renders bare at top');
         assert.equal(mpSecList[0].querySelector('.wbo-mp-sec-head'), null, 'bare top section has no header');
@@ -1346,11 +1375,15 @@ test('M2 F2.2, F2.4, F2.5 & v2.35.1: UNGROUPED last across 5 surfaces, zero 当�
         assert.ok(popOverlay);
         const popPills = popOverlay.querySelectorAll('.wbo-pill').map((p) => p.getAttribute('data-pop-pill'));
         assert.equal(popPills.includes('__current_char__'), false, 'popup pills must not include 当前角色');
+        assert.equal(popOverlay.querySelectorAll('.wbo-pill-dot').length, 0, 'shared picker pills must not render decorative group color dots');
+        assert.equal(popOverlay.querySelectorAll('#wbo-pop-list .wbo-group-dot').length, 0, 'shared picker group headings must not render decorative color dots');
         assert.deepEqual(
             popPills.filter((id) => [SPECIAL_GROUPS.CHARACTER, 'g1', 'g2', SPECIAL_GROUPS.UNGROUPED].includes(id)),
             [SPECIAL_GROUPS.CHARACTER, 'g1', 'g2', SPECIAL_GROUPS.UNGROUPED],
             'primary popup must put CHARACTER first and UNGROUPED last',
         );
+        assert.equal(popOverlay.querySelectorAll('.wbo-pill-count').length, 0, 'shared picker pills omit numeric count nodes');
+        assert.ok(popOverlay.querySelectorAll('#wbo-pop-list .wbo-group-count').length > 0, 'shared picker group headings retain their book counts');
         const popSecs = popOverlay.querySelectorAll('#wbo-pop-list > .wbo-mp-sec');
         assert.equal(popSecs[0].classList.contains('wbo-mp-bare-sec'), true, 'current-chat book renders bare at top in popup');
         popTrigger.dispatchEvent(new dom.MockEvent('click', { bubbles: true, cancelable: true }));

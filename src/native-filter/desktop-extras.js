@@ -6,7 +6,7 @@
  * only. The hub re-imports whatever it still calls, so import sites outside did not change.
  */
 
-import { SPECIAL_GROUPS, _latestClassification, _latestSettings, _observersActive, attachGroupedSelectControl, bindDrawerSafeBubbleGuard, bindSelect2PinHandlers, buildPopupGroupedSections, createDropdownFilterBar, customSelect2Matcher, ensureSelect2RowsHavePinBtn, escHtml, getCurrentCharacterAvatar, isNativeMobileSelectMode, patchExistingSelect2InPlace, renderSelect2OptionResult, restoreSelect2Options, unbindDrawerSafeBubbleGuard } from '../native-filter.js';
+import { SPECIAL_GROUPS, _latestClassification, _latestSettings, _observersActive, attachGroupedSelectControl, bindDrawerSafeBubbleGuard, bindSelect2PinHandlers, buildPopupGroupedSections, createDropdownFilterBar, customSelect2Matcher, ensureSelect2RowsHavePinBtn, escHtml, getCurrentCharacterAvatar, isNativeMobileSelectMode, mountDesktopBindingTheme, patchExistingSelect2InPlace, renderSelect2OptionResult, restoreSelect2Options, unbindDrawerSafeBubbleGuard } from '../native-filter.js';
 
 export const _extrasCleanups = new Map();
 
@@ -122,7 +122,7 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
             if (!(dropdownEl instanceof HTMLElement)) return;
             const resultsList = dropdownEl.querySelector('.select2-results__options');
             if (!(resultsList instanceof HTMLElement)) return;
-            const cleanups = [];
+            const cleanups = [mountDesktopBindingTheme(dropdownEl, resultsList, extrasSelect, 'character-extra-desktop')];
             const listen = (target, type, handler, options) => {
                 target.addEventListener(type, handler, options);
                 cleanups.push(() => target.removeEventListener(type, handler, options));
@@ -418,11 +418,13 @@ function attachBindWorldGroupPills(selectEl) {
             applyFilter();
         });
         results.parentElement.insertBefore(barEl, results);
+        const disposeTheme = mountDesktopBindingTheme(dropdownEl, results, selectEl, 'character-primary-desktop');
         const observer = new MutationObserver(applyFilter);
         observer.observe(results, { childList: true });
         applyFilter();
         detachCurrent = () => {
             observer.disconnect();
+            disposeTheme();
             barEl.remove();
             detachCurrent = null;
         };
@@ -433,6 +435,12 @@ function attachBindWorldGroupPills(selectEl) {
         .on('select2:close.wboBindPills', () => {
             detachCurrent?.();
         });
+    _extrasCleanups.set(selectEl, () => {
+        detachCurrent?.();
+        $jq(selectEl).off('.wboBindPills');
+        delete selectEl.dataset.wboBindPills;
+        _extrasCleanups.delete(selectEl);
+    });
 }
 
 /**
@@ -489,6 +497,7 @@ export function enhanceCharBindPopup(charWorldEl) {
         if (isNativeMobileSelectMode()) {
             attachGroupedSelectControl(primarySelect, {
                 multiple: false,
+                diagnosticRole: 'character-primary',
                 currentAvatar,
                 collapseCharByDefault: false,
                 prioritizeCharGroup: true,
@@ -527,6 +536,7 @@ export function enhanceCharBindPopup(charWorldEl) {
         if (isNativeMobileSelectMode()) {
             attachGroupedSelectControl(extrasSelect, {
                 multiple: true,
+                diagnosticRole: 'character-extra',
                 currentAvatar,
                 collapseCharByDefault: false,
                 prioritizeCharGroup: false,
@@ -571,9 +581,13 @@ export function enhanceStandardWorldSelectPopup(hostContainer, selectEl, { setti
     if (!_latestClassification || !_latestSettings) return;
     if (settingKey && _latestSettings[settingKey] === false) return;
     selectEl.dataset.wboEnhanced = '1';
+    const diagnosticRole = settingKey === 'adaptMoveEntryPopup' ? 'move-copy-target'
+        : settingKey === 'adaptPersonaBindPopup' ? 'persona-bind'
+            : settingKey === 'adaptChatBindPopup' ? 'chat-bind' : null;
 
     attachGroupedSelectControl(selectEl, {
         multiple: false,
+        diagnosticRole,
         currentAvatar: null,
         collapseCharByDefault: !Boolean(_latestSettings.showCharBooks),
         prioritizeCharGroup: false,

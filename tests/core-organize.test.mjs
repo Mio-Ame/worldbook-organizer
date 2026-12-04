@@ -35,6 +35,8 @@ test('entry module and all submodules resolve and import without missing paths',
 test('config export and import round-trip cleanly', () => {
     const src = normalizeSettings({
         charBookTitleMode: 'char_only',
+        mainPanelGlass: true,
+        managerBookShortcut: 'move-group',
         groups: [{ id: 'g1', name: '通用设定', color: '#5b8def', collapsed: false }],
         assignments: { '书A': 'g1' },
         aliases: { '书A': '干净的书A' },
@@ -44,6 +46,11 @@ test('config export and import round-trip cleanly', () => {
     const res = importConfigData(dst, JSON.stringify(exported));
     assert.equal(res.ok, true);
     assert.equal(dst.charBookTitleMode, 'char_only');
+    assert.equal(dst.mainPanelGlass, true);
+    assert.equal(dst.managerBookShortcut, 'move-group');
+    const invalid = normalizeSettings({ mainPanelGlass: 'true', managerBookShortcut: 'delete-single-book' });
+    assert.equal(invalid.mainPanelGlass, false);
+    assert.equal(invalid.managerBookShortcut, '');
     assert.equal(dst.aliases['书A'], '干净的书A');
     assert.equal(dst.groups.length, 1);
 });

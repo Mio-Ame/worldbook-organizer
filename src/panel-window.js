@@ -138,6 +138,10 @@ function applyThemeClass(el) {
     el.classList.remove('wbo-theme-light', 'wbo-theme-dark');
     el.classList.add(`wbo-theme-${mode}`);
     el.setAttribute('data-wbo-palette', palette);
+    if (el.classList.contains('wbo-manager-modal')) {
+        if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');
+        else el.removeAttribute('data-wbo-manager-glass');
+    }
 }
 
 function getPanelTheme() {
@@ -220,7 +224,7 @@ function bindDrawerSafeBubbleGuard(rootEl) {
  * resizing with fixed top/left anchoring (zero flex-center rebound!) and session box memory.
  * @param {HTMLElement} modal
  * @param {HTMLElement | null} handleEl
- * @param {{ initialBox?: { left?: number, top?: number, width?: number, height?: number } | null, initialMobileBox?: { width: number, height: number } | null }} [opts]
+ * @param {{ initialBox?: { left?: number, top?: number, width?: number, height?: number } | null, initialMobileBox?: { width: number, height: number } | Function | null }} [opts]
  * @returns {() => void}
  */
 /**
@@ -235,14 +239,24 @@ function bindDrawerSafeBubbleGuard(rootEl) {
  * @param {HTMLElement} modal
  * @returns {{ bounds: any, rect: DOMRect | { left: number, top: number, width: number, height: number }, docClientWidth: number }}
  */
-export function measureModalGeometry(modal) {
-    let bounds = null;
+export function measureModalGeometry(modal, bounds = getModalViewportBounds(modal.querySelector('[data-wbo-fullscreen-btn]')?.dataset.wboFullscreenBtn)) {
     let rect = { left: 0, top: 0, width: 0, height: 0 };
     let docClientWidth = 0;
-    try { bounds = getBounds(); } catch { bounds = null; }
     try { rect = modal.getBoundingClientRect(); } catch { /* ignore */ }
     try { docClientWidth = globalThis.document?.documentElement?.clientWidth || globalThis.innerWidth || 0; } catch { /* ignore */ }
     return { bounds, rect, docClientWidth };
+}
+
+export function getModalViewportBounds(mobileWindowKey) {
+    const vw = Math.max(globalThis.innerWidth || document.documentElement?.clientWidth || 1200, 280);
+    const vh = Math.max(globalThis.innerHeight || document.documentElement?.clientHeight || 800, 320);
+    const isMobile = (vw <= 680 && Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches))
+        || Boolean(mobileWindowKey && globalThis.__TAURITAVERN_HOST__?.kind === 'mobile');
+    const minW = isMobile ? Math.min(310, Math.max(240, vw - 16)) : 340;
+    const minH = isMobile ? 250 : 280;
+    const maxW = isMobile ? Math.max(minW, Math.round(vw - 16)) : Math.max(minW, vw);
+    const maxH = isMobile ? Math.max(minH, Math.round(vh - 16)) : Math.max(minH, vh);
+    return { vw, vh, isMobile, minW, minH, maxW, maxH };
 }
 
 /**
@@ -263,7 +277,8 @@ export function applyPanelAdaptiveFlags(modal, { measured = null } = {}) {
             // 手机口径统一走 `isPhoneLike()`（AGENTS §26）：带缓存，resize/orientationchange 时失效。
             // （TT 的 WebView 经常把 pointer 报成 fine，所以不能只看媒体查询 —— 那段逻辑在 env.js 里。）
             const phone = isPhoneLike();
-            const full = rect.width >= (docClientWidth || 0) - 8;
+            const touchManager = modal.classList.contains('wbo-touch-window') && modal.classList.contains('wbo-manager-modal');
+            const full = touchManager ? !modal.classList.contains('is-resized') : rect.width >= (docClientWidth || 0) - 8;
             // 只在值真的变了才写（写属性 = 失效样式 = 多一次重算）。
             if (modal.hasAttribute('data-wbo-phone') !== phone) modal.toggleAttribute('data-wbo-phone', phone);
             if (modal.hasAttribute('data-wbo-full') !== full) modal.toggleAttribute('data-wbo-full', full);
@@ -308,27 +323,18 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     let dragH = 0;
     let startRect = null;
 
-    const getBounds = () => {
-        const vw = Math.max(globalThis.innerWidth || document.documentElement?.clientWidth || 1200, 280);
-        const vh = Math.max(globalThis.innerHeight || document.documentElement?.clientHeight || 800, 320);
-        const isMobile = (vw <= 680 && Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches)) || Boolean(mobileWindowKey && (
-            globalThis.__TAURITAVERN_HOST__?.kind === 'mobile'
-        ));
-        const minW = isMobile ? Math.min(310, Math.max(240, vw - 16)) : 340;
-        const minH = isMobile ? 250 : 280;
-        const maxW = isMobile ? Math.max(minW, Math.round(vw - 16)) : Math.max(minW, vw);
-        const maxH = isMobile ? Math.max(minH, Math.round(vh - 16)) : Math.max(minH, vh);
-        return { vw, vh, isMobile, minW, minH, maxW, maxH };
-    };
+    const getBounds = () => getModalViewportBounds(mobileWindowKey);
 
     const isMobileFloating = () => Boolean(mobileWindowKey && modal.classList.contains('is-resized'));
 
     const updateFullscreenButton = () => {
         if (!fullScreen) return;
-        const label = isMobileFloating() ? '最大化' : '还原窗口';
+        const floating = isMobileFloating();
+        const label = floating ? '最大化' : '还原窗口';
         fullScreen.setAttribute('aria-label', label);
-        fullScreen.title = isMobileFloating() ? '最大化' : '还原窗口后可移动和调整大小';
-        fullScreen.querySelector('i').className = `fa-solid ${isMobileFloating() ? 'fa-expand' : 'fa-compress'}`;
+        fullScreen.title = floating ? '最大化' : '还原窗口后可移动和调整大小';
+        fullScreen.querySelector('i').className = `fa-solid ${floating ? 'fa-expand' : 'fa-compress'}`;
+        if (isManager && modal.classList.contains('wbo-touch-window')) modal.toggleAttribute('data-wbo-full', !floating);
     };
 
     const getMobileArea = ({ vw, vh }) => {
@@ -402,8 +408,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         if (isManager && !isMobile && r.width >= 300 && r.height >= 260) _sessionManagerModalBox = box;
     };
 
-    const restoreMobileWindow = () => {
-        const area = getMobileArea(getBounds());
+    const restoreMobileWindow = (bounds = getBounds()) => {
+        const area = getMobileArea(bounds);
         let box = _sessionMobileBoxes.get(mobileWindowKey);
         if (!box) {
             try {
@@ -413,7 +419,10 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 }
             } catch { /* Invalid or unavailable stored geometry uses the default size. */ }
         }
-        if (!box) box = initialMobileBox || { width: (area.right - area.left) * 0.9, height: (area.bottom - area.top) * 0.76 };
+        if (!box) {
+            const initial = typeof initialMobileBox === 'function' ? initialMobileBox(area) : initialMobileBox;
+            box = initial || { width: (area.right - area.left) * 0.9, height: (area.bottom - area.top) * 0.76 };
+        }
         _sessionMobileBoxes.set(mobileWindowKey, box);
         fitMobileBox(box, area);
     };
@@ -425,9 +434,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             return;
         }
 
-        if (modal.classList.contains('is-resized')) {
-            // 打开路径给了 rectOverride（就是刚量到的尺寸），不必"写完再量"（AGENTS §23）。
-            const curRect = rectOverride || modal.getBoundingClientRect();
+        if (modal.classList.contains('is-resized') && !rectOverride) {
+            const curRect = modal.getBoundingClientRect();
             const clampedW = Math.max(minW, Math.min(maxW, Math.round(curRect.width || minW)));
             const clampedH = Math.max(minH, Math.min(maxH, Math.round(curRect.height || minH)));
             modal.style.width = `${clampedW}px`;
@@ -437,9 +445,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         }
 
         // 只有"上面真的改过尺寸"时才需要重新量一次（这里必须读一次：高度变了才谈得上越界）。
-        const rect = (rectOverride && !modal.classList.contains('is-resized'))
-            ? rectOverride
-            : modal.getBoundingClientRect();
+        const rect = rectOverride || modal.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
         const visibleHeaderMin = Math.min(100, Math.max(56, Math.round(rect.width * 0.35)));
         let nextLeft = hasFixedPos ? posLeft : Math.round(rect.left);
@@ -471,37 +477,27 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     const initBounds = measured?.bounds || getBounds();
     const initRect = measured?.rect || null;
     modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && initBounds.isMobile));
-    updateFullscreenButton();
-    if (initBounds.isMobile && mobileWindowKey && initialMobileBox) restoreMobileWindow();
+    if (initBounds.isMobile && mobileWindowKey && initialMobileBox) {
+        restoreMobileWindow(initBounds);
+    } else {
+        updateFullscreenButton();
+    }
     if (!initBounds.isMobile) {
-        if (isManager && _sessionManagerModalBox) {
-            const savedW = Math.max(initBounds.minW, Math.min(initBounds.maxW, _sessionManagerModalBox.width));
-            const savedH = Math.max(initBounds.minH, Math.min(initBounds.maxH, _sessionManagerModalBox.height));
-            modal.classList.add('is-resized');
-            modal.style.width = `${savedW}px`;
-            modal.style.height = `${savedH}px`;
-            modal.style.maxHeight = `${savedH}px`;
-            modal.style.setProperty('--wbo-stable-h', `${savedH}px`);
-            if (Number.isFinite(_sessionManagerModalBox.left) && Number.isFinite(_sessionManagerModalBox.top)) {
-                applyFixedPosition(_sessionManagerModalBox.left, _sessionManagerModalBox.top);
-            } else {
-                pinToFixedPosition(initRect);
-            }
-            clampIntoViewport(null, initRect);
-        } else if (initialBox && Number.isFinite(initialBox.width) && Number.isFinite(initialBox.height)) {
-            const w = Math.max(initBounds.minW, Math.min(initBounds.maxW, Math.round(initialBox.width)));
-            const h = Math.max(initBounds.minH, Math.min(initBounds.maxH, Math.round(initialBox.height)));
+        const desktopBox = (isManager && _sessionManagerModalBox) || initialBox;
+        if (Number.isFinite(desktopBox?.width) && Number.isFinite(desktopBox?.height)) {
+            const w = Math.max(initBounds.minW, Math.min(initBounds.maxW, Math.round(desktopBox.width)));
+            const h = Math.max(initBounds.minH, Math.min(initBounds.maxH, Math.round(desktopBox.height)));
             modal.classList.add('is-resized');
             modal.style.width = `${w}px`;
             modal.style.height = `${h}px`;
             modal.style.maxHeight = `${h}px`;
             modal.style.setProperty('--wbo-stable-h', `${h}px`);
-            if (Number.isFinite(initialBox.left) && Number.isFinite(initialBox.top)) {
-                applyFixedPosition(initialBox.left, initialBox.top);
+            if (Number.isFinite(desktopBox.left) && Number.isFinite(desktopBox.top)) {
+                applyFixedPosition(desktopBox.left, desktopBox.top);
             } else {
                 pinToFixedPosition(initRect);
             }
-            clampIntoViewport(null, initRect);
+            clampIntoViewport(null, { left: posLeft, top: posTop, width: w, height: h });
         } else {
             pinToFixedPosition(initRect);
         }

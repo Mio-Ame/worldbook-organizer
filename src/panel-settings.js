@@ -26,6 +26,7 @@ import { detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScr
 import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
+import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
 
 // 条目分组是默认关闭的功能，这里**不能**静态 import 它那套模块（AGENTS §12）。
 // 渲染期只能读"已加载就有的" API；真正启用/停用由 index.js 通过 onEntryGroupingToggle 负责。
@@ -134,6 +135,11 @@ function bindSettingControlListeners(container) {
             if (!key) return;
             const { settings } = _callbacks.getState();
             settings[key] = el.checked;
+            if (key === 'mainPanelGlass') {
+                syncAllOpenModalsTheme();
+                await _callbacks.onMutation({ save: true, uiOnly: true });
+                return;
+            }
             if (key === 'entryGroupsEnabled') {
                 el.disabled = true;
                 try {
@@ -264,7 +270,7 @@ function openSettingsModal() {
             data-theme-mode="${esc(m.id)}">${esc(m.label)}</button>
     `).join('');
 
-    const initialSettingsTab = ['appearance', 'display', 'behavior'].includes(settings.settingsLastTab)
+    const initialSettingsTab = ['appearance', 'worldbook', 'organize', 'advanced'].includes(settings.settingsLastTab)
         ? settings.settingsLastTab
         : 'appearance';
     const quickModeButtonsHtml = [
@@ -278,18 +284,35 @@ function openSettingsModal() {
     `).join('');
 
     const { modal } = createSubModal(
-        '显示与行为设置',
+        '设置',
         `
             <div class="wbo-pinned-tabs-bar" id="wbo-settings-tabs">
                 <div class="wbo-tabs">
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'appearance' ? ' is-active' : ''}" data-settings-tab="appearance">外观与入口</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'display' ? ' is-active' : ''}" data-settings-tab="display">标题与排除</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'behavior' ? ' is-active' : ''}" data-settings-tab="behavior">识别与适配</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'appearance' ? ' is-active' : ''}" data-settings-tab="appearance">外观</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'worldbook' ? ' is-active' : ''}" data-settings-tab="worldbook">世界书下拉</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'organize' ? ' is-active' : ''}" data-settings-tab="organize">整理与入口</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'advanced' ? ' is-active' : ''}" data-settings-tab="advanced">高级</button>
                 </div>
             </div>
 
             <div class="wbo-step-scroll">
             <div class="wbo-settings-tab-pane" data-settings-pane="appearance"${initialSettingsTab === 'appearance' ? '' : ' hidden'}>
+                <div class="wbo-card">
+                    <div class="wbo-ai-section-head"><span>主面板外观</span></div>
+                    <label class="wbo-setting-inline-row">
+                        <span>字体来源</span>
+                        <select class="wbo-select" data-setting-select="mainPanelFont">
+                            <option value="follow">跟随酒馆（默认）</option>
+                            <option value="system">系统字体</option>
+                            <option value="sans">无衬线</option>
+                            <option value="serif">衬线</option>
+                        </select>
+                    </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="mainPanelGlass">
+                        <span>主面板磨砂</span>
+                    </label>
+                </div>
                 <div class="wbo-card wbo-entry-settings-card">
                     <div class="wbo-ai-section-head"><span><i class="fa-solid fa-layer-group" aria-hidden="true"></i> 条目分组（测试）</span></div>
                     <label class="wbo-check-line">
@@ -346,7 +369,7 @@ function openSettingsModal() {
                 </div>
             </div>
 
-            <div class="wbo-settings-tab-pane" data-settings-pane="display"${initialSettingsTab === 'display' ? '' : ' hidden'}>
+            <div class="wbo-settings-tab-pane" data-settings-pane="worldbook"${initialSettingsTab === 'worldbook' ? '' : ' hidden'}>
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>标题显示</span></div>
                     <div class="wbo-setting-inline-row">
@@ -378,9 +401,9 @@ function openSettingsModal() {
                     </div>
                 </div>
 
-                <div class="wbo-card">
+                <div class="wbo-card" data-settings-section="exclusions">
                     <div class="wbo-ai-section-head"><span>下拉框默认排除分组</span></div>
-                    <div class="wbo-exclude-block">
+                    <div class="wbo-exclude-block" data-exclude-area="global">
                         <div class="wbo-exclude-head">
                             <span class="wbo-exclude-title-wrap">
                                 <span>全局激活框</span>
@@ -397,8 +420,8 @@ function openSettingsModal() {
                             ${renderExcludeChipsHtml('globalHiddenGroupIds', settings.globalHiddenGroupIds)}
                         </div>
                     </div>
-                    <div class="wbo-local-divider"></div>
-                    <div class="wbo-exclude-block">
+                    <div class="wbo-local-divider wbo-settings-section-divider" data-settings-section-divider></div>
+                    <div class="wbo-exclude-block" data-exclude-area="editor">
                         <div class="wbo-exclude-head">
                             <span class="wbo-exclude-title-wrap">
                                 <span>编辑下拉框</span>
@@ -417,41 +440,9 @@ function openSettingsModal() {
                         </div>
                     </div>
                     <div class="wbo-subtle-tip">打勾的分组会显示，划掉的分组已排除，点击切换。已全局激活或正在编辑的世界书不会被隐藏。</div>
-                    <div class="wbo-local-divider"></div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="pinCurrentChatCharBookInEditor">
-                        <span>聊天中在编辑下拉框置顶当前角色的世界书</span>
-                    </label>
                 </div>
-            </div>
-
-            <div class="wbo-settings-tab-pane" data-settings-pane="behavior"${initialSettingsTab === 'behavior' ? '' : ' hidden'}>
-                <div class="wbo-card">
-                    <div class="wbo-ai-section-head"><span>识别与默认行为</span></div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="hideCharBooksByDefault">
-                        <span>默认隐藏角色卡绑定的世界书</span>
-                    </label>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="includeExtraCharBooks">
-                        <span>将角色附加世界书归入角色世界书</span>
-                    </label>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="includeEmbeddedNameMatch">
-                        <span>识别角色卡内嵌同名世界书</span>
-                    </label>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="autoScanNewCharacters">
-                        <span>导入新角色卡时自动扫描绑定的世界书</span>
-                    </label>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="autoImportMissingCharBook">
-                        <span>打开角色卡时自动导入缺失的卡内世界书</span>
-                    </label>
-                    <div class="wbo-setting-inline-row">
-                        <span>按世界书标题自动归类</span>
-                        <button type="button" class="wbo-btn" data-open-import-rules>导入归类</button>
-                    </div>
+                <div class="wbo-card" data-settings-section="dropdown-display">
+                    <div class="wbo-ai-section-head"><span>下拉显示与行数</span></div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="showNativeOptgroups">
                         <span>编辑器下拉框按分组显示</span>
@@ -473,20 +464,78 @@ function openSettingsModal() {
                             min="1" max="50" step="1" inputmode="numeric" hidden
                             title="自定义展开分组数（1–50）" style="width:72px">
                     </div>
-<div class="wbo-hint" style="margin-top:2px">「当前角色」「已全局」各占一行；超出部分靠滚动查看。</div>
+                    <div class="wbo-hint" style="margin-top:2px">「当前角色」「已全局」各占一行；超出部分靠滚动查看。</div>
+                    <div class="wbo-settings-section-divider" data-settings-section-divider></div>
                     <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="foreignDropdownBar">
-                        <span>第三方自建全局下拉：同款分组（关闭 = 原生）</span>
+                        <input type="checkbox" data-setting="pinCurrentChatCharBookInEditor">
+                        <span>聊天中在编辑下拉框置顶当前角色的世界书</span>
                     </label>
-                    <div class="wbo-hint" style="margin-top:2px">开启后与主全局框同一分组模型：已开启的全局世界书 / ★ 已收藏 / 普通分组（未分组最后），标题可折叠、胶囊可切换。关闭时完全不碰第三方 DOM。</div>
+                </div>
+            </div>
+
+            <div class="wbo-settings-tab-pane" data-settings-pane="organize"${initialSettingsTab === 'organize' ? '' : ' hidden'}>
+                <div class="wbo-card">
+                    <div class="wbo-ai-section-head"><span>世界书行操作</span></div>
+                    <label class="wbo-setting-inline-row">
+                        <span>常用操作</span>
+                        <select class="wbo-select" data-setting-select="managerBookShortcut">
+                            <option value="">仅在更多菜单中显示</option>
+                            ${Object.entries(MANAGER_BOOK_SHORTCUTS).map(([action, { label }]) => `<option value="${action}">${label}</option>`).join('')}
+                        </select>
+                    </label>
+                </div>
+            </div>
+
+            <div class="wbo-settings-tab-pane" data-settings-pane="advanced"${initialSettingsTab === 'advanced' ? '' : ' hidden'}>
+                <div class="wbo-card" data-settings-section="role-automation">
+                    <div class="wbo-ai-section-head"><span>角色识别与自动化</span></div>
+                    <div class="wbo-settings-subsection">
+                    <div class="wbo-settings-subsection-title">角色识别</div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="hideCharBooksByDefault">
+                        <span>默认隐藏角色卡绑定的世界书</span>
+                    </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="includeExtraCharBooks">
+                        <span>将角色附加世界书归入角色世界书</span>
+                    </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="includeEmbeddedNameMatch">
+                        <span>识别角色卡内嵌同名世界书</span>
+                    </label>
+                    </div>
+                    <div class="wbo-settings-subsection">
+                    <div class="wbo-settings-subsection-title">角色卡自动处理</div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="autoScanNewCharacters">
+                        <span>导入新角色卡时自动扫描绑定的世界书</span>
+                    </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="autoImportMissingCharBook">
+                        <span>打开角色卡时自动导入缺失的卡内世界书</span>
+                    </label>
+                    <div class="wbo-setting-inline-row">
+                        <span>按世界书标题自动归类</span>
+                        <button type="button" class="wbo-btn" data-open-import-rules>导入归类</button>
+                    </div>
+                    </div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="syncEntryOrderOnDrag">
                         <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
                     </label>
                 </div>
 
+                <div class="wbo-card" data-settings-section="third-party-compatibility">
+                    <div class="wbo-ai-section-head"><span>第三方下拉兼容</span></div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="foreignDropdownBar">
+                        <span>第三方自建全局下拉：同款分组（关闭 = 原生）</span>
+                    </label>
+                    <div class="wbo-hint" style="margin-top:2px">开启后与主全局框同一分组模型：已开启的全局世界书 / ★ 已收藏 / 普通分组（未分组最后），标题可折叠、胶囊可切换。关闭时完全不碰第三方 DOM。</div>
+                </div>
+
                 <div class="wbo-card">
-                    <div class="wbo-ai-section-head"><span>弹窗适配范围</span></div>
+                    <div class="wbo-ai-section-head"><span>宿主选书弹窗适配</span></div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="adaptCharBindPopup">
                         <span>角色卡世界书绑定弹窗</span>
@@ -509,7 +558,7 @@ function openSettingsModal() {
                     </label>
                 </div>
 
-                <div class="wbo-card" data-dropdown-script-settings>
+                <div class="wbo-card" data-dropdown-script-settings data-settings-section="third-party-compatibility">
                     <div class="wbo-ai-section-head"><span>下拉框美化酒馆脚本适配</span></div>
                     <div class="wbo-setting-inline-row">
                         <span>检测状态</span>
@@ -554,6 +603,40 @@ function openSettingsModal() {
         { pinnedLayout: true, floating: true },
     );
 
+    modal.classList.add('wbo-settings-font-surface');
+    const syncMainPanelFont = (value = _callbacks?.getState?.()?.settings?.mainPanelFont || settings.mainPanelFont || 'follow') => {
+        for (const surface of document.querySelectorAll('.wbo-manager-modal, .wbo-settings-font-surface')) {
+            surface.dataset.wboMainPanelFont = value;
+        }
+    };
+    syncMainPanelFont();
+
+    // Keep the existing setting controls and listeners intact; move whole controls/cards before
+    // binding so behavior, import/export, and feature-specific event handlers remain unchanged.
+    const organizePane = modal.querySelector('[data-settings-pane="organize"]');
+    const worldbookPane = modal.querySelector('[data-settings-pane="worldbook"]');
+    const advancedPane = modal.querySelector('[data-settings-pane="advanced"]');
+    const moveTo = (node, target, before = null) => {
+        if (node && target) target.insertBefore(node, before);
+    };
+    moveTo(modal.querySelector('.wbo-entry-settings-card'), organizePane);
+    const titleCard = worldbookPane?.querySelector('[data-setting-select="charBookTitleMode"]')?.closest('.wbo-card');
+    moveTo(titleCard, organizePane);
+    const quickActionsCard = modal.querySelector('[data-quick-actions-mode]')?.closest('.wbo-card');
+    moveTo(quickActionsCard, organizePane);
+
+    const roleAutomationCard = advancedPane?.querySelector('[data-settings-section="role-automation"]');
+    const importRuleRow = roleAutomationCard?.querySelector('[data-open-import-rules]')?.closest('.wbo-setting-inline-row');
+    const entryOrderLabel = roleAutomationCard?.querySelector('[data-setting="syncEntryOrderOnDrag"]')?.closest('label');
+    if (importRuleRow || entryOrderLabel) {
+        const organizeCard = document.createElement('div');
+        organizeCard.className = 'wbo-card';
+        organizeCard.innerHTML = '<div class="wbo-ai-section-head"><span>条目整理</span></div>';
+        if (importRuleRow) organizeCard.append(importRuleRow);
+        if (entryOrderLabel) organizeCard.append(entryOrderLabel);
+        organizePane?.append(organizeCard);
+    }
+
     modal.querySelectorAll('[data-settings-tab]').forEach((tabBtn) => {
         tabBtn.addEventListener('click', () => {
             const targetTab = tabBtn.getAttribute('data-settings-tab') || 'appearance';
@@ -597,6 +680,10 @@ function openSettingsModal() {
 
     syncSettingControlsInPlace(modal, settings);
     bindSettingControlListeners(modal);
+    modal.querySelector('[data-setting-select="mainPanelFont"]')?.addEventListener('change', (event) => {
+        const nextFont = event.currentTarget instanceof HTMLSelectElement ? event.currentTarget.value : 'follow';
+        syncMainPanelFont(nextFont);
+    });
     modal.querySelector('input[data-entry-native-button]')?.addEventListener('change', (event) => {
         // 只在条目分组已启用（模块已加载）时才会渲染这个复选框，直接走懒 API。
         getEntryGroupingApi()?.panel?.setNativeEntryButtonVisible?.(event.target.checked);
@@ -1077,6 +1164,7 @@ function openSettingsModal() {
             syncExcludeChips();
             syncThemeChips();
             syncQuickActionsModeUi();
+            syncMainPanelFont();
             syncAllOpenModalsTheme();
         }
     });

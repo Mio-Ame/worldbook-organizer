@@ -13,7 +13,7 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
+import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, syncPickerFontFollow, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
 import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
 import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, readDropdownBackground, syncDropdownTypography } from './bar-mount.js';
@@ -41,6 +41,7 @@ const FOREIGN_OPTIONS_SEL = '[class*="-wi-global-selector-options"]';
 const FOREIGN_ROW_SEL = '[class*="-wi-global-selector-option"]:not([class*="-wi-global-selector-options"]):not([class*="-wi-global-selector-search"])';
 const FOREIGN_SEARCH_SEL = 'input[class*="-wi-global-selector-search"], [class*="-wi-global-selector-search-box"] input';
 const FOREIGN_TRIGGER_SEL = '[class*="-wi-global-selector-display"]';
+const FOREIGN_OPEN_TRIGGER_SEL = `${FOREIGN_TRIGGER_SEL}, [class*="-wi-global-selector-placeholder"], [role="button"][class*="-wi-global-selector"]`;
 const FOREIGN_BAR_CLASS = 'wbo-foreign-dd-bar';
 const FOREIGN_HIDDEN_CLASS = 'wbo-foreign-pill-hidden';
 const FOREIGN_HEAD_CLASS = 'wbo-foreign-group-head';
@@ -86,6 +87,7 @@ let _refreshing = false;
 let _timer = null;
 let _installed = false;
 let _lastSignature = '';
+let pendingOpen = null;
 
 function normalizeText(text) {
     return String(text || '').replace(/\s+/g, ' ').trim();
@@ -188,20 +190,14 @@ function isForeignRow(el) {
         && (el.matches(FOREIGN_ROW_SEL) || el.getAttribute('role') === 'option' || el.classList.contains('row'));
 }
 
-function findThirdPartyCandidates() {
-    const lists = [];
-    for (const list of document.querySelectorAll(FOREIGN_OPTIONS_SEL)) {
-        if (!(list instanceof HTMLElement) || !isVisible(list)) continue;
+function findThirdPartyCandidates(options) {
+    const lists = [...options].flatMap((list) => {
+        if (!list.isConnected || !isVisible(list)) return [];
         const rows = [...list.children].filter(isForeignRow);
-        if (!rows.length && !_foreignStates.has(list)) continue;
-        lists.push({
-            list,
-            rows,
-            root: list.closest(FOREIGN_DROPDOWN_SEL) || list.parentElement,
-            score: rows.length,
-            frag: '-wi-global-selector-options',
-        });
-    }
+        if (!rows.length && !_foreignStates.has(list)) return [];
+        return [{ list, rows, root: list.closest(FOREIGN_DROPDOWN_SEL) || list.parentElement,
+            score: rows.length, frag: '-wi-global-selector-options' }];
+    });
     const filtered = lists.filter((candidate) => !lists.some((other) => other !== candidate && other.list.contains(candidate.list)));
     filtered.sort((a, b) => b.score - a.score);
     return filtered.slice(0, FOREIGN_MAX_CANDIDATES);
@@ -613,6 +609,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         };
         _foreignStates.set(list, state);
         state.releaseSurface = ensureDropdownSurface(root, list, () => {
+            syncPickerFontFollow(root);
             state.background = readDropdownBackground(root, list, getPowerUserSettings()?.theme);
             if (state.model) updateDropdownInstance('foreignGlobal', { background: state.background });
         });
@@ -770,7 +767,8 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
  * 重算所有第三方世界书下拉的分组。幂等、开销可控。
  * @returns {typeof _foreignGroupingStats}
  */
-export function refreshForeignGrouping() {
+export function refreshForeignGrouping(mountedOptions = null) {
+    if (_timer !== null) clearTimeout(_timer);
     _timer = null;
     if (_latestSettings?.foreignDropdownBar !== true) {
         teardownForeignGrouping();
@@ -791,13 +789,14 @@ export function refreshForeignGrouping() {
             _foreignGroupingStats.reason = 'no-classification';
             return _foreignGroupingStats;
         }
-        const candidates = findThirdPartyCandidates();
+        const options = mountedOptions || document.querySelectorAll(FOREIGN_OPTIONS_SEL);
+        const candidates = findThirdPartyCandidates(options);
         for (const [list, state] of _foreignStates) {
             if (list.isConnected && isVisible(list)) continue;
             disposeForeignState(state);
             _foreignStates.delete(list);
         }
-        const roots = candidates.length ? [] : [...document.querySelectorAll(CANDIDATE_ROOT_SELECTOR)].filter(isVisible).slice(0, 3);
+        const roots = candidates.length || mountedOptions ? [] : [...document.querySelectorAll(CANDIDATE_ROOT_SELECTOR)].filter(isVisible).slice(0, 3);
         const fallback = roots.flatMap((root) => {
             if (isInlinePanelBlock(root) || root.matches(FOREIGN_TRIGGER_SEL)) return [];
             const list = findRowList(root);
@@ -807,7 +806,7 @@ export function refreshForeignGrouping() {
         // A visible trigger can outlive its detached dropdown. Keep the last measured open state.
         if (!candidates.length && !fallback.length && _foreignGroupingStats.terminal) return _foreignGroupingStats;
         // W6：没找到容器也要给证据（候选数 + 每个候选的可见行数），不能只写 disabled。
-        _foreignGroupingStats.candidateProbe = [...document.querySelectorAll(FOREIGN_OPTIONS_SEL)].map((list) => {
+        _foreignGroupingStats.candidateProbe = [...options].map((list) => {
             const rows = [...list.children].filter(isForeignRow);
             return {
                 visible: isVisible(list),
@@ -908,6 +907,57 @@ export function scheduleForeignGrouping() {
     }, THROTTLE_MS);
 }
 
+export function watchForeignDropdownOpen(event) {
+    if (_latestSettings?.foreignDropdownBar !== true || typeof MutationObserver !== 'function') return;
+    // Native dispatch preserves the trigger in the event path even if an earlier capture
+    // listener detached its pressed child while opening the popup.
+    const path = event.composedPath?.();
+    const hits = (selector) => event.target?.closest?.(selector)
+        || path?.some((node) => node instanceof HTMLElement && node.matches(selector));
+    if (!hits(FOREIGN_OPEN_TRIGGER_SEL) || hits(FOREIGN_DROPDOWN_SEL)) return;
+    if (event.type === 'click' && pendingOpen) return;
+    pendingOpen?.stop();
+    const startedAt = performance.now();
+    let timeout = null;
+    const stop = () => {
+        observer.disconnect();
+        if (timeout !== null) clearTimeout(timeout);
+        if (pendingOpen?.stop === stop) pendingOpen = null;
+    };
+    const groupReadyLists = (lists, detection) => {
+        if (_latestSettings?.foreignDropdownBar !== true || !_latestClassification?.byName?.size) return;
+        const ready = [...lists].filter((list) => !_foreignStates.has(list) && isVisible(list)
+            && [...list.children].some(isForeignRow));
+        if (!ready.length) return;
+        stop();
+        try {
+            const { bars, heads } = refreshForeignGrouping(ready);
+            _foreignGroupingStats.firstOpen = { event: event.type, detection, elapsedMs: Math.round(performance.now() - startedAt), bars, heads };
+        } catch { scheduleForeignGrouping('open-fallback'); }
+    };
+    const observer = new MutationObserver((records) => {
+        const addedLists = new Set();
+        for (const { addedNodes } of records) {
+            for (const node of addedNodes) {
+                if (!(node instanceof HTMLElement)) continue;
+                if (node.matches(FOREIGN_OPTIONS_SEL)) addedLists.add(node);
+                else if (isForeignRow(node) && node.parentElement?.matches(FOREIGN_OPTIONS_SEL)) addedLists.add(node.parentElement);
+                else node.querySelectorAll(FOREIGN_OPTIONS_SEL).forEach((list) => addedLists.add(list));
+            }
+        }
+        groupReadyLists(addedLists, 'mounted-after-event');
+    });
+    pendingOpen = { stop };
+    observer.observe(document.body, { childList: true, subtree: true });
+    // The host may already have attached the list during its own capture phase.
+    // Check once in a microtask without touching the trigger in the pointerdown listener.
+    queueMicrotask(() => {
+        if (pendingOpen?.stop !== stop) return;
+        groupReadyLists(document.querySelectorAll(`${FOREIGN_DROPDOWN_SEL} ${FOREIGN_OPTIONS_SEL}`), 'mounted-before-observer');
+    });
+    timeout = setTimeout(stop, 500);
+}
+
 export function installForeignGroupingObserver() {
     if (_latestSettings?.foreignDropdownBar !== true) {
         _foreignGroupingStats.disabled = 'off';
@@ -920,6 +970,7 @@ export function installForeignGroupingObserver() {
 
 export function teardownForeignGrouping() {
     _installed = false;
+    pendingOpen?.stop();
     if (_timer !== null) clearTimeout(_timer);
     _timer = null;
     _lastSignature = '';

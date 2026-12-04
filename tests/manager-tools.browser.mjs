@@ -188,6 +188,9 @@ test('browser: real touch manager top/bottom visibility, toggle-close and stable
             pluginSettings: { autoScanNewCharacters: false, activeFilterGroupId: '__all__' },
         }) });
         await openManager(cdp);
+        if (await cdp.evalFn(() => document.querySelector('[data-wbo-fullscreen-btn="manager"]').getAttribute('aria-label')) === '最大化') {
+            await cdp.clickSelector('[data-wbo-fullscreen-btn="manager"]');
+        }
         const settle = () => cdp.evalFn(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
         const read = () => cdp.evalFn(() => {
             const modal = document.querySelector('.wbo-manager-modal');
@@ -283,6 +286,9 @@ test('browser: maximized touch toolbox stays inside a short viewport with many e
         await page.evaluate(async () => {
             (await import('/scripts/extensions/third-party/worldbook-organizer/src/panel-manager.js')).openManagerModal();
         });
+        if (await page.locator('[data-wbo-fullscreen-btn="manager"]').getAttribute('aria-label') === '最大化') {
+            await page.locator('[data-wbo-fullscreen-btn="manager"]').click();
+        }
         const modal = page.locator('.wbo-manager-modal');
         const toolbox = page.locator('#wbo-mgr-floating-tools-btn');
         await toolbox.waitFor({ state: 'visible' });

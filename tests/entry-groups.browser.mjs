@@ -153,6 +153,24 @@ test('entry grouping remembers the selected book position and active group', asy
             const pill = '[data-pop-pill="scroll-fixture"]';
             const isExpanded = (group) => cdp.evalFn((id) => document.querySelector(`[data-pop-toggle="${id}"]`)?.getAttribute('aria-expanded'), group);
             await cdp.clickSelector(trigger);
+            await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-pop-list')));
+            const decorationState = await cdp.evalFn(() => {
+                const pills = document.querySelectorAll('#wbo-pop-pills .wbo-pill');
+                const activePill = document.querySelector('#wbo-pop-pills .wbo-pill.is-active');
+                const head = document.querySelector('#wbo-pop-list [data-pop-toggle="scroll-fixture"]');
+                const outline = Number.parseFloat(getComputedStyle(activePill).borderTopWidth) || 0;
+                return {
+                    pillDots: document.querySelectorAll('#wbo-pop-pills .wbo-pill-dot').length,
+                    headingDots: document.querySelectorAll('#wbo-pop-list .wbo-group-dot').length,
+                    pillCount: pills.length,
+                    outline,
+                    groupCount: Number(head?.querySelector('.wbo-group-count')?.textContent || 0),
+                    hasChevron: Boolean(head?.querySelector('.wbo-chevron')),
+                };
+            });
+            assert.deepEqual(decorationState, {
+                pillDots: 0, headingDots: 0, pillCount: 4, outline: 1, groupCount: 36, hasChevron: true,
+            }, `${viewport.name}: picker decorations should disappear without changing its controls`);
             await cdp.clickSelector('[data-pop-toggle="__char__"]');
             assert.equal(await isExpanded('__char__'), 'false');
             await cdp.clickSelector('[data-pop-pill="__char__"]');
@@ -961,7 +979,7 @@ test('native grouping can stay unloaded, toggles without row observers when off,
             await waitForCondition(cdp, () => document.querySelectorAll('.weg-native-group-heading').length === 0);
             await openManager(cdp);
             await cdp.clickSelector('[data-action="open-settings-modal"]');
-            await cdp.clickSelector('[data-settings-tab="appearance"]');
+            await cdp.clickSelector('[data-settings-tab="organize"]');
             const mainSetting = 'input[data-entry-native-button]';
             assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)?.checked, mainSetting), true, 'temporary hiding does not disable the feature');
             await cdp.clickSelector(mainSetting);
