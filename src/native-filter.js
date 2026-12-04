@@ -1448,7 +1448,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.338';
+export const PLUGIN_VERSION = '2.35.340';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3891,7 +3891,19 @@ function syncMobileEditorTrigger(selectEl, enabled) {
         _mobileEditorAnchorSelect = selectEl;
         if (typeof ResizeObserver === 'function') {
             _mobileEditorAnchorObserver = new ResizeObserver(() => placeMobileEditorTrigger(selectEl, trigger));
-            _mobileEditorAnchorObserver.observe(selectEl);
+            // WHY: #wbo-mobile-editor-trigger is position:absolute relative to the WorldInfo drawer.
+            // Expanding #wiActivationSettings above #world_editor_select shifts selectEl downward without
+            // changing selectEl's own size, so observing only selectEl left the trigger stranded inside
+            // the expanded activation settings panel. Observe sibling/ancestor collapsible blocks too.
+            const wiScope = selectEl.closest('#WorldInfo, #world_popup');
+            const targets = new Set([
+                selectEl,
+                selectEl.parentElement,
+                selectEl.closest('#world_popup'),
+                document.getElementById('wiActivationSettings'),
+                ...(wiScope ? wiScope.querySelectorAll('.inline-drawer-content') : []),
+            ].filter(Boolean));
+            for (const target of targets) _mobileEditorAnchorObserver.observe(target);
         }
     }
 
