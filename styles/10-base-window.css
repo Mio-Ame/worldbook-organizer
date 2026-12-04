@@ -436,6 +436,14 @@
     border-bottom-color: var(--wbo-section-border) !important;
 }
 
+.wbo-manager-modal[data-wbo-palette="host"] #wbo-mgr-pills > .wbo-pill:not(.is-active, .wbo-drop-target) {
+    border-color: var(--wbo-section-border) !important;
+}
+
+.wbo-manager-modal[data-wbo-palette="host"] #wbo-mgr-pills > .wbo-pill.is-active:not(.wbo-drop-target) {
+    border-color: color-mix(in srgb, var(--wbo-border-strong) 55%, var(--wbo-on-fg) 45%) !important;
+}
+
 .wbo-settings-font-surface[data-wbo-palette="host"] .wbo-settings-tab-pane > .wbo-card {
     border-color: var(--wbo-section-border);
     background-color: var(--wbo-section-surface);

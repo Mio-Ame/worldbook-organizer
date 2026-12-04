@@ -1442,7 +1442,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.317';
+export const PLUGIN_VERSION = '2.35.318';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4423,9 +4423,17 @@ function readWorldbookControlFont(selectEl) {
 
 function syncWorldbookPickerFont(root, selectEl) {
     const font = getOutsideDropdownPalette() === 'host' && readWorldbookControlFont(selectEl);
+    syncPickerFontFollow(root, Boolean(font));
     if (font) root.style.setProperty('--wbo-picker-font', font);
     else root.style.removeProperty('--wbo-picker-font');
     return font;
+}
+
+export function syncPickerFontFollow(root, followsHost = getOutsideDropdownPalette() === 'host') {
+    const attribute = 'data-wbo-picker-font-follow';
+    if (root.hasAttribute(attribute) === followsHost) return;
+    if (followsHost) root.setAttribute(attribute, '');
+    else root.removeAttribute(attribute);
 }
 
 export function mountDesktopBindingTheme(root, list, selectEl, role) {
@@ -9043,8 +9051,9 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     const surfaceContext = globalSel.closest?.('.drawer-content, #WorldInfo, .drawer, dialog, [role="dialog"]')
         || document.getElementById('WorldInfo');
     const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
+        syncWorldbookPickerFont(dropdownEl, globalSel);
         updateDropdownInstance(instance, { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
-    }, { reference: () => getOutsideDropdownPalette() === 'host'
+    }, { fontSource: globalSel, reference: () => getOutsideDropdownPalette() === 'host'
         ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl })
         : null });
     dropdownEl._wboRefreshSurface = releaseSurface.refresh;
@@ -10000,6 +10009,7 @@ function enhanceCustomDropdownPopover(containerEl) {
         containerEl._wboReleaseResultsSurface?.();
         containerEl._wboSurfaceHost = optionsHost;
         containerEl._wboReleaseResultsSurface = ensureDropdownSurface(containerEl, optionsHost, () => {
+            syncPickerFontFollow(containerEl);
             containerEl.querySelectorAll('.wbo-enhanced-sticky, .wbo-dd-group-head').forEach(el => paintDropdownToolbarSurface(containerEl, el));
         }, { observe: false });
         containerEl._wboRefreshSurface = containerEl._wboReleaseResultsSurface.refresh;

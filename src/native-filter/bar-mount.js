@@ -888,6 +888,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         restore();
         root.style.removeProperty('--wbo-dropdown-base');
         root.style.removeProperty('--wbo-picker-font');
+        root.removeAttribute('data-wbo-picker-font-follow');
         root.style.removeProperty('--wbo-dropdown-control-outline');
         root.removeAttribute('data-wbo-unchecked-before');
         root.removeAttribute('data-wbo-unchecked-after');

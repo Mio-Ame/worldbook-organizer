@@ -75,7 +75,8 @@ async function screenshotSectionEdges(cdp, selectors) {
             const y = axis === 'bottom' ? Math.floor(rect.bottom) - 1 : Math.ceil(rect.top + 20);
             if (x < 3 || x + 5 >= innerWidth || y < 66 || y + 3 > innerHeight - 70) return [];
             const style = getComputedStyle(element);
-            return [{ selector, name: element.querySelector('.wbo-ai-section-head, .wbo-group-name')?.textContent.trim() ?? null,
+            return [{ selector, sampleAdjacent: target.sampleAdjacent,
+                name: element.querySelector('.wbo-ai-section-head, .wbo-group-name')?.textContent.trim() ?? null,
                 axis, x, y, border: axis === 'bottom' ? style.borderBottomColor : style.borderLeftColor,
                 borderWidth: axis === 'bottom' ? style.borderBottomWidth : style.borderLeftWidth, background: style.backgroundColor }];
         });
@@ -94,12 +95,16 @@ async function screenshotSectionEdges(cdp, selectors) {
         const scaleY = image.naturalHeight / innerHeight;
         const pixel = (x, y) => [...context.getImageData(Math.round(x * scaleX), Math.round(y * scaleY), 1, 1).data].slice(0, 3);
         const difference = (a, b) => Math.max(...a.map((channel, index) => Math.abs(channel - b[index])));
-        return samples.map(({ x, y, axis, ...sample }) => {
+        return samples.map(({ x, y, axis, sampleAdjacent, ...sample }) => {
             const points = axis === 'bottom'
                 ? [pixel(x, y + 2), pixel(x, y), pixel(x, y - 3)]
                 : [pixel(x - 2, y), pixel(x, y), pixel(x + 4, y)];
-            const [outer, edge, inner] = points;
+            const [outer, center, inner] = points;
             const midpoint = outer.map((value, index) => Math.round((value + inner[index]) / 2));
+            const edge = sampleAdjacent && axis === 'bottom'
+                ? [center, pixel(x, y - 1), pixel(x, y + 1)].reduce((strongest, color) =>
+                    difference(color, midpoint) > difference(strongest, midpoint) ? color : strongest)
+                : center;
             return { ...sample, axis, outer, edge, inner,
                 separation: Math.max(difference(outer, edge), difference(edge, inner), difference(outer, inner)),
                 edgeContrast: difference(edge, midpoint) };
@@ -1637,6 +1642,36 @@ test('host-themed manager tool buttons retain a fine outline when the theme bord
     }, [], fixture);
 });
 
+for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
+    test(`${viewport.name}: manager group pills keep visible fine outlines after switching groups and themes`, async () => {
+        const fixture = seed();
+        fixture.extension_settings.worldbook_organizer.themePalette = 'host';
+        await withHost(viewport, async (cdp) => {
+            const pills = ['__default__', 'g-a'].map((id) => `#wbo-mgr-pills > .wbo-pill[data-group-id="${id}"]`);
+            await openManager(cdp);
+            const canExpand = await cdp.evalFn(() => !document.getElementById('wbo-mgr-pills-expand').hidden);
+            if (canExpand) await cdp.clickSelector('#wbo-mgr-pills-expand', { scroll: false });
+            for (const [base, ink, active] of [['#fefefe', '#202124', 0], ['#202124', '#ededed', 1]]) {
+                await cdp.evalFn((base, ink) => {
+                    document.documentElement.style.setProperty('--SmartThemeBlurTintColor', base);
+                    document.documentElement.style.setProperty('--SmartThemeBodyColor', ink);
+                    document.documentElement.style.setProperty('--SmartThemeBorderColor', 'transparent');
+                }, base, ink);
+                const hit = await cdp.clickSelector(pills[active], { scroll: false });
+                assert.ok(hit.hit, JSON.stringify(hit));
+                await pause(180);
+                const edges = await screenshotSectionEdges(cdp, pills.map((selector) => ({ selector, axis: 'bottom', sampleAdjacent: true })));
+                const selection = await cdp.evalFn((selectors) => selectors.map((selector) => document.querySelector(selector).classList.contains('is-active')), pills);
+                assert.deepEqual(selection, [active === 0, active === 1]);
+                assert.equal(edges.length, 2, JSON.stringify(edges));
+                assert.ok(edges.every((entry) => entry.borderWidth === '1px'
+                    && entry.border !== 'rgba(0, 0, 0, 0)' && entry.edgeContrast >= 12), JSON.stringify(edges));
+                console.log('manager-group-pill-outline', viewport.name, base, JSON.stringify(edges));
+            }
+        }, [], fixture);
+    });
+}
+
 test('276 host palette keeps manager and all settings section edges visible through live recolors', async (t) => {
     const books = Object.fromEntries(Array.from({ length: 15 }, (_, index) => [`区块边界测试书 ${index + 1}`, { entries: {} }]));
     const groups = ['全局', '常用', '角色'].map((name, index) => ({ name, id: `r276-${index}` }));
@@ -2011,6 +2046,148 @@ test('263 grouped picker: host material and visual viewport anchoring in body an
             : record.initial.base === 'rgb(247, 244, 237)' && record.initial.ink === 'rgb(57, 70, 53)')
             && record.initial.material?.hostContext === (record.mode === 'dialog' ? 'dialog#grouped-picker-dialog' : '#WorldInfo')), JSON.stringify(materialSamples));
         t.diagnostic(JSON.stringify(records));
+    }, [], fixture);
+});
+
+test('global Select2 pickers follow the font of each actual host control, including live CSSOM changes', async () => {
+    const fixture = seed();
+    fixture.extension_settings.worldbook_organizer.themePalette = 'host';
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = 'wbo-global-font-fixture';
+            style.textContent = `
+                #WIMultiSelector { font-family: Georgia, serif; }
+                #wbo-font-clone-host { font-family: Cambria, serif; }
+                select, input, button { font-family: Arial, sans-serif; }
+            `;
+            document.head.append(style);
+            const host = document.createElement('div');
+            host.id = 'wbo-font-clone-host';
+            const clone = document.createElement('select');
+            clone.id = 'world_info_font_clone';
+            clone.multiple = true;
+            clone.innerHTML = document.getElementById('world_info').innerHTML;
+            host.append(clone);
+            document.body.append(host);
+            jQuery(clone).select2();
+        });
+        for (const [id, role, initialFont, ruleIndex] of [
+            ['world_info', 'primaryGlobal', 'Georgia', 0],
+            ['world_info_font_clone', 'select2Clone', 'Cambria', 1],
+        ]) {
+            await cdp.evalFn((id, role) => {
+                window.wboTestGlobalFontRole = role;
+                jQuery(document.getElementById(id)).select2('open');
+            }, id, role);
+            await waitForCondition(cdp, () => Boolean(document.querySelector(`[data-wbo-instance-role="${window.wboTestGlobalFontRole}"] .wbo-global-dd-bar`)));
+            const readFonts = () => cdp.evalFn((role) => {
+                const root = document.querySelector(`[data-wbo-instance-role="${role}"]`);
+                return Object.fromEntries(Object.entries({ search: '.select2-search__field', capsule: '.wbo-dd-pill',
+                    heading: '.wbo-global-group-head, .wbo-dd-group-head',
+                    book: '.wbo-s2-title, .select2-results__option[role="option"]' }).map(([key, selector]) => {
+                    const target = root.querySelector(selector);
+                    return [key, target ? getComputedStyle(target).fontFamily : 'missing'];
+                }));
+            }, role);
+            const initial = await readFonts();
+            assert.ok(Object.values(initial).every((font) => font.includes(initialFont)), JSON.stringify({ role, initial }));
+            await cdp.evalFn((index) => {
+                document.getElementById('wbo-global-font-fixture').sheet.cssRules[index].style.fontFamily = '"Courier New", monospace';
+            }, ruleIndex);
+            await waitForCondition(cdp, () => getComputedStyle(document.querySelector(
+                `[data-wbo-instance-role="${window.wboTestGlobalFontRole}"] .wbo-dd-pill`)).fontFamily.includes('Courier New'));
+            const changed = await readFonts();
+            assert.ok(Object.values(changed).every((font) => font.includes('Courier New')), JSON.stringify({ role, changed }));
+            console.log('global-picker-font', JSON.stringify({ role, initial, changed }));
+            await cdp.evalFn((id) => jQuery(document.getElementById(id)).select2('close'), id);
+        }
+    }, [], fixture);
+});
+
+test('third-party listbox adopts its own theme font for search, pills, group headings and book labels', async () => {
+    const fixture = seed();
+    Object.assign(fixture.extension_settings.worldbook_organizer,
+        { themePalette: 'host', foreignDropdownBar: true, foreignDropdownBarMigrated: true });
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = 'wbo-foreign-font-fixture';
+            style.textContent = '#wbo-foreign-font-popup{font-family:Georgia,serif} button,input{font-family:Arial,sans-serif}';
+            document.head.append(style);
+            const root = document.createElement('div');
+            root.id = 'wbo-foreign-font-popup';
+            root.className = 'probe-wi-global-selector-dropdown';
+            root.style.cssText = 'position:fixed;inset:120px auto auto 16px;width:300px;height:260px;z-index:9001;background:white;display:flex;flex-direction:column';
+            root.innerHTML = '<input class="probe-wi-global-selector-search"><div class="probe-wi-global-selector-options" style="flex:1;overflow:auto"></div>';
+            for (const name of ['收藏测试书', '普通测试书', '全局测试书']) {
+                const row = document.createElement('div');
+                row.className = 'probe-wi-global-selector-option';
+                row.setAttribute('role', 'option');
+                row.dataset.value = name;
+                row.textContent = name;
+                root.lastElementChild.append(row);
+            }
+            document.body.append(root);
+            document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        });
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-foreign-font-popup .wbo-foreign-dd-bar')));
+        const readFonts = () => cdp.evalFn(() => {
+            const root = document.getElementById('wbo-foreign-font-popup');
+            return Object.fromEntries(Object.entries({ search: 'input', capsule: '.wbo-dd-pill',
+                heading: '[data-wbo-foreign-head]', book: '[data-wbo-foreign-title]' }).map(([key, selector]) =>
+                [key, getComputedStyle(root.querySelector(selector)).fontFamily]));
+        });
+        const initial = await readFonts();
+        assert.ok(Object.values(initial).every((font) => font.includes('Georgia')), JSON.stringify(initial));
+        await cdp.evalFn(() => { document.getElementById('wbo-foreign-font-fixture').sheet.cssRules[0].style.fontFamily = '"Courier New", monospace'; });
+        await waitForCondition(cdp, () => getComputedStyle(document.querySelector('#wbo-foreign-font-popup input')).fontFamily.includes('Courier New'));
+        const changed = await readFonts();
+        assert.ok(Object.values(changed).every((font) => font.includes('Courier New')), JSON.stringify(changed));
+        console.log('third-party-picker-font', JSON.stringify({ initial, changed }));
+    }, [], fixture);
+});
+
+test('enhanced worldbook popovers follow the font of the currently active host popup', async () => {
+    const fixture = seed();
+    fixture.extension_settings.worldbook_organizer.themePalette = 'host';
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = 'font-enhanced-worldbook-fixture';
+            style.textContent = '#gr-global-dropdown-container{font-family:Georgia,serif} button,input{font-family:Arial,sans-serif}';
+            document.head.append(style);
+            document.getElementById('gr-global-dropdown-container')?.remove();
+            const source = document.getElementById('world_editor_select');
+            source.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            const root = document.createElement('div');
+            root.id = 'gr-global-dropdown-container';
+            root.className = 'gr-container-enhanced open';
+            root.dataset.wboSourceRole = 'editor';
+            root.style.cssText = 'position:fixed;top:140px;left:20px;width:420px;z-index:9000;background:white;color:#28394b';
+            root.innerHTML = '<div class="gr-options" style="max-height:420px;overflow:auto"><div class="gr-search-box"><input type="search"></div><div class="gr-options-container"></div></div>';
+            for (const [index, option] of [...source.options].entries()) {
+                const row = document.createElement('div');
+                row.className = 'gr-option';
+                row.dataset.index = String(index);
+                row.dataset.value = option.value;
+                row.textContent = option.textContent;
+                root.querySelector('.gr-options-container').append(row);
+            }
+            document.body.append(root);
+        });
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#gr-global-dropdown-container .wbo-pop-filter-bar')));
+        const readFonts = () => cdp.evalFn(() => {
+            const root = document.getElementById('gr-global-dropdown-container');
+            return Object.fromEntries(Object.entries({ search: 'input', capsule: '.wbo-dd-pill',
+                heading: '.wbo-dd-group-head', book: '.gr-option' }).map(([key, selector]) =>
+                [key, getComputedStyle(root.querySelector(selector)).fontFamily]));
+        });
+        const initial = await readFonts();
+        assert.ok(Object.values(initial).every((font) => font.includes('Georgia')), JSON.stringify(initial));
+        await cdp.evalFn(() => { document.getElementById('font-enhanced-worldbook-fixture').sheet.cssRules[0].style.fontFamily = '"Courier New", monospace'; });
+        await waitForCondition(cdp, () => getComputedStyle(document.querySelector('#gr-global-dropdown-container input')).fontFamily.includes('Courier New'));
+        assert.ok(Object.values(await readFonts()).every((font) => font.includes('Courier New')));
     }, [], fixture);
 });
 

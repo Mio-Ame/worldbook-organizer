@@ -750,6 +750,21 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     font-family: var(--wbo-picker-font, inherit);
 }
 
+.select2-dropdown[data-wbo-picker-font-follow]:is([data-wbo-instance-role="primaryGlobal"], [data-wbo-instance-role="select2Clone"]) {
+    font-family: var(--wbo-picker-font, inherit);
+}
+
+.select2-dropdown[data-wbo-picker-font-follow]:is([data-wbo-instance-role="primaryGlobal"], [data-wbo-instance-role="select2Clone"])
+    :where(.select2-search__field, .wbo-dd-pill, .wbo-dd-group-head, .select2-results__option, .wbo-s2-title, .wbo-s2-sub) {
+    font-family: inherit !important;
+}
+
+[data-wbo-picker-font-follow]:not(.select2-dropdown)
+    :where(.wbo-dd-pill, .wbo-dd-group-head, [data-wbo-foreign-title], .wbo-enhanced-search-panel, .gr-search-box input, .wbo-pop-search input,
+        input[class*="-wi-global-selector-search"], [class*="-wi-global-selector-search-box"] input) {
+    font-family: inherit !important;
+}
+
 .select2-dropdown[data-wbo-instance-role^="character-"]
     :where(.select2-search__field, .wbo-dd-pill, .select2-results__group, .select2-results__option, .wbo-s2-title, .wbo-s2-sub) {
     font-family: inherit !important;

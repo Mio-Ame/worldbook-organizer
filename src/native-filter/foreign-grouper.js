@@ -13,7 +13,7 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
+import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, syncPickerFontFollow, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
 import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
 import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, readDropdownBackground, syncDropdownTypography } from './bar-mount.js';
@@ -609,6 +609,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         };
         _foreignStates.set(list, state);
         state.releaseSurface = ensureDropdownSurface(root, list, () => {
+            syncPickerFontFollow(root);
             state.background = readDropdownBackground(root, list, getPowerUserSettings()?.theme);
             if (state.model) updateDropdownInstance('foreignGlobal', { background: state.background });
         });
