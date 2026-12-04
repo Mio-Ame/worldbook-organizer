@@ -25,6 +25,7 @@ import {
     MANAGER_OVERLAY_ID,
     openInlineTextPrompt,
     PROMPT_OVERLAY_ID,
+    stableWindowHeight,
     WAND_ENTRY_ID,
     WI_QUICK_ACTIONS_ID,
 } from './panel-window.js';
@@ -1608,7 +1609,7 @@ function readManagerHostBars(viewportHeight) {
     const composer = readBar(['#form_sheld', '#send_form'], (rect) => rect.top > middle && rect.top < viewportHeight);
     return top && composer ? {
         top: Math.ceil(top.bottom) + 6,
-        bottom: Math.floor(composer.top) - 6,
+        bottom: Math.floor(composer.top) - 28,
     } : null;
 }
 
@@ -1662,6 +1663,8 @@ function openManagerModal() {
     applyThemeClass(modal);
     modal.dataset.wboMainPanelFont = _callbacks.getState()?.settings?.mainPanelFont || 'follow';
     applyTauriSurface(modal, 'fullscreen-window');
+    const desktopHeight = stableWindowHeight(Math.max(globalThis.innerHeight || 0, 560), 0.84, 720);
+    modal.style.setProperty('--wbo-stable-h', `${desktopHeight}px`);
     modal.innerHTML = `<div class="wbo-mgr-window-scroll">
         <div class="wbo-modal-header wbo-draggable-header">
             <div class="wbo-modal-header-top">
@@ -1790,14 +1793,9 @@ function openManagerModal() {
     // 打开弹窗只量一次（AGENTS §23）：把同一份 rect 喂给"定位"和"自适应标记"，
     // 之前这两处各自 getBoundingClientRect() 一次，中间还夹着 style 写 → 两次强制布局。
     const measuredAtOpen = measureModalGeometry(modal);
-    const { vw, vh, isMobile, minH } = measuredAtOpen.bounds;
-    const viewportWidth = Math.min(vw, measuredAtOpen.docClientWidth || vw);
-    const hostBars = readManagerHostBars(vh);
-    const initialBox = isMobile ? null : getManagerOpeningBox(
-        { left: 12, top: 12, right: viewportWidth - 12, bottom: vh - 12 }, hostBars, minH,
-    );
+    const { vh, isMobile, minH } = measuredAtOpen.bounds;
+    const hostBars = isMobile ? readManagerHostBars(vh) : null;
     const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), {
-        initialBox,
         initialMobileBox: (safeArea) => getManagerOpeningBox(safeArea, hostBars, minH),
         measured: measuredAtOpen,
     });

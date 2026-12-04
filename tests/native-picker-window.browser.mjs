@@ -1517,7 +1517,9 @@ test('276 mobile manager first open respects the short safe area', async () => {
 });
 
 for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
-    test(`${viewport.name}: manager first frame uses the space between the visible host bars`, async () => {
+    const isPhone = viewport === VIEWPORTS.mobile;
+    const opening = isPhone ? 'uses the space between the visible host bars' : 'keeps the desktop size limits';
+    test(`${viewport.name}: manager first frame ${opening}`, async () => {
         await withHost(viewport, async (cdp) => {
             await cdp.clickSelector('#extensionsMenuButton');
             await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-wand-entry')?.getClientRects().length));
@@ -1532,6 +1534,13 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                     }
                     bar.style.cssText = `position: fixed; inset-inline: 0; height: 48px; ${placement};`;
                 }
+                const send = document.createElement('button');
+                send.id = 'wbo-fixture-send';
+                send.style.cssText = 'position: absolute; inset: 0 0 0 auto; width: 52px;';
+                send.textContent = '发送';
+                window.wboTestSendClicks = 0;
+                send.addEventListener('click', () => { window.wboTestSendClicks += 1; });
+                document.getElementById('form_sheld').append(send);
                 const observer = new MutationObserver(() => {
                     const manager = document.querySelector('.wbo-manager-modal');
                     if (!manager) return;
@@ -1554,12 +1563,39 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                 };
             });
             for (const rect of [geometry.first, geometry.stable]) {
-                assert.ok(rect.left >= 6 && geometry.width - rect.right >= 6
-                    && rect.width >= geometry.width - 24, JSON.stringify(geometry));
-                assert.ok(rect.top >= geometry.top && rect.top <= geometry.top + 8
-                    && rect.bottom <= geometry.bottom && rect.bottom >= geometry.bottom - 8, JSON.stringify(geometry));
+                if (isPhone) {
+                    assert.ok(rect.left >= 6 && geometry.width - rect.right >= 6
+                        && rect.width >= geometry.width - 24, JSON.stringify(geometry));
+                    assert.ok(rect.top >= geometry.top && rect.top <= geometry.top + 8
+                        && geometry.bottom - rect.bottom >= 24 && geometry.bottom - rect.bottom <= 32, JSON.stringify(geometry));
+                } else {
+                    assert.deepEqual([rect.width, rect.height], [740, 720], JSON.stringify(geometry));
+                    assert.ok(Math.abs(rect.left - (geometry.width - rect.right)) <= 1, JSON.stringify(geometry));
+                }
             }
             console.log('manager-host-bounds', viewport.name, JSON.stringify(geometry));
+            if (isPhone) {
+                const drag = await cdp.evalFn(() => {
+                    const grip = document.querySelector('.wbo-manager-modal .wbo-resize-se');
+                    const box = grip.getBoundingClientRect();
+                    const send = document.getElementById('wbo-fixture-send').getBoundingClientRect();
+                    return { x: Math.round(box.left + box.width / 2), from: Math.round(box.top + box.height / 2),
+                        to: Math.round(send.top + send.height / 2), sendLeft: send.left, sendRight: send.right };
+                });
+                assert.ok(drag.x >= drag.sendLeft && drag.x <= drag.sendRight && drag.to > drag.from + 28, JSON.stringify(drag));
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: drag.x, y: drag.from }] });
+                for (let step = 1; step <= 5; step++) {
+                    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove',
+                        touchPoints: [{ x: drag.x, y: drag.from + (drag.to - drag.from) * step / 5 }] });
+                }
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                const result = await cdp.evalFn(() => ({
+                    clicks: window.wboTestSendClicks,
+                    height: document.querySelector('.wbo-manager-modal').getBoundingClientRect().height,
+                }));
+                assert.equal(result.clicks, 0);
+                assert.ok(result.height >= geometry.stable.height + 10, JSON.stringify(result));
+            }
         });
     });
 }
