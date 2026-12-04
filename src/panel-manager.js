@@ -955,7 +955,13 @@ function bindFloatingManagerTools(modal) {
     };
 
     const onPointerDown = (event) => {
-        if (!flyout.contains(event.target) && !toggle.contains(event.target)) close();
+        if (flyout.hidden) return;
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target || flyout.contains(target) || toggle.contains(target)) return;
+        // WHY: Allow users to grab a book row / drag handle and drag it straight into a group pill
+        // inside the open toolbox flyout instead of closing the toolbox on pointerdown.
+        if (target.closest('.wbo-drag-handle, .wbo-book-row[data-book]')) return;
+        close();
     };
     const onKeyDown = (event) => {
         if (event.key === 'Escape' && !event.isComposing && !_isComposing && !flyout.hidden) {
