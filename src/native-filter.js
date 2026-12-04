@@ -1442,7 +1442,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.319';
+export const PLUGIN_VERSION = '2.35.320';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3711,7 +3711,7 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
     } catch { return null; }
 }
 
-function applyDesktopResultsFit(resultsList) {
+function applyDesktopResultsFit(resultsList, onVisibleUnits) {
     if (!(resultsList instanceof HTMLElement) || !resultsList.isConnected) return null;
     try {
         capTextBadges(resultsList);
@@ -3867,6 +3867,7 @@ function applyDesktopResultsFit(resultsList) {
         });
         // 248 / ①: one shared recorder for both desktop dropdowns; never null, never missing keys.
         recordDesktopDropdownDiagnostics(_diag.lastRenderPath, heightAction, resultsList);
+        onVisibleUnits?.(units);
         return resultsList._wboDesktopFit;
     } catch { return null; }
 }
@@ -9003,57 +9004,105 @@ function storeDropdownBarCheck(dropdownEl, check, instance) {
     });
 }
 
-function installGlobalTitleOcclusion(list, instance) {
-    const property = '--wbo-global-title-clip';
-    const clipped = new Map();
+function installGlobalScrollOcclusion(list, instance) {
+    const clippedTitles = new Map();
+    const clippedRows = new Map();
     let headings = [];
+    let bookRows = [];
 
-    const clear = (heading) => {
-        heading.style.removeProperty(property);
-        clipped.delete(heading);
+    const applyClips = (previous, next, property) => {
+        for (const node of previous.keys()) {
+            if (!next?.has(node)) {
+                node.style.removeProperty(property);
+                previous.delete(node);
+            }
+        }
+        if (!next) return;
+        for (const [node, amount] of next) {
+            if (previous.get(node) !== amount) node.style.setProperty(property, `${amount}px`);
+            previous.set(node, amount);
+        }
+    };
+    const clear = () => {
+        applyClips(clippedTitles, null, '--wbo-global-title-clip');
+        applyClips(clippedRows, null, '--wbo-global-book-clip');
+    };
+    const firstBookBelow = (y) => {
+        // Rows are in flow order. Skip the offscreen portion without walking every book.
+        let start = 0;
+        let end = bookRows.length;
+        while (start < end) {
+            const middle = Math.floor((start + end) / 2);
+            if (bookRows[middle].getBoundingClientRect().bottom <= y) start = middle + 1;
+            else end = middle;
+        }
+        return start;
     };
     const sync = () => {
         if (list.scrollTop <= 0 || !list.isConnected) {
-            for (const heading of clipped.keys()) clear(heading);
+            clear();
             return;
         }
-        // Later headings paint above earlier ones. Trim only the shared part of
-        // the earlier title so the theme beneath both headings remains visible.
-        const geometry = headings.map((heading) => heading.getBoundingClientRect());
         const scale = globalThis.devicePixelRatio || 1;
+        const roundClip = (px) => Math.ceil(px * scale) / scale;
+        const geometry = headings.map((heading) => heading.getBoundingClientRect());
+        const titleClips = new Map();
+        const rowClips = new Map();
         let frontTop = Infinity;
-        let largestCut = 0;
         for (let index = headings.length - 1; index >= 0; index--) {
-            const heading = headings[index];
             const rect = geometry[index];
-            const overlap = rect.height > 0 ? Math.min(rect.height, rect.bottom - frontTop) : 0;
-            if (overlap > 0) {
-                const cut = Math.ceil(overlap * scale) / scale;
-                if (clipped.get(heading) !== cut) {
-                    heading.style.setProperty(property, `${cut}px`);
-                    clipped.set(heading, cut);
-                }
-                largestCut = Math.max(largestCut, cut);
-            } else if (clipped.has(heading)) clear(heading);
-            if (rect.height > 0) frontTop = Math.min(frontTop, rect.top);
+            if (rect.height <= 0) continue;
+            const overlap = Math.min(rect.height, rect.bottom - frontTop);
+            if (overlap > 0) titleClips.set(headings[index], roundClip(overlap));
+            frontTop = Math.min(frontTop, rect.top);
         }
-        if (largestCut > 0) {
+        if (bookRows.length && geometry.length) {
+            const listRect = list.getBoundingClientRect();
+            const listTop = listRect.top + list.clientTop;
+            const firstHeading = geometry.findIndex((rect) => rect.height > 0
+                && rect.bottom > listTop && rect.top < listRect.bottom);
+            // At a title handoff the overlapping headings form one continuous band.
+            const bandTop = firstHeading >= 0 ? Math.max(listTop, geometry[firstHeading].top) : listRect.bottom;
+            let bandBottom = bandTop;
+            for (let index = firstHeading; index >= 0 && index < geometry.length; index++) {
+                const rect = geometry[index];
+                if (rect.top > bandBottom + 1 / scale) break;
+                if (rect.height > 0) bandBottom = Math.max(bandBottom, rect.bottom);
+            }
+            bandBottom = Math.min(bandBottom, listRect.bottom);
+            if (bandBottom > bandTop) {
+                for (let index = firstBookBelow(bandTop); index < bookRows.length; index++) {
+                    const row = bookRows[index];
+                    const rect = row.getBoundingClientRect();
+                    if (rect.top >= bandBottom) break;
+                    if (rect.height > 0) rowClips.set(row, roundClip(Math.min(rect.height, bandBottom - rect.top)));
+                }
+            }
+        }
+        // Keep the book row, checkbox and star in one paint layer. Clip only the
+        // portion behind the title while keeping the theme and book layout intact.
+        applyClips(clippedTitles, titleClips, '--wbo-global-title-clip');
+        applyClips(clippedRows, rowClips, '--wbo-global-book-clip');
+        if (titleClips.size || rowClips.size) {
             list._wboGlobalTitleOcclusion = {
-                scrollTop: Math.round(list.scrollTop), clippedTitles: clipped.size, largestCut,
+                scrollTop: Math.round(list.scrollTop),
+                clippedTitles: titleClips.size, largestCut: Math.max(0, ...titleClips.values()),
+                clippedRows: rowClips.size, maxRowClip: Math.max(0, ...rowClips.values()),
             };
             updateDropdownInstance(instance, { titleOcclusion: list._wboGlobalTitleOcclusion });
         }
     };
     list.addEventListener('scroll', sync, { passive: true });
     return {
-        refresh() {
+        refresh(visibleUnits) {
             headings = [...list.querySelectorAll(':scope > .wbo-global-group-head, :scope > .wbo-global-heading-slot > .wbo-global-group-heading:not([hidden])')];
-            for (const heading of clipped.keys()) if (!headings.includes(heading)) clear(heading);
+            bookRows = visibleUnits.filter((row) => row.parentElement === list
+                && row.matches('li.select2-results__option:not(.select2-results__option--group, .select2-results__message)'));
             sync();
         },
         dispose() {
             list.removeEventListener('scroll', sync);
-            for (const heading of clipped.keys()) clear(heading);
+            clear();
             delete list._wboGlobalTitleOcclusion;
         },
     };
@@ -9102,7 +9151,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     const resultsWrap = dropdownEl.querySelector('.select2-results');
     if (!(resultsList instanceof HTMLElement) || !resultsWrap?.parentElement) return;
-    const titleOcclusion = installGlobalTitleOcclusion(resultsList, instance);
+    const scrollOcclusion = installGlobalScrollOcclusion(resultsList, instance);
     const surfaceContext = globalSel.closest?.('.drawer-content, #WorldInfo, .drawer, dialog, [role="dialog"]')
         || document.getElementById('WorldInfo');
     const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
@@ -9658,8 +9707,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
             resultsList.querySelector('.wbo-global-group-head') || (!groupHeading.hidden ? groupHeading : null), dropdownEl);
         if (typography) updateDropdownInstance(instance, { typography });
         fitBookLabels(resultsList);
-        applyDesktopResultsFit(resultsList);
-        titleOcclusion.refresh();
+        applyDesktopResultsFit(resultsList, scrollOcclusion.refresh);
         if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL && !searching) {
             const pillRows = rows.filter((row) => row.dataset.wboPillRow === '1'
                 && matchesGlobalDropdownGroup(_latestClassification?.byName?.get(rowWorldName(row)), _activeGlobalPillId));
@@ -9905,7 +9953,7 @@ function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()) {
 
     const cleanupGlobal = () => {
         delete dropdownEl._wboRefreshSurface;
-        titleOcclusion.dispose();
+        scrollOcclusion.dispose();
         cancelPillScrollRestore();
         releaseSurface();
         dropdownEl.style.removeProperty('--wbo-dropdown-book-size');

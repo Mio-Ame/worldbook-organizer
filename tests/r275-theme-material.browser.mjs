@@ -575,6 +575,82 @@ test('global sticky titles do not paint over the next title on paper or glass', 
     }, fixture);
 });
 
+test('global sticky titles mask the book rows scrolling underneath on paper and glass', async (t) => {
+    await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, async (cdp) => {
+        const runtime = await assertLoadedSources(cdp);
+        const reports = [];
+        for (const { role, css, open, close } of [
+            { role: 'primaryGlobal', css: pinkDrawerCss, open: openGlobal, close: closePrimaryGlobal },
+            { role: 'select2Clone', css: daylightCss, open: openCloneGlobal, close: closeCloneGlobal },
+        ]) {
+            await cdp.evalFn(() => document.getElementById('wbo-global-book-occlusion-fixture')?.remove());
+            await installCss(cdp, 'wbo-global-book-occlusion-fixture', css);
+            await open(cdp);
+            const selector = `.select2-dropdown[data-wbo-instance-role="${role}"]`;
+            await cdp.clickSelector(selector + ' .wbo-dd-pill[data-wbo-pill="__all__"]');
+            const geometry = await cdp.evalFn(async (selector) => {
+                const root = document.querySelector(selector);
+                const list = root.querySelector('.select2-results__options');
+                const head = list.querySelector('[data-wbo-dd-group="r275-group-0"]');
+                const row = head.nextElementSibling;
+                if (!row.matches('li.select2-results__option') || !row.getClientRects().length) throw new Error('visible book row required');
+                row.style.position = 'relative';
+                for (const [x, ink] of [[8, '#00ff00'], [68, '#ff00ff'], [130, '#00ffff']]) {
+                    const tag = document.createElement('span');
+                    tag.style.cssText = `position:absolute;left:${x}px;top:0;bottom:0;width:24px;background:${ink};pointer-events:none;`;
+                    row.append(tag);
+                }
+                const initialShell = getComputedStyle(root).backgroundImage;
+                const top = list.getBoundingClientRect().top;
+                const lead = head.getBoundingClientRect();
+                const scroll = Math.round(list.scrollTop + lead.top - top + 14);
+                list.scrollTop = scroll;
+                await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+                const headRect = head.getBoundingClientRect();
+                const rowRect = row.getBoundingClientRect();
+                const overlap = Math.min(headRect.bottom, rowRect.bottom) - Math.max(headRect.top, rowRect.top);
+                return { geometry: { scroll, scrollTop: list.scrollTop, overlap, rowHeight: rowRect.height,
+                    listTop: list.getBoundingClientRect().top, headTop: headRect.top, rowTop: rowRect.top,
+                    currentClips: list._wboGlobalTitleOcclusion,
+                    exposedRowHit: document.elementFromPoint(rowRect.left + 55, headRect.bottom + 4)
+                        ?.closest('li.select2-results__option') === row,
+                    rowClip: getComputedStyle(row).clipPath, shell: initialShell, backdrop: getComputedStyle(root).backdropFilter },
+                    covered: { x: rowRect.left + 7, y: headRect.bottom - 8, width: 150, height: 5 },
+                    exposed: { x: rowRect.left + 7, y: headRect.bottom + 3, width: 150, height: 5 } };
+            }, selector);
+            const report = { role, ...geometry.geometry };
+            assert.equal(report.scrollTop, report.scroll);
+            assert.ok(report.overlap >= 8 && report.overlap + 8 < report.rowHeight, JSON.stringify(report));
+            if (role === 'primaryGlobal') assert.notEqual(report.shell, 'none');
+            else assert.equal(report.backdrop, 'blur(30px)');
+            const markers = (pixels) => Object.fromEntries(['0,255,0', '255,0,255', '0,255,255']
+                .map((color) => [color, pixels.commonPixels.find(({ rgb }) => rgb === color)?.count || 0]));
+            const covered = markers(await pixelsInRect(cdp, geometry.covered));
+            const exposed = markers(await pixelsInRect(cdp, geometry.exposed));
+            assert.ok(Object.values(exposed).every((count) => count > 0), JSON.stringify({ role, exposed }));
+            reports.push({ ...report, covered, exposed });
+            t.diagnostic(JSON.stringify(reports.at(-1)));
+            const restored = await cdp.evalFn(async (selector) => {
+                const list = document.querySelector(selector + ' .select2-results__options');
+                const row = list.querySelector('[data-wbo-dd-group="r275-group-0"]').nextElementSibling;
+                list.scrollTop = 0;
+                await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+                return { scrollTop: list.scrollTop, clip: getComputedStyle(row).clipPath };
+            }, selector);
+            assert.deepEqual(restored, { scrollTop: 0, clip: 'none' });
+            await close(cdp);
+            const diagnostic = await cdp.evalFn((role) =>
+                JSON.parse(window.wboBuildDiagnostic('dev')).dropdownInstances[role]?.titleOcclusion ?? null, role);
+            assert.ok(diagnostic?.clippedRows >= 1 && diagnostic.maxRowClip >= report.overlap, JSON.stringify(diagnostic));
+        }
+        for (const report of reports) {
+            assert.ok(Object.values(report.covered).every((count) => count === 0), JSON.stringify(report));
+            assert.ok(report.exposedRowHit, JSON.stringify(report));
+        }
+        t.diagnostic(JSON.stringify({ runtime, reports }));
+    });
+});
+
 test('275 pink drawer material: primary and cloned global popovers inherit the real host texture', async (t) => {
     await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, async (cdp) => {
         const runtime = await assertLoadedSources(cdp);
