@@ -1441,7 +1441,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.313';
+export const PLUGIN_VERSION = '2.35.314';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4214,7 +4214,7 @@ function keepLeadingBareSectionVisible(listEl) {
 export function installListScrollAffordance(listEl) {
     if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return null;
     listEl.dataset.wboScrollHint = '1';
-    const hasStickyHeadOcclusion = listEl.id === 'wbo-mp-list';
+    const hasStickyHeadOcclusion = listEl.id === 'wbo-mp-list' || listEl.id === 'wbo-pop-list';
     let timer = null;
     let syncFrame = null;
     let disposed = false;
@@ -4238,6 +4238,11 @@ export function installListScrollAffordance(listEl) {
             return;
         }
         const scrollTop = Math.round(listEl.scrollTop * 10) / 10;
+        if (popover.style.getPropertyValue('--wbo-shared-head-cover')) {
+            for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
+            listEl._wboStickyHeadOcclusion = { enabled: true, strategy: 'solid-heading', scrollTop, clippedBodies: 0, maxClipPx: 0 };
+            return;
+        }
         // At the initial top position, no row can have scrolled under the sticky heading.
         // Avoid measuring headings and section bodies until a real overlap is possible.
         if (scrollTop <= 0.5) {
@@ -6549,9 +6554,12 @@ export function attachGroupedSelectControl(
     let disposePopoverPills = null;
     /** 关闭前把尚未去抖落盘的胶囊横向位置写进记忆（v2.35.229）。 */
     let flushPopoverPillScroll = null;
+    let captureEntryPickerOnClose = null;
     let lastSelection = null;
     const closePopover = () => {
         if (!openOverlay) return false;
+        try { if (openOverlay.isConnected) captureEntryPickerOnClose?.(); } catch { /* diagnostics must not block closing */ }
+        captureEntryPickerOnClose = null;
         if (diagnosticRole) updateDropdownInstance('entryPicker', { currentState: 'closed' });
         _openCustomPickerClosers.delete(popoverCloserEntry);
         // 关闭时清掉搜索去抖（AGENTS §26）：否则 80ms 后还会对已分离的列表跑一次 renderList。
@@ -6804,7 +6812,7 @@ export function attachGroupedSelectControl(
         const searchInput = popover.querySelector('#wbo-pop-search');
         const listEl = popover.querySelector('#wbo-pop-list');
         if (selectEl === getPrimaryGlobalSelectEl()) listEl.dataset.wboInstanceRole = 'primaryGlobal';
-        const allowedDiagnosticRoles = new Set(['move-copy-target', 'character-primary', 'character-extra', 'persona-bind', 'chat-bind']);
+        const allowedDiagnosticRoles = new Set(['move-copy-target', 'character-primary', 'character-extra', 'persona-bind', 'chat-bind', 'entry-group']);
         const entryDiagnosticRole = allowedDiagnosticRoles.has(diagnosticRole) ? diagnosticRole : null;
         const diagnosticAlpha = (color) => {
             if (!color || color === 'transparent') return 0;
@@ -6819,13 +6827,11 @@ export function attachGroupedSelectControl(
             const shellStyle = getComputedStyle(root || popover);
             const listStyle = getComputedStyle(listEl);
             const probeStyle = probe instanceof Element ? getComputedStyle(probe) : null;
-            const shellColor = materialReference.usable && materialReference.backgroundColor
-                ? materialReference.backgroundColor : shellStyle.backgroundColor;
-            const listColor = materialReference.usable && materialReference.listBackgroundColor
-                ? materialReference.listBackgroundColor : listStyle.backgroundColor;
-            const shellImage = materialReference.backgroundImage || shellStyle.backgroundImage || 'none';
-            const listImage = materialReference.listBackgroundImage || listStyle.backgroundImage || 'none';
-            const rowImage = probeStyle?.backgroundImage || 'none';
+            const head = listEl.querySelector('.wbo-mp-sec-head');
+            const headStyle = head ? getComputedStyle(head) : null;
+            const shellColor = shellStyle.backgroundColor;
+            const listColor = listStyle.backgroundColor;
+            const images = [shellStyle.backgroundImage, listStyle.backgroundImage, probeStyle?.backgroundImage];
             const triggerRect = trigger.getBoundingClientRect();
             const popoverRect = popover.getBoundingClientRect();
             const direction = popoverRect.bottom <= triggerRect.top ? 'above' : 'below';
@@ -6840,10 +6846,15 @@ export function attachGroupedSelectControl(
                     shellAlpha: diagnosticAlpha(shellColor),
                     listColor,
                     listAlpha: diagnosticAlpha(listColor),
-                    texture: [shellImage, listImage, rowImage].some((image) => image !== 'none'),
-                    shellBackdrop: materialReference.shellBackdrop || shellStyle.backdropFilter || 'none',
+                    texture: images.some((image) => image && image !== 'none'),
+                    shellBackdrop: shellStyle.backdropFilter || 'none',
                     listBackdrop: listStyle.backdropFilter || 'none',
+                    headingColor: headStyle?.backgroundColor || null,
                 },
+                typography: { host: getComputedStyle(selectEl.parentElement || document.body).fontFamily,
+                    trigger: getComputedStyle(trigger).fontFamily, search: getComputedStyle(searchInput).fontFamily,
+                    heading: headStyle?.fontFamily || null },
+                stickyHeadOcclusion: listEl._wboStickyHeadOcclusion || null,
                 anchor: {
                     direction,
                     offsetX: diagnosticOffset(popoverRect.left - triggerRect.left),
@@ -6852,10 +6863,11 @@ export function attachGroupedSelectControl(
                 },
             });
         };
-        disposePopoverSurface = ensureDropdownSurface(popover, listEl, () => {
+        captureEntryPickerOnClose = entryDiagnosticRole ? recordEntryPickerDiagnostics : null;
+        disposePopoverSurface = ensureDropdownSurface(popover, listEl, (sample) => {
             const font = syncWorldbookPickerFont(popover, selectEl);
             if (font && trigger.style.fontFamily !== font) trigger.style.fontFamily = font;
-            recordEntryPickerDiagnostics();
+            recordEntryPickerDiagnostics(sample);
         }, {
             inkContrastFloor: 4.5,
             fontSource: selectEl,

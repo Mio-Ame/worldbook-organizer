@@ -5674,6 +5674,99 @@ test('no restore pill lingers after the manager is closed', async () => {
     });
 });
 
+test('shared worldbook pickers use the actual dialog font and mask moving names beneath solid sticky headings', async (t) => {
+    const group = 'shared-sticky';
+    const names = Array.from({ length: 16 }, (_, index) => `样本世界书 ${index + 1}`);
+    const fixture = createDefaultSeed({ characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(names.map((name) => [name, { entries: {} }])),
+        pluginSettings: { autoScanNewCharacters: false, themePalette: 'host', outsideDropdownFollowHostTheme: true,
+            groups: [{ id: group, name: '样本分组' }], assignments: Object.fromEntries(names.map((name) => [name, group])) },
+    });
+    const roles = ['character-primary', 'character-extra', 'move', 'copy', 'persona-bind', 'chat-bind', 'entry-group'];
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await cdp.evalFn(async () => {
+            const native = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+            const style = document.createElement('style');
+            style.id = 'wbo-shared-sticky-style';
+            style.textContent = `#wbo-shared-sticky-fixture{font-family:Georgia,serif;background-color:#fffdf7}
+                #wbo-shared-sticky-fixture select,#wbo-shared-sticky-fixture button{font-family:Arial,sans-serif}
+                #wbo-shared-sticky-fixture .select2-dropdown{background:#fffdf7!important;color:#4b3936!important;backdrop-filter:none!important}
+                #wbo-shared-sticky-fixture .select2-results__options,#wbo-shared-sticky-fixture .select2-results__option{background:transparent!important;color:#4b3936!important}`;
+            document.head.append(style);
+            const dialog = document.createElement('dialog');
+            dialog.id = 'wbo-shared-sticky-fixture';
+            dialog.style.cssText = 'position:fixed;inset:32px auto auto 24px;width:330px;margin:0;padding:12px;overflow:visible';
+            document.body.append(dialog);
+            dialog.showModal();
+            window.openSharedStickyFixture = (role, names) => {
+                const current = dialog.querySelector('select');
+                if (current) native.closeGroupedSelectControl(current);
+                const select = document.createElement('select');
+                select.multiple = role === 'character-extra';
+                if (!select.multiple) select.add(new Option('请选择', ''));
+                for (const name of names) select.add(new Option(name, name));
+                dialog.replaceChildren(select);
+                const diagnosticRole = role === 'move' || role === 'copy' ? 'move-copy-target' : role;
+                native.attachGroupedSelectControl(select, { multiple: select.multiple, role,
+                    diagnosticRole, collapseCharByDefault: false });
+                dialog.querySelector('.wbo-popup-select-trigger').click();
+            };
+        });
+        const results = [];
+        for (const role of [...roles, 'character-extra-glass']) {
+            await cdp.evalFn((role, names) => {
+                if (role === 'character-extra-glass') {
+                    document.getElementById('wbo-shared-sticky-style').textContent +=
+                        '#wbo-shared-sticky-fixture .select2-dropdown{background:rgba(255,253,247,.4)!important;backdrop-filter:blur(12px)!important}';
+                    role = 'character-extra';
+                }
+                window.openSharedStickyFixture(role, names);
+            }, role, names);
+            await waitForCondition(cdp, () => document.querySelector('#wbo-pop-list .wbo-mp-sec-head[data-pop-toggle]'));
+            const layout = await cdp.evalFn(async () => {
+                const list = document.getElementById('wbo-pop-list');
+                const head = list.querySelector('[data-pop-toggle]');
+                if (head.getAttribute('aria-expanded') === 'false') head.click();
+                const activeHead = list.querySelector('[data-pop-toggle]');
+                const row = activeHead.parentElement.querySelector('.wbo-mp-row');
+                row.style.position = 'relative';
+                const marker = document.createElement('span');
+                marker.style.cssText = 'position:absolute;inset:0 0 auto;height:24px;background:#e500c8;pointer-events:none';
+                row.append(marker);
+                list.scrollTop = row.getBoundingClientRect().top - activeHead.getBoundingClientRect().top + 3;
+                await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+                const body = row.parentElement;
+                const rect = activeHead.getBoundingClientRect();
+                const marked = marker.getBoundingClientRect();
+                return { font: getComputedStyle(activeHead).fontFamily, ink: getComputedStyle(activeHead).color,
+                    shell: getComputedStyle(list.closest('.wbo-mp-popover')).backgroundColor, head: getComputedStyle(activeHead).backgroundColor,
+                    backdrop: getComputedStyle(list.closest('.wbo-mp-popover')).backdropFilter, clip: Number(body.dataset.wboStickyHeadClipPx || 0),
+                    scrollTop: list.scrollTop, overlap: Math.min(rect.bottom, marked.bottom) - Math.max(rect.top, marked.top),
+                    bodyRect: body.getBoundingClientRect().toJSON(), capsule: getComputedStyle(document.querySelector('#wbo-pop-pills button')).borderTopStyle,
+                    markerOffset: Math.max(3, Math.ceil(marked.top - rect.top + 1)) };
+            });
+            assert.ok(layout.scrollTop > 0 && layout.overlap > 8, JSON.stringify({ role, layout }));
+            const pixel = await screenshotColors(cdp, '#wbo-pop-list [data-pop-toggle]', { x: 155, y: layout.markerOffset, width: 12, height: 4 });
+            results.push({ role, layout, pixel: pixel.commonPixels });
+        }
+        t.diagnostic(JSON.stringify(results));
+        for (const { role, layout, pixel } of results) {
+            assert.match(layout.font, /Georgia/, role);
+            assert.equal(layout.capsule, 'solid', role);
+            if (role === 'character-extra-glass') {
+                assert.equal(layout.shell, 'rgba(255, 253, 247, 0.4)', role);
+                assert.equal(layout.backdrop, 'blur(12px)', role);
+                assert.ok(layout.clip >= layout.overlap, role + ': the glass title must mask the overlapping section body');
+                assert.ok(!pixel.some((sample) => sample.rgb === '229,0,200'), role);
+                continue;
+            }
+            assert.equal(layout.shell, 'rgb(255, 253, 247)', role);
+            assert.equal(layout.head, layout.shell, role + ': a solid themed popup needs a solid sticky title');
+            assert.equal(pixel[0]?.rgb, '255,253,247', role + ': the moving row painted inside the sticky heading');
+        }
+    }, [], fixture);
+});
+
 test('268 shared dialog pickers keep their own host material beside a differently painted global dropdown', async (t) => {
     const fixture = seed();
     const cases = [
@@ -5758,13 +5851,14 @@ test('268 shared dialog pickers keep their own host material beside a differentl
                     rowBackground: style?.backgroundColor || null,
                     rowImage: style?.backgroundImage || null,
                     rowTarget: [...(list?.querySelectorAll('[data-pop-val], [data-pop-toggle-val]') || [])].map(el => el.getAttribute('data-pop-val') || el.getAttribute('data-pop-toggle-val')),
+                    dialogBackground: getComputedStyle(window.__wbo268Dialog).backgroundColor,
                     competitorBackground: getComputedStyle(document.querySelector('[data-wbo-instance-role="primaryGlobal"]')).backgroundColor,
                     diagnostic: JSON.parse(window.wboBuildDiagnostic('dev')).dropdownInstances.entryPicker || null,
                 };
             });
             assert.equal(sample.context, 'dialog#268-paper-dialog', entry.role + ': shared picker sampled another open dropdown ' + JSON.stringify(sample));
             assert.notEqual(sample.base, 'rgb(174, 28, 38)', entry.role + ': global competitor material leaked into the dialog');
-            assert.match(sample.shellBase, /255, 253, 247/, entry.role + ': the dialog dropdown shell layer was not retained');
+            assert.equal(sample.shellBase, sample.dialogBackground, entry.role + ': the inherited dialog texture must use its own backing color');
             assert.match(sample.listLayer, /233, 220, 190/, entry.role + ': the distinct results layer was flattened into the shell');
             assert.match(sample.listImage, /repeating-linear-gradient/i, entry.role + ': the host results texture was lost');
             assert.match(sample.shellImage, /data:image\/svg\+xml/i, entry.role + ': the dialog texture must reach the picker');

@@ -703,6 +703,9 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             root.style.setProperty('--wbo-dropdown-row-image-position', rowImage.position);
             root.style.setProperty('--wbo-dropdown-row-image-attachment', rowImage.attachment);
             root.style.setProperty('--wbo-dropdown-head-base', headLayer[3] < 1 ? cssRgba(headLayer) : cssRgb(headLayer));
+            if (list.id === 'wbo-pop-list' && !shellBackdrop && !listBackdrop && shellPaint[3] === 1) {
+                root.style.setProperty('--wbo-shared-head-cover', cssRgb(composite(headLayer, shellPaint)));
+            } else root.style.removeProperty('--wbo-shared-head-cover');
             root.style.setProperty('--wbo-dropdown-head-image', headImage?.image || 'none');
             root.style.setProperty('--wbo-dropdown-head-image-size', headImage?.size || 'auto');
             root.style.setProperty('--wbo-dropdown-head-image-repeat', headImage?.repeat || 'repeat');
@@ -902,6 +905,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         root.style.removeProperty('--wbo-dropdown-row-image-position');
         root.style.removeProperty('--wbo-dropdown-row-image-attachment');
         root.style.removeProperty('--wbo-dropdown-head-base');
+        root.style.removeProperty('--wbo-shared-head-cover');
         root.style.removeProperty('--wbo-dropdown-head-image');
         root.style.removeProperty('--wbo-dropdown-head-image-size');
         root.style.removeProperty('--wbo-dropdown-head-image-repeat');
