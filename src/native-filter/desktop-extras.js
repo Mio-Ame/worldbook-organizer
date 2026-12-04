@@ -129,7 +129,7 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
             };
             dropdownCleanup = () => {
                 for (const cleanup of cleanups) cleanup();
-                dropdownEl.querySelectorAll('.wbo-dd-filter-bar, .wbo-s2-pin-btn').forEach((node) => node.remove());
+                dropdownEl.querySelectorAll('.wbo-extras-search-wrap, .wbo-dd-filter-bar, .wbo-s2-pin-btn').forEach((node) => node.remove());
                 for (const node of [resultsList, ...resultsList.querySelectorAll('[data-wbo-dd-group]')]) {
                     node.classList.remove('wbo-s2-li-flex', 'wbo-dd-group-head', 'is-isolated', 'wbo-dd-group-hidden', 'wbo-dd-collapsed');
                     delete node.dataset.wboDdGroup;
@@ -150,6 +150,142 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
                 cleanups.push(() => pinObs.disconnect());
             }
 
+            const resultsContainer = dropdownEl.querySelector('.select2-results');
+            const nativeSearchField = extrasSelect.parentElement?.querySelector('.select2-search__field');
+            let syncGroups = () => {};
+            let searchFrame = null;
+            const scheduleSyncGroups = () => {
+                if (searchFrame !== null) cancelAnimationFrame(searchFrame);
+                searchFrame = requestAnimationFrame(() => {
+                    searchFrame = null;
+                    if (active && _observersActive) syncGroups();
+                });
+            };
+            cleanups.push(() => {
+                if (searchFrame !== null) cancelAnimationFrame(searchFrame);
+                searchFrame = null;
+            });
+
+            // WHY: Select2 4.1 multi-select omits a visible input inside .select2-search--dropdown
+            // (it either leaves the span empty/hidden or relies on an inline selection input);
+            // inject a theme-inheriting dropdown search box above the group pills on desktop.
+            let injectedSearchInput = null;
+            let injectedClearBtn = null;
+            const existingNativeInput = dropdownEl.querySelector('.select2-search--dropdown:not(.wbo-extras-search-wrap) input.select2-search__field');
+            const existingNativeRect = existingNativeInput instanceof HTMLInputElement
+                ? existingNativeInput.getBoundingClientRect()
+                : null;
+            const hasVisibleNativeSearch = existingNativeInput instanceof HTMLInputElement
+                && !existingNativeInput.hidden
+                && Boolean(existingNativeRect && existingNativeRect.height >= 16 && existingNativeRect.width >= 40)
+                && getComputedStyle(existingNativeInput).display !== 'none'
+                && getComputedStyle(existingNativeInput).visibility !== 'hidden';
+            if (!hasVisibleNativeSearch && resultsContainer?.parentElement) {
+                dropdownEl.querySelector('.wbo-extras-search-wrap')?.remove();
+                const searchWrap = document.createElement('span');
+                searchWrap.className = 'select2-search select2-search--dropdown wbo-extras-search-wrap';
+                const searchInput = document.createElement('input');
+                searchInput.type = 'search';
+                searchInput.className = 'select2-search__field wbo-extras-search-input';
+                searchInput.placeholder = '搜索世界书...';
+                searchInput.setAttribute('aria-label', '搜索世界书');
+                searchInput.setAttribute('role', 'searchbox');
+                searchInput.autocomplete = 'off';
+                searchInput.spellcheck = false;
+                const clearBtn = document.createElement('button');
+                clearBtn.type = 'button';
+                clearBtn.className = 'wbo-extras-search-clear';
+                clearBtn.setAttribute('aria-label', '清空搜索');
+                clearBtn.textContent = '×';
+                const initialQuery = nativeSearchField instanceof HTMLInputElement ? nativeSearchField.value : '';
+                searchInput.value = initialQuery;
+                clearBtn.hidden = initialQuery.length === 0;
+                searchWrap.append(searchInput, clearBtn);
+                resultsContainer.parentElement.insertBefore(searchWrap, resultsContainer);
+                injectedSearchInput = searchInput;
+                injectedClearBtn = clearBtn;
+
+                let composing = false;
+                const applyFallbackDomFilter = (term) => {
+                    const q = String(term || '').trim().toLowerCase();
+                    const groups = resultsList.querySelectorAll(':scope > li.select2-results__option--group');
+                    if (groups.length > 0) {
+                        groups.forEach((grp) => {
+                            let visibleInGroup = 0;
+                            grp.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)').forEach((row) => {
+                                const hay = `${row.textContent || ''} ${row.querySelector('[data-wbo-world]')?.getAttribute('data-wbo-world') || ''}`.toLowerCase();
+                                const matched = !q || hay.includes(q);
+                                row.style.display = matched ? '' : 'none';
+                                if (matched) visibleInGroup++;
+                            });
+                            grp.style.display = (!q || visibleInGroup > 0) ? '' : 'none';
+                        });
+                    } else {
+                        resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)').forEach((row) => {
+                            const hay = `${row.textContent || ''} ${row.querySelector('[data-wbo-world]')?.getAttribute('data-wbo-world') || ''}`.toLowerCase();
+                            row.style.display = (!q || hay.includes(q)) ? '' : 'none';
+                        });
+                    }
+                };
+                const runDropdownSearch = (term) => {
+                    clearBtn.hidden = term.length === 0;
+                    if (nativeSearchField instanceof HTMLInputElement && nativeSearchField.value !== term) {
+                        nativeSearchField.value = term;
+                    }
+                    if (typeof inst?.trigger === 'function') {
+                        try { inst.trigger('query', { term }); } catch { applyFallbackDomFilter(term); }
+                    } else {
+                        applyFallbackDomFilter(term);
+                    }
+                    scheduleSyncGroups();
+                };
+                listen(searchWrap, 'mousedown', (ev) => ev.stopPropagation());
+                listen(searchWrap, 'click', (ev) => ev.stopPropagation());
+                listen(searchInput, 'compositionstart', () => { composing = true; });
+                listen(searchInput, 'compositionend', () => {
+                    composing = false;
+                    runDropdownSearch(searchInput.value);
+                });
+                listen(searchInput, 'input', () => {
+                    clearBtn.hidden = searchInput.value.length === 0;
+                    if (composing) return;
+                    runDropdownSearch(searchInput.value);
+                });
+                listen(searchInput, 'keydown', (ev) => {
+                    if (ev.key === 'Escape' && searchInput.value.length > 0) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        searchInput.value = '';
+                        runDropdownSearch('');
+                    }
+                });
+                listen(clearBtn, 'mousedown', (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                });
+                listen(clearBtn, 'click', (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    searchInput.value = '';
+                    runDropdownSearch('');
+                    searchInput.focus();
+                });
+            }
+
+            if (nativeSearchField instanceof HTMLInputElement && nativeSearchField.dataset.wboExtrasSearch !== '1') {
+                nativeSearchField.dataset.wboExtrasSearch = '1';
+                listen(nativeSearchField, 'input', () => {
+                    if (injectedSearchInput && injectedSearchInput.value !== nativeSearchField.value) {
+                        injectedSearchInput.value = nativeSearchField.value;
+                        if (injectedClearBtn) injectedClearBtn.hidden = nativeSearchField.value.length === 0;
+                    }
+                    scheduleSyncGroups();
+                });
+                cleanups.push(() => {
+                    delete nativeSearchField.dataset.wboExtrasSearch;
+                });
+            }
+
             const labelToId = new Map();
             const pillSections = [];
             extrasSelect.querySelectorAll('optgroup[data-wbo-group]').forEach((og) => {
@@ -157,18 +293,20 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
                 const lbl = og.label || '';
                 if (gid && lbl) {
                     labelToId.set(lbl, gid);
-                    pillSections.push({ id: gid, label: lbl.replace(/\s*\((\d+)\)$/, ' $1') });
+                    pillSections.push({ id: gid, label: lbl.replace(/\s*\((\d+)\)$/, '').trim() || lbl });
                 }
             });
             if (pillSections.length < 2) return;
 
             dropdownEl.querySelector('.wbo-dd-filter-bar')?.remove();
-            const built = createDropdownFilterBar(pillSections, activePillId);
+            const built = createDropdownFilterBar(pillSections, activePillId, '', { namesOnly: true });
             const barEl = built.barEl;
+            if (typeof built.dispose === 'function') cleanups.push(built.dispose);
 
-            const syncGroups = () => {
-                const searchField = extrasSelect.parentElement?.querySelector('.select2-search__field');
-                const searching = searchField instanceof HTMLInputElement && searchField.value.trim().length > 0;
+            syncGroups = () => {
+                const hasNativeQuery = nativeSearchField instanceof HTMLInputElement && nativeSearchField.value.trim().length > 0;
+                const hasInjectedQuery = injectedSearchInput instanceof HTMLInputElement && injectedSearchInput.value.trim().length > 0;
+                const searching = hasNativeQuery || hasInjectedQuery;
                 const isIsolated = !searching && activePillId !== SPECIAL_GROUPS.ALL;
                 resultsList.querySelectorAll(':scope > li.select2-results__option--group').forEach((li) => {
                     const head = li.querySelector(':scope > .select2-results__group');
@@ -232,25 +370,8 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
                 }, true);
             }
 
-            const resultsContainer = dropdownEl.querySelector('.select2-results');
             if (resultsContainer) {
                 resultsContainer.parentElement?.insertBefore(barEl, resultsContainer);
-            }
-            const searchField = extrasSelect.parentElement?.querySelector('.select2-search__field');
-            if (searchField instanceof HTMLInputElement && searchField.dataset.wboExtrasSearch !== '1') {
-                searchField.dataset.wboExtrasSearch = '1';
-                let searchFrame = null;
-                listen(searchField, 'input', () => {
-                    if (searchFrame !== null) cancelAnimationFrame(searchFrame);
-                    searchFrame = requestAnimationFrame(() => {
-                        searchFrame = null;
-                        if (active && _observersActive) syncGroups();
-                    });
-                });
-                cleanups.push(() => {
-                    if (searchFrame !== null) cancelAnimationFrame(searchFrame);
-                    delete searchField.dataset.wboExtrasSearch;
-                });
             }
             syncGroups();
         });
