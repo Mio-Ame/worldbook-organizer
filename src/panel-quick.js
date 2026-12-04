@@ -1223,11 +1223,12 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
     bindDrawerSafeBubbleGuard(backdrop);
     bindDrawerSafeBubbleGuard(pop);
     // WHY: When the host theme sets --SmartThemeBlurTintColor to transparent (e.g. textured
-    // paper themes), .wbo-qhub-popover[data-wbo-palette="host"] falls back to near-transparent
-    // --wbo-bg unless it samples the real host drawer surface and opaque backing.
+    // paper themes), .wbo-qhub-popover[data-wbo-palette="host"] needs the 4-arg
+    // ensureDropdownSurface call to sample the real host drawer background & paper texture.
     if (settings.outsideDropdownFollowHostTheme !== false) {
         try {
-            ensureDropdownSurface(pop, {
+            const qhubBodyEl = pop.querySelector('.wbo-qhub-body') || pop;
+            ensureDropdownSurface(pop, qhubBodyEl, null, {
                 reference: () => createHostWorldbookSurfaceReference(anchorEl),
             });
         } catch { /* fallback to opaque CSS surface */ }

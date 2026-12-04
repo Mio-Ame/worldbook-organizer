@@ -2228,10 +2228,38 @@ function openManagerModal() {
         clearDropHighlights();
         dragState = null;
     };
-    modal.addEventListener('dragstart', startManagerDrag);
-    modal.addEventListener('dragover', updateManagerDrag);
-    modal.addEventListener('drop', dropManagerDrag);
-    modal.addEventListener('dragend', cancelManagerDrag);
+    // WHY: Prevent internal HTML5 row/group drags from bubbling to SillyTavern's global
+    // document/window file-drop listeners, which otherwise flash a white full-page drop mask.
+    const stopHostFileDropOverlay = (ev) => {
+        if (!dragState) return;
+        ev.stopPropagation();
+    };
+    const stopHostFileDragOver = (ev) => {
+        if (!dragState) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+    };
+    overlay.addEventListener('dragenter', stopHostFileDropOverlay);
+    overlay.addEventListener('dragover', stopHostFileDragOver);
+    overlay.addEventListener('dragleave', stopHostFileDropOverlay);
+    overlay.addEventListener('drop', stopHostFileDropOverlay);
+    modal.addEventListener('dragstart', (ev) => {
+        startManagerDrag(ev);
+        if (dragState) ev.stopPropagation();
+    });
+    modal.addEventListener('dragenter', stopHostFileDropOverlay);
+    modal.addEventListener('dragover', (ev) => {
+        if (dragState) ev.stopPropagation();
+        updateManagerDrag(ev);
+    });
+    modal.addEventListener('drop', (ev) => {
+        if (dragState) ev.stopPropagation();
+        void dropManagerDrag(ev);
+    });
+    modal.addEventListener('dragend', (ev) => {
+        ev.stopPropagation();
+        cancelManagerDrag();
+    });
     const cleanupTouchDrag = bindManagerTouchDrag(modal, {
         start: startManagerDrag, over: updateManagerDrag, drop: dropManagerDrag, cancel: cancelManagerDrag,
     });

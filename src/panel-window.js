@@ -5,6 +5,7 @@ import {
     showToast,
 } from './host.js';
 import { isPhoneLike } from './core/env.js';
+import { ensureDropdownSurface } from './native-filter/bar-mount.js';
 
 const CHAR_TOGGLE_BTN_ID = 'wbo-hdr-show-char';
 
@@ -132,6 +133,53 @@ const THEME_PALETTES = Object.freeze([
  * Sync the active palette & light/dark mode onto a modal element.
  * @param {HTMLElement | null} el
  */
+const _modalHostSurfaces = new WeakMap();
+
+/**
+ * Sample the real host drawer/body background & paper texture onto plugin modals when the user
+ * chooses the `host` ("跟随酒馆") palette, and cleanly dispose when switching away.
+ * @param {HTMLElement} el
+ * @param {string} palette
+ */
+function syncModalHostSurface(el, palette) {
+    if (!el || el.classList.contains('wbo-mp-popover') || el.classList.contains('wbo-qhub-popover')) return;
+    const existing = _modalHostSurfaces.get(el);
+    if (palette !== 'host') {
+        if (existing) {
+            try { existing.dispose?.(); } catch { /* ignore */ }
+            _modalHostSurfaces.delete(el);
+        }
+        return;
+    }
+    if (!el.isConnected) {
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+                if (el.isConnected && el.getAttribute('data-wbo-palette') === 'host') {
+                    syncModalHostSurface(el, 'host');
+                }
+            });
+        }
+        return;
+    }
+    if (existing) {
+        try { existing.refresh?.(); } catch { /* ignore */ }
+        return;
+    }
+    try {
+        const listEl = el.querySelector('.wbo-mgr-window-scroll, .wbo-modal-body') || el;
+        const ctrl = ensureDropdownSurface(el, listEl, null, {
+            reference: () => {
+                const hostRoot = document.getElementById('WorldInfo')
+                    || document.querySelector('.drawer-content.openDrawer')
+                    || document.querySelector('.drawer-content')
+                    || document.body;
+                return { root: hostRoot, list: hostRoot, contextSurface: hostRoot };
+            },
+        });
+        _modalHostSurfaces.set(el, ctrl);
+    } catch { /* fallback to CSS host tokens */ }
+}
+
 function applyThemeClass(el) {
     if (!el) return;
     const { mode, palette } = getPanelTheme();
@@ -142,6 +190,7 @@ function applyThemeClass(el) {
         if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');
         else el.removeAttribute('data-wbo-manager-glass');
     }
+    syncModalHostSurface(el, palette);
 }
 
 function getPanelTheme() {
