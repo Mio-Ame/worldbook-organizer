@@ -145,8 +145,8 @@ function syncModalHostSurface(el, palette) {
     if (!el || el.classList.contains('wbo-mp-popover') || el.classList.contains('wbo-qhub-popover')) return;
     const existing = _modalHostSurfaces.get(el);
     if (palette !== 'host') {
-        if (existing) {
-            try { existing.dispose?.(); } catch { /* ignore */ }
+        if (typeof existing === 'function') {
+            try { existing(); } catch { /* ignore */ }
             _modalHostSurfaces.delete(el);
         }
         return;
@@ -161,13 +161,15 @@ function syncModalHostSurface(el, palette) {
         }
         return;
     }
-    if (existing) {
-        try { existing.refresh?.(); } catch { /* ignore */ }
-        return;
+    if (typeof existing === 'function') {
+        try { existing(); } catch { /* ignore */ }
+        _modalHostSurfaces.delete(el);
     }
     try {
         const listEl = el.querySelector('.wbo-mgr-window-scroll, .wbo-modal-body') || el;
-        const ctrl = ensureDropdownSurface(el, listEl, null, {
+        // WHY: ensureDropdownSurface returns a dispose function (not an object). Store and invoke
+        // it directly so switching away from "跟随酒馆" cleanly restores built-in palette styling.
+        const dispose = ensureDropdownSurface(el, listEl, null, {
             reference: () => {
                 const hostRoot = document.getElementById('WorldInfo')
                     || document.querySelector('.drawer-content.openDrawer')
@@ -176,7 +178,7 @@ function syncModalHostSurface(el, palette) {
                 return { root: hostRoot, list: hostRoot, contextSurface: hostRoot };
             },
         });
-        _modalHostSurfaces.set(el, ctrl);
+        if (typeof dispose === 'function') _modalHostSurfaces.set(el, dispose);
     } catch { /* fallback to CSS host tokens */ }
 }
 
