@@ -2014,6 +2014,102 @@ test('263 grouped picker: host material and visual viewport anchoring in body an
     }, [], fixture);
 });
 
+test('desktop character binding Select2 uses its own dialog texture and font in both pickers', async () => {
+    const fixture = seed();
+    fixture.extension_settings.worldbook_organizer.themePalette = 'host';
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        const sourceHashes = await assertServedManagerSources(cdp, [
+            'src/native-filter.js', 'src/native-filter/bar-mount.js', 'src/native-filter/desktop-extras.js', 'styles/30-dropdown-select2.css',
+        ]);
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.textContent = `
+                #fixture-desktop-bind { font-family: Georgia, serif; color: rgb(62, 37, 44);
+                    background: repeating-linear-gradient(90deg, rgba(155, 77, 92, .24) 0 6px, transparent 6px 12px) rgb(252, 232, 236); }
+                #fixture-desktop-bind :is(select, input, button) { font-family: Arial, sans-serif; }
+                #fixture-desktop-bind .select2-dropdown, #fixture-desktop-bind .select2-results__options,
+                #fixture-desktop-bind .select2-results__option { background-color: transparent; }
+            `;
+            document.head.append(style);
+            const dialog = document.createElement('dialog');
+            dialog.id = 'fixture-desktop-bind';
+            const options = ['收藏测试书', '全局测试书', '普通测试书']
+                .map((name) => `<option value="${name}">${name}</option>`).join('');
+            dialog.innerHTML = `<div class="character_world" style="width: 440px; padding: 15px">
+                <select class="character_world_info_selector"><option value=""></option>${options}</select>
+                <select class="character_extra_world_info_selector" multiple>${options}</select>
+            </div>`;
+            document.body.append(dialog);
+            dialog.showModal();
+            jQuery(dialog.querySelector('.character_extra_world_info_selector')).select2({ dropdownParent: jQuery(dialog), width: '100%' });
+        });
+        for (const [controlClass, bar] of [['character_world_info_selector', '.wbo-bind-dd-bar'],
+            ['character_extra_world_info_selector', '.wbo-dd-filter-bar']]) {
+            await cdp.evalFn((name, selector) => {
+                window.wboTestDesktopBindSelect = document.querySelector('.' + name);
+                window.wboTestDesktopBindBar = selector;
+            }, controlClass, bar);
+            await waitForCondition(cdp, () => Boolean(window.wboTestDesktopBindSelect.querySelector('optgroup[data-wbo-group]')));
+            await cdp.evalFn((name) => jQuery(document.querySelector('.' + name)).select2('open'), controlClass);
+            await waitForCondition(cdp, () => Boolean(jQuery(window.wboTestDesktopBindSelect).data('select2')
+                .$dropdown?.[0]?.querySelector(window.wboTestDesktopBindBar)));
+            const initial = await cdp.evalFn((name) => {
+                const control = document.querySelector('.' + name);
+                const root = jQuery(control).data('select2').$dropdown[0];
+                window.wboTestDesktopDropdown = root;
+                const queryFont = (selector) => getComputedStyle(root.querySelector(selector)).fontFamily;
+                return {
+                    shell: getComputedStyle(root).backgroundColor,
+                    texture: getComputedStyle(root).backgroundImage,
+                    headBackground: getComputedStyle(root.querySelector('.select2-results__group')).backgroundColor,
+                    control: getComputedStyle(control).fontFamily, host: getComputedStyle(control.parentElement).fontFamily,
+                    applied: root.style.getPropertyValue('--wbo-picker-font'), role: root.dataset.wboInstanceRole,
+                    head: queryFont('.select2-results__group'), pill: queryFont('.wbo-dd-pill'),
+                    row: queryFont('.select2-results__option[role=option]'),
+                };
+            }, controlClass);
+            assert.equal(initial.shell, 'rgb(252, 232, 236)', JSON.stringify(initial));
+            assert.match(initial.texture, /repeating-linear-gradient/, JSON.stringify(initial));
+            assert.ok([initial.head, initial.pill, initial.row].every((font) => font.includes('Georgia')), JSON.stringify(initial));
+            assert.equal(initial.role, bar === '.wbo-bind-dd-bar' ? 'character-primary-desktop' : 'character-extra-desktop');
+            if (initial.role === 'character-extra-desktop') assert.equal(initial.headBackground, initial.shell);
+            await cdp.evalFn(() => {
+                const dialog = document.querySelector('#fixture-desktop-bind');
+                dialog.style.fontFamily = 'Courier New, monospace';
+                dialog.style.backgroundColor = 'rgb(231, 247, 251)';
+            });
+            await waitForCondition(cdp, () => {
+                const root = jQuery(window.wboTestDesktopBindSelect).data('select2').$dropdown[0];
+                return getComputedStyle(root.querySelector('.select2-results__group')).fontFamily.includes('Courier New')
+                    && getComputedStyle(root).backgroundColor === 'rgb(231, 247, 251)';
+            });
+            if (bar !== '.wbo-bind-dd-bar') {
+                const selected = await cdp.evalFn(() => {
+                    const source = window.wboTestDesktopBindSelect;
+                    const globals = document.getElementById('world_info');
+                    const values = (select) => [...select.selectedOptions].map((option) => option.textContent);
+                    const before = values(globals);
+                    const root = jQuery(source).data('select2').$dropdown[0];
+                    root.querySelector('[data-s2-text="收藏测试书"]').click();
+                    return { initial: before, globals: values(globals), extras: values(source) };
+                });
+                assert.deepEqual(selected.globals, selected.initial, 'adding a character-extra book must not change global activation');
+                assert.ok(selected.extras.includes('收藏测试书'));
+            }
+            await cdp.evalFn((name) => {
+                const binding = jQuery(document.querySelector('.' + name));
+                const dialog = document.querySelector('#fixture-desktop-bind');
+                if (binding.data('select2').$dropdown) binding.select2('close');
+                dialog.style.removeProperty('font-family');
+                dialog.style.removeProperty('background-color');
+            }, controlClass);
+            assert.equal(await cdp.evalFn(() => window.wboTestDesktopDropdown.style.getPropertyValue('--wbo-picker-font')), '');
+            console.log('desktop-binding-theme', JSON.stringify(initial));
+        }
+        console.log('desktop-binding-source', JSON.stringify(sourceHashes));
+    }, [], fixture);
+});
+
 test('character bind worldbook keeps the native select and only groups its options', async () => {
     await withHost(VIEWPORTS.desktop, async (cdp) => {
         await cdp.evalFn(() => {

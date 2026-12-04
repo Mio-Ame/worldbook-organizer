@@ -1084,6 +1084,7 @@ function getPrimaryGlobalSelectEl() {
 
 function isGlobalSelectElement(el) {
     if (!isSelectElement(el)) return false;
+    if (el.matches?.('.character_world .character_extra_world_info_selector')) return false;
     const id = String(el.id || '');
     if (id === 'world_info_sort_order' || id === 'world_editor_select') return false;
     if (el.multiple && (el.closest?.('#WIMultiSelector') || id === 'world_info' || id.startsWith('world_info'))) {
@@ -1441,7 +1442,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.316';
+export const PLUGIN_VERSION = '2.35.317';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -4425,6 +4426,24 @@ function syncWorldbookPickerFont(root, selectEl) {
     if (font) root.style.setProperty('--wbo-picker-font', font);
     else root.style.removeProperty('--wbo-picker-font');
     return font;
+}
+
+export function mountDesktopBindingTheme(root, list, selectEl, role) {
+    const context = selectEl.closest('dialog, [role="dialog"]') || selectEl.closest('.character_world');
+    root.dataset.wboInstanceRole = role;
+    const dispose = ensureDropdownSurface(root, list, () => {
+        syncWorldbookPickerFont(root, selectEl);
+        updateDropdownInstance(role, { background: readDropdownBackground(root, list, getPowerUserSettings()?.theme) });
+    }, {
+        reference: () => getOutsideDropdownPalette() === 'host'
+            ? createHostWorldbookSurfaceReference(context, { excludeRoot: root }) : null,
+        fontSource: selectEl,
+        inkContrastFloor: 4.5,
+    });
+    return () => {
+        dispose();
+        delete root.dataset.wboInstanceRole;
+    };
 }
 
 function mirrorNativeSelectAppearance(selectEl, triggerEl) {
