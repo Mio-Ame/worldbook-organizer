@@ -25,7 +25,6 @@ import {
     MANAGER_OVERLAY_ID,
     openInlineTextPrompt,
     PROMPT_OVERLAY_ID,
-    stableWindowHeight,
     WAND_ENTRY_ID,
     WI_QUICK_ACTIONS_ID,
 } from './panel-window.js';
@@ -1592,6 +1591,39 @@ async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete
 /**
  * Open the standalone Group Manager modal (zero space occupied in `#WorldInfo` when closed!).
  */
+function readManagerHostBars(viewportHeight) {
+    const readBar = (selectors, isAtEdge) => {
+        for (const selector of selectors) {
+            const element = document.querySelector(selector);
+            if (!element) continue;
+            const rect = element.getBoundingClientRect();
+            if (!rect.width || !rect.height || !isAtEdge(rect)) continue;
+            const style = getComputedStyle(element);
+            if (style.visibility === 'visible' && Number(style.opacity) !== 0) return rect;
+        }
+        return null;
+    };
+    const middle = viewportHeight / 2;
+    const top = readBar(['#top-bar', '#top-settings-holder'], (rect) => rect.bottom > 0 && rect.bottom < middle);
+    const composer = readBar(['#form_sheld', '#send_form'], (rect) => rect.top > middle && rect.top < viewportHeight);
+    return top && composer ? {
+        top: Math.ceil(top.bottom) + 6,
+        bottom: Math.floor(composer.top) - 6,
+    } : null;
+}
+
+function getManagerOpeningBox(area, hostBars, minHeight) {
+    const top = Math.max(area.top, hostBars?.top ?? area.top);
+    const bottom = Math.min(area.bottom, hostBars?.bottom ?? area.bottom);
+    const fitsBetweenBars = bottom - top >= minHeight;
+    return {
+        left: area.left,
+        top: fitsBetweenBars ? top : area.top,
+        width: area.right - area.left,
+        height: fitsBetweenBars ? bottom - top : area.bottom - area.top,
+    };
+}
+
 function openManagerModal() {
     if (!_callbacks) return;
     window.addEventListener(ENTRY_GROUPING_STATE_CHANGED, syncPreviewEntryGrouping);
@@ -1630,12 +1662,6 @@ function openManagerModal() {
     applyThemeClass(modal);
     modal.dataset.wboMainPanelFont = _callbacks.getState()?.settings?.mainPanelFont || 'follow';
     applyTauriSurface(modal, 'fullscreen-window');
-    // Lock a stable height at open time so desktop tab/list shifts never bounce the window
-    // 用 innerHeight：`documentElement.clientHeight` 会强制一次布局（打开时那次布局留给真正的测量）。
-    const baseVh = Math.max(globalThis.innerHeight || 0, 560);
-    const stableH = stableWindowHeight(baseVh, 0.84, 720);
-    modal.style.setProperty('--wbo-stable-h', `${stableH}px`);
-
     modal.innerHTML = `<div class="wbo-mgr-window-scroll">
         <div class="wbo-modal-header wbo-draggable-header">
             <div class="wbo-modal-header-top">
@@ -1764,13 +1790,16 @@ function openManagerModal() {
     // 打开弹窗只量一次（AGENTS §23）：把同一份 rect 喂给"定位"和"自适应标记"，
     // 之前这两处各自 getBoundingClientRect() 一次，中间还夹着 style 写 → 两次强制布局。
     const measuredAtOpen = measureModalGeometry(modal);
-    // The window controller clamps the initial request to the safe area and keeps its gutters.
-    const initialMobileBox = {
-        width: globalThis.innerWidth || measuredAtOpen.docClientWidth || 390,
-        height: globalThis.innerHeight || 844,
-    };
+    const { vw, vh, isMobile, minH } = measuredAtOpen.bounds;
+    const viewportWidth = Math.min(vw, measuredAtOpen.docClientWidth || vw);
+    const hostBars = readManagerHostBars(vh);
+    const initialBox = isMobile ? null : getManagerOpeningBox(
+        { left: 12, top: 12, right: viewportWidth - 12, bottom: vh - 12 }, hostBars, minH,
+    );
     const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), {
-        initialMobileBox, measured: measuredAtOpen,
+        initialBox,
+        initialMobileBox: (safeArea) => getManagerOpeningBox(safeArea, hostBars, minH),
+        measured: measuredAtOpen,
     });
     // 之前这一行把 `applyPanelAdaptiveFlags` 的返回值丢掉了（AGENTS §21）：
     // 它内部挂了一条 window.resize，于是每开一次主管理器就多一条，实测 13 → 14 → 16 从不回落。

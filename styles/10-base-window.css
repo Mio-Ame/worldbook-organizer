@@ -1295,6 +1295,16 @@
     font-weight: 600 !important;
 }
 
+.wbo-manager-modal[data-wbo-palette="host"] :where(.wbo-mgr-header-tools, .wbo-mgr-subbar, .wbo-mgr-floating-tools)
+    :where(.wbo-tool-btn, .wbo-tool-switch):not(.is-active) {
+    border-color: var(--wbo-section-border) !important;
+}
+
+.wbo-manager-modal[data-wbo-palette="host"] :where(.wbo-mgr-header-tools, .wbo-mgr-subbar, .wbo-mgr-floating-tools)
+    :where(.wbo-tool-btn, .wbo-tool-switch):not(.is-active):hover {
+    border-color: color-mix(in srgb, var(--wbo-border-strong) 55%, var(--wbo-fg) 45%) !important;
+}
+
 .wbo-tool-btn:focus:not(:focus-visible),
 .wbo-btn:focus:not(:focus-visible),
 .wbo-icon-btn:focus:not(:focus-visible) {

@@ -1516,6 +1516,91 @@ test('276 mobile manager first open respects the short safe area', async () => {
     });
 });
 
+for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
+    test(`${viewport.name}: manager first frame uses the space between the visible host bars`, async () => {
+        await withHost(viewport, async (cdp) => {
+            await cdp.clickSelector('#extensionsMenuButton');
+            await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-wand-entry')?.getClientRects().length));
+            await cdp.evalFn(() => {
+                localStorage.removeItem('wbo-window-size:manager');
+                for (const [id, placement] of [['top-bar', 'top: 12px'], ['form_sheld', 'bottom: 16px']]) {
+                    let bar = document.getElementById(id);
+                    if (!bar) {
+                        bar = document.createElement('div');
+                        bar.id = id;
+                        document.body.append(bar);
+                    }
+                    bar.style.cssText = `position: fixed; inset-inline: 0; height: 48px; ${placement};`;
+                }
+                const observer = new MutationObserver(() => {
+                    const manager = document.querySelector('.wbo-manager-modal');
+                    if (!manager) return;
+                    observer.disconnect();
+                    requestAnimationFrame(() => {
+                        window.wboFirstManagerRect = manager.getBoundingClientRect().toJSON();
+                    });
+                });
+                observer.observe(document.body, { childList: true, subtree: true });
+                document.getElementById('wbo-wand-entry').click();
+            });
+            await waitForCondition(cdp, () => Boolean(window.wboFirstManagerRect));
+            const geometry = await cdp.evalFn(() => {
+                const manager = document.querySelector('.wbo-manager-modal');
+                return {
+                    first: window.wboFirstManagerRect, stable: manager.getBoundingClientRect().toJSON(),
+                    top: document.getElementById('top-bar').getBoundingClientRect().bottom,
+                    bottom: document.getElementById('form_sheld').getBoundingClientRect().top,
+                    width: document.documentElement.clientWidth,
+                };
+            });
+            for (const rect of [geometry.first, geometry.stable]) {
+                assert.ok(rect.left >= 6 && geometry.width - rect.right >= 6
+                    && rect.width >= geometry.width - 24, JSON.stringify(geometry));
+                assert.ok(rect.top >= geometry.top && rect.top <= geometry.top + 8
+                    && rect.bottom <= geometry.bottom && rect.bottom >= geometry.bottom - 8, JSON.stringify(geometry));
+            }
+            console.log('manager-host-bounds', viewport.name, JSON.stringify(geometry));
+        });
+    });
+}
+
+test('host-themed manager tool buttons retain a fine outline when the theme border is transparent', async () => {
+    const fixture = seed();
+    fixture.extension_settings.worldbook_organizer.themePalette = 'host';
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        const tools = ['open-ai-organize', 'open-combos-modal', 'open-scan-modal'].map((action) =>
+            `.wbo-manager-modal .wbo-mgr-header-tools [data-action="${action}"]`);
+        await cdp.evalFn(() => {
+            document.documentElement.style.setProperty('--SmartThemeBorderColor', 'transparent');
+        });
+        await openManager(cdp);
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+        for (const [background, ink] of [['#fefefe', '#202124'], ['#202124', '#ededed']]) {
+            await cdp.evalFn((base, text) => {
+                document.documentElement.style.setProperty('--SmartThemeBlurTintColor', base);
+                document.documentElement.style.setProperty('--SmartThemeBodyColor', text);
+            }, background, ink);
+            await cdp.evalFn(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+            const edges = await screenshotSectionEdges(cdp, tools.map((selector) => ({ selector, axis: 'bottom' })));
+            assert.equal(edges.length, tools.length, JSON.stringify(edges));
+            const borderAlpha = await cdp.evalFn((selectors) => {
+                const canvas = document.createElement('canvas');
+                const context = canvas.getContext('2d');
+                return selectors.map((selector) => {
+                    context.clearRect(0, 0, 1, 1);
+                    context.fillStyle = getComputedStyle(document.querySelector(selector)).borderLeftColor;
+                    context.fillRect(0, 0, 1, 1);
+                    return context.getImageData(0, 0, 1, 1).data[3];
+                });
+            }, tools);
+            assert.ok(borderAlpha.every((alpha) => alpha >= 70) &&
+                edges.every(({ borderWidth, edgeContrast }) => borderWidth === '1px' && edgeContrast >= 12),
+                JSON.stringify(edges));
+            console.log('manager-tool-edges', background, JSON.stringify(edges));
+        }
+    }, [], fixture);
+});
+
 test('276 host palette keeps manager and all settings section edges visible through live recolors', async (t) => {
     const books = Object.fromEntries(Array.from({ length: 15 }, (_, index) => [`区块边界测试书 ${index + 1}`, { entries: {} }]));
     const groups = ['全局', '常用', '角色'].map((name, index) => ({ name, id: `r276-${index}` }));
