@@ -193,15 +193,15 @@
     --wbo-track-on: #dc88b0;
 }
 
-/* Palette 5: 跟随酒馆 (clean native light/dark match to active SillyTavern SmartTheme tokens + sampled host texture) */
+/* Palette 5: 跟随酒馆 (clean native light/dark match to active SillyTavern SmartTheme tokens) */
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light {
-    --wbo-bg: var(--wbo-dropdown-shell-base, color-mix(in srgb, var(--SmartThemeBlurTintColor, #ffffff) 92%, #ffffff));
-    --wbo-bg-elevated: color-mix(in srgb, var(--wbo-fg) 5%, var(--wbo-bg));
-    --wbo-fg: var(--wbo-dropdown-shell-ink, var(--SmartThemeBodyColor, #1f2329));
+    --wbo-bg: color-mix(in srgb, var(--SmartThemeBlurTintColor, #ffffff) 92%, #ffffff);
+    --wbo-bg-elevated: color-mix(in srgb, var(--SmartThemeBodyColor, #222222) 5%, var(--wbo-bg));
+    --wbo-fg: var(--SmartThemeBodyColor, #1f2329);
     --wbo-fg-muted: color-mix(in srgb, var(--wbo-fg) 64%, transparent);
     --wbo-border: var(--SmartThemeBorderColor, color-mix(in srgb, var(--wbo-fg) 18%, transparent));
     --wbo-border-strong: color-mix(in srgb, var(--wbo-fg) 32%, transparent);
-    --wbo-surface: color-mix(in srgb, var(--wbo-fg) 3%, var(--wbo-bg));
+    --wbo-surface: color-mix(in srgb, var(--SmartThemeBlurTintColor, #ffffff) 96%, #ffffff);
     --wbo-surface-hover: color-mix(in srgb, var(--wbo-fg) 7%, var(--wbo-bg));
     --wbo-surface-active: color-mix(in srgb, var(--wbo-fg) 12%, var(--wbo-bg));
     --wbo-accent: var(--SmartThemeQuoteColor, var(--wbo-fg));
@@ -218,9 +218,9 @@
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark,
 .wbo-modal[data-wbo-palette="host"] {
-    --wbo-bg: var(--wbo-dropdown-shell-base, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1e2128) 94%, #16181e));
-    --wbo-bg-elevated: color-mix(in srgb, var(--wbo-fg) 7%, var(--wbo-bg));
-    --wbo-fg: var(--wbo-dropdown-shell-ink, var(--SmartThemeBodyColor, #e2e8f0));
+    --wbo-bg: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1e2128) 94%, #16181e);
+    --wbo-bg-elevated: color-mix(in srgb, var(--SmartThemeBodyColor, #e2e8f0) 7%, var(--wbo-bg));
+    --wbo-fg: var(--SmartThemeBodyColor, #e2e8f0);
     --wbo-fg-muted: color-mix(in srgb, var(--wbo-fg) 68%, transparent);
     --wbo-border: var(--SmartThemeBorderColor, color-mix(in srgb, var(--wbo-fg) 20%, transparent));
     --wbo-border-strong: color-mix(in srgb, var(--wbo-fg) 36%, transparent);
@@ -239,9 +239,12 @@
     --wbo-track-on: var(--wbo-accent);
 }
 
-/* WHY: Paint sampled host background texture onto main/sub modals in "跟随酒馆" mode so
-   paper/ink host themes are actually visible instead of falling back to flat white/grey. */
+/* WHY: Paint sampled host background texture ONLY onto main/sub modals in "跟随酒馆" mode,
+   never onto .wbo-mp-popover (mobile picker has its own shell/pill/search surface rules;
+   overriding --wbo-surface on .wbo-mp-popover tints its search box and pills solid beige). */
 .wbo-modal[data-wbo-palette="host"]:not(.wbo-mp-popover):not(.wbo-qhub-popover) {
+    --wbo-bg: var(--wbo-dropdown-shell-base, color-mix(in srgb, var(--SmartThemeBlurTintColor, #ffffff) 92%, #ffffff));
+    --wbo-fg: var(--wbo-dropdown-shell-ink, var(--SmartThemeBodyColor, #1f2329));
     background-color: var(--wbo-dropdown-shell-base, var(--wbo-bg)) !important;
     background-image: var(--wbo-dropdown-shell-image, none) !important;
     background-size: var(--wbo-dropdown-shell-image-size, auto) !important;
@@ -249,6 +252,11 @@
     background-position: var(--wbo-dropdown-shell-image-position, 0 0) !important;
     background-attachment: var(--wbo-dropdown-shell-image-attachment, scroll) !important;
     color: var(--wbo-fg) !important;
+}
+
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark:not(.wbo-mp-popover):not(.wbo-qhub-popover) {
+    --wbo-bg: var(--wbo-dropdown-shell-base, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1e2128) 94%, #16181e));
+    --wbo-fg: var(--wbo-dropdown-shell-ink, var(--SmartThemeBodyColor, #e2e8f0));
 }
 
 .wbo-modal[data-wbo-palette="host"]:not(.wbo-mp-popover):not(.wbo-qhub-popover) :is(.wbo-modal-header, .wbo-modal-footer, .wbo-mgr-window-scroll, .wbo-groups-list) {
