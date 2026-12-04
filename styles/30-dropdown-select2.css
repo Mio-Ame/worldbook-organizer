@@ -411,8 +411,8 @@
     padding-right: 8px;
 }
 
-/* WHY: reserve trailing scroll clearance so the rightmost pill stops to the left of the expand button. */
-.wbo-dd-filter-bar:not(.is-expanded):has(> .wbo-pill-expand-btn:not([hidden]))::after {
+/* WHY: only reserve trailing clearance when pills sit directly in the bar (without a dedicated .wbo-dd-pill-scroll rail, which already stops before the 44px right padding). */
+.wbo-dd-filter-bar:not(.is-expanded):not(:has(> .wbo-dd-pill-scroll)):has(> .wbo-pill-expand-btn:not([hidden]))::after {
     content: '';
     flex: 0 0 34px;
     pointer-events: none;
