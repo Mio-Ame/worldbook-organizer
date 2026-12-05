@@ -794,8 +794,8 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(statusPills[1].querySelector('.wbo-stitch-legend-dot'), null, '仅本侧 pill stays neutral without bright dot');
             assert.match(statusPills[2].textContent, /有改动/);
             assert.ok(statusPills[2].querySelector('.wbo-stitch-legend-dot.is-modified'), '有改动 pill embeds matching amber legend dot');
-            assert.match(statusPills[3].textContent, /完全相同/);
-            assert.equal(statusPills[3].querySelector('.wbo-stitch-legend-dot'), null, '完全相同 pill stays neutral without color dot');
+            assert.match(statusPills[3].textContent, /相同/);
+            assert.equal(statusPills[3].querySelector('.wbo-stitch-legend-dot'), null, '相同 pill stays neutral without color dot');
             // 只看已开 & 全部折叠 sit on the same filter strip row
             assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-status-strip [data-toggle-all-groups="left"]'), '全部折叠 shares the same row as 只看已开');
             // Collapsed entry rows must NOT render trigger-strategy colored dots or group drag grip icons
@@ -819,8 +819,9 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'toggling 只看已开 off restores all entries');
             assert.equal(handle.modal.querySelectorAll('[data-pane-count]').length, 0, 'must not render redundant 共 N 条');
             assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-search-row [data-toggle-multi="left"]'), '多选 sits compactly in search row');
+            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-search-row [data-create-menu-toggle="left"]'), '+ 新建 sits cleanly in search row without clipping row 1');
             assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-head-row1 [data-toggle-multi]').length, 0, '多选 must not sit next to book selector');
-            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] [data-create-menu-toggle="left"]'), 'compact + 新建 ▾ dropdown present');
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-head-row1 [data-create-menu-toggle]').length, 0, '+ 新建 must not squeeze row 1 book selector');
             assert.ok(handle.overlay.classList.contains('wbo-floating-overlay'), 'non-modal floating overlay');
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-name'), 'title sits in single compact row');
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-controls'), 'controls align cleanly on the same row');
@@ -937,7 +938,7 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /--wbo-st-tray:\s*#F3F4F1;/i);
             assert.match(stitchCss, /--wbo-st-card-on:\s*#FCFCFB;/i);
             assert.match(stitchCss, /--wbo-st-card-off:\s*#EFEFED;/i);
-            assert.match(stitchCss, /--wbo-st-switch-on:\s*#459B74;/i);
+            assert.match(stitchCss, /--wbo-st-switch-on:\s*#5E6470;/i);
             assert.match(stitchCss, /\.wbo-stitch-entry-row\s*\{[^}]*padding:\s*4px 8px;/);
             assert.match(stitchCss, /\.wbo-stitch-entry-name\s*\{[^}]*font-size:\s*12px;/);
             assert.match(stitchCss, /\.wbo-mgr-header-tools\[data-has-hidden="1"\]/);
