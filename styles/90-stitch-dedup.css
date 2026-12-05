@@ -112,8 +112,8 @@
     gap: 2px;
     padding: 4px;
     border-radius: 9px;
-    border: 1px solid var(--wbo-st-border);
-    background: var(--wbo-st-card-on);
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    background: var(--wbo-st-card-on, #FCFCFB);
     box-shadow: 0 8px 20px rgba(28, 30, 34, 0.16);
 }
 
@@ -236,6 +236,11 @@ body.wbo-stitch-dragging-lock {
     background: var(--wbo-st-seg-track, var(--wbo-st-tray));
     border: 1px solid var(--wbo-st-border);
     flex-shrink: 0;
+}
+
+/* 给右侧书名/预设名让出更多宽度 */
+.wbo-stitch-kind-seg .wbo-stitch-seg-btn {
+    padding: 0 6px !important;
 }
 
 /* Adaptive main-panel topbar when any tools are hidden via settings */
@@ -453,9 +458,9 @@ body.wbo-stitch-dragging-lock {
     padding: 0 7px !important;
     width: auto !important;
     border-radius: 7px !important;
-    border: 1px solid var(--wbo-st-border) !important;
-    background: var(--wbo-st-card-on) !important;
-    color: var(--wbo-st-fg) !important;
+    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
 }
 
 .wbo-stitch-check-label {
@@ -707,9 +712,9 @@ body.wbo-stitch-dragging-lock {
     height: 28px !important;
     min-height: 28px !important;
     border-radius: 7px !important;
-    border: 1px solid var(--wbo-st-border) !important;
-    background: var(--wbo-st-card-on) !important;
-    color: var(--wbo-st-fg) !important;
+    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
 }
 
 .wbo-stitch-head-row2 {
@@ -748,9 +753,9 @@ body.wbo-stitch-dragging-lock {
     min-height: 24px !important;
     padding: 0 7px !important;
     border-radius: 6px !important;
-    border: 1px solid var(--wbo-st-border) !important;
-    background: var(--wbo-st-card-on) !important;
-    color: var(--wbo-st-fg) !important;
+    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
 }
 
 /* Floating overlay center capsule bar on pane seam (occupies 0px document width) */
@@ -866,12 +871,39 @@ body.wbo-stitch-dragging-lock {
 }
 
 .wbo-stitch-fav-picker {
+    position: fixed !important;
+    left: 0;
+    top: 0;
+    z-index: 20060;
+    display: flex;
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
-    gap: 6px;
+    justify-content: flex-start;
+    gap: 7px;
+    width: 300px;
+    max-width: calc(100vw - 16px);
+    max-height: min(72vh, 460px);
+    padding: 10px 11px;
+    margin: 0;
     box-sizing: border-box;
     overflow: hidden;
-    max-width: 100%;
+    border-radius: 12px;
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    background: var(--wbo-st-card-on, #FCFCFB);
+    color: var(--wbo-st-fg, #181A1F);
+    box-shadow: 0 14px 34px rgba(24, 26, 31, 0.22);
+    font-size: 12px;
+}
+
+.wbo-stitch-sheet-handle {
+    display: none;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--wbo-st-border, #D8DCD6);
+    margin: 0 auto 2px;
+    flex-shrink: 0;
 }
 
 .wbo-stitch-fav-picker-head {
@@ -881,6 +913,7 @@ body.wbo-stitch-dragging-lock {
     gap: 8px;
     width: 100%;
     min-width: 0;
+    flex-shrink: 0;
 }
 
 .wbo-stitch-fav-picker-head > button,
@@ -903,8 +936,15 @@ body.wbo-stitch-dragging-lock {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    align-content: flex-start;
     gap: 5px;
     min-width: 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 36vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 2px;
 }
 
 .wbo-stitch-fav-picker-new {
@@ -913,6 +953,7 @@ body.wbo-stitch-dragging-lock {
     gap: 6px;
     width: 100%;
     min-width: 0;
+    flex-shrink: 0;
 }
 
 .wbo-stitch-fav-picker-new > input {
@@ -1077,6 +1118,159 @@ body.wbo-stitch-dragging-lock {
     gap: 0 !important;
 }
 
+/* Group name never truncates with an ellipsis (the strip scrolls / expands instead) */
+.wbo-stitch-pill-name {
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: nowrap;
+}
+
+/* Single-row scroll + ⌄ expand toggle for the favorites group strip */
+.wbo-stitch-fav-groups-wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+    width: 100%;
+}
+
+.wbo-stitch-fav-groups-wrap > .wbo-stitch-status-strip {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wbo-stitch-fav-groups-wrap.is-expanded {
+    align-items: flex-start;
+}
+
+.wbo-stitch-fav-groups-wrap.is-expanded > .wbo-stitch-status-strip {
+    flex-wrap: wrap;
+    overflow: visible;
+    max-height: 160px;
+    overflow-y: auto;
+    padding-bottom: 2px;
+}
+
+.wbo-stitch-fav-groups-expand {
+    flex: 0 0 auto;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    border-radius: 999px;
+    background: var(--wbo-st-card-on, #FCFCFB);
+    color: var(--wbo-st-fg-muted);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.wbo-stitch-fav-groups-expand:hover {
+    background: var(--wbo-st-seg-track);
+    color: var(--wbo-st-fg);
+    border-color: var(--wbo-st-pill-active-border, #BFC5CE);
+}
+
+/* 只看已开: independent boolean toggle, pushed to the right of the exclusive filter group */
+.wbo-stitch-strip-sep {
+    flex: 0 0 auto;
+    width: 1px;
+    height: 12px;
+    margin: 0 2px;
+    background: var(--wbo-st-border);
+}
+
+.wbo-stitch-status-pill.is-only-enabled {
+    margin-left: auto !important;
+    padding: 0 5px !important;
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--wbo-st-fg-muted) !important;
+    gap: 4px !important;
+}
+
+.wbo-stitch-status-pill.is-only-enabled:hover {
+    background: var(--wbo-st-seg-track) !important;
+}
+
+.wbo-stitch-only-box {
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC);
+    background: transparent;
+    flex: 0 0 auto;
+    position: relative;
+}
+
+.wbo-stitch-status-pill.is-only-enabled.is-active {
+    color: var(--wbo-st-fg) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-stitch-status-pill.is-only-enabled.is-active .wbo-stitch-only-box {
+    border-color: var(--wbo-st-switch-on, #5E6470);
+    background: var(--wbo-st-switch-on, #5E6470);
+}
+
+.wbo-stitch-status-pill.is-only-enabled.is-active .wbo-stitch-only-box::after {
+    content: "";
+    position: absolute;
+    left: 2.5px;
+    top: 0.5px;
+    width: 3px;
+    height: 6px;
+    border: solid #FFFFFF;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(42deg);
+}
+
+/* One-tap un-favorite: bottom undo bar (4s) */
+.wbo-stitch-fav-undo {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    z-index: 60;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    max-width: calc(100% - 24px);
+    padding: 7px 10px 7px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-active);
+    color: var(--wbo-st-active-fg);
+    box-shadow: 0 8px 22px rgba(24, 26, 31, 0.26);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.wbo-stitch-fav-undo-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.wbo-stitch-fav-undo-btn {
+    flex: 0 0 auto;
+    height: 22px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--wbo-st-active-fg);
+    color: var(--wbo-st-active);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
 .wbo-stitch-pill-count {
     margin-left: 4px;
     font-size: 11px;
@@ -1209,12 +1403,13 @@ body.wbo-stitch-dragging-lock {
     opacity: 0.7;
 }
 
-/* Light, background-free group hint (only inside 全部收藏) */
+/* Light, background-free group hint (only inside 全部收藏) — clickable, no ellipsis truncation */
 .wbo-stitch-fav-group-tag {
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 7.5em;
+    max-width: none;
     padding: 0 1px;
+    margin: 0;
     border: 0;
     background: none;
     color: var(--wbo-st-fg-muted);
@@ -1222,9 +1417,21 @@ body.wbo-stitch-dragging-lock {
     font-weight: 400;
     line-height: 1.4;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow: visible;
+    text-overflow: clip;
     opacity: 0.9;
+    cursor: pointer;
+}
+
+.wbo-stitch-fav-group-tag:hover {
+    color: var(--wbo-st-fg);
+    opacity: 1;
+}
+
+.wbo-stitch-fav-group-tag-chev {
+    font-size: 9px;
+    opacity: 0.65;
+    margin-left: 1px;
 }
 
 .wbo-stitch-fav-group-tag::before {
@@ -1232,10 +1439,19 @@ body.wbo-stitch-dragging-lock {
     opacity: 0.6;
 }
 
+/* Picker bottom block: fixed (new-group row + left-aligned remove) */
 .wbo-stitch-fav-picker-foot {
     display: flex;
-    justify-content: flex-end;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    flex-shrink: 0;
     padding-top: 2px;
+}
+
+.wbo-stitch-fav-picker-actions {
+    display: flex;
+    justify-content: flex-start;
 }
 
 .wbo-stitch-book-placeholder {
@@ -1629,9 +1845,9 @@ body.wbo-stitch-dragging-lock {
     padding: 0 6px !important;
     font-size: 11.5px !important;
     border-radius: 6px !important;
-    border: 1px solid var(--wbo-st-border) !important;
-    background: var(--wbo-st-card-on) !important;
-    color: var(--wbo-st-fg) !important;
+    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
 }
 
 .wbo-diffview-inline-switch {
@@ -2030,11 +2246,16 @@ body.wbo-stitch-dragging-lock {
     white-space: nowrap;
 }
 
-.wbo-stitch-badge.is-only,
-.wbo-stitch-badge.is-keep,
-.wbo-stitch-badge.is-same {
+.wbo-stitch-badge.is-keep {
     background: var(--wbo-st-teal-bg);
     color: var(--wbo-st-teal);
+}
+
+/* 仅左侧 / 仅右侧 / 相同：轻量中性，不再用绿色混淆 */
+.wbo-stitch-badge.is-only,
+.wbo-stitch-badge.is-same {
+    background: var(--wbo-st-tray);
+    color: var(--wbo-st-fg-muted);
 }
 
 .wbo-stitch-badge.is-modified {
@@ -2282,7 +2503,44 @@ body.wbo-stitch-dragging-lock {
     gap: 3px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    max-height: 175px;
+    max-height: 240px;
+}
+
+/* Jump list: three source sections with their own headers */
+.wbo-diffview-jump-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.wbo-diffview-jump-group + .wbo-diffview-jump-group {
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px dashed var(--wbo-st-border);
+}
+
+.wbo-diffview-jump-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 1px 2px;
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-diffview-jump-group-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+.wbo-diffview-jump-group-cnt {
+    flex: 0 0 auto;
+    font-size: 11px;
+    opacity: 0.8;
 }
 
 .wbo-diffview-jump-item {
@@ -2427,6 +2685,72 @@ body.wbo-stitch-dragging-lock {
     align-items: center;
     gap: 8px;
     flex-shrink: 0;
+}
+
+/* Per-column independent entry picker */
+.wbo-diffview-col-pick {
+    width: auto !important;
+    max-width: 180px;
+    min-width: 84px !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 6px !important;
+    font-size: 11.5px !important;
+    border-radius: 6px !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
+}
+
+.wbo-diffview-empty-badge {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+}
+
+/* Dirty-exit confirmation (三选一) */
+.wbo-diffview-confirm {
+    position: absolute;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(24, 26, 31, 0.28);
+}
+
+.wbo-diffview-confirm-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(360px, 100%);
+    padding: 16px 18px;
+    border-radius: 12px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on, #FCFCFB);
+    color: var(--wbo-st-fg);
+    box-shadow: 0 16px 40px rgba(24, 26, 31, 0.28);
+}
+
+.wbo-diffview-confirm-title {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.wbo-diffview-confirm-text {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-diffview-confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 4px;
 }
 
 .wbo-diffview-meta-toggle {
@@ -2711,6 +3035,22 @@ body.wbo-stitch-dragging-lock {
     position: fixed !important;
     z-index: 20040 !important;
     right: auto !important;
+    /* Body-mounted popovers lose the modal's token scope — re-declare an opaque light shell here,
+       otherwise every var(--wbo-st-*) background resolves to "invalid" and the menu turns transparent. */
+    --wbo-st-canvas: #EEF0EC;
+    --wbo-st-tray: #F3F4F1;
+    --wbo-st-card-on: #FCFCFB;
+    --wbo-st-card-on-border: #DFE2DC;
+    --wbo-st-fg: #181A1F;
+    --wbo-st-fg-muted: #6C727A;
+    --wbo-st-active: #2B3038;
+    --wbo-st-active-fg: #FFFFFF;
+    --wbo-st-pill-active-bg: #FFFFFF;
+    --wbo-st-pill-active-border: #BFC5CE;
+    --wbo-st-pill-active-fg: #181A1F;
+    --wbo-st-border: #D8DCD6;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
 }
 
 .wbo-stitch-portal-popover.wbo-theme-dark,
@@ -3169,6 +3509,41 @@ body.wbo-stitch-dragging-lock {
     .wbo-diffview-sbs-heads > .wbo-diffview-col-head:first-child {
         border-right: 0;
         border-bottom: 1px dashed var(--wbo-st-border);
+    }
+
+    /* 收藏分组浮层：手机端改为贴底抽屉，拇指可达；头/尾固定，中间分组独立滚动 */
+    .wbo-stitch-fav-picker {
+        left: 0 !important;
+        right: 0 !important;
+        top: auto !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        max-width: none !important;
+        max-height: 70vh;
+        padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px));
+        border-radius: 16px 16px 0 0;
+        border-left: 0;
+        border-right: 0;
+        border-bottom: 0;
+        box-shadow: 0 -10px 30px rgba(24, 26, 31, 0.22);
+    }
+
+    .wbo-stitch-sheet-handle {
+        display: block;
+    }
+
+    .wbo-stitch-fav-picker-head {
+        padding-bottom: 4px;
+    }
+
+    .wbo-stitch-fav-picker-groups {
+        max-height: 36vh;
+    }
+
+    /* 收藏分组胶囊：单行横滑 + 展开按钮 */
+    .wbo-stitch-fav-groups-expand {
+        height: 22px;
+        width: 22px;
     }
 }
 

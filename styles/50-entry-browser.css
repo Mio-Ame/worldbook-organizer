@@ -16,9 +16,10 @@
     max-width: 150px;
 }
 
+/* 次级说明文字：与选项标题拉开层级（12px / 1.5 / 次级灰） */
 .wbo-subtle-tip {
-    font-size: 11.5px;
-    line-height: 1.45;
+    font-size: 12px;
+    line-height: 1.5;
     color: var(--wbo-fg-muted);
 }
 

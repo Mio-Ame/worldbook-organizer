@@ -1,29 +1,32 @@
 /**
  * Independent full-width "Entry Compare & Diff" modal (`src/panel-stitch-diff.js`).
- * - Top bar: [ 并排对比 | 行级 Diff ], entry title, 上一条 / 下一条, 左侧覆盖右侧 / 右侧覆盖左侧, 保存, × 返回.
+ * - Top bar: [ 并排对比 | 行级 Diff ], entry title, 上一条 / 下一条, 覆盖/追加, 保存, × 返回.
  * - Direct inline editing right inside 并排对比 (no separate edit tab needed) with live diff highlight updates.
  * - Full native field editing & write-back to SillyTavern worldbook / preset files:
  *   标题、关键词、顺序、深度、位置/Role、触发策略（常驻/关键词）、正文、启停开关.
+ * - 左右各自独立切条；对面无条目时可直接「复制到对面」新建；
+ *   选中正文片段可「选区追加到对面」（iOS 原生菜单友好，不弹悬浮条）。
+ * - 未保存修改在返回 / 关闭 / 切条时弹出「保存并继续 / 放弃修改 / 取消」三选一。
  */
 
 import {
     closeSubModal,
     createSubModal,
-    dismissAllPopovers,
     esc,
     registerOpenPopover,
 } from './panel-window.js';
 import {
+    createWorldbookEntryDirect,
     saveWorldbookEntryPatch,
     showToast,
 } from './host.js';
 import {
+    createPresetEntryDirect,
     savePresetEntryPatch,
 } from './host-preset.js';
 import {
     WORLD_ENTRY_POSITIONS,
     computeLineDiff,
-    computeSideBySideDiff,
 } from './core.js';
 
 function createDraftFromEntry(entry, kind) {
@@ -33,7 +36,7 @@ function createDraftFromEntry(entry, kind) {
         ? Boolean(entry.disabled)
         : (entry.disable !== undefined ? Boolean(entry.disable) : false);
     return {
-        uid: String(entry.uid ?? ''),
+        uid: String(entry.uid ?? entry.identifier ?? ''),
         isPreset,
         title: String(entry.title ?? entry.comment ?? entry.name ?? ''),
         content: String(entry.content ?? ''),
@@ -83,6 +86,20 @@ async function persistEntryPatch(kind, targetName, uid, draft) {
         return savePresetEntryPatch(targetName, uid, patch);
     }
     return saveWorldbookEntryPatch(targetName, uid, patch);
+}
+
+/** Create a brand-new native entry on the target side from an existing draft. */
+async function createEntryFromDraft(kind, targetName, draft) {
+    if (!targetName || !draft) return { ok: false, error: '目标不存在' };
+    const patch = buildNativePatchFromDraft(draft);
+    if (kind === 'preset') {
+        const res = await createPresetEntryDirect(targetName, patch);
+        if (!res.ok) return res;
+        return { ok: true, uid: String(res.identifier ?? res.prompt?.identifier ?? '') };
+    }
+    const res = await createWorldbookEntryDirect(targetName, patch);
+    if (!res.ok) return res;
+    return { ok: true, uid: String(res.uid ?? res.entry?.uid ?? '') };
 }
 
 function applyDraftToEntryObject(entry, draft) {
@@ -139,6 +156,7 @@ export function mountEntryCompareDiffView(root, {
     leftName = '',
     rightName = '',
     onSaved = null,
+    onCreated = null,
     onClose = null,
 } = {}) {
     if (!root) return null;
@@ -156,13 +174,25 @@ export function mountEntryCompareDiffView(root, {
         metaOpenRight: false,
         jumpOpen: false,
         jumpQuery: '',
-        jumpFilter: 'all', // 'all' | 'modified' | 'only'
+        jumpFilter: 'all', // 'all' | 'modified' | 'only-left' | 'only-right'
+        leftEntry: null,
+        rightEntry: null,
         leftDraft: null,
         rightDraft: null,
         dirtyLeft: false,
         dirtyRight: false,
+        leftSel: '',
+        rightSel: '',
+        pendingAction: null, // closure awaiting 保存并继续 / 放弃修改 / 取消
         saving: false,
     };
+
+    const leftEntries = cleanPairs
+        .map((p, idx) => ({ entry: p.left, pairIdx: idx }))
+        .filter((x) => x.entry);
+    const rightEntries = cleanPairs
+        .map((p, idx) => ({ entry: p.right, pairIdx: idx }))
+        .filter((x) => x.entry);
 
     const classifyPairStatus = (pair) => {
         if (!pair.left || !pair.right) return 'only';
@@ -171,19 +201,28 @@ export function mountEntryCompareDiffView(root, {
         return 'same';
     };
 
-    const initialPairSnapshots = cleanPairs.map((p) => ({
-        left: createDraftFromEntry(p.left, leftKind),
-        right: createDraftFromEntry(p.right, rightKind),
-    }));
+    // Per-entry original drafts so 恢复 still works after independently switching one column.
+    const initialDraftByKey = new Map();
+    cleanPairs.forEach((p) => {
+        const l = createDraftFromEntry(p.left, leftKind);
+        const r = createDraftFromEntry(p.right, rightKind);
+        if (l) initialDraftByKey.set(`left:${l.uid}`, l);
+        if (r) initialDraftByKey.set(`right:${r.uid}`, r);
+    });
 
     const currentPair = () => cleanPairs[state.index] || { left: null, right: null };
+    const isDirty = () => state.dirtyLeft || state.dirtyRight;
 
     const syncDraftsFromPair = () => {
         const pair = currentPair();
+        state.leftEntry = pair.left || null;
+        state.rightEntry = pair.right || null;
         state.leftDraft = createDraftFromEntry(pair.left, leftKind);
         state.rightDraft = createDraftFromEntry(pair.right, rightKind);
         state.dirtyLeft = false;
         state.dirtyRight = false;
+        state.leftSel = '';
+        state.rightSel = '';
     };
     syncDraftsFromPair();
 
@@ -191,10 +230,20 @@ export function mountEntryCompareDiffView(root, {
         if (typeof onClose === 'function') onClose();
     };
 
+    /** Run an action, but ask first when there are unsaved edits. */
+    function guardDirty(action) {
+        if (!isDirty()) {
+            action();
+            return;
+        }
+        state.pendingAction = action;
+        render();
+    }
+
     function syncSaveButtonState() {
         const saveBtn = root.querySelector('[data-diff-save]');
         if (saveBtn) {
-            saveBtn.disabled = !(state.dirtyLeft || state.dirtyRight) || state.saving;
+            saveBtn.disabled = !isDirty() || state.saving;
         }
     }
 
@@ -226,17 +275,16 @@ export function mountEntryCompareDiffView(root, {
 
     async function handleSave() {
         if (state.saving) return;
-        const pair = currentPair();
         const tasks = [];
-        if (state.dirtyLeft && pair.left && state.leftDraft && leftName) {
-            tasks.push({ side: 'left', kind: leftKind, name: leftName, entry: pair.left, draft: state.leftDraft });
+        if (state.dirtyLeft && state.leftEntry && state.leftDraft && leftName) {
+            tasks.push({ side: 'left', kind: leftKind, name: leftName, entry: state.leftEntry, draft: state.leftDraft });
         }
-        if (state.dirtyRight && pair.right && state.rightDraft && rightName) {
-            tasks.push({ side: 'right', kind: rightKind, name: rightName, entry: pair.right, draft: state.rightDraft });
+        if (state.dirtyRight && state.rightEntry && state.rightDraft && rightName) {
+            tasks.push({ side: 'right', kind: rightKind, name: rightName, entry: state.rightEntry, draft: state.rightDraft });
         }
         if (tasks.length === 0) {
             showToast('info', '当前没有未保存的修改');
-            return;
+            return false;
         }
         state.saving = true;
         render();
@@ -267,30 +315,170 @@ export function mountEntryCompareDiffView(root, {
             showToast('success', `已同步保存 ${savedCount} 侧原生条目数据`);
         }
         render();
+        return !isDirty();
     }
 
+    /** Copy source body into the opposite side; create the entry when that side has none. */
     async function handleOverwrite(direction) {
         if (state.saving) return;
-        const pair = currentPair();
-        if (!pair.left || !pair.right || !state.leftDraft || !state.rightDraft) {
-            showToast('info', '另一侧没有对应条目，无法直接覆盖');
+        const toRight = direction === 'left-to-right';
+        const srcDraft = toRight ? state.leftDraft : state.rightDraft;
+        const tgtDraft = toRight ? state.rightDraft : state.leftDraft;
+        const tgtEntry = toRight ? state.rightEntry : state.leftEntry;
+        const tgtName = toRight ? rightName : leftName;
+        const tgtKind = toRight ? rightKind : leftKind;
+        if (!srcDraft) {
+            showToast('info', '该侧没有可复制的内容');
             return;
         }
-        if (direction === 'left-to-right') {
-            state.rightDraft.content = state.leftDraft.content;
-            state.dirtyRight = true;
-        } else {
-            state.leftDraft.content = state.rightDraft.content;
-            state.dirtyLeft = true;
+
+        if (tgtEntry && tgtDraft) {
+            tgtDraft.content = srcDraft.content;
+            if (toRight) state.dirtyRight = true;
+            else state.dirtyLeft = true;
+            await handleSave();
+            return;
         }
-        await handleSave();
+
+        // 对面无对应条目：直接新建并写入内容（不再置灰）
+        if (!tgtName) {
+            showToast('info', '对面未选择世界书/预设，无法新建条目');
+            return;
+        }
+        const res = await createEntryFromDraft(tgtKind, tgtName, srcDraft);
+        if (!res.ok || !res.uid) {
+            showToast('error', res.error || '在对面新建条目失败');
+            return;
+        }
+        const entry = {
+            uid: res.uid,
+            title: srcDraft.title || '(无标题)',
+            content: srcDraft.content,
+            disabled: !srcDraft.enabled,
+            constant: Boolean(srcDraft.constant),
+            keys: String(srcDraft.keysText ?? '').split(/[,，\n]/).map((k) => k.trim()).filter(Boolean),
+            role: srcDraft.role,
+            position: srcDraft.position,
+            depth: srcDraft.depth,
+            order: srcDraft.order,
+        };
+        const pair = currentPair();
+        if (toRight) {
+            pair.right = entry;
+            state.rightEntry = entry;
+            state.rightDraft = createDraftFromEntry(entry, rightKind);
+            state.dirtyRight = false;
+            rightEntries.push({ entry, pairIdx: state.index });
+        } else {
+            pair.left = entry;
+            state.leftEntry = entry;
+            state.leftDraft = createDraftFromEntry(entry, leftKind);
+            state.dirtyLeft = false;
+            leftEntries.push({ entry, pairIdx: state.index });
+        }
+        if (typeof onCreated === 'function') {
+            try { onCreated({ side: toRight ? 'right' : 'left', entry }); } catch { /* ignore */ }
+        }
+        showToast('success', `已在${toRight ? '右' : '左'}侧新建条目并写入内容`);
+        render();
+    }
+
+    /** Append the cached selection of one side to the opposite body (no iOS-hostile popup). */
+    function handleAppendSelection(side) {
+        const sel = side === 'left' ? state.leftSel : state.rightSel;
+        const tgtDraft = side === 'left' ? state.rightDraft : state.leftDraft;
+        if (!sel) {
+            showToast('info', '请先在正文中选中要追加的片段');
+            return;
+        }
+        if (!tgtDraft) {
+            showToast('info', '对面没有对应条目，请先使用「复制到对面」');
+            return;
+        }
+        const base = String(tgtDraft.content ?? '');
+        const sep = base.length === 0 ? '' : (base.endsWith('\n') ? '\n' : '\n\n');
+        tgtDraft.content = `${base}${sep}${sel}`;
+        if (side === 'left') state.dirtyRight = true;
+        else state.dirtyLeft = true;
+        const tgtSide = side === 'left' ? 'right' : 'left';
+        const ta = root.querySelector(`[data-diff-field="${tgtSide}:content"]`);
+        if (ta) {
+            ta.value = tgtDraft.content;
+            ta.scrollTop = ta.scrollHeight;
+        }
+        refreshInlineDiffBackdrops();
+        syncSaveButtonState();
+        updateActionButtons();
+        showToast('success', `已把选中片段追加到${tgtSide === 'right' ? '右' : '左'}侧末尾（记得保存）`);
+    }
+
+    /** Top-bar labels flip to 选区追加 when the user has an active selection. */
+    function updateActionButtons() {
+        const lBtn = root.querySelector('[data-diff-ov="left-to-right"]');
+        const rBtn = root.querySelector('[data-diff-ov="right-to-left"]');
+        const apply = (btn, side) => {
+            if (!btn) return;
+            const sel = side === 'left' ? state.leftSel : state.rightSel;
+            const srcDraft = side === 'left' ? state.leftDraft : state.rightDraft;
+            const tgtDraft = side === 'left' ? state.rightDraft : state.leftDraft;
+            const tgtName = side === 'left' ? rightName : leftName;
+            if (!srcDraft) {
+                btn.textContent = side === 'left' ? '左覆盖右' : '右覆盖左';
+                btn.disabled = true;
+                delete btn.dataset.mode;
+                return;
+            }
+            if (!tgtName) {
+                // 对面没有可写入的目标：任何写入都不可用
+                btn.textContent = side === 'left' ? '左覆盖右' : '右覆盖左';
+                btn.disabled = true;
+                btn.title = '对面未选择可写入的世界书/预设';
+                delete btn.dataset.mode;
+                return;
+            }
+            if (sel && tgtDraft) {
+                btn.textContent = side === 'left' ? '选区追加到右' : '选区追加到左';
+                btn.disabled = false;
+                btn.dataset.mode = 'append';
+                btn.title = '把当前选中的正文片段追加到对面末尾';
+                return;
+            }
+            delete btn.dataset.mode;
+            if (tgtDraft) {
+                btn.textContent = side === 'left' ? '左覆盖右' : '右覆盖左';
+                btn.disabled = false;
+                btn.title = '用本侧正文覆盖对面正文';
+            } else {
+                btn.textContent = side === 'left' ? '复制到右侧' : '复制到左侧';
+                btn.disabled = false;
+                btn.title = '对面没有对应条目：点击新建并写入本侧内容';
+            }
+        };
+        apply(lBtn, 'left');
+        apply(rBtn, 'right');
     }
 
     function renderSideEditorColHtml(side, label, draft, otherDraft, canPersist) {
+        const sideEntries = side === 'left' ? leftEntries : rightEntries;
+        const curUid = String((side === 'left' ? state.leftEntry : state.rightEntry)?.uid ?? '');
+        const pickOptions = sideEntries.map((item) => {
+            const t = String(item.entry.title || '(无标题)');
+            return `<option value="${esc(item.entry.uid)}"${String(item.entry.uid) === curUid ? ' selected' : ''}>${esc(t)}</option>`;
+        }).join('');
+        const pickHtml = sideEntries.length > 1
+            ? `<select class="wbo-select wbo-diffview-col-pick" data-diff-pick="${side}" title="${esc(label)} · 切换本侧条目" aria-label="切换本侧对比条目">${pickOptions}</select>`
+            : '';
+
         if (!draft) {
             return `
-                <div class="wbo-diffview-col is-empty-side">
-                    <div class="wbo-diffview-col-head"><span>${esc(label)}</span><span>无对应条目</span></div>
+                <div class="wbo-diffview-col is-empty-side" data-diff-col="${side}">
+                    <div class="wbo-diffview-col-head">
+                        <span class="wbo-diffview-col-title" title="${esc(label)}">${esc(label)}</span>
+                        <div class="wbo-diffview-col-head-right">
+                            ${pickHtml}
+                            <span class="wbo-diffview-empty-badge">无对应条目</span>
+                        </div>
+                    </div>
                     <div class="wbo-empty-state">该侧没有匹配的条目</div>
                 </div>
             `;
@@ -324,6 +512,7 @@ export function mountEntryCompareDiffView(root, {
                 <div class="wbo-diffview-col-head">
                     <span class="wbo-diffview-col-title" title="${esc(label)}">${esc(label)}</span>
                     <div class="wbo-diffview-col-head-right">
+                        ${pickHtml}
                         <button type="button" class="wbo-diffview-meta-toggle${metaOpen ? ' is-open' : ''}" data-diff-meta-toggle="${side}" aria-expanded="${metaOpen ? 'true' : 'false'}">
                             <span>属性设置</span>
                             <i class="fa-solid ${metaOpen ? 'fa-chevron-up' : 'fa-chevron-down'} wbo-chevron" aria-hidden="true"></i>
@@ -433,25 +622,45 @@ export function mountEntryCompareDiffView(root, {
         `;
     }
 
+    /** Jump list: split strictly by source (双方同名 / 仅左侧 / 仅右侧). */
+    function buildJumpSections() {
+        const needle = String(state.jumpQuery ?? '').trim().toLowerCase();
+        const matchTitle = (t) => !needle || String(t || '').toLowerCase().includes(needle);
+        const both = [];
+        const onlyLeft = [];
+        const onlyRight = [];
+        cleanPairs.forEach((p, idx) => {
+            const title = p.title || p.left?.title || p.right?.title || '(无标题)';
+            if (!matchTitle(title)) return;
+            const item = { idx, title, status: classifyPairStatus(p) };
+            if (p.left && p.right) both.push(item);
+            else if (p.left) onlyLeft.push(item);
+            else if (p.right) onlyRight.push(item);
+        });
+        const sections = [
+            { id: 'both', label: '双方同名（有改动 / 相同）', items: both },
+            { id: 'only-left', label: `仅左侧 · ${leftLabel}`, items: onlyLeft },
+            { id: 'only-right', label: `仅右侧 · ${rightLabel}`, items: onlyRight },
+        ];
+        if (state.jumpFilter === 'modified') {
+            return sections.map((sec) => ({ ...sec, items: sec.items.filter((i) => i.status === 'modified') }))
+                .filter((sec) => sec.items.length > 0);
+        }
+        if (state.jumpFilter === 'only-left') return sections.filter((sec) => sec.id === 'only-left');
+        if (state.jumpFilter === 'only-right') return sections.filter((sec) => sec.id === 'only-right');
+        return sections.filter((sec) => sec.items.length > 0);
+    }
+
     function renderJumpPopoverHtml() {
         if (!state.jumpOpen) return '';
-        const needle = String(state.jumpQuery ?? '').trim().toLowerCase();
-        const filtered = cleanPairs
-            .map((p, idx) => ({
-                idx,
-                title: p.title || p.left?.title || p.right?.title || '(无标题)',
-                status: classifyPairStatus(p),
-            }))
-            .filter((item) => {
-                if (state.jumpFilter !== 'all' && item.status !== state.jumpFilter) return false;
-                if (!needle) return true;
-                return item.title.toLowerCase().includes(needle);
-            });
+        const sections = buildJumpSections();
+        const total = sections.reduce((n, sec) => n + sec.items.length, 0);
 
-        const badgeFor = (st) => {
+        const badgeFor = (st, secId) => {
             if (st === 'modified') return '<span class="wbo-stitch-badge is-modified">有改动</span>';
-            if (st === 'only') return '<span class="wbo-stitch-badge is-only">仅本侧</span>';
-            return '<span class="wbo-stitch-badge is-same">完全相同</span>';
+            if (secId === 'only-left') return '<span class="wbo-stitch-badge is-only">仅左侧</span>';
+            if (secId === 'only-right') return '<span class="wbo-stitch-badge is-only">仅右侧</span>';
+            return '<span class="wbo-stitch-badge is-same">相同</span>';
         };
 
         return `
@@ -460,33 +669,56 @@ export function mountEntryCompareDiffView(root, {
                     <input type="search" class="wbo-input wbo-stitch-filter-input" data-diff-jump-search value="${esc(state.jumpQuery)}" placeholder="搜索条目标题快速跳转..." autocomplete="off" spellcheck="false">
                     <div class="wbo-diffview-seg" role="tablist">
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'all' ? ' is-active' : ''}" data-diff-jump-filter="all">全部</button>
-                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only' ? ' is-active' : ''}" data-diff-jump-filter="only">仅本侧</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'modified' ? ' is-active' : ''}" data-diff-jump-filter="modified">有改动</button>
+                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only-left' ? ' is-active' : ''}" data-diff-jump-filter="only-left" title="${esc(leftLabel)}">仅左侧</button>
+                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only-right' ? ' is-active' : ''}" data-diff-jump-filter="only-right" title="${esc(rightLabel)}">仅右侧</button>
                     </div>
                 </div>
                 <div class="wbo-diffview-jump-list" data-diff-jump-list>
-                    ${filtered.length === 0
+                    ${total === 0
                         ? '<div class="wbo-empty-state">没有匹配的条目</div>'
-                        : filtered.map((item) => `
-                            <button type="button" class="wbo-diffview-jump-item${item.idx === state.index ? ' is-current' : ''}" data-diff-jump-idx="${item.idx}">
-                                <span class="wbo-diffview-jump-no">#${item.idx + 1}</span>
-                                <span class="wbo-diffview-jump-name">${esc(item.title)}</span>
-                                ${badgeFor(item.status)}
-                            </button>
+                        : sections.map((sec) => `
+                            <div class="wbo-diffview-jump-group" data-diff-jump-group="${sec.id}">
+                                <div class="wbo-diffview-jump-group-head">
+                                    <span class="wbo-diffview-jump-group-name">${esc(sec.label)}</span>
+                                    <span class="wbo-diffview-jump-group-cnt">${sec.items.length}</span>
+                                </div>
+                                ${sec.items.map((item) => `
+                                    <button type="button" class="wbo-diffview-jump-item${item.idx === state.index ? ' is-current' : ''}" data-diff-jump-idx="${item.idx}">
+                                        <span class="wbo-diffview-jump-no">#${item.idx + 1}</span>
+                                        <span class="wbo-diffview-jump-name">${esc(item.title)}</span>
+                                        ${badgeFor(item.status, sec.id)}
+                                    </button>
+                                `).join('')}
+                            </div>
                         `).join('')}
                 </div>
             </div>
         `;
     }
 
+    function renderConfirmHtml() {
+        if (!state.pendingAction) return '';
+        return `
+            <div class="wbo-diffview-confirm" data-diff-confirm role="dialog" aria-modal="true" aria-label="未保存的修改">
+                <div class="wbo-diffview-confirm-card">
+                    <div class="wbo-diffview-confirm-title">有未保存的修改</div>
+                    <div class="wbo-diffview-confirm-text">继续操作前要保存这些改动吗？</div>
+                    <div class="wbo-diffview-confirm-actions">
+                        <button type="button" class="wbo-btn wbo-btn-primary" data-diff-confirm-save>保存并继续</button>
+                        <button type="button" class="wbo-btn" data-diff-confirm-discard>放弃修改</button>
+                        <button type="button" class="wbo-btn" data-diff-confirm-cancel>取消</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
     function render() {
-        const pair = currentPair();
-        const title = state.leftDraft?.title || state.rightDraft?.title || pair.title || '(无标题)';
+        const title = state.leftDraft?.title || state.rightDraft?.title || currentPair().title || '(无标题)';
         const hasPrev = state.index > 0;
         const hasNext = state.index < cleanPairs.length - 1;
-        const canOvL2R = Boolean(pair.left && pair.right && rightName);
-        const canOvR2L = Boolean(pair.left && pair.right && leftName);
-        const hasDirty = state.dirtyLeft || state.dirtyRight;
+        const hasDirty = isDirty();
 
         root.innerHTML = `
             <div class="wbo-diffview-topbar" data-wbo-drag-handle title="按住顶栏空白处可拖动窗口">
@@ -513,8 +745,8 @@ export function mountEntryCompareDiffView(root, {
                         <span>高亮差异</span>
                     </label>
                     <div class="wbo-diffview-sub-actions">
-                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="left-to-right" ${!canOvL2R || state.saving ? 'disabled' : ''}>左覆盖右</button>
-                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="right-to-left" ${!canOvR2L || state.saving ? 'disabled' : ''}>右覆盖左</button>
+                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="left-to-right" ${state.saving ? 'disabled' : ''}>左覆盖右</button>
+                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="right-to-left" ${state.saving ? 'disabled' : ''}>右覆盖左</button>
                         <button type="button" class="wbo-stitch-status-pill" data-diff-restore-initial title="恢复当前条目到打开对比时的最初内容">恢复</button>
                         <button type="button" class="wbo-stitch-status-pill${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="${state.viewMode === 'line-diff' ? 'side-by-side' : 'line-diff'}">${state.viewMode === 'line-diff' ? '并排编辑' : '行级 Diff'}</button>
                     </div>
@@ -524,7 +756,10 @@ export function mountEntryCompareDiffView(root, {
             <div class="wbo-diffview-stage">
                 ${renderStageHtml()}
             </div>
+            ${renderConfirmHtml()}
         `;
+
+        updateActionButtons();
 
         const toggleBtn = root.querySelector('[data-diff-jump-toggle]');
         const jumpPopEl = root.querySelector('[data-diff-jump-popover]');
@@ -565,16 +800,19 @@ export function mountEntryCompareDiffView(root, {
                 }
             }
         });
+        const jumpTo = (idx) => {
+            if (!Number.isInteger(idx) || idx < 0 || idx >= cleanPairs.length) return;
+            guardDirty(() => {
+                state.index = idx;
+                state.jumpOpen = false;
+                syncDraftsFromPair();
+                render();
+            });
+        };
         const bindJumpItemClicks = (container) => {
             container.querySelectorAll('[data-diff-jump-idx]').forEach((btn) => {
                 btn.addEventListener('click', () => {
-                    const idx = Number(btn.getAttribute('data-diff-jump-idx'));
-                    if (Number.isInteger(idx) && idx >= 0 && idx < cleanPairs.length) {
-                        state.index = idx;
-                        state.jumpOpen = false;
-                        syncDraftsFromPair();
-                        render();
-                    }
+                    jumpTo(Number(btn.getAttribute('data-diff-jump-idx')));
                 });
             });
         };
@@ -590,26 +828,59 @@ export function mountEntryCompareDiffView(root, {
 
         root.querySelector('[data-diff-prev]')?.addEventListener('click', () => {
             if (state.index <= 0) return;
-            state.index -= 1;
-            syncDraftsFromPair();
-            render();
+            guardDirty(() => {
+                state.index -= 1;
+                syncDraftsFromPair();
+                render();
+            });
         });
         root.querySelector('[data-diff-next]')?.addEventListener('click', () => {
             if (state.index >= cleanPairs.length - 1) return;
-            state.index += 1;
-            syncDraftsFromPair();
-            render();
+            guardDirty(() => {
+                state.index += 1;
+                syncDraftsFromPair();
+                render();
+            });
         });
+
+        // Per-column independent entry picker
+        root.querySelectorAll('[data-diff-pick]').forEach((sel) => {
+            sel.addEventListener('click', (ev) => ev.stopPropagation());
+            sel.addEventListener('change', () => {
+                const side = sel.getAttribute('data-diff-pick');
+                const uid = String(sel.value || '');
+                const list = side === 'left' ? leftEntries : rightEntries;
+                const hit = list.find((x) => String(x.entry.uid) === uid);
+                if (!hit) return;
+                guardDirty(() => {
+                    if (side === 'left') {
+                        state.leftEntry = hit.entry;
+                        state.leftDraft = createDraftFromEntry(hit.entry, leftKind);
+                        state.dirtyLeft = false;
+                    } else {
+                        state.rightEntry = hit.entry;
+                        state.rightDraft = createDraftFromEntry(hit.entry, rightKind);
+                        state.dirtyRight = false;
+                    }
+                    render();
+                });
+            });
+        });
+
         root.querySelectorAll('[data-diff-ov]').forEach((btn) => {
             btn.addEventListener('click', () => {
+                if (btn.dataset.mode === 'append') {
+                    handleAppendSelection(btn.getAttribute('data-diff-ov') === 'left-to-right' ? 'left' : 'right');
+                    return;
+                }
                 handleOverwrite(btn.getAttribute('data-diff-ov'));
             });
         });
         root.querySelector('[data-diff-restore-initial]')?.addEventListener('click', () => {
-            const snap = initialPairSnapshots[state.index];
-            if (!snap) return;
-            state.leftDraft = snap.left ? { ...snap.left } : null;
-            state.rightDraft = snap.right ? { ...snap.right } : null;
+            const lSnap = state.leftEntry ? initialDraftByKey.get(`left:${state.leftEntry.uid}`) : null;
+            const rSnap = state.rightEntry ? initialDraftByKey.get(`right:${state.rightEntry.uid}`) : null;
+            state.leftDraft = lSnap ? { ...lSnap } : null;
+            state.rightDraft = rSnap ? { ...rSnap } : null;
             const pairNow = currentPair();
             state.dirtyLeft = Boolean(state.leftDraft && pairNow.left && state.leftDraft.content !== String(pairNow.left.content ?? ''));
             state.dirtyRight = Boolean(state.rightDraft && pairNow.right && state.rightDraft.content !== String(pairNow.right.content ?? ''));
@@ -639,7 +910,32 @@ export function mountEntryCompareDiffView(root, {
         });
 
         root.querySelector('[data-diff-save]')?.addEventListener('click', handleSave);
-        root.querySelector('[data-diff-close]')?.addEventListener('click', closeModal);
+        root.querySelector('[data-diff-close]')?.addEventListener('click', () => {
+            guardDirty(() => closeModal());
+        });
+
+        // Confirm dialog (三选一)
+        root.querySelector('[data-diff-confirm-cancel]')?.addEventListener('click', () => {
+            state.pendingAction = null;
+            render();
+        });
+        root.querySelector('[data-diff-confirm-discard]')?.addEventListener('click', () => {
+            const action = state.pendingAction;
+            state.pendingAction = null;
+            state.dirtyLeft = false;
+            state.dirtyRight = false;
+            state.leftDraft = createDraftFromEntry(state.leftEntry, leftKind);
+            state.rightDraft = createDraftFromEntry(state.rightEntry, rightKind);
+            if (action) action();
+            else render();
+        });
+        root.querySelector('[data-diff-confirm-save]')?.addEventListener('click', async () => {
+            const action = state.pendingAction;
+            state.pendingAction = null;
+            const clean = await handleSave();
+            if (clean && action) action();
+            else if (!clean) render();
+        });
 
         // Bind direct inline native field editors + 1:1 scroll sync for inline diff backdrop
         root.querySelectorAll('[data-diff-field]').forEach((el) => {
@@ -668,6 +964,29 @@ export function mountEntryCompareDiffView(root, {
                         back.scrollLeft = el.scrollLeft;
                     }
                 }, { passive: true });
+
+                // Cache the active selection without ever popping a floating toolbar (iOS-safe).
+                const cacheSel = () => {
+                    const start = Number(el.selectionStart) || 0;
+                    const end = Number(el.selectionEnd) || 0;
+                    const text = end > start ? String(el.value || '').slice(start, end) : '';
+                    if (text.trim()) {
+                        if (side === 'left') state.leftSel = text;
+                        else state.rightSel = text;
+                    } else if (side === 'left') {
+                        state.leftSel = '';
+                    } else {
+                        state.rightSel = '';
+                    }
+                    updateActionButtons();
+                };
+                ['select', 'keyup', 'mouseup', 'touchend'].forEach((ev) => {
+                    el.addEventListener(ev, cacheSel, { passive: true });
+                });
+                el.addEventListener('blur', () => {
+                    // Keep the cached selection: iOS clears selectionStart on blur, but the user
+                    // still expects the top button to stay as 选区追加.
+                });
             }
 
             const evName = el.tagName === 'SELECT' ? 'change' : 'input';
@@ -693,8 +1012,9 @@ export function mountEntryCompareDiffView(root, {
     render();
 
     return {
-        close: closeModal,
+        close: () => guardDirty(() => closeModal()),
         render,
+        isDirty,
     };
 }
 

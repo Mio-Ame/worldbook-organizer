@@ -17,6 +17,7 @@ import {
     bringOverlayToFront,
     CHAR_TOGGLE_BTN_ID,
     cleanupOverlayWindowControls,
+    CLOSE_SVG,
     closeGroupVisibilityPopover,
     closeSubModal,
     createSubModal,
@@ -1196,8 +1197,8 @@ function openManageGroupsModal() {
                     <button type="button" class="wbo-icon-btn wbo-modal-fullscreen-btn" data-wbo-fullscreen-btn="group-manager" aria-label="还原窗口" title="还原窗口后可移动和调整大小">
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>
                     </button>
-                    <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭">
-                        <i class="fa-solid fa-xmark"></i>
+                    <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭" title="关闭">
+                        ${CLOSE_SVG}
                     </button>
                 </div>
             </div>
@@ -1738,8 +1739,8 @@ function openManagerModal() {
                     <button type="button" class="wbo-icon-btn wbo-modal-minimize-btn" data-wbo-minimize-btn title="最小化（保留草稿）" aria-label="最小化">
                         <i class="fa-solid fa-minus"></i>
                     </button>
-                    <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭">
-                        <i class="fa-solid fa-xmark"></i>
+                    <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭" title="关闭">
+                        ${CLOSE_SVG}
                     </button>
                 </div>
             </div>

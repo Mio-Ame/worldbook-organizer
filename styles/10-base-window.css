@@ -31,6 +31,8 @@
     --wbo-row-active-bar: #cfcfc9;
     --wbo-track-off: #484a52;
     --wbo-track-on: #dcdcd8;
+    --wbo-check-border: #5A6478;
+    --wbo-check-on: #7B8598;
     box-sizing: border-box;
     color: var(--wbo-fg);
     font-family: inherit;
@@ -54,8 +56,10 @@
     --wbo-on-fg: #fcfcfb;
     --wbo-row-active-bg: rgba(44, 44, 46, 0.06);
     --wbo-row-active-bar: #2c2c2e;
-    --wbo-track-off: #ccccc5;
-    --wbo-track-on: #2c2c2e;
+    --wbo-track-off: #D2D5DC;
+    --wbo-track-on: #5E6470;
+    --wbo-check-border: #AEB4BC;
+    --wbo-check-on: #5E6470;
 }
 
 /* Palette 2: 素纸青岚 (cool ink-wash silk-paper + celadon-teal) */
@@ -237,6 +241,18 @@
     --wbo-row-active-bar: var(--wbo-accent);
     --wbo-track-off: color-mix(in srgb, var(--wbo-fg) 26%, transparent);
     --wbo-track-on: var(--wbo-accent);
+}
+
+/* Palette accents drive checkbox checked fill (default 素雅纸墨 keeps soft graphite) */
+.wbo-modal[data-wbo-palette="ink"].wbo-theme-light,
+.wbo-modal[data-wbo-palette="warm"].wbo-theme-light,
+.wbo-modal[data-wbo-palette="sakura"].wbo-theme-light,
+.wbo-modal[data-wbo-palette="host"].wbo-theme-light,
+.wbo-modal[data-wbo-palette="ink"].wbo-theme-dark,
+.wbo-modal[data-wbo-palette="warm"].wbo-theme-dark,
+.wbo-modal[data-wbo-palette="sakura"].wbo-theme-dark,
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark {
+    --wbo-check-on: var(--wbo-accent);
 }
 
 /* WHY: Paint sampled host background texture ONLY onto main/sub modals in "跟随酒馆" mode,
@@ -1435,11 +1451,20 @@
     content: none !important;
 }
 
+/* Unified switch: 28×16, no outer frame, soft graphite when on */
+.wbo-tool-switch {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 2px !important;
+    min-width: 0 !important;
+}
+
 .wbo-switch-track {
     position: relative;
     display: inline-block;
-    width: 24px;
-    height: 14px;
+    width: 28px;
+    height: 16px;
     border-radius: 999px;
     background: var(--wbo-track-off);
     transition: background-color 0.15s ease;
@@ -1451,8 +1476,8 @@
     position: absolute;
     top: 2px;
     left: 2px;
-    width: 10px;
-    height: 10px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
     background: #ffffff;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
@@ -1464,7 +1489,7 @@
 }
 
 .wbo-tool-switch input:checked + .wbo-switch-track::after {
-    transform: translateX(10px);
+    transform: translateX(12px);
 }
 
 /* Defensive neutral form controls insulated from aggressive ST themes */
@@ -1521,7 +1546,7 @@
     margin: 0 !important;
     padding: 0 !important;
     border-radius: 5px !important;
-    border: 1.5px solid var(--wbo-border-strong) !important;
+    border: 1.5px solid var(--wbo-check-border, #AEB4BC) !important;
     background: var(--wbo-surface) !important;
     box-shadow: none !important;
     box-sizing: border-box !important;
@@ -1557,8 +1582,8 @@
 }
 
 .wbo-modal input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):checked {
-    background: var(--wbo-accent) !important;
-    border-color: var(--wbo-accent) !important;
+    background: var(--wbo-check-on, #5E6470) !important;
+    border-color: var(--wbo-check-on, #5E6470) !important;
 }
 
 .wbo-modal input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):checked::after {
@@ -1568,8 +1593,8 @@
 }
 
 .wbo-modal input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):indeterminate {
-    background: var(--wbo-accent) !important;
-    border-color: var(--wbo-accent) !important;
+    background: var(--wbo-check-on, #5E6470) !important;
+    border-color: var(--wbo-check-on, #5E6470) !important;
 }
 
 .wbo-modal input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):indeterminate::after {
@@ -1926,6 +1951,32 @@
 .wbo-modal-header .wbo-mgr-floating-tools-btn[aria-expanded="true"] {
     border-color: var(--wbo-border-strong) !important;
     background: var(--wbo-surface-hover) !important;
+}
+
+/* Unified × : borderless 28×28 hit area, perfectly centered 14×14 line SVG (all windows) */
+.wbo-modal-header .wbo-modal-close {
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    border-radius: 7px !important;
+    box-shadow: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    line-height: 1 !important;
+}
+
+.wbo-modal-header .wbo-modal-close svg {
+    display: block !important;
+    margin: 0 auto !important;
+    flex: 0 0 auto;
+}
+
+.wbo-modal-header .wbo-modal-close:hover {
+    border: 0 !important;
+    background: var(--wbo-surface-hover) !important;
+    color: var(--wbo-fg) !important;
 }
 
 /* Sub-modals (settings / organize / scan …) use the same borderless, centered line-icon × as the

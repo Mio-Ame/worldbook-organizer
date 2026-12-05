@@ -8,6 +8,7 @@ import {
     CHAR_TOGGLE_BTN_ID,
     closeGroupVisibilityPopover,
     closeSubModal,
+    CLOSE_SVG,
     createSubModal,
     detectHostThemeClass,
     esc,
@@ -1147,7 +1148,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                         <button type="button" class="wbo-qhub-tab${activeHubTab === 'exclude' ? ' is-active' : ''}" data-qhub-tab="exclude">排除分组</button>
                     </div>
                 `}
-            <button type="button" class="wbo-icon-btn wbo-qe-close" aria-label="关闭"><i class="fa-solid fa-xmark"></i></button>
+            <button type="button" class="wbo-icon-btn wbo-qe-close" aria-label="关闭" title="关闭">${CLOSE_SVG}</button>
         </div>
         <div class="wbo-qe-body wbo-qhub-body">
             <div class="wbo-qhub-pane" data-qhub-pane="presets"${activeHubTab === 'presets' ? '' : ' hidden'}>

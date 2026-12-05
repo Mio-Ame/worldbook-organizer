@@ -509,9 +509,9 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         // Quick-jump entry picker popover
         diffHandle.modal.querySelector('[data-diff-jump-toggle]').click();
         assert.ok(diffHandle.modal.querySelector('[data-diff-jump-popover]'), 'clicking title opens quick-jump popover');
-        diffHandle.modal.querySelector('[data-diff-jump-filter="only"]').click();
+        diffHandle.modal.querySelector('[data-diff-jump-filter="only-left"]').click();
         const jumpItems = diffHandle.modal.querySelectorAll('[data-diff-jump-idx]');
-        assert.equal(jumpItems.length, 1, 'only filter narrows quick-jump list to only entries');
+        assert.equal(jumpItems.length, 1, 'only-left filter narrows quick-jump list to left-only entries');
         jumpItems[0].click();
         assert.match(diffHandle.modal.querySelector('.wbo-diffview-title-text')?.textContent || '', /仅左独有条目/);
 
