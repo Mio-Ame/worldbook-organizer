@@ -8,6 +8,7 @@ import { SPECIAL_GROUPS, allGroupsExpandLimit, middleEllipsis } from '../core.js
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
 import { ensureDropdownSurface } from './bar-mount.js';
 import { liveDialogSelectFor } from './diagnostics.js';
+import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     _diag,
     _dropdownMemory,
@@ -218,12 +219,9 @@ export function attachGroupedSelectControl(
 
         popover.innerHTML = `
             <div class="wbo-mp-top">
-                <div class="wbo-search-wrap wbo-mp-search-wrap">
-                    <i class="fa-solid fa-magnifying-glass"></i>
-                    <input type="search" class="wbo-search-input" id="wbo-pop-search" placeholder="搜索世界书 / 角色名..." autocomplete="off" spellcheck="false">
-                </div>
-                ${panelRoot ? '' : `<button type="button" class="wbo-mp-clear-btn" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清除</button>`}
+                ${pickerSearchHtml('wbo-pop-search', '搜索世界书 / 角色名...', '搜索世界书或角色名')}
             </div>
+            ${panelRoot ? '' : `<button type="button" class="wbo-mp-clear-selection" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清空已选</button>`}
             <div class="wbo-mp-pills-row">
                 <div class="wbo-pills-rail">
                     <div class="wbo-pills" id="wbo-pop-pills"></div>
@@ -831,30 +829,21 @@ export function attachGroupedSelectControl(
         });
 
         if (searchInput instanceof HTMLInputElement) {
-            let composing = false;
             let searchTimer = null;
-            // 关闭时清掉去抖（AGENTS §26）：否则 popover 关掉后 80ms 还会对已分离的列表跑一次 renderList。
-            const armSearchTimer = () => {
+            bindPickerSearch(searchInput, (query, immediate) => {
                 clearTimeout(searchTimer);
+                _pendingSearchTimers.delete(searchTimer);
+                searchQuery = query;
+                if (immediate) {
+                    renderList();
+                    return;
+                }
                 searchTimer = setTimeout(() => {
                     _pendingSearchTimers.delete(searchTimer);
                     if (!listEl?.isConnected) return;
                     renderList();
                 }, 80);
                 _pendingSearchTimers.add(searchTimer);
-            };
-            searchInput.addEventListener('compositionstart', () => { composing = true; });
-            searchInput.addEventListener('compositionend', () => {
-                composing = false;
-                clearTimeout(searchTimer);
-                _pendingSearchTimers.delete(searchTimer);
-                searchQuery = searchInput.value;
-                renderList();
-            });
-            searchInput.addEventListener('input', () => {
-                if (composing) return;
-                searchQuery = searchInput.value;
-                armSearchTimer();
             });
         }
 

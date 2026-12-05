@@ -38,6 +38,7 @@ let _presetManagerModule = null;
 let _presetManagerModuleTried = false;
 let _cachedPresetNames = null;
 const _presetWriteLocks = new Map();
+const backgroundPresetPayloads = new Map();
 
 function buildHeaders() {
     const ctx = getHostContext();
@@ -120,7 +121,7 @@ export function getPresetNamesSync() {
         try {
             const names = extractNamesFromPresetManager(ctx.getPresetManager('openai'));
             if (names) {
-                _cachedPresetNames = [...new Set(names)].sort(compareZhCn);
+                _cachedPresetNames = [...new Set([...names, ...backgroundPresetPayloads.keys()])].sort(compareZhCn);
                 return [..._cachedPresetNames];
             }
         } catch { /* ignore */ }
@@ -131,41 +132,37 @@ export function getPresetNamesSync() {
     return [];
 }
 
-/**
- * Async list of OpenAI preset names (prefers PresetManager, falls back to `/api/settings/get`).
- */
-export async function fetchPresetNames() {
-    const pm = await ensurePresetManager();
-    const fromPm = extractNamesFromPresetManager(pm);
-    if (fromPm) {
-        _cachedPresetNames = [...new Set(fromPm)].sort(compareZhCn);
-        return [..._cachedPresetNames];
-    }
+async function readPresetFiles() {
     try {
         const res = await fetch('/api/settings/get', {
             method: 'POST',
             headers: buildHeaders(),
-            body: JSON.stringify({}),
+            body: '{}',
         });
-        if (res.ok) {
-            const data = await res.json();
-            const raw = data?.openai_setting_names;
-            let names = [];
-            if (Array.isArray(raw)) {
-                names = raw.map((x) => String(x ?? '').trim()).filter(Boolean);
-            } else if (raw && typeof raw === 'object') {
-                names = Object.keys(raw).map((x) => String(x ?? '').trim()).filter(Boolean);
-            }
-            _cachedPresetNames = [...new Set(names)].sort(compareZhCn);
-            return [..._cachedPresetNames];
-        }
-    } catch { /* ignore */ }
-    return Array.isArray(_cachedPresetNames) ? [..._cachedPresetNames] : [];
+        if (!res.ok) return null;
+        const data = await res.json();
+        const names = data?.openai_setting_names;
+        if (Array.isArray(names)) return { names: names.map(String), payloads: data.openai_settings };
+        if (names && typeof names === 'object') return { names: Object.keys(names), payloads: null };
+    } catch { /* Older hosts can still serve presets through their manager. */ }
+    return null;
+}
+
+/**
+ * The manager lists in-memory presets. The settings endpoint also lists newly written files.
+ */
+export async function fetchPresetNames() {
+    const names = extractNamesFromPresetManager(await ensurePresetManager());
+    const files = await readPresetFiles();
+    const known = names || files ? [...(names || []), ...(files?.names || [])] : (_cachedPresetNames || []);
+    _cachedPresetNames = [...new Set([...known, ...backgroundPresetPayloads.keys()])].sort(compareZhCn);
+    return [..._cachedPresetNames];
 }
 
 export async function fetchPresetPayloadUncached(presetName) {
     const clean = String(presetName ?? '').trim();
     if (!clean) return null;
+    if (backgroundPresetPayloads.has(clean)) return deepClone(backgroundPresetPayloads.get(clean));
 
     const isValidPresetPayload = (raw) => Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.prompts));
 
@@ -189,20 +186,30 @@ export async function fetchPresetPayloadUncached(presetName) {
             headers: buildHeaders(),
             body: JSON.stringify({ apiId: 'openai', name: clean }),
         });
-        if (!res.ok) return null;
-        const data = await res.json();
-        if (data && typeof data === 'object') {
-            const candidate = data.preset && typeof data.preset === 'object' ? data.preset : data;
+        if (res.ok) {
+            const data = await res.json();
+            const candidate = data?.preset ?? data;
             if (isValidPresetPayload(candidate)) return candidate;
         }
-    } catch { /* ignore */ }
-    return null;
+    } catch { /* Other hosts include preset contents in settings. */ }
+
+    const files = await readPresetFiles();
+    const index = files?.names.indexOf(clean) ?? -1;
+    if (index < 0 || !Array.isArray(files.payloads)) return null;
+    try {
+        const raw = files.payloads[index];
+        const payload = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        return isValidPresetPayload(payload) ? payload : null;
+    } catch { return null; }
 }
 
-async function persistPresetPayload(presetName, presetData) {
+async function persistPresetPayload(presetName, presetData, { background = false } = {}) {
     const clean = String(presetName ?? '').trim();
-    const pm = await ensurePresetManager();
-    if (pm && typeof pm.savePreset === 'function') {
+    const pm = background ? null : await ensurePresetManager();
+    const registeredNames = extractNamesFromPresetManager(pm);
+    // WHY: Saving an unregistered preset through the manager can activate it, including after a page reload.
+    const isolated = background || backgroundPresetPayloads.has(clean) || (registeredNames && !registeredNames.includes(clean));
+    if (!isolated && pm && typeof pm.savePreset === 'function') {
         try {
             await pm.savePreset(clean, presetData);
             const ctx = getHostContext();
@@ -222,6 +229,7 @@ async function persistPresetPayload(presetName, presetData) {
             body: JSON.stringify({ apiId: 'openai', name: clean, preset: presetData }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (isolated) backgroundPresetPayloads.set(clean, deepClone(presetData));
         if (Array.isArray(_cachedPresetNames) && !_cachedPresetNames.includes(clean)) {
             _cachedPresetNames = [..._cachedPresetNames, clean].sort(compareZhCn);
         }
@@ -279,7 +287,7 @@ export function getWorldbookEntryGroupConfig(worldName) {
 export function assignWorldbookEntriesToGroup(worldName, uids = [], groupId = '') {
     const clean = String(worldName ?? '').trim();
     const cleanGid = String(groupId ?? '').trim();
-    if (!clean || !cleanGid || cleanGid === '__ungrouped__' || !Array.isArray(uids) || uids.length === 0) {
+    if (!clean || !cleanGid || !Array.isArray(uids) || uids.length === 0) {
         return false;
     }
     if (!isEntryGroupingEnabledSetting(getSettings())) return false;
@@ -287,14 +295,26 @@ export function assignWorldbookEntriesToGroup(worldName, uids = [], groupId = ''
     const ext = ctx?.extensionSettings || globalThis.extension_settings || null;
     const bookCfg = ext?.worldbook_entry_groups?.books?.[clean];
     if (!bookCfg || !Array.isArray(bookCfg.groups)) return false;
-    if (!bookCfg.groups.some((g) => String(g?.id ?? '') === cleanGid)) return false;
+    if (cleanGid !== '__ungrouped__' && !bookCfg.groups.some((g) => String(g?.id ?? '') === cleanGid)) return false;
     if (!bookCfg.assignments || typeof bookCfg.assignments !== 'object') bookCfg.assignments = {};
     for (const uid of uids) {
-        bookCfg.assignments[String(uid)] = cleanGid;
+        if (cleanGid === '__ungrouped__') delete bookCfg.assignments[String(uid)];
+        else bookCfg.assignments[String(uid)] = cleanGid;
     }
     if (typeof ctx?.saveSettingsDebounced === 'function') {
         ctx.saveSettingsDebounced();
     }
+    return true;
+}
+
+export function reorderWorldbookEntryGroups(worldName, orderedGroupIds) {
+    const ctx = getHostContext();
+    const ext = ctx?.extensionSettings || globalThis.extension_settings;
+    const config = ext?.worldbook_entry_groups?.books?.[worldName];
+    if (!Array.isArray(config?.groups)) return false;
+    const rank = new Map(orderedGroupIds.map((id, index) => [id, index]));
+    config.groups.sort((a, b) => (rank.get(String(a.id)) ?? Infinity) - (rank.get(String(b.id)) ?? Infinity));
+    ctx?.saveSettingsDebounced?.();
     return true;
 }
 
@@ -826,15 +846,10 @@ export async function createEmptyPresetDirect(presetName) {
     if (/[\\/:*?"<>|]/.test(clean)) {
         return { ok: false, error: '预设名称不能包含 \\ / : * ? " < > |' };
     }
-    const existing = await fetchPresetNames();
-    const conflict = existing.find((n) => String(n ?? '').trim().toLowerCase() === clean.toLowerCase());
-    if (conflict) {
-        return { ok: false, error: `已存在同名预设「${conflict}」` };
-    }
-
     return withPresetWriteLock(clean, async () => {
-        const emptyPreset = createEmptyPresetData();
-        const saved = await persistPresetPayload(clean, emptyPreset);
+        const conflict = (await fetchPresetNames()).find((name) => name.toLowerCase() === clean.toLowerCase());
+        if (conflict) return { ok: false, error: `已存在同名预设「${conflict}」` };
+        const saved = await persistPresetPayload(clean, createEmptyPresetData(), { background: true });
         if (!saved.ok) return saved;
         if (Array.isArray(_cachedPresetNames) && !_cachedPresetNames.includes(clean)) {
             _cachedPresetNames = [..._cachedPresetNames, clean].sort(compareZhCn);
@@ -1625,14 +1640,14 @@ export async function saveBookAsCopyDirect(kind, sourceName, newName) {
         });
     }
 
-    const names = await fetchPresetNames();
-    if (names.some((n) => String(n).toLowerCase() === cleanNew.toLowerCase())) {
-        return { ok: false, error: `已存在同名预设「${cleanNew}」` };
-    }
     return withPresetWriteLock(cleanNew, async () => {
+        const names = await fetchPresetNames();
+        if (names.some((name) => name.toLowerCase() === cleanNew.toLowerCase())) {
+            return { ok: false, error: `已存在同名预设「${cleanNew}」` };
+        }
         const payload = await fetchPresetPayloadUncached(cleanSrc);
         if (!payload || typeof payload !== 'object') return { ok: false, error: `无法读取预设「${cleanSrc}」` };
-        const saved = await persistPresetPayload(cleanNew, deepClone(payload));
+        const saved = await persistPresetPayload(cleanNew, payload, { background: true });
         if (!saved.ok) return saved;
         return { ok: true, kind: 'preset', name: cleanNew };
     });
@@ -1664,7 +1679,7 @@ export function validateImportedBookJson(raw, expectedKind = 'worldbook') {
 /**
  * 把导入的 JSON 写进酒馆（作为新书 / 新预设，绝不覆盖已有文件）。
  */
-export async function saveImportedBookDirect(kind, name, payload) {
+export async function saveImportedBookDirect(kind, name, payload, { background = false } = {}) {
     const clean = String(name ?? '').trim();
     const cleanKind = kind === 'preset' ? 'preset' : 'worldbook';
     if (!clean) return { ok: false, error: '请输入导入后的名称' };
@@ -1692,12 +1707,12 @@ export async function saveImportedBookDirect(kind, name, payload) {
             return { ok: true, kind: 'worldbook', name: clean };
         });
     }
-    const names = await fetchPresetNames();
-    if (names.some((n) => String(n).toLowerCase() === clean.toLowerCase())) {
-        return { ok: false, error: `已存在同名预设「${clean}」` };
-    }
     return withPresetWriteLock(clean, async () => {
-        const saved = await persistPresetPayload(clean, checked.data);
+        const names = await fetchPresetNames();
+        if (names.some((name) => name.toLowerCase() === clean.toLowerCase())) {
+            return { ok: false, error: `已存在同名预设「${clean}」` };
+        }
+        const saved = await persistPresetPayload(clean, checked.data, { background });
         if (!saved.ok) return saved;
         return { ok: true, kind: 'preset', name: clean };
     });

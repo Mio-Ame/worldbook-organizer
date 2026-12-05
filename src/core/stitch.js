@@ -684,7 +684,27 @@ export function computeInlineTokenDiff(lineA = '', lineB = '', { maxCells = 6000
         pushMergedSegment(rightSegments, 'same', suffixText);
     }
 
-    return { leftSegments, rightSegments };
+    // WHY: Incidental punctuation and single-character matches obscure heavily rewritten lines.
+    const compact = (segments, changedType) => {
+        const result = [];
+        segments.forEach((seg, index) => {
+            const isolated = seg.type === 'same'
+                && segments[index - 1]?.type === changedType
+                && segments[index + 1]?.type === changedType
+                && ([...seg.text.trim()].length <= 1 || !/[\p{L}\p{N}]/u.test(seg.text));
+            pushMergedSegment(result, isolated ? changedType : seg.type, seg.text);
+        });
+        return result;
+    };
+    const left = compact(leftSegments, 'del');
+    const right = compact(rightSegments, 'add');
+    const meaningfulLength = (text) => (text.match(/[\p{L}\p{N}\p{S}]/gu) || []).length;
+    const length = meaningfulLength(aStr) + meaningfulLength(bStr);
+    const shared = [...left, ...right].reduce((sum, seg) => sum + (seg.type === 'same' ? meaningfulLength(seg.text) : 0), 0);
+    if (aStr && bStr && length > 0 && shared / length < 0.45) {
+        return { leftSegments: [{ type: 'del', text: aStr }], rightSegments: [{ type: 'add', text: bStr }] };
+    }
+    return { leftSegments: left, rightSegments: right };
 }
 
 /**
@@ -730,7 +750,7 @@ function allocateNextNumericUid(entriesObj) {
     return maxUid + 1;
 }
 
-function allocateUniqueCommentTitle(baseTitle, existingTitleKeys) {
+export function allocateUniqueCommentTitle(baseTitle, existingTitleKeys) {
     const clean = String(baseTitle ?? '').trim();
     if (!clean) return '';
     if (!existingTitleKeys.has(normalizeEntryTitleKey(clean))) {
@@ -1055,6 +1075,11 @@ export function extractPresetEntriesForStitch(presetData) {
         pushPrompt(p, enabled, false);
     }
 
+    const stitchOrder = presetData.extensions?.worldbook_organizer?.stitchEntryOrder;
+    if (Array.isArray(stitchOrder)) {
+        const rank = new Map(stitchOrder.map((id, index) => [id, index]));
+        result.sort((a, b) => (rank.get(a.uid) ?? Infinity) - (rank.get(b.uid) ?? Infinity));
+    }
     return result;
 }
 
@@ -1705,6 +1730,9 @@ export function discoverPresetPromptGroups(presetName, presetData = null, extens
         ? new Set(prompts.map((p) => String(p?.identifier ?? '').trim()).filter(Boolean))
         : null;
 
+    const stitchLayout = presetData?.extensions?.worldbook_organizer?.presetPromptGroups;
+    if (stitchLayout?.stitchLayout === true) return parseGroupCollectionShape(stitchLayout, validIds);
+
     // 1. Check inline group/category fields on prompts themselves
     if (prompts.length > 0) {
         const inlineMap = {};
@@ -2093,18 +2121,23 @@ export function assignPromptToPresetGroup(presetData, promptId, groupName) {
     const prompt = prompts.find((p) => String(p?.identifier ?? '') === id);
     if (!prompt) return false;
 
-    // Shape A: inline field on the prompt itself (name preserved as the group label).
-    for (const field of ['group', 'category', 'folder']) {
-        if (prompt[field] !== undefined && prompt[field] !== '') {
-            prompt[field] = clean;
-            return true;
+    const layout = presetData.extensions?.worldbook_organizer?.presetPromptGroups;
+    // Shape A: inline groups remain authoritative until a workbench layout is saved.
+    if (layout?.stitchLayout !== true) {
+        for (const field of ['group', 'category', 'folder']) {
+            if (prompt[field] !== undefined && prompt[field] !== '') {
+                prompt[field] = clean;
+                return true;
+            }
         }
     }
 
     // Check `extensions.<vendor>.presetPromptGroups` (e.g. 柏宝箱) first if present
     if (presetData.extensions && typeof presetData.extensions === 'object') {
-        for (const extVal of Object.values(presetData.extensions)) {
-            const ppg = extVal && typeof extVal === 'object' ? extVal.presetPromptGroups : null;
+        const groupNodes = layout?.stitchLayout === true
+            ? [layout]
+            : Object.values(presetData.extensions).map((ext) => ext?.presetPromptGroups);
+        for (const ppg of groupNodes) {
             if (!ppg || typeof ppg !== 'object' || !Array.isArray(ppg.groups)) continue;
             let target = ppg.groups.find((g) => String(g?.name ?? g?.title ?? '').trim() === clean);
             if (!target) {

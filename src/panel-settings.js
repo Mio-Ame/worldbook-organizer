@@ -603,7 +603,7 @@ function openSettingsModal() {
                         <span>对比界面默认只看</span>
                         <select class="wbo-select" data-setting-select="stitchCompareDefaultFilter">
                             <option value="modified">仅看有差异</option>
-                            <option value="skip-identical">跳过完全相同（有差异 + 仅左/右）</option>
+                            <option value="skip-identical">优先有差异，其次仅左侧或仅右侧</option>
                             <option value="all">全部</option>
                         </select>
                     </label>
@@ -722,7 +722,7 @@ function openSettingsModal() {
                 </button>
             </div>
         `,
-        { pinnedLayout: true, floating: true },
+        { pinnedLayout: true, floating: true, desktopWindowId: 'settings' },
     );
 
     modal.classList.add('wbo-settings-font-surface');

@@ -1043,6 +1043,9 @@ export function createNewRawWorldEntry(entriesObj = {}, initialFields = {}) {
     let maxDisplay = -1;
     for (const [k, e] of Object.entries(entriesObj || {})) {
         const uidNum = Number(e?.uid ?? k);
+        const keyNum = Number(k);
+        // WHY: Imported books can store a UID under a different key; reserve both.
+        if (Number.isInteger(keyNum) && keyNum >= 0) taken.add(keyNum);
         if (Number.isInteger(uidNum) && uidNum >= 0) taken.add(uidNum);
         const disp = Number(e?.displayIndex);
         if (Number.isFinite(disp) && disp > maxDisplay) maxDisplay = disp;

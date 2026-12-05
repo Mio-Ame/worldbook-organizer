@@ -17,6 +17,7 @@ import {
     saveSettings,
 } from '../host.js';
 import { scrollContentToItem } from '../content-scroll.js';
+import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     ensureDropdownSurface,
     paintDropdownToolbarSurface,
@@ -203,12 +204,9 @@ export function openMobileEditorPickerSheet() {
 
     popover.innerHTML = `
         <div class="wbo-mp-top">
-            <div class="wbo-search-wrap wbo-mp-search-wrap">
-                <i class="fa-solid fa-magnifying-glass"></i>
-                <input type="search" class="wbo-search-input" id="wbo-mp-search" placeholder="搜索世界书..." autocomplete="off" spellcheck="false">
-            </div>
-            <button type="button" class="wbo-mp-clear-btn" id="wbo-mp-clear" title="清除当前选择"${currentSelectedVal ? '' : ' hidden'}>清除</button>
+            ${pickerSearchHtml('wbo-mp-search', '搜索世界书...', '搜索世界书')}
         </div>
+        <button type="button" class="wbo-mp-clear-selection" id="wbo-mp-clear"${currentSelectedVal ? '' : ' hidden'}>清空已选</button>
         <div class="wbo-mp-pills-row">
             <div class="wbo-pills-rail">
                 <button type="button" class="wbo-pill-expand-btn" id="wbo-mp-expand" title="展开全部分组"${sections.length < 2 ? ' hidden' : ''}>
@@ -601,7 +599,7 @@ export function openMobileEditorPickerSheet() {
         `;
     };
 
-    
+
     // The chat character's own books stay pinned above every pill, like the desktop picker.
     const getMobileCurrentCharBooks = () => {
         const avatar = getCurrentCharacterAvatar();
@@ -1175,8 +1173,6 @@ export function openMobileEditorPickerSheet() {
     });
 
     if (searchInput instanceof HTMLInputElement) {
-        let composing = false;
-        searchInput.addEventListener('compositionstart', () => { composing = true; });
         searchInput.addEventListener('focus', () => {
             // §S17: focusing search must never move the panel; only the list may scroll.
             const before = Math.round(popover.getBoundingClientRect().top);
@@ -1194,18 +1190,12 @@ export function openMobileEditorPickerSheet() {
                 } catch { /* ignore */ }
             });
         });
-        searchInput.addEventListener('compositionend', () => {
+        bindPickerSearch(searchInput, (query, immediate) => {
             if (pickerClosed) return;
-            composing = false;
             clearTimeout(searchTimer);
-            searchQuery = searchInput.value;
-            renderList();
-        });
-        searchInput.addEventListener('input', () => {
-            if (pickerClosed || composing) return;
-            searchQuery = searchInput.value;
-            clearTimeout(searchTimer);
-            searchTimer = setTimeout(() => { renderList(); }, 80);
+            searchQuery = query;
+            if (immediate) renderList();
+            else searchTimer = setTimeout(renderList, 80);
         });
     }
 

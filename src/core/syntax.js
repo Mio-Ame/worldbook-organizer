@@ -71,7 +71,7 @@ function blankMacros(text) {
 
 /**
  * @param {string} content
- * @returns {{issues: Array<{type: 'tag'|'macro'|'bracket', name: string, line: number, message: string}>, firstLine: number}}
+ * @returns {{issues: Array<{type: 'tag'|'macro'|'bracket', name: string, line: number, start: number, end: number, message: string}>, firstLine: number}}
  */
 export function analyzeEntrySyntax(content) {
     const text = String(content ?? '');
@@ -91,6 +91,8 @@ export function analyzeEntrySyntax(content) {
                 issues.push({
                     type: 'macro',
                     name: '}}',
+                    start: i,
+                    end: i + 2,
                     line: lineAt(i),
                     message: `多余闭合：}}（第 ${lineAt(i)} 行）`,
                 });
@@ -103,6 +105,8 @@ export function analyzeEntrySyntax(content) {
         issues.push({
             type: 'macro',
             name: '{{',
+            start: offset,
+            end: offset + 2,
             line,
             message: `未闭合：{{ 宏（第 ${line} 行）`,
         });
@@ -137,6 +141,8 @@ export function analyzeEntrySyntax(content) {
                 issues.push({
                     type: 'tag',
                     name,
+                    start: offset,
+                    end: offset + m[0].length,
                     line,
                     message: `多余闭合：</${name}>（第 ${line} 行）`,
                 });
@@ -146,6 +152,8 @@ export function analyzeEntrySyntax(content) {
                     issues.push({
                         type: 'tag',
                         name: open.name,
+                        start: open.start,
+                        end: open.end,
                         line: open.line,
                         message: `未闭合：<${open.name}>（第 ${open.line} 行）`,
                     });
@@ -153,7 +161,7 @@ export function analyzeEntrySyntax(content) {
                 stack.length = found;
             }
         } else {
-            stack.push({ name, line });
+            stack.push({ name, line, start: offset, end: offset + m[0].length });
         }
         m = TAG_RE.exec(masked);
     }
@@ -161,6 +169,8 @@ export function analyzeEntrySyntax(content) {
         issues.push({
             type: 'tag',
             name: open.name,
+            start: open.start,
+            end: open.end,
             line: open.line,
             message: `未闭合：<${open.name}>（第 ${open.line} 行）`,
         });
@@ -189,12 +199,14 @@ export function analyzeEntrySyntax(content) {
         issues.push({
             type: 'bracket',
             name: pair.label,
+            start: anchor,
+            end: anchor + 1,
             line,
             message: `${pair.label} 失衡：${detail}（首次出现在第 ${line} 行）`,
         });
     }
 
-    issues.sort((a, b) => a.line - b.line);
+    issues.sort((a, b) => a.start - b.start);
     return { issues, firstLine: issues[0]?.line ?? 0 };
 }
 

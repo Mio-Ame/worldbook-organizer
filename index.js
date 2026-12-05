@@ -73,7 +73,7 @@ import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
 import { installHostScrollGuard } from './src/scroll-guard.js';
 
-export const STYLE_ASSET_VERSION = '2.35.388';
+export const STYLE_ASSET_VERSION = '2.35.389';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;

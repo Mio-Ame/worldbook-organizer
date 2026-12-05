@@ -1880,6 +1880,7 @@ function openManagerModal() {
     const { vh, isMobile, minH } = measuredAtOpen.bounds;
     const hostBars = isMobile ? readManagerHostBars(vh) : null;
     const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), {
+        desktopWindowId: 'manager',
         initialMobileBox: (safeArea) => getManagerOpeningBox(safeArea, hostBars, minH),
         measured: measuredAtOpen,
     });

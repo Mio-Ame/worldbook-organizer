@@ -1162,7 +1162,6 @@ export function mountEntryAccordion(
                 action: 'delete',
                 uid,
             });
-            showToast('success', `已删除条目「${curTitle}」`);
         });
 
         saveBtn?.addEventListener('click', async () => {
@@ -1568,7 +1567,6 @@ export function mountEntryAccordion(
                 action: 'reorder',
                 uid: dragUid,
             });
-            showToast('success', syncOrder ? '已保存条目顺序（并同步插入顺序 order）' : '已保存条目自定义顺序');
         };
 
         const onPointerUp = (upEv) => {
@@ -1680,7 +1678,6 @@ export function mountEntryAccordion(
             action: 'create',
             uid: newItem.uid,
         });
-        showToast('success', '已新建条目');
         await expandEntry(newItem.uid, { scrollIntoView: true, preloadedEntry: e });
     });
 

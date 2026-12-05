@@ -4,8 +4,8 @@
    WKWebView safe: no glass blur, no content-visibility auto, no legacy touch momentum flag. */
 
 /* Workbench windows (stitch / diff): spacious desktop canvas, near-full mobile */
-.wbo-modal.wbo-stitch-modal:not(.wbo-dedup-modal),
-.wbo-modal.wbo-diffview-modal:not(.wbo-dedup-modal) {
+.wbo-modal.wbo-stitch-modal:not(.wbo-dedup-modal, [data-wbo-desktop-window]),
+.wbo-modal.wbo-diffview-modal:not(.wbo-dedup-modal, [data-wbo-desktop-window]) {
     width: min(1040px, 92vw) !important;
     height: 82vh !important;
     max-height: calc(100svh - 24px);
@@ -234,7 +234,11 @@
 .wbo-stitch-search-row > input[type="search"] {
     flex: 1 1 0;
     min-width: 0 !important;
-    width: 0;
+    width: 0 !important;
+    box-sizing: border-box;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+    margin: 0 !important;
 }
 
 .wbo-stitch-group-off-tag {
@@ -249,7 +253,6 @@
 
 .wbo-stitch-list-bar {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 4px 6px;
@@ -260,12 +263,49 @@
     box-sizing: border-box;
 }
 
-.wbo-stitch-list-bar-right {
-    display: inline-flex;
+.wbo-stitch-filter-actions {
+    display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+    flex: 0 0 auto;
     margin-left: auto;
+}
+
+/* WHY: WebKit highlights the larger tap target unless the parent rows are transparent. */
+.wbo-stitch-list-bar,
+.wbo-stitch-filter-actions,
+.wbo-stitch-draft-footer,
+.wbo-stitch-status-strip,
+.wbo-stitch-fav-groups-wrap {
+    -webkit-tap-highlight-color: transparent;
+}
+
+.wbo-stitch-status-pill:active {
+    opacity: 0.72;
+}
+
+.wbo-stitch-draft-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
     flex-shrink: 0;
+    padding: 4px 0 1px;
+    border-top: 1px solid var(--wbo-st-border);
+}
+
+.wbo-stitch-draft-footer > .wbo-stitch-dirty-badge {
+    margin-inline-end: auto;
+}
+
+.wbo-stitch-draft-footer:empty,
+.wbo-stitch-syntax-slot:empty {
+    display: none;
+}
+
+.wbo-stitch-syntax-slot {
+    display: flex;
+    flex: 0 0 auto;
 }
 
 .wbo-stitch-hidden-header {
@@ -509,40 +549,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex-shrink: 0;
 }
 
-/* Zero-footprint floating 撤回 pill (only visible when undoStack > 0) */
-.wbo-stitch-undo-float-btn {
-    position: absolute !important;
-    right: 12px !important;
-    bottom: 10px !important;
-    z-index: 30 !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    height: 28px !important;
-    min-height: 28px !important;
-    padding: 0 14px !important;
-    margin: 0 !important;
-    border-radius: 999px !important;
-    border: 1px solid var(--wbo-st-active) !important;
-    background: var(--wbo-st-active) !important;
-    color: var(--wbo-st-active-fg) !important;
-    font-size: 12px !important;
-    font-weight: 600 !important;
-    line-height: 1 !important;
-    white-space: nowrap !important;
-    box-sizing: border-box !important;
-    box-shadow: 0 4px 14px rgba(24, 26, 31, 0.24) !important;
-    cursor: pointer;
-    flex-shrink: 0;
-}
-
-.wbo-stitch-undo-float-btn[hidden] {
+.wbo-stitch-undo-btn[hidden] {
     display: none !important;
-}
-
-.wbo-stitch-undo-float-btn:disabled {
-    opacity: 0.45 !important;
-    cursor: not-allowed;
 }
 
 .wbo-stitch-policy-select {
@@ -1524,6 +1532,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 /* Light, background-free group hint (only inside 全部收藏) — clickable, no ellipsis truncation */
 .wbo-stitch-fav-group-tag {
+    display: inline-flex;
+    align-items: center;
     flex: 0 1 auto;
     min-width: 0;
     max-width: none;
@@ -1550,12 +1560,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     text-decoration: underline;
     text-underline-offset: 2px;
     opacity: 1;
-}
-
-.wbo-stitch-fav-group-tag-chev {
-    font-size: 9px;
-    opacity: 0.65;
-    margin-left: 1px;
 }
 
 .wbo-stitch-fav-group-tag::before {
@@ -4486,8 +4490,24 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
    ========================================================================== */
 @media (min-width: 768px) {
     .wbo-stitch-entry-name {
-        font-size: 13px;
+        font-size: 14px;
         font-weight: 500;
+    }
+
+    .wbo-stitch-entry-row {
+        box-sizing: border-box;
+        min-height: 37px;
+        justify-content: center;
+    }
+
+    .wbo-stitch-list,
+    .wbo-stitch-group-body {
+        gap: 6px;
+    }
+
+    .wbo-stitch-src-link,
+    .wbo-stitch-fav-group-tag {
+        font-size: 12px;
     }
 
     .wbo-stitch-group-name {
@@ -4510,7 +4530,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     }
 
     .wbo-stitch-status-pill {
-        font-size: 11.5px !important;
+        font-size: 12px !important;
         padding: 0 6.5px !important;
     }
 

@@ -124,6 +124,7 @@ export function openWorldbookDedupModal({
         stack,
         floating: true,
         windowClass: 'wbo-stitch-modal wbo-dedup-modal',
+        desktopWindowId: 'dedup',
         onCleanup: cleanupModalState,
     });
     const overlay = created?.overlay || null;

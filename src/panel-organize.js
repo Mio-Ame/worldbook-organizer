@@ -581,7 +581,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 </div>
             </div>
         `,
-        { wide: true, pinnedLayout: true },
+        { wide: true, pinnedLayout: true, desktopWindowId: 'organize' },
     );
 
     const statusEl = modal.querySelector('#wbo-ai-status');

@@ -797,7 +797,7 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(statusPills[3].textContent, /相同/);
             assert.equal(statusPills[3].querySelector('.wbo-stitch-legend-dot'), null, '相同 pill stays neutral without color dot');
             // 只看已开 & 全部折叠 sit on the same filter strip row
-            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-status-strip [data-toggle-all-groups="left"]'), '全部折叠 shares the same row as 只看已开');
+            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-filter-actions [data-toggle-all-groups="left"]'), '全部折叠 shares the same row as 只看已开');
             // Collapsed entry rows must NOT render trigger-strategy colored dots or group drag grip icons
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-dot').length, 0, 'collapsed rows must not render trigger-strategy dots');
             assert.equal(handle.modal.querySelectorAll('.wbo-stitch-group-drag-grip').length, 0, 'group headers must not render ⋮⋮ drag grip icon');
@@ -1103,10 +1103,10 @@ test('preset group reorder, entry reorder, cross-group move, and atomic undo per
 test('stitch rule settings normalization, worldbook/preset entry deletion with atomic undo, and desktop/focus CSS guardrails', async () => {
     const { normalizeSettings } = await import('../src/core.js');
     const def = normalizeSettings({});
-    assert.equal(def.stitchSkipIdentical, true);
+    assert.equal(def.stitchSkipIdentical, false);
     assert.equal(def.stitchConflictMode, 'copy');
-    const custom = normalizeSettings({ stitchSkipIdentical: false, stitchConflictMode: 'overwrite' });
-    assert.equal(custom.stitchSkipIdentical, false);
+    const custom = normalizeSettings({ stitchSkipIdentical: true, stitchConflictMode: 'overwrite' });
+    assert.equal(custom.stitchSkipIdentical, true);
     assert.equal(custom.stitchConflictMode, 'overwrite');
     assert.equal(normalizeSettings({ stitchConflictMode: 'invalid' }).stitchConflictMode, 'copy');
 
@@ -1497,7 +1497,8 @@ test('Phase 6 regression: disabled entry syntax jump/fullscreen, compare filter 
         assert.equal(stitchHandle.modal.querySelector('[data-migrate-row]'), null, 'row-level 迁移 button removed');
         assert.equal(stitchHandle.modal.querySelector('.wbo-stitch-strip-sep'), null, 'isolated strip separator removed');
 
-        const syntaxBtn = stitchHandle.modal.querySelector('[data-syntax-panel-toggle="left"]');
+        const syntaxBtn = stitchHandle.modal.querySelector('[data-pane-syntax-slot="left"] [data-syntax-panel-toggle="left"]');
+        assert.equal(stitchHandle.modal.querySelector('[data-toggle-migrate]'), null, 'migration uses the selection footer');
         assert.ok(syntaxBtn, 'toolbar shows aggregated syntax warning button');
         assert.ok(syntaxBtn.classList.contains('is-muted-only'), 'disabled-only warning uses muted style');
         syntaxBtn.click();

@@ -235,7 +235,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     entryEditorMonoFont: false,
     entryEditorTall: false,
     syncEntryOrderOnDrag: false,
-    stitchSkipIdentical: true,
+    stitchSkipIdentical: false,
     stitchConflictMode: 'copy', // 'copy' | 'overwrite'
     stitchCompareDefaultFilter: 'skip-identical', // 'modified' | 'skip-identical' | 'all'
     groupPanelExpanded: false,
@@ -601,7 +601,7 @@ export function normalizeSettings(raw) {
     }
     merged.managerHeaderTools = normalizedHeaderTools;
 
-    merged.stitchSkipIdentical = merged.stitchSkipIdentical !== false;
+    merged.stitchSkipIdentical = merged.stitchSkipIdentical === true;
     merged.stitchConflictMode = merged.stitchConflictMode === 'overwrite' ? 'overwrite' : 'copy';
     merged.stitchCompareDefaultFilter = ['modified', 'skip-identical', 'all'].includes(merged.stitchCompareDefaultFilter)
         ? merged.stitchCompareDefaultFilter

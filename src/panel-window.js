@@ -7,6 +7,7 @@ import {
 import { isPhoneLike } from './core/env.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
 import { ensureDropdownSurface } from './native-filter/bar-mount.js';
+import { defaultDesktopBox, fitDesktopBox, readDesktopBox, saveDesktopBox } from './desktop-window.js';
 
 const CHAR_TOGGLE_BTN_ID = 'wbo-hdr-show-char';
 
@@ -24,8 +25,6 @@ const PROMPT_OVERLAY_ID = 'wbo-prompt-overlay';
 
 let _callbacks = null;
 
-/** @type {{ left?: number, top?: number, width: number, height: number } | null} */
-let _sessionManagerModalBox = null;
 const _sessionMobileBoxes = new Map();
 
 /** @type {Map<string, { total: number, enabledCount: number, entries: Array<any> }>} */
@@ -486,13 +485,16 @@ export function measureModalGeometry(modal) {
     return { bounds, rect, docClientWidth };
 }
 
-function getModalViewportBounds(mobileWindowKey) {
+function getModalViewportBounds(mobileWindowKey, desktopWindowId = null) {
     const vv = globalThis.visualViewport;
-    const vw = Math.max(Math.round(vv?.width || globalThis.innerWidth || document.documentElement?.clientWidth || 1200), 280);
-    const vh = Math.max(Math.round(vv?.height || globalThis.innerHeight || document.documentElement?.clientHeight || 800), 320);
-    const isNarrow = vw <= 767;
-    const isMobile = (vw <= 767 && Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches))
+    const layoutWidth = globalThis.innerWidth || document.documentElement?.clientWidth || 1200;
+    const vw = Math.max(Math.floor(vv?.width || layoutWidth), 280);
+    // WHY: a vertical host scrollbar reduces visualViewport.width without changing the desktop breakpoint.
+    const isNarrow = (desktopWindowId ? layoutWidth : vw) < 768;
+    const isMobile = (isNarrow && Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches))
         || Boolean(mobileWindowKey && globalThis.__TAURITAVERN_HOST__?.kind === 'mobile');
+    const desktopFrame = desktopWindowId && !isNarrow && !isMobile;
+    const vh = Math.max(Math.round(vv?.height || globalThis.innerHeight || document.documentElement?.clientHeight || 800), desktopFrame ? 1 : 320);
     const minW = isMobile ? Math.min(310, Math.max(240, vw - 16)) : 340;
     const minH = isMobile ? 250 : 280;
     const maxW = isMobile ? Math.max(minW, Math.round(vw - 16)) : Math.max(minW, vw - 32);
@@ -542,7 +544,7 @@ export function applyPanelAdaptiveFlags(modal, { measured = null } = {}) {
     };
 }
 
-function attachModalWindowControls(modal, handleEl, { initialBox = null, initialMobileBox = null, measured = null } = {}) {
+function attachModalWindowControls(modal, handleEl, { initialBox = null, initialMobileBox = null, measured = null, desktopWindowId = null } = {}) {
     if (!modal || !handleEl) return () => {};
 
     const isManager = modal.classList.contains('wbo-manager-modal');
@@ -563,8 +565,9 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     let dragW = 0;
     let dragH = 0;
     let startRect = null;
+    let appliedDesktopBox = null;
 
-    const getBounds = () => getModalViewportBounds(mobileWindowKey);
+    const getBounds = () => getModalViewportBounds(mobileWindowKey, desktopWindowId);
 
     const isMobileFloating = () => Boolean(mobileWindowKey && modal.classList.contains('is-resized'));
 
@@ -600,6 +603,25 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         modal.style.transform = 'none';
     };
 
+    const applyDesktopBox = (box) => {
+        appliedDesktopBox = box;
+        modal.dataset.wboDesktopWindow = desktopWindowId;
+        modal.style.setProperty('--wbo-desktop-width', `${box.width}px`);
+        modal.style.setProperty('--wbo-desktop-height', `${box.height}px`);
+        applyFixedPosition(box.left, box.top);
+    };
+
+    const restoreDesktopWindow = (bounds) => {
+        const saved = readDesktopBox(desktopWindowId);
+        if (saved) {
+            // WHY: a temporary small viewport must not replace the user's preferred box.
+            applyDesktopBox(fitDesktopBox(saved, bounds));
+            return;
+        }
+        const topBar = document.querySelector('#top-bar, #top-settings-holder');
+        applyDesktopBox(defaultDesktopBox(desktopWindowId, bounds, topBar?.getBoundingClientRect().bottom));
+    };
+
     const pinToFixedPosition = (rectOverride = null) => {
         const { vw, vh, isMobile, isNarrow } = getBounds();
         if (hasFixedPos || isMobile || isNarrow) return;
@@ -633,7 +655,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
     const saveWindowBox = ({ rememberSize = false } = {}) => {
         const { isMobile } = getBounds();
-        if (!isManager && !isMobileFloating()) return;
+        if (!isMobile || !isMobileFloating()) return;
         const r = modal.getBoundingClientRect();
         const box = {
             left: hasFixedPos ? posLeft : Math.round(r.left),
@@ -641,16 +663,13 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             width: Math.round(r.width),
             height: Math.round(r.height),
         };
-        if (isMobile && isMobileFloating()) {
-            _sessionMobileBoxes.set(mobileWindowKey, box);
-            if (rememberSize) {
-                try {
-                    const saved = JSON.stringify({ width: box.width, height: box.height });
-                    if (globalThis.localStorage?.getItem(storageKey) !== saved) globalThis.localStorage?.setItem(storageKey, saved);
-                } catch { /* Session geometry still works without browser storage. */ }
-            }
+        _sessionMobileBoxes.set(mobileWindowKey, box);
+        if (rememberSize) {
+            try {
+                const saved = JSON.stringify({ width: box.width, height: box.height });
+                if (globalThis.localStorage?.getItem(storageKey) !== saved) globalThis.localStorage?.setItem(storageKey, saved);
+            } catch { /* Session geometry still works without browser storage. */ }
         }
-        if (isManager && !isMobile && r.width >= 300 && r.height >= 260) _sessionManagerModalBox = box;
     };
 
     const restoreMobileWindow = () => {
@@ -741,14 +760,16 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     // Initialize desktop fixed anchoring & optional initial/saved box
     // 打开路径：`measured` 由调用方用 `measureModalGeometry(modal)` 量好（一次读），
     // 这里只做写；拿不到就用老办法自己量（子弹窗 / 设置面板等旧调用点）。
-    const initBounds = measured?.bounds || getBounds();
+    const initBounds = desktopWindowId ? getBounds() : (measured?.bounds || getBounds());
     const initRect = measured?.rect || null;
     modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && initBounds.isMobile));
     updateFullscreenButton();
     if (initBounds.isMobile && mobileWindowKey && initialMobileBox) restoreMobileWindow();
     if (!initBounds.isMobile && !initBounds.isNarrow) {
-        const desktopBox = (isManager && _sessionManagerModalBox) || initialBox;
-        if (Number.isFinite(desktopBox?.width) && Number.isFinite(desktopBox?.height)) {
+        const desktopBox = initialBox;
+        if (desktopWindowId) {
+            restoreDesktopWindow(initBounds);
+        } else if (Number.isFinite(desktopBox?.width) && Number.isFinite(desktopBox?.height)) {
             const w = Math.max(initBounds.minW, Math.min(initBounds.maxW, Math.round(desktopBox.width)));
             const h = Math.max(initBounds.minH, Math.min(initBounds.maxH, Math.round(desktopBox.height)));
             modal.classList.add('is-resized');
@@ -835,6 +856,14 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             if (ev.clientX !== startX || ev.clientY !== startY) recordDragPhase?.('during');
             return;
         }
+        if (appliedDesktopBox) {
+            applyDesktopBox(fitDesktopBox({
+                ...appliedDesktopBox,
+                left: baseLeft + ev.clientX - startX,
+                top: baseTop + ev.clientY - startY,
+            }, bounds));
+            return;
+        }
         const { vw, vh } = bounds;
         const visibleHeaderMin = Math.min(100, Math.max(56, Math.round(dragW * 0.35)));
         const minLeft = -(dragW - visibleHeaderMin);
@@ -855,6 +884,9 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         dragCaptureEl = null;
         recordDragPhase?.(ev.type === 'pointercancel' ? 'cancelled' : 'after');
         recordDragPhase = null;
+        if (appliedDesktopBox && (posLeft !== baseLeft || posTop !== baseTop)) {
+            saveDesktopBox(desktopWindowId, appliedDesktopBox);
+        }
         saveWindowBox();
     };
 
@@ -935,7 +967,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                     }, area);
                     return;
                 }
-                const { vw, vh, minW, minH, maxW, maxH } = bounds;
+                const { vw, vh, maxW, maxH } = bounds;
+                const edgeInset = appliedDesktopBox ? 16 : 0;
 
                 let nextLeft = startRect.left;
                 let nextTop = startRect.top;
@@ -943,23 +976,31 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 let nextH = startRect.height;
 
                 if (dir.includes('e')) {
-                    const availW = startRect.left >= 0 ? Math.min(maxW, vw - startRect.left) : maxW;
+                    const availW = startRect.left >= 0 ? Math.min(maxW, vw - startRect.left - edgeInset) : maxW;
+                    const minW = Math.min(bounds.minW, startRect.width, availW);
                     nextW = Math.round(Math.max(minW, Math.min(Math.max(minW, availW), startRect.width + dxPtr)));
                 } else if (dir.includes('w')) {
-                    const availW = Math.min(maxW, startRect.right);
+                    const availW = Math.min(maxW, startRect.right - edgeInset);
+                    const minW = Math.min(bounds.minW, startRect.width, availW);
                     nextW = Math.round(Math.max(minW, Math.min(Math.max(minW, availW), startRect.width - dxPtr)));
                     nextLeft = startRect.right - nextW;
                 }
 
                 if (dir.includes('s')) {
-                    const availH = Math.min(maxH, vh - startRect.top);
+                    const availH = Math.min(maxH, vh - startRect.top - edgeInset);
+                    const minH = Math.min(bounds.minH, startRect.height, availH);
                     nextH = Math.round(Math.max(minH, Math.min(Math.max(minH, availH), startRect.height + dyPtr)));
                 } else if (dir.includes('n')) {
-                    const availH = Math.min(maxH, startRect.bottom);
+                    const availH = Math.min(maxH, startRect.bottom - edgeInset);
+                    const minH = Math.min(bounds.minH, startRect.height, availH);
                     nextH = Math.round(Math.max(minH, Math.min(Math.max(minH, availH), startRect.height - dyPtr)));
                     nextTop = startRect.bottom - nextH;
                 }
 
+                if (appliedDesktopBox) {
+                    applyDesktopBox(fitDesktopBox({ left: nextLeft, top: nextTop, width: nextW, height: nextH }, bounds));
+                    return;
+                }
                 modal.classList.add('is-resized');
                 modal.style.width = `${nextW}px`;
                 modal.style.height = `${nextH}px`;
@@ -974,10 +1015,17 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 if (!resizing || resizeDir !== dir) return;
                 resizing = false;
                 resizeDir = '';
+                const before = startRect;
                 startRect = null;
                 modal.classList.remove('is-resizing-modal');
                 globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
                 try { edge.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
+                if (appliedDesktopBox) {
+                    if (Object.keys(appliedDesktopBox).some((key) => appliedDesktopBox[key] !== before[key])) {
+                        saveDesktopBox(desktopWindowId, appliedDesktopBox);
+                    }
+                    return;
+                }
                 clampIntoViewport();
                 saveWindowBox({ rememberSize: true });
             };
@@ -997,8 +1045,21 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
     const onViewportChange = () => {
         if (!modal.isConnected) return;
-        const { isMobile, isNarrow } = getBounds();
+        const bounds = getBounds();
+        const { isMobile, isNarrow } = bounds;
         modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && isMobile));
+        if (desktopWindowId && !isMobile && !isNarrow) {
+            if (!dragging && !resizing) restoreDesktopWindow(bounds);
+            return;
+        }
+        if (appliedDesktopBox) {
+            appliedDesktopBox = null;
+            delete modal.dataset.wboDesktopWindow;
+            if (isMobile && mobileWindowKey && (initialMobileBox || isMobileFloating())) {
+                restoreMobileWindow();
+                return;
+            }
+        }
         if ((isMobile || isNarrow) && !isMobileFloating()) {
             hasFixedPos = false;
             modal.classList.remove('is-positioned');
@@ -1017,13 +1078,13 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     let resizeClampRaf = 0;
     if (typeof globalThis.ResizeObserver === 'function') {
         boxResizeObserver = new globalThis.ResizeObserver(() => {
-            if (!modal.isConnected || dragging || resizing) return;
+            if (!modal.isConnected || dragging || resizing || appliedDesktopBox) return;
             const { isMobile, isNarrow } = getBounds();
             if (isMobile || isNarrow) return;
             if (resizeClampRaf) return;
             const runClamp = () => {
                 resizeClampRaf = 0;
-                if (!modal.isConnected || dragging || resizing) return;
+                if (!modal.isConnected || dragging || resizing || appliedDesktopBox) return;
                 clampIntoViewport();
             };
             if (typeof globalThis.requestAnimationFrame === 'function') {
@@ -1260,7 +1321,7 @@ function openInlineTextPrompt({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null } = {}) {
     if (!stack) {
         closeSubModal({ all: true });
     }
@@ -1318,7 +1379,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     if (floating) {
         modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
     }
-    const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox });
+    const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, desktopWindowId });
     let cleaned = false;
     const fullCleanup = () => {
         if (cleaned) return;

@@ -33,10 +33,9 @@ test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同
     );
 });
 
-test('§0 必须覆盖 R1~R26、R29 且保留验收判据', () => {
+test('§0 必须覆盖 R1~R38 且保留验收判据', () => {
     const agents = read('../AGENTS.md');
-    const releaseRequirements = [...Array.from({ length: 26 }, (_, i) => i + 1), 29];
-    for (const i of releaseRequirements) {
+    for (let i = 1; i <= 38; i += 1) {
         const head = `### R${i} `;
         assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
     }
@@ -71,9 +70,24 @@ test('§0 必须覆盖 R1~R26、R29 且保留验收判据', () => {
     assert.ok(r23.includes('默认关闭') && r23.includes('减少透明度时滤镜关闭'), 'R23 磨砂是可选的，并尊重减少透明度设置');
     const r24 = block.slice(block.indexOf('### R24 '), block.indexOf('### R25 '));
     assert.ok(r24.includes('选一个常用操作'), 'R24 支持配置一项行快捷操作');
-    const r29 = block.slice(block.indexOf('### R29 '), block.indexOf('### 变更记录'));
+    const r29 = block.slice(block.indexOf('### R29 '), block.indexOf('### R30 '));
     assert.ok(r29.includes('始终可见且可点击，覆盖手机和桌面窄窗'), 'R29 已配置常用操作必须保留行内入口');
     assert.ok(r29.includes('鼠标和触摸分别验证上、下半屏开菜单、点外部关闭、再打开') && r29.includes('外部控件收到一次点击'), 'R29 更多菜单须在上下半屏可开合且保留外部点击');
+    for (const [id, terms] of [
+        [30, ['对侧留空', '保存前原生写入次数为 0', '滚动位置和未保存草稿']],
+        [31, ['实际位置', '只含错误标记', '页面滚动偏差为 0']],
+        [32, ['明确点入完全相同条目', '上下条按当前分组跳转', '整行标色']],
+        [33, ['只写入新文件', '切换事件数分别保持原值、原值和 0']],
+        [34, ['UID 无重复', '成功弹窗数为 0']],
+        [35, ['开→关计 1 次', '所有成员原状']],
+        [36, ['36–38px', '箭头节点数为 0']],
+        [37, ['默认关闭', '原生写入次数为 0']],
+        [38, ['底部', '重叠为 0']],
+    ]) {
+        const end = id === 38 ? '### 变更记录' : '### R' + (id + 1) + ' ';
+        const requirement = block.slice(block.indexOf('### R' + id + ' '), block.indexOf(end));
+        for (const term of terms) assert.ok(requirement.includes(term), 'R' + id + ' 缺少判据 ' + term);
+    }
     for (const token of ['判据', '手机默认 6 行', '桌面默认 8 行', '严格', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
     }

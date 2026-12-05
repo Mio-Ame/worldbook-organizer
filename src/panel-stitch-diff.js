@@ -201,6 +201,7 @@ export function mountEntryCompareDiffView(root, {
     rightReadOnly = false,
     skipIdentical = undefined,
     defaultFilter = undefined,
+    preserveExplicitSameEntry = false,
     onSaveDraftPatch = null,
     onCreateDraftEntry = null,
     onSaved = null,
@@ -225,7 +226,7 @@ export function mountEntryCompareDiffView(root, {
             const pref = getSettings?.()?.stitchCompareDefaultFilter;
             if (pref === 'modified' || pref === 'skip-identical' || pref === 'all') return pref;
         } catch { /* fallback */ }
-        return 'skip-identical';
+        return 'smart';
     })();
 
     const isVerticalStack = () => (globalThis.innerWidth || document.documentElement?.clientWidth || 1024) <= 767;
@@ -239,8 +240,8 @@ export function mountEntryCompareDiffView(root, {
         metaOpenRight: false,
         jumpOpen: false,
         jumpQuery: '',
-        jumpFilter: resolvedDefaultFilter === 'modified' ? 'modified' : 'all', // 'all' | 'modified' | 'only-left' | 'only-right'
-        skipIdentical: resolvedDefaultFilter !== 'all',
+        jumpFilter: 'all', // 'all' | 'modified' | 'only-left' | 'only-right'
+        skipIdentical: false,
         diffSplit: 50,
         needAutoScroll: false,
         leftEntry: null,
@@ -283,6 +284,17 @@ export function mountEntryCompareDiffView(root, {
     const isDirty = () => Boolean(state.dirtyLeft || state.dirtyRight || state.pendingCreate);
 
     /** Prev/next and counter strictly follow the active filter; 全部 mode can also skip identical entries. */
+    // WHY: An explicitly opened identical entry takes priority over the default navigation group.
+    if (!(preserveExplicitSameEntry && classifyPairStatus(cleanPairs[state.index]) === 'same')) {
+        if (resolvedDefaultFilter === 'skip-identical' && skipIdentical === true) {
+            state.skipIdentical = true;
+        } else if (resolvedDefaultFilter !== 'all') {
+            if (cleanPairs.some((pair) => classifyPairStatus(pair) === 'modified')) state.jumpFilter = 'modified';
+            else if (cleanPairs.some((pair) => pair.left && !pair.right)) state.jumpFilter = 'only-left';
+            else if (cleanPairs.some((pair) => pair.right && !pair.left)) state.jumpFilter = 'only-right';
+        }
+    }
+
     const passesNavFilter = (pair) => {
         if (!pair) return false;
         const st = classifyPairStatus(pair);
@@ -331,16 +343,13 @@ export function mountEntryCompareDiffView(root, {
         state.rightSel = '';
         state.needAutoScroll = true;
     };
-    syncDraftsFromPair();
 
     // Default landing: jump to first entry passing active default filter when needed.
     if (!passesNavFilter(cleanPairs[state.index])) {
         const first = cleanPairs.findIndex((p) => passesNavFilter(p));
-        if (first >= 0) {
-            state.index = first;
-            syncDraftsFromPair();
-        }
+        if (first >= 0) state.index = first;
     }
+    syncDraftsFromPair();
 
     let unregisterJumpPopover = null;
     let backdropRaf = 0;
@@ -570,7 +579,6 @@ export function mountEntryCompareDiffView(root, {
         if (typeof onCreateDraftEntry !== 'function') {
             // WHY: The standalone view can write native data only through its Save action.
             state.pendingCreate = { toRight, draft: { ...srcDraft } };
-            showToast('info', '已准备新条目，点击「保存」写入');
             render();
             return;
         }
@@ -632,8 +640,6 @@ export function mountEntryCompareDiffView(root, {
         if (typeof onCreated === 'function') {
             try { onCreated({ side: toRight ? 'right' : 'left', entry }); } catch { /* ignore */ }
         }
-        const sideWord = isVerticalStack() ? (toRight ? '下方' : '上方') : (toRight ? '右侧' : '左侧');
-        showToast('success', `已在${sideWord}新建条目并写入内容`);
         state.needAutoScroll = true;
         return true;
     }
@@ -664,10 +670,6 @@ export function mountEntryCompareDiffView(root, {
         refreshInlineDiffBackdrops();
         syncSaveButtonState();
         updateActionButtons();
-        const dirWord = isVerticalStack()
-            ? (tgtSide === 'right' ? '下方' : '上方')
-            : (tgtSide === 'right' ? '右侧' : '左侧');
-        showToast('success', `已把选中片段追加到${dirWord}末尾（记得保存）`);
     }
 
     /** Top-bar labels flip dynamically for mobile vertical split (上覆盖下 / 下覆盖上) and active selections. */
@@ -787,8 +789,7 @@ export function mountEntryCompareDiffView(root, {
                             <i class="fa-solid ${metaOpen ? 'fa-chevron-up' : 'fa-chevron-down'} wbo-chevron" aria-hidden="true"></i>
                         </button>
                         <label class="wbo-diffview-inline-switch${diffEnabled ? ' is-meta-diff' : ''}">
-                            <span>${draft.enabled ? '已开' : '已关'}</span>
-                            <button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${draft.enabled ? 'true' : 'false'}" data-diff-field="${side}:enabled" ${readOnlyAttr}></button>
+                            <button type="button" class="wbo-stitch-switch" role="switch" aria-label="启用条目" title="启用条目" aria-checked="${draft.enabled ? 'true' : 'false'}" data-diff-field="${side}:enabled" ${readOnlyAttr}></button>
                         </label>
                     </div>
                 </div>
@@ -1105,6 +1106,7 @@ export function mountEntryCompareDiffView(root, {
         root.querySelectorAll('[data-diff-jump-filter]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 state.jumpFilter = btn.getAttribute('data-diff-jump-filter') || 'all';
+                state.skipIdentical = false;
                 if (!passesNavFilter(cleanPairs[state.index]) && !isDirty()) {
                     const first = cleanPairs.findIndex((p) => passesNavFilter(p));
                     if (first >= 0) {
@@ -1327,8 +1329,6 @@ export function mountEntryCompareDiffView(root, {
                 el.addEventListener('click', () => {
                     draft.enabled = !draft.enabled;
                     el.setAttribute('aria-checked', draft.enabled ? 'true' : 'false');
-                    const labelSpan = el.parentElement?.querySelector('span');
-                    if (labelSpan) labelSpan.textContent = draft.enabled ? '已开' : '已关';
                     if (side === 'left') state.dirtyLeft = true;
                     else state.dirtyRight = true;
                     syncSaveButtonState();
@@ -1493,6 +1493,7 @@ export function openEntryCompareDiffModal(opts = {}) {
         stack: opts.stack !== undefined ? opts.stack : true,
         floating: true,
         windowClass: 'wbo-diffview-modal',
+        desktopWindowId: 'compare',
         onCleanup: () => view?.destroy?.(),
     });
     const overlay = created?.overlay || null;

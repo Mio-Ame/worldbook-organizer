@@ -893,20 +893,6 @@
     min-width: 0 !important;
 }
 
-.wbo-mp-clear-btn {
-    flex-shrink: 0;
-    height: 28px !important;
-    padding: 0 8px !important;
-    margin: 0 !important;
-    border-radius: 6px !important;
-    border: 1px solid var(--wbo-border) !important;
-    background: var(--wbo-surface) !important;
-    color: var(--wbo-fg-muted) !important;
-    font-size: 12px !important;
-    cursor: pointer !important;
-    box-shadow: none !important;
-}
-
 .wbo-mp-done-btn {
     flex-shrink: 0;
     height: 28px !important;
@@ -1840,6 +1826,17 @@
     transform: none;
 }
 
+/* WHY: the registered tools share the controller's exact border box, including after resize. */
+.wbo-modal.is-positioned[data-wbo-desktop-window] {
+    box-sizing: border-box;
+    width: var(--wbo-desktop-width) !important;
+    height: var(--wbo-desktop-height) !important;
+    min-width: 0;
+    min-height: 0;
+    max-width: none !important;
+    max-height: none !important;
+}
+
 .wbo-modal.is-pinned-layout {
     width: min(560px, calc(100vw - 32px));
     height: var(--wbo-stable-h, min(680px, 82vh));
@@ -1854,7 +1851,7 @@
     max-height: calc(100vh - 32px);
 }
 
-.wbo-modal.wbo-dedup-modal:not(.is-auto-height) {
+.wbo-modal.wbo-dedup-modal:not(.is-auto-height, [data-wbo-desktop-window]) {
     width: min(680px, calc(100vw - 32px)) !important;
     height: var(--wbo-stable-h, min(680px, 82vh)) !important;
     max-width: calc(100vw - 32px);
@@ -2267,7 +2264,6 @@
     min-height: 0 !important;
     height: 28px !important;
 }
-.wbo-mp-clear-btn,
 .wbo-mp-done-btn {
     height: 26px !important;
     font-size: 11px !important;
@@ -2354,6 +2350,75 @@
 .wbo-mp-top .wbo-search-input::placeholder {
     font-size: 12px !important;
     opacity: 0.75;
+}
+
+/* WHY: the generic search icon carries a vertical transform and margin from the manager. */
+.wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear,
+.wbo-mp-top .wbo-picker-search > i {
+    position: absolute !important;
+    inset-block: 0 !important;
+    margin-block: auto !important;
+    transform: none !important;
+}
+
+.wbo-mp-top .wbo-picker-search > i {
+    display: grid;
+    place-items: center;
+    height: 100%;
+}
+
+.wbo-picker-search {
+    margin-block: 0 !important;
+}
+
+.wbo-picker-search > input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.wbo-mp-top .wbo-picker-search:has(> .wbo-mp-search-clear:not([hidden])) > input {
+    padding-right: 32px !important;
+}
+
+.wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear {
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 22px !important;
+    height: 22px !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    background: var(--wbo-surface-hover) !important;
+    color: var(--wbo-fg) !important;
+    font-size: 16px !important;
+    line-height: 1 !important;
+    cursor: pointer;
+}
+
+.wbo-mp-popover > .wbo-mp-clear-selection {
+    align-self: flex-end;
+    flex: 0 0 auto;
+    padding: 3px 6px !important;
+    margin: 2px 8px !important;
+    min-height: 24px !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    font-size: 12px !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-mp-popover > .wbo-mp-clear-selection:hover {
+    background: var(--wbo-surface-hover) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear[hidden],
+.wbo-mp-popover > .wbo-mp-clear-selection[hidden] {
+    display: none !important;
 }
 
 /* 顶部块虽然也带 .wbo-mp-sec，但不该有边框：
