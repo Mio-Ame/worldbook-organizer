@@ -2024,7 +2024,39 @@ function openManagerModal() {
     /** @type {{ type: 'book', bookNames: string[], sourceGroupId: string } | { type: 'group', groupId: string } | null} */
     let dragState = null;
 
+    let _hostDragGuardCleanup = null;
+    const removeHostDragGuard = () => {
+        if (typeof _hostDragGuardCleanup === 'function') {
+            try { _hostDragGuardCleanup(); } catch { /* ignore */ }
+            _hostDragGuardCleanup = null;
+        }
+        try { globalThis.__wboInternalBookDrag = null; } catch { /* ignore */ }
+    };
+    const installHostDragGuard = (bookNames, sourceGroupId) => {
+        removeHostDragGuard();
+        try { globalThis.__wboInternalBookDrag = { bookNames: [...bookNames], sourceGroupId }; } catch { /* ignore */ }
+        // Block SillyTavern's document/window file-drop white overlay while dragging books between plugin modals
+        const onHostDrag = (ev) => {
+            const t = ev.target instanceof Element ? ev.target : null;
+            if (t?.closest?.('.wbo-manager-modal, .wbo-stitch-modal')) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+        };
+        const onHostDragEnd = () => removeHostDragGuard();
+        window.addEventListener('dragenter', onHostDrag, true);
+        window.addEventListener('dragover', onHostDrag, true);
+        window.addEventListener('drop', onHostDrag, true);
+        window.addEventListener('dragend', onHostDragEnd, true);
+        _hostDragGuardCleanup = () => {
+            window.removeEventListener('dragenter', onHostDrag, true);
+            window.removeEventListener('dragover', onHostDrag, true);
+            window.removeEventListener('drop', onHostDrag, true);
+            window.removeEventListener('dragend', onHostDragEnd, true);
+        };
+    };
+
     const clearDropHighlights = () => {
+        removeHostDragGuard();
         modal.classList.remove('is-book-dragging');
         modal.querySelectorAll('.wbo-drop-target, .wbo-drop-before, .wbo-drop-after, .is-dragging').forEach((el) => {
             el.classList.remove('wbo-drop-target', 'wbo-drop-before', 'wbo-drop-after', 'is-dragging');
@@ -2079,6 +2111,7 @@ function openManagerModal() {
                 ? [..._batchSelected]
                 : [bookName];
             dragState = { type: 'book', bookNames, sourceGroupId };
+            installHostDragGuard(bookNames, sourceGroupId);
             modal.classList.add('is-book-dragging');
             if (ev.dataTransfer) {
                 ev.dataTransfer.effectAllowed = 'copyMove';

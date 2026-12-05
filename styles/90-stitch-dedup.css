@@ -1584,10 +1584,17 @@ body.wbo-stitch-dragging-lock {
     overscroll-behavior: contain;
 }
 
+.wbo-stitch-ie-content-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
 .wbo-stitch-inline-textarea {
     width: 100%;
-    min-height: 140px;
-    max-height: 320px;
+    min-height: 180px;
+    max-height: 420px;
     resize: vertical;
     border-radius: 7px;
     border: 1px solid var(--wbo-st-border);
@@ -1599,6 +1606,82 @@ body.wbo-stitch-dragging-lock {
     padding: 7px 9px;
     outline: none;
     box-sizing: border-box;
+}
+
+/* Pure viewport-filling fullscreen entry body editor (mobile-keyboard friendly) */
+.wbo-stitch-fs-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 20050;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    background: var(--wbo-st-canvas, #F2F1EE);
+    color: var(--wbo-st-fg, #1E2024);
+    box-sizing: border-box;
+}
+
+.wbo-stitch-fs-overlay.wbo-theme-dark {
+    background: #1a1d24;
+    color: #e6e9ef;
+}
+
+.wbo-stitch-fs-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-border, #D4D3CE);
+    background: var(--wbo-st-card-on, #F8F8F6);
+}
+
+.wbo-stitch-fs-overlay.wbo-theme-dark .wbo-stitch-fs-topbar {
+    border-color: #343b49;
+    background: #242933;
+}
+
+.wbo-stitch-fs-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-fs-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-fs-textarea {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-border, #D4D3CE);
+    background: var(--wbo-st-card-on, #F8F8F6);
+    color: var(--wbo-st-fg, #1E2024);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.6;
+    padding: 10px 12px;
+    resize: none;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.wbo-stitch-fs-overlay.wbo-theme-dark .wbo-stitch-fs-textarea {
+    border-color: #343b49;
+    background: #242933;
+    color: #e6e9ef;
 }
 
 .wbo-stitch-ie-adv {

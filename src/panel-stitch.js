@@ -1559,6 +1559,10 @@ export function openWorldbookStitchModal({
         return `
             <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(side)}:${esc(entry.uid)}">
                 <div class="wbo-stitch-ie-content-field">
+                    <div class="wbo-stitch-ie-content-head">
+                        <span class="wbo-stitch-ie-content-label">条目内容</span>
+                        <button type="button" class="wbo-stitch-row-diff-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="全屏编辑正文">全屏</button>
+                    </div>
                     <textarea class="wbo-stitch-inline-textarea" data-ie-field="content" placeholder="条目正文..." spellcheck="false">${esc(entry.content || '')}</textarea>
                 </div>
                 <div class="wbo-stitch-ie-adv" data-ie-adv>
@@ -1666,9 +1670,12 @@ export function openWorldbookStitchModal({
                 ? Boolean(entry.disabled)
                 : (entry.disable !== undefined ? Boolean(entry.disable) : false);
             const enabled = !isDisabled;
-            const statusClass = bothComparableBooks
-                ? (entry.stitchStatus === 'modified' ? ' is-status-modified' : (entry.stitchStatus === 'only' ? ' is-status-only' : ' is-status-same'))
-                : '';
+            // Only highlight `有改动` (amber stripe) in the mixed 「全部」 view when comparing two books/presets;
+            // single-status views (仅本侧 / 有改动) and 仅本侧 / 完全相同 stay visually neutral to reduce noise.
+            const showModifiedStripe = bothComparableBooks
+                && state.statusFilter === 'all'
+                && entry.stitchStatus === 'modified';
+            const statusClass = showModifiedStripe ? ' is-status-modified' : '';
             const isFavPane = kind === 'favorites';
             const starred = isFavPane || isEntryFavorited(settings, kind, targetName, entry.uid);
             const sourceTagHtml = isFavPane
@@ -1693,7 +1700,6 @@ export function openWorldbookStitchModal({
                                 </label>
                             ` : ''}
                             <button type="button" class="wbo-stitch-entry-main" data-toggle-expand="${side}" data-uid="${esc(entry.uid)}">
-                                ${formatEntryDotHtml(entry, isFavPane ? entry.sourceKind : kind)}
                                 <span class="wbo-stitch-entry-name" title="${esc(entry.title)}">${esc(entry.title)}</span>
                             </button>
                             ${!isFavPane ? `
@@ -1921,14 +1927,16 @@ export function openWorldbookStitchModal({
                     <div class="wbo-stitch-head-row3">
                         <div class="wbo-stitch-search-row">
                             <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="搜索条目..." autocomplete="off" spellcheck="false">
+                            ${hasGroups ? `<button type="button" class="wbo-stitch-chip-btn" data-toggle-all-groups="${side}">${allGroupsCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
                             <button type="button" class="wbo-stitch-chip-btn${multiMode ? ' is-active' : ''}" data-toggle-multi="${side}">${multiBtnLabel}</button>
                         </div>
                         <div class="wbo-stitch-list-bar" data-pane-list-bar="${side}">
                             ${renderStatusFilterStripHtml(side)}
-                            <div class="wbo-stitch-list-bar-right">
-                                ${hasGroups ? `<button type="button" class="wbo-stitch-status-pill" data-toggle-all-groups="${side}">${allGroupsCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
-                                ${canRestoreInitial ? `<button type="button" class="wbo-stitch-chip-btn" data-restore-initial="${side}" title="放弃本次会话改动并恢复到最初载入状态">恢复到最初</button>` : ''}
-                            </div>
+                            ${canRestoreInitial ? `
+                                <div class="wbo-stitch-list-bar-right">
+                                    <button type="button" class="wbo-stitch-chip-btn" data-restore-initial="${side}" title="放弃本次会话改动并恢复到最初载入状态">恢复到最初</button>
+                                </div>
+                            ` : ''}
                         </div>
                     </div>
                 </div>
@@ -1999,7 +2007,7 @@ export function openWorldbookStitchModal({
         return `
             <div class="wbo-stitch-status-strip" data-status-strip="${side}" role="tablist" aria-label="条目状态筛选">
                 <button type="button" class="wbo-stitch-status-pill${cur === 'all' ? ' is-active' : ''}" data-status-pill="all" aria-selected="${cur === 'all' ? 'true' : 'false'}">全部</button>
-                <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" aria-selected="${cur === 'only' ? 'true' : 'false'}"><span class="wbo-stitch-legend-dot is-only" aria-hidden="true"></span>仅本侧 ${onlyCnt}</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" aria-selected="${cur === 'only' ? 'true' : 'false'}">仅本侧 ${onlyCnt}</button>
                 <button type="button" class="wbo-stitch-status-pill${cur === 'modified' ? ' is-active' : ''}" data-status-pill="modified" aria-selected="${cur === 'modified' ? 'true' : 'false'}"><span class="wbo-stitch-legend-dot is-modified" aria-hidden="true"></span>有改动 ${s.modified || 0}</button>
                 <button type="button" class="wbo-stitch-status-pill${cur === 'same' ? ' is-active' : ''}" data-status-pill="same" aria-selected="${cur === 'same' ? 'true' : 'false'}">完全相同 ${s.same || 0}</button>
                 <button type="button" class="wbo-stitch-status-pill${onlyEnabled ? ' is-active' : ''}" data-only-enabled="${side}" aria-pressed="${onlyEnabled ? 'true' : 'false'}" title="仅显示当前已启用的条目">只看已开</button>
@@ -2211,9 +2219,58 @@ export function openWorldbookStitchModal({
             });
         });
 
+        const openFullscreenBodyEditor = (panel, side, uidKey) => {
+            const inlineTa = panel.querySelector('[data-ie-field="content"]');
+            const titleVal = String(panel.querySelector('[data-ie-field="title"]')?.value ?? '').trim() || '编辑条目内容';
+            const fsOverlay = document.createElement('div');
+            fsOverlay.className = 'wbo-stitch-fs-overlay';
+            fsOverlay.setAttribute('data-stitch-fs-editor', '1');
+            if (modal.classList.contains('wbo-theme-dark')) fsOverlay.classList.add('wbo-theme-dark');
+            fsOverlay.innerHTML = `
+                <div class="wbo-stitch-fs-topbar">
+                    <span class="wbo-stitch-fs-title" title="${esc(titleVal)}">${esc(titleVal)}</span>
+                    <div class="wbo-stitch-fs-actions">
+                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-fs-save>保存</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-fs-exit>退出全屏</button>
+                    </div>
+                </div>
+                <textarea class="wbo-stitch-fs-textarea" data-fs-textarea spellcheck="false">${esc(inlineTa?.value ?? '')}</textarea>
+            `;
+            document.body.appendChild(fsOverlay);
+            const fsTa = fsOverlay.querySelector('[data-fs-textarea]');
+            const closeFs = () => {
+                if (inlineTa && fsTa) inlineTa.value = fsTa.value;
+                document.removeEventListener('keydown', onEsc, true);
+                fsOverlay.remove();
+            };
+            const onEsc = (ev) => {
+                if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    closeFs();
+                }
+            };
+            document.addEventListener('keydown', onEsc, true);
+            fsTa?.addEventListener('input', () => {
+                if (inlineTa) inlineTa.value = fsTa.value;
+            });
+            fsOverlay.querySelector('[data-fs-exit]')?.addEventListener('click', closeFs);
+            fsOverlay.querySelector('[data-fs-save]')?.addEventListener('click', async () => {
+                if (inlineTa && fsTa) inlineTa.value = fsTa.value;
+                await saveInlineEntryFields(side, uidKey, panel);
+                closeFs();
+            });
+        };
+
         const bindInlinePanelEvents = (panel, wrap, side, uidKey) => {
             if (!panel) return;
             panel.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+            panel.querySelectorAll('[data-ie-fullscreen]').forEach((fsBtn) => {
+                fsBtn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    openFullscreenBodyEditor(panel, side, uidKey);
+                });
+            });
             panel.querySelectorAll('[data-open-diff]').forEach((diffBtn) => {
                 diffBtn.addEventListener('click', (ev) => {
                     ev.stopPropagation();
@@ -2446,13 +2503,25 @@ export function openWorldbookStitchModal({
             });
         });
 
-        // Manager -> Stitch direct HTML5 drag-and-drop linkage (drop worldbook(s) onto either pane)
+        // Manager -> Stitch direct HTML5 drag-and-drop linkage (drop worldbook(s) onto either pane;
+        // stopPropagation on dragenter/dragover/drop so SillyTavern's native file-drop overlay NEVER activates)
         root.querySelectorAll('[data-stitch-pane]').forEach((paneEl) => {
             const side = paneEl.getAttribute('data-stitch-pane');
-            paneEl.addEventListener('dragover', (ev) => {
+            const isInternalBookDrag = (ev) => {
+                if (globalThis.__wboInternalBookDrag?.bookNames?.length) return true;
                 const types = [...(ev.dataTransfer?.types || [])];
-                if (!types.includes('application/x-wbo-books') && !types.includes('text/plain')) return;
+                return types.includes('application/x-wbo-books') || types.includes('text/plain');
+            };
+            paneEl.addEventListener('dragenter', (ev) => {
+                if (!isInternalBookDrag(ev)) return;
                 ev.preventDefault();
+                ev.stopPropagation();
+                paneEl.classList.add('is-drop-target');
+            });
+            paneEl.addEventListener('dragover', (ev) => {
+                if (!isInternalBookDrag(ev)) return;
+                ev.preventDefault();
+                ev.stopPropagation();
                 if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
                 paneEl.classList.add('is-drop-target');
             });
@@ -2464,19 +2533,22 @@ export function openWorldbookStitchModal({
             paneEl.addEventListener('drop', (ev) => {
                 paneEl.classList.remove('is-drop-target');
                 const dt = ev.dataTransfer;
-                if (!dt) return;
                 let draggedBooks = [];
-                const rawJson = dt.getData('application/x-wbo-books');
+                const rawJson = dt?.getData?.('application/x-wbo-books') || '';
                 if (rawJson) {
                     try {
                         const parsed = JSON.parse(rawJson);
                         if (Array.isArray(parsed)) draggedBooks = parsed.map((x) => String(x ?? '').trim()).filter(Boolean);
                     } catch { /* ignore */ }
                 }
-                if (draggedBooks.length === 0) {
+                if (draggedBooks.length === 0 && Array.isArray(globalThis.__wboInternalBookDrag?.bookNames)) {
+                    draggedBooks = globalThis.__wboInternalBookDrag.bookNames.map((x) => String(x ?? '').trim()).filter(Boolean);
+                }
+                if (draggedBooks.length === 0 && dt?.getData) {
                     const plain = dt.getData('text/plain') || '';
                     draggedBooks = plain.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
                 }
+                try { globalThis.__wboInternalBookDrag = null; } catch { /* ignore */ }
                 const validSet = new Set(allWorldNames());
                 const matched = draggedBooks.filter((n) => validSet.has(n));
                 if (matched.length === 0) return;

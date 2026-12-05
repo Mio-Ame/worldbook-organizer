@@ -763,15 +763,19 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(handle.modal.querySelector('[data-capsule-rules]')?.getAttribute('title'), '同名覆盖与跳过规则');
             assert.match(handle.modal.querySelector('[data-capsule-undo]')?.textContent.trim() || '', /^撤回/);
 
-            // Plain Chinese status filter strip with embedded color legend dots + 只看已开 toggle
+            // Plain Chinese status filter strip: only 有改动 keeps amber legend dot; 仅本侧 & 完全相同 stay neutral
             const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-status-pill]')];
             assert.deepEqual(statusPills.map((b) => b.getAttribute('data-status-pill')), ['all', 'only', 'modified', 'same']);
             assert.match(statusPills[1].textContent, /仅本侧/);
-            assert.ok(statusPills[1].querySelector('.wbo-stitch-legend-dot.is-only'), '仅本侧 pill embeds matching teal legend dot');
+            assert.equal(statusPills[1].querySelector('.wbo-stitch-legend-dot'), null, '仅本侧 pill stays neutral without bright dot');
             assert.match(statusPills[2].textContent, /有改动/);
             assert.ok(statusPills[2].querySelector('.wbo-stitch-legend-dot.is-modified'), '有改动 pill embeds matching amber legend dot');
             assert.match(statusPills[3].textContent, /完全相同/);
             assert.equal(statusPills[3].querySelector('.wbo-stitch-legend-dot'), null, '完全相同 pill stays neutral without color dot');
+            // 全部折叠 sits inside .wbo-stitch-search-row so left/right pane headers stay identical height
+            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-search-row [data-toggle-all-groups="left"]'), '全部折叠 lives in search row for symmetric header height');
+            // Collapsed entry rows must NOT render trigger-strategy colored dots
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-dot').length, 0, 'collapsed rows must not render trigger-strategy dots');
             // 只看已开 hides disabled entry uid=1 and leaves enabled entry uid=0
             const onlyEnabledBtn = handle.modal.querySelector('[data-only-enabled="left"]');
             assert.ok(onlyEnabledBtn && onlyEnabledBtn.textContent.trim() === '只看已开');
@@ -855,6 +859,19 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(advBody?.hidden, true, 'metadata fields (title/keys/depth/order) are collapsed by default');
             inlinePanel.querySelector('[data-ie-adv-toggle]').click();
             assert.equal(advBody?.hidden, false, 'clicking 属性设置 expands metadata fields');
+            // Fullscreen body editor opens cleanly, syncs edits back to inline textarea, and exits cleanly
+            const fsBtn = inlinePanel.querySelector('[data-ie-fullscreen="left"]');
+            assert.ok(fsBtn, 'inline editor provides 全屏 button');
+            fsBtn.click();
+            const fsOverlay = dom.doc.querySelector('[data-stitch-fs-editor="1"]');
+            assert.ok(fsOverlay, 'clicking 全屏 mounts fullscreen editor overlay');
+            const fsTa = fsOverlay.querySelector('[data-fs-textarea]');
+            assert.ok(fsTa, 'fullscreen editor renders full-height textarea');
+            fsTa.value = '全屏编辑后的正文';
+            fsOverlay.querySelector('[data-fs-exit]').click();
+            assert.equal(dom.doc.querySelector('[data-stitch-fs-editor="1"]'), null, '退出全屏 removes overlay');
+            assert.equal(inlinePanel.querySelector('[data-ie-field="content"]')?.value, '全屏编辑后的正文', 'edits sync back to inline textarea');
+
             // Second click on title MUST deterministically collapse
             expandBtn.click();
             assert.equal(handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel'), null, 'clicking title again reliably collapses inline panel');
