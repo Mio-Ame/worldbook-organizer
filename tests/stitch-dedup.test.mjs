@@ -710,19 +710,31 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const groupHeads = [...handle.modal.querySelectorAll('[data-group-toggle="left"] .wbo-stitch-group-name')].map((el) => el.textContent);
             assert.deepEqual(groupHeads, ['核心规则', '未分组']);
 
-            // Capsule button renamed to 冲突设置 + 4-state status filter strip [全部|差异|独有|相同]
-            assert.equal(handle.modal.querySelector('[data-capsule-rules]')?.textContent?.trim(), '冲突设置');
-            const statusPills = [...handle.modal.querySelectorAll('[data-status-pill]')].map((b) => b.getAttribute('data-status-pill'));
+            // Top-right window close button lives directly on .wbo-stitch-root (outside panes)
+            assert.ok(handle.modal.querySelector('.wbo-stitch-root > .wbo-stitch-win-close[data-stitch-close]'), 'close × must sit at window top-right corner');
+            assert.equal(handle.modal.querySelectorAll('.wbo-stitch-pane [data-stitch-close]').length, 0, 'close × must not be mixed inside pane controls');
+
+            // Center capsule uses icon-only buttons with tooltip + 34px narrow rail
+            const rulesBtn = handle.modal.querySelector('[data-capsule-rules]');
+            assert.equal(rulesBtn?.getAttribute('title'), '同名覆盖与跳过规则');
+            assert.ok(rulesBtn?.querySelector('i.fa-gear'), 'settings capsule button uses gear icon');
+            assert.ok(handle.modal.querySelector('[data-capsule-swap] i.fa-right-left'), 'swap button uses right-left icon');
+            assert.ok(handle.modal.querySelector('[data-capsule-diff] i.fa-circle-half-stroke'), 'diff button uses half-stroke icon');
+            assert.ok(handle.modal.querySelector('[data-capsule-undo] i.fa-rotate-left'), 'undo button uses rotate-left icon');
+
+            // 4-state status filter strip [全部|差异|独有|相同] sits inside search/filter zone (.wbo-stitch-head-row3)
+            const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-head-row3 [data-status-pill]')].map((b) => b.getAttribute('data-status-pill'));
             assert.deepEqual(statusPills, ['all', 'modified', 'only', 'same']);
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-name'), 'title sits in dedicated top tier');
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-bottom .wbo-stitch-entry-controls'), 'controls sit in dedicated bottom tier');
 
-            // Verify zero monospace font & narrow-pane book selector min-width/wrap in styles/90-stitch-dedup.css
+            // Verify zero monospace font, narrow-pane book selector min-width/wrap, and 34px center rail in styles/90-stitch-dedup.css
             const { readFileSync } = await import('node:fs');
             const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
             assert.equal(/\bmonospace\b/i.test(stitchCss), false, 'stitch/diff CSS must inherit host font, never use monospace');
             assert.match(stitchCss, /\.wbo-stitch-head-row1\s*\{[^}]*flex-wrap:\s*wrap;/);
             assert.match(stitchCss, /\.wbo-stitch-book-wrap\s*\{[^}]*min-width:\s*140px;/);
+            assert.match(stitchCss, /\.wbo-stitch-center-rail\s*\{[^}]*width:\s*34px;/);
 
             // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="preset"]').click();

@@ -929,7 +929,14 @@ export function openWorldbookStitchModal({
         const undoBtn = root.querySelector('[data-capsule-undo]');
         if (undoBtn) {
             undoBtn.disabled = state.undoStack.length === 0 || state.stitchBusy;
-            undoBtn.textContent = state.undoStack.length > 0 ? `撤回 (${state.undoStack.length})` : '撤回';
+            undoBtn.title = state.undoStack.length > 0
+                ? `撤回上次缝合（可撤回 ${state.undoStack.length} 次）`
+                : '撤回上次缝合';
+            const badge = undoBtn.querySelector('.wbo-stitch-undo-cnt');
+            if (badge) {
+                badge.textContent = state.undoStack.length > 0 ? String(state.undoStack.length) : '';
+                badge.hidden = state.undoStack.length === 0;
+            }
         }
         const diffBtn = root.querySelector('[data-capsule-diff]');
         if (diffBtn) diffBtn.classList.toggle('is-active', state.statusFilter === 'modified');
@@ -1484,7 +1491,6 @@ export function openWorldbookStitchModal({
                             ${selectorHtml}
                         </div>
                         <button type="button" class="wbo-stitch-chip-btn${multiMode ? ' is-active' : ''}" data-toggle-multi="${side}">多选</button>
-                        ${!isLeft ? `<button type="button" class="wbo-stitch-chip-btn wbo-stitch-close-btn" data-stitch-close aria-label="关闭">×</button>` : ''}
                     </div>
                     <div class="wbo-stitch-head-row2">
                         <div class="wbo-stitch-head-row2-btns">
@@ -1495,6 +1501,7 @@ export function openWorldbookStitchModal({
                     </div>
                     <div class="wbo-stitch-head-row3">
                         <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="${loadedKind === 'favorites' ? '搜标题、正文、来源...' : '搜标题、关键词、正文...'}" autocomplete="off" spellcheck="false">
+                        ${renderStatusFilterStripHtml(side)}
                     </div>
                 </div>
                 ${renderCreateEntryFormHtml(side)}
@@ -1515,7 +1522,7 @@ export function openWorldbookStitchModal({
         return `
             <div class="wbo-stitch-rules-popover" data-stitch-rules-popover>
                 <div class="wbo-stitch-rules-head">
-                    <strong>冲突设置</strong>
+                    <strong>缝合与覆盖设置</strong>
                     <button type="button" class="wbo-stitch-chip-btn" data-rules-close>收起</button>
                 </div>
                 <label class="wbo-stitch-check-label">
@@ -1533,31 +1540,41 @@ export function openWorldbookStitchModal({
         `;
     }
 
-    function renderStatusFilterStripHtml() {
+    function renderStatusFilterStripHtml(side) {
         const s = state.summary;
-        const onlyTotal = (s.onlyLeft || 0) + (s.onlyRight || 0);
+        const onlyCnt = side === 'left' ? (s.onlyLeft || 0) : (s.onlyRight || 0);
         const cur = state.statusFilter;
         return `
-            <div class="wbo-stitch-status-strip" role="tablist" aria-label="条目状态筛选">
+            <div class="wbo-stitch-status-strip" data-status-strip="${side}" role="tablist" aria-label="条目状态筛选">
                 <button type="button" class="wbo-stitch-status-pill${cur === 'all' ? ' is-active' : ''}" data-status-pill="all" aria-selected="${cur === 'all' ? 'true' : 'false'}">全部</button>
-                <button type="button" class="wbo-stitch-status-pill${cur === 'modified' ? ' is-active' : ''}" data-status-pill="modified" aria-selected="${cur === 'modified' ? 'true' : 'false'}">差异 (${s.modified || 0})</button>
-                <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" aria-selected="${cur === 'only' ? 'true' : 'false'}">独有 (${onlyTotal})</button>
-                <button type="button" class="wbo-stitch-status-pill${cur === 'same' ? ' is-active' : ''}" data-status-pill="same" aria-selected="${cur === 'same' ? 'true' : 'false'}">相同 (${s.same || 0})</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'modified' ? ' is-active' : ''}" data-status-pill="modified" aria-selected="${cur === 'modified' ? 'true' : 'false'}">差异 ${s.modified || 0}</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" aria-selected="${cur === 'only' ? 'true' : 'false'}">独有 ${onlyCnt}</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'same' ? ' is-active' : ''}" data-status-pill="same" aria-selected="${cur === 'same' ? 'true' : 'false'}">相同 ${s.same || 0}</button>
             </div>
         `;
     }
 
     function renderCenterCapsuleHtml() {
+        const undoCnt = state.undoStack.length;
         return `
             <div class="wbo-stitch-center-rail" data-stitch-center-rail>
                 <div class="wbo-stitch-split-handle" data-split-handle title="拖动调整上下分栏比例" aria-label="调整上下分栏比例">
                     <span class="wbo-stitch-split-bar"></span>
                 </div>
                 <div class="wbo-stitch-capsule" role="toolbar" aria-label="跨栏操作">
-                    <button type="button" class="wbo-stitch-capsule-btn" data-capsule-swap>互换</button>
-                    <button type="button" class="wbo-stitch-capsule-btn${state.statusFilter === 'modified' ? ' is-active' : ''}" data-capsule-diff>差异</button>
-                    <button type="button" class="wbo-stitch-capsule-btn${state.rulesOpen ? ' is-active' : ''}" data-capsule-rules>冲突设置</button>
-                    <button type="button" class="wbo-stitch-capsule-btn" data-capsule-undo ${state.undoStack.length === 0 || state.stitchBusy ? 'disabled' : ''}>${state.undoStack.length > 0 ? `撤回 (${state.undoStack.length})` : '撤回'}</button>
+                    <button type="button" class="wbo-stitch-capsule-btn" data-capsule-swap title="互换两栏" aria-label="互换两栏">
+                        <i class="fa-solid fa-right-left" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="wbo-stitch-capsule-btn${state.statusFilter === 'modified' ? ' is-active' : ''}" data-capsule-diff title="仅看差异条目" aria-label="仅看差异条目">
+                        <i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="wbo-stitch-capsule-btn${state.rulesOpen ? ' is-active' : ''}" data-capsule-rules title="同名覆盖与跳过规则" aria-label="缝合与覆盖设置">
+                        <i class="fa-solid fa-gear" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="wbo-stitch-capsule-btn" data-capsule-undo title="${undoCnt > 0 ? `撤回上次缝合（可撤回 ${undoCnt} 次）` : '撤回上次缝合'}" aria-label="撤回" ${undoCnt === 0 || state.stitchBusy ? 'disabled' : ''}>
+                        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+                        <span class="wbo-stitch-undo-cnt"${undoCnt === 0 ? ' hidden' : ''}>${undoCnt > 0 ? undoCnt : ''}</span>
+                    </button>
                 </div>
             </div>
         `;
@@ -1902,7 +1919,7 @@ export function openWorldbookStitchModal({
         detachAllGroupedSelects();
         const worldList = allWorldNames();
         root.innerHTML = `
-            ${renderStatusFilterStripHtml()}
+            <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">×</button>
             ${renderRulesPopoverHtml()}
             <div class="wbo-stitch-panes" style="--wbo-split-top:${state.splitRatio}%;--wbo-split-bottom:${100 - state.splitRatio}%;">
                 ${renderPaneHtml('left', worldList)}
