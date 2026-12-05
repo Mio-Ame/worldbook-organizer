@@ -1482,7 +1482,7 @@ export async function callCustomApiForOrganize({ baseUrl, apiKey, model, systemP
  * @param {string} worldName
  * @returns {Promise<any | null>}
  */
-async function fetchWorldInfoUncached(worldName) {
+export async function fetchWorldInfoUncached(worldName) {
     try {
         const res = await fetch('/api/worldinfo/get', {
             method: 'POST',

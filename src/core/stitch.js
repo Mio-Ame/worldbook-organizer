@@ -671,3 +671,510 @@ export function planEntryStitchIntoTarget(
         },
     };
 }
+
+// ============================================================================
+// Side-by-side diff builder (for independent full-width Compare & Diff view)
+// ============================================================================
+
+/**
+ * Convert `computeLineDiff` output into aligned side-by-side rows where
+ * contiguous del/add blocks are paired row-by-row for easy visual comparison.
+ */
+export function computeSideBySideDiff(textA = '', textB = '', options = {}) {
+    const lines = computeLineDiff(textA, textB, options);
+    const rows = [];
+    let i = 0;
+    while (i < lines.length) {
+        const cur = lines[i];
+        if (cur.type === 'same') {
+            rows.push({
+                left: { lineNo: cur.lineA, text: cur.text, type: 'same' },
+                right: { lineNo: cur.lineB, text: cur.text, type: 'same' },
+            });
+            i += 1;
+            continue;
+        }
+        const dels = [];
+        const adds = [];
+        while (i < lines.length && lines[i].type !== 'same') {
+            if (lines[i].type === 'del') dels.push(lines[i]);
+            else adds.push(lines[i]);
+            i += 1;
+        }
+        const maxLen = Math.max(dels.length, adds.length);
+        for (let k = 0; k < maxLen; k += 1) {
+            const d = dels[k] || null;
+            const a = adds[k] || null;
+            rows.push({
+                left: d ? { lineNo: d.lineA, text: d.text, type: 'del' } : { lineNo: null, text: '', type: 'empty' },
+                right: a ? { lineNo: a.lineB, text: a.text, type: 'add' } : { lineNo: null, text: '', type: 'empty' },
+            });
+        }
+    }
+    return rows;
+}
+
+// ============================================================================
+// SillyTavern / TauriTavern OpenAI Preset normalization & WB <-> Preset mapping
+// ============================================================================
+
+const PRESET_DEFAULT_CHAR_ID = 100001;
+const VALID_PRESET_ROLES = new Set(['system', 'user', 'assistant']);
+
+export function normalizePresetRole(role) {
+    if (role === 1 || role === '1') return 'user';
+    if (role === 2 || role === '2') return 'assistant';
+    const clean = String(role ?? '').trim().toLowerCase();
+    return VALID_PRESET_ROLES.has(clean) ? clean : 'system';
+}
+
+function presetRoleToWorldbookRole(role) {
+    const r = normalizePresetRole(role);
+    if (r === 'user') return 1;
+    if (r === 'assistant') return 2;
+    return 0;
+}
+
+/**
+ * Locate the active global prompt_order bucket (preferring character_id 100001, then 100000, then last).
+ */
+export function resolvePresetPromptOrderBucket(presetData, { createIfMissing = false } = {}) {
+    if (!presetData || typeof presetData !== 'object') return null;
+    if (!Array.isArray(presetData.prompt_order)) {
+        if (!createIfMissing) return null;
+        presetData.prompt_order = [];
+    }
+    let bucket = presetData.prompt_order.find((b) => b && Number(b.character_id) === PRESET_DEFAULT_CHAR_ID)
+        || presetData.prompt_order.find((b) => b && Number(b.character_id) === 100000)
+        || (presetData.prompt_order.length > 0 ? presetData.prompt_order[presetData.prompt_order.length - 1] : null);
+    if (!bucket && createIfMissing) {
+        bucket = { character_id: PRESET_DEFAULT_CHAR_ID, order: [] };
+        presetData.prompt_order.push(bucket);
+    }
+    if (bucket && !Array.isArray(bucket.order)) {
+        bucket.order = [];
+    }
+    return bucket;
+}
+
+/**
+ * Extract unified stitch entry items from a Chat Completion (OpenAI) preset payload.
+ */
+export function extractPresetEntriesForStitch(presetData) {
+    if (!presetData || typeof presetData !== 'object') return [];
+    const prompts = Array.isArray(presetData.prompts) ? presetData.prompts : [];
+    const byId = new Map();
+    for (const p of prompts) {
+        if (!p || typeof p !== 'object') continue;
+        const id = String(p.identifier ?? '').trim();
+        if (!id) continue;
+        byId.set(id, p);
+    }
+
+    const bucket = resolvePresetPromptOrderBucket(presetData, { createIfMissing: false });
+    const orderList = Array.isArray(bucket?.order) ? bucket.order : [];
+    const seen = new Set();
+    const result = [];
+
+    const pushPrompt = (p, enabled, inOrder) => {
+        const id = String(p.identifier ?? '').trim();
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        result.push({
+            uid: id,
+            identifier: id,
+            title: String(p.name ?? id).trim() || '(无标题)',
+            content: String(p.content ?? ''),
+            disabled: !enabled,
+            enabled: Boolean(enabled),
+            role: normalizePresetRole(p.role),
+            marker: Boolean(p.marker),
+            system_prompt: Boolean(p.system_prompt),
+            constant: true,
+            keys: [],
+            secondaryKeys: [],
+            position: Number.isFinite(Number(p.injection_position)) ? Number(p.injection_position) : 0,
+            depth: Number.isFinite(Number(p.injection_depth)) ? Number(p.injection_depth) : 4,
+            order: Number.isFinite(Number(p.injection_order)) ? Number(p.injection_order) : 100,
+            inPromptOrder: Boolean(inOrder),
+            sourceKind: 'preset',
+        });
+    };
+
+    for (const item of orderList) {
+        const id = String(item?.identifier ?? '').trim();
+        const p = byId.get(id);
+        if (!p) continue;
+        const enabled = item.enabled !== undefined ? Boolean(item.enabled) : (p.enabled !== false);
+        pushPrompt(p, enabled, true);
+    }
+
+    for (const p of prompts) {
+        if (!p || typeof p !== 'object') continue;
+        const id = String(p.identifier ?? '').trim();
+        if (!id || seen.has(id)) continue;
+        const enabled = p.enabled !== undefined ? Boolean(p.enabled) : false;
+        pushPrompt(p, enabled, false);
+    }
+
+    return result;
+}
+
+export function allocateUniquePresetIdentifier(baseName, existingIds = new Set()) {
+    const slug = String(baseName ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 24);
+    const seed = slug || hashText64(String(baseName ?? 'prompt')).slice(0, 8);
+    let candidate = `wbo_${seed}`;
+    let seq = 1;
+    while (existingIds.has(candidate)) {
+        candidate = `wbo_${seed}_${seq}`;
+        seq += 1;
+    }
+    existingIds.add(candidate);
+    return candidate;
+}
+
+/**
+ * Bidirectional mapping: Worldbook raw entry -> Preset prompt object (+ enabled flag).
+ */
+export function mapWorldbookEntryToPresetPrompt(wbRaw, { identifier = '', existingIds } = {}) {
+    const raw = wbRaw && typeof wbRaw === 'object' ? wbRaw : {};
+    const title = String(raw.comment ?? raw.title ?? '').trim() || '(无标题)';
+    const idSet = existingIds instanceof Set ? existingIds : new Set();
+    const cleanId = String(identifier ?? '').trim() || allocateUniquePresetIdentifier(title, idSet);
+    const enabled = raw.disable !== undefined ? !raw.disable : (raw.disabled !== undefined ? !raw.disabled : true);
+    const pos = Number(raw.position);
+    const injectionPosition = pos === 4 ? 1 : 0;
+    const injectionDepth = Number.isFinite(Number(raw.depth)) ? Number(raw.depth) : 4;
+    const injectionOrder = Number.isFinite(Number(raw.order)) ? Number(raw.order) : 100;
+
+    return {
+        prompt: {
+            identifier: cleanId,
+            name: title,
+            system_prompt: false,
+            marker: false,
+            enabled,
+            role: normalizePresetRole(raw.role),
+            content: String(raw.content ?? ''),
+            injection_position: injectionPosition,
+            injection_depth: injectionDepth,
+            injection_order: injectionOrder,
+            injection_trigger: [],
+            forbid_overrides: false,
+        },
+        enabled,
+    };
+}
+
+/**
+ * Bidirectional mapping: Preset prompt object -> Worldbook raw entry.
+ */
+export function mapPresetPromptToWorldbookEntry(promptRaw, { enabled, uid = 0 } = {}) {
+    const raw = promptRaw && typeof promptRaw === 'object' ? promptRaw : {};
+    const isEnabled = enabled !== undefined
+        ? Boolean(enabled)
+        : (raw.enabled !== undefined ? Boolean(raw.enabled) : !raw.disabled);
+    const title = String(raw.name ?? raw.title ?? raw.identifier ?? '').trim() || '(无标题)';
+    const injPos = Number(raw.injection_position ?? raw.position ?? 0);
+    const wbPosition = injPos === 1 ? 4 : 0;
+    const depth = Number.isFinite(Number(raw.injection_depth ?? raw.depth)) ? Number(raw.injection_depth ?? raw.depth) : 4;
+    const order = Number.isFinite(Number(raw.injection_order ?? raw.order)) ? Number(raw.injection_order ?? raw.order) : 100;
+
+    return {
+        uid: Number.isFinite(Number(uid)) ? Number(uid) : 0,
+        key: [],
+        keysecondary: [],
+        comment: title,
+        content: String(raw.content ?? ''),
+        constant: true,
+        vectorized: false,
+        selective: true,
+        selectiveLogic: 0,
+        addMemo: true,
+        order,
+        position: wbPosition,
+        disable: !isEnabled,
+        excludeRecursion: false,
+        preventRecursion: false,
+        delayUntilRecursion: false,
+        probability: 100,
+        useProbability: true,
+        depth,
+        group: '',
+        groupOverride: false,
+        groupWeight: 100,
+        scanDepth: null,
+        caseSensitive: null,
+        matchWholeWords: null,
+        useGroupScoring: null,
+        automationId: '',
+        role: presetRoleToWorldbookRole(raw.role),
+        sticky: 0,
+        cooldown: 0,
+        delay: 0,
+    };
+}
+
+export function createNewPresetPrompt({
+    name = '新预设条目',
+    content = '',
+    role = 'system',
+    enabled = true,
+    injection_position = 0,
+    injection_depth = 4,
+    injection_order = 100,
+} = {}, existingIds = new Set()) {
+    const cleanName = String(name ?? '').trim() || '新预设条目';
+    const identifier = allocateUniquePresetIdentifier(cleanName, existingIds);
+    return {
+        identifier,
+        name: cleanName,
+        system_prompt: false,
+        marker: false,
+        enabled: Boolean(enabled),
+        role: normalizePresetRole(role),
+        content: String(content ?? ''),
+        injection_position: Number(injection_position) === 1 ? 1 : 0,
+        injection_depth: Number.isFinite(Number(injection_depth)) ? Number(injection_depth) : 4,
+        injection_order: Number.isFinite(Number(injection_order)) ? Number(injection_order) : 100,
+        injection_trigger: [],
+        forbid_overrides: false,
+    };
+}
+
+export function createEmptyPresetData() {
+    return {
+        chat_completion_source: 'openai',
+        temperature: 1,
+        frequency_penalty: 0,
+        presence_penalty: 0,
+        top_p: 1,
+        openai_max_context: 4096,
+        openai_max_tokens: 300,
+        prompts: [],
+        prompt_order: [
+            {
+                character_id: PRESET_DEFAULT_CHAR_ID,
+                order: [],
+            },
+        ],
+    };
+}
+
+export function applyPresetPromptPatch(presetData, identifier, patch = {}) {
+    if (!presetData || typeof presetData !== 'object') {
+        return { ok: false, error: '预设数据无效' };
+    }
+    const id = String(identifier ?? '').trim();
+    if (!id) return { ok: false, error: '条目标识为空' };
+
+    const next = deepClone(presetData);
+    if (!Array.isArray(next.prompts)) next.prompts = [];
+    const prompt = next.prompts.find((p) => p && String(p.identifier ?? '') === id);
+    if (!prompt) return { ok: false, error: `未找到预设条目「${id}」` };
+
+    if (patch.name !== undefined) prompt.name = String(patch.name ?? '').trim() || prompt.name;
+    if (patch.title !== undefined) prompt.name = String(patch.title ?? '').trim() || prompt.name;
+    if (patch.content !== undefined) prompt.content = String(patch.content ?? '');
+    if (patch.role !== undefined) prompt.role = normalizePresetRole(patch.role);
+    if (patch.injection_position !== undefined) prompt.injection_position = Number(patch.injection_position) === 1 ? 1 : 0;
+    if (patch.injection_depth !== undefined && Number.isFinite(Number(patch.injection_depth))) {
+        prompt.injection_depth = Number(patch.injection_depth);
+    }
+    if (patch.injection_order !== undefined && Number.isFinite(Number(patch.injection_order))) {
+        prompt.injection_order = Number(patch.injection_order);
+    }
+
+    const enabledPatch = patch.enabled !== undefined
+        ? Boolean(patch.enabled)
+        : (patch.disable !== undefined ? !patch.disable : (patch.disabled !== undefined ? !patch.disabled : undefined));
+
+    if (enabledPatch !== undefined) {
+        prompt.enabled = enabledPatch;
+        const bucket = resolvePresetPromptOrderBucket(next, { createIfMissing: true });
+        const existingOrder = bucket.order.find((o) => o && String(o.identifier ?? '') === id);
+        if (existingOrder) {
+            existingOrder.enabled = enabledPatch;
+        } else {
+            bucket.order.push({ identifier: id, enabled: enabledPatch });
+        }
+    }
+
+    return { ok: true, nextPresetData: next };
+}
+
+/**
+ * Pure planner for stitching source entries (worldbook or preset) into a target OpenAI preset.
+ * Never mutates inputs; returns `{ nextPresetData, addedIdentifiers, overwritten, skipped, previousPromptOrder, summary }`.
+ */
+export function planPresetPromptStitchIntoTarget(
+    sourceEntries = [],
+    targetPresetData = {},
+    { skipIdentical = true, conflictMode = 'copy', insertBeforeUid = null, sourceKind = 'auto' } = {},
+) {
+    const nextPresetData = targetPresetData && typeof targetPresetData === 'object'
+        ? deepClone(targetPresetData)
+        : createEmptyPresetData();
+    if (!Array.isArray(nextPresetData.prompts)) nextPresetData.prompts = [];
+
+    const bucket = resolvePresetPromptOrderBucket(nextPresetData, { createIfMissing: true });
+    const previousPromptOrder = deepClone(bucket.order);
+
+    const existingIds = new Set(
+        nextPresetData.prompts.map((p) => String(p?.identifier ?? '').trim()).filter(Boolean),
+    );
+    const existingTitleKeys = new Set();
+    const targetByTitle = new Map(); // normTitle -> Array<identifier>
+    const targetContentHashes = new Map(); // contentHash -> Array<identifier>
+
+    const indexTargetPrompt = (prompt) => {
+        const id = String(prompt?.identifier ?? '').trim();
+        if (!id) return;
+        existingIds.add(id);
+        const tKey = normalizeEntryTitleKey(prompt?.name ?? '');
+        if (tKey) {
+            existingTitleKeys.add(tKey);
+            if (!targetByTitle.has(tKey)) targetByTitle.set(tKey, []);
+            targetByTitle.get(tKey).push(id);
+        }
+        const normContent = normalizeEntryText(prompt?.content ?? '');
+        if (normContent) {
+            const h = hashText64(normContent);
+            if (!targetContentHashes.has(h)) targetContentHashes.set(h, []);
+            targetContentHashes.get(h).push(id);
+        }
+    };
+
+    for (const p of nextPresetData.prompts) {
+        if (p && typeof p === 'object') indexTargetPrompt(p);
+    }
+
+    const addedIdentifiers = [];
+    const overwritten = [];
+    const skipped = [];
+
+    for (const src of sourceEntries || []) {
+        if (!src || typeof src !== 'object') continue;
+        const isPresetSource = sourceKind === 'preset'
+            || (sourceKind === 'auto' && ('identifier' in src || src.sourceKind === 'preset') && !('comment' in src));
+
+        const srcUid = String(src.identifier ?? src.uid ?? '');
+        const srcTitle = String(isPresetSource ? (src.name ?? src.title ?? '') : (src.comment ?? src.title ?? '')).trim();
+        const srcTitleKey = normalizeEntryTitleKey(srcTitle);
+        const srcNormContent = normalizeEntryText(src.content ?? '');
+        const srcContentHash = srcNormContent ? hashText64(srcNormContent) : '';
+
+        // 1. Skip identical content
+        if (skipIdentical && srcContentHash && targetContentHashes.has(srcContentHash)) {
+            const candidates = targetContentHashes.get(srcContentHash);
+            const exactMatchId = candidates.find((id) => {
+                const tp = nextPresetData.prompts.find((p) => String(p?.identifier ?? '') === id);
+                return tp && normalizeEntryText(tp.content ?? '') === srcNormContent;
+            });
+            if (exactMatchId !== undefined) {
+                skipped.push({
+                    sourceUid: srcUid,
+                    title: srcTitle || '(无标题)',
+                    reason: '目标预设已存在完全相同正文',
+                });
+                continue;
+            }
+        }
+
+        // Convert source item into preset prompt shape
+        let mappedPrompt;
+        let mappedEnabled;
+        if (isPresetSource) {
+            mappedEnabled = src.enabled !== undefined ? Boolean(src.enabled) : !src.disabled;
+            mappedPrompt = {
+                ...deepClone(src),
+                name: srcTitle || '(无标题)',
+                content: String(src.content ?? ''),
+                role: normalizePresetRole(src.role),
+                system_prompt: false,
+                marker: false,
+                enabled: mappedEnabled,
+            };
+        } else {
+            const mapped = mapWorldbookEntryToPresetPrompt(src, { existingIds });
+            mappedPrompt = mapped.prompt;
+            mappedEnabled = mapped.enabled;
+        }
+
+        // 2. Overwrite same-title prompt when conflictMode === 'overwrite'
+        const sameTitleIds = srcTitleKey ? (targetByTitle.get(srcTitleKey) || []) : [];
+        if (conflictMode === 'overwrite' && sameTitleIds.length === 1) {
+            const targetId = sameTitleIds[0];
+            const idx = nextPresetData.prompts.findIndex((p) => String(p?.identifier ?? '') === targetId);
+            if (idx >= 0 && !nextPresetData.prompts[idx].marker) {
+                const prev = nextPresetData.prompts[idx];
+                overwritten.push({
+                    identifier: targetId,
+                    title: srcTitle || '(无标题)',
+                    previousRaw: deepClone(prev),
+                });
+                mappedPrompt.identifier = targetId;
+                mappedPrompt.system_prompt = Boolean(prev.system_prompt);
+                nextPresetData.prompts[idx] = mappedPrompt;
+                const orderEntry = bucket.order.find((o) => o && String(o.identifier ?? '') === targetId);
+                if (orderEntry) orderEntry.enabled = mappedEnabled;
+                if (srcContentHash) {
+                    if (!targetContentHashes.has(srcContentHash)) targetContentHashes.set(srcContentHash, []);
+                    targetContentHashes.get(srcContentHash).push(targetId);
+                }
+                continue;
+            }
+        }
+
+        // 3. Append as new prompt with unique identifier & numbered title if colliding
+        const newId = allocateUniquePresetIdentifier(srcTitle || 'prompt', existingIds);
+        mappedPrompt.identifier = newId;
+        if (srcTitle) {
+            mappedPrompt.name = allocateUniqueCommentTitle(srcTitle, existingTitleKeys);
+        }
+        nextPresetData.prompts.push(mappedPrompt);
+        indexTargetPrompt(mappedPrompt);
+        addedIdentifiers.push({
+            identifier: newId,
+            sourceUid: srcUid,
+            title: String(mappedPrompt.name || srcTitle || '(无标题)'),
+            enabled: mappedEnabled,
+        });
+    }
+
+    // Insert newly added identifiers into prompt_order at the exact drop slot
+    if (addedIdentifiers.length > 0) {
+        const newOrderItems = addedIdentifiers.map((x) => ({
+            identifier: x.identifier,
+            enabled: Boolean(x.enabled),
+        }));
+        const beforeStr = insertBeforeUid !== null && insertBeforeUid !== undefined ? String(insertBeforeUid) : '';
+        const insertPos = beforeStr
+            ? bucket.order.findIndex((o) => String(o?.identifier ?? '') === beforeStr)
+            : -1;
+        if (insertPos >= 0) {
+            bucket.order.splice(insertPos, 0, ...newOrderItems);
+        } else {
+            bucket.order.push(...newOrderItems);
+        }
+    }
+
+    return {
+        nextPresetData,
+        addedIdentifiers,
+        overwritten,
+        skipped,
+        previousPromptOrder,
+        summary: {
+            addedCount: addedIdentifiers.length,
+            overwrittenCount: overwritten.length,
+            skippedCount: skipped.length,
+            changedCount: addedIdentifiers.length + overwritten.length,
+        },
+    };
+}

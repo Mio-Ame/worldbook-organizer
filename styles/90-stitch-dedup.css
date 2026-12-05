@@ -1,94 +1,84 @@
-/* Worldbook Organizer — Dual-pane stitch & duplicate detection workbench
-   Card hierarchy, dashed off-state, pill switch, and inline accordion ported from user-persona-picker */
+/* Worldbook Organizer — Worldbook / Preset Stitch Workbench, Full-Width Compare & Diff,
+   and Three-Tab Duplicate Detection Module.
+   Neutral cool-gray 3-layer daylight hierarchy with dark-theme & host-theme compatibility.
+   WKWebView safe: no glass blur, no content-visibility auto, no legacy touch momentum flag. */
 
-.wbo-stitch-modal .wbo-modal-header {
-    padding: 7px 10px !important;
+/* ==========================================================================
+   Theme tokens (Light daylight cool-gray default + Dark override)
+   ========================================================================== */
+.wbo-stitch-modal,
+.wbo-diffview-modal,
+.wbo-dedup-modal {
+    --wbo-st-canvas: #ECEEF2;
+    --wbo-st-tray: #E1E4EA;
+    --wbo-st-card-on: #FCFCFD;
+    --wbo-st-card-on-border: #C8CDD5;
+    --wbo-st-card-off: #D3D7DF;
+    --wbo-st-card-off-border: #B5BCC8;
+    --wbo-st-fg: #181A1F;
+    --wbo-st-fg-muted: #525866;
+    --wbo-st-fg-off: #6B7280;
+    --wbo-st-active: #222428;
+    --wbo-st-active-fg: #FFFFFF;
+    --wbo-st-switch-off: #B6BDC9;
+    --wbo-st-amber: #D97706;
+    --wbo-st-amber-bg: rgba(217, 119, 6, 0.14);
+    --wbo-st-amber-fg: #B45309;
+    --wbo-st-teal: #0F766E;
+    --wbo-st-teal-bg: rgba(15, 118, 110, 0.14);
+    --wbo-st-danger: #B91C1C;
+    --wbo-st-danger-bg: rgba(185, 28, 28, 0.14);
+    --wbo-st-border: #C8CDD5;
+    --wbo-st-shadow: 0 1px 3px rgba(24, 26, 31, 0.08);
+    background: var(--wbo-st-canvas) !important;
+    color: var(--wbo-st-fg) !important;
 }
 
-.wbo-stitch-header-tabs-slot {
-    overflow: visible !important;
-    display: flex !important;
-    align-items: center !important;
+.wbo-theme-dark .wbo-stitch-modal,
+.wbo-theme-dark .wbo-diffview-modal,
+.wbo-theme-dark .wbo-dedup-modal,
+.wbo-stitch-modal.wbo-theme-dark,
+.wbo-diffview-modal.wbo-theme-dark,
+.wbo-dedup-modal.wbo-theme-dark {
+    --wbo-st-canvas: var(--wbo-bg, #1a1d24);
+    --wbo-st-tray: var(--wbo-bg-elevated, #14171d);
+    --wbo-st-card-on: var(--wbo-surface, #242933);
+    --wbo-st-card-on-border: var(--wbo-border-strong, #394150);
+    --wbo-st-card-off: #1b1f27;
+    --wbo-st-card-off-border: #333a47;
+    --wbo-st-fg: var(--wbo-fg, #e6e9ef);
+    --wbo-st-fg-muted: var(--wbo-fg-muted, #9aa3b2);
+    --wbo-st-fg-off: #7a8394;
+    --wbo-st-active: #e6e9ef;
+    --wbo-st-active-fg: #14171d;
+    --wbo-st-switch-off: #444d5e;
+    --wbo-st-amber: #f59e0b;
+    --wbo-st-amber-bg: rgba(245, 158, 11, 0.2);
+    --wbo-st-amber-fg: #fbbf24;
+    --wbo-st-teal: #2dd4bf;
+    --wbo-st-teal-bg: rgba(45, 212, 191, 0.18);
+    --wbo-st-danger: #f87171;
+    --wbo-st-danger-bg: rgba(248, 113, 113, 0.18);
+    --wbo-st-border: var(--wbo-border, #343b49);
+    --wbo-st-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
-.wbo-stitch-tabs {
-    display: inline-grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 3px;
-    padding: 2px;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.28));
-    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.1));
-}
-
-.wbo-stitch-tab {
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    height: 26px !important;
-    min-height: 26px !important;
-    padding: 0 11px !important;
-    margin: 0 !important;
-    border-radius: 6px !important;
-    border: 1px solid transparent !important;
-    background: transparent !important;
-    color: var(--wbo-fg-muted, inherit) !important;
-    font-size: 12.5px !important;
-    font-weight: 500 !important;
-    line-height: 1 !important;
-    white-space: nowrap !important;
-    box-shadow: none !important;
-    cursor: pointer;
-}
-
-.wbo-stitch-tab.is-active {
-    background: var(--wbo-accent, #5b8def) !important;
-    border-color: var(--wbo-accent, #5b8def) !important;
-    color: var(--wbo-accent-fg, #ffffff) !important;
-    font-weight: 600 !important;
-}
-
-.wbo-stitch-corner-tools {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.wbo-stitch-corner-tools[hidden] {
+.wbo-stitch-hidden-header {
     display: none !important;
 }
 
-.wbo-stitch-corner-btn {
-    width: 28px !important;
-    height: 28px !important;
-    min-width: 28px !important;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.28)) !important;
-    border-radius: 6px !important;
-    background: var(--wbo-surface, transparent) !important;
-    color: var(--wbo-fg, inherit) !important;
-    font-size: 12px !important;
-}
-
-.wbo-stitch-corner-btn.is-active {
-    border-color: var(--wbo-accent, #5b8def) !important;
-    background: var(--wbo-accent-soft, rgba(91, 141, 239, 0.16)) !important;
-    color: var(--wbo-accent, #5b8def) !important;
-}
-
-.wbo-stitch-corner-btn:disabled {
-    opacity: 0.38 !important;
-    cursor: not-allowed;
-}
-
-.wbo-stitch-root {
+.wbo-stitch-root,
+.wbo-dedup-root,
+.wbo-diffview-root {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 8px 10px 10px;
+    padding: 8px;
     min-height: 0;
     height: 100%;
     flex: 1 1 auto;
-    color: var(--wbo-fg, #e6e8ec);
+    background: var(--wbo-st-canvas);
+    color: var(--wbo-st-fg);
     box-sizing: border-box;
     position: relative;
 }
@@ -101,40 +91,120 @@ body.wbo-stitch-dragging-lock {
     cursor: grabbing;
 }
 
-/* Compact corner options popover */
-.wbo-stitch-opts-popover {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    padding: 8px 10px;
-    border-radius: 10px;
-    border: 1px solid var(--wbo-border-strong, rgba(128, 128, 128, 0.35));
-    background: var(--wbo-surface, #ffffff);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
-    flex: 0 0 auto;
-    font-size: 12px;
-}
-
-.wbo-stitch-opt-item {
+/* ==========================================================================
+   Shared compact buttons, segmented controls & custom checkbox
+   ========================================================================== */
+.wbo-stitch-kind-seg,
+.wbo-dedup-seg,
+.wbo-diffview-seg {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--wbo-st-tray);
+    border: 1px solid var(--wbo-st-border);
+    flex-shrink: 0;
 }
 
-.wbo-stitch-opt-check,
+.wbo-stitch-seg-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 24px !important;
+    min-height: 24px !important;
+    padding: 0 9px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-seg-btn.is-active {
+    background: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-chip-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 9px !important;
+    margin: 0 !important;
+    border-radius: 7px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-chip-btn.is-active,
+.wbo-stitch-chip-btn.is-primary {
+    background: var(--wbo-st-active) !important;
+    border-color: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-chip-btn.is-danger {
+    background: var(--wbo-st-danger) !important;
+    border-color: var(--wbo-st-danger) !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-chip-btn:disabled {
+    opacity: 0.42 !important;
+    cursor: not-allowed;
+}
+
+.wbo-stitch-close-btn {
+    width: 28px !important;
+    min-width: 28px !important;
+    padding: 0 !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-policy-select {
+    font-size: 12px !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 7px !important;
+    width: auto !important;
+    border-radius: 7px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
 .wbo-stitch-check-label {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    color: var(--wbo-fg, inherit);
+    color: var(--wbo-st-fg);
     cursor: pointer;
     margin: 0 !important;
     white-space: nowrap;
 }
 
-/* Custom non-neon checkbox aligned with theme tokens */
 .wbo-stitch-checkbox {
     appearance: none !important;
     -webkit-appearance: none !important;
@@ -148,63 +218,39 @@ body.wbo-stitch-dragging-lock {
     margin: 0 !important;
     padding: 0 !important;
     border-radius: 4px !important;
-    border: 1.5px solid var(--wbo-border-strong, rgba(128, 128, 128, 0.55)) !important;
-    background: var(--wbo-surface, transparent) !important;
+    border: 1.5px solid var(--wbo-st-card-on-border) !important;
+    background: var(--wbo-st-card-on) !important;
     box-shadow: none !important;
     outline: none !important;
     cursor: pointer;
     flex: 0 0 auto;
-    transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .wbo-stitch-checkbox:checked {
-    background: var(--wbo-accent, #5b8def) !important;
-    border-color: var(--wbo-accent, #5b8def) !important;
+    background: var(--wbo-st-active) !important;
+    border-color: var(--wbo-st-active) !important;
 }
 
 .wbo-stitch-checkbox:checked::after {
     content: "";
     width: 4px;
     height: 8px;
-    border: solid var(--wbo-accent-fg, #ffffff);
+    border: solid var(--wbo-st-active-fg);
     border-width: 0 1.8px 1.8px 0;
     transform: rotate(42deg) translate(-0.5px, -0.5px);
 }
 
-.wbo-stitch-btn {
-    height: 27px !important;
-    min-height: 27px !important;
-    max-height: 27px !important;
-    padding: 0 10px !important;
-    font-size: 12px !important;
-    border-radius: 7px !important;
-}
-
-.wbo-stitch-policy-select {
-    font-size: 12px !important;
-    height: 27px !important;
-    min-height: 27px !important;
-    padding: 0 7px !important;
-    width: auto !important;
-    border-radius: 6px !important;
-}
-
-.wbo-stitch-stage {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-height: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
-}
-
+/* ==========================================================================
+   Dual-Pane Stitch Workbench + Center Floating Capsule
+   ========================================================================== */
 .wbo-stitch-panes {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 8px;
     min-height: 0;
     flex: 1 1 auto;
     overflow: hidden;
+    align-items: stretch;
 }
 
 .wbo-stitch-pane {
@@ -212,28 +258,36 @@ body.wbo-stitch-dragging-lock {
     flex-direction: column;
     gap: 6px;
     min-height: 0;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.25));
+    min-width: 0;
+    border: 1px solid var(--wbo-st-border);
     border-radius: 12px;
     padding: 8px;
-    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.06));
+    background: var(--wbo-st-canvas);
     overflow: hidden;
     transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .wbo-stitch-pane.is-drop-target {
-    border-color: var(--wbo-accent, #5b8def);
-    box-shadow: inset 0 0 0 1.5px var(--wbo-accent, #5b8def);
+    border-color: var(--wbo-st-teal);
+    box-shadow: inset 0 0 0 2px var(--wbo-st-teal);
 }
 
 .wbo-stitch-pane-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(84px, 0.75fr);
-    gap: 6px;
-    align-items: center;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
     flex: 0 0 auto;
 }
 
+.wbo-stitch-head-row1 {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
 .wbo-stitch-book-wrap {
+    flex: 1 1 auto;
     min-width: 0;
     display: flex;
     align-items: center;
@@ -244,19 +298,165 @@ body.wbo-stitch-dragging-lock {
     min-width: 0 !important;
     width: 100% !important;
     font-size: 12.5px !important;
-    height: 30px !important;
-    min-height: 30px !important;
-    border-radius: 8px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    border-radius: 7px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-stitch-head-row2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.wbo-stitch-head-row2-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.wbo-stitch-count-meta {
+    font-size: 11.5px;
+    color: var(--wbo-st-fg-muted);
+    white-space: nowrap;
+}
+
+.wbo-stitch-head-row3 {
+    display: flex;
+    align-items: center;
 }
 
 .wbo-stitch-filter-input {
     width: 100% !important;
     min-width: 0 !important;
     font-size: 12px !important;
-    height: 30px !important;
-    min-height: 30px !important;
+    height: 28px !important;
+    min-height: 28px !important;
     padding: 0 8px !important;
-    border-radius: 8px !important;
+    border-radius: 7px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+/* Center floating capsule bar (desktop: vertical; mobile: horizontal + split handle) */
+.wbo-stitch-center-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    gap: 4px;
+}
+
+.wbo-stitch-split-handle {
+    display: none;
+}
+
+.wbo-stitch-capsule {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    padding: 6px 5px;
+    border-radius: 14px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: 0 3px 10px rgba(24, 26, 31, 0.1);
+}
+
+.wbo-stitch-capsule-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 9px !important;
+    margin: 0 !important;
+    border-radius: 9px !important;
+    border: 1px solid transparent !important;
+    background: var(--wbo-st-tray) !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-capsule-btn.is-active {
+    background: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-capsule-btn:disabled {
+    opacity: 0.4 !important;
+    cursor: not-allowed;
+}
+
+/* Rules popover */
+.wbo-stitch-rules-popover {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: 0 4px 12px rgba(24, 26, 31, 0.12);
+    flex: 0 0 auto;
+    font-size: 12px;
+}
+
+.wbo-stitch-rules-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wbo-stitch-opt-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Inline new-entry form */
+.wbo-stitch-create-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 9px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-create-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Layer 2: Inner tray (#E1E4EA) */
+.wbo-stitch-list-tray {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+    border-radius: 10px;
+    background: var(--wbo-st-tray);
+    padding: 6px;
+    overflow: hidden;
 }
 
 .wbo-stitch-list {
@@ -268,28 +468,29 @@ body.wbo-stitch-dragging-lock {
     flex: 1 1 auto;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 2px 2px 8px 0;
+    padding: 1px 2px 8px 0;
 }
 
 .wbo-stitch-list > * {
     flex-shrink: 0;
 }
 
-.wbo-stitch-root .wbo-empty-state {
+.wbo-stitch-root .wbo-empty-state,
+.wbo-dedup-root .wbo-empty-state {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 22px 12px;
-    border-radius: 10px;
-    border: 1px dashed var(--wbo-border, rgba(128, 128, 128, 0.3));
-    background: var(--wbo-surface, transparent);
-    color: var(--wbo-fg-muted, inherit);
+    padding: 20px 12px;
+    border-radius: 9px;
+    border: 1px dashed var(--wbo-st-card-off-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg-muted);
     font-size: 12px;
     text-align: center;
 }
 
-/* Entry card & inline accordion (ported from user-persona-picker) */
+/* Layer 3: Entry Cards (Enabled = #FCFCFD crisp; Disabled = #D3D7DF recessed dashed) */
 .wbo-stitch-entry-wrap {
     display: flex;
     flex-direction: column;
@@ -298,13 +499,14 @@ body.wbo-stitch-dragging-lock {
 .wbo-stitch-entry-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-radius: 10px;
-    border: 1px solid var(--wbo-border-strong, rgba(128, 128, 128, 0.32));
-    background: var(--wbo-surface, #ffffff);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
-    transition: background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+    gap: 7px;
+    padding: 7px 9px;
+    border-radius: 9px;
+    border: 1px solid var(--wbo-st-card-on-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: var(--wbo-st-shadow);
+    color: var(--wbo-st-fg);
+    transition: border-color 0.12s ease, background-color 0.12s ease;
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
@@ -316,34 +518,35 @@ body.wbo-stitch-dragging-lock {
     -webkit-touch-callout: none;
 }
 
-.wbo-stitch-entry-row:hover {
-    border-color: var(--wbo-accent, #5b8def);
+.wbo-stitch-entry-row.is-diff-focus {
+    border-left: 3px solid var(--wbo-st-amber);
 }
 
-.wbo-stitch-entry-row.is-on {
-    background: var(--wbo-surface, #ffffff);
-    border-color: var(--wbo-border-strong, rgba(128, 128, 128, 0.34));
-}
-
-/* Disabled entry retreats to dashed border + transparent fill while keeping switch crisp */
 .wbo-stitch-entry-row.is-off {
-    background: transparent;
+    background: var(--wbo-st-card-off);
     border-style: dashed;
-    border-color: var(--wbo-border, rgba(128, 128, 128, 0.3));
+    border-color: var(--wbo-st-card-off-border);
     box-shadow: none;
 }
 
-.wbo-stitch-entry-row.is-off > .wbo-stitch-entry-main {
-    opacity: 0.44;
+.wbo-stitch-entry-row.is-off .wbo-stitch-entry-name {
+    color: var(--wbo-st-fg-off);
+    text-decoration: line-through;
+    opacity: 0.78;
+}
+
+.wbo-stitch-entry-row.is-off .wbo-stitch-entry-preview {
+    color: var(--wbo-st-fg-off);
+    opacity: 0.68;
 }
 
 .wbo-stitch-entry-row.is-checked {
-    border-color: var(--wbo-accent, #5b8def);
-    background: var(--wbo-row-active-bg, rgba(91, 141, 239, 0.1));
+    border-color: var(--wbo-st-active);
+    box-shadow: inset 0 0 0 1px var(--wbo-st-active);
 }
 
 .wbo-stitch-entry-row.is-dragging-source {
-    opacity: 0.3;
+    opacity: 0.35;
 }
 
 .wbo-stitch-entry-wrap.is-expanded > .wbo-stitch-entry-row {
@@ -359,7 +562,7 @@ body.wbo-stitch-dragging-lock {
     cursor: pointer;
     flex: 0 0 auto;
     margin: 0 !important;
-    padding: 2px;
+    padding: 1px;
 }
 
 .wbo-stitch-entry-main {
@@ -379,21 +582,6 @@ body.wbo-stitch-dragging-lock {
     cursor: pointer;
 }
 
-.wbo-stitch-chev {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 12px;
-    font-size: 10px;
-    color: var(--wbo-fg-muted, inherit);
-    flex-shrink: 0;
-    transition: transform 0.14s ease;
-}
-
-.wbo-stitch-entry-wrap.is-expanded .wbo-stitch-chev {
-    transform: rotate(90deg);
-}
-
 .wbo-stitch-dot {
     width: 8px;
     height: 8px;
@@ -402,11 +590,23 @@ body.wbo-stitch-dragging-lock {
 }
 
 .wbo-stitch-dot.constant {
-    background: #5a7ea6;
+    background: #334155;
 }
 
 .wbo-stitch-dot.selective {
-    background: #4d856b;
+    background: var(--wbo-st-teal);
+}
+
+.wbo-stitch-dot.is-preset-system {
+    background: #222428;
+}
+
+.wbo-stitch-dot.is-preset-user {
+    background: var(--wbo-st-teal);
+}
+
+.wbo-stitch-dot.is-preset-assistant {
+    background: var(--wbo-st-amber);
 }
 
 .wbo-stitch-entry-text {
@@ -427,8 +627,8 @@ body.wbo-stitch-dragging-lock {
 .wbo-stitch-entry-name {
     flex: 0 1 auto;
     font-size: 13px;
-    font-weight: 560;
-    color: var(--wbo-fg, inherit);
+    font-weight: 600;
+    color: var(--wbo-st-fg);
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -437,13 +637,33 @@ body.wbo-stitch-dragging-lock {
 
 .wbo-stitch-entry-preview {
     font-size: 11.5px;
-    color: var(--wbo-fg-muted, inherit);
+    color: var(--wbo-st-fg-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-/* Real 34x20 pill toggle switch (ported from user-persona-picker .upp-switch) */
+.wbo-stitch-row-diff-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 7px !important;
+    margin: 0 !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-canvas) !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 11px !important;
+    font-weight: 500 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+/* Charcoal pill toggle switch */
 .wbo-stitch-switch {
     position: relative !important;
     width: 34px !important;
@@ -453,7 +673,7 @@ body.wbo-stitch-dragging-lock {
     max-height: 20px !important;
     border-radius: 999px !important;
     border: 0 !important;
-    background: var(--wbo-track-off, #c9c9c1) !important;
+    background: var(--wbo-st-switch-off) !important;
     cursor: pointer;
     flex-shrink: 0;
     padding: 0 !important;
@@ -471,39 +691,33 @@ body.wbo-stitch-dragging-lock {
     height: 16px;
     border-radius: 50%;
     background: #ffffff;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
     transition: transform 0.16s ease;
 }
 
 .wbo-stitch-switch[aria-checked="true"] {
-    background: var(--wbo-track-on, var(--wbo-accent, #3b82f6)) !important;
+    background: var(--wbo-st-active) !important;
 }
 
 .wbo-stitch-switch[aria-checked="true"]::after {
     transform: translateX(14px);
 }
 
-.wbo-stitch-switch:disabled {
-    opacity: 0.5;
-    cursor: wait;
-}
-
-/* Inline expanded panel directly beneath the entry row */
+/* Inline accordion preview */
 .wbo-stitch-inline-panel {
-    border: 1px solid var(--wbo-border-strong, rgba(128, 128, 128, 0.34));
-    border-left: 3px solid var(--wbo-accent, #5b8def);
-    border-top: 1px dashed var(--wbo-border, rgba(128, 128, 128, 0.28));
-    border-radius: 0 0 10px 10px;
-    background: var(--wbo-bg, transparent);
-    padding: 9px 10px;
+    border: 1px solid var(--wbo-st-card-on-border);
+    border-top: 1px dashed var(--wbo-st-border);
+    border-radius: 0 0 9px 9px;
+    background: var(--wbo-st-canvas);
+    padding: 8px 9px;
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 6px;
 }
 
 .wbo-stitch-inline-meta {
     font-size: 11px;
-    color: var(--wbo-fg-muted, inherit);
+    color: var(--wbo-st-fg-muted);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -511,55 +725,36 @@ body.wbo-stitch-dragging-lock {
     flex-wrap: wrap;
 }
 
-.wbo-stitch-inline-tools {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-}
-
 .wbo-stitch-inline-pre {
     margin: 0;
-    padding: 8px 10px;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.22));
-    background: var(--wbo-surface, transparent);
-    color: var(--wbo-fg, inherit);
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
     font-size: 12px;
-    line-height: 1.52;
+    line-height: 1.5;
     white-space: pre-wrap;
     word-break: break-word;
-    max-height: 220px;
+    max-height: 200px;
     overflow-y: auto;
     overscroll-behavior: contain;
-}
-
-.wbo-stitch-inline-diff {
-    border-radius: 8px;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.22));
-    background: var(--wbo-surface, transparent);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
-    font-size: 11.5px;
-    line-height: 1.48;
-    max-height: 220px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 4px 0;
 }
 
 .wbo-stitch-inline-textarea {
     width: 100%;
-    min-height: 130px;
-    max-height: 260px;
+    min-height: 100px;
+    max-height: 220px;
     resize: vertical;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-border-strong, rgba(128, 128, 128, 0.36));
-    background: var(--wbo-surface, transparent);
-    color: var(--wbo-fg, inherit);
+    border-radius: 7px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
     font-size: 12px;
-    line-height: 1.52;
-    padding: 8px 10px;
+    line-height: 1.5;
+    padding: 7px 9px;
     outline: none;
     box-sizing: border-box;
 }
@@ -571,30 +766,7 @@ body.wbo-stitch-dragging-lock {
     gap: 6px;
 }
 
-.wbo-diff-line {
-    display: flex;
-    gap: 6px;
-    padding: 1px 8px;
-    white-space: pre-wrap;
-    word-break: break-word;
-}
-
-.wbo-diff-line.is-add {
-    background: rgba(56, 176, 102, 0.16);
-}
-
-.wbo-diff-line.is-del {
-    background: rgba(224, 88, 88, 0.16);
-}
-
-.wbo-diff-sign {
-    width: 10px;
-    flex: 0 0 auto;
-    opacity: 0.75;
-    user-select: none;
-}
-
-/* Selection bar at bottom of pane (only visible when >=1 entry is checked) */
+/* Selection bar */
 .wbo-stitch-sel-slot {
     flex: 0 0 auto;
 }
@@ -606,19 +778,20 @@ body.wbo-stitch-dragging-lock {
     gap: 8px;
     padding: 5px 8px;
     border-radius: 8px;
-    border: 1px solid var(--wbo-accent, #5b8def);
-    background: var(--wbo-accent-soft, rgba(91, 141, 239, 0.12));
+    border: 1px solid var(--wbo-st-active);
+    background: var(--wbo-st-card-on);
     font-size: 11.5px;
-    color: var(--wbo-fg, inherit);
+    color: var(--wbo-st-fg);
 }
 
 .wbo-stitch-sel-links {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 5px;
     flex-shrink: 0;
 }
 
+/* Semantic badges */
 .wbo-stitch-badge {
     display: inline-flex;
     align-items: center;
@@ -630,39 +803,36 @@ body.wbo-stitch-dragging-lock {
     white-space: nowrap;
 }
 
-.wbo-stitch-badge.is-only {
-    background: rgba(91, 141, 239, 0.16);
-    color: var(--wbo-accent, #4a7ee6);
+.wbo-stitch-badge.is-only,
+.wbo-stitch-badge.is-keep,
+.wbo-stitch-badge.is-same {
+    background: var(--wbo-st-teal-bg);
+    color: var(--wbo-st-teal);
 }
 
 .wbo-stitch-badge.is-modified {
-    background: rgba(235, 168, 52, 0.2);
-    color: #c77b00;
-}
-
-.wbo-stitch-badge.is-same {
-    background: rgba(66, 175, 114, 0.16);
-    color: #2f945c;
-}
-
-.wbo-stitch-badge.is-keep {
-    background: rgba(66, 175, 114, 0.22);
-    color: #268450;
+    background: var(--wbo-st-amber-bg);
+    color: var(--wbo-st-amber-fg);
 }
 
 .wbo-stitch-badge.is-warn {
-    background: rgba(224, 92, 92, 0.18);
-    color: #cc4444;
+    background: var(--wbo-st-danger-bg);
+    color: var(--wbo-st-danger);
 }
 
-/* Live drop insertion line & floating drag ghost */
+.wbo-stitch-badge.is-neutral {
+    background: var(--wbo-st-tray);
+    color: var(--wbo-st-fg-muted);
+}
+
+/* Live drop insertion line (3px) & floating drag ghost */
 .wbo-stitch-drop-marker {
     position: absolute;
     left: 4px;
     right: 4px;
     height: 3px;
     border-radius: 3px;
-    background: var(--wbo-accent, #5b8def);
+    background: var(--wbo-st-teal);
     pointer-events: none;
     z-index: 5;
 }
@@ -672,9 +842,9 @@ body.wbo-stitch-dragging-lock {
     z-index: 20000;
     pointer-events: none;
     padding: 6px 11px;
-    border-radius: 8px;
-    background: var(--wbo-accent, #5b8def);
-    color: var(--wbo-accent-fg, #ffffff);
+    border-radius: 999px;
+    background: var(--wbo-st-active);
+    color: var(--wbo-st-active-fg);
     font-size: 12px;
     font-weight: 600;
     max-width: 240px;
@@ -684,20 +854,267 @@ body.wbo-stitch-dragging-lock {
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
 }
 
-/* Dedup tab */
-.wbo-dedup-toolbar {
+/* ==========================================================================
+   Independent Full-Width Entry Compare & Diff View
+   ========================================================================== */
+.wbo-diffview-topbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
-    padding: 7px 9px;
+    padding: 6px 8px;
     border-radius: 10px;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.25));
-    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.06));
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
     flex: 0 0 auto;
 }
 
-.wbo-dedup-progress {
+.wbo-diffview-title {
+    flex: 1 1 180px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+}
+
+.wbo-diffview-title > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-diffview-counter {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--wbo-st-fg-muted);
+    white-space: nowrap;
+}
+
+.wbo-diffview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+}
+
+.wbo-diffview-meta-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 9px;
+    background: var(--wbo-st-tray);
+    border: 1px solid var(--wbo-st-border);
+    flex: 0 0 auto;
+}
+
+.wbo-diffview-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--wbo-st-card-on);
+    border: 1px solid var(--wbo-st-border);
+    font-size: 11.5px;
+}
+
+.wbo-diffview-meta-chip.is-diff {
+    border-color: var(--wbo-st-amber);
+    background: var(--wbo-st-amber-bg);
+}
+
+.wbo-diffview-meta-label {
+    font-weight: 600;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-diffview-meta-sep {
+    opacity: 0.55;
+}
+
+.wbo-diffview-stage {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    overflow: hidden;
+}
+
+.wbo-diffview-col-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--wbo-st-tray);
+    border-bottom: 1px solid var(--wbo-st-border);
+    flex: 0 0 auto;
+}
+
+.wbo-diffview-sbs,
+.wbo-diffview-unified {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+.wbo-diffview-sbs-heads {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    border-bottom: 1px solid var(--wbo-st-border);
+    flex: 0 0 auto;
+}
+
+.wbo-diffview-sbs-heads > .wbo-diffview-col-head {
+    border-bottom: 0;
+}
+
+.wbo-diffview-sbs-heads > .wbo-diffview-col-head:first-child {
+    border-right: 1px solid var(--wbo-st-border);
+}
+
+.wbo-diffview-sbs-rows,
+.wbo-diffview-lines {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.wbo-diffview-sbs-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    border-bottom: 1px solid rgba(128, 128, 128, 0.12);
+}
+
+.wbo-diffview-cell {
+    display: flex;
+    gap: 8px;
+    padding: 2px 8px;
+    min-width: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.wbo-diffview-cell:first-child {
+    border-right: 1px solid var(--wbo-st-border);
+}
+
+.wbo-diffview-cell.is-del,
+.wbo-diffview-line.is-del {
+    background: var(--wbo-st-danger-bg);
+}
+
+.wbo-diffview-cell.is-add,
+.wbo-diffview-line.is-add {
+    background: var(--wbo-st-teal-bg);
+}
+
+.wbo-diffview-cell.is-empty {
+    background: var(--wbo-st-tray);
+    opacity: 0.45;
+}
+
+.wbo-diffview-line {
+    display: flex;
+    gap: 6px;
+    padding: 2px 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.wbo-diffview-lno {
+    width: 30px;
+    flex: 0 0 auto;
+    text-align: right;
+    color: var(--wbo-st-fg-muted);
+    opacity: 0.7;
+    user-select: none;
+}
+
+.wbo-diffview-sign {
+    width: 12px;
+    flex: 0 0 auto;
+    font-weight: 700;
+    user-select: none;
+}
+
+.wbo-diffview-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wbo-diffview-edit-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+.wbo-diffview-col {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.wbo-diffview-col:first-child {
+    border-right: 1px solid var(--wbo-st-border);
+}
+
+.wbo-diffview-textarea {
+    flex: 1 1 auto;
+    min-height: 220px;
+    width: 100%;
+    border: 0;
+    padding: 10px;
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    resize: none;
+    outline: none;
+    box-sizing: border-box;
+}
+
+/* ==========================================================================
+   Independent Three-Tab Duplicate Worldbook Detection Module
+   ========================================================================== */
+.wbo-dedup-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    flex: 0 0 auto;
+}
+
+.wbo-dedup-top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.wbo-dedup-progress-wrap {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -705,39 +1122,47 @@ body.wbo-stitch-dragging-lock {
 }
 
 .wbo-dedup-progress-track {
-    height: 6px;
+    height: 4px;
     border-radius: 999px;
-    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.2));
+    background: var(--wbo-st-tray);
     overflow: hidden;
 }
 
 .wbo-dedup-progress-fill {
     height: 100%;
-    background: var(--wbo-accent, #5b8def);
+    background: var(--wbo-st-active);
     transition: width 120ms ease;
+}
+
+.wbo-dedup-progress-text {
+    font-size: 11.5px;
+    color: var(--wbo-st-fg-muted);
 }
 
 .wbo-dedup-body {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
     min-height: 0;
     flex: 1 1 auto;
     overflow-y: auto;
-    padding-right: 2px;
+    overscroll-behavior: contain;
+    padding: 6px;
+    border-radius: 10px;
+    background: var(--wbo-st-tray);
 }
 
-.wbo-stitch-root .wbo-dedup-intro {
-    align-items: flex-start;
-    text-align: left;
+.wbo-dedup-intro {
+    align-items: flex-start !important;
+    text-align: left !important;
     line-height: 1.65;
-    padding: 14px 16px;
+    padding: 14px 16px !important;
 }
 
 .wbo-dedup-intro p {
     margin: 0 0 6px;
-    color: var(--wbo-fg, inherit);
-    font-weight: 500;
+    color: var(--wbo-st-fg);
+    font-weight: 600;
 }
 
 .wbo-dedup-intro ul {
@@ -748,33 +1173,31 @@ body.wbo-stitch-dragging-lock {
     gap: 4px;
 }
 
-.wbo-dedup-summary-bar {
-    font-size: 12px;
-    padding: 6px 10px;
+.wbo-dedup-sec-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px;
     border-radius: 8px;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.22));
-    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.08));
+    background: var(--wbo-st-card-on);
+    border: 1px solid var(--wbo-st-border);
+    font-size: 12px;
 }
 
-.wbo-dedup-section {
+.wbo-dedup-cards {
     display: flex;
     flex-direction: column;
     gap: 8px;
 }
 
-.wbo-dedup-sec-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: 13px;
-}
-
 .wbo-dedup-card {
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.26));
+    border: 1px solid var(--wbo-st-card-on-border);
     border-radius: 10px;
     padding: 8px 10px;
-    background: var(--wbo-bg-elevated, transparent);
+    background: var(--wbo-st-card-on);
+    box-shadow: var(--wbo-st-shadow);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -789,6 +1212,12 @@ body.wbo-stitch-dragging-lock {
     font-size: 12.5px;
 }
 
+.wbo-dedup-card-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
 .wbo-dedup-book-list {
     display: flex;
     flex-direction: column;
@@ -799,20 +1228,18 @@ body.wbo-stitch-dragging-lock {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 7px 9px;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.22));
-    background: var(--wbo-surface, transparent);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    padding: 5px 7px;
+    border-radius: 7px;
+    background: var(--wbo-st-canvas);
+    border: 1px solid var(--wbo-st-border);
     cursor: pointer;
     margin: 0 !important;
+    font-size: 12.5px;
 }
 
 .wbo-dedup-book-name {
-    font-size: 12.5px;
-    color: var(--wbo-fg, inherit);
-    min-width: 0;
     flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -820,10 +1247,15 @@ body.wbo-stitch-dragging-lock {
 
 .wbo-dedup-book-badges {
     display: inline-flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    flex: 0 0 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.wbo-dedup-count-tag {
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
 }
 
 .wbo-dedup-footer {
@@ -832,10 +1264,17 @@ body.wbo-stitch-dragging-lock {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 8px 2px;
-    border-top: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.28));
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-danger);
+    background: var(--wbo-st-card-on);
     font-size: 12.5px;
     flex: 0 0 auto;
+}
+
+.wbo-dedup-risk-warn {
+    color: var(--wbo-st-danger);
+    font-weight: 700;
 }
 
 .wbo-dedup-footer-actions {
@@ -844,25 +1283,108 @@ body.wbo-stitch-dragging-lock {
     gap: 8px;
 }
 
-.wbo-text-warn {
-    color: #cc4444;
-    font-weight: 600;
-}
-
-/* Mobile: top/bottom 50/50 split so both books stay visible simultaneously for drag-and-drop */
+/* ==========================================================================
+   Mobile / iOS Touch Responsive Layout (440x860 etc.)
+   Top/Bottom adjustable split panes + horizontal compact capsule bar
+   ========================================================================== */
 @media (max-width: 760px) {
-    .wbo-stitch-root {
-        padding: 6px 8px 8px;
+    .wbo-stitch-root,
+    .wbo-dedup-root,
+    .wbo-diffview-root {
+        padding: 6px;
         gap: 6px;
     }
 
     .wbo-stitch-panes {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .wbo-stitch-pane[data-stitch-pane="left"] {
+        flex: 1 1 var(--wbo-split-top, 50%);
+        min-height: 120px;
+    }
+
+    .wbo-stitch-pane[data-stitch-pane="right"] {
+        flex: 1 1 var(--wbo-split-bottom, 50%);
+        min-height: 120px;
+    }
+
+    .wbo-stitch-center-rail {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
         gap: 6px;
+        padding: 2px 0;
+    }
+
+    .wbo-stitch-split-handle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 28px;
+        border-radius: 8px;
+        background: var(--wbo-st-tray);
+        border: 1px solid var(--wbo-st-border);
+        touch-action: none;
+        cursor: ns-resize;
+        flex-shrink: 0;
+    }
+
+    .wbo-stitch-split-bar {
+        width: 22px;
+        height: 4px;
+        border-radius: 999px;
+        background: var(--wbo-st-fg-muted);
+    }
+
+    .wbo-stitch-capsule {
+        flex-direction: row;
+        align-items: center;
+        justify-content: center;
+        flex: 1 1 auto;
+        padding: 4px 6px;
+        border-radius: 999px;
+        gap: 4px;
+        overflow-x: auto;
+    }
+
+    .wbo-stitch-capsule-btn {
+        height: 25px !important;
+        min-height: 25px !important;
+        padding: 0 8px !important;
+        font-size: 11.5px !important;
     }
 
     .wbo-stitch-pane {
-        padding: 7px;
+        padding: 6px;
+        gap: 4px;
+    }
+
+    .wbo-stitch-entry-row {
+        padding: 6px 8px;
+        gap: 6px;
+    }
+
+    .wbo-diffview-edit-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wbo-diffview-col:first-child {
+        border-right: 0;
+        border-bottom: 1px solid var(--wbo-st-border);
+    }
+
+    .wbo-diffview-sbs-heads,
+    .wbo-diffview-sbs-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wbo-diffview-cell:first-child,
+    .wbo-diffview-sbs-heads > .wbo-diffview-col-head:first-child {
+        border-right: 0;
+        border-bottom: 1px dashed var(--wbo-st-border);
     }
 }

@@ -94,6 +94,7 @@ import { openCharacterBindingModal } from './panel-binding.js';
 import { openScanAndImportModal } from './panel-scan.js';
 import { openSettingsModal } from './panel-settings.js';
 import { openWorldbookStitchModal } from './panel-stitch.js';
+import { openWorldbookDedupModal } from './panel-dedup.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 
 // 与 `entry-groups/feature-gate.js` 同值：条目分组改成懒加载后，那边不再被静态 import，
@@ -1751,9 +1752,13 @@ function openManagerModal() {
                     <i class="fa-solid fa-arrows-rotate"></i>
                     <span id="wbo-mgr-scan-label">扫描</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-stitch-btn" data-action="open-stitch-modal" title="重复世界书检测与双栏同屏对比缝合">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-stitch-btn" data-action="open-stitch-modal" title="世界书与预设双栏互缝工作台">
                     <i class="fa-solid fa-code-compare"></i>
                     <span>缝合</span>
+                </button>
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-dedup-btn" data-action="open-dedup-modal" title="重复世界书检测与安全清理">
+                    <i class="fa-solid fa-copy"></i>
+                    <span>去重</span>
                 </button>
             </div>
         </div>
@@ -2766,7 +2771,12 @@ function openManagerModal() {
             }
             case 'open-stitch-modal': {
                 document.getElementById('wbo-mgr-stitch-btn')?.blur?.();
-                openWorldbookStitchModal({ initialTab: 'stitch', stack: true });
+                openWorldbookStitchModal({ stack: true });
+                break;
+            }
+            case 'open-dedup-modal': {
+                document.getElementById('wbo-mgr-dedup-btn')?.blur?.();
+                openWorldbookDedupModal({ stack: true });
                 break;
             }
             case 'open-scan-prompt-action': {

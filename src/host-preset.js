@@ -1,0 +1,545 @@
+/**
+ * SillyTavern / TauriTavern OpenAI (Chat Completion) Preset host adapter
+ * + unified cross-type (Worldbook <-> Preset) stitch & undo operations.
+ */
+
+import {
+    applyPresetPromptPatch,
+    compareZhCn,
+    createEmptyPresetData,
+    createNewPresetPrompt,
+    deepClone,
+    extractPresetEntriesForStitch,
+    mapPresetPromptToWorldbookEntry,
+    planEntryStitchIntoTarget,
+    planPresetPromptStitchIntoTarget,
+    resolvePresetPromptOrderBucket,
+} from './core.js';
+import {
+    fetchWorldInfoUncached,
+    getHostContext,
+    stitchWorldbookEntriesDirect,
+    syncWorldInfoCacheIfPresent,
+    undoWorldbookStitchDirect,
+    withWorldbookWriteLock,
+} from './host.js';
+
+let _presetManagerModule = null;
+let _presetManagerModuleTried = false;
+let _cachedPresetNames = null;
+const _presetWriteLocks = new Map();
+
+function buildHeaders() {
+    const ctx = getHostContext();
+    if (typeof ctx?.getRequestHeaders === 'function') {
+        return ctx.getRequestHeaders();
+    }
+    return { 'Content-Type': 'application/json' };
+}
+
+export function withPresetWriteLock(presetName, task) {
+    const key = String(presetName ?? '').trim();
+    const prev = _presetWriteLocks.get(key) || Promise.resolve();
+    const run = prev.catch(() => {}).then(() => task());
+    const tracked = run.finally(() => {
+        if (_presetWriteLocks.get(key) === tracked) {
+            _presetWriteLocks.delete(key);
+        }
+    });
+    _presetWriteLocks.set(key, tracked);
+    return run;
+}
+
+async function ensurePresetManager() {
+    const ctx = getHostContext();
+    if (typeof ctx?.getPresetManager === 'function') {
+        try {
+            const pm = ctx.getPresetManager('openai');
+            if (pm) return pm;
+        } catch { /* fall through */ }
+    }
+    if (!_presetManagerModuleTried) {
+        _presetManagerModuleTried = true;
+        try {
+            if (globalThis.location?.href) {
+                const url = new URL('/scripts/preset-manager.js', globalThis.location.href).href;
+                _presetManagerModule = await import(/* @vite-ignore */ url);
+            }
+        } catch {
+            _presetManagerModule = null;
+        }
+    }
+    if (typeof _presetManagerModule?.getPresetManager === 'function') {
+        try {
+            return _presetManagerModule.getPresetManager('openai') || null;
+        } catch { /* ignore */ }
+    }
+    return null;
+}
+
+function extractNamesFromPresetManager(pm) {
+    if (!pm) return null;
+    try {
+        if (typeof pm.getAllPresets === 'function') {
+            const list = pm.getAllPresets();
+            if (Array.isArray(list)) {
+                return list.map((x) => String(x ?? '').trim()).filter(Boolean);
+            }
+        }
+        if (typeof pm.getPresetList === 'function') {
+            const info = pm.getPresetList();
+            const pn = info?.preset_names;
+            if (Array.isArray(pn)) {
+                return pn.map((x) => String(x ?? '').trim()).filter(Boolean);
+            }
+            if (pn && typeof pn === 'object') {
+                return Object.keys(pn).map((x) => String(x ?? '').trim()).filter(Boolean);
+            }
+        }
+    } catch { /* ignore */ }
+    return null;
+}
+
+/**
+ * Synchronous best-effort list of OpenAI preset names from host memory.
+ */
+export function getPresetNamesSync() {
+    const ctx = getHostContext();
+    if (typeof ctx?.getPresetManager === 'function') {
+        try {
+            const names = extractNamesFromPresetManager(ctx.getPresetManager('openai'));
+            if (names) {
+                _cachedPresetNames = [...new Set(names)].sort(compareZhCn);
+                return [..._cachedPresetNames];
+            }
+        } catch { /* ignore */ }
+    }
+    if (Array.isArray(_cachedPresetNames)) {
+        return [..._cachedPresetNames];
+    }
+    return [];
+}
+
+/**
+ * Async list of OpenAI preset names (prefers PresetManager, falls back to `/api/settings/get`).
+ */
+export async function fetchPresetNames() {
+    const pm = await ensurePresetManager();
+    const fromPm = extractNamesFromPresetManager(pm);
+    if (fromPm) {
+        _cachedPresetNames = [...new Set(fromPm)].sort(compareZhCn);
+        return [..._cachedPresetNames];
+    }
+    try {
+        const res = await fetch('/api/settings/get', {
+            method: 'POST',
+            headers: buildHeaders(),
+            body: JSON.stringify({}),
+        });
+        if (res.ok) {
+            const data = await res.json();
+            const raw = data?.openai_setting_names;
+            let names = [];
+            if (Array.isArray(raw)) {
+                names = raw.map((x) => String(x ?? '').trim()).filter(Boolean);
+            } else if (raw && typeof raw === 'object') {
+                names = Object.keys(raw).map((x) => String(x ?? '').trim()).filter(Boolean);
+            }
+            _cachedPresetNames = [...new Set(names)].sort(compareZhCn);
+            return [..._cachedPresetNames];
+        }
+    } catch { /* ignore */ }
+    return Array.isArray(_cachedPresetNames) ? [..._cachedPresetNames] : [];
+}
+
+async function fetchPresetPayloadUncached(presetName) {
+    const clean = String(presetName ?? '').trim();
+    if (!clean) return null;
+
+    const pm = await ensurePresetManager();
+    if (pm) {
+        try {
+            if (typeof pm.getCompletionPresetByName === 'function') {
+                const raw = pm.getCompletionPresetByName(clean);
+                if (raw && typeof raw === 'object') return deepClone(raw);
+            }
+            if (typeof pm.getPresetSettings === 'function') {
+                const raw = pm.getPresetSettings(clean);
+                if (raw && typeof raw === 'object') return deepClone(raw);
+            }
+        } catch { /* fall through to HTTP */ }
+    }
+
+    try {
+        const res = await fetch('/api/presets/get', {
+            method: 'POST',
+            headers: buildHeaders(),
+            body: JSON.stringify({ apiId: 'openai', name: clean }),
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data && typeof data === 'object') {
+            return data.preset && typeof data.preset === 'object' ? data.preset : data;
+        }
+    } catch { /* ignore */ }
+    return null;
+}
+
+async function persistPresetPayload(presetName, presetData) {
+    const clean = String(presetName ?? '').trim();
+    const pm = await ensurePresetManager();
+    if (pm && typeof pm.savePreset === 'function') {
+        try {
+            await pm.savePreset(clean, presetData);
+            const ctx = getHostContext();
+            if (typeof ctx?.saveSettingsDebounced === 'function') {
+                ctx.saveSettingsDebounced();
+            }
+            return { ok: true };
+        } catch (err) {
+            return { ok: false, error: `保存预设失败：${err?.message || err}` };
+        }
+    }
+
+    try {
+        const res = await fetch('/api/presets/save', {
+            method: 'POST',
+            headers: buildHeaders(),
+            body: JSON.stringify({ apiId: 'openai', name: clean, preset: presetData }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (Array.isArray(_cachedPresetNames) && !_cachedPresetNames.includes(clean)) {
+            _cachedPresetNames = [..._cachedPresetNames, clean].sort(compareZhCn);
+        }
+        return { ok: true };
+    } catch (err) {
+        return { ok: false, error: `保存预设失败：${err?.message || err}` };
+    }
+}
+
+/**
+ * Fetch normalized stitch entries from a Chat Completion preset.
+ */
+export async function fetchPresetEntriesForStitch(presetName) {
+    const clean = String(presetName ?? '').trim();
+    if (!clean) return { ok: false, error: '预设名称为空', entries: [] };
+    const payload = await fetchPresetPayloadUncached(clean);
+    if (!payload || typeof payload !== 'object') {
+        return { ok: false, error: `无法读取预设「${clean}」`, entries: [] };
+    }
+    return {
+        ok: true,
+        presetName: clean,
+        entries: extractPresetEntriesForStitch(payload),
+    };
+}
+
+/**
+ * Save a patch (`enabled`/`disable`, `name`, `content`, `role`, `injection_depth`, `injection_order`)
+ * onto a single prompt in a preset.
+ */
+export async function savePresetEntryPatch(presetName, identifier, patch = {}) {
+    const clean = String(presetName ?? '').trim();
+    const id = String(identifier ?? '').trim();
+    if (!clean || !id) return { ok: false, error: '预设名称或条目标识为空' };
+
+    return withPresetWriteLock(clean, async () => {
+        const payload = await fetchPresetPayloadUncached(clean);
+        if (!payload || typeof payload !== 'object') {
+            return { ok: false, error: `无法读取预设「${clean}」` };
+        }
+        const applied = applyPresetPromptPatch(payload, id, patch);
+        if (!applied.ok) return applied;
+        const saved = await persistPresetPayload(clean, applied.nextPresetData);
+        if (!saved.ok) return saved;
+        return { ok: true };
+    });
+}
+
+/**
+ * Create a new prompt entry (System / User / Assistant) directly inside a preset.
+ */
+export async function createPresetEntryDirect(presetName, initialFields = {}) {
+    const clean = String(presetName ?? '').trim();
+    if (!clean) return { ok: false, error: '预设名称为空' };
+
+    return withPresetWriteLock(clean, async () => {
+        const payload = await fetchPresetPayloadUncached(clean);
+        if (!payload || typeof payload !== 'object') {
+            return { ok: false, error: `无法读取预设「${clean}」` };
+        }
+        if (!Array.isArray(payload.prompts)) payload.prompts = [];
+        const existingIds = new Set(payload.prompts.map((p) => String(p?.identifier ?? '').trim()).filter(Boolean));
+        const prompt = createNewPresetPrompt(initialFields, existingIds);
+        payload.prompts.push(prompt);
+        const bucket = resolvePresetPromptOrderBucket(payload, { createIfMissing: true });
+        bucket.order.push({ identifier: prompt.identifier, enabled: Boolean(prompt.enabled) });
+
+        const saved = await persistPresetPayload(clean, payload);
+        if (!saved.ok) return saved;
+        return { ok: true, identifier: prompt.identifier, prompt };
+    });
+}
+
+/**
+ * Create a new empty Chat Completion preset with case-insensitive collision check.
+ */
+export async function createEmptyPresetDirect(presetName) {
+    const clean = String(presetName ?? '').trim();
+    if (!clean) return { ok: false, error: '预设名称不能为空' };
+    if (/[\\/:*?"<>|]/.test(clean)) {
+        return { ok: false, error: '预设名称不能包含 \\ / : * ? " < > |' };
+    }
+    const existing = await fetchPresetNames();
+    const conflict = existing.find((n) => String(n ?? '').trim().toLowerCase() === clean.toLowerCase());
+    if (conflict) {
+        return { ok: false, error: `已存在同名预设「${conflict}」` };
+    }
+
+    return withPresetWriteLock(clean, async () => {
+        const emptyPreset = createEmptyPresetData();
+        const saved = await persistPresetPayload(clean, emptyPreset);
+        if (!saved.ok) return saved;
+        if (Array.isArray(_cachedPresetNames) && !_cachedPresetNames.includes(clean)) {
+            _cachedPresetNames = [..._cachedPresetNames, clean].sort(compareZhCn);
+        }
+        return { ok: true, presetName: clean };
+    });
+}
+
+/**
+ * Unified cross-type stitch: supports WB->WB, WB->Preset, Preset->WB, Preset->Preset.
+ */
+export async function stitchEntriesCrossTypeDirect({
+    sourceKind = 'worldbook',
+    sourceName = '',
+    sourceUids = [],
+    targetKind = 'worldbook',
+    targetName = '',
+    skipIdentical = true,
+    conflictMode = 'copy',
+    insertBeforeUid = null,
+} = {}) {
+    const srcKind = sourceKind === 'preset' ? 'preset' : 'worldbook';
+    const dstKind = targetKind === 'preset' ? 'preset' : 'worldbook';
+    const srcName = String(sourceName ?? '').trim();
+    const dstName = String(targetName ?? '').trim();
+    const orderedUids = [...new Set((sourceUids || []).map((u) => String(u)))];
+
+    if (!srcName || !dstName) return { ok: false, error: '来源或目标为空' };
+    if (srcKind === dstKind && srcName === dstName) {
+        return { ok: false, error: '来源与目标不能是同一个对象' };
+    }
+    if (orderedUids.length === 0) return { ok: false, error: '请先选择要缝合的条目' };
+
+    // 1. WB -> WB: delegate to existing battle-tested path
+    if (srcKind === 'worldbook' && dstKind === 'worldbook') {
+        const res = await stitchWorldbookEntriesDirect(srcName, orderedUids, dstName, {
+            skipIdentical,
+            conflictMode,
+            insertBeforeUid,
+        });
+        if (res.ok && res.undoRecord) {
+            res.undoRecord.targetKind = 'worldbook';
+            res.undoRecord.sourceKind = 'worldbook';
+        }
+        return res;
+    }
+
+    // 2. Preset -> WB
+    if (srcKind === 'preset' && dstKind === 'worldbook') {
+        const srcPreset = await fetchPresetPayloadUncached(srcName);
+        if (!srcPreset || typeof srcPreset !== 'object') {
+            return { ok: false, error: `无法读取来源预设「${srcName}」` };
+        }
+        const extracted = extractPresetEntriesForStitch(srcPreset);
+        const byId = new Map(extracted.map((e) => [e.uid, e]));
+        const selectedMapped = orderedUids
+            .map((id) => byId.get(id))
+            .filter(Boolean)
+            .map((item) => mapPresetPromptToWorldbookEntry(item, { enabled: !item.disabled }));
+
+        if (selectedMapped.length === 0) {
+            return { ok: false, error: '未在来源预设中找到所选条目' };
+        }
+
+        return withWorldbookWriteLock(dstName, async () => {
+            let dstData = await fetchWorldInfoUncached(dstName);
+            if (!dstData || typeof dstData !== 'object') {
+                return { ok: false, error: `无法读取目标世界书「${dstName}」` };
+            }
+            if (!dstData.entries || typeof dstData.entries !== 'object') {
+                dstData.entries = {};
+            }
+
+            const plan = planEntryStitchIntoTarget(selectedMapped, dstData.entries, {
+                skipIdentical: Boolean(skipIdentical),
+                conflictMode: conflictMode === 'overwrite' ? 'overwrite' : 'copy',
+                insertBeforeUid,
+            });
+            if (plan.summary.changedCount === 0) {
+                dstData = null;
+                return { ok: true, summary: plan.summary, skipped: plan.skipped, undoRecord: null };
+            }
+
+            dstData.entries = plan.nextEntriesObj;
+            try {
+                const res = await fetch('/api/worldinfo/edit', {
+                    method: 'POST',
+                    headers: buildHeaders(),
+                    body: JSON.stringify({ name: dstName, data: dstData }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            } catch (err) {
+                dstData = null;
+                return { ok: false, error: `写入目标世界书失败：${err?.message || err}` };
+            }
+
+            await syncWorldInfoCacheIfPresent(dstName, dstData);
+            const ctx = getHostContext();
+            const et = ctx?.eventTypes || ctx?.event_types || {};
+            if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
+                try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, dstName, dstData); } catch { /* ignore */ }
+            }
+            dstData = null;
+
+            return {
+                ok: true,
+                summary: plan.summary,
+                skipped: plan.skipped,
+                undoRecord: {
+                    sourceKind: 'preset',
+                    targetKind: 'worldbook',
+                    sourceWorldName: srcName,
+                    targetWorldName: dstName,
+                    addedKeys: plan.addedUids.map((x) => x.entryKey),
+                    overwritten: plan.overwritten,
+                    previousDisplayIndices: plan.previousDisplayIndices || {},
+                    summary: plan.summary,
+                    timestamp: Date.now(),
+                },
+            };
+        });
+    }
+
+    // 3. WB -> Preset OR Preset -> Preset
+    let selectedSourceItems = [];
+    if (srcKind === 'worldbook') {
+        const srcData = await fetchWorldInfoUncached(srcName);
+        if (!srcData || typeof srcData !== 'object' || !srcData.entries || typeof srcData.entries !== 'object') {
+            return { ok: false, error: `无法读取来源世界书「${srcName}」` };
+        }
+        const byUid = new Map();
+        for (const [k, v] of Object.entries(srcData.entries)) {
+            if (!v || typeof v !== 'object') continue;
+            byUid.set(String(v.uid ?? k), v);
+        }
+        selectedSourceItems = orderedUids.map((u) => byUid.get(u)).filter(Boolean);
+    } else {
+        const srcPreset = await fetchPresetPayloadUncached(srcName);
+        if (!srcPreset || typeof srcPreset !== 'object') {
+            return { ok: false, error: `无法读取来源预设「${srcName}」` };
+        }
+        const extracted = extractPresetEntriesForStitch(srcPreset);
+        const byId = new Map(extracted.map((e) => [e.uid, e]));
+        const rawById = new Map(
+            (Array.isArray(srcPreset.prompts) ? srcPreset.prompts : [])
+                .filter((p) => p && p.identifier)
+                .map((p) => [String(p.identifier), p]),
+        );
+        selectedSourceItems = orderedUids
+            .map((id) => {
+                const raw = rawById.get(id);
+                const ext = byId.get(id);
+                if (!raw && !ext) return null;
+                return {
+                    ...(raw ? deepClone(raw) : {}),
+                    identifier: id,
+                    name: ext?.title ?? raw?.name ?? id,
+                    content: ext?.content ?? raw?.content ?? '',
+                    enabled: ext ? !ext.disabled : (raw?.enabled !== false),
+                    role: ext?.role ?? raw?.role ?? 'system',
+                    sourceKind: 'preset',
+                };
+            })
+            .filter(Boolean);
+    }
+
+    if (selectedSourceItems.length === 0) {
+        return { ok: false, error: '未在来源中找到所选条目' };
+    }
+
+    return withPresetWriteLock(dstName, async () => {
+        const dstPreset = await fetchPresetPayloadUncached(dstName);
+        if (!dstPreset || typeof dstPreset !== 'object') {
+            return { ok: false, error: `无法读取目标预设「${dstName}」` };
+        }
+
+        const plan = planPresetPromptStitchIntoTarget(selectedSourceItems, dstPreset, {
+            skipIdentical: Boolean(skipIdentical),
+            conflictMode: conflictMode === 'overwrite' ? 'overwrite' : 'copy',
+            insertBeforeUid,
+            sourceKind: srcKind,
+        });
+
+        if (plan.summary.changedCount === 0) {
+            return { ok: true, summary: plan.summary, skipped: plan.skipped, undoRecord: null };
+        }
+
+        const saved = await persistPresetPayload(dstName, plan.nextPresetData);
+        if (!saved.ok) return saved;
+
+        return {
+            ok: true,
+            summary: plan.summary,
+            skipped: plan.skipped,
+            undoRecord: {
+                sourceKind: srcKind,
+                targetKind: 'preset',
+                sourceName: srcName,
+                targetName: dstName,
+                targetWorldName: dstName,
+                addedIdentifiers: plan.addedIdentifiers.map((x) => x.identifier),
+                overwritten: plan.overwritten,
+                previousPromptOrder: plan.previousPromptOrder,
+                summary: plan.summary,
+                timestamp: Date.now(),
+            },
+        };
+    });
+}
+
+/**
+ * Unified atomic undo for both worldbook and preset stitch operations.
+ */
+export async function undoStitchDirect(undoRecord) {
+    if (!undoRecord) return { ok: false, error: '没有可撤回的缝合记录' };
+    if (undoRecord.targetKind === 'preset') {
+        const dstName = String(undoRecord.targetName ?? undoRecord.targetWorldName ?? '').trim();
+        if (!dstName) return { ok: false, error: '没有可撤回的预设记录' };
+        return withPresetWriteLock(dstName, async () => {
+            const dstPreset = await fetchPresetPayloadUncached(dstName);
+            if (!dstPreset || typeof dstPreset !== 'object') {
+                return { ok: false, error: `无法读取目标预设「${dstName}」` };
+            }
+            if (!Array.isArray(dstPreset.prompts)) dstPreset.prompts = [];
+            const addedSet = new Set((undoRecord.addedIdentifiers || []).map((x) => String(x)));
+            dstPreset.prompts = dstPreset.prompts.filter((p) => !addedSet.has(String(p?.identifier ?? '')));
+
+            for (const item of undoRecord.overwritten || []) {
+                if (!item?.identifier || !item?.previousRaw) continue;
+                const idx = dstPreset.prompts.findIndex((p) => String(p?.identifier ?? '') === String(item.identifier));
+                if (idx >= 0) dstPreset.prompts[idx] = deepClone(item.previousRaw);
+                else dstPreset.prompts.push(deepClone(item.previousRaw));
+            }
+
+            if (Array.isArray(undoRecord.previousPromptOrder)) {
+                const bucket = resolvePresetPromptOrderBucket(dstPreset, { createIfMissing: true });
+                bucket.order = deepClone(undoRecord.previousPromptOrder);
+            }
+
+            return persistPresetPayload(dstName, dstPreset);
+        });
+    }
+    return undoWorldbookStitchDirect(undoRecord);
+}

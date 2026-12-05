@@ -117,7 +117,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         // 1. Follow-up 15:18Z 3-button header [整理, 组合, 扫描] + gear icon in header-actions + no #wbo-mgr-combo-bar
         const headerTools = [...dom.doc.querySelectorAll('#wbo-manager-overlay .wbo-mgr-header-tools > .wbo-tool-btn')]
             .map((b) => b.textContent.trim().replace(/\s+/g, ' '));
-        assert.deepEqual(headerTools, ['整理', '组合 1', '扫描', '缝合']);
+        assert.deepEqual(headerTools, ['整理', '组合 1', '扫描', '缝合', '去重']);
         assert.ok(dom.doc.querySelector('#wbo-manager-overlay .wbo-modal-header-actions .wbo-modal-settings-btn'), 'gear icon in header actions');
         assert.equal(dom.doc.getElementById('wbo-mgr-combo-bar'), null, 'bulky combo bar removed from main panel body');
 
@@ -229,8 +229,8 @@ test('M3 R4 & R5 static CSS guardrails: switch capsule !important, footer alignm
 
     // Floating submodal pass-through & 3-button header grid
     assert.match(css, /\.wbo-submodal-overlay\.wbo-floating-overlay\s*\{\s*pointer-events:\s*none;\s*\}/);
-    assert.match(css, /@media\s*\(max-width:\s*680px\)[\s\S]*?\.wbo-mgr-header-tools\s*\{[\s\S]*?grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/);
-    assert.match(css, /@container\s+plugin-win\s*\(max-width:\s*600px\)[\s\S]*?\.wbo-mgr-header-tools\s*\{[\s\S]*?grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/);
+    assert.match(css, /@media\s*\(max-width:\s*680px\)[\s\S]*?\.wbo-mgr-header-tools\s*\{[\s\S]*?grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\);/);
+    assert.match(css, /@container\s+plugin-win\s*\(max-width:\s*600px\)[\s\S]*?\.wbo-mgr-header-tools\s*\{[\s\S]*?grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\);/);
 
     // Modal footer fixes
     assert.match(css, /@container\s+plugin-win\s*\(max-width:\s*600px\)[\s\S]*?\.wbo-ai-footer\.wbo-ai-footer-single\s*\{[\s\S]*?flex-direction:\s*row;/);
