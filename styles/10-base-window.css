@@ -297,7 +297,7 @@
     background-color: transparent !important;
     background-image: none !important;
 }
-.wbo-mp-popover[data-wbo-fixed-host-texture] #wbo-mp-pills .wbo-pill {
+.wbo-mp-popover[data-wbo-fixed-host-texture] #wbo-mp-pills > .wbo-pill {
     background-color: transparent !important;
     background-image: var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)) !important;
     background-size: var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)) !important;
@@ -305,7 +305,7 @@
     background-position: var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
     background-attachment: var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, fixed)) !important;
 }
-.wbo-mp-popover[data-wbo-fixed-host-texture] #wbo-mp-pills .wbo-pill.is-active {
+.wbo-mp-popover[data-wbo-fixed-host-texture] #wbo-mp-pills > .wbo-pill.is-active {
     background-color: transparent !important;
     border-color: var(--wbo-mp-pill-outline-color, var(--wbo-border-strong)) !important;
     box-shadow: inset 0 0 0 1px var(--wbo-mp-pill-outline-color, var(--wbo-border-strong)) !important;
@@ -410,22 +410,23 @@
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg));
 }
 
-/* WHY: Harmonize host-palette modal headers & group headers with the host's own tint
-   (--SmartThemeUserMesBlurTintColor / --wbo-modal-host-bg) instead of hardcoded cool grey #ebedf0. */
+/* WHY: Use a subtle neutral scrim (instead of 88% --wbo-modal-host-bg) on host-palette
+   headers/subbars so textured paper themes flow seamlessly top-to-bottom without a yellow
+   two-tone split, while still keeping title text legible over high-contrast ink art. */
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-header {
-    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #faf8f4) 86%, transparent);
+    background-color: rgba(255, 255, 255, 0.42);
     background-image: none;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-group-header,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-preview-group-head {
-    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, var(--wbo-modal-host-bg, #faf8f4)) 78%, var(--wbo-modal-host-bg, #faf8f4));
+    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, #ffffff) 42%, rgba(255, 255, 255, 0.52));
     background-image: none;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-header,
 .wbo-modal[data-wbo-palette="host"] .wbo-modal-header {
-    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #1c1f26) 86%, transparent);
+    background-color: rgba(18, 20, 26, 0.48);
     background-image: none;
 }
 
@@ -433,7 +434,7 @@
 .wbo-modal[data-wbo-palette="host"] .wbo-group-header,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-preview-group-head,
 .wbo-modal[data-wbo-palette="host"] .wbo-preview-group-head {
-    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, var(--wbo-fg)) 16%, var(--wbo-modal-host-bg, #1c1f26));
+    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, var(--wbo-fg)) 14%, rgba(28, 31, 38, 0.72));
     background-image: none;
 }
 
@@ -442,7 +443,7 @@
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-pinned-tabs-bar,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-footer.wbo-pinned-footer,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer {
-    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #faf8f4) 88%, transparent) !important;
+    background-color: rgba(255, 255, 255, 0.36) !important;
     background-image: none !important;
 }
 
@@ -456,7 +457,7 @@
 .wbo-modal[data-wbo-palette="host"] .wbo-modal-footer.wbo-pinned-footer,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer,
 .wbo-modal[data-wbo-palette="host"] .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer {
-    background-color: color-mix(in srgb, var(--wbo-modal-host-bg, #1c1f26) 88%, transparent) !important;
+    background-color: rgba(18, 20, 26, 0.44) !important;
     background-image: none !important;
 }
 
@@ -488,45 +489,18 @@
     border-color: color-mix(in srgb, var(--wbo-accent) 65%, var(--wbo-fg) 35%);
 }
 
-/* The collapsed editor toolbar keeps “全部” outside the horizontal clipping region.
-   Expanded groups take part in the same wrapping flow as the fixed pill. */
-#wbo-mp-pills:not(.is-expanded):has(> .wbo-mp-pills-scroll) {
-    overflow: visible;
-    padding-bottom: 0;
-}
-#wbo-mp-pills:not(.is-expanded):has(> .wbo-mp-pills-scroll) > .wbo-pills-gutter {
-    display: none;
-}
-.wbo-mp-pills-scroll {
-    display: flex;
-    align-items: center;
-    gap: inherit;
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: thin;
-    padding-bottom: 2px;
-}
-.wbo-mp-pills-scroll:empty {
-    display: none;
-}
-#wbo-mp-pills > .wbo-mp-pills-scroll > .wbo-pill:first-child {
-    position: static;
-    box-shadow: none !important;
-}
-#wbo-mp-pills.is-expanded > .wbo-mp-pills-scroll {
-    display: contents;
-}
+/* v2.35.229：「全部」胶囊常驻最左（sticky），横向滚动时同事能看出它没动。
+   只作用于 #wbo-mp-pills 的第一个胶囊；展开态回到静态，其它胶囊一律不 sticky。
+   不要用 absolute：那会让 scrollWidth 少算它的宽度，A 条的 scrollLeft 夹取会错。 */
 #wbo-mp-pills > .wbo-pill:first-of-type {
-    position: relative;
-    align-self: flex-start;
+    position: sticky;
+    left: 0;
     z-index: 3;
-    background-color: var(--wbo-surface) !important;
+    background: var(--wbo-surface) !important;
     box-shadow: 8px 0 8px -8px rgba(0, 0, 0, .25) !important;
 }
 #wbo-mp-pills > .wbo-pill:first-of-type.is-active {
-    background-color: var(--wbo-on-bg) !important;
+    background: var(--wbo-on-bg) !important;
 }
 #wbo-mp-pills.is-expanded > .wbo-pill:first-of-type {
     position: static;
@@ -2216,7 +2190,7 @@
     border-bottom: none !important;
     box-shadow: inset 0 -1px var(--wbo-mp-divider-color) !important;
 }
-.wbo-mp-popover #wbo-mp-pills .wbo-pill {
+.wbo-mp-popover #wbo-mp-pills > .wbo-pill {
     border-color: var(--wbo-mp-pill-outline-color) !important;
 }
 
