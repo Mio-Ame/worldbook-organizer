@@ -420,14 +420,18 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.ok(stitchHandle.overlay.classList.contains('wbo-floating-overlay'), 'stitch modal must be non-modal floating window');
         stitchHandle.close();
 
-        // 2. Independent Three-Tab Dedup Modal
+        // 2. Independent Three-Tab Dedup Modal (with segmented threshold pills & bidirectional select-all toggle)
         const { openWorldbookDedupModal } = await import('../src/panel-dedup.js');
         const dedupHandle = openWorldbookDedupModal({ stack: true });
         assert.ok(dedupHandle && dedupHandle.modal && dedupHandle.overlay);
         const catTabs = [...dedupHandle.modal.querySelectorAll('[data-dedup-cat]')].map((b) => b.getAttribute('data-dedup-cat'));
         assert.deepEqual(catTabs, ['exact', 'similar', 'variant']);
         assert.ok(dedupHandle.modal.querySelector('[data-dedup-start]'));
-        assert.ok(dedupHandle.modal.querySelector('[data-dedup-threshold]'));
+        const threshBtns = [...dedupHandle.modal.querySelectorAll('[data-dedup-threshold-val]')];
+        assert.deepEqual(threshBtns.map((b) => b.textContent.trim()), ['50%', '60%', '75%', '90%']);
+        assert.ok(dedupHandle.modal.querySelector('[data-dedup-threshold-val="0.6"]')?.classList.contains('is-active'));
+        dedupHandle.modal.querySelector('[data-dedup-threshold-val="0.75"]').click();
+        assert.ok(dedupHandle.modal.querySelector('[data-dedup-threshold-val="0.75"]')?.classList.contains('is-active'));
         assert.ok(dedupHandle.modal.querySelector('[data-dedup-skip-bound]'));
         dedupHandle.close();
 
@@ -759,8 +763,11 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             await new Promise((r) => setTimeout(r, 15));
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'switching back to 世界书 must restore remembered book');
 
-            // Verify neutral gray tray & zero doc-style copy
-            assert.match(stitchCss, /--wbo-st-tray:\s*#E9EBEF;/i);
+            // Verify main-panel neutral plaster-gray palette & zero doc-style copy
+            assert.match(stitchCss, /--wbo-st-canvas:\s*#F2F1EE;/i);
+            assert.match(stitchCss, /--wbo-st-tray:\s*#E6E5E1;/i);
+            assert.match(stitchCss, /--wbo-st-card-on:\s*#F8F8F6;/i);
+            assert.match(stitchCss, /--wbo-st-card-off:\s*#DDDCD7;/i);
             assert.doesNotMatch(handle.modal.textContent || '', /默认不自动读取/);
 
             handle.close();

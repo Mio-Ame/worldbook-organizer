@@ -9,18 +9,18 @@
 .wbo-stitch-modal,
 .wbo-diffview-modal,
 .wbo-dedup-modal {
-    --wbo-st-canvas: #F5F5F7;
-    --wbo-st-tray: #E9EBEF;
-    --wbo-st-card-on: #FCFCFD;
-    --wbo-st-card-on-border: #D0D3DA;
-    --wbo-st-card-off: #DCDFE5;
-    --wbo-st-card-off-border: #B8BCC6;
-    --wbo-st-fg: #1C1E22;
-    --wbo-st-fg-muted: #5A5F6B;
-    --wbo-st-fg-off: #6E7380;
+    --wbo-st-canvas: #F2F1EE;
+    --wbo-st-tray: #E6E5E1;
+    --wbo-st-card-on: #F8F8F6;
+    --wbo-st-card-on-border: #D4D3CE;
+    --wbo-st-card-off: #DDDCD7;
+    --wbo-st-card-off-border: #BEBDB7;
+    --wbo-st-fg: #1E2024;
+    --wbo-st-fg-muted: #5F5E59;
+    --wbo-st-fg-off: #7A7974;
     --wbo-st-active: #222428;
-    --wbo-st-active-fg: #FFFFFF;
-    --wbo-st-switch-off: #B8BCC6;
+    --wbo-st-active-fg: #F8F8F6;
+    --wbo-st-switch-off: #BEBDB7;
     --wbo-st-amber: #C27803;
     --wbo-st-amber-bg: rgba(194, 120, 3, 0.14);
     --wbo-st-amber-fg: #9A5F02;
@@ -28,8 +28,8 @@
     --wbo-st-teal-bg: rgba(31, 122, 90, 0.14);
     --wbo-st-danger: #C53030;
     --wbo-st-danger-bg: rgba(197, 48, 48, 0.13);
-    --wbo-st-border: #D0D3DA;
-    --wbo-st-shadow: 0 1px 3px rgba(28, 30, 34, 0.07);
+    --wbo-st-border: #D4D3CE;
+    --wbo-st-shadow: 0 1px 3px rgba(30, 32, 36, 0.07);
     background: var(--wbo-st-canvas) !important;
     color: var(--wbo-st-fg) !important;
 }
@@ -1703,6 +1703,58 @@ body.wbo-stitch-dragging-lock {
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+}
+
+.wbo-dedup-threshold-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 3px 2px 8px;
+    border-radius: 8px;
+    border: 1.5px solid var(--wbo-st-active);
+    background: var(--wbo-st-card-on);
+}
+
+.wbo-dedup-threshold-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--wbo-st-fg);
+    white-space: nowrap;
+}
+
+.wbo-dedup-threshold-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.wbo-dedup-threshold-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 7px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 5px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-dedup-threshold-btn.is-active {
+    background: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+}
+
+.wbo-dedup-threshold-btn:disabled {
+    opacity: 0.45 !important;
+    cursor: not-allowed;
 }
 
 .wbo-dedup-progress-wrap {

@@ -242,6 +242,24 @@ export function openWorldbookDedupModal({
         return badges.join(' ');
     }
 
+    function getSuggestedSafeDeleteNames() {
+        if (!state.result || !Array.isArray(state.result.exactGroups)) return [];
+        const names = [];
+        const seen = new Set();
+        for (const g of state.result.exactGroups) {
+            const keep = chooseRecommendedKeepBook(g.books, state.metaMap);
+            for (const name of g.books) {
+                if (name === keep || seen.has(name)) continue;
+                const m = state.metaMap.get(name) || {};
+                // NEVER auto-check active global or character/persona bound books
+                if (m.isGlobal || m.boundCount > 0) continue;
+                seen.add(name);
+                names.push(name);
+            }
+        }
+        return names;
+    }
+
     function renderActiveCategoryBody() {
         const res = state.result;
         if (!res && !state.scanning) {
@@ -264,10 +282,12 @@ export function openWorldbookDedupModal({
             if (res.exactGroups.length === 0) {
                 return `<div class="wbo-empty-state">已扫描 ${res.scannedCount} 本，未发现完全一致的世界书。</div>`;
             }
+            const suggestedNames = getSuggestedSafeDeleteNames();
+            const allSuggestedSelected = suggestedNames.length > 0 && suggestedNames.every((n) => state.selectedDelete.has(n));
             return `
                 <div class="wbo-dedup-sec-bar">
-                    <span>共 ${res.exactGroups.length} 组完全一致（自动勾选将始终跳过已全局与已绑定项）</span>
-                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-dedup-auto-select>勾选全部建议删除项</button>
+                    <span>共 ${res.exactGroups.length} 组完全一致（自动勾选始终跳过已全局与已绑定项）</span>
+                    <button type="button" class="wbo-stitch-chip-btn ${allSuggestedSelected ? 'is-active' : 'is-primary'}" data-dedup-auto-select aria-pressed="${allSuggestedSelected ? 'true' : 'false'}">${allSuggestedSelected ? '取消全选' : '勾选全部建议删除项'}</button>
                 </div>
                 <div class="wbo-dedup-cards">
                     ${res.exactGroups.map((g) => {
@@ -397,12 +417,16 @@ export function openWorldbookDedupModal({
                     <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'variant' ? ' is-active' : ''}" data-dedup-cat="variant" role="tab" aria-selected="${state.activeCategory === 'variant' ? 'true' : 'false'}">同名变体${res ? ` (${varCnt})` : ''}</button>
                 </div>
                 <div class="wbo-dedup-top-actions">
-                    <select class="wbo-select wbo-stitch-policy-select" data-dedup-threshold aria-label="相似度阈值" ${state.scanning ? 'disabled' : ''}>
-                        <option value="0.5"${state.threshold === 0.5 ? ' selected' : ''}>阈值 50%</option>
-                        <option value="0.6"${state.threshold === 0.6 ? ' selected' : ''}>阈值 60%</option>
-                        <option value="0.75"${state.threshold === 0.75 ? ' selected' : ''}>阈值 75%</option>
-                        <option value="0.9"${state.threshold === 0.9 ? ' selected' : ''}>阈值 90%</option>
-                    </select>
+                    <div class="wbo-dedup-threshold-group" data-dedup-threshold role="group" aria-label="相似度阈值">
+                        <span class="wbo-dedup-threshold-label">阈值</span>
+                        <div class="wbo-dedup-threshold-pills">
+                            ${[0.5, 0.6, 0.75, 0.9].map((val) => {
+                                const pctLabel = `${Math.round(val * 100)}%`;
+                                const active = Math.abs(state.threshold - val) < 0.001;
+                                return `<button type="button" class="wbo-dedup-threshold-btn${active ? ' is-active' : ''}" data-dedup-threshold-val="${val}" aria-pressed="${active ? 'true' : 'false'}" ${state.scanning ? 'disabled' : ''}>${pctLabel}</button>`;
+                            }).join('')}
+                        </div>
+                    </div>
                     <label class="wbo-stitch-check-label">
                         <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-skip-bound ${state.skipBoundBooks ? 'checked' : ''} ${state.scanning ? 'disabled' : ''}>
                         <span>跳过已绑</span>
@@ -439,8 +463,14 @@ export function openWorldbookDedupModal({
             });
         });
 
-        root.querySelector('[data-dedup-threshold]')?.addEventListener('change', (e) => {
-            state.threshold = Number(e.target.value) || 0.6;
+        root.querySelectorAll('[data-dedup-threshold-val]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (state.scanning) return;
+                const val = Number(btn.getAttribute('data-dedup-threshold-val'));
+                if (!Number.isFinite(val) || Math.abs(val - state.threshold) < 0.001) return;
+                state.threshold = val;
+                render({ preserveScroll: true });
+            });
         });
         root.querySelector('[data-dedup-skip-bound]')?.addEventListener('change', (e) => {
             state.skipBoundBooks = Boolean(e.target.checked);
@@ -449,20 +479,19 @@ export function openWorldbookDedupModal({
         root.querySelector('[data-dedup-close]')?.addEventListener('click', closeModal);
 
         root.querySelector('[data-dedup-auto-select]')?.addEventListener('click', () => {
-            if (!state.result) return;
-            let added = 0;
-            for (const g of state.result.exactGroups) {
-                const keep = chooseRecommendedKeepBook(g.books, state.metaMap);
-                for (const name of g.books) {
-                    if (name === keep) continue;
-                    const m = state.metaMap.get(name) || {};
-                    // NEVER auto-check active global or character/persona bound books
-                    if (m.isGlobal || m.boundCount > 0) continue;
-                    state.selectedDelete.add(name);
-                    added += 1;
-                }
+            const suggested = getSuggestedSafeDeleteNames();
+            if (suggested.length === 0) {
+                showToast('info', '没有可安全自动勾选的冗余副本');
+                return;
             }
-            showToast('info', added > 0 ? `已勾选 ${added} 本安全冗余副本（已自动跳过已全局/已绑定项）` : '没有可安全自动勾选的冗余副本');
+            const allSelected = suggested.every((n) => state.selectedDelete.has(n));
+            if (allSelected) {
+                for (const name of suggested) state.selectedDelete.delete(name);
+                showToast('info', '已取消全选建议删除项');
+            } else {
+                for (const name of suggested) state.selectedDelete.add(name);
+                showToast('info', `已勾选 ${suggested.length} 本安全冗余副本`);
+            }
             render({ preserveScroll: true });
         });
 
