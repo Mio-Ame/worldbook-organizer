@@ -66,10 +66,13 @@ test('§0 必须覆盖 R1~R41 且保留验收判据', () => {
     const r22 = block.slice(block.indexOf('### R22 '), block.indexOf('### R23 '));
     assert.ok(r22.includes('默认打开留边窗口') && r22.includes('保留手动全屏、还原和有效的已保存窗口尺寸'), 'R22 保留首开留边及用户的手动窗口操作');
     assert.ok(r22.includes('缩放图标可隐藏，触摸缩放区域必须保留'), 'R22 图标与触摸缩放区域独立');
+    assert.ok(r21.includes('搜索范围按钮共享相同外框高度') && r21.includes('实测差均 ≤0.5px'));
     const r23 = block.slice(block.indexOf('### R23 '), block.indexOf('### R24 '));
     assert.ok(r23.includes('默认关闭') && r23.includes('减少透明度时滤镜关闭'), 'R23 磨砂是可选的，并尊重减少透明度设置');
     const r24 = block.slice(block.indexOf('### R24 '), block.indexOf('### R25 '));
     assert.ok(r24.includes('选一个常用操作'), 'R24 支持配置一项行快捷操作');
+    const r27 = block.slice(block.indexOf('### R27 '), block.indexOf('### R28 '));
+    assert.ok(r27.includes('手机端可见「清空已选」数为 0') && r27.includes('筛选行和按钮的 WebKit 点击遮罩透明'));
     const r29 = block.slice(block.indexOf('### R29 '), block.indexOf('### R30 '));
     assert.ok(r29.includes('始终可见且可点击，覆盖手机和桌面窄窗'), 'R29 已配置常用操作必须保留行内入口');
     assert.ok(r29.includes('鼠标和触摸分别验证上、下半屏开菜单、点外部关闭、再打开') && r29.includes('外部控件收到一次点击'), 'R29 更多菜单须在上下半屏可开合且保留外部点击');
@@ -84,7 +87,7 @@ test('§0 必须覆盖 R1~R41 且保留验收判据', () => {
         [37, ['默认关闭', '原生写入次数为 0']],
         [38, ['底部', '重叠为 0']],
         [39, ['实际溢出时才中间省略', '末尾后缀完整可见', '关闭按钮数为 1']],
-        [40, ['辅助窗沿用侧边或锚点布局', '44×44px', '两轴中心偏差 ≤1px']],
+        [40, ['辅助窗沿用侧边或锚点布局', '44×44px', '两轴中心偏差 ≤1px', '垂直居中基准下移 16px', '已有手动几何优先']],
         [41, ['模块请求数、面板节点数', '中止进行中的书籍请求', '关闭后监听释放和草稿恢复']],
     ]) {
         const end = id === 41 ? '### 变更记录' : '### R' + (id + 1) + ' ';

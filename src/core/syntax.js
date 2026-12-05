@@ -191,7 +191,8 @@ export function analyzeEntrySyntax(content) {
         }
         const drift = opens.length + extraCloses.length;
         if (drift < 2) continue;
-        const anchor = opens[0] ?? extraCloses[0] ?? 0;
+        // WHY: A stray close can appear before an unmatched open in the same entry.
+        const anchor = Math.min(opens[0] ?? Infinity, extraCloses[0] ?? Infinity);
         const line = lineAt(anchor);
         const detail = opens.length > 0 && extraCloses.length > 0
             ? `多出 ${opens.length} 个「${pair.open}」、${extraCloses.length} 个「${pair.close}」`

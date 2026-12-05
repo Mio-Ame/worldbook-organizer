@@ -29,19 +29,19 @@ import {
     WORLD_ENTRY_POSITIONS,
 } from './core.js';
 import {
-    computeDetailedLineDiff,
-    computeLineDiff,
-} from './core/stitch.js';
-import {
     analyzeEntrySyntax,
     summarizeSyntaxIssues,
 } from './core/syntax.js';
 import { focusElementPreventScroll } from './scroll-guard.js';
+import { createRenderedDiff, renderDiffBackdrop, renderLineDiff } from './stitch-diff-render.js';
+import { normalizeTextareaNewlines, selectTextareaRange } from './textarea-selection.js';
 import { middleNameHtml } from './middle-name.js';
 import { wboIcon } from './icons.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
 
 await loadWorkbenchStyles();
+
+const LIVE_DIFF_DELAY_MS = 140;
 
 function createDraftFromEntry(entry, kind) {
     if (!entry) return null;
@@ -128,54 +128,6 @@ function applyDraftToEntryObject(entry, draft) {
     entry.position = draft.position;
     entry.depth = draft.depth;
     entry.order = draft.order;
-}
-
-function renderInlineSegmentsHtml(segments = []) {
-    return segments.map((seg) => {
-        if (seg.type === 'del') return `<mark class="wbo-diff-tok-del">${esc(seg.text)}</mark>`;
-        if (seg.type === 'add') return `<mark class="wbo-diff-tok-add">${esc(seg.text)}</mark>`;
-        return esc(seg.text);
-    }).join('');
-}
-
-function renderBackdropHtmlFromOps(side, diff) {
-    const lines = [];
-    for (const item of diff) {
-        // computeDetailedLineDiff emits 'same' for unchanged rows — must be painted too, otherwise
-        // line metrics collapse and single-layer diff text would lose unchanged context.
-        const isSame = item.type === 'same' || item.type === 'eq';
-        if (isSame) lines.push({ text: item.text, cls: 'is-eq', segments: null });
-        else if (side === 'left' && item.type === 'del') {
-            lines.push({
-                text: item.text,
-                cls: item.pairedModified ? 'is-mod-line' : 'is-del',
-                segments: item.pairedModified ? item.segments : null,
-            });
-        } else if (side === 'right' && item.type === 'add') {
-            lines.push({
-                text: item.text,
-                cls: item.pairedModified ? 'is-mod-line' : 'is-add',
-                segments: item.pairedModified ? item.segments : null,
-            });
-        }
-    }
-    if (lines.length === 0) return '';
-    const html = lines.map((l, idx) => {
-        const suffix = idx < lines.length - 1 ? '\n' : '';
-        const bodyHtml = Array.isArray(l.segments) ? renderInlineSegmentsHtml(l.segments) : esc(l.text);
-        return `<span class="wbo-diff-hl-line ${l.cls}">${bodyHtml}${suffix}</span>`;
-    }).join('');
-    // A trailing empty line must still occupy one line box, mirroring the textarea's caret line.
-    return lines[lines.length - 1].text === '' ? `${html} ` : html;
-}
-
-/**
- * Build per-line / per-token highlight HTML aligned 1:1 with the `<textarea>` lines.
- */
-function renderInlineBackdropHtml(side, leftText, rightText) {
-    const lStr = String(leftText ?? '');
-    const rStr = String(rightText ?? '');
-    return renderBackdropHtmlFromOps(side, computeDetailedLineDiff(lStr, rStr));
 }
 
 function areDraftsEqual(a, b) {
@@ -359,20 +311,22 @@ export function mountEntryCompareDiffView(root, {
     syncDraftsFromPair();
 
     let unregisterJumpPopover = null;
-    let backdropRaf = 0;
+    let liveDiffTimer = 0;
+    let autoScrollTimer = 0;
     let blurExitTimer = 0;
     let stopSplitDrag = null;
+    let diffCache = null;
+    let syntaxCache = new Map();
+    const paintedBackdrops = new WeakMap();
 
     const cleanupView = () => {
         stopSplitDrag?.();
-        if (blurExitTimer) {
-            clearTimeout(blurExitTimer);
-            blurExitTimer = 0;
-        }
-        if (backdropRaf && typeof cancelAnimationFrame === 'function') {
-            cancelAnimationFrame(backdropRaf);
-            backdropRaf = 0;
-        }
+        clearTimeout(blurExitTimer);
+        clearTimeout(liveDiffTimer);
+        clearTimeout(autoScrollTimer);
+        blurExitTimer = liveDiffTimer = autoScrollTimer = 0;
+        diffCache = null;
+        syntaxCache.clear();
         globalThis.removeEventListener?.('resize', handleViewportResize);
         if (typeof unregisterJumpPopover === 'function') {
             try { unregisterJumpPopover(); } catch { /* ignore */ }
@@ -392,6 +346,8 @@ export function mountEntryCompareDiffView(root, {
 
     /** Run an action, but ask first when there are unsaved edits. */
     function guardDirty(action) {
+        // WHY: A second close request must not replace the action in an active confirmation.
+        if (state.pendingAction || state.saving) return;
         if (!isDirty()) {
             action();
             return;
@@ -407,29 +363,27 @@ export function mountEntryCompareDiffView(root, {
         }
     }
 
-    /** Jump both editors to the first differing line, leaving ~2 lines of context above. */
+    function currentDiff() {
+        const left = state.leftDraft?.content ?? '';
+        const right = state.rightDraft?.content ?? '';
+        if (diffCache?.left === left && diffCache.right === right) return diffCache;
+        // WHY: Both editors, the scroll jump and the line view share one calculation per text pair.
+        diffCache = createRenderedDiff(left, right);
+        return diffCache;
+    }
+
+    /** Jump within the comparison to the first differing line, leaving context above. */
     function scrollToFirstDiff() {
-        if (state.viewMode !== 'side-by-side') return;
-        const l = state.leftDraft;
-        const r = state.rightDraft;
-        if (!l || !r) return;
-        const diff = computeLineDiff(String(l.content ?? ''), String(r.content ?? ''));
-        let li = 0;
-        let ri = 0;
-        let first = null;
-        for (const item of diff) {
-            if (item.type === 'del') {
-                if (!first) first = { li, ri };
-                li += 1;
-            } else if (item.type === 'add') {
-                if (!first) first = { li, ri };
-                ri += 1;
-            } else {
-                li += 1;
-                ri += 1;
-            }
+        if (state.viewMode === 'line-diff') {
+            const first = root.querySelector('[data-diff-first-change]');
+            const list = first?.parentElement;
+            if (list) list.scrollTop = Math.max(0, first.getBoundingClientRect().top - list.getBoundingClientRect().top - 42);
+            return;
         }
-        if (!first) return;
+        if (!state.leftDraft || !state.rightDraft) return;
+        // The operations preceding the first change are shared lines in both editors.
+        const { firstChange } = currentDiff();
+        if (firstChange < 0) return;
         const apply = (side, line) => {
             const ta = root.querySelector(`[data-diff-field="${side}:content"]`);
             const back = root.querySelector(`[data-diff-backdrop="${side}"]`);
@@ -441,54 +395,57 @@ export function mountEntryCompareDiffView(root, {
             if (ta) ta.scrollTop = top;
             if (back) back.scrollTop = top;
         };
-        apply('left', first.li);
-        apply('right', first.ri);
+        apply('left', firstChange);
+        apply('right', firstChange);
     }
 
     function refreshInlineDiffBackdrops() {
-        if (!root.isConnected) return;
-        const lText = state.leftDraft?.content ?? '';
-        const rText = state.rightDraft?.content ?? '';
+        if (!root.isConnected || state.viewMode !== 'side-by-side') return;
         const canHighlight = state.highlightDiff && Boolean(state.leftDraft) && Boolean(state.rightDraft);
-        const lBack = root.querySelector('[data-diff-backdrop="left"]');
-        const rBack = root.querySelector('[data-diff-backdrop="right"]');
-        const syncScroll = (back, side) => {
+        const diff = canHighlight ? currentDiff() : null;
+        for (const side of ['left', 'right']) {
+            const back = root.querySelector(`[data-diff-backdrop="${side}"]`);
+            if (!back) continue;
             const ta = root.querySelector(`[data-diff-field="${side}:content"]`);
-            const stage = back?.closest?.('.wbo-diffview-editor-stage');
-            const singleLayer = Boolean(canHighlight && state.editingSide !== side);
-            if (stage) stage.classList.toggle('is-single-layer-hl', singleLayer);
-            if (back && ta && state.editingSide === side) {
+            const singleLayer = canHighlight && state.editingSide !== side;
+            const wasSingleLayer = back.closest('.wbo-diffview-editor-stage')?.classList.contains('is-single-layer-hl');
+            const top = wasSingleLayer ? back.scrollTop : ta.scrollTop;
+            const left = wasSingleLayer ? back.scrollLeft : ta.scrollLeft;
+            if (paintedBackdrops.get(back) !== diff) {
+                back.innerHTML = diff ? renderDiffBackdrop(side, diff) : '';
+                paintedBackdrops.set(back, diff);
+            }
+            back.hidden = !canHighlight;
+            setEditorSurface(back, singleLayer);
+            if (singleLayer) {
+                back.scrollTop = top;
+                back.scrollLeft = left;
+            } else if (wasSingleLayer) {
+                ta.scrollTop = top;
+                ta.scrollLeft = left;
+            } else if (canHighlight) {
                 back.scrollTop = ta.scrollTop;
                 back.scrollLeft = ta.scrollLeft;
-            } else if (back && ta && singleLayer) {
-                ta.scrollTop = back.scrollTop;
-                ta.scrollLeft = back.scrollLeft;
             }
-        };
-        const diffOps = canHighlight ? computeDetailedLineDiff(String(lText), String(rText)) : null;
-        if (lBack) {
-            const prevTop = lBack.scrollTop;
-            lBack.hidden = !canHighlight;
-            lBack.innerHTML = diffOps ? renderBackdropHtmlFromOps('left', diffOps) : '';
-            if (state.editingSide !== 'left') lBack.scrollTop = prevTop;
-            syncScroll(lBack, 'left');
-        }
-        if (rBack) {
-            const prevTop = rBack.scrollTop;
-            rBack.hidden = !canHighlight;
-            rBack.innerHTML = diffOps ? renderBackdropHtmlFromOps('right', diffOps) : '';
-            if (state.editingSide !== 'right') rBack.scrollTop = prevTop;
-            syncScroll(rBack, 'right');
         }
     }
 
-    function scheduleInlineDiffRefresh() {
-        if (backdropRaf) return;
-        const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 0);
-        backdropRaf = raf(() => {
-            backdropRaf = 0;
-            refreshInlineDiffBackdrops();
-        });
+    function setEditorSurface(back, singleLayer) {
+        back.closest('.wbo-diffview-editor-stage')?.classList.toggle('is-single-layer-hl', singleLayer);
+        back.setAttribute('aria-hidden', singleLayer ? 'false' : 'true');
+        back.title = singleLayer ? '点击正文进入编辑' : '';
+    }
+
+    function refreshAfterContentEdit() {
+        clearTimeout(liveDiffTimer);
+        liveDiffTimer = 0;
+        if (!root.isConnected) return;
+        refreshInlineDiffBackdrops();
+        const slot = root.querySelector('[data-diff-syntax-slot]');
+        if (slot) {
+            slot.innerHTML = renderSyntaxWarnHtml();
+            slot.querySelector('[data-diff-warn]')?.addEventListener('click', jumpToSyntaxIssue);
+        }
     }
 
     async function handleSave() {
@@ -676,7 +633,7 @@ export function mountEntryCompareDiffView(root, {
             ta.value = tgtDraft.content;
             ta.scrollTop = ta.scrollHeight;
         }
-        refreshInlineDiffBackdrops();
+        refreshAfterContentEdit();
         syncSaveButtonState();
         updateActionButtons();
     }
@@ -735,7 +692,7 @@ export function mountEntryCompareDiffView(root, {
         apply(rBtn, 'right');
     }
 
-    function renderSideEditorColHtml(side, label, draft, otherDraft, canPersist) {
+    function renderSideEditorColHtml(side, label, draft, otherDraft, canPersist, diff) {
         const sideEntries = side === 'left' ? leftEntries : rightEntries;
         const curUid = String((side === 'left' ? state.leftEntry : state.rightEntry)?.uid ?? '');
         const pickOptions = sideEntries.map((item) => {
@@ -780,12 +737,10 @@ export function mountEntryCompareDiffView(root, {
             ];
 
         const metaOpen = side === 'left' ? state.metaOpenLeft : state.metaOpenRight;
-        const lText = state.leftDraft?.content ?? '';
-        const rText = state.rightDraft?.content ?? '';
         // No counterpart => no comparison => keep the body clean white (never paint the whole text green/red).
-        const hasBackdropHighlight = Boolean(state.highlightDiff && otherDraft);
+        const hasBackdropHighlight = Boolean(diff);
         const isSingleLayerHl = Boolean(hasBackdropHighlight && state.editingSide !== side);
-        const backdropHtml = hasBackdropHighlight ? renderInlineBackdropHtml(side, lText, rText) : '';
+        const highlightHtml = diff ? renderDiffBackdrop(side, diff) : '';
 
         return `
             <div class="wbo-diffview-col" data-diff-col="${side}">
@@ -854,56 +809,26 @@ export function mountEntryCompareDiffView(root, {
                     </div>
                 </div>
                 <div class="wbo-diffview-editor-stage${isSingleLayerHl ? ' is-single-layer-hl' : ''}">
-                    <div class="wbo-diffview-backdrop" data-diff-backdrop="${side}" aria-hidden="${isSingleLayerHl ? 'false' : 'true'}"${hasBackdropHighlight ? '' : ' hidden'} title="${isSingleLayerHl ? '点击正文进入编辑' : ''}">${backdropHtml}</div>
-                    <textarea class="wbo-diffview-textarea" data-diff-field="${side}:content" spellcheck="false" ${readOnlyAttr}>${esc(String(draft.content ?? '').startsWith('\n') ? `\n${draft.content}` : (draft.content ?? ''))}</textarea>
+                    <div class="wbo-diffview-backdrop" data-diff-backdrop="${side}" aria-hidden="${isSingleLayerHl ? 'false' : 'true'}"${hasBackdropHighlight ? '' : ' hidden'} title="${isSingleLayerHl ? '点击正文进入编辑' : ''}">${highlightHtml}</div>
+                    <textarea class="wbo-diffview-textarea" data-diff-field="${side}:content" spellcheck="false" ${readOnlyAttr}></textarea>
                 </div>
             </div>
         `;
     }
 
-    function renderStageHtml() {
-        const lText = state.leftDraft?.content ?? '';
-        const rText = state.rightDraft?.content ?? '';
-
-        if (state.viewMode === 'line-diff') {
-            const diffLines = computeDetailedLineDiff(lText, rText).slice(0, 600);
-            return `
-                <div class="wbo-diffview-unified" data-diffview-unified>
-                    <div class="wbo-diffview-col-head">
-                        <span>行级 Diff（${esc(leftLabel)} → ${esc(rightLabel)}）</span>
-                        <span>共 ${diffLines.length} 行</span>
-                    </div>
-                    <div class="wbo-diffview-lines">
-                        ${diffLines.map((line) => {
-                            const sign = line.type === 'add' ? '+' : (line.type === 'del' ? '-' : ' ');
-                            const cls = line.pairedModified ? 'is-mod-line' : `is-${line.type}`;
-                            const body = Array.isArray(line.segments)
-                                ? renderInlineSegmentsHtml(line.segments)
-                                : esc(line.text || ' ');
-                            return `
-                                <div class="wbo-diffview-line ${cls}">
-                                    <span class="wbo-diffview-lno">${line.lineA ?? ''}</span>
-                                    <span class="wbo-diffview-lno">${line.lineB ?? ''}</span>
-                                    <span class="wbo-diffview-sign">${sign}</span>
-                                    <span class="wbo-diffview-text">${body}</span>
-                                </div>
-                            `;
-                        }).join('')}
-                    </div>
-                </div>
-            `;
-        }
+    function renderStageHtml(diff) {
+        if (state.viewMode === 'line-diff') return renderLineDiff(diff, leftLabel, rightLabel);
 
         // Single-body side-by-side inline editor with direct overlay diff highlight (zero duplicate bottom pane)
         const emptyClass = `${state.leftDraft ? '' : ' is-left-empty'}${state.rightDraft ? '' : ' is-right-empty'}`;
         return `
             <div class="wbo-diffview-sbs" data-diffview-sbs>
                 <div class="wbo-diffview-edit-grid${emptyClass}" data-diff-grid style="--wbo-diff-top:${state.diffSplit}%">
-                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, state.rightDraft, canPersistLeft)}
+                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, state.rightDraft, canPersistLeft, diff)}
                     <div class="wbo-diffview-mobile-divider" data-diff-split title="拖动调整上下比例" aria-label="调整上下比例">
                         <span class="wbo-diffview-split-bar"></span>
                     </div>
-                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, state.leftDraft, canPersistRight)}
+                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, state.leftDraft, canPersistRight, diff)}
                 </div>
             </div>
         `;
@@ -1003,20 +928,22 @@ export function mountEntryCompareDiffView(root, {
         `;
     }
 
-    /** 当前条目的语法体检结果（对比顶部三角警告，带文字提示且点击直达出错行） */
     function currentSyntaxIssues() {
-        const pair = currentPair();
-        const drafts = [state.leftDraft, state.rightDraft].filter(Boolean);
-        const texts = drafts.length > 0
-            ? drafts.map((d) => String(d.content ?? ''))
-            : [String(pair?.left?.content ?? ''), String(pair?.right?.content ?? '')];
         const issues = [];
-        for (const text of texts) {
-            const res = analyzeEntrySyntax(text);
-            for (const issue of res.issues) {
-                if (!issues.some((x) => x.message === issue.message)) issues.push(issue);
+        const messages = new Set();
+        const nextCache = new Map();
+        for (const [side, draft] of [['left', state.leftDraft], ['right', state.rightDraft]]) {
+            if (!draft) continue;
+            const text = normalizeTextareaNewlines(draft.content);
+            const result = nextCache.get(text) ?? syntaxCache.get(text) ?? analyzeEntrySyntax(text);
+            nextCache.set(text, result);
+            for (const issue of result.issues) {
+                if (messages.has(issue.message)) continue;
+                messages.add(issue.message);
+                issues.push({ ...issue, side });
             }
         }
+        syntaxCache = nextCache;
         return issues.sort((a, b) => a.line - b.line);
     }
 
@@ -1028,11 +955,38 @@ export function mountEntryCompareDiffView(root, {
         return `<button type="button" class="wbo-diffview-warn-chip" data-diff-warn title="${esc(tip)}" aria-label="${esc(tip)}">${wboIcon('alert-triangle', 13)}<span>${esc(shortMsg)}${issues.length > 1 ? ` 等 ${issues.length} 处` : ''}</span></button>`;
     }
 
+    function jumpToSyntaxIssue(event) {
+        event.stopPropagation();
+        const issues = currentSyntaxIssues();
+        const first = issues[0];
+        if (!first) return;
+        clearTimeout(autoScrollTimer);
+        clearTimeout(blurExitTimer);
+        autoScrollTimer = blurExitTimer = 0;
+        state.editingSide = first.side;
+        if (state.viewMode === 'line-diff') {
+            state.viewMode = 'side-by-side';
+            render();
+        } else {
+            refreshInlineDiffBackdrops();
+        }
+        const textarea = root.querySelector(`[data-diff-field="${first.side}:content"]`);
+        if (!textarea) return;
+        const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches === true;
+        if (globalThis.innerWidth > 680 && !coarse) focusElementPreventScroll(textarea);
+        selectTextareaRange(textarea, first);
+        const backdrop = root.querySelector(`[data-diff-backdrop="${first.side}"]`);
+        if (backdrop) backdrop.scrollTop = textarea.scrollTop;
+        showToast('warning', summarizeSyntaxIssues(issues));
+    }
+
     function render() {
         if (!root.isConnected) {
             cleanupView();
             return;
         }
+        clearTimeout(liveDiffTimer);
+        liveDiffTimer = 0;
         if (typeof unregisterJumpPopover === 'function') {
             try { unregisterJumpPopover(); } catch { /* ignore */ }
             unregisterJumpPopover = null;
@@ -1052,6 +1006,8 @@ export function mountEntryCompareDiffView(root, {
         const hasPrev = findNextIndex(state.index, -1) >= 0;
         const hasNext = findNextIndex(state.index, 1) >= 0;
         const hasDirty = isDirty();
+        const showSideHighlights = state.highlightDiff && Boolean(state.leftDraft) && Boolean(state.rightDraft);
+        const stageDiff = state.viewMode === 'line-diff' || showSideHighlights ? currentDiff() : null;
 
         root.innerHTML = `
             <div class="wbo-diffview-topbar" data-wbo-drag-handle title="按住顶栏空白处可拖动窗口">
@@ -1077,7 +1033,7 @@ export function mountEntryCompareDiffView(root, {
                         <input type="checkbox" class="wbo-stitch-checkbox" data-diff-highlight-toggle ${state.highlightDiff ? 'checked' : ''}>
                         <span>高亮差异</span>
                     </label>
-                    ${renderSyntaxWarnHtml()}
+                    <div class="wbo-diffview-syntax-slot" data-diff-syntax-slot>${renderSyntaxWarnHtml()}</div>
                     <div class="wbo-diffview-sub-actions">
                         <button type="button" class="wbo-stitch-status-pill" data-diff-ov="left-to-right" ${state.saving ? 'disabled' : ''}>左覆盖右</button>
                         <button type="button" class="wbo-stitch-status-pill" data-diff-ov="right-to-left" ${state.saving ? 'disabled' : ''}>右覆盖左</button>
@@ -1088,11 +1044,12 @@ export function mountEntryCompareDiffView(root, {
             </div>
             ${renderJumpPopoverHtml()}
             <div class="wbo-diffview-stage">
-                ${renderStageHtml()}
+                ${renderStageHtml(stageDiff)}
             </div>
             ${renderConfirmHtml()}
         `;
 
+        root.querySelectorAll('[data-diff-backdrop]').forEach((back) => paintedBackdrops.set(back, stageDiff));
         updateActionButtons();
 
         const toggleBtn = root.querySelector('[data-diff-jump-toggle]');
@@ -1164,47 +1121,25 @@ export function mountEntryCompareDiffView(root, {
             btn.addEventListener('click', () => {
                 const mode = btn.getAttribute('data-diff-mode');
                 state.viewMode = mode === 'line-diff' ? 'line-diff' : 'side-by-side';
+                state.needAutoScroll = true;
                 render();
             });
         });
 
-        root.querySelector('[data-diff-warn]')?.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            const issues = currentSyntaxIssues();
-            const first = issues[0];
-            if (!first) return;
-            // 定位到实际出错的一侧（左先右后），只滚动插件内部容器
-            const candidates = [
-                { side: 'left', text: String(state.leftDraft?.content ?? '') },
-                { side: 'right', text: String(state.rightDraft?.content ?? '') },
-            ];
-            const target = candidates.find((c) => analyzeEntrySyntax(c.text).issues.some((i) => i.message === first.message))
-                || candidates.find((c) => c.text) || null;
-            if (target) {
-                const ta = root.querySelector(`[data-diff-field="${target.side}:content"]`);
-                const back = root.querySelector(`[data-diff-backdrop="${target.side}"]`);
-                const stage = ta?.closest('.wbo-diffview-editor-stage');
-                if (state.highlightDiff && stage?.classList.contains('is-single-layer-hl')) {
-                    state.editingSide = target.side;
-                    stage.classList.remove('is-single-layer-hl');
-                    if (ta && back) ta.scrollTop = back.scrollTop;
-                }
-                if (ta) {
-                    const lines = String(ta.value ?? '').split('\n');
-                    const line = Math.max(1, Math.min(lines.length, Number(first.line) || 1));
-                    const cs = globalThis.getComputedStyle?.(ta);
-                    const lh = Number.parseFloat(cs?.lineHeight) || 22;
-                    ta.scrollTop = Math.max(0, (line - 1) * lh - lh * 2);
-                    if (back) back.scrollTop = ta.scrollTop;
-                    let offset = 0;
-                    for (let i = 0; i < line - 1; i += 1) offset += (lines[i]?.length ?? 0) + 1;
-                    try { ta.setSelectionRange(offset, offset + (lines[line - 1]?.length ?? 0)); } catch { /* ignore */ }
-                    const vw = globalThis.innerWidth || 0;
-                    const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches === true;
-                    if (vw > 680 && !coarse) ta.focus({ preventScroll: true });
-                }
-            }
-            showToast('warning', summarizeSyntaxIssues(issues));
+        root.querySelector('[data-diff-warn]')?.addEventListener('click', jumpToSyntaxIssue);
+        root.querySelectorAll('[data-diff-lines-step]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (btn.disabled) return;
+                clearTimeout(autoScrollTimer);
+                autoScrollTimer = 0;
+                const step = Number(btn.getAttribute('data-diff-lines-step'));
+                const diff = currentDiff();
+                diff.page += step;
+                render();
+                const selector = (direction) => `[data-diff-lines-step="${direction}"]:not(:disabled)`;
+                const nextButton = root.querySelector(selector(step)) || root.querySelector(selector(-step));
+                if (nextButton) focusElementPreventScroll(nextButton);
+            });
         });
         root.querySelector('[data-diff-prev]')?.addEventListener('click', () => {
             const next = findNextIndex(state.index, -1);
@@ -1346,6 +1281,7 @@ export function mountEntryCompareDiffView(root, {
             }
 
             if (field === 'content') {
+                el.value = normalizeTextareaNewlines(draft.content);
                 el.addEventListener('scroll', () => {
                     const back = root.querySelector(`[data-diff-backdrop="${side}"]`);
                     if (back) {
@@ -1381,15 +1317,8 @@ export function mountEntryCompareDiffView(root, {
                         if (!root.isConnected || state.editingSide !== side) return;
                         if (document.activeElement === el) return;
                         state.editingSide = null;
-                        const stage = el.closest('.wbo-diffview-editor-stage');
-                        const back = root.querySelector(`[data-diff-backdrop="${side}"]`);
-                        const canSingle = Boolean(state.highlightDiff && state.leftDraft && state.rightDraft);
-                        if (canSingle && stage && back) {
-                            refreshInlineDiffBackdrops();
-                            stage.classList.add('is-single-layer-hl');
-                            back.scrollTop = el.scrollTop;
-                            back.scrollLeft = el.scrollLeft;
-                        }
+                        if (liveDiffTimer) refreshAfterContentEdit();
+                        else refreshInlineDiffBackdrops();
                     }, 120);
                 });
             }
@@ -1408,7 +1337,9 @@ export function mountEntryCompareDiffView(root, {
                 else state.dirtyRight = true;
                 syncSaveButtonState();
                 if (field === 'content') {
-                    scheduleInlineDiffRefresh();
+                    // WHY: Typing a burst should update the preview once without stalling each keystroke.
+                    clearTimeout(liveDiffTimer);
+                    liveDiffTimer = setTimeout(refreshAfterContentEdit, LIVE_DIFF_DELAY_MS);
                 }
             });
         });
@@ -1426,17 +1357,17 @@ export function mountEntryCompareDiffView(root, {
                     updateActionButtons();
                     return;
                 }
-                const stage = backEl.closest('.wbo-diffview-editor-stage');
                 const ta = root.querySelector(`[data-diff-field="${side}:content"]`);
-                if (!stage || !ta) return;
+                if (!ta) return;
                 if (blurExitTimer) {
                     clearTimeout(blurExitTimer);
                     blurExitTimer = 0;
                 }
                 state.editingSide = side;
-                stage.classList.remove('is-single-layer-hl');
-                ta.scrollTop = backEl.scrollTop;
-                ta.scrollLeft = backEl.scrollLeft;
+                const { scrollTop, scrollLeft } = backEl;
+                setEditorSurface(backEl, false);
+                ta.scrollTop = scrollTop;
+                ta.scrollLeft = scrollLeft;
                 focusElementPreventScroll(ta);
             });
         });
@@ -1476,8 +1407,11 @@ export function mountEntryCompareDiffView(root, {
 
         if (state.needAutoScroll) {
             state.needAutoScroll = false;
-            const raf = globalThis.requestAnimationFrame || ((fn) => setTimeout(fn, 0));
-            raf(() => scrollToFirstDiff());
+            clearTimeout(autoScrollTimer);
+            autoScrollTimer = setTimeout(() => {
+                autoScrollTimer = 0;
+                if (root.isConnected) scrollToFirstDiff();
+            }, 0);
         }
     }
 
@@ -1488,6 +1422,7 @@ export function mountEntryCompareDiffView(root, {
         destroy: cleanupView,
         render,
         isDirty,
+        isCloseProtected: () => Boolean(isDirty() || state.pendingAction || state.saving),
         guardDirty,
     };
 }
@@ -1508,6 +1443,10 @@ export function openEntryCompareDiffModal(opts = {}) {
         floating: true,
         windowClass: 'wbo-diffview-modal',
         desktopWindowId: 'compare',
+        closeProtection: {
+            isProtected: () => Boolean(view?.isCloseProtected()),
+            requestClose: () => view ? view.close() : closeSubModal({ overlay }),
+        },
         onCleanup: () => view?.destroy?.(),
     });
     const overlay = created?.overlay || null;

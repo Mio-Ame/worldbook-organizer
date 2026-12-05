@@ -27,6 +27,7 @@ import {
     updateCachedCharBindings,
 } from './core.js';
 import { pushCrumb } from './core/crumbs.js';
+import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
 
 const CUSTOM_API_STORAGE_KEY = 'wbo_custom_api_v1';
 
@@ -1010,7 +1011,7 @@ export async function fetchWorldbookCluesOnDemand(
  */
 let _deleteInFlight = false;
 
-export async function deleteWorldbooksFromHost(worldNames) {
+export async function deleteWorldbooksFromHost(worldNames, { beforeDelete } = {}) {
     const targets = [...new Set((worldNames || []).map((n) => String(n ?? '').trim()).filter(Boolean))];
     const deleted = [];
     const failed = [];
@@ -1037,6 +1038,8 @@ export async function deleteWorldbooksFromHost(worldNames) {
                     const hostDelete = typeof _worldInfoModule?.deleteWorldInfo === 'function'
                         ? _worldInfoModule.deleteWorldInfo
                         : (typeof ctx?.deleteWorldInfo === 'function' ? ctx.deleteWorldInfo : null);
+                    // WHY: Revalidate a scanned candidate under its write lock immediately before deleting it.
+                    if (beforeDelete) await beforeDelete(name);
                     if (hostDelete) {
                         const result = await hostDelete(name);
                         if (result === false) throw new Error('宿主拒绝删除');
@@ -1648,8 +1651,8 @@ export async function flushWorldInfoListRefresh() {
 /**
  * Truly rename a worldbook on disk AND migrate all live bindings safely:
  * 1. Save new file first (abort before deleting old if anything fails or collides)
- * 2. Update all User Persona bindings (`power_user.persona_descriptions` + active persona)
- * 3. Update all character primary bindings (`/api/characters/merge-attributes` / `writeExtensionField`)
+ * 2. Update character primary bindings and retain both files if any write fails
+ * 3. Update all User Persona bindings (`power_user.persona_descriptions` + active persona)
  * 4. Update all character extra bindings (`world_info.charLore[].extraBooks`)
  * 5. Update current chat binding (`chat_metadata.world_info`)
  * 6. Update active global selection (`selected_world_info`) & plugin metadata
@@ -1720,6 +1723,29 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
         globalActive: false,
     };
 
+    const primary = await migratePrimaryWorldbookBindings(
+        getCharactersInMemory(), pluginSettings?.cachedCharBindings, cleanOld, cleanNew, buildRequestHeaders,
+    );
+    migrated.chars = primary.count;
+    // WHY: The old file is still required by any character whose primary binding failed to save.
+    if (primary.failures.length > 0) {
+        if (existingNamesSet) existingNamesSet.add(cleanNew);
+        if (!deferRefresh) {
+            try { saveSettings(); } catch { /* The partial rename still needs to be reported. */ }
+            const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;
+            if (typeof updateListFn === 'function') {
+                try { await updateListFn(); } catch { /* ignore */ }
+            }
+        }
+        const failures = primary.failures.map(({ avatar, error }) => `${avatar}（${error}）`).join('、');
+        return {
+            ok: false,
+            bindingFailures: primary.failures,
+            error: `已创建「${cleanNew}」，旧文件「${cleanOld}」仍保留。以下角色的主要知识书迁移失败：${failures}。请重新扫描并核对两本书的绑定，再处理旧文件。`,
+            migrated,
+        };
+    }
+
     // Step 3: Migrate character extra bindings (`world_info.charLore`)
     const charLore = _worldInfoModule?.world_info?.charLore;
     if (Array.isArray(charLore)) {
@@ -1757,43 +1783,7 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
         }
     }
 
-    // Step 6: Migrate character primary bindings (`extensions.world`)
-    const characters = getCharactersInMemory();
-    const linkedTargets = [];
-    characters.forEach((ch, chid) => {
-        if (!ch?.avatar) return;
-        const cached = pluginSettings?.cachedCharBindings?.[ch.avatar];
-        const primary = ch.shallow ? cached?.primary : ch.data?.extensions?.world;
-        if (primary === cleanOld) {
-            linkedTargets.push({ chid, avatar: ch.avatar });
-        }
-    });
-
-    for (const target of linkedTargets) {
-        try {
-            const res = await fetch('/api/characters/merge-attributes', {
-                method: 'POST',
-                headers: buildRequestHeaders(),
-                body: JSON.stringify({
-                    avatar: target.avatar,
-                    data: { extensions: { world: cleanNew } },
-                }),
-            });
-            if (res.ok) {
-                migrated.chars += 1;
-                if (characters[target.chid]?.data?.extensions) {
-                    characters[target.chid].data.extensions.world = cleanNew;
-                }
-            } else if (typeof ctx?.writeExtensionField === 'function') {
-                await ctx.writeExtensionField(target.chid, 'world', cleanNew);
-                migrated.chars += 1;
-            }
-        } catch {
-            // Best effort; keep going for other characters
-        }
-    }
-
-    // Step 7: Preserve global active status
+    // Preserve global active status.
     const wasGlobalActive = getActiveGlobalWorldSet().has(cleanOld);
     if (wasGlobalActive && Array.isArray(_worldInfoModule?.selected_world_info)) {
         const idx = _worldInfoModule.selected_world_info.indexOf(cleanOld);
@@ -1803,7 +1793,7 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
         }
     }
 
-    // Step 8: Migrate plugin metadata & save host settings
+    // Migrate plugin metadata and save host settings.
     if (pluginSettings) {
         migrateSettingsOnWorldRename(pluginSettings, cleanOld, cleanNew);
     }
@@ -1811,7 +1801,7 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
         saveSettings();
     }
 
-    // Step 9: Delete old file & refresh upstream list (deferred in batch mode!)
+    // Delete the old file and refresh the host list (deferred in batch mode).
     try {
         const delRes = await fetch('/api/worldinfo/delete', {
             method: 'POST',
@@ -2355,7 +2345,7 @@ export async function scanWorldbookFingerprintsStream({
     signal,
     onProgress,
 } = {}) {
-    const { buildWorldbookFingerprint } = await import('./core/stitch.js');
+    const { buildWorldbookFingerprint } = await import('./core/stitch-dedup.js');
     const list = Array.isArray(worldNames) ? worldNames.filter(Boolean) : [];
     const total = list.length;
     const fingerprints = [];

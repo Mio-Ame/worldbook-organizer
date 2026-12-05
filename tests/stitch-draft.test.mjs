@@ -64,3 +64,33 @@ test('workbench mutations use draft paths, with native writes behind explicit sa
     }
     assert.equal((source.match(/\brestoreTargetNativeSnapshotDirect\(/g) || []).length, 1);
 });
+
+test('deleting a preset group uses effective assignments, and dissolving preserves every prompt', async () => {
+    const { applyDraftDeletePresetGroupWithEntries, applyDraftDissolvePresetGroup, extractEntriesFromDraftPayload } = await import('../src/stitch-draft.js');
+    const payload = {
+        prompts: [{ identifier: 'A', group: 'Old' }, { identifier: 'B', group: 'Old', folder: 'keep' }],
+        prompt_order: [{ order: [{ identifier: 'A' }, { identifier: 'B' }] }],
+        extensions: { worldbook_organizer: { presetPromptGroups: {
+            stitchLayout: true,
+            groups: [{ id: 'g1', name: 'Old', members: ['A', 'B'] }, { id: 'g2', name: 'Other', members: ['A'] }],
+            prompts: { A: 'g1', B: 'g2' },
+        } } },
+    };
+    const deleted = applyDraftDeletePresetGroupWithEntries(payload, 'g1', { confirmedIds: ['A'] });
+    assert.equal(deleted.ok, true, deleted.error);
+    assert.equal(deleted.deletedEntryCount, 1);
+    assert.deepEqual(deleted.nextPayload.prompts, [payload.prompts[1]]);
+    assert.deepEqual(deleted.nextPayload.prompt_order[0].order, [{ identifier: 'B' }]);
+    assert.equal(applyDraftDeletePresetGroupWithEntries(payload, 'g1', { confirmedIds: [] }).ok, false);
+    const dissolved = applyDraftDissolvePresetGroup(payload, 'g1');
+    assert.equal(dissolved.ok, true, dissolved.error);
+    assert.deepEqual(dissolved.nextPayload.prompts, payload.prompts);
+    assert.deepEqual(extractEntriesFromDraftPayload('preset', '', dissolved.nextPayload).groupConfig.assignments, { B: 'g2' });
+
+    const legacy = structuredClone(payload);
+    legacy.extensions.worldbook_organizer.presetPromptGroups.groups = [{ name: 'Old' }, { name: 'Other' }];
+    legacy.extensions.worldbook_organizer.presetPromptGroups.prompts = { A: 'pg_0', B: 'pg_1' };
+    const legacyResult = applyDraftDeletePresetGroupWithEntries(legacy, 'pg_0', { confirmedIds: ['A'] });
+    assert.equal(legacyResult.ok, true, legacyResult.error);
+    assert.deepEqual(extractEntriesFromDraftPayload('preset', '', legacyResult.nextPayload).groupConfig.assignments, { B: 'pg_1' });
+});

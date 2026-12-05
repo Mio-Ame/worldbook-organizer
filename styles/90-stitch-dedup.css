@@ -53,6 +53,7 @@
     --wbo-st-teal: #1F7A5A;
     --wbo-st-teal-bg: rgba(31, 122, 90, 0.14);
     --wbo-st-danger: #C53030;
+    --wbo-st-danger-fg: #ffffff;
     --wbo-st-danger-bg: rgba(197, 48, 48, 0.13);
     --wbo-st-border: var(--wbo-border, #e2e2dc);
     --wbo-st-check-border: var(--wbo-check-border, #AEB4BC);
@@ -111,6 +112,7 @@
     --wbo-st-teal: #2dd4bf;
     --wbo-st-teal-bg: rgba(45, 212, 191, 0.18);
     --wbo-st-danger: #f87171;
+    --wbo-st-danger-fg: #211313;
     --wbo-st-danger-bg: rgba(248, 113, 113, 0.18);
     --wbo-st-border: var(--wbo-border, #313238);
     --wbo-st-check-border: var(--wbo-check-border, #5A6478);
@@ -276,11 +278,18 @@
 .wbo-stitch-filter-actions,
 .wbo-stitch-draft-footer,
 .wbo-stitch-status-strip,
-.wbo-stitch-fav-groups-wrap {
-    -webkit-tap-highlight-color: transparent;
+.wbo-stitch-fav-groups-wrap,
+.wbo-stitch-pane-head,
+.wbo-stitch-list-bar :is(div, button, span),
+.wbo-stitch-status-strip :is(button, span),
+.wbo-stitch-fav-groups-wrap :is(div, button, span),
+.wbo-diffview-jump-head,
+.wbo-diffview-jump-head :is(div, button) {
+    -webkit-tap-highlight-color: transparent !important;
 }
 
-.wbo-stitch-status-pill:active {
+.wbo-stitch-status-pill:active,
+.wbo-diffview-modal .wbo-stitch-seg-btn:active {
     opacity: 0.72;
 }
 
@@ -460,7 +469,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-chip-btn.is-danger {
     background: var(--wbo-st-danger) !important;
     border-color: var(--wbo-st-danger) !important;
-    color: #ffffff !important;
+    /* WHY: The dark theme uses a lighter red fill and needs a dark label for contrast. */
+    color: var(--wbo-st-danger-fg, #ffffff) !important;
     font-weight: 500 !important;
 }
 
@@ -1660,6 +1670,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 8px;
     padding: 10px;
     max-height: min(520px, 84vh);
+    overflow: auto;
+    overscroll-behavior: contain;
     border: 1px solid var(--wbo-border-strong, var(--wbo-st-border, #D4D3CE));
     border-radius: 10px;
     background: var(--wbo-st-card-on, #F8F8F6);
@@ -1721,7 +1733,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     flex-direction: column;
     gap: 3px;
-    min-height: 60px;
+    flex: 1 1 auto;
+    min-height: 32px;
     max-height: 260px;
     overflow: auto;
     padding: 4px;
@@ -3512,6 +3525,21 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-diffview-cell.is-empty {
     background: var(--wbo-st-tray);
     opacity: 0.45;
+}
+
+.wbo-diffview-line-head {
+    flex-wrap: wrap;
+}
+
+.wbo-diffview-line-pager {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+}
+
+.wbo-diffview-syntax-slot {
+    display: contents;
 }
 
 .wbo-diffview-line {

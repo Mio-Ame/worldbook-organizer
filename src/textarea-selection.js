@@ -4,6 +4,11 @@ const textLayoutProperties = [
     'overflowWrap', 'wordBreak', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
 ];
 
+// WHY: Textarea values collapse CRLF and CR before applying UTF-16 selection offsets.
+export function normalizeTextareaNewlines(value) {
+    return String(value ?? '').replace(/\r\n?/g, '\n');
+}
+
 export function selectTextareaRange(textarea, { start, end }) {
     textarea.setSelectionRange(start, end);
     const doc = textarea.ownerDocument;

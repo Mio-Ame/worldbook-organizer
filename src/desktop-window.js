@@ -7,10 +7,12 @@ export function defaultDesktopBox(id, { vw, vh }) {
     const height = Math.min(680, vh - verticalInset * 2);
     const preferredWidth = WORKBENCHES.has(id) ? 740 : id === 'scan' ? 620 : 560;
     const width = Math.min(preferredWidth, vw - EDGE * 2);
+    const centerTop = Math.round((vh - height) / 2);
+    const offset = id === 'dedup' ? 16 : 0;
     return {
         left: Math.round((vw - width) / 2),
         // WHY: Myriad host header heights must not shift the opening baseline of a main window.
-        top: Math.round((vh - height) / 2),
+        top: Math.min(centerTop + offset, vh - height - verticalInset),
         width,
         height,
     };

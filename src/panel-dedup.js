@@ -17,6 +17,7 @@ import {
 } from './panel-window.js';
 import {
     fetchWorldbookEntriesForStitch,
+    fetchWorldInfoUncached,
     getActiveGlobalWorldSet,
     getCharLoreEntries,
     getCharactersInMemory,
@@ -32,17 +33,20 @@ import {
     compareZhCn,
     isBookPinned,
 } from './core.js';
+import { alignWorldbookEntriesForStitch } from './core/stitch.js';
 import {
-    alignWorldbookEntriesForStitch,
     chooseRecommendedKeepBook,
-    detectDuplicateWorldbooks,
-} from './core/stitch.js';
+    scoreDuplicateWorldbooks,
+    verifySuggestedDuplicateDelete,
+} from './core/stitch-dedup.js';
 import { middleNameHtml } from './middle-name.js';
 import { confirmAndDeleteWorldbooks } from './panel-manager.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
 
 await loadWorkbenchStyles();
+
+const SIMILARITY_THRESHOLDS = [0.5, 0.6, 0.75, 0.9];
 
 function formatCharBindingSourceLabel(source) {
     if (source === 'primary') return '主书';
@@ -90,11 +94,17 @@ export function openWorldbookDedupModal({
         activeCategory: 'exact', // 'exact' | 'similar' | 'variant'
         scanning: false,
         signal: null,
+        scoreAbort: null,
         progress: { done: 0, total: 0, currentName: '' },
         threshold: 0.6,
         skipBoundBooks: false,
         result: null,
+        fingerprints: null,
+        scoredResults: null,
         selectedDelete: new Set(),
+        autoDeleteKeeps: new Map(),
+        rejectedSuggestions: new Set(),
+        deleteRecheck: null,
         expandedBindingBooks: new Set(),
         metaMap: new Map(),
         compareRead: null,
@@ -103,10 +113,10 @@ export function openWorldbookDedupModal({
     };
 
     const cancelScan = () => {
-        if (state.signal) {
-            state.signal.abort();
-            state.signal = null;
-        }
+        state.signal?.abort();
+        state.signal = null;
+        state.scoreAbort?.abort();
+        state.scoreAbort = null;
         state.scanning = false;
     };
 
@@ -118,10 +128,15 @@ export function openWorldbookDedupModal({
         cancelScan();
         state.compareRead?.abort();
         state.compareRead = null;
+        state.deleteRecheck?.abort();
+        state.deleteRecheck = null;
         state.fingerprints = null;
+        state.scoredResults = null;
         state.result = null;
         state.metaMap.clear();
         state.selectedDelete.clear();
+        state.autoDeleteKeeps.clear();
+        state.rejectedSuggestions.clear();
         state.expandedBindingBooks.clear();
     };
 
@@ -215,6 +230,7 @@ export function openWorldbookDedupModal({
     async function startScan() {
         if (state.scanning) {
             cancelScan();
+            state.fingerprints = null;
             render();
             return;
         }
@@ -233,7 +249,12 @@ export function openWorldbookDedupModal({
         const signal = new AbortController();
         state.signal = signal;
         state.scanning = true;
+        state.fingerprints = null;
+        state.scoredResults = null;
+        state.result = null;
         state.selectedDelete.clear();
+        state.autoDeleteKeeps.clear();
+        state.rejectedSuggestions.clear();
         state.expandedBindingBooks.clear();
         state.progress = { done: 0, total: targets.length, currentName: '' };
         render();
@@ -259,11 +280,11 @@ export function openWorldbookDedupModal({
         });
 
         if (state.signal !== signal) return;
-        state.scanning = false;
         state.signal = null;
         if (!modal.isConnected) return;
 
         if (scanRes.cancelled) {
+            state.scanning = false;
             showToast('info', '已停止扫描');
             render();
             return;
@@ -277,10 +298,27 @@ export function openWorldbookDedupModal({
         }
 
         state.fingerprints = scanRes.fingerprints;
-        state.thresholdDirty = false;
-        state.result = detectDuplicateWorldbooks(scanRes.fingerprints, {
-            similarityThreshold: state.threshold,
+        await scoreScan();
+    }
+
+    async function scoreScan() {
+        // WHY: a threshold change or close must invalidate in-flight scoring before it can
+        // replace the current threshold's result. The host reads are shared across thresholds.
+        state.scoreAbort?.abort();
+        const scoreAbort = new AbortController();
+        state.scoreAbort = scoreAbort;
+        state.scanning = true;
+        render({ preserveScroll: true });
+        const scores = await scoreDuplicateWorldbooks(state.fingerprints, {
+            thresholds: SIMILARITY_THRESHOLDS,
+            signal: scoreAbort.signal,
         });
+        if (state.scoreAbort !== scoreAbort || !modal.isConnected) return;
+        state.scoreAbort = null;
+        state.scanning = false;
+        state.scoredResults = scores;
+        state.thresholdDirty = false;
+        state.result = scores.get(state.threshold);
 
         // Auto-select first non-empty tab if current tab has 0 hits
         const res = state.result;
@@ -375,22 +413,19 @@ export function openWorldbookDedupModal({
         `;
     }
 
-    function getSuggestedSafeDeleteNames() {
-        if (!state.result || !Array.isArray(state.result.exactGroups)) return [];
-        const names = [];
-        const seen = new Set();
-        for (const g of state.result.exactGroups) {
+    function getSuggestedSafeDeletes() {
+        const suggested = new Map();
+        for (const g of state.result?.exactGroups || []) {
             const keep = chooseRecommendedKeepBook(g.books, state.metaMap);
             for (const name of g.books) {
-                if (name === keep || seen.has(name)) continue;
+                if (name === keep || state.rejectedSuggestions.has(name)) continue;
                 const m = state.metaMap.get(name) || {};
                 // NEVER auto-check active global or character/persona/chat bound books
                 if (m.isGlobal || m.boundCount > 0) continue;
-                seen.add(name);
-                names.push(name);
+                suggested.set(name, { keep, bookHash: g.bookHash });
             }
         }
-        return names;
+        return suggested;
     }
 
     function renderActiveCategoryBody() {
@@ -400,7 +435,7 @@ export function openWorldbookDedupModal({
                 <div class="wbo-empty-state wbo-dedup-intro">
                     <p>扫描本地世界书，按类别查找重复与相似副本：</p>
                     <ul>
-                        <li><strong>完全一致</strong>：正文 100% 相同，标出推荐保留并支持一键勾选冗余副本；</li>
+                        <li><strong>完全一致</strong>：条目内容、顺序及世界书设置完全相同，支持一键勾选冗余副本；</li>
                         <li><strong>高度相似</strong>：新版旧版、包含关系，支持全幅条目对比或直接跳双栏缝合；</li>
                         <li><strong>同名变体</strong>：去除 <code>(1)</code> / <code>副本</code> / <code>v2</code> 后同名的多版本世界书。</li>
                     </ul>
@@ -415,7 +450,7 @@ export function openWorldbookDedupModal({
             if (res.exactGroups.length === 0) {
                 return `<div class="wbo-empty-state">已扫描 ${res.scannedCount} 本，未发现完全一致的世界书。</div>`;
             }
-            const suggestedNames = getSuggestedSafeDeleteNames();
+            const suggestedNames = [...getSuggestedSafeDeletes().keys()];
             const allSuggestedSelected = suggestedNames.length > 0 && suggestedNames.every((n) => state.selectedDelete.has(n));
             return `
                 <div class="wbo-dedup-sec-bar">
@@ -450,18 +485,9 @@ export function openWorldbookDedupModal({
             if (res.similarPairs.length === 0) {
                 return `<div class="wbo-empty-state">已扫描 ${res.scannedCount} 本，当前相似度（≥${Math.round(state.threshold * 100)}%）下未发现高度相似世界书。</div>`;
             }
-            const sortedPairs = [...res.similarPairs].sort((a, b) => {
-                const simA = Number.isFinite(a.similarity)
-                    ? a.similarity
-                    : ((a.kind === 'contains-a' || a.kind === 'contains-b') ? a.containment : a.jaccard);
-                const simB = Number.isFinite(b.similarity)
-                    ? b.similarity
-                    : ((b.kind === 'contains-a' || b.kind === 'contains-b') ? b.containment : b.jaccard);
-                return simB - simA || (b.sharedCount || 0) - (a.sharedCount || 0);
-            });
             return `
                 <div class="wbo-dedup-cards">
-                    ${sortedPairs.map((p) => {
+                    ${res.similarPairs.map((p) => {
                         const simPct = Math.round(p.jaccard * 100);
                         const containPct = Math.round(p.containment * 100);
                         const relationLabel = p.kind === 'contains-b'
@@ -548,10 +574,10 @@ export function openWorldbookDedupModal({
                         <div class="wbo-dedup-threshold-group" data-dedup-threshold role="group" aria-label="相似度阈值">
                             <span class="wbo-dedup-threshold-label">相似度 ≥</span>
                             <div class="wbo-dedup-threshold-pills">
-                                ${[0.5, 0.6, 0.75, 0.9].map((val) => {
+                                ${SIMILARITY_THRESHOLDS.map((val) => {
                                     const pctLabel = `${Math.round(val * 100)}%`;
                                     const active = Math.abs(state.threshold - val) < 0.001;
-                                    return `<button type="button" class="wbo-dedup-threshold-btn${active ? ' is-active' : ''}" data-dedup-threshold-val="${val}" aria-pressed="${active ? 'true' : 'false'}" ${state.scanning ? 'disabled' : ''}>${pctLabel}</button>`;
+                                    return `<button type="button" class="wbo-dedup-threshold-btn${active ? ' is-active' : ''}" data-dedup-threshold-val="${val}" aria-pressed="${active ? 'true' : 'false'}">${pctLabel}</button>`;
                                 }).join('')}
                             </div>
                         </div>
@@ -571,7 +597,7 @@ export function openWorldbookDedupModal({
             ${state.scanning ? `
                 <div class="wbo-dedup-progress-wrap is-active">
                     <div class="wbo-dedup-progress-track"><div class="wbo-dedup-progress-fill" data-dedup-progress-fill style="width:${pct}%"></div></div>
-                    <div class="wbo-dedup-progress-text" data-dedup-progress-text>已扫描 ${state.progress.done} / ${state.progress.total} 本 · ${esc(state.progress.currentName)}</div>
+                    <div class="wbo-dedup-progress-text" data-dedup-progress-text>${state.scoreAbort ? '正在计算相似度…' : `已扫描 ${state.progress.done} / ${state.progress.total} 本 · ${esc(state.progress.currentName)}`}</div>
                 </div>
             ` : ''}
             <div class="wbo-dedup-body">${renderActiveCategoryBody()}</div>
@@ -609,15 +635,17 @@ export function openWorldbookDedupModal({
 
         root.querySelectorAll('[data-dedup-threshold-val]').forEach((btn) => {
             btn.addEventListener('click', () => {
-                if (state.scanning) return;
                 const val = Number(btn.getAttribute('data-dedup-threshold-val'));
                 if (!Number.isFinite(val) || Math.abs(val - state.threshold) < 0.001) return;
                 const prevSimCnt = state.result ? state.result.similarPairs.length : null;
                 state.threshold = val;
-                if (Array.isArray(state.fingerprints) && state.fingerprints.length > 0) {
-                    state.result = detectDuplicateWorldbooks(state.fingerprints, {
-                        similarityThreshold: state.threshold,
-                    });
+                if (state.scoreAbort) {
+                    void scoreScan();
+                    return;
+                }
+                const cached = state.scoredResults?.get(val);
+                if (cached) {
+                    state.result = cached;
                     state.thresholdDirty = false;
                     const nextSimCnt = state.result.similarPairs.length;
                     if (prevSimCnt !== null) {
@@ -646,24 +674,32 @@ export function openWorldbookDedupModal({
         root.querySelectorAll('[data-dedup-close]').forEach((btn) => btn.addEventListener('click', closeModal));
 
         root.querySelector('[data-dedup-auto-select]')?.addEventListener('click', () => {
-            const suggested = getSuggestedSafeDeleteNames();
-            if (suggested.length === 0) {
+            const suggested = getSuggestedSafeDeletes();
+            if (suggested.size === 0) {
                 showToast('info', '没有可安全自动勾选的冗余副本');
                 return;
             }
-            const allSelected = suggested.every((n) => state.selectedDelete.has(n));
+            const allSelected = [...suggested.keys()].every((n) => state.selectedDelete.has(n));
             if (allSelected) {
-                for (const name of suggested) state.selectedDelete.delete(name);
+                for (const name of suggested.keys()) {
+                    state.selectedDelete.delete(name);
+                    state.autoDeleteKeeps.delete(name);
+                }
                 showToast('info', '已取消全选建议删除项');
             } else {
-                for (const name of suggested) state.selectedDelete.add(name);
-                showToast('info', `已勾选 ${suggested.length} 本安全冗余副本`);
+                for (const [name, suggestion] of suggested) {
+                    if (state.selectedDelete.has(name)) continue;
+                    state.selectedDelete.add(name);
+                    state.autoDeleteKeeps.set(name, suggestion);
+                }
+                showToast('info', `已勾选 ${suggested.size} 本建议删除的副本`);
             }
             render({ preserveScroll: true });
         });
 
         root.querySelectorAll('[data-dedup-del-check]').forEach((cb) => {
             cb.addEventListener('change', () => {
+                state.autoDeleteKeeps.delete(cb.value);
                 if (cb.checked) state.selectedDelete.add(cb.value);
                 else state.selectedDelete.delete(cb.value);
                 render({ preserveScroll: true });
@@ -700,32 +736,62 @@ export function openWorldbookDedupModal({
 
         root.querySelector('[data-dedup-clear-del]')?.addEventListener('click', () => {
             state.selectedDelete.clear();
+            state.autoDeleteKeeps.clear();
             render({ preserveScroll: true });
         });
 
         root.querySelector('[data-dedup-exec-del]')?.addEventListener('click', () => {
             const targets = [...state.selectedDelete];
             if (targets.length === 0) return;
+            const targetSet = new Set(targets);
+            const suggestions = new Map(state.autoDeleteKeeps);
+            const rejected = new Map();
+            const read = new AbortController();
             confirmAndDeleteWorldbooks(targets, {
                 stack: true,
+                beforeDelete: suggestions.size > 0 ? async (name) => {
+                    const suggestion = suggestions.get(name);
+                    if (!suggestion) return;
+                    try {
+                        if (!modal.isConnected) throw new Error('去重窗口已关闭');
+                        if (targetSet.has(suggestion.keep)) throw new Error('推荐保留的世界书也在待删除列表中');
+                        state.deleteRecheck = read;
+                        await verifySuggestedDuplicateDelete(name, suggestion, {
+                            load: fetchWorldInfoUncached,
+                            signal: read.signal,
+                            isProtected: () => {
+                                const meta = buildBookSafetyMetaMap([name]).get(name);
+                                return meta.isGlobal || meta.boundCount > 0;
+                            },
+                        });
+                    } catch (error) {
+                        rejected.set(name, error.message);
+                        throw error;
+                    }
+                } : undefined,
                 onComplete: (res) => {
+                    if (state.deleteRecheck === read) state.deleteRecheck = null;
+                    if (!modal.isConnected) return;
+                    if (rejected.size > 0) {
+                        for (const name of rejected.keys()) state.rejectedSuggestions.add(name);
+                        showToast('warning', `已跳过 ${rejected.size} 本建议删除项（${rejected.values().next().value}）。请重新扫描。`);
+                    }
                     const deletedList = Array.isArray(res) ? res : (Array.isArray(res?.deleted) ? res.deleted : []);
                     const deletedSet = new Set(deletedList);
                     for (const n of deletedSet) state.selectedDelete.delete(n);
-                    if (Array.isArray(state.fingerprints) && deletedSet.size > 0) {
+                    for (const n of deletedSet) state.autoDeleteKeeps.delete(n);
+                    for (const name of rejected.keys()) {
+                        state.selectedDelete.delete(name);
+                        state.autoDeleteKeeps.delete(name);
+                    }
+                    if (state.fingerprints && deletedSet.size > 0) {
                         state.fingerprints = state.fingerprints.filter((fp) => !deletedSet.has(fp.worldName));
+                        state.scoredResults = null;
+                        state.result = null;
+                        void scoreScan();
+                        return;
                     }
-                    if (state.result && deletedSet.size > 0) {
-                        state.result.exactGroups = state.result.exactGroups
-                            .map((g) => ({ ...g, books: g.books.filter((n) => !deletedSet.has(n)) }))
-                            .filter((g) => g.books.length >= 2);
-                        state.result.similarPairs = state.result.similarPairs
-                            .filter((p) => !deletedSet.has(p.bookA) && !deletedSet.has(p.bookB));
-                        state.result.nameVariantGroups = state.result.nameVariantGroups
-                            .map((g) => ({ ...g, books: g.books.filter((b) => !deletedSet.has(b.worldName)) }))
-                            .filter((g) => g.books.length >= 2);
-                    }
-                    if (modal.isConnected) render({ preserveScroll: true });
+                    render({ preserveScroll: true });
                 },
             });
         });

@@ -55,6 +55,7 @@ function createInitialSessionStore() {
         leftScrollMem: new Map(),
         rightScrollMem: new Map(),
         drafts: new Map(), // `${kind}::${name}` -> { kind, name, basePayload, draftPayload, dirty, pendingWbGroupAssigns }
+        newEntryForm: null,
         undoStack: [],     // { targetKey, label, prevPayload, prevDirty, prevPendingAssigns }
     };
 }
@@ -159,7 +160,7 @@ function removeIdsFromPresetGroupNode(ppg, idSet) {
     if (Array.isArray(ppg.groups)) {
         for (const g of ppg.groups) {
             if (!g || typeof g !== 'object') continue;
-            for (const arrKey of ['promptIds', 'identifiers', 'prompts']) {
+            for (const arrKey of ['promptIds', 'identifiers', 'prompts', 'entries', 'members', 'items', 'ids', 'uids']) {
                 if (Array.isArray(g[arrKey])) {
                     g[arrKey] = g[arrKey].filter((item) => {
                         const s = String(typeof item === 'object' ? (item?.identifier ?? item?.uid ?? item?.id ?? '') : (item ?? '')).trim();
@@ -662,96 +663,46 @@ export function applyDraftRenamePresetGroup(payload, groupId, newName) {
     return { ok: true, groupId: gid, nextPayload: next };
 }
 
-export function applyDraftDissolvePresetGroup(payload, groupId) {
-    const gid = String(groupId ?? '').trim();
-    if (!payload || !gid || gid === '__ungrouped__') return { ok: false, error: '预设或分组标识无效' };
-    const next = deepClone(payload);
-    const ppg = findPresetPromptGroupsNode(next);
-    if (!ppg || !Array.isArray(ppg.groups)) return { ok: false, error: '未在预设中找到分组配置' };
-    const idx = ppg.groups.findIndex((g) => String(g?.id ?? '') === gid);
-    if (idx < 0) return { ok: false, error: '未找到目标预设分组' };
-    const grp = ppg.groups[idx];
-    const dissolvedName = String(grp?.name ?? grp?.title ?? gid).trim() || gid;
-    ppg.groups.splice(idx, 1);
-    for (const dictKey of ['prompts', 'assignments']) {
-        const dict = ppg[dictKey];
-        if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
-        for (const [pid, assigned] of Object.entries(dict)) {
-            const g = typeof assigned === 'object' ? (assigned?.groupId ?? assigned?.group ?? assigned?.id) : assigned;
-            if (String(g ?? '').trim() === gid) delete dict[pid];
-        }
-    }
-    if (Array.isArray(next.prompts)) {
-        for (const p of next.prompts) {
-            if (!p || typeof p !== 'object') continue;
-            for (const field of ['group', 'category', 'folder']) {
-                const fVal = String(p[field] ?? '').trim();
-                if (fVal && (fVal === gid || fVal === dissolvedName)) delete p[field];
-            }
-        }
-    }
-    return { ok: true, dissolvedName, nextPayload: next };
+export function getPresetGroupMemberIds(groupConfig, groupId) {
+    const gid = String(groupId);
+    return Object.keys(groupConfig?.assignments || {}).filter((uid) => groupConfig.assignments[uid] === gid);
 }
 
-export function applyDraftDeletePresetGroupWithEntries(payload, groupId) {
+function removePresetGroup(payload, groupId, { presetName = '', confirmedIds, deleteEntries = false } = {}) {
     const gid = String(groupId ?? '').trim();
-    if (!payload || !Array.isArray(payload.prompts) || !gid || gid === '__ungrouped__') {
+    if (!Array.isArray(payload?.prompts) || !gid || gid === '__ungrouped__') {
         return { ok: false, error: '预设或分组标识无效' };
     }
+    const { groupConfig } = extractEntriesFromDraftPayload('preset', presetName, payload);
+    const group = groupConfig?.groups.find((candidate) => candidate.id === gid);
+    if (!group) return { ok: false, error: '未找到目标预设分组' };
+    // WHY: Only effective displayed membership is safe to delete. Legacy fields may describe a different group.
+    const idSet = new Set(getPresetGroupMemberIds(groupConfig, gid));
+    if (confirmedIds && (confirmedIds.length !== idSet.size || confirmedIds.some((id) => !idSet.has(id)))) {
+        return { ok: false, error: '组内条目已变化，请重新确认' };
+    }
     const next = deepClone(payload);
-    const ppg = findPresetPromptGroupsNode(next);
-    if (!ppg || !Array.isArray(ppg.groups)) return { ok: false, error: '未在预设中找到分组配置' };
-    const idx = ppg.groups.findIndex((g) => String(g?.id ?? '') === gid);
-    if (idx < 0) return { ok: false, error: '未找到目标预设分组' };
-    const grp = ppg.groups[idx];
-    const deletedGroupName = String(grp?.name ?? grp?.title ?? gid).trim() || gid;
+    const layout = editableStitchPresetGroups(next, groupConfig);
+    layout.groups = layout.groups
+        .map((candidate, index) => ({ ...candidate, id: String(candidate?.id ?? candidate?.groupId ?? ('pg_' + index)).trim() }))
+        .filter((candidate) => candidate.id !== gid);
+    removeIdsFromPresetGroupNode(layout, idSet);
+    if (!deleteEntries) return { ok: true, dissolvedName: group.name, nextPayload: next };
+    next.prompts = next.prompts.filter((prompt) => !idSet.has(String(prompt?.identifier ?? '').trim()));
+    for (const bucket of Array.isArray(next.prompt_order) ? next.prompt_order : []) {
+        if (Array.isArray(bucket?.order)) {
+            bucket.order = bucket.order.filter((item) => !idSet.has(String(item?.identifier ?? '').trim()));
+        }
+    }
+    return { ok: true, deletedGroupName: group.name, deletedEntryCount: payload.prompts.length - next.prompts.length, nextPayload: next };
+}
 
-    const idSet = new Set();
-    for (const dictKey of ['prompts', 'assignments']) {
-        const dict = ppg[dictKey];
-        if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
-        for (const [pid, assigned] of Object.entries(dict)) {
-            const g = typeof assigned === 'object' ? (assigned?.groupId ?? assigned?.group ?? assigned?.id) : assigned;
-            const val = String(g ?? '').trim();
-            if (val === gid || val === deletedGroupName) idSet.add(String(pid).trim());
-        }
-    }
-    for (const arrKey of ['promptIds', 'identifiers', 'prompts', 'entries', 'members', 'ids']) {
-        if (!Array.isArray(grp[arrKey])) continue;
-        for (const item of grp[arrKey]) {
-            const pid = String(typeof item === 'object' ? (item?.identifier ?? item?.uid ?? item?.id ?? '') : (item ?? '')).trim();
-            if (pid) idSet.add(pid);
-        }
-    }
-    for (const p of next.prompts) {
-        if (!p || typeof p !== 'object') continue;
-        const pid = String(p.identifier ?? '').trim();
-        if (!pid) continue;
-        for (const field of ['group', 'category', 'folder']) {
-            const fVal = String(p[field] ?? '').trim();
-            if (fVal && (fVal === gid || fVal === deletedGroupName)) idSet.add(pid);
-        }
-    }
+export function applyDraftDissolvePresetGroup(payload, groupId, options) {
+    return removePresetGroup(payload, groupId, options);
+}
 
-    ppg.groups.splice(idx, 1);
-    removeIdsFromPresetGroupNode(ppg, idSet);
-    const beforeCount = next.prompts.length;
-    if (idSet.size > 0) {
-        next.prompts = next.prompts.filter((p) => !idSet.has(String(p?.identifier ?? '').trim()));
-        if (Array.isArray(next.prompt_order)) {
-            for (const bucket of next.prompt_order) {
-                if (bucket && Array.isArray(bucket.order)) {
-                    bucket.order = bucket.order.filter((o) => !idSet.has(String(o?.identifier ?? '').trim()));
-                }
-            }
-        }
-    }
-    return {
-        ok: true,
-        deletedGroupName,
-        deletedEntryCount: Math.max(0, beforeCount - next.prompts.length),
-        nextPayload: next,
-    };
+export function applyDraftDeletePresetGroupWithEntries(payload, groupId, options) {
+    return removePresetGroup(payload, groupId, { ...options, deleteEntries: true });
 }
 
 export function applyDraftTogglePresetGroupEnabled(payload, groupId, enabled) {

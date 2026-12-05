@@ -59,6 +59,7 @@ import {
     applyDraftDeleteEntries,
     applyDraftDeletePresetGroupWithEntries,
     applyDraftDissolvePresetGroup,
+    getPresetGroupMemberIds,
     applyDraftDuplicateEntry,
     applyDraftMigrateEntries,
     applyDraftPatchEntry,
@@ -88,7 +89,6 @@ import {
     discoverPresetPromptGroups,
     extractFavoriteEntriesForStitch,
     extractPresetEntriesForStitch,
-    hashText64,
     isEntryFavorited,
     moveFavoriteEntryToGroup,
     removeFavoriteEntryById,
@@ -107,6 +107,9 @@ import {
 import { middleNameHtml } from './middle-name.js';
 import { wboIcon } from './icons.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
+import { anchorReplacePopover } from './stitch-replace-popover.js';
+import { prepareStitchEntryContent } from './stitch-entry-content-cache.js';
+import { readNewEntryFields, restoreNewEntryFields } from './stitch-entry-form.js';
 
 await loadWorkbenchStyles();
 
@@ -277,6 +280,9 @@ export function openWorldbookStitchModal({
     let disposed = false;
     let activeDragAbort = null;
     const paneLoads = { left: 0, right: 0 };
+    const paneRead = { left: null, right: null };
+    const windowReads = new AbortController();
+    const paneContent = { left: new Map(), right: new Map() };
     let activePortalCleanup = null;
     let unregisterFavPicker = null;
     let activeInlineDiffView = null;
@@ -297,7 +303,6 @@ export function openWorldbookStitchModal({
             try { activePortalCleanup(); } catch { /* ignore */ }
             activePortalCleanup = null;
         }
-        document.querySelectorAll('.wbo-stitch-portal-popover').forEach((el) => el.remove());
     };
 
     const detachAllGroupedSelects = () => {
@@ -310,6 +315,8 @@ export function openWorldbookStitchModal({
     const cleanupActive = () => {
         cleanupBodyPortals();
         detachAllGroupedSelects();
+        windowReads.abort();
+        for (const controller of Object.values(paneRead)) controller?.abort();
         if (activeDragAbort) {
             activeDragAbort();
             activeDragAbort = null;
@@ -387,6 +394,8 @@ export function openWorldbookStitchModal({
         disposed = true;
         try {
             commitOpenInlineEditsToDrafts();
+            const form = captureNewEntryForm();
+            if (form) session.newEntryForm = form;
             savePaneScroll('left');
             savePaneScroll('right');
             syncStateToSession();
@@ -414,6 +423,8 @@ export function openWorldbookStitchModal({
             releaseCleanStitchSnapshots(session);
         }
         state.virtualTargets.clear();
+        paneContent.left.clear();
+        paneContent.right.clear();
         state.draftEdits.clear();
         state.inlineDiff = null;
         state.leftRawEntries = [];
@@ -433,6 +444,10 @@ export function openWorldbookStitchModal({
         windowClass: 'wbo-stitch-modal',
         desktopWindowId: 'stitch',
         onCleanup: disposeStitchModal,
+        closeProtection: {
+            isProtected: () => Boolean(closePending || state.stitchBusy || hasAnyDirtyTargetDraft() || hasUnsavedDrafts() || activeInlineDiffView?.isCloseProtected()),
+            requestClose: () => closeModal(),
+        },
     });
     const overlay = created?.overlay || null;
     const modal = created?.modal || null;
@@ -519,18 +534,23 @@ export function openWorldbookStitchModal({
 
     const draftKeyFor = (side, kind, target, uid) => `${side}:${kind}:${target}:${uid}`;
 
+    function captureNewEntryForm(onlySide = null) {
+        const side = state.createEntrySide;
+        if (!side || (onlySide && side !== onlySide)) return null;
+        const form = root.querySelector('[data-create-entry-form=' + side + ']');
+        if (!form) return null;
+        const fields = readNewEntryFields(form);
+        if (![fields.title, fields.content, fields.keys].some((value) => value?.trim())
+            && (!fields.role || fields.role === 'system') && (!fields.trigger || fields.trigger === 'constant')) return null;
+        return { side, kind: state[side + 'Kind'], target: state[side + 'Target'], fields };
+    }
+
     const hasUnsavedDrafts = (onlySide = null) => {
         for (const [k, d] of state.draftEdits.entries()) {
             if (!d?.dirty) continue;
             if (!onlySide || k.startsWith(`${onlySide}:`)) return true;
         }
-        if (state.createEntrySide && (!onlySide || state.createEntrySide === onlySide)) {
-            const formEl = root.querySelector(`[data-create-entry-form="${state.createEntrySide}"]`);
-            const t = String(formEl?.querySelector('[data-new-entry-title]')?.value ?? '').trim();
-            const c = String(formEl?.querySelector('[data-new-entry-content]')?.value ?? '').trim();
-            if (t || c) return true;
-        }
-        return false;
+        return Boolean(captureNewEntryForm(onlySide));
     };
 
     const clearDraftsForSide = (side) => {
@@ -549,6 +569,7 @@ export function openWorldbookStitchModal({
             danger: true,
         });
         if (ok) {
+            if (!onlySide || state.createEntrySide === onlySide) state.createEntrySide = null;
             if (onlySide) clearDraftsForSide(onlySide);
             else state.draftEdits.clear();
         }
@@ -640,25 +661,28 @@ export function openWorldbookStitchModal({
         const key = stitchDraftKey(kind, clean);
         const rec = session.drafts.get(key);
         if (!rec?.draftPayload) return { ok: false, error: '未找到待保存的草稿' };
-        const res = await restoreTargetNativeSnapshotDirect(kind, clean, rec.draftPayload);
+        const payload = rec.draftPayload;
+        const pending = rec.pendingWbGroupAssigns || [];
+        const res = await restoreTargetNativeSnapshotDirect(kind, clean, payload, { expectedBase: rec.basePayload });
         if (!res.ok) return res;
-        if (kind === 'worldbook' && Array.isArray(rec.pendingWbGroupAssigns) && rec.pendingWbGroupAssigns.length > 0) {
-            for (const item of rec.pendingWbGroupAssigns) {
+        if (kind === 'worldbook' && pending.length > 0) {
+            for (const item of pending) {
                 if (Array.isArray(item?.orderedGroupIds)) {
                     reorderWorldbookEntryGroups(clean, item.orderedGroupIds);
                 } else if (item?.groupId && Array.isArray(item.uids) && item.uids.length > 0) {
                     assignWorldbookEntriesToGroup(clean, item.uids, item.groupId);
                 }
             }
-            rec.pendingWbGroupAssigns = [];
+            rec.pendingWbGroupAssigns = (rec.pendingWbGroupAssigns || []).filter((item) => !pending.includes(item));
         }
-        rec.basePayload = deepClone(rec.draftPayload);
-        rec.dirty = false;
+        rec.basePayload = payload;
+        rec.dirty = rec.draftPayload !== payload || rec.pendingWbGroupAssigns?.length > 0;
         // WHY: An undo snapshot taken before this save cannot restore the saved baseline.
         for (let i = session.undoStack.length - 1; i >= 0; i -= 1) {
             if (session.undoStack[i].targetKey === key) session.undoStack.splice(i, 1);
         }
-        state.modifiedTargets.delete(key);
+        if (rec.dirty) state.modifiedTargets.add(key);
+        else state.modifiedTargets.delete(key);
         invalidateSideCaches(kind, clean);
         return { ok: true };
     }
@@ -676,6 +700,8 @@ export function openWorldbookStitchModal({
             }
         }
         session.undoStack.length = 0;
+        state.createEntrySide = null;
+        session.newEntryForm = null;
         state.draftEdits.clear();
         state.modifiedTargets.clear();
     }
@@ -683,7 +709,7 @@ export function openWorldbookStitchModal({
     let closePending = false;
     const closeModal = () => {
         if (state.stitchBusy || closePending) return;
-        if (state.inlineDiff && activeInlineDiffView?.isDirty?.()) {
+        if (state.inlineDiff && activeInlineDiffView?.isCloseProtected()) {
             activeInlineDiffView.guardDirty(() => closeModal());
             return;
         }
@@ -708,6 +734,8 @@ export function openWorldbookStitchModal({
                     return;
                 }
                 if (choice === 'save') {
+                    const form = captureNewEntryForm();
+                    if (form && !(await handleCreateEntrySubmit(form.side, root.querySelector('[data-create-entry-form=' + form.side + ']')))) return;
                     commitOpenInlineEditsToDrafts();
                     const dirtyList = [...session.drafts.values()].filter((r) => r?.dirty);
                     let saved = 0;
@@ -743,10 +771,11 @@ export function openWorldbookStitchModal({
             const side = !state.leftTarget ? 'left' : (!state.rightTarget ? 'right' : 'left');
             const proceed = () => {
                 state.inlineDiff = null;
+                activeInlineDiffView?.destroy();
                 activeInlineDiffView = null;
                 void loadSide(side, bookName, { explicitKind: 'worldbook' });
             };
-            if (state.inlineDiff && activeInlineDiffView?.isDirty?.()) {
+            if (state.inlineDiff && activeInlineDiffView?.isCloseProtected()) {
                 activeInlineDiffView.guardDirty(proceed);
                 return true;
             }
@@ -759,7 +788,8 @@ export function openWorldbookStitchModal({
     async function ensurePresetListLoaded() {
         if (state.presetListLoaded) return;
         state.presetListLoaded = true;
-        const names = await fetchPresetNames();
+        const names = await fetchPresetNames({ signal: windowReads.signal });
+        if (disposed) return;
         state.presetNames = [...new Set([...state.presetNames, ...names])].sort(compareZhCn);
         // WHY: A picker name list can be stale and must never unload either pane.
         render({ preserveScroll: true });
@@ -818,32 +848,19 @@ export function openWorldbookStitchModal({
         }
     }
 
-    // 语法体检结果按「内容指纹」缓存，重复渲染不重复扫正文（大书也只算一次）
-    const syntaxCache = new Map();
-    const syntaxFor = (content) => {
-        const text = String(content ?? '');
-        if (!text) return { issues: [], firstLine: 0 };
-        const key = `${text.length}:${hashText64(text)}`;
-        const hit = syntaxCache.get(key);
-        if (hit) return hit;
-        const res = analyzeEntrySyntax(text);
-        if (syntaxCache.size > 600) syntaxCache.clear();
-        syntaxCache.set(key, res);
-        return res;
-    };
-    const collectSyntax = (items) => {
-        const map = new Map();
-        for (const item of items || []) map.set(String(item.uid), syntaxFor(item.content));
-        return map;
-    };
-
     function recomputeAlignment() {
-        const aligned = alignWorldbookEntriesForStitch(state.leftRawEntries, state.rightRawEntries);
+        const left = prepareStitchEntryContent(state.leftRawEntries, paneContent.left);
+        const right = prepareStitchEntryContent(state.rightRawEntries, paneContent.right);
+        paneContent.left = left.content;
+        paneContent.right = right.content;
+        const aligned = alignWorldbookEntriesForStitch(state.leftRawEntries, state.rightRawEntries, {
+            contentA: left.content, contentB: right.content,
+        });
         state.leftItems = aligned.leftItems;
         state.rightItems = aligned.rightItems;
         state.summary = aligned.summary;
-        state.leftSyntax = collectSyntax(state.leftItems);
-        state.rightSyntax = collectSyntax(state.rightItems);
+        state.leftSyntax = left.syntax;
+        state.rightSyntax = right.syntax;
         const leftValid = new Set(state.leftItems.map((e) => String(e.uid)));
         const rightValid = new Set(state.rightItems.map((e) => String(e.uid)));
         for (const uid of [...state.leftSelected]) {
@@ -887,6 +904,10 @@ export function openWorldbookStitchModal({
             return;
         }
         const request = ++paneLoads[side];
+        paneRead[side]?.abort();
+        const controller = new AbortController();
+        paneRead[side] = controller;
+        if (state.createEntrySide === side) state.createEntrySide = null;
         clearDraftsForSide(side);
         savePaneScroll(side);
 
@@ -951,8 +972,8 @@ export function openWorldbookStitchModal({
         let rec = session.drafts.get(dKey);
         let loadOk = true;
         if (!rec || !rec.dirty || !rec.draftPayload) {
-            const snap = await captureTargetNativeSnapshot(kind, clean);
-            if (disposed || paneLoads[side] !== request) return;
+            const snap = await captureTargetNativeSnapshot(kind, clean, { signal: controller.signal });
+            if (disposed || controller.signal.aborted || paneLoads[side] !== request) return;
             const latest = session.drafts.get(dKey);
             if (latest?.dirty) {
                 rec = latest;
@@ -987,7 +1008,7 @@ export function openWorldbookStitchModal({
             if (loadOk) state.rightCache[kind] = { target: clean, entries: projected.entries, groupConfig: projected.groupConfig || null };
         }
         if (!loadOk) {
-            if (kind === 'preset' && restoring && !(await fetchPresetNames()).includes(clean)) {
+            if (kind === 'preset' && restoring && !(await fetchPresetNames({ signal: controller.signal })).includes(clean)) {
                 if (disposed || paneLoads[side] !== request) return;
                 state[side + 'Target'] = '';
                 state[side + 'Memory'][kind] = '';
@@ -998,7 +1019,16 @@ export function openWorldbookStitchModal({
             }
         }
         recomputeAlignment();
+        const savedForm = session.newEntryForm;
+        const resumeForm = loadOk && !state.createEntrySide && savedForm?.side === side
+            && savedForm.kind === kind && savedForm.target === clean;
+        if (resumeForm) state.createEntrySide = side;
         render({ preserveScroll: true, changedSide: side });
+        if (resumeForm) {
+            // WHY: Rehydrate only after the exact target finishes loading, never on a different book.
+            restoreNewEntryFields(root.querySelector('[data-create-entry-form=' + side + ']'), savedForm.fields);
+            session.newEntryForm = null;
+        }
         restorePaneScroll(side);
         handlePostSideLoadHooks(side);
     }
@@ -1053,6 +1083,9 @@ export function openWorldbookStitchModal({
         if (kind === curBrowse && kind === curLoadedKind) return;
         if (hasUnsavedDrafts(side) && !(await confirmDiscardDirty(side, '切换来源类型'))) return;
         paneLoads[side] += 1;
+        paneRead[side]?.abort();
+        paneRead[side] = null;
+        if (state.createEntrySide === side) state.createEntrySide = null;
         clearDraftsForSide(side);
 
         savePaneScroll(side);
@@ -1382,7 +1415,8 @@ export function openWorldbookStitchModal({
         if (state.virtualTargets.has(key)) return null;
         let rec = session.drafts.get(key);
         if (rec?.draftPayload) return rec;
-        const snap = await captureTargetNativeSnapshot(kind, clean);
+        const snap = await captureTargetNativeSnapshot(kind, clean, { signal: windowReads.signal });
+        if (disposed) return null;
         if (snap && typeof snap === 'object') {
             rec = {
                 kind,
@@ -1437,9 +1471,10 @@ export function openWorldbookStitchModal({
     }
 
     function mutateLoadedDraft(rec, kind, targetName, label, mutatorFn, toggleKey = null) {
-        const prevPayload = deepClone(rec.draftPayload);
+        // WHY: Draft mutations return new payloads and group assignments. Undo can retain the previous references.
+        const prevPayload = rec.draftPayload;
         const prevDirty = Boolean(rec.dirty);
-        const prevPendingAssigns = deepClone(rec.pendingWbGroupAssigns || []);
+        const prevPendingAssigns = rec.pendingWbGroupAssigns || [];
         const res = mutatorFn(rec.draftPayload, rec);
         if (!res?.ok) return res || { ok: false, error: '草稿修改失败' };
         if (res.changedCount === 0 || res.summary?.changedCount === 0) return res;
@@ -2003,9 +2038,9 @@ export function openWorldbookStitchModal({
                 return;
             }
             session.undoStack.pop();
-            rec.draftPayload = deepClone(record.prevPayload);
+            rec.draftPayload = record.prevPayload;
             rec.dirty = Boolean(record.prevDirty);
-            rec.pendingWbGroupAssigns = deepClone(record.prevPendingAssigns || []);
+            rec.pendingWbGroupAssigns = record.prevPendingAssigns || [];
             if (rec.dirty) state.modifiedTargets.add(targetKey);
             else state.modifiedTargets.delete(targetKey);
             invalidateSideCaches(rec.kind, rec.name);
@@ -2406,7 +2441,7 @@ export function openWorldbookStitchModal({
         await runBusy(async () => {
             const scrollSaved = captureScrollPositions();
             const res = await applyTargetDraftMutation('preset', presetName, '解散分组', (draftPayload) => (
-                applyDraftDissolvePresetGroup(draftPayload, groupId)
+                applyDraftDissolvePresetGroup(draftPayload, groupId, { presetName })
             ));
             if (!res.ok) {
                 showToast('error', res.error || '解散分组失败');
@@ -2425,13 +2460,10 @@ export function openWorldbookStitchModal({
         if (!presetName || !groupId) return;
         const groupCfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
         const group = (groupCfg?.groups || []).find((g) => String(g.id) === String(groupId));
-        const items = side === 'left' ? state.leftItems : state.rightItems;
-        const assignments = groupCfg?.assignments || {};
-        const directIds = new Set(Object.entries(assignments).filter(([, gid]) => String(gid) === String(groupId)).map(([uid]) => String(uid)));
-        const memberCount = items.filter((e) => directIds.has(String(e.uid))).length;
+        const confirmedIds = getPresetGroupMemberIds(groupCfg, groupId);
         const confirmed = await openConfirmDialog({
             title: '删除分组及组内全部条目',
-            message: `确定从当前草稿删除分组「${group?.name || ''}」以及组内的 ${memberCount || directIds.size} 条条目吗？（可通过「撤回」恢复，点击「保存」才写入酒馆）`,
+            message: `确定从当前草稿删除分组「${group?.name || ''}」以及组内的 ${confirmedIds.length} 条条目吗？（可通过「撤回」恢复，点击「保存」才写入酒馆）`,
             confirmText: '确认删除分组及条目',
             cancelText: '取消',
             danger: true,
@@ -2440,7 +2472,7 @@ export function openWorldbookStitchModal({
         await runBusy(async () => {
             const scrollSaved = captureScrollPositions();
             const res = await applyTargetDraftMutation('preset', presetName, `删除分组「${group?.name || ''}」及条目`, (draftPayload) => (
-                applyDraftDeletePresetGroupWithEntries(draftPayload, groupId)
+                applyDraftDeletePresetGroupWithEntries(draftPayload, groupId, { presetName, confirmedIds })
             ));
             if (!res.ok) {
                 showToast('error', res.error || '删除分组及条目失败');
@@ -2646,7 +2678,7 @@ export function openWorldbookStitchModal({
             showToast('warning', '请填写条目标题');
             return;
         }
-        await runBusy(async () => {
+        return runBusy(async () => {
             const scrollSaved = captureScrollPositions();
             let fields;
             if (kind === 'preset') {
@@ -2674,6 +2706,7 @@ export function openWorldbookStitchModal({
             state.createEntrySide = null;
             render({ preserveScroll: false });
             restoreScrollPositions(scrollSaved);
+            return true;
         });
     }
 
@@ -5079,7 +5112,7 @@ export function openWorldbookStitchModal({
         const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
         const vh = globalThis.innerHeight || document.documentElement?.clientHeight || 768;
 
-        const attachDismiss = (portalId, portalEl, anchorEl, onDismiss) => {
+        const attachDismiss = (portalId, portalEl, anchorEl, onDismiss, dispose = null) => {
             const unregister = registerOpenPopover({
                 id: portalId,
                 contains: (target) => portalEl.contains(target) || Boolean(anchorEl && anchorEl.contains(target)),
@@ -5087,6 +5120,7 @@ export function openWorldbookStitchModal({
             });
             activePortalCleanup = () => {
                 unregister();
+                dispose?.();
                 portalEl.remove();
             };
         };
@@ -5124,23 +5158,17 @@ export function openWorldbookStitchModal({
                 </div>
             `;
             document.body.appendChild(pop);
-            const rect = anchor?.getBoundingClientRect();
-            const popW = Math.min(420, Math.max(300, rect?.width || 320));
-            const left = Math.max(8, Math.min(rect ? rect.right - popW : (vw - popW) / 2, vw - popW - 8));
-            const top = Math.max(8, Math.min(rect ? rect.bottom + 4 : 80, vh - 400));
-            pop.style.width = `${Math.round(popW)}px`;
-            pop.style.left = `${Math.round(left)}px`;
-            pop.style.top = `${Math.round(top)}px`;
+            const stopPositioning = anchorReplacePopover(pop, anchor);
+            let previewTimer;
 
-            const bindPreview = () => {
+            const bindPreview = (hits) => {
                 const preview = pop.querySelector('[data-replace-preview]');
                 if (!preview) return;
-                const hits = computeReplaceHits(rp);
                 preview.innerHTML = hits.length === 0
                     ? '<div class="wbo-stitch-replace-empty">\u6ca1\u6709\u5339\u914d\u6761\u76ee\uff08\u9ed8\u8ba4\u7eaf\u6587\u672c\u5339\u914d\uff09</div>'
                     : hits.map((hit) => `
                         <label class="wbo-stitch-replace-hit">
-                            <input type="checkbox" data-replace-hit="${esc(hit.uid)}" ${rp.selected.has(hit.uid) ? 'checked' : ''}>
+                            <input type="checkbox" data-replace-hit value="${esc(hit.uid)}" ${rp.selected.has(hit.uid) ? 'checked' : ''}>
                             <span><b>${esc(hit.title)}</b><em>${esc(hit.snippet)}</em></span>
                         </label>
                     `).join('');
@@ -5158,19 +5186,30 @@ export function openWorldbookStitchModal({
                 if (btn) btn.textContent = `\u66ff\u6362 ${rp.selected.size} \u6761`;
             };
             const refresh = () => {
-                rp.selected.clear();
-                for (const hit of computeReplaceHits(rp)) rp.selected.add(hit.uid);
-                bindPreview();
+                clearTimeout(previewTimer);
+                previewTimer = undefined;
+                const hits = computeReplaceHits(rp);
+                rp.selected = new Set(hits.map((hit) => hit.uid));
+                rp.refreshPending = false;
+                bindPreview(hits);
             };
             pop.querySelector('[data-replace-close]')?.addEventListener('click', () => {
                 state.replacePicker = null;
                 cleanupBodyPortals();
                 render({ preserveScroll: true });
             });
-            pop.querySelector('[data-replace-find]')?.addEventListener('input', (ev) => {
-                rp.find = ev.target.value;
-                refresh();
+            const findInput = pop.querySelector('[data-replace-find]');
+            const schedulePreview = () => {
+                if (rp.find === findInput.value) return;
+                rp.find = findInput.value;
+                rp.refreshPending = true;
+                clearTimeout(previewTimer);
+                previewTimer = setTimeout(refresh, 120);
+            };
+            findInput.addEventListener('input', (event) => {
+                if (!event.isComposing) schedulePreview();
             });
+            findInput.addEventListener('compositionend', schedulePreview);
             pop.querySelector('[data-replace-with]')?.addEventListener('input', (ev) => {
                 rp.replacement = ev.target.value;
             });
@@ -5185,6 +5224,7 @@ export function openWorldbookStitchModal({
                 refresh();
             });
             pop.querySelector('[data-replace-select-all]')?.addEventListener('click', () => {
+                if (previewTimer) refresh();
                 const boxes = [...pop.querySelectorAll('[data-replace-hit]')];
                 const allOn = boxes.length > 0 && boxes.every((b) => b.checked);
                 boxes.forEach((b) => {
@@ -5195,14 +5235,19 @@ export function openWorldbookStitchModal({
                 updateSubmitCount();
             });
             pop.querySelector('[data-replace-submit]')?.addEventListener('click', () => {
+                if (previewTimer) refresh();
                 void submitReplace(rp);
             });
-            bindPreview();
+            if (rp.refreshPending) refresh();
+            else bindPreview(computeReplaceHits(rp));
 
             attachDismiss('stitch-replace', pop, anchor, () => {
                 if (!state.replacePicker) return;
                 state.replacePicker = null;
                 render({ preserveScroll: true });
+            }, () => {
+                clearTimeout(previewTimer);
+                stopPositioning();
             });
         }
 
@@ -5493,9 +5538,10 @@ export function openWorldbookStitchModal({
         detachAllGroupedSelects();
         // In-window full-width Compare & Diff mode (zero stacked sub-modal)
         if (state.inlineDiff) {
+            // WHY: A late pane or preset-list read must not recreate a live compare editor.
+            if (activeInlineDiffView) return;
             root.innerHTML = `<div class="wbo-diffview-root wbo-stitch-inline-diff-root" data-diffview-root></div>`;
             const diffRoot = root.querySelector('[data-diffview-root]');
-            activeInlineDiffView?.destroy();
             activeInlineDiffView = state.inlineDiff.mount(diffRoot, {
                 ...state.inlineDiff,
                 onClose: () => {
@@ -5527,13 +5573,8 @@ export function openWorldbookStitchModal({
             </div>
             ${renderFavUndoToastHtml()}
         `;
-        const nextForm = previousForm && root.querySelector('[data-create-entry-form]');
-        if (nextForm?.getAttribute('data-create-entry-form') === formSide) {
-            const previousFields = [...previousForm.querySelectorAll('input, select, textarea')];
-            nextForm.querySelectorAll('input, select, textarea').forEach((field, i) => {
-                if (previousFields[i]) field.value = previousFields[i].value;
-            });
-        }
+        const nextForm = previousForm && root.querySelector('[data-create-entry-form=' + formSide + ']');
+        if (nextForm) restoreNewEntryFields(nextForm, readNewEntryFields(previousForm));
         bindAllEvents();
         mountActiveBodyPortals();
         positionFavPicker();

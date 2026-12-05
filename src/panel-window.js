@@ -60,6 +60,7 @@ function bringOverlayToFront(overlay) {
 
 /** @type {Set<{ id: string, close: () => void, contains?: (target: Node) => boolean }>} */
 const _openPopovers = new Set();
+const subModalCloseProtection = new WeakMap();
 let _popoverGlobalListenersBound = false;
 let _popoverOutsideHandler = null;
 let _popoverKeyHandler = null;
@@ -75,6 +76,7 @@ function ensurePopoverGlobalListeners() {
             _openPopovers.delete(entry);
             try { entry.close(); } catch { /* ignore */ }
         }
+        if (_openPopovers.size === 0) unbindPopoverGlobalListeners();
     };
     _popoverKeyHandler = (e) => {
         if (e.key !== 'Escape' || _openPopovers.size === 0) return;
@@ -85,8 +87,7 @@ function ensurePopoverGlobalListeners() {
     document.addEventListener('keydown', _popoverKeyHandler, true);
 }
 
-function disposePopoverGlobalListeners() {
-    dismissAllPopovers();
+function unbindPopoverGlobalListeners() {
     if (_popoverGlobalListenersBound && typeof document !== 'undefined') {
         if (_popoverOutsideHandler) {
             document.removeEventListener('pointerdown', _popoverOutsideHandler, true);
@@ -101,6 +102,11 @@ function disposePopoverGlobalListeners() {
     _popoverGlobalListenersBound = false;
 }
 
+function disposePopoverGlobalListeners() {
+    dismissAllPopovers();
+    unbindPopoverGlobalListeners();
+}
+
 /**
  * Dismiss all currently registered floating popovers / menus except an optional `exceptId`.
  * @param {string} [exceptId]
@@ -111,6 +117,7 @@ function dismissAllPopovers(exceptId = '') {
         _openPopovers.delete(entry);
         try { entry.close(); } catch { /* ignore */ }
     }
+    if (_openPopovers.size === 0) unbindPopoverGlobalListeners();
 }
 
 /**
@@ -121,14 +128,15 @@ function dismissAllPopovers(exceptId = '') {
  */
 function registerOpenPopover(entry) {
     if (!entry || typeof entry.close !== 'function') return () => {};
-    ensurePopoverGlobalListeners();
     dismissAllPopovers(entry.id);
     for (const prev of [..._openPopovers]) {
         if (prev.id === entry.id) _openPopovers.delete(prev);
     }
     _openPopovers.add(entry);
+    ensurePopoverGlobalListeners();
     return () => {
         _openPopovers.delete(entry);
+        if (_openPopovers.size === 0) unbindPopoverGlobalListeners();
     };
 }
 
@@ -1174,23 +1182,34 @@ function closeInlinePrompt() {
 }
 
 function closeSubModal(opts = null) {
-    closeInlinePrompt();
     const closeAll = Boolean(opts && opts.all === true);
     if (closeAll) {
-        while (_subModalStack.length > 0) {
-            const top = _subModalStack.pop();
-            cleanupOverlayWindowControls(top);
-            top?.remove();
-        }
-        document.querySelectorAll(`#${SUBMODAL_OVERLAY_ID}, .wbo-submodal-overlay`).forEach((el) => {
+        const candidates = new Set([..._subModalStack, ...document.querySelectorAll('.wbo-submodal-overlay')]);
+        // WHY: Replacing tools or closing the manager must never destroy an unanswered draft decision.
+        const protectedOverlays = opts.force ? [] : [...candidates].filter((el) => subModalCloseProtection.get(el)?.isProtected());
+        const retained = new Set(protectedOverlays);
+        if (protectedOverlays.length === 0) closeInlinePrompt();
+        for (const el of candidates) {
+            if (retained.has(el) || (retained.size && el.classList.contains('wbo-prompt-overlay'))) continue;
+            const index = _subModalStack.indexOf(el);
+            if (index >= 0) _subModalStack.splice(index, 1);
             cleanupOverlayWindowControls(el);
             el.remove();
-        });
+        }
         prunePreviewCacheAfterSubModal();
+        if (opts.requestProtected) subModalCloseProtection.get(protectedOverlays.at(-1))?.requestClose();
         return;
     }
 
     const specific = opts?.overlay instanceof HTMLElement ? opts.overlay : null;
+    if (!specific) {
+        const protection = subModalCloseProtection.get(_subModalStack.at(-1));
+        if (protection?.isProtected()) {
+            protection.requestClose();
+            return;
+        }
+    }
+    closeInlinePrompt();
     if (specific) {
         const idx = _subModalStack.lastIndexOf(specific);
         if (idx >= 0) _subModalStack.splice(idx, 1);
@@ -1331,7 +1350,7 @@ function openInlineTextPrompt({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null, closeProtection = null } = {}) {
     if (!stack) {
         closeSubModal({ all: true });
     }
@@ -1376,9 +1395,12 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     `;
 
     overlay.appendChild(modal);
+    let idSuffix = stackIdx;
+    while (document.getElementById(overlay.id)) overlay.id = SUBMODAL_OVERLAY_ID + '-' + (++idSuffix);
     document.body.appendChild(overlay);
     placeOverlayAboveOpenPanels(overlay);
     _subModalStack.push(overlay);
+    if (closeProtection) subModalCloseProtection.set(overlay, closeProtection);
 
     // Isolate events from SillyTavern and close ONLY via the `×` / action buttons (never backdrop click!)
     if (!floating) {
@@ -1402,7 +1424,8 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     _modalWindowCleanupMap.set(modal, fullCleanup);
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        closeSubModal({ overlay });
+        if (closeProtection) closeProtection.requestClose();
+        else closeSubModal({ overlay });
     });
 
     return { overlay, modal };

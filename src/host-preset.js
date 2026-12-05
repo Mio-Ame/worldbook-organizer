@@ -23,6 +23,7 @@ import {
     resolvePresetPromptOrderBucket,
 } from './core/stitch.js';
 import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
+import { verifyNativeDraftBase } from './host-native-write-safety.js';
 import {
     emitBridgeEvent,
     fetchWorldInfoUncached,
@@ -40,7 +41,7 @@ let _presetManagerModule = null;
 let _presetManagerModuleTried = false;
 let _cachedPresetNames = null;
 const _presetWriteLocks = new Map();
-const backgroundPresetPayloads = new Map();
+const backgroundPresetNames = new Set();
 
 function buildHeaders() {
     const ctx = getHostContext();
@@ -123,7 +124,7 @@ export function getPresetNamesSync() {
         try {
             const names = extractNamesFromPresetManager(ctx.getPresetManager('openai'));
             if (names) {
-                _cachedPresetNames = [...new Set([...names, ...backgroundPresetPayloads.keys()])].sort(compareZhCn);
+                _cachedPresetNames = [...new Set([...names, ...backgroundPresetNames])].sort(compareZhCn);
                 return [..._cachedPresetNames];
             }
         } catch { /* ignore */ }
@@ -134,12 +135,13 @@ export function getPresetNamesSync() {
     return [];
 }
 
-async function readPresetFiles() {
+async function readPresetFiles({ signal } = {}) {
     try {
         const res = await fetch('/api/settings/get', {
             method: 'POST',
             headers: buildHeaders(),
             body: '{}',
+            signal,
         });
         if (!res.ok) return null;
         const data = await res.json();
@@ -153,22 +155,30 @@ async function readPresetFiles() {
 /**
  * The manager lists in-memory presets. The settings endpoint also lists newly written files.
  */
-export async function fetchPresetNames() {
+export async function fetchPresetNames({ signal } = {}) {
+    if (signal?.aborted) return [];
     const names = extractNamesFromPresetManager(await ensurePresetManager());
-    const files = await readPresetFiles();
+    if (signal?.aborted) return [];
+    const files = await readPresetFiles({ signal });
+    if (signal?.aborted) return [];
     const known = names || files ? [...(names || []), ...(files?.names || [])] : (_cachedPresetNames || []);
-    _cachedPresetNames = [...new Set([...known, ...backgroundPresetPayloads.keys()])].sort(compareZhCn);
+    _cachedPresetNames = [...new Set([...known, ...(files ? [] : backgroundPresetNames)])].sort(compareZhCn);
     return [..._cachedPresetNames];
 }
 
-export async function fetchPresetPayloadUncached(presetName) {
+export async function fetchPresetPayloadUncached(presetName, { preferFile = false, signal } = {}) {
     const clean = String(presetName ?? '').trim();
-    if (!clean) return null;
-    if (backgroundPresetPayloads.has(clean)) return deepClone(backgroundPresetPayloads.get(clean));
-
-    const isValidPresetPayload = (raw) => Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.prompts));
+    if (!clean || signal?.aborted) return null;
+    // WHY: The manager can lag behind file-only writes or external changes to a background preset.
+    if (backgroundPresetNames.has(clean)) return await readPresetPayloadFromDisk(clean, { signal });
+    if (preferFile) {
+        const payload = await readPresetPayloadFromDisk(clean, { signal });
+        if (signal?.aborted) return null;
+        if (payload) return payload;
+    }
 
     const pm = await ensurePresetManager();
+    if (signal?.aborted) return null;
     if (pm) {
         try {
             if (typeof pm.getCompletionPresetByName === 'function') {
@@ -182,22 +192,34 @@ export async function fetchPresetPayloadUncached(presetName) {
         } catch { /* fall through to HTTP */ }
     }
 
+    return preferFile ? null : await readPresetPayloadFromDisk(clean, { signal });
+}
+
+function isValidPresetPayload(raw) {
+    return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.prompts));
+}
+
+async function readPresetPayloadFromDisk(clean, { signal } = {}) {
     try {
         const res = await fetch('/api/presets/get', {
             method: 'POST',
             headers: buildHeaders(),
             body: JSON.stringify({ apiId: 'openai', name: clean }),
+            signal,
         });
         if (res.ok) {
             const data = await res.json();
             const candidate = data?.preset ?? data;
-            if (isValidPresetPayload(candidate)) return candidate;
+            if (!signal?.aborted && isValidPresetPayload(candidate)) return candidate;
         }
     } catch { /* Other hosts include preset contents in settings. */ }
 
-    const files = await readPresetFiles();
+    // WHY: Closing the workbench must not start a full-settings download after an aborted read.
+    if (signal?.aborted) return null;
+    const files = await readPresetFiles({ signal });
+    if (signal?.aborted) return null;
     const index = files?.names.indexOf(clean) ?? -1;
-    if (index < 0 || !Array.isArray(files.payloads)) return null;
+    if (index < 0 || !Array.isArray(files.payloads) || files.payloads.length !== files.names.length) return null;
     try {
         const raw = files.payloads[index];
         const payload = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -209,8 +231,8 @@ async function persistPresetPayload(presetName, presetData, { background = false
     const clean = String(presetName ?? '').trim();
     const pm = background ? null : await ensurePresetManager();
     const registeredNames = extractNamesFromPresetManager(pm);
-    // WHY: Saving an unregistered preset through the manager can activate it, including after a page reload.
-    const isolated = background || backgroundPresetPayloads.has(clean) || (registeredNames && !registeredNames.includes(clean));
+    // WHY: The native preset manager selects the saved preset, even when registered after a page reload.
+    const isolated = background || backgroundPresetNames.has(clean) || (registeredNames && !registeredNames.includes(clean));
     if (!isolated && pm && typeof pm.savePreset === 'function') {
         try {
             await pm.savePreset(clean, presetData);
@@ -231,7 +253,7 @@ async function persistPresetPayload(presetName, presetData, { background = false
             body: JSON.stringify({ apiId: 'openai', name: clean, preset: presetData }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        if (isolated) backgroundPresetPayloads.set(clean, deepClone(presetData));
+        if (isolated) backgroundPresetNames.add(clean);
         if (Array.isArray(_cachedPresetNames) && !_cachedPresetNames.includes(clean)) {
             _cachedPresetNames = [..._cachedPresetNames, clean].sort(compareZhCn);
         }
@@ -1724,15 +1746,16 @@ export async function saveImportedBookDirect(kind, name, payload, { background =
  * Capture a full raw native snapshot of a worldbook or preset so the user can
  * click "恢复到最初" at any time during the session to restore it cleanly.
  */
-export async function captureTargetNativeSnapshot(kind, targetName) {
+export async function captureTargetNativeSnapshot(kind, targetName, { signal } = {}) {
     const clean = String(targetName ?? '').trim();
-    if (!clean) return null;
+    if (!clean || signal?.aborted) return null;
     if (kind === 'preset') {
-        const payload = await fetchPresetPayloadUncached(clean);
-        return payload && typeof payload === 'object' && Array.isArray(payload.prompts) ? deepClone(payload) : null;
+        const payload = await fetchPresetPayloadUncached(clean, { preferFile: true, signal });
+        return isValidPresetPayload(payload) ? deepClone(payload) : null;
     }
     if (kind === 'worldbook') {
-        const payload = await fetchWorldInfoUncached(clean);
+        const payload = await fetchWorldInfoUncached(clean, { signal });
+        if (signal?.aborted) return null;
         return payload && typeof payload === 'object' && payload.entries && typeof payload.entries === 'object' ? deepClone(payload) : null;
     }
     return null;
@@ -1741,16 +1764,30 @@ export async function captureTargetNativeSnapshot(kind, targetName) {
 /**
  * Restore a previously captured native worldbook or preset snapshot back to the host.
  */
-export async function restoreTargetNativeSnapshotDirect(kind, targetName, snapshotPayload) {
+export async function restoreTargetNativeSnapshotDirect(kind, targetName, snapshotPayload, options = {}) {
     const clean = String(targetName ?? '').trim();
     if (!clean || !snapshotPayload || typeof snapshotPayload !== 'object') {
         return { ok: false, error: '没有可恢复的初始快照' };
     }
     const cloned = deepClone(snapshotPayload);
+    const verifyBase = Object.hasOwn(options, 'expectedBase');
     if (kind === 'preset') {
-        return withPresetWriteLock(clean, async () => persistPresetPayload(clean, cloned));
+        return withPresetWriteLock(clean, async () => {
+            // WHY: Checking and writing under the same lock prevents a queued save from overwriting a newer one.
+            if (verifyBase) {
+                const current = await readPresetPayloadFromDisk(clean);
+                const verified = await verifyNativeDraftBase(kind, clean, options.expectedBase, current, buildHeaders);
+                if (!verified.ok) return verified;
+            }
+            return persistPresetPayload(clean, cloned, { background: verifyBase });
+        });
     }
     return withWorldbookWriteLock(clean, async () => {
+        if (verifyBase) {
+            const current = await fetchWorldInfoUncached(clean);
+            const verified = await verifyNativeDraftBase(kind, clean, options.expectedBase, current, buildHeaders);
+            if (!verified.ok) return verified;
+        }
         try {
             const res = await fetch('/api/worldinfo/edit', {
                 method: 'POST',

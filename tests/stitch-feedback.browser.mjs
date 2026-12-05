@@ -21,7 +21,7 @@ test('R41: manager stays lazy and closing dedup aborts both in-flight scans', as
         const worldbooks = Object.fromEntries(['扫描甲', '扫描乙', '扫描丙'].map((name) => [name, { entries: {} }]));
         const featureSnapshot = () => cdp.evalFn(() => ({
             assets: performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname.split('/').pop())
-                .filter((name) => ['panel-stitch.js', 'panel-stitch-diff.js', 'panel-dedup.js', '90-stitch-dedup.css', 'stitch.js', 'syntax.js', 'host-preset.js'].includes(name)).sort(),
+                .filter((name) => ['panel-stitch.js', 'panel-stitch-diff.js', 'panel-dedup.js', '90-stitch-dedup.css', 'stitch-dedup.js', 'stitch-diff.js', 'stitch.js', 'syntax.js', 'host-preset.js'].includes(name)).sort(),
             reads: performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname)
                 .filter((name) => name === '/api/worldinfo/get' || name.startsWith('/api/presets/')),
             panels: document.querySelectorAll('.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal').length,
@@ -59,7 +59,7 @@ test('R41: manager stays lazy and closing dedup aborts both in-flight scans', as
 
         await cdp.clickSelector('#wbo-mgr-dedup-btn');
         await waitForCondition(cdp, () => !!document.querySelector('[data-dedup-start]'));
-        assert.deepEqual(await featureSnapshot(), { assets: ['90-stitch-dedup.css', 'host-preset.js', 'panel-dedup.js', 'panel-stitch.js', 'stitch.js', 'syntax.js'], reads: [], panels: 1 });
+        assert.deepEqual(await featureSnapshot(), { assets: ['90-stitch-dedup.css', 'host-preset.js', 'panel-dedup.js', 'panel-stitch.js', 'stitch-dedup.js', 'stitch.js', 'syntax.js'], reads: [], panels: 1 });
         await cdp.evalFn(() => {
             const fetchOriginal = window.fetch;
             window.dedupRequests = { started: 0, aborted: 0 };
@@ -140,9 +140,14 @@ test('R39: wide titles stay complete, narrow titles keep their suffix, and dedup
                     hit: button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)),
                     rightGap: bar.right - rect.right,
                     topGap: rect.top - bar.top,
+                    windowOffset: (() => {
+                        const frame = button.closest('.wbo-dedup-modal').getBoundingClientRect();
+                        return (frame.top + frame.bottom - (visualViewport?.height || innerHeight)) / 2;
+                    })(),
                 };
             }, close);
             assert.ok(geometry.count === 1 && geometry.hit && geometry.rightGap <= 10 && geometry.topGap <= 10, JSON.stringify(geometry));
+            if (!viewport.mobile) assert.ok(Math.abs(geometry.windowOffset - 16) <= 1, JSON.stringify(geometry));
             await cdp.clickSelector(close);
             await waitForCondition(cdp, () => !document.querySelector('.wbo-dedup-modal'));
         }
@@ -312,6 +317,12 @@ test('stitch preserves the other pane and drives reorder, undo, compare and synt
                     window.presetFiles[name] = data;
                     return new Response(JSON.stringify({ name }), { status: 200 });
                 }
+                if (resource === '/api/presets/get') {
+                    const { name } = JSON.parse(options.body);
+                    const payload = Object.hasOwn(window.presetFiles, name) ? window.presetFiles[name]
+                        : (name === '右预设' ? preset : null);
+                    return payload ? Response.json({ preset: payload }) : new Response(null, { status: 404 });
+                }
                 return hostFetch(resource, options);
             };
             // A picker name refresh can return fewer names than the host can read by name.
@@ -436,6 +447,85 @@ test('stitch preserves the other pane and drives reorder, undo, compare and synt
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await waitForCondition(cdp, () => document.querySelector('[data-entry-wrap="left"]')?.dataset.entryUid === '2');
         assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    } finally {
+        await cdp?.close();
+        await server.stop();
+    }
+});
+
+
+test('release audit: compare close is guarded and stitch keeps a new entry form', async () => {
+    const server = createMockStServer();
+    const url = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        const book = '草稿书';
+        const worldbooks = { [book]: { entries: { 0: { uid: 0, comment: '第一条', content: '正文' }, 1: { uid: 1, comment: '第二条', content: '正文' } } } };
+        await resetAndBoot(cdp, url, { viewport: VIEWPORTS.mobile, seed: createDefaultSeed({ worldbooks }) });
+        await openManager(cdp);
+        const click = (selector) => cdp.evalFn((s) => document.querySelector(s).click(), selector);
+        const openStitch = () => cdp.evalFn(async (path, target) => {
+            const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
+            openWorldbookStitchModal({ stack: true, leftBook: target, rightBook: target });
+        }, plugin, book);
+        await cdp.evalFn(async (path, name) => {
+            const { openEntryCompareDiffModal } = await import(path + 'src/panel-stitch-diff.js');
+            const left = { uid: '0', title: '第一条', content: '正文' };
+            window.auditDiff = openEntryCompareDiffModal({ leftName: name, pairs: [{ left, right: { ...left, content: '另一个正文' } }] });
+            const textarea = document.querySelector('[data-diff-field="left:content"]');
+            textarea.value = '还未提交的对比编辑';
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        }, plugin, book);
+        await click('#wbo-manager-overlay .wbo-modal-close');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-diff-confirm]')));
+        await click('[data-diff-confirm-cancel]');
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-field="left:content"]').value), '还未提交的对比编辑');
+        await cdp.evalFn(() => window.auditDiff.close());
+        await click('[data-diff-confirm-discard]');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-diffview-modal'));
+        await openStitch();
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-entry-wrap="left"]')));
+        const highlights = await cdp.evalFn(() => Array.from(document.querySelectorAll('.wbo-stitch-list-bar, .wbo-stitch-status-strip, [data-status-pill], [data-only-enabled]')).map((element) => getComputedStyle(element).webkitTapHighlightColor));
+        assert.ok(highlights.length >= 10);
+        assert.deepEqual([...new Set(highlights)], ['rgba(0, 0, 0, 0)']);
+        await click('[data-create-menu-toggle="left"]');
+        await click('[data-new-entry="left"]');
+        const fields = { title: '未提交新条目', content: '保留正文', keys: '保留关键词', trigger: 'selective' };
+        await cdp.evalFn((values) => {
+            for (const [field, value] of Object.entries(values)) document.querySelector('[data-new-entry-' + field + ']').value = value;
+        }, fields);
+        await click('[data-stitch-close]');
+        await click('[data-wbo-close-keep]');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-modal'));
+        assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
+        await openStitch();
+        await waitForCondition(cdp, () => document.querySelector('[data-new-entry-title]')?.value === '未提交新条目');
+        assert.deepEqual(await cdp.evalFn((keys) => Object.fromEntries(keys.map((key) => [key, document.querySelector('[data-new-entry-' + key + ']').value])), Object.keys(fields)), fields);
+        await click('[data-stitch-close]');
+        await click('[data-wbo-close-save]');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-modal'));
+        const saved = server.getStateSnapshot();
+        assert.equal(saved.metrics.worldEditCalls.length, 1);
+        const created = Object.values(saved.worldbooks[book].entries).find((entry) => entry.comment === fields.title);
+        assert.equal(created?.content, fields.content);
+        assert.deepEqual(created?.key, [fields.keys]);
+        await openStitch();
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-entry-wrap="left"]')));
+        await click('[data-replace-toggle="left"]');
+        await cdp.typeInto('[data-replace-find]', '正文');
+        await cdp.typeInto('[data-replace-with]', '新文本');
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-replace-hit]').length === 3);
+        await click('[data-replace-hit][value="0"]');
+        assert.match(await cdp.evalFn(() => document.querySelector('[data-replace-submit]').textContent), /2/);
+        await click('[data-replace-submit]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-save-draft="left"]')));
+        await click('[data-save-draft="left"]');
+        await waitForCondition(cdp, () => !document.querySelector('[data-save-draft="left"]'));
+        const { entries } = server.getStateSnapshot().worldbooks[book];
+        assert.equal(entries[0].content, '正文');
+        assert.equal(entries[1].content, '新文本');
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     } finally {
         await cdp?.close();

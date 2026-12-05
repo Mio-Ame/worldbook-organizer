@@ -6492,3 +6492,35 @@ test('268 shared dialog pickers keep their own host material beside a differentl
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     }, [], fixture);
 });
+
+
+test('mobile pickers keep group controls directly under search with an existing selection', async () => {
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        const plugin = '/scripts/extensions/third-party/worldbook-organizer/';
+        await cdp.evalFn(async (path) => {
+            const host = document.createElement('div');
+            host.style.cssText = 'position:fixed;top:80px;left:40px';
+            const select = document.createElement('select');
+            select.id = 'wbo-test-clear-selection';
+            select.add(new Option('普通测试书', '普通测试书', true, true));
+            select.add(new Option('收藏测试书', '收藏测试书'));
+            host.append(select);
+            document.body.append(host);
+            const { attachGroupedSelectControl } = await import(path + 'src/native-filter.js');
+            attachGroupedSelectControl(select);
+            host.querySelector('.wbo-popup-select-trigger').click();
+        }, plugin);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-pop-clear')));
+        const read = () => cdp.evalFn(() => {
+            const clear = document.querySelector('#wbo-pop-clear');
+            const group = clear.parentElement.querySelector('.wbo-mp-pills-row');
+            const search = clear.parentElement.querySelector('.wbo-mp-top');
+            return { clearVisible: clear.getClientRects().length, gap: group.getBoundingClientRect().top - search.getBoundingClientRect().bottom };
+        });
+        assert.deepEqual(await read(), { clearVisible: 0, gap: 0 });
+        await cdp.typeInto('#wbo-pop-search', '普通');
+        assert.ok(await cdp.evalFn(() => document.querySelector('#wbo-pop-search + .wbo-mp-search-clear').getClientRects().length > 0));
+        await cdp.clickSelector('#wbo-pop-search + .wbo-mp-search-clear');
+        assert.deepEqual(await cdp.evalFn(() => [document.querySelector('#wbo-pop-search').value, document.querySelector('#wbo-test-clear-selection').value]), ['', '普通测试书']);
+    });
+});

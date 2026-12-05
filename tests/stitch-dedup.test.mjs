@@ -8,13 +8,8 @@ import {
     alignWorldbookEntriesForStitch,
     applyPresetPromptPatch,
     buildGroupedSectionsForEntries,
-    buildWorldbookFingerprint,
-    chooseRecommendedKeepBook,
-    computeLineDiff,
-    computeSideBySideDiff,
     createEmptyPresetData,
     deleteFavoriteEntryGroup,
-    detectDuplicateWorldbooks,
     discoverPresetPromptGroups,
     extractFavoriteEntriesForStitch,
     extractPresetEntriesForStitch,
@@ -22,12 +17,13 @@ import {
     mapPresetPromptToWorldbookEntry,
     mapWorldbookEntryToPresetPrompt,
     moveFavoriteEntryToGroup,
-    normalizeBookNameBase,
     planEntryStitchIntoTarget,
     planPresetPromptStitchIntoTarget,
     renameFavoriteEntryGroup,
     toggleFavoriteEntry,
 } from '../src/core/stitch.js';
+import { buildWorldbookFingerprint, chooseRecommendedKeepBook, detectDuplicateWorldbooks, normalizeBookNameBase } from '../src/core/stitch-dedup.js';
+import { computeLineDiff, computeSideBySideDiff } from '../src/core/stitch-diff.js';
 import { normalizeSettings } from '../src/core/settings.js';
 
 test('normalizeBookNameBase strips copy/version suffixes cleanly', () => {
@@ -47,8 +43,8 @@ test('detectDuplicateWorldbooks groups exact duplicates, containment pairs, and 
     });
     const fpExactB = buildWorldbookFingerprint('扩展包A (1)', {
         entries: {
-            9: { uid: 9, comment: '规则2', key: ['c'], content: '内容二' },
-            4: { uid: 4, comment: '规则1', key: ['b', 'a'], content: '第一行\n第二行' },
+            0: { uid: 0, comment: '规则1', key: ['a', 'b'], content: '第一行\r\n第二行' },
+            1: { uid: 1, comment: '规则2', key: ['c'], content: '内容二' },
         },
     });
     const fpSuper = buildWorldbookFingerprint('大合集', {

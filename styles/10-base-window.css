@@ -589,17 +589,27 @@
 }
 
 /* WHY: The input and filter button share the same outer height. */
-.wbo-mgr-search-row .wbo-search-input {
+.wbo-manager-modal .wbo-mgr-search-row > .wbo-search-wrap > .wbo-search-input,
+.wbo-manager-modal .wbo-mgr-search-row > .wbo-search-opts-btn {
     box-sizing: border-box !important;
     height: var(--wbo-h-md, 30px) !important;
     min-height: var(--wbo-h-md, 30px) !important;
     max-height: var(--wbo-h-md, 30px) !important;
     padding-block: 0 !important;
+    margin-block: 0 !important;
 }
 
-.wbo-mgr-search-row .wbo-search-wrap > i {
-    top: 50%;
-    transform: translateY(-50%);
+.wbo-manager-modal .wbo-mgr-search-row > .wbo-search-wrap > .wbo-search-input {
+    -webkit-appearance: none;
+    appearance: none;
+    line-height: 1.4 !important;
+}
+
+.wbo-manager-modal .wbo-mgr-search-row .wbo-search-wrap > i {
+    inset-block: 0;
+    block-size: 1em;
+    margin-block: auto;
+    line-height: 1;
 }
 
 .wbo-search-opts-btn {
@@ -2438,6 +2448,13 @@
 .wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear[hidden],
 .wbo-mp-popover > .wbo-mp-clear-selection[hidden] {
     display: none !important;
+}
+
+/* WHY: A separate clear-selection row crowds the group controls on phones. */
+@media (max-width: 767px) {
+    .wbo-mp-popover > .wbo-mp-clear-selection {
+        display: none !important;
+    }
 }
 
 /* 顶部块虽然也带 .wbo-mp-sec，但不该有边框：

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyzeEntrySyntax } from '../src/core/syntax.js';
-import { buildGroupedSectionsForEntries, computeInlineTokenDiff, createEmptyPresetData } from '../src/core/stitch.js';
+import { buildGroupedSectionsForEntries, createEmptyPresetData } from '../src/core/stitch.js';
+import { computeInlineTokenDiff } from '../src/core/stitch-diff.js';
 import { applyDraftCreateEntry, applyDraftPatchEntry, applyDraftReorderEntries, applyDraftToggleEntry, extractEntriesFromDraftPayload } from '../src/stitch-draft.js';
 import { createEmptyPresetDirect, fetchPresetNames, fetchPresetPayloadUncached, restoreTargetNativeSnapshotDirect, saveImportedBookDirect } from '../src/host-preset.js';
 

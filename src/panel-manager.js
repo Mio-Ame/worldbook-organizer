@@ -1066,7 +1066,7 @@ function closeManagerModal() {
     syncRestorePill();
     closeFloatingGroupManager();
     destroyAllPreviewControllers();
-    closeSubModal({ all: true });
+    closeSubModal({ all: true, requestProtected: true });
     cancelManagerInlineEntrySearch();
     closeGroupVisibilityPopover();
     _lastModalListSig = null;
@@ -1571,7 +1571,7 @@ function openBatchMoveModal(bookNames) {
  * Confirm with binding safety warnings and permanently delete selected worldbooks from disk.
  * @param {string[]} bookNames
  */
-async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete } = {}) {
+async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete, beforeDelete } = {}) {
     if (!_callbacks || !Array.isArray(bookNames) || bookNames.length === 0) return;
     const { settings } = _callbacks.getState();
     const bindings = buildCharacterBindingIndex({
@@ -1634,7 +1634,7 @@ async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete
         const statusEl = modal.querySelector('#wbo-del-status');
         if (statusEl) statusEl.textContent = '正在删除世界书...';
 
-        const res = await deleteWorldbooksFromHost(bookNames);
+        const res = await deleteWorldbooksFromHost(bookNames, { beforeDelete });
         if (res.deleted.length > 0) {
             cleanupDeletedWorldSettings(settings, res.deleted);
             for (const name of res.deleted) {
@@ -4314,7 +4314,7 @@ function teardownPanels() {
     disconnectNativeCharBtnWidthObserver();
     document.getElementById(PROMPT_OVERLAY_ID)?.remove();
     closeFloatingGroupManager();
-    closeSubModal({ all: true });
+    closeSubModal({ all: true, force: true });
     closeManagerModal();
     document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
     document.getElementById(WI_QUICK_ACTIONS_ID)?.remove();
