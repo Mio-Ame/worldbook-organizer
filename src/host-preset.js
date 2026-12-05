@@ -9,12 +9,14 @@ import {
     createEmptyPresetData,
     createNewPresetPrompt,
     deepClone,
+    discoverPresetPromptGroups,
     extractPresetEntriesForStitch,
     mapPresetPromptToWorldbookEntry,
     planEntryStitchIntoTarget,
     planPresetPromptStitchIntoTarget,
     resolvePresetPromptOrderBucket,
 } from './core.js';
+import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 import {
     fetchWorldInfoUncached,
     getHostContext,
@@ -219,20 +221,70 @@ async function persistPresetPayload(presetName, presetData) {
 }
 
 /**
- * Fetch normalized stitch entries from a Chat Completion preset.
+ * Fetch normalized stitch entries + optional structural prompt groups from a Chat Completion preset.
  */
 export async function fetchPresetEntriesForStitch(presetName) {
     const clean = String(presetName ?? '').trim();
-    if (!clean) return { ok: false, error: '预设名称为空', entries: [] };
+    if (!clean) return { ok: false, error: '预设名称为空', entries: [], groupConfig: null };
     const payload = await fetchPresetPayloadUncached(clean);
     if (!payload || typeof payload !== 'object') {
-        return { ok: false, error: `无法读取预设「${clean}」`, entries: [] };
+        return { ok: false, error: `无法读取预设「${clean}」`, entries: [], groupConfig: null };
     }
+    const ctx = getHostContext();
+    const extSettings = ctx?.extensionSettings || globalThis.extension_settings || null;
     return {
         ok: true,
         presetName: clean,
         entries: extractPresetEntriesForStitch(payload),
+        groupConfig: discoverPresetPromptGroups(clean, payload, extSettings),
     };
+}
+
+/**
+ * Read the plugin's own Worldbook Entry Groups config for `worldName` if the feature is enabled.
+ * Returns `{ groups: [{ id, name }], assignments: { [uid]: groupId } }` or `null`.
+ */
+export function getWorldbookEntryGroupConfig(worldName) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return null;
+    if (!isEntryGroupingEnabledSetting(getSettings())) return null;
+    const ctx = getHostContext();
+    const ext = ctx?.extensionSettings || globalThis.extension_settings || null;
+    const bookCfg = ext?.worldbook_entry_groups?.books?.[clean];
+    if (!bookCfg || !Array.isArray(bookCfg.groups) || bookCfg.groups.length === 0) return null;
+    const groups = bookCfg.groups
+        .filter((g) => g && g.id && g.name)
+        .map((g) => ({ id: String(g.id), name: String(g.name) }));
+    if (groups.length === 0) return null;
+    const assignments = bookCfg.assignments && typeof bookCfg.assignments === 'object'
+        ? { ...bookCfg.assignments }
+        : {};
+    return { groups, assignments };
+}
+
+/**
+ * Assign newly stitched worldbook entry UIDs into a specific entry group when dropped into that group.
+ */
+export function assignWorldbookEntriesToGroup(worldName, uids = [], groupId = '') {
+    const clean = String(worldName ?? '').trim();
+    const cleanGid = String(groupId ?? '').trim();
+    if (!clean || !cleanGid || cleanGid === '__ungrouped__' || !Array.isArray(uids) || uids.length === 0) {
+        return false;
+    }
+    if (!isEntryGroupingEnabledSetting(getSettings())) return false;
+    const ctx = getHostContext();
+    const ext = ctx?.extensionSettings || globalThis.extension_settings || null;
+    const bookCfg = ext?.worldbook_entry_groups?.books?.[clean];
+    if (!bookCfg || !Array.isArray(bookCfg.groups)) return false;
+    if (!bookCfg.groups.some((g) => String(g?.id ?? '') === cleanGid)) return false;
+    if (!bookCfg.assignments || typeof bookCfg.assignments !== 'object') bookCfg.assignments = {};
+    for (const uid of uids) {
+        bookCfg.assignments[String(uid)] = cleanGid;
+    }
+    if (typeof ctx?.saveSettingsDebounced === 'function') {
+        ctx.saveSettingsDebounced();
+    }
+    return true;
 }
 
 /**

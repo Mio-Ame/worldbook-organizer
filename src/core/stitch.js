@@ -274,9 +274,17 @@ export function detectDuplicateWorldbooks(
  * Each input entry should have { uid, title, keys, content, disabled, constant, position, depth, order }.
  */
 export function alignWorldbookEntriesForStitch(entriesA = [], entriesB = []) {
+    const normalizeDisabled = (e) => {
+        if (e?.disabled !== undefined) return Boolean(e.disabled);
+        if (e?.disable !== undefined) return Boolean(e.disable);
+        if (e?.enabled !== undefined) return !e.enabled;
+        return false;
+    };
+
     const listA = (entriesA || []).map((e, idx) => ({
         ...e,
         uid: String(e?.uid ?? idx),
+        disabled: normalizeDisabled(e),
         title: String(e?.title ?? e?.comment ?? '').trim() || '(无标题)',
         _normTitle: normalizeEntryTitleKey(e?.title ?? e?.comment ?? ''),
         _normContent: normalizeEntryText(e?.content ?? ''),
@@ -285,6 +293,7 @@ export function alignWorldbookEntriesForStitch(entriesA = [], entriesB = []) {
     const listB = (entriesB || []).map((e, idx) => ({
         ...e,
         uid: String(e?.uid ?? idx),
+        disabled: normalizeDisabled(e),
         title: String(e?.title ?? e?.comment ?? '').trim() || '(无标题)',
         _normTitle: normalizeEntryTitleKey(e?.title ?? e?.comment ?? ''),
         _normContent: normalizeEntryText(e?.content ?? ''),
@@ -1375,4 +1384,200 @@ export function extractFavoriteEntriesForStitch(settings, groupFilter = FAVORITE
             groupId: String(f.groupId ?? ''),
             isFavoriteItem: true,
         }));
+}
+
+// ============================================================================
+// Entry Grouping Adapter (Worldbook Entry Groups + Structural Preset Groups)
+// ============================================================================
+
+function parseGroupCollectionShape(rawCollection, validIds) {
+    if (!rawCollection || typeof rawCollection !== 'object') return null;
+
+    // Shape A: { groups: [...], assignments: { [uid]: groupId } }
+    if (Array.isArray(rawCollection.groups)) {
+        const groups = [];
+        const assignments = {};
+        const groupIdSet = new Set();
+        for (let idx = 0; idx < rawCollection.groups.length; idx += 1) {
+            const g = rawCollection.groups[idx];
+            if (!g || typeof g !== 'object') continue;
+            const id = String(g.id ?? g.groupId ?? `pg_${idx}`).trim();
+            const name = String(g.name ?? g.title ?? g.label ?? '').trim();
+            if (!id || !name || groupIdSet.has(id)) continue;
+            groupIdSet.add(id);
+            groups.push({ id, name });
+            const memberList = g.identifiers || g.prompts || g.entries || g.members || g.items || g.ids || g.uids;
+            if (Array.isArray(memberList)) {
+                for (const m of memberList) {
+                    const uid = String(typeof m === 'object' ? (m?.identifier ?? m?.uid ?? m?.id ?? '') : (m ?? '')).trim();
+                    if (uid && (!validIds || validIds.has(uid))) assignments[uid] = id;
+                }
+            }
+        }
+        if (rawCollection.assignments && typeof rawCollection.assignments === 'object') {
+            for (const [uid, gid] of Object.entries(rawCollection.assignments)) {
+                const cleanGid = String(gid ?? '').trim();
+                if (groupIdSet.has(cleanGid) && (!validIds || validIds.has(String(uid)))) {
+                    assignments[String(uid)] = cleanGid;
+                }
+            }
+        }
+        if (groups.length > 0 && Object.keys(assignments).length > 0) {
+            return { groups, assignments };
+        }
+        return null;
+    }
+
+    // Shape B: Array<{ id?, name/title, identifiers/prompts/entries/members/ids }>
+    if (Array.isArray(rawCollection)) {
+        return parseGroupCollectionShape({ groups: rawCollection }, validIds);
+    }
+
+    // Shape C: Record<identifier, groupName> (flat map of promptId -> groupName)
+    const entries = Object.entries(rawCollection);
+    if (entries.length === 0) return null;
+    const isStringMap = entries.every(([, v]) => typeof v === 'string');
+    if (isStringMap) {
+        const groupByName = new Map();
+        const groups = [];
+        const assignments = {};
+        for (const [uid, gNameRaw] of entries) {
+            const gName = String(gNameRaw ?? '').trim();
+            if (!gName || (validIds && !validIds.has(uid))) continue;
+            let gid = groupByName.get(gName);
+            if (!gid) {
+                gid = `pg_${groups.length}`;
+                groupByName.set(gName, gid);
+                groups.push({ id: gid, name: gName });
+            }
+            assignments[uid] = gid;
+        }
+        if (groups.length > 0 && Object.keys(assignments).length > 0) {
+            return { groups, assignments };
+        }
+    }
+    return null;
+}
+
+/**
+ * Structurally discover preset prompt groups from preset payload or host extensionSettings
+ * without coupling to any third-party extension identifier.
+ */
+export function discoverPresetPromptGroups(presetName, presetData = null, extensionSettings = null) {
+    const cleanName = String(presetName ?? '').trim();
+    const prompts = Array.isArray(presetData?.prompts) ? presetData.prompts : [];
+    const validIds = prompts.length > 0
+        ? new Set(prompts.map((p) => String(p?.identifier ?? '').trim()).filter(Boolean))
+        : null;
+
+    // 1. Check inline group/category fields on prompts themselves
+    if (prompts.length > 0) {
+        const inlineMap = {};
+        let hasInline = false;
+        for (const p of prompts) {
+            const id = String(p?.identifier ?? '').trim();
+            const g = String(p?.group ?? p?.category ?? p?.folder ?? '').trim();
+            if (id && g) {
+                inlineMap[id] = g;
+                hasInline = true;
+            }
+        }
+        if (hasInline) {
+            const parsed = parseGroupCollectionShape(inlineMap, validIds);
+            if (parsed) return parsed;
+        }
+    }
+
+    // 2. Check preset-level embedded group definitions
+    if (presetData && typeof presetData === 'object') {
+        const candidates = [
+            presetData.prompt_groups,
+            presetData.promptGroups,
+            presetData.groups,
+            presetData.extensions?.promptGroups,
+            presetData.extensions?.prompt_groups,
+            presetData.extensions?.groups,
+        ];
+        for (const cand of candidates) {
+            const parsed = parseGroupCollectionShape(cand, validIds);
+            if (parsed) return parsed;
+        }
+    }
+
+    // 3. Structural scan of host extensionSettings for preset-scoped group collections
+    if (cleanName && extensionSettings && typeof extensionSettings === 'object') {
+        const lowerName = cleanName.toLowerCase();
+        const containerKeys = [
+            'presetGroups',
+            'promptGroups',
+            'presetPromptGroups',
+            'prompt_groups',
+            'preset_groups',
+            'groupsByPreset',
+            'presets',
+        ];
+        for (const [extKey, extVal] of Object.entries(extensionSettings)) {
+            if (!extVal || typeof extVal !== 'object' || extKey === 'worldbook_organizer' || extKey === 'worldbook_entry_groups') {
+                continue;
+            }
+            for (const cKey of containerKeys) {
+                const container = extVal[cKey];
+                if (!container || typeof container !== 'object') continue;
+                let presetBucket = Object.hasOwn(container, cleanName) ? container[cleanName] : null;
+                if (!presetBucket) {
+                    const matchedKey = Object.keys(container).find((k) => k.trim().toLowerCase() === lowerName);
+                    if (matchedKey) presetBucket = container[matchedKey];
+                }
+                const parsed = parseGroupCollectionShape(presetBucket, validIds);
+                if (parsed) return parsed;
+            }
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Partition entries into collapsible group sections given `{ groups: [{ id, name }], assignments: { [uid]: groupId } }`.
+ * Returns `null` when no groups exist (caller renders flat list).
+ */
+export function buildGroupedSectionsForEntries(entries = [], groupConfig = null, { hideEmpty = false } = {}) {
+    if (!groupConfig || !Array.isArray(groupConfig.groups) || groupConfig.groups.length === 0) {
+        return null;
+    }
+    const assignments = groupConfig.assignments && typeof groupConfig.assignments === 'object'
+        ? groupConfig.assignments
+        : {};
+    const byGroup = new Map();
+    const validIds = new Set();
+    for (const g of groupConfig.groups) {
+        if (!g || !g.id || !g.name) continue;
+        validIds.add(String(g.id));
+        byGroup.set(String(g.id), []);
+    }
+    if (validIds.size === 0) return null;
+
+    const ungrouped = [];
+    for (const entry of entries || []) {
+        const uid = String(entry?.uid ?? '');
+        const gid = String(assignments[uid] ?? '').trim();
+        if (gid && validIds.has(gid)) {
+            byGroup.get(gid).push(entry);
+        } else {
+            ungrouped.push(entry);
+        }
+    }
+
+    const sections = [];
+    for (const g of groupConfig.groups) {
+        const id = String(g.id);
+        if (!byGroup.has(id)) continue;
+        const list = byGroup.get(id);
+        if (hideEmpty && list.length === 0) continue;
+        sections.push({ id, name: String(g.name), entries: list });
+    }
+    if (ungrouped.length > 0) {
+        sections.push({ id: '__ungrouped__', name: '未分组', entries: ungrouped });
+    }
+    return sections.length > 0 ? sections : null;
 }

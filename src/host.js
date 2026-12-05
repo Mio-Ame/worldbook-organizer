@@ -2263,13 +2263,19 @@ export async function fetchWorldbookEntriesForStitch(worldName) {
     }
     const entries = items.map((item) => {
         const raw = rawMap.get(String(item.uid)) || null;
+        const isDisabled = raw?.disable !== undefined
+            ? Boolean(raw.disable)
+            : (raw?.enabled !== undefined ? !raw.enabled : Boolean(item.disable));
         return {
             ...item,
+            disable: isDisabled,
+            disabled: isDisabled,
             content: String(raw?.content ?? ''),
             secondaryKeys: Array.isArray(raw?.keysecondary) ? raw.keysecondary.map((x) => String(x ?? '').trim()).filter(Boolean) : [],
             position: raw?.position ?? 0,
             depth: raw?.depth ?? 4,
             order: raw?.order ?? 100,
+            role: raw?.role ?? 0,
         };
     });
     return { ok: true, worldName: clean, entries };

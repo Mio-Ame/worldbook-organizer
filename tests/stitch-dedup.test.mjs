@@ -7,6 +7,7 @@ import {
     addFavoriteEntryGroup,
     alignWorldbookEntriesForStitch,
     applyPresetPromptPatch,
+    buildGroupedSectionsForEntries,
     buildWorldbookFingerprint,
     chooseRecommendedKeepBook,
     computeLineDiff,
@@ -14,6 +15,7 @@ import {
     createEmptyPresetData,
     deleteFavoriteEntryGroup,
     detectDuplicateWorldbooks,
+    discoverPresetPromptGroups,
     extractFavoriteEntriesForStitch,
     extractPresetEntriesForStitch,
     isEntryFavorited,
@@ -441,7 +443,8 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         });
         assert.ok(diffHandle && diffHandle.modal && diffHandle.overlay);
         assert.ok(diffHandle.modal.querySelector('[data-diffview-sbs]'), 'defaults to side-by-side comparison');
-        assert.ok(diffHandle.modal.querySelector('.wbo-diffview-meta-chip.is-diff'), 'highlights metadata differences');
+        assert.ok(diffHandle.modal.querySelector('textarea[data-diff-field="left:content"]'), 'side-by-side supports direct inline editing');
+        assert.ok(diffHandle.modal.querySelector('.is-meta-diff'), 'highlights metadata differences');
         diffHandle.modal.querySelector('[data-diff-mode="line-diff"]').click();
         assert.ok(diffHandle.modal.querySelector('[data-diffview-unified]'), 'switches to line-level diff');
         diffHandle.close();
@@ -570,6 +573,133 @@ test('entry favorites, custom favorite groups CRUD, and silent favorites -> WB/P
         });
         assert.equal(unstar.starred, false);
         assert.equal(settings.favoriteEntries.length, 1);
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+    }
+});
+
+test('disabled state sync, non-destructive kind switch, 冲突设置, and preset/worldbook entry grouping work accurately', async () => {
+    // 1. fetchWorldbookEntriesForStitch MUST reflect raw disable:true accurately
+    const prevFetch = globalThis.fetch;
+    const prevST = globalThis.SillyTavern;
+    globalThis.fetch = async (url) => {
+        if (String(url).includes('/api/worldinfo/get')) {
+            return {
+                ok: true,
+                json: async () => ({
+                    entries: {
+                        0: { uid: 0, comment: '开启条目', content: 'ON', disable: false, constant: true },
+                        1: { uid: 1, comment: '关闭条目', content: 'OFF', disable: true, constant: false },
+                    },
+                }),
+            };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            world_names: ['分组测试书'],
+            extensionSettings: {
+                worldbook_organizer: { entryGroupsEnabled: true },
+                worldbook_entry_groups: {
+                    books: {
+                        分组测试书: {
+                            groups: [{ id: 'g_core', name: '核心规则' }],
+                            assignments: { 0: 'g_core' },
+                        },
+                    },
+                },
+            },
+            saveSettingsDebounced: () => {},
+        }),
+    };
+
+    try {
+        const { fetchWorldbookEntriesForStitch } = await import('../src/host.js');
+        const res = await fetchWorldbookEntriesForStitch('分组测试书');
+        assert.equal(res.ok, true);
+        assert.equal(res.entries[0].disabled, false);
+        assert.equal(res.entries[1].disabled, true);
+
+        // 2. Structural preset prompt group discovery + section builder
+        const discovered = discoverPresetPromptGroups(
+            '我的预设',
+            { prompts: [{ identifier: 'p1' }, { identifier: 'p2' }, { identifier: 'p3' }] },
+            {
+                some_preset_helper: {
+                    presetGroups: {
+                        我的预设: [
+                            { id: 'grp_sys', name: '系统核心', identifiers: ['p1', 'p2'] },
+                        ],
+                    },
+                },
+            },
+        );
+        assert.ok(discovered);
+        assert.equal(discovered.groups[0].name, '系统核心');
+        const sections = buildGroupedSectionsForEntries(
+            [{ uid: 'p1' }, { uid: 'p2' }, { uid: 'p3' }],
+            discovered,
+        );
+        assert.equal(sections.length, 2);
+        assert.equal(sections[0].name, '系统核心');
+        assert.equal(sections[0].entries.length, 2);
+        assert.equal(sections[1].name, '未分组');
+        assert.equal(sections[1].entries.length, 1);
+
+        // 3. UI verification: disabled switch = aria-checked="false" + .is-off, entry groups rendered,
+        //    switching source tab preserves already-loaded book, capsule button says 冲突设置
+        const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+        const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 768 });
+        globalThis.SillyTavern = {
+            getContext: () => ({
+                getWorldInfoNames: () => ['分组测试书'],
+                world_names: ['分组测试书'],
+                extensionSettings: {
+                    worldbook_organizer: { entryGroupsEnabled: true },
+                    worldbook_entry_groups: {
+                        books: {
+                            分组测试书: {
+                                groups: [{ id: 'g_core', name: '核心规则' }],
+                                assignments: { 0: 'g_core' },
+                            },
+                        },
+                    },
+                },
+                saveSettingsDebounced: () => {},
+            }),
+        };
+        try {
+            const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+            const handle = openWorldbookStitchModal({ leftBook: '分组测试书', stack: true });
+            await new Promise((r) => setTimeout(r, 25));
+
+            const offRow = handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="1"]');
+            const offSwitch = offRow?.querySelector('[data-entry-switch]');
+            assert.ok(offRow?.classList.contains('is-off'), 'disabled entry must have .is-off class');
+            assert.equal(offSwitch?.getAttribute('aria-checked'), 'false', 'disabled entry switch must be OFF');
+
+            const onRow = handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="0"]');
+            const onSwitch = onRow?.querySelector('[data-entry-switch]');
+            assert.ok(onRow?.classList.contains('is-on'), 'enabled entry must have .is-on class');
+            assert.equal(onSwitch?.getAttribute('aria-checked'), 'true', 'enabled entry switch must be ON');
+
+            // Entry group header rendered for 分组测试书
+            const groupHeads = [...handle.modal.querySelectorAll('[data-group-toggle="left"] .wbo-stitch-group-name')].map((el) => el.textContent);
+            assert.deepEqual(groupHeads, ['核心规则', '未分组']);
+
+            // Capsule button renamed to 冲突设置
+            assert.equal(handle.modal.querySelector('[data-capsule-rules]')?.textContent?.trim(), '冲突设置');
+
+            // Non-destructive tab switch: clicking 预设 tab MUST NOT wipe 分组测试书 entries
+            handle.modal.querySelector('[data-kind-switch="left"][data-kind="preset"]').click();
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'switching kind tab must preserve loaded entries');
+
+            handle.close();
+        } finally {
+            dom.restore?.();
+        }
     } finally {
         globalThis.SillyTavern = prevST;
         globalThis.fetch = prevFetch;

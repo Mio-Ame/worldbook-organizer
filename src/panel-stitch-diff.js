@@ -1,9 +1,9 @@
 /**
  * Independent full-width "Entry Compare & Diff" modal (`src/panel-stitch-diff.js`).
- * - Supports [ 并排对比 | 行级 Diff ] mode switch, Prev/Next entry navigation,
- *   Left->Right / Right->Left overwrite, inline direct editing + Save, and Back (× 返回).
- * - Highlights metadata differences (类型、Role/触发方式、深度、顺序、状态)
- *   and content differences in both side-by-side and line-level diff views.
+ * - Top bar: [ 并排对比 | 行级 Diff ], entry title, 上一条 / 下一条, 左侧覆盖右侧 / 右侧覆盖左侧, 保存, × 返回.
+ * - Direct inline editing right inside 并排对比 (no separate edit tab needed) with live diff highlight updates.
+ * - Full native field editing & write-back to SillyTavern worldbook / preset files:
+ *   标题、关键词、顺序、深度、位置/Role、触发策略（常驻/关键词）、正文、启停开关.
  */
 
 import {
@@ -19,62 +19,100 @@ import {
     savePresetEntryPatch,
 } from './host-preset.js';
 import {
+    WORLD_ENTRY_POSITIONS,
     computeLineDiff,
     computeSideBySideDiff,
 } from './core.js';
 
-function describeEntryMeta(entry, kind) {
-    if (!entry) {
-        return {
-            exists: false,
-            typeLabel: '无对应条目',
-            triggerLabel: '—',
-            depthLabel: '—',
-            orderLabel: '—',
-            stateLabel: '—',
-        };
-    }
+function createDraftFromEntry(entry, kind) {
+    if (!entry) return null;
     const isPreset = kind === 'preset' || entry.sourceKind === 'preset';
-    const typeLabel = isPreset ? '预设条目' : '世界书条目';
-    const triggerLabel = isPreset
-        ? `Role: ${String(entry.role || 'system').toUpperCase()}`
-        : (entry.constant ? '常驻（蓝灯）' : `关键词（${Array.isArray(entry.keys) && entry.keys.length > 0 ? entry.keys.join(', ') : '未设'}）`);
-    const depthLabel = String(entry.depth ?? 4);
-    const orderLabel = String(entry.order ?? 100);
-    const stateLabel = entry.disabled ? '已关闭' : '已开启';
+    const disabled = entry.disabled !== undefined
+        ? Boolean(entry.disabled)
+        : (entry.disable !== undefined ? Boolean(entry.disable) : false);
     return {
-        exists: true,
-        typeLabel,
-        triggerLabel,
-        depthLabel,
-        orderLabel,
-        stateLabel,
+        uid: String(entry.uid ?? ''),
+        isPreset,
+        title: String(entry.title ?? entry.comment ?? entry.name ?? ''),
+        content: String(entry.content ?? ''),
+        enabled: !disabled,
+        constant: entry.constant !== undefined ? Boolean(entry.constant) : true,
+        keysText: Array.isArray(entry.keys) ? entry.keys.join(', ') : '',
+        role: String(entry.role || 'system').toLowerCase(),
+        position: Number.isFinite(Number(entry.position)) ? Number(entry.position) : 0,
+        depth: Number.isFinite(Number(entry.depth)) ? Number(entry.depth) : 4,
+        order: Number.isFinite(Number(entry.order)) ? Number(entry.order) : 100,
     };
 }
 
-async function persistEntryContent(kind, targetName, uid, content) {
-    if (!targetName || !uid) return { ok: false, error: '目标不存在' };
-    if (kind === 'preset') {
-        return savePresetEntryPatch(targetName, uid, { content });
+function buildNativePatchFromDraft(draft) {
+    if (draft.isPreset) {
+        return {
+            name: draft.title.trim() || '(无标题)',
+            content: draft.content,
+            enabled: Boolean(draft.enabled),
+            role: draft.role,
+            injection_position: Number(draft.position) === 1 ? 1 : 0,
+            injection_depth: Number.isFinite(Number(draft.depth)) ? Number(draft.depth) : 4,
+            injection_order: Number.isFinite(Number(draft.order)) ? Number(draft.order) : 100,
+        };
     }
-    return saveWorldbookEntryPatch(targetName, uid, { content });
+    const keys = String(draft.keysText ?? '')
+        .split(/[,，\n]/)
+        .map((k) => k.trim())
+        .filter(Boolean);
+    return {
+        comment: draft.title.trim() || '(无标题)',
+        content: draft.content,
+        disable: !draft.enabled,
+        constant: Boolean(draft.constant),
+        selective: !draft.constant,
+        key: keys,
+        position: Number.isFinite(Number(draft.position)) ? Number(draft.position) : 0,
+        depth: Number.isFinite(Number(draft.depth)) ? Number(draft.depth) : 4,
+        order: Number.isFinite(Number(draft.order)) ? Number(draft.order) : 100,
+    };
 }
 
-/**
- * Open the standalone full-width Entry Compare & Diff modal.
- *
- * @param {object} options
- * @param {Array<{ left: any, right: any, title?: string }>} options.pairs
- * @param {number} [options.initialIndex=0]
- * @param {string} [options.leftLabel='左侧']
- * @param {string} [options.rightLabel='右侧']
- * @param {'worldbook'|'preset'} [options.leftKind='worldbook']
- * @param {'worldbook'|'preset'} [options.rightKind='worldbook']
- * @param {string} [options.leftName='']
- * @param {string} [options.rightName='']
- * @param {(info: { side: 'left'|'right', uid: string, content: string }) => void} [options.onSaved]
- * @param {boolean} [options.stack=true]
- */
+async function persistEntryPatch(kind, targetName, uid, draft) {
+    if (!targetName || !uid || !draft) return { ok: false, error: '目标不存在' };
+    const patch = buildNativePatchFromDraft(draft);
+    if (kind === 'preset') {
+        return savePresetEntryPatch(targetName, uid, patch);
+    }
+    return saveWorldbookEntryPatch(targetName, uid, patch);
+}
+
+function applyDraftToEntryObject(entry, draft) {
+    if (!entry || !draft) return;
+    entry.title = draft.title.trim() || '(无标题)';
+    entry.content = draft.content;
+    entry.disabled = !draft.enabled;
+    entry.disable = !draft.enabled;
+    entry.constant = Boolean(draft.constant);
+    entry.keys = String(draft.keysText ?? '').split(/[,，\n]/).map((k) => k.trim()).filter(Boolean);
+    entry.role = draft.role;
+    entry.position = draft.position;
+    entry.depth = draft.depth;
+    entry.order = draft.order;
+}
+
+function renderLiveDiffRowsHtml(leftText, rightText) {
+    const rows = computeSideBySideDiff(leftText, rightText).slice(0, 400);
+    return rows.map((r) => `
+        <div class="wbo-diffview-sbs-row">
+            <div class="wbo-diffview-cell is-${r.left.type}">
+                <span class="wbo-diffview-lno">${r.left.lineNo ?? ''}</span>
+                <span class="wbo-diffview-text">${esc(r.left.text || ' ')}</span>
+            </div>
+            <div class="wbo-diffview-cell is-${r.right.type}">
+                <span class="wbo-diffview-lno">${r.right.lineNo ?? ''}</span>
+                <span class="wbo-diffview-text">${esc(r.right.text || ' ')}</span>
+            </div>
+        </div>
+    `).join('');
+}
+
 export function openEntryCompareDiffModal({
     pairs = [],
     initialIndex = 0,
@@ -96,9 +134,8 @@ export function openEntryCompareDiffModal({
     const state = {
         index: Math.max(0, Math.min(cleanPairs.length - 1, Number(initialIndex) || 0)),
         viewMode: 'side-by-side', // 'side-by-side' | 'line-diff'
-        editMode: false,
-        leftDraft: '',
-        rightDraft: '',
+        leftDraft: null,
+        rightDraft: null,
         dirtyLeft: false,
         dirtyRight: false,
         saving: false,
@@ -108,8 +145,8 @@ export function openEntryCompareDiffModal({
 
     const syncDraftsFromPair = () => {
         const pair = currentPair();
-        state.leftDraft = String(pair.left?.content ?? '');
-        state.rightDraft = String(pair.right?.content ?? '');
+        state.leftDraft = createDraftFromEntry(pair.left, leftKind);
+        state.rightDraft = createDraftFromEntry(pair.right, rightKind);
         state.dirtyLeft = false;
         state.dirtyRight = false;
     };
@@ -126,50 +163,71 @@ export function openEntryCompareDiffModal({
     if (!modal) return null;
 
     modal.classList.add('wbo-diffview-modal');
-    const root = modal.querySelector('[data-diffview-root]');
-
-    // Hide the default modal header since our dedicated full-width top bar holds all controls + "× 返回"
     const defaultHeader = modal.querySelector('.wbo-modal-header');
     if (defaultHeader) defaultHeader.classList.add('wbo-stitch-hidden-header');
+
+    const root = modal.querySelector('[data-diffview-root]');
 
     const closeModal = () => {
         closeSubModal({ overlay });
     };
 
+    function syncSaveButtonState() {
+        const saveBtn = root.querySelector('[data-diff-save]');
+        if (saveBtn) {
+            saveBtn.disabled = !(state.dirtyLeft || state.dirtyRight) || state.saving;
+        }
+    }
+
+    function refreshLiveDiffPreview() {
+        const previewEl = root.querySelector('[data-diffview-live-rows]');
+        if (!previewEl) return;
+        const lText = state.leftDraft?.content ?? '';
+        const rText = state.rightDraft?.content ?? '';
+        previewEl.innerHTML = renderLiveDiffRowsHtml(lText, rText);
+    }
+
     async function handleSave() {
         if (state.saving) return;
         const pair = currentPair();
         const tasks = [];
-        if (state.dirtyLeft && pair.left && leftName) {
-            tasks.push({ side: 'left', kind: leftKind, name: leftName, entry: pair.left, content: state.leftDraft });
+        if (state.dirtyLeft && pair.left && state.leftDraft && leftName) {
+            tasks.push({ side: 'left', kind: leftKind, name: leftName, entry: pair.left, draft: state.leftDraft });
         }
-        if (state.dirtyRight && pair.right && rightName) {
-            tasks.push({ side: 'right', kind: rightKind, name: rightName, entry: pair.right, content: state.rightDraft });
+        if (state.dirtyRight && pair.right && state.rightDraft && rightName) {
+            tasks.push({ side: 'right', kind: rightKind, name: rightName, entry: pair.right, draft: state.rightDraft });
         }
         if (tasks.length === 0) {
-            showToast('info', '当前没有未保存的修改');
+            showToast('info', '当前没有未保存的修改（收藏库快照请拖入目标书后再编辑）');
             return;
         }
         state.saving = true;
         render();
         let savedCount = 0;
         for (const t of tasks) {
-            const res = await persistEntryContent(t.kind, t.name, t.entry.uid, t.content);
+            const res = await persistEntryPatch(t.kind, t.name, t.entry.uid, t.draft);
             if (!res.ok) {
                 showToast('error', res.error || `保存${t.side === 'left' ? '左侧' : '右侧'}条目失败`);
             } else {
-                t.entry.content = t.content;
+                applyDraftToEntryObject(t.entry, t.draft);
                 if (t.side === 'left') state.dirtyLeft = false;
                 else state.dirtyRight = false;
                 savedCount += 1;
                 if (typeof onSaved === 'function') {
-                    try { onSaved({ side: t.side, uid: t.entry.uid, content: t.content }); } catch { /* ignore */ }
+                    try {
+                        onSaved({
+                            side: t.side,
+                            uid: t.entry.uid,
+                            content: t.draft.content,
+                            draft: { ...t.draft },
+                        });
+                    } catch { /* ignore */ }
                 }
             }
         }
         state.saving = false;
         if (savedCount > 0) {
-            showToast('success', `已保存 ${savedCount} 侧正文修改`);
+            showToast('success', `已同步保存 ${savedCount} 侧原生条目数据`);
         }
         render();
     }
@@ -177,76 +235,119 @@ export function openEntryCompareDiffModal({
     async function handleOverwrite(direction) {
         if (state.saving) return;
         const pair = currentPair();
-        if (direction === 'left-to-right') {
-            if (!pair.left || !pair.right) {
-                showToast('info', '另一侧没有对应条目，无法直接覆盖');
-                return;
-            }
-            state.rightDraft = state.leftDraft;
-            state.dirtyRight = true;
-            await handleSave();
-        } else {
-            if (!pair.left || !pair.right) {
-                showToast('info', '另一侧没有对应条目，无法直接覆盖');
-                return;
-            }
-            state.leftDraft = state.rightDraft;
-            state.dirtyLeft = true;
-            await handleSave();
+        if (!pair.left || !pair.right || !state.leftDraft || !state.rightDraft) {
+            showToast('info', '另一侧没有对应条目，无法直接覆盖');
+            return;
         }
+        if (direction === 'left-to-right') {
+            state.rightDraft.content = state.leftDraft.content;
+            state.dirtyRight = true;
+        } else {
+            state.leftDraft.content = state.rightDraft.content;
+            state.dirtyLeft = true;
+        }
+        await handleSave();
     }
 
-    function renderMetaBarHtml(pair) {
-        const metaL = describeEntryMeta(pair.left, leftKind);
-        const metaR = describeEntryMeta(pair.right, rightKind);
-        const fields = [
-            { label: '类型', l: metaL.typeLabel, r: metaR.typeLabel },
-            { label: 'Role / 触发', l: metaL.triggerLabel, r: metaR.triggerLabel },
-            { label: '深度', l: metaL.depthLabel, r: metaR.depthLabel },
-            { label: '顺序', l: metaL.orderLabel, r: metaR.orderLabel },
-            { label: '状态', l: metaL.stateLabel, r: metaR.stateLabel },
-        ];
+    function renderSideEditorColHtml(side, label, draft, otherDraft, canPersist) {
+        if (!draft) {
+            return `
+                <div class="wbo-diffview-col is-empty-side">
+                    <div class="wbo-diffview-col-head"><span>${esc(label)}</span><span>无对应条目</span></div>
+                    <div class="wbo-empty-state">该侧没有匹配的条目</div>
+                </div>
+            `;
+        }
+        const readOnlyAttr = canPersist ? '' : 'disabled';
+        const diffTrigger = otherDraft && (
+            (draft.isPreset ? draft.role : (draft.constant ? 'constant' : 'selective')) !==
+            (otherDraft.isPreset ? otherDraft.role : (otherDraft.constant ? 'constant' : 'selective'))
+        );
+        const diffDepth = otherDraft && draft.depth !== otherDraft.depth;
+        const diffOrder = otherDraft && draft.order !== otherDraft.order;
+        const diffEnabled = otherDraft && draft.enabled !== otherDraft.enabled;
+
+        const wbPosOptions = Array.isArray(WORLD_ENTRY_POSITIONS) && WORLD_ENTRY_POSITIONS.length > 0
+            ? WORLD_ENTRY_POSITIONS
+            : [
+                { value: 0, label: '角色定义前' },
+                { value: 1, label: '角色定义后' },
+                { value: 2, label: '作者注释前' },
+                { value: 3, label: '作者注释后' },
+                { value: 4, label: '@D 聊天深度' },
+            ];
+
         return `
-            <div class="wbo-diffview-meta-bar" data-diffview-meta>
-                ${fields.map((f) => {
-                    const differs = metaL.exists && metaR.exists && f.l !== f.r;
-                    return `
-                        <div class="wbo-diffview-meta-chip${differs ? ' is-diff' : ''}">
-                            <span class="wbo-diffview-meta-label">${esc(f.label)}</span>
-                            <span class="wbo-diffview-meta-val" title="左侧">${esc(f.l)}</span>
-                            <span class="wbo-diffview-meta-sep">⇄</span>
-                            <span class="wbo-diffview-meta-val" title="右侧">${esc(f.r)}</span>
-                        </div>
-                    `;
-                }).join('')}
+            <div class="wbo-diffview-col" data-diff-col="${side}">
+                <div class="wbo-diffview-col-head">
+                    <span>${esc(label)} · ${draft.isPreset ? '预设' : '世界书'}</span>
+                    <label class="wbo-diffview-inline-switch${diffEnabled ? ' is-meta-diff' : ''}">
+                        <span>${draft.enabled ? '已开启' : '已关闭'}</span>
+                        <button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${draft.enabled ? 'true' : 'false'}" data-diff-field="${side}:enabled" ${readOnlyAttr}></button>
+                    </label>
+                </div>
+                <div class="wbo-diffview-meta-editor">
+                    <div class="wbo-diffview-field-row">
+                        <label class="wbo-diffview-field is-grow">
+                            <span>标题</span>
+                            <input type="text" class="wbo-input wbo-stitch-filter-input" data-diff-field="${side}:title" value="${esc(draft.title)}" spellcheck="false" ${readOnlyAttr}>
+                        </label>
+                        ${draft.isPreset ? `
+                            <label class="wbo-diffview-field${diffTrigger ? ' is-meta-diff' : ''}">
+                                <span>Role</span>
+                                <select class="wbo-select wbo-stitch-policy-select" data-diff-field="${side}:role" ${readOnlyAttr}>
+                                    <option value="system"${draft.role === 'system' ? ' selected' : ''}>System</option>
+                                    <option value="user"${draft.role === 'user' ? ' selected' : ''}>User</option>
+                                    <option value="assistant"${draft.role === 'assistant' ? ' selected' : ''}>Assistant</option>
+                                </select>
+                            </label>
+                        ` : `
+                            <label class="wbo-diffview-field${diffTrigger ? ' is-meta-diff' : ''}">
+                                <span>触发</span>
+                                <select class="wbo-select wbo-stitch-policy-select" data-diff-field="${side}:constant" ${readOnlyAttr}>
+                                    <option value="1"${draft.constant ? ' selected' : ''}>常驻</option>
+                                    <option value="0"${!draft.constant ? ' selected' : ''}>关键词</option>
+                                </select>
+                            </label>
+                        `}
+                    </div>
+                    <div class="wbo-diffview-field-row">
+                        ${!draft.isPreset ? `
+                            <label class="wbo-diffview-field is-grow">
+                                <span>关键词</span>
+                                <input type="text" class="wbo-input wbo-stitch-filter-input" data-diff-field="${side}:keysText" value="${esc(draft.keysText)}" placeholder="逗号分隔..." spellcheck="false" ${readOnlyAttr}>
+                            </label>
+                        ` : ''}
+                        <label class="wbo-diffview-field">
+                            <span>位置</span>
+                            <select class="wbo-select wbo-stitch-policy-select" data-diff-field="${side}:position" ${readOnlyAttr}>
+                                ${draft.isPreset ? `
+                                    <option value="0"${Number(draft.position) !== 1 ? ' selected' : ''}>相对位置</option>
+                                    <option value="1"${Number(draft.position) === 1 ? ' selected' : ''}>聊天内 @D</option>
+                                ` : wbPosOptions.map((p) => `<option value="${p.value}"${Number(draft.position) === Number(p.value) ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}
+                            </select>
+                        </label>
+                        <label class="wbo-diffview-field is-num${diffDepth ? ' is-meta-diff' : ''}">
+                            <span>深度</span>
+                            <input type="number" class="wbo-input wbo-stitch-num-input" data-diff-field="${side}:depth" value="${draft.depth}" ${readOnlyAttr}>
+                        </label>
+                        <label class="wbo-diffview-field is-num${diffOrder ? ' is-meta-diff' : ''}">
+                            <span>顺序</span>
+                            <input type="number" class="wbo-input wbo-stitch-num-input" data-diff-field="${side}:order" value="${draft.order}" ${readOnlyAttr}>
+                        </label>
+                    </div>
+                </div>
+                <textarea class="wbo-diffview-textarea" data-diff-field="${side}:content" spellcheck="false" ${readOnlyAttr}>${esc(draft.content)}</textarea>
             </div>
         `;
     }
 
-    function renderBodyHtml(pair) {
-        if (state.editMode) {
-            return `
-                <div class="wbo-diffview-edit-grid">
-                    <div class="wbo-diffview-col">
-                        <div class="wbo-diffview-col-head">
-                            <span>${esc(leftLabel)}${pair.left ? ` · ${esc(pair.left.title || '')}` : '（无对应条目）'}</span>
-                            <span>${state.leftDraft.length} 字${state.dirtyLeft ? ' · 未保存' : ''}</span>
-                        </div>
-                        <textarea class="wbo-diffview-textarea" data-diff-edit="left" spellcheck="false" ${!pair.left ? 'disabled' : ''}>${esc(state.leftDraft)}</textarea>
-                    </div>
-                    <div class="wbo-diffview-col">
-                        <div class="wbo-diffview-col-head">
-                            <span>${esc(rightLabel)}${pair.right ? ` · ${esc(pair.right.title || '')}` : '（无对应条目）'}</span>
-                            <span>${state.rightDraft.length} 字${state.dirtyRight ? ' · 未保存' : ''}</span>
-                        </div>
-                        <textarea class="wbo-diffview-textarea" data-diff-edit="right" spellcheck="false" ${!pair.right ? 'disabled' : ''}>${esc(state.rightDraft)}</textarea>
-                    </div>
-                </div>
-            `;
-        }
+    function renderStageHtml() {
+        const lText = state.leftDraft?.content ?? '';
+        const rText = state.rightDraft?.content ?? '';
 
         if (state.viewMode === 'line-diff') {
-            const diffLines = computeLineDiff(state.leftDraft, state.rightDraft).slice(0, 600);
+            const diffLines = computeLineDiff(lText, rText).slice(0, 600);
             return `
                 <div class="wbo-diffview-unified" data-diffview-unified>
                     <div class="wbo-diffview-col-head">
@@ -270,33 +371,21 @@ export function openEntryCompareDiffModal({
             `;
         }
 
-        // Side-by-side comparison with aligned highlighted rows
-        const rows = computeSideBySideDiff(state.leftDraft, state.rightDraft).slice(0, 600);
+        // Side-by-side direct inline editor + live synchronized diff highlight strip
         return `
             <div class="wbo-diffview-sbs" data-diffview-sbs>
-                <div class="wbo-diffview-sbs-heads">
-                    <div class="wbo-diffview-col-head">
-                        <span>${esc(leftLabel)}${pair.left ? ` · ${esc(pair.left.title || '')}` : '（无对应条目）'}</span>
-                        <span>${state.leftDraft.length} 字</span>
-                    </div>
-                    <div class="wbo-diffview-col-head">
-                        <span>${esc(rightLabel)}${pair.right ? ` · ${esc(pair.right.title || '')}` : '（无对应条目）'}</span>
-                        <span>${state.rightDraft.length} 字</span>
-                    </div>
+                <div class="wbo-diffview-edit-grid">
+                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, state.rightDraft, Boolean(leftName))}
+                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, state.leftDraft, Boolean(rightName))}
                 </div>
-                <div class="wbo-diffview-sbs-rows">
-                    ${rows.map((r) => `
-                        <div class="wbo-diffview-sbs-row">
-                            <div class="wbo-diffview-cell is-${r.left.type}">
-                                <span class="wbo-diffview-lno">${r.left.lineNo ?? ''}</span>
-                                <span class="wbo-diffview-text">${esc(r.left.text || ' ')}</span>
-                            </div>
-                            <div class="wbo-diffview-cell is-${r.right.type}">
-                                <span class="wbo-diffview-lno">${r.right.lineNo ?? ''}</span>
-                                <span class="wbo-diffview-text">${esc(r.right.text || ' ')}</span>
-                            </div>
-                        </div>
-                    `).join('')}
+                <div class="wbo-diffview-live-diff">
+                    <div class="wbo-diffview-col-head">
+                        <span>实时差异高亮（编辑上方正文自动更新）</span>
+                        <span>左 ${lText.length} 字 / 右 ${rText.length} 字</span>
+                    </div>
+                    <div class="wbo-diffview-sbs-rows" data-diffview-live-rows>
+                        ${renderLiveDiffRowsHtml(lText, rText)}
+                    </div>
                 </div>
             </div>
         `;
@@ -304,18 +393,17 @@ export function openEntryCompareDiffModal({
 
     function render() {
         const pair = currentPair();
-        const title = pair.title || pair.left?.title || pair.right?.title || '(无标题)';
+        const title = state.leftDraft?.title || state.rightDraft?.title || pair.title || '(无标题)';
         const hasPrev = state.index > 0;
         const hasNext = state.index < cleanPairs.length - 1;
-        const canOverwrite = Boolean(pair.left && pair.right);
+        const canOverwrite = Boolean(pair.left && pair.right && leftName && rightName);
         const hasDirty = state.dirtyLeft || state.dirtyRight;
 
         root.innerHTML = `
             <div class="wbo-diffview-topbar">
                 <div class="wbo-diffview-seg" role="tablist">
-                    <button type="button" class="wbo-stitch-seg-btn${!state.editMode && state.viewMode === 'side-by-side' ? ' is-active' : ''}" data-diff-mode="side-by-side">并排对比</button>
-                    <button type="button" class="wbo-stitch-seg-btn${!state.editMode && state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="line-diff">行级 Diff</button>
-                    <button type="button" class="wbo-stitch-seg-btn${state.editMode ? ' is-active' : ''}" data-diff-mode="edit">编辑正文</button>
+                    <button type="button" class="wbo-stitch-seg-btn${state.viewMode === 'side-by-side' ? ' is-active' : ''}" data-diff-mode="side-by-side">并排对比</button>
+                    <button type="button" class="wbo-stitch-seg-btn${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="line-diff">行级 Diff</button>
                 </div>
                 <div class="wbo-diffview-title" title="${esc(title)}">
                     <span>${esc(title)}</span>
@@ -330,21 +418,15 @@ export function openEntryCompareDiffModal({
                     <button type="button" class="wbo-stitch-chip-btn" data-diff-close>× 返回</button>
                 </div>
             </div>
-            ${renderMetaBarHtml(pair)}
             <div class="wbo-diffview-stage">
-                ${renderBodyHtml(pair)}
+                ${renderStageHtml()}
             </div>
         `;
 
         root.querySelectorAll('[data-diff-mode]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const mode = btn.getAttribute('data-diff-mode');
-                if (mode === 'edit') {
-                    state.editMode = true;
-                } else {
-                    state.editMode = false;
-                    state.viewMode = mode === 'line-diff' ? 'line-diff' : 'side-by-side';
-                }
+                state.viewMode = mode === 'line-diff' ? 'line-diff' : 'side-by-side';
                 render();
             });
         });
@@ -369,19 +451,41 @@ export function openEntryCompareDiffModal({
         root.querySelector('[data-diff-save]')?.addEventListener('click', handleSave);
         root.querySelector('[data-diff-close]')?.addEventListener('click', closeModal);
 
-        root.querySelectorAll('[data-diff-edit]').forEach((ta) => {
-            ta.addEventListener('input', () => {
-                const side = ta.getAttribute('data-diff-edit');
-                const pairNow = currentPair();
-                if (side === 'left') {
-                    state.leftDraft = ta.value;
-                    state.dirtyLeft = state.leftDraft !== String(pairNow.left?.content ?? '');
+        // Bind direct inline native field editors
+        root.querySelectorAll('[data-diff-field]').forEach((el) => {
+            const [side, field] = String(el.getAttribute('data-diff-field') || '').split(':');
+            const draft = side === 'left' ? state.leftDraft : state.rightDraft;
+            if (!draft) return;
+
+            if (field === 'enabled') {
+                el.addEventListener('click', () => {
+                    draft.enabled = !draft.enabled;
+                    el.setAttribute('aria-checked', draft.enabled ? 'true' : 'false');
+                    const labelSpan = el.parentElement?.querySelector('span');
+                    if (labelSpan) labelSpan.textContent = draft.enabled ? '已开启' : '已关闭';
+                    if (side === 'left') state.dirtyLeft = true;
+                    else state.dirtyRight = true;
+                    syncSaveButtonState();
+                });
+                return;
+            }
+
+            const evName = el.tagName === 'SELECT' ? 'change' : 'input';
+            el.addEventListener(evName, () => {
+                if (field === 'constant') {
+                    draft.constant = el.value === '1';
+                } else if (field === 'position' || field === 'depth' || field === 'order') {
+                    const num = Number(el.value);
+                    if (Number.isFinite(num)) draft[field] = num;
                 } else {
-                    state.rightDraft = ta.value;
-                    state.dirtyRight = state.rightDraft !== String(pairNow.right?.content ?? '');
+                    draft[field] = el.value;
                 }
-                const saveBtn = root.querySelector('[data-diff-save]');
-                if (saveBtn) saveBtn.disabled = !(state.dirtyLeft || state.dirtyRight) || state.saving;
+                if (side === 'left') state.dirtyLeft = true;
+                else state.dirtyRight = true;
+                syncSaveButtonState();
+                if (field === 'content') {
+                    refreshLiveDiffPreview();
+                }
             });
         });
     }
