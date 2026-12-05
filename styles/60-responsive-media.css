@@ -121,16 +121,19 @@
     .wbo-mgr-header-tools {
         order: unset;
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 6px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 5px;
         width: 100%;
     }
     .wbo-mgr-header-tools > .wbo-tool-btn {
         width: 100% !important;
         min-width: 0 !important;
-        height: 32px !important;
-        min-height: 32px !important;
-        max-height: 32px !important;
+        height: 30px !important;
+        min-height: 30px !important;
+        max-height: 30px !important;
+        padding: 0 5px !important;
+        gap: 4px !important;
+        font-size: 12px !important;
     }
     .wbo-mgr-subbar {
         gap: 8px;

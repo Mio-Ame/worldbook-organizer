@@ -90,10 +90,8 @@ export function openWorldbookStitchModal({
 } = {}) {
     const allWorldNames = () => [...getWorldNames()].sort(compareZhCn);
     const initialList = allWorldNames();
-    const defaultLeft = leftBook && initialList.includes(leftBook) ? leftBook : (initialList[0] || '');
-    const defaultRight = rightBook && initialList.includes(rightBook)
-        ? rightBook
-        : (initialList.find((n) => n !== defaultLeft) || '');
+    const defaultLeft = leftBook && initialList.includes(leftBook) ? leftBook : '';
+    const defaultRight = rightBook && initialList.includes(rightBook) ? rightBook : '';
 
     const state = {
         activeTab: initialTab === 'dedup' ? 'dedup' : 'stitch',
@@ -443,8 +441,8 @@ export function openWorldbookStitchModal({
                         </span>
                     </div>
                     <div class="wbo-stitch-diff-actions">
-                        ${leftEntry && state.rightBook ? `<button type="button" class="wbo-btn-sm" data-stitch-single="left-to-right" data-uid="${esc(leftEntry.uid)}" ${state.stitchBusy ? 'disabled' : ''}>缝合左条到右 →</button>` : ''}
-                        ${rightEntry && state.leftBook ? `<button type="button" class="wbo-btn-sm" data-stitch-single="right-to-left" data-uid="${esc(rightEntry.uid)}" ${state.stitchBusy ? 'disabled' : ''}>← 缝合右条到左</button>` : ''}
+                        ${leftEntry && state.rightBook ? `<button type="button" class="wbo-btn wbo-stitch-btn" data-stitch-single="left-to-right" data-uid="${esc(leftEntry.uid)}" ${state.stitchBusy ? 'disabled' : ''}>缝合左条到右 →</button>` : ''}
+                        ${rightEntry && state.leftBook ? `<button type="button" class="wbo-btn wbo-stitch-btn" data-stitch-single="right-to-left" data-uid="${esc(rightEntry.uid)}" ${state.stitchBusy ? 'disabled' : ''}>← 缝合右条到左</button>` : ''}
                         <button type="button" class="wbo-link-btn" data-close-diff-drawer>收起</button>
                     </div>
                 </div>
@@ -535,7 +533,7 @@ export function openWorldbookStitchModal({
                         <button type="button" class="wbo-link-btn" data-select-only="${side}">选独有</button>
                         <button type="button" class="wbo-link-btn" data-select-visible="${side}">选可见</button>
                         <button type="button" class="wbo-link-btn" data-select-clear="${side}">清空</button>
-                        <button type="button" class="wbo-btn-sm wbo-btn-primary wbo-stitch-go-btn" data-stitch-batch="${dir}" ${selected.size === 0 || !otherBook || bookName === otherBook || state.stitchBusy ? 'disabled' : ''}>
+                        <button type="button" class="wbo-btn wbo-stitch-btn wbo-btn-primary wbo-stitch-go-btn" data-stitch-batch="${dir}" ${selected.size === 0 || !otherBook || bookName === otherBook || state.stitchBusy ? 'disabled' : ''}>
                             ${arrowLabel} (${selected.size})
                         </button>
                     </div>
@@ -571,9 +569,9 @@ export function openWorldbookStitchModal({
                         </select>
                     </label>
                     <div class="wbo-stitch-toolbar-btns">
-                        <button type="button" class="wbo-btn-sm" data-action-swap title="互换左右两侧世界书">⇄ 互换</button>
-                        <button type="button" class="wbo-btn-sm" data-action-new-book title="新建空白世界书并载入右侧">+ 新建目标书</button>
-                        <button type="button" class="wbo-btn-sm" data-action-undo ${state.undoStack.length === 0 || state.stitchBusy ? 'disabled' : ''} title="撤回最近一次缝合写入">
+                        <button type="button" class="wbo-btn wbo-stitch-btn" data-action-swap title="互换左右两侧世界书">⇄ 互换</button>
+                        <button type="button" class="wbo-btn wbo-stitch-btn" data-action-new-book title="新建空白世界书并载入右侧">+ 新建目标书</button>
+                        <button type="button" class="wbo-btn wbo-stitch-btn" data-action-undo ${state.undoStack.length === 0 || state.stitchBusy ? 'disabled' : ''} title="撤回最近一次缝合写入">
                             ↩ 撤回${state.undoStack.length > 0 ? ` (${state.undoStack.length})` : ''}
                         </button>
                     </div>
@@ -643,7 +641,7 @@ export function openWorldbookStitchModal({
                     <div class="wbo-dedup-section">
                         <div class="wbo-dedup-sec-head">
                             <strong>完全一致（${res.exactGroups.length} 组）</strong>
-                            <button type="button" class="wbo-btn-sm" data-dedup-auto-select>勾选全部建议删除项</button>
+                            <button type="button" class="wbo-btn wbo-stitch-btn" data-dedup-auto-select>勾选全部建议删除项</button>
                         </div>
                         ${res.exactGroups.map((g) => {
                             const keep = chooseRecommendedKeepBook(g.books, state.dedupMetaMap);
@@ -689,7 +687,7 @@ export function openWorldbookStitchModal({
                                 <div class="wbo-dedup-card">
                                     <div class="wbo-dedup-card-head">
                                         <span>${esc(relationLabel)} · 共同条目 ${p.sharedCount} 条</span>
-                                        <button type="button" class="wbo-btn-sm wbo-btn-primary" data-open-stitch-pair="${esc(JSON.stringify([p.bookA, p.bookB]))}">同屏对比缝合</button>
+                                        <button type="button" class="wbo-btn wbo-stitch-btn wbo-btn-primary" data-open-stitch-pair="${esc(JSON.stringify([p.bookA, p.bookB]))}">同屏对比缝合</button>
                                     </div>
                                     <div class="wbo-dedup-book-list">
                                         ${[p.bookA, p.bookB].map((name) => `
@@ -761,7 +759,7 @@ export function openWorldbookStitchModal({
                     <input type="checkbox" data-dedup-skip-char ${state.dedupSkipCharBooks ? 'checked' : ''} ${state.dedupScanning ? 'disabled' : ''}>
                     <span>跳过已绑角色书</span>
                 </label>
-                <button type="button" class="wbo-btn-sm ${state.dedupScanning ? 'wbo-btn-danger' : 'wbo-btn-primary'}" data-dedup-start>
+                <button type="button" class="wbo-btn wbo-stitch-btn ${state.dedupScanning ? 'wbo-btn-danger' : 'wbo-btn-primary'}" data-dedup-start>
                     ${state.dedupScanning ? '停止扫描' : '开始扫描全部世界书'}
                 </button>
             </div>
@@ -777,7 +775,7 @@ export function openWorldbookStitchModal({
                     <span>已勾选 <strong>${selectedArr.length}</strong> 本待删除${riskySelectedCount > 0 ? `（<span class="wbo-text-warn">含 ${riskySelectedCount} 本已全局或已绑定</span>）` : ''}</span>
                     <div class="wbo-dedup-footer-actions">
                         <button type="button" class="wbo-link-btn" data-dedup-clear-del>清空勾选</button>
-                        <button type="button" class="wbo-btn-sm wbo-btn-danger" data-dedup-exec-del>删除选中世界书 (${selectedArr.length})</button>
+                        <button type="button" class="wbo-btn wbo-stitch-btn wbo-btn-danger" data-dedup-exec-del>删除选中世界书 (${selectedArr.length})</button>
                     </div>
                 </div>
             ` : ''}

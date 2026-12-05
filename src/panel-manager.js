@@ -1753,7 +1753,7 @@ function openManagerModal() {
                 </button>
                 <button type="button" class="wbo-tool-btn" id="wbo-mgr-stitch-btn" data-action="open-stitch-modal" title="重复世界书检测与双栏同屏对比缝合">
                     <i class="fa-solid fa-code-compare"></i>
-                    <span>去重缝合</span>
+                    <span>缝合</span>
                 </button>
             </div>
         </div>

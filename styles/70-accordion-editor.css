@@ -805,13 +805,15 @@
     .wbo-mgr-header-tools {
         order: unset;
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 6px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 5px;
         width: 100%;
     }
     .wbo-mgr-header-tools > .wbo-tool-btn {
         width: 100% !important;
         min-width: 0 !important;
+        padding: 0 5px !important;
+        gap: 4px !important;
     }
     .wbo-mgr-groupbar,
     .wbo-mgr-listbar {
@@ -1045,13 +1047,13 @@
 
 @container plugin-win (max-width: 330px) {
     .wbo-mgr-header-tools {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 4px;
     }
     .wbo-mgr-header-tools > .wbo-tool-btn {
-        padding: 0 4px !important;
-        gap: 4px !important;
-        font-size: 11.5px !important;
+        padding: 0 3px !important;
+        gap: 3px !important;
+        font-size: 11px !important;
     }
     .wbo-acc-toolbar {
         flex-wrap: wrap;

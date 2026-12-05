@@ -2251,7 +2251,8 @@ export async function fetchWorldbookEntriesForStitch(worldName) {
     if (!data || typeof data !== 'object') {
         return { ok: false, error: `无法读取世界书「${clean}」`, entries: [] };
     }
-    const items = extractEntryListItems(data);
+    const projected = extractEntryListItems(data);
+    const items = Array.isArray(projected?.items) ? projected.items : [];
     const rawMap = new Map();
     if (data.entries && typeof data.entries === 'object') {
         for (const [k, v] of Object.entries(data.entries)) {

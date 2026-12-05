@@ -147,9 +147,7 @@ test('planEntryStitchIntoTarget handles skipIdentical, copy numbering, overwrite
     assert.equal(ovPlan.overwritten[0].previousRaw.content, '旧版文风');
 });
 
-test('openWorldbookStitchModal mounts cleanly, renders both tabs, and closes without errors', async () => {
-    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
-    const dom = installMockNativeFilterDom({ innerWidth: 440, innerHeight: 860 });
+test('fetchWorldbookEntriesForStitch extracts items array and full content cleanly', async () => {
     const prevFetch = globalThis.fetch;
     globalThis.fetch = async (url, opts) => {
         const body = opts?.body ? JSON.parse(opts.body) : {};
@@ -158,7 +156,7 @@ test('openWorldbookStitchModal mounts cleanly, renders both tabs, and closes wit
                 ok: true,
                 json: async () => ({
                     entries: {
-                        0: { uid: 0, comment: `${body.name}-条目1`, key: ['k1'], content: `正文-${body.name}` },
+                        0: { uid: 0, comment: `${body.name}-规则`, key: ['k1'], keysecondary: ['s1'], content: '完整正文内容', constant: true, depth: 2, order: 50 },
                     },
                 }),
             };
@@ -166,9 +164,33 @@ test('openWorldbookStitchModal mounts cleanly, renders both tabs, and closes wit
         return { ok: true, json: async () => ({}) };
     };
     try {
+        const { fetchWorldbookEntriesForStitch } = await import('../src/host.js');
+        const res = await fetchWorldbookEntriesForStitch('测试书');
+        assert.equal(res.ok, true);
+        assert.equal(res.entries.length, 1);
+        assert.equal(res.entries[0].title, '测试书-规则');
+        assert.equal(res.entries[0].content, '完整正文内容');
+        assert.deepEqual(res.entries[0].secondaryKeys, ['s1']);
+        assert.equal(res.entries[0].depth, 2);
+    } finally {
+        globalThis.fetch = prevFetch;
+    }
+});
+
+test('openWorldbookStitchModal mounts cleanly, does not auto-fetch books by default, and switches tabs', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 440, innerHeight: 860 });
+    const prevFetch = globalThis.fetch;
+    let fetchCount = 0;
+    globalThis.fetch = async () => {
+        fetchCount += 1;
+        return { ok: true, json: async () => ({ entries: {} }) };
+    };
+    try {
         const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
         const handle = openWorldbookStitchModal({ initialTab: 'stitch', stack: true });
         assert.ok(handle && handle.modal && handle.overlay, 'must return { overlay, modal, close }');
+        assert.equal(fetchCount, 0, 'opening without explicit leftBook/rightBook must not auto-fetch');
         const root = handle.modal.querySelector('.wbo-stitch-root');
         assert.ok(root, '.wbo-stitch-root must exist inside modal');
         const panes = handle.modal.querySelectorAll('.wbo-stitch-pane');
