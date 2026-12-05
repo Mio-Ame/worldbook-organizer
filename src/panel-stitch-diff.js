@@ -119,14 +119,7 @@ function applyDraftToEntryObject(entry, draft) {
     entry.order = draft.order;
 }
 
-/**
- * Build per-line inline highlight HTML aligned 1:1 with the `<textarea>` lines
- * so diff highlights render directly behind the editable body text (zero duplicate pane).
- */
-function renderInlineBackdropHtml(side, leftText, rightText) {
-    const lStr = String(leftText ?? '');
-    const rStr = String(rightText ?? '');
-    const diff = computeLineDiff(lStr, rStr);
+function renderBackdropHtmlFromOps(side, diff) {
     const lines = [];
     for (const item of diff) {
         // computeLineDiff emits 'same' for unchanged rows — must be painted too, otherwise the
@@ -146,6 +139,29 @@ function renderInlineBackdropHtml(side, leftText, rightText) {
 }
 
 /**
+ * Build per-line inline highlight HTML aligned 1:1 with the `<textarea>` lines
+ * so diff highlights render directly behind the editable body text (zero duplicate pane).
+ */
+function renderInlineBackdropHtml(side, leftText, rightText) {
+    const lStr = String(leftText ?? '');
+    const rStr = String(rightText ?? '');
+    return renderBackdropHtmlFromOps(side, computeLineDiff(lStr, rStr));
+}
+
+function areDraftsEqual(a, b) {
+    if (!a || !b) return false;
+    return a.title === b.title
+        && a.content === b.content
+        && Boolean(a.enabled) === Boolean(b.enabled)
+        && Boolean(a.constant) === Boolean(b.constant)
+        && String(a.keysText ?? '') === String(b.keysText ?? '')
+        && String(a.role ?? '') === String(b.role ?? '')
+        && Number(a.position) === Number(b.position)
+        && Number(a.depth) === Number(b.depth)
+        && Number(a.order) === Number(b.order);
+}
+
+/**
  * Mount the full-width Entry Compare & Diff view inside any container element
  * (used both inline inside the Stitch workbench and inside the standalone modal).
  */
@@ -158,12 +174,16 @@ export function mountEntryCompareDiffView(root, {
     rightKind = 'worldbook',
     leftName = '',
     rightName = '',
+    leftReadOnly = false,
+    rightReadOnly = false,
     skipIdentical = false,
     onSaved = null,
     onCreated = null,
     onClose = null,
 } = {}) {
     if (!root) return null;
+    const canPersistLeft = Boolean(leftName) && !leftReadOnly;
+    const canPersistRight = Boolean(rightName) && !rightReadOnly;
     const cleanPairs = Array.isArray(pairs) ? pairs.filter((p) => p && (p.left || p.right)) : [];
     if (cleanPairs.length === 0) {
         showToast('info', '没有可供对比的条目');
@@ -262,7 +282,22 @@ export function mountEntryCompareDiffView(root, {
         }
     }
 
+    let unregisterJumpPopover = null;
+    let backdropRaf = 0;
+
+    const cleanupView = () => {
+        if (backdropRaf && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(backdropRaf);
+            backdropRaf = 0;
+        }
+        if (typeof unregisterJumpPopover === 'function') {
+            try { unregisterJumpPopover(); } catch { /* ignore */ }
+            unregisterJumpPopover = null;
+        }
+    };
+
     const closeModal = () => {
+        cleanupView();
         if (typeof onClose === 'function') onClose();
     };
 
@@ -320,6 +355,7 @@ export function mountEntryCompareDiffView(root, {
     }
 
     function refreshInlineDiffBackdrops() {
+        if (!root.isConnected) return;
         const lText = state.leftDraft?.content ?? '';
         const rText = state.rightDraft?.content ?? '';
         const canHighlight = state.highlightDiff && Boolean(state.leftDraft) && Boolean(state.rightDraft);
@@ -334,60 +370,78 @@ export function mountEntryCompareDiffView(root, {
                 back.scrollLeft = ta.scrollLeft;
             }
         };
+        const diffOps = canHighlight ? computeLineDiff(String(lText), String(rText)) : null;
         if (lBack) {
             lBack.hidden = !canHighlight;
-            lBack.innerHTML = canHighlight ? renderInlineBackdropHtml('left', lText, rText) : '';
+            lBack.innerHTML = diffOps ? renderBackdropHtmlFromOps('left', diffOps) : '';
             syncScroll(lBack, 'left');
         }
         if (rBack) {
             rBack.hidden = !canHighlight;
-            rBack.innerHTML = canHighlight ? renderInlineBackdropHtml('right', lText, rText) : '';
+            rBack.innerHTML = diffOps ? renderBackdropHtmlFromOps('right', diffOps) : '';
             syncScroll(rBack, 'right');
         }
     }
 
+    function scheduleInlineDiffRefresh() {
+        if (backdropRaf) return;
+        const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 0);
+        backdropRaf = raf(() => {
+            backdropRaf = 0;
+            refreshInlineDiffBackdrops();
+        });
+    }
+
     async function handleSave() {
-        if (state.saving) return;
+        if (state.saving) return false;
         const tasks = [];
-        if (state.dirtyLeft && state.leftEntry && state.leftDraft && leftName) {
-            tasks.push({ side: 'left', kind: leftKind, name: leftName, entry: state.leftEntry, draft: state.leftDraft });
+        if (state.dirtyLeft && state.leftEntry && state.leftDraft && canPersistLeft) {
+            tasks.push({ side: 'left', kind: leftKind, name: leftName, entry: state.leftEntry, draft: state.leftDraft, draftSnap: { ...state.leftDraft } });
         }
-        if (state.dirtyRight && state.rightEntry && state.rightDraft && rightName) {
-            tasks.push({ side: 'right', kind: rightKind, name: rightName, entry: state.rightEntry, draft: state.rightDraft });
+        if (state.dirtyRight && state.rightEntry && state.rightDraft && canPersistRight) {
+            tasks.push({ side: 'right', kind: rightKind, name: rightName, entry: state.rightEntry, draft: state.rightDraft, draftSnap: { ...state.rightDraft } });
         }
         if (tasks.length === 0) {
-            showToast('info', '当前没有未保存的修改');
+            showToast('info', '当前没有可保存的修改');
             return false;
         }
         state.saving = true;
         render();
         let savedCount = 0;
-        for (const t of tasks) {
-            const res = await persistEntryPatch(t.kind, t.name, t.entry.uid, t.draft);
-            if (!res.ok) {
-                showToast('error', res.error || `保存${t.side === 'left' ? '左侧' : '右侧'}条目失败`);
-            } else {
-                applyDraftToEntryObject(t.entry, t.draft);
-                if (t.side === 'left') state.dirtyLeft = false;
-                else state.dirtyRight = false;
-                savedCount += 1;
-                if (typeof onSaved === 'function') {
-                    try {
-                        onSaved({
-                            side: t.side,
-                            uid: t.entry.uid,
-                            content: t.draft.content,
-                            draft: { ...t.draft },
-                        });
-                    } catch { /* ignore */ }
+        try {
+            for (const t of tasks) {
+                const res = await persistEntryPatch(t.kind, t.name, t.entry.uid, t.draftSnap);
+                if (!res.ok) {
+                    showToast('error', res.error || `保存${t.side === 'left' ? '左侧' : '右侧'}条目失败`);
+                } else {
+                    applyDraftToEntryObject(t.entry, t.draftSnap);
+                    if (t.side === 'left') {
+                        if (state.leftEntry === t.entry && areDraftsEqual(state.leftDraft, t.draftSnap)) {
+                            state.dirtyLeft = false;
+                        }
+                    } else if (state.rightEntry === t.entry && areDraftsEqual(state.rightDraft, t.draftSnap)) {
+                        state.dirtyRight = false;
+                    }
+                    savedCount += 1;
+                    if (typeof onSaved === 'function') {
+                        try {
+                            onSaved({
+                                side: t.side,
+                                uid: t.entry.uid,
+                                content: t.draftSnap.content,
+                                draft: { ...t.draftSnap },
+                            });
+                        } catch { /* ignore */ }
+                    }
                 }
             }
+        } finally {
+            state.saving = false;
         }
-        state.saving = false;
         if (savedCount > 0) {
             showToast('success', `已同步保存 ${savedCount} 侧原生条目数据`);
         }
-        render();
+        if (root.isConnected) render();
         return !isDirty();
     }
 
@@ -400,8 +454,13 @@ export function mountEntryCompareDiffView(root, {
         const tgtEntry = toRight ? state.rightEntry : state.leftEntry;
         const tgtName = toRight ? rightName : leftName;
         const tgtKind = toRight ? rightKind : leftKind;
+        const tgtCanPersist = toRight ? canPersistRight : canPersistLeft;
         if (!srcDraft) {
             showToast('info', '该侧没有可复制的内容');
+            return;
+        }
+        if (!tgtCanPersist) {
+            showToast('info', '对面为只读或未选择目标，无法写入');
             return;
         }
 
@@ -418,43 +477,60 @@ export function mountEntryCompareDiffView(root, {
             showToast('info', '对面未选择世界书/预设，无法新建条目');
             return;
         }
-        const res = await createEntryFromDraft(tgtKind, tgtName, srcDraft);
-        if (!res.ok || !res.uid) {
-            showToast('error', res.error || '在对面新建条目失败');
+        const targetIdx = state.index;
+        const pair = currentPair();
+        const draftSnap = { ...srcDraft };
+        state.saving = true;
+        render();
+        let res;
+        try {
+            res = await createEntryFromDraft(tgtKind, tgtName, draftSnap);
+        } finally {
+            state.saving = false;
+        }
+        if (!res?.ok || !res.uid) {
+            showToast('error', res?.error || '在对面新建条目失败');
+            if (root.isConnected) render();
             return;
         }
         const entry = {
             uid: res.uid,
-            title: srcDraft.title || '(无标题)',
-            content: srcDraft.content,
-            disabled: !srcDraft.enabled,
-            constant: Boolean(srcDraft.constant),
-            keys: String(srcDraft.keysText ?? '').split(/[,，\n]/).map((k) => k.trim()).filter(Boolean),
-            role: srcDraft.role,
-            position: srcDraft.position,
-            depth: srcDraft.depth,
-            order: srcDraft.order,
+            title: draftSnap.title || '(无标题)',
+            content: draftSnap.content,
+            disabled: !draftSnap.enabled,
+            constant: Boolean(draftSnap.constant),
+            keys: String(draftSnap.keysText ?? '').split(/[,，\n]/).map((k) => k.trim()).filter(Boolean),
+            role: draftSnap.role,
+            position: draftSnap.position,
+            depth: draftSnap.depth,
+            order: draftSnap.order,
         };
-        const pair = currentPair();
+        const createdDraft = createDraftFromEntry(entry, tgtKind);
         if (toRight) {
             pair.right = entry;
-            state.rightEntry = entry;
-            state.rightDraft = createDraftFromEntry(entry, rightKind);
-            state.dirtyRight = false;
-            rightEntries.push({ entry, pairIdx: state.index });
+            rightEntries.push({ entry, pairIdx: targetIdx });
+            if (createdDraft) initialDraftByKey.set(`right:${createdDraft.uid}`, { ...createdDraft });
+            if (state.index === targetIdx) {
+                state.rightEntry = entry;
+                state.rightDraft = createdDraft;
+                state.dirtyRight = false;
+            }
         } else {
             pair.left = entry;
-            state.leftEntry = entry;
-            state.leftDraft = createDraftFromEntry(entry, leftKind);
-            state.dirtyLeft = false;
-            leftEntries.push({ entry, pairIdx: state.index });
+            leftEntries.push({ entry, pairIdx: targetIdx });
+            if (createdDraft) initialDraftByKey.set(`left:${createdDraft.uid}`, { ...createdDraft });
+            if (state.index === targetIdx) {
+                state.leftEntry = entry;
+                state.leftDraft = createdDraft;
+                state.dirtyLeft = false;
+            }
         }
         if (typeof onCreated === 'function') {
             try { onCreated({ side: toRight ? 'right' : 'left', entry }); } catch { /* ignore */ }
         }
         showToast('success', `已在${toRight ? '右' : '左'}侧新建条目并写入内容`);
         state.needAutoScroll = true;
-        render();
+        if (root.isConnected) render();
     }
 
     /** Append the cached selection of one side to the opposite body (no iOS-hostile popup). */
@@ -495,18 +571,18 @@ export function mountEntryCompareDiffView(root, {
             const sel = side === 'left' ? state.leftSel : state.rightSel;
             const srcDraft = side === 'left' ? state.leftDraft : state.rightDraft;
             const tgtDraft = side === 'left' ? state.rightDraft : state.leftDraft;
-            const tgtName = side === 'left' ? rightName : leftName;
+            const tgtCanPersist = side === 'left' ? canPersistRight : canPersistLeft;
             if (!srcDraft) {
                 btn.textContent = side === 'left' ? '左覆盖右' : '右覆盖左';
                 btn.disabled = true;
                 delete btn.dataset.mode;
                 return;
             }
-            if (!tgtName) {
-                // 对面没有可写入的目标：任何写入都不可用
+            if (!tgtCanPersist) {
+                // 对面没有可写入的目标或为只读临时 JSON：任何写入都不可用
                 btn.textContent = side === 'left' ? '左覆盖右' : '右覆盖左';
                 btn.disabled = true;
-                btn.title = '对面未选择可写入的世界书/预设';
+                btn.title = '对面为只读或未选择可写入的世界书/预设';
                 delete btn.dataset.mode;
                 return;
             }
@@ -651,7 +727,7 @@ export function mountEntryCompareDiffView(root, {
                 </div>
                 <div class="wbo-diffview-editor-stage">
                     <div class="wbo-diffview-backdrop" data-diff-backdrop="${side}" aria-hidden="true"${state.highlightDiff ? '' : ' hidden'}>${backdropHtml}</div>
-                    <textarea class="wbo-diffview-textarea" data-diff-field="${side}:content" spellcheck="false" ${readOnlyAttr}>${esc(draft.content)}</textarea>
+                    <textarea class="wbo-diffview-textarea" data-diff-field="${side}:content" spellcheck="false" ${readOnlyAttr}>${esc(String(draft.content ?? '').startsWith('\n') ? `\n${draft.content}` : (draft.content ?? ''))}</textarea>
                 </div>
             </div>
         `;
@@ -691,11 +767,11 @@ export function mountEntryCompareDiffView(root, {
         return `
             <div class="wbo-diffview-sbs" data-diffview-sbs>
                 <div class="wbo-diffview-edit-grid${emptyClass}" data-diff-grid style="--wbo-diff-top:${state.diffSplit}%">
-                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, state.rightDraft, Boolean(leftName))}
+                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, state.rightDraft, canPersistLeft)}
                     <div class="wbo-diffview-mobile-divider" data-diff-split title="拖动调整上下比例" aria-label="调整上下比例">
                         <span class="wbo-diffview-split-bar"></span>
                     </div>
-                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, state.leftDraft, Boolean(rightName))}
+                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, state.leftDraft, canPersistRight)}
                 </div>
             </div>
         `;
@@ -818,6 +894,14 @@ export function mountEntryCompareDiffView(root, {
     }
 
     function render() {
+        if (!root.isConnected) {
+            cleanupView();
+            return;
+        }
+        if (typeof unregisterJumpPopover === 'function') {
+            try { unregisterJumpPopover(); } catch { /* ignore */ }
+            unregisterJumpPopover = null;
+        }
         const title = state.leftDraft?.title || state.rightDraft?.title || currentPair().title || '(无标题)';
         const hasPrev = findNextIndex(state.index, -1) >= 0;
         const hasNext = findNextIndex(state.index, 1) >= 0;
@@ -868,13 +952,13 @@ export function mountEntryCompareDiffView(root, {
         const toggleBtn = root.querySelector('[data-diff-jump-toggle]');
         const jumpPopEl = root.querySelector('[data-diff-jump-popover]');
         if (state.jumpOpen && jumpPopEl) {
-            registerOpenPopover({
+            unregisterJumpPopover = registerOpenPopover({
                 id: 'diff-jump-popover',
                 contains: (target) => jumpPopEl.contains(target) || Boolean(toggleBtn && toggleBtn.contains(target)),
                 close: () => {
                     if (!state.jumpOpen) return;
                     state.jumpOpen = false;
-                    render();
+                    if (root.isConnected) render();
                 },
             });
         }
@@ -1014,11 +1098,12 @@ export function mountEntryCompareDiffView(root, {
         root.querySelector('[data-diff-restore-initial]')?.addEventListener('click', () => {
             const lSnap = state.leftEntry ? initialDraftByKey.get(`left:${state.leftEntry.uid}`) : null;
             const rSnap = state.rightEntry ? initialDraftByKey.get(`right:${state.rightEntry.uid}`) : null;
-            state.leftDraft = lSnap ? { ...lSnap } : null;
-            state.rightDraft = rSnap ? { ...rSnap } : null;
-            const pairNow = currentPair();
-            state.dirtyLeft = Boolean(state.leftDraft && pairNow.left && state.leftDraft.content !== String(pairNow.left.content ?? ''));
-            state.dirtyRight = Boolean(state.rightDraft && pairNow.right && state.rightDraft.content !== String(pairNow.right.content ?? ''));
+            if (lSnap) state.leftDraft = { ...lSnap };
+            if (rSnap) state.rightDraft = { ...rSnap };
+            const curLeftBaseline = state.leftEntry ? createDraftFromEntry(state.leftEntry, leftKind) : null;
+            const curRightBaseline = state.rightEntry ? createDraftFromEntry(state.rightEntry, rightKind) : null;
+            state.dirtyLeft = Boolean(state.leftDraft && curLeftBaseline && !areDraftsEqual(state.leftDraft, curLeftBaseline));
+            state.dirtyRight = Boolean(state.rightDraft && curRightBaseline && !areDraftsEqual(state.rightDraft, curRightBaseline));
             showToast('info', '已恢复为最初内容（如需写回请点保存）');
             render();
         });
@@ -1138,7 +1223,7 @@ export function mountEntryCompareDiffView(root, {
                 else state.dirtyRight = true;
                 syncSaveButtonState();
                 if (field === 'content') {
-                    refreshInlineDiffBackdrops();
+                    scheduleInlineDiffRefresh();
                 }
             });
         });
@@ -1182,8 +1267,10 @@ export function mountEntryCompareDiffView(root, {
 
     return {
         close: () => guardDirty(() => closeModal()),
+        destroy: cleanupView,
         render,
         isDirty,
+        guardDirty,
     };
 }
 
@@ -1194,6 +1281,7 @@ export function openEntryCompareDiffModal(opts = {}) {
         return null;
     }
 
+    let view = null;
     const bodyHtml = `<div class="wbo-diffview-root" data-diffview-root></div>`;
     const created = createSubModal('', bodyHtml, {
         wide: true,
@@ -1201,6 +1289,7 @@ export function openEntryCompareDiffModal(opts = {}) {
         stack: opts.stack !== undefined ? opts.stack : true,
         floating: true,
         windowClass: 'wbo-diffview-modal',
+        onCleanup: () => view?.destroy?.(),
     });
     const overlay = created?.overlay || null;
     const modal = created?.modal || null;
@@ -1215,7 +1304,7 @@ export function openEntryCompareDiffModal(opts = {}) {
         closeSubModal({ overlay });
     };
 
-    mountEntryCompareDiffView(root, {
+    view = mountEntryCompareDiffView(root, {
         ...opts,
         pairs: cleanPairs,
         onClose: closeModal,
@@ -1224,6 +1313,7 @@ export function openEntryCompareDiffModal(opts = {}) {
     return {
         overlay,
         modal,
-        close: closeModal,
+        close: () => (view ? view.close() : closeModal()),
+        isDirty: () => (view ? view.isDirty() : false),
     };
 }

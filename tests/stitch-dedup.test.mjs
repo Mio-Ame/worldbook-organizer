@@ -935,12 +935,14 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             handle.modal.querySelector('[data-ie-collapse="left"]').click();
             assert.equal(handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel'), null, 'clicking 收起 reliably collapses inline panel');
 
-            // Verify bright translucent palette, sage-green switch, compact high-density typography, & zero doc-style copy
-            assert.match(stitchCss, /--wbo-st-canvas:\s*#EEF0EC;/i);
-            assert.match(stitchCss, /--wbo-st-tray:\s*#F3F4F1;/i);
-            assert.match(stitchCss, /--wbo-st-card-on:\s*#FCFCFB;/i);
-            assert.match(stitchCss, /--wbo-st-card-off:\s*#EFEFED;/i);
-            assert.match(stitchCss, /--wbo-st-switch-on:\s*#5E6470;/i);
+            // Verify Stitch/Diff/Dedup tokens bind cleanly to Settings `--wbo-*` palette & honor host/compact guardrails
+            assert.match(stitchCss, /--wbo-st-canvas:\s*var\(--wbo-bg,/i);
+            assert.match(stitchCss, /--wbo-st-tray:\s*var\(--wbo-bg-elevated,/i);
+            assert.match(stitchCss, /--wbo-st-card-on:\s*var\(--wbo-surface,/i);
+            assert.match(stitchCss, /--wbo-st-card-off:\s*var\(--wbo-bg-elevated,/i);
+            assert.match(stitchCss, /--wbo-st-switch-on:\s*var\(--wbo-track-on,/i);
+            assert.match(stitchCss, /--wbo-st-active:\s*var\(--wbo-accent,/i);
+            assert.match(stitchCss, /:not\(\[data-wbo-palette="host"\]\)\s*\{\s*background:\s*var\(--wbo-st-canvas\)/i);
             assert.match(stitchCss, /\.wbo-stitch-entry-row\s*\{[^}]*padding:\s*4px 8px;/);
             assert.match(stitchCss, /\.wbo-stitch-entry-name\s*\{[^}]*font-size:\s*12px;/);
             assert.match(stitchCss, /\.wbo-mgr-header-tools\[data-has-hidden="1"\]/);
@@ -1172,5 +1174,244 @@ test('stitch rule settings normalization, worldbook/preset entry deletion with a
     } finally {
         globalThis.SillyTavern = prevST;
         globalThis.fetch = prevFetch;
+    }
+});
+
+test('Phase 6 regression: migration order preservation, cross-type counterpart migration/group copy, and empty-payload rejection', async () => {
+    const {
+        planEntryMigrationIntoTarget,
+        planPresetPromptMigrationIntoTarget,
+    } = await import('../src/core/stitch.js');
+    const hp = await import('../src/host-preset.js');
+
+    // 1. Consecutive unmatched migrated entries sharing an anchor preserve original order (not reversed)
+    const targetPreset = {
+        prompts: [{ identifier: 'a0', name: '锚点', content: 'anchor', role: 'system' }],
+        prompt_order: [{ character_id: 100001, order: [{ identifier: 'a0', enabled: true }] }],
+    };
+    const presetPlan = planPresetPromptMigrationIntoTarget(
+        [
+            { uid: 's1', title: '顺序一', content: 'one', enabled: true, constant: true },
+            { uid: 's2', title: '顺序二', content: 'two', enabled: false, constant: true },
+        ],
+        targetPreset,
+        [
+            { sourceUid: 's1', anchorTargetUid: 'a0' },
+            { sourceUid: 's2', anchorTargetUid: 'a0' },
+        ],
+    );
+    assert.deepEqual(
+        presetPlan.nextPresetData.prompt_order[0].order.map((o) => [o.identifier, o.enabled]),
+        [['a0', true], [presetPlan.inserted[0].targetUid, true], [presetPlan.inserted[1].targetUid, false]],
+    );
+
+    const wbPlan = planEntryMigrationIntoTarget(
+        [
+            { uid: 'x1', title: '第一条', content: 'c1', comment: '第一条' },
+            { uid: 'x2', title: '第二条', content: 'c2', comment: '第二条' },
+        ],
+        { 0: { uid: 0, comment: '锚点', content: 'base', order: 10, displayIndex: 0 } },
+        [
+            { sourceUid: 'x1', anchorTargetUid: '0' },
+            { sourceUid: 'x2', anchorTargetUid: '0' },
+        ],
+    );
+    const sortedWb = Object.values(wbPlan.nextEntriesObj).sort((a, b) => a.displayIndex - b.displayIndex);
+    assert.deepEqual(sortedWb.map((e) => e.comment), ['锚点', '第一条', '第二条']);
+
+    // 2. Cross-type migrateEntriesToCounterpartDirect (WB -> Preset & Preset -> WB), copyEntryGroupToTargetDirect, and empty payload guard
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const prevExtSettings = globalThis.extension_settings;
+    const wbStore = {
+        源书: {
+            entries: {
+                0: { uid: 0, comment: '世界设定A', content: '内容A', disable: false, constant: true, depth: 3, order: 50 },
+                1: { uid: 1, comment: '世界设定B', content: '内容B', disable: true, constant: false, key: ['k1'], depth: 4, order: 60 },
+            },
+        },
+        空读取书: {},
+    };
+    const presetStore = {
+        目标预设: {
+            prompts: [{ identifier: 'base', name: '基底', content: 'base', role: 'system' }],
+            prompt_order: [{ character_id: 100001, order: [{ identifier: 'base', enabled: true }] }],
+            extensions: {},
+        },
+        空读取预设: {},
+    };
+    const sharedExtSettings = {
+        worldbook_organizer: { entryGroupsEnabled: true },
+        worldbook_entry_groups: {
+            books: {
+                源书: {
+                    groups: [{ id: 'g1', name: '核心分组' }],
+                    assignments: { 0: 'g1' },
+                },
+            },
+        },
+    };
+    globalThis.extension_settings = sharedExtSettings;
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            saveSettingsDebounced: () => {},
+            extensionSettings: sharedExtSettings,
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (String(url).includes('/api/worldinfo/get')) {
+            return { ok: true, json: async () => structuredClone(wbStore[body.name] || {}) };
+        }
+        if (String(url).includes('/api/worldinfo/edit')) {
+            wbStore[body.name] = structuredClone(body.data);
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        if (String(url).includes('/api/presets/get')) {
+            return { ok: true, json: async () => structuredClone(presetStore[body.name] || {}) };
+        }
+        if (String(url).includes('/api/presets/save')) {
+            presetStore[body.name] = structuredClone(body.preset);
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+    try {
+        const crossRes = await hp.migrateEntriesToCounterpartDirect({
+            sourceKind: 'worldbook',
+            sourceName: '源书',
+            targetKind: 'preset',
+            targetName: '目标预设',
+            pairs: [{ sourceUid: '1', targetUid: null, anchorTargetUid: 'base' }],
+        });
+        assert.equal(crossRes.ok, true);
+        assert.equal(crossRes.summary?.insertedCount, 1);
+        const migratedPrompt = presetStore.目标预设.prompts.find((p) => p.name === '世界设定B');
+        assert.ok(migratedPrompt, 'WB->Preset migration must unwrap prompt object cleanly');
+        assert.equal(migratedPrompt.content, '内容B');
+        const orderRow = presetStore.目标预设.prompt_order[0].order.find((o) => o.identifier === migratedPrompt.identifier);
+        assert.equal(orderRow?.enabled, false, 'disabled WB entry must remain disabled in preset prompt_order');
+
+        const grpCopyRes = await hp.copyEntryGroupToTargetDirect({
+            sourceKind: 'worldbook',
+            sourceName: '源书',
+            groupId: 'g1',
+            targetKind: 'preset',
+            targetName: '目标预设',
+        });
+        assert.equal(grpCopyRes.ok, true);
+        assert.ok(presetStore.目标预设.prompts.some((p) => p.name === '世界设定A' && p.content === '内容A'));
+
+        // Empty read response must be rejected cleanly without overwriting
+        const emptyWbWrite = await hp.deleteWorldbookEntriesDirect('空读取书', ['0']);
+        assert.equal(emptyWbWrite.ok, false);
+        assert.deepEqual(wbStore.空读取书, {});
+
+        const emptyPresetWrite = await hp.deletePresetEntriesDirect('空读取预设', ['p1']);
+        assert.equal(emptyPresetWrite.ok, false);
+        assert.deepEqual(presetStore.空读取预设, {});
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        globalThis.extension_settings = prevExtSettings;
+    }
+});
+
+test('Phase 6 regression: panel-dedup protects character-bound books and panel-stitch blocks virtual JSON writes', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 440, innerHeight: 860 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => ['已绑定书A', '已绑定书B'],
+            characters: [{ name: '测试角色', data: { extensions: { world: '已绑定书A' } } }],
+            saveSettingsDebounced: () => {},
+            extensionSettings: { worldbook_organizer: {} },
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (String(url).includes('/api/worldinfo/get')) {
+            return {
+                ok: true,
+                json: async () => ({ entries: { 0: { uid: 0, comment: '相同规则', content: '完全相同的内容' } } }),
+            };
+        }
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+    try {
+        const { openWorldbookDedupModal } = await import('../src/panel-dedup.js');
+        const dedup = openWorldbookDedupModal({ stack: true });
+        const skipBoundChk = dedup.modal.querySelector('[data-dedup-skip-bound]');
+        assert.ok(skipBoundChk);
+        skipBoundChk.checked = true;
+        skipBoundChk.dispatchEvent(new Event('change', { bubbles: true }));
+        const startBtn = dedup.modal.querySelector('[data-dedup-start]');
+        await startBtn.click();
+        await new Promise((r) => setTimeout(r, 40));
+        // Character-bound books are recognized cleanly via buildCharacterBindingIndex({...});
+        // when "跳过正在使用的书" is active, bound books must not be selected for deletion
+        assert.equal(dedup.modal.querySelectorAll('[data-dedup-del-check]:checked').length, 0);
+        dedup.close();
+
+        // panel-stitch virtual side write protection
+        const { readFileSync } = await import('node:fs');
+        const panelStitchSrc = readFileSync(new URL('../src/panel-stitch.js', import.meta.url), 'utf8');
+        assert.match(panelStitchSrc, /import\s*\{[^}]*validateImportedBookJson[^}]*\}\s*from\s*'\.\/host-preset\.js'/);
+        assert.match(panelStitchSrc, /function guardVirtualWrite\(/);
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('stitch modal and portal popovers follow settings palette/mode and update live via syncAllOpenModalsTheme', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 820 });
+    const pw = await import('../src/panel-window.js');
+    const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+    const prevCallbacks = pw._callbacks;
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ entries: {} }) });
+    const themeSettings = { themePalette: 'warm', themeMode: 'light' };
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings: themeSettings }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+    let stitchHandle = null;
+    try {
+        stitchHandle = openWorldbookStitchModal({ stack: true });
+        assert.equal(stitchHandle.modal.getAttribute('data-wbo-palette'), 'warm');
+        assert.ok(stitchHandle.modal.classList.contains('wbo-theme-light'));
+        assert.equal(stitchHandle.modal.classList.contains('wbo-theme-dark'), false);
+
+        const createBtn = stitchHandle.modal.querySelector('[data-create-menu-toggle="left"]');
+        assert.ok(createBtn, '+ 新建 menu trigger exists');
+        createBtn.click();
+        const portalMenu = dom.doc.querySelector('[data-create-menu="left"]');
+        assert.ok(portalMenu, 'body-mounted create menu rendered');
+        assert.ok(portalMenu.classList.contains('wbo-theme-scope'));
+        assert.equal(portalMenu.getAttribute('data-wbo-palette'), 'warm');
+        assert.ok(portalMenu.classList.contains('wbo-theme-light'));
+
+        // Live-switch Settings to host dark and verify both modal and portal update synchronously
+        themeSettings.themePalette = 'host';
+        themeSettings.themeMode = 'dark';
+        pw.syncAllOpenModalsTheme();
+
+        assert.equal(stitchHandle.modal.getAttribute('data-wbo-palette'), 'host');
+        assert.ok(stitchHandle.modal.classList.contains('wbo-theme-dark'));
+        assert.equal(stitchHandle.modal.classList.contains('wbo-theme-light'), false);
+        assert.equal(portalMenu.getAttribute('data-wbo-palette'), 'host');
+        assert.ok(portalMenu.classList.contains('wbo-theme-dark'));
+        assert.equal(portalMenu.classList.contains('wbo-theme-light'), false);
+    } finally {
+        if (stitchHandle) stitchHandle.close();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.fetch = prevFetch;
+        dom.restore();
     }
 });

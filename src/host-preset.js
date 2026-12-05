@@ -22,7 +22,9 @@ import {
 } from './core.js';
 import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 import {
+    emitBridgeEvent,
     fetchWorldInfoUncached,
+    flushWorldInfoListRefresh,
     getHostContext,
     getWorldNames,
     getSettings,
@@ -46,10 +48,11 @@ function buildHeaders() {
 }
 
 export function withPresetWriteLock(presetName, task) {
-    const key = String(presetName ?? '').trim();
+    const key = String(presetName ?? '').trim().toLowerCase();
+    if (!key) return Promise.resolve().then(() => task());
     const prev = _presetWriteLocks.get(key) || Promise.resolve();
     const run = prev.catch(() => {}).then(() => task());
-    const tracked = run.finally(() => {
+    const tracked = run.catch(() => {}).finally(() => {
         if (_presetWriteLocks.get(key) === tracked) {
             _presetWriteLocks.delete(key);
         }
@@ -164,16 +167,18 @@ export async function fetchPresetPayloadUncached(presetName) {
     const clean = String(presetName ?? '').trim();
     if (!clean) return null;
 
+    const isValidPresetPayload = (raw) => Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.prompts));
+
     const pm = await ensurePresetManager();
     if (pm) {
         try {
             if (typeof pm.getCompletionPresetByName === 'function') {
                 const raw = pm.getCompletionPresetByName(clean);
-                if (raw && typeof raw === 'object') return deepClone(raw);
+                if (isValidPresetPayload(raw)) return deepClone(raw);
             }
             if (typeof pm.getPresetSettings === 'function') {
                 const raw = pm.getPresetSettings(clean);
-                if (raw && typeof raw === 'object') return deepClone(raw);
+                if (isValidPresetPayload(raw)) return deepClone(raw);
             }
         } catch { /* fall through to HTTP */ }
     }
@@ -187,7 +192,8 @@ export async function fetchPresetPayloadUncached(presetName) {
         if (!res.ok) return null;
         const data = await res.json();
         if (data && typeof data === 'object') {
-            return data.preset && typeof data.preset === 'object' ? data.preset : data;
+            const candidate = data.preset && typeof data.preset === 'object' ? data.preset : data;
+            if (isValidPresetPayload(candidate)) return candidate;
         }
     } catch { /* ignore */ }
     return null;
@@ -352,11 +358,17 @@ export async function togglePresetPromptGroupEnabledDirect(presetName, groupId, 
         targetGroup.enabled = nextOn;
 
         const memberIds = new Set();
-        if (ppg.prompts && typeof ppg.prompts === 'object') {
-            for (const [pid, assignedGid] of Object.entries(ppg.prompts)) {
-                if (String(assignedGid ?? '').trim() === gid) memberIds.add(String(pid));
+        const collectAssigned = (mapObj) => {
+            if (!mapObj || typeof mapObj !== 'object') return;
+            for (const [pid, assignedGid] of Object.entries(mapObj)) {
+                const rawVal = typeof assignedGid === 'object'
+                    ? (assignedGid?.groupId ?? assignedGid?.group ?? assignedGid?.id ?? '')
+                    : assignedGid;
+                if (String(rawVal ?? '').trim() === gid) memberIds.add(String(pid));
             }
-        }
+        };
+        collectAssigned(ppg.prompts);
+        collectAssigned(ppg.assignments);
         const directIds = targetGroup.promptIds || targetGroup.identifiers || targetGroup.prompts;
         if (Array.isArray(directIds)) {
             for (const pid of directIds) {
@@ -397,6 +409,30 @@ function findPresetPromptGroupsNode(payload) {
         }
     }
     return null;
+}
+
+function removeIdsFromPresetGroupNode(ppg, idSet) {
+    if (!ppg || typeof ppg !== 'object' || !(idSet instanceof Set) || idSet.size === 0) return;
+    for (const dictKey of ['prompts', 'assignments']) {
+        const dict = ppg[dictKey];
+        if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
+        for (const pid of Object.keys(dict)) {
+            if (idSet.has(String(pid).trim())) delete dict[pid];
+        }
+    }
+    if (Array.isArray(ppg.groups)) {
+        for (const g of ppg.groups) {
+            if (!g || typeof g !== 'object') continue;
+            for (const arrKey of ['promptIds', 'identifiers', 'prompts']) {
+                if (Array.isArray(g[arrKey])) {
+                    g[arrKey] = g[arrKey].filter((item) => {
+                        const s = String(typeof item === 'object' ? (item?.identifier ?? item?.uid ?? item?.id ?? '') : (item ?? '')).trim();
+                        return !idSet.has(s);
+                    });
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -492,7 +528,9 @@ export async function createPresetPromptGroupDirect(presetName, groupName, uids 
 
     return withPresetWriteLock(clean, async () => {
         const payload = await fetchPresetPayloadUncached(clean);
-        if (!payload || typeof payload !== 'object') return { ok: false, error: `无法读取预设「${clean}」` };
+        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.prompts)) {
+            return { ok: false, error: `无法读取预设「${clean}」` };
+        }
         const prevSnapshot = deepClone(payload);
         const ppg = ensurePresetGroupsNode(payload);
         if (!Array.isArray(ppg.groups)) ppg.groups = [];
@@ -556,21 +594,26 @@ export async function dissolvePresetPromptGroupDirect(presetName, groupId) {
         if (idx < 0) return { ok: false, error: '未找到目标预设分组' };
         const prevSnapshot = deepClone(payload);
         const beforeCount = Array.isArray(payload.prompts) ? payload.prompts.length : 0;
+        const dissolvedName = String(ppg.groups[idx]?.name ?? ppg.groups[idx]?.title ?? '').trim();
         ppg.groups.splice(idx, 1);
-        if (ppg.prompts && typeof ppg.prompts === 'object') {
-            for (const [pid, assigned] of Object.entries(ppg.prompts)) {
+        for (const dictKey of ['prompts', 'assignments']) {
+            const dict = ppg[dictKey];
+            if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
+            for (const [pid, assigned] of Object.entries(dict)) {
                 const g = typeof assigned === 'object' ? (assigned?.groupId ?? assigned?.group ?? assigned?.id) : assigned;
-                if (String(g ?? '').trim() === gid) delete ppg.prompts[pid];
+                const val = String(g ?? '').trim();
+                if (val === gid || (dissolvedName && val === dissolvedName)) delete dict[pid];
             }
         }
         // 清掉 prompt 上的内联分组字段，但保留 prompt 本体与全部正文
         if (Array.isArray(payload.prompts)) {
             for (const p of payload.prompts) {
                 if (!p || typeof p !== 'object') continue;
-                if (String(p.group ?? p.category ?? p.folder ?? '').trim() === gid) {
-                    delete p.group;
-                    delete p.category;
-                    delete p.folder;
+                for (const field of ['group', 'category', 'folder']) {
+                    const fVal = String(p[field] ?? '').trim();
+                    if (fVal && (fVal === gid || (dissolvedName && fVal === dissolvedName))) {
+                        delete p[field];
+                    }
                 }
             }
         }
@@ -597,7 +640,7 @@ export async function reorderPresetEntryDirect(presetName, sourceUid, { targetUi
 
     return withPresetWriteLock(clean, async () => {
         const payload = await fetchPresetPayloadUncached(clean);
-        if (!payload || typeof payload !== 'object') {
+        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.prompts)) {
             return { ok: false, error: `无法读取预设「${clean}」` };
         }
         const prevSnapshot = deepClone(payload);
@@ -637,11 +680,10 @@ export async function reorderPresetEntryDirect(presetName, sourceUid, { targetUi
         if (targetGroupId !== null && targetGroupId !== undefined) {
             const ppg = findPresetPromptGroupsNode(payload);
             if (ppg && typeof ppg === 'object') {
-                if (!ppg.prompts || typeof ppg.prompts !== 'object') ppg.prompts = {};
+                removeIdsFromPresetGroupNode(ppg, new Set([srcId]));
+                if (!ppg.prompts || typeof ppg.prompts !== 'object' || Array.isArray(ppg.prompts)) ppg.prompts = {};
                 const cleanGid = String(targetGroupId).trim();
-                if (!cleanGid || cleanGid === '__ungrouped__') {
-                    delete ppg.prompts[srcId];
-                } else {
+                if (cleanGid && cleanGid !== '__ungrouped__') {
                     ppg.prompts[srcId] = cleanGid;
                 }
             }
@@ -672,10 +714,9 @@ export async function createPresetEntryDirect(presetName, initialFields = {}) {
 
     return withPresetWriteLock(clean, async () => {
         const payload = await fetchPresetPayloadUncached(clean);
-        if (!payload || typeof payload !== 'object') {
+        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.prompts)) {
             return { ok: false, error: `无法读取预设「${clean}」` };
         }
-        if (!Array.isArray(payload.prompts)) payload.prompts = [];
         const existingIds = new Set(payload.prompts.map((p) => String(p?.identifier ?? '').trim()).filter(Boolean));
         const prompt = createNewPresetPrompt(initialFields, existingIds);
         payload.prompts.push(prompt);
@@ -798,11 +839,8 @@ export async function stitchEntriesCrossTypeDirect({
 
         return withWorldbookWriteLock(dstName, async () => {
             let dstData = await fetchWorldInfoUncached(dstName);
-            if (!dstData || typeof dstData !== 'object') {
+            if (!dstData || typeof dstData !== 'object' || !dstData.entries || typeof dstData.entries !== 'object') {
                 return { ok: false, error: `无法读取目标世界书「${dstName}」` };
-            }
-            if (!dstData.entries || typeof dstData.entries !== 'object') {
-                dstData.entries = {};
             }
 
             const plan = planEntryStitchIntoTarget(selectedMapped, dstData.entries, {
@@ -893,7 +931,7 @@ export async function stitchEntriesCrossTypeDirect({
                 position: fav.position ?? 0,
                 depth: fav.depth ?? 4,
                 order: fav.order ?? 100,
-                role: 0,
+                role: fav.role ?? 0,
             };
         });
     } else {
@@ -932,7 +970,7 @@ export async function stitchEntriesCrossTypeDirect({
 
     return withPresetWriteLock(dstName, async () => {
         const dstPreset = await fetchPresetPayloadUncached(dstName);
-        if (!dstPreset || typeof dstPreset !== 'object') {
+        if (!dstPreset || typeof dstPreset !== 'object' || !Array.isArray(dstPreset.prompts)) {
             return { ok: false, error: `无法读取目标预设「${dstName}」` };
         }
 
@@ -1011,7 +1049,12 @@ export async function migrateEntriesToCounterpartDirect({
         if (dstKind === 'preset') {
             sourcePresetItems = sourceWorldEntries.map((e) => {
                 const mapped = mapWorldbookEntryToPresetPrompt(e, {});
-                return { ...mapped, identifier: String(e.uid ?? ''), sourceKind: 'worldbook' };
+                return {
+                    ...mapped.prompt,
+                    enabled: mapped.enabled,
+                    identifier: String(e.uid ?? ''),
+                    sourceKind: 'worldbook',
+                };
             });
         }
     } else {
@@ -1046,17 +1089,19 @@ export async function migrateEntriesToCounterpartDirect({
         }).filter(Boolean);
         if (sourcePresetItems.length === 0) return { ok: false, error: '未在来源预设中找到所选条目' };
         if (dstKind === 'worldbook') {
-            sourceWorldEntries = sourcePresetItems.map((item) => mapPresetPromptToWorldbookEntry(item, { enabled: item.enabled !== false }));
+            sourceWorldEntries = sourcePresetItems.map((item) => ({
+                ...mapPresetPromptToWorldbookEntry(item, { enabled: item.enabled !== false }),
+                uid: item.identifier,
+            }));
         }
     }
 
     if (dstKind === 'worldbook') {
         return withWorldbookWriteLock(dstName, async () => {
             let dstData = await fetchWorldInfoUncached(dstName);
-            if (!dstData || typeof dstData !== 'object') {
+            if (!dstData || typeof dstData !== 'object' || !dstData.entries || typeof dstData.entries !== 'object') {
                 return { ok: false, error: `无法读取目标世界书「${dstName}」` };
             }
-            if (!dstData.entries || typeof dstData.entries !== 'object') dstData.entries = {};
             const previousFullPayload = deepClone(dstData);
             const result = planEntryMigrationIntoTarget(sourceWorldEntries, dstData.entries, plan);
             if (result.summary.changedCount === 0) {
@@ -1103,7 +1148,7 @@ export async function migrateEntriesToCounterpartDirect({
 
     return withPresetWriteLock(dstName, async () => {
         const dstPreset = await fetchPresetPayloadUncached(dstName);
-        if (!dstPreset || typeof dstPreset !== 'object') {
+        if (!dstPreset || typeof dstPreset !== 'object' || !Array.isArray(dstPreset.prompts)) {
             return { ok: false, error: `无法读取目标预设「${dstName}」` };
         }
         const previousFullPayload = deepClone(dstPreset);
@@ -1185,8 +1230,11 @@ export async function copyEntryGroupToTargetDirect({
     } else {
         const data = await fetchPresetPayloadUncached(src);
         if (!data?.prompts || !Array.isArray(data.prompts)) return { ok: false, error: `无法读取预设「${src}」` };
-        orderedUids = data.prompts.map((p) => String(p?.identifier ?? ''));
-        srcGroupCfg = discoverPresetPromptGroups(src, data, null);
+        const extracted = extractPresetEntriesForStitch(data);
+        orderedUids = extracted.map((e) => String(e.uid));
+        const ctx = getHostContext();
+        const extSettings = ctx?.extensionSettings || globalThis.extension_settings || null;
+        srcGroupCfg = discoverPresetPromptGroups(src, data, extSettings);
     }
     const group = resolveGroupMembers(srcGroupCfg, gid, orderedUids);
     if (group.uids.length === 0) return { ok: false, error: '该分组下没有条目' };
@@ -1200,12 +1248,21 @@ export async function copyEntryGroupToTargetDirect({
                 ? await fetchWorldInfoUncached(src)
                 : await fetchPresetPayloadUncached(src);
             if (!srcData) return { ok: false, error: '读取源分组失败' };
-            const sourceRaw = srcKind === 'worldbook'
-                ? group.uids.map((uid) => Object.values(srcData.entries || {}).find((e) => String(e?.uid ?? '') === uid)).filter(Boolean)
-                : group.uids.map((uid) => {
-                    const p = (srcData.prompts || []).find((x) => String(x?.identifier ?? '') === uid);
-                    return p ? mapPresetPromptToWorldbookEntry(p, { enabled: p.enabled !== false }) : null;
+            let sourceRaw = [];
+            if (srcKind === 'worldbook') {
+                sourceRaw = group.uids.map((uid) => Object.values(srcData.entries || {}).find((e) => String(e?.uid ?? '') === uid)).filter(Boolean);
+            } else {
+                const extById = new Map(extractPresetEntriesForStitch(srcData).map((e) => [String(e.uid), e]));
+                const rawById = new Map((srcData.prompts || []).map((p) => [String(p?.identifier ?? ''), p]));
+                sourceRaw = group.uids.map((uid) => {
+                    const p = rawById.get(uid);
+                    const ext = extById.get(uid);
+                    if (!p && !ext) return null;
+                    const item = { ...(p || {}), ...(ext ? { name: ext.title, content: ext.content, role: ext.role, injection_position: ext.position, injection_depth: ext.depth, injection_order: ext.order } : {}) };
+                    const enabled = ext ? !ext.disabled : (p?.enabled !== false);
+                    return mapPresetPromptToWorldbookEntry(item, { enabled });
                 }).filter(Boolean);
+            }
             if (sourceRaw.length === 0) return { ok: false, error: '未找到分组内的条目' };
             const plan = planEntryStitchIntoTarget(sourceRaw, data.entries, {
                 skipIdentical: false, conflictMode: 'copy',
@@ -1221,6 +1278,12 @@ export async function copyEntryGroupToTargetDirect({
                 return { ok: false, error: `整组复制失败：${err?.message || err}` };
             }
             await syncWorldInfoCacheIfPresent(dst, data);
+            const ctx = getHostContext();
+            const et = ctx?.eventTypes || ctx?.event_types || {};
+            if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
+                try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, dst, data); } catch { /* ignore */ }
+            }
+            emitBridgeEvent('wbo:entries-updated', { worldName: dst });
             // 目标世界书有分组体系时，把新条目归入同名分组
             if (group.name) {
                 try {
@@ -1250,20 +1313,31 @@ export async function copyEntryGroupToTargetDirect({
             ? await fetchPresetPayloadUncached(src)
             : await fetchWorldInfoUncached(src);
         if (!srcData) return { ok: false, error: '读取源分组失败' };
-        const rawById = new Map((srcData.prompts || []).map((p) => [String(p?.identifier ?? ''), p]));
-        const sourceItems = group.uids.map((uid) => {
-            const p = rawById.get(uid);
-            if (!p) return null;
-            return { ...p, identifier: uid, name: p.name ?? uid, content: p.content ?? '', enabled: p.enabled !== false };
-        }).filter(Boolean);
-        if (sourceItems.length === 0) {
+        let sourceItems = [];
+        if (srcKind === 'preset') {
+            const extById = new Map(extractPresetEntriesForStitch(srcData).map((e) => [String(e.uid), e]));
+            const rawById = new Map((srcData.prompts || []).map((p) => [String(p?.identifier ?? ''), p]));
+            sourceItems = group.uids.map((uid) => {
+                const p = rawById.get(uid);
+                const ext = extById.get(uid);
+                if (!p && !ext) return null;
+                return {
+                    ...(p || {}),
+                    identifier: uid,
+                    name: ext?.title ?? p?.name ?? uid,
+                    content: ext?.content ?? p?.content ?? '',
+                    enabled: ext ? !ext.disabled : (p?.enabled !== false),
+                    role: ext?.role ?? p?.role ?? 'system',
+                    injection_position: ext?.position ?? p?.injection_position ?? 0,
+                    injection_depth: ext?.depth ?? p?.injection_depth ?? 4,
+                    injection_order: ext?.order ?? p?.injection_order ?? 100,
+                };
+            }).filter(Boolean);
+        } else {
             const entriesObj = srcData.entries || {};
-            sourceItems.push(...group.uids.map((uid) => {
-                const e = Object.values(entriesObj).find((x) => String(x?.uid ?? '') === uid);
-                if (!e) return null;
-                const mapped = mapWorldbookEntryToPresetPrompt(e, {});
-                return { ...mapped, identifier: uid, sourceKind: 'worldbook' };
-            }).filter(Boolean));
+            sourceItems = group.uids.map((uid) => (
+                Object.values(entriesObj).find((x) => x && typeof x === 'object' && String(x.uid ?? '') === uid) || null
+            )).filter(Boolean);
         }
         if (sourceItems.length === 0) return { ok: false, error: '未找到分组内的条目' };
         const plan = planPresetPromptStitchIntoTarget(sourceItems, data, {
@@ -1327,19 +1401,36 @@ export async function batchReplaceEntriesDirect({ kind = 'worldbook', name = '',
                 return { ok: false, error: `无法读取世界书「${clean}」` };
             }
             const previousFullPayload = deepClone(data);
+            const entryByUid = new Map();
+            for (const [k, e] of Object.entries(data.entries)) {
+                if (!e || typeof e !== 'object') continue;
+                entryByUid.set(String(e.uid ?? k), e);
+                if (!Object.hasOwn(entryByUid, k) && !entryByUid.has(String(k))) {
+                    entryByUid.set(String(k), e);
+                }
+            }
             let changed = 0;
             for (const patch of changes) {
-                const uid = String(patch.uid);
-                const entry = Object.values(data.entries).find((e) => String(e?.uid ?? '') === uid) || data.entries[uid];
+                const uid = String(patch.uid ?? '');
+                const entry = entryByUid.get(uid);
                 if (!entry || typeof entry !== 'object') continue;
                 let touched = false;
-                if (patch.content !== undefined) { entry.content = String(patch.content); touched = true; }
-                if (patch.title !== undefined) {
-                    if ('comment' in entry) entry.comment = String(patch.title);
-                    else entry.name = String(patch.title);
+                if (patch.content !== undefined && String(entry.content ?? '') !== String(patch.content)) {
+                    entry.content = String(patch.content);
                     touched = true;
                 }
-                if (patch.keys !== undefined) { entry.key = [...patch.keys]; touched = true; }
+                if (patch.title !== undefined && String(entry.comment ?? '') !== String(patch.title)) {
+                    entry.comment = String(patch.title);
+                    touched = true;
+                }
+                if (patch.keys !== undefined) {
+                    const nextKeys = [...patch.keys];
+                    const prevKeys = Array.isArray(entry.key) ? entry.key : [];
+                    if (prevKeys.length !== nextKeys.length || nextKeys.some((v, i) => v !== prevKeys[i])) {
+                        entry.key = nextKeys;
+                        touched = true;
+                    }
+                }
                 if (touched) changed += 1;
             }
             if (changed === 0) return { ok: true, changedCount: 0, undoRecord: null };
@@ -1423,11 +1514,14 @@ export async function saveBookAsCopyDirect(kind, sourceName, newName) {
     if (/[\\/:*?"<>|]/.test(cleanNew)) return { ok: false, error: '名称不能包含 \\ / : * ? " < > |' };
 
     if (srcKind === 'worldbook') {
-        const names = new Set(getWorldNames());
-        if (names.has(cleanNew)) return { ok: false, error: `已存在同名世界书「${cleanNew}」` };
+        const lowerNew = cleanNew.toLowerCase();
+        const existingConflict = getWorldNames().find((n) => String(n ?? '').trim().toLowerCase() === lowerNew);
+        if (existingConflict) return { ok: false, error: `已存在同名世界书「${existingConflict}」` };
         const data = await fetchWorldInfoUncached(cleanSrc);
         if (!data || typeof data !== 'object') return { ok: false, error: `无法读取世界书「${cleanSrc}」` };
         return withWorldbookWriteLock(cleanNew, async () => {
+            const conflictInside = getWorldNames().find((n) => String(n ?? '').trim().toLowerCase() === lowerNew);
+            if (conflictInside) return { ok: false, error: `已存在同名世界书「${conflictInside}」` };
             try {
                 const res = await fetch('/api/worldinfo/edit', {
                     method: 'POST',
@@ -1438,6 +1532,7 @@ export async function saveBookAsCopyDirect(kind, sourceName, newName) {
             } catch (err) {
                 return { ok: false, error: `另存世界书失败：${err?.message || err}` };
             }
+            await flushWorldInfoListRefresh();
             return { ok: true, kind: 'worldbook', name: cleanNew };
         });
     }
@@ -1469,7 +1564,13 @@ export function validateImportedBookJson(raw, expectedKind = 'worldbook') {
     if (expectedKind === 'preset' && !isPreset) return { ok: false, error: '这个文件不是酒馆预设（缺少 prompts 数组）' };
     if (expectedKind === 'worldbook' && !isWorldbook) return { ok: false, error: '这个文件不是酒馆世界书（缺少 entries 对象）' };
     if (!isWorldbook && !isPreset) return { ok: false, error: '无法识别的酒馆文件结构' };
-    return { ok: true, kind: isPreset && expectedKind !== 'worldbook' ? 'preset' : 'worldbook', data, count: isPreset ? data.prompts.length : Object.keys(data.entries).length };
+    const resolvedKind = isPreset && expectedKind !== 'worldbook' ? 'preset' : (isWorldbook ? 'worldbook' : 'preset');
+    return {
+        ok: true,
+        kind: resolvedKind,
+        data,
+        count: resolvedKind === 'preset' ? data.prompts.length : Object.keys(data.entries).length,
+    };
 }
 
 /**
@@ -1479,11 +1580,16 @@ export async function saveImportedBookDirect(kind, name, payload) {
     const clean = String(name ?? '').trim();
     const cleanKind = kind === 'preset' ? 'preset' : 'worldbook';
     if (!clean) return { ok: false, error: '请输入导入后的名称' };
+    if (/[\\/:*?"<>|]/.test(clean)) return { ok: false, error: '名称不能包含 \\ / : * ? " < > |' };
     const checked = validateImportedBookJson(payload, cleanKind);
     if (!checked.ok) return checked;
     if (cleanKind === 'worldbook') {
-        if (getWorldNames().includes(clean)) return { ok: false, error: `已存在同名世界书「${clean}」` };
+        const lowerClean = clean.toLowerCase();
+        const conflict = getWorldNames().find((n) => String(n ?? '').trim().toLowerCase() === lowerClean);
+        if (conflict) return { ok: false, error: `已存在同名世界书「${conflict}」` };
         return withWorldbookWriteLock(clean, async () => {
+            const conflictInside = getWorldNames().find((n) => String(n ?? '').trim().toLowerCase() === lowerClean);
+            if (conflictInside) return { ok: false, error: `已存在同名世界书「${conflictInside}」` };
             try {
                 const res = await fetch('/api/worldinfo/edit', {
                     method: 'POST',
@@ -1494,6 +1600,7 @@ export async function saveImportedBookDirect(kind, name, payload) {
             } catch (err) {
                 return { ok: false, error: `导入世界书失败：${err?.message || err}` };
             }
+            await flushWorldInfoListRefresh();
             return { ok: true, kind: 'worldbook', name: clean };
         });
     }
@@ -1517,11 +1624,11 @@ export async function captureTargetNativeSnapshot(kind, targetName) {
     if (!clean) return null;
     if (kind === 'preset') {
         const payload = await fetchPresetPayloadUncached(clean);
-        return payload && typeof payload === 'object' ? deepClone(payload) : null;
+        return payload && typeof payload === 'object' && Array.isArray(payload.prompts) ? deepClone(payload) : null;
     }
     if (kind === 'worldbook') {
         const payload = await fetchWorldInfoUncached(clean);
-        return payload && typeof payload === 'object' ? deepClone(payload) : null;
+        return payload && typeof payload === 'object' && payload.entries && typeof payload.entries === 'object' ? deepClone(payload) : null;
     }
     return null;
 }
@@ -1555,6 +1662,7 @@ export async function restoreTargetNativeSnapshotDirect(kind, targetName, snapsh
         if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
             try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, clean, cloned); } catch { /* ignore */ }
         }
+        emitBridgeEvent('wbo:entries-updated', { worldName: clean });
         return { ok: true };
     });
 }
@@ -1577,12 +1685,26 @@ export async function deleteWorldbookEntriesDirect(worldName, uids) {
         }
         const previousFullPayload = deepClone(data);
         let deletedCount = 0;
-        for (const key of Object.keys(data.entries)) {
-            const entry = data.entries[key];
-            const entryUid = String(entry?.uid ?? key);
-            if (uidSet.has(entryUid) || uidSet.has(String(key))) {
-                delete data.entries[key];
-                deletedCount += 1;
+        if (Array.isArray(data.entries)) {
+            const kept = [];
+            for (let i = 0; i < data.entries.length; i += 1) {
+                const entry = data.entries[i];
+                const entryUid = String(entry?.uid ?? i);
+                if (uidSet.has(entryUid)) {
+                    deletedCount += 1;
+                } else {
+                    kept.push(entry);
+                }
+            }
+            data.entries = kept;
+        } else {
+            for (const key of Object.keys(data.entries)) {
+                const entry = data.entries[key];
+                const entryUid = String(entry?.uid ?? key);
+                if (uidSet.has(entryUid)) {
+                    delete data.entries[key];
+                    deletedCount += 1;
+                }
             }
         }
         if (deletedCount === 0) {
@@ -1648,14 +1770,18 @@ export async function deletePresetEntriesDirect(presetName, identifiers) {
             return true;
         });
 
-        const bucket = resolvePresetPromptOrderBucket(presetData, { createIfMissing: false });
-        if (bucket && Array.isArray(bucket.order)) {
-            const beforeLen = bucket.order.length;
-            bucket.order = bucket.order.filter((o) => !idSet.has(String(o?.identifier ?? '').trim()));
-            if (deletedCount === 0 && bucket.order.length < beforeLen) {
-                deletedCount = beforeLen - bucket.order.length;
+        if (Array.isArray(presetData.prompt_order)) {
+            for (const b of presetData.prompt_order) {
+                if (!b || !Array.isArray(b.order)) continue;
+                const beforeLen = b.order.length;
+                b.order = b.order.filter((o) => !idSet.has(String(o?.identifier ?? '').trim()));
+                if (deletedCount === 0 && b.order.length < beforeLen) {
+                    deletedCount = beforeLen - b.order.length;
+                }
             }
         }
+        const ppg = findPresetPromptGroupsNode(presetData);
+        if (ppg) removeIdsFromPresetGroupNode(ppg, idSet);
 
         if (deletedCount === 0) {
             return { ok: false, error: '未在预设中找到要删除的条目' };
@@ -1698,6 +1824,8 @@ export async function undoStitchDirect(undoRecord) {
             if (!Array.isArray(dstPreset.prompts)) dstPreset.prompts = [];
             const addedSet = new Set((undoRecord.addedIdentifiers || []).map((x) => String(x)));
             dstPreset.prompts = dstPreset.prompts.filter((p) => !addedSet.has(String(p?.identifier ?? '')));
+            const ppg = findPresetPromptGroupsNode(dstPreset);
+            if (ppg && addedSet.size > 0) removeIdsFromPresetGroupNode(ppg, addedSet);
 
             for (const item of undoRecord.overwritten || []) {
                 if (!item?.identifier || !item?.previousRaw) continue;
@@ -1717,7 +1845,19 @@ export async function undoStitchDirect(undoRecord) {
     if (undoRecord.previousFullPayload && typeof undoRecord.previousFullPayload === 'object') {
         const dstName = String(undoRecord.targetName ?? undoRecord.targetWorldName ?? '').trim();
         if (!dstName) return { ok: false, error: '没有可撤回的世界书记录' };
-        return restoreTargetNativeSnapshotDirect('worldbook', dstName, undoRecord.previousFullPayload);
+        const res = await restoreTargetNativeSnapshotDirect('worldbook', dstName, undoRecord.previousFullPayload);
+        if (res?.ok && undoRecord.op === 'group-copy' && Array.isArray(undoRecord.addedKeys) && undoRecord.addedKeys.length > 0) {
+            try {
+                const ctx = getHostContext();
+                const ext = ctx?.extensionSettings || globalThis.extension_settings || null;
+                const assignments = ext?.worldbook_entry_groups?.books?.[dstName]?.assignments;
+                if (assignments && typeof assignments === 'object') {
+                    for (const k of undoRecord.addedKeys) delete assignments[String(k)];
+                    if (typeof ctx?.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
+                }
+            } catch { /* non-fatal */ }
+        }
+        return res;
     }
     return undoWorldbookStitchDirect(undoRecord);
 }

@@ -1372,7 +1372,7 @@
 .wbo-vis-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 10030;
+    z-index: 10200;
     background: transparent;
 }
 

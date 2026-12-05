@@ -367,14 +367,29 @@ export function alignWorldbookEntriesForStitch(entriesA = [], entriesB = []) {
     const matchedA = new Map(); // idxA -> { idxB, status, titleDiffers }
     const matchedB = new Map(); // idxB -> { idxA, status, titleDiffers }
 
+    const bByTitle = new Map();
+    const bByContentHash = new Map();
+    for (let j = 0; j < listB.length; j += 1) {
+        const b = listB[j];
+        if (b._normTitle) {
+            if (!bByTitle.has(b._normTitle)) bByTitle.set(b._normTitle, []);
+            bByTitle.get(b._normTitle).push(j);
+        }
+        if (b._normContent) {
+            if (!bByContentHash.has(b._contentHash)) bByContentHash.set(b._contentHash, []);
+            bByContentHash.get(b._contentHash).push(j);
+        }
+    }
+
     // Pass 1: exact same normalized title + exact same normalized content
     for (let i = 0; i < listA.length; i += 1) {
         const a = listA[i];
         if (!a._normTitle) continue;
-        for (let j = 0; j < listB.length; j += 1) {
+        const candidates = bByTitle.get(a._normTitle);
+        if (!candidates) continue;
+        for (const j of candidates) {
             if (matchedB.has(j)) continue;
-            const b = listB[j];
-            if (a._normTitle === b._normTitle && a._normContent === b._normContent) {
+            if (a._normContent === listB[j]._normContent) {
                 matchedA.set(i, { idxB: j, status: 'same', titleDiffers: false });
                 matchedB.set(j, { idxA: i, status: 'same', titleDiffers: false });
                 break;
@@ -387,14 +402,13 @@ export function alignWorldbookEntriesForStitch(entriesA = [], entriesB = []) {
         if (matchedA.has(i)) continue;
         const a = listA[i];
         if (!a._normTitle) continue;
-        for (let j = 0; j < listB.length; j += 1) {
+        const candidates = bByTitle.get(a._normTitle);
+        if (!candidates) continue;
+        for (const j of candidates) {
             if (matchedB.has(j)) continue;
-            const b = listB[j];
-            if (a._normTitle === b._normTitle) {
-                matchedA.set(i, { idxB: j, status: 'modified', titleDiffers: false });
-                matchedB.set(j, { idxA: i, status: 'modified', titleDiffers: false });
-                break;
-            }
+            matchedA.set(i, { idxB: j, status: 'modified', titleDiffers: false });
+            matchedB.set(j, { idxA: i, status: 'modified', titleDiffers: false });
+            break;
         }
     }
 
@@ -403,10 +417,12 @@ export function alignWorldbookEntriesForStitch(entriesA = [], entriesB = []) {
         if (matchedA.has(i)) continue;
         const a = listA[i];
         if (!a._normContent) continue;
-        for (let j = 0; j < listB.length; j += 1) {
+        const candidates = bByContentHash.get(a._contentHash);
+        if (!candidates) continue;
+        for (const j of candidates) {
             if (matchedB.has(j)) continue;
             const b = listB[j];
-            if (b._normContent && a._contentHash === b._contentHash && a._normContent === b._normContent) {
+            if (b._normContent && a._normContent === b._normContent) {
                 matchedA.set(i, { idxB: j, status: 'same', titleDiffers: a._normTitle !== b._normTitle });
                 matchedB.set(j, { idxA: i, status: 'same', titleDiffers: a._normTitle !== b._normTitle });
                 break;
@@ -602,6 +618,7 @@ export function planEntryStitchIntoTarget(
     const nextEntriesObj = {};
     if (targetEntriesObj && typeof targetEntriesObj === 'object') {
         for (const [k, v] of Object.entries(targetEntriesObj)) {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
             if (v && typeof v === 'object') {
                 nextEntriesObj[k] = deepClone(v);
             }
@@ -1470,7 +1487,7 @@ function parseGroupCollectionShape(rawCollection, validIds) {
             if (!id || !name || groupIdSet.has(id)) continue;
             groupIdSet.add(id);
             groups.push({ id, name, enabled: g.enabled !== false });
-            const memberList = g.identifiers || g.prompts || g.entries || g.members || g.items || g.ids || g.uids;
+            const memberList = g.identifiers || g.promptIds || g.prompts || g.entries || g.members || g.items || g.ids || g.uids;
             if (Array.isArray(memberList)) {
                 for (const m of memberList) {
                     const uid = String(typeof m === 'object' ? (m?.identifier ?? m?.uid ?? m?.id ?? '') : (m ?? '')).trim();
@@ -1640,7 +1657,8 @@ export function buildGroupedSectionsForEntries(entries = [], groupConfig = null,
     const ungrouped = [];
     for (const entry of entries || []) {
         const uid = String(entry?.uid ?? '');
-        const gid = String(assignments[uid] ?? '').trim();
+        const rawGid = Object.hasOwn(assignments, uid) ? assignments[uid] : '';
+        const gid = String(rawGid ?? '').trim();
         if (gid && validIds.has(gid)) {
             byGroup.get(gid).push(entry);
         } else {
@@ -1693,6 +1711,7 @@ function orderWorldbookKeys(entriesObj = {}) {
 export function planEntryMigrationIntoTarget(sourceEntries = [], targetEntriesObj = {}, plans = []) {
     const nextEntriesObj = {};
     for (const [k, v] of Object.entries(targetEntriesObj || {})) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
         if (v && typeof v === 'object') nextEntriesObj[k] = deepClone(v);
     }
 
@@ -1744,6 +1763,7 @@ export function planEntryMigrationIntoTarget(sourceEntries = [], targetEntriesOb
         if (Number.isInteger(n2) && n2 > maxUid) maxUid = n2;
     }
     let lastInsertedKey = '';
+    const lastInsertedByAnchor = new Map();
     for (const plan of plans || []) {
         const srcUid = String(plan?.sourceUid ?? '');
         const targetUid = plan?.targetUid === null || plan?.targetUid === undefined ? '' : String(plan.targetUid);
@@ -1756,7 +1776,8 @@ export function planEntryMigrationIntoTarget(sourceEntries = [], targetEntriesOb
         const anchorUid = plan?.anchorTargetUid === null || plan?.anchorTargetUid === undefined
             ? ''
             : String(plan.anchorTargetUid);
-        const anchorKey = anchorUid ? byUid.get(anchorUid) : (lastInsertedKey ? byUid.get(lastInsertedKey) : '');
+        const effectiveAnchorUid = anchorUid ? (lastInsertedByAnchor.get(anchorUid) || anchorUid) : '';
+        const anchorKey = effectiveAnchorUid ? byUid.get(effectiveAnchorUid) : (lastInsertedKey ? byUid.get(lastInsertedKey) : '');
         maxUid += 1;
         const newKey = String(maxUid);
         const cloned = deepClone(src);
@@ -1767,6 +1788,7 @@ export function planEntryMigrationIntoTarget(sourceEntries = [], targetEntriesOb
         if (pos >= 0) order.splice(pos + 1, 0, newKey);
         else order.push(newKey);
         lastInsertedKey = String(maxUid);
+        if (anchorUid) lastInsertedByAnchor.set(anchorUid, String(maxUid));
         inserted.push({ sourceUid: srcUid, entryKey: newKey, uid: String(maxUid), title: String(cloned.comment ?? cloned.title ?? '') });
     }
 
@@ -1820,6 +1842,7 @@ export function planPresetPromptMigrationIntoTarget(sourceItems = [], targetPres
     const orderIndexOf = (id) => bucket.order.findIndex((o) => String(o?.identifier ?? '') === String(id));
 
     let lastInsertedId = '';
+    const lastInsertedByAnchor = new Map();
     for (const plan of plans || []) {
         const srcUid = String(plan?.sourceUid ?? '');
         const targetUid = plan?.targetUid === null || plan?.targetUid === undefined ? '' : String(plan.targetUid);
@@ -1835,6 +1858,10 @@ export function planPresetPromptMigrationIntoTarget(sourceItems = [], targetPres
                 missing.push({ sourceUid: srcUid, targetUid, reason: '对侧同名条目不存在' });
                 continue;
             }
+            if (prompt.marker) {
+                missing.push({ sourceUid: srcUid, targetUid, reason: '系统占位条目不可覆盖' });
+                continue;
+            }
             const patch = {
                 name: src.name ?? prompt.name,
                 content: src.content ?? prompt.content,
@@ -1848,6 +1875,10 @@ export function planPresetPromptMigrationIntoTarget(sourceItems = [], targetPres
             for (const [k, v] of Object.entries(patch)) {
                 if (v !== undefined) prompt[k] = v;
             }
+            const oIdx = orderIndexOf(targetUid);
+            if (oIdx >= 0 && prompt.enabled !== undefined) {
+                bucket.order[oIdx].enabled = Boolean(prompt.enabled);
+            }
             updated.push({ sourceUid: srcUid, targetUid, title: String(prompt.name ?? '') });
             continue;
         }
@@ -1855,7 +1886,10 @@ export function planPresetPromptMigrationIntoTarget(sourceItems = [], targetPres
         const anchorId = plan?.anchorTargetUid === null || plan?.anchorTargetUid === undefined
             ? ''
             : String(plan.anchorTargetUid);
-        const anchor = anchorId && byId.has(anchorId) ? anchorId : (lastInsertedId && byId.has(lastInsertedId) ? lastInsertedId : '');
+        const effectiveAnchorId = anchorId ? (lastInsertedByAnchor.get(anchorId) || anchorId) : '';
+        const anchor = effectiveAnchorId && byId.has(effectiveAnchorId)
+            ? effectiveAnchorId
+            : (lastInsertedId && byId.has(lastInsertedId) ? lastInsertedId : '');
         const created = createNewPresetPrompt({
             name: String(src.name ?? src.title ?? '新条目'),
             content: String(src.content ?? ''),
@@ -1874,11 +1908,12 @@ export function planPresetPromptMigrationIntoTarget(sourceItems = [], targetPres
         if (anchorPromptIdx >= 0) nextPresetData.prompts.splice(anchorPromptIdx + 1, 0, created);
         else nextPresetData.prompts.push(created);
         const anchorOrderIdx = anchor ? orderIndexOf(anchor) : -1;
-        if (anchorOrderIdx >= 0) bucket.order.splice(anchorOrderIdx + 1, 0, { identifier: newId });
-        else bucket.order.push({ identifier: newId });
+        if (anchorOrderIdx >= 0) bucket.order.splice(anchorOrderIdx + 1, 0, { identifier: newId, enabled: Boolean(created.enabled) });
+        else bucket.order.push({ identifier: newId, enabled: Boolean(created.enabled) });
         byId.set(newId, created);
         existingIds.add(newId);
         lastInsertedId = newId;
+        if (anchorId) lastInsertedByAnchor.set(anchorId, newId);
         if (plan?.groupName) assignPromptToPresetGroup(nextPresetData, newId, String(plan.groupName));
         inserted.push({ sourceUid: srcUid, targetUid: newId, title: String(created.name ?? '') });
     }
@@ -1918,6 +1953,28 @@ export function assignPromptToPresetGroup(presetData, promptId, groupName) {
         }
     }
 
+    // Check `extensions.<vendor>.presetPromptGroups` (e.g. 柏宝箱) first if present
+    if (presetData.extensions && typeof presetData.extensions === 'object') {
+        for (const extVal of Object.values(presetData.extensions)) {
+            const ppg = extVal && typeof extVal === 'object' ? extVal.presetPromptGroups : null;
+            if (!ppg || typeof ppg !== 'object' || !Array.isArray(ppg.groups)) continue;
+            let target = ppg.groups.find((g) => String(g?.name ?? g?.title ?? '').trim() === clean);
+            if (!target) {
+                let seq = ppg.groups.length + 1;
+                let gid = `pg_${Date.now().toString(36)}_${seq}`;
+                const taken = new Set(ppg.groups.map((g) => String(g?.id ?? '')));
+                while (taken.has(gid)) { seq += 1; gid = `pg_${Date.now().toString(36)}_${seq}`; }
+                target = { id: gid, name: clean, enabled: true };
+                ppg.groups.push(target);
+            }
+            if (!ppg.prompts || typeof ppg.prompts !== 'object' || Array.isArray(ppg.prompts)) {
+                ppg.prompts = {};
+            }
+            ppg.prompts[id] = String(target.id ?? clean);
+            return true;
+        }
+    }
+
     const collections = [
         presetData.presetPromptGroups,
         presetData.prompt_groups,
@@ -1934,15 +1991,17 @@ export function assignPromptToPresetGroup(presetData, promptId, groupName) {
         if (!groups) continue;
         const target = groups.find((g) => String(g?.name ?? g?.title ?? '').trim() === clean);
         if (!target) continue;
-        // Member list shapes: identifiers / prompts / entries / members / ids
-        for (const field of ['identifiers', 'prompts', 'entries', 'members', 'ids']) {
+        // Member list shapes: identifiers / promptIds / prompts / entries / members / ids
+        for (const field of ['identifiers', 'promptIds', 'prompts', 'entries', 'members', 'ids']) {
             if (Array.isArray(target[field])) {
                 if (!target[field].map((x) => String(x)).includes(id)) target[field].push(id);
                 return true;
             }
         }
         const assignments = collection && !Array.isArray(collection)
-            ? (collection.assignments && typeof collection.assignments === 'object' ? collection.assignments : null)
+            ? (collection.assignments && typeof collection.assignments === 'object'
+                ? collection.assignments
+                : (collection.prompts && !Array.isArray(collection.prompts) && typeof collection.prompts === 'object' ? collection.prompts : null))
             : null;
         if (assignments) {
             assignments[id] = String(target.id ?? target.name ?? clean);

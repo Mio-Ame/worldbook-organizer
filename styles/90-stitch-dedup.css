@@ -12,34 +12,41 @@
 }
 
 /* ==========================================================================
-   Theme tokens (Light daylight cool-gray default + Dark override)
+   Theme tokens (Derived from Settings palette `--wbo-*` + light/dark/host overrides)
    ========================================================================== */
 .wbo-stitch-modal,
 .wbo-diffview-modal,
-.wbo-dedup-modal {
-    --wbo-st-canvas: #EEF0EC;
-    --wbo-st-pane-bg: #F8F9F7;
-    --wbo-st-pane-border: #D8DCD6;
-    --wbo-st-head-bg: #F2F4F1;
-    --wbo-st-head-divider: #E0E3DD;
-    --wbo-st-tray: #F3F4F1;
-    --wbo-st-seg-track: #EAECE8;
-    --wbo-st-seg-active-bg: #FFFFFF;
-    --wbo-st-seg-active-fg: #181A1F;
-    --wbo-st-pill-active-bg: #FFFFFF;
-    --wbo-st-pill-active-border: #BFC5CE;
-    --wbo-st-pill-active-fg: #181A1F;
-    --wbo-st-card-on: #FCFCFB;
-    --wbo-st-card-on-border: #DFE2DC;
-    --wbo-st-card-off: #EFEFED;
-    --wbo-st-card-off-border: #D5D8D2;
-    --wbo-st-fg: #181A1F;
-    --wbo-st-fg-muted: #6C727A;
-    --wbo-st-fg-off: #9BA0A8;
-    --wbo-st-active: #2B3038;
-    --wbo-st-active-fg: #FFFFFF;
-    --wbo-st-switch-on: #5E6470;
-    --wbo-st-switch-off: #D2D5DC;
+.wbo-dedup-modal,
+.wbo-stitch-fs-modal,
+.wbo-stitch-rename-modal,
+.wbo-stitch-portal-popover,
+.wbo-acc-fav-popover,
+.wbo-stitch-drag-ghost {
+    --wbo-st-canvas: var(--wbo-bg, #f6f6f3);
+    --wbo-st-pane-bg: color-mix(in srgb, var(--wbo-surface, #fcfcfb) 72%, var(--wbo-bg, #f6f6f3));
+    --wbo-st-pane-border: var(--wbo-border, #e2e2dc);
+    --wbo-st-head-bg: var(--wbo-bg-elevated, #eeeeea);
+    --wbo-st-head-divider: var(--wbo-border, #e2e2dc);
+    --wbo-st-tray: var(--wbo-bg-elevated, #eeeeea);
+    --wbo-st-seg-track: var(--wbo-bg-elevated, #eeeeea);
+    --wbo-st-seg-active-bg: var(--wbo-surface, #fcfcfb);
+    --wbo-st-seg-active-fg: var(--wbo-fg, #222224);
+    --wbo-st-pill-active-bg: var(--wbo-surface, #fcfcfb);
+    --wbo-st-pill-active-border: var(--wbo-border-strong, #c8c8c0);
+    --wbo-st-pill-active-fg: var(--wbo-fg, #222224);
+    --wbo-st-pill-count: var(--wbo-fg-muted, #6c6c70);
+    --wbo-st-card-on: var(--wbo-surface, #fcfcfb);
+    --wbo-st-card-on-border: var(--wbo-border, #e2e2dc);
+    --wbo-st-card-off: var(--wbo-bg-elevated, #eeeeea);
+    --wbo-st-card-off-border: var(--wbo-border, #e2e2dc);
+    --wbo-st-fg: var(--wbo-fg, #222224);
+    --wbo-st-fg-muted: var(--wbo-fg-muted, #6c6c70);
+    --wbo-st-fg-off: color-mix(in srgb, var(--wbo-fg-muted, #6c6c70) 68%, transparent);
+    --wbo-st-active: var(--wbo-accent, #2c2c2e);
+    --wbo-st-active-fg: var(--wbo-accent-fg, #fcfcfb);
+    --wbo-st-switch-on: var(--wbo-track-on, var(--wbo-accent, #5E6470));
+    --wbo-st-switch-off: var(--wbo-track-off, #D2D5DC);
+    --wbo-st-switch-thumb-on: var(--wbo-accent-fg, #FFFFFF);
     --wbo-st-amber: #C27803;
     --wbo-st-amber-bg: rgba(194, 120, 3, 0.14);
     --wbo-st-amber-fg: #9A5F02;
@@ -47,10 +54,15 @@
     --wbo-st-teal-bg: rgba(31, 122, 90, 0.14);
     --wbo-st-danger: #C53030;
     --wbo-st-danger-bg: rgba(197, 48, 48, 0.13);
-    --wbo-st-border: #D8DCD6;
-    --wbo-st-check-border: #AEB4BC;
-    --wbo-st-check-on: #5E6470;
+    --wbo-st-border: var(--wbo-border, #e2e2dc);
+    --wbo-st-check-border: var(--wbo-check-border, #AEB4BC);
+    --wbo-st-check-on: var(--wbo-check-on, var(--wbo-accent, #5E6470));
+    --wbo-st-check-tick: #FFFFFF;
+    --wbo-st-hover: var(--wbo-surface-hover, #f1f1ed);
     --wbo-st-shadow: 0 1px 2px rgba(24, 26, 31, 0.05);
+}
+
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal):not([data-wbo-palette="host"]) {
     background: var(--wbo-st-canvas) !important;
     color: var(--wbo-st-fg) !important;
 }
@@ -58,33 +70,41 @@
 .wbo-theme-dark .wbo-stitch-modal,
 .wbo-theme-dark .wbo-diffview-modal,
 .wbo-theme-dark .wbo-dedup-modal,
+.wbo-theme-dark .wbo-stitch-fs-modal,
+.wbo-theme-dark .wbo-stitch-rename-modal,
 .wbo-stitch-modal.wbo-theme-dark,
 .wbo-diffview-modal.wbo-theme-dark,
-.wbo-dedup-modal.wbo-theme-dark {
-    --wbo-st-canvas: var(--wbo-bg, #161920);
-    --wbo-st-pane-bg: #1e222b;
-    --wbo-st-pane-border: #323947;
-    --wbo-st-head-bg: #1a1e26;
-    --wbo-st-head-divider: #2d3442;
-    --wbo-st-tray: var(--wbo-bg-elevated, #171a22);
-    --wbo-st-seg-track: #14171f;
-    --wbo-st-seg-active-bg: #2c3342;
-    --wbo-st-seg-active-fg: #f1f4f9;
-    --wbo-st-pill-active-bg: #2c3342;
-    --wbo-st-pill-active-border: #4a5368;
-    --wbo-st-pill-active-fg: #f1f4f9;
-    --wbo-st-pill-count: #8b93a1;
-    --wbo-st-card-on: var(--wbo-surface, #242934);
-    --wbo-st-card-on-border: var(--wbo-border-strong, #394150);
-    --wbo-st-card-off: #1b1f27;
-    --wbo-st-card-off-border: #303746;
-    --wbo-st-fg: var(--wbo-fg, #e6e9ef);
-    --wbo-st-fg-muted: var(--wbo-fg-muted, #9aa3b2);
-    --wbo-st-fg-off: #687283;
-    --wbo-st-active: #e6e9ef;
-    --wbo-st-active-fg: #14171d;
-    --wbo-st-switch-on: #7B8598;
-    --wbo-st-switch-off: #444d5e;
+.wbo-dedup-modal.wbo-theme-dark,
+.wbo-stitch-fs-modal.wbo-theme-dark,
+.wbo-stitch-rename-modal.wbo-theme-dark,
+.wbo-stitch-portal-popover.wbo-theme-dark,
+.wbo-acc-fav-popover.wbo-theme-dark,
+.wbo-stitch-drag-ghost.wbo-theme-dark {
+    --wbo-st-canvas: var(--wbo-bg, #191a1d);
+    --wbo-st-pane-bg: color-mix(in srgb, var(--wbo-surface, #232429) 76%, var(--wbo-bg, #191a1d));
+    --wbo-st-pane-border: var(--wbo-border, #313238);
+    --wbo-st-head-bg: var(--wbo-bg-elevated, #212226);
+    --wbo-st-head-divider: var(--wbo-border, #313238);
+    --wbo-st-tray: var(--wbo-bg-elevated, #212226);
+    --wbo-st-seg-track: var(--wbo-bg-elevated, #212226);
+    --wbo-st-seg-active-bg: var(--wbo-surface-active, #35373f);
+    --wbo-st-seg-active-fg: var(--wbo-fg, #e7e7e4);
+    --wbo-st-pill-active-bg: var(--wbo-surface-active, #35373f);
+    --wbo-st-pill-active-border: var(--wbo-border-strong, #484a52);
+    --wbo-st-pill-active-fg: var(--wbo-fg, #e7e7e4);
+    --wbo-st-pill-count: var(--wbo-fg-muted, #9a9b9f);
+    --wbo-st-card-on: var(--wbo-surface, #232429);
+    --wbo-st-card-on-border: var(--wbo-border-strong, #484a52);
+    --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg-elevated, #212226) 82%, var(--wbo-bg, #191a1d));
+    --wbo-st-card-off-border: var(--wbo-border, #313238);
+    --wbo-st-fg: var(--wbo-fg, #e7e7e4);
+    --wbo-st-fg-muted: var(--wbo-fg-muted, #9a9b9f);
+    --wbo-st-fg-off: color-mix(in srgb, var(--wbo-fg-muted, #9a9b9f) 66%, transparent);
+    --wbo-st-active: var(--wbo-accent, #dcdcd8);
+    --wbo-st-active-fg: var(--wbo-accent-fg, #18191c);
+    --wbo-st-switch-on: var(--wbo-track-on, var(--wbo-accent, #7B8598));
+    --wbo-st-switch-off: var(--wbo-track-off, #484a52);
+    --wbo-st-switch-thumb-on: var(--wbo-accent-fg, #FFFFFF);
     --wbo-st-amber: #f59e0b;
     --wbo-st-amber-bg: rgba(245, 158, 11, 0.2);
     --wbo-st-amber-fg: #fbbf24;
@@ -92,10 +112,54 @@
     --wbo-st-teal-bg: rgba(45, 212, 191, 0.18);
     --wbo-st-danger: #f87171;
     --wbo-st-danger-bg: rgba(248, 113, 113, 0.18);
-    --wbo-st-border: var(--wbo-border, #343b49);
-    --wbo-st-check-border: #5a6478;
-    --wbo-st-check-on: #7C8598;
+    --wbo-st-border: var(--wbo-border, #313238);
+    --wbo-st-check-border: var(--wbo-check-border, #5A6478);
+    --wbo-st-check-on: var(--wbo-check-on, var(--wbo-accent, #7B8598));
+    --wbo-st-check-tick: #FFFFFF;
+    --wbo-st-hover: var(--wbo-surface-hover, #2c2e34);
     --wbo-st-shadow: 0 1px 4px rgba(0, 0, 0, 0.26);
+}
+
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="ink"],
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="warm"],
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="sakura"] {
+    --wbo-st-pill-active-border: var(--wbo-accent);
+    --wbo-st-check-tick: var(--wbo-accent-fg, #FFFFFF);
+}
+
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal)[data-wbo-palette="host"] {
+    --wbo-st-canvas: var(--wbo-modal-host-bg, var(--wbo-bg));
+    --wbo-st-pane-bg: color-mix(in srgb, var(--wbo-surface) 72%, transparent);
+    --wbo-st-head-bg: color-mix(in srgb, var(--wbo-bg-elevated) 78%, transparent);
+    --wbo-st-tray: color-mix(in srgb, var(--wbo-bg-elevated) 78%, transparent);
+    --wbo-st-seg-track: color-mix(in srgb, var(--wbo-bg-elevated) 84%, transparent);
+    --wbo-st-card-on: color-mix(in srgb, var(--wbo-surface) 84%, transparent);
+    --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg-elevated) 74%, transparent);
+    --wbo-st-active: var(--wbo-on-bg);
+    --wbo-st-active-fg: var(--wbo-on-fg);
+    --wbo-st-switch-on: var(--wbo-on-bg);
+    --wbo-st-switch-thumb-on: var(--wbo-on-fg);
+    --wbo-st-check-on: var(--wbo-on-bg);
+    --wbo-st-check-tick: var(--wbo-on-fg);
+    --wbo-st-pill-active-bg: var(--wbo-on-bg);
+    --wbo-st-pill-active-fg: var(--wbo-on-fg);
+    --wbo-st-pill-active-border: var(--wbo-border-strong);
+    --wbo-st-seg-active-bg: var(--wbo-on-bg);
+    --wbo-st-seg-active-fg: var(--wbo-on-fg);
+}
+
+:is(.wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="host"] {
+    --wbo-st-canvas: var(--wbo-modal-host-bg, var(--wbo-bg));
+    --wbo-st-card-on: var(--wbo-modal-host-bg, var(--wbo-surface, var(--wbo-bg)));
+    --wbo-st-card-off: var(--wbo-bg-elevated);
+    --wbo-st-active: var(--wbo-on-bg);
+    --wbo-st-active-fg: var(--wbo-on-fg);
+    --wbo-st-switch-on: var(--wbo-on-bg);
+    --wbo-st-switch-thumb-on: var(--wbo-on-fg);
+    --wbo-st-check-on: var(--wbo-on-bg);
+    --wbo-st-check-tick: var(--wbo-on-fg);
+    --wbo-st-pill-active-bg: var(--wbo-on-bg);
+    --wbo-st-pill-active-fg: var(--wbo-on-fg);
 }
 
 .wbo-submodal-overlay.wbo-floating-overlay > .wbo-stitch-modal,
@@ -422,8 +486,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     margin: 0 !important;
     border-radius: 50% !important;
     border: 0 !important;
-    background: rgba(0, 0, 0, 0.06) !important;
-    color: #3A3F47 !important;
+    background: var(--wbo-st-hover, rgba(0, 0, 0, 0.06)) !important;
+    color: var(--wbo-st-fg-muted, #3A3F47) !important;
     line-height: 1 !important;
     box-sizing: border-box !important;
     box-shadow: none !important;
@@ -432,15 +496,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.wbo-theme-dark .wbo-stitch-win-close,
-.wbo-stitch-modal.wbo-theme-dark .wbo-stitch-win-close {
-    background: rgba(255, 255, 255, 0.1) !important;
-    color: #E5E7EB !important;
-}
-
 .wbo-stitch-win-close:hover {
-    background: rgba(220, 38, 38, 0.12) !important;
-    color: #C53030 !important;
+    background: var(--wbo-st-danger-bg, rgba(220, 38, 38, 0.12)) !important;
+    color: var(--wbo-st-danger, #C53030) !important;
 }
 
 .wbo-close-svg {
@@ -523,7 +581,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     padding: 0 !important;
     border-radius: 4px !important;
     border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
-    background: #FFFFFF !important;
+    background: var(--wbo-st-card-on, #FFFFFF) !important;
     box-shadow: none !important;
     outline: none !important;
     cursor: pointer;
@@ -540,14 +598,16 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
    Only the UNCHECKED state is forced white — forcing it unconditionally also killed the
    checked fill, leaving an invisible white ✓ on a white box. */
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
-.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked) {
+.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked) {
     border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
-    background: #FFFFFF !important;
+    background: var(--wbo-st-card-on, #FFFFFF) !important;
 }
 
 /* Checked = soft graphite fill + crisp white ✓ (same specificity so it beats the rule above) */
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
-.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked {
+.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked {
     background: var(--wbo-st-check-on, #5E6470) !important;
     border: 1.5px solid var(--wbo-st-check-on, #5E6470) !important;
 }
@@ -555,9 +615,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 /* 基础复选框的 ✓ 用 --wbo-accent-fg（深色主题下会变成近黑），在石墨灰底上几乎看不见；
    这里用同等特异性 + !important 强制白勾，保证「一眼看出已勾选」。 */
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
-.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after {
-    border-right: 2px solid #FFFFFF !important;
-    border-bottom: 2px solid #FFFFFF !important;
+.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after {
+    border-right: 2px solid var(--wbo-st-check-tick, #FFFFFF) !important;
+    border-bottom: 2px solid var(--wbo-st-check-tick, #FFFFFF) !important;
     width: 4px !important;
     height: 8px !important;
     transform: translate(-50%, -60%) rotate(42deg) scale(1) !important;
@@ -920,7 +981,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     position: fixed !important;
     left: 0;
     top: 0;
-    z-index: 20060;
+    z-index: 10210;
     display: flex;
     flex-direction: column;
     flex-wrap: nowrap;
@@ -929,7 +990,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 7px;
     width: 360px;
     max-width: min(440px, calc(100vw - 16px));
-    max-height: min(72vh, 460px);
+    max-height: min(72vh, calc(100% - 16px), 460px);
     padding: 10px 11px;
     margin: 0;
     box-sizing: border-box;
@@ -1272,7 +1333,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     top: 0.5px;
     width: 3px;
     height: 6px;
-    border: solid #FFFFFF;
+    border: solid var(--wbo-st-switch-thumb-on, #FFFFFF);
     border-width: 0 1.5px 1.5px 0;
     transform: rotate(42deg);
 }
@@ -1572,7 +1633,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-replace-popover {
     position: fixed;
-    z-index: 20060;
+    z-index: 10200;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -1584,12 +1645,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     color: var(--wbo-st-fg, #1E2024);
     box-shadow: 0 14px 36px rgba(15, 23, 42, 0.26);
     box-sizing: border-box;
-}
-
-.wbo-stitch-replace-popover.wbo-theme-dark {
-    border-color: #343b49;
-    background: #242933;
-    color: #e6e9ef;
 }
 
 .wbo-stitch-replace-head {
@@ -1676,6 +1731,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-replace-hit b {
     font-size: 12px;
     font-weight: 600;
+    overflow-wrap: anywhere;
 }
 
 .wbo-stitch-replace-hit em {
@@ -1816,8 +1872,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-rename-warn {
     padding: 8px 10px;
     border-radius: 7px;
-    background: rgba(217, 119, 6, 0.12);
-    color: #B45309;
+    background: var(--wbo-st-amber-bg, rgba(217, 119, 6, 0.12));
+    color: var(--wbo-st-amber-fg, #B45309);
     line-height: 1.55;
 }
 
@@ -1860,13 +1916,13 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border: 0 !important;
     border-radius: 4px;
     background: transparent !important;
-    color: #D97706 !important;
+    color: var(--wbo-st-amber, #D97706) !important;
     box-shadow: none !important;
     cursor: pointer;
 }
 
 .wbo-stitch-warn:hover {
-    background: rgba(217, 119, 6, 0.12) !important;
+    background: var(--wbo-st-amber-bg, rgba(217, 119, 6, 0.12)) !important;
 }
 
 .wbo-stitch-warn.is-inline {
@@ -1906,7 +1962,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-entry-row.is-jump-highlight {
     border-color: var(--wbo-st-switch-on) !important;
-    box-shadow: 0 0 0 2px rgba(94, 100, 112, 0.28) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-st-switch-on) 28%, transparent) !important;
 }
 
 .wbo-stitch-entry-row.is-off .wbo-stitch-entry-preview {
@@ -1970,12 +2026,22 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     background: #334155;
 }
 
+.wbo-theme-dark .wbo-stitch-dot.constant,
+.wbo-stitch-modal.wbo-theme-dark .wbo-stitch-dot.constant {
+    background: #94a3b8;
+}
+
 .wbo-stitch-dot.selective {
     background: var(--wbo-st-teal);
 }
 
 .wbo-stitch-dot.is-preset-system {
     background: #222428;
+}
+
+.wbo-theme-dark .wbo-stitch-dot.is-preset-system,
+.wbo-stitch-modal.wbo-theme-dark .wbo-stitch-dot.is-preset-system {
+    background: #cbd5e1;
 }
 
 .wbo-stitch-dot.is-preset-user {
@@ -2342,7 +2408,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border-radius: 5px !important;
     border: none !important;
     background: transparent !important;
-    color: #7C828A !important;
+    color: var(--wbo-st-fg-muted, #7C828A) !important;
     font-size: 11px !important;
     font-weight: 400 !important;
     line-height: 1 !important;
@@ -2355,12 +2421,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-row-diff-btn:hover {
-    background: rgba(24, 26, 31, 0.07) !important;
+    background: var(--wbo-st-hover, rgba(24, 26, 31, 0.07)) !important;
     color: var(--wbo-st-fg) !important;
-}
-
-.wbo-theme-dark .wbo-stitch-row-diff-btn:hover {
-    background: rgba(255, 255, 255, 0.08) !important;
 }
 
 /* Slim, low-contrast neutral slate pill toggle switch (28x16) — no green, per color spec */
@@ -2400,6 +2462,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-switch[aria-checked="true"]::after {
+    background: var(--wbo-st-switch-thumb-on, #FFFFFF);
     transform: translateX(12px);
 }
 
@@ -2482,15 +2545,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     overflow: hidden !important;
     border-radius: 12px !important;
     border: 1px solid var(--wbo-st-border, #D4D3CE) !important;
-    background: var(--wbo-st-canvas, #F2F1EE) !important;
     color: var(--wbo-st-fg, #1E2024) !important;
     box-shadow: 0 16px 42px rgba(24, 26, 31, 0.24) !important;
 }
 
-.wbo-stitch-fs-modal.wbo-theme-dark {
-    border-color: #343b49 !important;
-    background: #1a1d24 !important;
-    color: #e6e9ef !important;
+.wbo-stitch-fs-modal:not([data-wbo-palette="host"]) {
+    background: var(--wbo-st-canvas, #F2F1EE) !important;
 }
 
 .wbo-stitch-fs-modal > .wbo-modal-body {
@@ -2510,10 +2570,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     min-height: 0;
     padding: 10px;
     box-sizing: border-box;
-}
-
-.wbo-stitch-fs-modal.wbo-theme-dark .wbo-stitch-fs-shell {
-    color: #e6e9ef;
+    color: var(--wbo-st-fg);
 }
 
 .wbo-stitch-fs-close {
@@ -2533,8 +2590,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     }
 
     .wbo-stitch-fs-shell {
-        padding: 8px;
-        padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+        padding: 6px;
+        padding-bottom: max(6px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
     }
 }
 
@@ -2548,11 +2605,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border-radius: 8px;
     border: 1px solid var(--wbo-st-border, #D4D3CE);
     background: var(--wbo-st-card-on, #F8F8F6);
-}
-
-.wbo-stitch-fs-modal.wbo-theme-dark .wbo-stitch-fs-topbar {
-    border-color: #343b49;
-    background: #242933;
 }
 
 .wbo-stitch-fs-title {
@@ -2587,12 +2639,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     resize: none;
     outline: none;
     box-sizing: border-box;
-}
-
-.wbo-stitch-fs-modal.wbo-theme-dark .wbo-stitch-fs-textarea {
-    border-color: #343b49;
-    background: #242933;
-    color: #e6e9ef;
 }
 
 .wbo-stitch-ie-adv {
@@ -2701,7 +2747,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex: 0 0 auto;
 }
 
-/* 单行等高底栏：左「全选 / 选仅本侧 / 清空」，右「迁移 / 批量删除」，永不折行 */
+/* 单行等高底栏：左「全选 / 选仅本侧 / 清空」，右「迁移 / 批量删除」，窄屏可横向滚动 */
 .wbo-stitch-sel-bar {
     display: flex;
     align-items: center;
@@ -2715,6 +2761,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     background: var(--wbo-st-card-on);
     font-size: 11.5px;
     color: var(--wbo-st-fg);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.wbo-stitch-sel-bar::-webkit-scrollbar {
+    display: none;
 }
 
 .wbo-stitch-sel-bar .wbo-stitch-sel-links {
@@ -2801,8 +2853,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     pointer-events: none;
     padding: 6px 11px;
     border-radius: 999px;
-    background: var(--wbo-st-active);
-    color: var(--wbo-st-active-fg);
+    background: var(--wbo-st-active, #2B3038);
+    color: var(--wbo-st-active-fg, #FFFFFF);
     font-size: 12px;
     font-weight: 600;
     max-width: 240px;
@@ -3557,59 +3609,19 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
    ========================================================================== */
 .wbo-stitch-portal-popover {
     position: fixed !important;
-    z-index: 20040 !important;
+    z-index: 10200 !important;
     right: auto !important;
-    /* Body-mounted popovers lose the modal's token scope — re-declare an opaque light shell here,
-       otherwise every var(--wbo-st-*) background resolves to "invalid" and the menu turns transparent. */
-    --wbo-st-canvas: #EEF0EC;
-    --wbo-st-tray: #F3F4F1;
-    --wbo-st-card-on: #FCFCFB;
-    --wbo-st-card-on-border: #DFE2DC;
-    --wbo-st-fg: #181A1F;
-    --wbo-st-fg-muted: #6C727A;
-    --wbo-st-active: #2B3038;
-    --wbo-st-active-fg: #FFFFFF;
-    --wbo-st-pill-active-bg: #FFFFFF;
-    --wbo-st-pill-active-border: #BFC5CE;
-    --wbo-st-pill-active-fg: #181A1F;
-    --wbo-st-border: #D8DCD6;
     background: var(--wbo-st-card-on, #FCFCFB) !important;
     color: var(--wbo-st-fg, #181A1F) !important;
 }
 
-.wbo-stitch-portal-popover.wbo-theme-dark,
-.wbo-acc-fav-popover.wbo-theme-dark {
-    --wbo-st-canvas: #161920;
-    --wbo-st-tray: #171a22;
-    --wbo-st-card-on: #242934;
-    --wbo-st-fg: #e6e9ef;
-    --wbo-st-fg-muted: #9aa3b2;
-    --wbo-st-active: #e6e9ef;
-    --wbo-st-active-fg: #14171d;
-    --wbo-st-pill-active-bg: #2c3342;
-    --wbo-st-pill-active-border: #4a5368;
-    --wbo-st-pill-active-fg: #f1f4f9;
-    --wbo-st-border: #343b49;
-}
-
 .wbo-acc-fav-popover {
     position: fixed !important;
-    z-index: 20045 !important;
+    z-index: 10205 !important;
     box-sizing: border-box !important;
     overflow: hidden !important;
-    --wbo-st-canvas: #EEF0EC;
-    --wbo-st-tray: #F3F4F1;
-    --wbo-st-card-on: #FCFCFB;
-    --wbo-st-fg: #181A1F;
-    --wbo-st-fg-muted: #6C727A;
-    --wbo-st-active: #2B3038;
-    --wbo-st-active-fg: #FFFFFF;
-    --wbo-st-pill-active-bg: #FFFFFF;
-    --wbo-st-pill-active-border: #BFC5CE;
-    --wbo-st-pill-active-fg: #181A1F;
-    --wbo-st-border: #D8DCD6;
-    background: var(--wbo-st-card-on) !important;
-    color: var(--wbo-st-fg) !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
 }
 
 .wbo-acc-star-btn {
@@ -3771,6 +3783,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-dedup-progress-text {
     font-size: 11.5px;
     color: var(--wbo-st-fg-muted);
+    overflow-wrap: anywhere;
 }
 
 .wbo-dedup-body {
@@ -4058,10 +4071,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         flex: 1 1 0;
         min-width: 96px;
         order: 0;
-    }
-
-    .wbo-stitch-fs-shell {
-        padding: 6px;
     }
 
     .wbo-stitch-entry-row {

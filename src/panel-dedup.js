@@ -42,11 +42,12 @@ import { openWorldbookStitchModal } from './panel-stitch.js';
 function buildBookSafetyMetaMap(worldNames) {
     const settings = getSettings();
     const globalSet = getActiveGlobalWorldSet();
-    const charIndex = buildCharacterBindingIndex(
-        getCharactersInMemory(),
-        getCharLoreEntries(),
-        settings.cachedCharBindings || {},
-    );
+    const charIndex = buildCharacterBindingIndex({
+        characters: getCharactersInMemory(),
+        charLore: getCharLoreEntries(),
+        cachedCharBindings: settings.cachedCharBindings || {},
+        worldNamesSet: new Set(worldNames),
+    });
     const personaIndex = buildPersonaBindingIndex(getPowerUserSettings());
     const metaMap = new Map();
     for (const name of worldNames) {
@@ -83,6 +84,24 @@ export function openWorldbookDedupModal({
         deltaTimer: null,
     };
 
+    const cancelScan = () => {
+        if (state.signal) {
+            state.signal.cancelled = true;
+            state.signal = null;
+        }
+        state.scanning = false;
+    };
+
+    const cleanupModalState = () => {
+        if (state.deltaTimer) {
+            clearTimeout(state.deltaTimer);
+            state.deltaTimer = null;
+        }
+        cancelScan();
+        state.fingerprints = null;
+        state.result = null;
+    };
+
     const bodyHtml = `<div class="wbo-dedup-root" data-dedup-root></div>`;
     const created = createSubModal('', bodyHtml, {
         wide: true,
@@ -91,6 +110,7 @@ export function openWorldbookDedupModal({
         stack,
         floating: true,
         windowClass: 'wbo-stitch-modal wbo-dedup-modal',
+        onCleanup: cleanupModalState,
     });
     const overlay = created?.overlay || null;
     const modal = created?.modal || null;
@@ -102,20 +122,8 @@ export function openWorldbookDedupModal({
 
     const root = modal.querySelector('[data-dedup-root]');
 
-    const cancelScan = () => {
-        if (state.signal) {
-            state.signal.cancelled = true;
-            state.signal = null;
-        }
-        state.scanning = false;
-    };
-
     const closeModal = () => {
-        if (state.deltaTimer) {
-            clearTimeout(state.deltaTimer);
-            state.deltaTimer = null;
-        }
-        cancelScan();
+        cleanupModalState();
         closeSubModal({ overlay });
     };
 
@@ -128,6 +136,7 @@ export function openWorldbookDedupModal({
             fetchWorldbookEntriesForStitch(bookB),
         ]);
         state.openingCompare = false;
+        if (!modal.isConnected) return;
         if (!resA.ok || !resB.ok) {
             showToast('error', resA.error || resB.error || '读取对比条目失败');
             return;
@@ -199,6 +208,7 @@ export function openWorldbookDedupModal({
             yieldMs: 12,
             signal,
             onProgress: ({ done, total, currentName }) => {
+                if (state.signal !== signal || !modal.isConnected) return;
                 state.progress = { done, total, currentName };
                 const fill = root.querySelector('[data-dedup-progress-fill]');
                 const txt = root.querySelector('[data-dedup-progress-text]');
@@ -212,8 +222,10 @@ export function openWorldbookDedupModal({
             },
         });
 
+        if (state.signal !== signal) return;
         state.scanning = false;
         state.signal = null;
+        if (!modal.isConnected) return;
 
         if (scanRes.cancelled) {
             showToast('info', '已停止扫描');
@@ -595,9 +607,13 @@ export function openWorldbookDedupModal({
             if (targets.length === 0) return;
             confirmAndDeleteWorldbooks(targets, {
                 stack: true,
-                onComplete: (deleted) => {
-                    const deletedSet = new Set(deleted || []);
+                onComplete: (res) => {
+                    const deletedList = Array.isArray(res) ? res : (Array.isArray(res?.deleted) ? res.deleted : []);
+                    const deletedSet = new Set(deletedList);
                     for (const n of deletedSet) state.selectedDelete.delete(n);
+                    if (Array.isArray(state.fingerprints) && deletedSet.size > 0) {
+                        state.fingerprints = state.fingerprints.filter((fp) => !deletedSet.has(fp.worldName));
+                    }
                     if (state.result && deletedSet.size > 0) {
                         state.result.exactGroups = state.result.exactGroups
                             .map((g) => ({ ...g, books: g.books.filter((n) => !deletedSet.has(n)) }))
@@ -608,7 +624,7 @@ export function openWorldbookDedupModal({
                             .map((g) => ({ ...g, books: g.books.filter((b) => !deletedSet.has(b.worldName)) }))
                             .filter((g) => g.books.length >= 2);
                     }
-                    render({ preserveScroll: true });
+                    if (modal.isConnected) render({ preserveScroll: true });
                 },
             });
         });

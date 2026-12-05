@@ -1448,7 +1448,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.383';
+export const PLUGIN_VERSION = '2.35.384';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -6367,13 +6367,13 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     };
     recordThemeFlip();
     let themeObsFrame = null;
-    enhancedHostThemeObserver = new MutationObserver(() => {
+    const rawThemeObs = new MutationObserver(() => {
         // WHY: Skip synchronous getComputedStyle & DOM sweeps while hidden (iOS/TauriTavern app
         // background/resume fires safe-area/style mutations that can stall WKWebView resume).
-        if (document.hidden || themeObsFrame !== null) return;
+        if (!_observersActive || document.hidden || themeObsFrame !== null) return;
         themeObsFrame = requestAnimationFrame(() => {
             themeObsFrame = null;
-            if (document.hidden) return;
+            if (!_observersActive || document.hidden) return;
             // Only a real theme variable/setting change counts; unrelated style/class noise is ignored.
             recordThemeFlip();
             document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style], [data-wbo-editor-picker]')
@@ -6396,13 +6396,23 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             if (_surfaceRefreshFrame === null) {
                 _surfaceRefreshFrame = requestAnimationFrame(() => {
                     _surfaceRefreshFrame = null;
-                    if (document.hidden) return;
+                    if (!_observersActive || document.hidden) return;
                     document.querySelectorAll('.select2-dropdown[data-wbo-instance-role], [data-wbo-popover-role], [class*="-wi-global-selector-dropdown"], .gr-container-enhanced')
                         .forEach((element) => element._wboRefreshSurface?.());
                 });
             }
         });
     });
+    enhancedHostThemeObserver = {
+        observe: (...args) => rawThemeObs.observe(...args),
+        disconnect: () => {
+            if (themeObsFrame !== null && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(themeObsFrame);
+                themeObsFrame = null;
+            }
+            rawThemeObs.disconnect();
+        },
+    };
     for (const element of [document.documentElement, document.body]) {
         if (element) enhancedHostThemeObserver.observe(element, { attributes: true, attributeFilter: ['style', 'class'] });
     }

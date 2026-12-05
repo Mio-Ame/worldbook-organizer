@@ -251,9 +251,15 @@ export function exportConfigData(settings) {
             bookOrders: cfg.bookOrders,
             assignments: cfg.assignments,
             aliases: cfg.aliases,
+            presetAliases: cfg.presetAliases,
             notes: cfg.notes,
             charBookOverrides: cfg.charBookOverrides,
             pinnedBooks: cfg.pinnedBooks,
+            favoriteEntryGroups: cfg.favoriteEntryGroups,
+            favoriteEntries: cfg.favoriteEntries,
+            managerHeaderTools: cfg.managerHeaderTools,
+            stitchSkipIdentical: cfg.stitchSkipIdentical,
+            stitchConflictMode: cfg.stitchConflictMode,
         },
     };
 }

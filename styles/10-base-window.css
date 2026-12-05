@@ -30,7 +30,8 @@
 }
 
 /* Standalone modals: Default Palette "素雅纸墨" (original minimalist warm-paper & graphite-ink monochrome) */
-.wbo-modal {
+.wbo-modal,
+.wbo-theme-scope {
     --wbo-bg: #191a1d;
     --wbo-bg-elevated: #212226;
     --wbo-fg: #e7e7e4;
@@ -52,12 +53,14 @@
     --wbo-track-on: #dcdcd8;
     --wbo-check-border: #5A6478;
     --wbo-check-on: #7B8598;
+    color-scheme: dark;
     box-sizing: border-box;
     color: var(--wbo-fg);
     font-family: inherit;
 }
 
-.wbo-modal.wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope).wbo-theme-light {
+    color-scheme: light;
     --wbo-bg: #f6f6f3;
     --wbo-bg-elevated: #eeeeea;
     --wbo-fg: #222224;
@@ -82,7 +85,7 @@
 }
 
 /* Palette 2: 素纸青岚 (cool ink-wash silk-paper + celadon-teal) */
-.wbo-modal[data-wbo-palette="ink"].wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="ink"].wbo-theme-light {
     --wbo-bg: #f1f4f6;
     --wbo-bg-elevated: #e7ecef;
     --wbo-fg: #1f2d3a;
@@ -104,7 +107,7 @@
     --wbo-track-on: #2c7a7b;
 }
 
-.wbo-modal[data-wbo-palette="ink"].wbo-theme-dark {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="ink"].wbo-theme-dark {
     --wbo-bg: #20252d;
     --wbo-bg-elevated: #272d37;
     --wbo-fg: #e2e8f0;
@@ -127,7 +130,7 @@
 }
 
 /* Palette 3: 暖笺琥珀 (soft ivory parchment + warm terracotta amber) */
-.wbo-modal[data-wbo-palette="warm"].wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="warm"].wbo-theme-light {
     --wbo-bg: #f6f2ea;
     --wbo-bg-elevated: #ede7dc;
     --wbo-fg: #2b241d;
@@ -149,7 +152,7 @@
     --wbo-track-on: #b66634;
 }
 
-.wbo-modal[data-wbo-palette="warm"].wbo-theme-dark {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="warm"].wbo-theme-dark {
     --wbo-bg: #221e1b;
     --wbo-bg-elevated: #2a2521;
     --wbo-fg: #efe8df;
@@ -172,7 +175,7 @@
 }
 
 /* Palette 4: 雾粉紫烟 (misty rose-plum) */
-.wbo-modal[data-wbo-palette="sakura"].wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="sakura"].wbo-theme-light {
     --wbo-bg: #f8f4f7;
     --wbo-bg-elevated: #f0e8ee;
     --wbo-fg: #2c2129;
@@ -194,7 +197,7 @@
     --wbo-track-on: #b85c88;
 }
 
-.wbo-modal[data-wbo-palette="sakura"].wbo-theme-dark {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="sakura"].wbo-theme-dark {
     --wbo-bg: #211d24;
     --wbo-bg-elevated: #29242d;
     --wbo-fg: #efe8f0;
@@ -217,7 +220,7 @@
 }
 
 /* Palette 5: 跟随酒馆 (clean native light/dark match to active SillyTavern SmartTheme tokens) */
-.wbo-modal[data-wbo-palette="host"].wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-light {
     --wbo-bg: color-mix(in srgb, var(--SmartThemeBlurTintColor, #ffffff) 92%, #ffffff);
     --wbo-bg-elevated: color-mix(in srgb, var(--SmartThemeBodyColor, #222222) 5%, var(--wbo-bg));
     --wbo-fg: var(--SmartThemeBodyColor, #1f2329);
@@ -239,8 +242,8 @@
     --wbo-track-on: var(--wbo-accent);
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark,
-.wbo-modal[data-wbo-palette="host"] {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-dark,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"] {
     --wbo-bg: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1e2128) 94%, #16181e);
     --wbo-bg-elevated: color-mix(in srgb, var(--SmartThemeBodyColor, #e2e8f0) 7%, var(--wbo-bg));
     --wbo-fg: var(--SmartThemeBodyColor, #e2e8f0);
@@ -263,14 +266,14 @@
 }
 
 /* Palette accents drive checkbox checked fill (default 素雅纸墨 keeps soft graphite) */
-.wbo-modal[data-wbo-palette="ink"].wbo-theme-light,
-.wbo-modal[data-wbo-palette="warm"].wbo-theme-light,
-.wbo-modal[data-wbo-palette="sakura"].wbo-theme-light,
-.wbo-modal[data-wbo-palette="host"].wbo-theme-light,
-.wbo-modal[data-wbo-palette="ink"].wbo-theme-dark,
-.wbo-modal[data-wbo-palette="warm"].wbo-theme-dark,
-.wbo-modal[data-wbo-palette="sakura"].wbo-theme-dark,
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="ink"].wbo-theme-light,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="warm"].wbo-theme-light,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="sakura"].wbo-theme-light,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-light,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="ink"].wbo-theme-dark,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="warm"].wbo-theme-dark,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="sakura"].wbo-theme-dark,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-dark {
     --wbo-check-on: var(--wbo-accent);
 }
 
@@ -441,8 +444,8 @@
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg));
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark,
-.wbo-modal[data-wbo-palette="host"] {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-dark,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"] {
     background-color: #1c1f26;
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg));
 }
@@ -457,7 +460,7 @@
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-group-header,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-preview-group-head {
-    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, #ffffff) 42%, rgba(255, 255, 255, 0.52));
+    background-color: var(--wbo-modal-host-bg, #f6f6f3);
     background-image: none;
 }
 
@@ -480,7 +483,7 @@
 .wbo-modal[data-wbo-palette="host"] .wbo-group-header,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-preview-group-head,
 .wbo-modal[data-wbo-palette="host"] .wbo-preview-group-head {
-    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, var(--wbo-fg)) 14%, rgba(28, 31, 38, 0.72));
+    background-color: var(--wbo-modal-host-bg, #1c1f26);
     background-image: none;
 }
 
@@ -836,13 +839,6 @@
     inset: 0;
     z-index: 10020;
     background: transparent;
-}
-
-/* 浮窗 overlay 本身 pointer-events:none（只有直接子级 .wbo-modal 被放行），
-   下拉浮层挂在 overlay 里时会被一起穿透——必须显式放行，否则「点了没反应」。 */
-.wbo-modal-overlay > .wbo-mp-backdrop,
-.wbo-modal-overlay > .wbo-mp-backdrop > .wbo-mp-popover {
-    pointer-events: auto;
 }
 
 /* 浮窗 overlay 本身 pointer-events:none（只有直接子级 .wbo-modal 被放行），
@@ -1548,6 +1544,21 @@
     min-height: 30px !important;
 }
 
+.wbo-modal .wbo-select option {
+    background-color: var(--wbo-st-card-on, var(--wbo-surface));
+    color: var(--wbo-st-fg, var(--wbo-fg));
+}
+
+.wbo-modal-body,
+.wbo-stitch-list,
+.wbo-diffview-scroll,
+.wbo-diffview-textarea,
+.wbo-mp-list,
+.wbo-stitch-inline-textarea,
+.wbo-stitch-fs-textarea {
+    overscroll-behavior: contain;
+}
+
 .wbo-input:focus,
 .wbo-select:focus,
 .wbo-textarea:focus,
@@ -1557,7 +1568,7 @@
 }
 
 /* 100% theme-immune custom checkboxes & radios inside modals (unmistakable checked vs unchecked!) */
-.wbo-modal label:not(.wbo-tool-switch):not(.wbo-scope-card):not(.wbo-ai-pick-row) {
+.wbo-modal label:not(.wbo-tool-switch):not(.wbo-scope-card):not(.wbo-ai-pick-row):not(.wbo-stitch-rename-mode):not(.wbo-diffview-inline-switch) {
     background: transparent !important;
     padding: 0 !important;
     border: none !important;
@@ -1724,7 +1735,7 @@
 }
 
 .wbo-prompt-overlay {
-    z-index: 10025;
+    z-index: 10300;
 }
 
 .wbo-modal-overlay.wbo-prompt-overlay {
@@ -1860,13 +1871,13 @@
    because 3x DPR blurred IOSurfaces spike VRAM and can purge to blank white on iOS app resume. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media not (prefers-reduced-transparency: reduce) {
-        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]) {
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window) {
             isolation: isolate;
             background-color: transparent;
             background-image: none;
         }
 
-        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface])::before {
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window)::before {
             content: '';
             position: absolute;
             inset: 0;

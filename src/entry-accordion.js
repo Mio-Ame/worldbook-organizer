@@ -17,6 +17,7 @@
  */
 
 import { wboIcon } from './icons.js';
+import { applyThemeClass } from './panel-window.js';
 import {
     WORLD_ENTRY_POSITIONS,
     addFavoriteEntryGroup,
@@ -41,7 +42,7 @@ import {
     showToast,
 } from './host.js';
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
-import { registerOpenPopover } from './panel-window.js';
+import { bindDrawerSafeBubbleGuard, registerOpenPopover } from './panel-window.js';
 
 const UNDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
 const REDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
@@ -1744,9 +1745,9 @@ export function mountEntryAccordion(
     const openAccFavGroupPicker = (anchorBtn, favId, entryTitle) => {
         closeAccFavPopover();
         const pop = document.createElement('div');
-        pop.className = 'wbo-stitch-fav-picker wbo-acc-fav-popover';
+        pop.className = 'wbo-stitch-fav-picker wbo-acc-fav-popover wbo-theme-scope';
         pop.setAttribute('data-acc-fav-picker', '1');
-        if (anchorBtn.closest('.wbo-theme-dark')) pop.classList.add('wbo-theme-dark');
+        applyThemeClass(pop);
         let curGroupId = '';
 
         const renderPop = () => {
@@ -1806,6 +1807,7 @@ export function mountEntryAccordion(
 
         renderPop();
         document.body.appendChild(pop);
+        bindDrawerSafeBubbleGuard(pop);
         const rect = anchorBtn.getBoundingClientRect();
         const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
         const vh = globalThis.innerHeight || document.documentElement?.clientHeight || 768;
@@ -1827,11 +1829,13 @@ export function mountEntryAccordion(
         };
     };
 
+    const inFlightStars = new Set();
     hostEl.addEventListener('click', async (ev) => {
         const starBtn = ev.target instanceof Element ? ev.target.closest('[data-acc-star]') : null;
         if (!starBtn) return;
         ev.stopPropagation();
         const uid = String(starBtn.getAttribute('data-acc-star') ?? '');
+        if (inFlightStars.has(uid)) return;
         const item = listState.items.find((i) => String(i.uid) === uid);
         if (!item) return;
 
@@ -1848,6 +1852,7 @@ export function mountEntryAccordion(
 
         let entryForFav = { ...item };
         if (entryForFav.content === undefined) {
+            inFlightStars.add(uid);
             try {
                 const fetched = await fetchSingleWorldbookEntry(worldName, uid);
                 if (fetched?.ok && fetched.entry) {
@@ -1861,13 +1866,15 @@ export function mountEntryAccordion(
                     };
                 }
             } catch { /* fallback to summary fields */ }
+            finally { inFlightStars.delete(uid); }
+            if (destroyed || !starBtn.isConnected) return;
         }
         const res = toggleFavoriteEntry(settings, { sourceKind: 'worldbook', sourceName: worldName, entry: entryForFav });
         if (!res.ok) return;
         saveSettings();
         window.dispatchEvent(new Event('wbo:favorites-changed'));
         const favRec = res.favorite || res.item || null;
-        if (res.starred && favRec?.id) {
+        if (res.starred && favRec?.id && !destroyed && starBtn.isConnected) {
             openAccFavGroupPicker(starBtn, favRec.id, item.title || '(无标题)');
         }
     });

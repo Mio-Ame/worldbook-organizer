@@ -32,15 +32,26 @@ const _previewCache = new Map();
 
 function placeOverlayAboveOpenPanels(overlay) {
     if (!(overlay instanceof HTMLElement)) return;
-    const currentLayer = Number.parseInt(overlay.style.zIndex || getComputedStyle(overlay).zIndex, 10) || 10010;
-    let layer = currentLayer;
-    // Read only our own open panel roots, once when creating or focusing a window.
-    document.querySelectorAll('.wbo-modal-overlay, .weg-modal-backdrop').forEach((panel) => {
-        if (panel === overlay || panel.hidden || !panel.getClientRects().length) return;
-        const pLayer = Number.parseInt(panel.style.zIndex || getComputedStyle(panel).zIndex, 10) || 10010;
-        layer = Math.max(layer, pLayer + 1);
+    if (overlay.classList.contains('wbo-prompt-overlay')) {
+        overlay.style.zIndex = '10300';
+        return;
+    }
+    const panels = [...document.querySelectorAll('.wbo-modal-overlay, .weg-modal-backdrop')]
+        .filter((panel) => (
+            panel instanceof HTMLElement
+            && !panel.classList.contains('wbo-prompt-overlay')
+            && (panel === overlay || (!panel.hidden && panel.getClientRects().length > 0))
+        ));
+    panels.sort((a, b) => {
+        if (a === overlay) return 1;
+        if (b === overlay) return -1;
+        const za = Number.parseInt(a.style.zIndex || getComputedStyle(a).zIndex, 10) || 10010;
+        const zb = Number.parseInt(b.style.zIndex || getComputedStyle(b).zIndex, 10) || 10010;
+        return za - zb;
     });
-    if (layer > currentLayer) overlay.style.zIndex = String(layer);
+    panels.forEach((panel, idx) => {
+        panel.style.zIndex = String(Math.min(10099, 10010 + idx));
+    });
 }
 
 function bringOverlayToFront(overlay) {
@@ -50,11 +61,13 @@ function bringOverlayToFront(overlay) {
 /** @type {Set<{ id: string, close: () => void, contains?: (target: Node) => boolean }>} */
 const _openPopovers = new Set();
 let _popoverGlobalListenersBound = false;
+let _popoverOutsideHandler = null;
+let _popoverKeyHandler = null;
 
 function ensurePopoverGlobalListeners() {
     if (_popoverGlobalListenersBound || typeof document === 'undefined') return;
     _popoverGlobalListenersBound = true;
-    const onOutsideInteraction = (e) => {
+    _popoverOutsideHandler = (e) => {
         if (_openPopovers.size === 0) return;
         const target = e.target;
         for (const entry of [..._openPopovers]) {
@@ -63,13 +76,29 @@ function ensurePopoverGlobalListeners() {
             try { entry.close(); } catch { /* ignore */ }
         }
     };
-    const onKeyDown = (e) => {
+    _popoverKeyHandler = (e) => {
         if (e.key !== 'Escape' || _openPopovers.size === 0) return;
         dismissAllPopovers();
     };
-    document.addEventListener('pointerdown', onOutsideInteraction, true);
-    document.addEventListener('click', onOutsideInteraction, true);
-    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('pointerdown', _popoverOutsideHandler, true);
+    document.addEventListener('click', _popoverOutsideHandler, true);
+    document.addEventListener('keydown', _popoverKeyHandler, true);
+}
+
+function disposePopoverGlobalListeners() {
+    dismissAllPopovers();
+    if (_popoverGlobalListenersBound && typeof document !== 'undefined') {
+        if (_popoverOutsideHandler) {
+            document.removeEventListener('pointerdown', _popoverOutsideHandler, true);
+            document.removeEventListener('click', _popoverOutsideHandler, true);
+        }
+        if (_popoverKeyHandler) {
+            document.removeEventListener('keydown', _popoverKeyHandler, true);
+        }
+    }
+    _popoverOutsideHandler = null;
+    _popoverKeyHandler = null;
+    _popoverGlobalListenersBound = false;
 }
 
 /**
@@ -228,6 +257,29 @@ function opaqueHostRgb(raw, fallbackRgb) {
  */
 function syncModalHostSurface(el, palette) {
     if (!el || el.classList.contains('wbo-mp-popover') || el.classList.contains('wbo-qhub-popover')) return;
+    if (el.classList.contains('wbo-theme-scope') && !el.classList.contains('wbo-modal')) {
+        if (palette !== 'host') {
+            el.style.removeProperty('--wbo-modal-host-bg');
+            el.style.removeProperty('--wbo-dropdown-shell-ink');
+            return;
+        }
+        try {
+            const modalHost = document.querySelector('.wbo-modal[data-wbo-palette="host"]');
+            const hostBg = modalHost?.style?.getPropertyValue('--wbo-modal-host-bg')?.trim();
+            const hostInk = modalHost?.style?.getPropertyValue('--wbo-dropdown-shell-ink')?.trim();
+            if (hostBg) {
+                el.style.setProperty('--wbo-modal-host-bg', hostBg);
+            } else {
+                const isLight = el.classList.contains('wbo-theme-light');
+                const fallback = isLight ? [250, 248, 244] : [28, 31, 38];
+                const blurRaw = globalThis.getComputedStyle?.(document.documentElement)?.getPropertyValue('--SmartThemeBlurTintColor')?.trim() || '';
+                el.style.setProperty('--wbo-modal-host-bg', opaqueHostRgb(blurRaw, fallback));
+            }
+            if (hostInk) el.style.setProperty('--wbo-dropdown-shell-ink', hostInk);
+            else el.style.removeProperty('--wbo-dropdown-shell-ink');
+        } catch { /* fallback to CSS host tokens */ }
+        return;
+    }
     const existing = _modalHostSurfaces.get(el);
     if (palette !== 'host') {
         if (typeof existing === 'function') {
@@ -309,7 +361,7 @@ function getPanelTheme() {
 function syncAllOpenModalsTheme() {
     // 主题真的变了 → 缓存的宿主主题必须作废，否则要等 TTL 到点才更新。
     invalidateHostThemeCache();
-    document.querySelectorAll('.wbo-modal, #wbo-restore-pill').forEach((el) => {
+    document.querySelectorAll('.wbo-modal, .wbo-theme-scope, #wbo-restore-pill').forEach((el) => {
         if (el instanceof HTMLElement) applyThemeClass(el);
     });
     window.dispatchEvent(new Event('wbo:panel-theme-changed'));
@@ -1082,7 +1134,7 @@ function openInlineTextPrompt({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '' } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null } = {}) {
     if (!stack) {
         closeSubModal({ all: true });
     }
@@ -1140,7 +1192,16 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
     }
     const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox });
-    _modalWindowCleanupMap.set(modal, subWinCleanup);
+    let cleaned = false;
+    const fullCleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        try { subWinCleanup?.(); } catch { /* ignore */ }
+        if (typeof onCleanup === 'function') {
+            try { onCleanup(); } catch { /* ignore */ }
+        }
+    };
+    _modalWindowCleanupMap.set(modal, fullCleanup);
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
         closeSubModal({ overlay });
@@ -1210,6 +1271,7 @@ export {
     createSubModal,
     detectHostThemeClass,
     dismissAllPopovers,
+    disposePopoverGlobalListeners,
     esc,
     getPanelTheme,
     GROUP_MGR_OVERLAY_ID,

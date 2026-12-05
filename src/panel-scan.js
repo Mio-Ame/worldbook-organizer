@@ -661,8 +661,10 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         });
 
         // On-demand 2-book entry diff -> opens unified full-width Entry Compare & Diff modal
+        let openingDiffModal = false;
         modal.querySelectorAll('[data-cov-diff]').forEach((btn) => {
             btn.addEventListener('click', async () => {
+                if (openingDiffModal) return;
                 const rawJson = btn.getAttribute('data-cov-diff');
                 if (!rawJson) return;
                 let names = [];
@@ -670,12 +672,14 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 if (!Array.isArray(names) || names.length < 2) return;
                 const [bookA, bookB] = names;
                 const sameNameComparison = btn.hasAttribute('data-cov-same-compare');
+                openingDiffModal = true;
                 showToast('info', `正在读取「${bookA}」与「${bookB}」...`);
                 try {
                     const [resA, resB] = await Promise.all([
                         fetchWorldbookEntriesForStitch(bookA),
                         fetchWorldbookEntriesForStitch(bookB),
                     ]);
+                    if (!modal.isConnected) return;
                     if (!resA.ok || !resB.ok) {
                         showToast('error', resA.error || resB.error || '读取对比世界书失败');
                         return;
@@ -694,6 +698,8 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                     });
                 } catch (err) {
                     showToast('error', `对比失败：${err?.message || err}`);
+                } finally {
+                    openingDiffModal = false;
                 }
             });
         });
@@ -701,15 +707,18 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         // On-demand embedded character_book vs local worldbook diff -> unified Entry Compare & Diff modal
         modal.querySelectorAll('[data-cov-emb-diff]').forEach((btn) => {
             btn.addEventListener('click', async () => {
+                if (openingDiffModal) return;
                 const avatar = btn.getAttribute('data-cov-emb-diff') || '';
                 const embWorld = btn.getAttribute('data-cov-emb-world') || '';
                 if (!avatar || !embWorld) return;
+                openingDiffModal = true;
                 showToast('info', `正在读取卡内世界书与本地「${embWorld}」...`);
                 try {
                     const [charObj, localRes] = await Promise.all([
                         fetchFullCharacterOnDemand(avatar, { allowUnshallow: false }),
                         fetchWorldbookEntriesForStitch(embWorld),
                     ]);
+                    if (!modal.isConnected) return;
                     const embPreview = extractEmbeddedCharacterBookPreview(charObj, Infinity);
                     if (!embPreview || !Array.isArray(embPreview.entries)) {
                         showToast('warning', '未能读取该角色卡的内嵌世界书条目');
@@ -733,6 +742,8 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                     });
                 } catch (err) {
                     showToast('error', `对比失败：${err?.message || err}`);
+                } finally {
+                    openingDiffModal = false;
                 }
             });
         });

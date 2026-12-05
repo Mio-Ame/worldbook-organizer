@@ -740,6 +740,15 @@ export function migrateSettingsOnWorldRename(settings, oldName, newName) {
             ];
         }
     }
+
+    if (Array.isArray(settings.favoriteEntries)) {
+        for (const fav of settings.favoriteEntries) {
+            if (!fav || typeof fav !== 'object') continue;
+            if (fav.sourceKind === 'worldbook' && String(fav.sourceName ?? '').trim() === cleanOld) {
+                fav.sourceName = cleanNew;
+            }
+        }
+    }
 }
 
 /**

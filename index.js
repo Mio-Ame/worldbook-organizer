@@ -73,10 +73,11 @@ import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
 import { installHostScrollGuard } from './src/scroll-guard.js';
 
-export const STYLE_ASSET_VERSION = '2.35.383';
+export const STYLE_ASSET_VERSION = '2.35.384';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
+let _disposeScrollGuard = null;
 let _bootCleanup = null;
 let _chatImportTimer = null;
 let _waitCharsTimer = null;
@@ -740,7 +741,8 @@ async function init() {
     _initialized = true;
     setNativeScrollEnabled(true);
     // 根治 iOS / TauriTavern 上「整页向上漂移」：聚焦前记位置，失焦后 50ms 复位宿主滚动
-    installHostScrollGuard();
+    _disposeScrollGuard?.();
+    _disposeScrollGuard = installHostScrollGuard();
 
     await waitForTauriReadyIfPresent();
     if (_disabled) return;
@@ -955,6 +957,8 @@ export function onDisable() {
     // 面包屑落盘 + 手机判定缓存失效监听随扩展一起关掉（AGENTS §12 / §21）。
     setCrumbsPersistence(false);
     disposePhoneLike();
+    _disposeScrollGuard?.();
+    _disposeScrollGuard = null;
     _bootCleanup?.();
     _bootCleanup = null;
     clearTimeout(_chatImportTimer);

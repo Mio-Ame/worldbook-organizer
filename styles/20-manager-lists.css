@@ -293,7 +293,7 @@
     position: fixed;
     right: max(14px, var(--tt-inset-right, env(safe-area-inset-right, 0px)));
     bottom: max(16px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
-    z-index: 9995;
+    z-index: 10100;
     display: inline-flex !important;
     align-items: center !important;
     gap: 8px !important;
@@ -993,6 +993,20 @@
     contain-intrinsic-size: auto;
 }
 
+@media (pointer: coarse) {
+    .wbo-book-row {
+        content-visibility: visible;
+        contain-intrinsic-size: auto;
+    }
+}
+
+@supports (-webkit-touch-callout: none) {
+    .wbo-book-row {
+        content-visibility: visible;
+        contain-intrinsic-size: auto;
+    }
+}
+
 .wbo-touch-window .wbo-group-header {
     position: static;
 }
@@ -1436,15 +1450,6 @@
 .wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
     background: var(--wbo-surface, #1b1d22) !important;
     opacity: 1 !important;
-}
-
-/* Final override (must sit after the 680px/coarse rule above): no resize grip on phones. */
-@media (max-width: 767px) {
-    .wbo-modal > .wbo-resize-se,
-    .wbo-modal > .wbo-resize-edge,
-    .wbo-touch-window > .wbo-resize-se {
-        display: none !important;
-    }
 }
 
 /* Final override (must sit after the 680px/coarse rule above): no resize grip on phones. */

@@ -546,15 +546,15 @@ details[open] > summary .wbo-details-chev {
     color: var(--wbo-fg-muted) !important;
 }
 
-/* 未选中复选框的边框加深到清晰可见（ID 选择器压过通用 input 规则） */
-.wbo-modal #wbo-local-any-prefix,
-.wbo-modal #wbo-local-clean-titles {
+/* 未选中复选框的边框加深到清晰可见（ID 选择器压过通用 input 规则，必须限定 :not(:checked) 避免遮住选中态） */
+.wbo-modal #wbo-local-any-prefix:not(:checked),
+.wbo-modal #wbo-local-clean-titles:not(:checked) {
     border: 1.5px solid #AEB4BC !important;
     background: #FFFFFF !important;
 }
 
-.wbo-modal.wbo-theme-dark #wbo-local-any-prefix,
-.wbo-modal.wbo-theme-dark #wbo-local-clean-titles {
+.wbo-modal.wbo-theme-dark #wbo-local-any-prefix:not(:checked),
+.wbo-modal.wbo-theme-dark #wbo-local-clean-titles:not(:checked) {
     border-color: #5A6478 !important;
     background: #242934 !important;
 }

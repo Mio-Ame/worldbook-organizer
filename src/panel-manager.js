@@ -21,6 +21,7 @@ import {
     closeGroupVisibilityPopover,
     closeSubModal,
     createSubModal,
+    disposePopoverGlobalListeners,
     esc,
     GROUP_MGR_OVERLAY_ID,
     isDesktopAutoFocusAllowed,
@@ -1068,16 +1069,11 @@ function closeManagerModal() {
     _hasPendingPinResort = false;
     _hasPendingDeferredListRender = false;
     const overlay = document.getElementById(MANAGER_OVERLAY_ID);
-    const modal = overlay?.querySelector('.wbo-modal');
-    if (modal instanceof HTMLElement) {
-        const cleanup = _modalWindowCleanupMap.get(modal);
-        if (typeof cleanup === 'function') {
-            cleanup();
-            _modalWindowCleanupMap.delete(modal);
-        }
+    if (overlay) {
+        cleanupOverlayWindowControls(overlay);
+        overlay._wboRestorePillSyncCleanup?.();
+        overlay.remove();
     }
-    overlay?._wboRestorePillSyncCleanup?.();
-    overlay?.remove();
 }
 
 /**
@@ -2381,6 +2377,7 @@ function openManagerModal() {
     });
     const cleanupManager = _modalWindowCleanupMap.get(modal);
     _modalWindowCleanupMap.set(modal, () => {
+        removeHostDragGuard();
         cleanupTouchDrag();
         cleanupManager?.();
     });
@@ -2405,7 +2402,7 @@ function openManagerModal() {
 
         if (target.closest('#wbo-mgr-floating-tools') && [
             'select-filter', 'create-group', 'open-manage-groups', 'open-ai-organize',
-            'open-combos-modal', 'open-scan-modal', 'open-stitch-modal', 'toggle-batch-mode', 'run-inline-entry-search',
+            'open-combos-modal', 'open-scan-modal', 'open-stitch-modal', 'open-dedup-modal', 'toggle-batch-mode', 'run-inline-entry-search',
         ].includes(action)) closeFloatingTools();
 
         switch (action) {

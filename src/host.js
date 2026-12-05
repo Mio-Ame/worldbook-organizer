@@ -148,7 +148,7 @@ export function getSettings() {
  * @param {string} type
  * @param {Record<string, any>} detail
  */
-function emitBridgeEvent(type, detail) {
+export function emitBridgeEvent(type, detail) {
     try {
         if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
             window.dispatchEvent(new CustomEvent(type, { detail }));
@@ -524,7 +524,7 @@ export function withWorldbookWriteLock(worldName, task) {
     if (!key) return Promise.resolve().then(task);
     const prev = _worldbookWriteLocks.get(key) || Promise.resolve();
     const run = prev.catch(() => {}).then(task);
-    const tail = run.finally(() => {
+    const tail = run.catch(() => {}).finally(() => {
         if (_worldbookWriteLocks.get(key) === tail) _worldbookWriteLocks.delete(key);
     });
     _worldbookWriteLocks.set(key, tail);
@@ -608,11 +608,8 @@ export async function createWorldbookEntryDirect(worldName, initialFields = {}) 
 async function _createWorldbookEntryDirectUnlocked(clean, initialFields = {}) {
 
     let data = await fetchWorldInfoUncached(clean);
-    if (!data || typeof data !== 'object') {
+    if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
         return { ok: false, error: `无法读取世界书「${clean}」` };
-    }
-    if (!data.entries || typeof data.entries !== 'object') {
-        data.entries = {};
     }
 
     const newEntry = createNewRawWorldEntry(data.entries, initialFields);
@@ -1035,35 +1032,37 @@ export async function deleteWorldbooksFromHost(worldNames) {
 
     try {
         for (const name of targets) {
-            try {
-                // 优先走宿主自己的删除函数（= 原生删除按钮那条路）：缓存、列表、持久化由宿主一起收尾。
-                // 直接 POST 会绕过这些收尾，TauriTavern 上尤其容易留下不一致状态。拿不到时才退回 HTTP。
-                const hostDelete = typeof _worldInfoModule?.deleteWorldInfo === 'function'
-                    ? _worldInfoModule.deleteWorldInfo
-                    : (typeof ctx?.deleteWorldInfo === 'function' ? ctx.deleteWorldInfo : null);
-                if (hostDelete) {
-                    const result = await hostDelete(name);
-                    if (result === false) throw new Error('宿主拒绝删除');
-                } else {
-                    const res = await fetch('/api/worldinfo/delete', {
-                        method: 'POST',
-                        headers: buildRequestHeaders(),
-                        body: JSON.stringify({ name }),
-                    });
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            await withWorldbookWriteLock(name, async () => {
+                try {
+                    // 优先走宿主自己的删除函数（= 原生删除按钮那条路）：缓存、列表、持久化由宿主一起收尾。
+                    // 直接 POST 会绕过这些收尾，TauriTavern 上尤其容易留下不一致状态。拿不到时才退回 HTTP。
+                    const hostDelete = typeof _worldInfoModule?.deleteWorldInfo === 'function'
+                        ? _worldInfoModule.deleteWorldInfo
+                        : (typeof ctx?.deleteWorldInfo === 'function' ? ctx.deleteWorldInfo : null);
+                    if (hostDelete) {
+                        const result = await hostDelete(name);
+                        if (result === false) throw new Error('宿主拒绝删除');
+                    } else {
+                        const res = await fetch('/api/worldinfo/delete', {
+                            method: 'POST',
+                            headers: buildRequestHeaders(),
+                            body: JSON.stringify({ name }),
+                        });
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    }
+                    deleted.push(name);
+                    pushCrumb(`删除:成功 ${deleted.length}/${targets.length}`);
+                    // 每删成功一本就从"已开启"里摘一本，避免宿主拿着悬空引用重建整个列表
+                    if (Array.isArray(_worldInfoModule?.selected_world_info)) {
+                        const selected = _worldInfoModule.selected_world_info;
+                        const index = selected.indexOf(name);
+                        if (index >= 0) selected.splice(index, 1);
+                    }
+                } catch (err) {
+                    failed.push({ name, error: String(err?.message || err) });
+                    pushCrumb(`删除:失败 ${failed.length}/${targets.length}`);
                 }
-                deleted.push(name);
-                pushCrumb(`删除:成功 ${deleted.length}/${targets.length}`);
-                // 每删成功一本就从"已开启"里摘一本，避免宿主拿着悬空引用重建整个列表
-                if (Array.isArray(_worldInfoModule?.selected_world_info)) {
-                    const selected = _worldInfoModule.selected_world_info;
-                    const index = selected.indexOf(name);
-                    if (index >= 0) selected.splice(index, 1);
-                }
-            } catch (err) {
-                failed.push({ name, error: String(err?.message || err) });
-                pushCrumb(`删除:失败 ${failed.length}/${targets.length}`);
-            }
+            });
             if (targets.length > 1) await new Promise((resolve) => setTimeout(resolve, paceMs));
         }
     } finally {
@@ -1630,6 +1629,10 @@ export function clearPendingRenamedEvents() {
  * and emit any queued `wbo:worldbook-renamed` bridge events strictly AFTER `world_names` refreshes.
  */
 export async function flushWorldInfoListRefresh() {
+    if (_renameRefreshTimer) {
+        clearTimeout(_renameRefreshTimer);
+        _renameRefreshTimer = 0;
+    }
     const ctx = getHostContext();
     await ensureWorldInfoModule();
     saveSettings();
@@ -1878,10 +1881,21 @@ export async function realRenameWorldbook(oldName, newName, pluginSettings, opts
     if (_renameInFlight) {
         return { ok: false, error: `正在改名「${_renameInFlight}」，请稍候再试` };
     }
-    _renameInFlight = String(oldName ?? '').trim() || '世界书';
+    const cleanOld = String(oldName ?? '').trim();
+    const cleanNew = String(newName ?? '').trim();
+    _renameInFlight = cleanOld || '世界书';
     try {
-        const res = await realRenameWorldbookUnlocked(oldName, newName, pluginSettings, opts);
-        if (res?.ok && opts.deferRefresh) scheduleRenameListRefresh();
+        const lockKeys = [...new Set([cleanOld.toLowerCase(), cleanNew.toLowerCase()].filter(Boolean))].sort();
+        const run = () => realRenameWorldbookUnlocked(oldName, newName, pluginSettings, opts);
+        let res;
+        if (lockKeys.length === 2) {
+            res = await withWorldbookWriteLock(lockKeys[0], () => withWorldbookWriteLock(lockKeys[1], run));
+        } else if (lockKeys.length === 1) {
+            res = await withWorldbookWriteLock(lockKeys[0], run);
+        } else {
+            res = await run();
+        }
+        if (res?.ok && opts.debounceRefresh) scheduleRenameListRefresh();
         return res;
     } catch (err) {
         return { ok: false, error: `改名失败：${err?.message || err}` };
@@ -2314,10 +2328,10 @@ export async function fetchWorldbookEntriesForStitch(worldName) {
             disabled: isDisabled,
             content: String(raw?.content ?? ''),
             secondaryKeys: Array.isArray(raw?.keysecondary) ? raw.keysecondary.map((x) => String(x ?? '').trim()).filter(Boolean) : [],
-            position: raw?.position ?? 0,
-            depth: raw?.depth ?? 4,
-            order: raw?.order ?? 100,
-            role: raw?.role ?? 0,
+            position: Number.isFinite(Number(raw?.position)) ? Number(raw.position) : 0,
+            depth: Number.isFinite(Number(raw?.depth)) ? Number(raw.depth) : 4,
+            order: Number.isFinite(Number(raw?.order)) ? Number(raw.order) : 100,
+            role: Number.isFinite(Number(raw?.role)) ? Number(raw.role) : 0,
         };
     });
     return { ok: true, worldName: clean, entries };
@@ -2413,11 +2427,8 @@ export async function stitchWorldbookEntriesDirect(
         }
 
         let dstData = await fetchWorldInfoUncached(dstName);
-        if (!dstData || typeof dstData !== 'object') {
+        if (!dstData || typeof dstData !== 'object' || !dstData.entries || typeof dstData.entries !== 'object') {
             return { ok: false, error: `无法读取目标世界书「${dstName}」` };
-        }
-        if (!dstData.entries || typeof dstData.entries !== 'object') {
-            dstData.entries = {};
         }
 
         const plan = planEntryStitchIntoTarget(selectedRaw, dstData.entries, {

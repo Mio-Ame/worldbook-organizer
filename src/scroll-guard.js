@@ -41,6 +41,10 @@ export function scheduleHostScrollReset(expectedTop = null) {
     if (_resetTimer) clearTimeout(_resetTimer);
     _resetTimer = setTimeout(() => {
         _resetTimer = 0;
+        const active = document.activeElement;
+        if (active instanceof Element && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && isPluginField(active)) {
+            return;
+        }
         const current = readHostScroll();
         const target = expectedTop === null ? 0 : expectedTop;
         if (current === target) return;
@@ -52,38 +56,32 @@ export function scheduleHostScrollReset(expectedTop = null) {
 function isPluginField(el) {
     if (!(el instanceof Element)) return false;
     return Boolean(el.closest(
-        '.wbo-modal-overlay, .wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-mp-backdrop, .wbo-stitch-portal-popover, .wbo-qhub-popover, #wbo-manager-overlay',
+        '.wbo-modal-overlay, .wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-mp-backdrop, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-qhub-popover, #wbo-manager-overlay',
     ));
-}
-
-/** 插件内所有滚动容器补 `overscroll-behavior: contain`（只加一次，交给 CSS 兜底更稳）。 */
-function markScrollContainers(root = document) {
-    if (!root?.querySelectorAll) return;
-    root.querySelectorAll(
-        '.wbo-modal-body, .wbo-stitch-list, .wbo-diffview-scroll, .wbo-diffview-textarea, .wbo-mp-list, .wbo-stitch-inline-textarea, .wbo-stitch-fs-textarea',
-    ).forEach((el) => {
-        if (!(el instanceof HTMLElement) || el.dataset.wboOverscroll === '1') return;
-        el.dataset.wboOverscroll = '1';
-        el.style.overscrollBehavior = 'contain';
-    });
 }
 
 /**
  * Install once at plugin init. Returns a disposer (used by tests / teardown).
+ * `overscroll-behavior: contain` for plugin scroll containers lives in CSS (`10-base-window.css`).
  */
 export function installHostScrollGuard() {
     if (_installed || typeof document === 'undefined') return () => {};
     _installed = true;
 
     const onFocusIn = (ev) => {
-        if (!isPluginField(ev.target)) return;
-        _hostScrollBefore = readHostScroll();
+        const target = ev.target;
+        if (!(target instanceof Element) || !/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+        if (!isPluginField(target)) return;
+        if (_hostScrollBefore === null) {
+            _hostScrollBefore = readHostScroll();
+        }
     };
     const onFocusOut = (ev) => {
         const target = ev.target;
         if (!(target instanceof Element)) return;
         if (!/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
         if (!isPluginField(target)) return;
+        if (isPluginField(ev.relatedTarget)) return;
         const expected = _hostScrollBefore ?? 0;
         _hostScrollBefore = null;
         scheduleHostScrollReset(expected);
@@ -91,19 +89,13 @@ export function installHostScrollGuard() {
 
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('focusout', onFocusOut, true);
-    markScrollContainers(document);
-
-    const mo = typeof MutationObserver === 'function'
-        ? new MutationObserver(() => markScrollContainers(document))
-        : null;
-    mo?.observe(document.body, { childList: true, subtree: true });
 
     return () => {
         document.removeEventListener('focusin', onFocusIn, true);
         document.removeEventListener('focusout', onFocusOut, true);
-        mo?.disconnect();
         if (_resetTimer) clearTimeout(_resetTimer);
         _resetTimer = 0;
+        _hostScrollBefore = null;
         _installed = false;
     };
 }

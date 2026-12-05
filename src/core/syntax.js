@@ -15,7 +15,7 @@ const VOID_TAGS = new Set([
     'param', 'track', 'user', 'char', 'bot', 'system', 'assistant', 'persona', 'group',
 ]);
 
-const TAG_RE = /<\s*(\/?)\s*([A-Za-z_][A-Za-z0-9_.:-]*)([^<>]*?)(\/?)>/g;
+const TAG_RE = /<\s*(\/?)\s*([A-Za-z_][A-Za-z0-9_.:-]*)(?![A-Za-z0-9_.:-])([^<>]*?)(\/?)>/g;
 
 const PAIRS = [
     { open: '(', close: ')', label: '圆括号 ()' },
@@ -42,7 +42,8 @@ function lineIndexAt(text) {
 
 /** 把 `{{...}}` 区间涂成等长空格，避免宏内部的花括号/尖括号参与其它检查。 */
 function blankMacros(text) {
-    let out = text;
+    const parts = [];
+    let lastIdx = 0;
     let depth = 0;
     let start = -1;
     for (let i = 0; i < text.length; i += 1) {
@@ -55,14 +56,17 @@ function blankMacros(text) {
                 depth -= 1;
                 i += 1;
                 if (depth === 0 && start >= 0) {
-                    const blanked = text.slice(start, i + 1).replace(/[^\n]/g, ' ');
-                    out = out.slice(0, start) + blanked + out.slice(i + 1);
+                    if (start > lastIdx) parts.push(text.slice(lastIdx, start));
+                    parts.push(text.slice(start, i + 1).replace(/[^\n]/g, ' '));
+                    lastIdx = i + 1;
                     start = -1;
                 }
             }
         }
     }
-    return out;
+    if (lastIdx === 0) return text;
+    if (lastIdx < text.length) parts.push(text.slice(lastIdx));
+    return parts.join('');
 }
 
 /**
@@ -163,7 +167,7 @@ export function analyzeEntrySyntax(content) {
     }
 
     // ---- 3. 成对括号严重失衡（差值 >= 2 才提示） ----
-    const noMacro = blankMacros(text);
+    const noMacro = masked;
     for (const pair of PAIRS) {
         const opens = [];
         const extraCloses = [];
