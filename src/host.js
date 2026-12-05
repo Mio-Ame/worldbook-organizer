@@ -12,6 +12,7 @@
 
 import {
     MODULE_NAME,
+    buildWorldbookFingerprint,
     charaFileName,
     computeReorderedEntries,
     createNewRawWorldEntry,
@@ -23,6 +24,7 @@ import {
     migrateSettingsOnWorldRename,
     normalizeSettings,
     parseOptionalFiniteNumber,
+    planEntryStitchIntoTarget,
     searchEntriesInPayload,
     updateCachedCharBindings,
 } from './core.js';
@@ -2236,4 +2238,267 @@ export async function fetchChatSnippet(avatar, fileName, charName = '') {
     } catch {
         return '';
     }
+}
+
+/**
+ * Fetch a worldbook's full entry list (including full content for diffing) without polluting cache.
+ * @param {string} worldName
+ */
+export async function fetchWorldbookEntriesForStitch(worldName) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return { ok: false, error: '世界书名称为空', entries: [] };
+    const data = await fetchWorldInfoUncached(clean);
+    if (!data || typeof data !== 'object') {
+        return { ok: false, error: `无法读取世界书「${clean}」`, entries: [] };
+    }
+    const items = extractEntryListItems(data);
+    const rawMap = new Map();
+    if (data.entries && typeof data.entries === 'object') {
+        for (const [k, v] of Object.entries(data.entries)) {
+            if (!v || typeof v !== 'object') continue;
+            const uid = String(v.uid ?? k);
+            rawMap.set(uid, v);
+        }
+    }
+    const entries = items.map((item) => {
+        const raw = rawMap.get(String(item.uid)) || null;
+        return {
+            ...item,
+            content: String(raw?.content ?? ''),
+            secondaryKeys: Array.isArray(raw?.keysecondary) ? raw.keysecondary.map((x) => String(x ?? '').trim()).filter(Boolean) : [],
+            position: raw?.position ?? 0,
+            depth: raw?.depth ?? 4,
+            order: raw?.order ?? 100,
+        };
+    });
+    return { ok: true, worldName: clean, entries };
+}
+
+/**
+ * Low-memory streaming fingerprint scanner for duplicate worldbook detection.
+ * Bypasses `worldInfoCache` so peak RAM stays minimal even on mobile WKWebView.
+ */
+export async function scanWorldbookFingerprintsStream({
+    worldNames = [],
+    concurrency = 2,
+    yieldMs = 12,
+    signal = { cancelled: false },
+    onProgress,
+} = {}) {
+    const list = Array.isArray(worldNames) ? worldNames.filter(Boolean) : [];
+    const total = list.length;
+    const fingerprints = [];
+    let done = 0;
+    let cursor = 0;
+    const workers = Math.max(1, Math.min(4, Number(concurrency) || 2));
+
+    const runWorker = async () => {
+        while (cursor < total && !signal?.cancelled) {
+            const idx = cursor;
+            cursor += 1;
+            const worldName = list[idx];
+            let payload = await fetchWorldInfoUncached(worldName);
+            if (signal?.cancelled) {
+                payload = null;
+                return;
+            }
+            if (payload && typeof payload === 'object') {
+                fingerprints.push(buildWorldbookFingerprint(worldName, payload));
+            }
+            payload = null;
+            done += 1;
+            if (typeof onProgress === 'function') {
+                try {
+                    onProgress({ done, total, currentName: worldName });
+                } catch { /* ignore */ }
+            }
+            if (yieldMs > 0) {
+                await new Promise((resolve) => setTimeout(resolve, yieldMs));
+            }
+        }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(workers, Math.max(1, total)) }, () => runWorker()));
+    return {
+        fingerprints,
+        done,
+        total,
+        cancelled: Boolean(signal?.cancelled),
+    };
+}
+
+/**
+ * Atomically stitch selected entries from `sourceWorldName` into `targetWorldName`.
+ * Preserves all entry metadata (keys, constant, position, depth, order, disable, etc.)
+ * and returns an exact undo record so the entire batch can be reverted cleanly.
+ */
+export async function stitchWorldbookEntriesDirect(
+    sourceWorldName,
+    sourceUids = [],
+    targetWorldName,
+    { skipIdentical = true, conflictMode = 'copy' } = {},
+) {
+    const srcName = String(sourceWorldName ?? '').trim();
+    const dstName = String(targetWorldName ?? '').trim();
+    const uidSet = new Set((sourceUids || []).map((u) => String(u)));
+    if (!srcName || !dstName) return { ok: false, error: '来源或目标世界书为空' };
+    if (srcName === dstName) return { ok: false, error: '来源与目标不能是同一本世界书' };
+    if (uidSet.size === 0) return { ok: false, error: '请先选择要缝合的条目' };
+
+    return withWorldbookWriteLock(dstName, async () => {
+        let srcData = await fetchWorldInfoUncached(srcName);
+        if (!srcData || typeof srcData !== 'object' || !srcData.entries || typeof srcData.entries !== 'object') {
+            return { ok: false, error: `无法读取来源世界书「${srcName}」` };
+        }
+        const selectedRaw = [];
+        for (const [k, v] of Object.entries(srcData.entries)) {
+            if (!v || typeof v !== 'object') continue;
+            const uidStr = String(v.uid ?? k);
+            if (uidSet.has(uidStr)) {
+                selectedRaw.push(v);
+            }
+        }
+        srcData = null;
+        if (selectedRaw.length === 0) {
+            return { ok: false, error: '未在来源世界书中找到所选条目' };
+        }
+
+        let dstData = await fetchWorldInfoUncached(dstName);
+        if (!dstData || typeof dstData !== 'object') {
+            return { ok: false, error: `无法读取目标世界书「${dstName}」` };
+        }
+        if (!dstData.entries || typeof dstData.entries !== 'object') {
+            dstData.entries = {};
+        }
+
+        const plan = planEntryStitchIntoTarget(selectedRaw, dstData.entries, {
+            skipIdentical: Boolean(skipIdentical),
+            conflictMode: conflictMode === 'overwrite' ? 'overwrite' : 'copy',
+        });
+
+        if (plan.summary.changedCount === 0) {
+            dstData = null;
+            return {
+                ok: true,
+                summary: plan.summary,
+                skipped: plan.skipped,
+                undoRecord: null,
+            };
+        }
+
+        dstData.entries = plan.nextEntriesObj;
+        try {
+            const res = await fetch('/api/worldinfo/edit', {
+                method: 'POST',
+                headers: buildRequestHeaders(),
+                body: JSON.stringify({ name: dstName, data: dstData }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        } catch (err) {
+            dstData = null;
+            return { ok: false, error: `写入目标世界书失败：${err?.message || err}` };
+        }
+
+        await syncWorldInfoCacheIfPresent(dstName, dstData);
+        const ctx = getHostContext();
+        const et = ctx?.eventTypes || ctx?.event_types || {};
+        if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
+            try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, dstName, dstData); } catch { /* ignore */ }
+        }
+        emitBridgeEvent('wbo:entries-updated', { worldName: dstName });
+        dstData = null;
+
+        return {
+            ok: true,
+            summary: plan.summary,
+            skipped: plan.skipped,
+            undoRecord: {
+                sourceWorldName: srcName,
+                targetWorldName: dstName,
+                addedKeys: plan.addedUids.map((x) => x.entryKey),
+                overwritten: plan.overwritten,
+                summary: plan.summary,
+                timestamp: Date.now(),
+            },
+        };
+    });
+}
+
+/**
+ * Revert a previous `stitchWorldbookEntriesDirect` batch atomically.
+ */
+export async function undoWorldbookStitchDirect(undoRecord) {
+    const dstName = String(undoRecord?.targetWorldName ?? '').trim();
+    if (!dstName) return { ok: false, error: '没有可撤回的缝合记录' };
+    return withWorldbookWriteLock(dstName, async () => {
+        let dstData = await fetchWorldInfoUncached(dstName);
+        if (!dstData || typeof dstData !== 'object' || !dstData.entries || typeof dstData.entries !== 'object') {
+            return { ok: false, error: `无法读取目标世界书「${dstName}」` };
+        }
+        for (const key of undoRecord.addedKeys || []) {
+            if (Object.hasOwn(dstData.entries, key)) {
+                delete dstData.entries[key];
+            }
+        }
+        for (const item of undoRecord.overwritten || []) {
+            if (item?.entryKey && item?.previousRaw) {
+                dstData.entries[item.entryKey] = deepClone(item.previousRaw);
+            }
+        }
+        try {
+            const res = await fetch('/api/worldinfo/edit', {
+                method: 'POST',
+                headers: buildRequestHeaders(),
+                body: JSON.stringify({ name: dstName, data: dstData }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        } catch (err) {
+            dstData = null;
+            return { ok: false, error: `撤回缝合失败：${err?.message || err}` };
+        }
+
+        await syncWorldInfoCacheIfPresent(dstName, dstData);
+        const ctx = getHostContext();
+        const et = ctx?.eventTypes || ctx?.event_types || {};
+        if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
+            try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, dstName, dstData); } catch { /* ignore */ }
+        }
+        emitBridgeEvent('wbo:entries-updated', { worldName: dstName });
+        dstData = null;
+        return { ok: true };
+    });
+}
+
+/**
+ * Create a new empty worldbook with case-insensitive collision guard.
+ */
+export async function createEmptyWorldbookDirect(worldName) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return { ok: false, error: '世界书名称不能为空' };
+    if (/[\\/:*?"<>|]/.test(clean)) {
+        return { ok: false, error: '世界书名称不能包含 \\ / : * ? " < > |' };
+    }
+    const existing = getWorldNames();
+    const conflict = existing.find((n) => String(n ?? '').trim().toLowerCase() === clean.toLowerCase());
+    if (conflict) {
+        return { ok: false, error: `已存在同名世界书「${conflict}」` };
+    }
+
+    return withWorldbookWriteLock(clean, async () => {
+        const emptyData = { entries: {} };
+        try {
+            const res = await fetch('/api/worldinfo/edit', {
+                method: 'POST',
+                headers: buildRequestHeaders(),
+                body: JSON.stringify({ name: clean, data: emptyData }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        } catch (err) {
+            return { ok: false, error: `新建世界书失败：${err?.message || err}` };
+        }
+        await syncWorldInfoCacheIfPresent(clean, emptyData);
+        await flushWorldInfoListRefresh();
+        emitBridgeEvent('wbo:entries-updated', { worldName: clean });
+        return { ok: true, worldName: clean };
+    });
 }

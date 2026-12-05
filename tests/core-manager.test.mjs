@@ -117,7 +117,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         // 1. Follow-up 15:18Z 3-button header [整理, 组合, 扫描] + gear icon in header-actions + no #wbo-mgr-combo-bar
         const headerTools = [...dom.doc.querySelectorAll('#wbo-manager-overlay .wbo-mgr-header-tools > .wbo-tool-btn')]
             .map((b) => b.textContent.trim().replace(/\s+/g, ' '));
-        assert.deepEqual(headerTools, ['整理', '组合 1', '扫描']);
+        assert.deepEqual(headerTools, ['整理', '组合 1', '扫描', '去重缝合']);
         assert.ok(dom.doc.querySelector('#wbo-manager-overlay .wbo-modal-header-actions .wbo-modal-settings-btn'), 'gear icon in header actions');
         assert.equal(dom.doc.getElementById('wbo-mgr-combo-bar'), null, 'bulky combo bar removed from main panel body');
 

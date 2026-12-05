@@ -93,6 +93,7 @@ import { openAiOrganizeModal } from './panel-organize.js';
 import { openCharacterBindingModal } from './panel-binding.js';
 import { openScanAndImportModal } from './panel-scan.js';
 import { openSettingsModal } from './panel-settings.js';
+import { openWorldbookStitchModal } from './panel-stitch.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 
 // 与 `entry-groups/feature-gate.js` 同值：条目分组改成懒加载后，那边不再被静态 import，
@@ -1750,6 +1751,10 @@ function openManagerModal() {
                     <i class="fa-solid fa-arrows-rotate"></i>
                     <span id="wbo-mgr-scan-label">扫描</span>
                 </button>
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-stitch-btn" data-action="open-stitch-modal" title="重复世界书检测与双栏同屏对比缝合">
+                    <i class="fa-solid fa-code-compare"></i>
+                    <span>去重缝合</span>
+                </button>
             </div>
         </div>
         <div class="wbo-mgr-subbar">
@@ -2352,7 +2357,7 @@ function openManagerModal() {
 
         if (target.closest('#wbo-mgr-floating-tools') && [
             'select-filter', 'create-group', 'open-manage-groups', 'open-ai-organize',
-            'open-combos-modal', 'open-scan-modal', 'toggle-batch-mode', 'run-inline-entry-search',
+            'open-combos-modal', 'open-scan-modal', 'open-stitch-modal', 'toggle-batch-mode', 'run-inline-entry-search',
         ].includes(action)) closeFloatingTools();
 
         switch (action) {
@@ -2757,6 +2762,11 @@ function openManagerModal() {
             case 'open-scan-modal': {
                 document.getElementById('wbo-mgr-scan-btn')?.blur?.();
                 openScanAndImportModal();
+                break;
+            }
+            case 'open-stitch-modal': {
+                document.getElementById('wbo-mgr-stitch-btn')?.blur?.();
+                openWorldbookStitchModal({ initialTab: 'stitch', stack: true });
                 break;
             }
             case 'open-scan-prompt-action': {
