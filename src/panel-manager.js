@@ -1720,6 +1720,8 @@ function openManagerModal() {
     overlay.id = MANAGER_OVERLAY_ID;
     overlay.className = 'wbo-modal-overlay wbo-floating-overlay';
     applyTauriSurface(overlay, 'backdrop');
+    // WHY: This full-viewport container must stay transparent even when host styles color backdrops.
+    overlay.style.setProperty('background', 'transparent', 'important');
 
     const modal = document.createElement('div');
     modal.className = 'wbo-modal wbo-manager-modal';

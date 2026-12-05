@@ -1679,6 +1679,48 @@ test('mobile: detailed diagnostics keep before, during and after samples of a pa
     });
 });
 
+test('mobile: the manager backdrop leaves host pixels visible throughout a drag', async () => {
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await assertServedManagerSources(cdp, ['src/panel-manager.js']);
+        await cdp.evalFn(() => {
+            window.__TAURITAVERN__ ??= {};
+            localStorage.setItem('wbo-window-size:manager', JSON.stringify({ width: 350, height: 700 }));
+            document.body.style.setProperty('background', 'rgb(16, 32, 48)', 'important');
+            const theme = document.createElement('style');
+            theme.textContent = `
+                html body .wbo-modal-overlay[data-tt-mobile-surface="backdrop"] {
+                    background: rgb(245, 245, 245) !important;
+                }
+                .wbo-modal.wbo-manager-modal { box-shadow: none !important; }
+            `;
+            document.head.append(theme);
+        });
+        const sample = async () => (await screenshotColors(cdp, 'html', {
+            x: 2, y: 320, width: 3, height: 3,
+        })).commonPixels[0]?.rgb;
+        const hostPixel = await sample();
+        assert.ok(hostPixel);
+        await openManager(cdp);
+        await waitForCondition(cdp, () => document.querySelector('.wbo-manager-modal .wbo-modal-title')?.getBoundingClientRect().height > 0);
+        const { x, y } = await cdp.evalFn(() => {
+            const title = document.querySelector('.wbo-manager-modal .wbo-modal-title');
+            const rect = title.getBoundingClientRect();
+            return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+        });
+        const before = await sample();
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 12, y: y + 20 }] });
+        const during = await sample();
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        const after = await sample();
+        const [trace] = await cdp.evalFn(() => JSON.parse(window.wboBuildDiagnostic('dev')).panelDrag);
+        assert.notDeepEqual(trace.before.rect, trace.during.rect);
+        assert.deepEqual(Object.values(trace).map((phase) => phase.surfaces.overlay.color),
+            Array(3).fill('rgba(0, 0, 0, 0)'));
+        assert.deepEqual({ before, during, after }, { before: hostPixel, during: hostPixel, after: hostPixel });
+    });
+});
+
 test('host-themed manager tool buttons retain a fine outline when the theme border is transparent', async () => {
     const fixture = seed();
     fixture.extension_settings.worldbook_organizer.themePalette = 'host';
