@@ -121,7 +121,7 @@
     display: none;
 }
 
-@media (max-width: 680px), (pointer: coarse) {
+@media (max-width: 767px), (pointer: coarse) {
     .wbo-resize-edge {
         display: none !important;
     }
@@ -131,39 +131,22 @@
     display: none !important;
 }
 
+/* WHY: The corner hit area stays independent of the grip artwork. */
 .wbo-touch-window > .wbo-resize-se {
     display: block !important;
     right: max(2px, var(--tt-inset-right, env(safe-area-inset-right, 0px)));
     bottom: max(2px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
 }
 
-.wbo-touch-window:has(> .wbo-resize-se) .wbo-modal-footer {
-    padding-inline-end: 48px !important;
+.wbo-touch-window .wbo-modal-footer {
+    padding-inline-end: 52px !important;
 }
 
 .wbo-touch-window.is-resized > .wbo-resize-se {
     right: 2px;
     bottom: 2px;
-}
-
-.wbo-touch-window > .wbo-resize-se::after {
-    content: "";
-    position: absolute;
-    right: 3px;
-    bottom: 3px;
-    width: 23px;
-    height: 23px;
-    border: 1px solid var(--wbo-border, var(--weg-border));
-    border-radius: 6px;
-    color: var(--wbo-fg-muted, var(--weg-fg-muted));
-    background: var(--wbo-surface, var(--weg-surface));
-    background-image: linear-gradient(135deg, transparent 48%, currentColor 49% 54%, transparent 55%),
-        linear-gradient(135deg, transparent 48%, currentColor 49% 54%, transparent 55%);
-    background-size: 11px 11px, 7px 7px;
-    background-position: 6px 6px, 12px 12px;
-    background-repeat: no-repeat;
 }
 
 .wbo-mgr-window-scroll {
@@ -216,8 +199,7 @@
     background-position: var(--wbo-dropdown-shell-image-position, 0 0);
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top,
-.wbo-modal[data-wbo-palette="host"].wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
     background-color: #1c1f26;
     background-image: linear-gradient(rgba(18, 20, 26, 0.48), rgba(18, 20, 26, 0.48)), var(--wbo-dropdown-shell-image, none);
     background-size: var(--wbo-dropdown-shell-image-size, auto);
@@ -260,8 +242,7 @@
     background-image: none !important;
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-mgr-floating-tools,
-.wbo-modal[data-wbo-palette="host"] .wbo-mgr-floating-tools {
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-mgr-floating-tools {
     background-color: var(--wbo-modal-host-bg, #1c1f26) !important;
     background-image: none !important;
 }
@@ -279,7 +260,7 @@
     position: fixed;
     right: max(14px, var(--tt-inset-right, env(safe-area-inset-right, 0px)));
     bottom: max(16px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
-    z-index: 9995;
+    z-index: 10100;
     display: inline-flex !important;
     align-items: center !important;
     gap: 8px !important;
@@ -611,8 +592,14 @@
     min-width: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: thin;
+    scrollbar-width: none;
     padding-bottom: 2px;
+}
+
+.wbo-pills::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
 }
 
 .wbo-pills.is-expanded {
@@ -691,11 +678,20 @@
     background: var(--wbo-surface-hover) !important;
 }
 
+/* 轻量高光选中态：白底深字 + 石墨灰描边，不再出现整排黑块 */
 .wbo-pill.is-active {
-    border-color: var(--wbo-on-bg) !important;
-    background: var(--wbo-on-bg) !important;
-    color: var(--wbo-on-fg) !important;
-    font-weight: 600 !important;
+    border-color: #5E6470 !important;
+    border-width: 1.5px !important;
+    background: #FFFFFF !important;
+    color: #1E2024 !important;
+    font-weight: 500 !important;
+    box-shadow: 0 1px 2px rgba(30, 32, 36, 0.06) !important;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-pill.is-active {
+    border-color: #5A6478 !important;
+    background: #2C3342 !important;
+    color: #F1F4F9 !important;
 }
 
 .wbo-pill.is-active .wbo-pill-count {
@@ -726,7 +722,7 @@
 
 .wbo-search-wrap > i {
     position: absolute;
-    left: 8px;
+    left: 10px;
     opacity: 0.55;
     font-size: 12px;
     pointer-events: none;
@@ -735,7 +731,7 @@
 .wbo-search-input {
     height: 28px !important;
     min-height: 28px !important;
-    padding: 0 8px 0 26px !important;
+    padding: 0 10px 0 32px !important;
     font-size: 12.5px !important;
 }
 
@@ -964,6 +960,20 @@
     contain-intrinsic-size: auto;
 }
 
+@media (pointer: coarse) {
+    .wbo-book-row {
+        content-visibility: visible;
+        contain-intrinsic-size: auto;
+    }
+}
+
+@supports (-webkit-touch-callout: none) {
+    .wbo-book-row {
+        content-visibility: visible;
+        contain-intrinsic-size: auto;
+    }
+}
+
 .wbo-touch-window .wbo-group-header {
     position: static;
 }
@@ -1050,28 +1060,6 @@
     white-space: nowrap;
 }
 
-/* 触屏（iOS/安卓 / TauriTavern）上，原来只有 .wbo-touch-window 才有右下角缩放把手，
-   于是手机上大部分弹窗"看不到把手、也拉不动"。这里让所有可拖拽弹窗都露出 36px 把手，
-   并给页脚右侧留出位置，避免把手压住按钮。 */
-@media (max-width: 680px), (pointer: coarse) {
-    .wbo-modal > .wbo-resize-se {
-        display: block !important;
-        right: max(2px, var(--tt-inset-right, env(safe-area-inset-right, 0px)));
-        bottom: max(2px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
-        width: 36px;
-        height: 36px;
-        z-index: 18;
-        border-bottom-right-radius: 10px;
-        background:
-            linear-gradient(135deg, transparent 58%, rgba(255, 255, 255, 0.38) 58%, rgba(255, 255, 255, 0.38) 64%, transparent 64%),
-            linear-gradient(135deg, transparent 74%, rgba(255, 255, 255, 0.24) 74%, rgba(255, 255, 255, 0.24) 80%, transparent 80%);
-    }
-
-    .wbo-modal:has(> .wbo-resize-se) > .wbo-modal-footer {
-        padding-inline-end: 48px !important;
-    }
-}
-
 /* ===== 面板自适应（用户 2026-11-30） =====
    1) 手机上"可拖动"的手柄图标一律不显示（触摸拖拽容易误触，且占宽度）；
    2) 面板没占满视口宽度时（窗口化，哪怕屏幕很宽），分组行的上下移动箭头也隐藏，
@@ -1117,31 +1105,19 @@
     }
 }
 
-/* 只有手机或真正的窄屏才把「全局 / 已全局」收进省略号；桌面窗口化仍保留按钮入口。 */
-[data-wbo-phone] .wbo-global-pill {
+/* WHY: 手机收起默认全局胶囊；用户在设置里拆出的全局胶囊仍显示在行内。 */
+[data-wbo-phone] .wbo-global-pill:not(.wbo-book-shortcut) {
     display: none !important;
 }
 @media (max-width: 560px) {
-    .wbo-global-pill {
+    .wbo-global-pill:not(.wbo-book-shortcut) {
         display: none !important;
     }
 }
 
-.wbo-manager-modal .wbo-book-shortcut {
+/* WHY: Configured row shortcuts retain their hit targets at every window width. */
+.wbo-manager-modal .wbo-book-shortcut[hidden] {
     display: none !important;
-}
-
-@container plugin-win (min-width: 420px) {
-    .wbo-manager-modal .wbo-book-shortcut:not([hidden]) {
-        display: inline-flex !important;
-    }
-    .wbo-manager-modal .wbo-book-actions:has(.wbo-book-shortcut[data-book-shortcut="toggle-global"]) .wbo-global-pill {
-        display: none !important;
-    }
-}
-
-.wbo-manager-modal .wbo-book-shortcut[aria-pressed="true"] {
-    color: var(--wbo-accent);
 }
 
 /* 展开状态下：把展开按钮挪到单独一行（右对齐），胶囊占满整行宽度。
@@ -1407,4 +1383,22 @@
 .wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
     background: var(--wbo-surface, #1b1d22) !important;
     opacity: 1 !important;
+}
+
+.wbo-touch-window > .wbo-resize-se::after {
+    content: '';
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 10px;
+    height: 10px;
+    border-right: 1px solid currentColor;
+    border-bottom: 1px solid currentColor;
+    border-bottom-right-radius: 3px;
+    color: var(--wbo-fg-muted);
+    pointer-events: none;
+}
+
+.wbo-touch-window[data-wbo-hide-resize-icon] > .wbo-resize-se::after {
+    content: none;
 }

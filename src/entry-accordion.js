@@ -16,6 +16,10 @@
  *   row refresh without disturbing other open editors or forcing mobile `.focus()`.
  */
 
+import { wboIcon } from './icons.js';
+import { applyThemeClass } from './panel-window.js';
+import { openWorldbookStitchModal } from './workbench-entry.js';
+import { loadWorkbenchStyles } from './workbench-styles.js';
 import {
     WORLD_ENTRY_POSITIONS,
     estimateEntryTokens,
@@ -24,16 +28,25 @@ import {
     sortEntryListItems,
 } from './core.js';
 import {
+    addFavoriteEntryGroup,
+    isEntryFavorited,
+    moveFavoriteEntryToGroup,
+    toggleFavoriteEntry,
+} from './core/entry-favorites.js';
+import {
     createWorldbookEntryDirect,
     deleteWorldbookEntryDirect,
     fetchSingleWorldbookEntry,
     fetchWorldbookEntryContentMatchedUids,
     fetchWorldbookEntryList,
+    getSettings,
+    saveSettings,
     saveWorldbookEntriesOrderDirect,
     saveWorldbookEntryPatch,
     showToast,
 } from './host.js';
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
+import { bindDrawerSafeBubbleGuard, registerOpenPopover } from './panel-window.js';
 
 const UNDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
 const REDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
@@ -257,6 +270,7 @@ export function mountEntryAccordion(
         const kwPreview = (item.keys || []).slice(0, 4).join(' / ');
         const metaText = formatEntryMetaText(item);
         const locked = sortMode !== 'custom';
+        const starred = isEntryFavorited(getSettings(), 'worldbook', worldName, item.uid);
         const wrapper = document.createElement('div');
         wrapper.className = `wbo-acc-item${item.disable ? ' is-disabled' : ''}`;
         wrapper.setAttribute('data-acc-uid', item.uid);
@@ -274,6 +288,7 @@ export function mountEntryAccordion(
                         </span>
                     </span>
                 </button>
+                <button type="button" class="wbo-stitch-star-btn wbo-acc-star-btn${starred ? ' is-starred' : ''}" data-acc-star="${esc(item.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${wboIcon('star', 14, { filled: starred })}</button>
                 <label class="wbo-tool-switch wbo-eb-switch" title="${item.disable ? '点击启用' : '点击禁用'}">
                     <input type="checkbox" class="wbo-acc-toggle-enable" data-acc-enable="${esc(item.uid)}"${item.disable ? '' : ' checked'}>
                     <span class="wbo-switch-track"></span>
@@ -506,6 +521,9 @@ export function mountEntryAccordion(
                             <button type="button" class="wbo-btn wbo-acc-mini-btn" data-acc-copy title="复制当前条目正文">
                                 <i class="fa-regular fa-copy"></i><span>复制正文</span>
                             </button>
+                            <button type="button" class="wbo-btn wbo-acc-mini-btn" data-acc-find-toggle aria-pressed="false" title="在正文中查找关键词">
+                                <i class="fa-solid fa-magnifying-glass"></i><span>查找</span>
+                            </button>
                             <button type="button" class="wbo-btn wbo-acc-mini-btn${initialMono ? ' is-active' : ''}" data-acc-mono aria-pressed="${initialMono ? 'true' : 'false'}" title="切换等宽代码字体 / 常规字体">
                                 <i class="fa-solid fa-code"></i><span>${initialMono ? '常规字体' : '等宽代码字体'}</span>
                             </button>
@@ -514,7 +532,7 @@ export function mountEntryAccordion(
                             </button>
                         </div>
                     </div>
-                    <div class="wbo-acc-find-row">
+                    <div class="wbo-acc-find-row" data-acc-find-row hidden>
                         <input type="search" class="wbo-input wbo-acc-find-input" data-acc-find-input placeholder="框内查找关键词..." autocomplete="off" spellcheck="false">
                         <div class="wbo-acc-find-nav">
                             <span class="wbo-acc-find-count" data-acc-find-count></span>
@@ -531,6 +549,7 @@ export function mountEntryAccordion(
                     <summary class="wbo-collapse-summary wbo-acc-meta-summary">
                         <span class="wbo-acc-meta-title">触发词与策略设置</span>
                         <span class="wbo-acc-meta-brief" data-acc-meta-brief>${esc(initialBrief)}</span>
+                        <i class="fa-solid fa-chevron-down wbo-acc-meta-chev" aria-hidden="true"></i>
                     </summary>
                     <div class="wbo-acc-meta-body">
                         <div class="wbo-field">
@@ -577,15 +596,14 @@ export function mountEntryAccordion(
                         <button type="button" class="wbo-btn wbo-btn-primary" data-acc-save>保存</button>
                         <button type="button" class="wbo-btn" data-acc-collapse>收起</button>
                     </span>
-                    <span class="wbo-btn-pair">
-                        <button type="button" class="wbo-btn" data-acc-native title="跳转到酒馆原生编辑器定位该条目">
-                            <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳原生定位
-                        </button>
-                        <button type="button" class="wbo-btn wbo-acc-del-entry-btn" data-acc-delete title="永久删除此条目">
-                            <i class="fa-regular fa-trash-can"></i> 删除条目
-                        </button>
-                    </span>
+                    <button type="button" class="wbo-btn" data-acc-native title="跳转到酒馆原生编辑器定位该条目">
+                        <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳原生定位
+                    </button>
+                    <button type="button" class="wbo-btn" data-acc-stitch title="打开缝合工作台并定位到此条目">去缝合</button>
                     <span class="wbo-acc-save-status" data-acc-status></span>
+                    <button type="button" class="wbo-btn wbo-acc-del-entry-btn" data-acc-delete title="永久删除此条目">
+                        <i class="fa-regular fa-trash-can"></i> 删除条目
+                    </button>
                 </div>
             </div>
         `;
@@ -610,11 +628,14 @@ export function mountEntryAccordion(
         const findCountEl = slotEl.querySelector('[data-acc-find-count]');
         const findPrevBtn = slotEl.querySelector('[data-acc-find-prev]');
         const findNextBtn = slotEl.querySelector('[data-acc-find-next]');
+        const findRow = slotEl.querySelector('[data-acc-find-row]');
+        const findToggleBtn = slotEl.querySelector('[data-acc-find-toggle]');
         const monoBtn = slotEl.querySelector('[data-acc-mono]');
         const tallBtn = slotEl.querySelector('[data-acc-tall]');
         const saveBtn = slotEl.querySelector('[data-acc-save]');
         const collapseBtn = slotEl.querySelector('[data-acc-collapse]');
         const nativeBtn = slotEl.querySelector('[data-acc-native]');
+        const stitchBtn = slotEl.querySelector('[data-acc-stitch]');
         const deleteBtn = slotEl.querySelector('[data-acc-delete]');
         const statusEl = slotEl.querySelector('[data-acc-status]');
 
@@ -937,6 +958,36 @@ export function mountEntryAccordion(
         findPrevBtn?.addEventListener('click', () => stepFindMatch(-1, { focusTextarea: true }));
         findNextBtn?.addEventListener('click', () => stepFindMatch(1, { focusTextarea: true }));
 
+        // 查找行按需展开：平时不占一整行，点工具栏「查找」才出现
+        const setFindRowOpen = (open) => {
+            if (findRow instanceof HTMLElement) findRow.hidden = !open;
+            if (findToggleBtn instanceof HTMLElement) {
+                findToggleBtn.classList.toggle('is-active', open);
+                findToggleBtn.setAttribute('aria-pressed', open ? 'true' : 'false');
+            }
+            if (!open) {
+                if (findInput instanceof HTMLInputElement && findInput.value) {
+                    findInput.value = '';
+                    findCursorIdx = -1;
+                    syncFindHighlights({ scrollToActive: false, focusTextarea: false });
+                }
+                return;
+            }
+            if (findInput instanceof HTMLInputElement) {
+                const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1200;
+                const coarse = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: coarse)').matches;
+                if (vw > 680 && !coarse) findInput.focus({ preventScroll: true });
+            }
+        };
+        findToggleBtn?.addEventListener('click', () => {
+            setFindRowOpen(!(findRow instanceof HTMLElement) || findRow.hidden);
+        });
+        findInput?.addEventListener('keydown', (ev) => {
+            if (ev.key !== 'Escape') return;
+            ev.preventDefault();
+            setFindRowOpen(false);
+        });
+
         const readFormSnapshot = () => ({
             comment: commentInput instanceof HTMLInputElement ? commentInput.value : String(entry.comment ?? ''),
             enabled: enabledCb instanceof HTMLInputElement ? enabledCb.checked : !entry.disable,
@@ -1064,6 +1115,15 @@ export function mountEntryAccordion(
             onOpenNative?.(uid);
         });
 
+        stitchBtn?.addEventListener('click', () => {
+            openWorldbookStitchModal({
+                leftKind: 'worldbook',
+                leftBook: cleanWorld,
+                focusEntryUid: String(uid),
+                stack: true,
+            }, { source: stitchBtn });
+        });
+
         deleteBtn?.addEventListener('click', async () => {
             const curTitle = (commentInput instanceof HTMLInputElement ? commentInput.value.trim() : '')
                 || listState.items.find((x) => x.uid === uid)?.title
@@ -1105,7 +1165,6 @@ export function mountEntryAccordion(
                 action: 'delete',
                 uid,
             });
-            showToast('success', `已删除条目「${curTitle}」`);
         });
 
         saveBtn?.addEventListener('click', async () => {
@@ -1511,7 +1570,6 @@ export function mountEntryAccordion(
                 action: 'reorder',
                 uid: dragUid,
             });
-            showToast('success', syncOrder ? '已保存条目顺序（并同步插入顺序 order）' : '已保存条目自定义顺序');
         };
 
         const onPointerUp = (upEv) => {
@@ -1623,7 +1681,6 @@ export function mountEntryAccordion(
             action: 'create',
             uid: newItem.uid,
         });
-        showToast('success', '已新建条目');
         await expandEntry(newItem.uid, { scrollIntoView: true, preloadedEntry: e });
     });
 
@@ -1672,6 +1729,183 @@ export function mountEntryAccordion(
         syncVisibleRows();
     };
 
+    let activeFavPopoverCleanup = null;
+    const closeAccFavPopover = () => {
+        if (typeof activeFavPopoverCleanup === 'function') {
+            try { activeFavPopoverCleanup(); } catch { /* ignore */ }
+            activeFavPopoverCleanup = null;
+        }
+    };
+
+    const syncAccStarButtons = () => {
+        if (destroyed) return;
+        const settings = getSettings();
+        hostEl.querySelectorAll('[data-acc-star]').forEach((btn) => {
+            const uid = btn.getAttribute('data-acc-star');
+            if (!uid) return;
+            const on = isEntryFavorited(settings, 'worldbook', worldName, uid);
+            btn.classList.toggle('is-starred', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            btn.title = on ? '取消收藏' : '收藏此条目';
+            btn.innerHTML = wboIcon('star', 14, { filled: on });
+        });
+    };
+
+    const onFavoritesChanged = () => syncAccStarButtons();
+    window.addEventListener('wbo:favorites-changed', onFavoritesChanged);
+
+    const openAccFavGroupPicker = async (anchorBtn, favId) => {
+        await loadWorkbenchStyles();
+        if (destroyed || !anchorBtn.isConnected || anchorBtn.getAttribute('aria-pressed') !== 'true') return;
+        closeAccFavPopover();
+        const pop = document.createElement('div');
+        pop.className = 'wbo-stitch-fav-picker wbo-acc-fav-popover wbo-theme-scope';
+        pop.setAttribute('data-acc-fav-picker', '1');
+        applyThemeClass(pop);
+        let curGroupId = '';
+
+        const renderPop = () => {
+            const settings = getSettings();
+            const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
+            const allFavs = Array.isArray(settings.favoriteEntries) ? settings.favoriteEntries : [];
+            const countByGid = (gid) => allFavs.filter((f) => String(f.groupId || '') === String(gid || '')).length;
+            pop.innerHTML = `
+                <div class="wbo-stitch-fav-picker-head">
+                    <span class="wbo-stitch-fav-picker-title">归入分组</span>
+                    <button type="button" class="wbo-stitch-chip-btn" data-acc-fav-done>完成</button>
+                </div>
+                <div class="wbo-stitch-fav-picker-sub">已加入收藏，不选则默认保留在「未分组」</div>
+                <div class="wbo-stitch-fav-picker-groups">
+                    <button type="button" class="wbo-stitch-status-pill${!curGroupId ? ' is-active' : ''}" data-acc-fav-group="">未分组 (${countByGid('')})</button>
+                    ${favGroups.map((g) => `<button type="button" class="wbo-stitch-status-pill${curGroupId === g.id ? ' is-active' : ''}" data-acc-fav-group="${esc(g.id)}">${esc(g.name)} (${countByGid(g.id)})</button>`).join('')}
+                </div>
+                <div class="wbo-stitch-fav-picker-new">
+                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-acc-fav-new-input placeholder="搜索或新建分组..." autocomplete="off" spellcheck="false">
+                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-acc-fav-new-submit>新建并加入</button>
+                </div>
+            `;
+            pop.querySelector('[data-acc-fav-done]')?.addEventListener('click', closeAccFavPopover);
+            const accFilterInput = pop.querySelector('[data-acc-fav-new-input]');
+            accFilterInput?.addEventListener('input', () => {
+                const needle = String(accFilterInput.value ?? '').trim().toLowerCase();
+                pop.querySelectorAll('[data-acc-fav-group]').forEach((btn) => {
+                    if (!needle) {
+                        btn.hidden = false;
+                        return;
+                    }
+                    const txt = String(btn.textContent ?? '').toLowerCase();
+                    btn.hidden = !txt.includes(needle);
+                });
+            });
+            pop.querySelectorAll('[data-acc-fav-group]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const nextGid = btn.getAttribute('data-acc-fav-group') || '';
+                    const st = getSettings();
+                    if (moveFavoriteEntryToGroup(st, favId, nextGid).ok) {
+                        saveSettings();
+                        curGroupId = nextGid;
+                        window.dispatchEvent(new Event('wbo:favorites-changed'));
+                        showToast('success', nextGid ? '已归入所选收藏分组' : '已设为未分组');
+                        renderPop();
+                    }
+                });
+            });
+            pop.querySelector('[data-acc-fav-new-submit]')?.addEventListener('click', () => {
+                const inp = pop.querySelector('[data-acc-fav-new-input]');
+                const name = String(inp?.value ?? '').trim();
+                if (!name) {
+                    showToast('warning', '请输入新收藏分组名称');
+                    return;
+                }
+                const st = getSettings();
+                const created = addFavoriteEntryGroup(st, name);
+                if (!created.ok) {
+                    showToast('error', created.error || '新建收藏分组失败');
+                    return;
+                }
+                moveFavoriteEntryToGroup(st, favId, created.group.id);
+                saveSettings();
+                curGroupId = created.group.id;
+                window.dispatchEvent(new Event('wbo:favorites-changed'));
+                showToast('success', `已新建「${created.group.name}」并加入收藏`);
+                renderPop();
+            });
+        };
+
+        renderPop();
+        document.body.appendChild(pop);
+        bindDrawerSafeBubbleGuard(pop);
+        const rect = anchorBtn.getBoundingClientRect();
+        const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
+        const vh = globalThis.innerHeight || document.documentElement?.clientHeight || 768;
+        const popW = Math.min(300, Math.max(220, vw - 16));
+        const left = Math.max(8, Math.min(rect.right - popW, vw - popW - 8));
+        const top = Math.max(8, Math.min(rect.bottom + 6, vh - 170));
+        pop.style.width = `${popW}px`;
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+
+        const unregister = registerOpenPopover({
+            id: 'acc-fav-picker',
+            contains: (target) => pop.contains(target) || anchorBtn.contains(target),
+            close: () => closeAccFavPopover(),
+        });
+        activeFavPopoverCleanup = () => {
+            unregister();
+            pop.remove();
+        };
+    };
+
+    const inFlightStars = new Set();
+    hostEl.addEventListener('click', async (ev) => {
+        const starBtn = ev.target instanceof Element ? ev.target.closest('[data-acc-star]') : null;
+        if (!starBtn) return;
+        ev.stopPropagation();
+        const uid = String(starBtn.getAttribute('data-acc-star') ?? '');
+        if (inFlightStars.has(uid)) return;
+        const item = listState.items.find((i) => String(i.uid) === uid);
+        if (!item) return;
+
+        const settings = getSettings();
+        const alreadyStarred = isEntryFavorited(settings, 'worldbook', worldName, uid);
+        if (alreadyStarred) {
+            toggleFavoriteEntry(settings, { sourceKind: 'worldbook', sourceName: worldName, entry: item });
+            saveSettings();
+            closeAccFavPopover();
+            window.dispatchEvent(new Event('wbo:favorites-changed'));
+            showToast('info', '已取消收藏');
+            return;
+        }
+
+        let entryForFav = { ...item };
+        if (entryForFav.content === undefined) {
+            inFlightStars.add(uid);
+            try {
+                const fetched = await fetchSingleWorldbookEntry(worldName, uid);
+                if (fetched?.ok && fetched.entry) {
+                    entryForFav = {
+                        ...entryForFav,
+                        content: String(fetched.entry.content ?? ''),
+                        keys: Array.isArray(fetched.entry.key) ? fetched.entry.key : entryForFav.keys,
+                        depth: fetched.entry.depth ?? entryForFav.depth,
+                        order: fetched.entry.order ?? entryForFav.order,
+                        position: fetched.entry.position ?? entryForFav.position,
+                    };
+                }
+            } catch { /* fallback to summary fields */ }
+            finally { inFlightStars.delete(uid); }
+            if (destroyed || !starBtn.isConnected) return;
+        }
+        const res = toggleFavoriteEntry(settings, { sourceKind: 'worldbook', sourceName: worldName, entry: entryForFav });
+        if (!res.ok) return;
+        saveSettings();
+        window.dispatchEvent(new Event('wbo:favorites-changed'));
+        const favRec = res.favorite || res.item || null;
+        if (res.starred && favRec?.id && !destroyed && starBtn.isConnected) {
+            await openAccFavGroupPicker(starBtn, favRec.id);
+        }
+    });
+
     const initialPromise = loadInitial();
 
     return {
@@ -1703,6 +1937,8 @@ export function mountEntryAccordion(
         getExpandedUids: () => [...expandedEditors.keys()],
         destroy: () => {
             destroyed = true;
+            closeAccFavPopover();
+            window.removeEventListener('wbo:favorites-changed', onFavoritesChanged);
             activeDragCleanup?.();
             activeDragCleanup = null;
             clearTimeout(searchTimer);

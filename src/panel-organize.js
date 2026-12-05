@@ -7,6 +7,7 @@ import {
     closeSubModal,
     createSubModal,
     esc,
+    HISTORY_SVG,
     isDesktopAutoFocusAllowed,
     openInlineTextPrompt,
     UNDO_SVG,
@@ -245,8 +246,8 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 </div>
                 <div class="wbo-modal-footer wbo-ai-footer wbo-ai-footer-single wbo-pinned-footer">
                     <div class="wbo-ai-footer-left">
-                        <button type="button" class="wbo-btn" id="wbo-local-undo-btn" ${hasUndo ? '' : 'hidden'}>
-                            ${UNDO_SVG} <span id="wbo-local-undo-label">${esc(getUndoButtonLabel())}</span>
+                        <button type="button" class="wbo-btn" id="wbo-local-undo-btn" ${hasUndo ? '' : 'hidden'} title="撤销上一步整理 / 打开历史回退">
+                            ${HISTORY_SVG} <span id="wbo-local-undo-label">${esc(getUndoButtonLabel())}</span>
                         </button>
                     </div>
                     <div class="wbo-ai-footer-right">
@@ -263,7 +264,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                     <div class="wbo-ai-section-head">
                         <span class="wbo-ai-quick-picks">
                             <span>1. 选择世界书</span>
-                            <span class="wbo-ai-selected-count" id="wbo-ai-selected-count" role="status" aria-atomic="true">已勾选 <strong data-ai-selected-value>${defaultChecked.size}</strong> 本世界书</span>
+                            <span class="wbo-ai-selected-count" id="wbo-ai-selected-count" role="status" aria-atomic="true">已选 <strong data-ai-selected-value>${defaultChecked.size}</strong> 本</span>
                         </span>
                         <span class="wbo-ai-quick-picks">
                             <button type="button" class="wbo-link-btn" id="wbo-pick-ungrouped">仅未分组</button>
@@ -394,13 +395,12 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
 
                 <div class="wbo-modal-footer wbo-ai-footer wbo-pinned-footer">
                     <div class="wbo-ai-footer-left">
-                        <button type="button" class="wbo-btn" id="wbo-ai-undo-btn" ${hasUndo ? '' : 'hidden'} title="恢复到上一次整理前的分组与显示名">
-                            ${UNDO_SVG} <span id="wbo-ai-undo-label">${esc(getUndoButtonLabel())}</span>
+                        <button type="button" class="wbo-btn" id="wbo-ai-undo-btn" ${hasUndo ? '' : 'hidden'} title="撤销上一步整理 / 打开历史回退">
+                            ${HISTORY_SVG} <span id="wbo-ai-undo-label">${esc(getUndoButtonLabel())}</span>
                         </button>
-                        <span class="wbo-api-inline-info">
-                            <b id="wbo-api-summary-text">${esc(getApiSummaryText())}</b>
-                            <button type="button" class="wbo-link-btn" id="wbo-goto-api-tab">配置 API</button>
-                        </span>
+                        <button type="button" class="wbo-btn" id="wbo-goto-api-tab" title="${esc(getApiSummaryText())}">
+                            <i class="fa-solid fa-sliders" aria-hidden="true"></i> 配置 API（自定义）
+                        </button>
                     </div>
                     <div class="wbo-ai-footer-right">
                         <button type="button" class="wbo-btn" id="wbo-toggle-external-ai-btn" title="不使用 API，复制提示词给外部 AI 后粘贴 JSON">
@@ -581,7 +581,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 </div>
             </div>
         `,
-        { wide: true, pinnedLayout: true },
+        { wide: true, pinnedLayout: true, desktopWindowId: 'organize' },
     );
 
     const statusEl = modal.querySelector('#wbo-ai-status');
@@ -927,7 +927,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         const willShow = savePresetBar.hidden;
         savePresetBar.hidden = !willShow;
         if (willShow && newPresetLabelInput instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-            newPresetLabelInput.focus();
+            newPresetLabelInput.focus({ preventScroll: true });
         }
     });
     modal.querySelector('#wbo-ai-cancel-save-preset')?.addEventListener('click', () => {
@@ -1175,6 +1175,8 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         const text = getApiSummaryText();
         if (summaryTextEl) summaryTextEl.textContent = text;
         if (tabBadgeEl) tabBadgeEl.textContent = text;
+        const apiBtn = modal.querySelector('#wbo-goto-api-tab');
+        if (apiBtn) apiBtn.title = text;
     };
 
     const populateChannelSelect = () => {

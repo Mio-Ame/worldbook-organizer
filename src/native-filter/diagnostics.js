@@ -2025,13 +2025,12 @@ export function collectStrayWboNodes() {
             }
             return parts.join('>');
         };
-        // 我们自己的弹层 / 球 / 增强弹层，以及宿主的下拉：只要它们**可见地**出现在面板里就该报出来。
+        // 报告面板里可见的插件弹层、增强弹层和宿主下拉。
         const selectors = [
             '.select2-dropdown', '.select2-container--open',
             '.wbo-mp-sec', '.wbo-gs-display', '.wbo-gs-pop', '.wbo-dd-pill-scroll',
             '#wbo-mobile-picker-overlay', '#wbo-mobile-editor-trigger',
             '.wbo-pop-sections', '[data-wbo-enhanced-world]', '.wbo-foreign-head', '[data-wbo-foreign-head]',
-            '#wbo-quick-hub-panel', '#wbo-quick-hub-ball', '#wbo-diag-ball-menu', '#wbo-diag-ball',
         ];
         for (const selector of selectors) {
             for (const el of scope.querySelectorAll(selector)) {

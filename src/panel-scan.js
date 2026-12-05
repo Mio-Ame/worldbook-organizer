@@ -12,6 +12,7 @@ import {
 } from './panel-window.js';
 import {
     fetchFullCharacterOnDemand,
+    fetchWorldbookEntriesForStitch,
     fetchWorldbookPreviewEntries,
     flushWorldInfoListRefresh,
     getCharLoreEntries,
@@ -44,6 +45,33 @@ import {
 } from './panel-manager.js';
 import { openBookEntryBrowserModal } from './panel-search.js';
 import { openWorldInNativeEditor } from './native-filter.js';
+
+async function buildAlignedPairsForScanCompare(leftEntries = [], rightEntries = []) {
+    const { alignWorldbookEntriesForStitch } = await import('./core/stitch.js');
+    const aligned = alignWorldbookEntriesForStitch(leftEntries, rightEntries);
+    const rightByUid = new Map(aligned.rightItems.map((e) => [e.uid, e]));
+    const matchedRight = new Set();
+    const pairs = [];
+    for (const l of aligned.leftItems) {
+        const r = l.counterpartUid ? (rightByUid.get(l.counterpartUid) || null) : null;
+        if (r) matchedRight.add(r.uid);
+        pairs.push({ left: l, right: r, title: l.title || r?.title || '(无标题)' });
+    }
+    for (const r of aligned.rightItems) {
+        if (!matchedRight.has(r.uid)) {
+            pairs.push({ left: null, right: r, title: r.title || '(无标题)' });
+        }
+    }
+    pairs.sort((a, b) => {
+        const score = (p) => {
+            if (p.left && p.right && p.left.stitchStatus === 'modified') return 0;
+            if (!p.left || !p.right) return 1;
+            return 2;
+        };
+        return score(a) - score(b);
+    });
+    return pairs;
+}
 
 function renderModifiedEntriesTable(rows, leftLabel, rightLabel) {
     if (!rows.length) return '';
@@ -486,15 +514,14 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         return `
             <div class="wbo-step-scroll">
             <div class="wbo-scan-summary">
-                <span>角色卡：<b>${characters.length}</b> 张</span>
-                <span>已识别角色世界书：<b>${classification.charCount}</b> 本</span>
-                ${unboundChars.length > 0 ? `<button type="button" class="wbo-link-btn" data-cov-open-unbound>未绑定世界书的角色：<b>${unboundChars.length}</b> 张</button>` : ''}
-                <span>User 人设绑定：<b>${personaSummary.totalBoundCount}</b> 项${personaSummary.anomalyCount > 0 ? `（异常 ${personaSummary.anomalyCount}）` : ''}</span>
-                ${unscannedShallow.length > 0 ? `<span>待扫描：<b>${unscannedShallow.length}</b> 张</span>` : ''}
-            </div>
-
-            <div class="wbo-ai-actions-row">
-                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-scan-all-btn">
+                <div class="wbo-scan-summary-stats">
+                    <span>角色卡：<b>${characters.length}</b> 张</span>
+                    <span>已识别角色世界书：<b>${classification.charCount}</b> 本</span>
+                    ${unboundChars.length > 0 ? `<button type="button" class="wbo-link-btn" data-cov-open-unbound>未绑定世界书的角色：<b>${unboundChars.length}</b> 张</button>` : ''}
+                    <span>User 人设绑定：<b>${personaSummary.totalBoundCount}</b> 项${personaSummary.anomalyCount > 0 ? `（异常 ${personaSummary.anomalyCount}）` : ''}</span>
+                    ${unscannedShallow.length > 0 ? `<span>待扫描：<b>${unscannedShallow.length}</b> 张</span>` : ''}
+                </div>
+                <button type="button" class="wbo-btn wbo-btn-primary wbo-scan-summary-btn" id="wbo-scan-all-btn">
                     <i class="fa-solid fa-magnifying-glass"></i> ${esc(scanBtnLabel)}
                 </button>
             </div>
@@ -506,7 +533,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         `;
     };
 
-    const { modal } = createSubModal('扫描角色世界书', renderModalBody(), { wide: true, pinnedLayout: true });
+    const { modal } = createSubModal('扫描角色世界书', renderModalBody(), { wide: true, pinnedLayout: true, desktopWindowId: 'scan' });
     const cancelSignal = { cancelled: false };
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', () => {
         cancelSignal.cancelled = true;
@@ -632,78 +659,94 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             });
         });
 
-        // On-demand 2-book entry diff inside Multi-book character rows
+        // On-demand 2-book entry diff -> opens unified full-width Entry Compare & Diff modal
+        let openingDiffModal = false;
         modal.querySelectorAll('[data-cov-diff]').forEach((btn) => {
             btn.addEventListener('click', async () => {
+                if (openingDiffModal) return;
                 const rawJson = btn.getAttribute('data-cov-diff');
-                const wrap = btn.closest('.wbo-cov-row-wrap');
-                const drawer = wrap?.querySelector('.wbo-cov-drawer');
-                if (!rawJson || !(drawer instanceof HTMLElement)) return;
+                if (!rawJson) return;
                 let names = [];
                 try { names = JSON.parse(rawJson); } catch { return; }
                 if (!Array.isArray(names) || names.length < 2) return;
                 const [bookA, bookB] = names;
                 const sameNameComparison = btn.hasAttribute('data-cov-same-compare');
-                const key = `diff:${bookA}||${bookB}`;
-                if (!drawer.hidden && drawer.getAttribute('data-drawer-key') === key) {
-                    drawer.hidden = true;
-                    drawer.removeAttribute('data-drawer-key');
-                    return;
-                }
-                drawer.setAttribute('data-drawer-key', key);
-                drawer.hidden = false;
-                drawer.innerHTML = `<div class="wbo-preview-loading">正在对比「${esc(bookA)}」与「${esc(bookB)}」...</div>`;
+                openingDiffModal = true;
+                showToast('info', `正在读取「${bookA}」与「${bookB}」...`);
                 try {
-                    const [dataA, dataB] = await Promise.all([
-                        fetchWorldbookPreviewEntries(bookA, { forComparison: true }),
-                        fetchWorldbookPreviewEntries(bookB, { forComparison: true }),
+                    const [resA, resB] = await Promise.all([
+                        fetchWorldbookEntriesForStitch(bookA),
+                        fetchWorldbookEntriesForStitch(bookB),
                     ]);
-                    if (!drawer.isConnected || drawer.getAttribute('data-drawer-key') !== key) return;
-                    const diff = compareWorldbookEntries(dataA?.entries || [], dataB?.entries || []);
-                    renderWorldbookDiff(
-                        drawer,
-                        diff,
-                        sameNameComparison ? '角色卡绑定的世界书' : `「${bookA}」`,
-                        sameNameComparison ? '同名未绑定的世界书' : `「${bookB}」`,
-                    );
+                    if (!modal.isConnected) return;
+                    if (!resA.ok || !resB.ok) {
+                        showToast('error', resA.error || resB.error || '读取对比世界书失败');
+                        return;
+                    }
+                    const pairs = await buildAlignedPairsForScanCompare(resA.entries, resB.entries);
+                    const { openEntryCompareDiffModal } = await import('./panel-stitch-diff.js');
+                    if (!modal.isConnected) return;
+                    openEntryCompareDiffModal({
+                        pairs,
+                        initialIndex: 0,
+                        leftLabel: sameNameComparison ? `角色卡绑定 · ${bookA}` : bookA,
+                        rightLabel: sameNameComparison ? `同名未绑定 · ${bookB}` : bookB,
+                        leftKind: 'worldbook',
+                        rightKind: 'worldbook',
+                        leftName: bookA,
+                        rightName: bookB,
+                        stack: true,
+                    });
                 } catch (err) {
-                    drawer.innerHTML = `<div class="wbo-preview-loading">对比失败：${esc(err?.message || err)}</div>`;
+                    showToast('error', `对比失败：${err?.message || err}`);
+                } finally {
+                    openingDiffModal = false;
                 }
             });
         });
 
-        // On-demand embedded character_book vs local worldbook diff inside Embedded Name Matches rows
+        // On-demand embedded character_book vs local worldbook diff -> unified Entry Compare & Diff modal
         modal.querySelectorAll('[data-cov-emb-diff]').forEach((btn) => {
             btn.addEventListener('click', async () => {
+                if (openingDiffModal) return;
                 const avatar = btn.getAttribute('data-cov-emb-diff') || '';
                 const embWorld = btn.getAttribute('data-cov-emb-world') || '';
-                const wrap = btn.closest('.wbo-cov-row-wrap');
-                const drawer = wrap?.querySelector('.wbo-cov-drawer');
-                if (!avatar || !embWorld || !(drawer instanceof HTMLElement)) return;
-                const key = `embdiff:${avatar}||${embWorld}`;
-                if (!drawer.hidden && drawer.getAttribute('data-drawer-key') === key) {
-                    drawer.hidden = true;
-                    drawer.removeAttribute('data-drawer-key');
-                    return;
-                }
-                drawer.setAttribute('data-drawer-key', key);
-                drawer.hidden = false;
-                drawer.innerHTML = `<div class="wbo-preview-loading">正在对比卡内世界书与本地「${esc(embWorld)}」...</div>`;
+                if (!avatar || !embWorld) return;
+                openingDiffModal = true;
+                showToast('info', `正在读取卡内世界书与本地「${embWorld}」...`);
                 try {
-                    const [charObj, localData] = await Promise.all([
+                    const [charObj, localRes] = await Promise.all([
                         fetchFullCharacterOnDemand(avatar, { allowUnshallow: false }),
-                        fetchWorldbookPreviewEntries(embWorld, { forComparison: true }),
+                        fetchWorldbookEntriesForStitch(embWorld),
                     ]);
-                    if (!drawer.isConnected || drawer.getAttribute('data-drawer-key') !== key) return;
+                    if (!modal.isConnected) return;
                     const embPreview = extractEmbeddedCharacterBookPreview(charObj, Infinity);
-                    if (!embPreview) {
-                        drawer.innerHTML = '<div class="wbo-preview-loading">未能读取该角色卡的内嵌世界书条目</div>';
+                    if (!embPreview || !Array.isArray(embPreview.entries)) {
+                        showToast('warning', '未能读取该角色卡的内嵌世界书条目');
                         return;
                     }
-                    const diff = compareWorldbookEntries(embPreview.entries || [], localData?.entries || []);
-                    renderWorldbookDiff(drawer, diff, '角色卡内嵌世界书', '同名未绑定的世界书');
+                    if (!localRes.ok) {
+                        showToast('error', localRes.error || `无法读取本地世界书「${embWorld}」`);
+                        return;
+                    }
+                    const pairs = await buildAlignedPairsForScanCompare(embPreview.entries, localRes.entries);
+                    const { openEntryCompareDiffModal } = await import('./panel-stitch-diff.js');
+                    if (!modal.isConnected) return;
+                    openEntryCompareDiffModal({
+                        pairs,
+                        initialIndex: 0,
+                        leftLabel: '角色卡内嵌世界书',
+                        rightLabel: `本地世界书 · ${embWorld}`,
+                        leftKind: 'worldbook',
+                        rightKind: 'worldbook',
+                        leftName: '',
+                        rightName: embWorld,
+                        stack: true,
+                    });
                 } catch (err) {
-                    drawer.innerHTML = `<div class="wbo-preview-loading">对比失败：${esc(err?.message || err)}</div>`;
+                    showToast('error', `对比失败：${err?.message || err}`);
+                } finally {
+                    openingDiffModal = false;
                 }
             });
         });

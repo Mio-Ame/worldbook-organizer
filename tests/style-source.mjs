@@ -7,10 +7,12 @@
  * same text they always did.
  */
 import { readFileSync } from 'node:fs';
-import { STYLE_SHEETS } from '../src/style-manifest.js';
+import { STYLE_SHEETS, WORKBENCH_STYLE } from '../src/style-manifest.js';
 
-export const STYLE_SOURCE_FILES = STYLE_SHEETS.map((rel) => `../${rel}`);
+const allStyles = [...STYLE_SHEETS, WORKBENCH_STYLE];
+
+export const STYLE_SOURCE_FILES = allStyles.map((rel) => `../${rel}`);
 
 export function readStyleSource() {
-    return STYLE_SHEETS.map((rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')).join('\n');
+    return allStyles.map((rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')).join('\n');
 }

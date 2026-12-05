@@ -1,27 +1,11 @@
 # NEXT · Worldbook Organizer
 
-## 1. 当前目标与基线
-- `dev`：`v2.35.325`（已完成 `src/native-filter.js` 六刀模块化拆分，瘦身超 50%）。
-- `main`：`v2.35.324`（`51e933a`，零悬浮球正式版，含三项性能优化）。
+- 2026-12-06，已知问题：iOS TauriTavern 在缝合页点按「全部／仅本侧／有差异」或「只看已开」时，筛选区仍可能整行变灰。用户复测确认仍存在，决定留待后续处理。本轮不追改，灰底来源待确认。
+- 2026-12-06，手机主面板偶尔变半屏：iOS 日志在相同 440×860 视口中记录到高度从 750px 变成 334px，期间有右下角缩放热区触摸。浏览器夹具确认取消手势也会留下并保存缩小尺寸。候选修复在取消或提前丢失指针捕获时恢复手势前的窗口尺寸，待 iOS TauriTavern 实机复验。
 
-## 2. 本轮已完成
-- 将 `src/native-filter.js` 从 **712 KB 拆瘦至 353 KB（-6,488 行 / -50.4%）**，拆出 6 个独立职责模块：
-  - `src/native-filter/grouped-select-control.js`（共用分组选书弹层）
-  - `src/native-filter/mobile-editor-picker.js`（手机普通下拉弹层）
-  - `src/native-filter/global-dropdown.js`（主全局 & 克隆 Select2 下拉）
-  - `src/native-filter/editor-dropdown.js`（桌面普通 Select2 下拉）
-  - `src/native-filter/enhanced-popover.js`（第三方增强浮层适配）
-  - `src/native-filter/diag-report.js`（只读诊断报告与行几何采样）
-- 评估 `startNativeObservers`/`stopNativeObservers` 耦合 29 个内核生命周期句柄，按“不为缩短文件硬加胶水”原则保留在内核。
-- 验证：全量单测 282/282（4 并发 6.84s）、隔离 Edge 400 本烟测冷开 **48.5 ms / 0 长任务 / 热开 8.5 ms / 0 运行错误**。
-
-## 3. 不可碰红线
-- `AGENTS.md §0`（R1~R24）为冻结需求正本，改前必先征询用户并同步 `docs/用户需求-冻结-v1.md`。
-- `main` 零悬浮球；绝不直接修改用户本机 SillyTavern/TauriTavern 安装目录。
-
-## 4. 未验边界与后续待办
-- 真机（iOS TauriTavern / Android）尚未实测 `dev v2.35.325` 的 6 模块拆分加载。
-- 后续体验优化：R277 快速惯性滚动吸顶透字（固定滚动视口/遮罩方案）接入生产。
-
-## 5. 下一步最小动作
-- 用户在真机更新 `dev 2.35.325` 烟测确认各下拉入口正常后，按需决定是否合入 `main` 或推进 R277 滚动优化。
+- 正式版候选 v2.35.392 本地待发，远端 main 仍为 v2.35.346。零悬浮球检查、354 项单测、R29 上下半屏开合、R41 懒加载和去重中止通过。
+- 发布门禁待收尾：浏览器回归仍有失败。手机条目搜索的键盘避让和跟随主题分隔线在 dev 基线也复现，另有旧控件选择器及第三方参考夹具缺失。下一步逐项核对当前验收后重跑，并做 iOS 主面板缩放烟测。
+- R25、R26 已写入需求正本与冻结副本。手机主面板首开沿用 R22。缝合工作台等功能窗可铺满手机视口。
+- 自动验证覆盖拖入空书后保留、重开与显式写回，独立对比覆盖后显式保存，以及 320px 滚动恢复和单栏定向载入。
+- 待实机验收 iOS TauriTavern 的主面板拖动背景、对比高亮、触屏拖放，以及真实 SillyTavern 的预设保存。
+- 7.txt 单独处理。此前模块化拆分与 R277 的历史交接见 docs/archive/NEXT-legacy.md。

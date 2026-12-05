@@ -5,7 +5,9 @@ import {
     showToast,
 } from './host.js';
 import { isPhoneLike } from './core/env.js';
+import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
 import { ensureDropdownSurface } from './native-filter/bar-mount.js';
+import { defaultDesktopBox, fitDesktopBox, readDesktopBox, saveDesktopBox } from './desktop-window.js';
 
 const CHAR_TOGGLE_BTN_ID = 'wbo-hdr-show-char';
 
@@ -23,22 +25,119 @@ const PROMPT_OVERLAY_ID = 'wbo-prompt-overlay';
 
 let _callbacks = null;
 
-/** @type {{ left?: number, top?: number, width: number, height: number } | null} */
-let _sessionManagerModalBox = null;
 const _sessionMobileBoxes = new Map();
 
 /** @type {Map<string, { total: number, enabledCount: number, entries: Array<any> }>} */
 const _previewCache = new Map();
 
 function placeOverlayAboveOpenPanels(overlay) {
-    const currentLayer = Number.parseInt(getComputedStyle(overlay).zIndex, 10) || 0;
-    let layer = currentLayer;
-    // Read only our own open panel roots, once when creating the child window.
-    document.querySelectorAll('.wbo-modal-overlay, .weg-modal-backdrop').forEach((panel) => {
-        if (panel === overlay || panel.hidden || !panel.getClientRects().length) return;
-        layer = Math.max(layer, (Number.parseInt(getComputedStyle(panel).zIndex, 10) || 0) + 1);
+    if (!(overlay instanceof HTMLElement)) return;
+    if (overlay.classList.contains('wbo-prompt-overlay')) {
+        overlay.style.zIndex = '10300';
+        return;
+    }
+    const panels = [...document.querySelectorAll('.wbo-modal-overlay, .weg-modal-backdrop')]
+        .filter((panel) => (
+            panel instanceof HTMLElement
+            && !panel.classList.contains('wbo-prompt-overlay')
+            && (panel === overlay || (!panel.hidden && panel.getClientRects().length > 0))
+        ));
+    panels.sort((a, b) => {
+        if (a === overlay) return 1;
+        if (b === overlay) return -1;
+        const za = Number.parseInt(a.style.zIndex || getComputedStyle(a).zIndex, 10) || 10010;
+        const zb = Number.parseInt(b.style.zIndex || getComputedStyle(b).zIndex, 10) || 10010;
+        return za - zb;
     });
-    if (layer > currentLayer) overlay.style.zIndex = String(layer);
+    panels.forEach((panel, idx) => {
+        panel.style.zIndex = String(Math.min(10099, 10010 + idx));
+    });
+}
+
+function bringOverlayToFront(overlay) {
+    placeOverlayAboveOpenPanels(overlay);
+}
+
+/** @type {Set<{ id: string, close: () => void, contains?: (target: Node) => boolean }>} */
+const _openPopovers = new Set();
+const subModalCloseProtection = new WeakMap();
+let _popoverGlobalListenersBound = false;
+let _popoverOutsideHandler = null;
+let _popoverKeyHandler = null;
+
+function ensurePopoverGlobalListeners() {
+    if (_popoverGlobalListenersBound || typeof document === 'undefined') return;
+    _popoverGlobalListenersBound = true;
+    _popoverOutsideHandler = (e) => {
+        if (_openPopovers.size === 0) return;
+        const target = e.target;
+        for (const entry of [..._openPopovers]) {
+            if (typeof entry.contains === 'function' && target && entry.contains(target)) continue;
+            _openPopovers.delete(entry);
+            try { entry.close(); } catch { /* ignore */ }
+        }
+        if (_openPopovers.size === 0) unbindPopoverGlobalListeners();
+    };
+    _popoverKeyHandler = (e) => {
+        if (e.key !== 'Escape' || _openPopovers.size === 0) return;
+        dismissAllPopovers();
+    };
+    document.addEventListener('pointerdown', _popoverOutsideHandler, true);
+    document.addEventListener('click', _popoverOutsideHandler, true);
+    document.addEventListener('keydown', _popoverKeyHandler, true);
+}
+
+function unbindPopoverGlobalListeners() {
+    if (_popoverGlobalListenersBound && typeof document !== 'undefined') {
+        if (_popoverOutsideHandler) {
+            document.removeEventListener('pointerdown', _popoverOutsideHandler, true);
+            document.removeEventListener('click', _popoverOutsideHandler, true);
+        }
+        if (_popoverKeyHandler) {
+            document.removeEventListener('keydown', _popoverKeyHandler, true);
+        }
+    }
+    _popoverOutsideHandler = null;
+    _popoverKeyHandler = null;
+    _popoverGlobalListenersBound = false;
+}
+
+function disposePopoverGlobalListeners() {
+    dismissAllPopovers();
+    unbindPopoverGlobalListeners();
+}
+
+/**
+ * Dismiss all currently registered floating popovers / menus except an optional `exceptId`.
+ * @param {string} [exceptId]
+ */
+function dismissAllPopovers(exceptId = '') {
+    for (const entry of [..._openPopovers]) {
+        if (exceptId && entry.id === exceptId) continue;
+        _openPopovers.delete(entry);
+        try { entry.close(); } catch { /* ignore */ }
+    }
+    if (_openPopovers.size === 0) unbindPopoverGlobalListeners();
+}
+
+/**
+ * Register an open floating popover so clicking outside it, clicking any unrelated button,
+ * opening another popover, or pressing Escape closes it automatically.
+ * @param {{ id: string, close: () => void, contains?: (target: Node) => boolean }} entry
+ * @returns {() => void}
+ */
+function registerOpenPopover(entry) {
+    if (!entry || typeof entry.close !== 'function') return () => {};
+    dismissAllPopovers(entry.id);
+    for (const prev of [..._openPopovers]) {
+        if (prev.id === entry.id) _openPopovers.delete(prev);
+    }
+    _openPopovers.add(entry);
+    ensurePopoverGlobalListeners();
+    return () => {
+        _openPopovers.delete(entry);
+        if (_openPopovers.size === 0) unbindPopoverGlobalListeners();
+    };
 }
 
 /** Tall touch screens in portrait (e.g. iPad) get taller window caps; phones and desktops keep theirs. */
@@ -80,6 +179,9 @@ function bindImeSafeEnter(inputEl, onEnter, { preventDefault = true } = {}) {
 }
 
 const UNDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+/** Standard History (clock + counter-clockwise arc) — used by 撤销 / 历史回退, never a reply arrow. */
+const HISTORY_SVG = '<svg class="wbo-undo-svg wbo-history-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>';
+const CLOSE_SVG = '<svg class="wbo-close-svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/></svg>';
 
 /**
  * Detect whether the current SillyTavern / TauriTavern theme is light or dark
@@ -103,9 +205,21 @@ function detectHostThemeClass() {
     if (_hostThemeCache.value && now - _hostThemeCache.at < HOST_THEME_TTL_MS) return _hostThemeCache.value;
     let detected = 'wbo-theme-dark';
     try {
-        const probe = document.getElementById('WorldInfo') || document.body;
-        const colorStr = probe ? globalThis.getComputedStyle(probe).color : '';
-        const match = colorStr.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+        const probeEls = [
+            document.querySelector('.drawer-content.openDrawer'),
+            document.getElementById('chat'),
+            document.getElementById('WorldInfo'),
+            document.body,
+        ].filter(Boolean);
+        let rawColor = globalThis.getComputedStyle?.(document.documentElement)?.getPropertyValue('--SmartThemeBodyColor')?.trim() || '';
+        for (const el of probeEls) {
+            const c = globalThis.getComputedStyle?.(el)?.color || '';
+            if (c && /rgba?\(/i.test(c)) {
+                rawColor = c;
+                break;
+            }
+        }
+        const match = rawColor.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
         if (match) {
             const r = Number(match[1]);
             const g = Number(match[2]);
@@ -163,6 +277,29 @@ function opaqueHostRgb(raw, fallbackRgb) {
  */
 function syncModalHostSurface(el, palette) {
     if (!el || el.classList.contains('wbo-mp-popover') || el.classList.contains('wbo-qhub-popover')) return;
+    if (el.classList.contains('wbo-theme-scope') && !el.classList.contains('wbo-modal')) {
+        if (palette !== 'host') {
+            el.style.removeProperty('--wbo-modal-host-bg');
+            el.style.removeProperty('--wbo-dropdown-shell-ink');
+            return;
+        }
+        try {
+            const modalHost = document.querySelector('.wbo-modal[data-wbo-palette="host"]');
+            const hostBg = modalHost?.style?.getPropertyValue('--wbo-modal-host-bg')?.trim();
+            const hostInk = modalHost?.style?.getPropertyValue('--wbo-dropdown-shell-ink')?.trim();
+            if (hostBg) {
+                el.style.setProperty('--wbo-modal-host-bg', hostBg);
+            } else {
+                const isLight = el.classList.contains('wbo-theme-light');
+                const fallback = isLight ? [250, 248, 244] : [28, 31, 38];
+                const blurRaw = globalThis.getComputedStyle?.(document.documentElement)?.getPropertyValue('--SmartThemeBlurTintColor')?.trim() || '';
+                el.style.setProperty('--wbo-modal-host-bg', opaqueHostRgb(blurRaw, fallback));
+            }
+            if (hostInk) el.style.setProperty('--wbo-dropdown-shell-ink', hostInk);
+            else el.style.removeProperty('--wbo-dropdown-shell-ink');
+        } catch { /* fallback to CSS host tokens */ }
+        return;
+    }
     const existing = _modalHostSurfaces.get(el);
     if (palette !== 'host') {
         if (typeof existing === 'function') {
@@ -188,13 +325,37 @@ function syncModalHostSurface(el, palette) {
     }
     try {
         const listEl = el.querySelector('.wbo-mgr-window-scroll, .wbo-modal-body') || el;
+        const parseLum = (str) => {
+            const m = String(str || '').match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?/i);
+            if (!m) return null;
+            const alpha = m[4] !== undefined ? Number(m[4]) : 1;
+            if (alpha <= 0.05) return null;
+            return 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+        };
         const syncOpaqueBacking = () => {
+            const prefMode = _callbacks?.getState?.()?.settings?.themeMode;
+            if (prefMode !== 'light' && prefMode !== 'dark') {
+                const inkRaw = el.style.getPropertyValue('--wbo-dropdown-shell-ink').trim();
+                const inkLum = parseLum(inkRaw);
+                if (inkLum !== null) {
+                    const inkLight = inkLum < 140;
+                    el.classList.toggle('wbo-theme-light', inkLight);
+                    el.classList.toggle('wbo-theme-dark', !inkLight);
+                }
+            }
             const isLight = el.classList.contains('wbo-theme-light');
             const fallback = isLight ? [250, 248, 244] : [28, 31, 38];
             const shellRaw = el.style.getPropertyValue('--wbo-dropdown-shell-base').trim();
             const blurRaw = globalThis.getComputedStyle?.(document.documentElement)?.getPropertyValue('--SmartThemeBlurTintColor')?.trim() || '';
-            // Prefer non-transparent shell sample, then SmartThemeBlurTintColor, composited to 100% opaque.
-            const source = (shellRaw && !/rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)/i.test(shellRaw)) ? shellRaw : blurRaw;
+            const pickCompatible = (candidate) => {
+                const lum = parseLum(candidate);
+                if (lum === null) return '';
+                if (isLight && lum < 140) return '';
+                if (!isLight && lum >= 180) return '';
+                return candidate;
+            };
+            // Prefer compatible non-transparent shell sample, then SmartThemeBlurTintColor, composited to 100% opaque.
+            const source = pickCompatible(shellRaw) || pickCompatible(blurRaw);
             el.style.setProperty('--wbo-modal-host-bg', opaqueHostRgb(source, fallback));
         };
         // WHY: ensureDropdownSurface returns a dispose function (not an object). Use observe:false
@@ -244,7 +405,7 @@ function getPanelTheme() {
 function syncAllOpenModalsTheme() {
     // 主题真的变了 → 缓存的宿主主题必须作废，否则要等 TTL 到点才更新。
     invalidateHostThemeCache();
-    document.querySelectorAll('.wbo-modal, #wbo-restore-pill').forEach((el) => {
+    document.querySelectorAll('.wbo-modal, .wbo-theme-scope, #wbo-restore-pill').forEach((el) => {
         if (el instanceof HTMLElement) applyThemeClass(el);
     });
     window.dispatchEvent(new Event('wbo:panel-theme-changed'));
@@ -332,16 +493,21 @@ export function measureModalGeometry(modal) {
     return { bounds, rect, docClientWidth };
 }
 
-function getModalViewportBounds(mobileWindowKey) {
-    const vw = Math.max(globalThis.innerWidth || document.documentElement?.clientWidth || 1200, 280);
-    const vh = Math.max(globalThis.innerHeight || document.documentElement?.clientHeight || 800, 320);
-    const isMobile = (vw <= 680 && Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches))
+function getModalViewportBounds(mobileWindowKey, desktopWindowId = null) {
+    const vv = globalThis.visualViewport;
+    const layoutWidth = globalThis.innerWidth || document.documentElement?.clientWidth || 1200;
+    const vw = Math.max(Math.floor(vv?.width || layoutWidth), 280);
+    // WHY: a vertical host scrollbar reduces visualViewport.width without changing the desktop breakpoint.
+    const isNarrow = (desktopWindowId ? layoutWidth : vw) < 768;
+    const isMobile = (isNarrow && Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches))
         || Boolean(mobileWindowKey && globalThis.__TAURITAVERN_HOST__?.kind === 'mobile');
+    const desktopFrame = desktopWindowId && !isNarrow && !isMobile;
+    const vh = Math.max(Math.round(vv?.height || globalThis.innerHeight || document.documentElement?.clientHeight || 800), desktopFrame ? 1 : 320);
     const minW = isMobile ? Math.min(310, Math.max(240, vw - 16)) : 340;
     const minH = isMobile ? 250 : 280;
-    const maxW = isMobile ? Math.max(minW, Math.round(vw - 16)) : Math.max(minW, vw);
-    const maxH = isMobile ? Math.max(minH, Math.round(vh - 16)) : Math.max(minH, vh);
-    return { vw, vh, isMobile, minW, minH, maxW, maxH };
+    const maxW = isMobile ? Math.max(minW, Math.round(vw - 16)) : Math.max(minW, vw - 32);
+    const maxH = isMobile ? Math.max(minH, Math.round(vh - 16)) : Math.max(minH, vh - 32);
+    return { vw, vh, isMobile, isNarrow, minW, minH, maxW, maxH };
 }
 
 /**
@@ -386,7 +552,7 @@ export function applyPanelAdaptiveFlags(modal, { measured = null } = {}) {
     };
 }
 
-function attachModalWindowControls(modal, handleEl, { initialBox = null, initialMobileBox = null, measured = null } = {}) {
+function attachModalWindowControls(modal, handleEl, { initialBox = null, initialMobileBox = null, measured = null, desktopWindowId = null } = {}) {
     if (!modal || !handleEl) return () => {};
 
     const isManager = modal.classList.contains('wbo-manager-modal');
@@ -407,8 +573,10 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     let dragW = 0;
     let dragH = 0;
     let startRect = null;
+    let mobileResizeArea = null;
+    let appliedDesktopBox = null;
 
-    const getBounds = () => getModalViewportBounds(mobileWindowKey);
+    const getBounds = () => getModalViewportBounds(mobileWindowKey, desktopWindowId);
 
     const isMobileFloating = () => Boolean(mobileWindowKey && modal.classList.contains('is-resized'));
 
@@ -427,6 +595,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         const css = globalThis.getComputedStyle(surface);
         const inset = (edge) => Math.max(8, Math.ceil(parseFloat(css?.[edge]) || 0));
         return {
+            viewportWidth: vw,
+            viewportHeight: vh,
             left: inset('paddingLeft'),
             top: inset('paddingTop'),
             right: vw - inset('paddingRight'),
@@ -444,19 +614,41 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         modal.style.transform = 'none';
     };
 
+    const applyDesktopBox = (box) => {
+        appliedDesktopBox = box;
+        modal.dataset.wboDesktopWindow = desktopWindowId;
+        modal.style.setProperty('--wbo-desktop-width', `${box.width}px`);
+        modal.style.setProperty('--wbo-desktop-height', `${box.height}px`);
+        applyFixedPosition(box.left, box.top);
+    };
+
+    const restoreDesktopWindow = (bounds) => {
+        const saved = readDesktopBox(desktopWindowId);
+        if (saved) {
+            // WHY: a temporary small viewport must not replace the user's preferred box.
+            applyDesktopBox(fitDesktopBox(saved, bounds));
+            return;
+        }
+        applyDesktopBox(defaultDesktopBox(desktopWindowId, bounds));
+    };
+
     const pinToFixedPosition = (rectOverride = null) => {
-        const { isMobile } = getBounds();
-        if (hasFixedPos || (isMobile && !isMobileFloating())) return;
+        const { vw, vh, isMobile, isNarrow } = getBounds();
+        if (hasFixedPos || isMobile || isNarrow) return;
         // 打开路径会把**已经量好的** rect 传进来，避免"写完 style 再量一次"（AGENTS §23）。
         const rect = rectOverride || modal.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
-        applyFixedPosition(rect.left, rect.top);
+        const clampedLeft = Math.max(16, Math.min(Math.round((vw - rect.width) / 2), Math.max(16, vw - rect.width - 16)));
+        const clampedTop = Math.max(16, Math.min(Math.round((vh - rect.height) / 2), Math.max(16, vh - rect.height - 16)));
+        const useLeft = (rect.left >= 16 && rect.left + rect.width <= vw - 16) ? rect.left : clampedLeft;
+        const useTop = (rect.top >= 16 && rect.top + rect.height <= vh - 16) ? rect.top : clampedTop;
+        applyFixedPosition(useLeft, useTop);
     };
 
     const fitMobileBox = (box, area = getMobileArea(getBounds())) => {
         const maxW = Math.max(1, area.right - area.left);
         const maxH = Math.max(1, area.bottom - area.top);
-        const width = Math.round(Math.max(Math.min(310, maxW), Math.min(maxW, box.width)));
+        const width = Math.round(Math.max(Math.min(isManager ? 280 : 310, maxW), Math.min(maxW, box.width)));
         const height = Math.round(Math.max(Math.min(250, maxH), Math.min(maxH, box.height)));
         modal.classList.add('is-resized');
         applyTauriSurface(modal, 'free-window');
@@ -473,7 +665,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
     const saveWindowBox = ({ rememberSize = false } = {}) => {
         const { isMobile } = getBounds();
-        if (!isManager && !isMobileFloating()) return;
+        if (!isMobile || !isMobileFloating()) return;
         const r = modal.getBoundingClientRect();
         const box = {
             left: hasFixedPos ? posLeft : Math.round(r.left),
@@ -481,16 +673,13 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             width: Math.round(r.width),
             height: Math.round(r.height),
         };
-        if (isMobile && isMobileFloating()) {
-            _sessionMobileBoxes.set(mobileWindowKey, box);
-            if (rememberSize) {
-                try {
-                    const saved = JSON.stringify({ width: box.width, height: box.height });
-                    if (globalThis.localStorage?.getItem(storageKey) !== saved) globalThis.localStorage?.setItem(storageKey, saved);
-                } catch { /* Session geometry still works without browser storage. */ }
-            }
+        _sessionMobileBoxes.set(mobileWindowKey, box);
+        if (rememberSize) {
+            try {
+                const saved = JSON.stringify({ width: box.width, height: box.height });
+                if (globalThis.localStorage?.getItem(storageKey) !== saved) globalThis.localStorage?.setItem(storageKey, saved);
+            } catch { /* Session geometry still works without browser storage. */ }
         }
-        if (isManager && !isMobile && r.width >= 300 && r.height >= 260) _sessionManagerModalBox = box;
     };
 
     const restoreMobileWindow = () => {
@@ -508,16 +697,16 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             const initial = typeof initialMobileBox === 'function' ? initialMobileBox(area) : initialMobileBox;
             box = initial || { width: (area.right - area.left) * 0.9, height: (area.bottom - area.top) * 0.76 };
         }
-        _sessionMobileBoxes.set(mobileWindowKey, box);
         fitMobileBox(box, area);
     };
 
     const clampIntoViewport = (preferredMobileBox = null, rectOverride = null) => {
-        const { vw, vh, isMobile, minW, minH, maxW, maxH } = getBounds();
+        const { vw, vh, isMobile, isNarrow, minW, minH, maxW, maxH } = getBounds();
         if (isMobile) {
             if (isMobileFloating()) fitMobileBox(preferredMobileBox || rectOverride || modal.getBoundingClientRect());
             return;
         }
+        if (isNarrow) return;
 
         if (modal.classList.contains('is-resized') && !rectOverride) {
             const curRect = modal.getBoundingClientRect();
@@ -532,26 +721,47 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         // 只有"上面真的改过尺寸"时才需要重新量一次（这里必须读一次：高度变了才谈得上越界）。
         const rect = rectOverride || modal.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
-        const visibleHeaderMin = Math.min(100, Math.max(56, Math.round(rect.width * 0.35)));
         let nextLeft = hasFixedPos ? posLeft : Math.round(rect.left);
         let nextTop = hasFixedPos ? posTop : Math.round(rect.top);
         let changed = false;
 
-        if (nextLeft + rect.width < visibleHeaderMin) {
-            nextLeft = visibleHeaderMin - rect.width;
-            changed = true;
-        } else if (nextLeft > vw - visibleHeaderMin) {
-            nextLeft = vw - visibleHeaderMin;
-            changed = true;
-        }
-        if (nextTop < 0) {
-            nextTop = 0;
-            changed = true;
-        } else if (nextTop > vh - 48) {
-            nextTop = Math.max(0, vh - 48);
-            changed = true;
+        if (!dragging && !resizing) {
+            const maxRightLeft = Math.max(16, vw - rect.width - 16);
+            if (nextLeft < 16) {
+                nextLeft = 16;
+                changed = true;
+            } else if (nextLeft > maxRightLeft) {
+                nextLeft = maxRightLeft;
+                changed = true;
+            }
+            const maxBottomTop = Math.max(16, vh - rect.height - 16);
+            if (nextTop < 16) {
+                nextTop = 16;
+                changed = true;
+            } else if (nextTop + rect.height > vh - 16) {
+                nextTop = maxBottomTop;
+                changed = true;
+            }
+        } else {
+            const visibleHeaderMin = Math.min(100, Math.max(56, Math.round(rect.width * 0.35)));
+            if (nextLeft + rect.width < visibleHeaderMin) {
+                nextLeft = visibleHeaderMin - rect.width;
+                changed = true;
+            } else if (nextLeft > vw - visibleHeaderMin) {
+                nextLeft = vw - visibleHeaderMin;
+                changed = true;
+            }
+            if (nextTop < 0) {
+                nextTop = 0;
+                changed = true;
+            } else if (nextTop > vh - 48) {
+                nextTop = Math.max(0, vh - 48);
+                changed = true;
+            }
         }
         if (changed && hasFixedPos) {
+            applyFixedPosition(nextLeft, nextTop);
+        } else if (changed && !hasFixedPos) {
             applyFixedPosition(nextLeft, nextTop);
         }
     };
@@ -559,14 +769,16 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     // Initialize desktop fixed anchoring & optional initial/saved box
     // 打开路径：`measured` 由调用方用 `measureModalGeometry(modal)` 量好（一次读），
     // 这里只做写；拿不到就用老办法自己量（子弹窗 / 设置面板等旧调用点）。
-    const initBounds = measured?.bounds || getBounds();
+    const initBounds = desktopWindowId ? getBounds() : (measured?.bounds || getBounds());
     const initRect = measured?.rect || null;
     modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && initBounds.isMobile));
     updateFullscreenButton();
     if (initBounds.isMobile && mobileWindowKey && initialMobileBox) restoreMobileWindow();
-    if (!initBounds.isMobile) {
-        const desktopBox = (isManager && _sessionManagerModalBox) || initialBox;
-        if (Number.isFinite(desktopBox?.width) && Number.isFinite(desktopBox?.height)) {
+    if (!initBounds.isMobile && !initBounds.isNarrow) {
+        const desktopBox = initialBox;
+        if (desktopWindowId) {
+            restoreDesktopWindow(initBounds);
+        } else if (Number.isFinite(desktopBox?.width) && Number.isFinite(desktopBox?.height)) {
             const w = Math.max(initBounds.minW, Math.min(initBounds.maxW, Math.round(desktopBox.width)));
             const h = Math.max(initBounds.minH, Math.min(initBounds.maxH, Math.round(desktopBox.height)));
             modal.classList.add('is-resized');
@@ -603,14 +815,28 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     });
     modal.addEventListener('wbo:window-reopened', maximizeMobileWindow);
 
-    handleEl.addEventListener('pointerdown', (ev) => {
+    let dragCaptureEl = null;
+    let recordDragPhase = null;
+    try { handleEl.style.touchAction = 'none'; } catch { /* ignore */ }
+    const blockDragTouchScroll = (touchEv) => {
+        if (dragging || resizing) {
+            try { touchEv.preventDefault(); } catch { /* ignore */ }
+        }
+    };
+
+    const beginDrag = (ev, captureTarget) => {
         if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
         const target = ev.target instanceof Element ? ev.target : null;
         if (target?.closest('button, input, select, textarea, a, label, .wbo-resize-edge')) return;
-        if (getBounds().isMobile && !isMobileFloating()) return;
+        const { isMobile } = getBounds();
+        if (isMobile && !isMobileFloating()) return;
 
+        if (isMobile && isManager) {
+            recordDragPhase = beginPanelDragDiagnostic(modal);
+        }
         pinToFixedPosition();
         dragging = true;
+        dragCaptureEl = captureTarget;
         startX = ev.clientX;
         startY = ev.clientY;
         baseLeft = posLeft;
@@ -619,11 +845,14 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         dragW = rect.width || 360;
         dragH = rect.height;
         modal.classList.add('is-dragging-modal');
-        try { handleEl.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+        if (ev.pointerType === 'touch') {
+            globalThis.addEventListener('touchmove', blockDragTouchScroll, { capture: true, passive: false });
+        }
+        try { captureTarget.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
         ev.preventDefault();
-    });
+    };
 
-    handleEl.addEventListener('pointermove', (ev) => {
+    const moveDrag = (ev) => {
         if (!dragging) return;
         const bounds = getBounds();
         if (bounds.isMobile) {
@@ -633,6 +862,15 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 Math.max(area.left, Math.min(area.right - dragW, baseLeft + ev.clientX - startX)),
                 Math.max(area.top, Math.min(area.bottom - dragH, baseTop + ev.clientY - startY)),
             );
+            if (ev.clientX !== startX || ev.clientY !== startY) recordDragPhase?.('during');
+            return;
+        }
+        if (appliedDesktopBox) {
+            applyDesktopBox(fitDesktopBox({
+                ...appliedDesktopBox,
+                left: baseLeft + ev.clientX - startX,
+                top: baseTop + ev.clientY - startY,
+            }, bounds));
             return;
         }
         const { vw, vh } = bounds;
@@ -644,17 +882,44 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         const nextLeft = Math.max(minLeft, Math.min(maxLeft, baseLeft + (ev.clientX - startX)));
         const nextTop = Math.max(0, Math.min(maxTop, baseTop + (ev.clientY - startY)));
         applyFixedPosition(nextLeft, nextTop);
-    });
+    };
 
     const endDrag = (ev) => {
         if (!dragging) return;
         dragging = false;
         modal.classList.remove('is-dragging-modal');
-        try { handleEl.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
+        globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
+        try { dragCaptureEl?.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
+        dragCaptureEl = null;
+        recordDragPhase?.(ev.type === 'pointercancel' ? 'cancelled' : 'after');
+        recordDragPhase = null;
+        if (appliedDesktopBox && (posLeft !== baseLeft || posTop !== baseTop)) {
+            saveDesktopBox(desktopWindowId, appliedDesktopBox);
+        }
         saveWindowBox();
     };
+
+    handleEl.addEventListener('pointerdown', (ev) => beginDrag(ev, handleEl));
+    handleEl.addEventListener('pointermove', moveDrag);
     handleEl.addEventListener('pointerup', endDrag);
     handleEl.addEventListener('pointercancel', endDrag);
+
+    // Delegated drag handles inside custom-chrome modals (e.g. Stitch & Compare/Diff)
+    modal.addEventListener('pointerdown', (ev) => {
+        const target = ev.target instanceof Element ? ev.target : null;
+        if (!target || handleEl.contains(target)) return;
+        if (!target.closest('[data-wbo-drag-handle]')) return;
+        beginDrag(ev, modal);
+    });
+    modal.addEventListener('pointermove', (ev) => {
+        if (dragCaptureEl === modal) moveDrag(ev);
+    });
+    modal.addEventListener('pointerup', (ev) => {
+        if (dragCaptureEl === modal) endDrag(ev);
+    });
+    modal.addEventListener('pointercancel', (ev) => {
+        if (dragCaptureEl === modal) endDrag(ev);
+    });
 
     // Eight desktop resize edges, with the bottom-right edge also used by the touch grip.
     const resizeDirs = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
@@ -669,11 +934,14 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
             edge.addEventListener('pointerdown', (ev) => {
                 if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
-                if (getBounds().isMobile && (!mobileWindowKey || dir !== 'se')) return;
+                const bounds = getBounds();
+                if (bounds.isMobile && (!mobileWindowKey || dir !== 'se')) return;
                 ev.stopPropagation();
                 ev.preventDefault();
                 pinToFixedPosition();
                 const rect = modal.getBoundingClientRect();
+                // WHY: measuring the safe area after each resize write forces layout during the gesture.
+                mobileResizeArea = bounds.isMobile ? getMobileArea(bounds) : null;
                 resizing = true;
                 resizeDir = dir;
                 startX = ev.clientX;
@@ -685,19 +953,22 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                     bottom: Math.round((hasFixedPos ? posTop : rect.top) + rect.height),
                     width: Math.round(rect.width),
                     height: Math.round(rect.height),
+                    wasMobileFloating: isMobileFloating(),
                 };
                 modal.classList.add('is-resizing-modal');
+                if (ev.pointerType === 'touch') {
+                    globalThis.addEventListener('touchmove', blockDragTouchScroll, { capture: true, passive: false });
+                }
                 try { edge.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
             });
 
             edge.addEventListener('pointermove', (ev) => {
                 if (!resizing || resizeDir !== dir || !startRect) return;
-                const bounds = getBounds();
                 const dxPtr = ev.clientX - startX;
                 const dyPtr = ev.clientY - startY;
-                if (bounds.isMobile) {
-                    if (!mobileWindowKey || dir !== 'se' || (!isMobileFloating() && dxPtr >= -4 && dyPtr >= -4)) return;
-                    const area = getMobileArea(bounds);
+                if (mobileResizeArea) {
+                    if (!isMobileFloating() && dxPtr >= -4 && dyPtr >= -4) return;
+                    const area = mobileResizeArea;
                     const left = Math.max(area.left, startRect.left);
                     const top = Math.max(area.top, startRect.top);
                     fitMobileBox({
@@ -708,7 +979,9 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                     }, area);
                     return;
                 }
-                const { vw, vh, minW, minH, maxW, maxH } = bounds;
+                const bounds = getBounds();
+                const { vw, vh, maxW, maxH } = bounds;
+                const edgeInset = appliedDesktopBox ? 16 : 0;
 
                 let nextLeft = startRect.left;
                 let nextTop = startRect.top;
@@ -716,23 +989,31 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 let nextH = startRect.height;
 
                 if (dir.includes('e')) {
-                    const availW = startRect.left >= 0 ? Math.min(maxW, vw - startRect.left) : maxW;
+                    const availW = startRect.left >= 0 ? Math.min(maxW, vw - startRect.left - edgeInset) : maxW;
+                    const minW = Math.min(bounds.minW, startRect.width, availW);
                     nextW = Math.round(Math.max(minW, Math.min(Math.max(minW, availW), startRect.width + dxPtr)));
                 } else if (dir.includes('w')) {
-                    const availW = Math.min(maxW, startRect.right);
+                    const availW = Math.min(maxW, startRect.right - edgeInset);
+                    const minW = Math.min(bounds.minW, startRect.width, availW);
                     nextW = Math.round(Math.max(minW, Math.min(Math.max(minW, availW), startRect.width - dxPtr)));
                     nextLeft = startRect.right - nextW;
                 }
 
                 if (dir.includes('s')) {
-                    const availH = Math.min(maxH, vh - startRect.top);
+                    const availH = Math.min(maxH, vh - startRect.top - edgeInset);
+                    const minH = Math.min(bounds.minH, startRect.height, availH);
                     nextH = Math.round(Math.max(minH, Math.min(Math.max(minH, availH), startRect.height + dyPtr)));
                 } else if (dir.includes('n')) {
-                    const availH = Math.min(maxH, startRect.bottom);
+                    const availH = Math.min(maxH, startRect.bottom - edgeInset);
+                    const minH = Math.min(bounds.minH, startRect.height, availH);
                     nextH = Math.round(Math.max(minH, Math.min(Math.max(minH, availH), startRect.height - dyPtr)));
                     nextTop = startRect.bottom - nextH;
                 }
 
+                if (appliedDesktopBox) {
+                    applyDesktopBox(fitDesktopBox({ left: nextLeft, top: nextTop, width: nextW, height: nextH }, bounds));
+                    return;
+                }
                 modal.classList.add('is-resized');
                 modal.style.width = `${nextW}px`;
                 modal.style.height = `${nextH}px`;
@@ -747,27 +1028,70 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 if (!resizing || resizeDir !== dir) return;
                 resizing = false;
                 resizeDir = '';
+                const before = startRect;
+                const managerTouchResize = isManager && mobileResizeArea;
                 startRect = null;
+                mobileResizeArea = null;
                 modal.classList.remove('is-resizing-modal');
+                globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
                 try { edge.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
+                // WHY: An interrupted touch must not make its temporary size the manager's saved window size.
+                if (managerTouchResize && ev.type !== 'pointerup') {
+                    if (before.wasMobileFloating) fitMobileBox(before);
+                    else maximizeMobileWindow();
+                    return;
+                }
+                if (appliedDesktopBox) {
+                    if (Object.keys(appliedDesktopBox).some((key) => appliedDesktopBox[key] !== before[key])) {
+                        saveDesktopBox(desktopWindowId, appliedDesktopBox);
+                    }
+                    return;
+                }
                 clampIntoViewport();
                 saveWindowBox({ rememberSize: true });
             };
             edge.addEventListener('pointerup', endResize);
             edge.addEventListener('pointercancel', endResize);
+            edge.addEventListener('lostpointercapture', endResize);
         }
     }
 
+    const blockHandleTouchMove = (touchEv) => {
+        const t = touchEv.target instanceof Element ? touchEv.target : null;
+        if (t?.closest('button, input, select, textarea, a, label, .wbo-resize-edge')) return;
+        if (dragging || t?.closest?.('[data-wbo-drag-handle]') || handleEl.contains(t)) {
+            try { touchEv.preventDefault(); } catch { /* ignore */ }
+        }
+    };
+    handleEl.addEventListener('touchmove', blockHandleTouchMove, { passive: false });
+
     const onViewportChange = () => {
         if (!modal.isConnected) return;
-        const { isMobile } = getBounds();
+        const bounds = getBounds();
+        const { isMobile, isNarrow } = bounds;
         modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && isMobile));
-        if (isMobile && !isMobileFloating()) {
+        if (desktopWindowId && !isMobile && !isNarrow) {
+            if (!dragging && !resizing) restoreDesktopWindow(bounds);
+            return;
+        }
+        if (appliedDesktopBox) {
+            appliedDesktopBox = null;
+            delete modal.dataset.wboDesktopWindow;
+            if (isMobile && mobileWindowKey && (initialMobileBox || isMobileFloating())) {
+                restoreMobileWindow();
+                return;
+            }
+        }
+        if ((isMobile || isNarrow) && !isMobileFloating()) {
             hasFixedPos = false;
             modal.classList.remove('is-positioned');
             modal.style.left = '';
             modal.style.top = '';
             modal.style.transform = '';
+            return;
+        }
+        if (isMobile && initialMobileBox && !dragging && !resizing) {
+            restoreMobileWindow();
             return;
         }
         pinToFixedPosition();
@@ -776,10 +1100,40 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     globalThis.addEventListener('resize', onViewportChange);
     globalThis.addEventListener('orientationchange', onViewportChange);
 
+    let boxResizeObserver = null;
+    let resizeClampRaf = 0;
+    if (typeof globalThis.ResizeObserver === 'function') {
+        boxResizeObserver = new globalThis.ResizeObserver(() => {
+            if (!modal.isConnected || dragging || resizing || appliedDesktopBox) return;
+            const { isMobile, isNarrow } = getBounds();
+            if (isMobile || isNarrow) return;
+            if (resizeClampRaf) return;
+            const runClamp = () => {
+                resizeClampRaf = 0;
+                if (!modal.isConnected || dragging || resizing || appliedDesktopBox) return;
+                clampIntoViewport();
+            };
+            if (typeof globalThis.requestAnimationFrame === 'function') {
+                resizeClampRaf = globalThis.requestAnimationFrame(runClamp);
+            } else {
+                runClamp();
+            }
+        });
+        try { boxResizeObserver.observe(modal); } catch { /* ignore */ }
+    }
+
     return () => {
         globalThis.removeEventListener('resize', onViewportChange);
         globalThis.removeEventListener('orientationchange', onViewportChange);
+        globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
+        handleEl.removeEventListener('touchmove', blockHandleTouchMove);
         modal.removeEventListener('wbo:window-reopened', maximizeMobileWindow);
+        if (resizeClampRaf && typeof globalThis.cancelAnimationFrame === 'function') {
+            globalThis.cancelAnimationFrame(resizeClampRaf);
+            resizeClampRaf = 0;
+        }
+        try { boxResizeObserver?.disconnect(); } catch { /* ignore */ }
+        boxResizeObserver = null;
     };
 }
 
@@ -836,23 +1190,34 @@ function closeInlinePrompt() {
 }
 
 function closeSubModal(opts = null) {
-    closeInlinePrompt();
     const closeAll = Boolean(opts && opts.all === true);
     if (closeAll) {
-        while (_subModalStack.length > 0) {
-            const top = _subModalStack.pop();
-            cleanupOverlayWindowControls(top);
-            top?.remove();
-        }
-        document.querySelectorAll(`#${SUBMODAL_OVERLAY_ID}, .wbo-submodal-overlay`).forEach((el) => {
+        const candidates = new Set([..._subModalStack, ...document.querySelectorAll('.wbo-submodal-overlay')]);
+        // WHY: Replacing tools or closing the manager must never destroy an unanswered draft decision.
+        const protectedOverlays = opts.force ? [] : [...candidates].filter((el) => subModalCloseProtection.get(el)?.isProtected());
+        const retained = new Set(protectedOverlays);
+        if (protectedOverlays.length === 0) closeInlinePrompt();
+        for (const el of candidates) {
+            if (retained.has(el) || (retained.size && el.classList.contains('wbo-prompt-overlay'))) continue;
+            const index = _subModalStack.indexOf(el);
+            if (index >= 0) _subModalStack.splice(index, 1);
             cleanupOverlayWindowControls(el);
             el.remove();
-        });
+        }
         prunePreviewCacheAfterSubModal();
+        if (opts.requestProtected) subModalCloseProtection.get(protectedOverlays.at(-1))?.requestClose();
         return;
     }
 
     const specific = opts?.overlay instanceof HTMLElement ? opts.overlay : null;
+    if (!specific) {
+        const protection = subModalCloseProtection.get(_subModalStack.at(-1));
+        if (protection?.isProtected()) {
+            protection.requestClose();
+            return;
+        }
+    }
+    closeInlinePrompt();
     if (specific) {
         const idx = _subModalStack.lastIndexOf(specific);
         if (idx >= 0) _subModalStack.splice(idx, 1);
@@ -915,7 +1280,7 @@ function openInlineTextPrompt({
                 <div class="wbo-modal-header-top">
                     <span class="wbo-modal-title">${esc(title)}</span>
                     <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭">
-                        <i class="fa-solid fa-xmark"></i>
+                        <svg class="wbo-close-svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/></svg>
                     </button>
                 </div>
             </div>
@@ -993,7 +1358,7 @@ function openInlineTextPrompt({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null, closeProtection = null } = {}) {
     if (!stack) {
         closeSubModal({ all: true });
     }
@@ -1007,15 +1372,16 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     applyTauriSurface(overlay, 'backdrop');
 
     const modal = document.createElement('div');
-    modal.className = `wbo-modal${wide ? ' is-wide' : ''}${pinnedLayout ? ' is-pinned-layout' : ''}${prompt ? ' wbo-prompt-modal' : ''}`;
+    modal.className = `wbo-modal${wide ? ' is-wide' : ''}${pinnedLayout ? ' is-pinned-layout' : ''}${autoHeight ? ' is-auto-height' : ''}${prompt ? ' wbo-prompt-modal' : ''}${windowClass ? ` ${windowClass}` : ''}`;
     applyThemeClass(modal);
     if (!prompt) applyTauriSurface(modal, 'fullscreen-window');
-    if (wide || pinnedLayout) {
+    const isDedupWin = String(windowClass || '').includes('wbo-dedup-modal');
+    if ((wide || pinnedLayout || isDedupWin) && !autoHeight) {
         // Lock a steady window height so switching tabs/views NEVER jumps the modal vertically!
         const baseVh = Math.max(globalThis.innerHeight || 0, document.documentElement?.clientHeight || 0, 560);
-        const stableH = wide
-            ? stableWindowHeight(baseVh, 0.84, 680)
-            : stableWindowHeight(baseVh, 0.78, 600);
+        const stableH = (wide || isDedupWin)
+            ? stableWindowHeight(baseVh, 0.82, 680)
+            : stableWindowHeight(baseVh, 0.82, 680);
         modal.style.setProperty('--wbo-stable-h', `${stableH}px`);
     }
 
@@ -1028,7 +1394,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>
                     </button>` : ''}
                     <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭">
-                        <i class="fa-solid fa-xmark"></i>
+                        ${CLOSE_SVG}
                     </button>
                 </div>
             </div>
@@ -1037,20 +1403,37 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     `;
 
     overlay.appendChild(modal);
+    let idSuffix = stackIdx;
+    while (document.getElementById(overlay.id)) overlay.id = SUBMODAL_OVERLAY_ID + '-' + (++idSuffix);
     document.body.appendChild(overlay);
     placeOverlayAboveOpenPanels(overlay);
     _subModalStack.push(overlay);
+    if (closeProtection) subModalCloseProtection.set(overlay, closeProtection);
 
     // Isolate events from SillyTavern and close ONLY via the `×` / action buttons (never backdrop click!)
     if (!floating) {
         bindDrawerSafeBubbleGuard(overlay);
     }
     bindDrawerSafeBubbleGuard(modal);
-    const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox });
-    _modalWindowCleanupMap.set(modal, subWinCleanup);
+    // Click anywhere on a floating modal raises it above sibling open plugin windows
+    if (floating) {
+        modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
+    }
+    const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, desktopWindowId });
+    let cleaned = false;
+    const fullCleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        try { subWinCleanup?.(); } catch { /* ignore */ }
+        if (typeof onCleanup === 'function') {
+            try { onCleanup(); } catch { /* ignore */ }
+        }
+    };
+    _modalWindowCleanupMap.set(modal, fullCleanup);
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        closeSubModal({ overlay });
+        if (closeProtection) closeProtection.requestClose();
+        else closeSubModal({ overlay });
     });
 
     return { overlay, modal };
@@ -1108,19 +1491,25 @@ export {
     bindDrawerSafeBubbleGuard,
     bindImeSafeEnter,
     bindPanelCallbacks,
+    bringOverlayToFront,
     CHAR_TOGGLE_BTN_ID,
     cleanupOverlayWindowControls,
+    CLOSE_SVG,
     closeGroupVisibilityPopover,
     closeSubModal,
     createSubModal,
     detectHostThemeClass,
+    dismissAllPopovers,
+    disposePopoverGlobalListeners,
     esc,
     getPanelTheme,
     GROUP_MGR_OVERLAY_ID,
+    HISTORY_SVG,
     isDesktopAutoFocusAllowed,
     MANAGER_OVERLAY_ID,
     openInlineTextPrompt,
     PROMPT_OVERLAY_ID,
+    registerOpenPopover,
     syncAllOpenModalsTheme,
     THEME_PALETTES,
     UNDO_SVG,

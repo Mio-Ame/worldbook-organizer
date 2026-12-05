@@ -16,9 +16,10 @@
     max-width: 150px;
 }
 
+/* 次级说明文字：与选项标题拉开层级（12px / 1.5 / 次级灰） */
 .wbo-subtle-tip {
-    font-size: 11.5px;
-    line-height: 1.45;
+    font-size: 12px;
+    line-height: 1.5;
     color: var(--wbo-fg-muted);
 }
 
@@ -199,12 +200,31 @@
 .wbo-scan-summary {
     display: flex;
     flex-wrap: wrap;
-    gap: 14px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
     font-size: 13px;
     padding: 8px 10px;
     border-radius: 6px;
     border: 1px solid var(--wbo-border);
     background: var(--wbo-surface);
+}
+
+.wbo-scan-summary-stats {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    min-width: 0;
+}
+
+.wbo-scan-summary-btn {
+    flex-shrink: 0;
+    margin-left: auto;
+}
+
+[data-wbo-desktop-window="scan"] .wbo-scan-summary-btn {
+    white-space: nowrap;
 }
 
 .wbo-cov-block {
@@ -307,18 +327,22 @@
     gap: 6px;
 }
 
+/* 信息型计数胶囊：柔和浅底细边，不再用纯黑实块 */
 .wbo-ai-selected-count {
-    padding: 3px 8px;
-    border-radius: 6px;
-    background: var(--wbo-accent);
-    color: var(--wbo-accent-fg);
-    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-surface);
+    color: var(--wbo-fg-muted);
+    font-size: 11.5px;
+    line-height: 1.4;
     white-space: nowrap;
 }
 
 .wbo-ai-selected-count > strong {
-    font-size: 15px;
-    font-weight: 750;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--wbo-fg);
     font-variant-numeric: tabular-nums;
 }
 
@@ -1296,6 +1320,31 @@
     color: var(--wbo-fg);
 }
 
+/* 快捷操作收紧后单行排开，避免「全部排除」孤零零折行 */
+.wbo-exclude-head .wbo-ai-quick-picks {
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+}
+
+.wbo-exclude-head .wbo-ai-quick-picks .wbo-link-btn {
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 6px !important;
+    font-size: 11px !important;
+}
+
+@media (max-width: 760px) {
+    .wbo-exclude-head {
+        flex-wrap: wrap;
+        align-items: flex-start;
+    }
+
+    .wbo-exclude-head .wbo-ai-quick-picks {
+        flex-wrap: wrap;
+    }
+}
+
 /* Group header visibility eye pill & compact 2-checkbox popover */
 .wbo-group-vis-pill {
     display: inline-flex !important;
@@ -1327,7 +1376,7 @@
 .wbo-vis-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 10030;
+    z-index: 10200;
     background: transparent;
 }
 

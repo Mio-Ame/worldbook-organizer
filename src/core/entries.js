@@ -251,9 +251,16 @@ export function exportConfigData(settings) {
             bookOrders: cfg.bookOrders,
             assignments: cfg.assignments,
             aliases: cfg.aliases,
+            presetAliases: cfg.presetAliases,
             notes: cfg.notes,
             charBookOverrides: cfg.charBookOverrides,
             pinnedBooks: cfg.pinnedBooks,
+            favoriteEntryGroups: cfg.favoriteEntryGroups,
+            favoriteEntries: cfg.favoriteEntries,
+            managerHeaderTools: cfg.managerHeaderTools,
+            stitchSkipIdentical: cfg.stitchSkipIdentical,
+            stitchConflictMode: cfg.stitchConflictMode,
+            stitchCompareDefaultFilter: cfg.stitchCompareDefaultFilter,
         },
     };
 }
@@ -1036,6 +1043,9 @@ export function createNewRawWorldEntry(entriesObj = {}, initialFields = {}) {
     let maxDisplay = -1;
     for (const [k, e] of Object.entries(entriesObj || {})) {
         const uidNum = Number(e?.uid ?? k);
+        const keyNum = Number(k);
+        // WHY: Imported books can store a UID under a different key; reserve both.
+        if (Number.isInteger(keyNum) && keyNum >= 0) taken.add(keyNum);
         if (Number.isInteger(uidNum) && uidNum >= 0) taken.add(uidNum);
         const disp = Number(e?.displayIndex);
         if (Number.isFinite(disp) && disp > maxDisplay) maxDisplay = disp;

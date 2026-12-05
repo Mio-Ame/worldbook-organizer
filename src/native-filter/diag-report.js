@@ -11,6 +11,7 @@ import { collectNativeEntryDiagnostics, collectPickerBoxStats, collectStrayWboNo
 import { readDropdownBackground, readDropdownToolbar } from './bar-mount.js';
 import { sampleFoldIcon } from './fold-control.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from '../core/diag-stats.js';
+import { readPanelDragDiagnostics } from '../core/panel-drag-diagnostics.js';
 import {
     ACTIVE_GLOBAL_SECTION_ID,
     _diag,
@@ -280,6 +281,7 @@ export function buildDiagnosticReport(mode = 'env') {
             : null;
         return JSON.stringify({
             env,
+            panelDrag: readPanelDragDiagnostics(),
             // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
             strays: collectStrayWboNodes(),
             dropdownLimit: {
@@ -489,12 +491,9 @@ export function buildDiagnosticReport(mode = 'env') {
         const loaded = (() => {
             try { return (globalThis.__wboLoadedModules || []).slice(); } catch { return []; }
         })();
-        const registry = (() => {
-            try { return (globalThis.__wboFloatingBalls || []).map((item) => item?.id).filter(Boolean); } catch { return []; }
-        })();
         lines.push(`WBO 自检 v${env.pluginVersion} | ${env.host} ${env.stVersion} | ${env.browser}/${env.os} | ${env.viewport} | 渲染 ${env.renderPath}`);
         lines.push(`能力 ${caps}`);
-        lines.push(`模块 诊断球=${document.getElementById('wbo-diag-ball') ? 1 : 0} 快速球=${document.getElementById('wbo-quick-hub-ball') ? 1 : 0} 快速面板=${document.getElementById('wbo-quick-hub-panel') ? 1 : 0} 登记=[${registry.join(',')}] 已加载=[${loaded.join(',')}]`);
+        lines.push(`模块 已加载=[${loaded.join(',')}]`);
         lines.push(describeRenderTakeover(readRenderTakeover(), env));
         lines.push(`残留 ${(() => { const list = collectStrayWboNodes(); return list.length ? list.join(' ; ') : '无'; })()}`);
         lines.push(`数据 书${counts.books} 组${counts.groups} 挂载${counts.mounted} 角色书${counts.charBooks}`);

@@ -5730,7 +5730,7 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
         const managerMetricsBefore = await cdp.evalFn(() => {
             const root = document.querySelector('#wbo-manager-overlay .wbo-manager-modal');
             const text = root.querySelector('.wbo-modal-title');
-            const icon = root.querySelector('.wbo-modal-close i');
+            const icon = root.querySelector('.wbo-modal-close svg');
             const style = getComputedStyle(text);
             return { family: getComputedStyle(root).fontFamily, size: style.fontSize, lineHeight: style.lineHeight,
                 iconFont: getComputedStyle(icon).fontFamily };
@@ -5752,7 +5752,7 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
             const root = document.querySelector('#wbo-manager-overlay .wbo-manager-modal');
             const settings = document.querySelector('#wbo-settings-close-btn')?.closest('.wbo-modal');
             const text = getComputedStyle(root.querySelector('.wbo-modal-title'));
-            const icon = root.querySelector('.wbo-modal-close i');
+            const icon = root.querySelector('.wbo-modal-close svg');
             return { family: getComputedStyle(root).fontFamily, size: text.fontSize, lineHeight: text.lineHeight,
                 iconFont: getComputedStyle(icon).fontFamily,
                 button: getComputedStyle(root.querySelector('[data-action="open-settings-modal"]')).fontFamily,

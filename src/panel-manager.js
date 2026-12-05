@@ -4,6 +4,7 @@ import { scrollContentToItem } from './content-scroll.js';
 import { isPhoneLike } from './core/env.js';
 import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
 import { bindManagerTouchDrag } from './manager-touch-drag.js';
+import { positionBookMoreMenu } from './book-more-position.js';
 import {
     _callbacks,
     _modalWindowCleanupMap,
@@ -14,11 +15,14 @@ import {
     measureModalGeometry,
     bindDrawerSafeBubbleGuard,
     bindImeSafeEnter,
+    bringOverlayToFront,
     CHAR_TOGGLE_BTN_ID,
     cleanupOverlayWindowControls,
+    CLOSE_SVG,
     closeGroupVisibilityPopover,
     closeSubModal,
     createSubModal,
+    disposePopoverGlobalListeners,
     esc,
     GROUP_MGR_OVERLAY_ID,
     isDesktopAutoFocusAllowed,
@@ -93,6 +97,7 @@ import { openAiOrganizeModal } from './panel-organize.js';
 import { openCharacterBindingModal } from './panel-binding.js';
 import { openScanAndImportModal } from './panel-scan.js';
 import { openSettingsModal } from './panel-settings.js';
+import { openWorldbookDedupModal, openWorldbookStitchModal } from './workbench-entry.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 
 // 与 `entry-groups/feature-gate.js` 同值：条目分组改成懒加载后，那边不再被静态 import，
@@ -297,14 +302,19 @@ function syncEmbeddedPanelIndicators() {
             const isActive = activeGlobals.has(name);
             const isEditing = currentEditor === name;
             const globalBtn = row.querySelector('[data-action="toggle-global"]');
-            row.classList.toggle('is-active', Boolean(globalBtn && isActive));
+            // WHY: the extracted global button replaces the default control on this row.
+            row.classList.toggle('is-active', isActive && Boolean(globalBtn || row.querySelector('[data-book-shortcut="toggle-global"]')));
             row.classList.toggle('is-editing', isEditing);
             if (state?.settings.managerBookShortcut === 'toggle-global') {
                 const shortcut = row.querySelector('[data-book-shortcut="toggle-global"]');
-                const label = isActive ? '取消全局激活' : '设为全局激活';
-                shortcut?.setAttribute('aria-pressed', String(isActive));
-                shortcut?.setAttribute('aria-label', label);
-                shortcut?.setAttribute('title', label);
+                if (shortcut && shortcut.getAttribute('aria-pressed') !== String(isActive)) {
+                    const label = isActive ? '取消全局激活' : '设为全局激活';
+                    shortcut.setAttribute('aria-pressed', String(isActive));
+                    shortcut.setAttribute('aria-label', label);
+                    shortcut.setAttribute('title', label);
+                    shortcut.textContent = isActive ? '已全局' : '全局';
+                    shortcut.classList.toggle('is-on', isActive);
+                }
             }
             const titleLine = row.querySelector('.wbo-book-title-line');
             if (titleLine) {
@@ -405,10 +415,13 @@ function renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet 
     const mainTitle = _batchMode ? '点击勾选或取消勾选' : '点击展开条目列表，可拖动调序或拖入分组';
     const shortcut = shortcutAction && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, shortcutAction)
         ? MANAGER_BOOK_SHORTCUTS[shortcutAction] : null;
-    const shortcutLabel = shortcutAction === 'toggle-global' ? (isActive ? '取消全局激活' : '设为全局激活') : shortcut?.label;
-    const shortcutPressed = shortcutAction === 'toggle-global' ? ` aria-pressed="${isActive}"` : '';
-    const shortcutHtml = shortcut && !_batchMode && !(shortcutAction === 'toggle-global' && book.isInCharGroup)
-        ? `<button type="button" class="wbo-icon-btn wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${shortcutAction}" title="${esc(shortcutLabel)}" aria-label="${esc(shortcutLabel)}"${shortcutPressed}${shortcutAction === 'entry-groups' && !isEntryGroupingAvailable() ? ' hidden' : ''}><i class="fa-solid ${shortcut.icon}" aria-hidden="true"></i></button>`
+    const globalShortcut = shortcutAction === 'toggle-global';
+    const shortcutLabel = globalShortcut ? (isActive ? '取消全局激活' : '设为全局激活') : shortcut?.label;
+    const shortcutPressed = globalShortcut ? ` aria-pressed="${isActive}"` : '';
+    const shortcutClass = globalShortcut ? `wbo-global-pill${isActive ? ' is-on' : ''}` : 'wbo-icon-btn';
+    const shortcutContent = globalShortcut ? (isActive ? '已全局' : '全局') : `<i class="fa-solid ${shortcut?.icon}" aria-hidden="true"></i>`;
+    const shortcutHtml = shortcut && !_batchMode && !(globalShortcut && book.isInCharGroup)
+        ? `<button type="button" class="${shortcutClass} wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${shortcutAction}" title="${esc(shortcutLabel)}" aria-label="${esc(shortcutLabel)}"${shortcutPressed}${shortcutAction === 'entry-groups' && !isEntryGroupingAvailable() ? ' hidden' : ''}>${shortcutContent}</button>`
         : '';
 
     return `
@@ -432,7 +445,7 @@ function renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet 
                     </span>
                 </div>
                 <div class="wbo-book-actions">
-                    ${globalBtnHtml}
+                    ${globalShortcut && shortcutHtml ? '' : globalBtnHtml}
                     ${shortcutHtml}
                     <button type="button" class="wbo-icon-btn wbo-icon-danger wbo-book-delete-btn" data-action="delete-single-book" title="删除世界书" aria-label="删除世界书">
                         <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
@@ -1053,7 +1066,7 @@ function closeManagerModal() {
     syncRestorePill();
     closeFloatingGroupManager();
     destroyAllPreviewControllers();
-    closeSubModal({ all: true });
+    closeSubModal({ all: true, requestProtected: true });
     cancelManagerInlineEntrySearch();
     closeGroupVisibilityPopover();
     _lastModalListSig = null;
@@ -1064,16 +1077,11 @@ function closeManagerModal() {
     _hasPendingPinResort = false;
     _hasPendingDeferredListRender = false;
     const overlay = document.getElementById(MANAGER_OVERLAY_ID);
-    const modal = overlay?.querySelector('.wbo-modal');
-    if (modal instanceof HTMLElement) {
-        const cleanup = _modalWindowCleanupMap.get(modal);
-        if (typeof cleanup === 'function') {
-            cleanup();
-            _modalWindowCleanupMap.delete(modal);
-        }
+    if (overlay) {
+        cleanupOverlayWindowControls(overlay);
+        overlay._wboRestorePillSyncCleanup?.();
+        overlay.remove();
     }
-    overlay?._wboRestorePillSyncCleanup?.();
-    overlay?.remove();
 }
 
 /**
@@ -1099,12 +1107,16 @@ function syncBatchBarUi() {
     const countEl = overlay.querySelector('#wbo-batch-count');
     const toggleAllBtn = overlay.querySelector('#wbo-batch-toggle-all');
     const moveBtn = overlay.querySelector('#wbo-batch-move-btn');
+    const stitchPairBtn = overlay.querySelector('#wbo-batch-stitch-pair-btn');
+    const comparePairBtn = overlay.querySelector('#wbo-batch-compare-pair-btn');
     const ungroupBtn = overlay.querySelector('#wbo-batch-ungroup-btn');
     const delBtn = overlay.querySelector('#wbo-batch-del-btn');
     if (batchBtn) batchBtn.classList.toggle('is-active', _batchMode);
     if (batchBar instanceof HTMLElement) batchBar.hidden = !_batchMode;
     const count = _batchSelected.size;
     if (countEl) countEl.textContent = `已选 ${count} 本`;
+    if (stitchPairBtn instanceof HTMLElement) stitchPairBtn.hidden = count !== 2;
+    if (comparePairBtn instanceof HTMLElement) comparePairBtn.hidden = count !== 2;
 
     const allVisibleNames = [];
     overlay.querySelectorAll('#wbo-mgr-groups-list .wbo-group[data-group-id]').forEach((groupEl) => {
@@ -1191,8 +1203,8 @@ function openManageGroupsModal() {
                     <button type="button" class="wbo-icon-btn wbo-modal-fullscreen-btn" data-wbo-fullscreen-btn="group-manager" aria-label="还原窗口" title="还原窗口后可移动和调整大小">
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>
                     </button>
-                    <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭">
-                        <i class="fa-solid fa-xmark"></i>
+                    <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭" title="关闭">
+                        ${CLOSE_SVG}
                     </button>
                 </div>
             </div>
@@ -1225,6 +1237,7 @@ function openManageGroupsModal() {
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
     bindDrawerSafeBubbleGuard(modal);
+    modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
 
     const listEl = modal.querySelector('#wbo-gm-list');
     const selCountEl = modal.querySelector('#wbo-gm-sel-count');
@@ -1558,7 +1571,7 @@ function openBatchMoveModal(bookNames) {
  * Confirm with binding safety warnings and permanently delete selected worldbooks from disk.
  * @param {string[]} bookNames
  */
-async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete } = {}) {
+async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete, beforeDelete } = {}) {
     if (!_callbacks || !Array.isArray(bookNames) || bookNames.length === 0) return;
     const { settings } = _callbacks.getState();
     const bindings = buildCharacterBindingIndex({
@@ -1621,7 +1634,7 @@ async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete
         const statusEl = modal.querySelector('#wbo-del-status');
         if (statusEl) statusEl.textContent = '正在删除世界书...';
 
-        const res = await deleteWorldbooksFromHost(bookNames);
+        const res = await deleteWorldbooksFromHost(bookNames, { beforeDelete });
         if (res.deleted.length > 0) {
             cleanupDeletedWorldSettings(settings, res.deleted);
             for (const name of res.deleted) {
@@ -1657,21 +1670,23 @@ function readManagerHostBars(viewportHeight) {
     const middle = viewportHeight / 2;
     const top = readBar(['#top-bar', '#top-settings-holder'], (rect) => rect.bottom > 0 && rect.bottom < middle);
     const composer = readBar(['#form_sheld', '#send_form'], (rect) => rect.top > middle && rect.top < viewportHeight);
-    return top && composer ? {
-        top: Math.ceil(top.bottom) + 6,
-        bottom: Math.floor(composer.top) - 28,
-    } : null;
+    return {
+        top: top ? Math.ceil(top.bottom) + 6 : null,
+        bottom: composer ? Math.floor(composer.top) - 28 : null,
+    };
 }
 
 function getManagerOpeningBox(area, hostBars, minHeight) {
     const top = Math.max(area.top, hostBars?.top ?? area.top);
     const bottom = Math.min(area.bottom, hostBars?.bottom ?? area.bottom);
-    const fitsBetweenBars = bottom - top >= minHeight;
+    const fitsAboveComposer = bottom - area.top >= minHeight;
+    const preferredTop = bottom - top >= minHeight ? top : area.top;
+    const sideGap = Math.min(Math.max(area.left, area.viewportWidth - area.right), Math.floor(area.viewportWidth / 4));
     return {
-        left: area.left,
-        top: fitsBetweenBars ? top : area.top,
-        width: area.right - area.left,
-        height: fitsBetweenBars ? bottom - top : area.bottom - area.top,
+        left: sideGap,
+        top: fitsAboveComposer ? preferredTop : area.top,
+        width: area.viewportWidth - sideGap * 2,
+        height: fitsAboveComposer ? bottom - preferredTop : area.bottom - area.top,
     };
 }
 
@@ -1707,6 +1722,8 @@ function openManagerModal() {
     overlay.id = MANAGER_OVERLAY_ID;
     overlay.className = 'wbo-modal-overlay wbo-floating-overlay';
     applyTauriSurface(overlay, 'backdrop');
+    // WHY: This full-viewport container must stay transparent even when host styles color backdrops.
+    overlay.style.setProperty('background', 'transparent', 'important');
 
     const modal = document.createElement('div');
     modal.className = 'wbo-modal wbo-manager-modal';
@@ -1720,6 +1737,7 @@ function openManagerModal() {
             <div class="wbo-modal-header-top">
                 <span class="wbo-modal-title">世界书分组管理</span>
                 <div class="wbo-modal-header-actions">
+                    <span class="wbo-mgr-header-divider" aria-hidden="true"></span>
                     <button type="button" class="wbo-icon-btn wbo-modal-settings-btn" data-action="open-settings-modal" title="显示与行为设置" aria-label="设置">
                         <i class="fa-solid fa-gear"></i>
                     </button>
@@ -1729,26 +1747,31 @@ function openManagerModal() {
                     <button type="button" class="wbo-icon-btn wbo-modal-fullscreen-btn" data-wbo-fullscreen-btn="manager" title="还原窗口后可移动和调整大小">
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>
                     </button>
-                    <button type="button" class="wbo-icon-btn wbo-modal-minimize-btn" data-wbo-minimize-btn title="最小化（保留草稿）" aria-label="最小化">
-                        <i class="fa-solid fa-minus"></i>
-                    </button>
-                    <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭">
-                        <i class="fa-solid fa-xmark"></i>
+                    <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭" title="关闭">
+                        ${CLOSE_SVG}
                     </button>
                 </div>
             </div>
             <div class="wbo-mgr-header-tools">
-                <button type="button" class="wbo-tool-btn" data-action="open-ai-organize" title="本地一键整理 / AI 智能整理">
+                <button type="button" class="wbo-tool-btn" data-header-tool="organize" data-action="open-ai-organize" title="本地一键整理 / AI 智能整理">
                     <i class="fa-solid fa-wand-magic-sparkles"></i>
                     <span>整理</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-combo-btn" data-action="open-combos-modal" title="自由组合全局世界书并保存方案">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-combo-btn" data-header-tool="combo" data-action="open-combos-modal" title="自由组合全局世界书并保存方案">
                     <i class="fa-solid fa-bookmark"></i>
                     <span id="wbo-mgr-combo-label">组合</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-scan-btn" data-action="open-scan-modal" title="扫描角色世界书">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-scan-btn" data-header-tool="scan" data-action="open-scan-modal" title="扫描角色世界书">
                     <i class="fa-solid fa-arrows-rotate"></i>
                     <span id="wbo-mgr-scan-label">扫描</span>
+                </button>
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-dedup-btn" data-header-tool="dedup" data-action="open-dedup-modal" title="重复世界书检测与安全清理">
+                    <i class="fa-solid fa-copy"></i>
+                    <span>去重</span>
+                </button>
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-stitch-btn" data-header-tool="stitch" data-action="open-stitch-modal" title="世界书与预设双栏互缝工作台">
+                    <i class="fa-solid fa-code-compare"></i>
+                    <span>缝合</span>
                 </button>
             </div>
         </div>
@@ -1813,6 +1836,8 @@ function openManagerModal() {
             </div>
             <span class="wbo-spacer"></span>
             <div class="wbo-batch-bar-actions">
+                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-batch-stitch-pair-btn" data-action="batch-stitch-pair" hidden>双栏缝合</button>
+                <button type="button" class="wbo-btn" id="wbo-batch-compare-pair-btn" data-action="batch-compare-pair" hidden>对比差异</button>
                 <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-batch-move-btn" data-action="batch-move" disabled>移入分组</button>
                 <button type="button" class="wbo-btn" id="wbo-batch-ungroup-btn" data-action="batch-ungroup" disabled title="解除选中世界书的自定义分组，恢复到未分组">解除分组</button>
                 <button type="button" class="wbo-btn wbo-btn-danger" id="wbo-batch-del-btn" data-action="batch-delete" disabled>删除选中</button>
@@ -1850,13 +1875,13 @@ function openManagerModal() {
 
     // Isolate modal events from SillyTavern's unpinned-drawer auto-closer, and close ONLY via the `×` button!
     bindDrawerSafeBubbleGuard(modal);
+    modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
     // 打开弹窗只量一次（AGENTS §23）：把同一份 rect 喂给"定位"和"自适应标记"，
     // 之前这两处各自 getBoundingClientRect() 一次，中间还夹着 style 写 → 两次强制布局。
     const measuredAtOpen = measureModalGeometry(modal);
-    const { vh, isMobile, minH } = measuredAtOpen.bounds;
-    const hostBars = isMobile ? readManagerHostBars(vh) : null;
     const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), {
-        initialMobileBox: (safeArea) => getManagerOpeningBox(safeArea, hostBars, minH),
+        desktopWindowId: 'manager',
+        initialMobileBox: (safeArea) => getManagerOpeningBox(safeArea, readManagerHostBars(safeArea.viewportHeight), 250),
         measured: measuredAtOpen,
     });
     // 之前这一行把 `applyPanelAdaptiveFlags` 的返回值丢掉了（AGENTS §21）：
@@ -1876,10 +1901,6 @@ function openManagerModal() {
         cleanupAdaptive?.();
         closeFloatingTools.dispose();
         cleanupWinCtrl();
-    });
-    modal.querySelector('[data-wbo-minimize-btn]')?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        minimizeManagerModal();
     });
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -2014,7 +2035,39 @@ function openManagerModal() {
     /** @type {{ type: 'book', bookNames: string[], sourceGroupId: string } | { type: 'group', groupId: string } | null} */
     let dragState = null;
 
+    let _hostDragGuardCleanup = null;
+    const removeHostDragGuard = () => {
+        if (typeof _hostDragGuardCleanup === 'function') {
+            try { _hostDragGuardCleanup(); } catch { /* ignore */ }
+            _hostDragGuardCleanup = null;
+        }
+        try { globalThis.__wboInternalBookDrag = null; } catch { /* ignore */ }
+    };
+    const installHostDragGuard = (bookNames, sourceGroupId) => {
+        removeHostDragGuard();
+        try { globalThis.__wboInternalBookDrag = { bookNames: [...bookNames], sourceGroupId }; } catch { /* ignore */ }
+        // Block SillyTavern's document/window file-drop white overlay while dragging books between plugin modals
+        const onHostDrag = (ev) => {
+            const t = ev.target instanceof Element ? ev.target : null;
+            if (t?.closest?.('.wbo-manager-modal, .wbo-stitch-modal')) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+        };
+        const onHostDragEnd = () => removeHostDragGuard();
+        window.addEventListener('dragenter', onHostDrag, true);
+        window.addEventListener('dragover', onHostDrag, true);
+        window.addEventListener('drop', onHostDrag, true);
+        window.addEventListener('dragend', onHostDragEnd, true);
+        _hostDragGuardCleanup = () => {
+            window.removeEventListener('dragenter', onHostDrag, true);
+            window.removeEventListener('dragover', onHostDrag, true);
+            window.removeEventListener('drop', onHostDrag, true);
+            window.removeEventListener('dragend', onHostDragEnd, true);
+        };
+    };
+
     const clearDropHighlights = () => {
+        removeHostDragGuard();
         modal.classList.remove('is-book-dragging');
         modal.querySelectorAll('.wbo-drop-target, .wbo-drop-before, .wbo-drop-after, .is-dragging').forEach((el) => {
             el.classList.remove('wbo-drop-target', 'wbo-drop-before', 'wbo-drop-after', 'is-dragging');
@@ -2069,10 +2122,14 @@ function openManagerModal() {
                 ? [..._batchSelected]
                 : [bookName];
             dragState = { type: 'book', bookNames, sourceGroupId };
+            installHostDragGuard(bookNames, sourceGroupId);
             modal.classList.add('is-book-dragging');
             if (ev.dataTransfer) {
-                ev.dataTransfer.effectAllowed = 'move';
+                ev.dataTransfer.effectAllowed = 'copyMove';
                 ev.dataTransfer.setData('text/plain', bookNames.join('\n'));
+                try {
+                    ev.dataTransfer.setData('application/x-wbo-books', JSON.stringify(bookNames));
+                } catch { /* ignore */ }
                 try {
                     ev.dataTransfer.setDragImage?.(bookRow, 20, 16);
                 } catch { /* ignore */ }
@@ -2328,6 +2385,7 @@ function openManagerModal() {
     });
     const cleanupManager = _modalWindowCleanupMap.get(modal);
     _modalWindowCleanupMap.set(modal, () => {
+        removeHostDragGuard();
         cleanupTouchDrag();
         cleanupManager?.();
     });
@@ -2352,7 +2410,7 @@ function openManagerModal() {
 
         if (target.closest('#wbo-mgr-floating-tools') && [
             'select-filter', 'create-group', 'open-manage-groups', 'open-ai-organize',
-            'open-combos-modal', 'open-scan-modal', 'toggle-batch-mode', 'run-inline-entry-search',
+            'open-combos-modal', 'open-scan-modal', 'open-stitch-modal', 'open-dedup-modal', 'toggle-batch-mode', 'run-inline-entry-search',
         ].includes(action)) closeFloatingTools();
 
         switch (action) {
@@ -2610,6 +2668,31 @@ function openManagerModal() {
                 syncBatchBarUi();
                 break;
             }
+            case 'batch-stitch-pair': {
+                const books = [..._batchSelected];
+                if (books.length !== 2) break;
+                openWorldbookStitchModal({
+                    leftKind: 'worldbook',
+                    rightKind: 'worldbook',
+                    leftBook: books[0],
+                    rightBook: books[1],
+                    stack: true,
+                });
+                break;
+            }
+            case 'batch-compare-pair': {
+                const books = [..._batchSelected];
+                if (books.length !== 2) break;
+                openWorldbookStitchModal({
+                    leftKind: 'worldbook',
+                    rightKind: 'worldbook',
+                    leftBook: books[0],
+                    rightBook: books[1],
+                    openCompareDirect: true,
+                    stack: true,
+                });
+                break;
+            }
             case 'batch-move': {
                 if (_batchSelected.size > 0) {
                     openBatchMoveModal([..._batchSelected]);
@@ -2759,6 +2842,16 @@ function openManagerModal() {
                 openScanAndImportModal();
                 break;
             }
+            case 'open-stitch-modal': {
+                document.getElementById('wbo-mgr-stitch-btn')?.blur?.();
+                void openWorldbookStitchModal({ stack: true }, { source: modal });
+                break;
+            }
+            case 'open-dedup-modal': {
+                document.getElementById('wbo-mgr-dedup-btn')?.blur?.();
+                void openWorldbookDedupModal({ stack: true }, modal);
+                break;
+            }
             case 'open-scan-prompt-action': {
                 const targetTab = target.getAttribute('data-scan-tab') || '';
                 document.getElementById('wbo-mgr-scan-btn')?.blur?.();
@@ -2866,6 +2959,26 @@ function refreshManagerModalContent({ backgroundCatchUp = false } = {}) {
     const { settings, classification, bindingMap } = _callbacks.getState();
     const hasCustomGroups = classification.customGroups.length > 0;
     const orderedSections = classification.orderedSections || [];
+
+    // Sync customizable topbar tool visibility & collapse container cleanly if all hidden
+    const toolsRow = overlay.querySelector('.wbo-mgr-header-tools');
+    if (toolsRow) {
+        const cfg = settings.managerHeaderTools && typeof settings.managerHeaderTools === 'object'
+            ? settings.managerHeaderTools
+            : {};
+        let visibleCount = 0;
+        let hiddenCount = 0;
+        toolsRow.querySelectorAll('[data-header-tool]').forEach((btn) => {
+            const key = btn.getAttribute('data-header-tool');
+            const isHidden = key ? cfg[key] === false : false;
+            btn.hidden = isHidden;
+            if (isHidden) hiddenCount += 1;
+            else visibleCount += 1;
+        });
+        toolsRow.hidden = visibleCount === 0;
+        if (hiddenCount > 0) toolsRow.setAttribute('data-has-hidden', '1');
+        else toolsRow.removeAttribute('data-has-hidden');
+    }
 
     const cb = overlay.querySelector('#wbo-mgr-show-char');
     const lbl = overlay.querySelector('#wbo-mgr-char-label');
@@ -3718,7 +3831,7 @@ function openCreateOrRenameGroupModal(group, { initialBookName = null } = {}) {
 
     const input = modal.querySelector('#wbo-group-name-input');
     if (input instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-        input.focus();
+        input.focus({ preventScroll: true });
         input.select();
     }
 
@@ -3734,7 +3847,7 @@ function openCreateOrRenameGroupModal(group, { initialBookName = null } = {}) {
         if (duplicate) {
             showToast('warning', `已存在同名分组「${name}」，请换一个名称`);
             if (input instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-                input.focus();
+                input.focus({ preventScroll: true });
             }
             return;
         }
@@ -3856,7 +3969,7 @@ function openAliasNoteModal(bookMeta) {
 
     // Avoid auto-popping iOS virtual keyboard during fullscreen modal mount (can destabilize WKWebView)
     if (aliasInput instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-        aliasInput.focus();
+        aliasInput.focus({ preventScroll: true });
     }
 
     const save = async () => {
@@ -3924,7 +4037,7 @@ function openAliasNoteModal(bookMeta) {
         if (aliasInput instanceof HTMLInputElement) {
             aliasInput.value = '';
             userEditedName = true;
-            if (isDesktopAutoFocusAllowed()) aliasInput.focus();
+            if (isDesktopAutoFocusAllowed()) aliasInput.focus({ preventScroll: true });
         }
     });
     clearBtn?.addEventListener('click', () => {
@@ -4010,26 +4123,6 @@ function openMoveGroupModal(bookMeta) {
     modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', closeSubModal);
 }
 
-/**
- * Overflow popover (`···`) for secondary worldbook row actions.
- * @param {HTMLElement} anchorBtn
- * @param {object} bookMeta
- */
-/**
- * 「全局」行内按钮是否被收起来了（与 CSS 同口径）：手机（data-wbo-phone）或视口 ≤ 560。
- * 不同口径会造成死角：CSS 隐藏了按钮、菜单项又被条件排除 → 全屏手机上无处可点。
- *
- * @param {Element | null} anchorBtn
- * @returns {boolean}
- */
-function globalPillHidden(anchorBtn) {
-    try {
-        const modal = anchorBtn?.closest?.('.wbo-manager-modal');
-        if (modal?.hasAttribute('data-wbo-phone')) return true;
-        return (globalThis.innerWidth || 0) <= 560;
-    } catch { return false; }
-}
-
 function toggleManagerBookGlobal(bookName) {
     setGlobalWorldActive(bookName, !getActiveGlobalWorldSet().has(bookName));
     syncEmbeddedPanelIndicators();
@@ -4050,6 +4143,17 @@ async function runBookMoreAction(action, book) {
         case 'toggle-global':
             if (!book.isInCharGroup) toggleManagerBookGlobal(book.realName);
             break;
+        case 'load-into-stitch':
+            await openWorldbookStitchModal({ leftKind: 'worldbook', leftBook: book.realName, stack: true }, { loadIntoActive: true });
+            break;
+        case 'compare-in-stitch':
+            openWorldbookStitchModal({
+                leftKind: 'worldbook',
+                leftBook: book.realName,
+                autoPickRightForCompare: true,
+                stack: true,
+            });
+            break;
         case 'delete-single-book': await confirmAndDeleteWorldbooks([book.realName]); break;
     }
 }
@@ -4066,14 +4170,20 @@ function openBookMorePopover(anchorBtn, bookMeta) {
     const pop = document.createElement('div');
     pop.className = 'wbo-modal wbo-vis-popover wbo-book-more-popover';
     applyThemeClass(pop);
-    const deleteInMenu = !anchorBtn.parentElement?.querySelector('.wbo-book-delete-btn')?.offsetWidth;
+    const actions = anchorBtn.parentElement;
+    const deleteInMenu = !actions?.querySelector('.wbo-book-delete-btn')?.offsetWidth;
+    // WHY: themes and container queries can hide either inline control independently of screen width.
+    const globalInMenu = !bookMeta.isInCharGroup && !Array.from(actions?.querySelectorAll(
+        '.wbo-global-pill, [data-book-shortcut="toggle-global"]',
+    ) || []).some((button) => button.offsetWidth > 0 && getComputedStyle(button).visibility !== 'hidden');
+    const globalActive = globalInMenu && getActiveGlobalWorldSet().has(bookMeta.realName);
     pop.innerHTML = `
         <button type="button" class="wbo-book-more-item" data-more-act="edit-book">
             <i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span>
         </button>
-        ${globalPillHidden(anchorBtn) ? `
+        ${globalInMenu ? `
         <button type="button" class="wbo-book-more-item" data-more-act="toggle-global">
-            <i class="fa-solid fa-globe" aria-hidden="true"></i><span>${bookMeta.isMounted ? '取消全局激活' : '设为全局激活'}</span>
+            <i class="fa-solid fa-globe" aria-hidden="true"></i><span>${globalActive ? '取消全局激活' : '设为全局激活'}</span>
         </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
             <i class="fa-solid fa-globe" aria-hidden="true"></i><span>绑定到角色</span>
@@ -4086,7 +4196,13 @@ function openBookMorePopover(anchorBtn, bookMeta) {
             <i class="fa-solid fa-layer-group" aria-hidden="true"></i><span>条目分组</span>
         </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="rename-alias">
-            <i class="fa-solid fa-pen-to-square"></i><span>编辑名称与备注</span>
+            <i class="fa-solid fa-pen-to-square"></i><span>重命名</span>
+        </button>
+        <button type="button" class="wbo-book-more-item" data-more-act="load-into-stitch">
+            <i class="fa-solid fa-code-merge" aria-hidden="true"></i><span>载入缝合</span>
+        </button>
+        <button type="button" class="wbo-book-more-item" data-more-act="compare-in-stitch">
+            <i class="fa-solid fa-code-compare" aria-hidden="true"></i><span>对比差异</span>
         </button>
         ${deleteInMenu ? `
             <div class="wbo-book-more-divider"></div>
@@ -4101,24 +4217,7 @@ function openBookMorePopover(anchorBtn, bookMeta) {
     bindDrawerSafeBubbleGuard(backdrop);
     bindDrawerSafeBubbleGuard(pop);
 
-    const rect = anchorBtn.getBoundingClientRect();
-    const vw = globalThis.innerWidth || document.documentElement.clientWidth || 390;
-    const vh = globalThis.innerHeight || document.documentElement.clientHeight || 800;
-    const popW = 164;
-    const left = Math.max(10, Math.min(rect.right - popW, vw - popW - 10));
-    pop.style.width = `${popW}px`;
-    pop.style.left = `${Math.round(left)}px`;
-    const below = vh - rect.bottom - 14;
-    const above = rect.top - 14;
-    const openAbove = pop.offsetHeight > below && above > below;
-    pop.style.setProperty('max-height', `${Math.max(0, Math.floor(openAbove ? above : below))}px`, 'important');
-    if (openAbove) {
-        pop.style.bottom = `${Math.round(vh - rect.top + 4)}px`;
-        pop.style.top = 'auto';
-    } else {
-        pop.style.top = `${Math.round(rect.bottom + 4)}px`;
-        pop.style.bottom = 'auto';
-    }
+    const stopPositioning = positionBookMoreMenu(anchorBtn, pop, backdrop);
 
     const onKeyDown = (ev) => {
         if (!backdrop.isConnected) {
@@ -4170,6 +4269,7 @@ function openBookMorePopover(anchorBtn, bookMeta) {
     };
     backdrop.addEventListener('wbo:popover-close', () => {
         anchorBtn.setAttribute('aria-expanded', 'false');
+        stopPositioning();
         document.removeEventListener('keydown', onKeyDown, true);
         document.removeEventListener('pointerdown', onOutsidePointerDown, true);
         document.removeEventListener('pointerup', onOutsidePointerUp, true);
@@ -4214,7 +4314,7 @@ function teardownPanels() {
     disconnectNativeCharBtnWidthObserver();
     document.getElementById(PROMPT_OVERLAY_ID)?.remove();
     closeFloatingGroupManager();
-    closeSubModal({ all: true });
+    closeSubModal({ all: true, force: true });
     closeManagerModal();
     document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
     document.getElementById(WI_QUICK_ACTIONS_ID)?.remove();

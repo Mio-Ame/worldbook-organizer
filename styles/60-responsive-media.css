@@ -99,6 +99,9 @@
     .wbo-modal-header-actions {
         order: unset;
     }
+    .wbo-mgr-header-divider {
+        display: none;
+    }
     .wbo-modal-header .wbo-modal-close,
     .wbo-modal-header .wbo-modal-minimize-btn,
     .wbo-modal-header .wbo-modal-settings-btn,
@@ -121,16 +124,19 @@
     .wbo-mgr-header-tools {
         order: unset;
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 6px;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 4px;
         width: 100%;
     }
     .wbo-mgr-header-tools > .wbo-tool-btn {
         width: 100% !important;
         min-width: 0 !important;
-        height: 32px !important;
-        min-height: 32px !important;
-        max-height: 32px !important;
+        height: 30px !important;
+        min-height: 30px !important;
+        max-height: 30px !important;
+        padding: 0 5px !important;
+        gap: 4px !important;
+        font-size: 12px !important;
     }
     .wbo-mgr-subbar {
         gap: 8px;
@@ -795,5 +801,61 @@ body.dark-mode [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
         display: block;
         margin-inline-start: 0;
         white-space: normal;
+    }
+}
+
+@media (max-width: 767px) {
+    .wbo-modal-overlay:not(.wbo-floating-overlay),
+    .wbo-modal-overlay.wbo-floating-overlay:not(:has(> .wbo-modal.is-resized)) {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+
+    .wbo-modal:not(.wbo-mp-popover):not(.wbo-vis-popover):not(.wbo-prompt-modal):not(.wbo-es-window):not(.is-resized):not(.is-auto-height),
+    .wbo-modal.is-pinned-layout:not(.wbo-es-window):not(.is-resized):not(.is-auto-height),
+    .wbo-modal.is-wide:not(.wbo-es-window):not(.is-resized):not(.is-auto-height),
+    .wbo-modal.wbo-manager-modal:not(.is-resized),
+    .wbo-modal.wbo-stitch-modal:not(.is-resized),
+    .wbo-modal.wbo-diffview-modal:not(.is-resized),
+    .wbo-modal.wbo-dedup-modal:not(.is-resized) {
+        position: fixed !important;
+        inset: 0 !important;
+        left: 0 !important;
+        top: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        max-width: none !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        margin: 0 !important;
+        border-radius: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        transform: none !important;
+        padding-top: var(--tt-inset-top, env(safe-area-inset-top, 0px));
+        padding-bottom: var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px));
+        padding-left: var(--tt-inset-left, env(safe-area-inset-left, 0px));
+        padding-right: var(--tt-inset-right, env(safe-area-inset-right, 0px));
+    }
+
+    .wbo-search-wrap > i {
+        left: 10px !important;
+    }
+
+    .wbo-search-wrap > .wbo-search-input {
+        padding-left: 34px !important;
+    }
+
+    .wbo-modal.is-auto-height:not(.wbo-es-window) {
+        width: calc(100vw - 24px) !important;
+        max-width: calc(100vw - 24px) !important;
+        height: auto !important;
+        max-height: 70dvh !important;
     }
 }

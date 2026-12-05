@@ -67,15 +67,17 @@ import { getEntryGroupingApi, isEntryGroupingEnabledSetting, loadEntryGroupingAp
 import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
-import { STYLE_SHEETS } from './src/style-manifest.js';
+import { STYLE_ASSET_VERSION, STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
+import { installHostScrollGuard } from './src/scroll-guard.js';
 
-export const STYLE_ASSET_VERSION = '2.35.346';
+export { STYLE_ASSET_VERSION };
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
+let _disposeScrollGuard = null;
 let _bootCleanup = null;
 let _chatImportTimer = null;
 let _waitCharsTimer = null;
@@ -138,6 +140,7 @@ function ensureFreshStylesheet() {
         const targets = STYLE_SHEETS.map((rel) => new URL(`./${rel}?v=${STYLE_ASSET_VERSION}`, import.meta.url).href);
         const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
         const isOwnSheet = (el) => {
+            if (el.hasAttribute('data-wbo-workbench-style')) return false;
             const h = el.getAttribute('href') || '';
             return h.includes('worldbook-organizer/style.css') || h.includes('worldbook-organizer/styles/');
         };
@@ -675,6 +678,9 @@ async function init() {
     if (_initialized || _disabled) return;
     _initialized = true;
     setNativeScrollEnabled(true);
+    // 根治 iOS / TauriTavern 上「整页向上漂移」：聚焦前记位置，失焦后 50ms 复位宿主滚动
+    _disposeScrollGuard?.();
+    _disposeScrollGuard = installHostScrollGuard();
 
     await waitForTauriReadyIfPresent();
     if (_disabled) return;
@@ -883,6 +889,8 @@ export function onDisable() {
     // 面包屑落盘 + 手机判定缓存失效监听随扩展一起关掉（AGENTS §12 / §21）。
     setCrumbsPersistence(false);
     disposePhoneLike();
+    _disposeScrollGuard?.();
+    _disposeScrollGuard = null;
     _bootCleanup?.();
     _bootCleanup = null;
     clearTimeout(_chatImportTimer);

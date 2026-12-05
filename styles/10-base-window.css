@@ -1,5 +1,24 @@
 /* Worldbook Organizer — Theme-following outside header + multi-palette modal + collapsible Select2 groups */
 
+/* Inline SVG icons: never stretch, never sit on the text baseline */
+.wbo-i {
+    display: block;
+    flex-shrink: 0;
+}
+
+/* Shared design tokens: one height scale for every control across all panels. */
+:root {
+    --wbo-h-md: 30px;
+    --wbo-h-sm: 26px;
+    --wbo-h-xs: 22px;
+    --wbo-r-window: 12px;
+    --wbo-r-card: 8px;
+    --wbo-r-control: 6px;
+    --wbo-fs-md: 13px;
+    --wbo-fs-sm: 12px;
+    --wbo-fs-xs: 11.5px;
+}
+
 .wbo-header-bar [hidden],
 .wbo-modal [hidden],
 .wbo-ai-pick-row[hidden] {
@@ -11,7 +30,8 @@
 }
 
 /* Standalone modals: Default Palette "素雅纸墨" (original minimalist warm-paper & graphite-ink monochrome) */
-.wbo-modal {
+.wbo-modal,
+.wbo-theme-scope {
     --wbo-bg: #191a1d;
     --wbo-bg-elevated: #212226;
     --wbo-fg: #e7e7e4;
@@ -31,12 +51,16 @@
     --wbo-row-active-bar: #cfcfc9;
     --wbo-track-off: #484a52;
     --wbo-track-on: #dcdcd8;
+    --wbo-check-border: #5A6478;
+    --wbo-check-on: #7B8598;
+    color-scheme: dark;
     box-sizing: border-box;
     color: var(--wbo-fg);
     font-family: inherit;
 }
 
-.wbo-modal.wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope).wbo-theme-light {
+    color-scheme: light;
     --wbo-bg: #f6f6f3;
     --wbo-bg-elevated: #eeeeea;
     --wbo-fg: #222224;
@@ -54,12 +78,14 @@
     --wbo-on-fg: #fcfcfb;
     --wbo-row-active-bg: rgba(44, 44, 46, 0.06);
     --wbo-row-active-bar: #2c2c2e;
-    --wbo-track-off: #ccccc5;
-    --wbo-track-on: #2c2c2e;
+    --wbo-track-off: #D2D5DC;
+    --wbo-track-on: #5E6470;
+    --wbo-check-border: #AEB4BC;
+    --wbo-check-on: #5E6470;
 }
 
 /* Palette 2: 素纸青岚 (cool ink-wash silk-paper + celadon-teal) */
-.wbo-modal[data-wbo-palette="ink"].wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="ink"].wbo-theme-light {
     --wbo-bg: #f1f4f6;
     --wbo-bg-elevated: #e7ecef;
     --wbo-fg: #1f2d3a;
@@ -81,7 +107,7 @@
     --wbo-track-on: #2c7a7b;
 }
 
-.wbo-modal[data-wbo-palette="ink"].wbo-theme-dark {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="ink"].wbo-theme-dark {
     --wbo-bg: #20252d;
     --wbo-bg-elevated: #272d37;
     --wbo-fg: #e2e8f0;
@@ -104,7 +130,7 @@
 }
 
 /* Palette 3: 暖笺琥珀 (soft ivory parchment + warm terracotta amber) */
-.wbo-modal[data-wbo-palette="warm"].wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="warm"].wbo-theme-light {
     --wbo-bg: #f6f2ea;
     --wbo-bg-elevated: #ede7dc;
     --wbo-fg: #2b241d;
@@ -126,7 +152,7 @@
     --wbo-track-on: #b66634;
 }
 
-.wbo-modal[data-wbo-palette="warm"].wbo-theme-dark {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="warm"].wbo-theme-dark {
     --wbo-bg: #221e1b;
     --wbo-bg-elevated: #2a2521;
     --wbo-fg: #efe8df;
@@ -149,7 +175,7 @@
 }
 
 /* Palette 4: 雾粉紫烟 (misty rose-plum) */
-.wbo-modal[data-wbo-palette="sakura"].wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="sakura"].wbo-theme-light {
     --wbo-bg: #f8f4f7;
     --wbo-bg-elevated: #f0e8ee;
     --wbo-fg: #2c2129;
@@ -171,7 +197,7 @@
     --wbo-track-on: #b85c88;
 }
 
-.wbo-modal[data-wbo-palette="sakura"].wbo-theme-dark {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="sakura"].wbo-theme-dark {
     --wbo-bg: #211d24;
     --wbo-bg-elevated: #29242d;
     --wbo-fg: #efe8f0;
@@ -194,7 +220,7 @@
 }
 
 /* Palette 5: 跟随酒馆 (clean native light/dark match to active SillyTavern SmartTheme tokens) */
-.wbo-modal[data-wbo-palette="host"].wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-light {
     --wbo-bg: color-mix(in srgb, var(--SmartThemeBlurTintColor, #ffffff) 92%, #ffffff);
     --wbo-bg-elevated: color-mix(in srgb, var(--SmartThemeBodyColor, #222222) 5%, var(--wbo-bg));
     --wbo-fg: var(--SmartThemeBodyColor, #1f2329);
@@ -216,8 +242,8 @@
     --wbo-track-on: var(--wbo-accent);
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark,
-.wbo-modal[data-wbo-palette="host"] {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-dark,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"] {
     --wbo-bg: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1e2128) 94%, #16181e);
     --wbo-bg-elevated: color-mix(in srgb, var(--SmartThemeBodyColor, #e2e8f0) 7%, var(--wbo-bg));
     --wbo-fg: var(--SmartThemeBodyColor, #e2e8f0);
@@ -237,6 +263,18 @@
     --wbo-row-active-bar: var(--wbo-accent);
     --wbo-track-off: color-mix(in srgb, var(--wbo-fg) 26%, transparent);
     --wbo-track-on: var(--wbo-accent);
+}
+
+/* Palette accents drive checkbox checked fill (default 素雅纸墨 keeps soft graphite) */
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="ink"].wbo-theme-light,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="warm"].wbo-theme-light,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="sakura"].wbo-theme-light,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-light,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="ink"].wbo-theme-dark,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="warm"].wbo-theme-dark,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="sakura"].wbo-theme-dark,
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-dark {
+    --wbo-check-on: var(--wbo-accent);
 }
 
 /* WHY: Paint sampled host background texture ONLY onto main/sub modals in "跟随酒馆" mode,
@@ -401,13 +439,12 @@
 }
 
 /* Solid opaque base fallback under host palette so semi-transparent --SmartThemeBlurTintColor never bleeds text through */
-.wbo-modal[data-wbo-palette="host"].wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-light {
     background-color: #f4f5f7;
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg));
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark,
-.wbo-modal[data-wbo-palette="host"] {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-dark {
     background-color: #1c1f26;
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg));
 }
@@ -416,8 +453,8 @@
    headers/subbars so textured paper themes flow seamlessly top-to-bottom without a yellow
    two-tone split, while still keeping title text legible over high-contrast ink art. */
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-header {
-    background-color: rgba(255, 255, 255, 0.42);
-    background-image: none;
+    background-color: rgba(255, 255, 255, 0.42) !important;
+    background-image: none !important;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-group-header,
@@ -430,22 +467,18 @@
     background: rgba(255, 255, 255, 0.62) !important;
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-char-mode-pill,
-.wbo-modal[data-wbo-palette="host"] .wbo-char-mode-pill {
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-char-mode-pill {
     background: rgba(255, 255, 255, 0.08) !important;
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-header,
-.wbo-modal[data-wbo-palette="host"] .wbo-modal-header {
-    background-color: rgba(18, 20, 26, 0.48);
-    background-image: none;
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-header {
+    background-color: rgba(18, 20, 26, 0.48) !important;
+    background-image: none !important;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-group-header,
-.wbo-modal[data-wbo-palette="host"] .wbo-group-header,
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-preview-group-head,
-.wbo-modal[data-wbo-palette="host"] .wbo-preview-group-head {
-    background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, var(--wbo-fg)) 14%, rgba(28, 31, 38, 0.72));
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-preview-group-head {
+    background-color: var(--wbo-modal-host-bg, #1c1f26);
     background-image: none;
 }
 
@@ -459,15 +492,10 @@
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-mgr-subbar,
-.wbo-modal[data-wbo-palette="host"] .wbo-mgr-subbar,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-pinned-top,
-.wbo-modal[data-wbo-palette="host"] .wbo-pinned-top,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-pinned-tabs-bar,
-.wbo-modal[data-wbo-palette="host"] .wbo-pinned-tabs-bar,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-footer.wbo-pinned-footer,
-.wbo-modal[data-wbo-palette="host"] .wbo-modal-footer.wbo-pinned-footer,
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer,
-.wbo-modal[data-wbo-palette="host"] .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer {
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer {
     background-color: rgba(18, 20, 26, 0.44) !important;
     background-image: none !important;
 }
@@ -558,6 +586,30 @@
     flex: 1 1 auto;
     min-width: 0;
     max-width: none;
+}
+
+/* WHY: The input and filter button share the same outer height. */
+.wbo-manager-modal .wbo-mgr-search-row > .wbo-search-wrap > .wbo-search-input,
+.wbo-manager-modal .wbo-mgr-search-row > .wbo-search-opts-btn {
+    box-sizing: border-box !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+    max-height: var(--wbo-h-md, 30px) !important;
+    padding-block: 0 !important;
+    margin-block: 0 !important;
+}
+
+.wbo-manager-modal .wbo-mgr-search-row > .wbo-search-wrap > .wbo-search-input {
+    -webkit-appearance: none;
+    appearance: none;
+    line-height: 1.4 !important;
+}
+
+.wbo-manager-modal .wbo-mgr-search-row .wbo-search-wrap > i {
+    inset-block: 0;
+    block-size: 1em;
+    margin-block: auto;
+    line-height: 1;
 }
 
 .wbo-search-opts-btn {
@@ -770,6 +822,25 @@
     box-sizing: border-box !important;
 }
 
+.wbo-middle-name {
+    display: inline-flex;
+    vertical-align: bottom;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    white-space: pre;
+}
+
+.wbo-middle-name-head {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wbo-middle-name-tail {
+    flex: none;
+}
+
 .wbo-mobile-trigger-text {
     flex: 1 1 auto;
     min-width: 0;
@@ -801,6 +872,13 @@
     inset: 0;
     z-index: 10020;
     background: transparent;
+}
+
+/* 浮窗 overlay 本身 pointer-events:none（只有直接子级 .wbo-modal 被放行），
+   下拉浮层挂在 overlay 里时会被一起穿透——必须显式放行，否则「点了没反应」。 */
+.wbo-modal-overlay > .wbo-mp-backdrop,
+.wbo-modal-overlay > .wbo-mp-backdrop > .wbo-mp-popover {
+    pointer-events: auto;
 }
 
 .wbo-mp-popover {
@@ -842,20 +920,6 @@
     flex: 1 1 auto !important;
     max-width: none !important;
     min-width: 0 !important;
-}
-
-.wbo-mp-clear-btn {
-    flex-shrink: 0;
-    height: 28px !important;
-    padding: 0 8px !important;
-    margin: 0 !important;
-    border-radius: 6px !important;
-    border: 1px solid var(--wbo-border) !important;
-    background: var(--wbo-surface) !important;
-    color: var(--wbo-fg-muted) !important;
-    font-size: 12px !important;
-    cursor: pointer !important;
-    box-shadow: none !important;
 }
 
 .wbo-mp-done-btn {
@@ -1298,9 +1362,9 @@
     align-items: center !important;
     justify-content: center !important;
     gap: 6px !important;
-    height: 28px !important;
-    min-height: 28px !important;
-    max-height: 28px !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+    max-height: var(--wbo-h-md, 30px) !important;
     width: auto !important;
     min-width: max-content !important;
     padding: 0 10px !important;
@@ -1435,11 +1499,20 @@
     content: none !important;
 }
 
+/* Unified switch: 28×16, no outer frame, soft graphite when on */
+.wbo-tool-switch {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 2px !important;
+    min-width: 0 !important;
+}
+
 .wbo-switch-track {
     position: relative;
     display: inline-block;
-    width: 24px;
-    height: 14px;
+    width: 28px;
+    height: 16px;
     border-radius: 999px;
     background: var(--wbo-track-off);
     transition: background-color 0.15s ease;
@@ -1451,8 +1524,8 @@
     position: absolute;
     top: 2px;
     left: 2px;
-    width: 10px;
-    height: 10px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
     background: #ffffff;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
@@ -1464,7 +1537,7 @@
 }
 
 .wbo-tool-switch input:checked + .wbo-switch-track::after {
-    transform: translateX(10px);
+    transform: translateX(12px);
 }
 
 /* Defensive neutral form controls insulated from aggressive ST themes */
@@ -1490,6 +1563,21 @@
     min-height: 30px !important;
 }
 
+.wbo-modal .wbo-select option {
+    background-color: var(--wbo-st-card-on, var(--wbo-surface));
+    color: var(--wbo-st-fg, var(--wbo-fg));
+}
+
+.wbo-modal-body,
+.wbo-stitch-list,
+.wbo-diffview-scroll,
+.wbo-diffview-textarea,
+.wbo-mp-list,
+.wbo-stitch-inline-textarea,
+.wbo-stitch-fs-textarea {
+    overscroll-behavior: contain;
+}
+
 .wbo-input:focus,
 .wbo-select:focus,
 .wbo-textarea:focus,
@@ -1499,7 +1587,7 @@
 }
 
 /* 100% theme-immune custom checkboxes & radios inside modals (unmistakable checked vs unchecked!) */
-.wbo-modal label:not(.wbo-tool-switch):not(.wbo-scope-card):not(.wbo-ai-pick-row) {
+.wbo-modal label:not(.wbo-tool-switch):not(.wbo-scope-card):not(.wbo-ai-pick-row):not(.wbo-stitch-rename-mode):not(.wbo-diffview-inline-switch) {
     background: transparent !important;
     padding: 0 !important;
     border: none !important;
@@ -1521,7 +1609,7 @@
     margin: 0 !important;
     padding: 0 !important;
     border-radius: 5px !important;
-    border: 1.5px solid var(--wbo-border-strong) !important;
+    border: 1.5px solid var(--wbo-check-border, #AEB4BC) !important;
     background: var(--wbo-surface) !important;
     box-shadow: none !important;
     box-sizing: border-box !important;
@@ -1557,8 +1645,8 @@
 }
 
 .wbo-modal input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):checked {
-    background: var(--wbo-accent) !important;
-    border-color: var(--wbo-accent) !important;
+    background: var(--wbo-check-on, #5E6470) !important;
+    border-color: var(--wbo-check-on, #5E6470) !important;
 }
 
 .wbo-modal input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):checked::after {
@@ -1568,8 +1656,8 @@
 }
 
 .wbo-modal input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):indeterminate {
-    background: var(--wbo-accent) !important;
-    border-color: var(--wbo-accent) !important;
+    background: var(--wbo-check-on, #5E6470) !important;
+    border-color: var(--wbo-check-on, #5E6470) !important;
 }
 
 .wbo-modal input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):indeterminate::after {
@@ -1632,6 +1720,18 @@
     transform: translate(-50%, -50%) scale(1) !important;
 }
 
+/* 滚动链隔离：插件内滚动到边界后不要把滚动传给宿主页面（iOS 上会整页漂移） */
+.wbo-modal-body,
+.wbo-stitch-list,
+.wbo-diffview-scroll,
+.wbo-diffview-textarea,
+.wbo-stitch-inline-textarea,
+.wbo-stitch-fs-textarea,
+.wbo-mp-list,
+.wbo-groups-list {
+    overscroll-behavior: contain;
+}
+
 /* Modals (desktop + mobile + TauriTavern safe-area — transparent backdrop so host page never dims!) */
 .wbo-modal-overlay {
     position: fixed;
@@ -1654,7 +1754,7 @@
 }
 
 .wbo-prompt-overlay {
-    z-index: 10025;
+    z-index: 10300;
 }
 
 .wbo-modal-overlay.wbo-prompt-overlay {
@@ -1755,35 +1855,71 @@
     transform: none;
 }
 
+/* WHY: the registered tools share the controller's exact border box, including after resize. */
+.wbo-modal.is-positioned[data-wbo-desktop-window] {
+    box-sizing: border-box;
+    width: var(--wbo-desktop-width) !important;
+    height: var(--wbo-desktop-height) !important;
+    min-width: 0;
+    min-height: 0;
+    max-width: none !important;
+    max-height: none !important;
+}
+
 .wbo-modal.is-pinned-layout {
-    width: min(520px, 100%);
-    height: var(--wbo-stable-h, min(78vh, 600px));
-    max-height: calc(100svh - 24px);
+    width: min(560px, calc(100vw - 32px));
+    height: var(--wbo-stable-h, min(680px, 82vh));
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
 }
 
 .wbo-modal.is-wide {
-    width: min(680px, 100%);
-    height: var(--wbo-stable-h, min(82vh, 680px));
-    max-height: calc(100svh - 24px);
+    width: min(680px, calc(100vw - 32px));
+    height: var(--wbo-stable-h, min(680px, 82vh));
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
+}
+
+.wbo-modal.wbo-dedup-modal:not(.is-auto-height, [data-wbo-desktop-window]) {
+    width: min(680px, calc(100vw - 32px)) !important;
+    height: var(--wbo-stable-h, min(680px, 82vh)) !important;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
+}
+
+/* Task/config lightweight dialogs: size to content, keep inside viewport with 16px safe margin */
+.wbo-modal.is-auto-height {
+    height: auto !important;
+    min-height: 180px;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
+}
+
+.wbo-modal.is-auto-height > .wbo-pinned-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
 }
 
 .wbo-modal.wbo-manager-modal {
-    width: min(740px, 100%);
-    height: var(--wbo-stable-h, min(80vh, 680px));
-    max-height: calc(100svh - 24px);
+    width: min(740px, calc(100vw - 32px));
+    height: var(--wbo-stable-h, min(82vh, 720px));
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
 }
 
 /* WHY: Disable full-screen backdrop-filter on TauriTavern mobile WebViews ([data-tt-mobile-surface])
    because 3x DPR blurred IOSurfaces spike VRAM and can purge to blank white on iOS app resume. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media not (prefers-reduced-transparency: reduce) {
-        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]) {
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window) {
             isolation: isolate;
-            background-color: transparent;
-            background-image: none;
+            /* WHY: The opaque host palette shell otherwise covers the blur layer. */
+            background-color: transparent !important;
+            background-image: none !important;
         }
 
-        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface])::before {
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window)::before {
             content: '';
             position: absolute;
             inset: 0;
@@ -1794,6 +1930,18 @@
             backdrop-filter: blur(18px);
         }
     }
+
+    .wbo-modal.is-dragging-modal,
+    .wbo-modal.is-dragging-modal::before,
+    .wbo-modal.is-resizing-modal,
+    .wbo-modal.is-resizing-modal::before {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+}
+
+[data-wbo-drag-handle] {
+    touch-action: none;
 }
 .wbo-modal.wbo-manager-modal,
 .wbo-modal.wbo-settings-font-surface {
@@ -1901,31 +2049,89 @@
     flex-shrink: 0;
 }
 
+.wbo-mgr-header-divider {
+    display: inline-block;
+    width: 1px;
+    height: 16px;
+    margin: 0 3px;
+    background: var(--wbo-border-strong);
+    opacity: 0.72;
+    flex-shrink: 0;
+}
+
 .wbo-modal-header .wbo-modal-close,
 .wbo-modal-header .wbo-modal-minimize-btn,
 .wbo-modal-header .wbo-modal-settings-btn,
 .wbo-modal-header .wbo-modal-fullscreen-btn,
 .wbo-modal-header .wbo-mgr-floating-tools-btn {
     flex-shrink: 0;
-    width: 28px !important;
-    height: 28px !important;
-    min-width: 28px !important;
-    border: 1px solid var(--wbo-border) !important;
-    border-radius: 6px !important;
-    background: var(--wbo-surface) !important;
+    width: var(--wbo-h-md, 30px) !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-width: var(--wbo-h-md, 30px) !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    background: rgba(0, 0, 0, 0.05) !important;
     color: var(--wbo-fg) !important;
     opacity: 1 !important;
     font-size: 12.5px !important;
+    box-shadow: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 0 !important;
 }
 
-.wbo-modal-header .wbo-modal-close:hover,
-.wbo-modal-header .wbo-modal-minimize-btn:hover,
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close,
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-settings-btn,
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-fullscreen-btn,
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-mgr-floating-tools-btn,
+.wbo-theme-dark .wbo-modal-header .wbo-modal-close {
+    background: rgba(255, 255, 255, 0.09) !important;
+    color: var(--wbo-fg, #E5E7EB) !important;
+}
+
 .wbo-modal-header .wbo-modal-settings-btn:hover,
 .wbo-modal-header .wbo-modal-fullscreen-btn:hover,
 .wbo-modal-header .wbo-mgr-floating-tools-btn:hover,
 .wbo-modal-header .wbo-mgr-floating-tools-btn[aria-expanded="true"] {
-    border-color: var(--wbo-border-strong) !important;
     background: var(--wbo-surface-hover) !important;
+}
+
+/* Unified × : soft circular exit key (30px desktop / 34px mobile), no hard frame */
+.wbo-modal-header .wbo-modal-close {
+    line-height: 1 !important;
+}
+
+.wbo-modal-header .wbo-modal-close svg {
+    display: block !important;
+    margin: 0 auto !important;
+    flex: 0 0 auto;
+}
+
+.wbo-modal-header .wbo-modal-close:hover,
+.wbo-modal-header .wbo-modal-close:active {
+    border: 0 !important;
+    background: rgba(220, 38, 38, 0.12) !important;
+    color: #C53030 !important;
+}
+
+/* Sub-modals (settings / organize / scan …) use the same borderless, centered line-icon × as the
+   stitch / dedup / diff windows. The manager modal keeps its framed button (its own header layout). */
+.wbo-submodal-overlay .wbo-modal-header .wbo-modal-close {
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    border-radius: 7px !important;
+    box-shadow: none !important;
+}
+
+.wbo-submodal-overlay .wbo-modal-header .wbo-modal-close:hover {
+    background: rgba(197, 48, 48, 0.12) !important;
+    color: #c53030 !important;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close:hover {
+    color: #f38b8b !important;
 }
 
 .wbo-resize-edge {
@@ -2088,7 +2294,6 @@
     min-height: 0 !important;
     height: 28px !important;
 }
-.wbo-mp-clear-btn,
 .wbo-mp-done-btn {
     height: 26px !important;
     font-size: 11px !important;
@@ -2175,6 +2380,82 @@
 .wbo-mp-top .wbo-search-input::placeholder {
     font-size: 12px !important;
     opacity: 0.75;
+}
+
+/* WHY: the generic search icon carries a vertical transform and margin from the manager. */
+.wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear,
+.wbo-mp-top .wbo-picker-search > i {
+    position: absolute !important;
+    inset-block: 0 !important;
+    margin-block: auto !important;
+    transform: none !important;
+}
+
+.wbo-mp-top .wbo-picker-search > i {
+    display: grid;
+    place-items: center;
+    height: 100%;
+}
+
+.wbo-picker-search {
+    margin-block: 0 !important;
+}
+
+.wbo-picker-search > input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.wbo-mp-top .wbo-picker-search:has(> .wbo-mp-search-clear:not([hidden])) > input {
+    padding-right: 32px !important;
+}
+
+.wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear {
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 22px !important;
+    height: 22px !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    background: var(--wbo-surface-hover) !important;
+    color: var(--wbo-fg) !important;
+    font-size: 16px !important;
+    line-height: 1 !important;
+    cursor: pointer;
+}
+
+.wbo-mp-popover > .wbo-mp-clear-selection {
+    align-self: flex-end;
+    flex: 0 0 auto;
+    padding: 3px 6px !important;
+    margin: 2px 8px !important;
+    min-height: 24px !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    font-size: 12px !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-mp-popover > .wbo-mp-clear-selection:hover {
+    background: var(--wbo-surface-hover) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear[hidden],
+.wbo-mp-popover > .wbo-mp-clear-selection[hidden] {
+    display: none !important;
+}
+
+/* WHY: A separate clear-selection row crowds the group controls on phones. */
+@media (max-width: 767px) {
+    .wbo-mp-popover > .wbo-mp-clear-selection {
+        display: none !important;
+    }
 }
 
 /* 顶部块虽然也带 .wbo-mp-sec，但不该有边框：

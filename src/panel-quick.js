@@ -8,6 +8,7 @@ import {
     CHAR_TOGGLE_BTN_ID,
     closeGroupVisibilityPopover,
     closeSubModal,
+    CLOSE_SVG,
     createSubModal,
     detectHostThemeClass,
     esc,
@@ -837,7 +838,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         if (stepList instanceof HTMLElement) stepList.hidden = true;
         if (stepEdit instanceof HTMLElement) stepEdit.hidden = false;
         if (nameInput instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-            nameInput.focus();
+            nameInput.focus({ preventScroll: true });
         }
     };
 
@@ -859,7 +860,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         if (!res.ok) {
             setEditStatus(res.error || '保存失败', true);
             if (!name && nameInput instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-                nameInput.focus();
+                nameInput.focus({ preventScroll: true });
             }
             return;
         }
@@ -1147,7 +1148,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                         <button type="button" class="wbo-qhub-tab${activeHubTab === 'exclude' ? ' is-active' : ''}" data-qhub-tab="exclude">排除分组</button>
                     </div>
                 `}
-            <button type="button" class="wbo-icon-btn wbo-qe-close" aria-label="关闭"><i class="fa-solid fa-xmark"></i></button>
+            <button type="button" class="wbo-icon-btn wbo-qe-close" aria-label="关闭" title="关闭">${CLOSE_SVG}</button>
         </div>
         <div class="wbo-qe-body wbo-qhub-body">
             <div class="wbo-qhub-pane" data-qhub-pane="presets"${activeHubTab === 'presets' ? '' : ' hidden'}>
@@ -1376,7 +1377,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         const willShow = qhubSaveRow.hidden;
         qhubSaveRow.hidden = !willShow;
         if (willShow && qhubSaveInput instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-            qhubSaveInput.focus();
+            qhubSaveInput.focus({ preventScroll: true });
         }
     });
     pop.querySelector('#wbo-qhub-save-cancel')?.addEventListener('click', () => {

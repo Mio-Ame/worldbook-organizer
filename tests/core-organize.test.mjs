@@ -1161,10 +1161,10 @@ test('Iteration 3 UX helpers: 6+6 presets, sensitive synonym match, picker parti
     assert.equal(part.otherGroups.length, 1);
     assert.equal(part.otherGroups[0].books[0].realName, '书B');
 
-    // 6. manifest.json version === index.js STYLE_ASSET_VERSION
+    // 6. manifest.json version === shared stylesheet version
     const manifestJson = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
-    const indexSrc = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-    const styleVerMatch = indexSrc.match(/STYLE_ASSET_VERSION\s*=\s*'([^']+)'/);
+    const styleManifestSrc = readFileSync(new URL('../src/style-manifest.js', import.meta.url), 'utf8');
+    const styleVerMatch = styleManifestSrc.match(/STYLE_ASSET_VERSION\s*=\s*'([^']+)'/);
     assert.equal(styleVerMatch?.[1], manifestJson.version);
 
     // 7. unbindWorldbookFromPersona clears persona_description_lorebook ONLY when active or unreferenced

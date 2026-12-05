@@ -6,8 +6,10 @@
  */
 import { SPECIAL_GROUPS, allGroupsExpandLimit } from '../core.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
+import { middleNameHtml } from '../middle-name.js';
 import { ensureDropdownSurface } from './bar-mount.js';
 import { liveDialogSelectFor } from './diagnostics.js';
+import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     _diag,
     _dropdownMemory,
@@ -104,6 +106,7 @@ export function attachGroupedSelectControl(
                 ? placeholder
                 : (selectEl.querySelector('option[value=""]')?.textContent?.trim() || placeholder);
             textSpan.textContent = ph;
+            trigger.removeAttribute('title');
             trigger.classList.add('is-placeholder');
             return;
         }
@@ -112,9 +115,17 @@ export function attachGroupedSelectControl(
             const realName = (opt.dataset.wboRealName || opt.textContent || '').trim();
             return _latestClassification?.byName?.get(realName)?.primaryTitle || realName;
         });
-        textSpan.textContent = multiple
-            ? (names.length <= 2 ? names.join('、') : `已选 ${names.length} 本：${names.slice(0, 2).join('、')}…`)
-            : names[0];
+        if (multiple) {
+            textSpan.textContent = names.length <= 2
+                ? names.join('、')
+                : `已选 ${names.length} 本：${names.slice(0, 2).join('、')}…`;
+            trigger.removeAttribute('title');
+            return;
+        }
+        const fullName = names[0] || '';
+        textSpan.innerHTML = middleNameHtml(fullName, escHtml);
+        if (fullName) trigger.title = fullName;
+        else trigger.removeAttribute('title');
     };
 
     const localCollapsed = {};
@@ -190,7 +201,11 @@ export function attachGroupedSelectControl(
         let searchQuery = '';
 
         // CRITICAL: mount inside `<dialog>` when inside SillyTavern's native Popup so we stay in top-layer!
-        const mountRoot = panelRoot || selectEl.closest('dialog') || document.body;
+        // Also mount inside our own floating/sub-modal overlay: a body-mounted popover sits at z-index 10020,
+        // which is *below* a stacked stitch window (10020 + stackIdx) and gets painted behind the card —
+        // that was the "选书下拉打不开" bug when entering the stitch workbench from the dedup page.
+        const ownOverlay = selectEl.closest('.wbo-modal-overlay');
+        const mountRoot = panelRoot || ownOverlay || selectEl.closest('dialog') || document.body;
         const overlay = document.createElement('div');
         overlay.className = 'wbo-mp-backdrop';
         openOverlay = overlay;
@@ -205,12 +220,9 @@ export function attachGroupedSelectControl(
 
         popover.innerHTML = `
             <div class="wbo-mp-top">
-                <div class="wbo-search-wrap wbo-mp-search-wrap">
-                    <i class="fa-solid fa-magnifying-glass"></i>
-                    <input type="search" class="wbo-search-input" id="wbo-pop-search" placeholder="搜索世界书 / 角色名..." autocomplete="off" spellcheck="false">
-                </div>
-                ${panelRoot ? '' : `<button type="button" class="wbo-mp-clear-btn" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清除</button>`}
+                ${pickerSearchHtml('wbo-pop-search', '搜索世界书 / 角色名...', '搜索世界书或角色名')}
             </div>
+            ${panelRoot ? '' : `<button type="button" class="wbo-mp-clear-selection" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清空已选</button>`}
             <div class="wbo-mp-pills-row">
                 <div class="wbo-pills-rail">
                     <div class="wbo-pills" id="wbo-pop-pills"></div>
@@ -818,30 +830,21 @@ export function attachGroupedSelectControl(
         });
 
         if (searchInput instanceof HTMLInputElement) {
-            let composing = false;
             let searchTimer = null;
-            // 关闭时清掉去抖（AGENTS §26）：否则 popover 关掉后 80ms 还会对已分离的列表跑一次 renderList。
-            const armSearchTimer = () => {
+            bindPickerSearch(searchInput, (query, immediate) => {
                 clearTimeout(searchTimer);
+                _pendingSearchTimers.delete(searchTimer);
+                searchQuery = query;
+                if (immediate) {
+                    renderList();
+                    return;
+                }
                 searchTimer = setTimeout(() => {
                     _pendingSearchTimers.delete(searchTimer);
                     if (!listEl?.isConnected) return;
                     renderList();
                 }, 80);
                 _pendingSearchTimers.add(searchTimer);
-            };
-            searchInput.addEventListener('compositionstart', () => { composing = true; });
-            searchInput.addEventListener('compositionend', () => {
-                composing = false;
-                clearTimeout(searchTimer);
-                _pendingSearchTimers.delete(searchTimer);
-                searchQuery = searchInput.value;
-                renderList();
-            });
-            searchInput.addEventListener('input', () => {
-                if (composing) return;
-                searchQuery = searchInput.value;
-                armSearchTimer();
             });
         }
 

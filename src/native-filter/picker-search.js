@@ -1,0 +1,33 @@
+export function pickerSearchHtml(id, placeholder, label) {
+    return `
+        <div class="wbo-search-wrap wbo-mp-search-wrap wbo-picker-search">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="search" class="wbo-search-input" id="${id}" aria-label="${label}" placeholder="${placeholder}" autocomplete="off" spellcheck="false">
+            <button type="button" class="wbo-mp-search-clear" aria-label="清空搜索词" hidden>×</button>
+        </div>
+    `;
+}
+
+export function bindPickerSearch(input, update) {
+    const clear = input.parentElement.querySelector('.wbo-mp-search-clear');
+    let composing = false;
+    const sync = (immediate) => {
+        clear.hidden = input.value === '';
+        update(input.value, immediate);
+    };
+    input.addEventListener('compositionstart', () => { composing = true; });
+    input.addEventListener('compositionend', () => {
+        composing = false;
+        sync(true);
+    });
+    input.addEventListener('input', () => {
+        if (!composing) sync(false);
+    });
+    clear.addEventListener('pointerdown', (event) => event.preventDefault());
+    clear.addEventListener('click', () => {
+        if (composing) return;
+        input.value = '';
+        sync(true);
+        input.focus({ preventScroll: true });
+    });
+}

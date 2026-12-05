@@ -1,0 +1,4764 @@
+/* Worldbook Organizer — Worldbook / Preset Stitch Workbench, Full-Width Compare & Diff,
+   and Three-Tab Duplicate Detection Module.
+   Neutral cool-gray 3-layer daylight hierarchy with dark-theme & host-theme compatibility.
+   WKWebView safe: no glass blur, no content-visibility auto, no legacy touch momentum flag. */
+
+/* Workbench windows (stitch / diff): spacious desktop canvas, near-full mobile */
+.wbo-modal.wbo-stitch-modal:not(.wbo-dedup-modal, [data-wbo-desktop-window]),
+.wbo-modal.wbo-diffview-modal:not(.wbo-dedup-modal, [data-wbo-desktop-window]) {
+    width: min(1040px, 92vw) !important;
+    height: 82vh !important;
+    max-height: calc(100svh - 24px);
+}
+
+/* ==========================================================================
+   Theme tokens (Derived from Settings palette `--wbo-*` + light/dark/host overrides)
+   ========================================================================== */
+.wbo-stitch-modal,
+.wbo-diffview-modal,
+.wbo-dedup-modal,
+.wbo-stitch-fs-modal,
+.wbo-stitch-rename-modal,
+.wbo-stitch-portal-popover,
+.wbo-acc-fav-popover,
+.wbo-stitch-drag-ghost {
+    --wbo-st-canvas: var(--wbo-bg, #f6f6f3);
+    --wbo-st-pane-bg: color-mix(in srgb, var(--wbo-surface, #fcfcfb) 72%, var(--wbo-bg, #f6f6f3));
+    --wbo-st-pane-border: var(--wbo-border, #e2e2dc);
+    --wbo-st-head-bg: var(--wbo-bg-elevated, #eeeeea);
+    --wbo-st-head-divider: var(--wbo-border, #e2e2dc);
+    --wbo-st-tray: var(--wbo-bg-elevated, #eeeeea);
+    --wbo-st-seg-track: var(--wbo-bg-elevated, #eeeeea);
+    --wbo-st-seg-active-bg: var(--wbo-surface, #fcfcfb);
+    --wbo-st-seg-active-fg: var(--wbo-fg, #222224);
+    --wbo-st-pill-active-bg: var(--wbo-surface, #fcfcfb);
+    --wbo-st-pill-active-border: var(--wbo-border-strong, #c8c8c0);
+    --wbo-st-pill-active-fg: var(--wbo-fg, #222224);
+    --wbo-st-pill-count: var(--wbo-fg-muted, #6c6c70);
+    --wbo-st-card-on: var(--wbo-surface, #fcfcfb);
+    --wbo-st-card-on-border: var(--wbo-border, #e2e2dc);
+    --wbo-st-card-off: var(--wbo-bg-elevated, #eeeeea);
+    --wbo-st-card-off-border: var(--wbo-border, #e2e2dc);
+    --wbo-st-fg: var(--wbo-fg, #222224);
+    --wbo-st-fg-muted: var(--wbo-fg-muted, #6c6c70);
+    --wbo-st-fg-off: color-mix(in srgb, var(--wbo-fg-muted, #6c6c70) 68%, transparent);
+    --wbo-st-active: var(--wbo-accent, #2c2c2e);
+    --wbo-st-active-fg: var(--wbo-accent-fg, #fcfcfb);
+    --wbo-st-switch-on: var(--wbo-track-on, var(--wbo-accent, #5E6470));
+    --wbo-st-switch-off: var(--wbo-track-off, #D2D5DC);
+    --wbo-st-switch-thumb-on: var(--wbo-accent-fg, #FFFFFF);
+    --wbo-st-amber: #C27803;
+    --wbo-st-amber-bg: rgba(194, 120, 3, 0.14);
+    --wbo-st-amber-fg: #9A5F02;
+    --wbo-st-teal: #1F7A5A;
+    --wbo-st-teal-bg: rgba(31, 122, 90, 0.14);
+    --wbo-st-danger: #C53030;
+    --wbo-st-danger-fg: #ffffff;
+    --wbo-st-danger-bg: rgba(197, 48, 48, 0.13);
+    --wbo-st-border: var(--wbo-border, #e2e2dc);
+    --wbo-st-check-border: var(--wbo-check-border, #AEB4BC);
+    --wbo-st-check-on: var(--wbo-check-on, var(--wbo-accent, #5E6470));
+    --wbo-st-check-tick: #FFFFFF;
+    --wbo-st-hover: var(--wbo-surface-hover, #f1f1ed);
+    --wbo-st-shadow: 0 1px 2px rgba(24, 26, 31, 0.05);
+}
+
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal):not([data-wbo-palette="host"]) {
+    background: var(--wbo-st-canvas) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-theme-dark .wbo-stitch-modal,
+.wbo-theme-dark .wbo-diffview-modal,
+.wbo-theme-dark .wbo-dedup-modal,
+.wbo-theme-dark .wbo-stitch-fs-modal,
+.wbo-theme-dark .wbo-stitch-rename-modal,
+.wbo-stitch-modal.wbo-theme-dark,
+.wbo-diffview-modal.wbo-theme-dark,
+.wbo-dedup-modal.wbo-theme-dark,
+.wbo-stitch-fs-modal.wbo-theme-dark,
+.wbo-stitch-rename-modal.wbo-theme-dark,
+.wbo-stitch-portal-popover.wbo-theme-dark,
+.wbo-acc-fav-popover.wbo-theme-dark,
+.wbo-stitch-drag-ghost.wbo-theme-dark {
+    --wbo-st-canvas: var(--wbo-bg, #191a1d);
+    --wbo-st-pane-bg: color-mix(in srgb, var(--wbo-surface, #232429) 76%, var(--wbo-bg, #191a1d));
+    --wbo-st-pane-border: var(--wbo-border, #313238);
+    --wbo-st-head-bg: var(--wbo-bg-elevated, #212226);
+    --wbo-st-head-divider: var(--wbo-border, #313238);
+    --wbo-st-tray: var(--wbo-bg-elevated, #212226);
+    --wbo-st-seg-track: var(--wbo-bg-elevated, #212226);
+    --wbo-st-seg-active-bg: var(--wbo-surface-active, #35373f);
+    --wbo-st-seg-active-fg: var(--wbo-fg, #e7e7e4);
+    --wbo-st-pill-active-bg: var(--wbo-surface-active, #35373f);
+    --wbo-st-pill-active-border: var(--wbo-border-strong, #484a52);
+    --wbo-st-pill-active-fg: var(--wbo-fg, #e7e7e4);
+    --wbo-st-pill-count: var(--wbo-fg-muted, #9a9b9f);
+    --wbo-st-card-on: var(--wbo-surface, #232429);
+    --wbo-st-card-on-border: var(--wbo-border-strong, #484a52);
+    --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg-elevated, #212226) 82%, var(--wbo-bg, #191a1d));
+    --wbo-st-card-off-border: var(--wbo-border, #313238);
+    --wbo-st-fg: var(--wbo-fg, #e7e7e4);
+    --wbo-st-fg-muted: var(--wbo-fg-muted, #9a9b9f);
+    --wbo-st-fg-off: color-mix(in srgb, var(--wbo-fg-muted, #9a9b9f) 66%, transparent);
+    --wbo-st-active: var(--wbo-accent, #dcdcd8);
+    --wbo-st-active-fg: var(--wbo-accent-fg, #18191c);
+    --wbo-st-switch-on: var(--wbo-track-on, var(--wbo-accent, #7B8598));
+    --wbo-st-switch-off: var(--wbo-track-off, #484a52);
+    --wbo-st-switch-thumb-on: var(--wbo-accent-fg, #FFFFFF);
+    --wbo-st-amber: #f59e0b;
+    --wbo-st-amber-bg: rgba(245, 158, 11, 0.2);
+    --wbo-st-amber-fg: #fbbf24;
+    --wbo-st-teal: #2dd4bf;
+    --wbo-st-teal-bg: rgba(45, 212, 191, 0.18);
+    --wbo-st-danger: #f87171;
+    --wbo-st-danger-fg: #211313;
+    --wbo-st-danger-bg: rgba(248, 113, 113, 0.18);
+    --wbo-st-border: var(--wbo-border, #313238);
+    --wbo-st-check-border: var(--wbo-check-border, #5A6478);
+    --wbo-st-check-on: var(--wbo-check-on, var(--wbo-accent, #7B8598));
+    --wbo-st-check-tick: #FFFFFF;
+    --wbo-st-hover: var(--wbo-surface-hover, #2c2e34);
+    --wbo-st-shadow: 0 1px 4px rgba(0, 0, 0, 0.26);
+}
+
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="ink"],
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="warm"],
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="sakura"] {
+    --wbo-st-pill-active-border: var(--wbo-accent);
+    --wbo-st-check-tick: var(--wbo-accent-fg, #FFFFFF);
+}
+
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal)[data-wbo-palette="host"] {
+    --wbo-st-canvas: var(--wbo-modal-host-bg, var(--wbo-bg));
+    --wbo-st-pane-bg: color-mix(in srgb, var(--wbo-surface) 72%, transparent);
+    --wbo-st-head-bg: color-mix(in srgb, var(--wbo-bg-elevated) 78%, transparent);
+    --wbo-st-tray: color-mix(in srgb, var(--wbo-bg-elevated) 78%, transparent);
+    --wbo-st-seg-track: color-mix(in srgb, var(--wbo-bg-elevated) 84%, transparent);
+    --wbo-st-card-on: color-mix(in srgb, var(--wbo-surface) 84%, transparent);
+    --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg-elevated) 74%, transparent);
+    --wbo-st-active: var(--wbo-on-bg);
+    --wbo-st-active-fg: var(--wbo-on-fg);
+    --wbo-st-switch-on: var(--wbo-on-bg);
+    --wbo-st-switch-thumb-on: var(--wbo-on-fg);
+    --wbo-st-check-on: var(--wbo-on-bg);
+    --wbo-st-check-tick: var(--wbo-on-fg);
+    --wbo-st-pill-active-bg: var(--wbo-on-bg);
+    --wbo-st-pill-active-fg: var(--wbo-on-fg);
+    --wbo-st-pill-active-border: var(--wbo-border-strong);
+    --wbo-st-seg-active-bg: var(--wbo-on-bg);
+    --wbo-st-seg-active-fg: var(--wbo-on-fg);
+}
+
+:is(.wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="host"] {
+    --wbo-st-canvas: var(--wbo-modal-host-bg, var(--wbo-bg));
+    --wbo-st-card-on: var(--wbo-modal-host-bg, var(--wbo-surface, var(--wbo-bg)));
+    --wbo-st-card-off: var(--wbo-bg-elevated);
+    --wbo-st-active: var(--wbo-on-bg);
+    --wbo-st-active-fg: var(--wbo-on-fg);
+    --wbo-st-switch-on: var(--wbo-on-bg);
+    --wbo-st-switch-thumb-on: var(--wbo-on-fg);
+    --wbo-st-check-on: var(--wbo-on-bg);
+    --wbo-st-check-tick: var(--wbo-on-fg);
+    --wbo-st-pill-active-bg: var(--wbo-on-bg);
+    --wbo-st-pill-active-fg: var(--wbo-on-fg);
+}
+
+.wbo-submodal-overlay.wbo-floating-overlay > .wbo-stitch-modal,
+.wbo-submodal-overlay.wbo-floating-overlay > .wbo-diffview-modal,
+.wbo-submodal-overlay.wbo-floating-overlay > .wbo-dedup-modal {
+    pointer-events: auto;
+    box-shadow: 0 12px 34px rgba(28, 30, 34, 0.22);
+}
+
+.wbo-stitch-create-wrap {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-create-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 45;
+    min-width: 132px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 9px;
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    background: var(--wbo-st-card-on, #FCFCFB);
+    box-shadow: 0 8px 20px rgba(28, 30, 34, 0.16);
+}
+
+.wbo-stitch-menu-item {
+    display: flex !important;
+    align-items: center !important;
+    width: 100% !important;
+    padding: 6px 9px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-menu-item:hover:not(:disabled) {
+    background: var(--wbo-st-tray) !important;
+}
+
+.wbo-stitch-menu-item.is-danger-item {
+    color: var(--wbo-st-danger) !important;
+}
+
+.wbo-stitch-menu-item:disabled {
+    opacity: 0.4 !important;
+    cursor: not-allowed;
+}
+
+.wbo-stitch-search-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+}
+
+.wbo-stitch-search-row > input[type="search"] {
+    flex: 1 1 0;
+    min-width: 0 !important;
+    width: 0 !important;
+    box-sizing: border-box;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+    margin: 0 !important;
+}
+
+.wbo-stitch-group-off-tag {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--wbo-st-card-off);
+    color: var(--wbo-st-fg-off);
+    flex-shrink: 0;
+}
+
+.wbo-stitch-list-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 6px;
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.wbo-stitch-filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+/* WHY: WebKit highlights the larger tap target unless the parent rows are transparent. */
+.wbo-stitch-list-bar,
+.wbo-stitch-filter-actions,
+.wbo-stitch-draft-footer,
+.wbo-stitch-status-strip,
+.wbo-stitch-fav-groups-wrap,
+.wbo-stitch-pane-head,
+.wbo-stitch-list-bar :is(div, button, span),
+.wbo-stitch-status-strip :is(button, span),
+.wbo-stitch-fav-groups-wrap :is(div, button, span),
+.wbo-diffview-jump-head,
+.wbo-diffview-jump-head :is(div, button) {
+    -webkit-tap-highlight-color: transparent !important;
+}
+
+.wbo-stitch-status-pill:active,
+.wbo-diffview-modal .wbo-stitch-seg-btn:active {
+    opacity: 0.72;
+}
+
+.wbo-stitch-draft-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 4px 0 1px;
+    border-top: 1px solid var(--wbo-st-border);
+}
+
+.wbo-stitch-draft-footer > .wbo-stitch-dirty-badge {
+    margin-inline-end: auto;
+}
+
+.wbo-stitch-draft-footer:empty,
+.wbo-stitch-syntax-slot:empty {
+    display: none;
+}
+
+.wbo-stitch-syntax-slot {
+    display: flex;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-hidden-header {
+    display: none !important;
+}
+
+.wbo-stitch-root,
+.wbo-dedup-root,
+.wbo-diffview-root {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    min-height: 0;
+    height: 100%;
+    flex: 1 1 auto;
+    background: var(--wbo-st-canvas);
+    color: var(--wbo-st-fg);
+    box-sizing: border-box;
+    position: relative;
+}
+
+/* 可拖拽节点（预设分组头、世界书/预设条目及其所有子文本）全面禁用 iOS 系统选中框与放大镜 */
+.wbo-stitch-group-head,
+.wbo-stitch-group-head *,
+.wbo-stitch-entry-row,
+.wbo-stitch-entry-row * {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+    -webkit-touch-callout: none !important;
+    -webkit-tap-highlight-color: transparent !important;
+}
+
+.wbo-stitch-root.is-dragging,
+body.wbo-stitch-dragging-lock {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+    -webkit-touch-callout: none !important;
+    -webkit-tap-highlight-color: transparent !important;
+    cursor: grabbing;
+}
+
+/* 起拖后锁死两栏原生滚动，手指跨栏时不会把姿势交给列表 */
+body.wbo-stitch-dragging-lock .wbo-stitch-pane,
+body.wbo-stitch-dragging-lock .wbo-stitch-list {
+    touch-action: none !important;
+    overscroll-behavior: contain !important;
+}
+
+/* ==========================================================================
+   Shared compact buttons, segmented controls & custom checkbox
+   ========================================================================== */
+.wbo-stitch-kind-seg,
+.wbo-dedup-seg,
+.wbo-diffview-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--wbo-st-seg-track, var(--wbo-st-tray));
+    border: 1px solid var(--wbo-st-border);
+    flex-shrink: 0;
+}
+
+/* 给右侧书名/预设名让出更多宽度 */
+.wbo-stitch-kind-seg .wbo-stitch-seg-btn {
+    padding: 0 6px !important;
+}
+
+/* Adaptive main-panel topbar when any tools are hidden via settings */
+.wbo-mgr-header-tools[hidden] {
+    display: none !important;
+}
+
+.wbo-mgr-header-tools[data-has-hidden="1"] {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 5px !important;
+}
+
+.wbo-mgr-header-tools[data-has-hidden="1"] > .wbo-tool-btn[hidden] {
+    display: none !important;
+}
+
+.wbo-header-tool-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding-top: 2px;
+}
+
+.wbo-stitch-seg-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: var(--wbo-h-sm, 26px) !important;
+    min-height: var(--wbo-h-sm, 26px) !important;
+    padding: 0 8px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 5px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 11.5px !important;
+    font-weight: 400 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-seg-btn.is-active {
+    background: var(--wbo-st-seg-active-bg, #FFFFFF) !important;
+    color: var(--wbo-st-seg-active-fg, var(--wbo-st-fg)) !important;
+    font-weight: 500 !important;
+    box-shadow: 0 1px 2px rgba(24, 26, 31, 0.1) !important;
+}
+
+.wbo-stitch-chip-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+    padding: 0 10px !important;
+    margin: 0 !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-chip-btn.is-active,
+.wbo-stitch-chip-btn.is-primary {
+    background: var(--wbo-st-active) !important;
+    border-color: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-stitch-chip-btn.is-danger {
+    background: var(--wbo-st-danger) !important;
+    border-color: var(--wbo-st-danger) !important;
+    /* WHY: The dark theme uses a lighter red fill and needs a dark label for contrast. */
+    color: var(--wbo-st-danger-fg, #ffffff) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-stitch-chip-btn:disabled {
+    opacity: 0.42 !important;
+    cursor: not-allowed;
+}
+
+.wbo-stitch-close-btn {
+    width: 28px !important;
+    min-width: 28px !important;
+    padding: 0 !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-root {
+    position: relative;
+    padding: 4px 8px 8px;
+    gap: 5px;
+}
+
+/* Minimal dedicated top window bar (slim 28px drag strip + borderless vector SVG × close) */
+.wbo-stitch-win-chrome {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0 2px;
+    margin: 0;
+    flex: 0 0 auto;
+    cursor: grab;
+    touch-action: none;
+}
+
+.wbo-stitch-win-chrome .wbo-stitch-win-close {
+    width: 24px !important;
+    height: 24px !important;
+    min-width: 24px !important;
+    min-height: 24px !important;
+}
+
+.wbo-stitch-win-chrome:active {
+    cursor: grabbing;
+}
+
+.wbo-stitch-win-chrome-spacer {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+}
+
+.wbo-stitch-win-close {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 50% !important;
+    border: 0 !important;
+    background: var(--wbo-st-hover, rgba(0, 0, 0, 0.06)) !important;
+    color: var(--wbo-st-fg-muted, #3A3F47) !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.wbo-stitch-win-close:hover {
+    background: var(--wbo-st-danger-bg, rgba(220, 38, 38, 0.12)) !important;
+    color: var(--wbo-st-danger, #C53030) !important;
+}
+
+.wbo-close-svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-undo-btn[hidden] {
+    display: none !important;
+}
+
+.wbo-stitch-policy-select {
+    font-size: 12px !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 7px !important;
+    width: auto !important;
+    border-radius: 7px !important;
+    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
+}
+
+.wbo-stitch-check-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--wbo-st-fg);
+    cursor: pointer;
+    margin: 0 !important;
+    white-space: nowrap;
+}
+
+.wbo-stitch-checkbox {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    position: relative !important;
+    display: inline-grid !important;
+    place-items: center !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-width: 16px !important;
+    min-height: 16px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 4px !important;
+    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
+    background: var(--wbo-st-card-on, #FFFFFF) !important;
+    box-shadow: none !important;
+    outline: none !important;
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-checkbox:checked {
+    background: var(--wbo-st-active) !important;
+    border-color: var(--wbo-st-active) !important;
+}
+
+/* The global `.wbo-modal input[type=checkbox]` rule is 5-token specific; match it so the
+   clearer mid-gray border actually wins (otherwise the box looks almost borderless).
+   Only the UNCHECKED state is forced white — forcing it unconditionally also killed the
+   checked fill, leaving an invisible white ✓ on a white box. */
+.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
+.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked) {
+    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
+    background: var(--wbo-st-card-on, #FFFFFF) !important;
+}
+
+/* Checked = soft graphite fill + crisp white ✓ (same specificity so it beats the rule above) */
+.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
+.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked {
+    background: var(--wbo-st-check-on, #5E6470) !important;
+    border: 1.5px solid var(--wbo-st-check-on, #5E6470) !important;
+}
+
+/* 基础复选框的 ✓ 用 --wbo-accent-fg（深色主题下会变成近黑），在石墨灰底上几乎看不见；
+   这里用同等特异性 + !important 强制白勾，保证「一眼看出已勾选」。 */
+.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
+.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after {
+    border-right: 2px solid var(--wbo-st-check-tick, #FFFFFF) !important;
+    border-bottom: 2px solid var(--wbo-st-check-tick, #FFFFFF) !important;
+    width: 4px !important;
+    height: 8px !important;
+    transform: translate(-50%, -60%) rotate(42deg) scale(1) !important;
+}
+
+/* ==========================================================================
+   Dual-Pane Stitch Workbench (clean 8px gap, zero center rail)
+   ========================================================================== */
+.wbo-stitch-panes {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    align-items: stretch;
+}
+
+.wbo-stitch-mobile-divider {
+    display: none;
+}
+
+/* Independent rounded pane card with light header + crisp 1px horizontal divider */
+.wbo-stitch-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-height: 0;
+    min-width: 0;
+    border: 1px solid var(--wbo-st-pane-border);
+    border-radius: 10px;
+    padding: 0;
+    background: var(--wbo-st-pane-bg);
+    overflow: hidden;
+}
+
+.wbo-stitch-pane.is-drop-target {
+    box-shadow: inset 0 0 0 2px var(--wbo-st-teal);
+}
+
+.wbo-stitch-pane-head {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 8px;
+    background: var(--wbo-st-head-bg);
+    border-bottom: 1px solid var(--wbo-st-head-divider);
+    flex: 0 0 auto;
+    cursor: grab;
+}
+
+.wbo-stitch-pane-head:active {
+    cursor: grabbing;
+}
+
+.wbo-stitch-head-row1 {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    min-height: 28px;
+}
+
+.wbo-stitch-book-wrap {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 96px;
+    display: flex;
+    align-items: center;
+}
+
+.wbo-stitch-preset-picker {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+}
+
+.wbo-stitch-preset-trigger {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+    width: 100% !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 8px !important;
+    margin: 0 !important;
+    border-radius: 7px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    text-align: left !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-preset-trigger.is-open {
+    border-color: var(--wbo-st-active) !important;
+}
+
+.wbo-stitch-preset-trigger-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-preset-popover {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    min-width: 190px;
+    max-height: 280px;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px;
+    border-radius: 9px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: 0 8px 22px rgba(24, 26, 31, 0.18);
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.wbo-stitch-preset-popover > input[type="search"] {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-preset-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 0;
+}
+
+.wbo-stitch-preset-opt {
+    display: flex !important;
+    align-items: center !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    width: 100% !important;
+    min-height: 32px !important;
+    height: 32px !important;
+    padding: 0 9px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+    line-height: 1 !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-preset-opt:hover {
+    background: var(--wbo-st-tray) !important;
+}
+
+.wbo-stitch-preset-opt.is-selected {
+    background: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-preset-empty {
+    padding: 10px 6px;
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-stitch-book-wrap > .wbo-mobile-editor-trigger,
+.wbo-stitch-book-select {
+    min-width: 0 !important;
+    width: 100% !important;
+    font-size: 12.5px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    border-radius: 7px !important;
+    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
+}
+
+.wbo-stitch-head-row2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.wbo-stitch-head-row2-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.wbo-stitch-count-meta {
+    font-size: 11.5px;
+    color: var(--wbo-st-fg-muted);
+    white-space: nowrap;
+}
+
+.wbo-stitch-head-row3 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+}
+
+.wbo-stitch-filter-input {
+    width: 100% !important;
+    min-width: 0 !important;
+    font-size: 11.5px !important;
+    height: 24px !important;
+    min-height: 24px !important;
+    padding: 0 7px !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
+}
+
+/* Floating overlay center capsule bar on pane seam (occupies 0px document width) */
+.wbo-stitch-center-rail {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 12;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    gap: 3px;
+    opacity: 0.78;
+    transition: opacity 0.14s ease;
+}
+
+.wbo-stitch-center-rail:hover,
+.wbo-stitch-center-rail:focus-within {
+    opacity: 1;
+}
+
+.wbo-stitch-split-handle {
+    display: none;
+}
+
+.wbo-stitch-capsule {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    width: 30px;
+    padding: 3px 2px;
+    border-radius: 999px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: 0 3px 10px rgba(28, 30, 34, 0.16);
+    box-sizing: border-box;
+}
+
+.wbo-stitch-capsule-btn {
+    position: relative !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 24px !important;
+    height: 24px !important;
+    min-width: 24px !important;
+    min-height: 24px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 999px !important;
+    border: 1px solid transparent !important;
+    background: var(--wbo-st-tray) !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 11px !important;
+    line-height: 1 !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-undo-cnt {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 2px;
+    border-radius: 999px;
+    background: var(--wbo-st-active);
+    color: var(--wbo-st-active-fg);
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 13px;
+    text-align: center;
+}
+
+.wbo-stitch-undo-cnt[hidden] {
+    display: none !important;
+}
+
+.wbo-stitch-capsule-btn.is-active {
+    background: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-capsule-btn:disabled {
+    opacity: 0.4 !important;
+    cursor: not-allowed;
+}
+
+/* Rules popover & instant favorite group picker (strictly above close button z-index: 15) */
+.wbo-stitch-rules-popover,
+.wbo-stitch-fav-picker {
+    position: relative;
+    z-index: 45;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 8px 10px;
+    margin-top: 2px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: 0 6px 18px rgba(24, 26, 31, 0.16);
+    flex: 0 0 auto;
+    font-size: 12px;
+}
+
+.wbo-stitch-fav-picker {
+    position: fixed !important;
+    left: 0;
+    top: 0;
+    z-index: 10210;
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 7px;
+    width: 360px;
+    max-width: min(440px, calc(100vw - 16px));
+    max-height: min(72vh, calc(100% - 16px), 460px);
+    padding: 10px 11px;
+    margin: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    background: var(--wbo-st-card-on, #FCFCFB);
+    color: var(--wbo-st-fg, #181A1F);
+    box-shadow: 0 14px 34px rgba(24, 26, 31, 0.22);
+    font-size: 12px;
+}
+
+.wbo-stitch-sheet-handle {
+    display: none;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--wbo-st-border, #D8DCD6);
+    margin: 0 auto 2px;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-fav-picker-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-fav-picker-head > button,
+.wbo-stitch-fav-picker-new > button {
+    flex-shrink: 0;
+}
+
+.wbo-stitch-fav-picker-title {
+    flex: 1 1 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--wbo-st-fg);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-fav-picker-sub {
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: var(--wbo-st-fg-muted);
+    flex-shrink: 0;
+}
+
+.wbo-stitch-fav-picker-groups {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: flex-start;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 150px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-tray);
+}
+
+.wbo-stitch-fav-picker-groups .wbo-stitch-status-pill {
+    height: 26px !important;
+    min-height: 26px !important;
+    min-width: 44px;
+    padding: 0 10px !important;
+    border-radius: 6px !important;
+    font-size: 12px !important;
+    justify-content: center;
+}
+
+.wbo-stitch-fav-picker-new {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-fav-picker-new > input {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    width: 0 !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+}
+
+.wbo-stitch-rules-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wbo-stitch-opt-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Inline new-entry form */
+.wbo-stitch-create-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 9px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-create-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Light translucent list tray inside each rounded pane */
+.wbo-stitch-list-tray {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+    border-radius: 0;
+    background: var(--wbo-st-tray);
+    padding: 5px;
+    overflow: hidden;
+}
+
+.wbo-stitch-list {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 1px 2px 6px 0;
+}
+
+.wbo-stitch-list > * {
+    flex-shrink: 0;
+}
+
+.wbo-stitch-root .wbo-empty-state,
+.wbo-dedup-root .wbo-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 12px;
+    border-radius: 9px;
+    border: 1px dashed var(--wbo-st-card-off-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg-muted);
+    font-size: 12px;
+    text-align: center;
+}
+
+/* Status filter strip [ 全部 | 仅本侧 | 有差异 | 相同 | 只看已开 ]
+   Single physical row: when the pane is narrower than the pill set (e.g. a book that also
+   renders 全部折叠) the strip scrolls sideways instead of dropping one lone pill onto a new line. */
+.wbo-stitch-status-strip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+
+.wbo-stitch-status-strip::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+}
+
+.wbo-stitch-status-strip > * {
+    flex: 0 0 auto;
+}
+
+/* Overflow hint: fade the cut edge while more pills wait off-screen (class toggled in JS) */
+.wbo-stitch-status-strip.is-overflowing:not(.is-scroll-end) {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), rgba(0, 0, 0, 0.12));
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), rgba(0, 0, 0, 0.12));
+}
+
+.wbo-stitch-status-pill {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 3px !important;
+    height: var(--wbo-h-sm, 26px) !important;
+    min-height: var(--wbo-h-sm, 26px) !important;
+    padding: 0 8px !important;
+    margin: 0 !important;
+    border-radius: 999px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-seg-track, #EAECE8) !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 11px !important;
+    font-weight: 400 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-legend-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-legend-dot.is-only {
+    background: var(--wbo-st-teal);
+}
+
+.wbo-stitch-legend-dot.is-modified {
+    background: var(--wbo-st-amber);
+}
+
+.wbo-stitch-status-pill.is-active {
+    background: var(--wbo-st-pill-active-bg, #FFFFFF) !important;
+    border-color: var(--wbo-st-pill-active-border, #BFC5CE) !important;
+    color: var(--wbo-st-pill-active-fg, #181A1F) !important;
+    font-weight: 500 !important;
+    box-shadow: 0 1px 2px rgba(24, 26, 31, 0.08) !important;
+}
+
+/* Favorites group pills: keep the group name and its count visually separated */
+.wbo-stitch-status-pill.is-fav-pill {
+    gap: 0 !important;
+}
+
+/* Group name never truncates with an ellipsis (the strip scrolls / expands instead) */
+.wbo-stitch-pill-name {
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: nowrap;
+}
+
+/* Single-row scroll + ⌄ expand toggle for the favorites group strip */
+.wbo-stitch-fav-groups-wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+    width: 100%;
+}
+
+.wbo-stitch-fav-groups-wrap > .wbo-stitch-status-strip {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wbo-stitch-fav-groups-wrap.is-expanded {
+    align-items: flex-start;
+}
+
+.wbo-stitch-fav-groups-wrap.is-expanded > .wbo-stitch-status-strip {
+    flex-wrap: wrap;
+    overflow: visible;
+    max-height: 160px;
+    overflow-y: auto;
+    padding-bottom: 2px;
+}
+
+.wbo-stitch-fav-groups-expand {
+    flex: 0 0 auto;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    border-radius: 999px;
+    background: var(--wbo-st-card-on, #FCFCFB);
+    color: var(--wbo-st-fg-muted);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.wbo-stitch-fav-groups-expand:hover {
+    background: var(--wbo-st-seg-track);
+    color: var(--wbo-st-fg);
+    border-color: var(--wbo-st-pill-active-border, #BFC5CE);
+}
+
+/* 只看已开: independent boolean toggle, pushed to the right of the exclusive filter group */
+.wbo-stitch-strip-sep {
+    flex: 0 0 auto;
+    width: 1px;
+    height: 12px;
+    margin: 0 2px;
+    background: var(--wbo-st-border);
+}
+
+.wbo-stitch-status-pill.is-only-enabled {
+    margin-left: auto !important;
+    padding: 0 5px !important;
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--wbo-st-fg-muted) !important;
+    gap: 4px !important;
+}
+
+.wbo-stitch-status-pill.is-only-enabled:hover {
+    background: var(--wbo-st-seg-track) !important;
+}
+
+.wbo-stitch-only-box {
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC);
+    background: transparent;
+    flex: 0 0 auto;
+    position: relative;
+}
+
+.wbo-stitch-status-pill.is-only-enabled.is-active {
+    color: var(--wbo-st-fg) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-stitch-status-pill.is-only-enabled.is-active .wbo-stitch-only-box {
+    border-color: var(--wbo-st-switch-on, #5E6470);
+    background: var(--wbo-st-switch-on, #5E6470);
+}
+
+.wbo-stitch-status-pill.is-only-enabled.is-active .wbo-stitch-only-box::after {
+    content: "";
+    position: absolute;
+    left: 2.5px;
+    top: 0.5px;
+    width: 3px;
+    height: 6px;
+    border: solid var(--wbo-st-switch-thumb-on, #FFFFFF);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(42deg);
+}
+
+/* One-tap un-favorite: bottom undo bar (4s) */
+.wbo-stitch-fav-undo {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    z-index: 60;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    max-width: calc(100% - 24px);
+    padding: 7px 10px 7px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-active);
+    color: var(--wbo-st-active-fg);
+    box-shadow: 0 8px 22px rgba(24, 26, 31, 0.26);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.wbo-stitch-fav-undo-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.wbo-stitch-fav-undo-btn {
+    flex: 0 0 auto;
+    height: 22px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--wbo-st-active-fg);
+    color: var(--wbo-st-active);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.wbo-stitch-pill-count {
+    margin-left: 4px;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--wbo-st-pill-count, #8C9199);
+}
+
+/* Layer 3: Entry Cards (Two-tier: full-width title on top, preview + aligned controls on bottom) */
+.wbo-stitch-entry-wrap {
+    display: flex;
+    flex-direction: column;
+}
+
+.wbo-stitch-entry-row {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--wbo-st-card-on-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: var(--wbo-st-shadow);
+    color: var(--wbo-st-fg);
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.wbo-stitch-entry-row.is-status-modified,
+.wbo-stitch-entry-row.is-status-only {
+    padding-left: 11px;
+}
+
+.wbo-stitch-entry-row.is-status-modified {
+    box-shadow: inset 3.5px 0 0 #E59838, var(--wbo-st-shadow);
+}
+
+.wbo-stitch-entry-row.is-status-only {
+    box-shadow: inset 3.5px 0 0 var(--wbo-st-teal), var(--wbo-st-shadow);
+}
+
+.wbo-stitch-entry-meta-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+}
+
+.wbo-stitch-entry-num-meta {
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wbo-stitch-entry-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.wbo-stitch-entry-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+/* Favorites: source badge doubles as a jump-to-origin link (↗), no separate text button */
+.wbo-stitch-src-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    max-width: 100%;
+    min-width: 0;
+    height: 20px;
+    padding: 0 6px;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: var(--wbo-st-tray);
+    color: var(--wbo-st-fg-muted);
+    font-size: 10.5px;
+    font-weight: 400;
+    line-height: 1;
+    box-shadow: none;
+    cursor: pointer;
+}
+
+.wbo-stitch-src-link:hover {
+    border-color: var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg);
+}
+
+.wbo-stitch-src-link.is-static {
+    cursor: default;
+}
+
+.wbo-stitch-src-link-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-src-link-arrow {
+    flex: 0 0 auto;
+    font-size: 10px;
+    opacity: 0.7;
+}
+
+/* Light, background-free group hint (only inside 全部收藏) — clickable, no ellipsis truncation */
+.wbo-stitch-fav-group-tag {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0 1px;
+    margin: 0;
+    border: 0;
+    background: none;
+    color: var(--wbo-st-fg-muted);
+    font-size: 10.5px;
+    font-weight: 400;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+    opacity: 0.9;
+    cursor: pointer;
+}
+
+.wbo-stitch-fav-group-tag:hover {
+    color: var(--wbo-st-fg);
+    background: color-mix(in srgb, var(--wbo-st-border) 42%, transparent);
+    border-radius: 4px;
+    padding: 0 4px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    opacity: 1;
+}
+
+.wbo-stitch-fav-group-tag::before {
+    content: "· ";
+    opacity: 0.6;
+}
+
+/* Picker bottom block: fixed (new-group row + left-aligned remove) */
+.wbo-stitch-fav-picker-foot {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    flex-shrink: 0;
+    padding-top: 2px;
+}
+
+.wbo-stitch-fav-picker-actions {
+    display: flex;
+    justify-content: flex-start;
+}
+
+.wbo-stitch-book-placeholder {
+    display: block;
+    width: 100%;
+    height: 28px;
+}
+
+.wbo-stitch-book-wrap.is-empty {
+    min-width: 0;
+}
+
+.wbo-stitch-entry-preview-btn {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    text-align: left !important;
+    color: inherit !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-entry-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-badge-slot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 40px;
+    flex: 0 0 auto;
+}
+
+/* 单本批量查找替换：搜索行右侧紧凑入口，不增加栏头高度 */
+.wbo-stitch-replace-btn {
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 8px !important;
+    border: 1px solid var(--wbo-st-border, #D4D3CE) !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted, #6B7280) !important;
+    font-size: 11.5px !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-replace-btn.is-active,
+.wbo-stitch-replace-btn:hover {
+    color: var(--wbo-st-fg, #1E2024) !important;
+    border-color: var(--wbo-st-active, #5E6470) !important;
+}
+
+.wbo-stitch-menu-sep {
+    height: 1px;
+    margin: 3px 5px;
+    background: var(--wbo-st-border, #D4D3CE);
+}
+
+.wbo-stitch-replace-popover {
+    position: fixed;
+    z-index: 10200;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    max-height: min(520px, 84vh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--wbo-border-strong, var(--wbo-st-border, #D4D3CE));
+    border-radius: 10px;
+    background: var(--wbo-st-card-on, #F8F8F6);
+    color: var(--wbo-st-fg, #1E2024);
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.26);
+    box-sizing: border-box;
+}
+
+.wbo-stitch-replace-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.wbo-stitch-replace-head > span {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+
+.wbo-stitch-replace-head b {
+    font-weight: 600;
+    min-width: 0;
+}
+
+.wbo-stitch-replace-close {
+    width: 26px !important;
+    height: 26px !important;
+    border-radius: 50% !important;
+}
+
+.wbo-stitch-replace-fields,
+.wbo-stitch-replace-opts {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.wbo-stitch-replace-fields .wbo-input {
+    min-width: 0;
+    flex: 1 1 120px;
+}
+
+.wbo-stitch-replace-opts label {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11.5px;
+    color: var(--wbo-st-fg-muted, #6B7280);
+    cursor: pointer;
+}
+
+.wbo-stitch-replace-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1 1 auto;
+    min-height: 32px;
+    max-height: 260px;
+    overflow: auto;
+    padding: 4px;
+    border: 1px solid var(--wbo-st-border, #D4D3CE);
+    border-radius: 7px;
+    overscroll-behavior: contain;
+}
+
+.wbo-stitch-replace-empty {
+    padding: 14px 6px;
+    text-align: center;
+    color: var(--wbo-st-fg-muted, #6B7280);
+    font-size: 11.5px;
+}
+
+.wbo-stitch-replace-hit {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.wbo-stitch-replace-hit:hover {
+    background: var(--wbo-st-hover, rgba(94, 100, 112, 0.08));
+}
+
+.wbo-stitch-replace-hit > span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.wbo-stitch-replace-hit b {
+    font-size: 12px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.wbo-stitch-replace-hit em {
+    font-style: normal;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--wbo-st-fg-muted, #6B7280);
+    overflow-wrap: anywhere;
+}
+
+.wbo-stitch-replace-foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* 预设分组头的极轻更多菜单 */
+.wbo-stitch-group-more-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-group-more {
+    width: 22px;
+    height: 22px;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted, #6B7280) !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+    letter-spacing: 1px;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-group-more:hover {
+    color: var(--wbo-st-fg, #1E2024) !important;
+}
+
+.wbo-stitch-group-more-menu {
+    position: absolute;
+    top: 24px;
+    right: 0;
+    z-index: 80;
+    display: flex;
+    flex-direction: column;
+    min-width: 112px;
+    padding: 4px;
+    border: 1px solid var(--wbo-st-border, #D4D3CE);
+    border-radius: 8px;
+    background: var(--wbo-st-card-on, #F8F8F6);
+    box-shadow: 0 8px 22px rgba(24, 26, 31, 0.18);
+}
+
+.wbo-stitch-group-more-menu button {
+    padding: 6px 9px !important;
+    border: 0 !important;
+    border-radius: 5px;
+    background: transparent !important;
+    color: var(--wbo-st-fg, #1E2024) !important;
+    font-size: 12px !important;
+    text-align: left;
+    white-space: nowrap;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-group-more-menu button:hover {
+    background: var(--wbo-st-hover, rgba(94, 100, 112, 0.08)) !important;
+}
+
+.wbo-stitch-group-more-menu button.is-danger-item {
+    color: var(--wbo-st-danger, #C53030) !important;
+}
+
+/* 重命名小对话框（别名 / 原生文件名） */
+.wbo-stitch-rename-modal {
+    width: min(440px, calc(100vw - 24px)) !important;
+    max-height: 86vh !important;
+}
+
+.wbo-stitch-rename {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 12.5px;
+}
+
+.wbo-stitch-rename-origin {
+    color: var(--wbo-st-fg-muted, #6B7280);
+    overflow-wrap: anywhere;
+}
+
+.wbo-stitch-rename-origin code {
+    color: var(--wbo-st-fg, #1E2024);
+}
+
+.wbo-stitch-rename-modes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.wbo-stitch-rename-mode {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--wbo-st-border, #D4D3CE);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.wbo-stitch-rename-mode:has(input:checked) {
+    border-color: var(--wbo-st-active, #5E6470);
+    background: var(--wbo-st-card-on, #F8F8F6);
+}
+
+.wbo-stitch-rename-mode input {
+    margin: 2px 0 0 !important;
+}
+
+.wbo-stitch-rename-mode span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.wbo-stitch-rename-mode em {
+    font-style: normal;
+    font-size: 11.5px;
+    color: var(--wbo-st-fg-muted, #6B7280);
+}
+
+.wbo-stitch-rename-warn {
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: var(--wbo-st-amber-bg, rgba(217, 119, 6, 0.12));
+    color: var(--wbo-st-amber-fg, #B45309);
+    line-height: 1.55;
+}
+
+.wbo-stitch-rename-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.wbo-stitch-rename-field > span {
+    font-weight: 600;
+}
+
+.wbo-stitch-rename-status {
+    min-height: 16px;
+    color: var(--wbo-st-fg-muted, #6B7280);
+    line-height: 1.4;
+}
+
+.wbo-stitch-rename-status.is-error {
+    color: var(--wbo-st-danger, #C53030);
+}
+
+.wbo-stitch-rename-foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* 条目语法检体：琥珀色三角警告（未闭合标签 / 宏 / 括号失衡） */
+.wbo-stitch-warn {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    padding: 0 !important;
+    margin: 0 2px 0 0 !important;
+    border: 0 !important;
+    border-radius: 4px;
+    background: transparent !important;
+    color: var(--wbo-st-amber, #D97706) !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-warn:hover {
+    background: var(--wbo-st-amber-bg, rgba(217, 119, 6, 0.12)) !important;
+}
+
+.wbo-stitch-warn.is-inline {
+    width: 20px;
+    height: 20px;
+    margin: 0 !important;
+}
+
+.wbo-stitch-entry-row * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.wbo-stitch-entry-row.is-diff-focus {
+    border-left: 3px solid var(--wbo-st-amber);
+}
+
+.wbo-stitch-entry-row.is-on .wbo-stitch-entry-name {
+    color: var(--wbo-st-fg);
+    font-weight: 500;
+}
+
+.wbo-stitch-entry-row.is-off {
+    background: var(--wbo-st-card-off);
+    border-style: dashed;
+    border-color: var(--wbo-st-card-off-border);
+    box-shadow: none;
+}
+
+.wbo-stitch-entry-row.is-off .wbo-stitch-entry-name {
+    color: var(--wbo-st-fg-off);
+    font-weight: 400;
+    text-decoration: none;
+    opacity: 1;
+}
+
+.wbo-stitch-entry-row.is-jump-highlight {
+    border-color: var(--wbo-st-switch-on) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-st-switch-on) 28%, transparent) !important;
+}
+
+.wbo-stitch-entry-row.is-off .wbo-stitch-entry-preview {
+    color: var(--wbo-st-fg-off);
+    opacity: 0.68;
+}
+
+/* Single-layer selection frame: a dashed 已关闭 row must NOT end up with a dashed border
+   plus an inset solid shadow (that reads as a jagged double frame). */
+.wbo-stitch-entry-row.is-checked {
+    border-style: solid;
+    border-color: var(--wbo-st-active);
+    box-shadow: none;
+}
+
+.wbo-stitch-entry-row.is-dragging-source {
+    opacity: 0.35;
+}
+
+.wbo-stitch-entry-wrap.is-expanded > .wbo-stitch-entry-row {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    border-bottom-color: transparent;
+}
+
+.wbo-stitch-row-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex: 0 0 auto;
+    margin: 0 !important;
+    padding: 1px;
+}
+
+.wbo-stitch-entry-main {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 7px !important;
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    text-align: left !important;
+    color: inherit !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-dot.constant {
+    background: #334155;
+}
+
+.wbo-theme-dark .wbo-stitch-dot.constant,
+.wbo-stitch-modal.wbo-theme-dark .wbo-stitch-dot.constant {
+    background: #94a3b8;
+}
+
+.wbo-stitch-dot.selective {
+    background: var(--wbo-st-teal);
+}
+
+.wbo-stitch-dot.is-preset-system {
+    background: #222428;
+}
+
+.wbo-theme-dark .wbo-stitch-dot.is-preset-system,
+.wbo-stitch-modal.wbo-theme-dark .wbo-stitch-dot.is-preset-system {
+    background: #cbd5e1;
+}
+
+.wbo-stitch-dot.is-preset-user {
+    background: var(--wbo-st-teal);
+}
+
+.wbo-stitch-dot.is-preset-assistant {
+    background: var(--wbo-st-amber);
+}
+
+.wbo-stitch-entry-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.wbo-stitch-entry-title-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+.wbo-stitch-entry-name {
+    flex: 1 1 auto;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.3;
+    color: var(--wbo-st-fg);
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+}
+
+.wbo-stitch-entry-preview {
+    font-size: 11.5px;
+    color: var(--wbo-st-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-fav-move-select {
+    height: 22px !important;
+    min-height: 22px !important;
+    max-width: 96px !important;
+    padding: 0 4px !important;
+    font-size: 11px !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-canvas) !important;
+    color: var(--wbo-st-fg) !important;
+    flex-shrink: 0;
+}
+
+/* Collapsible entry/preset groups, inline native editor, and Compare/Diff live editor */
+.wbo-stitch-loaded-hint {
+    font-size: 11px;
+    color: var(--wbo-st-amber-fg);
+    background: var(--wbo-st-amber-bg);
+    padding: 1px 6px;
+    border-radius: 6px;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-inline-diff-root {
+    padding: 0;
+    height: 100%;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+}
+
+.wbo-stitch-group-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.wbo-stitch-group-sec:first-child {
+    margin-top: 0;
+}
+
+.wbo-stitch-group-head-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-card-on-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: 0 1px 2px rgba(28, 30, 34, 0.06);
+}
+
+.wbo-stitch-group-drag-grip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    color: var(--wbo-st-fg-muted);
+    font-size: 11px;
+    opacity: 0.65;
+    cursor: grab;
+    touch-action: none;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-group-drag-grip:hover {
+    opacity: 1;
+    color: var(--wbo-st-fg);
+}
+
+.wbo-stitch-group-sec.is-group-off > .wbo-stitch-group-head-bar {
+    background: var(--wbo-st-card-off);
+    border-style: dashed;
+    border-color: var(--wbo-st-card-off-border);
+    box-shadow: none;
+}
+
+.wbo-stitch-group-sec.is-group-off > .wbo-stitch-group-head-bar .wbo-stitch-group-head {
+    color: var(--wbo-st-fg-off) !important;
+    font-weight: 400 !important;
+}
+
+.wbo-stitch-group-sec.is-group-off > .wbo-stitch-group-head-bar .wbo-stitch-group-chev,
+.wbo-stitch-group-sec.is-group-off > .wbo-stitch-group-head-bar .wbo-stitch-group-cnt {
+    color: var(--wbo-st-fg-off);
+    opacity: 0.78;
+}
+
+.wbo-stitch-group-sec.is-group-off > .wbo-stitch-group-body {
+    opacity: 0.62;
+}
+
+.wbo-stitch-group-sec.is-group-off > .wbo-stitch-group-body .wbo-stitch-entry-row {
+    background: var(--wbo-st-card-off);
+    border-style: dashed;
+    border-color: var(--wbo-st-card-off-border);
+    box-shadow: none;
+}
+
+.wbo-stitch-group-head {
+    display: flex !important;
+    align-items: center !important;
+    gap: 7px !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    padding: 2px 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    text-align: left !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-group-chev {
+    width: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: var(--wbo-st-fg-muted);
+    flex-shrink: 0;
+}
+
+.wbo-stitch-group-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-group-cnt {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--wbo-st-fg-muted);
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--wbo-st-tray);
+}
+
+.wbo-stitch-group-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-left: 10px;
+    margin-left: 8px;
+    border-left: 2px solid var(--wbo-st-border);
+}
+
+.wbo-stitch-ie-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-ie-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+}
+
+.wbo-stitch-ie-content-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.wbo-stitch-ie-content-label,
+.wbo-diffview-content-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--wbo-st-fg-muted);
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    writing-mode: horizontal-tb !important;
+    word-break: keep-all !important;
+}
+
+.wbo-stitch-num-input {
+    width: 58px !important;
+    min-width: 52px !important;
+    height: 24px !important;
+    min-height: 24px !important;
+    padding: 0 6px !important;
+    font-size: 11.5px !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
+}
+
+.wbo-diffview-inline-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    margin: 0 !important;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.wbo-diffview-meta-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 8px;
+    background: var(--wbo-st-canvas);
+    border-bottom: 1px solid var(--wbo-st-border);
+    flex: 0 0 auto;
+}
+
+/* 属性区统一字号/高度：标签 12px，输入与下拉 13px / 28px */
+.wbo-diffview-meta-editor .wbo-input,
+.wbo-diffview-meta-editor .wbo-select {
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
+    line-height: 26px !important;
+    border-radius: 6px !important;
+}
+
+.wbo-diffview-meta-editor .wbo-stitch-num-input {
+    width: 64px !important;
+    min-width: 56px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
+}
+
+.wbo-diffview-field-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    flex: 0 0 auto;
+}
+
+.wbo-diffview-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--wbo-st-fg-muted);
+    margin: 0 !important;
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+.wbo-diffview-field > span {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    writing-mode: horizontal-tb !important;
+    word-break: keep-all !important;
+}
+
+.wbo-diffview-field > .wbo-stitch-filter-input,
+.wbo-diffview-field > .wbo-input {
+    flex: 1 1 80px !important;
+    width: auto !important;
+    min-width: 72px !important;
+}
+
+.wbo-diffview-field-row > .wbo-diffview-field.is-grow,
+.wbo-stitch-ie-grid > .wbo-diffview-field.is-grow,
+.wbo-stitch-ie-row > .wbo-diffview-field.is-grow {
+    flex: 1 1 140px;
+    min-width: 0;
+}
+
+.wbo-diffview-field.is-meta-diff > input,
+.wbo-diffview-field.is-meta-diff > select,
+.wbo-diffview-inline-switch.is-meta-diff {
+    border-color: var(--wbo-st-amber) !important;
+    background: var(--wbo-st-amber-bg) !important;
+    border-radius: 6px;
+    padding: 1px 4px;
+}
+
+.wbo-diffview-live-diff {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--wbo-st-border);
+    max-height: 30%;
+    min-height: 84px;
+    flex: 0 0 auto;
+    overflow: hidden;
+}
+
+.wbo-stitch-row-diff-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 6px !important;
+    margin: 0 !important;
+    border-radius: 5px !important;
+    border: none !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted, #7C828A) !important;
+    font-size: 11px !important;
+    font-weight: 400 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.wbo-stitch-row-diff-btn:hover {
+    background: var(--wbo-st-hover, rgba(24, 26, 31, 0.07)) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+/* Slim, low-contrast neutral slate pill toggle switch (28x16) — no green, per color spec */
+.wbo-stitch-switch {
+    position: relative !important;
+    width: 28px !important;
+    height: 16px !important;
+    min-width: 28px !important;
+    min-height: 16px !important;
+    max-height: 16px !important;
+    border-radius: 999px !important;
+    border: 0 !important;
+    background: var(--wbo-st-switch-off) !important;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    transition: background-color 0.16s ease;
+}
+
+.wbo-stitch-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+    transition: transform 0.16s ease;
+}
+
+.wbo-stitch-switch[aria-checked="true"] {
+    background: var(--wbo-st-switch-on) !important;
+}
+
+.wbo-stitch-switch[aria-checked="true"]::after {
+    background: var(--wbo-st-switch-thumb-on, #FFFFFF);
+    transform: translateX(12px);
+}
+
+/* Inline accordion preview */
+.wbo-stitch-inline-panel {
+    border: 1px solid var(--wbo-st-card-on-border);
+    border-top: 1px dashed var(--wbo-st-border);
+    border-radius: 0 0 9px 9px;
+    background: var(--wbo-st-canvas);
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wbo-stitch-inline-panel > * {
+    flex-shrink: 0;
+}
+
+.wbo-stitch-inline-meta {
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.wbo-stitch-inline-pre {
+    margin: 0;
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 200px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.wbo-stitch-ie-content-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.wbo-stitch-inline-textarea {
+    width: 100%;
+    min-height: 180px;
+    max-height: 420px;
+    resize: vertical;
+    border-radius: 7px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg);
+    font-family: inherit;
+    font-size: 13.5px;
+    line-height: 1.65;
+    padding: 8px 10px;
+    outline: none;
+    box-sizing: border-box;
+}
+
+/* 放大编辑 = 真·非模态浮窗（无全屏拦截层，可拖动/缩放/点击置顶，背后可继续操作） */
+.wbo-stitch-fs-modal {
+    width: min(820px, 88vw) !important;
+    max-width: min(820px, 88vw) !important;
+    height: 78vh !important;
+    max-height: 78vh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    border-radius: 12px !important;
+    border: 1px solid var(--wbo-st-border, #D4D3CE) !important;
+    color: var(--wbo-st-fg, #1E2024) !important;
+    box-shadow: 0 16px 42px rgba(24, 26, 31, 0.24) !important;
+}
+
+.wbo-stitch-fs-modal:not([data-wbo-palette="host"]) {
+    background: var(--wbo-st-canvas, #F2F1EE) !important;
+}
+
+.wbo-stitch-fs-modal > .wbo-modal-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+}
+
+.wbo-stitch-fs-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 10px;
+    box-sizing: border-box;
+    color: var(--wbo-st-fg);
+}
+
+.wbo-stitch-fs-close {
+    width: 30px !important;
+    height: 30px !important;
+    border-radius: 50% !important;
+}
+
+@media (max-width: 767px) {
+    .wbo-stitch-fs-modal {
+        width: 100vw !important;
+        max-width: 100vw !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        border-radius: 0 !important;
+        border: 0 !important;
+    }
+
+    .wbo-stitch-fs-shell {
+        padding: 6px;
+        padding-bottom: max(6px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
+    }
+}
+
+.wbo-stitch-fs-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-border, #D4D3CE);
+    background: var(--wbo-st-card-on, #F8F8F6);
+}
+
+.wbo-stitch-fs-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-fs-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-fs-textarea {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-border, #D4D3CE);
+    background: var(--wbo-st-card-on, #F8F8F6);
+    color: var(--wbo-st-fg, #1E2024);
+    font-family: inherit;
+    font-size: 13.5px;
+    line-height: 1.65;
+    padding: 10px 12px;
+    resize: none;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.wbo-stitch-ie-adv {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px dashed var(--wbo-st-border);
+    padding-top: 6px;
+}
+
+.wbo-stitch-ie-adv-toggle {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    width: 100% !important;
+    padding: 2px 2px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+    text-align: left !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-ie-adv-toggle:hover {
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-stitch-ie-adv-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 2px;
+}
+
+.wbo-stitch-ie-adv-body[hidden] {
+    display: none !important;
+}
+
+/* 底栏：危险删除隔离在左，常用键成组在右，全部 30px 等高 */
+.wbo-stitch-inline-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: nowrap;
+}
+
+.wbo-stitch-inline-foot-left,
+.wbo-stitch-inline-foot-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-inline-foot .wbo-stitch-chip-btn {
+    height: 30px !important;
+    min-height: 30px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    white-space: nowrap;
+}
+
+/* 克制的红字淡红描边删除键（替代刺眼大红实心块） */
+.wbo-stitch-chip-btn.is-danger-outline {
+    color: var(--wbo-st-danger, #C53030) !important;
+    background: transparent !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-st-danger, #C53030) 42%, transparent) !important;
+}
+
+.wbo-stitch-chip-btn.is-danger-outline:hover {
+    background: var(--wbo-st-danger-bg, rgba(197, 48, 48, 0.13)) !important;
+}
+
+/* 紧凑描边「放大编辑」：24px 高，右上角与内容标题同排 */
+.wbo-stitch-zoom-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    height: 24px !important;
+    padding: 0 8px !important;
+    border: 1px solid var(--wbo-st-border, #D4D3CE) !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted, #6B7280) !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-zoom-btn:hover {
+    color: var(--wbo-st-fg, #1E2024) !important;
+    border-color: var(--wbo-st-active, #5E6470) !important;
+}
+
+/* Selection bar */
+.wbo-stitch-sel-slot {
+    flex: 0 0 auto;
+}
+
+/* 单行等高底栏：左「全选 / 选仅本侧 / 清空」，右「迁移 / 批量删除」，窄屏可横向滚动 */
+.wbo-stitch-sel-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 4px 8px;
+    min-height: 40px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-active);
+    background: var(--wbo-st-card-on);
+    font-size: 11.5px;
+    color: var(--wbo-st-fg);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.wbo-stitch-sel-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.wbo-stitch-sel-bar .wbo-stitch-sel-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+
+.wbo-stitch-sel-bar .wbo-stitch-sel-links.is-right {
+    margin-left: auto;
+}
+
+.wbo-stitch-sel-bar .wbo-stitch-chip-btn {
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 10px !important;
+    white-space: nowrap;
+}
+
+.wbo-stitch-sel-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+/* Semantic badges */
+.wbo-stitch-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.wbo-stitch-badge.is-keep {
+    background: var(--wbo-st-teal-bg);
+    color: var(--wbo-st-teal);
+}
+
+/* 仅左侧 / 仅右侧 / 相同：轻量中性，不再用绿色混淆 */
+.wbo-stitch-badge.is-only,
+.wbo-stitch-badge.is-same {
+    background: var(--wbo-st-tray);
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-stitch-badge.is-modified {
+    background: var(--wbo-st-amber-bg);
+    color: var(--wbo-st-amber-fg);
+}
+
+.wbo-stitch-badge.is-warn {
+    background: var(--wbo-st-danger-bg);
+    color: var(--wbo-st-danger);
+}
+
+.wbo-stitch-badge.is-neutral {
+    background: var(--wbo-st-tray);
+    color: var(--wbo-st-fg-muted);
+}
+
+/* Live drop insertion line (3px) & floating drag ghost */
+.wbo-stitch-drop-marker {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    height: 3px;
+    border-radius: 3px;
+    background: var(--wbo-st-teal);
+    pointer-events: none;
+    z-index: 5;
+}
+
+.wbo-stitch-drag-ghost {
+    position: fixed;
+    z-index: 20000;
+    pointer-events: none;
+    padding: 6px 11px;
+    border-radius: 999px;
+    background: var(--wbo-st-active, #2B3038);
+    color: var(--wbo-st-active-fg, #FFFFFF);
+    font-size: 12px;
+    font-weight: 600;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+/* ==========================================================================
+   Independent Full-Width Entry Compare & Diff View (single-body inline highlight)
+   ========================================================================== */
+.wbo-diffview-topbar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 7px 9px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    flex: 0 0 auto;
+    cursor: grab;
+    touch-action: none;
+}
+
+.wbo-diffview-topbar:active {
+    cursor: grabbing;
+}
+
+.wbo-diffview-topbar-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.wbo-diffview-top-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.wbo-diffview-top-mid {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wbo-diffview-nav-arrow {
+    width: var(--wbo-h-md, 30px) !important;
+    min-width: var(--wbo-h-md, 30px) !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+    padding: 0 !important;
+}
+
+.wbo-diffview-nav-arrow svg,
+.wbo-diffview-title-chev svg {
+    display: block;
+    flex-shrink: 0;
+}
+
+.wbo-diffview-top-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.wbo-diffview-topbar-sub {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-top: 4px;
+    border-top: 1px solid var(--wbo-st-border);
+}
+
+.wbo-diffview-sub-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.wbo-diffview-hl-toggle {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    line-height: 1 !important;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.wbo-modal .wbo-diffview-root .wbo-diffview-hl-toggle > input[type="checkbox"].wbo-stitch-checkbox:not([hidden]) {
+    width: 16px !important;
+    height: 16px !important;
+    min-width: 16px !important;
+    min-height: 16px !important;
+    margin: 0 !important;
+    flex-shrink: 0 !important;
+}
+
+.wbo-diffview-hl-toggle > span {
+    line-height: 1.1;
+}
+
+.wbo-diffview-save-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+    padding: 0 10px !important;
+    margin: 0 !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--wbo-st-active) !important;
+    background: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.wbo-diffview-save-btn:disabled {
+    opacity: 0.42 !important;
+    cursor: not-allowed;
+}
+
+.wbo-diffview-back-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+    padding: 0 10px !important;
+    margin: 0 !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.wbo-diffview-title-btn {
+    flex: 1 1 160px !important;
+    min-width: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 9px !important;
+    margin: 0 !important;
+    border-radius: 7px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-canvas) !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    text-align: left !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    overflow: hidden;
+}
+
+.wbo-diffview-title-btn.is-open {
+    border-color: var(--wbo-st-active) !important;
+}
+
+.wbo-diffview-title-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-diffview-title-chev {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--wbo-st-fg-muted);
+    flex-shrink: 0;
+}
+
+.wbo-diffview-jump-popover {
+    position: relative;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-active);
+    background: var(--wbo-st-card-on);
+    box-shadow: 0 6px 18px rgba(31, 33, 36, 0.14);
+    flex: 0 0 auto;
+    max-height: 240px;
+}
+
+.wbo-diffview-jump-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.wbo-diffview-jump-head > input[type="search"] {
+    flex: 1 1 180px;
+}
+
+.wbo-diffview-jump-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    max-height: 240px;
+}
+
+/* Jump list: three source sections with their own headers */
+.wbo-diffview-jump-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.wbo-diffview-jump-group + .wbo-diffview-jump-group {
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px dashed var(--wbo-st-border);
+}
+
+.wbo-diffview-jump-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 1px 2px;
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-diffview-jump-group-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+.wbo-diffview-jump-group-cnt {
+    flex: 0 0 auto;
+    font-size: 11px;
+    opacity: 0.8;
+}
+
+.wbo-diffview-jump-item {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    width: 100% !important;
+    padding: 5px 8px !important;
+    margin: 0 !important;
+    border-radius: 6px !important;
+    border: 1px solid transparent !important;
+    background: var(--wbo-st-canvas) !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12px !important;
+    text-align: left !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-diffview-jump-item.is-current {
+    border-color: var(--wbo-st-active) !important;
+    background: var(--wbo-st-tray) !important;
+    font-weight: 600 !important;
+}
+
+.wbo-diffview-jump-no {
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+    min-width: 26px;
+    flex-shrink: 0;
+}
+
+.wbo-diffview-jump-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-diffview-title {
+    flex: 1 1 180px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+}
+
+.wbo-diffview-title > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-diffview-counter {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--wbo-st-fg-muted);
+    white-space: nowrap;
+}
+
+.wbo-diffview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+}
+
+.wbo-diffview-meta-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 9px;
+    background: var(--wbo-st-tray);
+    border: 1px solid var(--wbo-st-border);
+    flex: 0 0 auto;
+}
+
+.wbo-diffview-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--wbo-st-card-on);
+    border: 1px solid var(--wbo-st-border);
+    font-size: 11.5px;
+}
+
+.wbo-diffview-meta-chip.is-diff {
+    border-color: var(--wbo-st-amber);
+    background: var(--wbo-st-amber-bg);
+}
+
+.wbo-diffview-meta-label {
+    font-weight: 600;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-diffview-meta-sep {
+    opacity: 0.55;
+}
+
+.wbo-diffview-stage {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+    border-radius: 10px;
+    padding: 8px;
+    background: var(--wbo-st-tray);
+    overflow: hidden;
+}
+
+.wbo-diffview-col-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+    background: var(--wbo-st-canvas);
+    border-bottom: 1px solid var(--wbo-st-border);
+    flex: 0 0 auto;
+}
+
+.wbo-diffview-col-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-diffview-col-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+/* Per-column independent entry picker */
+.wbo-diffview-col-pick-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    max-width: 196px;
+    flex-shrink: 1;
+}
+
+.wbo-diffview-col-pick {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    width: auto !important;
+    max-width: 196px;
+    min-width: 88px !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 22px 0 7px !important;
+    font-size: 11.5px !important;
+    border-radius: 6px !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
+    cursor: pointer;
+}
+
+.wbo-diffview-col-pick-chev {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--wbo-st-fg-muted);
+    display: inline-flex;
+    align-items: center;
+}
+
+.wbo-diffview-empty-badge {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+}
+
+/* Dirty-exit confirmation (三选一) */
+.wbo-diffview-confirm {
+    position: absolute;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(24, 26, 31, 0.28);
+}
+
+.wbo-diffview-confirm-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(380px, 100%);
+    padding: 16px 18px;
+    border-radius: 12px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on, #FCFCFB);
+    color: var(--wbo-st-fg);
+    box-shadow: 0 16px 40px rgba(24, 26, 31, 0.28);
+}
+
+.wbo-diffview-confirm-title {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.wbo-diffview-confirm-text {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-diffview-confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.wbo-diffview-confirm-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+}
+
+.wbo-diffview-confirm-discard {
+    border-color: color-mix(in srgb, var(--wbo-st-danger, #C53030) 45%, transparent) !important;
+    color: var(--wbo-st-danger, #C53030) !important;
+    background: transparent !important;
+}
+
+.wbo-diffview-confirm-discard:hover {
+    background: var(--wbo-st-danger-bg, rgba(197, 48, 48, 0.12)) !important;
+}
+
+.wbo-diffview-meta-toggle {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 7px !important;
+    margin: 0 !important;
+    border-radius: 5px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 11px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-diffview-meta-toggle.is-open {
+    border-color: var(--wbo-st-active) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-diffview-meta-editor[hidden] {
+    display: none !important;
+}
+
+.wbo-diffview-sbs,
+.wbo-diffview-unified {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+/* Mobile-only splitter between the two stacked compare cards */
+.wbo-diffview-mobile-divider {
+    display: none;
+}
+
+.wbo-diffview-sbs-heads {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    border-bottom: 1px solid var(--wbo-st-border);
+    flex: 0 0 auto;
+}
+
+.wbo-diffview-sbs-heads > .wbo-diffview-col-head {
+    border-bottom: 0;
+}
+
+.wbo-diffview-sbs-heads > .wbo-diffview-col-head:first-child {
+    border-right: 1px solid var(--wbo-st-border);
+}
+
+.wbo-diffview-sbs-rows,
+.wbo-diffview-lines {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.wbo-diffview-sbs-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    border-bottom: 1px solid rgba(128, 128, 128, 0.12);
+}
+
+.wbo-diffview-cell {
+    display: flex;
+    gap: 8px;
+    padding: 2px 8px;
+    min-width: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.wbo-diffview-cell:first-child {
+    border-right: 1px solid var(--wbo-st-border);
+}
+
+.wbo-diffview-cell.is-del,
+.wbo-diffview-line.is-del {
+    background: var(--wbo-st-danger-bg);
+}
+
+.wbo-diffview-cell.is-add,
+.wbo-diffview-line.is-add {
+    background: var(--wbo-st-teal-bg);
+}
+
+.wbo-diffview-cell.is-empty {
+    background: var(--wbo-st-tray);
+    opacity: 0.45;
+}
+
+.wbo-diffview-line-head {
+    flex-wrap: wrap;
+}
+
+.wbo-diffview-line-pager {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+}
+
+.wbo-diffview-syntax-slot {
+    display: contents;
+}
+
+.wbo-diffview-line {
+    display: flex;
+    gap: 6px;
+    padding: 2px 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.wbo-diffview-lno {
+    width: 30px;
+    flex: 0 0 auto;
+    text-align: right;
+    color: var(--wbo-st-fg-muted);
+    opacity: 0.7;
+    user-select: none;
+}
+
+.wbo-diffview-sign {
+    width: 12px;
+    flex: 0 0 auto;
+    font-weight: 700;
+    user-select: none;
+}
+
+.wbo-diffview-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wbo-diffview-edit-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+.wbo-diffview-col {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-card-on-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: 0 2px 6px rgba(28, 30, 34, 0.08);
+}
+
+.wbo-diffview-col.is-empty-side .wbo-empty-state {
+    flex: 1 1 auto;
+    margin: 10px;
+}
+
+.wbo-diffview-editor-stage {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 160px;
+    overflow: hidden;
+    background: var(--wbo-st-card-on);
+}
+
+/* Highlight-only backdrop under the textarea. Every glyph is forced invisible (color +
+   -webkit-text-fill-color + no text-shadow) so only the highlight blocks show through and a
+   host/theme `-webkit-text-fill-color` can never paint gray ghost text on top of the editor.
+   Scrollbar width is pinned to the textarea's so both layers wrap at exactly the same column. */
+.wbo-diffview-backdrop {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow-x: hidden;
+    overflow-y: scroll;
+    padding: 10px 11px;
+    margin: 0;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: break-word;
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    text-shadow: none !important;
+    box-sizing: border-box;
+    z-index: 1;
+}
+
+.wbo-diffview-backdrop,
+.wbo-diffview-backdrop * {
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    text-shadow: none !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    pointer-events: none !important;
+}
+
+.wbo-diffview-backdrop::-webkit-scrollbar {
+    width: 8px;
+    height: 0;
+}
+
+.wbo-diffview-backdrop::-webkit-scrollbar-track,
+.wbo-diffview-backdrop::-webkit-scrollbar-thumb {
+    background: transparent;
+    border: 0;
+}
+
+.wbo-diffview-backdrop[hidden] {
+    display: none !important;
+}
+
+/* Diff highlight spans must never change metrics: zero box, inherited font */
+.wbo-diff-hl-line {
+    display: inline;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    font: inherit;
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    text-shadow: none !important;
+    border-radius: 2px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+}
+
+.wbo-diff-hl-line.is-del {
+    background: var(--wbo-st-danger-bg);
+}
+
+.wbo-diff-hl-line.is-add {
+    background: var(--wbo-st-teal-bg);
+}
+
+.wbo-diff-hl-line.is-mod-line {
+    background: transparent;
+}
+
+.wbo-diff-tok-del {
+    background: color-mix(in srgb, var(--wbo-st-danger) 28%, transparent);
+    color: inherit;
+    -webkit-text-fill-color: inherit;
+    border-radius: 3px;
+    padding: 0 1px;
+}
+
+.wbo-diff-tok-add {
+    background: color-mix(in srgb, var(--wbo-st-teal) 26%, transparent);
+    color: inherit;
+    -webkit-text-fill-color: inherit;
+    border-radius: 3px;
+    padding: 0 1px;
+}
+
+/* 单层差异高亮态（未聚焦编辑正文时）：直接显示带字词级高亮的正文，点击即切换为 textarea，彻底根除 iOS 双层错位 */
+.wbo-diffview-editor-stage.is-single-layer-hl > .wbo-diffview-backdrop {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 160px;
+    z-index: 2;
+    pointer-events: auto !important;
+    user-select: text !important;
+    -webkit-user-select: text !important;
+    color: var(--wbo-st-fg) !important;
+    -webkit-text-fill-color: var(--wbo-st-fg) !important;
+    cursor: text;
+}
+
+.wbo-diffview-editor-stage.is-single-layer-hl > .wbo-diffview-backdrop .wbo-diff-hl-line {
+    color: var(--wbo-st-fg) !important;
+    -webkit-text-fill-color: var(--wbo-st-fg) !important;
+    pointer-events: auto !important;
+    user-select: text !important;
+    -webkit-user-select: text !important;
+}
+
+.wbo-diffview-editor-stage.is-single-layer-hl > .wbo-diffview-backdrop mark.wbo-diff-tok-del,
+.wbo-diffview-editor-stage.is-single-layer-hl > .wbo-diffview-backdrop mark.wbo-diff-tok-add {
+    color: var(--wbo-st-fg) !important;
+    -webkit-text-fill-color: var(--wbo-st-fg) !important;
+}
+
+.wbo-diffview-editor-stage.is-single-layer-hl > .wbo-diffview-textarea {
+    display: none !important;
+}
+
+.wbo-diffview-textarea {
+    position: relative;
+    z-index: 2;
+    flex: 1 1 auto;
+    min-height: 160px;
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    padding: 10px 11px;
+    background: transparent !important;
+    color: var(--wbo-st-fg);
+    caret-color: var(--wbo-st-fg);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: break-word;
+    overflow-x: hidden;
+    overflow-y: scroll;
+    resize: none;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.wbo-diffview-textarea::-webkit-scrollbar {
+    width: 8px;
+    height: 0;
+}
+
+.wbo-diffview-textarea::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.wbo-diffview-textarea::-webkit-scrollbar-thumb {
+    background: var(--wbo-st-border);
+    border-radius: 999px;
+}
+
+/* ==========================================================================
+   Independent Three-Tab Duplicate Worldbook Detection Module
+   ========================================================================== */
+.wbo-stitch-portal-popover {
+    position: fixed !important;
+    z-index: 10200 !important;
+    right: auto !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
+}
+
+.wbo-acc-fav-popover {
+    position: fixed !important;
+    z-index: 10205 !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+    background: var(--wbo-st-card-on, #FCFCFB) !important;
+    color: var(--wbo-st-fg, #181A1F) !important;
+}
+
+/* Standard 2-column Flex topbar: wrapping business controls on left, independent 28x28 close button on right */
+.wbo-dedup-topbar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    flex: 0 0 auto;
+    cursor: grab;
+    touch-action: none;
+}
+
+.wbo-dedup-topbar-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wbo-dedup-topbar-row1 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.wbo-dedup-action-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wbo-stitch-badge.is-clickable {
+    cursor: pointer;
+    border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+    background: var(--wbo-st-amber-bg);
+    color: var(--wbo-st-amber-fg);
+    font-family: inherit;
+    line-height: 1.2;
+}
+
+.wbo-stitch-badge.is-clickable:hover {
+    filter: brightness(0.96);
+    border-color: currentColor;
+}
+
+.wbo-dedup-book-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.wbo-dedup-bind-detail {
+    margin: 0;
+    padding: 6px 10px 6px 26px;
+    list-style: disc;
+    border-radius: 6px;
+    background: var(--wbo-st-tray);
+    border: 1px dashed var(--wbo-st-border);
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-dedup-bind-detail > li + li {
+    margin-top: 2px;
+}
+
+.wbo-dedup-bind-src {
+    opacity: 0.78;
+    font-size: 11px;
+}
+
+.wbo-dedup-topbar:active {
+    cursor: grabbing;
+}
+
+.wbo-dedup-top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+/* 「相似度 ≥」是槽外独立标签，灰色分段槽内只放 4 个挡位 */
+.wbo-dedup-threshold-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.wbo-dedup-threshold-label {
+    margin-right: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--wbo-st-fg-muted);
+    white-space: nowrap;
+}
+
+.wbo-dedup-threshold-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-seg-track, var(--wbo-st-tray));
+}
+
+.wbo-dedup-threshold-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 7px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 5px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-dedup-threshold-btn.is-active {
+    background: var(--wbo-st-seg-active-bg, #FFFFFF) !important;
+    color: var(--wbo-st-seg-active-fg, var(--wbo-st-fg)) !important;
+    box-shadow: 0 1px 2px rgba(24, 26, 31, 0.1) !important;
+}
+
+@keyframes wboDedupTabPulse {
+    0% { box-shadow: 0 0 0 0 rgba(94, 100, 112, 0.42); }
+    65% { box-shadow: 0 0 0 5px rgba(94, 100, 112, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(94, 100, 112, 0); }
+}
+
+.wbo-stitch-seg-btn.is-pulse-changed {
+    gap: 4px !important;
+    animation: wboDedupTabPulse 0.9s ease-out 2;
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-dedup-delta-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--wbo-st-amber-bg);
+    border: 1px solid rgba(194, 120, 3, 0.32);
+    color: var(--wbo-st-amber-fg);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.wbo-dedup-delta-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--wbo-st-amber);
+    flex-shrink: 0;
+}
+
+.wbo-dedup-threshold-btn:disabled {
+    opacity: 0.45 !important;
+    cursor: not-allowed;
+}
+
+.wbo-dedup-progress-wrap {
+    display: none;
+    flex-direction: column;
+    gap: 4px;
+    flex: 0 0 auto;
+}
+
+.wbo-dedup-progress-wrap.is-active {
+    display: flex;
+}
+
+.wbo-dedup-progress-track {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--wbo-st-tray);
+    overflow: hidden;
+}
+
+.wbo-dedup-progress-fill {
+    height: 100%;
+    background: var(--wbo-st-active);
+    transition: width 120ms ease;
+}
+
+.wbo-dedup-progress-text {
+    font-size: 11.5px;
+    color: var(--wbo-st-fg-muted);
+    overflow-wrap: anywhere;
+}
+
+.wbo-dedup-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px;
+    border-radius: 10px;
+    background: var(--wbo-st-tray);
+}
+
+.wbo-dedup-intro {
+    align-items: flex-start !important;
+    text-align: left !important;
+    line-height: 1.65;
+    padding: 14px 16px !important;
+}
+
+.wbo-dedup-intro p {
+    margin: 0 0 6px;
+    color: var(--wbo-st-fg);
+    font-weight: 600;
+}
+
+.wbo-dedup-intro ul {
+    margin: 0 0 0 18px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+/* Inline tokens like (1) / 副本 / v2 must not inflate the third line's height */
+.wbo-dedup-intro code {
+    padding: 1px 5px;
+    margin: 0;
+    border-radius: 4px;
+    background: var(--wbo-st-tray);
+    color: var(--wbo-st-fg-muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    line-height: 1.3;
+    vertical-align: baseline;
+    white-space: nowrap;
+}
+
+.wbo-dedup-sec-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    background: var(--wbo-st-card-on);
+    border: 1px solid var(--wbo-st-border);
+    font-size: 12px;
+}
+
+.wbo-dedup-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wbo-dedup-card {
+    border: 1px solid var(--wbo-st-card-on-border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    background: var(--wbo-st-card-on);
+    box-shadow: var(--wbo-st-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.wbo-dedup-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+}
+
+.wbo-dedup-card-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.wbo-dedup-book-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+/* Checkbox, name and badges share one optical center line; only the box itself toggles deletion */
+.wbo-dedup-book-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+    padding: 4px 7px;
+    border-radius: 7px;
+    background: var(--wbo-st-canvas);
+    border: 1px solid var(--wbo-st-border);
+    cursor: default;
+    margin: 0 !important;
+    font-size: 12.5px;
+}
+
+.wbo-dedup-del-hit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    margin: -4px -3px -4px -5px;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    cursor: pointer;
+}
+
+.wbo-modal .wbo-dedup-book-row input[type="checkbox"].wbo-stitch-checkbox:not([hidden]) {
+    width: 16px !important;
+    height: 16px !important;
+    min-width: 16px !important;
+    min-height: 16px !important;
+    margin: 0 !important;
+    flex: 0 0 auto;
+}
+
+/* Card head secondary buttons: 26px, aligned with the summary text */
+.wbo-dedup-card-btns .wbo-stitch-chip-btn {
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 9px !important;
+    font-size: 12px !important;
+    border-radius: 6px !important;
+}
+
+[data-dedup-auto-select].wbo-stitch-chip-btn {
+    height: 28px !important;
+    min-height: 28px !important;
+}
+
+.wbo-dedup-book-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-dedup-book-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.wbo-dedup-count-tag {
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-dedup-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-danger);
+    background: var(--wbo-st-card-on);
+    font-size: 12.5px;
+    flex: 0 0 auto;
+}
+
+.wbo-dedup-risk-warn {
+    color: var(--wbo-st-danger);
+    font-weight: 700;
+}
+
+.wbo-dedup-footer-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* ==========================================================================
+   Mobile / iOS Touch Responsive Layout (440x860 etc.)
+   Top/Bottom adjustable split panes + horizontal compact capsule bar
+   ========================================================================== */
+@media (max-width: 767px) {
+    /* 工作台与多标签面板手机端真正铺满可用视口并适配安全区（覆盖桌面端内联高度） */
+    .wbo-modal.wbo-stitch-modal:not(.is-resized),
+    .wbo-modal.wbo-diffview-modal:not(.is-resized),
+    .wbo-modal.wbo-dedup-modal:not(.is-resized) {
+        position: fixed !important;
+        inset: 0 !important;
+        left: 0 !important;
+        top: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        max-width: none !important;
+        height: 100% !important;
+        min-height: 100dvh !important;
+        max-height: none !important;
+        margin: 0 !important;
+        border-radius: 0 !important;
+        border: none !important;
+        transform: none !important;
+        padding-top: var(--tt-inset-top, env(safe-area-inset-top, 0px));
+        padding-bottom: var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px));
+        padding-left: var(--tt-inset-left, env(safe-area-inset-left, 0px));
+        padding-right: var(--tt-inset-right, env(safe-area-inset-right, 0px));
+    }
+
+    /* 去重页手机端三行平衡顶栏，消除「开始扫描」孤零零折行 */
+    .wbo-dedup-topbar {
+        position: relative;
+    }
+
+    .wbo-dedup-topbar > [data-dedup-close] {
+        position: absolute;
+        top: 6px;
+        right: 8px;
+    }
+
+    .wbo-dedup-topbar-row1 {
+        width: 100%;
+        min-height: 28px;
+        padding-right: 34px;
+        box-sizing: border-box;
+    }
+
+    .wbo-dedup-topbar-row1 .wbo-dedup-seg {
+        flex-wrap: wrap;
+        flex-shrink: 1;
+    }
+
+    .wbo-dedup-top-actions {
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+
+    .wbo-dedup-threshold-group {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .wbo-dedup-action-row {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    /* 手机端对比页卡片头部：书名独占一行不被右侧控件挤成单字 */
+    .wbo-diffview-col-head {
+        flex-wrap: wrap;
+        gap: 4px 8px;
+    }
+
+    .wbo-diffview-col-title {
+        flex: 1 1 100%;
+        font-size: 12.5px;
+    }
+
+    .wbo-diffview-col-head-right {
+        width: 100%;
+        justify-content: space-between;
+        gap: 6px;
+    }
+
+    /* 轻量确认/重命名浮层：紧凑自适应 */
+    .wbo-modal.is-auto-height {
+        width: calc(100vw - 24px) !important;
+        max-height: 70dvh !important;
+    }
+
+    .wbo-stitch-root,
+    .wbo-dedup-root,
+    .wbo-diffview-root {
+        padding: 6px;
+        gap: 6px;
+    }
+
+    .wbo-stitch-root {
+        padding-bottom: 4px;
+    }
+
+    .wbo-stitch-panes {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .wbo-stitch-pane[data-stitch-pane="left"] {
+        flex: 1 1 var(--wbo-split-top, 50%);
+        min-height: 120px;
+    }
+
+    .wbo-stitch-pane[data-stitch-pane="right"] {
+        flex: 1 1 var(--wbo-split-bottom, 50%);
+        min-height: 120px;
+    }
+
+    .wbo-stitch-mobile-divider {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 14px;
+        border-radius: 6px;
+        background: var(--wbo-st-tray);
+        border: 1px solid var(--wbo-st-border);
+        touch-action: none;
+        cursor: ns-resize;
+        flex: 0 0 auto;
+    }
+
+    .wbo-stitch-split-bar {
+        width: 28px;
+        height: 3px;
+        border-radius: 999px;
+        background: var(--wbo-st-fg-muted);
+    }
+
+    .wbo-stitch-pane {
+        padding: 0;
+        gap: 4px;
+    }
+
+    .wbo-stitch-head-row1 {
+        flex-wrap: wrap;
+    }
+
+    /* Keep the book selector on the same visual row as [ 世界书 | 预设 | 收藏库 ] (R-A1);
+       it only wraps when the viewport is too narrow for both. */
+    .wbo-stitch-book-wrap {
+        flex: 1 1 0;
+        min-width: 96px;
+        order: 0;
+    }
+
+    .wbo-stitch-entry-row {
+        padding: 6px 8px;
+        gap: 6px;
+    }
+
+    .wbo-diffview-stage {
+        padding: 6px;
+    }
+
+    .wbo-diffview-edit-grid {
+        display: flex;
+        flex-direction: column;
+        grid-template-columns: none;
+        gap: 0;
+        min-height: 0;
+    }
+
+    /* 上下两卡 + 可拖动滑块，15%–85% 调节比例 */
+    .wbo-diffview-edit-grid > [data-diff-col] {
+        min-height: 0;
+    }
+
+    .wbo-diffview-edit-grid > [data-diff-col="left"] {
+        flex: 0 0 var(--wbo-diff-top, 50%);
+    }
+
+    .wbo-diffview-edit-grid > [data-diff-col="right"] {
+        flex: 1 1 auto;
+    }
+
+    /* 空侧自动收成紧凑条，把高度让给有内容的一侧 */
+    .wbo-diffview-edit-grid.is-left-empty > [data-diff-col="left"],
+    .wbo-diffview-edit-grid.is-right-empty > [data-diff-col="right"] {
+        flex: 0 0 auto;
+    }
+
+    .wbo-diffview-edit-grid.is-right-empty > [data-diff-col="left"],
+    .wbo-diffview-edit-grid.is-left-empty > [data-diff-col="right"] {
+        flex: 1 1 auto;
+    }
+
+    .wbo-diffview-edit-grid.is-left-empty > .wbo-diffview-mobile-divider,
+    .wbo-diffview-edit-grid.is-right-empty > .wbo-diffview-mobile-divider {
+        display: none;
+    }
+
+    .wbo-diffview-col.is-empty-side .wbo-empty-state {
+        padding: 6px 10px;
+        min-height: 0;
+        border: 0;
+        background: transparent;
+        font-size: 11.5px;
+    }
+
+    /* 手机端关闭键放大触控热区 */
+    .wbo-modal-header .wbo-modal-close {
+        width: 34px !important;
+        height: 34px !important;
+        min-width: 34px !important;
+    }
+
+    .wbo-diffview-mobile-divider {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 14px;
+        border-radius: 6px;
+        background: var(--wbo-st-tray);
+        border: 1px solid var(--wbo-st-border);
+        touch-action: none;
+        cursor: ns-resize;
+        margin: 4px 0;
+    }
+
+    .wbo-diffview-split-bar {
+        width: 28px;
+        height: 3px;
+        border-radius: 999px;
+        background: var(--wbo-st-fg-muted);
+    }
+
+    .wbo-diffview-sbs-heads,
+    .wbo-diffview-sbs-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wbo-diffview-cell:first-child,
+    .wbo-diffview-sbs-heads > .wbo-diffview-col-head:first-child {
+        border-right: 0;
+        border-bottom: 1px dashed var(--wbo-st-border);
+    }
+
+    /* 收藏分组浮层：手机端改为贴底抽屉，拇指可达；头/尾固定，中间分组独立滚动 */
+    .wbo-stitch-fav-picker {
+        left: 0 !important;
+        right: 0 !important;
+        top: auto !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        max-width: none !important;
+        max-height: 70vh;
+        padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px));
+        border-radius: 16px 16px 0 0;
+        border-left: 0;
+        border-right: 0;
+        border-bottom: 0;
+        box-shadow: 0 -10px 30px rgba(24, 26, 31, 0.22);
+    }
+
+    .wbo-stitch-sheet-handle {
+        display: block;
+    }
+
+    .wbo-stitch-fav-picker-head {
+        padding-bottom: 4px;
+    }
+
+    .wbo-stitch-fav-picker-groups {
+        max-height: 36vh;
+    }
+
+    /* 收藏分组胶囊：单行横滑 + 展开按钮 */
+    .wbo-stitch-fav-groups-expand {
+        height: 22px;
+        width: 22px;
+    }
+}
+
+/* ==========================================================================
+   Desktop Comfortable Typography (>= 768px; mobile keeps compact scale)
+   ========================================================================== */
+@media (min-width: 768px) {
+    .wbo-stitch-entry-name {
+        font-size: 14px;
+        font-weight: 500;
+    }
+
+    .wbo-stitch-entry-row {
+        box-sizing: border-box;
+        min-height: 37px;
+        justify-content: center;
+    }
+
+    .wbo-stitch-list,
+    .wbo-stitch-group-body {
+        gap: 6px;
+    }
+
+    .wbo-stitch-src-link,
+    .wbo-stitch-fav-group-tag {
+        font-size: 12px;
+    }
+
+    .wbo-stitch-group-name {
+        font-size: 12.5px;
+    }
+
+    .wbo-stitch-inline-textarea,
+    .wbo-stitch-fs-textarea,
+    .wbo-diffview-textarea,
+    .wbo-diffview-backdrop {
+        font-size: 13.5px;
+        line-height: 1.6;
+    }
+
+    .wbo-stitch-chip-btn,
+    .wbo-stitch-seg-btn,
+    .wbo-diffview-save-btn,
+    .wbo-diffview-back-btn {
+        font-size: 12.5px !important;
+    }
+
+    .wbo-stitch-status-pill {
+        font-size: 12px !important;
+        padding: 0 6.5px !important;
+    }
+
+    .wbo-stitch-row-diff-btn {
+        font-size: 12px !important;
+    }
+}
+
+/* ==========================================================================
+   Toolbar Syntax Inspector & Text-Readable Banners (Mobile Hover-Free UX)
+   ========================================================================== */
+.wbo-stitch-syntax-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    height: var(--wbo-h-sm, 26px) !important;
+    min-height: var(--wbo-h-sm, 26px) !important;
+    padding: 0 7px !important;
+    margin: 0 !important;
+    border-radius: 6px !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-st-amber) 45%, transparent) !important;
+    background: var(--wbo-st-amber-bg) !important;
+    color: var(--wbo-st-amber-fg) !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.wbo-stitch-syntax-btn.is-muted-only {
+    border-color: var(--wbo-st-border) !important;
+    background: var(--wbo-st-tray) !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-stitch-syntax-popover {
+    width: min(360px, calc(100vw - 16px));
+    max-height: min(440px, 74vh);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-border);
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.24);
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.wbo-stitch-syntax-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-syntax-pop-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.wbo-stitch-syntax-pop-sec {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--wbo-st-fg-muted);
+    padding: 4px 2px 2px;
+}
+
+.wbo-stitch-syntax-pop-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg);
+    text-align: left;
+    cursor: pointer;
+}
+
+.wbo-stitch-syntax-pop-item:hover {
+    background: var(--wbo-st-hover);
+    border-color: var(--wbo-st-amber);
+}
+
+.wbo-stitch-syntax-pop-item.is-off {
+    opacity: 0.72;
+}
+
+.wbo-stitch-syntax-pop-title {
+    font-size: 12px;
+    font-weight: 600;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-syntax-pop-msg {
+    font-size: 11px;
+    color: var(--wbo-st-amber-fg);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.wbo-stitch-ie-warn-banner {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 5px 8px;
+    margin-bottom: 4px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--wbo-st-amber) 45%, transparent);
+    background: var(--wbo-st-amber-bg);
+    color: var(--wbo-st-amber-fg);
+    font-size: 11.5px;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+}
+
+.wbo-stitch-ie-warn-banner:hover {
+    border-color: var(--wbo-st-amber);
+}
+
+.wbo-diffview-warn-chip {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    height: 24px !important;
+    min-height: 24px !important;
+    max-width: min(320px, 60vw);
+    padding: 0 7px !important;
+    margin: 0 !important;
+    border-radius: 6px !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-st-amber) 45%, transparent) !important;
+    background: var(--wbo-st-amber-bg) !important;
+    color: var(--wbo-st-amber-fg) !important;
+    font-size: 11px !important;
+    font-weight: 500 !important;
+    cursor: pointer;
+}
+
+.wbo-diffview-warn-chip > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ==========================================================================
+   v2.35.386 Enhancements: Inline Diff Line, Fav Picker Anchor, Empty Drop & Draft Save UI
+   ========================================================================== */
+.wbo-diffview-line.is-mod-line {
+    background: color-mix(in srgb, var(--wbo-st-tray) 45%, transparent);
+}
+
+@media (min-width: 768px) {
+    .wbo-stitch-fav-picker {
+        position: absolute !important;
+    }
+}
+
+.wbo-stitch-empty-drop-hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 8px;
+    padding: 18px 12px;
+    border: 2px dashed var(--wbo-st-active, #5b8def);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--wbo-st-active, #5b8def) 10%, transparent);
+    color: var(--wbo-st-fg);
+    font-size: 12.5px;
+    font-weight: 600;
+    pointer-events: none;
+}
+
+.wbo-stitch-dirty-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--wbo-st-amber-bg);
+    border: 1px solid color-mix(in srgb, var(--wbo-st-amber) 45%, transparent);
+    color: var(--wbo-st-amber-fg);
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-chip-btn.is-dirty-save {
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-close-3choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.wbo-stitch-close-3choice-right {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}

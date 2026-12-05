@@ -146,6 +146,16 @@ export const DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS = Object.freeze(
 
 export const SECTION_ORDER_VERSION = 3;
 
+export const MANAGER_HEADER_TOOL_KEYS = Object.freeze(['organize', 'combo', 'scan', 'dedup', 'stitch']);
+
+export const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
+    organize: true,
+    combo: true,
+    scan: true,
+    dedup: true,
+    stitch: true,
+});
+
 export const MANAGER_BOOK_SHORTCUTS = Object.freeze({
     'edit-book': { label: '在编辑器中打开', icon: 'fa-arrow-up-right-from-square' },
     'toggle-global': { label: '全局激活／取消', icon: 'fa-globe' },
@@ -168,6 +178,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     mainPanelFont: 'follow',            // 'follow' | 'system' | 'sans' | 'serif'
     mainPanelGlass: false,
     managerBookShortcut: '',
+    managerHeaderTools: { ...DEFAULT_MANAGER_HEADER_TOOLS },
     outsideDropdownFollowHostTheme: true,
     includeExtraCharBooks: true,
     includeEmbeddedNameMatch: true,
@@ -220,6 +231,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     entryEditorMonoFont: false,
     entryEditorTall: false,
     syncEntryOrderOnDrag: false,
+    stitchSkipIdentical: false,
+    stitchConflictMode: 'copy', // 'copy' | 'overwrite'
+    stitchCompareDefaultFilter: 'skip-identical', // 'modified' | 'skip-identical' | 'all'
     groupPanelExpanded: false,
     charGroupCollapsed: true,
     currentCharGroupCollapsed: false,
@@ -247,10 +261,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
     bookOrders: {}, // Record<groupId, string[]> custom intra-group drag-order
     assignments: {},
     aliases: {},
+    presetAliases: {}, // Record<真实预设名, 显示名>（仅改显示，不动磁盘文件）
     notes: {},
     charBookOverrides: {},
     cachedCharBindings: {},
     pinnedBooks: [],
+    favoriteEntryGroups: [], // Array<{ id: string, name: string }>
+    favoriteEntries: [], // Array<{ id, groupId, sourceKind, sourceName, sourceUid, title, content, ... }>
     undoSnapshots: [],
     initialSnapshot: null,
 });
@@ -316,7 +333,7 @@ export function normalizeSettings(raw) {
         merged.enhancedScriptMode = 'auto';
     }
 
-    for (const dictKey of ['assignments', 'aliases', 'notes', 'charBookOverrides', 'cachedCharBindings', 'dropdownCollapsed', 'dropdownCollapsedSingle', 'bookOrders']) {
+    for (const dictKey of ['assignments', 'aliases', 'presetAliases', 'notes', 'charBookOverrides', 'cachedCharBindings', 'dropdownCollapsed', 'dropdownCollapsedSingle', 'bookOrders']) {
         if (!merged[dictKey] || typeof merged[dictKey] !== 'object' || Array.isArray(merged[dictKey])) {
             merged[dictKey] = {};
         }
@@ -518,6 +535,73 @@ export function normalizeSettings(raw) {
                 };
             });
     }
+
+    // Normalize favoriteEntryGroups & favoriteEntries (entry-level favorites across worldbooks & presets)
+    const rawFavGroups = Array.isArray(merged.favoriteEntryGroups) ? merged.favoriteEntryGroups : [];
+    const seenFavGroupIds = new Set();
+    merged.favoriteEntryGroups = rawFavGroups
+        .filter((g) => g && typeof g === 'object' && typeof g.id === 'string' && g.id.trim())
+        .map((g) => ({
+            id: g.id.trim(),
+            name: String(g.name ?? '未命名收藏组').trim() || '未命名收藏组',
+        }))
+        .filter((g) => {
+            if (seenFavGroupIds.has(g.id)) return false;
+            seenFavGroupIds.add(g.id);
+            return true;
+        });
+
+    const rawFavEntries = Array.isArray(merged.favoriteEntries) ? merged.favoriteEntries : [];
+    const seenFavIds = new Set();
+    merged.favoriteEntries = rawFavEntries
+        .filter((e) => e && typeof e === 'object' && typeof e.id === 'string' && e.id.trim())
+        .map((e) => {
+            const id = e.id.trim();
+            const gid = typeof e.groupId === 'string' && seenFavGroupIds.has(e.groupId.trim()) ? e.groupId.trim() : '';
+            const srcKind = e.sourceKind === 'preset' ? 'preset' : 'worldbook';
+            return {
+                id,
+                groupId: gid,
+                sourceKind: srcKind,
+                sourceName: String(e.sourceName ?? '').trim(),
+                sourceUid: String(e.sourceUid ?? '').trim(),
+                title: String(e.title ?? '').trim() || '(无标题)',
+                content: String(e.content ?? ''),
+                disabled: Boolean(e.disabled),
+                constant: e.constant !== undefined ? Boolean(e.constant) : true,
+                keys: Array.isArray(e.keys) ? e.keys.map((k) => String(k ?? '').trim()).filter(Boolean) : [],
+                secondaryKeys: Array.isArray(e.secondaryKeys) ? e.secondaryKeys.map((k) => String(k ?? '').trim()).filter(Boolean) : [],
+                position: Number.isFinite(Number(e.position)) ? Number(e.position) : 0,
+                depth: Number.isFinite(Number(e.depth)) ? Number(e.depth) : 4,
+                order: Number.isFinite(Number(e.order)) ? Number(e.order) : 100,
+                role: ['system', 'user', 'assistant'].includes(String(e.role ?? '').toLowerCase())
+                    ? String(e.role).toLowerCase()
+                    : 'system',
+                createdAt: Number.isFinite(Number(e.createdAt)) ? Number(e.createdAt) : 0,
+                updatedAt: Number.isFinite(Number(e.updatedAt)) ? Number(e.updatedAt) : 0,
+            };
+        })
+        .filter((e) => {
+            if (seenFavIds.has(e.id)) return false;
+            seenFavIds.add(e.id);
+            return true;
+        });
+
+    // Normalize managerHeaderTools (per-button visibility toggles for main manager topbar)
+    const rawHeaderTools = merged.managerHeaderTools && typeof merged.managerHeaderTools === 'object'
+        ? merged.managerHeaderTools
+        : {};
+    const normalizedHeaderTools = {};
+    for (const k of MANAGER_HEADER_TOOL_KEYS) {
+        normalizedHeaderTools[k] = rawHeaderTools[k] !== false;
+    }
+    merged.managerHeaderTools = normalizedHeaderTools;
+
+    merged.stitchSkipIdentical = merged.stitchSkipIdentical === true;
+    merged.stitchConflictMode = merged.stitchConflictMode === 'overwrite' ? 'overwrite' : 'copy';
+    merged.stitchCompareDefaultFilter = ['modified', 'skip-identical', 'all'].includes(merged.stitchCompareDefaultFilter)
+        ? merged.stitchCompareDefaultFilter
+        : 'skip-identical';
 
     const validGroupIds = new Set(merged.groups.map((g) => g.id));
     const specialSet = new Set(Object.values(SPECIAL_GROUPS));

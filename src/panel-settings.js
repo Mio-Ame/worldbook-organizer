@@ -114,6 +114,14 @@ function syncSettingControlsInPlace(container, settings) {
         nativeButton.disabled = !isEntryGroupingEnabled(settings) || !canConfigureNativeGrouping();
         nativeButton.checked = isEntryGroupingEnabled(settings) && nativeEntryButtonVisible();
     }
+    const headerToolsCfg = settings.managerHeaderTools && typeof settings.managerHeaderTools === 'object'
+        ? settings.managerHeaderTools
+        : {};
+    container.querySelectorAll('input[data-header-tool-toggle]').forEach((el) => {
+        if (!(el instanceof HTMLInputElement)) return;
+        const key = el.getAttribute('data-header-tool-toggle');
+        if (key) el.checked = headerToolsCfg[key] !== false;
+    });
 }
 
 /**
@@ -128,6 +136,19 @@ const QUICK_ACTION_UI_ONLY_KEYS = new Set([
 ]);
 
 function bindSettingControlListeners(container) {
+    container.querySelectorAll('input[data-header-tool-toggle]').forEach((el) => {
+        el.addEventListener('change', async () => {
+            if (!(el instanceof HTMLInputElement) || !_callbacks) return;
+            const key = el.getAttribute('data-header-tool-toggle');
+            if (!key) return;
+            const { settings } = _callbacks.getState();
+            if (!settings.managerHeaderTools || typeof settings.managerHeaderTools !== 'object') {
+                settings.managerHeaderTools = { organize: true, combo: true, scan: true, dedup: true, stitch: true };
+            }
+            settings.managerHeaderTools[key] = el.checked;
+            await _callbacks.onMutation({ save: true });
+        });
+    });
     container.querySelectorAll('input[data-setting]').forEach((el) => {
         el.addEventListener('change', async () => {
             if (!(el instanceof HTMLInputElement) || !_callbacks) return;
@@ -197,7 +218,7 @@ function bindSettingControlListeners(container) {
                     custom.hidden = false;
                     // 手机上不许抢焦点（键盘会顶起整张面板）；桌面才自动聚焦，方便直接输数字。
                     if (isDesktopAutoFocusAllowed()) {
-                        custom.focus();
+                        custom.focus({ preventScroll: true });
                         custom.select?.();
                     }
                 }
@@ -484,6 +505,38 @@ function openSettingsModal() {
                         </select>
                     </label>
                     <p class="wbo-hint">常用操作显示在适用世界书的行尾。</p>
+                    <div class="wbo-settings-subsection">
+                        <div class="wbo-settings-subsection-title">顶栏功能入口显示</div>
+                        <div class="wbo-header-tool-toggles">
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="organize"><span>整理</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="combo"><span>组合</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="scan"><span>扫描</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="dedup"><span>去重</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="stitch"><span>缝合</span></label>
+                        </div>
+                    </div>
+                </div>
+                <div class="wbo-card" data-settings-section="stitch-rules">
+                    <div class="wbo-ai-section-head"><span>缝合默认规则</span></div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="stitchSkipIdentical">
+                        <span>跳过完全相同正文</span>
+                    </label>
+                    <label class="wbo-setting-inline-row">
+                        <span>同名冲突策略</span>
+                        <select class="wbo-select" data-setting-select="stitchConflictMode">
+                            <option value="copy">新建编号副本</option>
+                            <option value="overwrite">覆盖目标同名条目</option>
+                        </select>
+                    </label>
+                    <label class="wbo-setting-inline-row">
+                        <span>对比界面默认只看</span>
+                        <select class="wbo-select" data-setting-select="stitchCompareDefaultFilter">
+                            <option value="modified">仅看有差异</option>
+                            <option value="skip-identical">优先有差异，其次仅左侧或仅右侧</option>
+                            <option value="all">全部</option>
+                        </select>
+                    </label>
                 </div>
             </div>
 
@@ -599,7 +652,7 @@ function openSettingsModal() {
                 </button>
             </div>
         `,
-        { pinnedLayout: true, floating: true },
+        { pinnedLayout: true, floating: true, desktopWindowId: 'settings' },
     );
 
     modal.classList.add('wbo-settings-font-surface');

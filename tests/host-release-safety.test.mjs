@@ -1,0 +1,224 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { deleteWorldbooksFromHost, realRenameWorldbook, withWorldbookWriteLock } from '../src/host.js';
+import {
+    captureTargetNativeSnapshot,
+    createEmptyPresetDirect,
+    fetchPresetPayloadUncached,
+    restoreTargetNativeSnapshotDirect,
+} from '../src/host-preset.js';
+
+const ok = (payload) => ({ ok: true, json: async () => structuredClone(payload) });
+const missing = { ok: false, status: 404 };
+const worldbook = (content) => ({ entries: { 0: { uid: 0, content } } });
+const preset = (content) => ({ prompts: [{ identifier: 'draft', content }] });
+
+function setHost(t, context, handleRequest) {
+    const previousHost = globalThis.SillyTavern;
+    t.after(() => { globalThis.SillyTavern = previousHost; });
+    globalThis.SillyTavern = { getContext: () => context };
+    t.mock.method(globalThis, 'fetch', (url, opts) => handleRequest(url, JSON.parse(opts.body), opts));
+}
+
+test('cancelling native preset capture stops the on-disk read and skips the fallback', async (t) => {
+    const controller = new AbortController();
+    const requests = [];
+    setHost(t, {}, (url, _body, { signal }) => {
+        requests.push({ url, signal });
+        if (url === '/api/presets/get') {
+            controller.abort();
+            return missing;
+        }
+        return ok({ openai_setting_names: ['Copy'], openai_settings: [preset('stale result')] });
+    });
+
+    assert.equal(await captureTargetNativeSnapshot('preset', 'Copy', { signal: controller.signal }), null);
+    assert.deepEqual(requests, [{ url: '/api/presets/get', signal: controller.signal }]);
+});
+
+test('draft save checks the fresh worldbook after acquiring its write lock', async (t) => {
+    let file = worldbook('baseline');
+    let edits = 0;
+    setHost(t, {}, (url, body) => {
+        if (url === '/api/worldinfo/get') return ok(file);
+        assert.equal(url, '/api/worldinfo/edit');
+        file = body.data;
+        edits += 1;
+        return ok({});
+    });
+
+    const base = worldbook('baseline');
+    const first = worldbook('first draft');
+    const second = worldbook('second draft');
+    const [saved, rejected] = await Promise.all([
+        restoreTargetNativeSnapshotDirect('worldbook', 'Story', first, { expectedBase: base }),
+        restoreTargetNativeSnapshotDirect('worldbook', 'Story', second, { expectedBase: base }),
+    ]);
+    assert.equal(saved.ok, true);
+    assert.equal(rejected.ok, false);
+    assert.match(rejected.error, /酒馆.*改动|酒馆.*修改/);
+    assert.equal(edits, 1);
+    assert.deepEqual(file, first);
+
+    assert.equal((await restoreTargetNativeSnapshotDirect('worldbook', 'Story', second, { expectedBase: {
+        entries: { 0: { content: 'first draft', uid: 0 } },
+    } })).ok, true);
+    assert.equal(edits, 2);
+    assert.deepEqual(file, second);
+});
+
+test('an empty draft base cannot recreate a deleted or unverifiable worldbook', async (t) => {
+    let fileNames = [];
+    let edits = 0;
+    setHost(t, { getWorldInfoNames: () => ['Empty'] }, (url) => {
+        if (url === '/api/worldinfo/get') return ok({ entries: {} });
+        if (url === '/api/settings/get') return fileNames ? ok({ world_names: fileNames }) : missing;
+        assert.equal(url, '/api/worldinfo/edit');
+        edits += 1;
+        return ok({});
+    });
+
+    const save = () => restoreTargetNativeSnapshotDirect('worldbook', 'Empty', worldbook('draft'), {
+        expectedBase: { entries: {} },
+    });
+    assert.equal((await save()).ok, false);
+    fileNames = null;
+    assert.equal((await save()).ok, false);
+    assert.equal(edits, 0);
+    fileNames = ['Empty'];
+    assert.equal((await save()).ok, true);
+    assert.equal(edits, 1);
+});
+
+test('background preset reload reads the changed file and clears deleted content', async (t) => {
+    const files = new Map();
+    let managerWrites = 0;
+    setHost(t, { getPresetManager: () => ({
+        getAllPresets: () => ['Active'],
+        getCompletionPresetByName: () => preset('stale manager copy'),
+        savePreset: () => { managerWrites += 1; },
+    }) }, (url, body) => {
+        if (url === '/api/presets/get') return missing;
+        if (url === '/api/settings/get') return ok({
+            openai_setting_names: [...files.keys()],
+            openai_settings: [...files.values()].map((value) => JSON.stringify(value)),
+        });
+        assert.equal(url, '/api/presets/save');
+        files.set(body.name, body.preset);
+        return ok({ name: body.name });
+    });
+
+    assert.equal((await createEmptyPresetDirect('Background')).ok, true);
+    files.set('Background', preset('outside edit'));
+    assert.deepEqual(await fetchPresetPayloadUncached('Background'), preset('outside edit'));
+    files.delete('Background');
+    assert.equal(await fetchPresetPayloadUncached('Background'), null);
+    assert.equal(managerWrites, 0);
+});
+
+test('guarded preset save bypasses stale manager data and writes without activating a registered preset', async (t) => {
+    let disk = preset('outside edit');
+    let diskWrites = 0;
+    const host = { active: 'Active', settingsWrites: 0, events: 0 };
+    setHost(t, {
+        getPresetManager: () => ({
+            getAllPresets: () => ['Active', 'Copy'],
+            getCompletionPresetByName: () => preset('loaded baseline'),
+            savePreset: (name) => { host.active = name; host.events += 1; },
+        }),
+        saveSettingsDebounced: () => { host.settingsWrites += 1; },
+    }, (url, body) => {
+        if (url === '/api/presets/get') return disk ? ok({ preset: disk }) : missing;
+        if (url === '/api/settings/get') return ok({ openai_setting_names: [], openai_settings: [] });
+        assert.equal(url, '/api/presets/save');
+        disk = body.preset;
+        diskWrites += 1;
+        return ok({ name: body.name });
+    });
+
+    const save = (base, content) => restoreTargetNativeSnapshotDirect('preset', 'Copy', preset(content), {
+        expectedBase: preset(base),
+    });
+    assert.equal((await save('loaded baseline', 'stale draft')).ok, false);
+    assert.equal((await save('outside edit', 'first save')).ok, true);
+    assert.equal((await save('first save', 'second save')).ok, true);
+    assert.deepEqual(disk, preset('second save'));
+    disk = null;
+    assert.equal((await save('second save', 'deleted preset draft')).ok, false);
+    assert.equal(diskWrites, 2);
+    assert.deepEqual(host, { active: 'Active', settingsWrites: 0, events: 0 });
+});
+
+test('partial rename retains the old file and reports every failed primary character binding', async (t) => {
+    const files = new Map([['Original', worldbook('source')]]);
+    const names = new Set(files.keys());
+    const characters = [
+        { avatar: 'ok.png', data: { extensions: { world: 'Original' } } },
+        { avatar: 'failed.png', data: { extensions: { world: 'Original' } } },
+        { avatar: 'shallow.png', shallow: true },
+    ];
+    const settings = { cachedCharBindings: {
+        'ok.png': { primary: 'Original' },
+        'shallow.png': { primary: 'Original' },
+    } };
+    let deletes = 0;
+    let attempts = 0;
+    setHost(t, {
+        characters,
+        getWorldInfoNames: () => [...files.keys()],
+        // The native helper can return successfully even after a failed HTTP write.
+        writeExtensionField: async () => {},
+    }, (url, body) => {
+        if (url === '/api/worldinfo/get') return ok(files.get(body.name));
+        if (url === '/api/worldinfo/edit') {
+            files.set(body.name, body.data);
+            return ok({});
+        }
+        if (url === '/api/characters/merge-attributes') {
+            attempts += 1;
+            if (body.avatar === 'ok.png') return ok({});
+            if (body.avatar === 'failed.png') return { ok: false, status: 500 };
+            throw new Error('network error');
+        }
+        assert.equal(url, '/api/worldinfo/delete');
+        deletes += 1;
+        files.delete(body.name);
+        return ok({});
+    });
+
+    const result = await realRenameWorldbook('Original', 'New', settings, { existingNamesSet: names });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /Original.*New|New.*Original/);
+    assert.match(result.error, /failed.png/);
+    assert.match(result.error, /shallow.png/);
+    assert.equal(result.migrated.chars, 1);
+    assert.equal(deletes, 0);
+    assert.equal(attempts, 3);
+    assert.deepEqual([...files.keys()], ['Original', 'New']);
+    assert.deepEqual([...names], ['Original', 'New']);
+    assert.equal(characters[0].data.extensions.world, 'New');
+    assert.equal(characters[1].data.extensions.world, 'Original');
+    assert.equal(settings.cachedCharBindings['shallow.png'].primary, 'Original');
+    assert.equal(settings.cachedCharBindings['ok.png'].primary, 'New');
+    assert.equal((await realRenameWorldbook('Original', 'New', settings)).ok, false);
+    assert.equal(attempts, 3);
+});
+
+test('dedup delete guard sees writes ahead of it under the same worldbook lock', async (t) => {
+    let file = worldbook('baseline');
+    let deletes = 0;
+    setHost(t, { deleteWorldInfo: () => { deletes += 1; } }, () => assert.fail('Unexpected host request'));
+
+    const earlierWrite = withWorldbookWriteLock('Story', async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        file = worldbook('changed');
+    });
+    const result = await deleteWorldbooksFromHost(['Story'], { beforeDelete: (name) => {
+        assert.equal(name, 'Story');
+        if (file.entries[0].content !== 'baseline') throw new Error('changed since dedup scan');
+    } });
+    await earlierWrite;
+
+    assert.deepEqual(result, { deleted: [], failed: [{ name: 'Story', error: 'changed since dedup scan' }] });
+    assert.equal(deletes, 0);
+});

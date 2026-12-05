@@ -1490,7 +1490,20 @@ export function enhanceCustomDropdownPopover(containerEl) {
                     ? Math.min(rows.length - 1, current + 1)
                     : Math.max(0, current <= 0 ? 0 : current - 1);
                 rows.forEach((row, index) => row.classList.toggle('is-active', index === next));
-                rows[next]?.scrollIntoView?.({ block: 'nearest' });
+                // 不用 scrollIntoView（会连带滚动酒馆外层页面），只滚列表自身
+                const row = rows[next];
+                const listEl = panel.classList.contains('is-in-flow')
+                    ? (findScrollableListEl(optionsHost, containerEl) || panel)
+                    : (row?.parentElement || panel);
+                if (row && listEl) {
+                    const rowRect = row.getBoundingClientRect();
+                    const listRect = listEl.getBoundingClientRect();
+                    if (rowRect.top < listRect.top) {
+                        listEl.scrollTop -= (listRect.top - rowRect.top);
+                    } else if (rowRect.bottom > listRect.bottom) {
+                        listEl.scrollTop += (rowRect.bottom - listRect.bottom);
+                    }
+                }
                 return;
             }
             if (ev.key === 'Enter') {

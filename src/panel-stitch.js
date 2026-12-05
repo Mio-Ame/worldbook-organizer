@@ -1,0 +1,5606 @@
+/**
+ * Independent Dual-Pane Worldbook / Preset Stitch Workbench (`src/panel-stitch.js`).
+ * - Zero bulky header title and zero cross-module tabs; `×` closes back to manager.
+ * - Supports Worldbook <-> Worldbook, Worldbook <-> Preset, Preset <-> Preset stitching.
+ * - Per-pane 3-row header:
+ *     Row 1: [世界书 | 预设] switch + book/preset selector (grouped picker for WB) + 多选 (+ × on right pane)
+ *     Row 2: + 新建条目, + 新建世界书/预设, 共 N 条
+ *     Row 3: search box (spellcheck="false")
+ * - Center floating capsule bar (desktop vertical / mobile horizontal + draggable split divider):
+ *     互换, 差异, 规则, 撤回
+ * - Clean default rows (no checkboxes, no blank gutter); on-demand 多选 reveals custom checkboxes + selection bar.
+ * - Handle-less drag-to-copy (desktop >6px, iOS 260ms long-press + non-passive touchmove lock).
+ * - Entry `对比` opens the independent full-width Compare & Diff modal (`openEntryCompareDiffModal`).
+ */
+
+import { findStitchGroupDrop, moveBefore, pointInElement } from './stitch-reorder.js';
+import { selectTextareaRange } from './textarea-selection.js';
+import { describeStitchUndo, recordStitchUndo } from './stitch-undo.js';
+
+import {
+    _callbacks,
+    CLOSE_SVG,
+    applyThemeClass,
+    closeSubModal,
+    createSubModal,
+    dismissAllPopovers,
+    esc,
+    isDesktopAutoFocusAllowed,
+    openInlineTextPrompt,
+    registerOpenPopover,
+} from './panel-window.js';
+import {
+    createEmptyWorldbookDirect,
+    fetchWorldInfoUncached,
+    getSettings,
+    getWorldNames,
+    realRenameWorldbook,
+    saveSettings,
+    showToast,
+} from './host.js';
+import {
+    assignWorldbookEntriesToGroup,
+    reorderWorldbookEntryGroups,
+    captureTargetNativeSnapshot,
+    createEmptyPresetDirect,
+    fetchPresetNames,
+    fetchPresetPayloadUncached,
+    getPresetNamesSync,
+    restoreTargetNativeSnapshotDirect,
+    saveBookAsCopyDirect,
+    saveImportedBookDirect,
+    validateImportedBookJson,
+} from './host-preset.js';
+import {
+    applyDraftBatchReplace,
+    applyDraftCopyEntryGroup,
+    applyDraftCreateEntry,
+    applyDraftCreatePresetGroup,
+    applyDraftDeleteEntries,
+    applyDraftDeletePresetGroupWithEntries,
+    applyDraftDissolvePresetGroup,
+    getPresetGroupMemberIds,
+    applyDraftDuplicateEntry,
+    applyDraftMigrateEntries,
+    applyDraftPatchEntry,
+    applyDraftRenamePresetGroup,
+    applyDraftReorderEntries,
+    applyDraftReorderPresetGroups,
+    applyDraftStitchEntries,
+    applyDraftToggleEntry,
+    applyDraftTogglePresetGroupEnabled,
+    buildInlineDraftPatch,
+    extractEntriesFromDraftPayload,
+    getStitchSessionStore,
+    releaseCleanStitchSnapshots,
+    stitchDraftKey,
+} from './stitch-draft.js';
+import {
+    compareZhCn,
+    deepClone,
+} from './core.js';
+import {
+    FAVORITE_GROUP_ALL,
+    FAVORITE_GROUP_UNGROUPED,
+    addFavoriteEntryGroup,
+    alignWorldbookEntriesForStitch,
+    buildGroupedSectionsForEntries,
+    deleteFavoriteEntryGroup,
+    discoverPresetPromptGroups,
+    extractFavoriteEntriesForStitch,
+    extractPresetEntriesForStitch,
+    isEntryFavorited,
+    moveFavoriteEntryToGroup,
+    removeFavoriteEntryById,
+    renameFavoriteEntryGroup,
+    toggleFavoriteEntry,
+    upsertFavoriteEntrySnapshot,
+} from './core/stitch.js';
+import {
+    analyzeEntrySyntax,
+    summarizeSyntaxIssues,
+} from './core/syntax.js';
+import {
+    attachGroupedSelectControl,
+    closeGroupedSelectControl,
+} from './native-filter.js';
+import { middleNameHtml } from './middle-name.js';
+import { wboIcon } from './icons.js';
+import { loadWorkbenchStyles } from './workbench-styles.js';
+import { anchorReplacePopover } from './stitch-replace-popover.js';
+import { prepareStitchEntryContent } from './stitch-entry-content-cache.js';
+import { readNewEntryFields, restoreNewEntryFields } from './stitch-entry-form.js';
+
+await loadWorkbenchStyles();
+
+/** 预设显示名：优先取用户设置的别名（不改真实文件名） */
+function presetLabel(realName) {
+    const clean = String(realName ?? '');
+    const alias = String(getSettings()?.presetAliases?.[clean] ?? '').trim();
+    return alias || clean;
+}
+
+function cssAttrEscape(val) {
+    const s = String(val ?? '');
+    if (typeof globalThis.CSS?.escape === 'function') return globalThis.CSS.escape(s);
+    return s.replace(/["\\\n\r]/g, '\\$&');
+}
+
+function formatEntryStatusBadgeHtml(entry, hasCounterpartPane = false) {
+    if (!hasCounterpartPane) return '';
+    if (entry.stitchStatus === 'modified') return '<span class="wbo-stitch-badge is-modified">差异</span>';
+    if (entry.stitchStatus === 'only') return '<span class="wbo-stitch-badge is-only">独有</span>';
+    if (entry.titleDiffers) return '<span class="wbo-stitch-badge is-same">同正文</span>';
+    if (entry.stitchStatus === 'same') return '<span class="wbo-stitch-badge is-same">相同</span>';
+    return '';
+}
+
+function formatEntryDotHtml(entry, kind) {
+    if (kind === 'preset' || entry.sourceKind === 'preset') {
+        const role = String(entry.role || 'system').toLowerCase();
+        const label = role === 'user' ? 'User' : (role === 'assistant' ? 'Assistant' : 'System');
+        return `<span class="wbo-stitch-dot is-preset-${esc(role)}" title="预设 Role: ${label}"></span>`;
+    }
+    const dotClass = entry.constant ? 'constant' : 'selective';
+    return `<span class="wbo-stitch-dot ${dotClass}" title="${entry.constant ? '常驻触发' : '关键词触发'}"></span>`;
+}
+
+/** @type {{ loadWorldbookSmart: (bookName: string) => boolean } | null} */
+let _activeStitchBridge = null;
+
+/**
+ * If a Stitch workbench is already open, load `bookName` into its first empty pane (or left pane)
+ * and return `true`; otherwise return `false` so caller can open a fresh Stitch window.
+ */
+export function loadBookIntoActiveStitchModal(bookName) {
+    if (!_activeStitchBridge || !bookName) return false;
+    return _activeStitchBridge.loadWorldbookSmart(String(bookName));
+}
+
+export function openWorldbookStitchModal({
+    leftKind = 'worldbook',
+    rightKind = 'worldbook',
+    leftBook = '',
+    rightBook = '',
+    autoPickRightForCompare = false,
+    focusEntryUid = '',
+    openCompareDirect = false,
+    stack = true,
+} = {}) {
+    const allWorldNames = () => [...getWorldNames()].sort(compareZhCn);
+    const initialWorlds = allWorldNames();
+    const normalizeKind = (k) => (k === 'preset' ? 'preset' : (k === 'favorites' ? 'favorites' : 'worldbook'));
+    const session = getStitchSessionStore();
+    // WHY: Loading one explicit target must preserve the other pane from this session.
+    const restoreLeft = session.hasUserSelection && !leftBook && leftKind === 'worldbook' && !focusEntryUid;
+    const restoreRight = session.hasUserSelection && !rightBook && rightKind === 'worldbook' && !autoPickRightForCompare;
+
+    const validateRestoredTarget = (kind, name) => {
+        if (kind === 'favorites') return String(name || FAVORITE_GROUP_ALL);
+        if (!name) return '';
+        if (kind === 'worldbook') return initialWorlds.includes(name) ? name : '';
+        return name; // Presets are validated by the pane loading the target.
+    };
+
+    const initLeftKind = restoreLeft ? normalizeKind(session.leftKind) : normalizeKind(leftKind);
+    const initRightKind = restoreRight ? normalizeKind(session.rightKind) : normalizeKind(rightKind);
+    const initLeftBrowseKind = restoreLeft ? normalizeKind(session.leftBrowseKind) : initLeftKind;
+    const initRightBrowseKind = restoreRight ? normalizeKind(session.rightBrowseKind) : initRightKind;
+    const defaultLeft = restoreLeft
+        ? validateRestoredTarget(initLeftKind, session.leftTarget)
+        : (initLeftKind === 'favorites'
+            ? FAVORITE_GROUP_ALL
+            : (leftBook && (initLeftKind === 'preset' || initialWorlds.includes(leftBook)) ? leftBook : ''));
+    const defaultRight = restoreRight
+        ? validateRestoredTarget(initRightKind, session.rightTarget)
+        : (initRightKind === 'favorites'
+            ? FAVORITE_GROUP_ALL
+            : (rightBook && (initRightKind === 'preset' || initialWorlds.includes(rightBook)) ? rightBook : ''));
+
+    if (leftBook || rightBook || initLeftKind === 'favorites' || initRightKind === 'favorites') {
+        session.hasUserSelection = true;
+    }
+
+    const state = {
+        leftKind: initLeftKind,
+        rightKind: initRightKind,
+        leftBrowseKind: initLeftBrowseKind,
+        rightBrowseKind: initRightBrowseKind,
+        leftTarget: defaultLeft,
+        rightTarget: defaultRight,
+        leftMemory: {
+            worldbook: initLeftKind === 'worldbook' ? defaultLeft : '',
+            preset: initLeftKind === 'preset' ? defaultLeft : '',
+            favorites: initLeftKind === 'favorites' ? defaultLeft : FAVORITE_GROUP_ALL,
+        },
+        rightMemory: {
+            worldbook: initRightKind === 'worldbook' ? defaultRight : '',
+            preset: initRightKind === 'preset' ? defaultRight : '',
+            favorites: initRightKind === 'favorites' ? defaultRight : FAVORITE_GROUP_ALL,
+        },
+        leftCache: { worldbook: null, preset: null },
+        rightCache: { worldbook: null, preset: null },
+        leftScrollMem: restoreLeft ? new Map(session.leftScrollMem) : new Map(),
+        rightScrollMem: restoreRight ? new Map(session.rightScrollMem) : new Map(),
+        inlineDiff: null,          // active in-window compare/diff options | null
+        leftGroupConfig: null,
+        rightGroupConfig: null,
+        leftCollapsedGroups: restoreLeft ? new Set(session.leftCollapsedGroups) : new Set(),
+        rightCollapsedGroups: restoreRight ? new Set(session.rightCollapsedGroups) : new Set(),
+        presetNames: getPresetNamesSync(),
+        presetListLoaded: false,
+        leftRawEntries: [],
+        rightRawEntries: [],
+        leftSyntax: new Map(),   // uid -> { issues, firstLine }
+        rightSyntax: new Map(),
+        leftItems: [],
+        rightItems: [],
+        summary: { totalLeft: 0, totalRight: 0, same: 0, modified: 0, onlyLeft: 0, onlyRight: 0 },
+        loadingLeft: false,
+        loadingRight: false,
+        stitchBusy: false,
+        leftMultiSelect: false,
+        rightMultiSelect: false,
+        leftSelected: new Set(),
+        rightSelected: new Set(),
+        leftExpanded: new Set(),
+        rightExpanded: new Set(),
+        leftQuery: restoreLeft ? String(session.leftQuery || '') : '',
+        rightQuery: restoreRight ? String(session.rightQuery || '') : '',
+        leftOnlyEnabled: restoreLeft ? Boolean(session.leftOnlyEnabled) : false,
+        rightOnlyEnabled: restoreRight ? Boolean(session.rightOnlyEnabled) : false,
+        leftFavStripExpanded: false,
+        rightFavStripExpanded: false,
+        leftStatusFilter: restoreLeft ? (session.leftStatusFilter || 'all') : 'all',
+        rightStatusFilter: restoreRight ? (session.rightStatusFilter || 'all') : 'all',
+        skipIdentical: true,
+        conflictMode: 'copy', // 'copy' | 'overwrite'
+        rulesOpen: false,
+        favPicker: null, // { favId, entryTitle, groupId, side, anchor, removable } | null
+        pendingFocusLeftUid: String(focusEntryUid ?? '').trim(),
+        pendingCompareDirect: Boolean(openCompareDirect),
+        awaitingRightPickForCompare: Boolean(autoPickRightForCompare),
+        favUndo: null,   // { id, record, index, message, timer } | null
+        presetPickerSide: null, // 'left' | 'right' | null
+        presetPickerQuery: '',
+        createMenuSide: null, // 'left' | 'right' | null
+        presetGroupMenu: null, // { side, groupId } | null
+        replacePicker: null, // { side, find, replacement, scope, caseSensitive, selected:Set }
+        syntaxPopoverSide: null, // 'left' | 'right' | null
+        virtualTargets: new Map(), // `${kind}::${name}` -> { entries, groupConfig }（仅临时对比，不写盘）
+        createEntrySide: null, // 'left' | 'right' | null
+        splitRatio: 50, // mobile top/bottom split percentage (25..75)
+        undoStack: session.undoStack,
+        modifiedTargets: new Set(
+            [...session.drafts.entries()].filter(([, d]) => Boolean(d?.dirty)).map(([k]) => k),
+        ),
+        draftEdits: new Map(),       // `${side}:${kind}:${target}:${uid}` -> unsaved inline field edits
+    };
+
+    let disposed = false;
+    let activeDragAbort = null;
+    const paneLoads = { left: 0, right: 0 };
+    const paneRead = { left: null, right: null };
+    const windowReads = new AbortController();
+    const paneContent = { left: new Map(), right: new Map() };
+    let activePortalCleanup = null;
+    let unregisterFavPicker = null;
+    let activeInlineDiffView = null;
+    const attachedSelects = new Set();
+    const activeFullscreenDisposers = new Set();
+    const pendingFileInputs = new Set();
+
+    const unregisterFavPopover = () => {
+        if (typeof unregisterFavPicker === 'function') {
+            try { unregisterFavPicker(); } catch { /* ignore */ }
+            unregisterFavPicker = null;
+        }
+    };
+
+    const cleanupBodyPortals = () => {
+        unregisterFavPopover();
+        if (typeof activePortalCleanup === 'function') {
+            try { activePortalCleanup(); } catch { /* ignore */ }
+            activePortalCleanup = null;
+        }
+    };
+
+    const detachAllGroupedSelects = () => {
+        for (const sel of attachedSelects) {
+            try { closeGroupedSelectControl(sel); } catch { /* ignore */ }
+        }
+        attachedSelects.clear();
+    };
+
+    const cleanupActive = () => {
+        cleanupBodyPortals();
+        detachAllGroupedSelects();
+        windowReads.abort();
+        for (const controller of Object.values(paneRead)) controller?.abort();
+        if (activeDragAbort) {
+            activeDragAbort();
+            activeDragAbort = null;
+        }
+    };
+
+    const clearOpenMenuStates = (except = '') => {
+        if (except !== 'favPicker') state.favPicker = null;
+        if (except !== 'replacePicker') state.replacePicker = null;
+        if (except !== 'createMenuSide') state.createMenuSide = null;
+        if (except !== 'presetPickerSide') {
+            state.presetPickerSide = null;
+            state.presetPickerQuery = '';
+        }
+        if (except !== 'presetGroupMenu') state.presetGroupMenu = null;
+        if (except !== 'syntaxPopover') state.syntaxPopoverSide = null;
+    };
+
+    const onGlobalFavoritesChanged = () => {
+        if (!modal.isConnected) return;
+        let touched = false;
+        if (state.leftKind === 'favorites') {
+            syncFavoritesPaneData('left');
+            touched = true;
+        }
+        if (state.rightKind === 'favorites') {
+            syncFavoritesPaneData('right');
+            touched = true;
+        }
+        if (touched) recomputeAlignment();
+        if (!state.inlineDiff) render({ preserveScroll: true });
+    };
+    window.addEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
+
+    let stripResizeObserver = null;
+    let stripRaf = 0;
+    function syncStateToSession() {
+        session.leftKind = state.leftKind;
+        session.rightKind = state.rightKind;
+        session.leftBrowseKind = state.leftBrowseKind;
+        session.rightBrowseKind = state.rightBrowseKind;
+        session.leftTarget = state.leftTarget;
+        session.rightTarget = state.rightTarget;
+        session.leftStatusFilter = state.leftStatusFilter;
+        session.rightStatusFilter = state.rightStatusFilter;
+        session.leftOnlyEnabled = state.leftOnlyEnabled;
+        session.rightOnlyEnabled = state.rightOnlyEnabled;
+        session.leftQuery = state.leftQuery;
+        session.rightQuery = state.rightQuery;
+        session.leftCollapsedGroups = new Set(state.leftCollapsedGroups);
+        session.rightCollapsedGroups = new Set(state.rightCollapsedGroups);
+        session.leftScrollMem = new Map(state.leftScrollMem);
+        session.rightScrollMem = new Map(state.rightScrollMem);
+        if (state.leftTarget || state.rightTarget || state.leftKind === 'favorites' || state.rightKind === 'favorites') {
+            session.hasUserSelection = true;
+        }
+    }
+
+    const getDraftRecord = (kind, name) => {
+        if ((kind !== 'worldbook' && kind !== 'preset') || !name) return null;
+        return session.drafts.get(stitchDraftKey(kind, name)) || null;
+    };
+
+    const isTargetDirty = (kind, name) => Boolean(getDraftRecord(kind, name)?.dirty);
+
+    const hasAnyDirtyTargetDraft = () => {
+        for (const rec of session.drafts.values()) {
+            if (rec?.dirty) return true;
+        }
+        return false;
+    };
+
+    const disposeStitchModal = () => {
+        if (disposed) return;
+        disposed = true;
+        try {
+            commitOpenInlineEditsToDrafts();
+            const form = captureNewEntryForm();
+            if (form) session.newEntryForm = form;
+            savePaneScroll('left');
+            savePaneScroll('right');
+            syncStateToSession();
+        } catch { /* ignore */ }
+        if (_activeStitchBridge === bridge) _activeStitchBridge = null;
+        if (state.favUndo?.timer) clearTimeout(state.favUndo.timer);
+        state.favUndo = null;
+        stripResizeObserver?.disconnect();
+        stripResizeObserver = null;
+        if (stripRaf) globalThis.cancelAnimationFrame?.(stripRaf);
+        window.removeEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
+        for (const disposeFs of [...activeFullscreenDisposers]) {
+            try { disposeFs(); } catch { /* ignore */ }
+        }
+        activeFullscreenDisposers.clear();
+        for (const fi of [...pendingFileInputs]) {
+            try { fi.remove(); } catch { /* ignore */ }
+        }
+        pendingFileInputs.clear();
+        try { activeInlineDiffView?.destroy?.(); } catch { /* ignore */ }
+        activeInlineDiffView = null;
+        cleanupActive();
+        // WHY: reopen reloads clean books; retaining their snapshots keeps entire books in memory.
+        if (![...document.querySelectorAll('.wbo-stitch-modal:not(.wbo-dedup-modal)')].some((other) => other !== modal)) {
+            releaseCleanStitchSnapshots(session);
+        }
+        state.virtualTargets.clear();
+        paneContent.left.clear();
+        paneContent.right.clear();
+        state.draftEdits.clear();
+        state.inlineDiff = null;
+        state.leftRawEntries = [];
+        state.rightRawEntries = [];
+        state.leftItems = [];
+        state.rightItems = [];
+        state.leftCache = { worldbook: null, preset: null };
+        state.rightCache = { worldbook: null, preset: null };
+    };
+
+    const bodyHtml = `<div class="wbo-stitch-root" data-stitch-root></div>`;
+    const created = createSubModal('', bodyHtml, {
+        wide: true,
+        pinnedLayout: true,
+        stack,
+        floating: true,
+        windowClass: 'wbo-stitch-modal',
+        desktopWindowId: 'stitch',
+        onCleanup: disposeStitchModal,
+        closeProtection: {
+            isProtected: () => Boolean(closePending || state.stitchBusy || hasAnyDirtyTargetDraft() || hasUnsavedDrafts() || activeInlineDiffView?.isCloseProtected()),
+            requestClose: () => closeModal(),
+        },
+    });
+    const overlay = created?.overlay || null;
+    const modal = created?.modal || null;
+    if (!modal) {
+        window.removeEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
+        return null;
+    }
+
+    modal.classList.add('wbo-stitch-modal');
+    const defaultHeader = modal.querySelector('.wbo-modal-header');
+    if (defaultHeader) defaultHeader.classList.add('wbo-stitch-hidden-header');
+
+    const root = modal.querySelector('[data-stitch-root]');
+
+    // Keep the single-row filter strip's overflow hint in sync when the floating window is resized
+    // (pointer resize never fires `window.resize`). Mask-only class toggle => no layout loop.
+    if (typeof globalThis.ResizeObserver === 'function') {
+        stripResizeObserver = new globalThis.ResizeObserver(() => {
+            if (stripRaf) return;
+            stripRaf = globalThis.requestAnimationFrame(() => {
+                stripRaf = 0;
+                if (modal.isConnected) syncStatusStripOverflowHints();
+            });
+        });
+        stripResizeObserver.observe(modal);
+    }
+
+    /** In-plugin confirm dialog (safe replacement for `window.confirm` in iOS WKWebView / TauriTavern). */
+    function openConfirmDialog({
+        title = '请确认',
+        message = '',
+        confirmText = '确定',
+        cancelText = '取消',
+        danger = false,
+    } = {}) {
+        return new Promise((resolve) => {
+            let settled = false;
+            let dlgOverlay = null;
+            const finish = (val) => {
+                if (settled) return;
+                settled = true;
+                document.removeEventListener('keydown', onEsc, true);
+                if (dlgOverlay) closeSubModal({ overlay: dlgOverlay });
+                resolve(val);
+            };
+            const onEsc = (ev) => {
+                if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    finish(false);
+                }
+            };
+            const dlg = createSubModal(title, `
+                <div class="wbo-stitch-confirm-body">
+                    <p style="margin:0 0 12px;line-height:1.5;font-size:13px;">${esc(message)}</p>
+                    <div class="wbo-modal-footer wbo-footer-pair">
+                        <button type="button" class="wbo-btn ${danger ? 'wbo-btn-danger' : 'wbo-btn-primary'}" data-wbo-confirm-ok>${esc(confirmText)}</button>
+                        <button type="button" class="wbo-btn" data-wbo-confirm-cancel>${esc(cancelText)}</button>
+                    </div>
+                </div>
+            `, {
+                stack: true,
+                prompt: true,
+                autoHeight: true,
+                onCleanup: () => {
+                    document.removeEventListener('keydown', onEsc, true);
+                    if (!settled) {
+                        settled = true;
+                        resolve(false);
+                    }
+                },
+            });
+            dlgOverlay = dlg?.overlay || null;
+            const dlgModal = dlg?.modal || null;
+            if (!dlgModal) {
+                resolve(false);
+                return;
+            }
+            document.addEventListener('keydown', onEsc, true);
+            dlgModal.querySelector('[data-wbo-confirm-ok]')?.addEventListener('click', () => finish(true));
+            dlgModal.querySelector('[data-wbo-confirm-cancel]')?.addEventListener('click', () => finish(false));
+        });
+    }
+
+    const draftKeyFor = (side, kind, target, uid) => `${side}:${kind}:${target}:${uid}`;
+
+    function captureNewEntryForm(onlySide = null) {
+        const side = state.createEntrySide;
+        if (!side || (onlySide && side !== onlySide)) return null;
+        const form = root.querySelector('[data-create-entry-form=' + side + ']');
+        if (!form) return null;
+        const fields = readNewEntryFields(form);
+        if (![fields.title, fields.content, fields.keys].some((value) => value?.trim())
+            && (!fields.role || fields.role === 'system') && (!fields.trigger || fields.trigger === 'constant')) return null;
+        return { side, kind: state[side + 'Kind'], target: state[side + 'Target'], fields };
+    }
+
+    const hasUnsavedDrafts = (onlySide = null) => {
+        for (const [k, d] of state.draftEdits.entries()) {
+            if (!d?.dirty) continue;
+            if (!onlySide || k.startsWith(`${onlySide}:`)) return true;
+        }
+        return Boolean(captureNewEntryForm(onlySide));
+    };
+
+    const clearDraftsForSide = (side) => {
+        for (const k of [...state.draftEdits.keys()]) {
+            if (k.startsWith(`${side}:`)) state.draftEdits.delete(k);
+        }
+    };
+
+    const confirmDiscardDirty = async (onlySide = null, actionLabel = '离开当前页面') => {
+        if (!hasUnsavedDrafts(onlySide)) return true;
+        const ok = await openConfirmDialog({
+            title: '有未保存的编辑',
+            message: `当前有未保存的条目修改，确认放弃修改并${actionLabel}吗？`,
+            confirmText: '放弃修改',
+            cancelText: '留下继续编辑',
+            danger: true,
+        });
+        if (ok) {
+            if (!onlySide || state.createEntrySide === onlySide) state.createEntrySide = null;
+            if (onlySide) clearDraftsForSide(onlySide);
+            else state.draftEdits.clear();
+        }
+        return ok;
+    };
+
+    function openThreeChoiceCloseDialog() {
+        return new Promise((resolve) => {
+            let settled = false;
+            let dlgOverlay = null;
+            const finish = (choice) => {
+                if (settled) return;
+                settled = true;
+                document.removeEventListener('keydown', onEsc, true);
+                if (dlgOverlay) closeSubModal({ overlay: dlgOverlay });
+                resolve(choice);
+            };
+            const onEsc = (ev) => {
+                if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    finish('cancel');
+                }
+            };
+            const dirtyNames = [];
+            for (const rec of session.drafts.values()) {
+                if (rec?.dirty && rec.name) dirtyNames.push(rec.name);
+            }
+            const nameSummary = dirtyNames.length > 0
+                ? `（${dirtyNames.slice(0, 3).map((n) => `「${n}」`).join('、')}${dirtyNames.length > 3 ? ` 等 ${dirtyNames.length} 本` : ''}）`
+                : '';
+            const dlg = createSubModal('有未保存的修改', `
+                <div class="wbo-stitch-confirm-body">
+                    <p style="margin:0 0 10px;line-height:1.5;font-size:13px;">工作台内有尚未写入酒馆的草稿修改${esc(nameSummary)}，关闭前要如何处理？</p>
+                    <div class="wbo-stitch-close-3choice">
+                        <button type="button" class="wbo-btn wbo-btn-danger" data-wbo-close-discard>放弃修改</button>
+                        <div class="wbo-stitch-close-3choice-right">
+                            <button type="button" class="wbo-btn" data-wbo-close-keep>保留草稿先关闭</button>
+                            <button type="button" class="wbo-btn wbo-btn-primary" data-wbo-close-save>保存并关闭</button>
+                        </div>
+                    </div>
+                </div>
+            `, {
+                stack: true,
+                prompt: true,
+                autoHeight: true,
+                onCleanup: () => {
+                    document.removeEventListener('keydown', onEsc, true);
+                    if (!settled) {
+                        settled = true;
+                        resolve('cancel');
+                    }
+                },
+            });
+            dlgOverlay = dlg?.overlay || null;
+            const dlgModal = dlg?.modal || null;
+            if (!dlgModal) {
+                resolve('cancel');
+                return;
+            }
+            document.addEventListener('keydown', onEsc, true);
+            dlgModal.querySelector('[data-wbo-close-save]')?.addEventListener('click', () => finish('save'));
+            dlgModal.querySelector('[data-wbo-close-keep]')?.addEventListener('click', () => finish('keep'));
+            dlgModal.querySelector('[data-wbo-close-discard]')?.addEventListener('click', () => finish('discard'));
+        });
+    }
+
+    function commitOpenInlineEditsToDrafts(side) {
+        for (const [k, d] of [...state.draftEdits.entries()]) {
+            if (!d?.dirty || (side && !k.startsWith(side + ':'))) continue;
+            const parts = String(k).split(':');
+            if (parts.length < 4) continue;
+            const kind = parts[1];
+            const uid = parts[parts.length - 1];
+            const targetName = parts.slice(2, parts.length - 1).join(':');
+            const rec = getDraftRecord(kind, targetName);
+            if (!rec?.draftPayload) continue;
+            const patch = buildInlineDraftPatch(kind, d);
+            const items = parts[0] === 'left' ? state.leftItems : state.rightItems;
+            const title = d.title?.trim() || items.find((entry) => String(entry.uid) === uid)?.title || uid;
+            const label = d.content !== undefined ? `修改「${title}」正文` : `编辑「${title}」`;
+            const res = mutateLoadedDraft(rec, kind, targetName, label, (payload) => applyDraftPatchEntry(kind, payload, uid, patch));
+            if (res.ok) state.draftEdits.delete(k);
+        }
+    }
+
+    async function saveSingleDraftToHost(kind, targetName) {
+        const clean = String(targetName ?? '').trim();
+        const key = stitchDraftKey(kind, clean);
+        const rec = session.drafts.get(key);
+        if (!rec?.draftPayload) return { ok: false, error: '未找到待保存的草稿' };
+        const payload = rec.draftPayload;
+        const pending = rec.pendingWbGroupAssigns || [];
+        const res = await restoreTargetNativeSnapshotDirect(kind, clean, payload, { expectedBase: rec.basePayload });
+        if (!res.ok) return res;
+        if (kind === 'worldbook' && pending.length > 0) {
+            for (const item of pending) {
+                if (Array.isArray(item?.orderedGroupIds)) {
+                    reorderWorldbookEntryGroups(clean, item.orderedGroupIds);
+                } else if (item?.groupId && Array.isArray(item.uids) && item.uids.length > 0) {
+                    assignWorldbookEntriesToGroup(clean, item.uids, item.groupId);
+                }
+            }
+            rec.pendingWbGroupAssigns = (rec.pendingWbGroupAssigns || []).filter((item) => !pending.includes(item));
+        }
+        rec.basePayload = payload;
+        rec.dirty = rec.draftPayload !== payload || rec.pendingWbGroupAssigns?.length > 0;
+        // WHY: An undo snapshot taken before this save cannot restore the saved baseline.
+        for (let i = session.undoStack.length - 1; i >= 0; i -= 1) {
+            if (session.undoStack[i].targetKey === key) session.undoStack.splice(i, 1);
+        }
+        if (rec.dirty) state.modifiedTargets.add(key);
+        else state.modifiedTargets.delete(key);
+        invalidateSideCaches(kind, clean);
+        return { ok: true };
+    }
+
+    function discardAllDirtyDrafts() {
+        for (const [k, rec] of [...session.drafts.entries()]) {
+            if (rec?.dirty) {
+                if (rec.basePayload) {
+                    rec.draftPayload = deepClone(rec.basePayload);
+                    rec.dirty = false;
+                    rec.pendingWbGroupAssigns = [];
+                } else {
+                    session.drafts.delete(k);
+                }
+            }
+        }
+        session.undoStack.length = 0;
+        state.createEntrySide = null;
+        session.newEntryForm = null;
+        state.draftEdits.clear();
+        state.modifiedTargets.clear();
+    }
+
+    let closePending = false;
+    const closeModal = () => {
+        if (state.stitchBusy || closePending) return;
+        if (state.inlineDiff && activeInlineDiffView?.isCloseProtected()) {
+            activeInlineDiffView.guardDirty(() => closeModal());
+            return;
+        }
+        if (hasAnyDirtyTargetDraft() || hasUnsavedDrafts()) {
+            closePending = true;
+            void openThreeChoiceCloseDialog().then(async (choice) => {
+                if (choice === 'cancel') return;
+                if (choice === 'keep') {
+                    commitOpenInlineEditsToDrafts();
+                    syncStateToSession();
+                    showToast('info', '已保留内存草稿，下次打开可继续编辑');
+                    disposeStitchModal();
+                    closeSubModal({ overlay });
+                    return;
+                }
+                if (choice === 'discard') {
+                    discardAllDirtyDrafts();
+                    syncStateToSession();
+                    showToast('info', '已放弃未保存修改');
+                    disposeStitchModal();
+                    closeSubModal({ overlay });
+                    return;
+                }
+                if (choice === 'save') {
+                    const form = captureNewEntryForm();
+                    if (form && !(await handleCreateEntrySubmit(form.side, root.querySelector('[data-create-entry-form=' + form.side + ']')))) return;
+                    commitOpenInlineEditsToDrafts();
+                    const dirtyList = [...session.drafts.values()].filter((r) => r?.dirty);
+                    let saved = 0;
+                    for (const rec of dirtyList) {
+                        const r = await saveSingleDraftToHost(rec.kind, rec.name);
+                        if (!r.ok) {
+                            showToast('error', r.error || `保存「${rec.name}」失败`);
+                            return;
+                        }
+                        saved += 1;
+                    }
+                    syncStateToSession();
+                    if (saved > 0) showToast('success', `已保存 ${saved} 本修改到酒馆并关闭`);
+                    disposeStitchModal();
+                    closeSubModal({ overlay });
+                }
+            }).catch(() => {
+                showToast('error', '保存草稿失败，请重试');
+            }).finally(() => { closePending = false; });
+            return;
+        }
+        syncStateToSession();
+        disposeStitchModal();
+        closeSubModal({ overlay });
+    };
+
+    const bridge = {
+        loadWorldbookSmart(bookName) {
+            if (!modal.isConnected) {
+                if (_activeStitchBridge === bridge) _activeStitchBridge = null;
+                return false;
+            }
+            const side = !state.leftTarget ? 'left' : (!state.rightTarget ? 'right' : 'left');
+            const proceed = () => {
+                state.inlineDiff = null;
+                activeInlineDiffView?.destroy();
+                activeInlineDiffView = null;
+                void loadSide(side, bookName, { explicitKind: 'worldbook' });
+            };
+            if (state.inlineDiff && activeInlineDiffView?.isCloseProtected()) {
+                activeInlineDiffView.guardDirty(proceed);
+                return true;
+            }
+            proceed();
+            return true;
+        },
+    };
+    _activeStitchBridge = bridge;
+
+    async function ensurePresetListLoaded() {
+        if (state.presetListLoaded) return;
+        state.presetListLoaded = true;
+        const names = await fetchPresetNames({ signal: windowReads.signal });
+        if (disposed) return;
+        state.presetNames = [...new Set([...state.presetNames, ...names])].sort(compareZhCn);
+        // WHY: A picker name list can be stale and must never unload either pane.
+        render({ preserveScroll: true });
+    }
+
+    function getPaneScrollKey(side) {
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const target = side === 'left' ? state.leftTarget : state.rightTarget;
+        return `${kind}::${target || ''}`;
+    }
+
+    function savePaneScroll(side) {
+        const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+        // WHY: The loading placeholder has scrollTop 0 before the stored list is restored.
+        if (!listEl?.querySelector('[data-entry-wrap]')) return;
+        const mem = side === 'left' ? state.leftScrollMem : state.rightScrollMem;
+        mem.set(getPaneScrollKey(side), listEl.scrollTop || 0);
+    }
+
+    function restorePaneScroll(side) {
+        const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+        if (!listEl) return;
+        const mem = side === 'left' ? state.leftScrollMem : state.rightScrollMem;
+        const saved = mem.get(getPaneScrollKey(side));
+        if (Number.isFinite(saved) && saved > 0) {
+            const maxScroll = Math.max(0, (listEl.scrollHeight || 0) - (listEl.clientHeight || 0));
+            listEl.scrollTop = maxScroll > 0 ? Math.min(saved, maxScroll) : saved;
+        }
+    }
+
+    function captureScrollPositions(changedSide) {
+        if (changedSide !== 'left') savePaneScroll('left');
+        if (changedSide !== 'right') savePaneScroll('right');
+        const leftList = root.querySelector('[data-pane-list="left"]');
+        const rightList = root.querySelector('[data-pane-list="right"]');
+        return {
+            leftTop: changedSide !== 'left' && leftList ? leftList.scrollTop : (state.leftScrollMem.get(getPaneScrollKey('left')) || 0),
+            rightTop: changedSide !== 'right' && rightList ? rightList.scrollTop : (state.rightScrollMem.get(getPaneScrollKey('right')) || 0),
+        };
+    }
+
+    function restoreScrollPositions(saved) {
+        const leftList = root.querySelector('[data-pane-list="left"]');
+        const rightList = root.querySelector('[data-pane-list="right"]');
+        if (leftList) {
+            const targetTop = saved && Number.isFinite(saved.leftTop)
+                ? saved.leftTop
+                : (state.leftScrollMem.get(getPaneScrollKey('left')) || 0);
+            if (targetTop > 0) leftList.scrollTop = targetTop;
+        }
+        if (rightList) {
+            const targetTop = saved && Number.isFinite(saved.rightTop)
+                ? saved.rightTop
+                : (state.rightScrollMem.get(getPaneScrollKey('right')) || 0);
+            if (targetTop > 0) rightList.scrollTop = targetTop;
+        }
+    }
+
+    function recomputeAlignment() {
+        const left = prepareStitchEntryContent(state.leftRawEntries, paneContent.left);
+        const right = prepareStitchEntryContent(state.rightRawEntries, paneContent.right);
+        paneContent.left = left.content;
+        paneContent.right = right.content;
+        const aligned = alignWorldbookEntriesForStitch(state.leftRawEntries, state.rightRawEntries, {
+            contentA: left.content, contentB: right.content,
+        });
+        state.leftItems = aligned.leftItems;
+        state.rightItems = aligned.rightItems;
+        state.summary = aligned.summary;
+        state.leftSyntax = left.syntax;
+        state.rightSyntax = right.syntax;
+        const leftValid = new Set(state.leftItems.map((e) => String(e.uid)));
+        const rightValid = new Set(state.rightItems.map((e) => String(e.uid)));
+        for (const uid of [...state.leftSelected]) {
+            if (!leftValid.has(String(uid))) state.leftSelected.delete(uid);
+        }
+        for (const uid of [...state.rightSelected]) {
+            if (!rightValid.has(String(uid))) state.rightSelected.delete(uid);
+        }
+        for (const uid of [...state.leftExpanded]) {
+            if (!leftValid.has(String(uid))) state.leftExpanded.delete(uid);
+        }
+        for (const uid of [...state.rightExpanded]) {
+            if (!rightValid.has(String(uid))) state.rightExpanded.delete(uid);
+        }
+    }
+
+    function syncFavoritesPaneData(side) {
+        const groupFilter = (side === 'left' ? state.leftTarget : state.rightTarget) || FAVORITE_GROUP_ALL;
+        const entries = extractFavoriteEntriesForStitch(getSettings(), groupFilter);
+        if (side === 'left') {
+            state.leftRawEntries = entries;
+            state.loadingLeft = false;
+        } else {
+            state.rightRawEntries = entries;
+            state.loadingRight = false;
+        }
+    }
+
+    async function loadSide(side, targetName, { explicitKind = null, skipDirtyCheck = false, restoring = false } = {}) {
+        const kind = explicitKind || (side === 'left' ? state.leftBrowseKind : state.rightBrowseKind);
+        const clean = kind === 'favorites'
+            ? (String(targetName ?? '').trim() || FAVORITE_GROUP_ALL)
+            : String(targetName ?? '').trim();
+
+        if (!clean && kind !== 'favorites') {
+            // Do not wipe an already-loaded book/preset if user merely picked the placeholder option
+            return;
+        }
+        if (!skipDirtyCheck && hasUnsavedDrafts(side) && !(await confirmDiscardDirty(side, '切换目标'))) {
+            render({ preserveScroll: true });
+            return;
+        }
+        const request = ++paneLoads[side];
+        paneRead[side]?.abort();
+        const controller = new AbortController();
+        paneRead[side] = controller;
+        if (state.createEntrySide === side) state.createEntrySide = null;
+        clearDraftsForSide(side);
+        savePaneScroll(side);
+
+        const prevTarget = side === 'left' ? state.leftTarget : state.rightTarget;
+        const prevKind = side === 'left' ? state.leftKind : state.rightKind;
+        const sameLoadedTarget = prevKind === kind && prevTarget === clean;
+
+        if (side === 'left') {
+            state.leftKind = kind;
+            state.leftBrowseKind = kind;
+            state.leftTarget = clean;
+            state.leftMemory[kind] = clean;
+            state.leftSelected.clear();
+            state.leftExpanded.clear();
+            if (!sameLoadedTarget) state.leftCollapsedGroups.clear();
+            state.leftGroupConfig = null;
+            state.loadingLeft = kind !== 'favorites' && Boolean(clean);
+        } else {
+            state.rightKind = kind;
+            state.rightBrowseKind = kind;
+            state.rightTarget = clean;
+            state.rightMemory[kind] = clean;
+            state.rightSelected.clear();
+            state.rightExpanded.clear();
+            if (!sameLoadedTarget) state.rightCollapsedGroups.clear();
+            state.rightGroupConfig = null;
+            state.loadingRight = kind !== 'favorites' && Boolean(clean);
+        }
+        syncStateToSession();
+
+        if (kind === 'favorites') {
+            syncFavoritesPaneData(side);
+            recomputeAlignment();
+            render({ preserveScroll: true, changedSide: side });
+            restorePaneScroll(side);
+            return;
+        }
+
+        render({ preserveScroll: true, changedSide: side });
+
+        // 临时载入的 JSON（仅对比，不写盘）：直接用内存快照，不读宿主
+        const dKey = stitchDraftKey(kind, clean);
+        const virtual = state.virtualTargets.get(dKey);
+        if (virtual) {
+            if (side === 'left') {
+                state.loadingLeft = false;
+                state.leftRawEntries = virtual.entries;
+                state.leftGroupConfig = virtual.groupConfig || null;
+                state.leftCache[kind] = { target: clean, entries: virtual.entries, groupConfig: virtual.groupConfig || null };
+            } else {
+                state.loadingRight = false;
+                state.rightRawEntries = virtual.entries;
+                state.rightGroupConfig = virtual.groupConfig || null;
+                state.rightCache[kind] = { target: clean, entries: virtual.entries, groupConfig: virtual.groupConfig || null };
+            }
+            recomputeAlignment();
+            render({ preserveScroll: true, changedSide: side });
+            restorePaneScroll(side);
+            return;
+        }
+
+        let rec = session.drafts.get(dKey);
+        let loadOk = true;
+        if (!rec || !rec.dirty || !rec.draftPayload) {
+            const snap = await captureTargetNativeSnapshot(kind, clean, { signal: controller.signal });
+            if (disposed || controller.signal.aborted || paneLoads[side] !== request) return;
+            const latest = session.drafts.get(dKey);
+            if (latest?.dirty) {
+                rec = latest;
+            } else if (!snap || typeof snap !== 'object') {
+                loadOk = false;
+            } else {
+                rec = {
+                    kind,
+                    name: clean,
+                    basePayload: deepClone(snap),
+                    draftPayload: deepClone(snap),
+                    dirty: false,
+                    pendingWbGroupAssigns: [],
+                };
+                session.drafts.set(dKey, rec);
+            }
+        }
+
+        const projected = loadOk && rec?.draftPayload
+            ? extractEntriesFromDraftPayload(kind, clean, rec.draftPayload, rec.pendingWbGroupAssigns)
+            : { entries: [], groupConfig: null };
+
+        if (side === 'left') {
+            state.loadingLeft = false;
+            state.leftRawEntries = projected.entries;
+            state.leftGroupConfig = projected.groupConfig || null;
+            if (loadOk) state.leftCache[kind] = { target: clean, entries: projected.entries, groupConfig: projected.groupConfig || null };
+        } else {
+            state.loadingRight = false;
+            state.rightRawEntries = projected.entries;
+            state.rightGroupConfig = projected.groupConfig || null;
+            if (loadOk) state.rightCache[kind] = { target: clean, entries: projected.entries, groupConfig: projected.groupConfig || null };
+        }
+        if (!loadOk) {
+            if (kind === 'preset' && restoring && !(await fetchPresetNames({ signal: controller.signal })).includes(clean)) {
+                if (disposed || paneLoads[side] !== request) return;
+                state[side + 'Target'] = '';
+                state[side + 'Memory'][kind] = '';
+                syncStateToSession();
+            } else {
+                if (disposed || paneLoads[side] !== request) return;
+                showToast('error', `读取「${clean}」失败`);
+            }
+        }
+        recomputeAlignment();
+        const savedForm = session.newEntryForm;
+        const resumeForm = loadOk && !state.createEntrySide && savedForm?.side === side
+            && savedForm.kind === kind && savedForm.target === clean;
+        if (resumeForm) state.createEntrySide = side;
+        render({ preserveScroll: true, changedSide: side });
+        if (resumeForm) {
+            // WHY: Rehydrate only after the exact target finishes loading, never on a different book.
+            restoreNewEntryFields(root.querySelector('[data-create-entry-form=' + side + ']'), savedForm.fields);
+            session.newEntryForm = null;
+        }
+        restorePaneScroll(side);
+        handlePostSideLoadHooks(side);
+    }
+
+    function handlePostSideLoadHooks(side) {
+        if (!modal.isConnected || disposed) return;
+        if (side === 'left' && state.pendingFocusLeftUid && !state.loadingLeft) {
+            const targetUid = state.pendingFocusLeftUid;
+            const hit = state.leftItems.find((e) => String(e.uid) === targetUid);
+            state.pendingFocusLeftUid = '';
+            if (hit) {
+                state.leftExpanded.add(String(hit.uid));
+                render({ preserveScroll: true });
+                requestAnimationFrame(() => {
+                    if (!modal.isConnected) return;
+                    const wrap = root.querySelector(`[data-entry-wrap="left"][data-entry-uid="${cssAttrEscape(String(hit.uid))}"]`);
+                    const listEl = root.querySelector('[data-pane-list="left"]');
+                    if (wrap && listEl) {
+                        scrollWithinContainer(listEl, wrap, { block: 'center', behavior: 'auto' });
+                        const row = wrap.querySelector('.wbo-stitch-entry-row');
+                        if (row) {
+                            row.classList.add('is-jump-highlight');
+                            setTimeout(() => row.classList.remove('is-jump-highlight'), 1800);
+                        }
+                    }
+                });
+            }
+        }
+        const shouldOpenCompare = !state.loadingLeft
+            && !state.loadingRight
+            && Boolean(state.leftTarget)
+            && Boolean(state.rightTarget)
+            && (state.pendingCompareDirect || (side === 'right' && state.awaitingRightPickForCompare));
+        if (shouldOpenCompare) {
+            state.pendingCompareDirect = false;
+            state.awaitingRightPickForCompare = false;
+            const firstDiff = state.leftItems.find((e) => e.stitchStatus === 'modified')
+                || state.leftItems[0]
+                || state.rightItems[0];
+            if (firstDiff) {
+                const openSide = state.leftItems.includes(firstDiff) ? 'left' : 'right';
+                openEntryInFullDiff(openSide, String(firstDiff.uid), { explicit: false });
+            }
+        }
+    }
+
+    async function switchSideKind(side, nextKind) {
+        const kind = nextKind === 'preset' ? 'preset' : (nextKind === 'favorites' ? 'favorites' : 'worldbook');
+        const curBrowse = side === 'left' ? state.leftBrowseKind : state.rightBrowseKind;
+        const curLoadedKind = side === 'left' ? state.leftKind : state.rightKind;
+        const curLoadedTarget = side === 'left' ? state.leftTarget : state.rightTarget;
+        if (kind === curBrowse && kind === curLoadedKind) return;
+        if (hasUnsavedDrafts(side) && !(await confirmDiscardDirty(side, '切换来源类型'))) return;
+        paneLoads[side] += 1;
+        paneRead[side]?.abort();
+        paneRead[side] = null;
+        if (state.createEntrySide === side) state.createEntrySide = null;
+        clearDraftsForSide(side);
+
+        savePaneScroll(side);
+
+        const mem = side === 'left' ? state.leftMemory : state.rightMemory;
+        const cache = side === 'left' ? state.leftCache : state.rightCache;
+
+        // Snapshot current loaded book/preset into per-pane memory & cache before switching away
+        if ((curLoadedKind === 'worldbook' || curLoadedKind === 'preset') && curLoadedTarget) {
+            mem[curLoadedKind] = curLoadedTarget;
+            cache[curLoadedKind] = {
+                target: curLoadedTarget,
+                entries: side === 'left' ? state.leftRawEntries : state.rightRawEntries,
+                groupConfig: side === 'left' ? state.leftGroupConfig : state.rightGroupConfig,
+            };
+        }
+
+        // 1. Switching to 收藏库: ALWAYS default to 全部收藏 so users see all favorites immediately
+        if (kind === 'favorites') {
+            mem.favorites = FAVORITE_GROUP_ALL;
+            await loadSide(side, FAVORITE_GROUP_ALL, { explicitKind: 'favorites', skipDirtyCheck: true });
+            return;
+        }
+
+        // 2. Switching to 世界书 or 预设: restore remembered selection seamlessly if present
+        const remembered = mem[kind] || '';
+        if (remembered) {
+            const cached = cache[kind];
+            if (cached && cached.target === remembered) {
+                if (side === 'left') {
+                    state.leftKind = kind;
+                    state.leftBrowseKind = kind;
+                    state.leftTarget = remembered;
+                    state.leftRawEntries = cached.entries;
+                    state.leftGroupConfig = cached.groupConfig;
+                    state.loadingLeft = false;
+                    state.leftSelected.clear();
+                    state.leftExpanded.clear();
+                } else {
+                    state.rightKind = kind;
+                    state.rightBrowseKind = kind;
+                    state.rightTarget = remembered;
+                    state.rightRawEntries = cached.entries;
+                    state.rightGroupConfig = cached.groupConfig;
+                    state.loadingRight = false;
+                    state.rightSelected.clear();
+                    state.rightExpanded.clear();
+                }
+                recomputeAlignment();
+                render({ preserveScroll: true, changedSide: side });
+                restorePaneScroll(side);
+                if (kind === 'preset') await ensurePresetListLoaded();
+                return;
+            }
+            await loadSide(side, remembered, { explicitKind: kind, skipDirtyCheck: true });
+            if (kind === 'preset') await ensurePresetListLoaded();
+            return;
+        }
+
+        // 3. No remembered target for `kind`:
+        //    - If currently viewing 收藏库, switch to empty state of `kind`
+        //    - If currently viewing another loaded book/preset, keep it visible while browsing dropdown
+        if (side === 'left') {
+            state.leftBrowseKind = kind;
+            if (curLoadedKind === 'favorites') {
+                state.leftKind = kind;
+                state.leftTarget = '';
+                state.leftRawEntries = [];
+                state.leftGroupConfig = null;
+            }
+        } else {
+            state.rightBrowseKind = kind;
+            if (curLoadedKind === 'favorites') {
+                state.rightKind = kind;
+                state.rightTarget = '';
+                state.rightRawEntries = [];
+                state.rightGroupConfig = null;
+            }
+        }
+        state[side === 'left' ? 'loadingLeft' : 'loadingRight'] = false;
+        recomputeAlignment();
+        render({ preserveScroll: true, changedSide: side });
+        if (kind === 'preset') await ensurePresetListLoaded();
+    }
+
+    function filterEntriesForPane(items, query, { onlyEnabled = false, statusFilter = 'all' } = {}) {
+        const needle = String(query ?? '').trim().toLowerCase();
+        return items.filter((item) => {
+            if (onlyEnabled && (item.disabled === true || item.disable === true)) return false;
+            if (statusFilter !== 'all' && item.stitchStatus !== statusFilter) return false;
+            if (!needle) return true;
+            const title = String(item.title || '').toLowerCase();
+            const keys = Array.isArray(item.keys) ? item.keys.join(' ').toLowerCase() : '';
+            const content = String(item.content || '').toLowerCase();
+            const sourceName = String(item.sourceName || '').toLowerCase();
+            return title.includes(needle) || keys.includes(needle) || content.includes(needle) || sourceName.includes(needle);
+        });
+    }
+
+    function refreshFavoritePanes() {
+        if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
+        if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
+        recomputeAlignment();
+    }
+
+    function moveFavoriteById(side, favId, groupId) {
+        const settings = getSettings();
+        const res = moveFavoriteEntryToGroup(settings, favId, groupId || '');
+        if (!res.ok) {
+            showToast('error', res.error || '调整收藏分组失败');
+            return;
+        }
+        saveSettings();
+        window.dispatchEvent(new Event('wbo:favorites-changed'));
+        refreshFavoritePanes();
+        const grp = (settings.favoriteEntryGroups || []).find((g) => g.id === groupId);
+        showToast('success', grp ? `已归入「${grp.name}」` : '已设为未分组');
+        render({ preserveScroll: true });
+    }
+
+    /** Bottom-floating 4s undo bar for one-tap un-favorite. */
+    function showFavUndoToast(message, record, index) {
+        if (state.favUndo?.timer) clearTimeout(state.favUndo.timer);
+        const timer = setTimeout(() => {
+            if (!state.favUndo) return;
+            state.favUndo = null;
+            render({ preserveScroll: true });
+        }, 4000);
+        timer?.unref?.();
+        state.favUndo = { record, index, message, timer };
+        render({ preserveScroll: true });
+    }
+
+    function handleUndoUnfavorite() {
+        const pending = state.favUndo;
+        if (!pending) return;
+        if (pending.timer) clearTimeout(pending.timer);
+        const settings = getSettings();
+        if (!Array.isArray(settings.favoriteEntries)) settings.favoriteEntries = [];
+        const record = pending.record;
+        if (record && record.id && !settings.favoriteEntries.some((f) => f.id === record.id)) {
+            const at = Math.max(0, Math.min(Number(pending.index) || 0, settings.favoriteEntries.length));
+            settings.favoriteEntries.splice(at, 0, record);
+            saveSettings();
+            window.dispatchEvent(new Event('wbo:favorites-changed'));
+        }
+        state.favUndo = null;
+        refreshFavoritePanes();
+        showToast('success', '已恢复收藏');
+        render({ preserveScroll: true });
+    }
+
+    function handleToggleEntryStar(side, uid, starBtn) {
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const items = side === 'left' ? state.leftItems : state.rightItems;
+        const entry = items.find((e) => e.uid === uid);
+        if (!entry) return;
+
+        const settings = getSettings();
+        const anchorRect = starBtn?.getBoundingClientRect?.() || null;
+        const anchor = anchorRect
+            ? { top: anchorRect.top, bottom: anchorRect.bottom, right: anchorRect.right, left: anchorRect.left }
+            : null;
+
+        // 收藏库内：★ 直接移出收藏库（一步），底部给出 4 秒「撤销」
+        if (kind === 'favorites') {
+            const idx = Array.isArray(settings.favoriteEntries)
+                ? settings.favoriteEntries.findIndex((f) => f.id === uid)
+                : -1;
+            const res = removeFavoriteEntryById(settings, uid);
+            if (!res.ok) return;
+            saveSettings();
+            window.dispatchEvent(new Event('wbo:favorites-changed'));
+            refreshFavoritePanes();
+            showFavUndoToast(`已移出收藏库「${entry.title || '(无标题)'}」`, res.removed, idx);
+            return;
+        }
+
+        const prevIdx = Array.isArray(settings.favoriteEntries)
+            ? settings.favoriteEntries.findIndex((f) => f.sourceKind === kind && f.sourceName === targetName && String(f.sourceUid) === String(entry.uid))
+            : -1;
+        const res = toggleFavoriteEntry(settings, {
+            sourceKind: kind,
+            sourceName: targetName,
+            entry,
+        });
+        if (!res.ok) return;
+        saveSettings();
+        window.dispatchEvent(new Event('wbo:favorites-changed'));
+
+        // Update star button in place -> ZERO scrollTop jump
+        if (starBtn) {
+            starBtn.classList.toggle('is-starred', res.starred);
+            starBtn.setAttribute('aria-pressed', res.starred ? 'true' : 'false');
+            starBtn.title = res.starred ? '取消收藏（仅移出收藏库）' : '收藏此条目';
+            starBtn.innerHTML = wboIcon('star', 14, { filled: res.starred });
+        }
+
+        if (res.starred && res.favorite?.id) {
+            // 未收藏 → 收藏：弹出轻量分组浮层（不选则留未分组）
+            clearOpenMenuStates('favPicker');
+            state.favPicker = {
+                favId: res.favorite.id,
+                entryTitle: entry.title || '(无标题)',
+                groupId: res.favorite.groupId || '',
+                side,
+                anchor,
+            };
+        } else if (res.removed) {
+            if (state.favPicker && state.favPicker.favId === res.removed.id) state.favPicker = null;
+            const idx = prevIdx >= 0 ? prevIdx : (Array.isArray(settings.favoriteEntries) ? settings.favoriteEntries.length : 0);
+            showFavUndoToast(`已取消收藏「${entry.title || '(无标题)'}」`, res.removed, idx);
+            // showFavUndoToast already renders; still refresh favorites pane below
+        }
+
+        // If the opposite pane is displaying 收藏库, refresh it live
+        refreshFavoritePanes();
+        if (!state.favUndo) render({ preserveScroll: true });
+    }
+
+    /** 收藏库卡片内的分组标签：点击弹出分组选择器 */
+    function openFavPickerForFavorite(side, favId, anchorEl) {
+        const settings = getSettings();
+        const rec = (settings.favoriteEntries || []).find((f) => f.id === favId);
+        if (!rec) return;
+        const r = anchorEl?.getBoundingClientRect?.();
+        clearOpenMenuStates('favPicker');
+        state.favPicker = {
+            favId,
+            entryTitle: rec.title || '(无标题)',
+            groupId: rec.groupId || '',
+            side,
+            removable: true,
+            anchor: r ? { top: r.top, bottom: r.bottom, right: r.right, left: r.left } : null,
+        };
+        render({ preserveScroll: true });
+    }
+
+    async function handleCreateFavoriteGroup(side) {
+        const name = await openInlineTextPrompt({
+            title: '新建收藏分组',
+            label: '输入收藏分组名称（如「常用文风」「防抢话规则」「通用补丁」）：',
+            placeholder: '例如：常用文风',
+            confirmText: '创建分组',
+        });
+        if (!name || !String(name).trim()) return;
+        const settings = getSettings();
+        const res = addFavoriteEntryGroup(settings, name);
+        if (!res.ok) {
+            showToast('error', res.error || '新建收藏分组失败');
+            return;
+        }
+        saveSettings();
+        showToast('success', `已创建收藏分组「${res.group.name}」`);
+        await loadSide(side, res.group.id);
+    }
+
+    async function handleRenameFavoriteGroup(side) {
+        const groupId = side === 'left' ? state.leftTarget : state.rightTarget;
+        const settings = getSettings();
+        const group = (settings.favoriteEntryGroups || []).find((g) => g.id === groupId);
+        if (!group) return;
+        const nextName = await openInlineTextPrompt({
+            title: '重命名收藏分组',
+            label: '输入新的收藏分组名称：',
+            initialValue: group.name,
+            placeholder: group.name,
+            confirmText: '确认重命名',
+        });
+        if (!nextName || !String(nextName).trim()) return;
+        const res = renameFavoriteEntryGroup(settings, groupId, nextName);
+        if (!res.ok) {
+            showToast('error', res.error || '重命名失败');
+            return;
+        }
+        saveSettings();
+        showToast('success', `已重命名为「${res.group.name}」`);
+        render({ preserveScroll: true });
+    }
+
+    function handleDeleteFavoriteGroup(side) {
+        const groupId = side === 'left' ? state.leftTarget : state.rightTarget;
+        const settings = getSettings();
+        const group = (settings.favoriteEntryGroups || []).find((g) => g.id === groupId);
+        if (!group) return;
+        const res = deleteFavoriteEntryGroup(settings, groupId);
+        if (!res.ok) {
+            showToast('error', res.error || '删除分组失败');
+            return;
+        }
+        saveSettings();
+        showToast('info', `已删除收藏分组「${group.name}」，组内条目已移入未分组`);
+        void loadSide(side, FAVORITE_GROUP_ALL);
+    }
+
+    /** 临时载入的 JSON 只允许看/对比，不允许写回酒馆（它根本没有对应的宿主文件） */
+    function isVirtualSide(side) {
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const name = String((side === 'left' ? state.leftTarget : state.rightTarget) ?? '');
+        return state.virtualTargets.has(`${kind}::${name}`);
+    }
+
+    function guardVirtualWrite(side, label = '此操作') {
+        if (!isVirtualSide(side)) return false;
+        showToast('info', `临时载入的 JSON 仅用于对比，不能${label}`);
+        return true;
+    }
+
+    async function runBusy(fn) {
+        if (state.stitchBusy) return null;
+        state.stitchBusy = true;
+        updateCapsuleState();
+        try {
+            return await fn();
+        } finally {
+            state.stitchBusy = false;
+            if (modal.isConnected) updateCapsuleState();
+        }
+    }
+
+    async function ensureInitialSnapshot(kind, targetName) {
+        if (kind !== 'worldbook' && kind !== 'preset') return null;
+        const clean = String(targetName ?? '').trim();
+        if (!clean) return null;
+        const key = stitchDraftKey(kind, clean);
+        if (state.virtualTargets.has(key)) return null;
+        let rec = session.drafts.get(key);
+        if (rec?.draftPayload) return rec;
+        const snap = await captureTargetNativeSnapshot(kind, clean, { signal: windowReads.signal });
+        if (disposed) return null;
+        if (snap && typeof snap === 'object') {
+            rec = {
+                kind,
+                name: clean,
+                basePayload: deepClone(snap),
+                draftPayload: deepClone(snap),
+                dirty: false,
+                pendingWbGroupAssigns: [],
+            };
+            session.drafts.set(key, rec);
+            return rec;
+        }
+        return null;
+    }
+
+    function pushUndoRecord(record) {
+        if (!record) return;
+        return recordStitchUndo(session.undoStack, record);
+    }
+
+    function invalidateSideCaches(kind, targetName) {
+        const clean = String(targetName ?? '').trim();
+        if (!clean || (kind !== 'worldbook' && kind !== 'preset')) return;
+        if (state.leftCache[kind]?.target === clean) state.leftCache[kind] = null;
+        if (state.rightCache[kind]?.target === clean) state.rightCache[kind] = null;
+    }
+
+    function refreshPanesForTarget(kind, targetName) {
+        const key = stitchDraftKey(kind, targetName);
+        const rec = session.drafts.get(key);
+        if (!rec?.draftPayload) return;
+        const projected = extractEntriesFromDraftPayload(kind, targetName, rec.draftPayload, rec.pendingWbGroupAssigns);
+        if (state.leftKind === kind && state.leftTarget === targetName) {
+            state.leftRawEntries = projected.entries;
+            state.leftGroupConfig = projected.groupConfig || null;
+            state.leftCache[kind] = { target: targetName, entries: projected.entries, groupConfig: projected.groupConfig || null };
+        }
+        if (state.rightKind === kind && state.rightTarget === targetName) {
+            state.rightRawEntries = projected.entries;
+            state.rightGroupConfig = projected.groupConfig || null;
+            state.rightCache[kind] = { target: targetName, entries: projected.entries, groupConfig: projected.groupConfig || null };
+        }
+        recomputeAlignment();
+    }
+
+    async function applyTargetDraftMutation(kind, targetName, label, mutatorFn, toggleKey = null) {
+        const rec = await ensureInitialSnapshot(kind, targetName);
+        if (!rec?.draftPayload) {
+            return { ok: false, error: `无法读取「${targetName}」` };
+        }
+        return mutateLoadedDraft(rec, kind, targetName, label, mutatorFn, toggleKey);
+    }
+
+    function mutateLoadedDraft(rec, kind, targetName, label, mutatorFn, toggleKey = null) {
+        // WHY: Draft mutations return new payloads and group assignments. Undo can retain the previous references.
+        const prevPayload = rec.draftPayload;
+        const prevDirty = Boolean(rec.dirty);
+        const prevPendingAssigns = rec.pendingWbGroupAssigns || [];
+        const res = mutatorFn(rec.draftPayload, rec);
+        if (!res?.ok) return res || { ok: false, error: '草稿修改失败' };
+        if (res.changedCount === 0 || res.summary?.changedCount === 0) return res;
+        if (toggleKey && res.toggleBefore === res.toggleAfter) return res;
+        if (res.nextPayload) {
+            rec.draftPayload = res.nextPayload;
+        }
+        if (Array.isArray(res.nextPendingWbAssigns)) {
+            rec.pendingWbGroupAssigns = res.nextPendingWbAssigns;
+        }
+        rec.dirty = true;
+        const key = stitchDraftKey(kind, targetName);
+        const cancelled = pushUndoRecord({
+            targetKey: key,
+            targetKind: kind,
+            targetName,
+            targetWorldName: targetName,
+            label: typeof label === 'function' ? label(res) : label,
+            toggleKey,
+            toggleBefore: res.toggleBefore,
+            toggleAfter: res.toggleAfter,
+            prevPayload,
+            prevDirty,
+            prevPendingAssigns,
+            timestamp: Date.now(),
+        });
+        if (cancelled) {
+            rec.draftPayload = cancelled.prevPayload;
+            rec.dirty = cancelled.prevDirty;
+            rec.pendingWbGroupAssigns = cancelled.prevPendingAssigns;
+        }
+        if (rec.dirty) state.modifiedTargets.add(key);
+        else state.modifiedTargets.delete(key);
+        invalidateSideCaches(kind, targetName);
+        refreshPanesForTarget(kind, targetName);
+        return res;
+    }
+
+    function renderDraftFooterHtml(side) {
+        const loadedKind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const dKey = stitchDraftKey(loadedKind, targetName);
+        const rec = (loadedKind === 'worldbook' || loadedKind === 'preset') && targetName
+            ? session.drafts.get(dKey)
+            : null;
+        const isDirtyTarget = Boolean(rec?.dirty);
+        const canRestoreInitial = Boolean(isDirtyTarget && rec?.basePayload);
+        return `
+            ${isDirtyTarget ? '<span class="wbo-stitch-dirty-badge">有未保存修改</span>' : ''}
+            ${canRestoreInitial ? `<button type="button" class="wbo-stitch-chip-btn" data-restore-initial="${side}" title="放弃本次会话改动并恢复到最初载入状态">恢复到最初</button>` : ''}
+            ${isDirtyTarget ? `<button type="button" class="wbo-stitch-chip-btn is-primary is-dirty-save" data-save-draft="${side}">保存到酒馆</button>` : ''}
+        `.trim();
+    }
+
+    function syncPaneDraftUi(side) {
+        const syntaxSlot = root.querySelector(`[data-pane-syntax-slot="${side}"]`);
+        if (syntaxSlot) {
+            syntaxSlot.innerHTML = renderToolbarSyntaxBtnHtml(side);
+            syntaxSlot.querySelector('[data-syntax-panel-toggle]')?.addEventListener('click', togglePaneSyntax);
+        }
+        const footer = root.querySelector(`[data-pane-draft-footer="${side}"]`);
+        if (!footer) return;
+        footer.innerHTML = renderDraftFooterHtml(side);
+        bindDraftFooter(footer, side);
+    }
+
+    function bindDraftFooter(footer, side) {
+        footer.querySelector('[data-save-draft]')?.addEventListener('click', () => {
+            void handleSaveDraft(side);
+        });
+        footer.querySelector('[data-restore-initial]')?.addEventListener('click', () => {
+            void handleRestoreInitial(side);
+        });
+    }
+
+    function togglePaneSyntax(ev) {
+        ev.stopPropagation();
+        const side = ev.currentTarget.getAttribute('data-syntax-panel-toggle');
+        const nextSide = state.syntaxPopoverSide === side ? null : side;
+        clearOpenMenuStates('syntaxPopover');
+        state.syntaxPopoverSide = nextSide;
+        render({ preserveScroll: true });
+    }
+
+    async function handleSaveDraft(side) {
+        if (guardVirtualWrite(side, '保存草稿')) return;
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        if ((kind !== 'worldbook' && kind !== 'preset') || !targetName) return;
+        await runBusy(async () => {
+            commitOpenInlineEditsToDrafts();
+            const res = await saveSingleDraftToHost(kind, targetName);
+            if (!res.ok) {
+                showToast('error', res.error || `保存「${targetName}」失败`);
+                return;
+            }
+            refreshPanesForTarget(kind, targetName);
+            showToast('success', `已保存「${targetName}」到酒馆`);
+            render({ preserveScroll: true });
+        });
+    }
+
+    async function toggleEntryEnabledInPlace(side, uid, switchBtn) {
+        if (guardVirtualWrite(side, '修改开关状态')) return;
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const items = side === 'left' ? state.leftItems : state.rightItems;
+        const entry = items.find((e) => e.uid === uid);
+        if (!targetName || !entry || kind === 'favorites') return;
+
+        await runBusy(async () => {
+            const nextDisabled = !entry.disabled;
+            const nextEnabled = !nextDisabled;
+            if (switchBtn) switchBtn.disabled = true;
+            const res = await applyTargetDraftMutation(kind, targetName, `${nextEnabled ? '开启' : '关闭'}「${entry.title}」`, (draftPayload) => (
+                applyDraftToggleEntry(kind, draftPayload, uid, nextEnabled)
+            ), `entry:${uid}`);
+            if (switchBtn) switchBtn.disabled = false;
+            if (!res.ok) {
+                showToast('error', res.error || '切换条目开关失败');
+                return;
+            }
+            if ((state.leftKind === state.rightKind && state.leftTarget === state.rightTarget)
+                || state[side + 'OnlyEnabled'] || state[side + 'StatusFilter'] !== 'all') {
+                render({ preserveScroll: true });
+                return;
+            }
+
+            // Update DOM in place -> ZERO scrollTop jump
+            const row = switchBtn?.closest('.wbo-stitch-entry-row');
+            if (row) {
+                row.classList.toggle('is-on', nextEnabled);
+                row.classList.toggle('is-off', nextDisabled);
+            }
+            if (switchBtn) {
+                switchBtn.setAttribute('aria-checked', nextEnabled ? 'true' : 'false');
+                switchBtn.title = nextEnabled ? '点击关闭此条目' : '点击开启此条目';
+            }
+            syncPaneDraftUi('left');
+            syncPaneDraftUi('right');
+            updateCapsuleState();
+        });
+    }
+
+    async function handleRestoreInitial(side) {
+        if (guardVirtualWrite(side, '恢复初始快照')) return;
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const dKey = stitchDraftKey(kind, targetName);
+        const rec = session.drafts.get(dKey);
+        if (!rec?.basePayload) {
+            showToast('info', '暂无可恢复的初始快照');
+            return;
+        }
+        await runBusy(async () => {
+            const prevPayload = deepClone(rec.draftPayload);
+            const prevDirty = Boolean(rec.dirty);
+            const prevPendingAssigns = deepClone(rec.pendingWbGroupAssigns || []);
+            pushUndoRecord({
+                targetKey: dKey,
+                targetKind: kind,
+                targetName,
+                targetWorldName: targetName,
+                label: '恢复最初草稿',
+                prevPayload,
+                prevDirty,
+                prevPendingAssigns,
+                timestamp: Date.now(),
+            });
+            rec.draftPayload = deepClone(rec.basePayload);
+            rec.dirty = false;
+            rec.pendingWbGroupAssigns = [];
+            state.modifiedTargets.delete(dKey);
+            invalidateSideCaches(kind, targetName);
+            clearDraftsForSide(side);
+            const scrollSaved = captureScrollPositions();
+            refreshPanesForTarget(kind, targetName);
+            showToast('success', `已将「${targetName}」草稿恢复到最初状态`);
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+        });
+    }
+
+    function openEntryInFullDiff(side, uid, { explicit = true } = {}) {
+        const go = async () => {
+            let mountEntryCompareDiffView;
+            try {
+                ({ mountEntryCompareDiffView } = await import('./panel-stitch-diff.js'));
+            } catch (error) {
+                if (!disposed) showToast('error', '打开对比失败：' + error.message);
+                return;
+            }
+            if (disposed || !modal.isConnected || state.inlineDiff) return;
+            const rightByUid = new Map(state.rightItems.map((e) => [e.uid, e]));
+            const matchedRight = new Set();
+            const pairs = [];
+            for (const l of state.leftItems) {
+                const r = l.counterpartUid ? (rightByUid.get(l.counterpartUid) || null) : null;
+                if (r) matchedRight.add(r.uid);
+                pairs.push({ left: l, right: r, title: l.title || r?.title || '(无标题)' });
+            }
+            for (const r of state.rightItems) {
+                if (!matchedRight.has(r.uid)) {
+                    pairs.push({ left: null, right: r, title: r.title || '(无标题)' });
+                }
+            }
+            let initialIndex = pairs.findIndex((p) => (side === 'left' ? p.left?.uid === uid : p.right?.uid === uid));
+            if (initialIndex < 0) initialIndex = 0;
+
+            const labelForSide = (kind, target, fallback, virtual) => {
+                if (kind === 'favorites') return '收藏库';
+                if (!target) return fallback;
+                return `${virtual ? '[临时] ' : ''}${kind === 'preset' ? '预设' : '世界书'} · ${target}`;
+            };
+
+            const leftVirtual = isVirtualSide('left');
+            const rightVirtual = isVirtualSide('right');
+
+            // In-window full-width Compare & Diff (mutations go into memory draft until explicit 保存)
+            captureScrollPositions();
+            state.inlineDiff = {
+                mount: mountEntryCompareDiffView,
+                pairs,
+                initialIndex,
+                preserveExplicitSameEntry: explicit,
+                leftLabel: labelForSide(state.leftKind, state.leftTarget, '左侧', leftVirtual),
+                rightLabel: labelForSide(state.rightKind, state.rightTarget, '右侧', rightVirtual),
+                leftKind: state.leftKind === 'favorites' ? 'worldbook' : state.leftKind,
+                rightKind: state.rightKind === 'favorites' ? 'worldbook' : state.rightKind,
+                leftName: state.leftKind === 'favorites' ? '' : state.leftTarget,
+                rightName: state.rightKind === 'favorites' ? '' : state.rightTarget,
+                leftReadOnly: leftVirtual || state.leftKind === 'favorites',
+                rightReadOnly: rightVirtual || state.rightKind === 'favorites',
+                onSaveDraftPatch: async (savedSide, savedUid, patch) => {
+                    const sKind = savedSide === 'left' ? state.leftKind : state.rightKind;
+                    const sTarget = savedSide === 'left' ? state.leftTarget : state.rightTarget;
+                    if (!sTarget || (sKind !== 'worldbook' && sKind !== 'preset')) {
+                        return { ok: false, error: '目标不存在' };
+                    }
+                    const entries = savedSide === 'left' ? state.leftItems : state.rightItems;
+                    const title = entries.find((entry) => String(entry.uid) === String(savedUid))?.title ?? savedUid;
+                    return applyTargetDraftMutation(sKind, sTarget, `修改「${title}」内容`, (draftPayload) => (
+                        applyDraftPatchEntry(sKind, draftPayload, savedUid, patch)
+                    ));
+                },
+                onCreateDraftEntry: async (createdSide, patch) => {
+                    const cKind = createdSide === 'left' ? state.leftKind : state.rightKind;
+                    const cTarget = createdSide === 'left' ? state.leftTarget : state.rightTarget;
+                    if (!cTarget || (cKind !== 'worldbook' && cKind !== 'preset')) {
+                        return { ok: false, error: '目标不存在' };
+                    }
+                    return applyTargetDraftMutation(cKind, cTarget, `新建条目「${patch.title ?? patch.comment ?? patch.name ?? '新建条目'}」`, (draftPayload) => (
+                        applyDraftCreateEntry(cKind, draftPayload, patch)
+                    ));
+                },
+            };
+            render();
+        };
+
+        if (hasUnsavedDrafts()) {
+            void confirmDiscardDirty(null, '进入全幅对比').then((ok) => {
+                if (ok) void go();
+            });
+            return;
+        }
+        void go();
+    }
+
+    async function saveInlineEntryFields(side, uid, panelEl, overrideDraft = null) {
+        if (guardVirtualWrite(side, '修改草稿')) return false;
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const rawList = side === 'left' ? state.leftRawEntries : state.rightRawEntries;
+        const rawEntry = rawList.find((e) => String(e.uid) === String(uid));
+        if (!targetName || !rawEntry || kind === 'favorites') return false;
+
+        const dKey = draftKeyFor(side, kind, targetName, uid);
+        const storedDraft = state.draftEdits.get(dKey) || null;
+        const title = String(overrideDraft?.title ?? panelEl?.querySelector('[data-ie-field="title"]')?.value ?? storedDraft?.title ?? rawEntry.title ?? '').trim() || '(无标题)';
+        const content = String(overrideDraft?.content ?? panelEl?.querySelector('[data-ie-field="content"]')?.value ?? storedDraft?.content ?? rawEntry.content ?? '');
+        const depth = Number(overrideDraft?.depth ?? panelEl?.querySelector('[data-ie-field="depth"]')?.value ?? storedDraft?.depth ?? rawEntry.depth ?? 4);
+        const order = Number(overrideDraft?.order ?? panelEl?.querySelector('[data-ie-field="order"]')?.value ?? storedDraft?.order ?? rawEntry.order ?? 100);
+
+        let savedOk = false;
+        await runBusy(async () => {
+            let patch;
+            if (kind === 'preset') {
+                const role = String(overrideDraft?.role ?? panelEl?.querySelector('[data-ie-field="role"]')?.value ?? storedDraft?.role ?? rawEntry.role ?? 'system');
+                const pos = Number(overrideDraft?.position ?? panelEl?.querySelector('[data-ie-field="position"]')?.value ?? storedDraft?.position ?? rawEntry.position ?? 0);
+                patch = {
+                    name: title,
+                    content,
+                    role,
+                    injection_position: pos === 1 ? 1 : 0,
+                    injection_depth: Number.isFinite(depth) ? depth : 4,
+                    injection_order: Number.isFinite(order) ? order : 100,
+                };
+            } else {
+                const constEl = panelEl?.querySelector('[data-ie-field="constant"]');
+                const constant = overrideDraft?.constant !== undefined
+                    ? Boolean(overrideDraft.constant)
+                    : (constEl ? constEl.value === '1' : Boolean(storedDraft?.constant ?? rawEntry.constant));
+                const keysRaw = String(overrideDraft?.keys ?? panelEl?.querySelector('[data-ie-field="keys"]')?.value ?? storedDraft?.keys ?? (Array.isArray(rawEntry.keys) ? rawEntry.keys.join(', ') : ''));
+                const keys = keysRaw.split(/[,，\n]/).map((k) => k.trim()).filter(Boolean);
+                patch = {
+                    comment: title,
+                    content,
+                    constant,
+                    selective: !constant,
+                    key: keys,
+                    depth: Number.isFinite(depth) ? depth : 4,
+                    order: Number.isFinite(order) ? order : 100,
+                };
+            }
+            const label = content !== String(rawEntry.content ?? '') ? `修改「${title}」正文` : `编辑「${title}」`;
+            const res = await applyTargetDraftMutation(kind, targetName, label, (draftPayload) => (
+                applyDraftPatchEntry(kind, draftPayload, uid, patch)
+            ));
+            if (!res.ok) {
+                showToast('error', res.error || '更新草稿失败');
+                return;
+            }
+            savedOk = true;
+            state.draftEdits.delete(dKey);
+            render({ preserveScroll: true });
+        });
+        return savedOk;
+    }
+
+    async function performStitch(direction, uids, { insertBeforeUid = null, dropGroupId = '' } = {}) {
+        if (state.stitchBusy) return;
+        const virtSrc = direction === 'left-to-right' ? 'left' : 'right';
+        const virtDst = direction === 'left-to-right' ? 'right' : 'left';
+        if (isVirtualSide(virtSrc) || isVirtualSide(virtDst)) {
+            showToast('info', '临时载入的 JSON 仅用于对比，请先导入保存再缝合');
+            return;
+        }
+        const srcSide = direction === 'left-to-right' ? 'left' : 'right';
+        const dstSide = direction === 'left-to-right' ? 'right' : 'left';
+        const srcKind = srcSide === 'left' ? state.leftKind : state.rightKind;
+        const dstKind = dstSide === 'left' ? state.leftKind : state.rightKind;
+        const srcName = srcSide === 'left' ? state.leftTarget : state.rightTarget;
+        const dstName = dstSide === 'left' ? state.leftTarget : state.rightTarget;
+
+        const cleanUids = [...new Set((uids || []).map((u) => String(u)))];
+        if (cleanUids.length === 0) return;
+
+        // Dropping from WB/Preset into 收藏库 -> star & add into currently selected favorite group (copy, source kept)
+        if (dstKind === 'favorites') {
+            if (srcKind === 'favorites') {
+                showToast('info', '两栏均为收藏库，请在行内下拉直接移动分组');
+                return;
+            }
+            const srcItems = srcSide === 'left' ? state.leftItems : state.rightItems;
+            const byUid = new Map(srcItems.map((e) => [e.uid, e]));
+            const targetGroupId = (dstName && dstName !== FAVORITE_GROUP_ALL && dstName !== FAVORITE_GROUP_UNGROUPED) ? dstName : '';
+            const settings = getSettings();
+            let added = 0;
+            for (const u of cleanUids) {
+                const entry = byUid.get(u);
+                if (!entry) continue;
+                const r = upsertFavoriteEntrySnapshot(settings, {
+                    sourceKind: srcKind,
+                    sourceName: srcName,
+                    entry,
+                    groupId: targetGroupId,
+                });
+                if (r.ok) added += 1;
+            }
+            if (added > 0) {
+                saveSettings();
+                if (srcSide === 'left') state.leftSelected.clear();
+                else state.rightSelected.clear();
+                syncFavoritesPaneData(dstSide);
+                recomputeAlignment();
+                showToast('success', `已收藏 ${added} 条到收藏库`);
+                render({ preserveScroll: true });
+            }
+            return;
+        }
+
+        if ((srcKind !== 'favorites' && !srcName) || !dstName) {
+            showToast('warning', '请先在目标栏选择世界书或预设');
+            return;
+        }
+
+        await runBusy(async () => {
+            const srcRec = (srcKind === 'worldbook' || srcKind === 'preset')
+                ? await ensureInitialSnapshot(srcKind, srcName)
+                : null;
+            const srcItems = srcSide === 'left' ? state.leftItems : state.rightItems;
+            const stitchSettings = getSettings();
+            const scrollSaved = captureScrollPositions();
+            const res = await applyTargetDraftMutation(dstKind, dstName, ({ summary }) => `复制 ${summary.changedCount} 条到「${dstName}」`, (dstDraftPayload, dstRec) => {
+                const stitched = applyDraftStitchEntries({
+                    srcKind,
+                    srcPayload: srcRec?.draftPayload || null,
+                    srcItems,
+                    sourceUids: cleanUids,
+                    dstKind,
+                    dstPayload: dstDraftPayload,
+                    skipIdentical: stitchSettings.stitchSkipIdentical === true,
+                    conflictMode: srcKind === dstKind && srcName === dstName ? 'copy' : stitchSettings.stitchConflictMode,
+                    insertBeforeUid,
+                });
+                if (!stitched.ok) return stitched;
+                const changedCount = stitched.summary?.changedCount || 0;
+                if (changedCount === 0) {
+                    return { ok: false, skippedAll: true, summary: stitched.summary };
+                }
+                let nextPendingWbAssigns = deepClone(dstRec.pendingWbGroupAssigns || []);
+                if (dstKind === 'worldbook' && dropGroupId && dropGroupId !== '__ungrouped__' && Array.isArray(stitched.addedKeys) && stitched.addedKeys.length > 0) {
+                    nextPendingWbAssigns.push({ groupId: dropGroupId, uids: stitched.addedKeys });
+                }
+                return {
+                    ok: true,
+                    nextPayload: stitched.nextPayload,
+                    nextPendingWbAssigns,
+                    summary: stitched.summary,
+                    addedKeys: stitched.addedKeys,
+                };
+            });
+
+            if (srcSide === 'left') state.leftSelected.clear();
+            else state.rightSelected.clear();
+
+            if (!res.ok) {
+                if (res.skippedAll) {
+                    const skippedCount = res.summary?.skippedCount || 0;
+                    showToast('info', `未新增条目（跳过 ${skippedCount} 条相同正文）`);
+                    render({ preserveScroll: true });
+                    return;
+                }
+                showToast('error', res.error || '复制缝合失败');
+                return;
+            }
+
+            const { addedCount = 0, overwrittenCount = 0, skippedCount = 0 } = res.summary || {};
+            const parts = [];
+            if (addedCount > 0) parts.push(`新增 ${addedCount} 条`);
+            if (overwrittenCount > 0) parts.push(`覆盖 ${overwrittenCount} 条`);
+            if (skippedCount > 0) parts.push(`跳过相同 ${skippedCount} 条`);
+            if (cleanUids.length > 1) showToast('success', `已复制至「${dstName}」草稿：${parts.join('，')}`);
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+        });
+    }
+
+    /**
+     * 迁移到对侧对应位置：有差异条目原位更新对侧同名条目，仅本侧条目插到「上一个双方共有条目」正下方（纯内存草稿）。
+     */
+    async function handleMigrateToCounterpart(side, uids) {
+        if (state.stitchBusy) return;
+        const dstSide = side === 'left' ? 'right' : 'left';
+        if (guardVirtualWrite(side, '迁移') || guardVirtualWrite(dstSide, '作为迁移目标')) return;
+        const srcKind = side === 'left' ? state.leftKind : state.rightKind;
+        const dstKind = dstSide === 'left' ? state.leftKind : state.rightKind;
+        const srcName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const dstName = dstSide === 'left' ? state.leftTarget : state.rightTarget;
+        if (srcKind === 'favorites' || dstKind === 'favorites') {
+            showToast('info', '收藏库不支持原位迁移，请使用整批复制');
+            return;
+        }
+        if (!srcName || !dstName) {
+            showToast('warning', '请先在两侧分别选择世界书或预设');
+            return;
+        }
+        if (srcKind !== dstKind) {
+            showToast('info', '原位迁移仅支持同类型（世界书↔世界书、预设↔预设）');
+            return;
+        }
+
+        const srcItems = side === 'left' ? state.leftItems : state.rightItems;
+        const selectedSet = new Set((uids || []).map((u) => String(u)));
+        if (selectedSet.size === 0) {
+            showToast('warning', '请先选择要迁移的条目');
+            return;
+        }
+
+        const srcGroupCfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+        const groupNameById = new Map(
+            (Array.isArray(srcGroupCfg?.groups) ? srcGroupCfg.groups : [])
+                .map((g) => [String(g.id), String(g.name)]),
+        );
+        const groupIdByUid = srcGroupCfg?.assignments && typeof srcGroupCfg.assignments === 'object'
+            ? srcGroupCfg.assignments
+            : {};
+
+        const pairs = [];
+        let lastAnchor = '';
+        for (const item of srcItems) {
+            const uid = String(item.uid);
+            const counterpart = item.counterpartUid === null || item.counterpartUid === undefined
+                ? ''
+                : String(item.counterpartUid);
+            if (counterpart) lastAnchor = counterpart;
+            if (!selectedSet.has(uid)) continue;
+            if (item.stitchStatus === 'same') continue;
+            pairs.push({
+                sourceUid: uid,
+                targetUid: counterpart || null,
+                anchorTargetUid: counterpart ? counterpart : (lastAnchor || null),
+                groupName: groupNameById.get(String(groupIdByUid[uid] ?? '')) || '',
+            });
+        }
+
+        if (pairs.length === 0) {
+            showToast('info', '所选条目与对侧完全一致，无需迁移');
+            return;
+        }
+
+        await runBusy(async () => {
+            const srcRec = await ensureInitialSnapshot(srcKind, srcName);
+            const scrollSaved = captureScrollPositions();
+            const res = await applyTargetDraftMutation(dstKind, dstName, ({ summary }) => `迁移 ${summary.changedCount} 条到「${dstName}」`, (dstDraftPayload) => {
+                const migrated = applyDraftMigrateEntries({
+                    srcKind,
+                    srcPayload: srcRec?.draftPayload || null,
+                    dstKind,
+                    dstPayload: dstDraftPayload,
+                    plans: pairs,
+                });
+                if (!migrated.ok) return migrated;
+                if ((migrated.summary?.changedCount || 0) === 0) {
+                    return { ok: false, skippedAll: true, summary: migrated.summary };
+                }
+                return { ok: true, nextPayload: migrated.nextPayload, summary: migrated.summary };
+            });
+
+            if (side === 'left') state.leftSelected.clear();
+            else state.rightSelected.clear();
+
+            if (!res.ok) {
+                if (res.skippedAll) {
+                    showToast('info', '没有可迁移的差异（对侧已是最新）');
+                    render({ preserveScroll: true });
+                    return;
+                }
+                showToast('error', res.error || '迁移失败');
+                return;
+            }
+            const { updatedCount = 0, insertedCount = 0 } = res.summary || {};
+            const parts = [];
+            if (updatedCount > 0) parts.push(`原位更新 ${updatedCount} 条`);
+            if (insertedCount > 0) parts.push(`按锚点插入 ${insertedCount} 条`);
+            showToast('success', `已迁移到「${dstName}」草稿：${parts.join('，')}`);
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+        });
+    }
+
+    async function performUndo() {
+        if (state.stitchBusy || session.undoStack.length === 0) return;
+        const record = session.undoStack[session.undoStack.length - 1];
+        await runBusy(async () => {
+            const targetKey = record.targetKey || stitchDraftKey(record.targetKind, record.targetName || record.targetWorldName || '');
+            const rec = session.drafts.get(targetKey);
+            if (!rec || !record.prevPayload) {
+                session.undoStack.pop();
+                showToast('error', '未找到可撤回的内存快照');
+                return;
+            }
+            session.undoStack.pop();
+            rec.draftPayload = record.prevPayload;
+            rec.dirty = Boolean(record.prevDirty);
+            rec.pendingWbGroupAssigns = record.prevPendingAssigns || [];
+            if (rec.dirty) state.modifiedTargets.add(targetKey);
+            else state.modifiedTargets.delete(targetKey);
+            invalidateSideCaches(rec.kind, rec.name);
+
+            const scrollSaved = captureScrollPositions();
+            refreshPanesForTarget(rec.kind, rec.name);
+            showToast('success', `已撤回：${record.label || '上次修改'}`);
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+        });
+    }
+
+    async function handleDeleteEntries(side, uids) {
+        if (state.stitchBusy) return;
+        if (guardVirtualWrite(side, '删除条目')) return;
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const cleanUids = [...new Set((uids || []).map((u) => String(u ?? '').trim()).filter(Boolean))];
+        if (cleanUids.length === 0) return;
+
+        if (kind === 'favorites') {
+            if (cleanUids.length > 1) {
+                const ok = await openConfirmDialog({
+                    title: '移出收藏库',
+                    message: `确定要将所选的 ${cleanUids.length} 条从收藏库移出吗？此批量移出不可通过顶部「撤回」恢复。`,
+                    confirmText: '确认移出',
+                    cancelText: '取消',
+                    danger: true,
+                });
+                if (!ok) return;
+            }
+            const settings = getSettings();
+            let removed = 0;
+            let lastRemoved = null;
+            let lastIdx = -1;
+            for (const id of cleanUids) {
+                const curIdx = Array.isArray(settings.favoriteEntries)
+                    ? settings.favoriteEntries.findIndex((f) => f.id === id)
+                    : -1;
+                const r = removeFavoriteEntryById(settings, id);
+                if (r.ok) {
+                    removed += 1;
+                    lastRemoved = r.removed;
+                    lastIdx = curIdx;
+                }
+            }
+            if (removed > 0) {
+                saveSettings();
+                window.dispatchEvent(new Event('wbo:favorites-changed'));
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                const exp = side === 'left' ? state.leftExpanded : state.rightExpanded;
+                for (const id of cleanUids) {
+                    sel.delete(id);
+                    exp.delete(id);
+                }
+                if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
+                if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
+                recomputeAlignment();
+                if (removed === 1 && lastRemoved) {
+                    showFavUndoToast(`已移出收藏库「${lastRemoved.title || '(无标题)'}」`, lastRemoved, lastIdx);
+                } else {
+                    showToast('info', `已移出 ${removed} 条收藏`);
+                    render({ preserveScroll: true });
+                }
+            }
+            return;
+        }
+
+        if (!targetName) return;
+        await runBusy(async () => {
+            const scrollSaved = captureScrollPositions();
+            const items = side === 'left' ? state.leftItems : state.rightItems;
+            const deletedTitle = items.find((entry) => String(entry.uid) === cleanUids[0])?.title || '条目';
+            const res = await applyTargetDraftMutation(kind, targetName, ({ deletedCount }) => (
+                cleanUids.length > 1 ? `批量删除 ${deletedCount} 条` : `删除「${deletedTitle}」`
+            ), (draftPayload) => (
+                applyDraftDeleteEntries(kind, draftPayload, cleanUids)
+            ));
+            if (!res.ok) {
+                showToast('error', res.error || '删除条目失败');
+                return;
+            }
+            const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+            const exp = side === 'left' ? state.leftExpanded : state.rightExpanded;
+            for (const id of cleanUids) {
+                sel.delete(id);
+                exp.delete(id);
+                state.draftEdits.delete(draftKeyFor(side, kind, targetName, id));
+            }
+            if (cleanUids.length > 1) showToast('success', `已从草稿删除 ${res.deletedCount} 条`);
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+        });
+    }
+
+    async function handleJumpToFavoriteSource(side, favUid) {
+        const items = side === 'left' ? state.leftItems : state.rightItems;
+        const entry = items.find((e) => String(e.uid) === String(favUid));
+        if (!entry || !entry.sourceName) {
+            showToast('info', '该收藏条目未记录来源世界书或预设');
+            return;
+        }
+        const targetKind = entry.sourceKind === 'preset' ? 'preset' : 'worldbook';
+        const targetName = String(entry.sourceName).trim();
+        const targetSourceUid = String(entry.sourceUid ?? '').trim();
+        const targetTitle = String(entry.title ?? '').trim();
+
+        // Clear filters that might hide the jumped entry
+        if (side === 'left') {
+            state.leftQuery = '';
+            state.leftOnlyEnabled = false;
+            state.leftStatusFilter = 'all';
+        } else {
+            state.rightQuery = '';
+            state.rightOnlyEnabled = false;
+            state.rightStatusFilter = 'all';
+        }
+
+        await loadSide(side, targetName, { explicitKind: targetKind });
+        const loadedItems = side === 'left' ? state.leftItems : state.rightItems;
+        const matched = loadedItems.find((e) => targetSourceUid && String(e.uid) === targetSourceUid)
+            || loadedItems.find((e) => targetTitle && String(e.title ?? '').trim() === targetTitle);
+        if (!matched) {
+            showToast('info', `已载入「${targetName}」，但未找到原条目（可能已删除或重命名）`);
+            return;
+        }
+
+        // If matched entry is inside a collapsed group, expand that group first
+        const groupCfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+        const collapsedSet = side === 'left' ? state.leftCollapsedGroups : state.rightCollapsedGroups;
+        if (groupCfg && collapsedSet.size > 0) {
+            const gid = groupCfg.assignments?.[String(matched.uid)] || '__ungrouped__';
+            if (collapsedSet.has(gid)) {
+                collapsedSet.delete(gid);
+                render({ preserveScroll: false });
+            }
+        }
+
+        const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+        const rowEl = listEl?.querySelector(`[data-stitch-row="${side}"][data-entry-uid="${cssAttrEscape(matched.uid)}"]`);
+        if (rowEl) {
+            try { scrollWithinContainer(listEl, rowEl, { block: 'center' }); } catch { /* mock DOM */ }
+            rowEl.classList.add('is-jump-highlight');
+            setTimeout(() => rowEl.classList.remove('is-jump-highlight'), 1800);
+        }
+        showToast('success', `已跳转至「${targetName}」· ${matched.title || targetTitle}`);
+    }
+
+    /**
+     * 重命名当前栏的世界书 / 预设。
+     * - 默认「仅改显示名（别名）」：不碰磁盘文件、不触发酒馆重载，0 闪退风险，也不破坏任何绑定；
+     * - 世界书可选「同时改原生文件名」：串行 + 防重入 + 先写后删（宿主层实现），并提示绑定影响；
+     * - 预设只提供别名（酒馆预设文件名由宿主管理，直接改名会丢注入顺序）。
+     */
+    function currentBookKind(side) {
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        return kind === 'preset' ? 'preset' : (kind === 'worldbook' ? 'worldbook' : '');
+    }
+
+    function currentBookName(side) {
+        return String((side === 'left' ? state.leftTarget : state.rightTarget) ?? '').trim();
+    }
+
+    async function handleSaveAsCopy(side) {
+        const kind = currentBookKind(side);
+        const name = currentBookName(side);
+        if (!kind || !name) return;
+        const next = await openInlineTextPrompt({
+            title: '另存为副本',
+            label: '新名称',
+            initialValue: `${name} 副本`,
+            placeholder: '输入新世界书 / 预设名称',
+            confirmText: '另存',
+        });
+        const clean = String(next ?? '').trim();
+        if (!clean) return;
+        const virtual = state.virtualTargets.get(`${kind}::${name}`);
+        commitOpenInlineEditsToDrafts(side);
+        const draftRec = getDraftRecord(kind, name);
+        await runBusy(async () => {
+            const payloadToSave = virtual?.rawPayload || draftRec?.draftPayload || null;
+            const res = payloadToSave
+                ? await saveImportedBookDirect(kind, clean, payloadToSave, { background: true })
+                : await saveBookAsCopyDirect(kind, name, clean);
+            if (!res.ok) {
+                showToast('error', res.error || '另存失败');
+                return;
+            }
+            if (kind === 'preset') {
+                state.presetNames = [...new Set([...state.presetNames, clean])].sort(compareZhCn);
+            } else if (typeof _callbacks.onRefresh === 'function') {
+                _callbacks.onRefresh();
+            }
+            showToast('success', `已另存为「${clean}」`);
+            await loadSide(side, clean, { explicitKind: kind, skipDirtyCheck: true });
+        });
+    }
+
+    async function handleExportJson(side) {
+        const kind = currentBookKind(side);
+        const name = currentBookName(side);
+        if (!kind || !name) return;
+        const virtual = state.virtualTargets.get(`${kind}::${name}`);
+        const draftRec = getDraftRecord(kind, name);
+        let payload;
+        if (virtual) {
+            payload = virtual.rawPayload || null;
+        } else if (draftRec?.draftPayload) {
+            commitOpenInlineEditsToDrafts();
+            payload = draftRec.draftPayload;
+        } else if (kind === 'preset') {
+            payload = await fetchPresetPayloadUncached(name);
+        } else {
+            payload = await fetchWorldInfoUncached(name);
+        }
+        if (!payload || typeof payload !== 'object') {
+            showToast('error', `无法读取「${name}」的内容`);
+            return;
+        }
+        try {
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${name.replace(/[\\/:*?"<>|]/g, '_')}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1200);
+            showToast('success', `已导出「${name}」`);
+        } catch (err) {
+            showToast('error', `导出失败：${err?.message || err}`);
+        }
+    }
+
+    async function handleImportJson(side) {
+        const kind = currentBookKind(side) || 'worldbook';
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = '.json,application/json';
+        fileInput.style.display = 'none';
+        document.body.appendChild(fileInput);
+        pendingFileInputs.add(fileInput);
+        const cleanupFileInput = () => {
+            pendingFileInputs.delete(fileInput);
+            try { fileInput.remove(); } catch { /* ignore */ }
+        };
+        fileInput.addEventListener('cancel', cleanupFileInput);
+        fileInput.addEventListener('change', async () => {
+            const file = fileInput.files?.[0];
+            cleanupFileInput();
+            if (!file) return;
+            let raw;
+            try {
+                raw = await file.text();
+            } catch (err) {
+                showToast('error', `读取文件失败：${err?.message || err}`);
+                return;
+            }
+            const checked = validateImportedBookJson(raw, kind);
+            if (!checked.ok) {
+                showToast('error', checked.error);
+                return;
+            }
+            const baseName = String(file.name ?? '').replace(/\.json$/i, '').trim() || '导入的世界书';
+            const name = await openInlineTextPrompt({
+                title: '导入 JSON',
+                label: '名称（同时用作临时标识）',
+                initialValue: baseName,
+                placeholder: '输入载入后的名称',
+                confirmText: '继续',
+            });
+            const clean = String(name ?? '').trim();
+            if (!clean) return;
+
+            // 仅临时载入对比：不写盘，数据只存在本次会话内存
+            const tempOnly = await openConfirmDialog({
+                title: '选择载入方式',
+                message: '是否仅临时载入当前栏做对比 / 缝合？（临时载入只存在内存，不会写入酒馆）',
+                confirmText: '仅临时载入',
+                cancelText: '保存进酒馆',
+            });
+            if (tempOnly) {
+                const data = checked.data;
+                const entries = checked.kind === 'preset'
+                    ? extractPresetEntriesForStitch(data)
+                    : Object.entries(data.entries || {}).map(([k, v], idx) => ({
+                        uid: String(v?.uid ?? k ?? idx),
+                        title: String(v?.comment ?? v?.name ?? '未命名条目'),
+                        content: String(v?.content ?? ''),
+                        disabled: Boolean(v?.disable ?? v?.disabled ?? false),
+                        keys: Array.isArray(v?.key) ? [...v.key] : [],
+                        position: Number.isFinite(Number(v?.position)) ? Number(v.position) : 0,
+                        depth: Number.isFinite(Number(v?.depth)) ? Number(v.depth) : 4,
+                        order: Number.isFinite(Number(v?.order)) ? Number(v.order) : idx,
+                        role: v?.role ?? 0,
+                    }));
+                const groupConfig = checked.kind === 'preset'
+                    ? discoverPresetPromptGroups(clean, data, null)
+                    : null;
+                state.virtualTargets.set(`${checked.kind}::${clean}`, {
+                    entries,
+                    groupConfig,
+                    rawPayload: data,
+                });
+                showToast('info', `已临时载入「${clean}」(${entries.length} 条)，不会写入酒馆`);
+                await loadSide(side, clean, { explicitKind: checked.kind });
+                return;
+            }
+            await runBusy(async () => {
+                const res = await saveImportedBookDirect(checked.kind, clean, checked.data);
+                if (!res.ok) {
+                    showToast('error', res.error || '导入失败');
+                    return;
+                }
+                showToast('success', `已导入并保存为「${clean}」`);
+                await loadSide(side, clean, { explicitKind: checked.kind });
+            });
+        });
+        fileInput.click();
+    }
+
+    /** 预设分组新建（纯内存草稿，可带选中条目：多选底栏「归入新分组」） */
+    async function handleCreatePresetGroup(side, uids = []) {
+        if (guardVirtualWrite(side, '新建预设分组')) return;
+        const presetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        if (!presetName || (side === 'left' ? state.leftKind : state.rightKind) !== 'preset') return;
+        const name = await openInlineTextPrompt({
+            title: uids.length > 0 ? `归入新分组（${uids.length} 条）` : '新建预设分组',
+            label: '分组名称',
+            initialValue: '',
+            placeholder: '例如：核心规则',
+            confirmText: '创建',
+        });
+        const clean = String(name ?? '').trim();
+        if (!clean) return;
+        await runBusy(async () => {
+            const scrollSaved = captureScrollPositions();
+            const res = await applyTargetDraftMutation('preset', presetName, `新建分组「${clean}」`, (draftPayload) => (
+                applyDraftCreatePresetGroup(draftPayload, clean, uids)
+            ));
+            if (!res.ok) {
+                showToast('error', res.error || '创建预设分组失败');
+                return;
+            }
+            state.presetGroupMenu = null;
+            showToast('success', `已在草稿创建预设分组「${clean}」${res.assigned ? `，归入 ${res.assigned} 条` : ''}`);
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+        });
+    }
+
+    async function handleRenamePresetGroup(side, groupId) {
+        if (guardVirtualWrite(side, '重命名预设分组')) return;
+        const presetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        if (!presetName || !groupId) return;
+        const groupCfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+        const group = (groupCfg?.groups || []).find((g) => String(g.id) === String(groupId));
+        const name = await openInlineTextPrompt({
+            title: '重命名预设分组',
+            label: '新分组名',
+            initialValue: group?.name || '',
+            placeholder: '输入新的分组名称',
+            confirmText: '保存',
+        });
+        const clean = String(name ?? '').trim();
+        if (!clean || clean === group?.name) return;
+        await runBusy(async () => {
+            const scrollSaved = captureScrollPositions();
+            const res = await applyTargetDraftMutation('preset', presetName, `重命名分组「${clean}」`, (draftPayload) => (
+                applyDraftRenamePresetGroup(draftPayload, groupId, clean)
+            ));
+            if (!res.ok) {
+                showToast('error', res.error || '重命名分组失败');
+                return;
+            }
+            state.presetGroupMenu = null;
+            showToast('success', `分组已在草稿重命名为「${clean}」`);
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+        });
+    }
+
+    async function handleDissolvePresetGroup(side, groupId) {
+        if (guardVirtualWrite(side, '解散预设分组')) return;
+        const presetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        if (!presetName || !groupId) return;
+        const groupCfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+        const group = (groupCfg?.groups || []).find((g) => String(g.id) === String(groupId));
+        const confirmed = await openConfirmDialog({
+            title: '解散预设分组',
+            message: `解散分组「${group?.name || ''}」？组内所有条目会原地保留，不会删除任何条目。`,
+            confirmText: '解散分组',
+            cancelText: '取消',
+            danger: true,
+        });
+        if (!confirmed) return;
+        await runBusy(async () => {
+            const scrollSaved = captureScrollPositions();
+            const res = await applyTargetDraftMutation('preset', presetName, '解散分组', (draftPayload) => (
+                applyDraftDissolvePresetGroup(draftPayload, groupId, { presetName })
+            ));
+            if (!res.ok) {
+                showToast('error', res.error || '解散分组失败');
+                return;
+            }
+            state.presetGroupMenu = null;
+            showToast('success', `已在草稿解散分组「${res.dissolvedName || ''}」，组内条目原地保留`);
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+        });
+    }
+
+    async function handleDeletePresetGroupWithEntries(side, groupId) {
+        if (guardVirtualWrite(side, '删除预设分组及条目')) return;
+        const presetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        if (!presetName || !groupId) return;
+        const groupCfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+        const group = (groupCfg?.groups || []).find((g) => String(g.id) === String(groupId));
+        const confirmedIds = getPresetGroupMemberIds(groupCfg, groupId);
+        const confirmed = await openConfirmDialog({
+            title: '删除分组及组内全部条目',
+            message: `确定从当前草稿删除分组「${group?.name || ''}」以及组内的 ${confirmedIds.length} 条条目吗？（可通过「撤回」恢复，点击「保存」才写入酒馆）`,
+            confirmText: '确认删除分组及条目',
+            cancelText: '取消',
+            danger: true,
+        });
+        if (!confirmed) return;
+        await runBusy(async () => {
+            const scrollSaved = captureScrollPositions();
+            const res = await applyTargetDraftMutation('preset', presetName, `删除分组「${group?.name || ''}」及条目`, (draftPayload) => (
+                applyDraftDeletePresetGroupWithEntries(draftPayload, groupId, { presetName, confirmedIds })
+            ));
+            if (!res.ok) {
+                showToast('error', res.error || '删除分组及条目失败');
+                return;
+            }
+            state.presetGroupMenu = null;
+            showToast('success', `已在草稿删除分组「${res.deletedGroupName || ''}」及 ${res.deletedEntryCount || 0} 条条目`);
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+        });
+    }
+
+    async function openRenameTargetDialog(side) {
+        if (guardVirtualWrite(side, '重命名')) return;
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const realName = side === 'left' ? state.leftTarget : state.rightTarget;
+        if (!realName || kind === 'favorites') return;
+        const settings = getSettings();
+        const isPreset = kind === 'preset';
+        const aliasMap = isPreset ? (settings.presetAliases || {}) : (settings.aliases || {});
+        const currentAlias = String(aliasMap[realName] ?? '').trim();
+        const worldNames = [...getWorldNames()];
+
+        const { modal, overlay } = createSubModal(
+            isPreset ? '重命名预设' : '重命名世界书',
+            `
+                <div class="wbo-stitch-rename">
+                    <div class="wbo-stitch-rename-origin">原文件名：<code>${esc(realName)}</code></div>
+                    ${isPreset ? '' : `
+                        <div class="wbo-stitch-rename-modes" role="radiogroup" aria-label="重命名方式">
+                            <label class="wbo-stitch-rename-mode">
+                                <input type="radio" name="wbo-rename-mode" value="alias" checked>
+                                <span><strong>仅改显示名</strong><em>推荐 · 不改文件、不影响绑定</em></span>
+                            </label>
+                            <label class="wbo-stitch-rename-mode">
+                                <input type="radio" name="wbo-rename-mode" value="real">
+                                <span><strong>同时修改酒馆原生文件名</strong><em>会写盘并迁移角色卡 / 人设 / 全局绑定</em></span>
+                            </label>
+                        </div>
+                        <div class="wbo-stitch-rename-warn" data-rename-warn hidden>若该书已绑定角色卡、User 人设或全局激活，改名会同步迁移这些绑定；未打开的旧聊天与脚本里写死的书名需自行确认。</div>
+                    `}
+                    <label class="wbo-stitch-rename-field">
+                        <span data-rename-label>${isPreset ? '显示名称' : '显示名称（别名）'}</span>
+                        <input type="text" class="wbo-input" data-rename-input value="${esc(currentAlias || realName)}" spellcheck="false" autocomplete="off">
+                    </label>
+                    <div class="wbo-stitch-rename-status" data-rename-status></div>
+                    <div class="wbo-stitch-rename-foot">
+                        <button type="button" class="wbo-stitch-chip-btn" data-rename-reset ${currentAlias ? '' : 'hidden'}>恢复原名</button>
+                        <span class="wbo-spacer"></span>
+                        <button type="button" class="wbo-stitch-chip-btn" data-rename-cancel>取消</button>
+                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-rename-save>保存</button>
+                    </div>
+                </div>
+            `,
+            { stack: true, small: true, autoHeight: true, windowClass: 'wbo-stitch-rename-modal' },
+        );
+        if (!modal) return;
+
+        const input = modal.querySelector('[data-rename-input]');
+        const statusEl = modal.querySelector('[data-rename-status]');
+        const warnEl = modal.querySelector('[data-rename-warn]');
+        const labelEl = modal.querySelector('[data-rename-label]');
+        const saveBtn = modal.querySelector('[data-rename-save]');
+        const getMode = () => modal.querySelector('input[name="wbo-rename-mode"]:checked')?.value || 'alias';
+        const setStatus = (text, isError = false) => {
+            if (!statusEl) return;
+            statusEl.textContent = text || '';
+            statusEl.classList.toggle('is-error', Boolean(isError));
+        };
+
+        modal.querySelectorAll('input[name="wbo-rename-mode"]').forEach((radio) => {
+            radio.addEventListener('change', () => {
+                const isReal = getMode() === 'real';
+                if (warnEl) warnEl.hidden = !isReal;
+                if (labelEl) labelEl.textContent = isReal ? '新文件名' : '显示名称（别名）';
+                if (input) input.value = isReal ? realName : (currentAlias || realName);
+                setStatus('');
+            });
+        });
+
+        modal.querySelector('[data-rename-reset]')?.addEventListener('click', () => {
+            if (input) input.value = realName;
+            setStatus('');
+        });
+        const close = () => closeSubModal({ overlay });
+        modal.querySelector('[data-rename-cancel]')?.addEventListener('click', close);
+
+        const save = async () => {
+            const mode = getMode();
+            const value = String(input?.value ?? '').trim();
+            const isReal = mode === 'real';
+
+            if (!value) {
+                setStatus(isReal ? '文件名不能为空' : '名称不能为空', true);
+                return;
+            }
+            if (/[\\/:*?"<>|]/.test(value)) {
+                setStatus('不能包含 \\ / : * ? " < > | 等非法字符', true);
+                return;
+            }
+
+            if (!isReal) {
+                const nextAlias = value === realName ? '' : value;
+                if (isPreset) {
+                    if (!settings.presetAliases || typeof settings.presetAliases !== 'object') settings.presetAliases = {};
+                    if (nextAlias) settings.presetAliases[realName] = nextAlias;
+                    else delete settings.presetAliases[realName];
+                } else {
+                    if (nextAlias) settings.aliases[realName] = nextAlias;
+                    else delete settings.aliases[realName];
+                }
+                saveSettings();
+                close();
+                showToast('success', nextAlias ? `已改名为「${nextAlias}」` : '已恢复原文件名');
+                render({ preserveScroll: true });
+                return;
+            }
+
+            // 原生改名：与已有书名冲突要提前拦截（不区分大小写）
+            if (value.toLowerCase() !== realName.toLowerCase() && worldNames.some((n) => String(n).toLowerCase() === value.toLowerCase())) {
+                setStatus(`已存在同名世界书「${value}」`, true);
+                return;
+            }
+            if (value === realName) {
+                setStatus('文件名没有变化', true);
+                return;
+            }
+            if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = true;
+            setStatus('正在改名并同步绑定...');
+            const res = await realRenameWorldbook(realName, value, settings);
+            if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
+            if (!res.ok) {
+                setStatus(res.error || '改名失败', true);
+                showToast('error', res.error || '改名失败');
+                return;
+            }
+            delete settings.aliases[value];
+            delete settings.aliases[realName];
+            saveSettings();
+            close();
+            const m = res.migrated || {};
+            const summary = [m.chars ? `${m.chars} 张角色卡` : '', m.extras ? `${m.extras} 条附加绑定` : '', m.personas ? `${m.personas} 个人设` : ''].filter(Boolean).join('、');
+            showToast('success', `已改名为「${value}」${summary ? `，同步更新 ${summary}` : ''}`);
+            await loadSide(side, value, { explicitKind: kind });
+        };
+
+        saveBtn?.addEventListener('click', save);
+        input?.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter' && !ev.isComposing) {
+                ev.preventDefault();
+                void save();
+            }
+        });
+        const vw = globalThis.innerWidth || 0;
+        const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches === true;
+        if (input && vw > 680 && !coarse) {
+            input.focus({ preventScroll: true });
+            input.select();
+        }
+    }
+
+    async function handleCreateTarget(side) {
+        const browseKind = side === 'left' ? state.leftBrowseKind : state.rightBrowseKind;
+        const isPreset = browseKind === 'preset';
+        const name = await openInlineTextPrompt({
+            title: isPreset ? '新建空白预设' : '新建空白世界书',
+            label: isPreset ? '输入新预设名称：' : '输入新世界书名称：',
+            placeholder: isPreset ? '例如：我的自定义预设' : '例如：我的缝合汇总书',
+            confirmText: '创建并载入',
+        });
+        if (!name || !String(name).trim()) return;
+        await runBusy(async () => {
+            const res = isPreset
+                ? await createEmptyPresetDirect(name)
+                : await createEmptyWorldbookDirect(name);
+            if (!res.ok) {
+                showToast('error', res.error || '新建失败');
+                return;
+            }
+            const createdName = isPreset ? res.presetName : res.worldName;
+            showToast('success', `已创建${isPreset ? '空白预设' : '空白世界书'}「${createdName}」`);
+            if (isPreset) {
+                state.presetNames = [...new Set([...state.presetNames, createdName])].sort(compareZhCn);
+            } else if (typeof _callbacks.onRefresh === 'function') {
+                _callbacks.onRefresh();
+            }
+            commitOpenInlineEditsToDrafts(side);
+            await loadSide(side, createdName, { explicitKind: isPreset ? 'preset' : 'worldbook', skipDirtyCheck: true });
+        });
+    }
+
+    async function handleCreateEntrySubmit(side, formEl) {
+        if (guardVirtualWrite(side, '新建条目')) return;
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        if (!targetName || kind === 'favorites') {
+            showToast('warning', `请先选择${kind === 'preset' ? '预设' : '世界书'}`);
+            return;
+        }
+        const title = String(formEl.querySelector('[data-new-entry-title]')?.value ?? '').trim();
+        const content = String(formEl.querySelector('[data-new-entry-content]')?.value ?? '');
+        if (!title) {
+            showToast('warning', '请填写条目标题');
+            return;
+        }
+        return runBusy(async () => {
+            const scrollSaved = captureScrollPositions();
+            let fields;
+            if (kind === 'preset') {
+                const role = String(formEl.querySelector('[data-new-entry-role]')?.value ?? 'system');
+                fields = { name: title, content, role, enabled: true };
+            } else {
+                const trigger = String(formEl.querySelector('[data-new-entry-trigger]')?.value ?? 'constant');
+                const keysRaw = String(formEl.querySelector('[data-new-entry-keys]')?.value ?? '');
+                const keys = keysRaw.split(/[,，\n]/).map((k) => k.trim()).filter(Boolean);
+                fields = {
+                    title,
+                    content,
+                    constant: trigger === 'constant',
+                    keys: trigger === 'constant' ? [] : keys,
+                    disable: false,
+                };
+            }
+            const res = await applyTargetDraftMutation(kind, targetName, `新建条目「${title}」`, (draftPayload) => (
+                applyDraftCreateEntry(kind, draftPayload, fields)
+            ));
+            if (!res.ok) {
+                showToast('error', res.error || '新建条目失败');
+                return;
+            }
+            state.createEntrySide = null;
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+            return true;
+        });
+    }
+
+    function updateCapsuleState() {
+        const undoBtn = root.querySelector('[data-capsule-undo]');
+        if (undoBtn) {
+            const cnt = state.undoStack.length;
+            undoBtn.hidden = cnt === 0;
+            undoBtn.disabled = cnt === 0 || state.stitchBusy;
+            undoBtn.title = describeStitchUndo(state.undoStack);
+            undoBtn.textContent = cnt > 0 ? `撤回 (${cnt})` : '撤回';
+        }
+        const rulesBtn = root.querySelector('[data-capsule-rules]');
+        if (rulesBtn) rulesBtn.classList.toggle('is-active', state.rulesOpen);
+    }
+
+    async function duplicateEntryInPane(side, uid) {
+        if (guardVirtualWrite(side, '复制条目')) return;
+        const { kind, targetName } = side === 'left'
+            ? { kind: state.leftKind, targetName: state.leftTarget }
+            : { kind: state.rightKind, targetName: state.rightTarget };
+        if (!targetName || kind === 'favorites') return;
+        const fields = state.draftEdits.get(draftKeyFor(side, kind, targetName, uid));
+        await runBusy(async () => {
+            const res = await applyTargetDraftMutation(kind, targetName, ({ title }) => `复制为「${title}」`, (payload, record) => (
+                applyDraftDuplicateEntry(kind, targetName, payload, uid, record.pendingWbGroupAssigns,
+                    fields?.dirty ? buildInlineDraftPatch(kind, fields) : undefined)
+            ));
+            if (!res.ok) {
+                showToast('error', res.error || '复制条目失败');
+                return;
+            }
+            const expanded = side === 'left' ? state.leftExpanded : state.rightExpanded;
+            const draftKey = draftKeyFor(side, kind, targetName, uid);
+            if (!state.draftEdits.get(draftKey)?.dirty) expanded.delete(uid);
+            expanded.add(res.uid);
+            if (side === 'left') {
+                state.leftStatusFilter = 'all';
+                state.leftOnlyEnabled = false;
+                state.leftQuery = '';
+            } else {
+                state.rightStatusFilter = 'all';
+                state.rightOnlyEnabled = false;
+                state.rightQuery = '';
+            }
+            render({ preserveScroll: true });
+            const list = root.querySelector(`[data-pane-list="${side}"]`);
+            const copy = list?.querySelector(`[data-entry-uid="${cssAttrEscape(res.uid)}"]`);
+            if (copy) scrollWithinContainer(list, copy, { block: 'center', behavior: 'auto' });
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Handle-less direct row drag-to-copy (desktop >6px, iOS 260ms long-press)
+    // -------------------------------------------------------------------------
+    function startRowPointerDrag(ev, rowEl, sourceSide, anchorUid) {
+        if (state.stitchBusy) return;
+        activeDragAbort?.();
+        const targetSide = sourceSide === 'left' ? 'right' : 'left';
+        const srcKind = sourceSide === 'left' ? state.leftKind : state.rightKind;
+        const dstKind = targetSide === 'left' ? state.leftKind : state.rightKind;
+        const srcName = sourceSide === 'left' ? state.leftTarget : state.rightTarget;
+        const dstName = targetSide === 'left' ? state.leftTarget : state.rightTarget;
+
+        const isTouch = ev.pointerType === 'touch' || ev.pointerType === 'pen';
+        const srcItems = sourceSide === 'left' ? state.leftItems : state.rightItems;
+        const srcMulti = sourceSide === 'left' ? state.leftMultiSelect : state.rightMultiSelect;
+        const srcSelected = sourceSide === 'left' ? state.leftSelected : state.rightSelected;
+        const dragUids = srcMulti && srcSelected.has(anchorUid)
+            ? srcItems.filter((item) => srcSelected.has(item.uid)).map((item) => item.uid)
+            : [anchorUid];
+        if (dragUids.length === 0) return;
+
+        const anchorItem = srcItems.find((i) => i.uid === anchorUid);
+        const startX = ev.clientX;
+        const startY = ev.clientY;
+        const pointerId = ev.pointerId;
+        let lastX = startX;
+        let lastY = startY;
+        let dragging = false;
+        let holdTimer = 0;
+        let ghost = null;
+        let dropMarker = null;
+        let emptyDropHint = null;
+        let favDropGroupId = null;
+        let edgeRaf = 0;
+        let edgeTimer = 0;
+        let edgeScroller = null;
+        let edgeDirection = 0;
+        let hitRaf = 0;
+        let pendingHit = null;
+
+        const sourcePane = root.querySelector(`[data-stitch-pane="${sourceSide}"]`);
+        const sourceList = root.querySelector(`[data-pane-list="${sourceSide}"]`);
+        const targetPane = root.querySelector(`[data-stitch-pane="${targetSide}"]`);
+        const targetList = root.querySelector(`[data-pane-list="${targetSide}"]`);
+        const canReorderSamePane = srcKind !== 'favorites' && Boolean(srcName);
+        // 收藏库：可把条目直接拖到本栏上方的收藏分组胶囊上快速移组，也可跨栏复制到另一侧世界书/预设
+        const canFavGroupDrag = srcKind === 'favorites' && dragUids.length === 1;
+
+        const updateGhostLabel = (mode = 'neutral', favGroupName = '') => {
+            if (!ghost) return;
+            const titleText = anchorItem?.title || '条目';
+            if (mode === 'fav-group') {
+                ghost.textContent = `移入分组：${favGroupName || '分组'}`;
+                return;
+            }
+            if (mode === 'stitch-other') {
+                ghost.textContent = dragUids.length > 1
+                    ? `复制 ${dragUids.length} 条 (+)`
+                    : `复制：${titleText}`;
+                return;
+            }
+            if (mode === 'reorder-self') {
+                ghost.textContent = `调序：${titleText}`;
+                return;
+            }
+            const dstReady = dstKind === 'favorites' || Boolean(dstName);
+            const bothFavorites = srcKind === 'favorites' && dstKind === 'favorites';
+            const canCross = dstReady && !bothFavorites;
+            ghost.textContent = dragUids.length > 1
+                ? `拖动 ${dragUids.length} 条`
+                : `${canCross ? '复制' : '拖动'}：${titleText}`;
+        };
+
+        const clearDropVisuals = () => {
+            if (targetPane) targetPane.classList.remove('is-drop-target');
+            if (sourcePane) sourcePane.classList.remove('is-drop-target');
+            if (dropMarker) {
+                dropMarker.remove();
+                dropMarker = null;
+            }
+            if (emptyDropHint) {
+                emptyDropHint.remove();
+                emptyDropHint = null;
+            }
+            if (edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
+            if (edgeRaf) { cancelAnimationFrame(edgeRaf); edgeRaf = 0; }
+            edgeDirection = 0;
+            edgeScroller = null;
+            root.querySelectorAll('[data-fav-group-pill].is-fav-drop-target').forEach((el) => el.classList.remove('is-fav-drop-target'));
+            favDropGroupId = null;
+        };
+
+        const swallowNextClick = () => {
+            const onClick = (clickEv) => {
+                try {
+                    clickEv.preventDefault();
+                    clickEv.stopPropagation();
+                } catch { /* ignore */ }
+                document.removeEventListener('click', onClick, true);
+            };
+            document.addEventListener('click', onClick, true);
+            setTimeout(() => document.removeEventListener('click', onClick, true), 120);
+        };
+
+        const blockTouchScroll = (touchEv) => {
+            if (dragging) {
+                try { touchEv.preventDefault(); } catch { /* ignore */ }
+            }
+        };
+        // iOS 长按预设分组头/条目时禁止弹出系统文本选择框与放大镜（输入框内除外）
+        const blockNativeSelection = (ev) => {
+            const t = ev.target instanceof Element ? ev.target : null;
+            if (t?.closest?.('input, textarea, [contenteditable="true"]')) return;
+            try { ev.preventDefault(); } catch { /* ignore */ }
+        };
+
+        const cleanup = () => {
+            if (holdTimer) {
+                clearTimeout(holdTimer);
+                holdTimer = 0;
+            }
+            activeDragAbort = null;
+            root.classList.remove('is-dragging');
+            document.body?.classList?.remove('wbo-stitch-dragging-lock');
+            clearDropVisuals();
+            if (ghost) {
+                ghost.remove();
+                ghost = null;
+            }
+            root.querySelectorAll('.wbo-stitch-entry-row.is-dragging-source').forEach((el) => {
+                el.classList.remove('is-dragging-source');
+            });
+            try {
+                if (rowEl.hasPointerCapture?.(pointerId)) rowEl.releasePointerCapture(pointerId);
+            } catch { /* ignore */ }
+            window.removeEventListener('pointermove', onMove, true);
+            window.removeEventListener('pointerup', onUp, true);
+            window.removeEventListener('pointercancel', onCancel, true);
+            window.removeEventListener('keydown', onKeyDown, true);
+            window.removeEventListener('blur', cleanup);
+            document.removeEventListener('visibilitychange', onVisibilityAbort);
+            window.removeEventListener('touchmove', blockTouchScroll, { capture: true });
+            window.removeEventListener('contextmenu', blockNativeSelection, true);
+            window.removeEventListener('selectstart', blockNativeSelection, true);
+            root.querySelectorAll('.wbo-stitch-list').forEach((el) => { el.style.touchAction = ''; });
+            if (edgeRaf) { cancelAnimationFrame(edgeRaf); edgeRaf = 0; }
+            if (edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
+            if (hitRaf) { cancelAnimationFrame(hitRaf); hitRaf = 0; }
+            pendingHit = null;
+        };
+        activeDragAbort = cleanup;
+
+        const computeDropInPane = (paneEl, listEl, mode, clientX, clientY) => {
+            if (!paneEl || !listEl) return null;
+            if (!pointInElement(mode === 'reorder-self' ? listEl : paneEl, clientX, clientY)) return null;
+
+            const listRect = listEl.getBoundingClientRect();
+            // 手指跨入另一栏时绝不立即滚屏：只有在最外缘 24px 停留 250ms 后才启动 rAF 平滑自动滚
+            const edge = 24;
+            const atTop = clientY < listRect.top + edge;
+            const atBottom = clientY > listRect.bottom - edge;
+            if (isTouch && (atTop || atBottom)) {
+                const dir = atTop ? -1 : 1;
+                if (edgeDirection !== dir || edgeScroller !== listEl) {
+                    edgeDirection = dir;
+                    edgeScroller = listEl;
+                    if (edgeTimer) clearTimeout(edgeTimer);
+                    if (edgeRaf) { cancelAnimationFrame(edgeRaf); edgeRaf = 0; }
+                    edgeTimer = setTimeout(() => {
+                        edgeTimer = 0;
+                        const step = () => {
+                            if (!dragging || !edgeScroller || !edgeDirection) { edgeRaf = 0; return; }
+                            const before = edgeScroller.scrollTop;
+                            edgeScroller.scrollTop = before + edgeDirection * 4;
+                            if (Math.abs(edgeScroller.scrollTop - before) < 0.5) { edgeRaf = 0; return; }
+                            edgeRaf = requestAnimationFrame(step);
+                        };
+                        edgeRaf = requestAnimationFrame(step);
+                    }, 250);
+                }
+            } else if (edgeDirection !== 0) {
+                edgeDirection = 0;
+                edgeScroller = null;
+                if (edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
+                if (edgeRaf) { cancelAnimationFrame(edgeRaf); edgeRaf = 0; }
+            }
+            if (!isTouch) {
+                if (atTop) listEl.scrollTop -= 10;
+                else if (atBottom) listEl.scrollTop += 10;
+            }
+
+            const section = findStitchGroupDrop(listEl, clientY);
+            const dropGroupId = section?.getAttribute('data-group-section-id') || '';
+            const wraps = [...(section || listEl).querySelectorAll('.wbo-stitch-entry-wrap[data-entry-uid]')];
+            const before = wraps.find((wrap) => {
+                const rect = wrap.getBoundingClientRect();
+                return clientY < rect.top + rect.height / 2;
+            });
+            const markerEdge = before?.getBoundingClientRect().top
+                ?? (wraps.at(-1) || section)?.getBoundingClientRect().bottom
+                ?? listRect.top + 8;
+            const markerTop = Math.max(0, markerEdge - listRect.top + listEl.scrollTop);
+            const insertBeforeUid = before?.getAttribute('data-entry-uid') ?? null;
+            return { mode, paneEl, listEl, insertBeforeUid, dropGroupId, markerTop, empty: wraps.length === 0 };
+        };
+
+        const computeDropInTarget = (clientX, clientY) => {
+            if (canReorderSamePane) {
+                const sameDrop = computeDropInPane(sourcePane, sourceList, 'reorder-self', clientX, clientY);
+                if (sameDrop) return sameDrop;
+            }
+            const dstReady = dstKind === 'favorites' || Boolean(dstName);
+            const bothFavorites = srcKind === 'favorites' && dstKind === 'favorites';
+            if (dstReady && !bothFavorites) {
+                return computeDropInPane(targetPane, targetList, 'stitch-other', clientX, clientY);
+            }
+            return null;
+        };
+
+        const armDrag = () => {
+            holdTimer = 0;
+            if (dragging) return;
+            // WHY: Readiness on the opposite side only matters when a cross-pane drop is made.
+            dragging = true;
+            root.classList.add('is-dragging');
+            document.body?.classList?.add('wbo-stitch-dragging-lock');
+            try { window.getSelection?.()?.removeAllRanges?.(); } catch { /* ignore */ }
+            try { rowEl.setPointerCapture?.(pointerId); } catch { /* ignore */ }
+            window.addEventListener('contextmenu', blockNativeSelection, true);
+            window.addEventListener('selectstart', blockNativeSelection, true);
+            if (isTouch) {
+                window.addEventListener('touchmove', blockTouchScroll, { capture: true, passive: false });
+                root.querySelectorAll('.wbo-stitch-list').forEach((el) => { el.style.touchAction = 'none'; });
+            }
+
+            const dragSet = new Set(dragUids);
+            root.querySelectorAll(`[data-pane-list="${sourceSide}"] .wbo-stitch-entry-wrap[data-entry-uid]`).forEach((wrap) => {
+                if (dragSet.has(wrap.getAttribute('data-entry-uid'))) {
+                    wrap.querySelector('.wbo-stitch-entry-row')?.classList.add('is-dragging-source');
+                }
+            });
+            ghost = document.createElement('div');
+            ghost.className = 'wbo-stitch-drag-ghost wbo-theme-scope';
+            applyThemeClass(ghost);
+            updateGhostLabel();
+            // GPU 合成位移：每帧只改 transform，避免 left/top 触发重排（iOS 上卡顿的主因）
+            ghost.style.left = '0px';
+            ghost.style.top = '0px';
+            ghost.style.transform = `translate3d(${lastX + 12}px, ${lastY - 20}px, 0)`;
+            document.body.appendChild(ghost);
+        };
+
+        if (isTouch) {
+            holdTimer = setTimeout(armDrag, 260);
+        }
+
+        const onMove = (moveEv) => {
+            if (moveEv.pointerId !== pointerId) return;
+            lastX = moveEv.clientX;
+            lastY = moveEv.clientY;
+            const dist = Math.hypot(lastX - startX, lastY - startY);
+            if (!dragging) {
+                if (isTouch) {
+                    if (dist > 8) cleanup();
+                    return;
+                }
+                if (dist < 10) return;
+                armDrag();
+                if (!dragging) return;
+            }
+            if (!isTouch) moveEv.preventDefault();
+            if (ghost) {
+                ghost.style.transform = `translate3d(${lastX + 12}px, ${lastY - 20}px, 0)`;
+            }
+            if (canFavGroupDrag) {
+                // WHY: A favorite can change groups only on its own pills. Across panes it is a copy.
+                const hit = document.elementFromPoint?.(lastX, lastY)?.closest?.('[data-fav-group-pill]');
+                if (hit && sourcePane?.contains(hit)) {
+                    const gid = hit.getAttribute('data-fav-group-id') || FAVORITE_GROUP_ALL;
+                    if (favDropGroupId !== gid) {
+                        root.querySelectorAll('[data-fav-group-pill].is-fav-drop-target').forEach((el) => el.classList.remove('is-fav-drop-target'));
+                        hit.classList.add('is-fav-drop-target');
+                        favDropGroupId = gid;
+                    }
+                    clearDropVisuals();
+                    pendingHit = null;
+                    updateGhostLabel('fav-group', hit.textContent?.trim());
+                    return;
+                } else if (favDropGroupId) {
+                    root.querySelectorAll('[data-fav-group-pill].is-fav-drop-target').forEach((el) => el.classList.remove('is-fav-drop-target'));
+                    favDropGroupId = null;
+                }
+            }
+            // 命中计算放进 rAF 节流，避免每个 touchmove 同步重复触发布局重算
+            pendingHit = { x: lastX, y: lastY };
+            if (hitRaf) return;
+            hitRaf = requestAnimationFrame(() => {
+                hitRaf = 0;
+                const point = pendingHit;
+                pendingHit = null;
+                if (!point || !dragging) return;
+                const drop = computeDropInTarget(point.x, point.y);
+                if (!drop) {
+                    clearDropVisuals();
+                    updateGhostLabel();
+                    return;
+                }
+                updateGhostLabel(drop.mode);
+                if (drop.paneEl === targetPane && sourcePane) sourcePane.classList.remove('is-drop-target');
+                if (drop.paneEl === sourcePane && targetPane) targetPane.classList.remove('is-drop-target');
+                drop.paneEl?.classList.add('is-drop-target');
+                if (dropMarker && dropMarker.parentElement !== drop.listEl) {
+                    dropMarker.remove();
+                    dropMarker = null;
+                }
+                if (!dropMarker && drop.listEl) {
+                    dropMarker = document.createElement('div');
+                    dropMarker.className = 'wbo-stitch-drop-marker';
+                    drop.listEl.appendChild(dropMarker);
+                }
+                if (dropMarker) dropMarker.style.top = `${drop.markerTop}px`;
+                if (emptyDropHint?.parentElement !== drop.listEl || !drop.empty) {
+                    emptyDropHint?.remove();
+                    emptyDropHint = null;
+                }
+                if (drop.empty && drop.mode === 'stitch-other' && dstKind !== 'favorites' && !emptyDropHint) {
+                    emptyDropHint = document.createElement('div');
+                    emptyDropHint.className = 'wbo-stitch-empty-drop-hint';
+                    emptyDropHint.textContent = '松手复制到此处';
+                    drop.listEl.appendChild(emptyDropHint);
+                }
+            });
+        };
+
+        const onUp = (upEv) => {
+            if (upEv.pointerId !== pointerId) return;
+            const wasDragging = dragging;
+            const hit = wasDragging && canFavGroupDrag
+                ? document.elementFromPoint?.(upEv.clientX, upEv.clientY)?.closest?.('[data-fav-group-pill]')
+                : null;
+            const favTarget = hit && sourcePane?.contains(hit) ? hit.getAttribute('data-fav-group-id') : null;
+            const drop = wasDragging && favTarget === null ? computeDropInTarget(upEv.clientX, upEv.clientY) : null;
+            const favUid = anchorUid;
+            cleanup();
+            if (wasDragging) swallowNextClick();
+            if (wasDragging && favTarget !== null) {
+                if (favTarget !== FAVORITE_GROUP_ALL) moveFavoriteById(sourceSide, favUid, favTarget);
+                return;
+            }
+            if (drop) {
+                if (drop.mode === 'reorder-self') {
+                    void performEntryReorder(sourceSide, dragUids, drop.insertBeforeUid, drop.dropGroupId);
+                } else {
+                    const dir = sourceSide === 'left' ? 'left-to-right' : 'right-to-left';
+                    performStitch(dir, dragUids, { insertBeforeUid: drop.insertBeforeUid, dropGroupId: drop.dropGroupId || '' });
+                }
+            } else if (wasDragging && !dstName && dstKind !== 'favorites' && pointInElement(targetPane, upEv.clientX, upEv.clientY)) {
+                showToast('info', '请先在另一栏选择目标世界书或预设');
+            }
+        };
+
+        const onCancel = (cancelEv) => {
+            if (cancelEv.pointerId !== pointerId) return;
+            cleanup();
+        };
+
+        const onKeyDown = (keyEv) => {
+            if (keyEv.key === 'Escape') cleanup();
+        };
+        const onVisibilityAbort = () => {
+            if (document.hidden) cleanup();
+        };
+
+        window.addEventListener('pointermove', onMove, { capture: true, passive: false });
+        window.addEventListener('pointerup', onUp, true);
+        window.addEventListener('pointercancel', onCancel, true);
+        window.addEventListener('keydown', onKeyDown, true);
+        window.addEventListener('blur', cleanup);
+        document.addEventListener('visibilitychange', onVisibilityAbort);
+    }
+
+    async function performEntryReorder(side, sourceUids, targetUid, targetGroupId) {
+        if (state.stitchBusy || guardVirtualWrite(side, '调整顺序')) return;
+        const kind = state[side + 'Kind'];
+        const targetName = state[side + 'Target'];
+        if (kind === 'favorites' || !targetName) return;
+        await runBusy(async () => {
+            const res = await applyTargetDraftMutation(kind, targetName, '调整条目顺序', (payload, record) => (
+                applyDraftReorderEntries(kind, targetName, payload, sourceUids, { targetUid, targetGroupId }, record.pendingWbGroupAssigns)
+            ));
+            if (!res.ok) showToast('error', res.error || '调整条目顺序失败');
+            else render({ preserveScroll: true });
+        });
+    }
+
+    async function performGroupReorder(side, sourceGroupId, targetGroupId) {
+        if (state.stitchBusy || !sourceGroupId || sourceGroupId === targetGroupId || guardVirtualWrite(side, '调整分组顺序')) return;
+        const kind = state[side + 'Kind'];
+        const targetName = state[side + 'Target'];
+        const groupConfig = state[side + 'GroupConfig'];
+        if (!targetName || kind === 'favorites' || !groupConfig?.groups?.length) return;
+        const ids = groupConfig.groups.map((group) => String(group.id));
+        const nextIds = moveBefore(ids, new Set([sourceGroupId]), targetGroupId);
+        if (nextIds.every((id, index) => id === ids[index])) return;
+        await runBusy(async () => {
+            const res = await applyTargetDraftMutation(kind, targetName, '调整分组顺序', (payload, record) => (
+                kind === 'preset'
+                    ? applyDraftReorderPresetGroups(payload, nextIds, groupConfig)
+                    : { ok: true, nextPendingWbAssigns: [...record.pendingWbGroupAssigns, { orderedGroupIds: nextIds }] }
+            ));
+            if (!res.ok) showToast('error', res.error || '调整分组顺序失败');
+            else render({ preserveScroll: true });
+        });
+    }
+
+    /** 整组跨栏复制：源分组不动，目标栏按原顺序整批落入（同名分组优先）。 */
+    async function handleCopyGroupToOtherPane(side, groupId) {
+        const dstSide = side === 'left' ? 'right' : 'left';
+        if (guardVirtualWrite(side, '跨栏拷贝分组') || guardVirtualWrite(dstSide, '作为拷贝目标')) return;
+        const srcKind = side === 'left' ? state.leftKind : state.rightKind;
+        const dstKind = dstSide === 'left' ? state.leftKind : state.rightKind;
+        const srcName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const dstName = dstSide === 'left' ? state.leftTarget : state.rightTarget;
+        if (srcKind === 'favorites' || dstKind === 'favorites' || !srcName || !dstName) {
+            showToast('info', '\u8bf7\u5148\u5728\u53e6\u4e00\u680f\u9009\u62e9\u4e16\u754c\u4e66\u6216\u9884\u8bbe');
+            return;
+        }
+        const groupCfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+        if (srcKind === dstKind && srcName === dstName) {
+            showToast('info', '请在另一栏选择一个目标');
+            return;
+        }
+        const sourceEntries = side === 'left' ? state.leftRawEntries : state.rightRawEntries;
+        const targetGroups = dstSide === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+        const group = buildGroupedSectionsForEntries(sourceEntries, groupCfg)?.find((item) => item.id === groupId);
+        if (!group?.entries.length) {
+            showToast('info', '该分组下没有条目');
+            return;
+        }
+        await runBusy(async () => {
+            const srcRec = await ensureInitialSnapshot(srcKind, srcName);
+            const res = await applyTargetDraftMutation(dstKind, dstName, ({ summary }) => (
+                `复制「${group.name}」的 ${summary.changedCount} 条到「${dstName}」`
+            ), (dstPayload, dstRec) => {
+                const copied = applyDraftCopyEntryGroup({
+                    srcKind, srcPayload: srcRec?.draftPayload, srcGroupName: group.name,
+                    sourceUids: group.entries.map((entry) => entry.uid), dstKind, dstPayload, skipIdentical: false,
+                });
+                if (!copied.ok) return copied;
+                const match = targetGroups?.groups?.find((item) => item.name === group.name);
+                if (dstKind === 'worldbook' && match && copied.addedKeys.length) {
+                    copied.nextPendingWbAssigns = [...dstRec.pendingWbGroupAssigns, { groupId: match.id, uids: copied.addedKeys }];
+                }
+                return copied;
+            });
+            if (!res.ok) {
+                showToast('error', res.error || '整组复制失败');
+                return;
+            }
+            showToast('success', '已复制 ' + res.summary.addedCount + ' 条到「' + dstName + '」草稿');
+            render({ preserveScroll: true });
+        });
+    }
+
+    function startGroupPointerDrag(ev, side, sourceGroupId, gripEl) {
+        if (state.stitchBusy) return;
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        if (kind === 'favorites' || !state[side + 'Target']) return;
+        activeDragAbort?.();
+        const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+        if (!listEl) return;
+        const pointerId = ev.pointerId;
+        const isTouch = ev.pointerType === 'touch' || ev.pointerType === 'pen';
+        const startX = ev.clientX;
+        const startY = ev.clientY;
+        let dragging = false;
+        let holdTimer = 0;
+        let dropMarker = null;
+        let targetGroupId = null;
+        const otherSide = side === 'left' ? 'right' : 'left';
+        const otherPane = root.querySelector(`[data-stitch-pane="${otherSide}"]`);
+        const otherList = otherPane?.querySelector('[data-pane-list]');
+        const dstKind = otherSide === 'left' ? state.leftKind : state.rightKind;
+        const dstName = otherSide === 'left' ? state.leftTarget : state.rightTarget;
+        const canCopy = Boolean(dstName && dstKind !== 'favorites');
+        let targetPaneMarker = null;
+        if (!isTouch) {
+            ev.preventDefault();
+        }
+        ev.stopPropagation();
+
+        const blockTouchScroll = (touchEv) => {
+            if (dragging) {
+                try { touchEv.preventDefault(); } catch { /* ignore */ }
+            }
+        };
+
+        const cleanup = () => {
+            if (holdTimer) {
+                clearTimeout(holdTimer);
+                holdTimer = 0;
+            }
+            if (activeDragAbort === cleanup) activeDragAbort = null;
+            if (dropMarker) {
+                dropMarker.remove();
+                dropMarker = null;
+            }
+            root.classList.remove('is-dragging');
+            document.body?.classList?.remove('wbo-stitch-dragging-lock');
+            root.querySelectorAll('.wbo-stitch-pane.is-drop-target').forEach((el) => el.classList.remove('is-drop-target'));
+            if (targetPaneMarker) { targetPaneMarker.remove(); targetPaneMarker = null; }
+            try {
+                if (gripEl.hasPointerCapture?.(pointerId)) gripEl.releasePointerCapture(pointerId);
+            } catch { /* ignore */ }
+            window.removeEventListener('pointermove', onMove, true);
+            window.removeEventListener('pointerup', onUp, true);
+            window.removeEventListener('pointercancel', onCancel, true);
+            window.removeEventListener('blur', cleanup);
+            document.removeEventListener('visibilitychange', onVisibilityAbort);
+            window.removeEventListener('touchmove', blockTouchScroll, { capture: true });
+        };
+        activeDragAbort = cleanup;
+
+        const armDrag = () => {
+            holdTimer = 0;
+            if (dragging) return;
+            dragging = true;
+            root.classList.add('is-dragging');
+            document.body?.classList?.add('wbo-stitch-dragging-lock');
+            try { gripEl.setPointerCapture?.(pointerId); } catch { /* ignore */ }
+            if (isTouch) {
+                window.addEventListener('touchmove', blockTouchScroll, { capture: true, passive: false });
+            }
+        };
+
+        if (isTouch) {
+            holdTimer = setTimeout(armDrag, 260);
+        }
+
+        const onMove = (moveEv) => {
+            if (moveEv.pointerId !== pointerId) return;
+            if (!dragging) {
+                if (isTouch) {
+                    if (Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) > 8) cleanup();
+                    return;
+                }
+                if (Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) < 10) return;
+                armDrag();
+            }
+            if (!isTouch) moveEv.preventDefault();
+            const crossPaneDrop = canCopy && pointInElement(otherList, moveEv.clientX, moveEv.clientY);
+            if (otherPane) otherPane.classList.toggle('is-drop-target', crossPaneDrop);
+            if (crossPaneDrop) {
+                if (!targetPaneMarker) {
+                    targetPaneMarker = document.createElement('div');
+                    targetPaneMarker.className = 'wbo-stitch-empty-drop-hint';
+                    targetPaneMarker.textContent = '松手复制整组到此处';
+                    otherList.appendChild(targetPaneMarker);
+                }
+                if (dropMarker) { dropMarker.remove(); dropMarker = null; }
+                return;
+            }
+            if (targetPaneMarker) { targetPaneMarker.remove(); targetPaneMarker = null; }
+            const listRect = listEl.getBoundingClientRect();
+            if (moveEv.clientX < listRect.left || moveEv.clientX > listRect.right
+                || moveEv.clientY < listRect.top || moveEv.clientY > listRect.bottom) {
+                targetGroupId = sourceGroupId;
+                dropMarker?.remove();
+                dropMarker = null;
+                return;
+            }
+            const secs = [...listEl.querySelectorAll('.wbo-stitch-group-sec[data-group-section-id]')]
+                .filter((el) => el.getAttribute('data-group-section-id') !== '__ungrouped__');
+            let markerTop = 4;
+            targetGroupId = null;
+            let matched = false;
+            for (const sec of secs) {
+                const r = sec.getBoundingClientRect();
+                if (moveEv.clientY < r.top + r.height / 2) {
+                    targetGroupId = sec.getAttribute('data-group-section-id');
+                    markerTop = Math.max(0, r.top - listRect.top + listEl.scrollTop - 2);
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched && secs.length > 0) {
+                const lastRect = secs[secs.length - 1].getBoundingClientRect();
+                markerTop = Math.max(4, lastRect.bottom - listRect.top + listEl.scrollTop + 2);
+            }
+            if (!dropMarker) {
+                dropMarker = document.createElement('div');
+                dropMarker.className = 'wbo-stitch-drop-marker';
+                listEl.appendChild(dropMarker);
+            }
+            dropMarker.style.top = `${markerTop}px`;
+        };
+
+        const onUp = (upEv) => {
+            if (upEv.pointerId !== pointerId) return;
+            const didDrag = dragging;
+            const dstGid = targetGroupId;
+            const didCross = pointInElement(otherPane, upEv.clientX, upEv.clientY);
+            const didReorder = pointInElement(listEl, upEv.clientX, upEv.clientY) && Boolean(dropMarker);
+            cleanup();
+            if (didDrag) {
+                const swallow = (clickEv) => {
+                    try { clickEv.preventDefault(); clickEv.stopPropagation(); } catch { /* ignore */ }
+                    document.removeEventListener('click', swallow, true);
+                };
+                document.addEventListener('click', swallow, true);
+                setTimeout(() => document.removeEventListener('click', swallow, true), 120);
+                if (didCross) {
+                    void handleCopyGroupToOtherPane(side, sourceGroupId);
+                } else if (didReorder && dstGid !== sourceGroupId) {
+                    void performGroupReorder(side, sourceGroupId, dstGid);
+                }
+            }
+        };
+
+        const onCancel = (cancelEv) => {
+            if (cancelEv.pointerId !== pointerId) return;
+            cleanup();
+        };
+        const onVisibilityAbort = () => {
+            if (document.hidden) cleanup();
+        };
+
+        window.addEventListener('pointermove', onMove, { capture: true, passive: false });
+        window.addEventListener('pointerup', onUp, true);
+        window.addEventListener('pointercancel', onCancel, true);
+        window.addEventListener('blur', cleanup);
+        document.addEventListener('visibilitychange', onVisibilityAbort);
+    }
+
+    // -------------------------------------------------------------------------
+    // Mobile draggable split divider (adjust top/bottom ratio 25%..75%)
+    // -------------------------------------------------------------------------
+    function startSplitDividerDrag(ev, handleEl) {
+        activeDragAbort?.();
+        const panesWrap = root.querySelector('.wbo-stitch-panes');
+        if (!panesWrap) return;
+        const rect = panesWrap.getBoundingClientRect();
+        if (rect.height <= 40) return;
+        const pointerId = ev.pointerId;
+        ev.preventDefault();
+        try { handleEl.setPointerCapture?.(pointerId); } catch { /* ignore */ }
+
+        const cleanup = () => {
+            if (activeDragAbort === cleanup) activeDragAbort = null;
+            try {
+                if (handleEl.hasPointerCapture?.(pointerId)) handleEl.releasePointerCapture(pointerId);
+            } catch { /* ignore */ }
+            window.removeEventListener('pointermove', onMove, true);
+            window.removeEventListener('pointerup', onEnd, true);
+            window.removeEventListener('pointercancel', onEnd, true);
+            window.removeEventListener('blur', cleanup);
+            document.removeEventListener('visibilitychange', onVisibilityAbort);
+        };
+        activeDragAbort = cleanup;
+
+        const onMove = (moveEv) => {
+            if (moveEv.pointerId !== pointerId) return;
+            const relY = moveEv.clientY - rect.top;
+            const pct = Math.max(25, Math.min(75, Math.round((relY / rect.height) * 100)));
+            state.splitRatio = pct;
+            panesWrap.style.setProperty('--wbo-split-top', `${pct}%`);
+            panesWrap.style.setProperty('--wbo-split-bottom', `${100 - pct}%`);
+        };
+        const onEnd = (endEv) => {
+            if (endEv.pointerId !== pointerId) return;
+            cleanup();
+        };
+        const onVisibilityAbort = () => {
+            if (document.hidden) cleanup();
+        };
+        window.addEventListener('pointermove', onMove, true);
+        window.addEventListener('pointerup', onEnd, true);
+        window.addEventListener('pointercancel', onEnd, true);
+        window.addEventListener('blur', cleanup);
+        document.addEventListener('visibilitychange', onVisibilityAbort);
+    }
+
+    // -------------------------------------------------------------------------
+    // Rendering helpers
+    // -------------------------------------------------------------------------
+    function renderInlinePanelHtml(side, entry) {
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        if (kind === 'favorites') {
+            return `
+                <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(side)}:${esc(entry.uid)}">
+                    <div class="wbo-stitch-inline-meta">
+                        <span>来源：${entry.sourceKind === 'preset' ? '预设' : '世界书'}${entry.sourceName ? ` · ${esc(entry.sourceName)}` : ''} · ${String(entry.content || '').length} 字</span>
+                        <div class="wbo-stitch-inline-tools">
+                            <button type="button" class="wbo-stitch-chip-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
+                        </div>
+                    </div>
+                    <pre class="wbo-stitch-inline-pre">${esc(entry.content || '（空正文）')}</pre>
+                </div>
+            `;
+        }
+
+        const isPreset = kind === 'preset';
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const draft = state.draftEdits.get(draftKeyFor(side, kind, targetName, entry.uid)) || null;
+        const keysStr = draft?.keys !== undefined
+            ? String(draft.keys)
+            : (Array.isArray(entry.keys) ? entry.keys.join(', ') : '');
+        const dTitle = draft?.title !== undefined ? String(draft.title) : String(entry.title || '');
+        const dContent = draft?.content !== undefined ? String(draft.content) : String(entry.content || '');
+        const safeContent = dContent.startsWith('\n') ? `\n${dContent}` : dContent;
+        const dRole = draft?.role !== undefined ? String(draft.role) : String(entry.role || 'system');
+        const dPos = draft?.position !== undefined ? Number(draft.position) : Number(entry.position ?? 0);
+        const dConst = draft?.constant !== undefined ? Boolean(draft.constant) : Boolean(entry.constant);
+        const rawDepth = draft?.depth !== undefined ? draft.depth : entry.depth;
+        const rawOrder = draft?.order !== undefined ? draft.order : entry.order;
+        const safeDepth = Number.isFinite(Number(rawDepth)) ? Number(rawDepth) : 4;
+        const safeOrder = Number.isFinite(Number(rawOrder)) ? Number(rawOrder) : 100;
+        const virtualReadOnlyAttr = isVirtualSide(side) ? ' disabled title="临时载入的 JSON 只读"' : '';
+        return `
+            <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(side)}:${esc(entry.uid)}">
+                ${renderInlineSyntaxBannerHtml(side, entry)}
+                <div class="wbo-stitch-ie-content-field">
+                    <div class="wbo-stitch-ie-content-head">
+                        <span class="wbo-stitch-ie-content-label">条目内容</span>
+                        <button type="button" class="wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="在可拖动小窗里放大编辑正文">${wboIcon('maximize-2', 12)}放大编辑</button>
+                    </div>
+                    <textarea class="wbo-stitch-inline-textarea" data-ie-field="content" placeholder="条目正文..." spellcheck="false">${esc(safeContent)}</textarea>
+                </div>
+                <div class="wbo-stitch-ie-adv" data-ie-adv>
+                    <button type="button" class="wbo-stitch-ie-adv-toggle" data-ie-adv-toggle aria-expanded="false">
+                        <i class="fa-solid fa-chevron-right wbo-chevron" aria-hidden="true"></i>
+                        <span>属性设置（标题 / ${isPreset ? 'Role / 位置' : '关键词 / 触发'} / 顺序 / 深度）</span>
+                    </button>
+                    <div class="wbo-stitch-ie-adv-body" data-ie-adv-body hidden>
+                        <div class="wbo-stitch-ie-grid">
+                            <label class="wbo-diffview-field is-grow">
+                                <span>标题：</span>
+                                <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="title" value="${esc(dTitle)}" placeholder="条目标题" spellcheck="false">
+                            </label>
+                            ${isPreset ? `
+                                <label class="wbo-diffview-field">
+                                    <span>Role：</span>
+                                    <select class="wbo-select wbo-stitch-policy-select" data-ie-field="role" aria-label="Role">
+                                        <option value="system"${dRole === 'system' ? ' selected' : ''}>System</option>
+                                        <option value="user"${dRole === 'user' ? ' selected' : ''}>User</option>
+                                        <option value="assistant"${dRole === 'assistant' ? ' selected' : ''}>Assistant</option>
+                                    </select>
+                                </label>
+                                <label class="wbo-diffview-field">
+                                    <span>位置：</span>
+                                    <select class="wbo-select wbo-stitch-policy-select" data-ie-field="position" aria-label="注入位置">
+                                        <option value="0"${dPos !== 1 ? ' selected' : ''}>相对</option>
+                                        <option value="1"${dPos === 1 ? ' selected' : ''}>@D</option>
+                                    </select>
+                                </label>
+                            ` : `
+                                <label class="wbo-diffview-field">
+                                    <span>触发：</span>
+                                    <select class="wbo-select wbo-stitch-policy-select" data-ie-field="constant" aria-label="触发方式">
+                                        <option value="1"${dConst ? ' selected' : ''}>常驻</option>
+                                        <option value="0"${!dConst ? ' selected' : ''}>关键词</option>
+                                    </select>
+                                </label>
+                            `}
+                            <label class="wbo-diffview-field is-num">
+                                <span>深度：</span>
+                                <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${esc(safeDepth)}" aria-label="深度">
+                            </label>
+                            <label class="wbo-diffview-field is-num">
+                                <span>顺序：</span>
+                                <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="order" value="${esc(safeOrder)}" aria-label="顺序">
+                            </label>
+                        </div>
+                        ${!isPreset ? `
+                            <div class="wbo-stitch-ie-row">
+                                <label class="wbo-diffview-field is-grow">
+                                    <span>关键词：</span>
+                                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="keys" value="${esc(keysStr)}" placeholder="逗号分隔..." spellcheck="false">
+                                </label>
+                            </div>
+                        ` : ''}
+                    </div>
+                </div>
+                <div class="wbo-stitch-inline-foot">
+                    <div class="wbo-stitch-inline-foot-left">
+                        <button type="button" class="wbo-stitch-chip-btn is-danger-outline" data-ie-delete="${esc(side)}" data-uid="${esc(entry.uid)}"${virtualReadOnlyAttr}>${wboIcon('trash-2', 13)}删除</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-ie-duplicate${virtualReadOnlyAttr}>复制条目</button>
+                    </div>
+                    <div class="wbo-stitch-inline-foot-right">
+                        <button type="button" class="wbo-stitch-chip-btn" data-ie-collapse="${esc(side)}" data-uid="${esc(entry.uid)}">收起</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">全幅对比</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-ie-save="${esc(side)}" data-uid="${esc(entry.uid)}"${virtualReadOnlyAttr}>确认修改</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    /**
+     * 在插件自己的滚动容器里定位到某个元素，**不用 scrollIntoView**。
+     * scrollIntoView 会一路滚动所有可滚父级（包括酒馆页面），
+     * 在 iOS / TauriTavern 上会把整个页面向上拖走。
+     */
+    function scrollWithinContainer(container, targetEl, { block = 'center', behavior = 'smooth' } = {}) {
+        if (!container || !targetEl) return;
+        const cRect = container.getBoundingClientRect();
+        const tRect = targetEl.getBoundingClientRect();
+        const delta = tRect.top - cRect.top;
+        let nextTop;
+        if (block === 'center') {
+            nextTop = container.scrollTop + delta - (container.clientHeight - tRect.height) / 2;
+        } else if (block === 'start') {
+            nextTop = container.scrollTop + delta - 6;
+        } else {
+            nextTop = container.scrollTop + delta + tRect.height - container.clientHeight + 6;
+        }
+        const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+        const top = Math.max(0, Math.min(maxTop, nextTop));
+        if (typeof container.scrollTo === 'function') container.scrollTo({ top, behavior });
+        else container.scrollTop = top;
+    }
+
+    /** 统计整栏的语法问题（按开启 / 关闭分组，优先提示已开启条目） */
+    function collectPaneSyntaxWarnings(side) {
+        const items = side === 'left' ? state.leftItems : state.rightItems;
+        const map = side === 'left' ? state.leftSyntax : state.rightSyntax;
+        const enabled = [];
+        const disabled = [];
+        if (!map || !items?.length) return { enabled, disabled, total: 0 };
+        for (const entry of items) {
+            const info = map.get(String(entry.uid));
+            if (!info || !Array.isArray(info.issues) || info.issues.length === 0) continue;
+            const isOff = entry.disabled !== undefined ? Boolean(entry.disabled) : Boolean(entry.disable);
+            const rec = { uid: String(entry.uid), title: String(entry.title || '(无标题)'), info };
+            if (isOff) disabled.push(rec);
+            else enabled.push(rec);
+        }
+        return { enabled, disabled, total: enabled.length + disabled.length };
+    }
+
+    /** 工具栏集中语法警告按钮（适配手机端无悬停场景） */
+    function renderToolbarSyntaxBtnHtml(side) {
+        const loadedKind = side === 'left' ? state.leftKind : state.rightKind;
+        if (loadedKind === 'favorites') return '';
+        const { enabled, disabled, total } = collectPaneSyntaxWarnings(side);
+        if (total === 0) return '';
+        const active = state.syntaxPopoverSide === side ? ' is-active' : '';
+        if (enabled.length > 0) {
+            return `<button type="button" class="wbo-stitch-syntax-btn${active}" data-syntax-panel-toggle="${esc(side)}" title="查看语法检查异常（已开 ${enabled.length} 条${disabled.length ? `，已关 ${disabled.length} 条` : ''}）">${wboIcon('alert-triangle', 12)}<span>${enabled.length}</span></button>`;
+        }
+        return `<button type="button" class="wbo-stitch-syntax-btn is-muted-only${active}" data-syntax-panel-toggle="${esc(side)}" title="仅已关闭条目存在 ${disabled.length} 条语法提示">${wboIcon('alert-triangle', 12)}<span>${disabled.length}</span></button>`;
+    }
+
+    /** 展开编辑区顶部紧凑文字提示条（点击定位到出错行） */
+    function renderInlineSyntaxBannerHtml(side, entry) {
+        const map = side === 'left' ? state.leftSyntax : state.rightSyntax;
+        const info = map?.get(String(entry.uid));
+        if (!info || !Array.isArray(info.issues) || info.issues.length === 0) return '';
+        const firstMsg = String(info.issues[0]?.message || '存在语法异常');
+        const tip = summarizeSyntaxIssues(info.issues);
+        return `<button type="button" class="wbo-stitch-ie-warn-banner" data-jump-issue="${esc(side)}" data-uid="${esc(entry.uid)}" title="${esc(tip)}">${wboIcon('alert-triangle', 13)}<span>${esc(firstMsg)}${info.issues.length > 1 ? `（共 ${info.issues.length} 处）` : ''} · 点击定位</span></button>`;
+    }
+
+    function renderPaneListHtml(side) {
+        const isLeft = side === 'left';
+        const kind = isLeft ? state.leftKind : state.rightKind;
+        const targetName = isLeft ? state.leftTarget : state.rightTarget;
+        const items = isLeft ? state.leftItems : state.rightItems;
+        const loading = isLeft ? state.loadingLeft : state.loadingRight;
+        const multiMode = isLeft ? state.leftMultiSelect : state.rightMultiSelect;
+        const selected = isLeft ? state.leftSelected : state.rightSelected;
+        const expanded = isLeft ? state.leftExpanded : state.rightExpanded;
+        const query = isLeft ? state.leftQuery : state.rightQuery;
+        const onlyEnabled = isLeft ? state.leftOnlyEnabled : state.rightOnlyEnabled;
+        const paneStatusFilter = isLeft ? state.leftStatusFilter : state.rightStatusFilter;
+        const visible = filterEntriesForPane(items, query, { onlyEnabled, statusFilter: paneStatusFilter });
+
+        if (loading) return '<div class="wbo-empty-state">正在读取条目...</div>';
+        if (kind !== 'favorites' && !targetName) {
+            return `<div class="wbo-empty-state">请选择${kind === 'preset' ? '预设' : '世界书'}</div>`;
+        }
+        if (visible.length === 0) {
+            if (kind === 'favorites') {
+                return `<div class="wbo-empty-state">${query ? '没有匹配的收藏条目' : '暂无收藏条目，点击任意条目旁的 ☆ 即可加入收藏'}</div>`;
+            }
+            return `<div class="wbo-empty-state">${(paneStatusFilter !== 'all' || onlyEnabled || query) ? '当前筛选下没有条目' : '暂无条目'}</div>`;
+        }
+
+        const settings = getSettings();
+        const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
+        // Disable `仅本侧` / diff color bars whenever either side is 收藏库 (favorites is a curated collection, not a full comparison book)
+        const bothComparableBooks = Boolean(
+            state.leftTarget && state.rightTarget
+            && state.leftKind !== 'favorites'
+            && state.rightKind !== 'favorites',
+        );
+
+        const renderEntryRowHtml = (entry) => {
+            const uidKey = String(entry.uid);
+            const checked = multiMode && selected.has(uidKey);
+            const isExpanded = expanded.has(uidKey);
+            const isDisabled = entry.disabled !== undefined
+                ? Boolean(entry.disabled)
+                : (entry.disable !== undefined ? Boolean(entry.disable) : false);
+            const enabled = !isDisabled;
+            // Only highlight `有差异` (amber stripe) in the mixed 「全部」 view when comparing two books/presets;
+            // single-status views (仅本侧 / 有差异) and 仅本侧 / 完全相同 stay visually neutral to reduce noise.
+            const showModifiedStripe = bothComparableBooks
+                && paneStatusFilter === 'all'
+                && entry.stitchStatus === 'modified';
+            const statusClass = showModifiedStripe ? ' is-status-modified' : '';
+            const isFavPane = kind === 'favorites';
+            const starred = isFavPane || isEntryFavorited(settings, kind, targetName, entry.uid);
+            const sourceKindLabel = entry.sourceKind === 'preset' ? '预设' : '世界书';
+            // 来源标签本身就是「跳转原书」：点击载入原书并定位原条目（末尾 ↗ 提示可跳转）
+            const sourceTagHtml = isFavPane
+                ? (entry.sourceName
+                    ? `<button type="button" class="wbo-stitch-src-link" data-fav-jump="${esc(side)}" data-uid="${esc(entry.uid)}" title="载入原书并定位到此条目">
+                            <span class="wbo-stitch-src-link-text">${sourceKindLabel} · ${esc(entry.sourceName)}</span>
+                            <span class="wbo-stitch-src-link-arrow" aria-hidden="true">${wboIcon('arrow-up-right', 12)}</span>
+                       </button>`
+                    : `<span class="wbo-stitch-src-link is-static"><span class="wbo-stitch-src-link-text">${sourceKindLabel}</span></span>`)
+                : '';
+            const favGroupTagHtml = isFavPane
+                ? (() => {
+                    const grp = favGroups.find((g) => g.id === entry.groupId);
+                    const label = grp ? grp.name : '未分组';
+                    return `<button type="button" class="wbo-stitch-fav-group-tag" data-fav-group-edit="${esc(side)}" data-fav-id="${esc(entry.uid)}" title="点击调整收藏分组">${esc(label)}</button>`;
+                })()
+                : '';
+
+            return `
+                <div class="wbo-stitch-entry-wrap${isExpanded ? ' is-expanded' : ''}" data-entry-wrap="${side}" data-entry-uid="${esc(entry.uid)}">
+                    <div class="wbo-stitch-entry-row ${enabled ? 'is-on' : 'is-off'}${checked ? ' is-checked' : ''}${statusClass}${isFavPane ? ' is-fav-row' : ''}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
+                        <div class="wbo-stitch-entry-top">
+                            ${multiMode ? `
+                                <label class="wbo-stitch-row-check" title="勾选以批量拖动复制">
+                                    <input type="checkbox" class="wbo-stitch-checkbox" data-entry-check="${side}" value="${esc(entry.uid)}" ${checked ? 'checked' : ''}>
+                                </label>
+                            ` : ''}
+                            <button type="button" class="wbo-stitch-entry-main" data-toggle-expand="${side}" data-uid="${esc(entry.uid)}">
+                                <span class="wbo-stitch-entry-name" title="${esc(entry.title)}">${esc(entry.title)}</span>
+                            </button>
+                            ${!isFavPane ? `
+                                <div class="wbo-stitch-entry-controls">
+                                    <button type="button" class="wbo-stitch-star-btn${starred ? ' is-starred' : ''}" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${wboIcon('star', 14, { filled: starred })}</button>
+                                    <button type="button" class="wbo-stitch-row-diff-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
+                                    <button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${enabled ? 'true' : 'false'}" data-entry-switch="${side}" data-uid="${esc(entry.uid)}" title="${enabled ? '点击关闭此条目' : '点击开启此条目'}"></button>
+                                </div>
+                            ` : ''}
+                        </div>
+                        ${isFavPane ? `
+                            <div class="wbo-stitch-entry-bottom">
+                                <div class="wbo-stitch-entry-meta-left">${sourceTagHtml}${favGroupTagHtml}</div>
+                                <div class="wbo-stitch-entry-controls">
+                                    <button type="button" class="wbo-stitch-star-btn is-starred" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="true" title="移出收藏库（4 秒内可撤销）">${wboIcon('star', 14, { filled: true })}</button>
+                                    <button type="button" class="wbo-stitch-row-diff-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
+                                </div>
+                            </div>
+                        ` : ''}
+                    </div>
+                    ${isExpanded ? renderInlinePanelHtml(side, entry) : ''}
+                </div>
+            `;
+        };
+
+        const groupCfg = isLeft ? state.leftGroupConfig : state.rightGroupConfig;
+        const collapsedSet = isLeft ? state.leftCollapsedGroups : state.rightCollapsedGroups;
+        const sections = kind !== 'favorites'
+            ? buildGroupedSectionsForEntries(visible, groupCfg, { hideEmpty: Boolean(query || paneStatusFilter !== 'all' || onlyEnabled) })
+            : null;
+
+        if (!sections) {
+            return visible.map(renderEntryRowHtml).join('');
+        }
+
+        return sections.map((sec) => {
+            const isCollapsed = collapsedSet.has(sec.id);
+            const isGroupOff = sec.enabled === false;
+            const showPresetSwitch = kind === 'preset' && sec.id !== '__ungrouped__';
+            const enabledInSec = sec.entries.filter((e) => !(e.disabled === true || e.disable === true)).length;
+            const countLabel = kind === 'preset'
+                ? `${enabledInSec}/${sec.entries.length}`
+                : String(sec.entries.length);
+            return `
+                <div class="wbo-stitch-group-sec${isCollapsed ? ' is-collapsed' : ''}${isGroupOff ? ' is-group-off' : ''}" data-group-section-id="${esc(sec.id)}">
+                    <div class="wbo-stitch-group-head-bar">
+                        <button type="button" class="wbo-stitch-group-head" data-group-toggle="${side}" data-group-id="${esc(sec.id)}"${sec.id !== '__ungrouped__' ? ` data-stitch-group-drag="${side}"` : ''} aria-expanded="${isCollapsed ? 'false' : 'true'}"${showPresetSwitch ? ' title="点击折叠/展开，按住上下拖动可调整分组顺序"' : ''}>
+                            <span class="wbo-stitch-group-chev" aria-hidden="true"><i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i></span>
+                            <span class="wbo-stitch-group-name">${esc(sec.name)}</span>
+                            <span class="wbo-stitch-group-cnt">${countLabel}</span>
+                        </button>
+                        ${showPresetSwitch ? `<button type="button" class="wbo-stitch-switch wbo-stitch-group-switch" role="switch" aria-checked="${isGroupOff ? 'false' : 'true'}" data-preset-group-switch="${side}" data-group-id="${esc(sec.id)}" title="${isGroupOff ? '点击开启此分组' : '点击关闭此分组'}"></button>` : ''}
+                        ${showPresetSwitch ? `
+                            <div class="wbo-stitch-group-more-wrap">
+                                <button type="button" class="wbo-stitch-group-more" data-preset-group-more="${side}" data-group-id="${esc(sec.id)}" aria-label="分组更多操作" title="更多操作">···</button>
+                                ${state.presetGroupMenu?.side === side && state.presetGroupMenu?.groupId === sec.id ? `
+                                    <div class="wbo-stitch-group-more-menu">
+                                        <button type="button" data-preset-group-rename="${side}" data-group-id="${esc(sec.id)}">重命名分组</button>
+                                        <button type="button" class="is-danger-item" data-preset-group-dissolve="${side}" data-group-id="${esc(sec.id)}">解散分组（保留条目）</button>
+                                        <button type="button" class="is-danger-item" data-preset-group-delete-all="${side}" data-group-id="${esc(sec.id)}">删除分组及条目</button>
+                                    </div>
+                                ` : ''}
+                            </div>
+                        ` : ''}
+                    </div>
+                    ${isCollapsed ? '' : `<div class="wbo-stitch-group-body">${sec.entries.map(renderEntryRowHtml).join('')}</div>`}
+                </div>
+            `;
+        }).join('');
+    }
+
+    function renderCreateEntryFormHtml(side) {
+        if (state.createEntrySide !== side) return '';
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        return `
+            <div class="wbo-stitch-create-form" data-create-entry-form="${side}">
+                <div class="wbo-stitch-create-row">
+                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-new-entry-title placeholder="条目标题..." autocomplete="off" spellcheck="false">
+                    ${kind === 'preset' ? `
+                        <select class="wbo-select wbo-stitch-policy-select" data-new-entry-role>
+                            <option value="system">System</option>
+                            <option value="user">User</option>
+                            <option value="assistant">Assistant</option>
+                        </select>
+                    ` : `
+                        <select class="wbo-select wbo-stitch-policy-select" data-new-entry-trigger>
+                            <option value="constant">常驻</option>
+                            <option value="selective">关键词</option>
+                        </select>
+                    `}
+                </div>
+                ${kind === 'worldbook' ? `
+                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-new-entry-keys placeholder="关键词（逗号分隔，仅关键词触发时生效）" autocomplete="off" spellcheck="false">
+                ` : ''}
+                <textarea class="wbo-stitch-inline-textarea" data-new-entry-content placeholder="输入条目正文..." spellcheck="false"></textarea>
+                <div class="wbo-stitch-inline-foot">
+                    <button type="button" class="wbo-stitch-chip-btn" data-create-entry-cancel>取消</button>
+                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-create-entry-submit="${side}">创建条目</button>
+                </div>
+            </div>
+        `;
+    }
+
+    function renderPaneSelectionBarHtml(side) {
+        const multiMode = side === 'left' ? state.leftMultiSelect : state.rightMultiSelect;
+        const selected = side === 'left' ? state.leftSelected : state.rightSelected;
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        if (!multiMode) return '';
+        // 单行等高底栏：左侧全选/选仅本侧/清空，右侧批量删除 + 迁移（不再挤三行教程文案）
+        const otherKind = side === 'left' ? state.rightKind : state.leftKind;
+        const otherTarget = side === 'left' ? state.rightTarget : state.leftTarget;
+        const canMigrate = kind !== 'favorites'
+            && otherKind === kind
+            && Boolean(otherTarget)
+            && selected.size > 0;
+        return `
+            <div class="wbo-stitch-sel-bar" data-pane-sel-bar="${side}">
+                <div class="wbo-stitch-sel-links">
+                    <button type="button" class="wbo-stitch-chip-btn" data-select-all="${side}">全选</button>
+                    ${kind !== 'favorites' ? `<button type="button" class="wbo-stitch-chip-btn" data-select-only="${side}">选仅本侧</button>` : ''}
+                    ${kind === 'preset' && selected.size > 0 ? `<button type="button" class="wbo-stitch-chip-btn" data-preset-group-selected="${side}">归入新分组</button>` : ''}
+                    <button type="button" class="wbo-stitch-chip-btn" data-select-clear="${side}">清空</button>
+                </div>
+                <div class="wbo-stitch-sel-links is-right">
+                    ${canMigrate ? `<button type="button" class="wbo-stitch-chip-btn" data-migrate-counterpart="${side}" title="把所选差异写到对侧同名条目的原位置">迁移到对侧 (${selected.size})</button>` : ''}
+                    ${selected.size > 0 ? `<button type="button" class="wbo-stitch-chip-btn is-danger" data-batch-delete="${side}">${kind === 'favorites' ? '移出所选' : '批量删除'} (${selected.size})</button>` : ''}
+                </div>
+            </div>
+        `;
+    }
+
+    function renderPaneHtml(side, worldList) {
+        const isLeft = side === 'left';
+        const loadedKind = isLeft ? state.leftKind : state.rightKind;
+        const browseKind = isLeft ? state.leftBrowseKind : state.rightBrowseKind;
+        const targetName = isLeft ? state.leftTarget : state.rightTarget;
+        const items = isLeft ? state.leftItems : state.rightItems;
+        const multiMode = isLeft ? state.leftMultiSelect : state.rightMultiSelect;
+        const query = isLeft ? state.leftQuery : state.rightQuery;
+        const isShowingSameKind = browseKind === loadedKind;
+        const isCustomFavGroup = browseKind === 'favorites'
+            && isShowingSameKind
+            && Boolean(targetName)
+            && targetName !== FAVORITE_GROUP_ALL
+            && targetName !== FAVORITE_GROUP_UNGROUPED;
+
+        let selectorHtml = '';
+        if (browseKind === 'favorites') {
+            // 收藏库的分组切换完全交给第 3 行的分组胶囊，第 1 行不再重复放一个「未分组」下拉框，
+            // 只保留一个等高占位，保证左右两栏头部高度对称。
+            selectorHtml = '';
+        } else if (browseKind === 'preset') {
+            const selectedVal = isShowingSameKind ? targetName : '';
+            const pickerOpen = state.presetPickerSide === side;
+            selectorHtml = `
+                <div class="wbo-stitch-preset-picker" data-preset-picker="${side}">
+                    <button type="button" class="wbo-stitch-preset-trigger${pickerOpen ? ' is-open' : ''}" data-preset-picker-trigger="${side}" aria-expanded="${pickerOpen ? 'true' : 'false'}" title="${esc(selectedVal || '选择预设')}">
+                        <span class="wbo-stitch-preset-trigger-text">${selectedVal ? middleNameHtml(presetLabel(selectedVal), esc) : '选择预设'}</span>
+                        <i class="fa-solid ${pickerOpen ? 'fa-chevron-up' : 'fa-chevron-down'}" aria-hidden="true"></i>
+                    </button>
+                </div>
+            `;
+        } else {
+            const selectedVal = isShowingSameKind ? targetName : '';
+            const hasSyntheticVirtual = Boolean(selectedVal && isVirtualSide(side) && !worldList.includes(selectedVal));
+            selectorHtml = `
+                <select class="wbo-select wbo-stitch-book-select" data-target-select="${side}" data-target-kind="worldbook" aria-label="选择世界书" title="${esc(selectedVal || '选择世界书')}">
+                    <option value="">选择世界书</option>
+                    ${hasSyntheticVirtual ? `<option value="${esc(selectedVal)}" data-wbo-real-name="${esc(selectedVal)}" selected>[临时] ${esc(selectedVal)}</option>` : ''}
+                    ${worldList.map((n) => `<option value="${esc(n)}" data-wbo-real-name="${esc(n)}"${n === selectedVal ? ' selected' : ''}>${esc(n)}</option>`).join('')}
+                </select>
+            `;
+        }
+
+        const createMenuOpen = state.createMenuSide === side;
+        const createMenuHtml = browseKind === 'favorites'
+            ? `
+                <div class="wbo-stitch-create-wrap">
+                    <button type="button" class="wbo-stitch-chip-btn${createMenuOpen ? ' is-active' : ''}" data-create-menu-toggle="${side}">+ 分组 ${wboIcon('chevron-down', 12)}</button>
+                </div>
+            `
+            : `
+                <div class="wbo-stitch-create-wrap">
+                    <button type="button" class="wbo-stitch-chip-btn${createMenuOpen ? ' is-active' : ''}" data-create-menu-toggle="${side}">+ 新建 ${wboIcon('chevron-down', 12)}</button>
+                </div>
+            `;
+
+        const groupCfg = isLeft ? state.leftGroupConfig : state.rightGroupConfig;
+        const collapsedSet = isLeft ? state.leftCollapsedGroups : state.rightCollapsedGroups;
+        const hasGroups = loadedKind !== 'favorites' && Boolean(groupCfg && Array.isArray(groupCfg.groups) && groupCfg.groups.length > 0);
+        const allGroupIds = hasGroups ? [...groupCfg.groups.map((g) => g.id), '__ungrouped__'] : [];
+        const allGroupsCollapsed = hasGroups && allGroupIds.length > 0 && groupCfg.groups.every((g) => collapsedSet.has(g.id));
+
+        const selected = isLeft ? state.leftSelected : state.rightSelected;
+        const multiBtnLabel = multiMode
+            ? (selected.size > 0 ? `已选 ${selected.size} 条` : '退出多选')
+            : '多选';
+        return `
+            <section class="wbo-stitch-pane" data-stitch-pane="${side}">
+                <div class="wbo-stitch-pane-head" data-wbo-drag-handle>
+                    <div class="wbo-stitch-head-row1">
+                        <div class="wbo-stitch-kind-seg" role="group" aria-label="数据类型">
+                            <button type="button" class="wbo-stitch-seg-btn${browseKind === 'worldbook' ? ' is-active' : ''}" data-kind-switch="${side}" data-kind="worldbook">世界书</button>
+                            <button type="button" class="wbo-stitch-seg-btn${browseKind === 'preset' ? ' is-active' : ''}" data-kind-switch="${side}" data-kind="preset">预设</button>
+                            <button type="button" class="wbo-stitch-seg-btn${browseKind === 'favorites' ? ' is-active' : ''}" data-kind-switch="${side}" data-kind="favorites">收藏库</button>
+                        </div>
+                        <div class="wbo-stitch-book-wrap${selectorHtml ? '' : ' is-empty'}">
+                            ${selectorHtml || '<span class="wbo-stitch-book-placeholder" aria-hidden="true"></span>'}
+                        </div>
+                        <div class="wbo-stitch-syntax-slot" data-pane-syntax-slot="${side}">${renderToolbarSyntaxBtnHtml(side)}</div>
+                    </div>
+                    <div class="wbo-stitch-head-row3">
+                        <div class="wbo-stitch-search-row">
+                            <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="搜索条目..." autocomplete="off" spellcheck="false">
+                            ${loadedKind !== 'favorites' && targetName ? `<button type="button" class="wbo-stitch-chip-btn${state.replacePicker?.side === side ? ' is-active' : ''}" data-replace-toggle="${side}" title="仅在当前这一本里查找替换">替换</button>` : ''}
+                            <button type="button" class="wbo-stitch-chip-btn${multiMode ? ' is-active' : ''}" data-toggle-multi="${side}">${multiBtnLabel}</button>
+                            ${createMenuHtml}
+                        </div>
+                        <div class="wbo-stitch-list-bar" data-pane-list-bar="${side}">
+                            ${renderStatusFilterStripHtml(side, { hasGroups, allGroupsCollapsed })}
+                        </div>
+                    </div>
+                </div>
+                ${renderCreateEntryFormHtml(side)}
+                <div class="wbo-stitch-list-tray">
+                    <div class="wbo-stitch-list" data-pane-list="${side}">
+                        ${renderPaneListHtml(side)}
+                    </div>
+                </div>
+                <div class="wbo-stitch-sel-slot" data-pane-sel-slot="${side}">
+                    ${renderPaneSelectionBarHtml(side)}
+                </div>
+                <div class="wbo-stitch-draft-footer" data-pane-draft-footer="${side}">${renderDraftFooterHtml(side)}</div>
+            </section>
+        `;
+    }
+
+    function renderFavPickerPopoverHtml() {
+        if (!state.favPicker) return '';
+        const settings = getSettings();
+        const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
+        const curGroupId = state.favPicker.groupId || '';
+        const isRemovable = Boolean(state.favPicker.removable);
+        // 三段 Flex：固定头 / 独立限高滚动分组区 / 固定底（新建 + 移出收藏库）
+        return `
+            <div class="wbo-stitch-fav-picker" data-stitch-fav-picker role="dialog" aria-label="选择收藏分组">
+                <span class="wbo-stitch-sheet-handle" aria-hidden="true"></span>
+                <div class="wbo-stitch-fav-picker-head">
+                    <span class="wbo-stitch-fav-picker-title">归入分组</span>
+                    <button type="button" class="wbo-stitch-chip-btn" data-fav-picker-done>完成</button>
+                </div>
+                <div class="wbo-stitch-fav-picker-sub">已加入收藏，不选则默认保留在「未分组」</div>
+                <div class="wbo-stitch-fav-picker-groups" data-fav-picker-groups>
+                    <button type="button" class="wbo-stitch-status-pill${!curGroupId ? ' is-active' : ''}" data-fav-picker-group="">未分组</button>
+                    ${favGroups.map((g) => `<button type="button" class="wbo-stitch-status-pill${curGroupId === g.id ? ' is-active' : ''}" data-fav-picker-group="${esc(g.id)}">${esc(g.name)}</button>`).join('')}
+                </div>
+                <div class="wbo-stitch-fav-picker-foot">
+                    <div class="wbo-stitch-fav-picker-new">
+                        <input type="text" class="wbo-input wbo-stitch-filter-input" data-fav-picker-new-input placeholder="搜索或新建分组..." autocomplete="off" spellcheck="false">
+                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-fav-picker-new-submit>新建并加入</button>
+                    </div>
+                    ${isRemovable ? `
+                        <div class="wbo-stitch-fav-picker-actions">
+                            <button type="button" class="wbo-stitch-chip-btn is-danger" data-fav-picker-remove>移出收藏库</button>
+                        </div>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    }
+
+    /** Desktop: anchor the picker beside the clicked ★ with viewport/modal-relative coordinates; mobile: bottom sheet (CSS). */
+    function positionFavPicker() {
+        const el = root.querySelector('[data-stitch-fav-picker]');
+        if (!el || !state.favPicker) return;
+        const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
+        if (vw <= 767) return; // bottom-sheet layout is pure CSS
+        const anchor = state.favPicker.anchor;
+        const modalRect = modal.getBoundingClientRect?.() || { left: 0, top: 0, width: vw, height: globalThis.innerHeight || 768 };
+        const rect = el.getBoundingClientRect();
+        const containerW = modalRect.width > 0 ? modalRect.width : vw;
+        const containerH = modalRect.height > 0 ? modalRect.height : (globalThis.innerHeight || 768);
+        const w = Math.min(rect.width || 300, containerW - 16);
+        const h = rect.height || 220;
+        let left = anchor ? (anchor.right - modalRect.left - w) : (containerW - w) / 2;
+        let top = anchor ? (anchor.bottom - modalRect.top + 6) : 80;
+        if (top + h > containerH - 10) {
+            top = anchor ? Math.max(10, (anchor.top - modalRect.top) - h - 6) : Math.max(10, containerH - h - 10);
+        }
+        left = Math.max(8, Math.min(left, containerW - w - 8));
+        top = Math.max(8, Math.min(top, containerH - h - 8));
+        el.style.left = `${Math.round(left)}px`;
+        el.style.top = `${Math.round(top)}px`;
+        el.style.width = `${Math.round(w)}px`;
+    }
+
+    function renderStatusFilterStripHtml(side, { hasGroups = false, allGroupsCollapsed = false } = {}) {
+        const loadedKind = side === 'left' ? state.leftKind : state.rightKind;
+        if (loadedKind === 'favorites') {
+            const curTarget = (side === 'left' ? state.leftTarget : state.rightTarget) || FAVORITE_GROUP_ALL;
+            const settings = getSettings();
+            const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
+            const allFavs = Array.isArray(settings.favoriteEntries) ? settings.favoriteEntries : [];
+            const countByGid = (gid) => allFavs.filter((f) => String(f.groupId || '') === String(gid || '')).length;
+            const favPill = (gid, label, count, active) => `<button type="button" class="wbo-stitch-status-pill is-fav-pill${active ? ' is-active' : ''}" data-fav-group-pill="${side}" data-fav-group-id="${gid}" aria-selected="${active ? 'true' : 'false'}"><span class="wbo-stitch-pill-name">${label}</span><span class="wbo-stitch-pill-count">${count}</span></button>`;
+            const expanded = side === 'left' ? state.leftFavStripExpanded : state.rightFavStripExpanded;
+            return `
+                <div class="wbo-stitch-fav-groups-wrap${expanded ? ' is-expanded' : ''}" data-fav-groups-wrap="${side}">
+                    <div class="wbo-stitch-status-strip is-fav-groups" data-fav-group-strip="${side}" role="tablist" aria-label="收藏分组切换">
+                        ${favPill(FAVORITE_GROUP_ALL, '全部收藏', allFavs.length, curTarget === FAVORITE_GROUP_ALL)}
+                        ${favGroups.map((g) => favPill(esc(g.id), esc(g.name), countByGid(g.id), curTarget === g.id)).join('')}
+                        ${favPill(FAVORITE_GROUP_UNGROUPED, '未分组', countByGid(''), curTarget === FAVORITE_GROUP_UNGROUPED)}
+                    </div>
+                    <button type="button" class="wbo-stitch-fav-groups-expand" data-fav-strip-expand="${side}" aria-expanded="${expanded ? 'true' : 'false'}" title="${expanded ? '收起为单行' : '展开全部分组'}" hidden>${wboIcon(expanded ? 'chevron-up' : 'chevron-down', 12)}</button>
+                </div>
+            `;
+        }
+        const s = state.summary;
+        const onlyCnt = side === 'left' ? (s.onlyLeft || 0) : (s.onlyRight || 0);
+        const onlyEnabled = side === 'left' ? state.leftOnlyEnabled : state.rightOnlyEnabled;
+        const cur = side === 'left' ? state.leftStatusFilter : state.rightStatusFilter;
+        return `
+            <div class="wbo-stitch-status-strip" data-status-strip="${side}" role="tablist" aria-label="条目状态筛选">
+                <button type="button" class="wbo-stitch-status-pill${cur === 'all' ? ' is-active' : ''}" data-status-pill="all" data-status-side="${side}" aria-selected="${cur === 'all' ? 'true' : 'false'}">全部</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" data-status-side="${side}" aria-selected="${cur === 'only' ? 'true' : 'false'}">仅本侧 ${onlyCnt}</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'modified' ? ' is-active' : ''}" data-status-pill="modified" data-status-side="${side}" aria-selected="${cur === 'modified' ? 'true' : 'false'}"><span class="wbo-stitch-legend-dot is-modified" aria-hidden="true"></span>有差异 ${s.modified || 0}</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'same' ? ' is-active' : ''}" data-status-pill="same" data-status-side="${side}" aria-selected="${cur === 'same' ? 'true' : 'false'}">相同 ${s.same || 0}</button>
+            </div>
+            <div class="wbo-stitch-filter-actions">
+                <button type="button" class="wbo-stitch-status-pill is-only-enabled${onlyEnabled ? ' is-active' : ''}" data-only-enabled="${side}" aria-pressed="${onlyEnabled ? 'true' : 'false'}" title="${onlyEnabled ? '点击恢复显示全部条目' : '仅显示当前已启用的条目'}"><span class="wbo-stitch-only-box" aria-hidden="true"></span><span class="wbo-stitch-only-label">${onlyEnabled ? '查看全部' : '只看已开'}</span></button>
+                ${hasGroups ? `<button type="button" class="wbo-stitch-status-pill" data-toggle-all-groups="${side}">${allGroupsCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
+            </div>
+        `;
+    }
+
+    function renderUndoButtonHtml() {
+        const undoCnt = state.undoStack.length;
+        return `
+            <button type="button" class="wbo-stitch-chip-btn wbo-stitch-undo-btn" data-capsule-undo title="${esc(describeStitchUndo(state.undoStack))}"${undoCnt === 0 ? ' hidden' : ''}${state.stitchBusy ? ' disabled' : ''}>${undoCnt > 0 ? `撤回 (${undoCnt})` : '撤回'}</button>
+        `;
+    }
+
+    function renderFavUndoToastHtml() {
+        if (!state.favUndo) return '';
+        return `
+            <div class="wbo-stitch-fav-undo" role="status" aria-live="polite">
+                <span class="wbo-stitch-fav-undo-text">${esc(state.favUndo.message || '已移出收藏库')}</span>
+                <button type="button" class="wbo-stitch-fav-undo-btn" data-fav-undo>撤销</button>
+            </div>
+        `;
+    }
+
+    function updatePaneSelectionSlot(side) {
+        const slot = root.querySelector(`[data-pane-sel-slot="${side}"]`);
+        if (slot) {
+            slot.innerHTML = renderPaneSelectionBarHtml(side);
+            bindPaneSelectionBarEvents(slot);
+        }
+        const multiBtn = root.querySelector(`[data-toggle-multi="${side}"]`);
+        if (multiBtn) {
+            const multiMode = side === 'left' ? state.leftMultiSelect : state.rightMultiSelect;
+            const selected = side === 'left' ? state.leftSelected : state.rightSelected;
+            multiBtn.textContent = multiMode
+                ? (selected.size > 0 ? `已选 ${selected.size} 条` : '退出多选')
+                : '多选';
+            multiBtn.classList.toggle('is-active', multiMode);
+        }
+    }
+
+    function bindPaneSelectionBarEvents(container) {
+        container.querySelectorAll('[data-batch-delete]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-batch-delete');
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                if (sel.size === 0) return;
+                void handleDeleteEntries(side, [...sel]);
+            });
+        });
+        container.querySelectorAll('[data-migrate-counterpart]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-migrate-counterpart');
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                if (sel.size === 0) return;
+                void handleMigrateToCounterpart(side, [...sel]);
+            });
+        });
+        container.querySelectorAll('[data-select-all]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-select-all');
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+                // 只全选当前可见（筛选后）条目，避免把隐藏条目一起选上
+                const visibleUids = [];
+                if (listEl) {
+                    listEl.querySelectorAll('[data-entry-check]').forEach((cb) => visibleUids.push(cb.value));
+                }
+                sel.clear();
+                for (const uid of visibleUids) sel.add(uid);
+                if (listEl) {
+                    listEl.querySelectorAll('[data-entry-check]').forEach((cb) => {
+                        cb.checked = true;
+                        cb.closest('.wbo-stitch-entry-row')?.classList.add('is-checked');
+                    });
+                }
+                updatePaneSelectionSlot(side);
+            });
+        });
+        container.querySelectorAll('[data-preset-group-selected]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-preset-group-selected');
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                if (sel.size === 0) return;
+                void handleCreatePresetGroup(side, [...sel]);
+            });
+        });
+        container.querySelectorAll('[data-select-only]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-select-only');
+                const items = side === 'left' ? state.leftItems : state.rightItems;
+                const query = side === 'left' ? state.leftQuery : state.rightQuery;
+                const onlyEnabled = side === 'left' ? state.leftOnlyEnabled : state.rightOnlyEnabled;
+                const statusFilter = side === 'left' ? state.leftStatusFilter : state.rightStatusFilter;
+                const visibleItems = filterEntriesForPane(items, query, { onlyEnabled, statusFilter });
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                sel.clear();
+                for (const item of visibleItems) {
+                    if (item.stitchStatus === 'only') sel.add(item.uid);
+                }
+                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+                if (listEl) {
+                    listEl.querySelectorAll('[data-entry-check]').forEach((cb) => {
+                        const on = sel.has(cb.value);
+                        cb.checked = on;
+                        cb.closest('.wbo-stitch-entry-row')?.classList.toggle('is-checked', on);
+                    });
+                }
+                updatePaneSelectionSlot(side);
+            });
+        });
+        container.querySelectorAll('[data-select-clear]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-select-clear');
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                sel.clear();
+                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+                if (listEl) {
+                    listEl.querySelectorAll('[data-entry-check]').forEach((cb) => {
+                        cb.checked = false;
+                        cb.closest('.wbo-stitch-entry-row')?.classList.remove('is-checked');
+                    });
+                }
+                updatePaneSelectionSlot(side);
+            });
+        });
+    }
+
+    const openFullscreenBodyEditor = (panel, side, uidKey) => {
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const dKey = draftKeyFor(side, kind, targetName, uidKey);
+        const inlineTa = panel.querySelector('[data-ie-field="content"]');
+        const titleVal = String(panel.querySelector('[data-ie-field="title"]')?.value ?? state.draftEdits.get(dKey)?.title ?? '').trim() || '编辑条目内容';
+        const isVirtual = isVirtualSide(side);
+        let fsOverlay = null;
+        let fsTa = null;
+        let fsClosed = false;
+        const onEsc = (ev) => {
+            if (ev.key === 'Escape') {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeFs();
+            }
+        };
+        const cleanupFs = () => {
+            if (fsClosed) return;
+            fsClosed = true;
+            activeFullscreenDisposers.delete(closeFs);
+            document.removeEventListener('keydown', onEsc, true);
+            const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(uidKey)}"] .wbo-stitch-inline-panel`);
+            const liveTa = livePanel?.querySelector('[data-ie-field="content"]') || (inlineTa?.isConnected ? inlineTa : null);
+            if (liveTa && fsTa) liveTa.value = fsTa.value;
+        };
+        const closeFs = () => {
+            cleanupFs();
+            if (fsOverlay) closeSubModal({ overlay: fsOverlay });
+        };
+        // 真正非模态：与主面板/缝合面板同一套浮窗体系（可拖动、可缩放、点击置顶，背后仍可操作）
+        const created = createSubModal('', `
+            <div class="wbo-stitch-fs-shell" data-stitch-fs-shell>
+                <div class="wbo-stitch-fs-topbar" data-wbo-drag-handle title="按住顶栏空白处拖动窗口">
+                    <span class="wbo-stitch-fs-title" title="${esc(titleVal)}">${esc(titleVal)}</span>
+                    <div class="wbo-stitch-fs-actions">
+                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-fs-save${isVirtual ? ' disabled title="临时载入的 JSON 只读"' : ''}>保存</button>
+                        <button type="button" class="wbo-icon-btn wbo-stitch-fs-close" data-fs-close aria-label="关闭">${CLOSE_SVG}</button>
+                    </div>
+                </div>
+                <textarea class="wbo-stitch-fs-textarea" data-fs-textarea spellcheck="false"></textarea>
+            </div>
+        `, {
+            stack: true,
+            floating: true,
+            windowClass: 'wbo-stitch-fs-modal',
+            desktopWindowId: 'expanded-editor',
+            onCleanup: cleanupFs,
+        });
+        fsOverlay = created?.overlay || null;
+        const fsModal = created?.modal || null;
+        if (!fsModal) return;
+        activeFullscreenDisposers.add(closeFs);
+        fsModal.querySelector('.wbo-modal-header')?.classList.add('wbo-stitch-hidden-header');
+        fsTa = fsModal.querySelector('[data-fs-textarea]');
+        if (fsTa) fsTa.value = String(state.draftEdits.get(dKey)?.content ?? inlineTa?.value ?? '');
+        document.addEventListener('keydown', onEsc, true);
+        fsTa?.addEventListener('input', () => {
+            const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(uidKey)}"] .wbo-stitch-inline-panel`);
+            const liveTa = livePanel?.querySelector('[data-ie-field="content"]') || (inlineTa?.isConnected ? inlineTa : null);
+            if (liveTa) liveTa.value = fsTa.value;
+            const prevDraft = state.draftEdits.get(dKey) || {};
+            state.draftEdits.set(dKey, { ...prevDraft, content: fsTa.value, dirty: true });
+        });
+        fsModal.querySelector('[data-fs-close]')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            closeFs();
+        });
+        fsModal.querySelector('[data-fs-save]')?.addEventListener('click', async (ev) => {
+            ev.stopPropagation();
+            const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(uidKey)}"] .wbo-stitch-inline-panel`) || panel;
+            const liveTa = livePanel?.querySelector('[data-ie-field="content"]');
+            if (liveTa && fsTa) liveTa.value = fsTa.value;
+            const ok = await saveInlineEntryFields(side, uidKey, livePanel, { ...(state.draftEdits.get(dKey) || {}), content: fsTa?.value ?? '' });
+            if (ok) closeFs();
+        });
+        // 只在桌面端自动聚焦（手机上不弹键盘、不引起视口跳动）
+        const vw = globalThis.innerWidth || 0;
+        const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches === true;
+        if (fsTa && vw > 680 && !coarse) fsTa.focus({ preventScroll: true });
+    };
+
+    const bindInlinePanelEvents = (panel, wrap, side, uidKey) => {
+        if (!panel || panel.dataset.wboInlineBound === '1') return;
+        panel.dataset.wboInlineBound = '1';
+        panel.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        const dKey = draftKeyFor(side, kind, targetName, uidKey);
+        const recordFieldDraft = (fieldEl) => {
+            if (kind === 'favorites') return;
+            const field = fieldEl.getAttribute('data-ie-field');
+            if (!field) return;
+            const prev = state.draftEdits.get(dKey) || {};
+            const next = { ...prev, dirty: true };
+            if (field === 'constant') next.constant = fieldEl.value === '1';
+            else if (field === 'position' || field === 'depth' || field === 'order') next[field] = Number(fieldEl.value);
+            else next[field] = fieldEl.value;
+            state.draftEdits.set(dKey, next);
+        };
+        panel.querySelectorAll('[data-ie-field]').forEach((fieldEl) => {
+            const evName = fieldEl.tagName === 'SELECT' ? 'change' : 'input';
+            fieldEl.addEventListener(evName, () => recordFieldDraft(fieldEl));
+        });
+        panel.querySelectorAll('[data-jump-issue]').forEach((warnBtn) => {
+            warnBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                jumpToSyntaxIssue(warnBtn.getAttribute('data-jump-issue'), warnBtn.getAttribute('data-uid'));
+            });
+        });
+        panel.querySelectorAll('[data-ie-fullscreen]').forEach((fsBtn) => {
+            fsBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                openFullscreenBodyEditor(panel, side, uidKey);
+            });
+        });
+        panel.querySelectorAll('[data-fav-jump]').forEach((jumpBtn) => {
+            jumpBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                void handleJumpToFavoriteSource(jumpBtn.getAttribute('data-fav-jump'), jumpBtn.getAttribute('data-uid'));
+            });
+        });
+        panel.querySelectorAll('[data-open-diff]').forEach((diffBtn) => {
+            diffBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                openEntryInFullDiff(diffBtn.getAttribute('data-open-diff'), diffBtn.getAttribute('data-uid'));
+            });
+        });
+        panel.querySelectorAll('[data-ie-delete]').forEach((delBtn) => {
+            delBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                void handleDeleteEntries(delBtn.getAttribute('data-ie-delete'), [delBtn.getAttribute('data-uid')]);
+            });
+        });
+        panel.querySelectorAll('[data-ie-save]').forEach((saveBtn) => {
+            saveBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                void saveInlineEntryFields(saveBtn.getAttribute('data-ie-save'), saveBtn.getAttribute('data-uid'), panel);
+            });
+        });
+        panel.querySelector('[data-ie-duplicate]')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            void duplicateEntryInPane(side, uidKey);
+        });
+        panel.querySelectorAll('[data-ie-collapse]').forEach((colBtn) => {
+            colBtn.addEventListener('click', async (ev) => {
+                ev.stopPropagation();
+                if (state.draftEdits.get(dKey)?.dirty) {
+                    const ok = await openConfirmDialog({
+                        title: '有未保存的编辑',
+                        message: '收起将放弃该条目尚未保存的修改，确定收起吗？',
+                        confirmText: '放弃并收起',
+                        cancelText: '继续编辑',
+                        danger: true,
+                    });
+                    if (!ok) return;
+                    state.draftEdits.delete(dKey);
+                }
+                const expSet = side === 'left' ? state.leftExpanded : state.rightExpanded;
+                expSet.delete(uidKey);
+                wrap.classList.remove('is-expanded');
+                wrap.querySelectorAll('.wbo-stitch-inline-panel').forEach((p) => p.remove());
+            });
+        });
+        panel.querySelectorAll('[data-ie-adv-toggle]').forEach((advBtn) => {
+            advBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const body = panel.querySelector('[data-ie-adv-body]');
+                if (!body) return;
+                const nextOpen = body.hidden;
+                body.hidden = !nextOpen;
+                advBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+                const chev = advBtn.querySelector('.wbo-chevron');
+                if (chev) {
+                    chev.classList.toggle('fa-chevron-down', nextOpen);
+                    chev.classList.toggle('fa-chevron-right', !nextOpen);
+                }
+            });
+        });
+    };
+
+    function jumpToSyntaxIssue(side, uidKey) {
+        const key = String(uidKey);
+        const info = state[side + 'Syntax']?.get(key);
+        const items = state[side + 'Items'];
+        const entry = items.find((item) => String(item.uid) === key);
+        if (!info?.issues.length || !entry) return;
+
+        const filters = {
+            onlyEnabled: state[side + 'OnlyEnabled'],
+            statusFilter: state[side + 'StatusFilter'],
+        };
+        const queryKey = side + 'Query';
+        if (!filterEntriesForPane([entry], state[queryKey]).length) state[queryKey] = '';
+        if (!filterEntriesForPane([entry], '', { onlyEnabled: filters.onlyEnabled }).length) state[side + 'OnlyEnabled'] = false;
+        if (!filterEntriesForPane([entry], '', { statusFilter: filters.statusFilter }).length) state[side + 'StatusFilter'] = 'all';
+        const group = buildGroupedSectionsForEntries(items, state[side + 'GroupConfig'])
+            ?.find((section) => section.entries.some((item) => String(item.uid) === key));
+        if (group) state[side + 'CollapsedGroups'].delete(group.id);
+        state[side + 'Expanded'].add(key);
+        render({ preserveScroll: true });
+
+        const wrap = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(key)}"]`);
+        const panel = wrap?.querySelector('.wbo-stitch-inline-panel');
+        const ta = panel?.querySelector('[data-ie-field="content"]');
+        if (!ta) return;
+        const row = wrap.querySelector('.wbo-stitch-entry-row');
+        row?.classList.add('is-jump-highlight');
+        setTimeout(() => row?.classList.remove('is-jump-highlight'), 1800);
+        const issue = analyzeEntrySyntax(ta.value).issues[0];
+        if (issue) {
+            if (isDesktopAutoFocusAllowed()) ta.focus({ preventScroll: true });
+            selectTextareaRange(ta, issue);
+        }
+        scrollWithinContainer(root.querySelector(`[data-pane-list="${side}"]`), ta, { block: 'center', behavior: 'auto' });
+        showToast('info', summarizeSyntaxIssues(info.issues));
+    }
+
+    function bindPaneListRowEvents(container) {
+        container.querySelectorAll('[data-preset-group-more]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-preset-group-more');
+                const gid = btn.getAttribute('data-group-id');
+                const cur = state.presetGroupMenu;
+                state.presetGroupMenu = (cur?.side === side && cur?.groupId === gid) ? null : { side, groupId: gid };
+                render({ preserveScroll: true });
+            });
+        });
+        container.querySelectorAll('[data-preset-group-rename]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                void handleRenamePresetGroup(btn.getAttribute('data-preset-group-rename'), btn.getAttribute('data-group-id'));
+            });
+        });
+        container.querySelectorAll('[data-preset-group-dissolve]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                void handleDissolvePresetGroup(btn.getAttribute('data-preset-group-dissolve'), btn.getAttribute('data-group-id'));
+            });
+        });
+        container.querySelectorAll('[data-preset-group-delete-all]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                void handleDeletePresetGroupWithEntries(btn.getAttribute('data-preset-group-delete-all'), btn.getAttribute('data-group-id'));
+            });
+        });
+        container.querySelectorAll('[data-jump-issue]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                jumpToSyntaxIssue(btn.getAttribute('data-jump-issue'), btn.getAttribute('data-uid'));
+            });
+        });
+        // Checkbox toggle in-place -> ZERO scroll jump
+        container.querySelectorAll('[data-entry-check]').forEach((cb) => {
+            cb.addEventListener('change', () => {
+                const side = cb.getAttribute('data-entry-check');
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                if (cb.checked) sel.add(cb.value);
+                else sel.delete(cb.value);
+                cb.closest('.wbo-stitch-entry-row')?.classList.toggle('is-checked', cb.checked);
+                updatePaneSelectionSlot(side);
+            });
+        });
+
+        // Star toggle in-place -> ZERO scroll jump
+        container.querySelectorAll('[data-entry-star]').forEach((starBtn) => {
+            starBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                handleToggleEntryStar(starBtn.getAttribute('data-entry-star'), starBtn.getAttribute('data-uid'), starBtn);
+            });
+        });
+
+        // Switch toggle in-place -> ZERO scroll jump
+        container.querySelectorAll('[data-entry-switch]').forEach((sw) => {
+            sw.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                toggleEntryEnabledInPlace(sw.getAttribute('data-entry-switch'), sw.getAttribute('data-uid'), sw);
+            });
+        });
+
+        // Entry Compare button -> opens independent full-width Diff modal
+        container.querySelectorAll('[data-open-diff]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                openEntryInFullDiff(btn.getAttribute('data-open-diff'), btn.getAttribute('data-uid'));
+            });
+        });
+
+        // Favorite jump-to-source button -> loads source book/preset in current pane & scrolls to entry
+        container.querySelectorAll('[data-fav-jump]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                void handleJumpToFavoriteSource(btn.getAttribute('data-fav-jump'), btn.getAttribute('data-uid'));
+            });
+        });
+
+        // Handle-less direct row drag
+        container.querySelectorAll('[data-stitch-row]').forEach((row) => {
+            row.addEventListener('pointerdown', (ev) => {
+                if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+                if (ev.target?.closest?.('.wbo-stitch-row-check, .wbo-stitch-switch, .wbo-stitch-row-diff-btn, .wbo-stitch-star-btn, .wbo-stitch-fav-move-select, input, textarea, select')) return;
+                startRowPointerDrag(ev, row, row.getAttribute('data-stitch-row'), row.getAttribute('data-entry-uid'));
+            });
+        });
+
+        // Drag a group across panes or reorder groups within one pane.
+        container.querySelectorAll('[data-stitch-group-drag]').forEach((grip) => {
+            grip.addEventListener('pointerdown', (ev) => {
+                if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+                startGroupPointerDrag(
+                    ev,
+                    grip.getAttribute('data-stitch-group-drag'),
+                    grip.getAttribute('data-group-id'),
+                    grip,
+                );
+            });
+        });
+
+        // Collapsible entry/preset group headers -> ZERO scroll jump
+        container.querySelectorAll('[data-group-toggle]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-group-toggle');
+                const gid = btn.getAttribute('data-group-id');
+                const collapsed = side === 'left' ? state.leftCollapsedGroups : state.rightCollapsedGroups;
+                if (collapsed.has(gid)) collapsed.delete(gid);
+                else collapsed.add(gid);
+                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+                const savedTop = listEl ? listEl.scrollTop : 0;
+                if (listEl) {
+                    listEl.innerHTML = renderPaneListHtml(side);
+                    bindPaneListRowEvents(listEl);
+                    listEl.scrollTop = savedTop;
+                }
+                const toggleAllBtn = root.querySelector(`[data-toggle-all-groups="${side}"]`);
+                const gcfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+                if (toggleAllBtn && gcfg?.groups?.length) {
+                    const allOff = gcfg.groups.every((g) => collapsed.has(g.id));
+                    toggleAllBtn.textContent = allOff ? '全部展开' : '全部折叠';
+                }
+            });
+        });
+
+        // Preset group real slide toggle switch -> sync native preset file & member rows in place
+        container.querySelectorAll('[data-preset-group-switch]').forEach((sw) => {
+            sw.addEventListener('click', async (ev) => {
+                ev.stopPropagation();
+                const side = sw.getAttribute('data-preset-group-switch');
+                if (guardVirtualWrite(side, '切换预设分组开关')) return;
+                const gid = sw.getAttribute('data-group-id');
+                const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+                const gcfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+                if (!targetName || !gid || !gcfg) return;
+                const grp = gcfg.groups.find((g) => g.id === gid);
+                if (!grp) return;
+                await runBusy(async () => {
+                    const nextEnabled = grp.enabled === false;
+                    const res = await applyTargetDraftMutation('preset', targetName, `${nextEnabled ? '开启' : '关闭'}「${grp.name}」分组`, (payload) => (
+                        applyDraftTogglePresetGroupEnabled(payload, gid, nextEnabled)
+                    ), `group:${gid}`);
+                    if (!res.ok) {
+                        showToast('error', res.error || '切换预设分组开关失败');
+                        return;
+                    }
+                    render({ preserveScroll: true });
+                });
+            });
+        });
+
+        // Bind any inline panels already expanded on re-render
+        container.querySelectorAll('.wbo-stitch-inline-panel').forEach((panel) => {
+            const wrap = panel.closest('.wbo-stitch-entry-wrap');
+            if (!wrap) return;
+            const side = wrap.getAttribute('data-entry-wrap');
+            const uidKey = String(wrap.getAttribute('data-entry-uid') ?? '');
+            bindInlinePanelEvents(panel, wrap, side, uidKey);
+        });
+
+        // Inline accordion expand / collapse -> 100% deterministic, ZERO scroll jump
+        container.querySelectorAll('[data-toggle-expand]').forEach((btn) => {
+            btn.addEventListener('click', async (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-toggle-expand');
+                const uidKey = String(btn.getAttribute('data-uid') ?? '');
+                const expSet = side === 'left' ? state.leftExpanded : state.rightExpanded;
+                const wrap = btn.closest('.wbo-stitch-entry-wrap');
+                const items = side === 'left' ? state.leftItems : state.rightItems;
+                const entry = items.find((e) => String(e.uid) === uidKey);
+                if (!wrap || !entry) return;
+
+                const isCurrentlyOpen = expSet.has(uidKey)
+                    || wrap.classList.contains('is-expanded')
+                    || Boolean(wrap.querySelector('.wbo-stitch-inline-panel'));
+
+                if (isCurrentlyOpen) {
+                    const kind = side === 'left' ? state.leftKind : state.rightKind;
+                    const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+                    const dKey = draftKeyFor(side, kind, targetName, uidKey);
+                    if (state.draftEdits.get(dKey)?.dirty) {
+                        const ok = await openConfirmDialog({
+                            title: '有未保存的编辑',
+                            message: '收起将放弃该条目尚未保存的修改，确定收起吗？',
+                            confirmText: '放弃并收起',
+                            cancelText: '继续编辑',
+                            danger: true,
+                        });
+                        if (!ok) return;
+                        state.draftEdits.delete(dKey);
+                    }
+                    expSet.delete(uidKey);
+                    wrap.classList.remove('is-expanded');
+                    wrap.querySelectorAll('.wbo-stitch-inline-panel').forEach((p) => p.remove());
+                } else {
+                    expSet.add(uidKey);
+                    wrap.classList.add('is-expanded');
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = renderInlinePanelHtml(side, entry);
+                    const panel = tmp.firstElementChild || tmp.querySelector('.wbo-stitch-inline-panel');
+                    if (panel) {
+                        wrap.appendChild(panel);
+                        bindInlinePanelEvents(panel, wrap, side, uidKey);
+                    }
+                }
+            });
+        });
+    }
+
+    function bindAllEvents() {
+        // Close button
+        root.querySelector('[data-stitch-close]')?.addEventListener('click', closeModal);
+        root.querySelectorAll('[data-pane-draft-footer]').forEach((footer) => {
+            bindDraftFooter(footer, footer.dataset.paneDraftFooter);
+        });
+
+        // Kind switcher (世界书 / 预设)
+        root.querySelectorAll('[data-kind-switch]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                switchSideKind(btn.getAttribute('data-kind-switch'), btn.getAttribute('data-kind'));
+            });
+        });
+
+        // Searchable preset picker dropdown
+        root.querySelectorAll('[data-preset-picker-trigger]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-preset-picker-trigger');
+                const nextOpen = state.presetPickerSide === side ? null : side;
+                clearOpenMenuStates('presetPickerSide');
+                state.presetPickerSide = nextOpen;
+                state.presetPickerQuery = '';
+                render({ preserveScroll: true });
+                if (state.presetPickerSide) void ensurePresetListLoaded();
+            });
+        });
+        const bindPresetPickerOpts = (container) => {
+            container.querySelectorAll('[data-preset-picker-opt]').forEach((opt) => {
+                opt.addEventListener('click', () => {
+                    const side = opt.getAttribute('data-preset-picker-opt');
+                    const name = opt.getAttribute('data-preset-name') || '';
+                    state.presetPickerSide = null;
+                    state.presetPickerQuery = '';
+                    if (name) void loadSide(side, name, { explicitKind: 'preset' });
+                    else render({ preserveScroll: true });
+                });
+            });
+        };
+        bindPresetPickerOpts(root);
+        root.querySelectorAll('[data-preset-picker-search]').forEach((inp) => {
+            inp.addEventListener('input', () => {
+                const side = inp.getAttribute('data-preset-picker-search');
+                state.presetPickerQuery = inp.value;
+                const listEl = root.querySelector(`[data-preset-picker-list="${side}"]`);
+                if (!listEl) return;
+                const needle = String(inp.value ?? '').trim().toLowerCase();
+                const filtered = needle
+                    ? state.presetNames.filter((n) => String(n).toLowerCase().includes(needle) || presetLabel(n).toLowerCase().includes(needle))
+                    : state.presetNames;
+                const curTarget = side === 'left' ? state.leftTarget : state.rightTarget;
+                const curKind = side === 'left' ? state.leftKind : state.rightKind;
+                const selectedVal = curKind === 'preset' ? curTarget : '';
+                listEl.innerHTML = filtered.length === 0
+                    ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
+                    : filtered.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${middleNameHtml(presetLabel(n), esc)}</button>`).join('');
+                bindPresetPickerOpts(listEl);
+            });
+        });
+
+        // Target selector (grouped control for worldbooks, native select for favorites)
+        root.querySelectorAll('[data-target-select]').forEach((sel) => {
+            const side = sel.getAttribute('data-target-select');
+            const kind = sel.getAttribute('data-target-kind');
+            sel.addEventListener('change', () => {
+                loadSide(side, sel.value);
+            });
+            if (kind === 'worldbook') {
+                try {
+                    attachGroupedSelectControl(sel, {
+                        placeholder: '选择世界书',
+                        collapseCharByDefault: false,
+                        diagnosticRole: 'stitch-picker',
+                    });
+                    attachedSelects.add(sel);
+                } catch { /* fall back to native select */ }
+            }
+        });
+
+        root.querySelectorAll('[data-replace-toggle]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-replace-toggle');
+                const nextVal = state.replacePicker?.side === side
+                    ? null
+                    : { side, find: '', replacement: '', scope: { content: true, title: false, keys: false }, caseSensitive: false, selected: new Set() };
+                clearOpenMenuStates('replacePicker');
+                state.replacePicker = nextVal;
+                render({ preserveScroll: true });
+            });
+        });
+
+        root.querySelectorAll('[data-syntax-panel-toggle]').forEach((btn) => {
+            btn.addEventListener('click', togglePaneSyntax);
+        });
+
+        // On-demand multi-select toggle (preserves scrollTop)
+        root.querySelectorAll('[data-toggle-multi]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-toggle-multi');
+                if (side === 'left') {
+                    state.leftMultiSelect = !state.leftMultiSelect;
+                    if (!state.leftMultiSelect) state.leftSelected.clear();
+                } else {
+                    state.rightMultiSelect = !state.rightMultiSelect;
+                    if (!state.rightMultiSelect) state.rightSelected.clear();
+                }
+                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+                const savedTop = listEl ? listEl.scrollTop : 0;
+                btn.classList.toggle('is-active', side === 'left' ? state.leftMultiSelect : state.rightMultiSelect);
+                if (listEl) {
+                    listEl.innerHTML = renderPaneListHtml(side);
+                    bindPaneListRowEvents(listEl);
+                    listEl.scrollTop = savedTop;
+                }
+                updatePaneSelectionSlot(side);
+            });
+        });
+
+        // Restore to initial session snapshot
+
+        // Compact + 新建 dropdown toggle
+        root.querySelectorAll('[data-create-menu-toggle]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-create-menu-toggle');
+                const nextSide = state.createMenuSide === side ? null : side;
+                clearOpenMenuStates('createMenuSide');
+                state.createMenuSide = nextSide;
+                render({ preserveScroll: true });
+            });
+        });
+
+        // Favorite group CRUD
+        root.querySelectorAll('[data-fav-new-group]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.createMenuSide = null;
+                handleCreateFavoriteGroup(btn.getAttribute('data-fav-new-group'));
+            });
+        });
+        root.querySelectorAll('[data-fav-rename-group]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.createMenuSide = null;
+                handleRenameFavoriteGroup(btn.getAttribute('data-fav-rename-group'));
+            });
+        });
+        root.querySelectorAll('[data-fav-delete-group]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.createMenuSide = null;
+                handleDeleteFavoriteGroup(btn.getAttribute('data-fav-delete-group'));
+            });
+        });
+
+        // New entry / New target
+        root.querySelectorAll('[data-new-entry]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-new-entry');
+                state.createMenuSide = null;
+                state.createEntrySide = state.createEntrySide === side ? null : side;
+                render({ preserveScroll: true });
+            });
+        });
+        root.querySelectorAll('[data-new-target]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.createMenuSide = null;
+                handleCreateTarget(btn.getAttribute('data-new-target'));
+            });
+        });
+
+        // Manager -> Stitch direct HTML5 drag-and-drop linkage (drop worldbook(s) onto either pane;
+        // stopPropagation on dragenter/dragover/drop so SillyTavern's native file-drop overlay NEVER activates)
+        root.querySelectorAll('[data-stitch-pane]').forEach((paneEl) => {
+            const side = paneEl.getAttribute('data-stitch-pane');
+            const isInternalBookDrag = (ev) => {
+                if (globalThis.__wboInternalBookDrag?.bookNames?.length) return true;
+                const types = [...(ev.dataTransfer?.types || [])];
+                return types.includes('application/x-wbo-books') || types.includes('text/plain');
+            };
+            paneEl.addEventListener('dragenter', (ev) => {
+                if (!isInternalBookDrag(ev)) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                paneEl.classList.add('is-drop-target');
+            });
+            paneEl.addEventListener('dragover', (ev) => {
+                if (!isInternalBookDrag(ev)) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+                paneEl.classList.add('is-drop-target');
+            });
+            paneEl.addEventListener('dragleave', (ev) => {
+                if (!paneEl.contains(ev.relatedTarget)) {
+                    paneEl.classList.remove('is-drop-target');
+                }
+            });
+            paneEl.addEventListener('drop', (ev) => {
+                paneEl.classList.remove('is-drop-target');
+                const dt = ev.dataTransfer;
+                let draggedBooks = [];
+                const rawJson = dt?.getData?.('application/x-wbo-books') || '';
+                if (rawJson) {
+                    try {
+                        const parsed = JSON.parse(rawJson);
+                        if (Array.isArray(parsed)) draggedBooks = parsed.map((x) => String(x ?? '').trim()).filter(Boolean);
+                    } catch { /* ignore */ }
+                }
+                if (draggedBooks.length === 0 && Array.isArray(globalThis.__wboInternalBookDrag?.bookNames)) {
+                    draggedBooks = globalThis.__wboInternalBookDrag.bookNames.map((x) => String(x ?? '').trim()).filter(Boolean);
+                }
+                if (draggedBooks.length === 0 && dt?.getData) {
+                    const plain = dt.getData('text/plain') || '';
+                    draggedBooks = plain.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+                }
+                try { globalThis.__wboInternalBookDrag = null; } catch { /* ignore */ }
+                const validSet = new Set(allWorldNames());
+                const matched = draggedBooks.filter((n) => validSet.has(n));
+                if (matched.length === 0) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                void loadSide(side, matched[0], { explicitKind: 'worldbook' });
+                if (matched.length >= 2) {
+                    const otherSide = side === 'left' ? 'right' : 'left';
+                    void loadSide(otherSide, matched[1], { explicitKind: 'worldbook' });
+                }
+            });
+        });
+        root.querySelector('[data-create-entry-cancel]')?.addEventListener('click', () => {
+            state.createEntrySide = null;
+            render({ preserveScroll: true });
+        });
+        root.querySelectorAll('[data-create-entry-submit]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-create-entry-submit');
+                const formEl = root.querySelector(`[data-create-entry-form="${side}"]`);
+                if (formEl) handleCreateEntrySubmit(side, formEl);
+            });
+        });
+
+        // Search input
+        root.querySelectorAll('[data-pane-search]').forEach((inp) => {
+            inp.addEventListener('input', () => {
+                const side = inp.getAttribute('data-pane-search');
+                if (side === 'left') state.leftQuery = inp.value;
+                else state.rightQuery = inp.value;
+                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+                if (listEl) {
+                    listEl.innerHTML = renderPaneListHtml(side);
+                    bindPaneListRowEvents(listEl);
+                }
+            });
+        });
+
+        // Inline favorite group pills (favorites mode)
+        root.querySelectorAll('[data-fav-group-pill]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-fav-group-pill');
+                const gid = btn.getAttribute('data-fav-group-id') || FAVORITE_GROUP_ALL;
+                const curTarget = side === 'left' ? state.leftTarget : state.rightTarget;
+                if (curTarget === gid) return;
+                void loadSide(side, gid, { explicitKind: 'favorites' });
+            });
+        });
+
+        // 收藏分组胶囊：⌄ 展开多行 / ⌃ 收起单行
+        root.querySelectorAll('[data-fav-strip-expand]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-fav-strip-expand');
+                if (side === 'left') state.leftFavStripExpanded = !state.leftFavStripExpanded;
+                else state.rightFavStripExpanded = !state.rightFavStripExpanded;
+                render({ preserveScroll: true });
+            });
+        });
+
+        root.querySelectorAll('[data-status-pill]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-status-side')
+                    || btn.closest('[data-status-strip]')?.getAttribute('data-status-strip')
+                    || 'left';
+                const next = btn.getAttribute('data-status-pill') || 'all';
+                if (side === 'left') {
+                    if (state.leftStatusFilter === next) return;
+                    state.leftStatusFilter = next;
+                } else {
+                    if (state.rightStatusFilter === next) return;
+                    state.rightStatusFilter = next;
+                }
+                render({ preserveScroll: true });
+            });
+        });
+        root.querySelectorAll('[data-only-enabled]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-only-enabled');
+                if (side === 'left') state.leftOnlyEnabled = !state.leftOnlyEnabled;
+                else state.rightOnlyEnabled = !state.rightOnlyEnabled;
+                render({ preserveScroll: true });
+            });
+        });
+        root.querySelector('[data-capsule-undo]')?.addEventListener('click', performUndo);
+        root.querySelector('[data-fav-undo]')?.addEventListener('click', handleUndoUnfavorite);
+        root.querySelectorAll('[data-fav-group-edit]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                openFavPickerForFavorite(btn.getAttribute('data-fav-group-edit'), btn.getAttribute('data-fav-id'), btn);
+            });
+        });
+
+        // Favorite instant group picker popover
+        const favPickerEl = root.querySelector('[data-stitch-fav-picker]');
+        if (state.favPicker && favPickerEl) {
+            unregisterFavPopover();
+            unregisterFavPicker = registerOpenPopover({
+                id: 'stitch-fav-picker',
+                contains: (target) => favPickerEl.contains(target),
+                close: () => {
+                    if (!state.favPicker || !modal.isConnected) return;
+                    state.favPicker = null;
+                    render({ preserveScroll: true });
+                },
+            });
+        }
+        root.querySelector('[data-fav-picker-done]')?.addEventListener('click', () => {
+            state.favPicker = null;
+            render({ preserveScroll: true });
+        });
+        root.querySelector('[data-fav-picker-remove]')?.addEventListener('click', () => {
+            if (!state.favPicker) return;
+            const settings = getSettings();
+            const res = removeFavoriteEntryById(settings, state.favPicker.favId);
+            if (!res.ok) {
+                showToast('error', res.error || '移出收藏库失败');
+                return;
+            }
+            saveSettings();
+            window.dispatchEvent(new Event('wbo:favorites-changed'));
+            state.favPicker = null;
+            if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
+            if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
+            recomputeAlignment();
+            showToast('info', '已移出收藏库');
+            render({ preserveScroll: true });
+        });
+        root.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (!state.favPicker) return;
+                const nextGid = btn.getAttribute('data-fav-picker-group') || '';
+                const settings = getSettings();
+                const mv = moveFavoriteEntryToGroup(settings, state.favPicker.favId, nextGid);
+                if (mv.ok) {
+                    saveSettings();
+                    state.favPicker.groupId = nextGid;
+                    if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
+                    if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
+                    recomputeAlignment();
+                    showToast('success', nextGid ? '已归入所选收藏分组' : '已设为未分组');
+                    render({ preserveScroll: true });
+                }
+            });
+        });
+        const favPickerNewInp = root.querySelector('[data-fav-picker-new-input]');
+        favPickerNewInp?.addEventListener('input', () => {
+            const needle = String(favPickerNewInp.value ?? '').trim().toLowerCase();
+            root.querySelectorAll('[data-stitch-fav-picker] [data-fav-picker-group]').forEach((btn) => {
+                if (!needle) {
+                    btn.hidden = false;
+                    return;
+                }
+                const txt = String(btn.textContent ?? '').toLowerCase();
+                btn.hidden = !txt.includes(needle);
+            });
+        });
+        root.querySelector('[data-fav-picker-new-submit]')?.addEventListener('click', () => {
+            if (!state.favPicker) return;
+            const inp = root.querySelector('[data-fav-picker-new-input]');
+            const name = String(inp?.value ?? '').trim();
+            if (!name) {
+                showToast('warning', '请输入新收藏分组名称');
+                return;
+            }
+            const settings = getSettings();
+            const created = addFavoriteEntryGroup(settings, name);
+            if (!created.ok) {
+                showToast('error', created.error || '新建收藏分组失败');
+                return;
+            }
+            moveFavoriteEntryToGroup(settings, state.favPicker.favId, created.group.id);
+            saveSettings();
+            state.favPicker.groupId = created.group.id;
+            if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
+            if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
+            recomputeAlignment();
+            showToast('success', `已新建「${created.group.name}」并加入收藏`);
+            render({ preserveScroll: true });
+        });
+
+        // Mobile split divider
+        const splitHandle = root.querySelector('[data-split-handle]');
+        if (splitHandle) {
+            splitHandle.addEventListener('pointerdown', (ev) => {
+                if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+                startSplitDividerDrag(ev, splitHandle);
+            });
+        }
+
+        // One-click collapse/expand all groups per pane
+        root.querySelectorAll('[data-toggle-all-groups]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-toggle-all-groups');
+                const gcfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+                const collapsed = side === 'left' ? state.leftCollapsedGroups : state.rightCollapsedGroups;
+                if (!gcfg?.groups?.length) return;
+                const allOff = gcfg.groups.every((g) => collapsed.has(g.id));
+                if (allOff) {
+                    collapsed.clear();
+                } else {
+                    for (const g of gcfg.groups) collapsed.add(g.id);
+                    collapsed.add('__ungrouped__');
+                }
+                render({ preserveScroll: true });
+            });
+        });
+
+        // Continuously remember scrollTop per pane + source/target
+        root.querySelectorAll('[data-pane-list]').forEach((listEl) => {
+            const side = listEl.getAttribute('data-pane-list');
+            listEl.addEventListener('scroll', () => {
+                const mem = side === 'left' ? state.leftScrollMem : state.rightScrollMem;
+                mem.set(getPaneScrollKey(side), listEl.scrollTop || 0);
+            }, { passive: true });
+        });
+
+        bindPaneListRowEvents(root);
+        bindPaneSelectionBarEvents(root);
+    }
+
+    function replaceLiteral(text, needle, replacement, caseSensitive) {
+        const src = String(text ?? '');
+        if (!needle) return src;
+        if (caseSensitive) return src.split(needle).join(replacement);
+        const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        try { return src.replace(new RegExp(escaped, 'gi'), () => replacement); } catch { return src; }
+    }
+
+    function replaceHitInText(text, needle, caseSensitive) {
+        const src = String(text ?? '');
+        if (!needle) return { hit: false, snippet: '' };
+        const idx = caseSensitive ? src.indexOf(needle) : src.toLowerCase().indexOf(needle.toLowerCase());
+        if (idx < 0) return { hit: false, snippet: '' };
+        const start = Math.max(0, idx - 34);
+        const end = Math.min(src.length, idx + needle.length + 34);
+        const snippet = `${start > 0 ? '\u2026' : ''}${src.slice(start, end).replace(/\s+/g, ' ')}${end < src.length ? '\u2026' : ''}`;
+        return { hit: true, snippet };
+    }
+
+    /** 逐条预览命中；范围严格限定当前栏这一本，且只渲染命中行前后文，不渲染整篇长文。 */
+    function computeReplaceHits(rp) {
+        const needle = String(rp?.find ?? '');
+        if (!needle) return [];
+        const side = rp.side;
+        const items = side === 'left' ? state.leftItems : state.rightItems;
+        const hits = [];
+        for (const entry of items || []) {
+            let snippet = '';
+            if (rp.scope.content) {
+                const r = replaceHitInText(entry.content, needle, rp.caseSensitive);
+                if (r.hit) snippet = r.snippet;
+            }
+            if (!snippet && rp.scope.title) {
+                const r = replaceHitInText(entry.title, needle, rp.caseSensitive);
+                if (r.hit) snippet = `\u6807\u9898\uff1a${r.snippet}`;
+            }
+            if (!snippet && rp.scope.keys) {
+                const r = replaceHitInText((entry.keys || []).join(', '), needle, rp.caseSensitive);
+                if (r.hit) snippet = `\u5173\u952e\u8bcd\uff1a${r.snippet}`;
+            }
+            if (snippet) hits.push({ uid: String(entry.uid), title: String(entry.title || '\u672a\u547d\u540d'), snippet });
+        }
+        return hits;
+    }
+
+    /** 整批替换只在内存里算完，再交给宿主一次性写回（原子撤回）。 */
+    async function submitReplace(rp) {
+        const side = rp.side;
+        if (guardVirtualWrite(side, '执行批量替换')) return;
+        const kind = currentBookKind(side);
+        const name = currentBookName(side);
+        if (!kind || !name) return;
+        const needle = String(rp.find ?? '');
+        if (!needle) {
+            showToast('warning', '\u8bf7\u5148\u8f93\u5165\u8981\u67e5\u627e\u7684\u5185\u5bb9');
+            return;
+        }
+        const hits = computeReplaceHits(rp).filter((h) => rp.selected.has(h.uid));
+        if (hits.length === 0) {
+            showToast('info', '\u6ca1\u6709\u52fe\u9009\u4efb\u4f55\u8981\u66ff\u6362\u7684\u6761\u76ee');
+            return;
+        }
+        const items = side === 'left' ? state.leftItems : state.rightItems;
+        const byUid = new Map(items.map((e) => [String(e.uid), e]));
+        const patches = hits.map((h) => {
+            const entry = byUid.get(h.uid) || {};
+            const patch = { uid: h.uid };
+            if (rp.scope.content) patch.content = replaceLiteral(entry.content, needle, rp.replacement, rp.caseSensitive);
+            if (rp.scope.title) patch.title = replaceLiteral(entry.title, needle, rp.replacement, rp.caseSensitive);
+            if (rp.scope.keys) patch.keys = (entry.keys || []).map((k) => replaceLiteral(k, needle, rp.replacement, rp.caseSensitive));
+            return patch;
+        });
+
+        await runBusy(async () => {
+            const res = await applyTargetDraftMutation(kind, name, ({ changedCount }) => `批量替换 ${changedCount} 条`, (payload) => (
+                applyDraftBatchReplace(kind, payload, patches)
+            ));
+            if (!res.ok) {
+                showToast('error', res.error || '批量替换失败');
+                return;
+            }
+            state.replacePicker = null;
+            const changed = res.changedCount || 0;
+            showToast(changed > 0 ? 'success' : 'info', changed > 0 ? '已在草稿中替换 ' + changed + ' 条' : '没有实际变化');
+            render({ preserveScroll: true });
+        });
+    }
+
+    function mountActiveBodyPortals() {
+        cleanupBodyPortals();
+        const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
+        const vh = globalThis.innerHeight || document.documentElement?.clientHeight || 768;
+
+        const attachDismiss = (portalId, portalEl, anchorEl, onDismiss, dispose = null) => {
+            const unregister = registerOpenPopover({
+                id: portalId,
+                contains: (target) => portalEl.contains(target) || Boolean(anchorEl && anchorEl.contains(target)),
+                close: onDismiss,
+            });
+            activePortalCleanup = () => {
+                unregister();
+                dispose?.();
+                portalEl.remove();
+            };
+        };
+
+        // 0. 单本批量查找替换弹层（body 挂载，避免被栏内 overflow 裁切）
+        if (state.replacePicker) {
+            const rp = state.replacePicker;
+            const side = rp.side;
+            const anchor = root.querySelector(`[data-replace-toggle="${side}"]`);
+            const pop = document.createElement('div');
+            pop.className = 'wbo-stitch-replace-popover wbo-stitch-portal-popover wbo-theme-scope';
+            pop.setAttribute('data-replace-popover', side);
+            applyThemeClass(pop);
+            const bookName = side === 'left' ? state.leftTarget : state.rightTarget;
+            pop.innerHTML = `
+                <div class="wbo-stitch-replace-head">
+                    <span><span>\u66ff\u6362 \u00b7</span><b title="${esc(bookName || '')}">${middleNameHtml(bookName, esc)}</b></span>
+                    <button type="button" class="wbo-icon-btn wbo-stitch-replace-close" data-replace-close aria-label="\u5173\u95ed">${CLOSE_SVG}</button>
+                </div>
+                <div class="wbo-stitch-replace-fields">
+                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-replace-find value="${esc(rp.find)}" placeholder="\u67e5\u627e\uff08\u7eaf\u6587\u672c\uff09" spellcheck="false" autocomplete="off">
+                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-replace-with value="${esc(rp.replacement)}" placeholder="\u66ff\u6362\u4e3a" spellcheck="false" autocomplete="off">
+                </div>
+                <div class="wbo-stitch-replace-opts">
+                    <label><input type="checkbox" data-replace-scope="content" ${rp.scope.content ? 'checked' : ''}>\u6b63\u6587</label>
+                    <label><input type="checkbox" data-replace-scope="title" ${rp.scope.title ? 'checked' : ''}>\u6807\u9898</label>
+                    <label><input type="checkbox" data-replace-scope="keys" ${rp.scope.keys ? 'checked' : ''}>\u5173\u952e\u8bcd</label>
+                    <label><input type="checkbox" data-replace-case ${rp.caseSensitive ? 'checked' : ''}>\u533a\u5206\u5927\u5c0f\u5199</label>
+                </div>
+                <div class="wbo-stitch-replace-preview" data-replace-preview></div>
+                <div class="wbo-stitch-replace-foot">
+                    <button type="button" class="wbo-stitch-chip-btn" data-replace-select-all>\u5168\u9009</button>
+                    <span class="wbo-spacer"></span>
+                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-replace-submit>\u66ff\u6362 0 \u6761</button>
+                </div>
+            `;
+            document.body.appendChild(pop);
+            const stopPositioning = anchorReplacePopover(pop, anchor);
+            let previewTimer;
+
+            const bindPreview = (hits) => {
+                const preview = pop.querySelector('[data-replace-preview]');
+                if (!preview) return;
+                preview.innerHTML = hits.length === 0
+                    ? '<div class="wbo-stitch-replace-empty">\u6ca1\u6709\u5339\u914d\u6761\u76ee\uff08\u9ed8\u8ba4\u7eaf\u6587\u672c\u5339\u914d\uff09</div>'
+                    : hits.map((hit) => `
+                        <label class="wbo-stitch-replace-hit">
+                            <input type="checkbox" data-replace-hit value="${esc(hit.uid)}" ${rp.selected.has(hit.uid) ? 'checked' : ''}>
+                            <span><b>${esc(hit.title)}</b><em>${esc(hit.snippet)}</em></span>
+                        </label>
+                    `).join('');
+                preview.querySelectorAll('[data-replace-hit]').forEach((cb) => {
+                    cb.addEventListener('change', () => {
+                        if (cb.checked) rp.selected.add(cb.value);
+                        else rp.selected.delete(cb.value);
+                        updateSubmitCount();
+                    });
+                });
+                updateSubmitCount();
+            };
+            const updateSubmitCount = () => {
+                const btn = pop.querySelector('[data-replace-submit]');
+                if (btn) btn.textContent = `\u66ff\u6362 ${rp.selected.size} \u6761`;
+            };
+            const refresh = () => {
+                clearTimeout(previewTimer);
+                previewTimer = undefined;
+                const hits = computeReplaceHits(rp);
+                rp.selected = new Set(hits.map((hit) => hit.uid));
+                rp.refreshPending = false;
+                bindPreview(hits);
+            };
+            pop.querySelector('[data-replace-close]')?.addEventListener('click', () => {
+                state.replacePicker = null;
+                cleanupBodyPortals();
+                render({ preserveScroll: true });
+            });
+            const findInput = pop.querySelector('[data-replace-find]');
+            const schedulePreview = () => {
+                if (rp.find === findInput.value) return;
+                rp.find = findInput.value;
+                rp.refreshPending = true;
+                clearTimeout(previewTimer);
+                previewTimer = setTimeout(refresh, 120);
+            };
+            findInput.addEventListener('input', (event) => {
+                if (!event.isComposing) schedulePreview();
+            });
+            findInput.addEventListener('compositionend', schedulePreview);
+            pop.querySelector('[data-replace-with]')?.addEventListener('input', (ev) => {
+                rp.replacement = ev.target.value;
+            });
+            pop.querySelectorAll('[data-replace-scope]').forEach((cb) => {
+                cb.addEventListener('change', () => {
+                    rp.scope[cb.getAttribute('data-replace-scope')] = cb.checked;
+                    refresh();
+                });
+            });
+            pop.querySelector('[data-replace-case]')?.addEventListener('change', (ev) => {
+                rp.caseSensitive = ev.target.checked;
+                refresh();
+            });
+            pop.querySelector('[data-replace-select-all]')?.addEventListener('click', () => {
+                if (previewTimer) refresh();
+                const boxes = [...pop.querySelectorAll('[data-replace-hit]')];
+                const allOn = boxes.length > 0 && boxes.every((b) => b.checked);
+                boxes.forEach((b) => {
+                    b.checked = !allOn;
+                    if (!allOn) rp.selected.add(b.value);
+                    else rp.selected.delete(b.value);
+                });
+                updateSubmitCount();
+            });
+            pop.querySelector('[data-replace-submit]')?.addEventListener('click', () => {
+                if (previewTimer) refresh();
+                void submitReplace(rp);
+            });
+            if (rp.refreshPending) refresh();
+            else bindPreview(computeReplaceHits(rp));
+
+            attachDismiss('stitch-replace', pop, anchor, () => {
+                if (!state.replacePicker) return;
+                state.replacePicker = null;
+                render({ preserveScroll: true });
+            }, () => {
+                clearTimeout(previewTimer);
+                stopPositioning();
+            });
+        }
+
+        // 1. Body-mounted + 新建 / + 分组 menu (immune to pane overflow:hidden clipping)
+        if (state.createMenuSide) {
+            const side = state.createMenuSide;
+            const anchor = root.querySelector(`[data-create-menu-toggle="${side}"]`);
+            if (anchor) {
+                const isLeft = side === 'left';
+                const browseKind = isLeft ? state.leftBrowseKind : state.rightBrowseKind;
+                const loadedKind = isLeft ? state.leftKind : state.rightKind;
+                const targetName = isLeft ? state.leftTarget : state.rightTarget;
+                const isShowingSameKind = browseKind === loadedKind;
+                const isCustomFavGroup = browseKind === 'favorites'
+                    && isShowingSameKind
+                    && Boolean(targetName)
+                    && targetName !== FAVORITE_GROUP_ALL
+                    && targetName !== FAVORITE_GROUP_UNGROUPED;
+
+                const menu = document.createElement('div');
+                menu.className = 'wbo-stitch-create-menu wbo-stitch-portal-popover wbo-theme-scope';
+                menu.setAttribute('data-create-menu', side);
+                applyThemeClass(menu);
+                menu.innerHTML = browseKind === 'favorites'
+                    ? `
+                        <button type="button" class="wbo-stitch-menu-item" data-fav-new-group="${side}">+ 新建收藏分组</button>
+                        ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-menu-item" data-fav-rename-group="${side}">重命名当前分组</button>` : ''}
+                        ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-menu-item is-danger-item" data-fav-delete-group="${side}">删除当前分组</button>` : ''}
+                    `
+                    : `
+                        <button type="button" class="wbo-stitch-menu-item" data-new-entry="${side}" ${loadedKind === 'favorites' || !targetName ? 'disabled' : ''}>新建条目</button>
+                        <button type="button" class="wbo-stitch-menu-item" data-new-target="${side}">${browseKind === 'preset' ? '新建空白预设' : '新建空白世界书'}</button>
+                        <button type="button" class="wbo-stitch-menu-item" data-rename-target="${side}" ${!targetName || loadedKind === 'favorites' ? 'disabled' : ''}>重命名当前${browseKind === 'preset' ? '预设' : '世界书'}</button>
+                        ${browseKind === 'preset' && targetName ? `<button type="button" class="wbo-stitch-menu-item" data-preset-new-group="${side}">新建预设分组</button>` : ''}
+                        <div class="wbo-stitch-menu-sep"></div>
+                        ${targetName ? `
+                            <button type="button" class="wbo-stitch-menu-item" data-book-save-copy="${side}">另存为副本</button>
+                            <button type="button" class="wbo-stitch-menu-item" data-book-export="${side}">导出 JSON</button>
+                        ` : ''}
+                        <button type="button" class="wbo-stitch-menu-item" data-book-import="${side}">导入 JSON</button>
+                    `;
+                document.body.appendChild(menu);
+
+                const rect = anchor.getBoundingClientRect();
+                const menuW = Math.max(152, menu.offsetWidth || 156);
+                const left = Math.max(8, Math.min(rect.right - menuW, vw - menuW - 8));
+                const top = Math.max(8, Math.min(rect.bottom + 4, vh - 110));
+                menu.style.left = `${Math.round(left)}px`;
+                menu.style.top = `${Math.round(top)}px`;
+
+                menu.querySelectorAll('[data-fav-new-group]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    handleCreateFavoriteGroup(side);
+                }));
+                menu.querySelectorAll('[data-fav-rename-group]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    handleRenameFavoriteGroup(side);
+                }));
+                menu.querySelectorAll('[data-fav-delete-group]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    handleDeleteFavoriteGroup(side);
+                }));
+                menu.querySelectorAll('[data-new-entry]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    state.createEntrySide = state.createEntrySide === side ? null : side;
+                    render({ preserveScroll: true });
+                }));
+                menu.querySelectorAll('[data-new-target]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    handleCreateTarget(side);
+                }));
+                menu.querySelectorAll('[data-rename-target]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    void openRenameTargetDialog(side);
+                }));
+                menu.querySelectorAll('[data-preset-new-group]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    void handleCreatePresetGroup(side, []);
+                }));
+                menu.querySelectorAll('[data-book-save-copy]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    void handleSaveAsCopy(side);
+                }));
+                menu.querySelectorAll('[data-book-export]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    void handleExportJson(side);
+                }));
+                menu.querySelectorAll('[data-book-import]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    void handleImportJson(side);
+                }));
+
+                attachDismiss('stitch-create-menu', menu, anchor, () => {
+                    if (!state.createMenuSide) return;
+                    state.createMenuSide = null;
+                    render({ preserveScroll: true });
+                });
+                return;
+            }
+        }
+
+        // 2. Body-mounted searchable preset picker popover (immune to pane overflow:hidden clipping)
+        if (state.presetPickerSide) {
+            const side = state.presetPickerSide;
+            const anchor = root.querySelector(`[data-preset-picker-trigger="${side}"]`);
+            if (anchor) {
+                const isLeft = side === 'left';
+                const loadedKind = isLeft ? state.leftKind : state.rightKind;
+                const targetName = isLeft ? state.leftTarget : state.rightTarget;
+                const selectedVal = loadedKind === 'preset' ? targetName : '';
+                const needle = String(state.presetPickerQuery ?? '').trim().toLowerCase();
+                const filteredPresets = needle
+                    ? state.presetNames.filter((n) => String(n).toLowerCase().includes(needle) || presetLabel(n).toLowerCase().includes(needle))
+                    : state.presetNames;
+
+                const pop = document.createElement('div');
+                pop.className = 'wbo-stitch-preset-popover wbo-stitch-portal-popover wbo-theme-scope';
+                pop.setAttribute('data-preset-picker-popover', side);
+                applyThemeClass(pop);
+                pop.innerHTML = `
+                    <input type="search" class="wbo-input wbo-stitch-filter-input" data-preset-picker-search="${side}" value="${esc(state.presetPickerQuery)}" placeholder="搜索预设..." autocomplete="off" spellcheck="false">
+                    <div class="wbo-stitch-preset-list" data-preset-picker-list="${side}">
+                        ${filteredPresets.length === 0
+                            ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
+                            : filteredPresets.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${middleNameHtml(presetLabel(n), esc)}</button>`).join('')}
+                    </div>
+                `;
+                document.body.appendChild(pop);
+
+                const rect = anchor.getBoundingClientRect();
+                const popW = Math.min(Math.max(210, rect.width || 220), vw - 16);
+                const left = Math.max(8, Math.min(rect.left, vw - popW - 8));
+                const top = Math.max(8, Math.min(rect.bottom + 4, vh - 290));
+                pop.style.width = `${Math.round(popW)}px`;
+                pop.style.left = `${Math.round(left)}px`;
+                pop.style.top = `${Math.round(top)}px`;
+
+                const bindOpts = (container) => {
+                    container.querySelectorAll('[data-preset-picker-opt]').forEach((opt) => {
+                        opt.addEventListener('click', () => {
+                            const name = opt.getAttribute('data-preset-name') || '';
+                            state.presetPickerSide = null;
+                            state.presetPickerQuery = '';
+                            cleanupBodyPortals();
+                            if (name) void loadSide(side, name, { explicitKind: 'preset' });
+                            else render({ preserveScroll: true });
+                        });
+                    });
+                };
+                bindOpts(pop);
+                pop.querySelector(`[data-preset-picker-search="${side}"]`)?.addEventListener('input', (e) => {
+                    state.presetPickerQuery = e.target.value;
+                    const listEl = pop.querySelector(`[data-preset-picker-list="${side}"]`);
+                    if (!listEl) return;
+                    const q = String(e.target.value ?? '').trim().toLowerCase();
+                    const nextList = q
+                        ? state.presetNames.filter((n) => String(n).toLowerCase().includes(q) || presetLabel(n).toLowerCase().includes(q))
+                        : state.presetNames;
+                    listEl.innerHTML = nextList.length === 0
+                        ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
+                        : nextList.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${middleNameHtml(presetLabel(n), esc)}</button>`).join('');
+                    bindOpts(listEl);
+                });
+
+                attachDismiss('stitch-preset-picker', pop, anchor, () => {
+                    if (!state.presetPickerSide) return;
+                    state.presetPickerSide = null;
+                    state.presetPickerQuery = '';
+                    render({ preserveScroll: true });
+                });
+            }
+        }
+
+        // 3. Body-mounted syntax warning inspector popover (toolbar summary -> jump to offending entry)
+        if (state.syntaxPopoverSide) {
+            const side = state.syntaxPopoverSide;
+            const anchor = root.querySelector(`[data-syntax-panel-toggle="${side}"]`);
+            const { enabled, disabled, total } = collectPaneSyntaxWarnings(side);
+            if (anchor && total > 0) {
+                const pop = document.createElement('div');
+                pop.className = 'wbo-stitch-syntax-popover wbo-stitch-portal-popover wbo-theme-scope';
+                pop.setAttribute('data-syntax-popover', side);
+                applyThemeClass(pop);
+                const renderGroupItems = (list, isOff) => list.map((rec) => `
+                    <button type="button" class="wbo-stitch-syntax-pop-item${isOff ? ' is-off' : ''}" data-syntax-pop-jump="${side}" data-uid="${esc(rec.uid)}">
+                        <span class="wbo-stitch-syntax-pop-title">${esc(rec.title)}</span>
+                        <span class="wbo-stitch-syntax-pop-msg">${esc(summarizeSyntaxIssues(rec.info.issues))}</span>
+                    </button>
+                `).join('');
+                pop.innerHTML = `
+                    <div class="wbo-stitch-syntax-pop-head">
+                        <span>语法异常定位（共 ${total} 条）</span>
+                        <button type="button" class="wbo-stitch-chip-btn" data-syntax-pop-close>关闭</button>
+                    </div>
+                    <div class="wbo-stitch-syntax-pop-list">
+                        ${enabled.length > 0 ? `<div class="wbo-stitch-syntax-pop-sec">已开启条目（${enabled.length}）</div>${renderGroupItems(enabled, false)}` : ''}
+                        ${disabled.length > 0 ? `<div class="wbo-stitch-syntax-pop-sec">已关闭条目（${disabled.length}）</div>${renderGroupItems(disabled, true)}` : ''}
+                    </div>
+                `;
+                document.body.appendChild(pop);
+
+                const rect = anchor.getBoundingClientRect();
+                const popW = Math.min(360, vw - 16);
+                const left = Math.max(8, Math.min(rect.right - popW, vw - popW - 8));
+                const top = Math.max(8, Math.min(rect.bottom + 4, vh - 320));
+                pop.style.width = `${Math.round(popW)}px`;
+                pop.style.left = `${Math.round(left)}px`;
+                pop.style.top = `${Math.round(top)}px`;
+
+                pop.querySelector('[data-syntax-pop-close]')?.addEventListener('click', () => {
+                    state.syntaxPopoverSide = null;
+                    cleanupBodyPortals();
+                    render({ preserveScroll: true });
+                });
+                pop.querySelectorAll('[data-syntax-pop-jump]').forEach((btn) => {
+                    btn.addEventListener('click', (ev) => {
+                        ev.stopPropagation();
+                        const targetSide = btn.getAttribute('data-syntax-pop-jump');
+                        const uid = btn.getAttribute('data-uid');
+                        state.syntaxPopoverSide = null;
+                        cleanupBodyPortals();
+                        if (targetSide && uid) jumpToSyntaxIssue(targetSide, uid);
+                    });
+                });
+                attachDismiss('stitch-syntax-popover', pop, anchor, () => {
+                    if (!state.syntaxPopoverSide) return;
+                    state.syntaxPopoverSide = null;
+                    render({ preserveScroll: true });
+                });
+            }
+        }
+    }
+
+    /**
+     * The filter strip is always one physical row; when the pane is too narrow for every pill
+     * (a book that also renders 全部折叠) it scrolls sideways. Flag the overflow so CSS can fade
+     * the cut-off edge as a "swipe for more" hint instead of letting a half pill look broken.
+     */
+    function syncStatusStripOverflowHints() {
+        root.querySelectorAll('.wbo-stitch-status-strip').forEach((strip) => {
+            if (!strip.dataset.wboOverflowBound) {
+                strip.dataset.wboOverflowBound = '1';
+                strip.addEventListener('scroll', () => {
+                    strip.classList.toggle(
+                        'is-scroll-end',
+                        strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2,
+                    );
+                }, { passive: true });
+                // Desktop: vertical wheel over a single-row strip scrolls it sideways
+                strip.addEventListener('wheel', (ev) => {
+                    if (strip.classList.contains('is-expanded')) return;
+                    if (strip.scrollWidth - strip.clientWidth <= 2) return;
+                    const delta = Math.abs(ev.deltaY) > Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
+                    if (!delta) return;
+                    strip.scrollLeft += delta;
+                    ev.preventDefault();
+                }, { passive: false });
+            }
+            const wrap = strip.closest('[data-fav-groups-wrap]');
+            const expanded = Boolean(wrap?.classList.contains('is-expanded'));
+            const overflowing = strip.scrollWidth - strip.clientWidth > 2;
+            strip.classList.toggle('is-overflowing', overflowing && !expanded);
+            strip.classList.toggle(
+                'is-scroll-end',
+                strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2,
+            );
+            const expandBtn = wrap?.querySelector('[data-fav-strip-expand]');
+            if (expandBtn) expandBtn.hidden = !(overflowing || expanded);
+        });
+    }
+
+    function render({ preserveScroll = false, changedSide } = {}) {
+        if (disposed || !modal.isConnected) return;
+        activeDragAbort?.();
+        const saved = preserveScroll ? captureScrollPositions(changedSide) : null;
+        const formSide = state.createEntrySide;
+        const previousForm = formSide && changedSide !== formSide ? root.querySelector('[data-create-entry-form]') : null;
+        cleanupBodyPortals();
+        detachAllGroupedSelects();
+        // In-window full-width Compare & Diff mode (zero stacked sub-modal)
+        if (state.inlineDiff) {
+            // WHY: A late pane or preset-list read must not recreate a live compare editor.
+            if (activeInlineDiffView) return;
+            root.innerHTML = `<div class="wbo-diffview-root wbo-stitch-inline-diff-root" data-diffview-root></div>`;
+            const diffRoot = root.querySelector('[data-diffview-root]');
+            activeInlineDiffView = state.inlineDiff.mount(diffRoot, {
+                ...state.inlineDiff,
+                onClose: () => {
+                    activeInlineDiffView = null;
+                    state.inlineDiff = null;
+                    render({ preserveScroll: false });
+                    restorePaneScroll('left');
+                    restorePaneScroll('right');
+                },
+            });
+            return;
+        }
+        activeInlineDiffView = null;
+
+        const worldList = allWorldNames();
+        root.innerHTML = `
+            <div class="wbo-stitch-win-chrome" data-wbo-drag-handle>
+                <span class="wbo-stitch-win-chrome-spacer"></span>
+                ${renderUndoButtonHtml()}
+                <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
+            </div>
+            ${renderFavPickerPopoverHtml()}
+            <div class="wbo-stitch-panes" style="--wbo-split-top:${state.splitRatio}%;--wbo-split-bottom:${100 - state.splitRatio}%;">
+                ${renderPaneHtml('left', worldList)}
+                <div class="wbo-stitch-mobile-divider" data-split-handle title="拖动调整上下分栏比例" aria-label="调整上下分栏比例">
+                    <span class="wbo-stitch-split-bar"></span>
+                </div>
+                ${renderPaneHtml('right', worldList)}
+            </div>
+            ${renderFavUndoToastHtml()}
+        `;
+        const nextForm = previousForm && root.querySelector('[data-create-entry-form=' + formSide + ']');
+        if (nextForm) restoreNewEntryFields(nextForm, readNewEntryFields(previousForm));
+        bindAllEvents();
+        mountActiveBodyPortals();
+        positionFavPicker();
+        syncStatusStripOverflowHints();
+        if (saved) restoreScrollPositions(saved);
+    }
+
+    render();
+    if (state.leftKind === 'preset' || state.rightKind === 'preset') {
+        void ensurePresetListLoaded();
+    }
+    if (state.leftTarget) void loadSide('left', state.leftTarget, { explicitKind: state.leftKind, restoring: restoreLeft });
+    if (state.rightTarget) void loadSide('right', state.rightTarget, { explicitKind: state.rightKind, restoring: restoreRight });
+    if (state.awaitingRightPickForCompare && !state.rightTarget) {
+        showToast('info', '请在右侧选择要对比的世界书或预设');
+        requestAnimationFrame(() => {
+            const rightSel = root.querySelector('[data-target-select="right"], [data-preset-picker-trigger="right"]');
+            if (rightSel instanceof HTMLElement && isDesktopAutoFocusAllowed()) {
+                try { rightSel.focus({ preventScroll: true }); } catch { /* ignore */ }
+            }
+        });
+    }
+
+    return {
+        overlay,
+        modal,
+        close: closeModal,
+    };
+}

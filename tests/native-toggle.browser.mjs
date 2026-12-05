@@ -427,9 +427,17 @@ test(`global native ${viewport.mobile ? 'mobile fallback' : 'Select2'} retains g
             if (viewport.mobile) {
                 await activate(nativeTrigger);
                 await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-pop-pills')));
-                if (await cdp.evalFn(() => document.getElementById('world_info').selectedOptions.length > 0)) {
-                    await activate('#wbo-pop-clear');
+                assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-pop-clear')?.getClientRects().length || 0), 0);
+                const selectedCount = await cdp.evalFn(() => document.getElementById('world_info').selectedOptions.length);
+                for (let i = 0; i < selectedCount; i++) {
+                    const selectedBook = await cdp.evalFn(() => document.getElementById('world_info').selectedOptions[0].textContent.trim());
+                    await cdp.typeInto('#wbo-pop-search', selectedBook);
+                    await waitForCondition(cdp, () => document.querySelectorAll('#wbo-pop-list [data-pop-toggle-val]').length === 1);
+                    await activate('#wbo-pop-list [data-pop-toggle-val]');
                 }
+                assert.equal(await cdp.evalFn(() => document.getElementById('world_info').selectedOptions.length), 0);
+                const hasSearch = await cdp.evalFn(() => Boolean(document.querySelector('#wbo-pop-search').value));
+                if (hasSearch) await activate('#wbo-pop-search + .wbo-mp-search-clear');
                 await activate('#wbo-pop-pills [data-pop-pill="test-b"]');
                 await waitForCondition(cdp, () => {
                     const rows = [...document.querySelectorAll('#wbo-pop-list .wbo-mp-row-title')];
