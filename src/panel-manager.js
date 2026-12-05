@@ -14,6 +14,7 @@ import {
     measureModalGeometry,
     bindDrawerSafeBubbleGuard,
     bindImeSafeEnter,
+    bringOverlayToFront,
     CHAR_TOGGLE_BTN_ID,
     cleanupOverlayWindowControls,
     closeGroupVisibilityPopover,
@@ -1229,6 +1230,7 @@ function openManageGroupsModal() {
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
     bindDrawerSafeBubbleGuard(modal);
+    modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
 
     const listEl = modal.querySelector('#wbo-gm-list');
     const selCountEl = modal.querySelector('#wbo-gm-sel-count');
@@ -1863,6 +1865,7 @@ function openManagerModal() {
 
     // Isolate modal events from SillyTavern's unpinned-drawer auto-closer, and close ONLY via the `×` button!
     bindDrawerSafeBubbleGuard(modal);
+    modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
     // 打开弹窗只量一次（AGENTS §23）：把同一份 rect 喂给"定位"和"自适应标记"，
     // 之前这两处各自 getBoundingClientRect() 一次，中间还夹着 style 写 → 两次强制布局。
     const measuredAtOpen = measureModalGeometry(modal);

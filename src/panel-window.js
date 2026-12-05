@@ -31,14 +31,20 @@ const _sessionMobileBoxes = new Map();
 const _previewCache = new Map();
 
 function placeOverlayAboveOpenPanels(overlay) {
-    const currentLayer = Number.parseInt(getComputedStyle(overlay).zIndex, 10) || 0;
+    if (!(overlay instanceof HTMLElement)) return;
+    const currentLayer = Number.parseInt(overlay.style.zIndex || getComputedStyle(overlay).zIndex, 10) || 10010;
     let layer = currentLayer;
-    // Read only our own open panel roots, once when creating the child window.
+    // Read only our own open panel roots, once when creating or focusing a window.
     document.querySelectorAll('.wbo-modal-overlay, .weg-modal-backdrop').forEach((panel) => {
         if (panel === overlay || panel.hidden || !panel.getClientRects().length) return;
-        layer = Math.max(layer, (Number.parseInt(getComputedStyle(panel).zIndex, 10) || 0) + 1);
+        const pLayer = Number.parseInt(panel.style.zIndex || getComputedStyle(panel).zIndex, 10) || 10010;
+        layer = Math.max(layer, pLayer + 1);
     });
     if (layer > currentLayer) overlay.style.zIndex = String(layer);
+}
+
+function bringOverlayToFront(overlay) {
+    placeOverlayAboveOpenPanels(overlay);
 }
 
 /** Tall touch screens in portrait (e.g. iPad) get taller window caps; phones and desktops keep theirs. */
@@ -1070,6 +1076,10 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         bindDrawerSafeBubbleGuard(overlay);
     }
     bindDrawerSafeBubbleGuard(modal);
+    // Click anywhere on a floating modal raises it above sibling open plugin windows
+    if (floating) {
+        modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
+    }
     const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox });
     _modalWindowCleanupMap.set(modal, subWinCleanup);
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', (ev) => {
@@ -1132,6 +1142,7 @@ export {
     bindDrawerSafeBubbleGuard,
     bindImeSafeEnter,
     bindPanelCallbacks,
+    bringOverlayToFront,
     CHAR_TOGGLE_BTN_ID,
     cleanupOverlayWindowControls,
     closeGroupVisibilityPopover,

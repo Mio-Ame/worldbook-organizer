@@ -421,7 +421,8 @@ export function openWorldbookDedupModal({
         }).length;
 
         root.innerHTML = `
-            <div class="wbo-dedup-topbar">
+            <button type="button" class="wbo-stitch-win-close" data-dedup-close title="关闭" aria-label="关闭">×</button>
+            <div class="wbo-dedup-topbar" data-wbo-drag-handle title="按住顶栏空白处拖动窗口">
                 <div class="wbo-dedup-seg" role="tablist">
                     <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'exact' ? ' is-active' : ''}" data-dedup-cat="exact" role="tab" aria-selected="${state.activeCategory === 'exact' ? 'true' : 'false'}">完全一致${res ? ` (${exactCnt})` : ''}</button>
                     <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'similar' ? ' is-active' : ''}" data-dedup-cat="similar" role="tab" aria-selected="${state.activeCategory === 'similar' ? 'true' : 'false'}">高度相似${res ? ` (${simCnt})` : ''}</button>
@@ -445,7 +446,6 @@ export function openWorldbookDedupModal({
                     <button type="button" class="wbo-stitch-chip-btn ${state.scanning ? 'is-danger' : 'is-primary'}" data-dedup-start>
                         ${state.scanning ? '停止扫描' : (state.thresholdDirty || res ? '重新扫描' : '开始扫描')}
                     </button>
-                    <button type="button" class="wbo-stitch-chip-btn wbo-stitch-close-btn" data-dedup-close aria-label="关闭">×</button>
                 </div>
             </div>
             <div class="wbo-dedup-progress-wrap${state.scanning ? ' is-active' : ''}">

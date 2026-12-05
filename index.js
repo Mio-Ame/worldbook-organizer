@@ -72,7 +72,7 @@ import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
 
-export const STYLE_ASSET_VERSION = '2.35.374';
+export const STYLE_ASSET_VERSION = '2.35.375';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;

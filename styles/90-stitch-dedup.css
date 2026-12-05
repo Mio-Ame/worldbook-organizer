@@ -2427,17 +2427,60 @@ body.wbo-stitch-dragging-lock {
 /* ==========================================================================
    Independent Three-Tab Duplicate Worldbook Detection Module
    ========================================================================== */
+.wbo-stitch-portal-popover {
+    position: fixed !important;
+    z-index: 20040 !important;
+    right: auto !important;
+}
+
+.wbo-stitch-portal-popover.wbo-theme-dark,
+.wbo-acc-fav-popover.wbo-theme-dark {
+    --wbo-st-canvas: #1a1d24;
+    --wbo-st-tray: #14171d;
+    --wbo-st-card-on: #242933;
+    --wbo-st-fg: #e6e9ef;
+    --wbo-st-fg-muted: #9aa3b2;
+    --wbo-st-active: #e6e9ef;
+    --wbo-st-active-fg: #14171d;
+    --wbo-st-border: #343b49;
+}
+
+.wbo-acc-fav-popover {
+    position: fixed !important;
+    z-index: 20045 !important;
+    --wbo-st-canvas: #F2F1EE;
+    --wbo-st-tray: #E6E5E1;
+    --wbo-st-card-on: #F8F8F6;
+    --wbo-st-fg: #1E2024;
+    --wbo-st-fg-muted: #5F5E59;
+    --wbo-st-active: #222428;
+    --wbo-st-active-fg: #F8F8F6;
+    --wbo-st-border: #D4D3CE;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-acc-star-btn {
+    margin-right: 2px !important;
+}
+
 .wbo-dedup-topbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 6px 8px;
+    padding: 6px 40px 6px 8px;
     border-radius: 10px;
     border: 1px solid var(--wbo-st-border);
     background: var(--wbo-st-card-on);
     flex: 0 0 auto;
+    cursor: grab;
+    touch-action: none;
+}
+
+.wbo-dedup-topbar:active {
+    cursor: grabbing;
 }
 
 .wbo-dedup-top-actions {

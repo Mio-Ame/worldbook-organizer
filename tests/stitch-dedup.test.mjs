@@ -434,15 +434,19 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         const favMenuBtn = stitchHandle.modal.querySelector('[data-create-menu-toggle="left"]');
         assert.ok(favMenuBtn, '收藏库 pane must show compact + 分组 ▾ dropdown');
         favMenuBtn.click();
-        assert.ok(stitchHandle.modal.querySelector('[data-fav-new-group="left"]'), 'opening + 分组 menu shows + 新建收藏分组');
+        assert.ok(dom.doc.querySelector('[data-fav-new-group="left"]'), 'opening + 分组 menu mounts + 新建收藏分组 on document.body');
         assert.equal(fetchCount, 0, 'switching to 收藏库 must not trigger network fetch');
         assert.ok(stitchHandle.overlay.classList.contains('wbo-floating-overlay'), 'stitch modal must be non-modal floating window');
         stitchHandle.close();
 
-        // 2. Independent Three-Tab Dedup Modal (with segmented threshold pills & bidirectional select-all toggle)
+        // 2. Independent Three-Tab Dedup Modal (floating, draggable, corner-pinned × outside wrapped actions)
         const { openWorldbookDedupModal } = await import('../src/panel-dedup.js');
         const dedupHandle = openWorldbookDedupModal({ stack: true });
         assert.ok(dedupHandle && dedupHandle.modal && dedupHandle.overlay);
+        assert.ok(dedupHandle.overlay.classList.contains('wbo-floating-overlay'), 'dedup modal is non-modal floating');
+        assert.ok(dedupHandle.modal.querySelector('.wbo-dedup-topbar[data-wbo-drag-handle]'), 'dedup topbar is draggable');
+        assert.ok(dedupHandle.modal.querySelector('.wbo-dedup-root > .wbo-stitch-win-close[data-dedup-close]'), 'dedup close × is pinned at top-right corner of root');
+        assert.equal(dedupHandle.modal.querySelectorAll('.wbo-dedup-top-actions [data-dedup-close]').length, 0, 'dedup close × must not mix into wrapped action buttons');
         const catTabs = [...dedupHandle.modal.querySelectorAll('[data-dedup-cat]')].map((b) => b.getAttribute('data-dedup-cat'));
         assert.deepEqual(catTabs, ['exact', 'similar', 'variant']);
         assert.ok(dedupHandle.modal.querySelector('[data-dedup-start]'));
@@ -829,14 +833,21 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /\.wbo-stitch-preset-opt\s*\{[^}]*flex-shrink:\s*0\s*!important;[^}]*min-height:\s*32px\s*!important;/);
             assert.match(stitchCss, /\.wbo-diffview-field\s*>\s*span\s*\{[^}]*white-space:\s*nowrap[^}]*flex-shrink:\s*0[^}]*writing-mode:\s*horizontal-tb/);
 
-            // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries and provides searchable preset picker
+            // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries and mounts preset picker on document.body
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="preset"]').click();
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'peeking at 预设 tab must preserve loaded entries');
             const presetTrigger = handle.modal.querySelector('[data-preset-picker-trigger="left"]');
             assert.ok(presetTrigger, 'preset tab renders searchable preset picker trigger');
             presetTrigger.click();
-            assert.ok(handle.modal.querySelector('[data-preset-picker-search="left"]'), 'preset picker opens with search input');
+            const presetPortal = dom.doc.querySelector('[data-preset-picker-popover="left"]');
+            assert.ok(presetPortal && presetPortal.parentElement === dom.doc.body, 'preset picker mounts on document.body to avoid clipping');
+            assert.ok(presetPortal.querySelector('[data-preset-picker-search="left"]'), 'preset picker opens with search input');
             handle.modal.querySelector('[data-preset-picker-trigger="left"]').click();
+            // + 新建 dropdown also mounts directly on document.body
+            handle.modal.querySelector('[data-create-menu-toggle="left"]').click();
+            const createMenuPortal = dom.doc.querySelector('[data-create-menu="left"]');
+            assert.ok(createMenuPortal && createMenuPortal.parentElement === dom.doc.body, '+ 新建 menu mounts on document.body to avoid clipping');
+            handle.modal.querySelector('[data-create-menu-toggle="left"]').click();
             const presetSearchInput = handle.modal.querySelector('[data-pane-search="left"]');
             assert.ok(presetSearchInput, 'preset pane must include entry search input');
             assert.equal(presetSearchInput.getAttribute('placeholder'), '搜索条目...');

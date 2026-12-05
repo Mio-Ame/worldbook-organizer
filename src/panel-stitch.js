@@ -198,7 +198,16 @@ export function openWorldbookStitchModal({
 
     const root = modal.querySelector('[data-stitch-root]');
     let activeDragAbort = null;
+    let activePortalCleanup = null;
     const attachedSelects = new Set();
+
+    const cleanupBodyPortals = () => {
+        if (typeof activePortalCleanup === 'function') {
+            try { activePortalCleanup(); } catch { /* ignore */ }
+            activePortalCleanup = null;
+        }
+        document.querySelectorAll('.wbo-stitch-portal-popover').forEach((el) => el.remove());
+    };
 
     const detachAllGroupedSelects = () => {
         for (const sel of attachedSelects) {
@@ -208,6 +217,7 @@ export function openWorldbookStitchModal({
     };
 
     const cleanupActive = () => {
+        cleanupBodyPortals();
         detachAllGroupedSelects();
         if (activeDragAbort) {
             activeDragAbort();
@@ -215,8 +225,25 @@ export function openWorldbookStitchModal({
         }
     };
 
+    const onGlobalFavoritesChanged = () => {
+        if (!modal.isConnected) return;
+        let touched = false;
+        if (state.leftKind === 'favorites') {
+            syncFavoritesPaneData('left');
+            touched = true;
+        }
+        if (state.rightKind === 'favorites') {
+            syncFavoritesPaneData('right');
+            touched = true;
+        }
+        if (touched) recomputeAlignment();
+        if (!state.inlineDiff) render({ preserveScroll: true });
+    };
+    window.addEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
+
     const closeModal = () => {
         if (_activeStitchBridge === bridge) _activeStitchBridge = null;
+        window.removeEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
         cleanupActive();
         closeSubModal({ overlay });
     };
@@ -541,6 +568,7 @@ export function openWorldbookStitchModal({
         });
         if (!res.ok) return;
         saveSettings();
+        window.dispatchEvent(new Event('wbo:favorites-changed'));
 
         // Update star button in place -> ZERO scrollTop jump
         if (starBtn) {
@@ -1876,26 +1904,12 @@ export function openWorldbookStitchModal({
         } else if (browseKind === 'preset') {
             const selectedVal = isShowingSameKind ? targetName : '';
             const pickerOpen = state.presetPickerSide === side;
-            const needle = pickerOpen ? String(state.presetPickerQuery ?? '').trim().toLowerCase() : '';
-            const filteredPresets = needle
-                ? state.presetNames.filter((n) => String(n).toLowerCase().includes(needle))
-                : state.presetNames;
             selectorHtml = `
                 <div class="wbo-stitch-preset-picker" data-preset-picker="${side}">
                     <button type="button" class="wbo-stitch-preset-trigger${pickerOpen ? ' is-open' : ''}" data-preset-picker-trigger="${side}" aria-expanded="${pickerOpen ? 'true' : 'false'}" title="${esc(selectedVal || '选择预设')}">
                         <span class="wbo-stitch-preset-trigger-text">${esc(selectedVal || '选择预设')}</span>
                         <i class="fa-solid ${pickerOpen ? 'fa-chevron-up' : 'fa-chevron-down'}" aria-hidden="true"></i>
                     </button>
-                    ${pickerOpen ? `
-                        <div class="wbo-stitch-preset-popover" data-preset-picker-popover="${side}">
-                            <input type="search" class="wbo-input wbo-stitch-filter-input" data-preset-picker-search="${side}" value="${esc(state.presetPickerQuery)}" placeholder="搜索预设..." autocomplete="off" spellcheck="false">
-                            <div class="wbo-stitch-preset-list" data-preset-picker-list="${side}">
-                                ${filteredPresets.length === 0
-                                    ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
-                                    : filteredPresets.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}">${esc(n)}</button>`).join('')}
-                            </div>
-                        </div>
-                    ` : ''}
                 </div>
             `;
         } else {
@@ -1913,24 +1927,11 @@ export function openWorldbookStitchModal({
             ? `
                 <div class="wbo-stitch-create-wrap">
                     <button type="button" class="wbo-stitch-chip-btn${createMenuOpen ? ' is-active' : ''}" data-create-menu-toggle="${side}">+ 分组 ▾</button>
-                    ${createMenuOpen ? `
-                        <div class="wbo-stitch-create-menu" data-create-menu="${side}">
-                            <button type="button" class="wbo-stitch-menu-item" data-fav-new-group="${side}">+ 新建收藏分组</button>
-                            ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-menu-item" data-fav-rename-group="${side}">重命名当前分组</button>` : ''}
-                            ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-menu-item is-danger-item" data-fav-delete-group="${side}">删除当前分组</button>` : ''}
-                        </div>
-                    ` : ''}
                 </div>
             `
             : `
                 <div class="wbo-stitch-create-wrap">
                     <button type="button" class="wbo-stitch-chip-btn${createMenuOpen ? ' is-active' : ''}" data-create-menu-toggle="${side}">+ 新建 ▾</button>
-                    ${createMenuOpen ? `
-                        <div class="wbo-stitch-create-menu" data-create-menu="${side}">
-                            <button type="button" class="wbo-stitch-menu-item" data-new-entry="${side}" ${loadedKind === 'favorites' || !targetName ? 'disabled' : ''}>新建条目</button>
-                            <button type="button" class="wbo-stitch-menu-item" data-new-target="${side}">${browseKind === 'preset' ? '新建空白预设' : '新建空白世界书'}</button>
-                        </div>
-                    ` : ''}
                 </div>
             `;
 
@@ -2772,8 +2773,174 @@ export function openWorldbookStitchModal({
         bindPaneSelectionBarEvents(root);
     }
 
+    function mountActiveBodyPortals() {
+        cleanupBodyPortals();
+        const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
+        const vh = globalThis.innerHeight || document.documentElement?.clientHeight || 768;
+        const isDark = modal.classList.contains('wbo-theme-dark');
+
+        const attachDismiss = (portalEl, anchorEl, onDismiss) => {
+            const onDown = (ev) => {
+                if (!portalEl.contains(ev.target) && !anchorEl.contains(ev.target)) onDismiss();
+            };
+            const onKey = (ev) => {
+                if (ev.key === 'Escape') onDismiss();
+            };
+            document.addEventListener('pointerdown', onDown, true);
+            document.addEventListener('keydown', onKey, true);
+            activePortalCleanup = () => {
+                document.removeEventListener('pointerdown', onDown, true);
+                document.removeEventListener('keydown', onKey, true);
+                portalEl.remove();
+            };
+        };
+
+        // 1. Body-mounted + 新建 / + 分组 menu (immune to pane overflow:hidden clipping)
+        if (state.createMenuSide) {
+            const side = state.createMenuSide;
+            const anchor = root.querySelector(`[data-create-menu-toggle="${side}"]`);
+            if (anchor) {
+                const isLeft = side === 'left';
+                const browseKind = isLeft ? state.leftBrowseKind : state.rightBrowseKind;
+                const loadedKind = isLeft ? state.leftKind : state.rightKind;
+                const targetName = isLeft ? state.leftTarget : state.rightTarget;
+                const isShowingSameKind = browseKind === loadedKind;
+                const isCustomFavGroup = browseKind === 'favorites'
+                    && isShowingSameKind
+                    && Boolean(targetName)
+                    && targetName !== FAVORITE_GROUP_ALL
+                    && targetName !== FAVORITE_GROUP_UNGROUPED;
+
+                const menu = document.createElement('div');
+                menu.className = `wbo-stitch-create-menu wbo-stitch-portal-popover${isDark ? ' wbo-theme-dark' : ''}`;
+                menu.setAttribute('data-create-menu', side);
+                menu.innerHTML = browseKind === 'favorites'
+                    ? `
+                        <button type="button" class="wbo-stitch-menu-item" data-fav-new-group="${side}">+ 新建收藏分组</button>
+                        ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-menu-item" data-fav-rename-group="${side}">重命名当前分组</button>` : ''}
+                        ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-menu-item is-danger-item" data-fav-delete-group="${side}">删除当前分组</button>` : ''}
+                    `
+                    : `
+                        <button type="button" class="wbo-stitch-menu-item" data-new-entry="${side}" ${loadedKind === 'favorites' || !targetName ? 'disabled' : ''}>新建条目</button>
+                        <button type="button" class="wbo-stitch-menu-item" data-new-target="${side}">${browseKind === 'preset' ? '新建空白预设' : '新建空白世界书'}</button>
+                    `;
+                document.body.appendChild(menu);
+
+                const rect = anchor.getBoundingClientRect();
+                const menuW = Math.max(152, menu.offsetWidth || 156);
+                const left = Math.max(8, Math.min(rect.right - menuW, vw - menuW - 8));
+                const top = Math.max(8, Math.min(rect.bottom + 4, vh - 110));
+                menu.style.left = `${Math.round(left)}px`;
+                menu.style.top = `${Math.round(top)}px`;
+
+                menu.querySelectorAll('[data-fav-new-group]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    handleCreateFavoriteGroup(side);
+                }));
+                menu.querySelectorAll('[data-fav-rename-group]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    handleRenameFavoriteGroup(side);
+                }));
+                menu.querySelectorAll('[data-fav-delete-group]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    handleDeleteFavoriteGroup(side);
+                }));
+                menu.querySelectorAll('[data-new-entry]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    state.createEntrySide = state.createEntrySide === side ? null : side;
+                    render({ preserveScroll: true });
+                }));
+                menu.querySelectorAll('[data-new-target]').forEach((b) => b.addEventListener('click', () => {
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    handleCreateTarget(side);
+                }));
+
+                attachDismiss(menu, anchor, () => {
+                    state.createMenuSide = null;
+                    render({ preserveScroll: true });
+                });
+                return;
+            }
+        }
+
+        // 2. Body-mounted searchable preset picker popover (immune to pane overflow:hidden clipping)
+        if (state.presetPickerSide) {
+            const side = state.presetPickerSide;
+            const anchor = root.querySelector(`[data-preset-picker-trigger="${side}"]`);
+            if (anchor) {
+                const isLeft = side === 'left';
+                const loadedKind = isLeft ? state.leftKind : state.rightKind;
+                const targetName = isLeft ? state.leftTarget : state.rightTarget;
+                const selectedVal = loadedKind === 'preset' ? targetName : '';
+                const needle = String(state.presetPickerQuery ?? '').trim().toLowerCase();
+                const filteredPresets = needle
+                    ? state.presetNames.filter((n) => String(n).toLowerCase().includes(needle))
+                    : state.presetNames;
+
+                const pop = document.createElement('div');
+                pop.className = `wbo-stitch-preset-popover wbo-stitch-portal-popover${isDark ? ' wbo-theme-dark' : ''}`;
+                pop.setAttribute('data-preset-picker-popover', side);
+                pop.innerHTML = `
+                    <input type="search" class="wbo-input wbo-stitch-filter-input" data-preset-picker-search="${side}" value="${esc(state.presetPickerQuery)}" placeholder="搜索预设..." autocomplete="off" spellcheck="false">
+                    <div class="wbo-stitch-preset-list" data-preset-picker-list="${side}">
+                        ${filteredPresets.length === 0
+                            ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
+                            : filteredPresets.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}">${esc(n)}</button>`).join('')}
+                    </div>
+                `;
+                document.body.appendChild(pop);
+
+                const rect = anchor.getBoundingClientRect();
+                const popW = Math.min(Math.max(210, rect.width || 220), vw - 16);
+                const left = Math.max(8, Math.min(rect.left, vw - popW - 8));
+                const top = Math.max(8, Math.min(rect.bottom + 4, vh - 290));
+                pop.style.width = `${Math.round(popW)}px`;
+                pop.style.left = `${Math.round(left)}px`;
+                pop.style.top = `${Math.round(top)}px`;
+
+                const bindOpts = (container) => {
+                    container.querySelectorAll('[data-preset-picker-opt]').forEach((opt) => {
+                        opt.addEventListener('click', () => {
+                            const name = opt.getAttribute('data-preset-name') || '';
+                            state.presetPickerSide = null;
+                            state.presetPickerQuery = '';
+                            cleanupBodyPortals();
+                            if (name) void loadSide(side, name, { explicitKind: 'preset' });
+                            else render({ preserveScroll: true });
+                        });
+                    });
+                };
+                bindOpts(pop);
+                pop.querySelector(`[data-preset-picker-search="${side}"]`)?.addEventListener('input', (e) => {
+                    state.presetPickerQuery = e.target.value;
+                    const listEl = pop.querySelector(`[data-preset-picker-list="${side}"]`);
+                    if (!listEl) return;
+                    const q = String(e.target.value ?? '').trim().toLowerCase();
+                    const nextList = q
+                        ? state.presetNames.filter((n) => String(n).toLowerCase().includes(q))
+                        : state.presetNames;
+                    listEl.innerHTML = nextList.length === 0
+                        ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
+                        : nextList.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}">${esc(n)}</button>`).join('');
+                    bindOpts(listEl);
+                });
+
+                attachDismiss(pop, anchor, () => {
+                    state.presetPickerSide = null;
+                    state.presetPickerQuery = '';
+                    render({ preserveScroll: true });
+                });
+            }
+        }
+    }
+
     function render({ preserveScroll = false } = {}) {
         const saved = preserveScroll ? captureScrollPositions() : null;
+        cleanupBodyPortals();
         detachAllGroupedSelects();
 
         // In-window full-width Compare & Diff mode (zero stacked sub-modal)
@@ -2807,6 +2974,7 @@ export function openWorldbookStitchModal({
             ${renderFooterBarHtml()}
         `;
         bindAllEvents();
+        mountActiveBodyPortals();
         if (saved) restoreScrollPositions(saved);
     }
 

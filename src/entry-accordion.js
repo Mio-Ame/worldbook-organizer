@@ -18,10 +18,14 @@
 
 import {
     WORLD_ENTRY_POSITIONS,
+    addFavoriteEntryGroup,
     estimateEntryTokens,
+    isEntryFavorited,
+    moveFavoriteEntryToGroup,
     reorderEntryUids,
     resolveEntryDisplayIndex,
     sortEntryListItems,
+    toggleFavoriteEntry,
 } from './core.js';
 import {
     createWorldbookEntryDirect,
@@ -29,6 +33,8 @@ import {
     fetchSingleWorldbookEntry,
     fetchWorldbookEntryContentMatchedUids,
     fetchWorldbookEntryList,
+    getSettings,
+    saveSettings,
     saveWorldbookEntriesOrderDirect,
     saveWorldbookEntryPatch,
     showToast,
@@ -257,6 +263,7 @@ export function mountEntryAccordion(
         const kwPreview = (item.keys || []).slice(0, 4).join(' / ');
         const metaText = formatEntryMetaText(item);
         const locked = sortMode !== 'custom';
+        const starred = isEntryFavorited(getSettings(), 'worldbook', worldName, item.uid);
         const wrapper = document.createElement('div');
         wrapper.className = `wbo-acc-item${item.disable ? ' is-disabled' : ''}`;
         wrapper.setAttribute('data-acc-uid', item.uid);
@@ -274,6 +281,7 @@ export function mountEntryAccordion(
                         </span>
                     </span>
                 </button>
+                <button type="button" class="wbo-stitch-star-btn wbo-acc-star-btn${starred ? ' is-starred' : ''}" data-acc-star="${esc(item.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${starred ? '★' : '☆'}</button>
                 <label class="wbo-tool-switch wbo-eb-switch" title="${item.disable ? '点击启用' : '点击禁用'}">
                     <input type="checkbox" class="wbo-acc-toggle-enable" data-acc-enable="${esc(item.uid)}"${item.disable ? '' : ' checked'}>
                     <span class="wbo-switch-track"></span>
@@ -1672,6 +1680,166 @@ export function mountEntryAccordion(
         syncVisibleRows();
     };
 
+    let activeFavPopoverCleanup = null;
+    const closeAccFavPopover = () => {
+        if (typeof activeFavPopoverCleanup === 'function') {
+            try { activeFavPopoverCleanup(); } catch { /* ignore */ }
+            activeFavPopoverCleanup = null;
+        }
+    };
+
+    const syncAccStarButtons = () => {
+        if (destroyed) return;
+        const settings = getSettings();
+        hostEl.querySelectorAll('[data-acc-star]').forEach((btn) => {
+            const uid = btn.getAttribute('data-acc-star');
+            if (!uid) return;
+            const on = isEntryFavorited(settings, 'worldbook', worldName, uid);
+            btn.classList.toggle('is-starred', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            btn.title = on ? '取消收藏' : '收藏此条目';
+            btn.textContent = on ? '★' : '☆';
+        });
+    };
+
+    const onFavoritesChanged = () => syncAccStarButtons();
+    window.addEventListener('wbo:favorites-changed', onFavoritesChanged);
+
+    const openAccFavGroupPicker = (anchorBtn, favId, entryTitle) => {
+        closeAccFavPopover();
+        const pop = document.createElement('div');
+        pop.className = 'wbo-stitch-fav-picker wbo-acc-fav-popover';
+        pop.setAttribute('data-acc-fav-picker', '1');
+        if (anchorBtn.closest('.wbo-theme-dark')) pop.classList.add('wbo-theme-dark');
+        let curGroupId = '';
+
+        const renderPop = () => {
+            const settings = getSettings();
+            const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
+            pop.innerHTML = `
+                <div class="wbo-stitch-fav-picker-head">
+                    <span class="wbo-stitch-fav-picker-title">已收藏「${esc(entryTitle)}」· 选择分组</span>
+                    <button type="button" class="wbo-stitch-chip-btn" data-acc-fav-done>完成</button>
+                </div>
+                <div class="wbo-stitch-fav-picker-groups">
+                    <button type="button" class="wbo-stitch-status-pill${!curGroupId ? ' is-active' : ''}" data-acc-fav-group="">暂不分组（未分组）</button>
+                    ${favGroups.map((g) => `<button type="button" class="wbo-stitch-status-pill${curGroupId === g.id ? ' is-active' : ''}" data-acc-fav-group="${esc(g.id)}">${esc(g.name)}</button>`).join('')}
+                </div>
+                <div class="wbo-stitch-fav-picker-new">
+                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-acc-fav-new-input placeholder="输入新收藏分组名称..." autocomplete="off" spellcheck="false">
+                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-acc-fav-new-submit>新建并加入</button>
+                </div>
+            `;
+            pop.querySelector('[data-acc-fav-done]')?.addEventListener('click', closeAccFavPopover);
+            pop.querySelectorAll('[data-acc-fav-group]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const nextGid = btn.getAttribute('data-acc-fav-group') || '';
+                    const st = getSettings();
+                    if (moveFavoriteEntryToGroup(st, favId, nextGid).ok) {
+                        saveSettings();
+                        curGroupId = nextGid;
+                        window.dispatchEvent(new Event('wbo:favorites-changed'));
+                        showToast('success', nextGid ? '已归入所选收藏分组' : '已设为未分组');
+                        renderPop();
+                    }
+                });
+            });
+            pop.querySelector('[data-acc-fav-new-submit]')?.addEventListener('click', () => {
+                const inp = pop.querySelector('[data-acc-fav-new-input]');
+                const name = String(inp?.value ?? '').trim();
+                if (!name) {
+                    showToast('warning', '请输入新收藏分组名称');
+                    return;
+                }
+                const st = getSettings();
+                const created = addFavoriteEntryGroup(st, name);
+                if (!created.ok) {
+                    showToast('error', created.error || '新建收藏分组失败');
+                    return;
+                }
+                moveFavoriteEntryToGroup(st, favId, created.group.id);
+                saveSettings();
+                curGroupId = created.group.id;
+                window.dispatchEvent(new Event('wbo:favorites-changed'));
+                showToast('success', `已新建「${created.group.name}」并加入收藏`);
+                renderPop();
+            });
+        };
+
+        renderPop();
+        document.body.appendChild(pop);
+        const rect = anchorBtn.getBoundingClientRect();
+        const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
+        const vh = globalThis.innerHeight || document.documentElement?.clientHeight || 768;
+        const popW = Math.min(300, Math.max(220, vw - 16));
+        const left = Math.max(8, Math.min(rect.right - popW, vw - popW - 8));
+        const top = Math.max(8, Math.min(rect.bottom + 6, vh - 170));
+        pop.style.width = `${popW}px`;
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+
+        const onOutside = (ev) => {
+            if (!pop.contains(ev.target) && !anchorBtn.contains(ev.target)) {
+                closeAccFavPopover();
+            }
+        };
+        const onEsc = (ev) => {
+            if (ev.key === 'Escape') closeAccFavPopover();
+        };
+        document.addEventListener('pointerdown', onOutside, true);
+        document.addEventListener('keydown', onEsc, true);
+        activeFavPopoverCleanup = () => {
+            document.removeEventListener('pointerdown', onOutside, true);
+            document.removeEventListener('keydown', onEsc, true);
+            pop.remove();
+        };
+    };
+
+    hostEl.addEventListener('click', async (ev) => {
+        const starBtn = ev.target instanceof Element ? ev.target.closest('[data-acc-star]') : null;
+        if (!starBtn) return;
+        ev.stopPropagation();
+        const uid = String(starBtn.getAttribute('data-acc-star') ?? '');
+        const item = listState.items.find((i) => String(i.uid) === uid);
+        if (!item) return;
+
+        const settings = getSettings();
+        const alreadyStarred = isEntryFavorited(settings, 'worldbook', worldName, uid);
+        if (alreadyStarred) {
+            toggleFavoriteEntry(settings, { sourceKind: 'worldbook', sourceName: worldName, entry: item });
+            saveSettings();
+            closeAccFavPopover();
+            window.dispatchEvent(new Event('wbo:favorites-changed'));
+            showToast('info', '已取消收藏');
+            return;
+        }
+
+        let entryForFav = { ...item };
+        if (entryForFav.content === undefined) {
+            try {
+                const fetched = await fetchSingleWorldbookEntry(worldName, uid);
+                if (fetched?.ok && fetched.entry) {
+                    entryForFav = {
+                        ...entryForFav,
+                        content: String(fetched.entry.content ?? ''),
+                        keys: Array.isArray(fetched.entry.key) ? fetched.entry.key : entryForFav.keys,
+                        depth: fetched.entry.depth ?? entryForFav.depth,
+                        order: fetched.entry.order ?? entryForFav.order,
+                        position: fetched.entry.position ?? entryForFav.position,
+                    };
+                }
+            } catch { /* fallback to summary fields */ }
+        }
+        const res = toggleFavoriteEntry(settings, { sourceKind: 'worldbook', sourceName: worldName, entry: entryForFav });
+        if (!res.ok) return;
+        saveSettings();
+        window.dispatchEvent(new Event('wbo:favorites-changed'));
+        const favRec = res.favorite || res.item || null;
+        if (res.starred && favRec?.id) {
+            openAccFavGroupPicker(starBtn, favRec.id, item.title || '(无标题)');
+        }
+    });
+
     const initialPromise = loadInitial();
 
     return {
@@ -1703,6 +1871,8 @@ export function mountEntryAccordion(
         getExpandedUids: () => [...expandedEditors.keys()],
         destroy: () => {
             destroyed = true;
+            closeAccFavPopover();
+            window.removeEventListener('wbo:favorites-changed', onFavoritesChanged);
             activeDragCleanup?.();
             activeDragCleanup = null;
             clearTimeout(searchTimer);
