@@ -1842,15 +1842,13 @@ body.wbo-stitch-dragging-lock {
 }
 
 /* ==========================================================================
-   Independent Full-Width Entry Compare & Diff View
+   Independent Full-Width Entry Compare & Diff View (single-body inline highlight)
    ========================================================================== */
 .wbo-diffview-topbar {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-    padding: 7px 10px;
+    flex-direction: column;
+    gap: 6px;
+    padding: 7px 9px;
     border-radius: 10px;
     border: 1px solid var(--wbo-st-border);
     background: var(--wbo-st-card-on);
@@ -1863,41 +1861,35 @@ body.wbo-stitch-dragging-lock {
     cursor: grabbing;
 }
 
-.wbo-diffview-drag-icon {
-    display: inline-flex;
+.wbo-diffview-topbar-main {
+    display: flex;
     align-items: center;
-    justify-content: center;
-    color: var(--wbo-st-fg-muted);
-    font-size: 12px;
-    opacity: 0.7;
-    flex-shrink: 0;
-    cursor: grab;
-    padding: 0 2px;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
 }
 
 .wbo-diffview-top-left {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 8px;
-    flex: 1 1 200px;
-    min-width: 0;
+    gap: 6px;
+    flex: 0 0 auto;
 }
 
 .wbo-diffview-top-mid {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    flex: 0 1 auto;
+    justify-content: center;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
-.wbo-diffview-btn-group {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px;
-    border-radius: 8px;
-    background: var(--wbo-st-tray);
+.wbo-diffview-nav-arrow {
+    width: 28px !important;
+    min-width: 28px !important;
+    padding: 0 !important;
+    font-size: 15px !important;
 }
 
 .wbo-diffview-top-right {
@@ -1905,6 +1897,28 @@ body.wbo-stitch-dragging-lock {
     align-items: center;
     gap: 6px;
     flex: 0 0 auto;
+}
+
+.wbo-diffview-topbar-sub {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-top: 4px;
+    border-top: 1px solid var(--wbo-st-border);
+}
+
+.wbo-diffview-sub-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.wbo-diffview-hl-toggle {
+    flex-shrink: 0;
 }
 
 .wbo-diffview-save-btn {
@@ -2142,8 +2156,8 @@ body.wbo-stitch-dragging-lock {
     min-height: 0;
     flex: 1 1 auto;
     border-radius: 10px;
-    border: 1px solid var(--wbo-st-border);
-    background: var(--wbo-st-card-on);
+    padding: 8px;
+    background: var(--wbo-st-tray);
     overflow: hidden;
 }
 
@@ -2153,11 +2167,55 @@ body.wbo-stitch-dragging-lock {
     justify-content: space-between;
     gap: 8px;
     padding: 6px 10px;
-    font-size: 12px;
-    font-weight: 600;
-    background: var(--wbo-st-tray);
+    font-size: 12.5px;
+    font-weight: 700;
+    background: var(--wbo-st-canvas);
     border-bottom: 1px solid var(--wbo-st-border);
     flex: 0 0 auto;
+}
+
+.wbo-diffview-col-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-diffview-col-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.wbo-diffview-meta-toggle {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 7px !important;
+    margin: 0 !important;
+    border-radius: 5px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 11px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-diffview-meta-toggle.is-open {
+    border-color: var(--wbo-st-active) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-diffview-meta-editor[hidden] {
+    display: none !important;
 }
 
 .wbo-diffview-sbs,
@@ -2260,6 +2318,7 @@ body.wbo-stitch-dragging-lock {
 .wbo-diffview-edit-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
     min-height: 0;
     flex: 1 1 auto;
 }
@@ -2269,6 +2328,10 @@ body.wbo-stitch-dragging-lock {
     flex-direction: column;
     min-height: 0;
     overflow: hidden;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-card-on-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: 0 2px 6px rgba(28, 30, 34, 0.08);
 }
 
 .wbo-diffview-col.is-empty-side .wbo-empty-state {
@@ -2276,32 +2339,67 @@ body.wbo-stitch-dragging-lock {
     margin: 10px;
 }
 
-.wbo-diffview-col:first-child {
-    border-right: 1px solid var(--wbo-st-border);
+.wbo-diffview-editor-stage {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 160px;
+    overflow: hidden;
+    background: var(--wbo-st-card-on);
 }
 
-.wbo-diffview-content-field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: 6px 9px 8px;
-    background: var(--wbo-st-card-on);
+.wbo-diffview-backdrop {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    padding: 10px 11px;
+    margin: 0;
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: transparent;
+    box-sizing: border-box;
+    z-index: 1;
+}
+
+.wbo-diffview-backdrop[hidden] {
+    display: none !important;
+}
+
+.wbo-diff-hl-line {
+    display: inline;
+    color: transparent;
+    border-radius: 2px;
+}
+
+.wbo-diff-hl-line.is-del {
+    background: var(--wbo-st-danger-bg);
+}
+
+.wbo-diff-hl-line.is-add {
+    background: var(--wbo-st-teal-bg);
 }
 
 .wbo-diffview-textarea {
+    position: relative;
+    z-index: 2;
     flex: 1 1 auto;
     min-height: 160px;
     width: 100%;
-    border: 1px solid var(--wbo-st-border);
-    border-radius: 7px;
-    padding: 8px 9px;
-    background: var(--wbo-st-card-on);
+    border: 0;
+    border-radius: 0;
+    padding: 10px 11px;
+    background: transparent !important;
     color: var(--wbo-st-fg);
+    caret-color: var(--wbo-st-fg);
     font-family: inherit;
-    font-size: 12px;
-    line-height: 1.5;
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
     resize: none;
     outline: none;
     box-sizing: border-box;
@@ -2623,13 +2721,13 @@ body.wbo-stitch-dragging-lock {
         gap: 6px;
     }
 
-    .wbo-diffview-edit-grid {
-        grid-template-columns: minmax(0, 1fr);
+    .wbo-diffview-stage {
+        padding: 6px;
     }
 
-    .wbo-diffview-col:first-child {
-        border-right: 0;
-        border-bottom: 1px solid var(--wbo-st-border);
+    .wbo-diffview-edit-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
     }
 
     .wbo-diffview-sbs-heads,

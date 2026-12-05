@@ -153,7 +153,8 @@ export function openWorldbookStitchModal({
         rightQuery: '',
         leftOnlyEnabled: false,
         rightOnlyEnabled: false,
-        statusFilter: 'all', // 'all' | 'modified' | 'only' | 'same'
+        leftStatusFilter: 'all',  // 'all' | 'modified' | 'only' | 'same' (independent per pane)
+        rightStatusFilter: 'all', // 'all' | 'modified' | 'only' | 'same' (independent per pane)
         skipIdentical: true,
         conflictMode: 'copy', // 'copy' | 'overwrite'
         rulesOpen: false,
@@ -473,11 +474,11 @@ export function openWorldbookStitchModal({
         }
     }
 
-    function filterEntriesForPane(items, query, { onlyEnabled = false } = {}) {
+    function filterEntriesForPane(items, query, { onlyEnabled = false, statusFilter = 'all' } = {}) {
         const needle = String(query ?? '').trim().toLowerCase();
         return items.filter((item) => {
             if (onlyEnabled && (item.disabled === true || item.disable === true)) return false;
-            if (state.statusFilter !== 'all' && item.stitchStatus !== state.statusFilter) return false;
+            if (statusFilter !== 'all' && item.stitchStatus !== statusFilter) return false;
             if (!needle) return true;
             const title = String(item.title || '').toLowerCase();
             const keys = Array.isArray(item.keys) ? item.keys.join(' ').toLowerCase() : '';
@@ -1649,7 +1650,8 @@ export function openWorldbookStitchModal({
         const expanded = isLeft ? state.leftExpanded : state.rightExpanded;
         const query = isLeft ? state.leftQuery : state.rightQuery;
         const onlyEnabled = isLeft ? state.leftOnlyEnabled : state.rightOnlyEnabled;
-        const visible = filterEntriesForPane(items, query, { onlyEnabled });
+        const paneStatusFilter = isLeft ? state.leftStatusFilter : state.rightStatusFilter;
+        const visible = filterEntriesForPane(items, query, { onlyEnabled, statusFilter: paneStatusFilter });
 
         if (loading) return '<div class="wbo-empty-state">正在读取条目...</div>';
         if (kind !== 'favorites' && !targetName) {
@@ -1659,7 +1661,7 @@ export function openWorldbookStitchModal({
             if (kind === 'favorites') {
                 return `<div class="wbo-empty-state">${query ? '没有匹配的收藏条目' : '暂无收藏条目，点击任意条目旁的 ☆ 即可加入收藏'}</div>`;
             }
-            return `<div class="wbo-empty-state">${(state.statusFilter !== 'all' || onlyEnabled || query) ? '当前筛选下没有条目' : '暂无条目'}</div>`;
+            return `<div class="wbo-empty-state">${(paneStatusFilter !== 'all' || onlyEnabled || query) ? '当前筛选下没有条目' : '暂无条目'}</div>`;
         }
 
         const settings = getSettings();
@@ -1682,7 +1684,7 @@ export function openWorldbookStitchModal({
             // Only highlight `有改动` (amber stripe) in the mixed 「全部」 view when comparing two books/presets;
             // single-status views (仅本侧 / 有改动) and 仅本侧 / 完全相同 stay visually neutral to reduce noise.
             const showModifiedStripe = bothComparableBooks
-                && state.statusFilter === 'all'
+                && paneStatusFilter === 'all'
                 && entry.stitchStatus === 'modified';
             const statusClass = showModifiedStripe ? ' is-status-modified' : '';
             const isFavPane = kind === 'favorites';
@@ -1738,7 +1740,7 @@ export function openWorldbookStitchModal({
         const groupCfg = isLeft ? state.leftGroupConfig : state.rightGroupConfig;
         const collapsedSet = isLeft ? state.leftCollapsedGroups : state.rightCollapsedGroups;
         const sections = kind !== 'favorites'
-            ? buildGroupedSectionsForEntries(visible, groupCfg, { hideEmpty: Boolean(query || state.statusFilter !== 'all' || onlyEnabled) })
+            ? buildGroupedSectionsForEntries(visible, groupCfg, { hideEmpty: Boolean(query || paneStatusFilter !== 'all' || onlyEnabled) })
             : null;
 
         if (!sections) {
@@ -2014,13 +2016,13 @@ export function openWorldbookStitchModal({
         const s = state.summary;
         const onlyCnt = side === 'left' ? (s.onlyLeft || 0) : (s.onlyRight || 0);
         const onlyEnabled = side === 'left' ? state.leftOnlyEnabled : state.rightOnlyEnabled;
-        const cur = state.statusFilter;
+        const cur = side === 'left' ? state.leftStatusFilter : state.rightStatusFilter;
         return `
             <div class="wbo-stitch-status-strip" data-status-strip="${side}" role="tablist" aria-label="条目状态筛选">
-                <button type="button" class="wbo-stitch-status-pill${cur === 'all' ? ' is-active' : ''}" data-status-pill="all" aria-selected="${cur === 'all' ? 'true' : 'false'}">全部</button>
-                <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" aria-selected="${cur === 'only' ? 'true' : 'false'}">仅本侧 ${onlyCnt}</button>
-                <button type="button" class="wbo-stitch-status-pill${cur === 'modified' ? ' is-active' : ''}" data-status-pill="modified" aria-selected="${cur === 'modified' ? 'true' : 'false'}"><span class="wbo-stitch-legend-dot is-modified" aria-hidden="true"></span>有改动 ${s.modified || 0}</button>
-                <button type="button" class="wbo-stitch-status-pill${cur === 'same' ? ' is-active' : ''}" data-status-pill="same" aria-selected="${cur === 'same' ? 'true' : 'false'}">完全相同 ${s.same || 0}</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'all' ? ' is-active' : ''}" data-status-pill="all" data-status-side="${side}" aria-selected="${cur === 'all' ? 'true' : 'false'}">全部</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" data-status-side="${side}" aria-selected="${cur === 'only' ? 'true' : 'false'}">仅本侧 ${onlyCnt}</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'modified' ? ' is-active' : ''}" data-status-pill="modified" data-status-side="${side}" aria-selected="${cur === 'modified' ? 'true' : 'false'}"><span class="wbo-stitch-legend-dot is-modified" aria-hidden="true"></span>有改动 ${s.modified || 0}</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'same' ? ' is-active' : ''}" data-status-pill="same" data-status-side="${side}" aria-selected="${cur === 'same' ? 'true' : 'false'}">完全相同 ${s.same || 0}</button>
                 <button type="button" class="wbo-stitch-status-pill${onlyEnabled ? ' is-active' : ''}" data-only-enabled="${side}" aria-pressed="${onlyEnabled ? 'true' : 'false'}" title="${onlyEnabled ? '点击恢复显示全部条目' : '仅显示当前已启用的条目'}">${onlyEnabled ? '查看全部' : '只看已开'}</button>
                 ${hasGroups ? `<button type="button" class="wbo-stitch-status-pill" data-toggle-all-groups="${side}">${allGroupsCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
             </div>
@@ -2604,6 +2606,8 @@ export function openWorldbookStitchModal({
             [state.leftGroupConfig, state.rightGroupConfig] = [state.rightGroupConfig, state.leftGroupConfig];
             [state.leftCollapsedGroups, state.rightCollapsedGroups] = [state.rightCollapsedGroups, state.leftCollapsedGroups];
             [state.leftQuery, state.rightQuery] = [state.rightQuery, state.leftQuery];
+            [state.leftOnlyEnabled, state.rightOnlyEnabled] = [state.rightOnlyEnabled, state.leftOnlyEnabled];
+            [state.leftStatusFilter, state.rightStatusFilter] = [state.rightStatusFilter, state.leftStatusFilter];
             state.leftSelected.clear();
             state.rightSelected.clear();
             state.leftExpanded.clear();
@@ -2613,9 +2617,17 @@ export function openWorldbookStitchModal({
         });
         root.querySelectorAll('[data-status-pill]').forEach((btn) => {
             btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-status-side')
+                    || btn.closest('[data-status-strip]')?.getAttribute('data-status-strip')
+                    || 'left';
                 const next = btn.getAttribute('data-status-pill') || 'all';
-                if (state.statusFilter === next) return;
-                state.statusFilter = next;
+                if (side === 'left') {
+                    if (state.leftStatusFilter === next) return;
+                    state.leftStatusFilter = next;
+                } else {
+                    if (state.rightStatusFilter === next) return;
+                    state.rightStatusFilter = next;
+                }
                 render({ preserveScroll: true });
             });
         });

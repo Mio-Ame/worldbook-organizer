@@ -482,6 +482,14 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.equal(diffHandle.modal.querySelector('[data-diff-ov="right-to-left"]')?.disabled, true, 'R->L overwrite disabled when leftName is read-only');
         assert.ok(diffHandle.modal.querySelector('[data-diffview-sbs]'), 'defaults to side-by-side comparison');
         assert.ok(diffHandle.modal.querySelector('textarea[data-diff-field="left:content"]'), 'side-by-side supports direct inline editing');
+        assert.equal(diffHandle.modal.querySelector('[data-diffview-live-rows]'), null, 'duplicate bottom diff preview box must be removed');
+        assert.ok(diffHandle.modal.querySelector('[data-diff-backdrop="left"]'), 'inline diff highlight backdrop renders behind editable textarea');
+        assert.equal(diffHandle.modal.querySelector('[data-diff-meta-body="left"]')?.hidden, true, 'compare/diff metadata properties collapsed by default');
+        diffHandle.modal.querySelector('[data-diff-meta-toggle="left"]').click();
+        assert.equal(diffHandle.modal.querySelector('[data-diff-meta-body="left"]')?.hidden, false, 'clicking 属性设置 expands metadata');
+        const hlToggle = diffHandle.modal.querySelector('[data-diff-highlight-toggle]');
+        assert.ok(hlToggle && hlToggle.checked === true, '高亮差异 toggle defaults to ON');
+        assert.equal(diffHandle.modal.querySelectorAll('.fa-grip-vertical').length, 0, 'compare/diff modal must have zero grip icons');
         assert.ok(diffHandle.modal.querySelector('.is-meta-diff'), 'highlights metadata differences');
 
         // Quick-jump entry picker popover
@@ -779,6 +787,12 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             // Collapsed entry rows must NOT render trigger-strategy colored dots or group drag grip icons
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-dot').length, 0, 'collapsed rows must not render trigger-strategy dots');
             assert.equal(handle.modal.querySelectorAll('.wbo-stitch-group-drag-grip').length, 0, 'group headers must not render ⋮⋮ drag grip icon');
+            // Independent left/right status filters: changing left pane filter MUST NOT affect right pane filter
+            handle.modal.querySelector('[data-status-strip="left"] [data-status-pill="only"]').click();
+            assert.equal(handle.modal.querySelector('[data-status-strip="left"] [data-status-pill="only"]')?.getAttribute('aria-selected'), 'true');
+            assert.equal(handle.modal.querySelector('[data-status-strip="right"] [data-status-pill="all"]')?.getAttribute('aria-selected'), 'true', 'right pane filter stays independent when left pane changes');
+            handle.modal.querySelector('[data-status-strip="left"] [data-status-pill="all"]').click();
+
             // 只看已开 dynamically switches label to 查看全部 when active and hides disabled entry uid=1
             const onlyEnabledBtn = handle.modal.querySelector('[data-only-enabled="left"]');
             assert.ok(onlyEnabledBtn && onlyEnabledBtn.textContent.trim() === '只看已开');
