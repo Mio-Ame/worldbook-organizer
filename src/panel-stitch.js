@@ -1340,12 +1340,17 @@ export function openWorldbookStitchModal({
                     </label>
                 </div>
                 ${!isPreset ? `
-                    <label class="wbo-diffview-field is-grow">
-                        <span>关键词：</span>
-                        <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="keys" value="${esc(keysStr)}" placeholder="逗号分隔..." spellcheck="false">
-                    </label>
+                    <div class="wbo-stitch-ie-row">
+                        <label class="wbo-diffview-field is-grow">
+                            <span>关键词：</span>
+                            <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="keys" value="${esc(keysStr)}" placeholder="逗号分隔..." spellcheck="false">
+                        </label>
+                    </div>
                 ` : ''}
-                <textarea class="wbo-stitch-inline-textarea" data-ie-field="content" spellcheck="false">${esc(entry.content || '')}</textarea>
+                <div class="wbo-stitch-ie-content-field">
+                    <span class="wbo-stitch-ie-content-label">条目内容</span>
+                    <textarea class="wbo-stitch-inline-textarea" data-ie-field="content" spellcheck="false">${esc(entry.content || '')}</textarea>
+                </div>
                 <div class="wbo-stitch-inline-foot">
                     <button type="button" class="wbo-stitch-chip-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">全幅对比</button>
                     <button type="button" class="wbo-stitch-chip-btn is-primary" data-ie-save="${esc(side)}" data-uid="${esc(entry.uid)}">保存修改</button>
@@ -1607,7 +1612,7 @@ export function openWorldbookStitchModal({
                     </div>
                     <div class="wbo-stitch-head-row3">
                         <div class="wbo-stitch-search-row">
-                            <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="${loadedKind === 'favorites' ? '搜标题、正文、来源...' : '搜标题、关键词、正文...'}" autocomplete="off" spellcheck="false">
+                            <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="搜索条目..." autocomplete="off" spellcheck="false">
                             <button type="button" class="wbo-stitch-chip-btn${multiMode ? ' is-active' : ''}" data-toggle-multi="${side}">${multiBtnLabel}</button>
                         </div>
                         <div class="wbo-stitch-list-bar" data-pane-list-bar="${side}">
@@ -2110,6 +2115,9 @@ export function openWorldbookStitchModal({
         detachAllGroupedSelects();
         const worldList = allWorldNames();
         root.innerHTML = `
+            <div class="wbo-stitch-drag-bar" data-wbo-drag-handle title="按住此处拖动窗口">
+                <span class="wbo-stitch-drag-grip" aria-hidden="true"></span>
+            </div>
             <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">×</button>
             ${renderRulesPopoverHtml()}
             <div class="wbo-stitch-panes" style="--wbo-split-top:${state.splitRatio}%;--wbo-split-bottom:${100 - state.splitRatio}%;">

@@ -772,17 +772,23 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(onRow?.querySelectorAll('.wbo-stitch-badge-slot').length, 0, 'cards use left color stripe instead of status text badges');
             assert.match(onRow?.querySelector('.wbo-stitch-entry-num-meta')?.textContent || '', /顺序：\d+ · 深度：\d+/);
 
-            // Verify zero monospace font, narrow-pane book selector min-width/wrap, and 34px center rail in styles/90-stitch-dedup.css
+            // Verify zero monospace font, narrow-pane book selector min-width/wrap, floating seam rail, and horizontal form labels
             const { readFileSync } = await import('node:fs');
             const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
             assert.equal(/\bmonospace\b/i.test(stitchCss), false, 'stitch/diff CSS must inherit host font, never use monospace');
             assert.match(stitchCss, /\.wbo-stitch-head-row1\s*\{[^}]*flex-wrap:\s*wrap;/);
             assert.match(stitchCss, /\.wbo-stitch-book-wrap\s*\{[^}]*min-width:\s*140px;/);
-            assert.match(stitchCss, /\.wbo-stitch-center-rail\s*\{[^}]*width:\s*34px;/);
+            assert.match(stitchCss, /\.wbo-stitch-panes\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*6px;/);
+            assert.match(stitchCss, /\.wbo-stitch-center-rail\s*\{[^}]*position:\s*absolute;[^}]*left:\s*50%;/);
+            assert.match(stitchCss, /\.wbo-diffview-field\s*>\s*span\s*\{[^}]*white-space:\s*nowrap[^}]*flex-shrink:\s*0[^}]*writing-mode:\s*horizontal-tb/);
+            assert.ok(handle.modal.querySelector('.wbo-stitch-drag-bar[data-wbo-drag-handle]'), 'stitch modal exposes top drag handle');
 
-            // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries
+            // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries and keeps search input
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="preset"]').click();
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'peeking at 预设 tab must preserve loaded entries');
+            const presetSearchInput = handle.modal.querySelector('[data-pane-search="left"]');
+            assert.ok(presetSearchInput, 'preset pane must include entry search input');
+            assert.equal(presetSearchInput.getAttribute('placeholder'), '搜索条目...');
 
             // Switching to 收藏库 MUST immediately switch to favorites view (empty state, zero lingering worldbook rows)
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="favorites"]').click();

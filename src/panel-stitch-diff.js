@@ -353,7 +353,10 @@ export function openEntryCompareDiffModal({
                         </label>
                     </div>
                 </div>
-                <textarea class="wbo-diffview-textarea" data-diff-field="${side}:content" spellcheck="false" ${readOnlyAttr}>${esc(draft.content)}</textarea>
+                <div class="wbo-diffview-content-field">
+                    <span class="wbo-diffview-content-label">条目内容</span>
+                    <textarea class="wbo-diffview-textarea" data-diff-field="${side}:content" spellcheck="false" ${readOnlyAttr}>${esc(draft.content)}</textarea>
+                </div>
             </div>
         `;
     }
@@ -463,8 +466,9 @@ export function openEntryCompareDiffModal({
         const hasDirty = state.dirtyLeft || state.dirtyRight;
 
         root.innerHTML = `
-            <div class="wbo-diffview-topbar">
+            <div class="wbo-diffview-topbar" data-wbo-drag-handle title="按住顶栏空白处可拖动窗口">
                 <div class="wbo-diffview-top-left">
+                    <span class="wbo-diffview-drag-icon" aria-hidden="true" title="按住拖动窗口"><i class="fa-solid fa-grip-vertical"></i></span>
                     <div class="wbo-diffview-seg" role="tablist">
                         <button type="button" class="wbo-stitch-seg-btn${state.viewMode === 'side-by-side' ? ' is-active' : ''}" data-diff-mode="side-by-side">并排对比</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="line-diff">行级 Diff</button>

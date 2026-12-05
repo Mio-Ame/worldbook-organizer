@@ -603,7 +603,9 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     });
     modal.addEventListener('wbo:window-reopened', maximizeMobileWindow);
 
-    handleEl.addEventListener('pointerdown', (ev) => {
+    let dragCaptureEl = null;
+
+    const beginDrag = (ev, captureTarget) => {
         if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
         const target = ev.target instanceof Element ? ev.target : null;
         if (target?.closest('button, input, select, textarea, a, label, .wbo-resize-edge')) return;
@@ -611,6 +613,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
         pinToFixedPosition();
         dragging = true;
+        dragCaptureEl = captureTarget;
         startX = ev.clientX;
         startY = ev.clientY;
         baseLeft = posLeft;
@@ -619,11 +622,11 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         dragW = rect.width || 360;
         dragH = rect.height;
         modal.classList.add('is-dragging-modal');
-        try { handleEl.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+        try { captureTarget.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
         ev.preventDefault();
-    });
+    };
 
-    handleEl.addEventListener('pointermove', (ev) => {
+    const moveDrag = (ev) => {
         if (!dragging) return;
         const bounds = getBounds();
         if (bounds.isMobile) {
@@ -644,17 +647,38 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         const nextLeft = Math.max(minLeft, Math.min(maxLeft, baseLeft + (ev.clientX - startX)));
         const nextTop = Math.max(0, Math.min(maxTop, baseTop + (ev.clientY - startY)));
         applyFixedPosition(nextLeft, nextTop);
-    });
+    };
 
     const endDrag = (ev) => {
         if (!dragging) return;
         dragging = false;
         modal.classList.remove('is-dragging-modal');
-        try { handleEl.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
+        try { dragCaptureEl?.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
+        dragCaptureEl = null;
         saveWindowBox();
     };
+
+    handleEl.addEventListener('pointerdown', (ev) => beginDrag(ev, handleEl));
+    handleEl.addEventListener('pointermove', moveDrag);
     handleEl.addEventListener('pointerup', endDrag);
     handleEl.addEventListener('pointercancel', endDrag);
+
+    // Delegated drag handles inside custom-chrome modals (e.g. Stitch & Compare/Diff)
+    modal.addEventListener('pointerdown', (ev) => {
+        const target = ev.target instanceof Element ? ev.target : null;
+        if (!target || handleEl.contains(target)) return;
+        if (!target.closest('[data-wbo-drag-handle]')) return;
+        beginDrag(ev, modal);
+    });
+    modal.addEventListener('pointermove', (ev) => {
+        if (dragCaptureEl === modal) moveDrag(ev);
+    });
+    modal.addEventListener('pointerup', (ev) => {
+        if (dragCaptureEl === modal) endDrag(ev);
+    });
+    modal.addEventListener('pointercancel', (ev) => {
+        if (dragCaptureEl === modal) endDrag(ev);
+    });
 
     // Eight desktop resize edges, with the bottom-right edge also used by the touch grip.
     const resizeDirs = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
