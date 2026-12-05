@@ -927,7 +927,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         const willShow = savePresetBar.hidden;
         savePresetBar.hidden = !willShow;
         if (willShow && newPresetLabelInput instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-            newPresetLabelInput.focus();
+            newPresetLabelInput.focus({ preventScroll: true });
         }
     });
     modal.querySelector('#wbo-ai-cancel-save-preset')?.addEventListener('click', () => {

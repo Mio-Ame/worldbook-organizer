@@ -227,7 +227,7 @@ function bindSettingControlListeners(container) {
                     custom.hidden = false;
                     // 手机上不许抢焦点（键盘会顶起整张面板）；桌面才自动聚焦，方便直接输数字。
                     if (isDesktopAutoFocusAllowed()) {
-                        custom.focus();
+                        custom.focus({ preventScroll: true });
                         custom.select?.();
                     }
                 }

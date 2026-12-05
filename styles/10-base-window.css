@@ -838,6 +838,20 @@
     background: transparent;
 }
 
+/* 浮窗 overlay 本身 pointer-events:none（只有直接子级 .wbo-modal 被放行），
+   下拉浮层挂在 overlay 里时会被一起穿透——必须显式放行，否则「点了没反应」。 */
+.wbo-modal-overlay > .wbo-mp-backdrop,
+.wbo-modal-overlay > .wbo-mp-backdrop > .wbo-mp-popover {
+    pointer-events: auto;
+}
+
+/* 浮窗 overlay 本身 pointer-events:none（只有直接子级 .wbo-modal 被放行），
+   下拉浮层挂在 overlay 里时会被一起穿透——必须显式放行，否则「点了没反应」。 */
+.wbo-modal-overlay > .wbo-mp-backdrop,
+.wbo-modal-overlay > .wbo-mp-backdrop > .wbo-mp-popover {
+    pointer-events: auto;
+}
+
 .wbo-mp-popover {
     position: fixed !important;
     width: 300px;
@@ -1674,6 +1688,18 @@
 
 .wbo-modal input[type="radio"]:checked::after {
     transform: translate(-50%, -50%) scale(1) !important;
+}
+
+/* 滚动链隔离：插件内滚动到边界后不要把滚动传给宿主页面（iOS 上会整页漂移） */
+.wbo-modal-body,
+.wbo-stitch-list,
+.wbo-diffview-scroll,
+.wbo-diffview-textarea,
+.wbo-stitch-inline-textarea,
+.wbo-stitch-fs-textarea,
+.wbo-mp-list,
+.wbo-groups-list {
+    overscroll-behavior: contain;
 }
 
 /* Modals (desktop + mobile + TauriTavern safe-area — transparent backdrop so host page never dims!) */

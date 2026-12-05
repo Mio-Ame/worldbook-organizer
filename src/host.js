@@ -1659,7 +1659,7 @@ export async function flushWorldInfoListRefresh() {
  * @param {{ deferRefresh?: boolean, existingNamesSet?: Set<string> | null }} [opts]
  * @returns {Promise<{ ok: boolean, error?: string, migrated?: { chars: number, extras: number, personas: number, currentChat: boolean, globalActive: boolean } }>}
  */
-export async function realRenameWorldbook(oldName, newName, pluginSettings, { deferRefresh = false, existingNamesSet = null } = {}) {
+async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { deferRefresh = false, existingNamesSet = null } = {}) {
     const cleanOld = String(oldName ?? '').trim();
     const cleanNew = String(newName ?? '').trim();
     if (!cleanOld || !cleanNew) return { ok: false, error: '名称不能为空' };
@@ -1846,6 +1846,48 @@ export async function realRenameWorldbook(oldName, newName, pluginSettings, { de
     }
 
     return { ok: true, migrated };
+}
+
+/** 改名重入锁：TauriTavern / iOS WebView 上并发读写同名文件会直接闪退。 */
+let _renameInFlight = null;
+/** 延迟刷新合并器：一批改名只触发一次宿主列表重绘。 */
+let _renameRefreshTimer = 0;
+
+function scheduleRenameListRefresh() {
+    if (typeof setTimeout !== 'function') return;
+    if (_renameRefreshTimer) clearTimeout(_renameRefreshTimer);
+    _renameRefreshTimer = setTimeout(() => {
+        _renameRefreshTimer = 0;
+        const events = _pendingRenamedEvents.splice(0, _pendingRenamedEvents.length);
+        if (events.length === 0) return;
+        const ctx = getHostContext();
+        const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;
+        if (typeof updateListFn === 'function') {
+            try { Promise.resolve(updateListFn()).catch(() => {}); } catch { /* ignore */ }
+        }
+        for (const ev of events) emitBridgeEvent('wbo:worldbook-renamed', ev);
+    }, 260);
+}
+
+/**
+ * 世界书重命名（带防重入锁 + 单次延迟刷新 + 可读错误）。
+ * 串行执行、先写新文件再删旧文件（见 {@link realRenameWorldbookUnlocked}），
+ * 失败时回传中文原因而不是把异常抛给宿主（宿主抛出会直接白屏）。
+ */
+export async function realRenameWorldbook(oldName, newName, pluginSettings, opts = {}) {
+    if (_renameInFlight) {
+        return { ok: false, error: `正在改名「${_renameInFlight}」，请稍候再试` };
+    }
+    _renameInFlight = String(oldName ?? '').trim() || '世界书';
+    try {
+        const res = await realRenameWorldbookUnlocked(oldName, newName, pluginSettings, opts);
+        if (res?.ok && opts.deferRefresh) scheduleRenameListRefresh();
+        return res;
+    } catch (err) {
+        return { ok: false, error: `改名失败：${err?.message || err}` };
+    } finally {
+        _renameInFlight = null;
+    }
 }
 
 /**

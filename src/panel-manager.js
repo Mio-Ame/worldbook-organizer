@@ -3813,7 +3813,7 @@ function openCreateOrRenameGroupModal(group, { initialBookName = null } = {}) {
 
     const input = modal.querySelector('#wbo-group-name-input');
     if (input instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-        input.focus();
+        input.focus({ preventScroll: true });
         input.select();
     }
 
@@ -3829,7 +3829,7 @@ function openCreateOrRenameGroupModal(group, { initialBookName = null } = {}) {
         if (duplicate) {
             showToast('warning', `已存在同名分组「${name}」，请换一个名称`);
             if (input instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-                input.focus();
+                input.focus({ preventScroll: true });
             }
             return;
         }
@@ -3951,7 +3951,7 @@ function openAliasNoteModal(bookMeta) {
 
     // Avoid auto-popping iOS virtual keyboard during fullscreen modal mount (can destabilize WKWebView)
     if (aliasInput instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-        aliasInput.focus();
+        aliasInput.focus({ preventScroll: true });
     }
 
     const save = async () => {
@@ -4019,7 +4019,7 @@ function openAliasNoteModal(bookMeta) {
         if (aliasInput instanceof HTMLInputElement) {
             aliasInput.value = '';
             userEditedName = true;
-            if (isDesktopAutoFocusAllowed()) aliasInput.focus();
+            if (isDesktopAutoFocusAllowed()) aliasInput.focus({ preventScroll: true });
         }
     });
     clearBtn?.addEventListener('click', () => {
@@ -4186,7 +4186,7 @@ function openBookMorePopover(anchorBtn, bookMeta) {
             <i class="fa-solid fa-layer-group" aria-hidden="true"></i><span>条目分组</span>
         </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="rename-alias">
-            <i class="fa-solid fa-pen-to-square"></i><span>编辑名称与备注</span>
+            <i class="fa-solid fa-pen-to-square"></i><span>重命名</span>
         </button>
         <button type="button" class="wbo-book-more-item" data-more-act="load-into-stitch">
             <i class="fa-solid fa-code-merge" aria-hidden="true"></i><span>载入缝合</span>

@@ -71,8 +71,9 @@ import { STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
+import { installHostScrollGuard } from './src/scroll-guard.js';
 
-export const STYLE_ASSET_VERSION = '2.35.382';
+export const STYLE_ASSET_VERSION = '2.35.383';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -738,6 +739,8 @@ async function init() {
     if (_initialized || _disabled) return;
     _initialized = true;
     setNativeScrollEnabled(true);
+    // 根治 iOS / TauriTavern 上「整页向上漂移」：聚焦前记位置，失焦后 50ms 复位宿主滚动
+    installHostScrollGuard();
 
     await waitForTauriReadyIfPresent();
     if (_disabled) return;

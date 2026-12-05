@@ -4,7 +4,7 @@
  *
  * Extracted from src/native-filter.js with behavior and public exports preserved.
  */
-import { SPECIAL_GROUPS, allGroupsExpandLimit } from '../core.js';
+import { SPECIAL_GROUPS, allGroupsExpandLimit, middleEllipsis } from '../core.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
 import { ensureDropdownSurface } from './bar-mount.js';
 import { liveDialogSelectFor } from './diagnostics.js';
@@ -112,9 +112,18 @@ export function attachGroupedSelectControl(
             const realName = (opt.dataset.wboRealName || opt.textContent || '').trim();
             return _latestClassification?.byName?.get(realName)?.primaryTitle || realName;
         });
-        textSpan.textContent = multiple
-            ? (names.length <= 2 ? names.join('、') : `已选 ${names.length} 本：${names.slice(0, 2).join('、')}…`)
-            : names[0];
+        if (multiple) {
+            textSpan.textContent = names.length <= 2
+                ? names.join('、')
+                : `已选 ${names.length} 本：${names.slice(0, 2).join('、')}…`;
+            trigger.removeAttribute('title');
+            return;
+        }
+        // 长书名改中间省略（保留 _v2 / 年下 / (1) 等末尾关键后缀），完整名称放进 title
+        const fullName = names[0] || '';
+        textSpan.textContent = middleEllipsis(fullName, 26);
+        if (fullName) trigger.title = fullName;
+        else trigger.removeAttribute('title');
     };
 
     const localCollapsed = {};
@@ -190,7 +199,11 @@ export function attachGroupedSelectControl(
         let searchQuery = '';
 
         // CRITICAL: mount inside `<dialog>` when inside SillyTavern's native Popup so we stay in top-layer!
-        const mountRoot = panelRoot || selectEl.closest('dialog') || document.body;
+        // Also mount inside our own floating/sub-modal overlay: a body-mounted popover sits at z-index 10020,
+        // which is *below* a stacked stitch window (10020 + stackIdx) and gets painted behind the card —
+        // that was the "选书下拉打不开" bug when entering the stitch workbench from the dedup page.
+        const ownOverlay = selectEl.closest('.wbo-modal-overlay');
+        const mountRoot = panelRoot || ownOverlay || selectEl.closest('dialog') || document.body;
         const overlay = document.createElement('div');
         overlay.className = 'wbo-mp-backdrop';
         openOverlay = overlay;

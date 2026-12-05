@@ -787,13 +787,13 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const undoFloatBtn = handle.modal.querySelector('.wbo-stitch-root > [data-capsule-undo]');
             assert.ok(undoFloatBtn && undoFloatBtn.hidden === true, 'floating 撤回 pill auto-hides when undoStack is empty');
 
-            // Plain Chinese status filter strip: only 有改动 keeps amber legend dot; 仅本侧 & 完全相同 stay neutral
+            // Plain Chinese status filter strip: only 有差异 keeps amber legend dot; 仅本侧 & 完全相同 stay neutral
             const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-status-pill]')];
             assert.deepEqual(statusPills.map((b) => b.getAttribute('data-status-pill')), ['all', 'only', 'modified', 'same']);
             assert.match(statusPills[1].textContent, /仅本侧/);
             assert.equal(statusPills[1].querySelector('.wbo-stitch-legend-dot'), null, '仅本侧 pill stays neutral without bright dot');
-            assert.match(statusPills[2].textContent, /有改动/);
-            assert.ok(statusPills[2].querySelector('.wbo-stitch-legend-dot.is-modified'), '有改动 pill embeds matching amber legend dot');
+            assert.match(statusPills[2].textContent, /有差异/);
+            assert.ok(statusPills[2].querySelector('.wbo-stitch-legend-dot.is-modified'), '有差异 pill embeds matching amber legend dot');
             assert.match(statusPills[3].textContent, /相同/);
             assert.equal(statusPills[3].querySelector('.wbo-stitch-legend-dot'), null, '相同 pill stays neutral without color dot');
             // 只看已开 & 全部折叠 sit on the same filter strip row
@@ -836,7 +836,7 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /\.wbo-stitch-head-row1\s*\{[^}]*flex-wrap:\s*nowrap;/);
             assert.match(stitchCss, /\.wbo-stitch-book-wrap\s*\{[^}]*min-width:\s*96px;/);
             assert.match(stitchCss, /\.wbo-stitch-entry-name\s*\{[^}]*font-weight:\s*400;/);
-            assert.match(stitchCss, /\.wbo-stitch-fs-shell\s*\{[^}]*max-width:\s*860px;/);
+            assert.match(stitchCss, /\.wbo-stitch-fs-modal\s*{[^}]*width:\s*min\(820px,\s*88vw\)/);
             assert.match(stitchCss, /\.wbo-diffview-backdrop\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.6;/);
             assert.match(stitchCss, /\.wbo-diffview-textarea\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.6;/);
             assert.match(stitchCss, /\.wbo-stitch-panes\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*8px;/);
@@ -915,13 +915,15 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const fsBtn = inlinePanel.querySelector('[data-ie-fullscreen="left"]');
             assert.ok(fsBtn, 'inline editor provides 全屏 button');
             fsBtn.click();
-            const fsOverlay = dom.doc.querySelector('[data-stitch-fs-editor="1"]');
-            assert.ok(fsOverlay, 'clicking 全屏 mounts fullscreen editor overlay');
-            const fsTa = fsOverlay.querySelector('[data-fs-textarea]');
-            assert.ok(fsTa, 'fullscreen editor renders full-height textarea');
+            const fsModal = dom.doc.querySelector('.wbo-stitch-fs-modal');
+            assert.ok(fsModal, 'clicking 放大编辑 mounts the non-modal floating editor window');
+            assert.ok(fsModal.closest('.wbo-modal-overlay.wbo-floating-overlay'), 'editor window joins the non-modal floating window system');
+            assert.equal(fsModal.querySelector('.wbo-stitch-fs-overlay'), null, 'no full-screen intercepting overlay is built');
+            const fsTa = fsModal.querySelector('[data-fs-textarea]');
+            assert.ok(fsTa, 'editor window renders a full-height textarea');
             fsTa.value = '全屏编辑后的正文';
-            fsOverlay.querySelector('[data-fs-exit]').click();
-            assert.equal(dom.doc.querySelector('[data-stitch-fs-editor="1"]'), null, '退出全屏 removes overlay');
+            fsModal.querySelector('[data-fs-close]').click();
+            assert.equal(dom.doc.querySelector('.wbo-stitch-fs-modal'), null, '关闭 removes the editor window');
             assert.equal(inlinePanel.querySelector('[data-ie-field="content"]')?.value, '全屏编辑后的正文', 'edits sync back to inline textarea');
 
             // Second click on title MUST deterministically collapse
@@ -1164,7 +1166,7 @@ test('stitch rule settings normalization, worldbook/preset entry deletion with a
 
         const { readFileSync } = await import('node:fs');
         const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
-        assert.match(stitchCss, /\.wbo-stitch-fs-overlay\s*\{[^}]*background:\s*transparent;[^}]*pointer-events:\s*none;/, 'focus editor must not dim background');
+        assert.doesNotMatch(stitchCss, /\.wbo-stitch-fs-overlay\s*\{/, 'focus editor must not build a full-screen intercepting overlay');
         assert.match(stitchCss, /@media\s*\(min-width:\s*768px\)/, 'desktop comfortable typography media query present');
         assert.match(stitchCss, /\.wbo-stitch-win-chrome\s*\{/, 'dedicated top window chrome bar present');
     } finally {

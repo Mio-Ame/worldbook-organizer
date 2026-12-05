@@ -5,6 +5,7 @@
 
 import {
     applyPresetPromptPatch,
+    assignPromptToPresetGroup,
     compareZhCn,
     createEmptyPresetData,
     createNewPresetPrompt,
@@ -12,7 +13,10 @@ import {
     discoverPresetPromptGroups,
     extractPresetEntriesForStitch,
     mapPresetPromptToWorldbookEntry,
+    mapWorldbookEntryToPresetPrompt,
+    planEntryMigrationIntoTarget,
     planEntryStitchIntoTarget,
+    planPresetPromptMigrationIntoTarget,
     planPresetPromptStitchIntoTarget,
     resolvePresetPromptOrderBucket,
 } from './core.js';
@@ -20,6 +24,7 @@ import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 import {
     fetchWorldInfoUncached,
     getHostContext,
+    getWorldNames,
     getSettings,
     stitchWorldbookEntriesDirect,
     syncWorldInfoCacheIfPresent,
@@ -155,7 +160,7 @@ export async function fetchPresetNames() {
     return Array.isArray(_cachedPresetNames) ? [..._cachedPresetNames] : [];
 }
 
-async function fetchPresetPayloadUncached(presetName) {
+export async function fetchPresetPayloadUncached(presetName) {
     const clean = String(presetName ?? '').trim();
     if (!clean) return null;
 
@@ -441,6 +446,141 @@ export async function reorderPresetPromptGroupsDirect(presetName, orderedGroupId
                 timestamp: Date.now(),
             },
         };
+    });
+}
+
+/**
+ * 预设分组 CRUD（兼容柏宝箱结构：extensions.<vendor>.presetPromptGroups = { groups, prompts }）。
+ * 写入时如果预设已有第三方厂商命名空间就复用它，否则落到 `worldbook_organizer` 命名空间，
+ * 这样新建/改名/解散出来的分组能被原插件与酒馆继续识别。
+ */
+function ensurePresetGroupsNode(payload) {
+    if (!payload || typeof payload !== 'object') return null;
+    const existing = findPresetPromptGroupsNode(payload);
+    if (existing) return existing;
+    if (!payload.extensions || typeof payload.extensions !== 'object' || Array.isArray(payload.extensions)) {
+        payload.extensions = {};
+    }
+    if (!payload.extensions.worldbook_organizer || typeof payload.extensions.worldbook_organizer !== 'object') {
+        payload.extensions.worldbook_organizer = {};
+    }
+    const node = { groups: [], prompts: {} };
+    payload.extensions.worldbook_organizer.presetPromptGroups = node;
+    return node;
+}
+
+function presetGroupUndoRecord(clean, prevSnapshot) {
+    return {
+        targetKind: 'preset',
+        targetName: clean,
+        targetWorldName: clean,
+        previousFullPayload: prevSnapshot,
+        op: 'preset-group',
+        timestamp: Date.now(),
+    };
+}
+
+/**
+ * 新建预设分组。uids 可选：传入时把这些条目归进新组（首尾条目由调用方按顺序给出）。
+ */
+export async function createPresetPromptGroupDirect(presetName, groupName, uids = []) {
+    const clean = String(presetName ?? '').trim();
+    const name = String(groupName ?? '').trim();
+    if (!clean) return { ok: false, error: '未指定预设' };
+    if (!name) return { ok: false, error: '分组名不能为空' };
+    const ids = [...new Set((Array.isArray(uids) ? uids : []).map((u) => String(u ?? '').trim()).filter(Boolean))];
+
+    return withPresetWriteLock(clean, async () => {
+        const payload = await fetchPresetPayloadUncached(clean);
+        if (!payload || typeof payload !== 'object') return { ok: false, error: `无法读取预设「${clean}」` };
+        const prevSnapshot = deepClone(payload);
+        const ppg = ensurePresetGroupsNode(payload);
+        if (!Array.isArray(ppg.groups)) ppg.groups = [];
+        if (!ppg.prompts || typeof ppg.prompts !== 'object' || Array.isArray(ppg.prompts)) ppg.prompts = {};
+        if (ppg.groups.some((g) => String(g?.name ?? '').trim() === name)) {
+            return { ok: false, error: `已存在同名预设分组「${name}」` };
+        }
+        const used = new Set(ppg.groups.map((g) => String(g?.id ?? '')));
+        let seq = ppg.groups.length + 1;
+        let id = `pg_${seq}`;
+        while (used.has(id)) { seq += 1; id = `pg_${seq}`; }
+        ppg.groups.push({ id, name, enabled: true, promptIds: [] });
+        for (const pid of ids) ppg.prompts[pid] = id;
+        const saved = await persistPresetPayload(clean, payload);
+        if (!saved.ok) return saved;
+        return { ok: true, groupId: id, assigned: ids.length, undoRecord: presetGroupUndoRecord(clean, prevSnapshot) };
+    });
+}
+
+/** 重命名预设分组（只改显示名，成员归属与注入顺序不变）。 */
+export async function renamePresetPromptGroupDirect(presetName, groupId, newName) {
+    const clean = String(presetName ?? '').trim();
+    const gid = String(groupId ?? '').trim();
+    const name = String(newName ?? '').trim();
+    if (!clean || !gid) return { ok: false, error: '预设或分组标识无效' };
+    if (!name) return { ok: false, error: '分组名不能为空' };
+
+    return withPresetWriteLock(clean, async () => {
+        const payload = await fetchPresetPayloadUncached(clean);
+        if (!payload || typeof payload !== 'object') return { ok: false, error: `无法读取预设「${clean}」` };
+        const ppg = findPresetPromptGroupsNode(payload);
+        if (!ppg || !Array.isArray(ppg.groups)) return { ok: false, error: '未在预设中找到分组配置' };
+        const group = ppg.groups.find((g) => String(g?.id ?? '') === gid);
+        if (!group) return { ok: false, error: '未找到目标预设分组' };
+        if (ppg.groups.some((g) => g !== group && String(g?.name ?? '').trim() === name)) {
+            return { ok: false, error: `已存在同名预设分组「${name}」` };
+        }
+        const prevSnapshot = deepClone(payload);
+        group.name = name;
+        group.title = name; // 兼容按 title 读取分组名的第三方插件
+        const saved = await persistPresetPayload(clean, payload);
+        if (!saved.ok) return saved;
+        return { ok: true, groupId: gid, undoRecord: presetGroupUndoRecord(clean, prevSnapshot) };
+    });
+}
+
+/**
+ * 解散预设分组：只移除分组标识/边界，组内全部条目**原地完整保留**，绝不删除 prompt。
+ */
+export async function dissolvePresetPromptGroupDirect(presetName, groupId) {
+    const clean = String(presetName ?? '').trim();
+    const gid = String(groupId ?? '').trim();
+    if (!clean || !gid || gid === '__ungrouped__') return { ok: false, error: '预设或分组标识无效' };
+
+    return withPresetWriteLock(clean, async () => {
+        const payload = await fetchPresetPayloadUncached(clean);
+        if (!payload || typeof payload !== 'object') return { ok: false, error: `无法读取预设「${clean}」` };
+        const ppg = findPresetPromptGroupsNode(payload);
+        if (!ppg || !Array.isArray(ppg.groups)) return { ok: false, error: '未在预设中找到分组配置' };
+        const idx = ppg.groups.findIndex((g) => String(g?.id ?? '') === gid);
+        if (idx < 0) return { ok: false, error: '未找到目标预设分组' };
+        const prevSnapshot = deepClone(payload);
+        const beforeCount = Array.isArray(payload.prompts) ? payload.prompts.length : 0;
+        ppg.groups.splice(idx, 1);
+        if (ppg.prompts && typeof ppg.prompts === 'object') {
+            for (const [pid, assigned] of Object.entries(ppg.prompts)) {
+                const g = typeof assigned === 'object' ? (assigned?.groupId ?? assigned?.group ?? assigned?.id) : assigned;
+                if (String(g ?? '').trim() === gid) delete ppg.prompts[pid];
+            }
+        }
+        // 清掉 prompt 上的内联分组字段，但保留 prompt 本体与全部正文
+        if (Array.isArray(payload.prompts)) {
+            for (const p of payload.prompts) {
+                if (!p || typeof p !== 'object') continue;
+                if (String(p.group ?? p.category ?? p.folder ?? '').trim() === gid) {
+                    delete p.group;
+                    delete p.category;
+                    delete p.folder;
+                }
+            }
+        }
+        const afterCount = Array.isArray(payload.prompts) ? payload.prompts.length : 0;
+        if (afterCount !== beforeCount) {
+            return { ok: false, error: '解散分组时检测到条目数量变化，已取消写入以保护数据' };
+        }
+        const saved = await persistPresetPayload(clean, payload);
+        if (!saved.ok) return saved;
+        return { ok: true, keptEntries: afterCount, undoRecord: presetGroupUndoRecord(clean, prevSnapshot) };
     });
 }
 
@@ -827,6 +967,544 @@ export async function stitchEntriesCrossTypeDirect({
                 timestamp: Date.now(),
             },
         };
+    });
+}
+
+/**
+ * Migrate entries to the counterpart's **original position** (new/old book or preset upgrade).
+ *
+ * `pairs` comes from the stitch alignment the UI already computed:
+ *   `{ sourceUid, targetUid | null, anchorTargetUid | null, groupName? }`
+ * - `targetUid` 命中 → 对侧同名条目**原位更新**（保留 uid / 顺序 / 分组归属）；
+ * - 无 `targetUid` → 插到 `anchorTargetUid` 正下方（无锚点则追加）。
+ * 整批只在内存里算完再**一次性写回**，撤回用整册快照，TauriTavern 上不会连续触发宿主保存。
+ */
+export async function migrateEntriesToCounterpartDirect({
+    sourceKind = 'worldbook',
+    sourceName = '',
+    targetKind = 'worldbook',
+    targetName = '',
+    pairs = [],
+} = {}) {
+    const srcKind = sourceKind === 'preset' ? 'preset' : 'worldbook';
+    const dstKind = targetKind === 'preset' ? 'preset' : 'worldbook';
+    const srcName = String(sourceName ?? '').trim();
+    const dstName = String(targetName ?? '').trim();
+    const plan = (Array.isArray(pairs) ? pairs : []).filter((p) => p && String(p.sourceUid ?? '').trim());
+    if (!srcName || !dstName) return { ok: false, error: '来源或目标为空' };
+    if (plan.length === 0) return { ok: false, error: '请先选择要迁移的条目' };
+
+    // ---- read source ----
+    let sourceWorldEntries = [];
+    let sourcePresetItems = [];
+    if (srcKind === 'worldbook') {
+        const srcData = await fetchWorldInfoUncached(srcName);
+        if (!srcData || typeof srcData !== 'object' || !srcData.entries || typeof srcData.entries !== 'object') {
+            return { ok: false, error: `无法读取来源世界书「${srcName}」` };
+        }
+        const byUid = new Map();
+        for (const [k, v] of Object.entries(srcData.entries)) {
+            if (v && typeof v === 'object') byUid.set(String(v.uid ?? k), v);
+        }
+        sourceWorldEntries = plan.map((p) => byUid.get(String(p.sourceUid))).filter(Boolean);
+        if (sourceWorldEntries.length === 0) return { ok: false, error: '未在来源世界书中找到所选条目' };
+        if (dstKind === 'preset') {
+            sourcePresetItems = sourceWorldEntries.map((e) => {
+                const mapped = mapWorldbookEntryToPresetPrompt(e, {});
+                return { ...mapped, identifier: String(e.uid ?? ''), sourceKind: 'worldbook' };
+            });
+        }
+    } else {
+        const srcPreset = await fetchPresetPayloadUncached(srcName);
+        if (!srcPreset || typeof srcPreset !== 'object') {
+            return { ok: false, error: `无法读取来源预设「${srcName}」` };
+        }
+        const extracted = extractPresetEntriesForStitch(srcPreset);
+        const rawById = new Map(
+            (Array.isArray(srcPreset.prompts) ? srcPreset.prompts : [])
+                .filter((p) => p && p.identifier)
+                .map((p) => [String(p.identifier), p]),
+        );
+        const extById = new Map(extracted.map((e) => [String(e.uid), e]));
+        sourcePresetItems = plan.map((p) => {
+            const id = String(p.sourceUid);
+            const raw = rawById.get(id);
+            const ext = extById.get(id);
+            if (!raw && !ext) return null;
+            return {
+                ...(raw ? deepClone(raw) : {}),
+                identifier: id,
+                name: ext?.title ?? raw?.name ?? id,
+                content: ext?.content ?? raw?.content ?? '',
+                enabled: ext ? !ext.disabled : (raw?.enabled !== false),
+                role: ext?.role ?? raw?.role ?? 'system',
+                injection_position: ext?.position === 1 || raw?.injection_position === 1 ? 1 : 0,
+                injection_depth: ext?.depth ?? raw?.injection_depth ?? 4,
+                injection_order: ext?.order ?? raw?.injection_order ?? 100,
+                sourceKind: 'preset',
+            };
+        }).filter(Boolean);
+        if (sourcePresetItems.length === 0) return { ok: false, error: '未在来源预设中找到所选条目' };
+        if (dstKind === 'worldbook') {
+            sourceWorldEntries = sourcePresetItems.map((item) => mapPresetPromptToWorldbookEntry(item, { enabled: item.enabled !== false }));
+        }
+    }
+
+    if (dstKind === 'worldbook') {
+        return withWorldbookWriteLock(dstName, async () => {
+            let dstData = await fetchWorldInfoUncached(dstName);
+            if (!dstData || typeof dstData !== 'object') {
+                return { ok: false, error: `无法读取目标世界书「${dstName}」` };
+            }
+            if (!dstData.entries || typeof dstData.entries !== 'object') dstData.entries = {};
+            const previousFullPayload = deepClone(dstData);
+            const result = planEntryMigrationIntoTarget(sourceWorldEntries, dstData.entries, plan);
+            if (result.summary.changedCount === 0) {
+                dstData = null;
+                return { ok: true, summary: result.summary, missing: result.missing, undoRecord: null };
+            }
+            dstData.entries = result.nextEntriesObj;
+            try {
+                const res = await fetch('/api/worldinfo/edit', {
+                    method: 'POST',
+                    headers: buildHeaders(),
+                    body: JSON.stringify({ name: dstName, data: dstData }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            } catch (err) {
+                dstData = null;
+                return { ok: false, error: `写入目标世界书失败：${err?.message || err}` };
+            }
+            await syncWorldInfoCacheIfPresent(dstName, dstData);
+            const ctx = getHostContext();
+            const et = ctx?.eventTypes || ctx?.event_types || {};
+            if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
+                try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, dstName, dstData); } catch { /* ignore */ }
+            }
+            dstData = null;
+            return {
+                ok: true,
+                summary: result.summary,
+                missing: result.missing,
+                undoRecord: {
+                    op: 'migrate',
+                    sourceKind: srcKind,
+                    targetKind: 'worldbook',
+                    sourceName: srcName,
+                    targetName: dstName,
+                    targetWorldName: dstName,
+                    previousFullPayload,
+                    summary: result.summary,
+                    timestamp: Date.now(),
+                },
+            };
+        });
+    }
+
+    return withPresetWriteLock(dstName, async () => {
+        const dstPreset = await fetchPresetPayloadUncached(dstName);
+        if (!dstPreset || typeof dstPreset !== 'object') {
+            return { ok: false, error: `无法读取目标预设「${dstName}」` };
+        }
+        const previousFullPayload = deepClone(dstPreset);
+        const result = planPresetPromptMigrationIntoTarget(sourcePresetItems, dstPreset, plan);
+        if (result.summary.changedCount === 0) {
+            return { ok: true, summary: result.summary, missing: result.missing, undoRecord: null };
+        }
+        const saved = await persistPresetPayload(dstName, result.nextPresetData);
+        if (!saved.ok) return saved;
+        return {
+            ok: true,
+            summary: result.summary,
+            missing: result.missing,
+            undoRecord: {
+                op: 'migrate',
+                sourceKind: srcKind,
+                targetKind: 'preset',
+                sourceName: srcName,
+                targetName: dstName,
+                targetWorldName: dstName,
+                previousFullPayload,
+                summary: result.summary,
+                timestamp: Date.now(),
+            },
+        };
+    });
+}
+
+/** 从 `groupConfig` 里取出一个分组的成员 uid（按条目当前顺序），以及分组显示名。 */
+function resolveGroupMembers(groupConfig, groupId, orderedUids) {
+    const gid = String(groupId ?? '');
+    const group = (groupConfig?.groups || []).find((g) => String(g?.id ?? '') === gid);
+    if (!group) return { name: '', uids: [] };
+    const assignments = groupConfig?.assignments && typeof groupConfig.assignments === 'object'
+        ? groupConfig.assignments : {};
+    const inGroup = new Set(
+        Object.entries(assignments)
+            .filter(([, v]) => String(typeof v === 'object' ? (v?.groupId ?? v?.group ?? v?.id) : v) === gid)
+            .map(([uid]) => String(uid)),
+    );
+    const members = (orderedUids || []).filter((uid) => inGroup.has(String(uid)));
+    // 兼容「成员列表直接写在 group 上」的结构
+    const direct = group.identifiers || group.prompts || group.entries || group.members || group.ids || group.promptIds;
+    if (Array.isArray(direct) && members.length === 0) {
+        for (const item of direct) {
+            const uid = String(typeof item === 'object' ? (item?.identifier ?? item?.uid ?? item?.id ?? '') : item);
+            if (uid) members.push(uid);
+        }
+    }
+    return { name: String(group.name ?? group.title ?? group.label ?? ''), uids: [...new Set(members)] };
+}
+
+/**
+ * 整组跨栏拖拽缝合：把源栏一个分组连同组内全部条目按原顺序整批复制到目标栏，
+ * 源组不动；目标侧若支持分组则保留同名分组结构。全批只在内存算完写一次，接入整批撤回。
+ */
+export async function copyEntryGroupToTargetDirect({
+    sourceKind = 'worldbook', sourceName = '', groupId = '',
+    targetKind = 'worldbook', targetName = '',
+} = {}) {
+    const srcKind = sourceKind === 'preset' ? 'preset' : 'worldbook';
+    const dstKind = targetKind === 'preset' ? 'preset' : 'worldbook';
+    const src = String(sourceName ?? '').trim();
+    const dst = String(targetName ?? '').trim();
+    const gid = String(groupId ?? '').trim();
+    if (!src || !dst || !gid || gid === '__ungrouped__') return { ok: false, error: '分组或目标栏无效' };
+    if (srcKind === dstKind && src === dst) return { ok: false, error: '请在另一栏选择一个目标' };
+
+    // source entries (ordered) + group config
+    let orderedUids = [];
+    let srcGroupCfg = null;
+    if (srcKind === 'worldbook') {
+        const data = await fetchWorldInfoUncached(src);
+        if (!data?.entries || typeof data.entries !== 'object') return { ok: false, error: `无法读取世界书「${src}」` };
+        orderedUids = Object.values(data.entries)
+            .sort((a, b) => (Number(a?.displayIndex ?? 0) - Number(b?.displayIndex ?? 0)))
+            .map((e) => String(e?.uid ?? ''));
+        srcGroupCfg = getWorldbookEntryGroupConfig(src);
+    } else {
+        const data = await fetchPresetPayloadUncached(src);
+        if (!data?.prompts || !Array.isArray(data.prompts)) return { ok: false, error: `无法读取预设「${src}」` };
+        orderedUids = data.prompts.map((p) => String(p?.identifier ?? ''));
+        srcGroupCfg = discoverPresetPromptGroups(src, data, null);
+    }
+    const group = resolveGroupMembers(srcGroupCfg, gid, orderedUids);
+    if (group.uids.length === 0) return { ok: false, error: '该分组下没有条目' };
+
+    if (dstKind === 'worldbook') {
+        return withWorldbookWriteLock(dst, async () => {
+            const data = await fetchWorldInfoUncached(dst);
+            if (!data?.entries || typeof data.entries !== 'object') return { ok: false, error: `无法读取目标世界书「${dst}」` };
+            const previousFullPayload = deepClone(data);
+            const srcData = srcKind === 'worldbook'
+                ? await fetchWorldInfoUncached(src)
+                : await fetchPresetPayloadUncached(src);
+            if (!srcData) return { ok: false, error: '读取源分组失败' };
+            const sourceRaw = srcKind === 'worldbook'
+                ? group.uids.map((uid) => Object.values(srcData.entries || {}).find((e) => String(e?.uid ?? '') === uid)).filter(Boolean)
+                : group.uids.map((uid) => {
+                    const p = (srcData.prompts || []).find((x) => String(x?.identifier ?? '') === uid);
+                    return p ? mapPresetPromptToWorldbookEntry(p, { enabled: p.enabled !== false }) : null;
+                }).filter(Boolean);
+            if (sourceRaw.length === 0) return { ok: false, error: '未找到分组内的条目' };
+            const plan = planEntryStitchIntoTarget(sourceRaw, data.entries, {
+                skipIdentical: false, conflictMode: 'copy',
+            });
+            if (plan.summary.changedCount === 0) return { ok: true, copiedCount: 0, undoRecord: null };
+            data.entries = plan.nextEntriesObj;
+            try {
+                const res = await fetch('/api/worldinfo/edit', {
+                    method: 'POST', headers: buildHeaders(), body: JSON.stringify({ name: dst, data }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            } catch (err) {
+                return { ok: false, error: `整组复制失败：${err?.message || err}` };
+            }
+            await syncWorldInfoCacheIfPresent(dst, data);
+            // 目标世界书有分组体系时，把新条目归入同名分组
+            if (group.name) {
+                try {
+                    const dstCfg = getWorldbookEntryGroupConfig(dst);
+                    const matched = (dstCfg?.groups || []).find((g) => String(g?.name ?? '') === group.name);
+                    if (matched) assignWorldbookEntriesToGroup(dst, plan.addedUids.map((x) => x.entryKey), String(matched.id));
+                } catch { /* non-fatal */ }
+            }
+            return {
+                ok: true,
+                copiedCount: plan.summary.addedUids ?? plan.addedUids.length,
+                undoRecord: {
+                    op: 'group-copy', targetKind: 'worldbook', targetName: dst, targetWorldName: dst,
+                    previousFullPayload, addedKeys: plan.addedUids.map((x) => x.entryKey),
+                    previousDisplayIndices: plan.previousDisplayIndices || {},
+                    summary: plan.summary, timestamp: Date.now(),
+                },
+            };
+        });
+    }
+
+    return withPresetWriteLock(dst, async () => {
+        const data = await fetchPresetPayloadUncached(dst);
+        if (!data || !Array.isArray(data.prompts)) return { ok: false, error: `无法读取目标预设「${dst}」` };
+        const previousFullPayload = deepClone(data);
+        const srcData = srcKind === 'preset'
+            ? await fetchPresetPayloadUncached(src)
+            : await fetchWorldInfoUncached(src);
+        if (!srcData) return { ok: false, error: '读取源分组失败' };
+        const rawById = new Map((srcData.prompts || []).map((p) => [String(p?.identifier ?? ''), p]));
+        const sourceItems = group.uids.map((uid) => {
+            const p = rawById.get(uid);
+            if (!p) return null;
+            return { ...p, identifier: uid, name: p.name ?? uid, content: p.content ?? '', enabled: p.enabled !== false };
+        }).filter(Boolean);
+        if (sourceItems.length === 0) {
+            const entriesObj = srcData.entries || {};
+            sourceItems.push(...group.uids.map((uid) => {
+                const e = Object.values(entriesObj).find((x) => String(x?.uid ?? '') === uid);
+                if (!e) return null;
+                const mapped = mapWorldbookEntryToPresetPrompt(e, {});
+                return { ...mapped, identifier: uid, sourceKind: 'worldbook' };
+            }).filter(Boolean));
+        }
+        if (sourceItems.length === 0) return { ok: false, error: '未找到分组内的条目' };
+        const plan = planPresetPromptStitchIntoTarget(sourceItems, data, {
+            skipIdentical: false, conflictMode: 'copy', sourceKind: srcKind,
+        });
+        if (plan.summary.changedCount === 0) return { ok: true, copiedCount: 0, undoRecord: null };
+        // 分组归属在写回前一次性并入内存快照，确保整批只写一次宿主文件
+        if (group.name && plan.addedIdentifiers?.length) {
+            let ppg = findPresetPromptGroupsNode(plan.nextPresetData) || ensurePresetGroupsNode(plan.nextPresetData);
+            if (!Array.isArray(ppg.groups)) ppg.groups = [];
+            if (!ppg.prompts || typeof ppg.prompts !== 'object' || Array.isArray(ppg.prompts)) ppg.prompts = {};
+            let targetGroup = ppg.groups.find((g) => String(g?.name ?? g?.title ?? '') === group.name);
+            if (!targetGroup) {
+                let seq = ppg.groups.length + 1;
+                let newGid = `pg_${seq}`;
+                while (ppg.groups.some((g) => String(g?.id ?? '') === newGid)) { seq += 1; newGid = `pg_${seq}`; }
+                targetGroup = { id: newGid, name: group.name, enabled: true, promptIds: [] };
+                ppg.groups.push(targetGroup);
+            }
+            const gid = String(targetGroup.id ?? '');
+            for (const item of plan.addedIdentifiers) {
+                ppg.prompts[String(item.identifier)] = gid;
+                if (Array.isArray(targetGroup.promptIds) && !targetGroup.promptIds.map(String).includes(String(item.identifier))) {
+                    targetGroup.promptIds.push(String(item.identifier));
+                }
+                try { assignPromptToPresetGroup(plan.nextPresetData, item.identifier, group.name); } catch { /* non-fatal */ }
+            }
+        }
+        const saved = await persistPresetPayload(dst, plan.nextPresetData);
+        if (!saved.ok) return saved;
+        return {
+            ok: true,
+            copiedCount: plan.addedIdentifiers.length,
+            undoRecord: {
+                op: 'group-copy', targetKind: 'preset', targetName: dst, targetWorldName: dst,
+                previousFullPayload, addedIdentifiers: plan.addedIdentifiers.map((x) => x.identifier),
+                overwritten: plan.overwritten, previousPromptOrder: plan.previousPromptOrder || [],
+                summary: plan.summary, timestamp: Date.now(),
+            },
+        };
+    });
+}
+
+/**
+ * 单本批量查找替换的**唯一写回点**：整批改动先在内存里算完，再只写一次宿主文件。
+ * 逐条循环写 I/O 会在 TauriTavern / iOS WebView 上直接闪退，这里严格禁止。
+ *
+ * @param {{kind: 'worldbook'|'preset', name: string, patches: Array<{uid: string, content?: string, title?: string, keys?: string[]}>}} args
+ */
+export async function batchReplaceEntriesDirect({ kind = 'worldbook', name = '', patches = [] } = {}) {
+    const clean = String(name ?? '').trim();
+    const dstKind = kind === 'preset' ? 'preset' : 'worldbook';
+    const changes = (Array.isArray(patches) ? patches : []).filter((p) => p && String(p.uid ?? '').trim());
+    if (!clean) return { ok: false, error: '未指定目标世界书或预设' };
+    if (changes.length === 0) return { ok: false, error: '没有要替换的条目' };
+
+    if (dstKind === 'worldbook') {
+        return withWorldbookWriteLock(clean, async () => {
+            const data = await fetchWorldInfoUncached(clean);
+            if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
+                return { ok: false, error: `无法读取世界书「${clean}」` };
+            }
+            const previousFullPayload = deepClone(data);
+            let changed = 0;
+            for (const patch of changes) {
+                const uid = String(patch.uid);
+                const entry = Object.values(data.entries).find((e) => String(e?.uid ?? '') === uid) || data.entries[uid];
+                if (!entry || typeof entry !== 'object') continue;
+                let touched = false;
+                if (patch.content !== undefined) { entry.content = String(patch.content); touched = true; }
+                if (patch.title !== undefined) {
+                    if ('comment' in entry) entry.comment = String(patch.title);
+                    else entry.name = String(patch.title);
+                    touched = true;
+                }
+                if (patch.keys !== undefined) { entry.key = [...patch.keys]; touched = true; }
+                if (touched) changed += 1;
+            }
+            if (changed === 0) return { ok: true, changedCount: 0, undoRecord: null };
+            try {
+                const res = await fetch('/api/worldinfo/edit', {
+                    method: 'POST',
+                    headers: buildHeaders(),
+                    body: JSON.stringify({ name: clean, data }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            } catch (err) {
+                return { ok: false, error: `批量替换世界书失败：${err?.message || err}` };
+            }
+            await syncWorldInfoCacheIfPresent(clean, data);
+            const ctx = getHostContext();
+            const et = ctx?.eventTypes || ctx?.event_types || {};
+            if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
+                try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, clean, data); } catch { /* ignore */ }
+            }
+            return {
+                ok: true,
+                changedCount: changed,
+                undoRecord: {
+                    op: 'batch-replace',
+                    targetKind: 'worldbook',
+                    targetName: clean,
+                    targetWorldName: clean,
+                    previousFullPayload,
+                    summary: { changedCount: changed },
+                    timestamp: Date.now(),
+                },
+            };
+        });
+    }
+
+    return withPresetWriteLock(clean, async () => {
+        const payload = await fetchPresetPayloadUncached(clean);
+        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.prompts)) {
+            return { ok: false, error: `无法读取预设「${clean}」` };
+        }
+        const previousFullPayload = deepClone(payload);
+        const byId = new Map(payload.prompts.map((p) => [String(p?.identifier ?? ''), p]));
+        let changed = 0;
+        for (const patch of changes) {
+            const prompt = byId.get(String(patch.uid));
+            if (!prompt) continue;
+            let touched = false;
+            if (patch.content !== undefined) { prompt.content = String(patch.content); touched = true; }
+            if (patch.title !== undefined) { prompt.name = String(patch.title); touched = true; }
+            if (touched) changed += 1;
+        }
+        if (changed === 0) return { ok: true, changedCount: 0, undoRecord: null };
+        const saved = await persistPresetPayload(clean, payload);
+        if (!saved.ok) return saved;
+        return {
+            ok: true,
+            changedCount: changed,
+            undoRecord: {
+                op: 'batch-replace',
+                targetKind: 'preset',
+                targetName: clean,
+                targetWorldName: clean,
+                previousFullPayload,
+                summary: { changedCount: changed },
+                timestamp: Date.now(),
+            },
+        };
+    });
+}
+
+/**
+ * 把当前栏的世界书 / 预设另存为新副本（不覆盖原文件）。
+ * 世界书与预设都只做一次写回，避免 TauriTavern 连续 I/O 触发闪退。
+ */
+export async function saveBookAsCopyDirect(kind, sourceName, newName) {
+    const srcKind = kind === 'preset' ? 'preset' : 'worldbook';
+    const cleanSrc = String(sourceName ?? '').trim();
+    const cleanNew = String(newName ?? '').trim();
+    if (!cleanSrc || !cleanNew) return { ok: false, error: '来源名或副本名不能为空' };
+    if (cleanSrc === cleanNew) return { ok: false, error: '副本名不能与原名相同' };
+    if (/[\\/:*?"<>|]/.test(cleanNew)) return { ok: false, error: '名称不能包含 \\ / : * ? " < > |' };
+
+    if (srcKind === 'worldbook') {
+        const names = new Set(getWorldNames());
+        if (names.has(cleanNew)) return { ok: false, error: `已存在同名世界书「${cleanNew}」` };
+        const data = await fetchWorldInfoUncached(cleanSrc);
+        if (!data || typeof data !== 'object') return { ok: false, error: `无法读取世界书「${cleanSrc}」` };
+        return withWorldbookWriteLock(cleanNew, async () => {
+            try {
+                const res = await fetch('/api/worldinfo/edit', {
+                    method: 'POST',
+                    headers: buildHeaders(),
+                    body: JSON.stringify({ name: cleanNew, data: deepClone(data) }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            } catch (err) {
+                return { ok: false, error: `另存世界书失败：${err?.message || err}` };
+            }
+            return { ok: true, kind: 'worldbook', name: cleanNew };
+        });
+    }
+
+    const names = await fetchPresetNames();
+    if (names.some((n) => String(n).toLowerCase() === cleanNew.toLowerCase())) {
+        return { ok: false, error: `已存在同名预设「${cleanNew}」` };
+    }
+    return withPresetWriteLock(cleanNew, async () => {
+        const payload = await fetchPresetPayloadUncached(cleanSrc);
+        if (!payload || typeof payload !== 'object') return { ok: false, error: `无法读取预设「${cleanSrc}」` };
+        const saved = await persistPresetPayload(cleanNew, deepClone(payload));
+        if (!saved.ok) return saved;
+        return { ok: true, kind: 'preset', name: cleanNew };
+    });
+}
+
+/** 校验导入的 JSON 是酒馆世界书 / 预设结构，并给出安全的名字建议。 */
+export function validateImportedBookJson(raw, expectedKind = 'worldbook') {
+    let data = raw;
+    if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch { return { ok: false, error: 'JSON 解析失败' }; }
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        return { ok: false, error: 'JSON 根节点必须是对象' };
+    }
+    const isWorldbook = data.entries && typeof data.entries === 'object' && !Array.isArray(data.entries);
+    const isPreset = Array.isArray(data.prompts);
+    if (expectedKind === 'preset' && !isPreset) return { ok: false, error: '这个文件不是酒馆预设（缺少 prompts 数组）' };
+    if (expectedKind === 'worldbook' && !isWorldbook) return { ok: false, error: '这个文件不是酒馆世界书（缺少 entries 对象）' };
+    if (!isWorldbook && !isPreset) return { ok: false, error: '无法识别的酒馆文件结构' };
+    return { ok: true, kind: isPreset && expectedKind !== 'worldbook' ? 'preset' : 'worldbook', data, count: isPreset ? data.prompts.length : Object.keys(data.entries).length };
+}
+
+/**
+ * 把导入的 JSON 写进酒馆（作为新书 / 新预设，绝不覆盖已有文件）。
+ */
+export async function saveImportedBookDirect(kind, name, payload) {
+    const clean = String(name ?? '').trim();
+    const cleanKind = kind === 'preset' ? 'preset' : 'worldbook';
+    if (!clean) return { ok: false, error: '请输入导入后的名称' };
+    const checked = validateImportedBookJson(payload, cleanKind);
+    if (!checked.ok) return checked;
+    if (cleanKind === 'worldbook') {
+        if (getWorldNames().includes(clean)) return { ok: false, error: `已存在同名世界书「${clean}」` };
+        return withWorldbookWriteLock(clean, async () => {
+            try {
+                const res = await fetch('/api/worldinfo/edit', {
+                    method: 'POST',
+                    headers: buildHeaders(),
+                    body: JSON.stringify({ name: clean, data: checked.data }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            } catch (err) {
+                return { ok: false, error: `导入世界书失败：${err?.message || err}` };
+            }
+            return { ok: true, kind: 'worldbook', name: clean };
+        });
+    }
+    const names = await fetchPresetNames();
+    if (names.some((n) => String(n).toLowerCase() === clean.toLowerCase())) {
+        return { ok: false, error: `已存在同名预设「${clean}」` };
+    }
+    return withPresetWriteLock(clean, async () => {
+        const saved = await persistPresetPayload(clean, checked.data);
+        if (!saved.ok) return saved;
+        return { ok: true, kind: 'preset', name: clean };
     });
 }
 

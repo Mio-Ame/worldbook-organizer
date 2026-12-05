@@ -26,7 +26,9 @@ import {
 } from './host-preset.js';
 import {
     WORLD_ENTRY_POSITIONS,
+    analyzeEntrySyntax,
     computeLineDiff,
+    summarizeSyntaxIssues,
 } from './core.js';
 import { wboIcon } from './icons.js';
 
@@ -715,7 +717,7 @@ export function mountEntryCompareDiffView(root, {
             else if (p.right) onlyRight.push(item);
         });
         const sections = [
-            { id: 'both', label: '双方同名（有改动 / 相同）', items: both },
+            { id: 'both', label: '双方同名（有差异 / 相同）', items: both },
             { id: 'only-left', label: `仅左侧 · ${leftLabel}`, items: onlyLeft },
             { id: 'only-right', label: `仅右侧 · ${rightLabel}`, items: onlyRight },
         ];
@@ -734,7 +736,7 @@ export function mountEntryCompareDiffView(root, {
         const total = sections.reduce((n, sec) => n + sec.items.length, 0);
 
         const badgeFor = (st, secId) => {
-            if (st === 'modified') return '<span class="wbo-stitch-badge is-modified">有改动</span>';
+            if (st === 'modified') return '<span class="wbo-stitch-badge is-modified">有差异</span>';
             if (secId === 'only-left') return '<span class="wbo-stitch-badge is-only">仅左侧</span>';
             if (secId === 'only-right') return '<span class="wbo-stitch-badge is-only">仅右侧</span>';
             return '<span class="wbo-stitch-badge is-same">相同</span>';
@@ -746,7 +748,7 @@ export function mountEntryCompareDiffView(root, {
                     <input type="search" class="wbo-input wbo-stitch-filter-input" data-diff-jump-search value="${esc(state.jumpQuery)}" placeholder="搜索条目标题快速跳转..." autocomplete="off" spellcheck="false">
                     <div class="wbo-diffview-seg" role="tablist">
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'all' ? ' is-active' : ''}" data-diff-jump-filter="all">全部</button>
-                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'modified' ? ' is-active' : ''}" data-diff-jump-filter="modified">有改动</button>
+                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'modified' ? ' is-active' : ''}" data-diff-jump-filter="modified">有差异</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only-left' ? ' is-active' : ''}" data-diff-jump-filter="only-left" title="${esc(leftLabel)}">仅左侧</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only-right' ? ' is-active' : ''}" data-diff-jump-filter="only-right" title="${esc(rightLabel)}">仅右侧</button>
                     </div>
@@ -791,6 +793,30 @@ export function mountEntryCompareDiffView(root, {
         `;
     }
 
+    /** 当前条目的语法体检结果（对比顶部三角警告，点击定位到出错行） */
+    function currentSyntaxIssues() {
+        const pair = currentPair();
+        const drafts = [state.leftDraft, state.rightDraft].filter(Boolean);
+        const texts = drafts.length > 0
+            ? drafts.map((d) => String(d.content ?? ''))
+            : [String(pair?.left?.content ?? ''), String(pair?.right?.content ?? '')];
+        const issues = [];
+        for (const text of texts) {
+            const res = analyzeEntrySyntax(text);
+            for (const issue of res.issues) {
+                if (!issues.some((x) => x.message === issue.message)) issues.push(issue);
+            }
+        }
+        return issues.sort((a, b) => a.line - b.line);
+    }
+
+    function renderSyntaxWarnHtml() {
+        const issues = currentSyntaxIssues();
+        if (issues.length === 0) return '';
+        const tip = summarizeSyntaxIssues(issues);
+        return `<button type="button" class="wbo-stitch-warn is-inline" data-diff-warn title="${esc(tip)}" aria-label="${esc(tip)}">${wboIcon('alert-triangle', 14)}</button>`;
+    }
+
     function render() {
         const title = state.leftDraft?.title || state.rightDraft?.title || currentPair().title || '(无标题)';
         const hasPrev = findNextIndex(state.index, -1) >= 0;
@@ -821,6 +847,7 @@ export function mountEntryCompareDiffView(root, {
                         <input type="checkbox" class="wbo-stitch-checkbox" data-diff-highlight-toggle ${state.highlightDiff ? 'checked' : ''}>
                         <span>高亮差异</span>
                     </label>
+                    ${renderSyntaxWarnHtml()}
                     <div class="wbo-diffview-sub-actions">
                         <button type="button" class="wbo-stitch-status-pill" data-diff-ov="left-to-right" ${state.saving ? 'disabled' : ''}>左覆盖右</button>
                         <button type="button" class="wbo-stitch-status-pill" data-diff-ov="right-to-left" ${state.saving ? 'disabled' : ''}>右覆盖左</button>
@@ -903,6 +930,34 @@ export function mountEntryCompareDiffView(root, {
             });
         });
 
+        root.querySelector('[data-diff-warn]')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const issues = currentSyntaxIssues();
+            const first = issues[0];
+            if (!first) return;
+            // 定位到实际出错的一侧（左先右后），只滚动插件内部容器
+            const candidates = [
+                { side: 'left', text: String(state.leftDraft?.content ?? '') },
+                { side: 'right', text: String(state.rightDraft?.content ?? '') },
+            ];
+            const target = candidates.find((c) => analyzeEntrySyntax(c.text).issues.some((i) => i.message === first.message))
+                || candidates.find((c) => c.text) || null;
+            const ta = target ? root.querySelector(`[data-diff-field="${target.side}:content"]`) : null;
+            if (ta) {
+                const lines = String(ta.value ?? '').split('\n');
+                const line = Math.max(1, Math.min(lines.length, Number(first.line) || 1));
+                const cs = globalThis.getComputedStyle?.(ta);
+                const lh = Number.parseFloat(cs?.lineHeight) || 22;
+                ta.scrollTop = Math.max(0, (line - 1) * lh - lh * 2);
+                let offset = 0;
+                for (let i = 0; i < line - 1; i += 1) offset += (lines[i]?.length ?? 0) + 1;
+                try { ta.setSelectionRange(offset, offset + (lines[line - 1]?.length ?? 0)); } catch { /* ignore */ }
+                const vw = globalThis.innerWidth || 0;
+                const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches === true;
+                if (vw > 680 && !coarse) ta.focus({ preventScroll: true });
+            }
+            showToast('warning', summarizeSyntaxIssues(issues));
+        });
         root.querySelector('[data-diff-prev]')?.addEventListener('click', () => {
             const next = findNextIndex(state.index, -1);
             if (next < 0) return;

@@ -27,6 +27,62 @@ export function normalizeEntryTitleKey(title) {
     return String(title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+const WIDE_CHAR_RE = /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/;
+
+/** Display width in "CJK units": a full-width glyph counts 2, everything else 1. */
+function charUnits(ch) {
+    if (!ch) return 0;
+    if (WIDE_CHAR_RE.test(ch)) return 2;
+    if (ch === '\t') return 2;
+    return 1;
+}
+
+function textUnits(text) {
+    let total = 0;
+    for (const ch of String(text ?? '')) total += charUnits(ch);
+    return total;
+}
+
+/**
+ * Middle-ellipsis for long book / preset names.
+ *
+ * A trailing `...` eats exactly the part that tells two versions apart (`_v2`, `年下`, `(1)`),
+ * so we keep the head prefix and the FULL tail (default 8 chars, clamped 6–10) instead:
+ *   `[场景] 撒娇…年下` vs `[场景] 撒娇…年上`
+ *
+ * @param {string} text
+ * @param {number} [maxUnits=30] budget in CJK units (full-width glyph = 2)
+ * @param {{tailChars?: number, minUnits?: number}} [opts]
+ * @returns {string}
+ */
+export function middleEllipsis(text, maxUnits = 30, { tailChars = 8, minUnits = 8 } = {}) {
+    const s = String(text ?? '');
+    if (!s) return '';
+    const budget = Math.max(minUnits, Number(maxUnits) || 0);
+    if (textUnits(s) <= budget) return s;
+    const chars = [...s];
+    const tailCount = Math.max(6, Math.min(10, Number(tailChars) || 8));
+    if (chars.length <= tailCount + 1) return s;
+
+    let tail = '';
+    let tailUsed = 0;
+    for (let i = chars.length - 1; i >= 0 && tail.length < tailCount; i -= 1) {
+        tail = chars[i] + tail;
+        tailUsed += charUnits(chars[i]);
+    }
+    const headBudget = Math.max(0, budget - tailUsed - 1);
+    let head = '';
+    let headUsed = 0;
+    for (const ch of chars) {
+        const w = charUnits(ch);
+        if (headUsed + w > headBudget) break;
+        head += ch;
+        headUsed += w;
+    }
+    if (!head) return `…${tail}`;
+    return `${head}…${tail}`;
+}
+
 /**
  * Strip common copy/version suffixes from a worldbook name to spot likely name variants:
  * e.g. "文风增强 (1)", "文风增强（2）", "文风增强_副本", "文风增强 v2.1" -> "文风增强".
@@ -1435,7 +1491,8 @@ function parseGroupCollectionShape(rawCollection, validIds) {
                 }
             }
         }
-        if (groups.length > 0 && Object.keys(assignments).length > 0) {
+        // 空分组也要能被发现：新建分组时可能还没有成员，若这里返回 null 会导致刚建的分组「消失」
+        if (groups.length > 0) {
             return { groups, assignments };
         }
         return null;
@@ -1603,4 +1660,296 @@ export function buildGroupedSectionsForEntries(entries = [], groupConfig = null,
         sections.push({ id: '__ungrouped__', name: '未分组', entries: ungrouped });
     }
     return sections.length > 0 ? sections : null;
+}
+
+// ============================================================================
+// In-place migration ("迁移到对侧对应位置")
+// ============================================================================
+
+/** Order entry keys the same way the host displays them (displayIndex, then uid). */
+function orderWorldbookKeys(entriesObj = {}) {
+    return Object.keys(entriesObj || {}).sort((a, b) => {
+        const ea = entriesObj[a];
+        const eb = entriesObj[b];
+        const da = Number(ea?.displayIndex);
+        const db = Number(eb?.displayIndex);
+        const hasA = Number.isFinite(da);
+        const hasB = Number.isFinite(db);
+        if (hasA && hasB && da !== db) return da - db;
+        if (hasA !== hasB) return hasA ? -1 : 1;
+        return Number(ea?.uid ?? a) - Number(eb?.uid ?? b);
+    });
+}
+
+/**
+ * Migrate source entries into a target worldbook **preserving both sides' positions**:
+ *   - `plans[i].targetUid` 命中 → 原位更新对侧同名条目（保留目标 uid / displayIndex / 分组归属）；
+ *   - `plans[i].targetUid` 为空 → 插到 `anchorTargetUid` 对应条目**正下方**，无锚点则按顺序追加。
+ *
+ * @param {Array<object>} sourceEntries raw worldbook-shaped entries (must carry `uid`)
+ * @param {object} targetEntriesObj `worldbook.entries`
+ * @param {Array<{sourceUid: string, targetUid?: string|null, anchorTargetUid?: string|null}>} plans
+ */
+export function planEntryMigrationIntoTarget(sourceEntries = [], targetEntriesObj = {}, plans = []) {
+    const nextEntriesObj = {};
+    for (const [k, v] of Object.entries(targetEntriesObj || {})) {
+        if (v && typeof v === 'object') nextEntriesObj[k] = deepClone(v);
+    }
+
+    const byUid = new Map();
+    const sourceByUid = new Map();
+    for (const [k, v] of Object.entries(nextEntriesObj)) {
+        byUid.set(String(v?.uid ?? k), k);
+    }
+    for (const src of sourceEntries || []) {
+        if (!src || typeof src !== 'object') continue;
+        sourceByUid.set(String(src.uid ?? ''), src);
+    }
+
+    const updated = [];
+    const inserted = [];
+    const missing = [];
+
+    // 1) In-place updates: keep uid + displayIndex, replace the rest.
+    for (const plan of plans || []) {
+        const srcUid = String(plan?.sourceUid ?? '');
+        const targetUid = plan?.targetUid === null || plan?.targetUid === undefined ? '' : String(plan.targetUid);
+        if (!targetUid) continue;
+        const key = byUid.get(targetUid);
+        const src = sourceByUid.get(srcUid);
+        if (!key || !src) {
+            missing.push({ sourceUid: srcUid, targetUid, reason: key ? '来源条目不存在' : '对侧同名条目不存在' });
+            continue;
+        }
+        const prev = nextEntriesObj[key];
+        const merged = deepClone(src);
+        merged.uid = Number.isFinite(Number(prev?.uid)) ? Number(prev.uid) : prev?.uid;
+        if (prev && prev.displayIndex !== undefined) merged.displayIndex = prev.displayIndex;
+        // 分组归属（世界书条目分组）属于目标书，不从源书带过来
+        for (const field of ['group', 'groupId', 'group_id']) {
+            if (prev && prev[field] !== undefined) merged[field] = prev[field];
+            else delete merged[field];
+        }
+        nextEntriesObj[key] = merged;
+        updated.push({ sourceUid: srcUid, targetUid, entryKey: key });
+    }
+
+    // 2) Inserts: ordered by the anchor's position, keeping batch order for anchor-less items.
+    const order = orderWorldbookKeys(nextEntriesObj);
+    let maxUid = -1;
+    for (const [k, v] of Object.entries(nextEntriesObj)) {
+        const n1 = Number(k);
+        const n2 = Number(v?.uid);
+        if (Number.isInteger(n1) && n1 > maxUid) maxUid = n1;
+        if (Number.isInteger(n2) && n2 > maxUid) maxUid = n2;
+    }
+    let lastInsertedKey = '';
+    for (const plan of plans || []) {
+        const srcUid = String(plan?.sourceUid ?? '');
+        const targetUid = plan?.targetUid === null || plan?.targetUid === undefined ? '' : String(plan.targetUid);
+        if (targetUid) continue; // already updated in place
+        const src = sourceByUid.get(srcUid);
+        if (!src) {
+            missing.push({ sourceUid: srcUid, targetUid: '', reason: '来源条目不存在' });
+            continue;
+        }
+        const anchorUid = plan?.anchorTargetUid === null || plan?.anchorTargetUid === undefined
+            ? ''
+            : String(plan.anchorTargetUid);
+        const anchorKey = anchorUid ? byUid.get(anchorUid) : (lastInsertedKey ? byUid.get(lastInsertedKey) : '');
+        maxUid += 1;
+        const newKey = String(maxUid);
+        const cloned = deepClone(src);
+        cloned.uid = maxUid;
+        nextEntriesObj[newKey] = cloned;
+        byUid.set(String(maxUid), newKey);
+        const pos = anchorKey ? order.indexOf(anchorKey) : -1;
+        if (pos >= 0) order.splice(pos + 1, 0, newKey);
+        else order.push(newKey);
+        lastInsertedKey = String(maxUid);
+        inserted.push({ sourceUid: srcUid, entryKey: newKey, uid: String(maxUid), title: String(cloned.comment ?? cloned.title ?? '') });
+    }
+
+    order.forEach((key, idx) => {
+        if (nextEntriesObj[key]) nextEntriesObj[key].displayIndex = idx;
+    });
+
+    return {
+        nextEntriesObj,
+        updated,
+        inserted,
+        missing,
+        summary: {
+            updatedCount: updated.length,
+            insertedCount: inserted.length,
+            missingCount: missing.length,
+            changedCount: updated.length + inserted.length,
+        },
+    };
+}
+
+/**
+ * Same in-place migration for presets: matched prompts are patched in place (identifier kept,
+ * order position kept); unmatched prompts are inserted right below their anchor inside both
+ * `prompts` and the prompt-order bucket, and optionally dropped into the matching 柏宝箱 group.
+ */
+export function planPresetPromptMigrationIntoTarget(sourceItems = [], targetPresetData = {}, plans = []) {
+    const nextPresetData = targetPresetData && typeof targetPresetData === 'object'
+        ? deepClone(targetPresetData)
+        : createEmptyPresetData();
+    if (!Array.isArray(nextPresetData.prompts)) nextPresetData.prompts = [];
+    const bucket = resolvePresetPromptOrderBucket(nextPresetData, { createIfMissing: true });
+
+    const byId = new Map();
+    for (const p of nextPresetData.prompts) {
+        const id = String(p?.identifier ?? '').trim();
+        if (id) byId.set(id, p);
+    }
+    const sourceById = new Map();
+    for (const item of sourceItems || []) {
+        if (!item || typeof item !== 'object') continue;
+        const id = String(item.identifier ?? item.uid ?? '').trim();
+        if (id) sourceById.set(id, item);
+    }
+
+    const updated = [];
+    const inserted = [];
+    const missing = [];
+    const existingIds = new Set(byId.keys());
+
+    const orderIndexOf = (id) => bucket.order.findIndex((o) => String(o?.identifier ?? '') === String(id));
+
+    let lastInsertedId = '';
+    for (const plan of plans || []) {
+        const srcUid = String(plan?.sourceUid ?? '');
+        const targetUid = plan?.targetUid === null || plan?.targetUid === undefined ? '' : String(plan.targetUid);
+        const src = sourceById.get(srcUid);
+        if (!src) {
+            missing.push({ sourceUid: srcUid, targetUid, reason: '来源条目不存在' });
+            continue;
+        }
+
+        if (targetUid) {
+            const prompt = byId.get(targetUid);
+            if (!prompt) {
+                missing.push({ sourceUid: srcUid, targetUid, reason: '对侧同名条目不存在' });
+                continue;
+            }
+            const patch = {
+                name: src.name ?? prompt.name,
+                content: src.content ?? prompt.content,
+                enabled: src.enabled !== undefined ? Boolean(src.enabled) : prompt.enabled,
+                role: src.role ?? prompt.role,
+                injection_position: src.injection_position ?? prompt.injection_position,
+                injection_depth: src.injection_depth ?? prompt.injection_depth,
+                injection_order: src.injection_order ?? prompt.injection_order,
+                forbid_overrides: src.forbid_overrides ?? prompt.forbid_overrides,
+            };
+            for (const [k, v] of Object.entries(patch)) {
+                if (v !== undefined) prompt[k] = v;
+            }
+            updated.push({ sourceUid: srcUid, targetUid, title: String(prompt.name ?? '') });
+            continue;
+        }
+
+        const anchorId = plan?.anchorTargetUid === null || plan?.anchorTargetUid === undefined
+            ? ''
+            : String(plan.anchorTargetUid);
+        const anchor = anchorId && byId.has(anchorId) ? anchorId : (lastInsertedId && byId.has(lastInsertedId) ? lastInsertedId : '');
+        const created = createNewPresetPrompt({
+            name: String(src.name ?? src.title ?? '新条目'),
+            content: String(src.content ?? ''),
+            enabled: src.enabled !== undefined ? Boolean(src.enabled) : true,
+            role: src.role ?? 'system',
+            injection_position: src.injection_position ?? 0,
+            injection_depth: src.injection_depth ?? 4,
+            injection_order: src.injection_order ?? 100,
+        }, existingIds);
+        const newId = String(created.identifier ?? '').trim();
+        if (!newId) {
+            missing.push({ sourceUid: srcUid, targetUid: '', reason: '无法分配新的预设条目标识' });
+            continue;
+        }
+        const anchorPromptIdx = anchor ? nextPresetData.prompts.findIndex((p) => String(p?.identifier ?? '') === anchor) : -1;
+        if (anchorPromptIdx >= 0) nextPresetData.prompts.splice(anchorPromptIdx + 1, 0, created);
+        else nextPresetData.prompts.push(created);
+        const anchorOrderIdx = anchor ? orderIndexOf(anchor) : -1;
+        if (anchorOrderIdx >= 0) bucket.order.splice(anchorOrderIdx + 1, 0, { identifier: newId });
+        else bucket.order.push({ identifier: newId });
+        byId.set(newId, created);
+        existingIds.add(newId);
+        lastInsertedId = newId;
+        if (plan?.groupName) assignPromptToPresetGroup(nextPresetData, newId, String(plan.groupName));
+        inserted.push({ sourceUid: srcUid, targetUid: newId, title: String(created.name ?? '') });
+    }
+
+    return {
+        nextPresetData,
+        updated,
+        inserted,
+        missing,
+        summary: {
+            updatedCount: updated.length,
+            insertedCount: inserted.length,
+            missingCount: missing.length,
+            changedCount: updated.length + inserted.length,
+        },
+    };
+}
+
+/**
+ * Put `promptId` into the preset group named `groupName`, writing back in whatever shape the
+ * preset already uses (inline field on the prompt, or a group collection with assignments/members).
+ * Returns `true` when the group was found and updated.
+ */
+export function assignPromptToPresetGroup(presetData, promptId, groupName) {
+    const clean = String(groupName ?? '').trim();
+    const id = String(promptId ?? '').trim();
+    if (!presetData || !clean || !id) return false;
+    const prompts = Array.isArray(presetData.prompts) ? presetData.prompts : [];
+    const prompt = prompts.find((p) => String(p?.identifier ?? '') === id);
+    if (!prompt) return false;
+
+    // Shape A: inline field on the prompt itself (name preserved as the group label).
+    for (const field of ['group', 'category', 'folder']) {
+        if (prompt[field] !== undefined && prompt[field] !== '') {
+            prompt[field] = clean;
+            return true;
+        }
+    }
+
+    const collections = [
+        presetData.presetPromptGroups,
+        presetData.prompt_groups,
+        presetData.promptGroups,
+        presetData.groups,
+        presetData.extensions?.presetPromptGroups,
+        presetData.extensions?.promptGroups,
+        presetData.extensions?.prompt_groups,
+    ].filter((c) => c && typeof c === 'object');
+    for (const collection of collections) {
+        const groups = Array.isArray(collection)
+            ? collection
+            : (Array.isArray(collection.groups) ? collection.groups : null);
+        if (!groups) continue;
+        const target = groups.find((g) => String(g?.name ?? g?.title ?? '').trim() === clean);
+        if (!target) continue;
+        // Member list shapes: identifiers / prompts / entries / members / ids
+        for (const field of ['identifiers', 'prompts', 'entries', 'members', 'ids']) {
+            if (Array.isArray(target[field])) {
+                if (!target[field].map((x) => String(x)).includes(id)) target[field].push(id);
+                return true;
+            }
+        }
+        const assignments = collection && !Array.isArray(collection)
+            ? (collection.assignments && typeof collection.assignments === 'object' ? collection.assignments : null)
+            : null;
+        if (assignments) {
+            assignments[id] = String(target.id ?? target.name ?? clean);
+            return true;
+        }
+        target.identifiers = [id];
+        return true;
+    }
+    return false;
 }

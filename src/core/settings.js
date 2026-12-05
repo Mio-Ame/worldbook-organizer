@@ -264,6 +264,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     bookOrders: {}, // Record<groupId, string[]> custom intra-group drag-order
     assignments: {},
     aliases: {},
+    presetAliases: {}, // Record<真实预设名, 显示名>（仅改显示，不动磁盘文件）
     notes: {},
     charBookOverrides: {},
     cachedCharBindings: {},
@@ -335,7 +336,7 @@ export function normalizeSettings(raw) {
         merged.enhancedScriptMode = 'auto';
     }
 
-    for (const dictKey of ['assignments', 'aliases', 'notes', 'charBookOverrides', 'cachedCharBindings', 'dropdownCollapsed', 'dropdownCollapsedSingle', 'bookOrders']) {
+    for (const dictKey of ['assignments', 'aliases', 'presetAliases', 'notes', 'charBookOverrides', 'cachedCharBindings', 'dropdownCollapsed', 'dropdownCollapsedSingle', 'bookOrders']) {
         if (!merged[dictKey] || typeof merged[dictKey] !== 'object' || Array.isArray(merged[dictKey])) {
             merged[dictKey] = {};
         }

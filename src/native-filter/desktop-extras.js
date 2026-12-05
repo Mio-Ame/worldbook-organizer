@@ -268,7 +268,7 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
                     ev.stopPropagation();
                     searchInput.value = '';
                     runDropdownSearch('');
-                    searchInput.focus();
+                    searchInput.focus({ preventScroll: true });
                 });
             }
 
