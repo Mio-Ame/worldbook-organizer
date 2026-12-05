@@ -256,6 +256,17 @@ export function getCharLoreEntries() {
     return Array.isArray(_cachedSettingsCharLore) ? _cachedSettingsCharLore : [];
 }
 
+let _lastWorldListAuthoritative = false;
+
+/**
+ * Whether the most recent `getWorldNames()` call came from an authoritative host source
+ * (`ctx.getWorldInfoNames()` or `worldInfoModule.world_names`) rather than a partial DOM fallback.
+ * @returns {boolean}
+ */
+export function isWorldListAuthoritative() {
+    return _lastWorldListAuthoritative;
+}
+
 /**
  * Return the authoritative list of worldbook names purely from memory/DOM.
  * @param {string[]} [extraKnownNames=[]]
@@ -280,6 +291,7 @@ export function getWorldNames(extraKnownNames = []) {
     if (!hasAuthoritativeHostList && Array.isArray(_cachedSettingsWorldNames) && _cachedSettingsWorldNames.length > 0) {
         names = _cachedSettingsWorldNames;
     }
+    _lastWorldListAuthoritative = hasAuthoritativeHostList;
 
     // Only merge `extraKnownNames` (detached DOM options) when host modules are unavailable;
     // when authoritative `world_names` is loaded, NEVER resurrect deleted books from detached maps!
@@ -490,9 +502,40 @@ export async function fetchSingleWorldbookEntry(worldName, uid) {
  * @param {string | number} uid
  * @param {Record<string, any>} patch
  */
+/**
+ * Per-worldbook write serialization queue.
+ * WHY: Direct worldbook entry mutations perform read-modify-write over the full JSON payload.
+ * Serializing per worldbook prevents rapid consecutive toggles/edits from overwriting each other.
+ * @type {Map<string, Promise<any>>}
+ */
+const _worldbookWriteLocks = new Map();
+
+/**
+ * Run an async read-modify-write task sequentially for a given worldbook name.
+ * @template T
+ * @param {string} worldName
+ * @param {() => Promise<T>} task
+ * @returns {Promise<T>}
+ */
+export function withWorldbookWriteLock(worldName, task) {
+    const key = String(worldName ?? '').trim().toLowerCase();
+    if (!key) return Promise.resolve().then(task);
+    const prev = _worldbookWriteLocks.get(key) || Promise.resolve();
+    const run = prev.catch(() => {}).then(task);
+    const tail = run.finally(() => {
+        if (_worldbookWriteLocks.get(key) === tail) _worldbookWriteLocks.delete(key);
+    });
+    _worldbookWriteLocks.set(key, tail);
+    return run;
+}
+
 export async function saveWorldbookEntryPatch(worldName, uid, patch) {
     const clean = String(worldName ?? '').trim();
     if (!clean) return { ok: false, error: '世界书名称为空' };
+    return withWorldbookWriteLock(clean, () => _saveWorldbookEntryPatchUnlocked(clean, uid, patch));
+}
+
+async function _saveWorldbookEntryPatchUnlocked(clean, uid, patch) {
 
     let data = await fetchWorldInfoUncached(clean);
     if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
@@ -557,6 +600,10 @@ export async function saveWorldbookEntryPatch(worldName, uid, patch) {
 export async function createWorldbookEntryDirect(worldName, initialFields = {}) {
     const clean = String(worldName ?? '').trim();
     if (!clean) return { ok: false, error: '世界书名称为空' };
+    return withWorldbookWriteLock(clean, () => _createWorldbookEntryDirectUnlocked(clean, initialFields));
+}
+
+async function _createWorldbookEntryDirectUnlocked(clean, initialFields = {}) {
 
     let data = await fetchWorldInfoUncached(clean);
     if (!data || typeof data !== 'object') {
@@ -606,6 +653,10 @@ export async function deleteWorldbookEntryDirect(worldName, uid) {
     if (uid === null || uid === undefined || String(uid).trim() === '') {
         return { ok: false, error: '条目 UID 为空' };
     }
+    return withWorldbookWriteLock(clean, () => _deleteWorldbookEntryDirectUnlocked(clean, uid));
+}
+
+async function _deleteWorldbookEntryDirectUnlocked(clean, uid) {
 
     let data = await fetchWorldInfoUncached(clean);
     if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
@@ -682,6 +733,10 @@ export async function saveWorldbookEntriesOrderDirect(worldName, orderedUids, op
     if (typeof orderedUids !== 'function' && (!Array.isArray(orderedUids) || orderedUids.length === 0)) {
         return { ok: false, updatedCount: 0, error: '条目顺序列表为空' };
     }
+    return withWorldbookWriteLock(clean, () => _saveWorldbookEntriesOrderDirectUnlocked(clean, orderedUids, syncOrder));
+}
+
+async function _saveWorldbookEntriesOrderDirectUnlocked(clean, orderedUids, syncOrder) {
 
     let data = await fetchWorldInfoUncached(clean);
     if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
@@ -1607,6 +1662,11 @@ export async function realRenameWorldbook(oldName, newName, pluginSettings, { de
     const cleanNew = String(newName ?? '').trim();
     if (!cleanOld || !cleanNew) return { ok: false, error: '名称不能为空' };
     if (cleanOld === cleanNew) return { ok: true, migrated: { chars: 0, extras: 0, personas: 0, currentChat: false, globalActive: false } };
+    // WHY: Windows/macOS/mobile filesystems are case-insensitive; writing `newName` then deleting
+    // `oldName` when they differ only by case would permanently delete the worldbook file!
+    if (cleanOld.toLowerCase() === cleanNew.toLowerCase()) {
+        return { ok: false, error: '暂不支持仅修改大小写重命名，避免大小写不敏感文件系统误删原文件' };
+    }
 
     // Sanitize illegal filename chars conservatively
     if (/[\\/:*?"<>|]/.test(cleanNew)) {
@@ -1618,8 +1678,11 @@ export async function realRenameWorldbook(oldName, newName, pluginSettings, { de
     await ensurePowerUserModule();
 
     const existingNames = existingNamesSet || new Set(getWorldNames());
-    if (existingNames.has(cleanNew)) {
-        return { ok: false, error: `已存在同名世界书「${cleanNew}」` };
+    const cleanNewLower = cleanNew.toLowerCase();
+    for (const name of existingNames) {
+        if (String(name).toLowerCase() === cleanNewLower) {
+            return { ok: false, error: `已存在同名世界书「${name}」（不区分大小写）` };
+        }
     }
 
     // Step 1: Load original worldbook content without bloating host `worldInfoCache`
@@ -1755,8 +1818,11 @@ export async function realRenameWorldbook(oldName, newName, pluginSettings, { de
             throw new Error(`HTTP ${delRes.status}`);
         }
     } catch (err) {
+        if (existingNamesSet) existingNamesSet.add(cleanNew);
         return {
             ok: false,
+            migratedToNew: true,
+            deleteOldFailed: true,
             error: `已创建新文件并迁移绑定，但删除旧文件失败：${err?.message || err}`,
             migrated,
         };

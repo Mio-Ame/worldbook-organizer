@@ -41,7 +41,7 @@ import { closeGroupVisibilityPopover } from './panel-window.js';
 import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
 import { computeDropdownHeight, pxSpread } from './native-filter/dropdown-height.js';
 import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
-import { _gestureActive, buildConsistencyAudit, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
+import { _gestureActive, buildConsistencyAudit, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, disposeGestureTailRecorders, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { refreshForeignGroupingIfNeeded, sampleDropdownBarControls, sampleDropdownControls, scheduleForeignGrouping, syncForeignPrimaryParity, teardownForeignGrouping, watchForeignDropdownOpen } from './native-filter/foreign-grouper.js';
 import { classifyDropdownCauses } from './native-filter/dropdown-audit.js';
 import { BAR_HOST_SELECTOR, disposeAllDropdownSurfaces, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, paintDropdownToolbarSurface, readDropdownBackground, readDropdownToolbar, resolveDropdownNode, syncDropdownTypography } from './native-filter/bar-mount.js';
@@ -1448,7 +1448,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.345';
+export const PLUGIN_VERSION = '2.35.346';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -6037,6 +6037,14 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 throttledSnapshot();
             };
             globalThis.window.__wboEnsureListObserver = ensureListObserver;
+            // WHY: Reset guard and disconnect popupWatcher/listObserver when lifecycle aborts so
+            // disable -> re-enable restores native entry action handling and leaks zero observers.
+            signal.addEventListener('abort', () => {
+                try { popupWatcher.disconnect(); } catch { /* ignore */ }
+                try { listObserver?.disconnect(); } catch { /* ignore */ }
+                listObserver = null;
+                globalThis.window.__wboNativeEntryRestoreBound = false;
+            }, { once: true });
         }
         document.addEventListener('keydown', logKey, { capture: true, signal });
         // IME / search-box lifecycle: the "typing closes the search box but the keyboard stays"
@@ -6803,8 +6811,14 @@ export function stopNativeObservers() {
     //    放在第一行：后面的清理即使抛错，监听也已经摘掉了。
     try { _lifecycle?.abort(); } catch { /* ignore */ }
     _lifecycle = null;
-    // ② 诊断用的抽屉观察器（`drawer._wboDrawerWatcher`）之前只创建、从不断开。
+    // ② 诊断用的抽屉观察器（`drawer._wboDrawerWatcher`）与手势尾端监听统一摘除。
     try { disposeDrawerWatcher(); } catch { /* ignore */ }
+    try { disposeGestureTailRecorders(); } catch { /* ignore */ }
+    if (typeof document !== 'undefined') {
+        document.querySelectorAll(ENHANCED_POPOVER_SELECTORS.containerSelector).forEach((el) => {
+            try { el._wboDisposeGlobalSync?.(); } catch { /* ignore */ }
+        });
+    }
     _worldDrawerCloseObserver?.disconnect();
     _worldDrawerCloseObserver = null;
     for (const timer of _extrasWaitTimers) clearTimeout(timer);

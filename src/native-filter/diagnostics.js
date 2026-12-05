@@ -659,6 +659,22 @@ function ensureGestureTailRecorders() {
 }
 
 /**
+ * Remove all 6 lazily-registered document gesture-tail listeners on extension disable.
+ */
+export function disposeGestureTailRecorders() {
+    if (!_gestureTailBound || typeof document === 'undefined') return;
+    _gestureTailBound = false;
+    try {
+        document.removeEventListener('pointerdown', recordGestureDownBubble, false);
+        document.removeEventListener('pointerup', recordGestureUpBubble, false);
+        document.removeEventListener('pointerup', recordGestureUp, true);
+        document.removeEventListener('pointercancel', recordGestureCancel, true);
+        document.removeEventListener('click', recordGestureClick, true);
+        document.removeEventListener('click', recordGestureClickBubble, false);
+    } catch { /* ignore */ }
+}
+
+/**
  * Read `pointerdown.defaultPrevented` after every handler on the path has run.
  * @param {any} event
  */
