@@ -404,11 +404,20 @@
 }
 
 .wbo-acc-toolbar-actions > button {
-    height: 34px !important;
-    min-height: 34px !important;
-    max-height: 34px !important;
-    font-weight: 600 !important;
-    white-space: nowrap;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    max-height: 30px !important;
+    padding: 0 10px !important;
+    margin: 0 !important;
+    line-height: 1 !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    box-sizing: border-box !important;
+    white-space: nowrap !important;
 }
 
 .wbo-btn.wbo-acc-group-btn {

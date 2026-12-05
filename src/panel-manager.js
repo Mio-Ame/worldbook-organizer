@@ -93,7 +93,7 @@ import { openAiOrganizeModal } from './panel-organize.js';
 import { openCharacterBindingModal } from './panel-binding.js';
 import { openScanAndImportModal } from './panel-scan.js';
 import { openSettingsModal } from './panel-settings.js';
-import { openWorldbookStitchModal } from './panel-stitch.js';
+import { loadBookIntoActiveStitchModal, openWorldbookStitchModal } from './panel-stitch.js';
 import { openWorldbookDedupModal } from './panel-dedup.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 
@@ -1101,12 +1101,14 @@ function syncBatchBarUi() {
     const countEl = overlay.querySelector('#wbo-batch-count');
     const toggleAllBtn = overlay.querySelector('#wbo-batch-toggle-all');
     const moveBtn = overlay.querySelector('#wbo-batch-move-btn');
+    const stitchPairBtn = overlay.querySelector('#wbo-batch-stitch-pair-btn');
     const ungroupBtn = overlay.querySelector('#wbo-batch-ungroup-btn');
     const delBtn = overlay.querySelector('#wbo-batch-del-btn');
     if (batchBtn) batchBtn.classList.toggle('is-active', _batchMode);
     if (batchBar instanceof HTMLElement) batchBar.hidden = !_batchMode;
     const count = _batchSelected.size;
     if (countEl) countEl.textContent = `已选 ${count} 本`;
+    if (stitchPairBtn instanceof HTMLElement) stitchPairBtn.hidden = count !== 2;
 
     const allVisibleNames = [];
     overlay.querySelectorAll('#wbo-mgr-groups-list .wbo-group[data-group-id]').forEach((groupEl) => {
@@ -1823,6 +1825,7 @@ function openManagerModal() {
             </div>
             <span class="wbo-spacer"></span>
             <div class="wbo-batch-bar-actions">
+                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-batch-stitch-pair-btn" data-action="batch-stitch-pair" hidden>缝合 / 对比这两本</button>
                 <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-batch-move-btn" data-action="batch-move" disabled>移入分组</button>
                 <button type="button" class="wbo-btn" id="wbo-batch-ungroup-btn" data-action="batch-ungroup" disabled title="解除选中世界书的自定义分组，恢复到未分组">解除分组</button>
                 <button type="button" class="wbo-btn wbo-btn-danger" id="wbo-batch-del-btn" data-action="batch-delete" disabled>删除选中</button>
@@ -2654,6 +2657,18 @@ function openManagerModal() {
                     if (cb instanceof HTMLInputElement) cb.checked = isChecked;
                 });
                 syncBatchBarUi();
+                break;
+            }
+            case 'batch-stitch-pair': {
+                const books = [..._batchSelected];
+                if (books.length !== 2) break;
+                openWorldbookStitchModal({
+                    leftKind: 'worldbook',
+                    rightKind: 'worldbook',
+                    leftBook: books[0],
+                    rightBook: books[1],
+                    stack: true,
+                });
                 break;
             }
             case 'batch-move': {
@@ -4126,6 +4141,11 @@ async function runBookMoreAction(action, book) {
         case 'toggle-global':
             if (!book.isInCharGroup) toggleManagerBookGlobal(book.realName);
             break;
+        case 'load-into-stitch':
+            if (!loadBookIntoActiveStitchModal(book.realName)) {
+                openWorldbookStitchModal({ leftKind: 'worldbook', leftBook: book.realName, stack: true });
+            }
+            break;
         case 'delete-single-book': await confirmAndDeleteWorldbooks([book.realName]); break;
     }
 }
@@ -4163,6 +4183,9 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="rename-alias">
             <i class="fa-solid fa-pen-to-square"></i><span>编辑名称与备注</span>
+        </button>
+        <button type="button" class="wbo-book-more-item" data-more-act="load-into-stitch">
+            <i class="fa-solid fa-code-merge" aria-hidden="true"></i><span>载入缝合</span>
         </button>
         ${deleteInMenu ? `
             <div class="wbo-book-more-divider"></div>

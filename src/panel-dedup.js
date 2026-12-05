@@ -218,6 +218,8 @@ export function openWorldbookDedupModal({
             metaMap.set(fp.worldName, meta);
         }
 
+        state.fingerprints = scanRes.fingerprints;
+        state.thresholdDirty = false;
         state.result = detectDuplicateWorldbooks(scanRes.fingerprints, {
             similarityThreshold: state.threshold,
         });
@@ -441,7 +443,7 @@ export function openWorldbookDedupModal({
                         <span>跳过已绑</span>
                     </label>
                     <button type="button" class="wbo-stitch-chip-btn ${state.scanning ? 'is-danger' : 'is-primary'}" data-dedup-start>
-                        ${state.scanning ? '停止扫描' : '开始扫描'}
+                        ${state.scanning ? '停止扫描' : (state.thresholdDirty || res ? '重新扫描' : '开始扫描')}
                     </button>
                     <button type="button" class="wbo-stitch-chip-btn wbo-stitch-close-btn" data-dedup-close aria-label="关闭">×</button>
                 </div>
@@ -478,6 +480,14 @@ export function openWorldbookDedupModal({
                 const val = Number(btn.getAttribute('data-dedup-threshold-val'));
                 if (!Number.isFinite(val) || Math.abs(val - state.threshold) < 0.001) return;
                 state.threshold = val;
+                if (Array.isArray(state.fingerprints) && state.fingerprints.length > 0) {
+                    state.result = detectDuplicateWorldbooks(state.fingerprints, {
+                        similarityThreshold: state.threshold,
+                    });
+                    state.thresholdDirty = false;
+                } else {
+                    state.thresholdDirty = true;
+                }
                 render({ preserveScroll: true });
             });
         });

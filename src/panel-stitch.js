@@ -88,6 +88,18 @@ function formatEntryDotHtml(entry, kind) {
     return `<span class="wbo-stitch-dot ${dotClass}" title="${entry.constant ? '常驻触发' : '关键词触发'}"></span>`;
 }
 
+/** @type {{ loadWorldbookSmart: (bookName: string) => boolean } | null} */
+let _activeStitchBridge = null;
+
+/**
+ * If a Stitch workbench is already open, load `bookName` into its first empty pane (or left pane)
+ * and return `true`; otherwise return `false` so caller can open a fresh Stitch window.
+ */
+export function loadBookIntoActiveStitchModal(bookName) {
+    if (!_activeStitchBridge || !bookName) return false;
+    return _activeStitchBridge.loadWorldbookSmart(String(bookName));
+}
+
 export function openWorldbookStitchModal({
     leftKind = 'worldbook',
     rightKind = 'worldbook',
@@ -204,9 +216,24 @@ export function openWorldbookStitchModal({
     };
 
     const closeModal = () => {
+        if (_activeStitchBridge === bridge) _activeStitchBridge = null;
         cleanupActive();
         closeSubModal({ overlay });
     };
+
+    const bridge = {
+        loadWorldbookSmart(bookName) {
+            if (!modal.isConnected) {
+                if (_activeStitchBridge === bridge) _activeStitchBridge = null;
+                return false;
+            }
+            const side = !state.leftTarget ? 'left' : (!state.rightTarget ? 'right' : 'left');
+            state.inlineDiff = null;
+            void loadSide(side, bookName, { explicitKind: 'worldbook' });
+            return true;
+        },
+    };
+    _activeStitchBridge = bridge;
 
     async function ensurePresetListLoaded() {
         if (state.presetListLoaded) return;
@@ -1571,7 +1598,7 @@ export function openWorldbookStitchModal({
                 <div class="wbo-stitch-ie-content-field">
                     <div class="wbo-stitch-ie-content-head">
                         <span class="wbo-stitch-ie-content-label">条目内容</span>
-                        <button type="button" class="wbo-stitch-row-diff-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="全屏编辑正文">全屏</button>
+                        <button type="button" class="wbo-stitch-row-diff-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="专注编辑正文">放大</button>
                     </div>
                     <textarea class="wbo-stitch-inline-textarea" data-ie-field="content" placeholder="条目正文..." spellcheck="false">${esc(entry.content || '')}</textarea>
                 </div>
@@ -2237,14 +2264,16 @@ export function openWorldbookStitchModal({
             fsOverlay.setAttribute('data-stitch-fs-editor', '1');
             if (modal.classList.contains('wbo-theme-dark')) fsOverlay.classList.add('wbo-theme-dark');
             fsOverlay.innerHTML = `
-                <div class="wbo-stitch-fs-topbar">
-                    <span class="wbo-stitch-fs-title" title="${esc(titleVal)}">${esc(titleVal)}</span>
-                    <div class="wbo-stitch-fs-actions">
-                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-fs-save>保存</button>
-                        <button type="button" class="wbo-stitch-chip-btn" data-fs-exit>退出全屏</button>
+                <div class="wbo-stitch-fs-shell">
+                    <div class="wbo-stitch-fs-topbar">
+                        <span class="wbo-stitch-fs-title" title="${esc(titleVal)}">${esc(titleVal)}</span>
+                        <div class="wbo-stitch-fs-actions">
+                            <button type="button" class="wbo-stitch-chip-btn is-primary" data-fs-save>保存</button>
+                            <button type="button" class="wbo-stitch-chip-btn" data-fs-exit>退出全屏</button>
+                        </div>
                     </div>
+                    <textarea class="wbo-stitch-fs-textarea" data-fs-textarea spellcheck="false">${esc(inlineTa?.value ?? '')}</textarea>
                 </div>
-                <textarea class="wbo-stitch-fs-textarea" data-fs-textarea spellcheck="false">${esc(inlineTa?.value ?? '')}</textarea>
             `;
             document.body.appendChild(fsOverlay);
             const fsTa = fsOverlay.querySelector('[data-fs-textarea]');

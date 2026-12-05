@@ -248,7 +248,7 @@ body.wbo-stitch-dragging-lock {
     background: transparent !important;
     color: var(--wbo-st-fg-muted) !important;
     font-size: 11.5px !important;
-    font-weight: 500 !important;
+    font-weight: 400 !important;
     line-height: 1 !important;
     white-space: nowrap !important;
     box-shadow: none !important;
@@ -258,7 +258,7 @@ body.wbo-stitch-dragging-lock {
 .wbo-stitch-seg-btn.is-active {
     background: var(--wbo-st-active) !important;
     color: var(--wbo-st-active-fg) !important;
-    font-weight: 600 !important;
+    font-weight: 500 !important;
 }
 
 .wbo-stitch-chip-btn {
@@ -274,7 +274,7 @@ body.wbo-stitch-dragging-lock {
     background: var(--wbo-st-card-on) !important;
     color: var(--wbo-st-fg) !important;
     font-size: 12px !important;
-    font-weight: 500 !important;
+    font-weight: 400 !important;
     line-height: 1 !important;
     white-space: nowrap !important;
     box-sizing: border-box !important;
@@ -499,16 +499,17 @@ body.wbo-stitch-dragging-lock {
 
 .wbo-stitch-head-row1 {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 5px;
     min-width: 0;
+    min-height: 28px;
 }
 
 .wbo-stitch-book-wrap {
     position: relative;
-    flex: 1 1 160px;
-    min-width: 140px;
+    flex: 1 1 0;
+    min-width: 96px;
     display: flex;
     align-items: center;
 }
@@ -1194,7 +1195,7 @@ body.wbo-stitch-dragging-lock {
 .wbo-stitch-entry-name {
     flex: 1 1 auto;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
     line-height: 1.3;
     color: var(--wbo-st-fg);
     min-width: 0;
@@ -1333,7 +1334,7 @@ body.wbo-stitch-dragging-lock {
     background: transparent !important;
     color: var(--wbo-st-fg) !important;
     font-size: 13px !important;
-    font-weight: 700 !important;
+    font-weight: 600 !important;
     text-align: left !important;
     box-shadow: none !important;
     cursor: pointer;
@@ -1630,21 +1631,37 @@ body.wbo-stitch-dragging-lock {
     box-sizing: border-box;
 }
 
-/* Pure viewport-filling fullscreen entry body editor (mobile-keyboard friendly) */
+/* Desktop centered focus-width editor (mobile stays 100% fullscreen) */
 .wbo-stitch-fs-overlay {
     position: fixed;
     inset: 0;
     z-index: 20050;
     display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px;
-    background: var(--wbo-st-canvas, #F2F1EE);
-    color: var(--wbo-st-fg, #1E2024);
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(24, 26, 31, 0.36);
     box-sizing: border-box;
 }
 
-.wbo-stitch-fs-overlay.wbo-theme-dark {
+.wbo-stitch-fs-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 90vw;
+    max-width: 860px;
+    height: 86vh;
+    padding: 10px;
+    border-radius: 12px;
+    border: 1px solid var(--wbo-st-border, #D4D3CE);
+    background: var(--wbo-st-canvas, #F2F1EE);
+    color: var(--wbo-st-fg, #1E2024);
+    box-shadow: 0 16px 42px rgba(24, 26, 31, 0.24);
+    box-sizing: border-box;
+}
+
+.wbo-stitch-fs-overlay.wbo-theme-dark .wbo-stitch-fs-shell {
+    border-color: #343b49;
     background: #1a1d24;
     color: #e6e9ef;
 }
@@ -2356,8 +2373,9 @@ body.wbo-stitch-dragging-lock {
     padding: 10px 11px;
     margin: 0;
     font-family: inherit;
-    font-size: 12.5px;
-    line-height: 1.55;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.6;
     white-space: pre-wrap;
     word-break: break-word;
     color: transparent;
@@ -2396,8 +2414,9 @@ body.wbo-stitch-dragging-lock {
     color: var(--wbo-st-fg);
     caret-color: var(--wbo-st-fg);
     font-family: inherit;
-    font-size: 12.5px;
-    line-height: 1.55;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.6;
     white-space: pre-wrap;
     word-break: break-word;
     resize: none;
@@ -2710,10 +2729,26 @@ body.wbo-stitch-dragging-lock {
         gap: 4px;
     }
 
+    .wbo-stitch-head-row1 {
+        flex-wrap: wrap;
+    }
+
     .wbo-stitch-book-wrap {
         flex: 1 1 100%;
         min-width: 100%;
         order: 3;
+    }
+
+    .wbo-stitch-fs-overlay {
+        padding: 0;
+    }
+
+    .wbo-stitch-fs-shell {
+        width: 100%;
+        max-width: none;
+        height: 100%;
+        border-radius: 0;
+        border: 0;
     }
 
     .wbo-stitch-entry-row {

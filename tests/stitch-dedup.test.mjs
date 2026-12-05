@@ -818,8 +818,12 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const { readFileSync } = await import('node:fs');
             const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
             assert.equal(/\bmonospace\b/i.test(stitchCss), false, 'stitch/diff CSS must inherit host font, never use monospace');
-            assert.match(stitchCss, /\.wbo-stitch-head-row1\s*\{[^}]*flex-wrap:\s*wrap;/);
-            assert.match(stitchCss, /\.wbo-stitch-book-wrap\s*\{[^}]*min-width:\s*140px;/);
+            assert.match(stitchCss, /\.wbo-stitch-head-row1\s*\{[^}]*flex-wrap:\s*nowrap;/);
+            assert.match(stitchCss, /\.wbo-stitch-book-wrap\s*\{[^}]*min-width:\s*96px;/);
+            assert.match(stitchCss, /\.wbo-stitch-entry-name\s*\{[^}]*font-weight:\s*400;/);
+            assert.match(stitchCss, /\.wbo-stitch-fs-shell\s*\{[^}]*max-width:\s*860px;/);
+            assert.match(stitchCss, /\.wbo-diffview-backdrop\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.6;/);
+            assert.match(stitchCss, /\.wbo-diffview-textarea\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.6;/);
             assert.match(stitchCss, /\.wbo-stitch-panes\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*8px;/);
             assert.match(stitchCss, /\.wbo-stitch-pane\s*\{[^}]*border:\s*0;[^}]*padding:\s*0;/);
             assert.match(stitchCss, /\.wbo-stitch-preset-opt\s*\{[^}]*flex-shrink:\s*0\s*!important;[^}]*min-height:\s*32px\s*!important;/);
