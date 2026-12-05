@@ -42,6 +42,7 @@ import {
     restoreTargetNativeSnapshotDirect,
     savePresetEntryPatch,
     stitchEntriesCrossTypeDirect,
+    togglePresetPromptGroupEnabledDirect,
     undoStitchDirect,
 } from './host-preset.js';
 import {
@@ -64,7 +65,7 @@ import {
     attachGroupedSelectControl,
     closeGroupedSelectControl,
 } from './native-filter.js';
-import { openEntryCompareDiffModal } from './panel-stitch-diff.js';
+import { mountEntryCompareDiffView } from './panel-stitch-diff.js';
 
 function formatEntryStatusBadgeHtml(entry, hasCounterpartPane = false) {
     if (!hasCounterpartPane) return '';
@@ -123,6 +124,9 @@ export function openWorldbookStitchModal({
         },
         leftCache: { worldbook: null, preset: null },
         rightCache: { worldbook: null, preset: null },
+        leftScrollMem: new Map(),  // `${kind}::${target}` -> scrollTop
+        rightScrollMem: new Map(), // `${kind}::${target}` -> scrollTop
+        inlineDiff: null,          // active in-window compare/diff options | null
         leftGroupConfig: null,
         rightGroupConfig: null,
         leftCollapsedGroups: new Set(),
@@ -207,21 +211,56 @@ export function openWorldbookStitchModal({
         render({ preserveScroll: true });
     }
 
+    function getPaneScrollKey(side) {
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const target = side === 'left' ? state.leftTarget : state.rightTarget;
+        return `${kind}::${target || ''}`;
+    }
+
+    function savePaneScroll(side) {
+        const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+        if (!listEl) return;
+        const mem = side === 'left' ? state.leftScrollMem : state.rightScrollMem;
+        mem.set(getPaneScrollKey(side), listEl.scrollTop || 0);
+    }
+
+    function restorePaneScroll(side) {
+        const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+        if (!listEl) return;
+        const mem = side === 'left' ? state.leftScrollMem : state.rightScrollMem;
+        const saved = mem.get(getPaneScrollKey(side));
+        if (Number.isFinite(saved) && saved > 0) {
+            const maxScroll = Math.max(0, (listEl.scrollHeight || 0) - (listEl.clientHeight || 0));
+            listEl.scrollTop = maxScroll > 0 ? Math.min(saved, maxScroll) : saved;
+        }
+    }
+
     function captureScrollPositions() {
+        savePaneScroll('left');
+        savePaneScroll('right');
         const leftList = root.querySelector('[data-pane-list="left"]');
         const rightList = root.querySelector('[data-pane-list="right"]');
         return {
-            leftTop: leftList ? leftList.scrollTop : 0,
-            rightTop: rightList ? rightList.scrollTop : 0,
+            leftTop: leftList ? leftList.scrollTop : (state.leftScrollMem.get(getPaneScrollKey('left')) || 0),
+            rightTop: rightList ? rightList.scrollTop : (state.rightScrollMem.get(getPaneScrollKey('right')) || 0),
         };
     }
 
     function restoreScrollPositions(saved) {
-        if (!saved) return;
         const leftList = root.querySelector('[data-pane-list="left"]');
         const rightList = root.querySelector('[data-pane-list="right"]');
-        if (leftList && saved.leftTop > 0) leftList.scrollTop = saved.leftTop;
-        if (rightList && saved.rightTop > 0) rightList.scrollTop = saved.rightTop;
+        if (leftList) {
+            const targetTop = saved && Number.isFinite(saved.leftTop)
+                ? saved.leftTop
+                : (state.leftScrollMem.get(getPaneScrollKey('left')) || 0);
+            if (targetTop > 0) leftList.scrollTop = targetTop;
+        }
+        if (rightList) {
+            const targetTop = saved && Number.isFinite(saved.rightTop)
+                ? saved.rightTop
+                : (state.rightScrollMem.get(getPaneScrollKey('right')) || 0);
+            if (targetTop > 0) rightList.scrollTop = targetTop;
+        }
     }
 
     function recomputeAlignment() {
@@ -267,6 +306,7 @@ export function openWorldbookStitchModal({
             // Do not wipe an already-loaded book/preset if user merely picked the placeholder option
             return;
         }
+        savePaneScroll(side);
 
         if (side === 'left') {
             state.leftKind = kind;
@@ -337,6 +377,7 @@ export function openWorldbookStitchModal({
         }
         recomputeAlignment();
         render();
+        restorePaneScroll(side);
     }
 
     async function switchSideKind(side, nextKind) {
@@ -345,6 +386,8 @@ export function openWorldbookStitchModal({
         const curLoadedKind = side === 'left' ? state.leftKind : state.rightKind;
         const curLoadedTarget = side === 'left' ? state.leftTarget : state.rightTarget;
         if (kind === curBrowse && kind === curLoadedKind) return;
+
+        savePaneScroll(side);
 
         const mem = side === 'left' ? state.leftMemory : state.rightMemory;
         const cache = side === 'left' ? state.leftCache : state.rightCache;
@@ -390,6 +433,7 @@ export function openWorldbookStitchModal({
                 }
                 recomputeAlignment();
                 render();
+                restorePaneScroll(side);
                 if (kind === 'preset') await ensurePresetListLoaded();
                 return;
             }
@@ -675,7 +719,9 @@ export function openWorldbookStitchModal({
             return `${kind === 'preset' ? '预设' : '世界书'} · ${target}`;
         };
 
-        openEntryCompareDiffModal({
+        // In-window full-width Compare & Diff (no second stacked modal)
+        captureScrollPositions();
+        state.inlineDiff = {
             pairs,
             initialIndex,
             leftLabel: labelForSide(state.leftKind, state.leftTarget, '左侧'),
@@ -684,7 +730,6 @@ export function openWorldbookStitchModal({
             rightKind: state.rightKind === 'favorites' ? 'worldbook' : state.rightKind,
             leftName: state.leftKind === 'favorites' ? '' : state.leftTarget,
             rightName: state.rightKind === 'favorites' ? '' : state.rightTarget,
-            stack: true,
             onSaved: ({ side: savedSide, uid: savedUid, content, draft }) => {
                 const rawList = savedSide === 'left' ? state.leftRawEntries : state.rightRawEntries;
                 const raw = rawList.find((e) => String(e.uid) === String(savedUid));
@@ -703,9 +748,9 @@ export function openWorldbookStitchModal({
                     }
                 }
                 recomputeAlignment();
-                render({ preserveScroll: true });
             },
-        });
+        };
+        render();
     }
 
     async function saveInlineEntryFields(side, uid, panelEl) {
@@ -1469,14 +1514,17 @@ export function openWorldbookStitchModal({
         return sections.map((sec) => {
             const isCollapsed = collapsedSet.has(sec.id);
             const isGroupOff = sec.enabled === false;
+            const showPresetSwitch = kind === 'preset' && sec.id !== '__ungrouped__';
             return `
                 <div class="wbo-stitch-group-sec${isCollapsed ? ' is-collapsed' : ''}${isGroupOff ? ' is-group-off' : ''}" data-group-section-id="${esc(sec.id)}">
-                    <button type="button" class="wbo-stitch-group-head" data-group-toggle="${side}" data-group-id="${esc(sec.id)}" aria-expanded="${isCollapsed ? 'false' : 'true'}">
-                        <span class="wbo-stitch-group-chev" aria-hidden="true">${isCollapsed ? '▸' : '▾'}</span>
-                        <span class="wbo-stitch-group-name">${esc(sec.name)}</span>
-                        ${isGroupOff ? '<span class="wbo-stitch-group-off-tag">已关闸</span>' : ''}
-                        <span class="wbo-stitch-group-cnt">${sec.entries.length}</span>
-                    </button>
+                    <div class="wbo-stitch-group-head-bar">
+                        <button type="button" class="wbo-stitch-group-head" data-group-toggle="${side}" data-group-id="${esc(sec.id)}" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+                            <span class="wbo-stitch-group-chev" aria-hidden="true"><i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i></span>
+                            <span class="wbo-stitch-group-name">${esc(sec.name)}</span>
+                            <span class="wbo-stitch-group-cnt">${sec.entries.length}</span>
+                        </button>
+                        ${showPresetSwitch ? `<button type="button" class="wbo-stitch-switch wbo-stitch-group-switch" role="switch" aria-checked="${isGroupOff ? 'false' : 'true'}" data-preset-group-switch="${side}" data-group-id="${esc(sec.id)}" title="${isGroupOff ? '点击开启此分组' : '点击关闭此分组'}"></button>` : ''}
+                    </div>
                     ${isCollapsed ? '' : `<div class="wbo-stitch-group-body">${sec.entries.map(renderEntryRowHtml).join('')}</div>`}
                 </div>
             `;
@@ -1595,9 +1643,11 @@ export function openWorldbookStitchModal({
                 </div>
             `;
 
-        const loadedHintHtml = (!isShowingSameKind && targetName)
-            ? `<span class="wbo-stitch-loaded-hint" title="当前列表仍保留已读取的内容">当前：${loadedKind === 'preset' ? '预设' : (loadedKind === 'favorites' ? '收藏库' : '世界书')} · ${esc(loadedKind === 'favorites' ? '收藏' : targetName)}</span>`
-            : '';
+        const groupCfg = isLeft ? state.leftGroupConfig : state.rightGroupConfig;
+        const collapsedSet = isLeft ? state.leftCollapsedGroups : state.rightCollapsedGroups;
+        const hasGroups = loadedKind !== 'favorites' && Boolean(groupCfg && Array.isArray(groupCfg.groups) && groupCfg.groups.length > 0);
+        const allGroupIds = hasGroups ? [...groupCfg.groups.map((g) => g.id), '__ungrouped__'] : [];
+        const allGroupsCollapsed = hasGroups && allGroupIds.length > 0 && groupCfg.groups.every((g) => collapsedSet.has(g.id));
 
         const selected = isLeft ? state.leftSelected : state.rightSelected;
         const multiBtnLabel = multiMode
@@ -1632,7 +1682,7 @@ export function openWorldbookStitchModal({
                         <div class="wbo-stitch-list-bar" data-pane-list-bar="${side}">
                             ${renderStatusFilterStripHtml(side)}
                             <div class="wbo-stitch-list-bar-right">
-                                ${loadedHintHtml}
+                                ${hasGroups ? `<button type="button" class="wbo-stitch-status-pill" data-toggle-all-groups="${side}">${allGroupsCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
                                 ${canRestoreInitial ? `<button type="button" class="wbo-stitch-chip-btn" data-restore-initial="${side}" title="放弃本次会话改动并恢复到最初载入状态">恢复到最初</button>` : ''}
                             </div>
                         </div>
@@ -1848,6 +1898,52 @@ export function openWorldbookStitchModal({
                 const collapsed = side === 'left' ? state.leftCollapsedGroups : state.rightCollapsedGroups;
                 if (collapsed.has(gid)) collapsed.delete(gid);
                 else collapsed.add(gid);
+                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+                const savedTop = listEl ? listEl.scrollTop : 0;
+                if (listEl) {
+                    listEl.innerHTML = renderPaneListHtml(side);
+                    bindPaneListRowEvents(listEl);
+                    listEl.scrollTop = savedTop;
+                }
+                const toggleAllBtn = root.querySelector(`[data-toggle-all-groups="${side}"]`);
+                const gcfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+                if (toggleAllBtn && gcfg?.groups?.length) {
+                    const allOff = gcfg.groups.every((g) => collapsed.has(g.id));
+                    toggleAllBtn.textContent = allOff ? '全部展开' : '全部折叠';
+                }
+            });
+        });
+
+        // Preset group real slide toggle switch -> sync native preset file & member rows in place
+        container.querySelectorAll('[data-preset-group-switch]').forEach((sw) => {
+            sw.addEventListener('click', async (ev) => {
+                ev.stopPropagation();
+                const side = sw.getAttribute('data-preset-group-switch');
+                const gid = sw.getAttribute('data-group-id');
+                const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+                const gcfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+                if (!targetName || !gid || !gcfg) return;
+                const grp = gcfg.groups.find((g) => g.id === gid);
+                if (!grp) return;
+                const nextEnabled = grp.enabled === false;
+                sw.disabled = true;
+                const res = await togglePresetPromptGroupEnabledDirect(targetName, gid, nextEnabled);
+                sw.disabled = false;
+                if (!res.ok) {
+                    showToast('error', res.error || '切换预设分组开关失败');
+                    return;
+                }
+                grp.enabled = nextEnabled;
+                const affected = new Set((res.affectedUids || []).map((u) => String(u)));
+                const rawList = side === 'left' ? state.leftRawEntries : state.rightRawEntries;
+                for (const item of rawList) {
+                    if (affected.has(String(item.uid))) {
+                        item.disabled = !nextEnabled;
+                        item.disable = !nextEnabled;
+                    }
+                }
+                state.modifiedTargets.add(`preset::${targetName}`);
+                recomputeAlignment();
                 const listEl = root.querySelector(`[data-pane-list="${side}"]`);
                 const savedTop = listEl ? listEl.scrollTop : 0;
                 if (listEl) {
@@ -2186,6 +2282,33 @@ export function openWorldbookStitchModal({
             });
         }
 
+        // One-click collapse/expand all groups per pane
+        root.querySelectorAll('[data-toggle-all-groups]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-toggle-all-groups');
+                const gcfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+                const collapsed = side === 'left' ? state.leftCollapsedGroups : state.rightCollapsedGroups;
+                if (!gcfg?.groups?.length) return;
+                const allOff = gcfg.groups.every((g) => collapsed.has(g.id));
+                if (allOff) {
+                    collapsed.clear();
+                } else {
+                    for (const g of gcfg.groups) collapsed.add(g.id);
+                    collapsed.add('__ungrouped__');
+                }
+                render({ preserveScroll: true });
+            });
+        });
+
+        // Continuously remember scrollTop per pane + source/target
+        root.querySelectorAll('[data-pane-list]').forEach((listEl) => {
+            const side = listEl.getAttribute('data-pane-list');
+            listEl.addEventListener('scroll', () => {
+                const mem = side === 'left' ? state.leftScrollMem : state.rightScrollMem;
+                mem.set(getPaneScrollKey(side), listEl.scrollTop || 0);
+            }, { passive: true });
+        });
+
         bindPaneListRowEvents(root);
         bindPaneSelectionBarEvents(root);
     }
@@ -2193,6 +2316,23 @@ export function openWorldbookStitchModal({
     function render({ preserveScroll = false } = {}) {
         const saved = preserveScroll ? captureScrollPositions() : null;
         detachAllGroupedSelects();
+
+        // In-window full-width Compare & Diff mode (zero stacked sub-modal)
+        if (state.inlineDiff) {
+            root.innerHTML = `<div class="wbo-diffview-root wbo-stitch-inline-diff-root" data-diffview-root></div>`;
+            const diffRoot = root.querySelector('[data-diffview-root]');
+            mountEntryCompareDiffView(diffRoot, {
+                ...state.inlineDiff,
+                onClose: () => {
+                    state.inlineDiff = null;
+                    render({ preserveScroll: false });
+                    restorePaneScroll('left');
+                    restorePaneScroll('right');
+                },
+            });
+            return;
+        }
+
         const worldList = allWorldNames();
         root.innerHTML = `
             ${renderTopbarHtml()}

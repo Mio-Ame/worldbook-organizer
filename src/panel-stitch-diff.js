@@ -113,7 +113,11 @@ function renderLiveDiffRowsHtml(leftText, rightText) {
     `).join('');
 }
 
-export function openEntryCompareDiffModal({
+/**
+ * Mount the full-width Entry Compare & Diff view inside any container element
+ * (used both inline inside the Stitch workbench and inside the standalone modal).
+ */
+export function mountEntryCompareDiffView(root, {
     pairs = [],
     initialIndex = 0,
     leftLabel = '左侧',
@@ -123,8 +127,9 @@ export function openEntryCompareDiffModal({
     leftName = '',
     rightName = '',
     onSaved = null,
-    stack = true,
+    onClose = null,
 } = {}) {
+    if (!root) return null;
     const cleanPairs = Array.isArray(pairs) ? pairs.filter((p) => p && (p.left || p.right)) : [];
     if (cleanPairs.length === 0) {
         showToast('info', '没有可供对比的条目');
@@ -167,25 +172,8 @@ export function openEntryCompareDiffModal({
     };
     syncDraftsFromPair();
 
-    const bodyHtml = `<div class="wbo-diffview-root" data-diffview-root></div>`;
-    const created = createSubModal('', bodyHtml, {
-        wide: true,
-        pinnedLayout: true,
-        stack,
-        floating: true,
-    });
-    const overlay = created?.overlay || null;
-    const modal = created?.modal || null;
-    if (!modal) return null;
-
-    modal.classList.add('wbo-diffview-modal');
-    const defaultHeader = modal.querySelector('.wbo-modal-header');
-    if (defaultHeader) defaultHeader.classList.add('wbo-stitch-hidden-header');
-
-    const root = modal.querySelector('[data-diffview-root]');
-
     const closeModal = () => {
-        closeSubModal({ overlay });
+        if (typeof onClose === 'function') onClose();
     };
 
     function syncSaveButtonState() {
@@ -621,6 +609,45 @@ export function openEntryCompareDiffModal({
     }
 
     render();
+
+    return {
+        close: closeModal,
+        render,
+    };
+}
+
+export function openEntryCompareDiffModal(opts = {}) {
+    const cleanPairs = Array.isArray(opts.pairs) ? opts.pairs.filter((p) => p && (p.left || p.right)) : [];
+    if (cleanPairs.length === 0) {
+        showToast('info', '没有可供对比的条目');
+        return null;
+    }
+
+    const bodyHtml = `<div class="wbo-diffview-root" data-diffview-root></div>`;
+    const created = createSubModal('', bodyHtml, {
+        wide: true,
+        pinnedLayout: true,
+        stack: opts.stack !== undefined ? opts.stack : true,
+        floating: true,
+    });
+    const overlay = created?.overlay || null;
+    const modal = created?.modal || null;
+    if (!modal) return null;
+
+    modal.classList.add('wbo-diffview-modal');
+    const defaultHeader = modal.querySelector('.wbo-modal-header');
+    if (defaultHeader) defaultHeader.classList.add('wbo-stitch-hidden-header');
+
+    const root = modal.querySelector('[data-diffview-root]');
+    const closeModal = () => {
+        closeSubModal({ overlay });
+    };
+
+    mountEntryCompareDiffView(root, {
+        ...opts,
+        pairs: cleanPairs,
+        onClose: closeModal,
+    });
 
     return {
         overlay,

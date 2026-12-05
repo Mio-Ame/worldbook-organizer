@@ -310,6 +310,81 @@ export async function savePresetEntryPatch(presetName, identifier, patch = {}) {
 }
 
 /**
+ * Toggle a preset prompt group's enabled state and sync all member prompts in the native preset file.
+ */
+export async function togglePresetPromptGroupEnabledDirect(presetName, groupId, enabled) {
+    const clean = String(presetName ?? '').trim();
+    const gid = String(groupId ?? '').trim();
+    if (!clean || !gid || gid === '__ungrouped__') {
+        return { ok: false, error: '预设名称或分组标识无效' };
+    }
+    const nextOn = Boolean(enabled);
+
+    return withPresetWriteLock(clean, async () => {
+        const payload = await fetchPresetPayloadUncached(clean);
+        if (!payload || typeof payload !== 'object') {
+            return { ok: false, error: `无法读取预设「${clean}」` };
+        }
+
+        // Structurally locate presetPromptGroups inside payload.extensions (no hardcoded vendor namespace)
+        let ppg = null;
+        if (payload.extensions && typeof payload.extensions === 'object') {
+            for (const val of Object.values(payload.extensions)) {
+                if (val && typeof val === 'object' && val.presetPromptGroups && typeof val.presetPromptGroups === 'object') {
+                    ppg = val.presetPromptGroups;
+                    break;
+                }
+            }
+        }
+        if (!ppg || !Array.isArray(ppg.groups)) {
+            return { ok: false, error: '未在预设中找到分组配置' };
+        }
+
+        const targetGroup = ppg.groups.find((g) => String(g?.id ?? '').trim() === gid);
+        if (!targetGroup) {
+            return { ok: false, error: '未找到目标预设分组' };
+        }
+        targetGroup.enabled = nextOn;
+
+        const memberIds = new Set();
+        if (ppg.prompts && typeof ppg.prompts === 'object') {
+            for (const [pid, assignedGid] of Object.entries(ppg.prompts)) {
+                if (String(assignedGid ?? '').trim() === gid) memberIds.add(String(pid));
+            }
+        }
+        const directIds = targetGroup.promptIds || targetGroup.identifiers || targetGroup.prompts;
+        if (Array.isArray(directIds)) {
+            for (const pid of directIds) {
+                const s = String(pid ?? '').trim();
+                if (s) memberIds.add(s);
+            }
+        }
+
+        if (Array.isArray(payload.prompts)) {
+            for (const p of payload.prompts) {
+                if (p && memberIds.has(String(p.identifier ?? ''))) {
+                    p.enabled = nextOn;
+                }
+            }
+        }
+        if (Array.isArray(payload.prompt_order)) {
+            for (const bucket of payload.prompt_order) {
+                if (!Array.isArray(bucket?.order)) continue;
+                for (const item of bucket.order) {
+                    if (item && memberIds.has(String(item.identifier ?? ''))) {
+                        item.enabled = nextOn;
+                    }
+                }
+            }
+        }
+
+        const saved = await persistPresetPayload(clean, payload);
+        if (!saved.ok) return saved;
+        return { ok: true, enabled: nextOn, affectedUids: [...memberIds] };
+    });
+}
+
+/**
  * Create a new prompt entry (System / User / Assistant) directly inside a preset.
  */
 export async function createPresetEntryDirect(presetName, initialFields = {}) {

@@ -740,9 +740,17 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.ok(onRow?.classList.contains('is-on'), 'enabled entry must have .is-on class');
             assert.equal(onSwitch?.getAttribute('aria-checked'), 'true', 'enabled entry switch must be ON');
 
-            // Entry group header rendered for 分组测试书
+            // Entry group header rendered for 分组测试书 with hairline chevron icon & one-click 全部折叠/展开
             const groupHeads = [...handle.modal.querySelectorAll('[data-group-toggle="left"] .wbo-stitch-group-name')].map((el) => el.textContent);
             assert.deepEqual(groupHeads, ['核心规则', '未分组']);
+            assert.ok(handle.modal.querySelector('[data-group-toggle="left"] .wbo-stitch-group-chev i.fa-chevron-down'), 'group header uses chevron icon instead of solid triangle');
+            const toggleAllGrpBtn = handle.modal.querySelector('[data-toggle-all-groups="left"]');
+            assert.equal(toggleAllGrpBtn?.textContent.trim(), '全部折叠');
+            toggleAllGrpBtn.click();
+            assert.equal(handle.modal.querySelector('[data-toggle-all-groups="left"]')?.textContent.trim(), '全部展开');
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 0, '全部折叠 hides group bodies');
+            handle.modal.querySelector('[data-toggle-all-groups="left"]').click();
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, '全部展开 restores group bodies');
 
             // Single-line top bar holds drag handle + text buttons 互换 / 设置 / 撤回 + × (zero center floating rail or duplicate diff toggle)
             assert.ok(handle.modal.querySelector('.wbo-stitch-topbar[data-wbo-drag-handle]'), 'stitch modal exposes topbar drag handle');
@@ -799,16 +807,32 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.ok(presetSearchInput, 'preset pane must include entry search input');
             assert.equal(presetSearchInput.getAttribute('placeholder'), '搜索条目...');
 
+            // Scroll memory: remember worldbook scrollTop when switching to 收藏库 and back
+            const leftListBefore = handle.modal.querySelector('[data-pane-list="left"]');
+            leftListBefore.scrollTop = 145;
+
             // Switching to 收藏库 MUST immediately switch to favorites view (empty state, zero lingering worldbook rows)
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="favorites"]').click();
             await new Promise((r) => setTimeout(r, 15));
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 0, 'switching to 收藏库 must clear old worldbook rows');
             assert.match(handle.modal.querySelector('[data-pane-list="left"]')?.textContent || '', /暂无收藏条目/);
 
-            // Switching back to 世界书 MUST seamlessly restore remembered 分组测试书 entries
+            // Switching back to 世界书 MUST seamlessly restore remembered 分组测试书 entries AND scrollTop
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="worldbook"]').click();
             await new Promise((r) => setTimeout(r, 15));
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'switching back to 世界书 must restore remembered book');
+            assert.equal(handle.modal.querySelector('[data-pane-list="left"]')?.scrollTop, 145, 'scrollTop must be restored when returning to remembered worldbook');
+
+            // In-window Compare/Diff switch (no second stacked .wbo-diffview-modal) + seamless 返回
+            handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="0"] [data-open-diff="left"]').click();
+            assert.ok(handle.modal.querySelector('[data-diffview-root]'), 'clicking 对比 switches to in-window compare/diff view');
+            assert.equal(dom.doc.querySelectorAll('.wbo-diffview-modal').length, 0, 'must NOT open a second stacked diff modal');
+            handle.modal.querySelector('[data-diff-close]').click();
+            assert.equal(handle.modal.querySelector('[data-diffview-root]'), null, 'clicking 返回 returns to dual-pane list');
+            assert.equal(handle.modal.querySelector('[data-pane-list="left"]')?.scrollTop, 145, 'returning from in-window diff preserves scrollTop');
+
+            // Zero redundant explanatory copy
+            assert.doesNotMatch(handle.modal.innerHTML || '', /当前列表仍保留已读取的内容/);
 
             // Verify main-panel neutral plaster-gray palette, compact high-density typography, & zero doc-style copy
             assert.match(stitchCss, /--wbo-st-canvas:\s*#F2F1EE;/i);
