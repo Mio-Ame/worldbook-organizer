@@ -747,10 +747,6 @@ export function openWorldbookStitchModal({
             showToast('warning', '请先在目标栏选择世界书或预设');
             return;
         }
-        if (srcKind === dstKind && srcName === dstName) {
-            showToast('warning', '两栏不能选择同一个对象');
-            return;
-        }
 
         state.stitchBusy = true;
         updateCapsuleState();
@@ -805,12 +801,21 @@ export function openWorldbookStitchModal({
             const nextGroupCfg = dstKind === 'preset'
                 ? (reload.groupConfig || null)
                 : getWorldbookEntryGroupConfig(dstName);
-            if (dstSide === 'left') {
+            const syncBoth = state.leftKind === dstKind && state.leftTarget === dstName
+                && state.rightKind === dstKind && state.rightTarget === dstName;
+            if (syncBoth || dstSide === 'left') {
                 state.leftRawEntries = reload.entries;
                 state.leftGroupConfig = nextGroupCfg;
-            } else {
+                if (dstKind === 'worldbook' || dstKind === 'preset') {
+                    state.leftCache[dstKind] = { target: dstName, entries: reload.entries, groupConfig: nextGroupCfg };
+                }
+            }
+            if (syncBoth || dstSide === 'right') {
                 state.rightRawEntries = reload.entries;
                 state.rightGroupConfig = nextGroupCfg;
+                if (dstKind === 'worldbook' || dstKind === 'preset') {
+                    state.rightCache[dstKind] = { target: dstName, entries: reload.entries, groupConfig: nextGroupCfg };
+                }
             }
             recomputeAlignment();
         }
@@ -1083,8 +1088,8 @@ export function openWorldbookStitchModal({
             if (dragging) return;
             const srcReady = srcKind === 'favorites' || Boolean(srcName);
             const dstReady = dstKind === 'favorites' || Boolean(dstName);
-            const sameTarget = srcKind === dstKind && (srcKind === 'favorites' || srcName === dstName);
-            if (!srcReady || !dstReady || sameTarget) {
+            const bothFavorites = srcKind === 'favorites' && dstKind === 'favorites';
+            if (!srcReady || !dstReady || bothFavorites) {
                 cleanup();
                 showToast('info', '请先在另一栏选择目标世界书、预设或收藏库，再拖动复制');
                 return;
@@ -1238,33 +1243,54 @@ export function openWorldbookStitchModal({
         return `
             <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(side)}:${esc(entry.uid)}">
                 <div class="wbo-stitch-ie-grid">
-                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="title" value="${esc(entry.title || '')}" placeholder="条目标题" spellcheck="false">
+                    <label class="wbo-diffview-field is-grow">
+                        <span>标题：</span>
+                        <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="title" value="${esc(entry.title || '')}" placeholder="条目标题" spellcheck="false">
+                    </label>
                     ${isPreset ? `
-                        <select class="wbo-select wbo-stitch-policy-select" data-ie-field="role" aria-label="Role">
-                            <option value="system"${entry.role === 'system' ? ' selected' : ''}>System</option>
-                            <option value="user"${entry.role === 'user' ? ' selected' : ''}>User</option>
-                            <option value="assistant"${entry.role === 'assistant' ? ' selected' : ''}>Assistant</option>
-                        </select>
-                        <select class="wbo-select wbo-stitch-policy-select" data-ie-field="position" aria-label="注入位置">
-                            <option value="0"${Number(entry.position) !== 1 ? ' selected' : ''}>相对</option>
-                            <option value="1"${Number(entry.position) === 1 ? ' selected' : ''}>@D</option>
-                        </select>
+                        <label class="wbo-diffview-field">
+                            <span>Role：</span>
+                            <select class="wbo-select wbo-stitch-policy-select" data-ie-field="role" aria-label="Role">
+                                <option value="system"${entry.role === 'system' ? ' selected' : ''}>System</option>
+                                <option value="user"${entry.role === 'user' ? ' selected' : ''}>User</option>
+                                <option value="assistant"${entry.role === 'assistant' ? ' selected' : ''}>Assistant</option>
+                            </select>
+                        </label>
+                        <label class="wbo-diffview-field">
+                            <span>位置：</span>
+                            <select class="wbo-select wbo-stitch-policy-select" data-ie-field="position" aria-label="注入位置">
+                                <option value="0"${Number(entry.position) !== 1 ? ' selected' : ''}>相对</option>
+                                <option value="1"${Number(entry.position) === 1 ? ' selected' : ''}>@D</option>
+                            </select>
+                        </label>
                     ` : `
-                        <select class="wbo-select wbo-stitch-policy-select" data-ie-field="constant" aria-label="触发方式">
-                            <option value="1"${entry.constant ? ' selected' : ''}>常驻</option>
-                            <option value="0"${!entry.constant ? ' selected' : ''}>关键词</option>
-                        </select>
+                        <label class="wbo-diffview-field">
+                            <span>触发：</span>
+                            <select class="wbo-select wbo-stitch-policy-select" data-ie-field="constant" aria-label="触发方式">
+                                <option value="1"${entry.constant ? ' selected' : ''}>常驻</option>
+                                <option value="0"${!entry.constant ? ' selected' : ''}>关键词</option>
+                            </select>
+                        </label>
                     `}
-                    <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${entry.depth ?? 4}" title="深度" aria-label="深度">
-                    <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="order" value="${entry.order ?? 100}" title="顺序" aria-label="顺序">
+                    <label class="wbo-diffview-field is-num">
+                        <span>深度：</span>
+                        <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${entry.depth ?? 4}" aria-label="深度">
+                    </label>
+                    <label class="wbo-diffview-field is-num">
+                        <span>顺序：</span>
+                        <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="order" value="${entry.order ?? 100}" aria-label="顺序">
+                    </label>
                 </div>
                 ${!isPreset ? `
-                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="keys" value="${esc(keysStr)}" placeholder="关键词（逗号分隔）" spellcheck="false">
+                    <label class="wbo-diffview-field is-grow">
+                        <span>关键词：</span>
+                        <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="keys" value="${esc(keysStr)}" placeholder="逗号分隔..." spellcheck="false">
+                    </label>
                 ` : ''}
                 <textarea class="wbo-stitch-inline-textarea" data-ie-field="content" spellcheck="false">${esc(entry.content || '')}</textarea>
                 <div class="wbo-stitch-inline-foot">
                     <button type="button" class="wbo-stitch-chip-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">全幅对比</button>
-                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-ie-save="${esc(side)}" data-uid="${esc(entry.uid)}">保存原生修改</button>
+                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-ie-save="${esc(side)}" data-uid="${esc(entry.uid)}">保存修改</button>
                 </div>
             </div>
         `;
@@ -1304,14 +1330,14 @@ export function openWorldbookStitchModal({
                 ? Boolean(entry.disabled)
                 : (entry.disable !== undefined ? Boolean(entry.disable) : false);
             const enabled = !isDisabled;
-            const isModified = entry.stitchStatus === 'modified';
-            const snippet = String(entry.content || '').replace(/\s+/g, ' ').trim().slice(0, 72);
+            const statusClass = hasCounterpartPane
+                ? (entry.stitchStatus === 'modified' ? ' is-status-modified' : (entry.stitchStatus === 'only' ? ' is-status-only' : ' is-status-same'))
+                : '';
             const isFavPane = kind === 'favorites';
             const starred = isFavPane || isEntryFavorited(settings, kind, targetName, entry.uid);
             const sourceTagHtml = isFavPane
                 ? `<span class="wbo-stitch-badge is-neutral">${entry.sourceKind === 'preset' ? '预设' : '世界书'}${entry.sourceName ? ` · ${esc(entry.sourceName)}` : ''}</span>`
                 : '';
-            const statusBadgeHtml = formatEntryStatusBadgeHtml(entry, hasCounterpartPane);
             const favMoveHtml = isFavPane
                 ? `
                     <select class="wbo-stitch-fav-move-select" data-fav-move="${side}" data-fav-id="${esc(entry.uid)}" aria-label="归类到收藏分组" title="移动到其他收藏分组">
@@ -1323,7 +1349,7 @@ export function openWorldbookStitchModal({
 
             return `
                 <div class="wbo-stitch-entry-wrap${isExpanded ? ' is-expanded' : ''}" data-entry-wrap="${side}" data-entry-uid="${esc(entry.uid)}">
-                    <div class="wbo-stitch-entry-row ${enabled ? 'is-on' : 'is-off'}${checked ? ' is-checked' : ''}${isModified ? ' is-diff-focus' : ''}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
+                    <div class="wbo-stitch-entry-row ${enabled ? 'is-on' : 'is-off'}${checked ? ' is-checked' : ''}${statusClass}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
                         <div class="wbo-stitch-entry-top">
                             ${multiMode ? `
                                 <label class="wbo-stitch-row-check" title="勾选以批量拖动复制">
@@ -1336,14 +1362,13 @@ export function openWorldbookStitchModal({
                             </button>
                         </div>
                         <div class="wbo-stitch-entry-bottom">
-                            <button type="button" class="wbo-stitch-entry-preview-btn" data-toggle-expand="${side}" data-uid="${esc(entry.uid)}">
+                            <div class="wbo-stitch-entry-meta-left">
                                 ${sourceTagHtml}
-                                <span class="wbo-stitch-entry-preview">${esc(snippet || '空正文')}</span>
-                            </button>
+                                ${!isFavPane ? `<span class="wbo-stitch-entry-num-meta">顺序：${entry.order ?? 100} · 深度：${entry.depth ?? 4}</span>` : ''}
+                            </div>
                             <div class="wbo-stitch-entry-controls">
-                                ${hasCounterpartPane ? `<span class="wbo-stitch-badge-slot">${statusBadgeHtml}</span>` : ''}
                                 ${favMoveHtml}
-                                <button type="button" class="wbo-stitch-star-btn${starred ? ' is-starred' : ''}" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏（仅移出收藏库）' : '收藏此条目'}">${starred ? '★' : '☆'}</button>
+                                <button type="button" class="wbo-stitch-star-btn${starred ? ' is-starred' : ''}" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${starred ? '★' : '☆'}</button>
                                 <button type="button" class="wbo-stitch-row-diff-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
                                 ${!isFavPane ? `<button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${enabled ? 'true' : 'false'}" data-entry-switch="${side}" data-uid="${esc(entry.uid)}" title="${enabled ? '点击关闭此条目' : '点击开启此条目'}"></button>` : ''}
                             </div>

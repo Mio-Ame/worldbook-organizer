@@ -339,11 +339,11 @@ export function openEntryCompareDiffModal({
                             </select>
                         </label>
                         <label class="wbo-diffview-field is-num${diffDepth ? ' is-meta-diff' : ''}">
-                            <span>深度</span>
+                            <span>深度：</span>
                             <input type="number" class="wbo-input wbo-stitch-num-input" data-diff-field="${side}:depth" value="${draft.depth}" ${readOnlyAttr}>
                         </label>
                         <label class="wbo-diffview-field is-num${diffOrder ? ' is-meta-diff' : ''}">
-                            <span>顺序</span>
+                            <span>顺序：</span>
                             <input type="number" class="wbo-input wbo-stitch-num-input" data-diff-field="${side}:order" value="${draft.order}" ${readOnlyAttr}>
                         </label>
                     </div>

@@ -381,10 +381,10 @@ export async function stitchEntriesCrossTypeDirect({
     const orderedUids = [...new Set((sourceUids || []).map((u) => String(u)))];
 
     if ((srcKind !== 'favorites' && !srcName) || !dstName) return { ok: false, error: '来源或目标为空' };
-    if (srcKind === dstKind && srcName === dstName) {
-        return { ok: false, error: '来源与目标不能是同一个对象' };
-    }
     if (orderedUids.length === 0) return { ok: false, error: '请先选择要缝合的条目' };
+    const isSameTarget = srcKind === dstKind && srcName === dstName;
+    const effectiveSkipIdentical = isSameTarget ? false : Boolean(skipIdentical);
+    const effectiveConflictMode = isSameTarget ? 'copy' : (conflictMode === 'overwrite' ? 'overwrite' : 'copy');
 
     // Helper: resolve selected favorite records in exact user order
     const resolveSelectedFavorites = () => {
@@ -583,8 +583,8 @@ export async function stitchEntriesCrossTypeDirect({
         }
 
         const plan = planPresetPromptStitchIntoTarget(selectedSourceItems, dstPreset, {
-            skipIdentical: Boolean(skipIdentical),
-            conflictMode: conflictMode === 'overwrite' ? 'overwrite' : 'copy',
+            skipIdentical: effectiveSkipIdentical,
+            conflictMode: effectiveConflictMode,
             insertBeforeUid,
             sourceKind: plannerSourceKind,
         });

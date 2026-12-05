@@ -378,6 +378,25 @@ test('host-preset adapter reads/writes presets, stitches WB<->Preset, and undoes
         assert.equal(res2.ok, true);
         assert.equal(res2.summary.addedCount, 1);
         assert.equal(Object.keys(store.worlds['测试书'].entries).length, 2);
+
+        // Same-book dual-pane copy stitch -> duplicates as "文风条款 (1)" and supports undo
+        const sameBookRes = await hp.stitchEntriesCrossTypeDirect({
+            sourceKind: 'worldbook',
+            sourceName: '测试书',
+            sourceUids: ['0'],
+            targetKind: 'worldbook',
+            targetName: '测试书',
+            skipIdentical: true,
+            conflictMode: 'overwrite',
+        });
+        assert.equal(sameBookRes.ok, true);
+        assert.equal(sameBookRes.summary.addedCount, 1);
+        assert.equal(Object.keys(store.worlds['测试书'].entries).length, 3);
+        const dupEntry = Object.values(store.worlds['测试书'].entries).find((e) => e.comment === '文风条款 (1)');
+        assert.ok(dupEntry, 'same-book stitch must create numbered copy instead of overwriting or skipping');
+        const undoSame = await hp.undoStitchDirect(sameBookRes.undoRecord);
+        assert.equal(undoSame.ok, true);
+        assert.equal(Object.keys(store.worlds['测试书'].entries).length, 2);
     } finally {
         globalThis.SillyTavern = prevST;
         globalThis.fetch = prevFetch;
@@ -739,6 +758,9 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.ok(handle.overlay.classList.contains('wbo-floating-overlay'), 'non-modal floating overlay');
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-name'), 'title sits in dedicated top tier');
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-bottom .wbo-stitch-entry-controls'), 'controls sit in dedicated bottom tier');
+            assert.equal(onRow?.querySelectorAll('.wbo-stitch-entry-preview').length, 0, 'cards must not render noisy body snippet');
+            assert.equal(onRow?.querySelectorAll('.wbo-stitch-badge-slot').length, 0, 'cards use left color stripe instead of status text badges');
+            assert.match(onRow?.querySelector('.wbo-stitch-entry-num-meta')?.textContent || '', /顺序：\d+ · 深度：\d+/);
 
             // Verify zero monospace font, narrow-pane book selector min-width/wrap, and 34px center rail in styles/90-stitch-dedup.css
             const { readFileSync } = await import('node:fs');

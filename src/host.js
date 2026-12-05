@@ -2349,8 +2349,10 @@ export async function stitchWorldbookEntriesDirect(
     const dstName = String(targetWorldName ?? '').trim();
     const orderedUids = [...new Set((sourceUids || []).map((u) => String(u)))];
     if (!srcName || !dstName) return { ok: false, error: '来源或目标世界书为空' };
-    if (srcName === dstName) return { ok: false, error: '来源与目标不能是同一本世界书' };
     if (orderedUids.length === 0) return { ok: false, error: '请先选择要缝合的条目' };
+    const isSameBook = srcName === dstName;
+    const effectiveSkipIdentical = isSameBook ? false : Boolean(skipIdentical);
+    const effectiveConflictMode = isSameBook ? 'copy' : (conflictMode === 'overwrite' ? 'overwrite' : 'copy');
 
     return withWorldbookWriteLock(dstName, async () => {
         let srcData = await fetchWorldInfoUncached(srcName);
@@ -2377,8 +2379,8 @@ export async function stitchWorldbookEntriesDirect(
         }
 
         const plan = planEntryStitchIntoTarget(selectedRaw, dstData.entries, {
-            skipIdentical: Boolean(skipIdentical),
-            conflictMode: conflictMode === 'overwrite' ? 'overwrite' : 'copy',
+            skipIdentical: effectiveSkipIdentical,
+            conflictMode: effectiveConflictMode,
             insertBeforeUid,
         });
 
