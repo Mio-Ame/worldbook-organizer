@@ -1805,9 +1805,19 @@ function openManagerModal() {
     syncRestorePill();
     if (!overlay._wboRestorePillSyncBound) {
         overlay._wboRestorePillSyncBound = true;
-        const onVisibility = () => syncRestorePill();
+        const onVisibility = () => {
+            if (document.hidden) {
+                // WHY: Release cached worldbook entry previews when switching away from TauriTavern
+                // so iOS/Android WebView background memory stays low and avoids white-screen kills.
+                _previewCache.clear();
+                return;
+            }
+            syncRestorePill();
+        };
         document.addEventListener('visibilitychange', onVisibility);
-        const observer = new MutationObserver(() => syncRestorePill());
+        const observer = new MutationObserver(() => {
+            if (!document.hidden) syncRestorePill();
+        });
         observer.observe(overlay, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] });
         overlay._wboRestorePillSyncCleanup = () => {
             document.removeEventListener('visibilitychange', onVisibility);

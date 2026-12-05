@@ -197,9 +197,11 @@ function syncModalHostSurface(el, palette) {
             const source = (shellRaw && !/rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)/i.test(shellRaw)) ? shellRaw : blurRaw;
             el.style.setProperty('--wbo-modal-host-bg', opaqueHostRgb(source, fallback));
         };
-        // WHY: ensureDropdownSurface returns a dispose function (not an object). Store and invoke
-        // it directly so switching away from "跟随酒馆" cleanly restores built-in palette styling.
+        // WHY: ensureDropdownSurface returns a dispose function (not an object). Use observe:false
+        // on full-window modals so an open manager panel never keeps a 180ms setInterval + body
+        // MutationObserver alive in TauriTavern/iOS WebView background (prevents resume white-screen).
         const dispose = ensureDropdownSurface(el, listEl, syncOpaqueBacking, {
+            observe: false,
             reference: () => {
                 const hostRoot = document.getElementById('WorldInfo')
                     || document.querySelector('.drawer-content.openDrawer')
