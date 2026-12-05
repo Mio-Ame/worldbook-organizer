@@ -752,16 +752,18 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             handle.modal.querySelector('[data-toggle-all-groups="left"]').click();
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, '全部展开 restores group bodies');
 
-            // Single-line top bar holds drag handle + text buttons 互换 / 设置 / 撤回 + × (zero center floating rail or duplicate diff toggle)
-            assert.ok(handle.modal.querySelector('.wbo-stitch-topbar[data-wbo-drag-handle]'), 'stitch modal exposes topbar drag handle');
-            assert.ok(handle.modal.querySelector('.wbo-stitch-topbar-actions > .wbo-stitch-win-close[data-stitch-close]'), 'close × sits at topbar far right');
+            // Zero full-row topbar: corner × sits at top-right of root; 互换/设置 sit in slim bottom corner; 撤回 is floating & hidden when empty
+            assert.equal(handle.modal.querySelector('.wbo-stitch-topbar'), null, 'full-row topbar must be removed');
+            assert.ok(handle.modal.querySelector('.wbo-stitch-pane-head[data-wbo-drag-handle]'), 'pane head blank area serves as drag handle');
+            assert.ok(handle.modal.querySelector('.wbo-stitch-root > .wbo-stitch-win-close[data-stitch-close]'), 'close × sits at top-right corner of root');
             assert.equal(handle.modal.querySelectorAll('.wbo-stitch-pane [data-stitch-close]').length, 0, 'close × must not be mixed inside pane controls');
             assert.equal(handle.modal.querySelector('[data-stitch-center-rail]'), null, 'center floating rail must be completely removed');
             assert.equal(handle.modal.querySelector('[data-capsule-diff]'), null, 'duplicate global diff toggle must be removed');
-            assert.equal(handle.modal.querySelector('[data-capsule-swap]')?.textContent.trim(), '互换');
-            assert.equal(handle.modal.querySelector('[data-capsule-rules]')?.textContent.trim(), '设置');
+            assert.ok(handle.modal.querySelector('[data-stitch-footer-bar] [data-capsule-swap]')?.textContent.trim() === '互换');
+            assert.ok(handle.modal.querySelector('[data-stitch-footer-bar] [data-capsule-rules]')?.textContent.trim() === '设置');
             assert.equal(handle.modal.querySelector('[data-capsule-rules]')?.getAttribute('title'), '同名覆盖与跳过规则');
-            assert.match(handle.modal.querySelector('[data-capsule-undo]')?.textContent.trim() || '', /^撤回/);
+            const undoFloatBtn = handle.modal.querySelector('[data-stitch-footer-bar] [data-capsule-undo]');
+            assert.ok(undoFloatBtn && undoFloatBtn.hidden === true, 'floating 撤回 pill auto-hides when undoStack is empty');
 
             // Plain Chinese status filter strip: only 有改动 keeps amber legend dot; 仅本侧 & 完全相同 stay neutral
             const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-status-pill]')];
@@ -772,17 +774,20 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.ok(statusPills[2].querySelector('.wbo-stitch-legend-dot.is-modified'), '有改动 pill embeds matching amber legend dot');
             assert.match(statusPills[3].textContent, /完全相同/);
             assert.equal(statusPills[3].querySelector('.wbo-stitch-legend-dot'), null, '完全相同 pill stays neutral without color dot');
-            // 全部折叠 sits inside .wbo-stitch-search-row so left/right pane headers stay identical height
-            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-search-row [data-toggle-all-groups="left"]'), '全部折叠 lives in search row for symmetric header height');
-            // Collapsed entry rows must NOT render trigger-strategy colored dots
+            // 只看已开 & 全部折叠 sit on the same filter strip row
+            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-status-strip [data-toggle-all-groups="left"]'), '全部折叠 shares the same row as 只看已开');
+            // Collapsed entry rows must NOT render trigger-strategy colored dots or group drag grip icons
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-dot').length, 0, 'collapsed rows must not render trigger-strategy dots');
-            // 只看已开 hides disabled entry uid=1 and leaves enabled entry uid=0
+            assert.equal(handle.modal.querySelectorAll('.wbo-stitch-group-drag-grip').length, 0, 'group headers must not render ⋮⋮ drag grip icon');
+            // 只看已开 dynamically switches label to 查看全部 when active and hides disabled entry uid=1
             const onlyEnabledBtn = handle.modal.querySelector('[data-only-enabled="left"]');
             assert.ok(onlyEnabledBtn && onlyEnabledBtn.textContent.trim() === '只看已开');
             onlyEnabledBtn.click();
+            assert.equal(handle.modal.querySelector('[data-only-enabled="left"]')?.textContent.trim(), '查看全部', 'active 只看已开 switches label to 查看全部');
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 1, '只看已开 must hide disabled entries');
             assert.equal(handle.modal.querySelector('[data-stitch-row="left"]')?.getAttribute('data-entry-uid'), '0');
             handle.modal.querySelector('[data-only-enabled="left"]').click();
+            assert.equal(handle.modal.querySelector('[data-only-enabled="left"]')?.textContent.trim(), '只看已开', 'toggling off restores 只看已开 label');
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'toggling 只看已开 off restores all entries');
             assert.equal(handle.modal.querySelectorAll('[data-pane-count]').length, 0, 'must not render redundant 共 N 条');
             assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-search-row [data-toggle-multi="left"]'), '多选 sits compactly in search row');
@@ -802,6 +807,8 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /\.wbo-stitch-head-row1\s*\{[^}]*flex-wrap:\s*wrap;/);
             assert.match(stitchCss, /\.wbo-stitch-book-wrap\s*\{[^}]*min-width:\s*140px;/);
             assert.match(stitchCss, /\.wbo-stitch-panes\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*8px;/);
+            assert.match(stitchCss, /\.wbo-stitch-pane\s*\{[^}]*border:\s*0;[^}]*padding:\s*0;/);
+            assert.match(stitchCss, /\.wbo-stitch-preset-opt\s*\{[^}]*flex-shrink:\s*0\s*!important;[^}]*min-height:\s*32px\s*!important;/);
             assert.match(stitchCss, /\.wbo-diffview-field\s*>\s*span\s*\{[^}]*white-space:\s*nowrap[^}]*flex-shrink:\s*0[^}]*writing-mode:\s*horizontal-tb/);
 
             // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries and provides searchable preset picker

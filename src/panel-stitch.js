@@ -1061,10 +1061,11 @@ export function openWorldbookStitchModal({
         const undoBtn = root.querySelector('[data-capsule-undo]');
         if (undoBtn) {
             const cnt = state.undoStack.length;
+            undoBtn.hidden = cnt === 0;
             undoBtn.disabled = cnt === 0 || state.stitchBusy;
             undoBtn.title = cnt > 0
-                ? `撤回上次缝合（可撤回 ${cnt} 次）`
-                : '撤回上次缝合';
+                ? `撤回上次操作（可撤回 ${cnt} 次）`
+                : '撤回';
             undoBtn.textContent = cnt > 0 ? `撤回 (${cnt})` : '撤回';
         }
         const rulesBtn = root.querySelector('[data-capsule-rules]');
@@ -1448,7 +1449,7 @@ export function openWorldbookStitchModal({
 
         const onMove = (moveEv) => {
             if (moveEv.pointerId !== pointerId) return;
-            if (!dragging && Math.abs(moveEv.clientY - startY) < 6) return;
+            if (!dragging && Math.abs(moveEv.clientY - startY) < 10) return;
             if (!dragging) {
                 dragging = true;
                 root.classList.add('is-dragging');
@@ -1486,8 +1487,16 @@ export function openWorldbookStitchModal({
             const didDrag = dragging;
             const dstGid = targetGroupId;
             cleanup();
-            if (didDrag && dstGid !== sourceGroupId) {
-                void performPresetGroupReorder(side, sourceGroupId, dstGid);
+            if (didDrag) {
+                const swallow = (clickEv) => {
+                    try { clickEv.preventDefault(); clickEv.stopPropagation(); } catch { /* ignore */ }
+                    document.removeEventListener('click', swallow, true);
+                };
+                document.addEventListener('click', swallow, true);
+                setTimeout(() => document.removeEventListener('click', swallow, true), 120);
+                if (dstGid !== sourceGroupId) {
+                    void performPresetGroupReorder(side, sourceGroupId, dstGid);
+                }
             }
         };
 
@@ -1740,14 +1749,17 @@ export function openWorldbookStitchModal({
             const isCollapsed = collapsedSet.has(sec.id);
             const isGroupOff = sec.enabled === false;
             const showPresetSwitch = kind === 'preset' && sec.id !== '__ungrouped__';
+            const enabledInSec = sec.entries.filter((e) => !(e.disabled === true || e.disable === true)).length;
+            const countLabel = kind === 'preset'
+                ? `${enabledInSec}/${sec.entries.length}`
+                : String(sec.entries.length);
             return `
                 <div class="wbo-stitch-group-sec${isCollapsed ? ' is-collapsed' : ''}${isGroupOff ? ' is-group-off' : ''}" data-group-section-id="${esc(sec.id)}">
                     <div class="wbo-stitch-group-head-bar">
-                        ${showPresetSwitch ? `<span class="wbo-stitch-group-drag-grip" data-preset-group-drag="${side}" data-group-id="${esc(sec.id)}" title="拖动调整预设分组顺序"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></span>` : ''}
-                        <button type="button" class="wbo-stitch-group-head" data-group-toggle="${side}" data-group-id="${esc(sec.id)}" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+                        <button type="button" class="wbo-stitch-group-head" data-group-toggle="${side}" data-group-id="${esc(sec.id)}"${showPresetSwitch ? ` data-preset-group-drag="${side}"` : ''} aria-expanded="${isCollapsed ? 'false' : 'true'}"${showPresetSwitch ? ' title="点击折叠/展开，按住上下拖动可调整分组顺序"' : ''}>
                             <span class="wbo-stitch-group-chev" aria-hidden="true"><i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i></span>
                             <span class="wbo-stitch-group-name">${esc(sec.name)}</span>
-                            <span class="wbo-stitch-group-cnt">${sec.entries.length}</span>
+                            <span class="wbo-stitch-group-cnt">${countLabel}</span>
                         </button>
                         ${showPresetSwitch ? `<button type="button" class="wbo-stitch-switch wbo-stitch-group-switch" role="switch" aria-checked="${isGroupOff ? 'false' : 'true'}" data-preset-group-switch="${side}" data-group-id="${esc(sec.id)}" title="${isGroupOff ? '点击开启此分组' : '点击关闭此分组'}"></button>` : ''}
                     </div>
@@ -1912,7 +1924,7 @@ export function openWorldbookStitchModal({
 
         return `
             <section class="wbo-stitch-pane" data-stitch-pane="${side}">
-                <div class="wbo-stitch-pane-head">
+                <div class="wbo-stitch-pane-head" data-wbo-drag-handle>
                     <div class="wbo-stitch-head-row1">
                         <div class="wbo-stitch-kind-seg" role="group" aria-label="数据类型">
                             <button type="button" class="wbo-stitch-seg-btn${browseKind === 'worldbook' ? ' is-active' : ''}" data-kind-switch="${side}" data-kind="worldbook">世界书</button>
@@ -1927,11 +1939,10 @@ export function openWorldbookStitchModal({
                     <div class="wbo-stitch-head-row3">
                         <div class="wbo-stitch-search-row">
                             <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="搜索条目..." autocomplete="off" spellcheck="false">
-                            ${hasGroups ? `<button type="button" class="wbo-stitch-chip-btn" data-toggle-all-groups="${side}">${allGroupsCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
                             <button type="button" class="wbo-stitch-chip-btn${multiMode ? ' is-active' : ''}" data-toggle-multi="${side}">${multiBtnLabel}</button>
                         </div>
                         <div class="wbo-stitch-list-bar" data-pane-list-bar="${side}">
-                            ${renderStatusFilterStripHtml(side)}
+                            ${renderStatusFilterStripHtml(side, { hasGroups, allGroupsCollapsed })}
                             ${canRestoreInitial ? `
                                 <div class="wbo-stitch-list-bar-right">
                                     <button type="button" class="wbo-stitch-chip-btn" data-restore-initial="${side}" title="放弃本次会话改动并恢复到最初载入状态">恢复到最初</button>
@@ -1999,7 +2010,7 @@ export function openWorldbookStitchModal({
         `;
     }
 
-    function renderStatusFilterStripHtml(side) {
+    function renderStatusFilterStripHtml(side, { hasGroups = false, allGroupsCollapsed = false } = {}) {
         const s = state.summary;
         const onlyCnt = side === 'left' ? (s.onlyLeft || 0) : (s.onlyRight || 0);
         const onlyEnabled = side === 'left' ? state.leftOnlyEnabled : state.rightOnlyEnabled;
@@ -2010,24 +2021,21 @@ export function openWorldbookStitchModal({
                 <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" aria-selected="${cur === 'only' ? 'true' : 'false'}">仅本侧 ${onlyCnt}</button>
                 <button type="button" class="wbo-stitch-status-pill${cur === 'modified' ? ' is-active' : ''}" data-status-pill="modified" aria-selected="${cur === 'modified' ? 'true' : 'false'}"><span class="wbo-stitch-legend-dot is-modified" aria-hidden="true"></span>有改动 ${s.modified || 0}</button>
                 <button type="button" class="wbo-stitch-status-pill${cur === 'same' ? ' is-active' : ''}" data-status-pill="same" aria-selected="${cur === 'same' ? 'true' : 'false'}">完全相同 ${s.same || 0}</button>
-                <button type="button" class="wbo-stitch-status-pill${onlyEnabled ? ' is-active' : ''}" data-only-enabled="${side}" aria-pressed="${onlyEnabled ? 'true' : 'false'}" title="仅显示当前已启用的条目">只看已开</button>
+                <button type="button" class="wbo-stitch-status-pill${onlyEnabled ? ' is-active' : ''}" data-only-enabled="${side}" aria-pressed="${onlyEnabled ? 'true' : 'false'}" title="${onlyEnabled ? '点击恢复显示全部条目' : '仅显示当前已启用的条目'}">${onlyEnabled ? '查看全部' : '只看已开'}</button>
+                ${hasGroups ? `<button type="button" class="wbo-stitch-status-pill" data-toggle-all-groups="${side}">${allGroupsCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
             </div>
         `;
     }
 
-    function renderTopbarHtml() {
+    function renderFooterBarHtml() {
         const undoCnt = state.undoStack.length;
         return `
-            <div class="wbo-stitch-topbar" data-wbo-drag-handle title="按住左侧空白处拖动窗口">
-                <div class="wbo-stitch-topbar-drag">
-                    <span class="wbo-stitch-drag-grip" aria-hidden="true"></span>
-                </div>
-                <div class="wbo-stitch-topbar-actions" role="toolbar" aria-label="全局操作">
+            <div class="wbo-stitch-footer-bar" data-stitch-footer-bar>
+                <div class="wbo-stitch-footer-corner" role="toolbar" aria-label="全局操作">
                     <button type="button" class="wbo-stitch-chip-btn" data-capsule-swap title="互换两栏">互换</button>
                     <button type="button" class="wbo-stitch-chip-btn${state.rulesOpen ? ' is-active' : ''}" data-capsule-rules title="同名覆盖与跳过规则">设置</button>
-                    <button type="button" class="wbo-stitch-chip-btn" data-capsule-undo title="${undoCnt > 0 ? `撤回上次缝合（可撤回 ${undoCnt} 次）` : '撤回上次缝合'}" ${undoCnt === 0 || state.stitchBusy ? 'disabled' : ''}>${undoCnt > 0 ? `撤回 (${undoCnt})` : '撤回'}</button>
-                    <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">×</button>
                 </div>
+                <button type="button" class="wbo-stitch-undo-float-btn" data-capsule-undo title="${undoCnt > 0 ? `撤回上次操作（可撤回 ${undoCnt} 次）` : '撤回'}"${undoCnt === 0 ? ' hidden' : ''}${state.stitchBusy ? ' disabled' : ''}>${undoCnt > 0 ? `撤回 (${undoCnt})` : '撤回'}</button>
             </div>
         `;
     }
@@ -2745,7 +2753,7 @@ export function openWorldbookStitchModal({
 
         const worldList = allWorldNames();
         root.innerHTML = `
-            ${renderTopbarHtml()}
+            <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">×</button>
             ${renderRulesPopoverHtml()}
             ${renderFavPickerPopoverHtml()}
             <div class="wbo-stitch-panes" style="--wbo-split-top:${state.splitRatio}%;--wbo-split-bottom:${100 - state.splitRatio}%;">
@@ -2755,6 +2763,7 @@ export function openWorldbookStitchModal({
                 </div>
                 ${renderPaneHtml('right', worldList)}
             </div>
+            ${renderFooterBarHtml()}
         `;
         bindAllEvents();
         if (saved) restoreScrollPositions(saved);

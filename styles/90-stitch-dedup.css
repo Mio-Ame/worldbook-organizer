@@ -311,56 +311,12 @@ body.wbo-stitch-dragging-lock {
     font-weight: 600 !important;
 }
 
-/* Single-line top bar: left blank area acts as drag handle, right holds 互换 / 设置 / 撤回 / × */
-.wbo-stitch-topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 28px;
-    padding: 0 2px;
-    flex: 0 0 auto;
-    cursor: grab;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-}
-
-.wbo-stitch-topbar:active {
-    cursor: grabbing;
-}
-
-.wbo-stitch-topbar-drag {
-    flex: 1 1 auto;
-    min-width: 32px;
-    height: 28px;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    padding-left: 6px;
-}
-
-.wbo-stitch-drag-grip {
-    width: 32px;
-    height: 4px;
-    border-radius: 999px;
-    background: var(--wbo-st-border);
-    transition: background-color 0.14s ease;
-}
-
-.wbo-stitch-topbar:hover .wbo-stitch-drag-grip {
-    background: var(--wbo-st-fg-muted);
-}
-
-.wbo-stitch-topbar-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    flex: 0 0 auto;
-}
-
-/* Dedicated top-right corner window close button (in-flow inside topbar, zero overlap) */
+/* Dedicated top-right corner window close button (zero full-row topbar overhead) */
 .wbo-stitch-win-close {
+    position: absolute !important;
+    top: 6px !important;
+    right: 6px !important;
+    z-index: 20 !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -384,7 +340,55 @@ body.wbo-stitch-dragging-lock {
 }
 
 .wbo-stitch-pane[data-stitch-pane="right"] .wbo-stitch-head-row1 {
-    padding-right: 0;
+    padding-right: 34px;
+}
+
+/* Slim bottom corner utility bar (互换 / 设置) + prominent floating 撤回 pill */
+.wbo-stitch-footer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 2px;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-footer-corner {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-undo-float-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 14px !important;
+    margin: 0 !important;
+    border-radius: 999px !important;
+    border: 1px solid var(--wbo-st-active) !important;
+    background: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-sizing: border-box !important;
+    box-shadow: 0 3px 10px rgba(24, 26, 31, 0.22) !important;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-undo-float-btn[hidden] {
+    display: none !important;
+}
+
+.wbo-stitch-undo-float-btn:disabled {
+    opacity: 0.45 !important;
+    cursor: not-allowed;
 }
 
 .wbo-stitch-policy-select {
@@ -463,30 +467,34 @@ body.wbo-stitch-dragging-lock {
     display: none;
 }
 
+/* Flat 3-layer hierarchy: window canvas -> single tray -> independent cards/group heads */
 .wbo-stitch-pane {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
     min-height: 0;
     min-width: 0;
-    border: 1px solid var(--wbo-st-border);
-    border-radius: 12px;
-    padding: 8px;
-    background: var(--wbo-st-canvas);
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    background: transparent;
     overflow: hidden;
-    transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
-.wbo-stitch-pane.is-drop-target {
-    border-color: var(--wbo-st-teal);
+.wbo-stitch-pane.is-drop-target > .wbo-stitch-list-tray {
     box-shadow: inset 0 0 0 2px var(--wbo-st-teal);
 }
 
 .wbo-stitch-pane-head {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 4px;
     flex: 0 0 auto;
+    cursor: grab;
+}
+
+.wbo-stitch-pane-head:active {
+    cursor: grabbing;
 }
 
 .wbo-stitch-head-row1 {
@@ -551,31 +559,45 @@ body.wbo-stitch-dragging-lock {
     left: 0;
     right: 0;
     min-width: 190px;
+    max-height: 280px;
     z-index: 45;
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 6px;
     padding: 6px;
     border-radius: 9px;
     border: 1px solid var(--wbo-st-border);
     background: var(--wbo-st-card-on);
     box-shadow: 0 8px 22px rgba(24, 26, 31, 0.18);
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.wbo-stitch-preset-popover > input[type="search"] {
+    flex: 0 0 auto;
+    flex-shrink: 0;
 }
 
 .wbo-stitch-preset-list {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    max-height: 220px;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    padding: 2px 0;
 }
 
 .wbo-stitch-preset-opt {
     display: flex !important;
     align-items: center !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
     width: 100% !important;
-    padding: 5px 8px !important;
+    min-height: 32px !important;
+    height: 32px !important;
+    padding: 0 9px !important;
     margin: 0 !important;
     border: 0 !important;
     border-radius: 6px !important;
@@ -583,10 +605,12 @@ body.wbo-stitch-dragging-lock {
     color: var(--wbo-st-fg) !important;
     font-size: 12px !important;
     font-weight: 400 !important;
+    line-height: 1 !important;
     text-align: left !important;
     white-space: nowrap !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
+    box-sizing: border-box !important;
     box-shadow: none !important;
     cursor: pointer;
 }
@@ -1346,9 +1370,7 @@ body.wbo-stitch-dragging-lock {
     display: flex;
     flex-direction: column;
     gap: 3px;
-    padding-left: 8px;
-    margin-left: 6px;
-    border-left: 2px solid var(--wbo-st-border);
+    padding-left: 4px;
 }
 
 .wbo-stitch-ie-grid {
@@ -2577,8 +2599,16 @@ body.wbo-stitch-dragging-lock {
         background: var(--wbo-st-fg-muted);
     }
 
+    .wbo-stitch-pane[data-stitch-pane="right"] .wbo-stitch-head-row1 {
+        padding-right: 0;
+    }
+
+    .wbo-stitch-pane[data-stitch-pane="left"] .wbo-stitch-head-row1 {
+        padding-right: 34px;
+    }
+
     .wbo-stitch-pane {
-        padding: 6px;
+        padding: 0;
         gap: 4px;
     }
 
