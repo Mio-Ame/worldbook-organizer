@@ -1631,6 +1631,16 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                     { width: 44, height: 44, hit: true, background: 'none', icon: '""' });
                 assert.ok(drag.x >= drag.sendLeft && drag.x <= drag.sendRight && drag.to > drag.from + 28, JSON.stringify(drag));
                 await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: drag.x, y: drag.from }] });
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: drag.x, y: drag.from - 410 }] });
+                const previewHeight = await cdp.evalFn(() => document.querySelector('.wbo-manager-modal').getBoundingClientRect().height);
+                assert.ok(previewHeight <= geometry.stable.height - 350, JSON.stringify({ previewHeight, start: geometry.stable.height }));
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+                const cancelled = await cdp.evalFn(() => ({
+                    rect: document.querySelector('.wbo-manager-modal').getBoundingClientRect().toJSON(),
+                    saved: localStorage.getItem('wbo-window-size:manager'),
+                }));
+                assert.deepEqual(cancelled, { rect: geometry.stable, saved: null }, JSON.stringify(cancelled));
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: drag.x, y: drag.from }] });
                 for (let step = 1; step <= 5; step++) {
                     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove',
                         touchPoints: [{ x: drag.x - 15 * step / 5, y: drag.from + (drag.to - drag.from) * step / 5 }] });

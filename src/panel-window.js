@@ -953,6 +953,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                     bottom: Math.round((hasFixedPos ? posTop : rect.top) + rect.height),
                     width: Math.round(rect.width),
                     height: Math.round(rect.height),
+                    wasMobileFloating: isMobileFloating(),
                 };
                 modal.classList.add('is-resizing-modal');
                 if (ev.pointerType === 'touch') {
@@ -1028,11 +1029,18 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 resizing = false;
                 resizeDir = '';
                 const before = startRect;
+                const managerTouchResize = isManager && mobileResizeArea;
                 startRect = null;
                 mobileResizeArea = null;
                 modal.classList.remove('is-resizing-modal');
                 globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
                 try { edge.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
+                // WHY: An interrupted touch must not make its temporary size the manager's saved window size.
+                if (managerTouchResize && ev.type !== 'pointerup') {
+                    if (before.wasMobileFloating) fitMobileBox(before);
+                    else maximizeMobileWindow();
+                    return;
+                }
                 if (appliedDesktopBox) {
                     if (Object.keys(appliedDesktopBox).some((key) => appliedDesktopBox[key] !== before[key])) {
                         saveDesktopBox(desktopWindowId, appliedDesktopBox);
