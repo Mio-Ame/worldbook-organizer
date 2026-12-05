@@ -1,13 +1,15 @@
 /**
  * Worldbook Stitch & Duplicate Detection Workbench modal.
- * - Header integrates the two-tab switcher ("双栏缝合" | "重复检测") directly into the modal
- *   title bar to avoid wasting vertical space on mobile.
- * - Worldbook selection reuses `attachGroupedSelectControl` so user groups, favorites, globals,
- *   and search work identically to the rest of the plugin.
- * - Entry rows follow main-panel visual hierarchy (distinct elevated cards, custom non-neon
- *   checkboxes, visible enabled/disabled + constant/keyword lamp, secondary meta line).
- * - Direct row drag-and-drop without ugly drag handles: mouse drag (>6px) on desktop, iOS-safe
- *   260ms long-press drag (with non-passive touchmove lock & zero text-selection popup) on touch.
+ * - Single compact modal header: [双栏缝合 | 重复检测] on the left, unobtrusive corner icon
+ *   controls (settings popover, swap, new target book, undo) + close button on the right.
+ *   Zero bulky toolbar rows hogging vertical space.
+ * - Entry cards follow the clean card/inline-accordion pattern:
+ *   - Enabled = crisp elevated card; Disabled = dashed outline & dimmed body while keeping
+ *     the real pill toggle switch clear and clickable (saves directly via `saveWorldbookEntryPatch`).
+ *   - Clicking an entry expands its content & optional diff/edit inline right underneath it.
+ *   - Checking boxes, toggling switches, or expanding entries NEVER resets list scrollTop.
+ * - Grouped worldbook selection via `attachGroupedSelectControl`.
+ * - Direct row drag-and-drop without drag handles (mouse drag >6px, iOS-safe 260ms long-press).
  */
 
 import {
@@ -26,6 +28,7 @@ import {
     getPowerUserSettings,
     getSettings,
     getWorldNames,
+    saveWorldbookEntryPatch,
     scanWorldbookFingerprintsStream,
     showToast,
     stitchWorldbookEntriesDirect,
@@ -52,28 +55,6 @@ function formatEntryStatusBadgeHtml(entry) {
     if (entry.stitchStatus === 'modified') return '<span class="wbo-stitch-badge is-modified">差异</span>';
     if (entry.titleDiffers) return '<span class="wbo-stitch-badge is-same">同正文</span>';
     return '';
-}
-
-function formatEntryEnableStateHtml(entry) {
-    if (entry.disabled) {
-        return '<span class="wbo-stitch-lamp is-off" title="条目已关闭"><span class="wbo-stitch-lamp-dot"></span>关</span>';
-    }
-    if (entry.constant) {
-        return '<span class="wbo-stitch-lamp is-const" title="已开启（常驻蓝灯）"><span class="wbo-stitch-lamp-dot"></span>常驻</span>';
-    }
-    return '<span class="wbo-stitch-lamp is-on" title="已开启（关键词触发）"><span class="wbo-stitch-lamp-dot"></span>开</span>';
-}
-
-function formatEntrySubline(entry) {
-    const parts = [];
-    if (Array.isArray(entry.keys) && entry.keys.length > 0) {
-        const preview = entry.keys.slice(0, 3).join(' / ');
-        parts.push(`${preview}${entry.keys.length > 3 ? ` +${entry.keys.length - 3}` : ''}`);
-    } else {
-        parts.push(entry.constant ? '无关键词 · 始终生效' : '无关键词');
-    }
-    parts.push(`${String(entry.content ?? '').length} 字`);
-    return parts.join(' · ');
 }
 
 function buildBookSafetyMetaMap(worldNames) {
@@ -125,12 +106,16 @@ export function openWorldbookStitchModal({
         stitchBusy: false,
         leftSelected: new Set(),
         rightSelected: new Set(),
+        leftExpanded: new Set(),
+        rightExpanded: new Set(),
+        diffModeKeys: new Set(), // `${side}:${uid}` showing diff instead of plain content
+        editingKeys: new Set(), // `${side}:${uid}` in inline edit mode
         leftQuery: '',
         rightQuery: '',
         statusFilter: 'all',
         skipIdentical: true,
         conflictMode: 'copy',
-        diffPair: null,
+        optionsOpen: false,
         undoStack: [],
         // Dedup scan state
         dedupScanning: false,
@@ -160,22 +145,42 @@ export function openWorldbookStitchModal({
 
     modal.classList.add('wbo-stitch-modal');
 
-    // Integrate the two-tab switcher directly into the modal header (replacing redundant title text)
+    // Integrate tabs on the left of the header and compact corner controls next to the close button
     const headerTitle = modal.querySelector('.wbo-modal-title');
     if (headerTitle) {
         headerTitle.classList.add('wbo-stitch-header-tabs-slot');
         headerTitle.innerHTML = `
             <div class="wbo-stitch-tabs" role="tablist">
                 <button type="button" class="wbo-stitch-tab${state.activeTab === 'stitch' ? ' is-active' : ''}" data-stitch-tab="stitch" role="tab" aria-selected="${state.activeTab === 'stitch' ? 'true' : 'false'}">
-                    <i class="fa-solid fa-code-compare" aria-hidden="true"></i>
                     <span>双栏缝合</span>
                 </button>
                 <button type="button" class="wbo-stitch-tab${state.activeTab === 'dedup' ? ' is-active' : ''}" data-stitch-tab="dedup" role="tab" aria-selected="${state.activeTab === 'dedup' ? 'true' : 'false'}">
-                    <i class="fa-solid fa-clone" aria-hidden="true"></i>
                     <span>重复检测</span>
                 </button>
             </div>
         `;
+    }
+
+    const headerActions = modal.querySelector('.wbo-modal-header-actions');
+    const closeBtn = headerActions?.querySelector('.wbo-modal-close') || null;
+    const cornerTools = document.createElement('div');
+    cornerTools.className = 'wbo-stitch-corner-tools';
+    cornerTools.innerHTML = `
+        <button type="button" class="wbo-icon-btn wbo-stitch-corner-btn" data-action-toggle-opts title="筛选与缝合规则设置" aria-label="设置">
+            <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="wbo-icon-btn wbo-stitch-corner-btn" data-action-swap title="互换两栏世界书" aria-label="互换">
+            <i class="fa-solid fa-right-left" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="wbo-icon-btn wbo-stitch-corner-btn" data-action-new-book title="新建空白目标世界书" aria-label="新建目标书">
+            <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="wbo-icon-btn wbo-stitch-corner-btn" data-action-undo title="撤回上次缝合" aria-label="撤回" disabled>
+            <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+        </button>
+    `;
+    if (headerActions) {
+        headerActions.insertBefore(cornerTools, closeBtn);
     }
 
     const root = modal.querySelector('.wbo-stitch-root');
@@ -208,6 +213,43 @@ export function openWorldbookStitchModal({
         btn.addEventListener('click', cancelActiveWork);
     });
 
+    function syncCornerToolsState() {
+        const isStitch = state.activeTab === 'stitch';
+        cornerTools.hidden = !isStitch;
+        const undoBtn = cornerTools.querySelector('[data-action-undo]');
+        if (undoBtn) {
+            undoBtn.disabled = state.undoStack.length === 0 || state.stitchBusy;
+            undoBtn.title = state.undoStack.length > 0
+                ? `撤回上次缝合（可撤回 ${state.undoStack.length} 次）`
+                : '暂无可撤回的缝合';
+        }
+        const optBtn = cornerTools.querySelector('[data-action-toggle-opts]');
+        if (optBtn) {
+            optBtn.classList.toggle('is-active', state.optionsOpen || state.statusFilter !== 'all');
+        }
+    }
+
+    function captureScrollPositions() {
+        const leftList = stage.querySelector('[data-pane-list="left"]');
+        const rightList = stage.querySelector('[data-pane-list="right"]');
+        const dedupBody = stage.querySelector('.wbo-dedup-body');
+        return {
+            leftTop: leftList ? leftList.scrollTop : 0,
+            rightTop: rightList ? rightList.scrollTop : 0,
+            dedupTop: dedupBody ? dedupBody.scrollTop : 0,
+        };
+    }
+
+    function restoreScrollPositions(saved) {
+        if (!saved) return;
+        const leftList = stage.querySelector('[data-pane-list="left"]');
+        const rightList = stage.querySelector('[data-pane-list="right"]');
+        const dedupBody = stage.querySelector('.wbo-dedup-body');
+        if (leftList && saved.leftTop > 0) leftList.scrollTop = saved.leftTop;
+        if (rightList && saved.rightTop > 0) rightList.scrollTop = saved.rightTop;
+        if (dedupBody && saved.dedupTop > 0) dedupBody.scrollTop = saved.dedupTop;
+    }
+
     function recomputeAlignment() {
         const aligned = alignWorldbookEntriesForStitch(state.leftRawEntries, state.rightRawEntries);
         state.leftItems = aligned.leftItems;
@@ -221,10 +263,11 @@ export function openWorldbookStitchModal({
         for (const uid of [...state.rightSelected]) {
             if (!rightValid.has(uid)) state.rightSelected.delete(uid);
         }
-        if (state.diffPair) {
-            const hasL = state.diffPair.leftUid && leftValid.has(state.diffPair.leftUid);
-            const hasR = state.diffPair.rightUid && rightValid.has(state.diffPair.rightUid);
-            if (!hasL && !hasR) state.diffPair = null;
+        for (const uid of [...state.leftExpanded]) {
+            if (!leftValid.has(uid)) state.leftExpanded.delete(uid);
+        }
+        for (const uid of [...state.rightExpanded]) {
+            if (!rightValid.has(uid)) state.rightExpanded.delete(uid);
         }
     }
 
@@ -233,10 +276,12 @@ export function openWorldbookStitchModal({
         if (side === 'left') {
             state.leftBook = clean;
             state.leftSelected.clear();
+            state.leftExpanded.clear();
             state.loadingLeft = Boolean(clean);
         } else {
             state.rightBook = clean;
             state.rightSelected.clear();
+            state.rightExpanded.clear();
             state.loadingRight = Boolean(clean);
         }
         render();
@@ -284,23 +329,73 @@ export function openWorldbookStitchModal({
         });
     }
 
+    async function toggleEntryEnabledInPlace(side, uid, switchBtn) {
+        const bookName = side === 'left' ? state.leftBook : state.rightBook;
+        const rawList = side === 'left' ? state.leftRawEntries : state.rightRawEntries;
+        const items = side === 'left' ? state.leftItems : state.rightItems;
+        const entry = items.find((e) => e.uid === uid);
+        const rawEntry = rawList.find((e) => String(e.uid) === uid);
+        if (!bookName || !entry) return;
+
+        const nextDisabled = !entry.disabled;
+        const nextEnabled = !nextDisabled;
+        if (switchBtn) switchBtn.disabled = true;
+
+        const res = await saveWorldbookEntryPatch(bookName, uid, { disable: nextDisabled });
+        if (switchBtn) switchBtn.disabled = false;
+        if (!res.ok) {
+            showToast('error', res.error || '切换条目开关失败');
+            return;
+        }
+
+        entry.disabled = nextDisabled;
+        if (rawEntry) rawEntry.disabled = nextDisabled;
+
+        // Update DOM in place so scroll position NEVER jumps
+        const row = switchBtn?.closest('.wbo-stitch-entry-row');
+        if (row) {
+            row.classList.toggle('is-on', nextEnabled);
+            row.classList.toggle('is-off', nextDisabled);
+        }
+        if (switchBtn) {
+            switchBtn.setAttribute('aria-checked', nextEnabled ? 'true' : 'false');
+        }
+    }
+
+    async function saveInlineEdit(side, uid, contentValue) {
+        const bookName = side === 'left' ? state.leftBook : state.rightBook;
+        const rawList = side === 'left' ? state.leftRawEntries : state.rightRawEntries;
+        const rawEntry = rawList.find((e) => String(e.uid) === uid);
+        if (!bookName || !rawEntry) return;
+        const res = await saveWorldbookEntryPatch(bookName, uid, { content: contentValue });
+        if (!res.ok) {
+            showToast('error', res.error || '保存正文失败');
+            return;
+        }
+        rawEntry.content = contentValue;
+        state.editingKeys.delete(`${side}:${uid}`);
+        recomputeAlignment();
+        showToast('success', '已保存条目正文');
+        render({ preserveScroll: true });
+    }
+
     async function performStitch(direction, uids, { insertBeforeUid = null } = {}) {
         if (state.stitchBusy) return;
         const srcBook = direction === 'left-to-right' ? state.leftBook : state.rightBook;
         const dstBook = direction === 'left-to-right' ? state.rightBook : state.leftBook;
         if (!srcBook || !dstBook) {
-            showToast('warning', '请先在两侧都选择世界书');
+            showToast('warning', '请先在两栏都选择世界书');
             return;
         }
         if (srcBook === dstBook) {
-            showToast('warning', '两侧不能选择同一本世界书');
+            showToast('warning', '两栏不能选择同一本世界书');
             return;
         }
         const cleanUids = [...new Set((uids || []).map((u) => String(u)))];
         if (cleanUids.length === 0) return;
 
         state.stitchBusy = true;
-        render();
+        syncCornerToolsState();
         const res = await stitchWorldbookEntriesDirect(srcBook, cleanUids, dstBook, {
             skipIdentical: state.skipIdentical,
             conflictMode: state.conflictMode,
@@ -310,7 +405,7 @@ export function openWorldbookStitchModal({
 
         if (!res.ok) {
             showToast('error', res.error || '缝合失败');
-            render();
+            syncCornerToolsState();
             return;
         }
 
@@ -324,39 +419,51 @@ export function openWorldbookStitchModal({
 
         if (changedCount === 0) {
             showToast('info', `未写入新条目（跳过 ${skippedCount || 0} 条相同正文）`);
+            render({ preserveScroll: true });
         } else {
             const parts = [];
             if (addedCount > 0) parts.push(`新增 ${addedCount} 条`);
             if (overwrittenCount > 0) parts.push(`覆盖 ${overwrittenCount} 条`);
             if (skippedCount > 0) parts.push(`跳过相同 ${skippedCount} 条`);
             showToast('success', `已缝合至「${dstBook}」：${parts.join('，')}`);
-            await loadSide(direction === 'left-to-right' ? 'right' : 'left', dstBook);
-            return;
+            const targetSide = direction === 'left-to-right' ? 'right' : 'left';
+            const scrollSaved = captureScrollPositions();
+            const reload = await fetchWorldbookEntriesForStitch(dstBook);
+            if (reload.ok) {
+                if (targetSide === 'left') state.leftRawEntries = reload.entries;
+                else state.rightRawEntries = reload.entries;
+                recomputeAlignment();
+            }
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
         }
-        render();
     }
 
     async function performUndo() {
         if (state.stitchBusy || state.undoStack.length === 0) return;
         const record = state.undoStack[state.undoStack.length - 1];
         state.stitchBusy = true;
-        render();
+        syncCornerToolsState();
         const res = await undoWorldbookStitchDirect(record);
         state.stitchBusy = false;
         if (!res.ok) {
             showToast('error', res.error || '撤回失败');
-            render();
+            syncCornerToolsState();
             return;
         }
         state.undoStack.pop();
         showToast('success', `已撤回对「${record.targetWorldName}」的上次缝合`);
+        const scrollSaved = captureScrollPositions();
         if (state.leftBook === record.targetWorldName) {
-            await loadSide('left', state.leftBook);
+            const r = await fetchWorldbookEntriesForStitch(state.leftBook);
+            if (r.ok) state.leftRawEntries = r.entries;
         } else if (state.rightBook === record.targetWorldName) {
-            await loadSide('right', state.rightBook);
-        } else {
-            render();
+            const r = await fetchWorldbookEntriesForStitch(state.rightBook);
+            if (r.ok) state.rightRawEntries = r.entries;
         }
+        recomputeAlignment();
+        render({ preserveScroll: false });
+        restoreScrollPositions(scrollSaved);
     }
 
     async function handleCreateTargetBook() {
@@ -444,21 +551,18 @@ export function openWorldbookStitchModal({
 
     function openPairInStitchTab(bookA, bookB) {
         state.activeTab = 'stitch';
-        state.diffPair = null;
         root.dataset.activeTab = 'stitch';
         modal.querySelectorAll('[data-stitch-tab]').forEach((btn) => {
             const isActive = btn.getAttribute('data-stitch-tab') === 'stitch';
             btn.classList.toggle('is-active', isActive);
             btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
         });
+        syncCornerToolsState();
         Promise.all([loadSide('left', bookA), loadSide('right', bookB)]);
     }
 
     // -------------------------------------------------------------------------
-    // Direct row drag-and-drop (no drag handle):
-    // - Mouse: drag >6px immediately starts drag.
-    // - Touch / iOS: 260ms long-press (<8px move) arms drag + non-passive touchmove lock +
-    //   click swallow so native scrolling works smoothly and iOS never pops text selection.
+    // Direct row drag-and-drop (desktop >6px mouse drag; iOS 260ms long-press)
     // -------------------------------------------------------------------------
     function startRowPointerDrag(ev, rowEl, sourceSide, anchorUid) {
         if (state.stitchBusy) return;
@@ -529,7 +633,7 @@ export function openWorldbookStitchModal({
                 ghost.remove();
                 ghost = null;
             }
-            stage.querySelectorAll('.wbo-stitch-row.is-dragging-source').forEach((el) => {
+            stage.querySelectorAll('.wbo-stitch-entry-row.is-dragging-source').forEach((el) => {
                 el.classList.remove('is-dragging-source');
             });
             try {
@@ -555,26 +659,26 @@ export function openWorldbookStitchModal({
             if (clientY < listRect.top + edge) targetList.scrollTop -= 10;
             else if (clientY > listRect.bottom - edge) targetList.scrollTop += 10;
 
-            const rows = [...targetList.querySelectorAll('.wbo-stitch-row[data-entry-uid]')];
+            const wraps = [...targetList.querySelectorAll('.wbo-stitch-entry-wrap[data-entry-uid]')];
             let insertBeforeUid = null;
             let markerTop = 4;
 
-            if (rows.length === 0) {
+            if (wraps.length === 0) {
                 markerTop = 8;
             } else {
                 let matched = false;
-                for (const row of rows) {
-                    const r = row.getBoundingClientRect();
+                for (const wrap of wraps) {
+                    const r = wrap.getBoundingClientRect();
                     const mid = r.top + r.height / 2;
                     if (clientY < mid) {
-                        insertBeforeUid = row.getAttribute('data-entry-uid');
+                        insertBeforeUid = wrap.getAttribute('data-entry-uid');
                         markerTop = Math.max(0, r.top - listRect.top + targetList.scrollTop - 2);
                         matched = true;
                         break;
                     }
                 }
                 if (!matched) {
-                    const lastRect = rows[rows.length - 1].getBoundingClientRect();
+                    const lastRect = wraps[wraps.length - 1].getBoundingClientRect();
                     insertBeforeUid = null;
                     markerTop = Math.max(4, lastRect.bottom - listRect.top + targetList.scrollTop + 2);
                 }
@@ -601,15 +705,15 @@ export function openWorldbookStitchModal({
             }
 
             const dragSet = new Set(dragUids);
-            stage.querySelectorAll(`[data-pane-list="${sourceSide}"] .wbo-stitch-row[data-entry-uid]`).forEach((el) => {
-                if (dragSet.has(el.getAttribute('data-entry-uid'))) {
-                    el.classList.add('is-dragging-source');
+            stage.querySelectorAll(`[data-pane-list="${sourceSide}"] .wbo-stitch-entry-wrap[data-entry-uid]`).forEach((wrap) => {
+                if (dragSet.has(wrap.getAttribute('data-entry-uid'))) {
+                    wrap.querySelector('.wbo-stitch-entry-row')?.classList.add('is-dragging-source');
                 }
             });
             ghost = document.createElement('div');
             ghost.className = 'wbo-stitch-drag-ghost';
             ghost.textContent = dragUids.length > 1
-                ? `批量拖动 ${dragUids.length} 条 → 拖到另一栏松手`
+                ? `拖动 ${dragUids.length} 条 → 松手缝合到另一栏`
                 : `拖动：${anchorItem?.title || '条目'}`;
             ghost.style.left = `${lastX + 12}px`;
             ghost.style.top = `${lastY - 20}px`;
@@ -627,7 +731,6 @@ export function openWorldbookStitchModal({
             const dist = Math.hypot(lastX - startX, lastY - startY);
             if (!dragging) {
                 if (isTouch) {
-                    // Finger moved before 260ms hold completed -> yield to native list scrolling
                     if (dist > 8) cleanup();
                     return;
                 }
@@ -683,45 +786,57 @@ export function openWorldbookStitchModal({
     }
 
     // -------------------------------------------------------------------------
-    // Rendering
+    // Inline accordion entry card rendering (ported from user-persona-picker)
     // -------------------------------------------------------------------------
-    function renderDiffDrawerHtml() {
-        if (!state.diffPair) return '';
-        const leftEntry = state.diffPair.leftUid
-            ? state.leftItems.find((e) => e.uid === state.diffPair.leftUid) || null
+    function renderInlinePanelHtml(side, entry) {
+        const key = `${side}:${entry.uid}`;
+        const otherItems = side === 'left' ? state.rightItems : state.leftItems;
+        const counterpart = entry.counterpartUid
+            ? otherItems.find((e) => e.uid === entry.counterpartUid) || null
             : null;
-        const rightEntry = state.diffPair.rightUid
-            ? state.rightItems.find((e) => e.uid === state.diffPair.rightUid) || null
-            : null;
-        if (!leftEntry && !rightEntry) return '';
+        const canDiff = Boolean(counterpart && entry.stitchStatus === 'modified');
+        const showDiff = canDiff && state.diffModeKeys.has(key);
+        const isEditing = state.editingKeys.has(key);
 
-        const diffLines = computeLineDiff(leftEntry?.content ?? '', rightEntry?.content ?? '');
-        const maxDisplayLines = 240;
-        const truncated = diffLines.length > maxDisplayLines;
-        const shownLines = truncated ? diffLines.slice(0, maxDisplayLines) : diffLines;
+        const keysText = Array.isArray(entry.keys) && entry.keys.length > 0
+            ? entry.keys.join(', ')
+            : (entry.constant ? '常驻（无关键词）' : '无关键词');
+
+        let bodyContentHtml = '';
+        if (isEditing) {
+            bodyContentHtml = `
+                <textarea class="wbo-stitch-inline-textarea" spellcheck="false" data-inline-textarea="${esc(key)}">${esc(entry.content || '')}</textarea>
+                <div class="wbo-stitch-inline-foot">
+                    <button type="button" class="wbo-btn wbo-stitch-btn" data-inline-edit-cancel="${esc(key)}">取消</button>
+                    <button type="button" class="wbo-btn wbo-stitch-btn wbo-btn-primary" data-inline-edit-save="${esc(side)}" data-uid="${esc(entry.uid)}">保存正文</button>
+                </div>
+            `;
+        } else if (showDiff) {
+            const leftText = side === 'left' ? entry.content : counterpart.content;
+            const rightText = side === 'left' ? counterpart.content : entry.content;
+            const diffLines = computeLineDiff(leftText, rightText).slice(0, 200);
+            bodyContentHtml = `
+                <div class="wbo-stitch-inline-diff">
+                    ${diffLines.map((line) => {
+                        const sign = line.type === 'add' ? '+' : (line.type === 'del' ? '-' : ' ');
+                        return `<div class="wbo-diff-line is-${line.type}"><span class="wbo-diff-sign">${sign}</span><span class="wbo-diff-text">${esc(line.text || ' ')}</span></div>`;
+                    }).join('')}
+                </div>
+            `;
+        } else {
+            bodyContentHtml = `<pre class="wbo-stitch-inline-pre">${esc(entry.content || '（空正文）')}</pre>`;
+        }
 
         return `
-            <div class="wbo-stitch-diff-drawer">
-                <div class="wbo-stitch-diff-head">
-                    <div class="wbo-stitch-diff-titles">
-                        <strong>正文对照</strong>
-                        <span class="wbo-subtle-tip">
-                            ${esc(leftEntry ? leftEntry.title : '（左无）')} ⇄ ${esc(rightEntry ? rightEntry.title : '（右无）')}
-                        </span>
+            <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(key)}">
+                <div class="wbo-stitch-inline-meta">
+                    <span>关键词：${esc(keysText)} · 顺序 ${entry.order ?? 100} · ${String(entry.content || '').length} 字</span>
+                    <div class="wbo-stitch-inline-tools">
+                        ${canDiff && !isEditing ? `<button type="button" class="wbo-link-btn" data-inline-toggle-diff="${esc(key)}">${showDiff ? '看原文' : '看差异'}</button>` : ''}
+                        ${!isEditing ? `<button type="button" class="wbo-link-btn" data-inline-edit-open="${esc(key)}">编辑</button>` : ''}
                     </div>
-                    <button type="button" class="wbo-link-btn" data-close-diff-drawer>收起</button>
                 </div>
-                <div class="wbo-stitch-diff-meta">
-                    <div><span class="wbo-stitch-side-tag">一</span> ${esc(leftEntry ? formatEntrySubline(leftEntry) : '无')}</div>
-                    <div><span class="wbo-stitch-side-tag">二</span> ${esc(rightEntry ? formatEntrySubline(rightEntry) : '无')}</div>
-                </div>
-                <div class="wbo-stitch-diff-lines">
-                    ${shownLines.map((line) => {
-                        const prefix = line.type === 'add' ? '+' : (line.type === 'del' ? '-' : ' ');
-                        return `<div class="wbo-diff-line is-${line.type}"><span class="wbo-diff-sign">${prefix}</span><span class="wbo-diff-text">${esc(line.text || ' ')}</span></div>`;
-                    }).join('')}
-                    ${truncated ? `<div class="wbo-subtle-tip" style="padding:4px 8px;">已截断显示前 ${maxDisplayLines} 行（共 ${diffLines.length} 行）</div>` : ''}
-                </div>
+                ${bodyContentHtml}
             </div>
         `;
     }
@@ -732,43 +847,64 @@ export function openWorldbookStitchModal({
         const items = isLeft ? state.leftItems : state.rightItems;
         const loading = isLeft ? state.loadingLeft : state.loadingRight;
         const selected = isLeft ? state.leftSelected : state.rightSelected;
+        const expanded = isLeft ? state.leftExpanded : state.rightExpanded;
         const query = isLeft ? state.leftQuery : state.rightQuery;
         const visible = filterEntriesForPane(items, query);
 
         if (loading) return '<div class="wbo-empty-state">正在读取条目...</div>';
-        if (!bookName) return `<div class="wbo-empty-state">点击上方选择${isLeft ? '第一本' : '第二本'}世界书（支持分组筛选）</div>`;
-        if (visible.length === 0) return '<div class="wbo-empty-state">当前没有条目（可直接把另一栏条目拖进来）</div>';
+        if (!bookName) return `<div class="wbo-empty-state">选择${isLeft ? '第一本' : '第二本'}世界书（支持分组选书）</div>`;
+        if (visible.length === 0) return '<div class="wbo-empty-state">没有条目（可直接把另一栏条目拖进来）</div>';
 
         return visible.map((entry) => {
             const checked = selected.has(entry.uid);
-            const isActiveDiff = state.diffPair && (
-                (isLeft && state.diffPair.leftUid === entry.uid) ||
-                (!isLeft && state.diffPair.rightUid === entry.uid)
-            );
+            const isExpanded = expanded.has(entry.uid);
+            const enabled = !entry.disabled;
+            const dotClass = entry.constant ? 'constant' : 'selective';
+            const snippet = String(entry.content || '').replace(/\s+/g, ' ').trim().slice(0, 64);
+
             return `
-                <div class="wbo-stitch-row is-${entry.stitchStatus}${isActiveDiff ? ' is-inspecting' : ''}${entry.disabled ? ' is-off' : ''}${checked ? ' is-checked' : ''}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
-                    <label class="wbo-stitch-row-check" title="勾选以批量拖动">
-                        <input type="checkbox" class="wbo-stitch-checkbox" data-entry-check="${side}" value="${esc(entry.uid)}" ${checked ? 'checked' : ''}>
-                    </label>
-                    <div class="wbo-stitch-row-body" data-inspect-entry="${side}" data-uid="${esc(entry.uid)}">
-                        <div class="wbo-stitch-row-top">
-                            ${formatEntryEnableStateHtml(entry)}
-                            <span class="wbo-stitch-row-title">${esc(entry.title)}</span>
-                            ${formatEntryStatusBadgeHtml(entry)}
-                        </div>
-                        <div class="wbo-stitch-row-sub">${esc(formatEntrySubline(entry))}</div>
+                <div class="wbo-stitch-entry-wrap${isExpanded ? ' is-expanded' : ''}" data-entry-wrap="${side}" data-entry-uid="${esc(entry.uid)}">
+                    <div class="wbo-stitch-entry-row ${enabled ? 'is-on' : 'is-off'}${checked ? ' is-checked' : ''}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
+                        <label class="wbo-stitch-row-check" title="勾选以批量拖动">
+                            <input type="checkbox" class="wbo-stitch-checkbox" data-entry-check="${side}" value="${esc(entry.uid)}" ${checked ? 'checked' : ''}>
+                        </label>
+                        <button type="button" class="wbo-stitch-entry-main" data-toggle-expand="${side}" data-uid="${esc(entry.uid)}">
+                            <span class="wbo-stitch-chev" aria-hidden="true"><i class="fa-solid fa-chevron-right"></i></span>
+                            <span class="wbo-stitch-dot ${dotClass}" title="${entry.constant ? '蓝灯常驻' : '绿灯触发'}"></span>
+                            <div class="wbo-stitch-entry-text">
+                                <div class="wbo-stitch-entry-title-row">
+                                    <span class="wbo-stitch-entry-name">${esc(entry.title)}</span>
+                                    ${formatEntryStatusBadgeHtml(entry)}
+                                </div>
+                                <div class="wbo-stitch-entry-preview">${esc(snippet || '空正文')}</div>
+                            </div>
+                        </button>
+                        <button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${enabled ? 'true' : 'false'}" data-entry-switch="${side}" data-uid="${esc(entry.uid)}" title="${enabled ? '点击关闭此条目' : '点击开启此条目'}"></button>
                     </div>
+                    ${isExpanded ? renderInlinePanelHtml(side, entry) : ''}
                 </div>
             `;
         }).join('');
     }
 
+    function renderPaneSelectionBarHtml(side) {
+        const selected = side === 'left' ? state.leftSelected : state.rightSelected;
+        if (selected.size === 0) return '';
+        return `
+            <div class="wbo-stitch-sel-bar" data-pane-sel-bar="${side}">
+                <span>已选 <strong>${selected.size}</strong> 条 · 按住任意一条拖到另一栏批量缝合</span>
+                <div class="wbo-stitch-sel-links">
+                    <button type="button" class="wbo-link-btn" data-select-only="${side}">选独有</button>
+                    <button type="button" class="wbo-link-btn" data-select-clear="${side}">清空</button>
+                </div>
+            </div>
+        `;
+    }
+
     function renderPaneHtml(side, worldList) {
         const isLeft = side === 'left';
         const bookName = isLeft ? state.leftBook : state.rightBook;
-        const selected = isLeft ? state.leftSelected : state.rightSelected;
         const query = isLeft ? state.leftQuery : state.rightQuery;
-        const count = isLeft ? state.leftItems.length : state.rightItems.length;
 
         return `
             <section class="wbo-stitch-pane" data-stitch-pane="${side}">
@@ -779,59 +915,55 @@ export function openWorldbookStitchModal({
                             ${worldList.map((n) => `<option value="${esc(n)}"${n === bookName ? ' selected' : ''}>${esc(n)}</option>`).join('')}
                         </select>
                     </div>
-                    <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="筛条目..." autocomplete="off" spellcheck="false">
+                    <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="搜条目..." autocomplete="off" spellcheck="false">
                 </div>
-                ${bookName && count > 0 ? `
-                    <div class="wbo-stitch-pane-bar">
-                        <span class="wbo-subtle-tip">${selected.size > 0 ? `已勾选 ${selected.size} 条 · 按住任意一条拖到另一栏` : `共 ${count} 条 · 按住条目拖到另一栏缝合`}</span>
-                        <div class="wbo-stitch-pane-bar-links">
-                            <button type="button" class="wbo-link-btn" data-select-only="${side}">选独有</button>
-                            ${selected.size > 0 ? `<button type="button" class="wbo-link-btn" data-select-clear="${side}">清空</button>` : `<button type="button" class="wbo-link-btn" data-select-visible="${side}">全选</button>`}
-                        </div>
-                    </div>
-                ` : ''}
                 <div class="wbo-stitch-list" data-pane-list="${side}">
                     ${renderPaneListHtml(side)}
+                </div>
+                <div class="wbo-stitch-sel-slot" data-pane-sel-slot="${side}">
+                    ${renderPaneSelectionBarHtml(side)}
                 </div>
             </section>
         `;
     }
 
+    function renderOptionsPopoverHtml() {
+        if (!state.optionsOpen) return '';
+        const s = state.summary;
+        return `
+            <div class="wbo-stitch-opts-popover" data-stitch-opts-popover>
+                <div class="wbo-stitch-opt-item">
+                    <span>条目筛选</span>
+                    <select class="wbo-select wbo-stitch-policy-select" data-status-filter-select>
+                        <option value="all"${state.statusFilter === 'all' ? ' selected' : ''}>全部 (${s.totalLeft}/${s.totalRight})</option>
+                        <option value="only"${state.statusFilter === 'only' ? ' selected' : ''}>仅独有 (${s.onlyLeft}/${s.onlyRight})</option>
+                        <option value="modified"${state.statusFilter === 'modified' ? ' selected' : ''}>有差异 (${s.modified})</option>
+                        <option value="same"${state.statusFilter === 'same' ? ' selected' : ''}>相同 (${s.same})</option>
+                    </select>
+                </div>
+                <div class="wbo-stitch-opt-item">
+                    <span>同名处理</span>
+                    <select class="wbo-select wbo-stitch-policy-select" data-opt-conflict-mode>
+                        <option value="copy"${state.conflictMode === 'copy' ? ' selected' : ''}>新建编号副本</option>
+                        <option value="overwrite"${state.conflictMode === 'overwrite' ? ' selected' : ''}>覆盖目标条目</option>
+                    </select>
+                </div>
+                <label class="wbo-stitch-opt-check">
+                    <input type="checkbox" class="wbo-stitch-checkbox" data-opt-skip-identical ${state.skipIdentical ? 'checked' : ''}>
+                    <span>拖入时跳过完全相同的正文</span>
+                </label>
+            </div>
+        `;
+    }
+
     function renderStitchTabHtml() {
         const worldList = allWorldNames();
-        const s = state.summary;
-
         return `
-            <div class="wbo-stitch-toolbar">
-                <div class="wbo-stitch-toolbar-left">
-                    <select class="wbo-select wbo-stitch-policy-select" data-status-filter-select aria-label="条目状态筛选">
-                        <option value="all"${state.statusFilter === 'all' ? ' selected' : ''}>显示：全部 (${s.totalLeft}/${s.totalRight})</option>
-                        <option value="only"${state.statusFilter === 'only' ? ' selected' : ''}>显示：仅独有 (${s.onlyLeft}/${s.onlyRight})</option>
-                        <option value="modified"${state.statusFilter === 'modified' ? ' selected' : ''}>显示：有差异 (${s.modified})</option>
-                        <option value="same"${state.statusFilter === 'same' ? ' selected' : ''}>显示：相同 (${s.same})</option>
-                    </select>
-                    <select class="wbo-select wbo-stitch-policy-select" data-opt-conflict-mode aria-label="同名条目处理策略">
-                        <option value="copy"${state.conflictMode === 'copy' ? ' selected' : ''}>同名：新建副本</option>
-                        <option value="overwrite"${state.conflictMode === 'overwrite' ? ' selected' : ''}>同名：覆盖目标</option>
-                    </select>
-                    <label class="wbo-stitch-check-label" title="目标书已有完全相同正文时自动跳过">
-                        <input type="checkbox" class="wbo-stitch-checkbox" data-opt-skip-identical ${state.skipIdentical ? 'checked' : ''}>
-                        <span>跳过同正文</span>
-                    </label>
-                </div>
-                <div class="wbo-stitch-toolbar-btns">
-                    <button type="button" class="wbo-btn wbo-stitch-btn" data-action-swap title="互换两栏当前的世界书">互换</button>
-                    <button type="button" class="wbo-btn wbo-stitch-btn" data-action-new-book title="新建一本空白世界书作为缝合目标">新建目标书</button>
-                    <button type="button" class="wbo-btn wbo-stitch-btn" data-action-undo ${state.undoStack.length === 0 || state.stitchBusy ? 'disabled' : ''} title="撤回最近一次拖入缝合">
-                        撤回${state.undoStack.length > 0 ? `(${state.undoStack.length})` : ''}
-                    </button>
-                </div>
-            </div>
+            ${renderOptionsPopoverHtml()}
             <div class="wbo-stitch-panes">
                 ${renderPaneHtml('left', worldList)}
                 ${renderPaneHtml('right', worldList)}
             </div>
-            ${renderDiffDrawerHtml()}
         `;
     }
 
@@ -1012,38 +1144,141 @@ export function openWorldbookStitchModal({
         `;
     }
 
+    function updatePaneSelectionSlot(side) {
+        const slot = stage.querySelector(`[data-pane-sel-slot="${side}"]`);
+        if (!slot) return;
+        slot.innerHTML = renderPaneSelectionBarHtml(side);
+        bindPaneSelectionBarEvents(slot);
+    }
+
+    function bindPaneSelectionBarEvents(container) {
+        container.querySelectorAll('[data-select-only]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-select-only');
+                const items = side === 'left' ? state.leftItems : state.rightItems;
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                sel.clear();
+                for (const item of items) {
+                    if (item.stitchStatus === 'only') sel.add(item.uid);
+                }
+                const listEl = stage.querySelector(`[data-pane-list="${side}"]`);
+                if (listEl) {
+                    listEl.querySelectorAll('[data-entry-check]').forEach((cb) => {
+                        const on = sel.has(cb.value);
+                        cb.checked = on;
+                        cb.closest('.wbo-stitch-entry-row')?.classList.toggle('is-checked', on);
+                    });
+                }
+                updatePaneSelectionSlot(side);
+            });
+        });
+        container.querySelectorAll('[data-select-clear]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-select-clear');
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                sel.clear();
+                const listEl = stage.querySelector(`[data-pane-list="${side}"]`);
+                if (listEl) {
+                    listEl.querySelectorAll('[data-entry-check]').forEach((cb) => {
+                        cb.checked = false;
+                        cb.closest('.wbo-stitch-entry-row')?.classList.remove('is-checked');
+                    });
+                }
+                updatePaneSelectionSlot(side);
+            });
+        });
+    }
+
+    function bindInlinePanelEvents(container) {
+        container.querySelectorAll('[data-inline-toggle-diff]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const key = btn.getAttribute('data-inline-toggle-diff');
+                if (state.diffModeKeys.has(key)) state.diffModeKeys.delete(key);
+                else state.diffModeKeys.add(key);
+                render({ preserveScroll: true });
+            });
+        });
+        container.querySelectorAll('[data-inline-edit-open]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const key = btn.getAttribute('data-inline-edit-open');
+                state.editingKeys.add(key);
+                render({ preserveScroll: true });
+            });
+        });
+        container.querySelectorAll('[data-inline-edit-cancel]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const key = btn.getAttribute('data-inline-edit-cancel');
+                state.editingKeys.delete(key);
+                render({ preserveScroll: true });
+            });
+        });
+        container.querySelectorAll('[data-inline-edit-save]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-inline-edit-save');
+                const uid = btn.getAttribute('data-uid');
+                const ta = container.querySelector(`[data-inline-textarea="${side}:${uid}"]`);
+                if (!ta) return;
+                saveInlineEdit(side, uid, ta.value);
+            });
+        });
+    }
+
     function bindPaneListRowEvents(container) {
+        // Checkbox toggles in place -> ZERO scroll jump!
         container.querySelectorAll('[data-entry-check]').forEach((cb) => {
             cb.addEventListener('change', () => {
                 const side = cb.getAttribute('data-entry-check');
                 const sel = side === 'left' ? state.leftSelected : state.rightSelected;
                 if (cb.checked) sel.add(cb.value);
                 else sel.delete(cb.value);
-                render();
+                cb.closest('.wbo-stitch-entry-row')?.classList.toggle('is-checked', cb.checked);
+                updatePaneSelectionSlot(side);
             });
         });
+        // Real enable/disable toggle switch -> saves to host & updates row class in place!
+        container.querySelectorAll('[data-entry-switch]').forEach((sw) => {
+            sw.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = sw.getAttribute('data-entry-switch');
+                const uid = sw.getAttribute('data-uid');
+                toggleEntryEnabledInPlace(side, uid, sw);
+            });
+        });
+        // Direct row drag (mouse >6px, iOS 260ms long-press)
         container.querySelectorAll('[data-stitch-row]').forEach((row) => {
             row.addEventListener('pointerdown', (ev) => {
                 if (ev.button !== 0 && ev.pointerType === 'mouse') return;
-                if (ev.target?.closest?.('.wbo-stitch-row-check, input, button')) return;
+                if (ev.target?.closest?.('.wbo-stitch-row-check, .wbo-stitch-switch, input, textarea')) return;
                 const side = row.getAttribute('data-stitch-row');
                 const uid = row.getAttribute('data-entry-uid');
                 startRowPointerDrag(ev, row, side, uid);
             });
         });
-        container.querySelectorAll('[data-inspect-entry]').forEach((el) => {
-            el.addEventListener('click', () => {
-                const side = el.getAttribute('data-inspect-entry');
-                const uid = el.getAttribute('data-uid');
+        // Inline accordion expand right beneath the entry -> preserves scroll!
+        container.querySelectorAll('[data-toggle-expand]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-toggle-expand');
+                const uid = btn.getAttribute('data-uid');
+                const expSet = side === 'left' ? state.leftExpanded : state.rightExpanded;
+                const wrap = btn.closest('.wbo-stitch-entry-wrap');
                 const items = side === 'left' ? state.leftItems : state.rightItems;
                 const entry = items.find((e) => e.uid === uid);
-                if (!entry) return;
-                state.diffPair = side === 'left'
-                    ? { leftUid: entry.uid, rightUid: entry.counterpartUid }
-                    : { leftUid: entry.counterpartUid, rightUid: entry.uid };
-                render();
+                if (!wrap || !entry) return;
+
+                if (expSet.has(uid)) {
+                    expSet.delete(uid);
+                    wrap.classList.remove('is-expanded');
+                    wrap.querySelector('.wbo-stitch-inline-panel')?.remove();
+                } else {
+                    expSet.add(uid);
+                    wrap.classList.add('is-expanded');
+                    wrap.insertAdjacentHTML('beforeend', renderInlinePanelHtml(side, entry));
+                    const panel = wrap.querySelector('.wbo-stitch-inline-panel');
+                    if (panel) bindInlinePanelEvents(panel);
+                }
             });
         });
+        bindInlinePanelEvents(container);
     }
 
     function bindStageEvents() {
@@ -1059,7 +1294,7 @@ export function openWorldbookStitchModal({
                         diagnosticRole: 'stitch-picker',
                     });
                     attachedSelects.add(sel);
-                } catch { /* fall back to native select if grouped control not initialized */ }
+                } catch { /* fall back to native select */ }
             });
             stage.querySelectorAll('[data-pane-search]').forEach((inp) => {
                 inp.addEventListener('input', () => {
@@ -1075,7 +1310,7 @@ export function openWorldbookStitchModal({
             });
             stage.querySelector('[data-status-filter-select]')?.addEventListener('change', (e) => {
                 state.statusFilter = e.target.value || 'all';
-                render();
+                render({ preserveScroll: true });
             });
             stage.querySelector('[data-opt-skip-identical]')?.addEventListener('change', (e) => {
                 state.skipIdentical = Boolean(e.target.checked);
@@ -1083,60 +1318,8 @@ export function openWorldbookStitchModal({
             stage.querySelector('[data-opt-conflict-mode]')?.addEventListener('change', (e) => {
                 state.conflictMode = e.target.value === 'overwrite' ? 'overwrite' : 'copy';
             });
-            stage.querySelector('[data-action-swap]')?.addEventListener('click', () => {
-                const prevLeft = state.leftBook;
-                const prevRight = state.rightBook;
-                const prevLeftRaw = state.leftRawEntries;
-                const prevRightRaw = state.rightRawEntries;
-                state.leftBook = prevRight;
-                state.rightBook = prevLeft;
-                state.leftRawEntries = prevRightRaw;
-                state.rightRawEntries = prevLeftRaw;
-                state.leftSelected.clear();
-                state.rightSelected.clear();
-                state.diffPair = null;
-                recomputeAlignment();
-                render();
-            });
-            stage.querySelector('[data-action-new-book]')?.addEventListener('click', handleCreateTargetBook);
-            stage.querySelector('[data-action-undo]')?.addEventListener('click', performUndo);
-            stage.querySelectorAll('[data-select-only]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    const side = btn.getAttribute('data-select-only');
-                    const items = side === 'left' ? state.leftItems : state.rightItems;
-                    const sel = side === 'left' ? state.leftSelected : state.rightSelected;
-                    sel.clear();
-                    for (const item of items) {
-                        if (item.stitchStatus === 'only') sel.add(item.uid);
-                    }
-                    render();
-                });
-            });
-            stage.querySelectorAll('[data-select-visible]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    const side = btn.getAttribute('data-select-visible');
-                    const items = side === 'left' ? state.leftItems : state.rightItems;
-                    const q = side === 'left' ? state.leftQuery : state.rightQuery;
-                    const sel = side === 'left' ? state.leftSelected : state.rightSelected;
-                    for (const item of filterEntriesForPane(items, q)) {
-                        sel.add(item.uid);
-                    }
-                    render();
-                });
-            });
-            stage.querySelectorAll('[data-select-clear]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    const side = btn.getAttribute('data-select-clear');
-                    if (side === 'left') state.leftSelected.clear();
-                    else state.rightSelected.clear();
-                    render();
-                });
-            });
             bindPaneListRowEvents(stage);
-            stage.querySelector('[data-close-diff-drawer]')?.addEventListener('click', () => {
-                state.diffPair = null;
-                render();
-            });
+            bindPaneSelectionBarEvents(stage);
         } else {
             stage.querySelector('[data-dedup-threshold]')?.addEventListener('change', (e) => {
                 state.dedupThreshold = Number(e.target.value) || 0.6;
@@ -1159,13 +1342,13 @@ export function openWorldbookStitchModal({
                     }
                 }
                 showToast('info', added > 0 ? `已勾选 ${added} 本安全冗余副本（已自动跳过已全局/绑定书）` : '没有可安全自动勾选的冗余副本');
-                render();
+                render({ preserveScroll: true });
             });
             stage.querySelectorAll('[data-dedup-del-check]').forEach((cb) => {
                 cb.addEventListener('change', () => {
                     if (cb.checked) state.dedupSelectedDelete.add(cb.value);
                     else state.dedupSelectedDelete.delete(cb.value);
-                    render();
+                    render({ preserveScroll: true });
                 });
             });
             stage.querySelectorAll('[data-open-stitch-pair]').forEach((btn) => {
@@ -1180,7 +1363,7 @@ export function openWorldbookStitchModal({
             });
             stage.querySelector('[data-dedup-clear-del]')?.addEventListener('click', () => {
                 state.dedupSelectedDelete.clear();
-                render();
+                render({ preserveScroll: true });
             });
             stage.querySelector('[data-dedup-exec-del]')?.addEventListener('click', () => {
                 const targets = [...state.dedupSelectedDelete];
@@ -1202,24 +1385,29 @@ export function openWorldbookStitchModal({
                                 .map((g) => ({ ...g, books: g.books.filter((b) => !deletedSet.has(b.worldName)) }))
                                 .filter((g) => g.books.length >= 2);
                         }
-                        render();
+                        render({ preserveScroll: true });
                     },
                 });
             });
         }
     }
 
-    function render() {
+    function render({ preserveScroll = false } = {}) {
+        const saved = preserveScroll ? captureScrollPositions() : null;
         detachAllGroupedSelects();
         stage.innerHTML = state.activeTab === 'stitch' ? renderStitchTabHtml() : renderDedupTabHtml();
         bindStageEvents();
+        syncCornerToolsState();
+        if (saved) restoreScrollPositions(saved);
     }
 
+    // Bind header tabs & corner controls once
     modal.querySelectorAll('[data-stitch-tab]').forEach((btn) => {
         btn.addEventListener('click', () => {
             const next = btn.getAttribute('data-stitch-tab');
             if (!next || next === state.activeTab) return;
             state.activeTab = next;
+            state.optionsOpen = false;
             root.dataset.activeTab = next;
             modal.querySelectorAll('[data-stitch-tab]').forEach((b) => {
                 const isActive = b.getAttribute('data-stitch-tab') === next;
@@ -1229,6 +1417,29 @@ export function openWorldbookStitchModal({
             render();
         });
     });
+
+    cornerTools.querySelector('[data-action-toggle-opts]')?.addEventListener('click', () => {
+        state.optionsOpen = !state.optionsOpen;
+        render({ preserveScroll: true });
+    });
+    cornerTools.querySelector('[data-action-swap]')?.addEventListener('click', () => {
+        const prevLeft = state.leftBook;
+        const prevRight = state.rightBook;
+        const prevLeftRaw = state.leftRawEntries;
+        const prevRightRaw = state.rightRawEntries;
+        state.leftBook = prevRight;
+        state.rightBook = prevLeft;
+        state.leftRawEntries = prevRightRaw;
+        state.rightRawEntries = prevLeftRaw;
+        state.leftSelected.clear();
+        state.rightSelected.clear();
+        state.leftExpanded.clear();
+        state.rightExpanded.clear();
+        recomputeAlignment();
+        render();
+    });
+    cornerTools.querySelector('[data-action-new-book]')?.addEventListener('click', handleCreateTargetBook);
+    cornerTools.querySelector('[data-action-undo]')?.addEventListener('click', performUndo);
 
     render();
     if (state.activeTab === 'stitch') {
