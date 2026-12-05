@@ -2300,13 +2300,12 @@ export async function fetchChatSnippet(avatar, fileName, charName = '') {
  * Fetch a worldbook's full entry list (including full content for diffing) without polluting cache.
  * @param {string} worldName
  */
-export async function fetchWorldbookEntriesForStitch(worldName) {
-    const clean = String(worldName ?? '').trim();
-    if (!clean) return { ok: false, error: '世界书名称为空', entries: [] };
-    const data = await fetchWorldInfoUncached(clean);
-    if (!data || typeof data !== 'object') {
-        return { ok: false, error: `无法读取世界书「${clean}」`, entries: [] };
-    }
+/**
+ * Extract stitch-compatible entry list directly from an already fetched worldbook payload.
+ * Used both by `fetchWorldbookEntriesForStitch` and in-memory Stitch draft projections.
+ */
+export function extractWorldbookEntriesForStitchFromPayload(data) {
+    if (!data || typeof data !== 'object') return [];
     const projected = extractEntryListItems(data);
     const items = Array.isArray(projected?.items) ? projected.items : [];
     const rawMap = new Map();
@@ -2317,7 +2316,7 @@ export async function fetchWorldbookEntriesForStitch(worldName) {
             rawMap.set(uid, v);
         }
     }
-    const entries = items.map((item) => {
+    return items.map((item) => {
         const raw = rawMap.get(String(item.uid)) || null;
         const isDisabled = raw?.disable !== undefined
             ? Boolean(raw.disable)
@@ -2334,7 +2333,16 @@ export async function fetchWorldbookEntriesForStitch(worldName) {
             role: Number.isFinite(Number(raw?.role)) ? Number(raw.role) : 0,
         };
     });
-    return { ok: true, worldName: clean, entries };
+}
+
+export async function fetchWorldbookEntriesForStitch(worldName) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return { ok: false, error: '世界书名称为空', entries: [] };
+    const data = await fetchWorldInfoUncached(clean);
+    if (!data || typeof data !== 'object') {
+        return { ok: false, error: `无法读取世界书「${clean}」`, entries: [] };
+    }
+    return { ok: true, worldName: clean, entries: extractWorldbookEntriesForStitchFromPayload(data) };
 }
 
 /**

@@ -33,9 +33,9 @@ test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同
     );
 });
 
-test('§0 必须覆盖 R1~R24 且保留验收判据', () => {
+test('§0 必须覆盖 R1~R26 且保留验收判据', () => {
     const agents = read('../AGENTS.md');
-    for (let i = 1; i <= 24; i += 1) {
+    for (let i = 1; i <= 26; i += 1) {
         const head = `### R${i} `;
         assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
     }

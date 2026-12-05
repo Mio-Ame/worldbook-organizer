@@ -1889,6 +1889,18 @@
             backdrop-filter: blur(18px);
         }
     }
+
+    .wbo-modal.is-dragging-modal,
+    .wbo-modal.is-dragging-modal::before,
+    .wbo-modal.is-resizing-modal,
+    .wbo-modal.is-resizing-modal::before {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+}
+
+[data-wbo-drag-handle] {
+    touch-action: none;
 }
 .wbo-modal.wbo-manager-modal,
 .wbo-modal.wbo-settings-font-surface {

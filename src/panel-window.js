@@ -785,6 +785,12 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     modal.addEventListener('wbo:window-reopened', maximizeMobileWindow);
 
     let dragCaptureEl = null;
+    try { handleEl.style.touchAction = 'none'; } catch { /* ignore */ }
+    const blockDragTouchScroll = (touchEv) => {
+        if (dragging || resizing) {
+            try { touchEv.preventDefault(); } catch { /* ignore */ }
+        }
+    };
 
     const beginDrag = (ev, captureTarget) => {
         if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
@@ -803,6 +809,9 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         dragW = rect.width || 360;
         dragH = rect.height;
         modal.classList.add('is-dragging-modal');
+        if (ev.pointerType === 'touch') {
+            globalThis.addEventListener('touchmove', blockDragTouchScroll, { capture: true, passive: false });
+        }
         try { captureTarget.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
         ev.preventDefault();
     };
@@ -834,6 +843,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         if (!dragging) return;
         dragging = false;
         modal.classList.remove('is-dragging-modal');
+        globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
         try { dragCaptureEl?.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
         dragCaptureEl = null;
         saveWindowBox();
@@ -892,6 +902,9 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                     height: Math.round(rect.height),
                 };
                 modal.classList.add('is-resizing-modal');
+                if (ev.pointerType === 'touch') {
+                    globalThis.addEventListener('touchmove', blockDragTouchScroll, { capture: true, passive: false });
+                }
                 try { edge.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
             });
 
@@ -954,6 +967,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 resizeDir = '';
                 startRect = null;
                 modal.classList.remove('is-resizing-modal');
+                globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
                 try { edge.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
                 clampIntoViewport();
                 saveWindowBox({ rememberSize: true });
@@ -962,6 +976,15 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             edge.addEventListener('pointercancel', endResize);
         }
     }
+
+    const blockHandleTouchMove = (touchEv) => {
+        const t = touchEv.target instanceof Element ? touchEv.target : null;
+        if (t?.closest('button, input, select, textarea, a, label, .wbo-resize-edge')) return;
+        if (dragging || t?.closest?.('[data-wbo-drag-handle]') || handleEl.contains(t)) {
+            try { touchEv.preventDefault(); } catch { /* ignore */ }
+        }
+    };
+    handleEl.addEventListener('touchmove', blockHandleTouchMove, { passive: false });
 
     const onViewportChange = () => {
         if (!modal.isConnected) return;
@@ -1006,6 +1029,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     return () => {
         globalThis.removeEventListener('resize', onViewportChange);
         globalThis.removeEventListener('orientationchange', onViewportChange);
+        globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
+        handleEl.removeEventListener('touchmove', blockHandleTouchMove);
         modal.removeEventListener('wbo:window-reopened', maximizeMobileWindow);
         if (resizeClampRaf && typeof globalThis.cancelAnimationFrame === 'function') {
             globalThis.cancelAnimationFrame(resizeClampRaf);

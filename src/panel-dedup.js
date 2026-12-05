@@ -34,10 +34,18 @@ import {
     compareZhCn,
     detectDuplicateWorldbooks,
     isBookPinned,
+    middleEllipsis,
 } from './core.js';
 import { confirmAndDeleteWorldbooks } from './panel-manager.js';
 import { openEntryCompareDiffModal } from './panel-stitch-diff.js';
 import { openWorldbookStitchModal } from './panel-stitch.js';
+
+function formatCharBindingSourceLabel(source) {
+    if (source === 'primary') return '主书';
+    if (source === 'extra') return '附加书';
+    if (source === 'embedded') return '同名内嵌';
+    return '';
+}
 
 function buildBookSafetyMetaMap(worldNames) {
     const settings = getSettings();
@@ -49,14 +57,19 @@ function buildBookSafetyMetaMap(worldNames) {
         worldNamesSet: new Set(worldNames),
     });
     const personaIndex = buildPersonaBindingIndex(getPowerUserSettings());
+    const activeChatWorld = String(globalThis.SillyTavern?.getContext?.()?.chatMetadata?.world_info || '').trim();
     const metaMap = new Map();
     for (const name of worldNames) {
         const charBindings = charIndex.get(name) || [];
         const personaBindings = personaIndex.get(name) || [];
+        const isChatBound = Boolean(activeChatWorld && activeChatWorld === name);
         metaMap.set(name, {
             isGlobal: globalSet.has(name),
             isPinned: isBookPinned(settings, name),
-            boundCount: charBindings.length + personaBindings.length,
+            isChatBound,
+            charBindings,
+            personaBindings,
+            boundCount: charBindings.length + personaBindings.length + (isChatBound ? 1 : 0),
             charCount: charBindings.length,
             personaCount: personaBindings.length,
         });
@@ -78,6 +91,7 @@ export function openWorldbookDedupModal({
         skipBoundBooks: false,
         result: null,
         selectedDelete: new Set(),
+        expandedBindingBooks: new Set(),
         metaMap: new Map(),
         openingCompare: false,
         similarDelta: null,
@@ -100,6 +114,7 @@ export function openWorldbookDedupModal({
         cancelScan();
         state.fingerprints = null;
         state.result = null;
+        state.expandedBindingBooks.clear();
     };
 
     const bodyHtml = `<div class="wbo-dedup-root" data-dedup-root></div>`;
@@ -198,6 +213,7 @@ export function openWorldbookDedupModal({
         state.signal = signal;
         state.scanning = true;
         state.selectedDelete.clear();
+        state.expandedBindingBooks.clear();
         state.progress = { done: 0, total: targets.length, currentName: '' };
         render();
 
@@ -254,15 +270,88 @@ export function openWorldbookDedupModal({
         render();
     }
 
+    function formatBoundSummaryLabel(meta) {
+        const parts = [];
+        if (meta.charCount > 0) parts.push(`${meta.charCount} 角色`);
+        if (meta.personaCount > 0) parts.push(`${meta.personaCount} 人设`);
+        if (meta.isChatBound) parts.push('当前聊天');
+        if (parts.length === 0) return '';
+        return `已绑 ${parts.join(' · ')}`;
+    }
+
+    function buildBindingHoverTitle(meta) {
+        const lines = [];
+        if (meta.isGlobal) lines.push('全局世界书（当前生效）');
+        if (Array.isArray(meta.charBindings) && meta.charBindings.length > 0) {
+            const list = meta.charBindings.slice(0, 6).map((c) => {
+                const tag = formatCharBindingSourceLabel(c.source);
+                return tag ? `${c.charName}（${tag}）` : c.charName;
+            }).join('、');
+            const extra = meta.charBindings.length > 6 ? ` 等 ${meta.charBindings.length} 张卡` : '';
+            lines.push(`角色卡：${list}${extra}`);
+        }
+        if (Array.isArray(meta.personaBindings) && meta.personaBindings.length > 0) {
+            lines.push(`人设：${meta.personaBindings.slice(0, 6).join('、')}`);
+        }
+        if (meta.isChatBound) lines.push('绑定到当前聊天');
+        return lines.length > 0 ? `${lines.join('；')}（点击展开/收起明细）` : '';
+    }
+
     function renderSafetyBadges(bookName, isRecommendedKeep = false) {
         const meta = state.metaMap.get(bookName) || {};
         const badges = [];
         if (isRecommendedKeep) badges.push('<span class="wbo-stitch-badge is-keep">推荐保留</span>');
-        if (meta.isGlobal) badges.push('<span class="wbo-stitch-badge is-warn">已全局</span>');
-        if (meta.boundCount > 0) badges.push(`<span class="wbo-stitch-badge is-warn">已绑定 ${meta.boundCount}</span>`);
+        const hoverTitle = buildBindingHoverTitle(meta);
+        const expanded = state.expandedBindingBooks.has(bookName);
+        if (meta.isGlobal) {
+            badges.push(`<button type="button" class="wbo-stitch-badge is-warn is-clickable" data-dedup-bind-detail="${esc(bookName)}" aria-expanded="${expanded ? 'true' : 'false'}" title="${esc(hoverTitle || '点击查看绑定详情')}">已全局</button>`);
+        }
+        const boundLabel = formatBoundSummaryLabel(meta);
+        if (boundLabel) {
+            badges.push(`<button type="button" class="wbo-stitch-badge is-warn is-clickable" data-dedup-bind-detail="${esc(bookName)}" aria-expanded="${expanded ? 'true' : 'false'}" title="${esc(hoverTitle)}">${esc(boundLabel)}</button>`);
+        }
         if (meta.isPinned) badges.push('<span class="wbo-stitch-badge is-neutral">已收藏</span>');
         if (Number.isFinite(meta.entryCount)) badges.push(`<span class="wbo-dedup-count-tag">${meta.entryCount} 条</span>`);
         return badges.join(' ');
+    }
+
+    function renderBindingDetailHtml(bookName) {
+        if (!state.expandedBindingBooks.has(bookName)) return '';
+        const meta = state.metaMap.get(bookName) || {};
+        const items = [];
+        if (meta.isGlobal) {
+            items.push('<li><strong>全局生效</strong>：已启用为当前全局世界书</li>');
+        }
+        if (Array.isArray(meta.charBindings) && meta.charBindings.length > 0) {
+            const list = meta.charBindings.map((c) => {
+                const tag = formatCharBindingSourceLabel(c.source);
+                return tag ? `${esc(c.charName)} <span class="wbo-dedup-bind-src">(${esc(tag)})</span>` : esc(c.charName);
+            }).join('、');
+            items.push(`<li><strong>绑定角色（${meta.charBindings.length}）</strong>：${list}</li>`);
+        }
+        if (Array.isArray(meta.personaBindings) && meta.personaBindings.length > 0) {
+            items.push(`<li><strong>绑定人设（${meta.personaBindings.length}）</strong>：${meta.personaBindings.map((p) => esc(p)).join('、')}</li>`);
+        }
+        if (meta.isChatBound) {
+            items.push('<li><strong>绑定聊天</strong>：当前打开的聊天</li>');
+        }
+        if (items.length === 0) return '';
+        return `<ul class="wbo-dedup-bind-detail" data-dedup-bind-box="${esc(bookName)}">${items.join('')}</ul>`;
+    }
+
+    function renderBookRowItemHtml(bookName, isRecommendedKeep = false) {
+        return `
+            <div class="wbo-dedup-book-item">
+                <div class="wbo-dedup-book-row">
+                    <label class="wbo-dedup-del-hit" title="勾选以加入待删除">
+                        <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(bookName)}" ${state.selectedDelete.has(bookName) ? 'checked' : ''}>
+                    </label>
+                    <span class="wbo-dedup-book-name" title="${esc(bookName)}">${esc(middleEllipsis(bookName, 34))}</span>
+                    <span class="wbo-dedup-book-badges">${renderSafetyBadges(bookName, isRecommendedKeep)}</span>
+                </div>
+                ${renderBindingDetailHtml(bookName)}
+            </div>
+        `;
     }
 
     function getSuggestedSafeDeleteNames() {
@@ -274,7 +363,7 @@ export function openWorldbookDedupModal({
             for (const name of g.books) {
                 if (name === keep || seen.has(name)) continue;
                 const m = state.metaMap.get(name) || {};
-                // NEVER auto-check active global or character/persona bound books
+                // NEVER auto-check active global or character/persona/chat bound books
                 if (m.isGlobal || m.boundCount > 0) continue;
                 seen.add(name);
                 names.push(name);
@@ -309,8 +398,8 @@ export function openWorldbookDedupModal({
             const allSuggestedSelected = suggestedNames.length > 0 && suggestedNames.every((n) => state.selectedDelete.has(n));
             return `
                 <div class="wbo-dedup-sec-bar">
-                    <span>共 ${res.exactGroups.length} 组完全一致（自动勾选始终跳过已全局与已绑定项）</span>
-                    <button type="button" class="wbo-stitch-chip-btn ${allSuggestedSelected ? 'is-active' : 'is-primary'}" data-dedup-auto-select aria-pressed="${allSuggestedSelected ? 'true' : 'false'}">${allSuggestedSelected ? '取消全选' : '勾选全部建议删除项'}</button>
+                    <span>共 ${res.exactGroups.length} 组完全相同（自动保护已全局/已绑角色书）</span>
+                    <button type="button" class="wbo-stitch-chip-btn ${allSuggestedSelected ? 'is-active' : 'is-primary'}" data-dedup-auto-select aria-pressed="${allSuggestedSelected ? 'true' : 'false'}">${allSuggestedSelected ? '取消全选' : '勾选建议删除项'}</button>
                 </div>
                 <div class="wbo-dedup-cards">
                     ${res.exactGroups.map((g) => {
@@ -327,15 +416,7 @@ export function openWorldbookDedupModal({
                                     </div>
                                 </div>
                                 <div class="wbo-dedup-book-list">
-                                    ${g.books.map((name) => `
-                                        <div class="wbo-dedup-book-row">
-                                            <label class="wbo-dedup-del-hit" title="勾选以加入待删除">
-                                                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(name)}" ${state.selectedDelete.has(name) ? 'checked' : ''}>
-                                            </label>
-                                            <span class="wbo-dedup-book-name">${esc(name)}</span>
-                                            <span class="wbo-dedup-book-badges">${renderSafetyBadges(name, name === keep)}</span>
-                                        </div>
-                                    `).join('')}
+                                    ${g.books.map((name) => renderBookRowItemHtml(name, name === keep)).join('')}
                                 </div>
                             </div>
                         `;
@@ -375,15 +456,7 @@ export function openWorldbookDedupModal({
                                     </div>
                                 </div>
                                 <div class="wbo-dedup-book-list">
-                                    ${[p.bookA, p.bookB].map((name) => `
-                                        <div class="wbo-dedup-book-row">
-                                            <label class="wbo-dedup-del-hit" title="勾选以加入待删除">
-                                                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(name)}" ${state.selectedDelete.has(name) ? 'checked' : ''}>
-                                            </label>
-                                            <span class="wbo-dedup-book-name">${esc(name)}</span>
-                                            <span class="wbo-dedup-book-badges">${renderSafetyBadges(name, false)}</span>
-                                        </div>
-                                    `).join('')}
+                                    ${[p.bookA, p.bookB].map((name) => renderBookRowItemHtml(name, false)).join('')}
                                 </div>
                             </div>
                         `;
@@ -412,15 +485,7 @@ export function openWorldbookDedupModal({
                                 </div>
                             </div>
                             <div class="wbo-dedup-book-list">
-                                ${g.books.map((b) => `
-                                    <div class="wbo-dedup-book-row">
-                                        <label class="wbo-dedup-del-hit" title="勾选以加入待删除">
-                                            <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(b.worldName)}" ${state.selectedDelete.has(b.worldName) ? 'checked' : ''}>
-                                        </label>
-                                        <span class="wbo-dedup-book-name">${esc(b.worldName)}</span>
-                                        <span class="wbo-dedup-book-badges">${renderSafetyBadges(b.worldName, b.worldName === keep)}</span>
-                                    </div>
-                                `).join('')}
+                                ${g.books.map((b) => renderBookRowItemHtml(b.worldName, b.worldName === keep)).join('')}
                             </div>
                         </div>
                     `;
@@ -450,10 +515,13 @@ export function openWorldbookDedupModal({
         root.innerHTML = `
             <div class="wbo-dedup-topbar" data-wbo-drag-handle title="按住顶栏空白处拖动窗口">
                 <div class="wbo-dedup-topbar-left">
-                    <div class="wbo-dedup-seg" role="tablist">
-                        <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'exact' ? ' is-active' : ''}" data-dedup-cat="exact" role="tab" aria-selected="${state.activeCategory === 'exact' ? 'true' : 'false'}">完全一致${res ? ` (${exactCnt})` : ''}</button>
-                        <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'similar' ? ' is-active' : ''}${state.similarDelta ? ' is-pulse-changed' : ''}" data-dedup-cat="similar" role="tab" aria-selected="${state.activeCategory === 'similar' ? 'true' : 'false'}"><span>高度相似${res ? ` (${simCnt})` : ''}</span>${state.similarDelta && state.similarDelta.changed ? `<span class="wbo-dedup-delta-badge" data-dedup-delta-badge>${state.similarDelta.from} → ${state.similarDelta.to}</span>` : (state.similarDelta ? '<span class="wbo-dedup-delta-dot" data-dedup-delta-badge aria-hidden="true"></span>' : '')}</button>
-                        <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'variant' ? ' is-active' : ''}" data-dedup-cat="variant" role="tab" aria-selected="${state.activeCategory === 'variant' ? 'true' : 'false'}">同名变体${res ? ` (${varCnt})` : ''}</button>
+                    <div class="wbo-dedup-topbar-row1">
+                        <div class="wbo-dedup-seg" role="tablist">
+                            <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'exact' ? ' is-active' : ''}" data-dedup-cat="exact" role="tab" aria-selected="${state.activeCategory === 'exact' ? 'true' : 'false'}">完全一致${res ? ` (${exactCnt})` : ''}</button>
+                            <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'similar' ? ' is-active' : ''}${state.similarDelta ? ' is-pulse-changed' : ''}" data-dedup-cat="similar" role="tab" aria-selected="${state.activeCategory === 'similar' ? 'true' : 'false'}"><span>高度相似${res ? ` (${simCnt})` : ''}</span>${state.similarDelta && state.similarDelta.changed ? `<span class="wbo-dedup-delta-badge" data-dedup-delta-badge>${state.similarDelta.from} → ${state.similarDelta.to}</span>` : (state.similarDelta ? '<span class="wbo-dedup-delta-dot" data-dedup-delta-badge aria-hidden="true"></span>' : '')}</button>
+                            <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'variant' ? ' is-active' : ''}" data-dedup-cat="variant" role="tab" aria-selected="${state.activeCategory === 'variant' ? 'true' : 'false'}">同名变体${res ? ` (${varCnt})` : ''}</button>
+                        </div>
+                        <button type="button" class="wbo-stitch-win-close is-mobile-inline-close" data-dedup-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
                     </div>
                     <div class="wbo-dedup-top-actions">
                         <div class="wbo-dedup-threshold-group" data-dedup-threshold role="group" aria-label="相似度阈值">
@@ -466,16 +534,18 @@ export function openWorldbookDedupModal({
                                 }).join('')}
                             </div>
                         </div>
-                        <label class="wbo-stitch-check-label">
-                            <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-skip-bound ${state.skipBoundBooks ? 'checked' : ''} ${state.scanning ? 'disabled' : ''}>
-                            <span>跳过已绑</span>
-                        </label>
-                        <button type="button" class="wbo-stitch-chip-btn ${state.scanning ? 'is-danger' : 'is-primary'}" data-dedup-start>
-                            ${state.scanning ? '停止扫描' : (state.thresholdDirty || res ? '重新扫描' : '开始扫描')}
-                        </button>
+                        <div class="wbo-dedup-action-row">
+                            <label class="wbo-stitch-check-label">
+                                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-skip-bound ${state.skipBoundBooks ? 'checked' : ''} ${state.scanning ? 'disabled' : ''}>
+                                <span>跳过已绑</span>
+                            </label>
+                            <button type="button" class="wbo-stitch-chip-btn ${state.scanning ? 'is-danger' : 'is-primary'}" data-dedup-start>
+                                ${state.scanning ? '停止扫描' : (state.thresholdDirty || res ? '重新扫描' : '开始扫描')}
+                            </button>
+                        </div>
                     </div>
                 </div>
-                <button type="button" class="wbo-stitch-win-close" data-dedup-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
+                <button type="button" class="wbo-stitch-win-close is-desktop-side-close" data-dedup-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
             </div>
             ${state.scanning ? `
                 <div class="wbo-dedup-progress-wrap is-active">
@@ -486,7 +556,7 @@ export function openWorldbookDedupModal({
             <div class="wbo-dedup-body">${renderActiveCategoryBody()}</div>
             ${selectedArr.length > 0 ? `
                 <div class="wbo-dedup-footer">
-                    <span>已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑定</span>）` : ''}</span>
+                    <span>已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}</span>
                     <div class="wbo-dedup-footer-actions">
                         <button type="button" class="wbo-stitch-chip-btn" data-dedup-clear-del>清空</button>
                         <button type="button" class="wbo-stitch-chip-btn is-danger" data-dedup-exec-del>删除选中 (${selectedArr.length})</button>
@@ -502,6 +572,17 @@ export function openWorldbookDedupModal({
                 if (!next || next === state.activeCategory) return;
                 state.activeCategory = next;
                 render();
+            });
+        });
+
+        root.querySelectorAll('[data-dedup-bind-detail]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const name = btn.getAttribute('data-dedup-bind-detail');
+                if (!name) return;
+                if (state.expandedBindingBooks.has(name)) state.expandedBindingBooks.delete(name);
+                else state.expandedBindingBooks.add(name);
+                render({ preserveScroll: true });
             });
         });
 
@@ -541,7 +622,7 @@ export function openWorldbookDedupModal({
             state.skipBoundBooks = Boolean(e.target.checked);
         });
         root.querySelector('[data-dedup-start]')?.addEventListener('click', startScan);
-        root.querySelector('[data-dedup-close]')?.addEventListener('click', closeModal);
+        root.querySelectorAll('[data-dedup-close]').forEach((btn) => btn.addEventListener('click', closeModal));
 
         root.querySelector('[data-dedup-auto-select]')?.addEventListener('click', () => {
             const suggested = getSuggestedSafeDeleteNames();

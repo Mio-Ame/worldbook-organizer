@@ -35,6 +35,12 @@ function forceHostScrollTo(top) {
     try { if (document.body) document.body.scrollTop = top; } catch { /* ignore */ }
 }
 
+/** 显式点击切换编辑态时的零滚动聚焦辅助函数 */
+export function focusElementPreventScroll(el) {
+    if (!(el instanceof HTMLElement)) return;
+    try { el.focus({ preventScroll: true }); } catch { /* ignore */ }
+}
+
 /** 延迟复位：键盘收起 / 浮层关闭后 50ms 检查一次，避免和宿主自己的滚动动画打架。 */
 export function scheduleHostScrollReset(expectedTop = null) {
     if (typeof window === 'undefined') return;

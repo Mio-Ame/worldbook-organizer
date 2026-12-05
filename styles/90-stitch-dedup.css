@@ -438,6 +438,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-root {
+    position: relative;
     padding: 4px 8px 8px;
     gap: 5px;
 }
@@ -1543,6 +1544,11 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-fav-group-tag:hover {
     color: var(--wbo-st-fg);
+    background: color-mix(in srgb, var(--wbo-st-border) 42%, transparent);
+    border-radius: 4px;
+    padding: 0 4px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
     opacity: 1;
 }
 
@@ -3659,6 +3665,58 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     background: var(--wbo-st-teal-bg);
 }
 
+.wbo-diff-hl-line.is-mod-line {
+    background: transparent;
+}
+
+.wbo-diff-tok-del {
+    background: color-mix(in srgb, var(--wbo-st-danger) 28%, transparent);
+    color: inherit;
+    -webkit-text-fill-color: inherit;
+    border-radius: 3px;
+    padding: 0 1px;
+}
+
+.wbo-diff-tok-add {
+    background: color-mix(in srgb, var(--wbo-st-teal) 26%, transparent);
+    color: inherit;
+    -webkit-text-fill-color: inherit;
+    border-radius: 3px;
+    padding: 0 1px;
+}
+
+/* 单层差异高亮态（未聚焦编辑正文时）：直接显示带字词级高亮的正文，点击即切换为 textarea，彻底根除 iOS 双层错位 */
+.wbo-diffview-editor-stage.is-single-layer-hl > .wbo-diffview-backdrop {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 160px;
+    z-index: 2;
+    pointer-events: auto !important;
+    user-select: text !important;
+    -webkit-user-select: text !important;
+    color: var(--wbo-st-fg) !important;
+    -webkit-text-fill-color: var(--wbo-st-fg) !important;
+    cursor: text;
+}
+
+.wbo-diffview-editor-stage.is-single-layer-hl > .wbo-diffview-backdrop .wbo-diff-hl-line {
+    color: var(--wbo-st-fg) !important;
+    -webkit-text-fill-color: var(--wbo-st-fg) !important;
+    pointer-events: auto !important;
+    user-select: text !important;
+    -webkit-user-select: text !important;
+}
+
+.wbo-diffview-editor-stage.is-single-layer-hl > .wbo-diffview-backdrop mark.wbo-diff-tok-del,
+.wbo-diffview-editor-stage.is-single-layer-hl > .wbo-diffview-backdrop mark.wbo-diff-tok-add {
+    color: var(--wbo-st-fg) !important;
+    -webkit-text-fill-color: var(--wbo-st-fg) !important;
+}
+
+.wbo-diffview-editor-stage.is-single-layer-hl > .wbo-diffview-textarea {
+    display: none !important;
+}
+
 .wbo-diffview-textarea {
     position: relative;
     z-index: 2;
@@ -3747,6 +3805,66 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 6px 8px;
     flex: 1 1 auto;
     min-width: 0;
+}
+
+.wbo-dedup-topbar-row1 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.wbo-dedup-topbar-row1 > .is-mobile-inline-close {
+    display: none;
+}
+
+.wbo-dedup-action-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wbo-stitch-badge.is-clickable {
+    cursor: pointer;
+    border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+    background: var(--wbo-st-amber-bg);
+    color: var(--wbo-st-amber-fg);
+    font-family: inherit;
+    line-height: 1.2;
+}
+
+.wbo-stitch-badge.is-clickable:hover {
+    filter: brightness(0.96);
+    border-color: currentColor;
+}
+
+.wbo-dedup-book-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.wbo-dedup-bind-detail {
+    margin: 0;
+    padding: 6px 10px 6px 26px;
+    list-style: disc;
+    border-radius: 6px;
+    background: var(--wbo-st-tray);
+    border: 1px dashed var(--wbo-st-border);
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-dedup-bind-detail > li + li {
+    margin-top: 2px;
+}
+
+.wbo-dedup-bind-src {
+    opacity: 0.78;
+    font-size: 11px;
 }
 
 .wbo-dedup-topbar:active {
@@ -4093,10 +4211,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         top: 0 !important;
         right: 0 !important;
         bottom: 0 !important;
-        width: 100vw !important;
-        max-width: 100vw !important;
-        height: 100dvh !important;
-        max-height: 100dvh !important;
+        width: 100% !important;
+        max-width: none !important;
+        height: 100% !important;
+        min-height: 100dvh !important;
+        max-height: none !important;
+        margin: 0 !important;
         border-radius: 0 !important;
         border: none !important;
         transform: none !important;
@@ -4104,6 +4224,63 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         padding-bottom: var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px));
         padding-left: var(--tt-inset-left, env(safe-area-inset-left, 0px));
         padding-right: var(--tt-inset-right, env(safe-area-inset-right, 0px));
+    }
+
+    /* 去重页手机端三行平衡顶栏，消除「开始扫描」孤零零折行 */
+    .wbo-dedup-topbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+
+    .wbo-dedup-topbar > .is-desktop-side-close {
+        display: none;
+    }
+
+    .wbo-dedup-topbar-row1 {
+        width: 100%;
+    }
+
+    .wbo-dedup-topbar-row1 > .is-mobile-inline-close {
+        display: inline-flex;
+        flex-shrink: 0;
+    }
+
+    .wbo-dedup-top-actions {
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+
+    .wbo-dedup-threshold-group {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .wbo-dedup-action-row {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    /* 手机端对比页卡片头部：书名独占一行不被右侧控件挤成单字 */
+    .wbo-diffview-col-head {
+        flex-wrap: wrap;
+        gap: 4px 8px;
+    }
+
+    .wbo-diffview-col-title {
+        flex: 1 1 100%;
+        font-size: 12.5px;
+    }
+
+    .wbo-diffview-col-head-right {
+        width: 100%;
+        justify-content: space-between;
+        gap: 6px;
     }
 
     /* 轻量确认/重命名浮层：紧凑自适应 */
@@ -4495,4 +4672,67 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* ==========================================================================
+   v2.35.386 Enhancements: Inline Diff Line, Fav Picker Anchor, Empty Drop & Draft Save UI
+   ========================================================================== */
+.wbo-diffview-line.is-mod-line {
+    background: color-mix(in srgb, var(--wbo-st-tray) 45%, transparent);
+}
+
+@media (min-width: 768px) {
+    .wbo-stitch-fav-picker {
+        position: absolute !important;
+    }
+}
+
+.wbo-stitch-empty-drop-hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 8px;
+    padding: 18px 12px;
+    border: 2px dashed var(--wbo-st-active, #5b8def);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--wbo-st-active, #5b8def) 10%, transparent);
+    color: var(--wbo-st-fg);
+    font-size: 12.5px;
+    font-weight: 600;
+    pointer-events: none;
+}
+
+.wbo-stitch-dirty-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--wbo-st-amber-bg);
+    border: 1px solid color-mix(in srgb, var(--wbo-st-amber) 45%, transparent);
+    color: var(--wbo-st-amber-fg);
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-chip-btn.is-dirty-save {
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-close-3choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.wbo-stitch-close-3choice-right {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
 }

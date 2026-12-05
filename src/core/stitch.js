@@ -571,6 +571,154 @@ export function computeLineDiff(textA = '', textB = '', { maxCells = 160000 } = 
     return result;
 }
 
+const INLINE_DIFF_TOKEN_RE = /[A-Za-z0-9_]+|[ \t]+|[\s\S]/g;
+
+function tokenizeDiffLine(line) {
+    const s = String(line ?? '');
+    if (!s) return [];
+    return s.match(INLINE_DIFF_TOKEN_RE) || [];
+}
+
+function pushMergedSegment(list, type, text) {
+    if (!text) return;
+    const last = list[list.length - 1];
+    if (last && last.type === type) {
+        last.text += text;
+    } else {
+        list.push({ type, text });
+    }
+}
+
+/**
+ * Character/word-level inline diff between two single lines.
+ * Returns `{ leftSegments, rightSegments }` where `type` is `'same' | 'del' | 'add'`.
+ */
+export function computeInlineTokenDiff(lineA = '', lineB = '', { maxCells = 60000 } = {}) {
+    const aStr = String(lineA ?? '');
+    const bStr = String(lineB ?? '');
+    if (aStr === bStr) {
+        return {
+            leftSegments: aStr ? [{ type: 'same', text: aStr }] : [],
+            rightSegments: bStr ? [{ type: 'same', text: bStr }] : [],
+        };
+    }
+    const toksA = tokenizeDiffLine(aStr);
+    const toksB = tokenizeDiffLine(bStr);
+
+    let start = 0;
+    const minLen = Math.min(toksA.length, toksB.length);
+    while (start < minLen && toksA[start] === toksB[start]) start += 1;
+
+    let endA = toksA.length - 1;
+    let endB = toksB.length - 1;
+    while (endA >= start && endB >= start && toksA[endA] === toksB[endB]) {
+        endA -= 1;
+        endB -= 1;
+    }
+
+    const leftSegments = [];
+    const rightSegments = [];
+    if (start > 0) {
+        const prefixText = toksA.slice(0, start).join('');
+        pushMergedSegment(leftSegments, 'same', prefixText);
+        pushMergedSegment(rightSegments, 'same', prefixText);
+    }
+
+    const midA = toksA.slice(start, endA + 1);
+    const midB = toksB.slice(start, endB + 1);
+    const m = midA.length;
+    const n = midB.length;
+
+    if (m === 0 && n > 0) {
+        pushMergedSegment(rightSegments, 'add', midB.join(''));
+    } else if (n === 0 && m > 0) {
+        pushMergedSegment(leftSegments, 'del', midA.join(''));
+    } else if (m > 0 && n > 0) {
+        if (m * n > maxCells) {
+            pushMergedSegment(leftSegments, 'del', midA.join(''));
+            pushMergedSegment(rightSegments, 'add', midB.join(''));
+        } else {
+            const dp = new Uint32Array((m + 1) * (n + 1));
+            const stride = n + 1;
+            for (let i = m - 1; i >= 0; i -= 1) {
+                for (let j = n - 1; j >= 0; j -= 1) {
+                    if (midA[i] === midB[j]) {
+                        dp[i * stride + j] = dp[(i + 1) * stride + (j + 1)] + 1;
+                    } else {
+                        const down = dp[(i + 1) * stride + j];
+                        const right = dp[i * stride + (j + 1)];
+                        dp[i * stride + j] = down >= right ? down : right;
+                    }
+                }
+            }
+            let i = 0;
+            let j = 0;
+            while (i < m && j < n) {
+                if (midA[i] === midB[j]) {
+                    pushMergedSegment(leftSegments, 'same', midA[i]);
+                    pushMergedSegment(rightSegments, 'same', midB[j]);
+                    i += 1;
+                    j += 1;
+                } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
+                    pushMergedSegment(leftSegments, 'del', midA[i]);
+                    i += 1;
+                } else {
+                    pushMergedSegment(rightSegments, 'add', midB[j]);
+                    j += 1;
+                }
+            }
+            while (i < m) {
+                pushMergedSegment(leftSegments, 'del', midA[i]);
+                i += 1;
+            }
+            while (j < n) {
+                pushMergedSegment(rightSegments, 'add', midB[j]);
+                j += 1;
+            }
+        }
+    }
+
+    if (endA + 1 < toksA.length) {
+        const suffixText = toksA.slice(endA + 1).join('');
+        pushMergedSegment(leftSegments, 'same', suffixText);
+        pushMergedSegment(rightSegments, 'same', suffixText);
+    }
+
+    return { leftSegments, rightSegments };
+}
+
+/**
+ * Line diff augmented with per-line character/word `segments` for paired `del`/`add` hunks
+ * so UI highlights only the exact changed spans rather than whole unchanged sentences.
+ */
+export function computeDetailedLineDiff(textA = '', textB = '', options = {}) {
+    const rawOps = computeLineDiff(textA, textB, options);
+    const out = rawOps.map((op) => ({ ...op }));
+    let idx = 0;
+    while (idx < out.length) {
+        if (out[idx].type === 'same') {
+            idx += 1;
+            continue;
+        }
+        const dels = [];
+        const adds = [];
+        while (idx < out.length && out[idx].type !== 'same') {
+            if (out[idx].type === 'del') dels.push(out[idx]);
+            else adds.push(out[idx]);
+            idx += 1;
+        }
+        const pairCount = Math.min(dels.length, adds.length);
+        for (let k = 0; k < pairCount; k += 1) {
+            const { leftSegments, rightSegments } = computeInlineTokenDiff(dels[k].text, adds[k].text);
+            dels[k].pairedModified = true;
+            dels[k].segments = leftSegments;
+            adds[k].pairedModified = true;
+            adds[k].segments = rightSegments;
+        }
+    }
+    return out;
+}
+
 function allocateNextNumericUid(entriesObj) {
     let maxUid = -1;
     for (const [k, v] of Object.entries(entriesObj || {})) {
