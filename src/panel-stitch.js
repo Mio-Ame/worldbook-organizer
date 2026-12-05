@@ -149,6 +149,7 @@ export function openWorldbookStitchModal({
         skipIdentical: true,
         conflictMode: 'copy', // 'copy' | 'overwrite'
         rulesOpen: false,
+        favPicker: null, // { favId, entryTitle, groupId, side } | null
         createMenuSide: null, // 'left' | 'right' | null
         createEntrySide: null, // 'left' | 'right' | null
         splitRatio: 50, // mobile top/bottom split percentage (25..75)
@@ -469,7 +470,21 @@ export function openWorldbookStitchModal({
             starBtn.title = res.starred ? '取消收藏（仅移出收藏库）' : '收藏此条目';
             starBtn.textContent = res.starred ? '★' : '☆';
         }
-        showToast('info', res.starred ? `已收藏「${entry.title}」` : '已取消收藏');
+        const favRecord = res.favorite || res.item || null;
+        if (res.starred && favRecord?.id) {
+            state.favPicker = {
+                favId: favRecord.id,
+                entryTitle: entry.title || '(无标题)',
+                groupId: favRecord.groupId || '',
+                side,
+            };
+            showToast('info', `已收藏「${entry.title}」，可选分组或直接关闭`);
+        } else {
+            if (state.favPicker && state.favPicker.entryTitle === entry.title) {
+                state.favPicker = null;
+            }
+            showToast('info', '已取消收藏');
+        }
 
         // If the opposite pane is displaying 收藏库, refresh it live
         const otherSide = side === 'left' ? 'right' : 'left';
@@ -477,8 +492,8 @@ export function openWorldbookStitchModal({
         if (otherKind === 'favorites') {
             syncFavoritesPaneData(otherSide);
             recomputeAlignment();
-            render({ preserveScroll: true });
         }
+        render({ preserveScroll: true });
     }
 
     async function handleCreateFavoriteGroup(side) {
@@ -1637,6 +1652,29 @@ export function openWorldbookStitchModal({
         `;
     }
 
+    function renderFavPickerPopoverHtml() {
+        if (!state.favPicker) return '';
+        const settings = getSettings();
+        const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
+        const curGroupId = state.favPicker.groupId || '';
+        return `
+            <div class="wbo-stitch-fav-picker" data-stitch-fav-picker>
+                <div class="wbo-stitch-fav-picker-head">
+                    <span class="wbo-stitch-fav-picker-title">已收藏「${esc(state.favPicker.entryTitle)}」· 选择分组</span>
+                    <button type="button" class="wbo-stitch-chip-btn" data-fav-picker-done>完成</button>
+                </div>
+                <div class="wbo-stitch-fav-picker-groups">
+                    <button type="button" class="wbo-stitch-status-pill${!curGroupId ? ' is-active' : ''}" data-fav-picker-group="">暂不分组（未分组）</button>
+                    ${favGroups.map((g) => `<button type="button" class="wbo-stitch-status-pill${curGroupId === g.id ? ' is-active' : ''}" data-fav-picker-group="${esc(g.id)}">${esc(g.name)}</button>`).join('')}
+                </div>
+                <div class="wbo-stitch-fav-picker-new">
+                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-fav-picker-new-input placeholder="输入新收藏分组名称..." autocomplete="off" spellcheck="false">
+                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-fav-picker-new-submit>新建并加入</button>
+                </div>
+            </div>
+        `;
+    }
+
     function renderRulesPopoverHtml() {
         if (!state.rulesOpen) return '';
         return `
@@ -2085,6 +2123,52 @@ export function openWorldbookStitchModal({
         });
         root.querySelector('[data-capsule-undo]')?.addEventListener('click', performUndo);
 
+        // Favorite instant group picker popover
+        root.querySelector('[data-fav-picker-done]')?.addEventListener('click', () => {
+            state.favPicker = null;
+            render({ preserveScroll: true });
+        });
+        root.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (!state.favPicker) return;
+                const nextGid = btn.getAttribute('data-fav-picker-group') || '';
+                const settings = getSettings();
+                const mv = moveFavoriteEntryToGroup(settings, state.favPicker.favId, nextGid);
+                if (mv.ok) {
+                    saveSettings();
+                    state.favPicker.groupId = nextGid;
+                    if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
+                    if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
+                    recomputeAlignment();
+                    showToast('success', nextGid ? '已归入所选收藏分组' : '已设为未分组');
+                    render({ preserveScroll: true });
+                }
+            });
+        });
+        root.querySelector('[data-fav-picker-new-submit]')?.addEventListener('click', () => {
+            if (!state.favPicker) return;
+            const inp = root.querySelector('[data-fav-picker-new-input]');
+            const name = String(inp?.value ?? '').trim();
+            if (!name) {
+                showToast('warning', '请输入新收藏分组名称');
+                return;
+            }
+            const settings = getSettings();
+            const created = addFavoriteEntryGroup(settings, name);
+            if (!created.ok) {
+                showToast('error', created.error || '新建收藏分组失败');
+                return;
+            }
+            moveFavoriteEntryToGroup(settings, state.favPicker.favId, created.group.id);
+            saveSettings();
+            state.favPicker.groupId = created.group.id;
+            if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
+            if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
+            recomputeAlignment();
+            showToast('success', `已新建「${created.group.name}」并加入收藏`);
+            render({ preserveScroll: true });
+        });
+
         // Rules popover
         root.querySelector('[data-rules-close]')?.addEventListener('click', () => {
             state.rulesOpen = false;
@@ -2120,6 +2204,7 @@ export function openWorldbookStitchModal({
             </div>
             <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">×</button>
             ${renderRulesPopoverHtml()}
+            ${renderFavPickerPopoverHtml()}
             <div class="wbo-stitch-panes" style="--wbo-split-top:${state.splitRatio}%;--wbo-split-bottom:${100 - state.splitRatio}%;">
                 ${renderPaneHtml('left', worldList)}
                 ${renderCenterCapsuleHtml()}

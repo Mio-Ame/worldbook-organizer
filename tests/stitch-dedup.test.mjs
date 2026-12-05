@@ -706,21 +706,22 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
         //    switching source tab preserves already-loaded book, capsule button says 冲突设置
         const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
         const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 768 });
+        const mockExtSettings = {
+            worldbook_organizer: { entryGroupsEnabled: true },
+            worldbook_entry_groups: {
+                books: {
+                    分组测试书: {
+                        groups: [{ id: 'g_core', name: '核心规则' }],
+                        assignments: { 0: 'g_core' },
+                    },
+                },
+            },
+        };
         globalThis.SillyTavern = {
             getContext: () => ({
                 getWorldInfoNames: () => ['分组测试书'],
                 world_names: ['分组测试书'],
-                extensionSettings: {
-                    worldbook_organizer: { entryGroupsEnabled: true },
-                    worldbook_entry_groups: {
-                        books: {
-                            分组测试书: {
-                                groups: [{ id: 'g_core', name: '核心规则' }],
-                                assignments: { 0: 'g_core' },
-                            },
-                        },
-                    },
-                },
+                extensionSettings: mockExtSettings,
                 saveSettingsDebounced: () => {},
             }),
         };
@@ -815,6 +816,66 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const { normalizeSettings } = await import('../src/core/settings.js');
             const normTools = normalizeSettings({ managerHeaderTools: { dedup: false, stitch: false } }).managerHeaderTools;
             assert.deepEqual(normTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false });
+
+            // Verify z-index hierarchy (rules/fav popover z-index 45 > close btn z-index 15) and unified 28px / 22px button specs
+            assert.match(stitchCss, /\.wbo-stitch-win-close\s*\{[^}]*z-index:\s*15\s*!important;/);
+            assert.match(stitchCss, /\.wbo-stitch-rules-popover,\s*\n\.wbo-stitch-fav-picker\s*\{[^}]*z-index:\s*45;/);
+            assert.match(stitchCss, /\.wbo-stitch-chip-btn\s*\{[^}]*height:\s*28px\s*!important;/);
+            assert.match(stitchCss, /\.wbo-diffview-save-btn\s*\{[^}]*height:\s*28px\s*!important;/);
+            assert.match(stitchCss, /\.wbo-diffview-back-btn\s*\{[^}]*height:\s*28px\s*!important;/);
+            assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\s*\{[^}]*height:\s*22px\s*!important;/);
+
+            // Verify instant favorite group picker appears on star click and supports creating/assigning a group or leaving ungrouped
+            const starBtn = handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="0"] [data-entry-star="left"]');
+            assert.ok(starBtn, 'entry row has star button');
+            starBtn.click();
+            const favPicker = handle.modal.querySelector('[data-stitch-fav-picker]');
+            assert.ok(favPicker, 'clicking star opens instant favorite group picker');
+            assert.ok(favPicker.querySelector('[data-fav-picker-group=""]'), 'picker offers 暂不分组');
+            const newGrpInput = favPicker.querySelector('[data-fav-picker-new-input]');
+            assert.ok(newGrpInput, 'picker offers inline new favorite group input');
+            newGrpInput.value = '精选文风';
+            favPicker.querySelector('[data-fav-picker-new-submit]').click();
+            const activeGroupBtn = [...handle.modal.querySelectorAll('[data-fav-picker-group]')].find((b) => b.classList.contains('is-active'));
+            assert.ok(activeGroupBtn?.textContent.includes('精选文风'));
+            handle.modal.querySelector('[data-fav-picker-done]').click();
+            assert.equal(handle.modal.querySelector('[data-stitch-fav-picker]'), null);
+
+            // Verify detectDuplicateWorldbooks sorts similarPairs strictly descending by displayed similarity then sharedCount
+            const fpSmall = buildWorldbookFingerprint('子集书', {
+                entries: {
+                    1: { uid: 1, comment: 'A', content: 'same-body-1' },
+                    2: { uid: 2, comment: 'B', content: 'same-body-2' },
+                },
+            });
+            const fpBig = buildWorldbookFingerprint('全集书', {
+                entries: {
+                    1: { uid: 1, comment: 'A', content: 'same-body-1' },
+                    2: { uid: 2, comment: 'B', content: 'same-body-2' },
+                    3: { uid: 3, comment: 'C', content: 'extra-body-3' },
+                    4: { uid: 4, comment: 'D', content: 'extra-body-4' },
+                },
+            });
+            const fpSimA = buildWorldbookFingerprint('相似甲', {
+                entries: {
+                    1: { uid: 1, comment: 'X', content: 'sim-body-1' },
+                    2: { uid: 2, comment: 'Y', content: 'sim-body-2' },
+                    3: { uid: 3, comment: 'Z', content: 'sim-body-3' },
+                    4: { uid: 4, comment: 'W', content: 'only-a' },
+                },
+            });
+            const fpSimB = buildWorldbookFingerprint('相似乙', {
+                entries: {
+                    1: { uid: 1, comment: 'X', content: 'sim-body-1' },
+                    2: { uid: 2, comment: 'Y', content: 'sim-body-2' },
+                    3: { uid: 3, comment: 'Z', content: 'sim-body-3' },
+                    5: { uid: 5, comment: 'V', content: 'only-b' },
+                },
+            });
+            const sortedDedup = detectDuplicateWorldbooks([fpSmall, fpBig, fpSimA, fpSimB], { similarityThreshold: 0.5 });
+            assert.ok(sortedDedup.similarPairs.length >= 2);
+            assert.ok(sortedDedup.similarPairs[0].similarity >= sortedDedup.similarPairs[1].similarity, 'similarPairs must be sorted descending by similarity');
+            assert.equal(sortedDedup.similarPairs[0].similarity, 1, '100% containment pair ranks first');
 
             handle.close();
         } finally {

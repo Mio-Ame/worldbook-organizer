@@ -211,22 +211,30 @@ export function detectDuplicateWorldbooks(
             ? (sizeA > sizeB ? 'contains-b' : 'contains-a')
             : (containment >= containmentThreshold && sizeA !== sizeB ? 'subset' : 'similar');
 
+        const jaccardRounded = Math.round(jaccard * 1000) / 1000;
+        const containmentRounded = Math.round(containment * 1000) / 1000;
+        const similarity = (kind === 'contains-a' || kind === 'contains-b')
+            ? containmentRounded
+            : jaccardRounded;
+
         similarPairs.push({
             bookA: fpA.worldName,
             bookB: fpB.worldName,
             countA: fpA.entryCount,
             countB: fpB.entryCount,
             sharedCount: shared,
-            jaccard: Math.round(jaccard * 1000) / 1000,
-            containment: Math.round(containment * 1000) / 1000,
+            jaccard: jaccardRounded,
+            containment: containmentRounded,
+            similarity,
             kind,
         });
     }
 
     similarPairs.sort((a, b) =>
+        b.similarity - a.similarity ||
+        b.sharedCount - a.sharedCount ||
         b.jaccard - a.jaccard ||
         b.containment - a.containment ||
-        b.sharedCount - a.sharedCount ||
         compareZhCn(a.bookA, b.bookA)
     );
     if (similarPairs.length > maxSimilarPairs) {

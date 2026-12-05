@@ -80,7 +80,7 @@
     position: absolute;
     top: calc(100% + 4px);
     right: 0;
-    z-index: 35;
+    z-index: 45;
     min-width: 132px;
     display: flex;
     flex-direction: column;
@@ -261,18 +261,19 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 23px !important;
-    min-height: 23px !important;
-    padding: 0 8px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 10px !important;
     margin: 0 !important;
     border-radius: 6px !important;
     border: 1px solid var(--wbo-st-border) !important;
     background: var(--wbo-st-card-on) !important;
     color: var(--wbo-st-fg) !important;
-    font-size: 11.5px !important;
+    font-size: 12px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
     white-space: nowrap !important;
+    box-sizing: border-box !important;
     box-shadow: none !important;
     cursor: pointer;
     flex-shrink: 0;
@@ -283,14 +284,14 @@ body.wbo-stitch-dragging-lock {
     background: var(--wbo-st-active) !important;
     border-color: var(--wbo-st-active) !important;
     color: var(--wbo-st-active-fg) !important;
-    font-weight: 600 !important;
+    font-weight: 500 !important;
 }
 
 .wbo-stitch-chip-btn.is-danger {
     background: var(--wbo-st-danger) !important;
     border-color: var(--wbo-st-danger) !important;
     color: #ffffff !important;
-    font-weight: 600 !important;
+    font-weight: 500 !important;
 }
 
 .wbo-stitch-chip-btn:disabled {
@@ -336,12 +337,12 @@ body.wbo-stitch-dragging-lock {
     background: var(--wbo-st-fg-muted);
 }
 
-/* Dedicated top-right corner window close button */
+/* Dedicated top-right corner window close button (kept strictly below popovers z-index: 45) */
 .wbo-stitch-win-close {
     position: absolute !important;
     top: 6px !important;
     right: 8px !important;
-    z-index: 25 !important;
+    z-index: 15 !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -625,20 +626,65 @@ body.wbo-stitch-dragging-lock {
     cursor: not-allowed;
 }
 
-/* Rules popover */
-.wbo-stitch-rules-popover {
+/* Rules popover & instant favorite group picker (strictly above close button z-index: 15) */
+.wbo-stitch-rules-popover,
+.wbo-stitch-fav-picker {
+    position: relative;
+    z-index: 45;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 14px;
+    gap: 8px 12px;
     padding: 8px 10px;
+    margin-top: 2px;
     border-radius: 10px;
     border: 1px solid var(--wbo-st-border);
     background: var(--wbo-st-card-on);
-    box-shadow: 0 4px 12px rgba(24, 26, 31, 0.12);
+    box-shadow: 0 6px 18px rgba(24, 26, 31, 0.16);
     flex: 0 0 auto;
     font-size: 12px;
+}
+
+.wbo-stitch-fav-picker {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.wbo-stitch-fav-picker-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.wbo-stitch-fav-picker-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--wbo-st-fg);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-fav-picker-groups {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+}
+
+.wbo-stitch-fav-picker-new {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.wbo-stitch-fav-picker-new > input {
+    flex: 1 1 auto;
+    min-width: 120px;
 }
 
 .wbo-stitch-rules-head {
@@ -1232,9 +1278,9 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 20px !important;
-    min-height: 20px !important;
-    padding: 0 6px !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 7px !important;
     margin: 0 !important;
     border-radius: 5px !important;
     border: 1px solid var(--wbo-st-border) !important;
@@ -1242,7 +1288,9 @@ body.wbo-stitch-dragging-lock {
     color: var(--wbo-st-fg-muted) !important;
     font-size: 11px !important;
     font-weight: 500 !important;
+    line-height: 1 !important;
     white-space: nowrap !important;
+    box-sizing: border-box !important;
     box-shadow: none !important;
     cursor: pointer;
     flex-shrink: 0;
@@ -1513,19 +1561,22 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 30px !important;
-    min-height: 30px !important;
-    padding: 0 14px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 10px !important;
     margin: 0 !important;
-    border-radius: 8px !important;
+    border-radius: 6px !important;
     border: 1px solid var(--wbo-st-active) !important;
     background: var(--wbo-st-active) !important;
     color: var(--wbo-st-active-fg) !important;
-    font-size: 12.5px !important;
-    font-weight: 600 !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
     white-space: nowrap !important;
-    box-shadow: 0 1px 3px rgba(31, 33, 36, 0.16) !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
     cursor: pointer;
+    flex-shrink: 0;
 }
 
 .wbo-diffview-save-btn:disabled {
@@ -1537,19 +1588,22 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 30px !important;
-    min-height: 30px !important;
-    padding: 0 12px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 10px !important;
     margin: 0 !important;
-    border-radius: 8px !important;
-    border: 1.5px solid var(--wbo-st-active) !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--wbo-st-border) !important;
     background: var(--wbo-st-card-on) !important;
     color: var(--wbo-st-fg) !important;
-    font-size: 12.5px !important;
-    font-weight: 600 !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
     white-space: nowrap !important;
+    box-sizing: border-box !important;
     box-shadow: none !important;
     cursor: pointer;
+    flex-shrink: 0;
 }
 
 .wbo-diffview-title-btn {
@@ -1593,6 +1647,8 @@ body.wbo-stitch-dragging-lock {
 }
 
 .wbo-diffview-jump-popover {
+    position: relative;
+    z-index: 45;
     display: flex;
     flex-direction: column;
     gap: 6px;

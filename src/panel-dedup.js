@@ -323,9 +323,18 @@ export function openWorldbookDedupModal({
             if (res.similarPairs.length === 0) {
                 return `<div class="wbo-empty-state">已扫描 ${res.scannedCount} 本，当前阈值（≥${Math.round(state.threshold * 100)}%）下未发现高度相似世界书。</div>`;
             }
+            const sortedPairs = [...res.similarPairs].sort((a, b) => {
+                const simA = Number.isFinite(a.similarity)
+                    ? a.similarity
+                    : ((a.kind === 'contains-a' || a.kind === 'contains-b') ? a.containment : a.jaccard);
+                const simB = Number.isFinite(b.similarity)
+                    ? b.similarity
+                    : ((b.kind === 'contains-a' || b.kind === 'contains-b') ? b.containment : b.jaccard);
+                return simB - simA || (b.sharedCount || 0) - (a.sharedCount || 0);
+            });
             return `
                 <div class="wbo-dedup-cards">
-                    ${res.similarPairs.map((p) => {
+                    ${sortedPairs.map((p) => {
                         const simPct = Math.round(p.jaccard * 100);
                         const containPct = Math.round(p.containment * 100);
                         const relationLabel = p.kind === 'contains-b'
