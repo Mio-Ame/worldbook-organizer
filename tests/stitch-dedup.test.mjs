@@ -834,6 +834,26 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             // Zero redundant explanatory copy
             assert.doesNotMatch(handle.modal.innerHTML || '', /当前列表仍保留已读取的内容/);
 
+            // Inline expand shows body textarea first, folds metadata into collapsed 属性设置, and reliably collapses on second click
+            const expandBtn = handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="0"] [data-toggle-expand="left"]');
+            assert.ok(expandBtn, 'entry row has title expand button');
+            expandBtn.click();
+            const inlinePanel = handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel');
+            assert.ok(inlinePanel, 'clicking title expands inline panel');
+            assert.ok(inlinePanel.querySelector('[data-ie-field="content"]'), 'body textarea is immediately visible');
+            const advBody = inlinePanel.querySelector('[data-ie-adv-body]');
+            assert.equal(advBody?.hidden, true, 'metadata fields (title/keys/depth/order) are collapsed by default');
+            inlinePanel.querySelector('[data-ie-adv-toggle]').click();
+            assert.equal(advBody?.hidden, false, 'clicking 属性设置 expands metadata fields');
+            // Second click on title MUST deterministically collapse
+            expandBtn.click();
+            assert.equal(handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel'), null, 'clicking title again reliably collapses inline panel');
+            // Expand again and verify 收起 button also collapses cleanly
+            expandBtn.click();
+            assert.ok(handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel'));
+            handle.modal.querySelector('[data-ie-collapse="left"]').click();
+            assert.equal(handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel'), null, 'clicking 收起 reliably collapses inline panel');
+
             // Verify main-panel neutral plaster-gray palette, compact high-density typography, & zero doc-style copy
             assert.match(stitchCss, /--wbo-st-canvas:\s*#F2F1EE;/i);
             assert.match(stitchCss, /--wbo-st-tray:\s*#E6E5E1;/i);

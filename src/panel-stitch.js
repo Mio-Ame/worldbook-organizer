@@ -268,19 +268,19 @@ export function openWorldbookStitchModal({
         state.leftItems = aligned.leftItems;
         state.rightItems = aligned.rightItems;
         state.summary = aligned.summary;
-        const leftValid = new Set(state.leftItems.map((e) => e.uid));
-        const rightValid = new Set(state.rightItems.map((e) => e.uid));
+        const leftValid = new Set(state.leftItems.map((e) => String(e.uid)));
+        const rightValid = new Set(state.rightItems.map((e) => String(e.uid)));
         for (const uid of [...state.leftSelected]) {
-            if (!leftValid.has(uid)) state.leftSelected.delete(uid);
+            if (!leftValid.has(String(uid))) state.leftSelected.delete(uid);
         }
         for (const uid of [...state.rightSelected]) {
-            if (!rightValid.has(uid)) state.rightSelected.delete(uid);
+            if (!rightValid.has(String(uid))) state.rightSelected.delete(uid);
         }
         for (const uid of [...state.leftExpanded]) {
-            if (!leftValid.has(uid)) state.leftExpanded.delete(uid);
+            if (!leftValid.has(String(uid))) state.leftExpanded.delete(uid);
         }
         for (const uid of [...state.rightExpanded]) {
-            if (!rightValid.has(uid)) state.rightExpanded.delete(uid);
+            if (!rightValid.has(String(uid))) state.rightExpanded.delete(uid);
         }
     }
 
@@ -1120,7 +1120,7 @@ export function openWorldbookStitchModal({
                 document.removeEventListener('click', onClick, true);
             };
             document.addEventListener('click', onClick, true);
-            setTimeout(() => document.removeEventListener('click', onClick, true), 500);
+            setTimeout(() => document.removeEventListener('click', onClick, true), 120);
         };
 
         const blockTouchScroll = (touchEv) => {
@@ -1211,7 +1211,6 @@ export function openWorldbookStitchModal({
                 return;
             }
             dragging = true;
-            swallowNextClick();
             root.classList.add('is-dragging');
             document.body?.classList?.add('wbo-stitch-dragging-lock');
             try { window.getSelection?.()?.removeAllRanges?.(); } catch { /* ignore */ }
@@ -1250,7 +1249,7 @@ export function openWorldbookStitchModal({
                     if (dist > 8) cleanup();
                     return;
                 }
-                if (dist < 6) return;
+                if (dist < 10) return;
                 armDrag();
                 if (!dragging) return;
             }
@@ -1278,8 +1277,10 @@ export function openWorldbookStitchModal({
 
         const onUp = (upEv) => {
             if (upEv.pointerId !== pointerId) return;
-            const drop = dragging ? currentDrop : null;
+            const wasDragging = dragging;
+            const drop = wasDragging ? currentDrop : null;
             cleanup();
+            if (wasDragging) swallowNextClick();
             if (drop) {
                 const dir = sourceSide === 'left' ? 'left-to-right' : 'right-to-left';
                 performStitch(dir, dragUids, { insertBeforeUid: drop.insertBeforeUid, dropGroupId: drop.dropGroupId || '' });
@@ -1358,58 +1359,66 @@ export function openWorldbookStitchModal({
         const keysStr = Array.isArray(entry.keys) ? entry.keys.join(', ') : '';
         return `
             <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(side)}:${esc(entry.uid)}">
-                <div class="wbo-stitch-ie-grid">
-                    <label class="wbo-diffview-field is-grow">
-                        <span>标题：</span>
-                        <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="title" value="${esc(entry.title || '')}" placeholder="条目标题" spellcheck="false">
-                    </label>
-                    ${isPreset ? `
-                        <label class="wbo-diffview-field">
-                            <span>Role：</span>
-                            <select class="wbo-select wbo-stitch-policy-select" data-ie-field="role" aria-label="Role">
-                                <option value="system"${entry.role === 'system' ? ' selected' : ''}>System</option>
-                                <option value="user"${entry.role === 'user' ? ' selected' : ''}>User</option>
-                                <option value="assistant"${entry.role === 'assistant' ? ' selected' : ''}>Assistant</option>
-                            </select>
-                        </label>
-                        <label class="wbo-diffview-field">
-                            <span>位置：</span>
-                            <select class="wbo-select wbo-stitch-policy-select" data-ie-field="position" aria-label="注入位置">
-                                <option value="0"${Number(entry.position) !== 1 ? ' selected' : ''}>相对</option>
-                                <option value="1"${Number(entry.position) === 1 ? ' selected' : ''}>@D</option>
-                            </select>
-                        </label>
-                    ` : `
-                        <label class="wbo-diffview-field">
-                            <span>触发：</span>
-                            <select class="wbo-select wbo-stitch-policy-select" data-ie-field="constant" aria-label="触发方式">
-                                <option value="1"${entry.constant ? ' selected' : ''}>常驻</option>
-                                <option value="0"${!entry.constant ? ' selected' : ''}>关键词</option>
-                            </select>
-                        </label>
-                    `}
-                    <label class="wbo-diffview-field is-num">
-                        <span>深度：</span>
-                        <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${entry.depth ?? 4}" aria-label="深度">
-                    </label>
-                    <label class="wbo-diffview-field is-num">
-                        <span>顺序：</span>
-                        <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="order" value="${entry.order ?? 100}" aria-label="顺序">
-                    </label>
-                </div>
-                ${!isPreset ? `
-                    <div class="wbo-stitch-ie-row">
-                        <label class="wbo-diffview-field is-grow">
-                            <span>关键词：</span>
-                            <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="keys" value="${esc(keysStr)}" placeholder="逗号分隔..." spellcheck="false">
-                        </label>
-                    </div>
-                ` : ''}
                 <div class="wbo-stitch-ie-content-field">
-                    <span class="wbo-stitch-ie-content-label">条目内容</span>
-                    <textarea class="wbo-stitch-inline-textarea" data-ie-field="content" spellcheck="false">${esc(entry.content || '')}</textarea>
+                    <textarea class="wbo-stitch-inline-textarea" data-ie-field="content" placeholder="条目正文..." spellcheck="false">${esc(entry.content || '')}</textarea>
+                </div>
+                <div class="wbo-stitch-ie-adv" data-ie-adv>
+                    <button type="button" class="wbo-stitch-ie-adv-toggle" data-ie-adv-toggle aria-expanded="false">
+                        <i class="fa-solid fa-chevron-right wbo-chevron" aria-hidden="true"></i>
+                        <span>属性设置（标题 / ${isPreset ? 'Role / 位置' : '关键词 / 触发'} / 顺序 / 深度）</span>
+                    </button>
+                    <div class="wbo-stitch-ie-adv-body" data-ie-adv-body hidden>
+                        <div class="wbo-stitch-ie-grid">
+                            <label class="wbo-diffview-field is-grow">
+                                <span>标题：</span>
+                                <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="title" value="${esc(entry.title || '')}" placeholder="条目标题" spellcheck="false">
+                            </label>
+                            ${isPreset ? `
+                                <label class="wbo-diffview-field">
+                                    <span>Role：</span>
+                                    <select class="wbo-select wbo-stitch-policy-select" data-ie-field="role" aria-label="Role">
+                                        <option value="system"${entry.role === 'system' ? ' selected' : ''}>System</option>
+                                        <option value="user"${entry.role === 'user' ? ' selected' : ''}>User</option>
+                                        <option value="assistant"${entry.role === 'assistant' ? ' selected' : ''}>Assistant</option>
+                                    </select>
+                                </label>
+                                <label class="wbo-diffview-field">
+                                    <span>位置：</span>
+                                    <select class="wbo-select wbo-stitch-policy-select" data-ie-field="position" aria-label="注入位置">
+                                        <option value="0"${Number(entry.position) !== 1 ? ' selected' : ''}>相对</option>
+                                        <option value="1"${Number(entry.position) === 1 ? ' selected' : ''}>@D</option>
+                                    </select>
+                                </label>
+                            ` : `
+                                <label class="wbo-diffview-field">
+                                    <span>触发：</span>
+                                    <select class="wbo-select wbo-stitch-policy-select" data-ie-field="constant" aria-label="触发方式">
+                                        <option value="1"${entry.constant ? ' selected' : ''}>常驻</option>
+                                        <option value="0"${!entry.constant ? ' selected' : ''}>关键词</option>
+                                    </select>
+                                </label>
+                            `}
+                            <label class="wbo-diffview-field is-num">
+                                <span>深度：</span>
+                                <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${entry.depth ?? 4}" aria-label="深度">
+                            </label>
+                            <label class="wbo-diffview-field is-num">
+                                <span>顺序：</span>
+                                <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="order" value="${entry.order ?? 100}" aria-label="顺序">
+                            </label>
+                        </div>
+                        ${!isPreset ? `
+                            <div class="wbo-stitch-ie-row">
+                                <label class="wbo-diffview-field is-grow">
+                                    <span>关键词：</span>
+                                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="keys" value="${esc(keysStr)}" placeholder="逗号分隔..." spellcheck="false">
+                                </label>
+                            </div>
+                        ` : ''}
+                    </div>
                 </div>
                 <div class="wbo-stitch-inline-foot">
+                    <button type="button" class="wbo-stitch-chip-btn" data-ie-collapse="${esc(side)}" data-uid="${esc(entry.uid)}">收起</button>
                     <button type="button" class="wbo-stitch-chip-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">全幅对比</button>
                     <button type="button" class="wbo-stitch-chip-btn is-primary" data-ie-save="${esc(side)}" data-uid="${esc(entry.uid)}">保存修改</button>
                 </div>
@@ -1446,8 +1455,9 @@ export function openWorldbookStitchModal({
         const hasCounterpartPane = Boolean(state.leftTarget && state.rightTarget);
 
         const renderEntryRowHtml = (entry) => {
-            const checked = multiMode && selected.has(entry.uid);
-            const isExpanded = expanded.has(entry.uid);
+            const uidKey = String(entry.uid);
+            const checked = multiMode && selected.has(uidKey);
+            const isExpanded = expanded.has(uidKey);
             const isDisabled = entry.disabled !== undefined
                 ? Boolean(entry.disabled)
                 : (entry.disable !== undefined ? Boolean(entry.disable) : false);
@@ -1954,48 +1964,85 @@ export function openWorldbookStitchModal({
             });
         });
 
-        // Inline native field save
-        container.querySelectorAll('[data-ie-save]').forEach((btn) => {
-            btn.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                const panel = btn.closest('.wbo-stitch-inline-panel');
-                if (panel) saveInlineEntryFields(btn.getAttribute('data-ie-save'), btn.getAttribute('data-uid'), panel);
+        const bindInlinePanelEvents = (panel, wrap, side, uidKey) => {
+            if (!panel) return;
+            panel.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+            panel.querySelectorAll('[data-open-diff]').forEach((diffBtn) => {
+                diffBtn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    openEntryInFullDiff(diffBtn.getAttribute('data-open-diff'), diffBtn.getAttribute('data-uid'));
+                });
             });
+            panel.querySelectorAll('[data-ie-save]').forEach((saveBtn) => {
+                saveBtn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    saveInlineEntryFields(saveBtn.getAttribute('data-ie-save'), saveBtn.getAttribute('data-uid'), panel);
+                });
+            });
+            panel.querySelectorAll('[data-ie-collapse]').forEach((colBtn) => {
+                colBtn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    const expSet = side === 'left' ? state.leftExpanded : state.rightExpanded;
+                    expSet.delete(uidKey);
+                    wrap.classList.remove('is-expanded');
+                    wrap.querySelectorAll('.wbo-stitch-inline-panel').forEach((p) => p.remove());
+                });
+            });
+            panel.querySelectorAll('[data-ie-adv-toggle]').forEach((advBtn) => {
+                advBtn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    const body = panel.querySelector('[data-ie-adv-body]');
+                    if (!body) return;
+                    const nextOpen = body.hidden;
+                    body.hidden = !nextOpen;
+                    advBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+                    const chev = advBtn.querySelector('.wbo-chevron');
+                    if (chev) {
+                        chev.classList.toggle('fa-chevron-down', nextOpen);
+                        chev.classList.toggle('fa-chevron-right', !nextOpen);
+                    }
+                });
+            });
+        };
+
+        // Bind any inline panels already expanded on re-render
+        container.querySelectorAll('.wbo-stitch-inline-panel').forEach((panel) => {
+            const wrap = panel.closest('.wbo-stitch-entry-wrap');
+            if (!wrap) return;
+            const side = wrap.getAttribute('data-entry-wrap');
+            const uidKey = String(wrap.getAttribute('data-entry-uid') ?? '');
+            bindInlinePanelEvents(panel, wrap, side, uidKey);
         });
 
-        // Inline accordion expand -> ZERO scroll jump
+        // Inline accordion expand / collapse -> 100% deterministic, ZERO scroll jump
         container.querySelectorAll('[data-toggle-expand]').forEach((btn) => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
                 const side = btn.getAttribute('data-toggle-expand');
-                const uid = btn.getAttribute('data-uid');
+                const uidKey = String(btn.getAttribute('data-uid') ?? '');
                 const expSet = side === 'left' ? state.leftExpanded : state.rightExpanded;
                 const wrap = btn.closest('.wbo-stitch-entry-wrap');
                 const items = side === 'left' ? state.leftItems : state.rightItems;
-                const entry = items.find((e) => e.uid === uid);
+                const entry = items.find((e) => String(e.uid) === uidKey);
                 if (!wrap || !entry) return;
 
-                if (expSet.has(uid)) {
-                    expSet.delete(uid);
+                const isCurrentlyOpen = expSet.has(uidKey)
+                    || wrap.classList.contains('is-expanded')
+                    || Boolean(wrap.querySelector('.wbo-stitch-inline-panel'));
+
+                if (isCurrentlyOpen) {
+                    expSet.delete(uidKey);
                     wrap.classList.remove('is-expanded');
-                    wrap.querySelector('.wbo-stitch-inline-panel')?.remove();
+                    wrap.querySelectorAll('.wbo-stitch-inline-panel').forEach((p) => p.remove());
                 } else {
-                    expSet.add(uid);
+                    expSet.add(uidKey);
                     wrap.classList.add('is-expanded');
-                    wrap.insertAdjacentHTML('beforeend', renderInlinePanelHtml(side, entry));
-                    const panel = wrap.querySelector('.wbo-stitch-inline-panel');
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = renderInlinePanelHtml(side, entry);
+                    const panel = tmp.firstElementChild || tmp.querySelector('.wbo-stitch-inline-panel');
                     if (panel) {
-                        panel.querySelectorAll('[data-open-diff]').forEach((diffBtn) => {
-                            diffBtn.addEventListener('click', (ev) => {
-                                ev.stopPropagation();
-                                openEntryInFullDiff(diffBtn.getAttribute('data-open-diff'), diffBtn.getAttribute('data-uid'));
-                            });
-                        });
-                        panel.querySelectorAll('[data-ie-save]').forEach((saveBtn) => {
-                            saveBtn.addEventListener('click', (ev) => {
-                                ev.stopPropagation();
-                                saveInlineEntryFields(saveBtn.getAttribute('data-ie-save'), saveBtn.getAttribute('data-uid'), panel);
-                            });
-                        });
+                        wrap.appendChild(panel);
+                        bindInlinePanelEvents(panel, wrap, side, uidKey);
                     }
                 }
             });
