@@ -134,11 +134,21 @@ export function openEntryCompareDiffModal({
     const state = {
         index: Math.max(0, Math.min(cleanPairs.length - 1, Number(initialIndex) || 0)),
         viewMode: 'side-by-side', // 'side-by-side' | 'line-diff'
+        jumpOpen: false,
+        jumpQuery: '',
+        jumpFilter: 'all', // 'all' | 'modified' | 'only'
         leftDraft: null,
         rightDraft: null,
         dirtyLeft: false,
         dirtyRight: false,
         saving: false,
+    };
+
+    const classifyPairStatus = (pair) => {
+        if (!pair.left || !pair.right) return 'only';
+        if (pair.left.stitchStatus === 'modified' || pair.right.stitchStatus === 'modified') return 'modified';
+        if (String(pair.left.content ?? '').trim() !== String(pair.right.content ?? '').trim()) return 'modified';
+        return 'same';
     };
 
     const currentPair = () => cleanPairs[state.index] || { left: null, right: null };
@@ -391,12 +401,59 @@ export function openEntryCompareDiffModal({
         `;
     }
 
+    function renderJumpPopoverHtml() {
+        if (!state.jumpOpen) return '';
+        const needle = String(state.jumpQuery ?? '').trim().toLowerCase();
+        const filtered = cleanPairs
+            .map((p, idx) => ({
+                idx,
+                title: p.title || p.left?.title || p.right?.title || '(无标题)',
+                status: classifyPairStatus(p),
+            }))
+            .filter((item) => {
+                if (state.jumpFilter !== 'all' && item.status !== state.jumpFilter) return false;
+                if (!needle) return true;
+                return item.title.toLowerCase().includes(needle);
+            });
+
+        const badgeFor = (st) => {
+            if (st === 'modified') return '<span class="wbo-stitch-badge is-modified">差异</span>';
+            if (st === 'only') return '<span class="wbo-stitch-badge is-only">独有</span>';
+            return '<span class="wbo-stitch-badge is-same">相同</span>';
+        };
+
+        return `
+            <div class="wbo-diffview-jump-popover" data-diff-jump-popover>
+                <div class="wbo-diffview-jump-head">
+                    <input type="search" class="wbo-input wbo-stitch-filter-input" data-diff-jump-search value="${esc(state.jumpQuery)}" placeholder="搜索条目标题快速跳转..." autocomplete="off" spellcheck="false">
+                    <div class="wbo-diffview-seg" role="tablist">
+                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'all' ? ' is-active' : ''}" data-diff-jump-filter="all">全部</button>
+                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'modified' ? ' is-active' : ''}" data-diff-jump-filter="modified">差异</button>
+                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only' ? ' is-active' : ''}" data-diff-jump-filter="only">独有</button>
+                    </div>
+                </div>
+                <div class="wbo-diffview-jump-list" data-diff-jump-list>
+                    ${filtered.length === 0
+                        ? '<div class="wbo-empty-state">没有匹配的条目</div>'
+                        : filtered.map((item) => `
+                            <button type="button" class="wbo-diffview-jump-item${item.idx === state.index ? ' is-current' : ''}" data-diff-jump-idx="${item.idx}">
+                                <span class="wbo-diffview-jump-no">#${item.idx + 1}</span>
+                                <span class="wbo-diffview-jump-name">${esc(item.title)}</span>
+                                ${badgeFor(item.status)}
+                            </button>
+                        `).join('')}
+                </div>
+            </div>
+        `;
+    }
+
     function render() {
         const pair = currentPair();
         const title = state.leftDraft?.title || state.rightDraft?.title || pair.title || '(无标题)';
         const hasPrev = state.index > 0;
         const hasNext = state.index < cleanPairs.length - 1;
-        const canOverwrite = Boolean(pair.left && pair.right && leftName && rightName);
+        const canOvL2R = Boolean(pair.left && pair.right && rightName);
+        const canOvR2L = Boolean(pair.left && pair.right && leftName);
         const hasDirty = state.dirtyLeft || state.dirtyRight;
 
         root.innerHTML = `
@@ -406,10 +463,11 @@ export function openEntryCompareDiffModal({
                         <button type="button" class="wbo-stitch-seg-btn${state.viewMode === 'side-by-side' ? ' is-active' : ''}" data-diff-mode="side-by-side">并排对比</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="line-diff">行级 Diff</button>
                     </div>
-                    <div class="wbo-diffview-title" title="${esc(title)}">
-                        <span>${esc(title)}</span>
+                    <button type="button" class="wbo-diffview-title-btn${state.jumpOpen ? ' is-open' : ''}" data-diff-jump-toggle aria-expanded="${state.jumpOpen ? 'true' : 'false'}" title="点击快速跳转任意条目">
+                        <span class="wbo-diffview-title-text">${esc(title)}</span>
                         <span class="wbo-diffview-counter">${state.index + 1} / ${cleanPairs.length}</span>
-                    </div>
+                        <span class="wbo-diffview-title-chev" aria-hidden="true">${state.jumpOpen ? '▴' : '▾'}</span>
+                    </button>
                 </div>
                 <div class="wbo-diffview-top-mid">
                     <div class="wbo-diffview-btn-group">
@@ -417,8 +475,8 @@ export function openEntryCompareDiffModal({
                         <button type="button" class="wbo-stitch-chip-btn" data-diff-next ${!hasNext ? 'disabled' : ''}>下一条</button>
                     </div>
                     <div class="wbo-diffview-btn-group">
-                        <button type="button" class="wbo-stitch-chip-btn" data-diff-ov="left-to-right" ${!canOverwrite || state.saving ? 'disabled' : ''}>左侧覆盖右侧</button>
-                        <button type="button" class="wbo-stitch-chip-btn" data-diff-ov="right-to-left" ${!canOverwrite || state.saving ? 'disabled' : ''}>右侧覆盖左侧</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-diff-ov="left-to-right" ${!canOvL2R || state.saving ? 'disabled' : ''}>左侧覆盖右侧</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-diff-ov="right-to-left" ${!canOvR2L || state.saving ? 'disabled' : ''}>右侧覆盖左侧</button>
                     </div>
                 </div>
                 <div class="wbo-diffview-top-right">
@@ -426,10 +484,52 @@ export function openEntryCompareDiffModal({
                     <button type="button" class="wbo-diffview-back-btn" data-diff-close>返回</button>
                 </div>
             </div>
+            ${renderJumpPopoverHtml()}
             <div class="wbo-diffview-stage">
                 ${renderStageHtml()}
             </div>
         `;
+
+        root.querySelector('[data-diff-jump-toggle]')?.addEventListener('click', () => {
+            state.jumpOpen = !state.jumpOpen;
+            render();
+        });
+        root.querySelectorAll('[data-diff-jump-filter]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.jumpFilter = btn.getAttribute('data-diff-jump-filter') || 'all';
+                render();
+            });
+        });
+        root.querySelector('[data-diff-jump-search]')?.addEventListener('input', (e) => {
+            state.jumpQuery = e.target.value;
+            const popEl = root.querySelector('[data-diff-jump-popover]');
+            if (popEl) {
+                const nextListHtml = (() => {
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = renderJumpPopoverHtml();
+                    return tmp.querySelector('[data-diff-jump-list]')?.innerHTML || '';
+                })();
+                const listEl = popEl.querySelector('[data-diff-jump-list]');
+                if (listEl) {
+                    listEl.innerHTML = nextListHtml;
+                    bindJumpItemClicks(listEl);
+                }
+            }
+        });
+        const bindJumpItemClicks = (container) => {
+            container.querySelectorAll('[data-diff-jump-idx]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const idx = Number(btn.getAttribute('data-diff-jump-idx'));
+                    if (Number.isInteger(idx) && idx >= 0 && idx < cleanPairs.length) {
+                        state.index = idx;
+                        state.jumpOpen = false;
+                        syncDraftsFromPair();
+                        render();
+                    }
+                });
+            });
+        };
+        bindJumpItemClicks(root);
 
         root.querySelectorAll('[data-diff-mode]').forEach((btn) => {
             btn.addEventListener('click', () => {

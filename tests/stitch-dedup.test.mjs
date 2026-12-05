@@ -427,18 +427,22 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.ok(dedupHandle.modal.querySelector('[data-dedup-skip-bound]'));
         dedupHandle.close();
 
-        // 3. Independent Full-Width Entry Compare & Diff Modal
+        // 3. Independent Full-Width Entry Compare & Diff Modal (with quick-jump picker & one-sided overwrite)
         const { openEntryCompareDiffModal } = await import('../src/panel-stitch-diff.js');
         const diffHandle = openEntryCompareDiffModal({
             pairs: [
                 {
-                    left: { uid: '0', title: '文风', content: '旧行\n共行', constant: true, depth: 2, order: 100, disabled: false },
-                    right: { uid: 'p1', title: '文风', content: '新行\n共行', role: 'system', depth: 4, order: 100, disabled: false, sourceKind: 'preset' },
+                    left: { uid: '0', title: '文风', content: '旧行\n共行', constant: true, depth: 2, order: 100, disabled: false, stitchStatus: 'modified' },
+                    right: { uid: 'p1', title: '文风', content: '新行\n共行', role: 'system', depth: 4, order: 100, disabled: false, sourceKind: 'preset', stitchStatus: 'modified' },
+                },
+                {
+                    left: { uid: '1', title: '仅左独有条目', content: '独有正文', constant: true, depth: 4, order: 100, disabled: false, stitchStatus: 'only' },
+                    right: null,
                 },
             ],
             leftKind: 'worldbook',
             rightKind: 'preset',
-            leftName: '书A',
+            leftName: '',
             rightName: '预设B',
         });
         assert.ok(diffHandle && diffHandle.modal && diffHandle.overlay);
@@ -447,9 +451,21 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.ok(diffHandle.modal.querySelector('.wbo-diffview-top-right'), 'topbar must have right group');
         assert.equal(diffHandle.modal.querySelector('.wbo-diffview-save-btn')?.textContent?.trim(), '保存');
         assert.equal(diffHandle.modal.querySelector('.wbo-diffview-back-btn')?.textContent?.trim(), '返回');
+        assert.equal(diffHandle.modal.querySelector('[data-diff-ov="left-to-right"]')?.disabled, false, 'one-sided L->R overwrite enabled when rightName is writable');
+        assert.equal(diffHandle.modal.querySelector('[data-diff-ov="right-to-left"]')?.disabled, true, 'R->L overwrite disabled when leftName is read-only');
         assert.ok(diffHandle.modal.querySelector('[data-diffview-sbs]'), 'defaults to side-by-side comparison');
         assert.ok(diffHandle.modal.querySelector('textarea[data-diff-field="left:content"]'), 'side-by-side supports direct inline editing');
         assert.ok(diffHandle.modal.querySelector('.is-meta-diff'), 'highlights metadata differences');
+
+        // Quick-jump entry picker popover
+        diffHandle.modal.querySelector('[data-diff-jump-toggle]').click();
+        assert.ok(diffHandle.modal.querySelector('[data-diff-jump-popover]'), 'clicking title opens quick-jump popover');
+        diffHandle.modal.querySelector('[data-diff-jump-filter="only"]').click();
+        const jumpItems = diffHandle.modal.querySelectorAll('[data-diff-jump-idx]');
+        assert.equal(jumpItems.length, 1, 'only filter narrows quick-jump list to only entries');
+        jumpItems[0].click();
+        assert.match(diffHandle.modal.querySelector('.wbo-diffview-title-text')?.textContent || '', /仅左独有条目/);
+
         diffHandle.modal.querySelector('[data-diff-mode="line-diff"]').click();
         assert.ok(diffHandle.modal.querySelector('[data-diffview-unified]'), 'switches to line-level diff');
         diffHandle.close();
@@ -701,10 +717,12 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-name'), 'title sits in dedicated top tier');
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-bottom .wbo-stitch-entry-controls'), 'controls sit in dedicated bottom tier');
 
-            // Verify zero monospace font in styles/90-stitch-dedup.css
+            // Verify zero monospace font & narrow-pane book selector min-width/wrap in styles/90-stitch-dedup.css
             const { readFileSync } = await import('node:fs');
             const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
             assert.equal(/\bmonospace\b/i.test(stitchCss), false, 'stitch/diff CSS must inherit host font, never use monospace');
+            assert.match(stitchCss, /\.wbo-stitch-head-row1\s*\{[^}]*flex-wrap:\s*wrap;/);
+            assert.match(stitchCss, /\.wbo-stitch-book-wrap\s*\{[^}]*min-width:\s*140px;/);
 
             // Non-destructive tab switch: clicking 预设 tab MUST NOT wipe 分组测试书 entries
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="preset"]').click();
