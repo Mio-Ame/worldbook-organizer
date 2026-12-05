@@ -455,7 +455,7 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.ok(dedupHandle && dedupHandle.modal && dedupHandle.overlay);
         assert.ok(dedupHandle.overlay.classList.contains('wbo-floating-overlay'), 'dedup modal is non-modal floating');
         assert.ok(dedupHandle.modal.querySelector('.wbo-dedup-topbar[data-wbo-drag-handle]'), 'dedup topbar is draggable');
-        assert.ok(dedupHandle.modal.querySelector('.wbo-dedup-root > .wbo-stitch-win-close[data-dedup-close]'), 'dedup close × is pinned at top-right corner of root');
+        assert.ok(dedupHandle.modal.querySelector('.wbo-dedup-topbar > .wbo-stitch-win-close[data-dedup-close] .wbo-close-svg'), 'dedup close uses 2-column Flex topbar with vector SVG ×');
         assert.equal(dedupHandle.modal.querySelectorAll('.wbo-dedup-top-actions [data-dedup-close]').length, 0, 'dedup close × must not mix into wrapped action buttons');
         const catTabs = [...dedupHandle.modal.querySelectorAll('[data-dedup-cat]')].map((b) => b.getAttribute('data-dedup-cat'));
         assert.deepEqual(catTabs, ['exact', 'similar', 'variant']);
@@ -839,7 +839,12 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /\.wbo-diffview-backdrop\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.6;/);
             assert.match(stitchCss, /\.wbo-diffview-textarea\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.6;/);
             assert.match(stitchCss, /\.wbo-stitch-panes\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*8px;/);
-            assert.match(stitchCss, /\.wbo-stitch-pane\s*\{[^}]*border:\s*0;[^}]*padding:\s*0;/);
+            assert.match(stitchCss, /\.wbo-stitch-pane\s*\{[^}]*border:\s*1px solid var\(--wbo-st-pane-border\);[^}]*border-radius:\s*10px;[^}]*overflow:\s*hidden;/);
+            assert.match(stitchCss, /\.wbo-stitch-pane-head\s*\{[^}]*border-bottom:\s*1px solid var\(--wbo-st-head-divider\);/);
+            assert.match(stitchCss, /\.wbo-stitch-switch\s*\{[^}]*width:\s*28px\s*!important;[^}]*height:\s*16px\s*!important;/);
+            assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\s*\{[^}]*border:\s*none\s*!important;[^}]*background:\s*transparent\s*!important;/);
+            assert.match(stitchCss, /\.wbo-stitch-fav-picker-new\s*>\s*input\s*\{[^}]*min-width:\s*0\s*!important;/);
+            assert.match(stitchCss, /\.wbo-stitch-seg-btn\.is-pulse-changed\s*\{/);
             assert.match(stitchCss, /\.wbo-stitch-preset-opt\s*\{[^}]*flex-shrink:\s*0\s*!important;[^}]*min-height:\s*32px\s*!important;/);
             assert.match(stitchCss, /\.wbo-diffview-field\s*>\s*span\s*\{[^}]*white-space:\s*nowrap[^}]*flex-shrink:\s*0[^}]*writing-mode:\s*horizontal-tb/);
 
@@ -927,11 +932,12 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             handle.modal.querySelector('[data-ie-collapse="left"]').click();
             assert.equal(handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel'), null, 'clicking 收起 reliably collapses inline panel');
 
-            // Verify main-panel neutral plaster-gray palette, compact high-density typography, & zero doc-style copy
-            assert.match(stitchCss, /--wbo-st-canvas:\s*#F2F1EE;/i);
-            assert.match(stitchCss, /--wbo-st-tray:\s*#E6E5E1;/i);
-            assert.match(stitchCss, /--wbo-st-card-on:\s*#F8F8F6;/i);
-            assert.match(stitchCss, /--wbo-st-card-off:\s*#DDDCD7;/i);
+            // Verify bright translucent palette, sage-green switch, compact high-density typography, & zero doc-style copy
+            assert.match(stitchCss, /--wbo-st-canvas:\s*#EEF0EC;/i);
+            assert.match(stitchCss, /--wbo-st-tray:\s*#F3F4F1;/i);
+            assert.match(stitchCss, /--wbo-st-card-on:\s*#FCFCFB;/i);
+            assert.match(stitchCss, /--wbo-st-card-off:\s*#EFEFED;/i);
+            assert.match(stitchCss, /--wbo-st-switch-on:\s*#459B74;/i);
             assert.match(stitchCss, /\.wbo-stitch-entry-row\s*\{[^}]*padding:\s*4px 8px;/);
             assert.match(stitchCss, /\.wbo-stitch-entry-name\s*\{[^}]*font-size:\s*12px;/);
             assert.match(stitchCss, /\.wbo-mgr-header-tools\[data-has-hidden="1"\]/);

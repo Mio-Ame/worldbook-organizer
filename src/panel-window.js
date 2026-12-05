@@ -142,6 +142,7 @@ function bindImeSafeEnter(inputEl, onEnter, { preventDefault = true } = {}) {
 }
 
 const UNDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+const CLOSE_SVG = '<svg class="wbo-close-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/></svg>';
 
 /**
  * Detect whether the current SillyTavern / TauriTavern theme is light or dark
@@ -1201,6 +1202,7 @@ export {
     bringOverlayToFront,
     CHAR_TOGGLE_BTN_ID,
     cleanupOverlayWindowControls,
+    CLOSE_SVG,
     closeGroupVisibilityPopover,
     closeSubModal,
     createSubModal,

@@ -1717,14 +1717,16 @@ export function mountEntryAccordion(
         const renderPop = () => {
             const settings = getSettings();
             const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
+            const allFavs = Array.isArray(settings.favoriteEntries) ? settings.favoriteEntries : [];
+            const countByGid = (gid) => allFavs.filter((f) => String(f.groupId || '') === String(gid || '')).length;
             pop.innerHTML = `
                 <div class="wbo-stitch-fav-picker-head">
-                    <span class="wbo-stitch-fav-picker-title">已收藏「${esc(entryTitle)}」· 选择分组</span>
+                    <span class="wbo-stitch-fav-picker-title" title="已收藏「${esc(entryTitle)}」· 选择分组">已收藏「${esc(entryTitle)}」· 选择分组</span>
                     <button type="button" class="wbo-stitch-chip-btn" data-acc-fav-done>完成</button>
                 </div>
                 <div class="wbo-stitch-fav-picker-groups">
-                    <button type="button" class="wbo-stitch-status-pill${!curGroupId ? ' is-active' : ''}" data-acc-fav-group="">暂不分组（未分组）</button>
-                    ${favGroups.map((g) => `<button type="button" class="wbo-stitch-status-pill${curGroupId === g.id ? ' is-active' : ''}" data-acc-fav-group="${esc(g.id)}">${esc(g.name)}</button>`).join('')}
+                    <button type="button" class="wbo-stitch-status-pill${!curGroupId ? ' is-active' : ''}" data-acc-fav-group="">未分组 (${countByGid('')})</button>
+                    ${favGroups.map((g) => `<button type="button" class="wbo-stitch-status-pill${curGroupId === g.id ? ' is-active' : ''}" data-acc-fav-group="${esc(g.id)}">${esc(g.name)} (${countByGid(g.id)})</button>`).join('')}
                 </div>
                 <div class="wbo-stitch-fav-picker-new">
                     <input type="text" class="wbo-input wbo-stitch-filter-input" data-acc-fav-new-input placeholder="输入新收藏分组名称..." autocomplete="off" spellcheck="false">

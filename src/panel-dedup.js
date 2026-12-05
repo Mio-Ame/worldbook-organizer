@@ -10,6 +10,7 @@
  */
 
 import {
+    CLOSE_SVG,
     closeSubModal,
     createSubModal,
     esc,
@@ -78,6 +79,8 @@ export function openWorldbookDedupModal({
         selectedDelete: new Set(),
         metaMap: new Map(),
         openingCompare: false,
+        similarDelta: null,
+        deltaTimer: null,
     };
 
     const bodyHtml = `<div class="wbo-dedup-root" data-dedup-root></div>`;
@@ -106,6 +109,10 @@ export function openWorldbookDedupModal({
     };
 
     const closeModal = () => {
+        if (state.deltaTimer) {
+            clearTimeout(state.deltaTimer);
+            state.deltaTimer = null;
+        }
         cancelScan();
         closeSubModal({ overlay });
     };
@@ -421,32 +428,34 @@ export function openWorldbookDedupModal({
         }).length;
 
         root.innerHTML = `
-            <button type="button" class="wbo-stitch-win-close" data-dedup-close title="关闭" aria-label="关闭">×</button>
             <div class="wbo-dedup-topbar" data-wbo-drag-handle title="按住顶栏空白处拖动窗口">
-                <div class="wbo-dedup-seg" role="tablist">
-                    <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'exact' ? ' is-active' : ''}" data-dedup-cat="exact" role="tab" aria-selected="${state.activeCategory === 'exact' ? 'true' : 'false'}">完全一致${res ? ` (${exactCnt})` : ''}</button>
-                    <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'similar' ? ' is-active' : ''}" data-dedup-cat="similar" role="tab" aria-selected="${state.activeCategory === 'similar' ? 'true' : 'false'}">高度相似${res ? ` (${simCnt})` : ''}</button>
-                    <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'variant' ? ' is-active' : ''}" data-dedup-cat="variant" role="tab" aria-selected="${state.activeCategory === 'variant' ? 'true' : 'false'}">同名变体${res ? ` (${varCnt})` : ''}</button>
-                </div>
-                <div class="wbo-dedup-top-actions">
-                    <div class="wbo-dedup-threshold-group" data-dedup-threshold role="group" aria-label="相似度阈值">
-                        <span class="wbo-dedup-threshold-label">阈值</span>
-                        <div class="wbo-dedup-threshold-pills">
-                            ${[0.5, 0.6, 0.75, 0.9].map((val) => {
-                                const pctLabel = `${Math.round(val * 100)}%`;
-                                const active = Math.abs(state.threshold - val) < 0.001;
-                                return `<button type="button" class="wbo-dedup-threshold-btn${active ? ' is-active' : ''}" data-dedup-threshold-val="${val}" aria-pressed="${active ? 'true' : 'false'}" ${state.scanning ? 'disabled' : ''}>${pctLabel}</button>`;
-                            }).join('')}
-                        </div>
+                <div class="wbo-dedup-topbar-left">
+                    <div class="wbo-dedup-seg" role="tablist">
+                        <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'exact' ? ' is-active' : ''}" data-dedup-cat="exact" role="tab" aria-selected="${state.activeCategory === 'exact' ? 'true' : 'false'}">完全一致${res ? ` (${exactCnt})` : ''}</button>
+                        <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'similar' ? ' is-active' : ''}${state.similarDelta ? ' is-pulse-changed' : ''}" data-dedup-cat="similar" role="tab" aria-selected="${state.activeCategory === 'similar' ? 'true' : 'false'}"><span>高度相似${res ? ` (${simCnt})` : ''}</span>${state.similarDelta && state.similarDelta.changed ? `<span class="wbo-dedup-delta-badge" data-dedup-delta-badge>${state.similarDelta.from} → ${state.similarDelta.to}</span>` : (state.similarDelta ? '<span class="wbo-dedup-delta-dot" data-dedup-delta-badge aria-hidden="true"></span>' : '')}</button>
+                        <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'variant' ? ' is-active' : ''}" data-dedup-cat="variant" role="tab" aria-selected="${state.activeCategory === 'variant' ? 'true' : 'false'}">同名变体${res ? ` (${varCnt})` : ''}</button>
                     </div>
-                    <label class="wbo-stitch-check-label">
-                        <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-skip-bound ${state.skipBoundBooks ? 'checked' : ''} ${state.scanning ? 'disabled' : ''}>
-                        <span>跳过已绑</span>
-                    </label>
-                    <button type="button" class="wbo-stitch-chip-btn ${state.scanning ? 'is-danger' : 'is-primary'}" data-dedup-start>
-                        ${state.scanning ? '停止扫描' : (state.thresholdDirty || res ? '重新扫描' : '开始扫描')}
-                    </button>
+                    <div class="wbo-dedup-top-actions">
+                        <div class="wbo-dedup-threshold-group" data-dedup-threshold role="group" aria-label="相似度阈值">
+                            <span class="wbo-dedup-threshold-label">阈值</span>
+                            <div class="wbo-dedup-threshold-pills">
+                                ${[0.5, 0.6, 0.75, 0.9].map((val) => {
+                                    const pctLabel = `${Math.round(val * 100)}%`;
+                                    const active = Math.abs(state.threshold - val) < 0.001;
+                                    return `<button type="button" class="wbo-dedup-threshold-btn${active ? ' is-active' : ''}" data-dedup-threshold-val="${val}" aria-pressed="${active ? 'true' : 'false'}" ${state.scanning ? 'disabled' : ''}>${pctLabel}</button>`;
+                                }).join('')}
+                            </div>
+                        </div>
+                        <label class="wbo-stitch-check-label">
+                            <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-skip-bound ${state.skipBoundBooks ? 'checked' : ''} ${state.scanning ? 'disabled' : ''}>
+                            <span>跳过已绑</span>
+                        </label>
+                        <button type="button" class="wbo-stitch-chip-btn ${state.scanning ? 'is-danger' : 'is-primary'}" data-dedup-start>
+                            ${state.scanning ? '停止扫描' : (state.thresholdDirty || res ? '重新扫描' : '开始扫描')}
+                        </button>
+                    </div>
                 </div>
+                <button type="button" class="wbo-stitch-win-close" data-dedup-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
             </div>
             <div class="wbo-dedup-progress-wrap${state.scanning ? ' is-active' : ''}">
                 <div class="wbo-dedup-progress-track"><div class="wbo-dedup-progress-fill" data-dedup-progress-fill style="width:${state.scanning ? pct : (res ? 100 : 0)}%"></div></div>
@@ -479,12 +488,27 @@ export function openWorldbookDedupModal({
                 if (state.scanning) return;
                 const val = Number(btn.getAttribute('data-dedup-threshold-val'));
                 if (!Number.isFinite(val) || Math.abs(val - state.threshold) < 0.001) return;
+                const prevSimCnt = state.result ? state.result.similarPairs.length : null;
                 state.threshold = val;
                 if (Array.isArray(state.fingerprints) && state.fingerprints.length > 0) {
                     state.result = detectDuplicateWorldbooks(state.fingerprints, {
                         similarityThreshold: state.threshold,
                     });
                     state.thresholdDirty = false;
+                    const nextSimCnt = state.result.similarPairs.length;
+                    if (prevSimCnt !== null) {
+                        state.similarDelta = {
+                            from: prevSimCnt,
+                            to: nextSimCnt,
+                            changed: nextSimCnt !== prevSimCnt,
+                        };
+                        if (state.deltaTimer) clearTimeout(state.deltaTimer);
+                        state.deltaTimer = setTimeout(() => {
+                            state.similarDelta = null;
+                            state.deltaTimer = null;
+                            if (modal.isConnected) render({ preserveScroll: true });
+                        }, 3200);
+                    }
                 } else {
                     state.thresholdDirty = true;
                 }
