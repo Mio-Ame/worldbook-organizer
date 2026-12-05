@@ -235,6 +235,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     entryEditorMonoFont: false,
     entryEditorTall: false,
     syncEntryOrderOnDrag: false,
+    stitchSkipIdentical: true,
+    stitchConflictMode: 'copy', // 'copy' | 'overwrite'
     groupPanelExpanded: false,
     charGroupCollapsed: true,
     currentCharGroupCollapsed: false,
@@ -596,6 +598,9 @@ export function normalizeSettings(raw) {
         normalizedHeaderTools[k] = rawHeaderTools[k] !== false;
     }
     merged.managerHeaderTools = normalizedHeaderTools;
+
+    merged.stitchSkipIdentical = merged.stitchSkipIdentical !== false;
+    merged.stitchConflictMode = merged.stitchConflictMode === 'overwrite' ? 'overwrite' : 'copy';
 
     const validGroupIds = new Set(merged.groups.map((g) => g.id));
     const specialSet = new Set(Object.values(SPECIAL_GROUPS));

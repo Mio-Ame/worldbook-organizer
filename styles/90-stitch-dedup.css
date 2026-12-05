@@ -311,19 +311,39 @@ body.wbo-stitch-dragging-lock {
     font-weight: 600 !important;
 }
 
-/* Dedicated top-right corner window close button (zero full-row topbar overhead) */
+/* Minimal dedicated top window bar (drag handle + far-right × close, zero overlap with pane buttons) */
+.wbo-stitch-win-chrome {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    height: 26px;
+    min-height: 26px;
+    padding: 0 2px;
+    margin: -2px 0 -2px;
+    flex: 0 0 auto;
+    cursor: grab;
+    touch-action: none;
+}
+
+.wbo-stitch-win-chrome:active {
+    cursor: grabbing;
+}
+
+.wbo-stitch-win-chrome-spacer {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+}
+
 .wbo-stitch-win-close {
-    position: absolute !important;
-    top: 6px !important;
-    right: 6px !important;
-    z-index: 20 !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    width: 28px !important;
-    height: 28px !important;
-    min-width: 28px !important;
-    min-height: 28px !important;
+    width: 26px !important;
+    height: 26px !important;
+    min-width: 26px !important;
+    min-height: 26px !important;
     padding: 0 !important;
     margin: 0 !important;
     border-radius: 6px !important;
@@ -339,28 +359,12 @@ body.wbo-stitch-dragging-lock {
     flex-shrink: 0;
 }
 
-.wbo-stitch-pane[data-stitch-pane="right"] .wbo-stitch-head-row1 {
-    padding-right: 34px;
-}
-
-/* Slim bottom corner utility bar (互换 / 设置) + prominent floating 撤回 pill */
-.wbo-stitch-footer-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding-top: 2px;
-    flex: 0 0 auto;
-}
-
-.wbo-stitch-footer-corner {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    flex: 0 0 auto;
-}
-
+/* Zero-footprint floating 撤回 pill (only visible when undoStack > 0) */
 .wbo-stitch-undo-float-btn {
+    position: absolute !important;
+    right: 12px !important;
+    bottom: 10px !important;
+    z-index: 30 !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -377,7 +381,7 @@ body.wbo-stitch-dragging-lock {
     line-height: 1 !important;
     white-space: nowrap !important;
     box-sizing: border-box !important;
-    box-shadow: 0 3px 10px rgba(24, 26, 31, 0.22) !important;
+    box-shadow: 0 4px 14px rgba(24, 26, 31, 0.24) !important;
     cursor: pointer;
     flex-shrink: 0;
 }
@@ -1640,7 +1644,8 @@ body.wbo-stitch-dragging-lock {
     align-items: center;
     justify-content: center;
     padding: 16px;
-    background: rgba(24, 26, 31, 0.36);
+    background: transparent;
+    pointer-events: none;
     box-sizing: border-box;
 }
 
@@ -1657,6 +1662,7 @@ body.wbo-stitch-dragging-lock {
     background: var(--wbo-st-canvas, #F2F1EE);
     color: var(--wbo-st-fg, #1E2024);
     box-shadow: 0 16px 42px rgba(24, 26, 31, 0.24);
+    pointer-events: auto;
     box-sizing: border-box;
 }
 
@@ -2759,14 +2765,6 @@ body.wbo-stitch-dragging-lock {
         background: var(--wbo-st-fg-muted);
     }
 
-    .wbo-stitch-pane[data-stitch-pane="right"] .wbo-stitch-head-row1 {
-        padding-right: 0;
-    }
-
-    .wbo-stitch-pane[data-stitch-pane="left"] .wbo-stitch-head-row1 {
-        padding-right: 34px;
-    }
-
     .wbo-stitch-pane {
         padding: 0;
         gap: 4px;
@@ -2817,5 +2815,39 @@ body.wbo-stitch-dragging-lock {
     .wbo-diffview-sbs-heads > .wbo-diffview-col-head:first-child {
         border-right: 0;
         border-bottom: 1px dashed var(--wbo-st-border);
+    }
+}
+
+/* ==========================================================================
+   Desktop Comfortable Typography (>= 768px; mobile keeps compact scale)
+   ========================================================================== */
+@media (min-width: 768px) {
+    .wbo-stitch-entry-name {
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    .wbo-stitch-group-name {
+        font-size: 12.5px;
+    }
+
+    .wbo-stitch-inline-textarea,
+    .wbo-stitch-fs-textarea,
+    .wbo-diffview-textarea,
+    .wbo-diffview-backdrop {
+        font-size: 13.5px;
+        line-height: 1.6;
+    }
+
+    .wbo-stitch-chip-btn,
+    .wbo-stitch-seg-btn,
+    .wbo-diffview-save-btn,
+    .wbo-diffview-back-btn {
+        font-size: 12.5px !important;
+    }
+
+    .wbo-stitch-status-pill,
+    .wbo-stitch-row-diff-btn {
+        font-size: 12px !important;
     }
 }

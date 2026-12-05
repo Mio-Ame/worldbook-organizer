@@ -40,6 +40,7 @@ import {
     showToast,
 } from './host.js';
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
+import { registerOpenPopover } from './panel-window.js';
 
 const UNDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
 const REDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
@@ -1778,19 +1779,13 @@ export function mountEntryAccordion(
         pop.style.left = `${Math.round(left)}px`;
         pop.style.top = `${Math.round(top)}px`;
 
-        const onOutside = (ev) => {
-            if (!pop.contains(ev.target) && !anchorBtn.contains(ev.target)) {
-                closeAccFavPopover();
-            }
-        };
-        const onEsc = (ev) => {
-            if (ev.key === 'Escape') closeAccFavPopover();
-        };
-        document.addEventListener('pointerdown', onOutside, true);
-        document.addEventListener('keydown', onEsc, true);
+        const unregister = registerOpenPopover({
+            id: 'acc-fav-picker',
+            contains: (target) => pop.contains(target) || anchorBtn.contains(target),
+            close: () => closeAccFavPopover(),
+        });
         activeFavPopoverCleanup = () => {
-            document.removeEventListener('pointerdown', onOutside, true);
-            document.removeEventListener('keydown', onEsc, true);
+            unregister();
             pop.remove();
         };
     };

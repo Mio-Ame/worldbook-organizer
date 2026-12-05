@@ -9,7 +9,9 @@
 import {
     closeSubModal,
     createSubModal,
+    dismissAllPopovers,
     esc,
+    registerOpenPopover,
 } from './panel-window.js';
 import {
     saveWorldbookEntryPatch,
@@ -512,7 +514,20 @@ export function mountEntryCompareDiffView(root, {
             </div>
         `;
 
-        root.querySelector('[data-diff-jump-toggle]')?.addEventListener('click', () => {
+        const toggleBtn = root.querySelector('[data-diff-jump-toggle]');
+        const jumpPopEl = root.querySelector('[data-diff-jump-popover]');
+        if (state.jumpOpen && jumpPopEl) {
+            registerOpenPopover({
+                id: 'diff-jump-popover',
+                contains: (target) => jumpPopEl.contains(target) || Boolean(toggleBtn && toggleBtn.contains(target)),
+                close: () => {
+                    if (!state.jumpOpen) return;
+                    state.jumpOpen = false;
+                    render();
+                },
+            });
+        }
+        toggleBtn?.addEventListener('click', () => {
             state.jumpOpen = !state.jumpOpen;
             render();
         });

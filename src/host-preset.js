@@ -882,7 +882,127 @@ export async function restoreTargetNativeSnapshotDirect(kind, targetName, snapsh
 }
 
 /**
- * Unified atomic undo for both worldbook and preset stitch operations.
+ * Delete one or more worldbook entries directly with full-snapshot undo support.
+ * @param {string} worldName
+ * @param {Array<string | number>} uids
+ */
+export async function deleteWorldbookEntriesDirect(worldName, uids) {
+    const clean = String(worldName ?? '').trim();
+    const uidSet = new Set((Array.isArray(uids) ? uids : []).map((u) => String(u ?? '').trim()).filter(Boolean));
+    if (!clean) return { ok: false, error: '未指定目标世界书' };
+    if (uidSet.size === 0) return { ok: false, error: '未选择要删除的条目' };
+
+    return withWorldbookWriteLock(clean, async () => {
+        const data = await fetchWorldInfoUncached(clean);
+        if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
+            return { ok: false, error: `无法读取世界书「${clean}」` };
+        }
+        const previousFullPayload = deepClone(data);
+        let deletedCount = 0;
+        for (const key of Object.keys(data.entries)) {
+            const entry = data.entries[key];
+            const entryUid = String(entry?.uid ?? key);
+            if (uidSet.has(entryUid) || uidSet.has(String(key))) {
+                delete data.entries[key];
+                deletedCount += 1;
+            }
+        }
+        if (deletedCount === 0) {
+            return { ok: false, error: '未在世界书中找到要删除的条目' };
+        }
+        try {
+            const res = await fetch('/api/worldinfo/edit', {
+                method: 'POST',
+                headers: buildHeaders(),
+                body: JSON.stringify({ name: clean, data }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        } catch (err) {
+            return { ok: false, error: `删除世界书条目失败：${err?.message || err}` };
+        }
+        await syncWorldInfoCacheIfPresent(clean, data);
+        const ctx = getHostContext();
+        const et = ctx?.eventTypes || ctx?.event_types || {};
+        if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
+            try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, clean, data); } catch { /* ignore */ }
+        }
+        return {
+            ok: true,
+            deletedCount,
+            undoRecord: {
+                op: 'delete',
+                targetKind: 'worldbook',
+                targetName: clean,
+                targetWorldName: clean,
+                previousFullPayload,
+                summary: { deletedCount, changedCount: deletedCount },
+                timestamp: Date.now(),
+            },
+        };
+    });
+}
+
+/**
+ * Delete one or more preset prompts directly with full-snapshot undo support.
+ * @param {string} presetName
+ * @param {Array<string>} identifiers
+ */
+export async function deletePresetEntriesDirect(presetName, identifiers) {
+    const clean = String(presetName ?? '').trim();
+    const idSet = new Set((Array.isArray(identifiers) ? identifiers : []).map((x) => String(x ?? '').trim()).filter(Boolean));
+    if (!clean) return { ok: false, error: '未指定目标预设' };
+    if (idSet.size === 0) return { ok: false, error: '未选择要删除的条目' };
+
+    return withPresetWriteLock(clean, async () => {
+        const presetData = await fetchPresetPayloadUncached(clean);
+        if (!presetData || typeof presetData !== 'object') {
+            return { ok: false, error: `无法读取预设「${clean}」` };
+        }
+        const previousFullPayload = deepClone(presetData);
+        const origPrompts = Array.isArray(presetData.prompts) ? presetData.prompts : [];
+        let deletedCount = 0;
+        presetData.prompts = origPrompts.filter((p) => {
+            const id = String(p?.identifier ?? '').trim();
+            if (id && idSet.has(id)) {
+                deletedCount += 1;
+                return false;
+            }
+            return true;
+        });
+
+        const bucket = resolvePresetPromptOrderBucket(presetData, { createIfMissing: false });
+        if (bucket && Array.isArray(bucket.order)) {
+            const beforeLen = bucket.order.length;
+            bucket.order = bucket.order.filter((o) => !idSet.has(String(o?.identifier ?? '').trim()));
+            if (deletedCount === 0 && bucket.order.length < beforeLen) {
+                deletedCount = beforeLen - bucket.order.length;
+            }
+        }
+
+        if (deletedCount === 0) {
+            return { ok: false, error: '未在预设中找到要删除的条目' };
+        }
+
+        const saved = await persistPresetPayload(clean, presetData);
+        if (!saved.ok) return saved;
+        return {
+            ok: true,
+            deletedCount,
+            undoRecord: {
+                op: 'delete',
+                targetKind: 'preset',
+                targetName: clean,
+                targetWorldName: clean,
+                previousFullPayload,
+                summary: { deletedCount, changedCount: deletedCount },
+                timestamp: Date.now(),
+            },
+        };
+    });
+}
+
+/**
+ * Unified atomic undo for both worldbook and preset stitch / delete operations.
  */
 export async function undoStitchDirect(undoRecord) {
     if (!undoRecord) return { ok: false, error: '没有可撤回的缝合记录' };
@@ -915,6 +1035,11 @@ export async function undoStitchDirect(undoRecord) {
 
             return persistPresetPayload(dstName, dstPreset);
         });
+    }
+    if (undoRecord.previousFullPayload && typeof undoRecord.previousFullPayload === 'object') {
+        const dstName = String(undoRecord.targetName ?? undoRecord.targetWorldName ?? '').trim();
+        if (!dstName) return { ok: false, error: '没有可撤回的世界书记录' };
+        return restoreTargetNativeSnapshotDirect('worldbook', dstName, undoRecord.previousFullPayload);
     }
     return undoWorldbookStitchDirect(undoRecord);
 }

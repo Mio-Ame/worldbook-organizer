@@ -47,6 +47,62 @@ function bringOverlayToFront(overlay) {
     placeOverlayAboveOpenPanels(overlay);
 }
 
+/** @type {Set<{ id: string, close: () => void, contains?: (target: Node) => boolean }>} */
+const _openPopovers = new Set();
+let _popoverGlobalListenersBound = false;
+
+function ensurePopoverGlobalListeners() {
+    if (_popoverGlobalListenersBound || typeof document === 'undefined') return;
+    _popoverGlobalListenersBound = true;
+    const onOutsideInteraction = (e) => {
+        if (_openPopovers.size === 0) return;
+        const target = e.target;
+        for (const entry of [..._openPopovers]) {
+            if (typeof entry.contains === 'function' && target && entry.contains(target)) continue;
+            _openPopovers.delete(entry);
+            try { entry.close(); } catch { /* ignore */ }
+        }
+    };
+    const onKeyDown = (e) => {
+        if (e.key !== 'Escape' || _openPopovers.size === 0) return;
+        dismissAllPopovers();
+    };
+    document.addEventListener('pointerdown', onOutsideInteraction, true);
+    document.addEventListener('click', onOutsideInteraction, true);
+    document.addEventListener('keydown', onKeyDown, true);
+}
+
+/**
+ * Dismiss all currently registered floating popovers / menus except an optional `exceptId`.
+ * @param {string} [exceptId]
+ */
+function dismissAllPopovers(exceptId = '') {
+    for (const entry of [..._openPopovers]) {
+        if (exceptId && entry.id === exceptId) continue;
+        _openPopovers.delete(entry);
+        try { entry.close(); } catch { /* ignore */ }
+    }
+}
+
+/**
+ * Register an open floating popover so clicking outside it, clicking any unrelated button,
+ * opening another popover, or pressing Escape closes it automatically.
+ * @param {{ id: string, close: () => void, contains?: (target: Node) => boolean }} entry
+ * @returns {() => void}
+ */
+function registerOpenPopover(entry) {
+    if (!entry || typeof entry.close !== 'function') return () => {};
+    ensurePopoverGlobalListeners();
+    dismissAllPopovers(entry.id);
+    for (const prev of [..._openPopovers]) {
+        if (prev.id === entry.id) _openPopovers.delete(prev);
+    }
+    _openPopovers.add(entry);
+    return () => {
+        _openPopovers.delete(entry);
+    };
+}
+
 /** Tall touch screens in portrait (e.g. iPad) get taller window caps; phones and desktops keep theirs. */
 function isTallTouchPortrait() {
     const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 0;
@@ -1149,6 +1205,7 @@ export {
     closeSubModal,
     createSubModal,
     detectHostThemeClass,
+    dismissAllPopovers,
     esc,
     getPanelTheme,
     GROUP_MGR_OVERLAY_ID,
@@ -1156,6 +1213,7 @@ export {
     MANAGER_OVERLAY_ID,
     openInlineTextPrompt,
     PROMPT_OVERLAY_ID,
+    registerOpenPopover,
     syncAllOpenModalsTheme,
     THEME_PALETTES,
     UNDO_SVG,

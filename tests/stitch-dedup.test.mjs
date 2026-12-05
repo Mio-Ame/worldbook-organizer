@@ -420,21 +420,31 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.equal(fetchCount, 0, 'opening without explicit leftBook/rightBook must not auto-fetch');
         assert.equal(stitchHandle.modal.querySelectorAll('.wbo-stitch-pane').length, 2);
         assert.equal(stitchHandle.modal.querySelectorAll('[data-stitch-tab]').length, 0, 'must NOT have cross-module tabs');
-        assert.ok(stitchHandle.modal.querySelector('[data-capsule-swap]'), 'topbar must have 互换');
+        assert.equal(stitchHandle.modal.querySelector('[data-capsule-swap]'), null, '互换 button must be removed');
         assert.equal(stitchHandle.modal.querySelector('[data-capsule-diff]'), null, 'duplicate global diff toggle must be removed');
-        assert.ok(stitchHandle.modal.querySelector('[data-capsule-rules]'), 'topbar must have 设置');
-        assert.ok(stitchHandle.modal.querySelector('[data-capsule-undo]'), 'topbar must have 撤回');
+        assert.equal(stitchHandle.modal.querySelector('[data-capsule-rules]'), null, 'local 缝合设置 button moved into main Settings');
+        assert.equal(stitchHandle.modal.querySelector('[data-stitch-footer-bar]'), null, 'bottom footer bar must be removed');
+        assert.ok(stitchHandle.modal.querySelector('.wbo-stitch-win-chrome[data-wbo-drag-handle] .wbo-stitch-win-close[data-stitch-close]'), 'dedicated top window chrome separates × from pane buttons');
+        assert.ok(stitchHandle.modal.querySelector('.wbo-stitch-root > [data-capsule-undo]'), 'floating 撤回 pill lives directly in root');
         assert.ok(stitchHandle.modal.querySelector('[data-split-handle]'), 'must have mobile split handle');
         assert.equal(stitchHandle.modal.querySelectorAll('[data-entry-check]').length, 0, 'default mode must have zero checkboxes');
 
-        // Switch left pane to 收藏库 (favorites) and verify compact + 分组 ▾ dropdown
+        // Switch left pane to 收藏库 (favorites) and verify default 全部收藏 + inline group pills + + 分组 ▾ dropdown
+        const { FAVORITE_GROUP_ALL, FAVORITE_GROUP_UNGROUPED } = await import('../src/core.js');
         const favKindBtn = stitchHandle.modal.querySelector('[data-kind-switch="left"][data-kind="favorites"]');
         assert.ok(favKindBtn, 'pane must offer 收藏库 source switcher');
         favKindBtn.click();
+        await Promise.resolve();
+        const favAllPill = stitchHandle.modal.querySelector(`[data-fav-group-pill="left"][data-fav-group-id="${FAVORITE_GROUP_ALL}"]`);
+        assert.ok(favAllPill && favAllPill.classList.contains('is-active'), '收藏库 defaults to 全部收藏 with active inline pill');
+        assert.ok(stitchHandle.modal.querySelector(`[data-fav-group-pill="left"][data-fav-group-id="${FAVORITE_GROUP_UNGROUPED}"]`), 'inline 未分组 pill rendered directly above list');
         const favMenuBtn = stitchHandle.modal.querySelector('[data-create-menu-toggle="left"]');
         assert.ok(favMenuBtn, '收藏库 pane must show compact + 分组 ▾ dropdown');
         favMenuBtn.click();
         assert.ok(dom.doc.querySelector('[data-fav-new-group="left"]'), 'opening + 分组 menu mounts + 新建收藏分组 on document.body');
+        // Clicking another button (多选) immediately auto-dismisses the open popover
+        stitchHandle.modal.querySelector('[data-toggle-multi="left"]').click();
+        assert.equal(dom.doc.querySelector('[data-fav-new-group="left"]'), null, 'clicking another button auto-dismisses open popover');
         assert.equal(fetchCount, 0, 'switching to 收藏库 must not trigger network fetch');
         assert.ok(stitchHandle.overlay.classList.contains('wbo-floating-overlay'), 'stitch modal must be non-modal floating window');
         stitchHandle.close();
@@ -764,17 +774,17 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             handle.modal.querySelector('[data-toggle-all-groups="left"]').click();
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, '全部展开 restores group bodies');
 
-            // Zero full-row topbar: corner × sits at top-right of root; 互换/设置 sit in slim bottom corner; 撤回 is floating & hidden when empty
+            // Dedicated minimal top window chrome separates × from right-pane + 新建; zero footer bar; floating 撤回 auto-hides when empty
             assert.equal(handle.modal.querySelector('.wbo-stitch-topbar'), null, 'full-row topbar must be removed');
-            assert.ok(handle.modal.querySelector('.wbo-stitch-pane-head[data-wbo-drag-handle]'), 'pane head blank area serves as drag handle');
-            assert.ok(handle.modal.querySelector('.wbo-stitch-root > .wbo-stitch-win-close[data-stitch-close]'), 'close × sits at top-right corner of root');
+            assert.ok(handle.modal.querySelector('.wbo-stitch-win-chrome[data-wbo-drag-handle] .wbo-stitch-win-close[data-stitch-close]'), 'close × sits inside dedicated top window chrome');
+            assert.ok(handle.modal.querySelector('.wbo-stitch-pane-head[data-wbo-drag-handle]'), 'pane head blank area also serves as drag handle');
             assert.equal(handle.modal.querySelectorAll('.wbo-stitch-pane [data-stitch-close]').length, 0, 'close × must not be mixed inside pane controls');
             assert.equal(handle.modal.querySelector('[data-stitch-center-rail]'), null, 'center floating rail must be completely removed');
             assert.equal(handle.modal.querySelector('[data-capsule-diff]'), null, 'duplicate global diff toggle must be removed');
-            assert.ok(handle.modal.querySelector('[data-stitch-footer-bar] [data-capsule-swap]')?.textContent.trim() === '互换');
-            assert.ok(handle.modal.querySelector('[data-stitch-footer-bar] [data-capsule-rules]')?.textContent.trim() === '设置');
-            assert.equal(handle.modal.querySelector('[data-capsule-rules]')?.getAttribute('title'), '同名覆盖与跳过规则');
-            const undoFloatBtn = handle.modal.querySelector('[data-stitch-footer-bar] [data-capsule-undo]');
+            assert.equal(handle.modal.querySelector('[data-stitch-footer-bar]'), null, 'bottom footer bar must be removed');
+            assert.equal(handle.modal.querySelector('[data-capsule-swap]'), null, '互换 button must be removed');
+            assert.equal(handle.modal.querySelector('[data-capsule-rules]'), null, 'local 缝合设置 moved into main Settings');
+            const undoFloatBtn = handle.modal.querySelector('.wbo-stitch-root > [data-capsule-undo]');
             assert.ok(undoFloatBtn && undoFloatBtn.hidden === true, 'floating 撤回 pill auto-hides when undoStack is empty');
 
             // Plain Chinese status filter strip: only 有改动 keeps amber legend dot; 仅本侧 & 完全相同 stay neutral
@@ -1073,6 +1083,83 @@ test('preset group reorder, entry reorder, cross-group move, and atomic undo per
             ['p1', 'p2', 'p3'],
         );
         assert.equal(store.调序测试预设.extensions.custom_ns.presetPromptGroups.prompts.p3, 'g2');
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+    }
+});
+
+test('stitch rule settings normalization, worldbook/preset entry deletion with atomic undo, and desktop/focus CSS guardrails', async () => {
+    const { normalizeSettings } = await import('../src/core.js');
+    const def = normalizeSettings({});
+    assert.equal(def.stitchSkipIdentical, true);
+    assert.equal(def.stitchConflictMode, 'copy');
+    const custom = normalizeSettings({ stitchSkipIdentical: false, stitchConflictMode: 'overwrite' });
+    assert.equal(custom.stitchSkipIdentical, false);
+    assert.equal(custom.stitchConflictMode, 'overwrite');
+    assert.equal(normalizeSettings({ stitchConflictMode: 'invalid' }).stitchConflictMode, 'copy');
+
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const wbStore = {
+        删条测试书: {
+            entries: {
+                0: { uid: 0, comment: '条目A', content: '正文A', disable: false },
+                1: { uid: 1, comment: '条目B', content: '正文B', disable: false },
+            },
+        },
+    };
+    const presetStore = {
+        删条测试预设: {
+            prompts: [
+                { identifier: 'p1', name: '第一条', content: 'A', role: 'system' },
+                { identifier: 'p2', name: '第二条', content: 'B', role: 'system' },
+            ],
+            prompt_order: [{ character_id: 100001, order: [{ identifier: 'p1', enabled: true }, { identifier: 'p2', enabled: true }] }],
+        },
+    };
+    globalThis.SillyTavern = { getContext: () => ({ saveSettingsDebounced: () => {} }) };
+    globalThis.fetch = async (url, init = {}) => {
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (String(url).includes('/api/worldinfo/get')) {
+            return { ok: true, json: async () => structuredClone(wbStore[body.name] || { entries: {} }) };
+        }
+        if (String(url).includes('/api/worldinfo/edit')) {
+            wbStore[body.name] = structuredClone(body.data);
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        if (String(url).includes('/api/presets/get')) {
+            return { ok: true, json: async () => structuredClone(presetStore[body.name] || {}) };
+        }
+        if (String(url).includes('/api/presets/save')) {
+            presetStore[body.name] = structuredClone(body.preset);
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+    try {
+        const hp = await import('../src/host-preset.js');
+        const wbDel = await hp.deleteWorldbookEntriesDirect('删条测试书', ['0']);
+        assert.equal(wbDel.ok, true);
+        assert.equal(wbDel.deletedCount, 1);
+        assert.deepEqual(Object.keys(wbStore.删条测试书.entries), ['1']);
+        const wbUndo = await hp.undoStitchDirect(wbDel.undoRecord);
+        assert.equal(wbUndo.ok, true);
+        assert.deepEqual(Object.keys(wbStore.删条测试书.entries).sort(), ['0', '1']);
+
+        const preDel = await hp.deletePresetEntriesDirect('删条测试预设', ['p1']);
+        assert.equal(preDel.ok, true);
+        assert.equal(preDel.deletedCount, 1);
+        assert.deepEqual(presetStore.删条测试预设.prompts.map((p) => p.identifier), ['p2']);
+        const preUndo = await hp.undoStitchDirect(preDel.undoRecord);
+        assert.equal(preUndo.ok, true);
+        assert.deepEqual(presetStore.删条测试预设.prompts.map((p) => p.identifier), ['p1', 'p2']);
+
+        const { readFileSync } = await import('node:fs');
+        const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
+        assert.match(stitchCss, /\.wbo-stitch-fs-overlay\s*\{[^}]*background:\s*transparent;[^}]*pointer-events:\s*none;/, 'focus editor must not dim background');
+        assert.match(stitchCss, /@media\s*\(min-width:\s*768px\)/, 'desktop comfortable typography media query present');
+        assert.match(stitchCss, /\.wbo-stitch-win-chrome\s*\{/, 'dedicated top window chrome bar present');
     } finally {
         globalThis.SillyTavern = prevST;
         globalThis.fetch = prevFetch;

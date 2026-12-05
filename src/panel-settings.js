@@ -586,6 +586,20 @@ function openSettingsModal() {
                         </div>
                     </div>
                 </div>
+                <div class="wbo-card" data-settings-section="stitch-rules">
+                    <div class="wbo-ai-section-head"><span>缝合默认规则</span></div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="stitchSkipIdentical">
+                        <span>跳过完全相同正文</span>
+                    </label>
+                    <label class="wbo-setting-inline-row">
+                        <span>同名冲突策略</span>
+                        <select class="wbo-select" data-setting-select="stitchConflictMode">
+                            <option value="copy">新建编号副本</option>
+                            <option value="overwrite">覆盖目标同名条目</option>
+                        </select>
+                    </label>
+                </div>
             </div>
 
             <div class="wbo-settings-tab-pane" data-settings-pane="advanced"${initialSettingsTab === 'advanced' ? '' : ' hidden'}>
