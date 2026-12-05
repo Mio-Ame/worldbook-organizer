@@ -109,19 +109,20 @@ function renderInlineBackdropHtml(side, leftText, rightText) {
     const diff = computeLineDiff(lStr, rStr);
     const lines = [];
     for (const item of diff) {
-        if (side === 'left') {
-            if (item.type === 'eq') lines.push({ text: item.text, cls: 'is-eq' });
-            else if (item.type === 'del') lines.push({ text: item.text, cls: 'is-del' });
-        } else {
-            if (item.type === 'eq') lines.push({ text: item.text, cls: 'is-eq' });
-            else if (item.type === 'add') lines.push({ text: item.text, cls: 'is-add' });
-        }
+        // computeLineDiff emits 'same' for unchanged rows — must be painted too, otherwise the
+        // highlight layer collapses to only the changed rows and every highlight drifts upward.
+        const isSame = item.type === 'same' || item.type === 'eq';
+        if (isSame) lines.push({ text: item.text, cls: 'is-eq' });
+        else if (side === 'left' && item.type === 'del') lines.push({ text: item.text, cls: 'is-del' });
+        else if (side === 'right' && item.type === 'add') lines.push({ text: item.text, cls: 'is-add' });
     }
     if (lines.length === 0) return '';
-    return lines.map((l, idx) => {
+    const html = lines.map((l, idx) => {
         const suffix = idx < lines.length - 1 ? '\n' : '';
-        return `<span class="wbo-diff-hl-line ${l.cls}">${esc(l.text || '')}${suffix || ' '}</span>`;
+        return `<span class="wbo-diff-hl-line ${l.cls}">${esc(l.text)}${suffix}</span>`;
     }).join('');
+    // A trailing empty line must still occupy one line box, mirroring the textarea's caret line.
+    return lines[lines.length - 1].text === '' ? `${html} ` : html;
 }
 
 /**
@@ -202,13 +203,24 @@ export function mountEntryCompareDiffView(root, {
         const rText = state.rightDraft?.content ?? '';
         const lBack = root.querySelector('[data-diff-backdrop="left"]');
         const rBack = root.querySelector('[data-diff-backdrop="right"]');
+        const syncScroll = (back, side) => {
+            // innerHTML rebuild resets scrollTop — re-align to the textarea so the highlight never
+            // jumps back to the first line while the user is typing mid-document.
+            const ta = root.querySelector(`[data-diff-field="${side}:content"]`);
+            if (back && ta) {
+                back.scrollTop = ta.scrollTop;
+                back.scrollLeft = ta.scrollLeft;
+            }
+        };
         if (lBack) {
             lBack.hidden = !state.highlightDiff;
             if (state.highlightDiff) lBack.innerHTML = renderInlineBackdropHtml('left', lText, rText);
+            syncScroll(lBack, 'left');
         }
         if (rBack) {
             rBack.hidden = !state.highlightDiff;
             if (state.highlightDiff) rBack.innerHTML = renderInlineBackdropHtml('right', lText, rText);
+            syncScroll(rBack, 'right');
         }
     }
 

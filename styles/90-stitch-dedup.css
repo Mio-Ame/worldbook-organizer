@@ -63,6 +63,7 @@
     --wbo-st-pill-active-bg: #2c3342;
     --wbo-st-pill-active-border: #4a5368;
     --wbo-st-pill-active-fg: #f1f4f9;
+    --wbo-st-pill-count: #8b93a1;
     --wbo-st-card-on: var(--wbo-surface, #242934);
     --wbo-st-card-on-border: var(--wbo-border-strong, #394150);
     --wbo-st-card-off: #1b1f27;
@@ -341,14 +342,14 @@ body.wbo-stitch-dragging-lock {
     gap: 5px;
 }
 
-/* Minimal dedicated top window bar (slim 24px drag strip + borderless vector SVG × close) */
+/* Minimal dedicated top window bar (slim 28px drag strip + borderless vector SVG × close) */
 .wbo-stitch-win-chrome {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    height: 24px;
-    min-height: 24px;
+    height: 28px;
+    min-height: 28px;
     padding: 0 2px;
     margin: 0;
     flex: 0 0 auto;
@@ -983,16 +984,38 @@ body.wbo-stitch-dragging-lock {
     text-align: center;
 }
 
-/* Status filter strip [ 全部 | 仅本侧 | 有改动 | 相同 | 只看已开 ] */
+/* Status filter strip [ 全部 | 仅本侧 | 有改动 | 相同 | 只看已开 ]
+   Single physical row: when the pane is narrower than the pill set (e.g. a book that also
+   renders 全部折叠) the strip scrolls sideways instead of dropping one lone pill onto a new line. */
 .wbo-stitch-status-strip {
     display: flex;
     align-items: center;
     gap: 4px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     flex: 1 1 auto;
     min-width: 0;
     max-width: 100%;
     padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+
+.wbo-stitch-status-strip::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+}
+
+.wbo-stitch-status-strip > * {
+    flex: 0 0 auto;
+}
+
+/* Overflow hint: fade the cut edge while more pills wait off-screen (class toggled in JS) */
+.wbo-stitch-status-strip.is-overflowing:not(.is-scroll-end) {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), rgba(0, 0, 0, 0.12));
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), rgba(0, 0, 0, 0.12));
 }
 
 .wbo-stitch-status-pill {
@@ -1037,6 +1060,19 @@ body.wbo-stitch-dragging-lock {
     color: var(--wbo-st-pill-active-fg, #181A1F) !important;
     font-weight: 500 !important;
     box-shadow: 0 1px 2px rgba(24, 26, 31, 0.08) !important;
+}
+
+/* Favorites group pills: keep the group name and its count visually separated */
+.wbo-stitch-status-pill.is-fav-pill {
+    gap: 0 !important;
+}
+
+.wbo-stitch-pill-count {
+    margin-left: 4px;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--wbo-st-pill-count, #8C9199);
 }
 
 /* Layer 3: Entry Cards (Two-tier: full-width title on top, preview + aligned controls on bottom) */
@@ -1116,6 +1152,89 @@ body.wbo-stitch-dragging-lock {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    min-width: 0;
+}
+
+/* Favorites: source badge doubles as a jump-to-origin link (↗), no separate text button */
+.wbo-stitch-src-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    max-width: 100%;
+    min-width: 0;
+    height: 20px;
+    padding: 0 6px;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: var(--wbo-st-tray);
+    color: var(--wbo-st-fg-muted);
+    font-size: 10.5px;
+    font-weight: 400;
+    line-height: 1;
+    box-shadow: none;
+    cursor: pointer;
+}
+
+.wbo-stitch-src-link:hover {
+    border-color: var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg);
+}
+
+.wbo-stitch-src-link.is-static {
+    cursor: default;
+}
+
+.wbo-stitch-src-link-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-src-link-arrow {
+    flex: 0 0 auto;
+    font-size: 10px;
+    opacity: 0.7;
+}
+
+/* Light, background-free group hint (only inside 全部收藏) */
+.wbo-stitch-fav-group-tag {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 7.5em;
+    padding: 0 1px;
+    border: 0;
+    background: none;
+    color: var(--wbo-st-fg-muted);
+    font-size: 10.5px;
+    font-weight: 400;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0.9;
+}
+
+.wbo-stitch-fav-group-tag::before {
+    content: "· ";
+    opacity: 0.6;
+}
+
+.wbo-stitch-fav-picker-foot {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 2px;
+}
+
+.wbo-stitch-book-placeholder {
+    display: block;
+    width: 100%;
+    height: 28px;
+}
+
+.wbo-stitch-book-wrap.is-empty {
     min-width: 0;
 }
 
@@ -1616,7 +1735,7 @@ body.wbo-stitch-dragging-lock {
     background: rgba(255, 255, 255, 0.08) !important;
 }
 
-/* Slim, low-contrast sage-green pill toggle switch (28x16) */
+/* Slim, low-contrast neutral slate pill toggle switch (28x16) — no green, per color spec */
 .wbo-stitch-switch {
     position: relative !important;
     width: 28px !important;
@@ -2459,11 +2578,18 @@ body.wbo-stitch-dragging-lock {
     background: var(--wbo-st-card-on);
 }
 
+/* Highlight-only backdrop under the textarea. Every glyph is forced invisible (color +
+   -webkit-text-fill-color + no text-shadow) so only the highlight blocks show through and a
+   host/theme `-webkit-text-fill-color` can never paint gray ghost text on top of the editor.
+   Scrollbar width is pinned to the textarea's so both layers wrap at exactly the same column. */
 .wbo-diffview-backdrop {
     position: absolute;
     inset: 0;
     pointer-events: none;
-    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow-x: hidden;
+    overflow-y: scroll;
     padding: 10px 11px;
     margin: 0;
     font-family: inherit;
@@ -2472,19 +2598,52 @@ body.wbo-stitch-dragging-lock {
     line-height: 1.6;
     white-space: pre-wrap;
     word-break: break-word;
-    color: transparent;
+    overflow-wrap: break-word;
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    text-shadow: none !important;
     box-sizing: border-box;
     z-index: 1;
+}
+
+.wbo-diffview-backdrop,
+.wbo-diffview-backdrop * {
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    text-shadow: none !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    pointer-events: none !important;
+}
+
+.wbo-diffview-backdrop::-webkit-scrollbar {
+    width: 8px;
+    height: 0;
+}
+
+.wbo-diffview-backdrop::-webkit-scrollbar-track,
+.wbo-diffview-backdrop::-webkit-scrollbar-thumb {
+    background: transparent;
+    border: 0;
 }
 
 .wbo-diffview-backdrop[hidden] {
     display: none !important;
 }
 
+/* Diff highlight spans must never change metrics: zero box, inherited font */
 .wbo-diff-hl-line {
     display: inline;
-    color: transparent;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    font: inherit;
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    text-shadow: none !important;
     border-radius: 2px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
 }
 
 .wbo-diff-hl-line.is-del {
@@ -2513,9 +2672,26 @@ body.wbo-stitch-dragging-lock {
     line-height: 1.6;
     white-space: pre-wrap;
     word-break: break-word;
+    overflow-wrap: break-word;
+    overflow-x: hidden;
+    overflow-y: scroll;
     resize: none;
     outline: none;
     box-sizing: border-box;
+}
+
+.wbo-diffview-textarea::-webkit-scrollbar {
+    width: 8px;
+    height: 0;
+}
+
+.wbo-diffview-textarea::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.wbo-diffview-textarea::-webkit-scrollbar-thumb {
+    background: var(--wbo-st-border);
+    border-radius: 999px;
 }
 
 /* ==========================================================================
@@ -2915,10 +3091,12 @@ body.wbo-stitch-dragging-lock {
         flex-wrap: wrap;
     }
 
+    /* Keep the book selector on the same visual row as [ 世界书 | 预设 | 收藏库 ] (R-A1);
+       it only wraps when the viewport is too narrow for both. */
     .wbo-stitch-book-wrap {
-        flex: 1 1 100%;
-        min-width: 100%;
-        order: 3;
+        flex: 1 1 0;
+        min-width: 96px;
+        order: 0;
     }
 
     .wbo-stitch-fs-overlay {
