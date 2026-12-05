@@ -785,11 +785,11 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-head-row1 [data-toggle-multi]').length, 0, '多选 must not sit next to book selector');
             assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] [data-create-menu-toggle="left"]'), 'compact + 新建 ▾ dropdown present');
             assert.ok(handle.overlay.classList.contains('wbo-floating-overlay'), 'non-modal floating overlay');
-            assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-name'), 'title sits in dedicated top tier');
-            assert.ok(onRow?.querySelector('.wbo-stitch-entry-bottom .wbo-stitch-entry-controls'), 'controls sit in dedicated bottom tier');
+            assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-name'), 'title sits in single compact row');
+            assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-controls'), 'controls align cleanly on the same row');
             assert.equal(onRow?.querySelectorAll('.wbo-stitch-entry-preview').length, 0, 'cards must not render noisy body snippet');
             assert.equal(onRow?.querySelectorAll('.wbo-stitch-badge-slot').length, 0, 'cards use left color stripe instead of status text badges');
-            assert.match(onRow?.querySelector('.wbo-stitch-entry-num-meta')?.textContent || '', /顺序：\d+ · 深度：\d+/);
+            assert.equal(onRow?.querySelectorAll('.wbo-stitch-entry-num-meta').length, 0, 'collapsed cards must not show external 顺序/深度 meta');
 
             // Verify zero monospace font, narrow-pane book selector min-width/wrap, floating seam rail, and horizontal form labels
             const { readFileSync } = await import('node:fs');
@@ -800,12 +800,22 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /\.wbo-stitch-panes\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*8px;/);
             assert.match(stitchCss, /\.wbo-diffview-field\s*>\s*span\s*\{[^}]*white-space:\s*nowrap[^}]*flex-shrink:\s*0[^}]*writing-mode:\s*horizontal-tb/);
 
-            // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries and keeps search input
+            // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries and provides searchable preset picker
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="preset"]').click();
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'peeking at 预设 tab must preserve loaded entries');
+            const presetTrigger = handle.modal.querySelector('[data-preset-picker-trigger="left"]');
+            assert.ok(presetTrigger, 'preset tab renders searchable preset picker trigger');
+            presetTrigger.click();
+            assert.ok(handle.modal.querySelector('[data-preset-picker-search="left"]'), 'preset picker opens with search input');
+            handle.modal.querySelector('[data-preset-picker-trigger="left"]').click();
             const presetSearchInput = handle.modal.querySelector('[data-pane-search="left"]');
             assert.ok(presetSearchInput, 'preset pane must include entry search input');
             assert.equal(presetSearchInput.getAttribute('placeholder'), '搜索条目...');
+
+            // Switching right pane to 收藏库 must NOT paint `is-status-only` color bars on left worldbook entries
+            handle.modal.querySelector('[data-kind-switch="right"][data-kind="favorites"]').click();
+            await new Promise((r) => setTimeout(r, 15));
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"].is-status-only').length, 0, 'worldbook pane must suppress 仅本侧 color bars when opposite pane is 收藏库');
 
             // Scroll memory: remember worldbook scrollTop when switching to 收藏库 and back
             const leftListBefore = handle.modal.querySelector('[data-pane-list="left"]');
@@ -932,6 +942,84 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
         } finally {
             dom.restore?.();
         }
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+    }
+});
+
+test('preset group reorder, entry reorder, cross-group move, and atomic undo persist natively', async () => {
+    const prevFetch = globalThis.fetch;
+    const prevST = globalThis.SillyTavern;
+    const store = {
+        调序测试预设: {
+            prompts: [
+                { identifier: 'p1', name: '条目一', content: 'A', enabled: true, role: 'system' },
+                { identifier: 'p2', name: '条目二', content: 'B', enabled: true, role: 'system' },
+                { identifier: 'p3', name: '条目三', content: 'C', enabled: true, role: 'system' },
+            ],
+            prompt_order: [
+                {
+                    character_id: 100001,
+                    order: [
+                        { identifier: 'p1', enabled: true },
+                        { identifier: 'p2', enabled: true },
+                        { identifier: 'p3', enabled: true },
+                    ],
+                },
+            ],
+            extensions: {
+                custom_ns: {
+                    presetPromptGroups: {
+                        groups: [
+                            { id: 'g1', name: '分组甲', enabled: true },
+                            { id: 'g2', name: '分组乙', enabled: true },
+                        ],
+                        prompts: { p1: 'g1', p2: 'g1', p3: 'g2' },
+                    },
+                },
+            },
+        },
+    };
+    globalThis.SillyTavern = { getContext: () => ({ saveSettingsDebounced: () => {} }) };
+    globalThis.fetch = async (url, init = {}) => {
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (String(url).includes('/api/presets/get')) {
+            return { ok: true, json: async () => structuredClone(store[body.name] || {}) };
+        }
+        if (String(url).includes('/api/presets/save')) {
+            store[body.name] = structuredClone(body.preset);
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+    try {
+        const hp = await import('../src/host-preset.js');
+        // 1. Reorder preset groups [g1, g2] -> [g2, g1]
+        const grpRes = await hp.reorderPresetPromptGroupsDirect('调序测试预设', ['g2', 'g1']);
+        assert.equal(grpRes.ok, true);
+        assert.deepEqual(
+            store.调序测试预设.extensions.custom_ns.presetPromptGroups.groups.map((g) => g.id),
+            ['g2', 'g1'],
+        );
+
+        // 2. Reorder entry p3 before p1 and move p3 into g1
+        const entRes = await hp.reorderPresetEntryDirect('调序测试预设', 'p3', { targetUid: 'p1', targetGroupId: 'g1' });
+        assert.equal(entRes.ok, true);
+        assert.deepEqual(
+            store.调序测试预设.prompt_order[0].order.map((x) => x.identifier),
+            ['p3', 'p1', 'p2'],
+        );
+        assert.equal(store.调序测试预设.extensions.custom_ns.presetPromptGroups.prompts.p3, 'g1');
+
+        // 3. Atomic undo restores exact pre-reorder state
+        const undoRes = await hp.undoStitchDirect(entRes.undoRecord);
+        assert.equal(undoRes.ok, true);
+        assert.deepEqual(
+            store.调序测试预设.prompt_order[0].order.map((x) => x.identifier),
+            ['p1', 'p2', 'p3'],
+        );
+        assert.equal(store.调序测试预设.extensions.custom_ns.presetPromptGroups.prompts.p3, 'g2');
     } finally {
         globalThis.SillyTavern = prevST;
         globalThis.fetch = prevFetch;

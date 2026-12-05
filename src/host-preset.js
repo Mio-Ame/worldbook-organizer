@@ -384,6 +384,145 @@ export async function togglePresetPromptGroupEnabledDirect(presetName, groupId, 
     });
 }
 
+function findPresetPromptGroupsNode(payload) {
+    if (!payload?.extensions || typeof payload.extensions !== 'object') return null;
+    for (const val of Object.values(payload.extensions)) {
+        if (val && typeof val === 'object' && val.presetPromptGroups && typeof val.presetPromptGroups === 'object') {
+            return val.presetPromptGroups;
+        }
+    }
+    return null;
+}
+
+/**
+ * Reorder preset prompt groups inside `presetData.extensions.*.presetPromptGroups.groups`
+ * and persist back to the native preset file (returns an undoRecord for atomic undo).
+ */
+export async function reorderPresetPromptGroupsDirect(presetName, orderedGroupIds = []) {
+    const clean = String(presetName ?? '').trim();
+    if (!clean || !Array.isArray(orderedGroupIds) || orderedGroupIds.length === 0) {
+        return { ok: false, error: '预设名称或分组顺序为空' };
+    }
+
+    return withPresetWriteLock(clean, async () => {
+        const payload = await fetchPresetPayloadUncached(clean);
+        if (!payload || typeof payload !== 'object') {
+            return { ok: false, error: `无法读取预设「${clean}」` };
+        }
+        const ppg = findPresetPromptGroupsNode(payload);
+        if (!ppg || !Array.isArray(ppg.groups) || ppg.groups.length < 2) {
+            return { ok: false, error: '未在预设中找到可调序的分组' };
+        }
+        const prevSnapshot = deepClone(payload);
+        const byId = new Map(ppg.groups.map((g) => [String(g?.id ?? ''), g]));
+        const nextGroups = [];
+        const seen = new Set();
+        for (const rawId of orderedGroupIds) {
+            const id = String(rawId ?? '').trim();
+            if (!id || seen.has(id) || !byId.has(id)) continue;
+            seen.add(id);
+            nextGroups.push(byId.get(id));
+        }
+        for (const g of ppg.groups) {
+            const id = String(g?.id ?? '');
+            if (!seen.has(id)) nextGroups.push(g);
+        }
+        ppg.groups = nextGroups;
+
+        const saved = await persistPresetPayload(clean, payload);
+        if (!saved.ok) return saved;
+        return {
+            ok: true,
+            undoRecord: {
+                targetKind: 'preset',
+                targetName: clean,
+                targetWorldName: clean,
+                previousFullPayload: prevSnapshot,
+                timestamp: Date.now(),
+            },
+        };
+    });
+}
+
+/**
+ * Reorder a single preset entry within `prompt_order` & `prompts` and optionally move it
+ * into another preset prompt group (`targetGroupId`), persisting back to the native preset file.
+ */
+export async function reorderPresetEntryDirect(presetName, sourceUid, { targetUid = null, targetGroupId = null } = {}) {
+    const clean = String(presetName ?? '').trim();
+    const srcId = String(sourceUid ?? '').trim();
+    const dstId = targetUid !== null && targetUid !== undefined ? String(targetUid).trim() : '';
+    if (!clean || !srcId) return { ok: false, error: '预设名称或条目标识为空' };
+    if (srcId === dstId && targetGroupId === null) return { ok: true, changed: false };
+
+    return withPresetWriteLock(clean, async () => {
+        const payload = await fetchPresetPayloadUncached(clean);
+        if (!payload || typeof payload !== 'object') {
+            return { ok: false, error: `无法读取预设「${clean}」` };
+        }
+        const prevSnapshot = deepClone(payload);
+
+        // 1. Reorder inside `prompt_order` buckets
+        const bucket = resolvePresetPromptOrderBucket(payload, { createIfMissing: true });
+        if (Array.isArray(bucket?.order)) {
+            const fromIdx = bucket.order.findIndex((item) => String(item?.identifier ?? '') === srcId);
+            if (fromIdx >= 0) {
+                const [moved] = bucket.order.splice(fromIdx, 1);
+                if (dstId) {
+                    const toIdx = bucket.order.findIndex((item) => String(item?.identifier ?? '') === dstId);
+                    if (toIdx >= 0) bucket.order.splice(toIdx, 0, moved);
+                    else bucket.order.push(moved);
+                } else {
+                    bucket.order.push(moved);
+                }
+            }
+        }
+
+        // 2. Keep `prompts` array order consistent
+        if (Array.isArray(payload.prompts)) {
+            const fromIdx = payload.prompts.findIndex((p) => String(p?.identifier ?? '') === srcId);
+            if (fromIdx >= 0) {
+                const [moved] = payload.prompts.splice(fromIdx, 1);
+                if (dstId) {
+                    const toIdx = payload.prompts.findIndex((p) => String(p?.identifier ?? '') === dstId);
+                    if (toIdx >= 0) payload.prompts.splice(toIdx, 0, moved);
+                    else payload.prompts.push(moved);
+                } else {
+                    payload.prompts.push(moved);
+                }
+            }
+        }
+
+        // 3. Optionally move across presetPromptGroups
+        if (targetGroupId !== null && targetGroupId !== undefined) {
+            const ppg = findPresetPromptGroupsNode(payload);
+            if (ppg && typeof ppg === 'object') {
+                if (!ppg.prompts || typeof ppg.prompts !== 'object') ppg.prompts = {};
+                const cleanGid = String(targetGroupId).trim();
+                if (!cleanGid || cleanGid === '__ungrouped__') {
+                    delete ppg.prompts[srcId];
+                } else {
+                    ppg.prompts[srcId] = cleanGid;
+                }
+            }
+        }
+
+        const saved = await persistPresetPayload(clean, payload);
+        if (!saved.ok) return saved;
+        return {
+            ok: true,
+            changed: true,
+            undoRecord: {
+                targetKind: 'preset',
+                targetName: clean,
+                targetWorldName: clean,
+                previousFullPayload: prevSnapshot,
+                timestamp: Date.now(),
+            },
+        };
+    });
+}
+
 /**
  * Create a new prompt entry (System / User / Assistant) directly inside a preset.
  */
@@ -751,6 +890,9 @@ export async function undoStitchDirect(undoRecord) {
         const dstName = String(undoRecord.targetName ?? undoRecord.targetWorldName ?? '').trim();
         if (!dstName) return { ok: false, error: '没有可撤回的预设记录' };
         return withPresetWriteLock(dstName, async () => {
+            if (undoRecord.previousFullPayload && typeof undoRecord.previousFullPayload === 'object') {
+                return persistPresetPayload(dstName, deepClone(undoRecord.previousFullPayload));
+            }
             const dstPreset = await fetchPresetPayloadUncached(dstName);
             if (!dstPreset || typeof dstPreset !== 'object') {
                 return { ok: false, error: `无法读取目标预设「${dstName}」` };
