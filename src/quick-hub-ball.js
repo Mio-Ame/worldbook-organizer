@@ -450,8 +450,10 @@ export function installQuickHubBall({ onOpenManager } = {}) {
             if (blocked) closePanel();
         });
     };
+    // WHY: All plugin overlays/modals mount as direct children of document.body; subtree:false
+    // avoids firing on every streaming chat token while keeping overlay detection exact.
     const observer = new MutationObserver(syncVisibility);
-    observer.observe(doc.body, { childList: true, subtree: true });
+    observer.observe(doc.body, { childList: true });
     syncVisibility();
 
     _installed = true;

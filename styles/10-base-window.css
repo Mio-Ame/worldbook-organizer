@@ -603,7 +603,6 @@
     overflow-y: auto;
     min-height: 0;
     overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
 }
 
 .wbo-entry-search-hint-bar {
@@ -682,7 +681,6 @@
     gap: 10px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
 }
 
 .wbo-qe-foot {
@@ -952,7 +950,6 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
     background: var(--wbo-surface);
 }
 
@@ -1057,8 +1054,6 @@
     text-align: left !important;
     box-shadow: none !important;
     overflow: hidden !important;
-    content-visibility: auto;
-    contain-intrinsic-size: auto 36px;
 }
 
 .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-row:not(:hover):not(.is-selected),

@@ -3001,7 +3001,7 @@ function scheduleDeferredGroupMaterialization(listEl) {
     if (!(listEl instanceof HTMLElement) || _deferredGroupRows.size === 0) return;
     const token = ++_deferQueueToken;
     const step = () => {
-        if (token !== _deferQueueToken || !listEl.isConnected) return;
+        if (token !== _deferQueueToken || !listEl.isConnected || document.hidden) return;
         const pending = [...listEl.querySelectorAll('[data-wbo-defer-group]')]
             .map((el) => el.getAttribute('data-wbo-defer-group'))
             .filter(Boolean)

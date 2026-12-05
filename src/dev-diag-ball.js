@@ -298,8 +298,10 @@ export function installDevDiagBall() {
             ball.style.display = doc.querySelector(overlaySelector) ? 'none' : 'flex';
         });
     };
+    // WHY: All plugin overlays/modals mount as direct children of document.body; subtree:false
+    // avoids firing on every streaming chat token while keeping overlay detection exact.
     const visObserver = new MutationObserver(syncVisibility);
-    visObserver.observe(doc.body, { childList: true, subtree: true });
+    visObserver.observe(doc.body, { childList: true });
     syncVisibility();
 
     _installed = true;
