@@ -442,6 +442,11 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
             rightName: '预设B',
         });
         assert.ok(diffHandle && diffHandle.modal && diffHandle.overlay);
+        assert.ok(diffHandle.modal.querySelector('.wbo-diffview-top-left'), 'topbar must have left group');
+        assert.ok(diffHandle.modal.querySelector('.wbo-diffview-top-mid'), 'topbar must have center group');
+        assert.ok(diffHandle.modal.querySelector('.wbo-diffview-top-right'), 'topbar must have right group');
+        assert.equal(diffHandle.modal.querySelector('.wbo-diffview-save-btn')?.textContent?.trim(), '保存');
+        assert.equal(diffHandle.modal.querySelector('.wbo-diffview-back-btn')?.textContent?.trim(), '返回');
         assert.ok(diffHandle.modal.querySelector('[data-diffview-sbs]'), 'defaults to side-by-side comparison');
         assert.ok(diffHandle.modal.querySelector('textarea[data-diff-field="left:content"]'), 'side-by-side supports direct inline editing');
         assert.ok(diffHandle.modal.querySelector('.is-meta-diff'), 'highlights metadata differences');
@@ -689,8 +694,17 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const groupHeads = [...handle.modal.querySelectorAll('[data-group-toggle="left"] .wbo-stitch-group-name')].map((el) => el.textContent);
             assert.deepEqual(groupHeads, ['核心规则', '未分组']);
 
-            // Capsule button renamed to 冲突设置
+            // Capsule button renamed to 冲突设置 + 4-state status filter strip [全部|差异|独有|相同]
             assert.equal(handle.modal.querySelector('[data-capsule-rules]')?.textContent?.trim(), '冲突设置');
+            const statusPills = [...handle.modal.querySelectorAll('[data-status-pill]')].map((b) => b.getAttribute('data-status-pill'));
+            assert.deepEqual(statusPills, ['all', 'modified', 'only', 'same']);
+            assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-name'), 'title sits in dedicated top tier');
+            assert.ok(onRow?.querySelector('.wbo-stitch-entry-bottom .wbo-stitch-entry-controls'), 'controls sit in dedicated bottom tier');
+
+            // Verify zero monospace font in styles/90-stitch-dedup.css
+            const { readFileSync } = await import('node:fs');
+            const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
+            assert.equal(/\bmonospace\b/i.test(stitchCss), false, 'stitch/diff CSS must inherit host font, never use monospace');
 
             // Non-destructive tab switch: clicking 预设 tab MUST NOT wipe 分组测试书 entries
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="preset"]').click();

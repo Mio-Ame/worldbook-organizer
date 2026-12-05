@@ -64,10 +64,12 @@ import {
 } from './native-filter.js';
 import { openEntryCompareDiffModal } from './panel-stitch-diff.js';
 
-function formatEntryStatusBadgeHtml(entry) {
+function formatEntryStatusBadgeHtml(entry, hasCounterpartPane = false) {
+    if (!hasCounterpartPane) return '';
     if (entry.stitchStatus === 'modified') return '<span class="wbo-stitch-badge is-modified">差异</span>';
     if (entry.stitchStatus === 'only') return '<span class="wbo-stitch-badge is-only">独有</span>';
     if (entry.titleDiffers) return '<span class="wbo-stitch-badge is-same">同正文</span>';
+    if (entry.stitchStatus === 'same') return '<span class="wbo-stitch-badge is-same">相同</span>';
     return '';
 }
 
@@ -129,7 +131,7 @@ export function openWorldbookStitchModal({
         rightExpanded: new Set(),
         leftQuery: '',
         rightQuery: '',
-        diffOnly: false,
+        statusFilter: 'all', // 'all' | 'modified' | 'only' | 'same'
         skipIdentical: true,
         conflictMode: 'copy', // 'copy' | 'overwrite'
         rulesOpen: false,
@@ -330,7 +332,7 @@ export function openWorldbookStitchModal({
     function filterEntriesForPane(items, query) {
         const needle = String(query ?? '').trim().toLowerCase();
         return items.filter((item) => {
-            if (state.diffOnly && item.stitchStatus === 'same' && !item.titleDiffers) return false;
+            if (state.statusFilter !== 'all' && item.stitchStatus !== state.statusFilter) return false;
             if (!needle) return true;
             const title = String(item.title || '').toLowerCase();
             const keys = Array.isArray(item.keys) ? item.keys.join(' ').toLowerCase() : '';
@@ -853,7 +855,7 @@ export function openWorldbookStitchModal({
             undoBtn.textContent = state.undoStack.length > 0 ? `撤回 (${state.undoStack.length})` : '撤回';
         }
         const diffBtn = root.querySelector('[data-capsule-diff]');
-        if (diffBtn) diffBtn.classList.toggle('is-active', state.diffOnly);
+        if (diffBtn) diffBtn.classList.toggle('is-active', state.statusFilter === 'modified');
         const rulesBtn = root.querySelector('[data-capsule-rules]');
         if (rulesBtn) rulesBtn.classList.toggle('is-active', state.rulesOpen);
     }
@@ -1202,11 +1204,12 @@ export function openWorldbookStitchModal({
             if (kind === 'favorites') {
                 return `<div class="wbo-empty-state">${query ? '没有匹配的收藏条目' : '收藏库暂无条目（在世界书或预设中点击 ☆ 即可收藏，或直接拖入本栏）'}</div>`;
             }
-            return `<div class="wbo-empty-state">${state.diffOnly ? '当前筛选下没有差异条目' : '暂无条目（可点「+ 新建条目」或从另一栏拖入复制）'}</div>`;
+            return `<div class="wbo-empty-state">${state.statusFilter !== 'all' ? '当前状态筛选下没有条目' : '暂无条目（可点「+ 新建条目」或从另一栏拖入复制）'}</div>`;
         }
 
         const settings = getSettings();
         const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
+        const hasCounterpartPane = Boolean(state.leftTarget && state.rightTarget);
 
         const renderEntryRowHtml = (entry) => {
             const checked = multiMode && selected.has(entry.uid);
@@ -1216,12 +1219,13 @@ export function openWorldbookStitchModal({
                 : (entry.disable !== undefined ? Boolean(entry.disable) : false);
             const enabled = !isDisabled;
             const isModified = entry.stitchStatus === 'modified';
-            const snippet = String(entry.content || '').replace(/\s+/g, ' ').trim().slice(0, 68);
+            const snippet = String(entry.content || '').replace(/\s+/g, ' ').trim().slice(0, 72);
             const isFavPane = kind === 'favorites';
             const starred = isFavPane || isEntryFavorited(settings, kind, targetName, entry.uid);
             const sourceTagHtml = isFavPane
                 ? `<span class="wbo-stitch-badge is-neutral">${entry.sourceKind === 'preset' ? '预设' : '世界书'}${entry.sourceName ? ` · ${esc(entry.sourceName)}` : ''}</span>`
                 : '';
+            const statusBadgeHtml = formatEntryStatusBadgeHtml(entry, hasCounterpartPane);
             const favMoveHtml = isFavPane
                 ? `
                     <select class="wbo-stitch-fav-move-select" data-fav-move="${side}" data-fav-id="${esc(entry.uid)}" aria-label="归类到收藏分组" title="移动到其他收藏分组">
@@ -1234,26 +1238,30 @@ export function openWorldbookStitchModal({
             return `
                 <div class="wbo-stitch-entry-wrap${isExpanded ? ' is-expanded' : ''}" data-entry-wrap="${side}" data-entry-uid="${esc(entry.uid)}">
                     <div class="wbo-stitch-entry-row ${enabled ? 'is-on' : 'is-off'}${checked ? ' is-checked' : ''}${isModified ? ' is-diff-focus' : ''}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
-                        ${multiMode ? `
-                            <label class="wbo-stitch-row-check" title="勾选以批量拖动复制">
-                                <input type="checkbox" class="wbo-stitch-checkbox" data-entry-check="${side}" value="${esc(entry.uid)}" ${checked ? 'checked' : ''}>
-                            </label>
-                        ` : ''}
-                        <button type="button" class="wbo-stitch-entry-main" data-toggle-expand="${side}" data-uid="${esc(entry.uid)}">
-                            ${formatEntryDotHtml(entry, isFavPane ? entry.sourceKind : kind)}
-                            <div class="wbo-stitch-entry-text">
-                                <div class="wbo-stitch-entry-title-row">
-                                    <span class="wbo-stitch-entry-name">${esc(entry.title)}</span>
-                                    ${sourceTagHtml}
-                                    ${formatEntryStatusBadgeHtml(entry)}
-                                </div>
-                                <div class="wbo-stitch-entry-preview">${esc(snippet || '空正文')}</div>
+                        <div class="wbo-stitch-entry-top">
+                            ${multiMode ? `
+                                <label class="wbo-stitch-row-check" title="勾选以批量拖动复制">
+                                    <input type="checkbox" class="wbo-stitch-checkbox" data-entry-check="${side}" value="${esc(entry.uid)}" ${checked ? 'checked' : ''}>
+                                </label>
+                            ` : ''}
+                            <button type="button" class="wbo-stitch-entry-main" data-toggle-expand="${side}" data-uid="${esc(entry.uid)}">
+                                ${formatEntryDotHtml(entry, isFavPane ? entry.sourceKind : kind)}
+                                <span class="wbo-stitch-entry-name" title="${esc(entry.title)}">${esc(entry.title)}</span>
+                            </button>
+                        </div>
+                        <div class="wbo-stitch-entry-bottom">
+                            <button type="button" class="wbo-stitch-entry-preview-btn" data-toggle-expand="${side}" data-uid="${esc(entry.uid)}">
+                                ${sourceTagHtml}
+                                <span class="wbo-stitch-entry-preview">${esc(snippet || '空正文')}</span>
+                            </button>
+                            <div class="wbo-stitch-entry-controls">
+                                ${hasCounterpartPane ? `<span class="wbo-stitch-badge-slot">${statusBadgeHtml}</span>` : ''}
+                                ${favMoveHtml}
+                                <button type="button" class="wbo-stitch-star-btn${starred ? ' is-starred' : ''}" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏（仅移出收藏库）' : '收藏此条目'}">${starred ? '★' : '☆'}</button>
+                                <button type="button" class="wbo-stitch-row-diff-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
+                                ${!isFavPane ? `<button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${enabled ? 'true' : 'false'}" data-entry-switch="${side}" data-uid="${esc(entry.uid)}" title="${enabled ? '点击关闭此条目' : '点击开启此条目'}"></button>` : ''}
                             </div>
-                        </button>
-                        ${favMoveHtml}
-                        <button type="button" class="wbo-stitch-star-btn${starred ? ' is-starred' : ''}" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏（仅移出收藏库）' : '收藏此条目'}">${starred ? '★' : '☆'}</button>
-                        <button type="button" class="wbo-stitch-row-diff-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
-                        ${!isFavPane ? `<button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${enabled ? 'true' : 'false'}" data-entry-switch="${side}" data-uid="${esc(entry.uid)}" title="${enabled ? '点击关闭此条目' : '点击开启此条目'}"></button>` : ''}
+                        </div>
                     </div>
                     ${isExpanded ? renderInlinePanelHtml(side, entry) : ''}
                 </div>
@@ -1263,7 +1271,7 @@ export function openWorldbookStitchModal({
         const groupCfg = isLeft ? state.leftGroupConfig : state.rightGroupConfig;
         const collapsedSet = isLeft ? state.leftCollapsedGroups : state.rightCollapsedGroups;
         const sections = kind !== 'favorites'
-            ? buildGroupedSectionsForEntries(visible, groupCfg, { hideEmpty: Boolean(query || state.diffOnly) })
+            ? buildGroupedSectionsForEntries(visible, groupCfg, { hideEmpty: Boolean(query || state.statusFilter !== 'all') })
             : null;
 
         if (!sections) {
@@ -1448,6 +1456,20 @@ export function openWorldbookStitchModal({
         `;
     }
 
+    function renderStatusFilterStripHtml() {
+        const s = state.summary;
+        const onlyTotal = (s.onlyLeft || 0) + (s.onlyRight || 0);
+        const cur = state.statusFilter;
+        return `
+            <div class="wbo-stitch-status-strip" role="tablist" aria-label="条目状态筛选">
+                <button type="button" class="wbo-stitch-status-pill${cur === 'all' ? ' is-active' : ''}" data-status-pill="all" aria-selected="${cur === 'all' ? 'true' : 'false'}">全部</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'modified' ? ' is-active' : ''}" data-status-pill="modified" aria-selected="${cur === 'modified' ? 'true' : 'false'}">差异 (${s.modified || 0})</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" aria-selected="${cur === 'only' ? 'true' : 'false'}">独有 (${onlyTotal})</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'same' ? ' is-active' : ''}" data-status-pill="same" aria-selected="${cur === 'same' ? 'true' : 'false'}">相同 (${s.same || 0})</button>
+            </div>
+        `;
+    }
+
     function renderCenterCapsuleHtml() {
         return `
             <div class="wbo-stitch-center-rail" data-stitch-center-rail>
@@ -1456,7 +1478,7 @@ export function openWorldbookStitchModal({
                 </div>
                 <div class="wbo-stitch-capsule" role="toolbar" aria-label="跨栏操作">
                     <button type="button" class="wbo-stitch-capsule-btn" data-capsule-swap>互换</button>
-                    <button type="button" class="wbo-stitch-capsule-btn${state.diffOnly ? ' is-active' : ''}" data-capsule-diff>差异</button>
+                    <button type="button" class="wbo-stitch-capsule-btn${state.statusFilter === 'modified' ? ' is-active' : ''}" data-capsule-diff>差异</button>
                     <button type="button" class="wbo-stitch-capsule-btn${state.rulesOpen ? ' is-active' : ''}" data-capsule-rules>冲突设置</button>
                     <button type="button" class="wbo-stitch-capsule-btn" data-capsule-undo ${state.undoStack.length === 0 || state.stitchBusy ? 'disabled' : ''}>${state.undoStack.length > 0 ? `撤回 (${state.undoStack.length})` : '撤回'}</button>
                 </div>
@@ -1755,8 +1777,16 @@ export function openWorldbookStitchModal({
             recomputeAlignment();
             render();
         });
+        root.querySelectorAll('[data-status-pill]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const next = btn.getAttribute('data-status-pill') || 'all';
+                if (state.statusFilter === next) return;
+                state.statusFilter = next;
+                render({ preserveScroll: true });
+            });
+        });
         root.querySelector('[data-capsule-diff]')?.addEventListener('click', () => {
-            state.diffOnly = !state.diffOnly;
+            state.statusFilter = state.statusFilter === 'modified' ? 'all' : 'modified';
             render({ preserveScroll: true });
         });
         root.querySelector('[data-capsule-rules]')?.addEventListener('click', () => {
@@ -1795,6 +1825,7 @@ export function openWorldbookStitchModal({
         detachAllGroupedSelects();
         const worldList = allWorldNames();
         root.innerHTML = `
+            ${renderStatusFilterStripHtml()}
             ${renderRulesPopoverHtml()}
             <div class="wbo-stitch-panes" style="--wbo-split-top:${state.splitRatio}%;--wbo-split-bottom:${100 - state.splitRatio}%;">
                 ${renderPaneHtml('left', worldList)}

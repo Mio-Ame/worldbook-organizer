@@ -401,21 +401,29 @@ export function openEntryCompareDiffModal({
 
         root.innerHTML = `
             <div class="wbo-diffview-topbar">
-                <div class="wbo-diffview-seg" role="tablist">
-                    <button type="button" class="wbo-stitch-seg-btn${state.viewMode === 'side-by-side' ? ' is-active' : ''}" data-diff-mode="side-by-side">并排对比</button>
-                    <button type="button" class="wbo-stitch-seg-btn${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="line-diff">行级 Diff</button>
+                <div class="wbo-diffview-top-left">
+                    <div class="wbo-diffview-seg" role="tablist">
+                        <button type="button" class="wbo-stitch-seg-btn${state.viewMode === 'side-by-side' ? ' is-active' : ''}" data-diff-mode="side-by-side">并排对比</button>
+                        <button type="button" class="wbo-stitch-seg-btn${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="line-diff">行级 Diff</button>
+                    </div>
+                    <div class="wbo-diffview-title" title="${esc(title)}">
+                        <span>${esc(title)}</span>
+                        <span class="wbo-diffview-counter">${state.index + 1} / ${cleanPairs.length}</span>
+                    </div>
                 </div>
-                <div class="wbo-diffview-title" title="${esc(title)}">
-                    <span>${esc(title)}</span>
-                    <span class="wbo-diffview-counter">${state.index + 1} / ${cleanPairs.length}</span>
+                <div class="wbo-diffview-top-mid">
+                    <div class="wbo-diffview-btn-group">
+                        <button type="button" class="wbo-stitch-chip-btn" data-diff-prev ${!hasPrev ? 'disabled' : ''}>上一条</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-diff-next ${!hasNext ? 'disabled' : ''}>下一条</button>
+                    </div>
+                    <div class="wbo-diffview-btn-group">
+                        <button type="button" class="wbo-stitch-chip-btn" data-diff-ov="left-to-right" ${!canOverwrite || state.saving ? 'disabled' : ''}>左侧覆盖右侧</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-diff-ov="right-to-left" ${!canOverwrite || state.saving ? 'disabled' : ''}>右侧覆盖左侧</button>
+                    </div>
                 </div>
-                <div class="wbo-diffview-actions">
-                    <button type="button" class="wbo-stitch-chip-btn" data-diff-prev ${!hasPrev ? 'disabled' : ''}>上一条</button>
-                    <button type="button" class="wbo-stitch-chip-btn" data-diff-next ${!hasNext ? 'disabled' : ''}>下一条</button>
-                    <button type="button" class="wbo-stitch-chip-btn" data-diff-ov="left-to-right" ${!canOverwrite || state.saving ? 'disabled' : ''}>左侧覆盖右侧</button>
-                    <button type="button" class="wbo-stitch-chip-btn" data-diff-ov="right-to-left" ${!canOverwrite || state.saving ? 'disabled' : ''}>右侧覆盖左侧</button>
-                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-diff-save ${!hasDirty || state.saving ? 'disabled' : ''}>${state.saving ? '保存中...' : '保存'}</button>
-                    <button type="button" class="wbo-stitch-chip-btn" data-diff-close>× 返回</button>
+                <div class="wbo-diffview-top-right">
+                    <button type="button" class="wbo-diffview-save-btn" data-diff-save ${!hasDirty || state.saving ? 'disabled' : ''}>${state.saving ? '保存中...' : '保存'}</button>
+                    <button type="button" class="wbo-diffview-back-btn" data-diff-close>返回</button>
                 </div>
             </div>
             <div class="wbo-diffview-stage">

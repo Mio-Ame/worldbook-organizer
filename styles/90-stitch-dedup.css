@@ -490,7 +490,44 @@ body.wbo-stitch-dragging-lock {
     text-align: center;
 }
 
-/* Layer 3: Entry Cards (Enabled = #FCFCFD crisp; Disabled = #D3D7DF recessed dashed) */
+/* Status filter strip [ 全部 | 差异 | 独有 | 相同 ] */
+.wbo-stitch-status-strip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    flex: 0 0 auto;
+    padding: 0 2px;
+}
+
+.wbo-stitch-status-pill {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 24px !important;
+    min-height: 24px !important;
+    padding: 0 10px !important;
+    margin: 0 !important;
+    border-radius: 999px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-status-pill.is-active {
+    background: var(--wbo-st-active) !important;
+    border-color: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+    font-weight: 600 !important;
+}
+
+/* Layer 3: Entry Cards (Two-tier: full-width title on top, preview + aligned controls on bottom) */
 .wbo-stitch-entry-wrap {
     display: flex;
     flex-direction: column;
@@ -498,8 +535,8 @@ body.wbo-stitch-dragging-lock {
 
 .wbo-stitch-entry-row {
     display: flex;
-    align-items: center;
-    gap: 7px;
+    flex-direction: column;
+    gap: 5px;
     padding: 7px 9px;
     border-radius: 9px;
     border: 1px solid var(--wbo-st-card-on-border);
@@ -510,6 +547,53 @@ body.wbo-stitch-dragging-lock {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
+}
+
+.wbo-stitch-entry-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    min-width: 0;
+}
+
+.wbo-stitch-entry-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.wbo-stitch-entry-preview-btn {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    text-align: left !important;
+    color: inherit !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-entry-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-badge-slot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 40px;
+    flex: 0 0 auto;
 }
 
 .wbo-stitch-entry-row * {
@@ -625,14 +709,17 @@ body.wbo-stitch-dragging-lock {
 }
 
 .wbo-stitch-entry-name {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     font-size: 13px;
     font-weight: 600;
+    line-height: 1.35;
     color: var(--wbo-st-fg);
     min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    word-break: break-word;
 }
 
 .wbo-stitch-entry-preview {
@@ -917,7 +1004,7 @@ body.wbo-stitch-dragging-lock {
     border: 1px solid var(--wbo-st-border);
     background: var(--wbo-st-card-on);
     color: var(--wbo-st-fg);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
+    font-family: inherit;
     font-size: 12px;
     line-height: 1.5;
     white-space: pre-wrap;
@@ -936,7 +1023,7 @@ body.wbo-stitch-dragging-lock {
     border: 1px solid var(--wbo-st-border);
     background: var(--wbo-st-card-on);
     color: var(--wbo-st-fg);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
+    font-family: inherit;
     font-size: 12px;
     line-height: 1.5;
     padding: 7px 9px;
@@ -1047,12 +1134,87 @@ body.wbo-stitch-dragging-lock {
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding: 6px 8px;
+    gap: 8px 12px;
+    padding: 7px 10px;
     border-radius: 10px;
     border: 1px solid var(--wbo-st-border);
     background: var(--wbo-st-card-on);
     flex: 0 0 auto;
+}
+
+.wbo-diffview-top-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 200px;
+    min-width: 0;
+}
+
+.wbo-diffview-top-mid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 0 1 auto;
+}
+
+.wbo-diffview-btn-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--wbo-st-tray);
+}
+
+.wbo-diffview-top-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.wbo-diffview-save-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 14px !important;
+    margin: 0 !important;
+    border-radius: 8px !important;
+    border: 1px solid var(--wbo-st-active) !important;
+    background: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg) !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+    box-shadow: 0 1px 3px rgba(31, 33, 36, 0.16) !important;
+    cursor: pointer;
+}
+
+.wbo-diffview-save-btn:disabled {
+    opacity: 0.42 !important;
+    cursor: not-allowed;
+}
+
+.wbo-diffview-back-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 12px !important;
+    margin: 0 !important;
+    border-radius: 8px !important;
+    border: 1.5px solid var(--wbo-st-active) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
 }
 
 .wbo-diffview-title {
@@ -1175,7 +1337,7 @@ body.wbo-stitch-dragging-lock {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
+    font-family: inherit;
     font-size: 12px;
     line-height: 1.5;
 }
@@ -1268,7 +1430,7 @@ body.wbo-stitch-dragging-lock {
     padding: 10px;
     background: var(--wbo-st-card-on);
     color: var(--wbo-st-fg);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
+    font-family: inherit;
     font-size: 12.5px;
     line-height: 1.55;
     resize: none;
