@@ -11,6 +11,7 @@
  *    `scene` (e.g. NSFW) groups right before `getWorldInfoPrompt` and cooling down automatically.
  */
 
+import { withWorldbookWriteLock } from '../host.js';
 import {
     GROUP_MODES,
     MODULE_NAME,
@@ -654,6 +655,10 @@ export async function applyWorldbookTogglePlan(worldName, togglePlan, { preserve
     if (!clean) {
         return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: '未选择世界书' };
     }
+    return withWorldbookWriteLock(clean, () => _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNativePosition));
+}
+
+async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNativePosition) {
 
     let payload = await fetchWorldInfoUncached(clean);
     if (!payload || typeof payload !== 'object' || !('entries' in payload)) {
@@ -724,6 +729,10 @@ export async function saveWorldbookEntryEdit(worldName, uid, editPatch = {}) {
     if (!clean || !targetUid) {
         return { ok: false, error: '未选择世界书或条目' };
     }
+    return withWorldbookWriteLock(clean, () => _saveWorldbookEntryEditUnlocked(clean, targetUid, editPatch));
+}
+
+async function _saveWorldbookEntryEditUnlocked(clean, targetUid, editPatch = {}) {
 
     let payload = await fetchWorldInfoUncached(clean);
     if (!payload || typeof payload !== 'object' || !('entries' in payload)) {

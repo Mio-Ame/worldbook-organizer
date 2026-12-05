@@ -26,8 +26,15 @@ export default {
       return new Response(stored, { headers: { ...CORS, 'Content-Type': 'text/plain;charset=utf-8' } });
     }
     if (req.method === 'GET' && url.searchParams.get('list')) {
-      const keys = await env.KV.list({ prefix: 'diag:', limit: 100 });
-      return new Response(JSON.stringify(keys.keys.map((k) => k.name)), {
+      const names = [];
+      let cursor = undefined;
+      for (let page = 0; page < 20; page += 1) {
+        const res = await env.KV.list({ prefix: 'diag:', limit: 1000, cursor });
+        for (const k of res.keys) names.push(k.name);
+        if (res.list_complete || !res.cursor) break;
+        cursor = res.cursor;
+      }
+      return new Response(JSON.stringify(names), {
         headers: { ...CORS, 'Content-Type': 'application/json' },
       });
     }

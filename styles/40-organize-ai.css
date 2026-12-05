@@ -506,7 +506,6 @@ details[open] > summary .wbo-details-chev {
     min-height: 0 !important;
     overflow-y: auto !important;
     overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
     padding: 12px 16px 14px;
     display: flex;
     flex-direction: column;

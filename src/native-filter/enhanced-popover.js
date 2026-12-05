@@ -598,20 +598,35 @@ export function enhanceCustomDropdownPopover(containerEl) {
     // this popover is open; without a re-render its 角色书 group stayed stale until reopen.
     if (isGlobalPopover && !containerEl._wboGlobalSyncBound) {
         containerEl._wboGlobalSyncBound = true;
+        const globalSelects = getGlobalSelectEls();
+        let observer = null;
+        const disposeGlobalSync = () => {
+            for (const globalSelect of globalSelects) globalSelect.removeEventListener('change', resync);
+            try { observer?.disconnect(); } catch { /* ignore */ }
+            observer = null;
+            delete containerEl._wboGlobalSyncBound;
+            delete containerEl._wboGlobalSyncObserver;
+            delete containerEl._wboDisposeGlobalSync;
+        };
         const resync = () => {
-            if (!containerEl.isConnected) return;
+            // WHY: Third-party scripts may replace the popover container; self-dispose on detach
+            // so MutationObservers and change listeners never leak across sessions.
+            if (!containerEl.isConnected) {
+                disposeGlobalSync();
+                return;
+            }
             pushDiagTrace('enh-sync:world-info-changed');
             try { enhanceCustomDropdownPopover(containerEl); } catch { /* ignore */ }
         };
-        const globalSelects = getGlobalSelectEls();
         for (const globalSelect of globalSelects) globalSelect.addEventListener('change', resync);
         if (globalSelects.length) {
-            const observer = new MutationObserver(resync);
+            observer = new MutationObserver(resync);
             for (const globalSelect of globalSelects) {
                 observer.observe(globalSelect, { childList: true, subtree: true, attributeFilter: ['selected'] });
             }
             containerEl._wboGlobalSyncObserver = observer;
         }
+        containerEl._wboDisposeGlobalSync = disposeGlobalSync;
     }
     let isRestoringScroll = true;
     let searchInput = containerEl.querySelector(ENHANCED_POPOVER_SELECTORS.searchInputSelector);

@@ -2469,10 +2469,11 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                         deferRefresh: true,
                         existingNamesSet: liveNamesSet,
                     });
-                    if (res.ok) {
+                    if (res.ok || res.migratedToNew) {
                         finalRealName = item.alias;
                         completedRenames.push({ oldName: item.realName, newName: item.alias });
-                    } else {
+                    }
+                    if (!res.ok) {
                         failedItems.push({
                             oldName: item.realName,
                             newName: item.alias,

@@ -34,6 +34,7 @@ import {
     getSettings,
     getWorldNames,
     importEmbeddedWorldbookForCharacter,
+    isWorldListAuthoritative,
     migrateLegacyLocalApiConfig,
     saveSettings,
     scanShallowCharactersInBatches,
@@ -71,7 +72,7 @@ import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
 
-export const STYLE_ASSET_VERSION = '2.35.344';
+export const STYLE_ASSET_VERSION = '2.35.346';
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -398,7 +399,9 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
     const worldNames = getWorldNames(getDetachedWorldNames());
     const worldNamesSet = new Set(worldNames);
     pruneDetachedWorldNames(worldNamesSet);
-    if (pruneStaleWorldbookSettings(settings, worldNamesSet)) {
+    // WHY: Never prune user groups/aliases/notes/presets when getWorldNames() fell back to a
+    // partial DOM <select> before host modules finished populating; only prune on authoritative lists.
+    if (isWorldListAuthoritative() && pruneStaleWorldbookSettings(settings, worldNamesSet)) {
         save = true;
     }
     const charLore = getCharLoreEntries();
