@@ -1,5 +1,24 @@
 /* Worldbook Organizer — Theme-following outside header + multi-palette modal + collapsible Select2 groups */
 
+/* Inline SVG icons: never stretch, never sit on the text baseline */
+.wbo-i {
+    display: block;
+    flex-shrink: 0;
+}
+
+/* Shared design tokens: one height scale for every control across all panels. */
+:root {
+    --wbo-h-md: 30px;
+    --wbo-h-sm: 26px;
+    --wbo-h-xs: 22px;
+    --wbo-r-window: 12px;
+    --wbo-r-card: 8px;
+    --wbo-r-control: 6px;
+    --wbo-fs-md: 13px;
+    --wbo-fs-sm: 12px;
+    --wbo-fs-xs: 11.5px;
+}
+
 .wbo-header-bar [hidden],
 .wbo-modal [hidden],
 .wbo-ai-pick-row[hidden] {
@@ -1314,9 +1333,9 @@
     align-items: center !important;
     justify-content: center !important;
     gap: 6px !important;
-    height: 28px !important;
-    min-height: 28px !important;
-    max-height: 28px !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+    max-height: var(--wbo-h-md, 30px) !important;
     width: auto !important;
     min-width: max-content !important;
     padding: 0 10px !important;
@@ -1792,6 +1811,19 @@
     max-height: calc(100svh - 24px);
 }
 
+/* Task/config modals: size to content, cap at 86vh, scroll internally beyond that */
+.wbo-modal.is-auto-height {
+    height: auto !important;
+    min-height: 220px;
+    max-height: 86vh;
+}
+
+.wbo-modal.is-auto-height > .wbo-pinned-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+}
+
 .wbo-modal.wbo-manager-modal {
     width: min(740px, 100%);
     height: var(--wbo-stable-h, min(80vh, 680px));
@@ -1932,9 +1964,9 @@
 .wbo-modal-header .wbo-modal-fullscreen-btn,
 .wbo-modal-header .wbo-mgr-floating-tools-btn {
     flex-shrink: 0;
-    width: 28px !important;
-    height: 28px !important;
-    min-width: 28px !important;
+    width: var(--wbo-h-md, 30px) !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-width: var(--wbo-h-md, 30px) !important;
     border: 1px solid var(--wbo-border) !important;
     border-radius: 6px !important;
     background: var(--wbo-surface) !important;
@@ -1953,12 +1985,12 @@
     background: var(--wbo-surface-hover) !important;
 }
 
-/* Unified × : borderless 28×28 hit area, perfectly centered 14×14 line SVG (all windows) */
+/* Unified × : soft circular exit key (30px desktop / 34px mobile), no hard frame */
 .wbo-modal-header .wbo-modal-close {
     border: 0 !important;
-    background: transparent !important;
-    color: var(--wbo-fg-muted) !important;
-    border-radius: 7px !important;
+    background: rgba(0, 0, 0, 0.06) !important;
+    color: #3A3F47 !important;
+    border-radius: 50% !important;
     box-shadow: none !important;
     display: inline-flex !important;
     align-items: center !important;
@@ -1967,16 +1999,23 @@
     line-height: 1 !important;
 }
 
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close,
+.wbo-theme-dark .wbo-modal-header .wbo-modal-close {
+    background: rgba(255, 255, 255, 0.1) !important;
+    color: #E5E7EB !important;
+}
+
 .wbo-modal-header .wbo-modal-close svg {
     display: block !important;
     margin: 0 auto !important;
     flex: 0 0 auto;
 }
 
-.wbo-modal-header .wbo-modal-close:hover {
+.wbo-modal-header .wbo-modal-close:hover,
+.wbo-modal-header .wbo-modal-close:active {
     border: 0 !important;
-    background: var(--wbo-surface-hover) !important;
-    color: var(--wbo-fg) !important;
+    background: rgba(220, 38, 38, 0.12) !important;
+    color: #C53030 !important;
 }
 
 /* Sub-modals (settings / organize / scan …) use the same borderless, centered line-icon × as the

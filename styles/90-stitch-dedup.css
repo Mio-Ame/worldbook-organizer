@@ -3,6 +3,14 @@
    Neutral cool-gray 3-layer daylight hierarchy with dark-theme & host-theme compatibility.
    WKWebView safe: no glass blur, no content-visibility auto, no legacy touch momentum flag. */
 
+/* Workbench windows (stitch / diff): spacious desktop canvas, near-full mobile */
+.wbo-modal.wbo-stitch-modal:not(.wbo-dedup-modal),
+.wbo-modal.wbo-diffview-modal:not(.wbo-dedup-modal) {
+    width: min(1040px, 92vw) !important;
+    height: 82vh !important;
+    max-height: calc(100svh - 24px);
+}
+
 /* ==========================================================================
    Theme tokens (Light daylight cool-gray default + Dark override)
    ========================================================================== */
@@ -271,8 +279,8 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 22px !important;
-    min-height: 22px !important;
+    height: var(--wbo-h-sm, 26px) !important;
+    min-height: var(--wbo-h-sm, 26px) !important;
     padding: 0 8px !important;
     margin: 0 !important;
     border: 0 !important;
@@ -298,8 +306,8 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 28px !important;
-    min-height: 28px !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
     padding: 0 10px !important;
     margin: 0 !important;
     border-radius: 6px !important;
@@ -391,10 +399,10 @@ body.wbo-stitch-dragging-lock {
     min-height: 28px !important;
     padding: 0 !important;
     margin: 0 !important;
-    border-radius: 7px !important;
+    border-radius: 50% !important;
     border: 0 !important;
-    background: transparent !important;
-    color: var(--wbo-st-fg-muted) !important;
+    background: rgba(0, 0, 0, 0.06) !important;
+    color: #3A3F47 !important;
     line-height: 1 !important;
     box-sizing: border-box !important;
     box-shadow: none !important;
@@ -403,9 +411,15 @@ body.wbo-stitch-dragging-lock {
     transition: background-color 0.14s ease, color 0.14s ease;
 }
 
+.wbo-theme-dark .wbo-stitch-win-close,
+.wbo-stitch-modal.wbo-theme-dark .wbo-stitch-win-close {
+    background: rgba(255, 255, 255, 0.1) !important;
+    color: #E5E7EB !important;
+}
+
 .wbo-stitch-win-close:hover {
-    background: rgba(197, 48, 48, 0.12) !important;
-    color: var(--wbo-st-danger) !important;
+    background: rgba(220, 38, 38, 0.12) !important;
+    color: #C53030 !important;
 }
 
 .wbo-close-svg {
@@ -881,8 +895,8 @@ body.wbo-stitch-dragging-lock {
     align-items: stretch;
     justify-content: flex-start;
     gap: 7px;
-    width: 300px;
-    max-width: calc(100vw - 16px);
+    width: 360px;
+    max-width: min(440px, calc(100vw - 16px));
     max-height: min(72vh, 460px);
     padding: 10px 11px;
     margin: 0;
@@ -1074,9 +1088,9 @@ body.wbo-stitch-dragging-lock {
     align-items: center !important;
     justify-content: center !important;
     gap: 3px !important;
-    height: 22px !important;
-    min-height: 22px !important;
-    padding: 0 6px !important;
+    height: var(--wbo-h-sm, 26px) !important;
+    min-height: var(--wbo-h-sm, 26px) !important;
+    padding: 0 8px !important;
     margin: 0 !important;
     border-radius: 999px !important;
     border: 1px solid var(--wbo-st-border) !important;
@@ -1863,11 +1877,31 @@ body.wbo-stitch-dragging-lock {
 .wbo-diffview-meta-editor {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 7px 9px;
+    gap: 6px;
+    padding: 6px 8px;
     background: var(--wbo-st-canvas);
     border-bottom: 1px solid var(--wbo-st-border);
     flex: 0 0 auto;
+}
+
+/* 属性区统一字号/高度：标签 12px，输入与下拉 13px / 28px */
+.wbo-diffview-meta-editor .wbo-input,
+.wbo-diffview-meta-editor .wbo-select {
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
+    line-height: 26px !important;
+    border-radius: 6px !important;
+}
+
+.wbo-diffview-meta-editor .wbo-stitch-num-input {
+    width: 64px !important;
+    min-width: 56px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
 }
 
 .wbo-diffview-field-row {
@@ -1881,8 +1915,8 @@ body.wbo-stitch-dragging-lock {
 .wbo-diffview-field {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-size: 11.5px;
+    gap: 4px;
+    font-size: 12px;
     color: var(--wbo-st-fg-muted);
     margin: 0 !important;
     flex: 0 0 auto;
@@ -2347,10 +2381,17 @@ body.wbo-stitch-dragging-lock {
 }
 
 .wbo-diffview-nav-arrow {
-    width: 28px !important;
-    min-width: 28px !important;
+    width: var(--wbo-h-md, 30px) !important;
+    min-width: var(--wbo-h-md, 30px) !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
     padding: 0 !important;
-    font-size: 15px !important;
+}
+
+.wbo-diffview-nav-arrow svg,
+.wbo-diffview-title-chev svg {
+    display: block;
+    flex-shrink: 0;
 }
 
 .wbo-diffview-top-right {
@@ -2386,8 +2427,8 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 28px !important;
-    min-height: 28px !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
     padding: 0 10px !important;
     margin: 0 !important;
     border-radius: 6px !important;
@@ -2413,8 +2454,8 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 28px !important;
-    min-height: 28px !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
     padding: 0 10px !important;
     margin: 0 !important;
     border-radius: 6px !important;
@@ -2466,7 +2507,9 @@ body.wbo-stitch-dragging-lock {
 }
 
 .wbo-diffview-title-chev {
-    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     color: var(--wbo-st-fg-muted);
     flex-shrink: 0;
 }
@@ -2788,6 +2831,11 @@ body.wbo-stitch-dragging-lock {
     flex-direction: column;
     min-height: 0;
     flex: 1 1 auto;
+}
+
+/* Mobile-only splitter between the two stacked compare cards */
+.wbo-diffview-mobile-divider {
+    display: none;
 }
 
 .wbo-diffview-sbs-heads {
@@ -3129,18 +3177,19 @@ body.wbo-stitch-dragging-lock {
     gap: 6px;
 }
 
+/* 「相似度 ≥」是槽外独立标签，灰色分段槽内只放 4 个挡位 */
 .wbo-dedup-threshold-group {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 2px 3px 2px 8px;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-st-border);
-    background: var(--wbo-st-seg-track, var(--wbo-st-tray));
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
 }
 
 .wbo-dedup-threshold-label {
-    font-size: 11.5px;
+    margin-right: 6px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--wbo-st-fg-muted);
     white-space: nowrap;
@@ -3150,6 +3199,10 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex;
     align-items: center;
     gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-seg-track, var(--wbo-st-tray));
 }
 
 .wbo-dedup-threshold-btn {
@@ -3216,10 +3269,14 @@ body.wbo-stitch-dragging-lock {
 }
 
 .wbo-dedup-progress-wrap {
-    display: flex;
+    display: none;
     flex-direction: column;
     gap: 4px;
     flex: 0 0 auto;
+}
+
+.wbo-dedup-progress-wrap.is-active {
+    display: flex;
 }
 
 .wbo-dedup-progress-track {
@@ -3339,17 +3396,56 @@ body.wbo-stitch-dragging-lock {
     gap: 5px;
 }
 
+/* Checkbox, name and badges share one optical center line; only the box itself toggles deletion */
 .wbo-dedup-book-row {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 5px 7px;
+    min-height: 30px;
+    padding: 4px 7px;
     border-radius: 7px;
     background: var(--wbo-st-canvas);
     border: 1px solid var(--wbo-st-border);
-    cursor: pointer;
+    cursor: default;
     margin: 0 !important;
     font-size: 12.5px;
+}
+
+.wbo-dedup-del-hit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    margin: -4px -3px -4px -5px;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    cursor: pointer;
+}
+
+.wbo-modal .wbo-dedup-book-row input[type="checkbox"].wbo-stitch-checkbox:not([hidden]) {
+    width: 16px !important;
+    height: 16px !important;
+    min-width: 16px !important;
+    min-height: 16px !important;
+    margin: 0 !important;
+    flex: 0 0 auto;
+}
+
+/* Card head secondary buttons: 26px, aligned with the summary text */
+.wbo-dedup-card-btns .wbo-stitch-chip-btn {
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 9px !important;
+    font-size: 12px !important;
+    border-radius: 6px !important;
+}
+
+[data-dedup-auto-select].wbo-stitch-chip-btn {
+    height: 28px !important;
+    min-height: 28px !important;
 }
 
 .wbo-dedup-book-name {
@@ -3403,6 +3499,20 @@ body.wbo-stitch-dragging-lock {
    Top/Bottom adjustable split panes + horizontal compact capsule bar
    ========================================================================== */
 @media (max-width: 767px) {
+    /* 工作台铺满可用视口 */
+    .wbo-modal.wbo-stitch-modal:not(.wbo-dedup-modal),
+    .wbo-modal.wbo-diffview-modal:not(.wbo-dedup-modal) {
+        width: 100% !important;
+        height: 94dvh !important;
+        max-height: 94dvh !important;
+    }
+
+    /* 任务型弹窗：近全宽、内容自适应 */
+    .wbo-modal.is-auto-height {
+        width: calc(100vw - 16px) !important;
+        max-height: 90dvh !important;
+    }
+
     .wbo-stitch-root,
     .wbo-dedup-root,
     .wbo-diffview-root {
@@ -3496,8 +3606,75 @@ body.wbo-stitch-dragging-lock {
     }
 
     .wbo-diffview-edit-grid {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 8px;
+        display: flex;
+        flex-direction: column;
+        grid-template-columns: none;
+        gap: 0;
+        min-height: 0;
+    }
+
+    /* 上下两卡 + 可拖动滑块，15%–85% 调节比例 */
+    .wbo-diffview-edit-grid > [data-diff-col] {
+        min-height: 0;
+    }
+
+    .wbo-diffview-edit-grid > [data-diff-col="left"] {
+        flex: 0 0 var(--wbo-diff-top, 50%);
+    }
+
+    .wbo-diffview-edit-grid > [data-diff-col="right"] {
+        flex: 1 1 auto;
+    }
+
+    /* 空侧自动收成紧凑条，把高度让给有内容的一侧 */
+    .wbo-diffview-edit-grid.is-left-empty > [data-diff-col="left"],
+    .wbo-diffview-edit-grid.is-right-empty > [data-diff-col="right"] {
+        flex: 0 0 auto;
+    }
+
+    .wbo-diffview-edit-grid.is-right-empty > [data-diff-col="left"],
+    .wbo-diffview-edit-grid.is-left-empty > [data-diff-col="right"] {
+        flex: 1 1 auto;
+    }
+
+    .wbo-diffview-edit-grid.is-left-empty > .wbo-diffview-mobile-divider,
+    .wbo-diffview-edit-grid.is-right-empty > .wbo-diffview-mobile-divider {
+        display: none;
+    }
+
+    .wbo-diffview-col.is-empty-side .wbo-empty-state {
+        padding: 6px 10px;
+        min-height: 0;
+        border: 0;
+        background: transparent;
+        font-size: 11.5px;
+    }
+
+    /* 手机端关闭键放大触控热区 */
+    .wbo-modal-header .wbo-modal-close {
+        width: 34px !important;
+        height: 34px !important;
+        min-width: 34px !important;
+    }
+
+    .wbo-diffview-mobile-divider {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 14px;
+        border-radius: 6px;
+        background: var(--wbo-st-tray);
+        border: 1px solid var(--wbo-st-border);
+        touch-action: none;
+        cursor: ns-resize;
+        margin: 4px 0;
+    }
+
+    .wbo-diffview-split-bar {
+        width: 28px;
+        height: 3px;
+        border-radius: 999px;
+        background: var(--wbo-st-fg-muted);
     }
 
     .wbo-diffview-sbs-heads,

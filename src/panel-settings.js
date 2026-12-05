@@ -714,7 +714,7 @@ function openSettingsModal() {
                 </button>
             </div>
         `,
-        { pinnedLayout: true, floating: true },
+        { pinnedLayout: true, floating: true, autoHeight: true },
     );
 
     modal.classList.add('wbo-settings-font-surface');

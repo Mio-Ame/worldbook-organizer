@@ -73,6 +73,7 @@ import {
     closeGroupedSelectControl,
 } from './native-filter.js';
 import { mountEntryCompareDiffView } from './panel-stitch-diff.js';
+import { wboIcon } from './icons.js';
 
 function formatEntryStatusBadgeHtml(entry, hasCounterpartPane = false) {
     if (!hasCounterpartPane) return '';
@@ -195,6 +196,7 @@ export function openWorldbookStitchModal({
         pinnedLayout: true,
         stack,
         floating: true,
+        windowClass: 'wbo-stitch-modal',
     });
     const overlay = created?.overlay || null;
     const modal = created?.modal || null;
@@ -662,7 +664,7 @@ export function openWorldbookStitchModal({
             starBtn.classList.toggle('is-starred', res.starred);
             starBtn.setAttribute('aria-pressed', res.starred ? 'true' : 'false');
             starBtn.title = res.starred ? '取消收藏（仅移出收藏库）' : '收藏此条目';
-            starBtn.textContent = res.starred ? '★' : '☆';
+            starBtn.innerHTML = wboIcon('star', 14, { filled: res.starred });
         }
 
         if (res.starred && res.favorite?.id) {
@@ -2013,7 +2015,7 @@ export function openWorldbookStitchModal({
                 ? (entry.sourceName
                     ? `<button type="button" class="wbo-stitch-src-link" data-fav-jump="${esc(side)}" data-uid="${esc(entry.uid)}" title="载入原书并定位到此条目">
                             <span class="wbo-stitch-src-link-text">${sourceKindLabel} · ${esc(entry.sourceName)}</span>
-                            <span class="wbo-stitch-src-link-arrow" aria-hidden="true">↗</span>
+                            <span class="wbo-stitch-src-link-arrow" aria-hidden="true">${wboIcon('arrow-up-right', 12)}</span>
                        </button>`
                     : `<span class="wbo-stitch-src-link is-static"><span class="wbo-stitch-src-link-text">${sourceKindLabel}</span></span>`)
                 : '';
@@ -2021,7 +2023,7 @@ export function openWorldbookStitchModal({
                 ? (() => {
                     const grp = favGroups.find((g) => g.id === entry.groupId);
                     const label = grp ? grp.name : '未分组';
-                    return `<button type="button" class="wbo-stitch-fav-group-tag" data-fav-group-edit="${esc(side)}" data-fav-id="${esc(entry.uid)}" title="点击调整收藏分组">· ${esc(label)} <span class="wbo-stitch-fav-group-tag-chev" aria-hidden="true">▾</span></button>`;
+                    return `<button type="button" class="wbo-stitch-fav-group-tag" data-fav-group-edit="${esc(side)}" data-fav-id="${esc(entry.uid)}" title="点击调整收藏分组">· ${esc(label)} <span class="wbo-stitch-fav-group-tag-chev" aria-hidden="true">${wboIcon('chevron-down', 12)}</span></button>`;
                 })()
                 : '';
 
@@ -2039,7 +2041,7 @@ export function openWorldbookStitchModal({
                             </button>
                             ${!isFavPane ? `
                                 <div class="wbo-stitch-entry-controls">
-                                    <button type="button" class="wbo-stitch-star-btn${starred ? ' is-starred' : ''}" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${starred ? '★' : '☆'}</button>
+                                    <button type="button" class="wbo-stitch-star-btn${starred ? ' is-starred' : ''}" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${wboIcon('star', 14, { filled: starred })}</button>
                                     <button type="button" class="wbo-stitch-row-diff-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
                                     <button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${enabled ? 'true' : 'false'}" data-entry-switch="${side}" data-uid="${esc(entry.uid)}" title="${enabled ? '点击关闭此条目' : '点击开启此条目'}"></button>
                                 </div>
@@ -2049,7 +2051,7 @@ export function openWorldbookStitchModal({
                             <div class="wbo-stitch-entry-bottom">
                                 <div class="wbo-stitch-entry-meta-left">${sourceTagHtml}${favGroupTagHtml}</div>
                                 <div class="wbo-stitch-entry-controls">
-                                    <button type="button" class="wbo-stitch-star-btn is-starred" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="true" title="移出收藏库（4 秒内可撤销）">★</button>
+                                    <button type="button" class="wbo-stitch-star-btn is-starred" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="true" title="移出收藏库（4 秒内可撤销）">${wboIcon('star', 14, { filled: true })}</button>
                                     <button type="button" class="wbo-stitch-row-diff-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
                                 </div>
                             </div>
@@ -2188,12 +2190,12 @@ export function openWorldbookStitchModal({
         const createMenuHtml = browseKind === 'favorites'
             ? `
                 <div class="wbo-stitch-create-wrap">
-                    <button type="button" class="wbo-stitch-chip-btn${createMenuOpen ? ' is-active' : ''}" data-create-menu-toggle="${side}">+ 分组 ▾</button>
+                    <button type="button" class="wbo-stitch-chip-btn${createMenuOpen ? ' is-active' : ''}" data-create-menu-toggle="${side}">+ 分组 ${wboIcon('chevron-down', 12)}</button>
                 </div>
             `
             : `
                 <div class="wbo-stitch-create-wrap">
-                    <button type="button" class="wbo-stitch-chip-btn${createMenuOpen ? ' is-active' : ''}" data-create-menu-toggle="${side}">+ 新建 ▾</button>
+                    <button type="button" class="wbo-stitch-chip-btn${createMenuOpen ? ' is-active' : ''}" data-create-menu-toggle="${side}">+ 新建 ${wboIcon('chevron-down', 12)}</button>
                 </div>
             `;
 
@@ -2327,7 +2329,7 @@ export function openWorldbookStitchModal({
                         ${favGroups.map((g) => favPill(esc(g.id), esc(g.name), countByGid(g.id), curTarget === g.id)).join('')}
                         ${favPill(FAVORITE_GROUP_UNGROUPED, '未分组', countByGid(''), curTarget === FAVORITE_GROUP_UNGROUPED)}
                     </div>
-                    <button type="button" class="wbo-stitch-fav-groups-expand" data-fav-strip-expand="${side}" aria-expanded="${expanded ? 'true' : 'false'}" title="${expanded ? '收起为单行' : '展开全部分组'}" hidden>${expanded ? '⌃' : '⌄'}</button>
+                    <button type="button" class="wbo-stitch-fav-groups-expand" data-fav-strip-expand="${side}" aria-expanded="${expanded ? 'true' : 'false'}" title="${expanded ? '收起为单行' : '展开全部分组'}" hidden>${wboIcon(expanded ? 'chevron-up' : 'chevron-down', 12)}</button>
                 </div>
             `;
         }

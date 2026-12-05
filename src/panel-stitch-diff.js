@@ -28,6 +28,7 @@ import {
     WORLD_ENTRY_POSITIONS,
     computeLineDiff,
 } from './core.js';
+import { wboIcon } from './icons.js';
 
 function createDraftFromEntry(entry, kind) {
     if (!entry) return null;
@@ -155,6 +156,7 @@ export function mountEntryCompareDiffView(root, {
     rightKind = 'worldbook',
     leftName = '',
     rightName = '',
+    skipIdentical = false,
     onSaved = null,
     onCreated = null,
     onClose = null,
@@ -175,6 +177,9 @@ export function mountEntryCompareDiffView(root, {
         jumpOpen: false,
         jumpQuery: '',
         jumpFilter: 'all', // 'all' | 'modified' | 'only-left' | 'only-right'
+        skipIdentical: Boolean(skipIdentical),
+        diffSplit: 50,
+        needAutoScroll: false,
         leftEntry: null,
         rightEntry: null,
         leftDraft: null,
@@ -213,6 +218,25 @@ export function mountEntryCompareDiffView(root, {
     const currentPair = () => cleanPairs[state.index] || { left: null, right: null };
     const isDirty = () => state.dirtyLeft || state.dirtyRight;
 
+    /** Prev/next follow the active filter; 全部 mode can also skip identical entries. */
+    const passesNavFilter = (pair) => {
+        if (!pair) return false;
+        const st = classifyPairStatus(pair);
+        if (state.jumpFilter === 'modified') return st === 'modified';
+        if (state.jumpFilter === 'only-left') return Boolean(pair.left) && !pair.right;
+        if (state.jumpFilter === 'only-right') return Boolean(pair.right) && !pair.left;
+        if (state.skipIdentical && st === 'same') return false;
+        return true;
+    };
+    const findNextIndex = (from, dir) => {
+        let i = from + dir;
+        while (i >= 0 && i < cleanPairs.length) {
+            if (passesNavFilter(cleanPairs[i])) return i;
+            i += dir;
+        }
+        return -1;
+    };
+
     const syncDraftsFromPair = () => {
         const pair = currentPair();
         state.leftEntry = pair.left || null;
@@ -223,8 +247,18 @@ export function mountEntryCompareDiffView(root, {
         state.dirtyRight = false;
         state.leftSel = '';
         state.rightSel = '';
+        state.needAutoScroll = true;
     };
     syncDraftsFromPair();
+
+    // Default landing: first differing entry when 跳过完全相同 is on.
+    if (state.skipIdentical && !passesNavFilter(cleanPairs[state.index])) {
+        const first = cleanPairs.findIndex((p) => passesNavFilter(p));
+        if (first >= 0) {
+            state.index = first;
+            syncDraftsFromPair();
+        }
+    }
 
     const closeModal = () => {
         if (typeof onClose === 'function') onClose();
@@ -247,9 +281,46 @@ export function mountEntryCompareDiffView(root, {
         }
     }
 
+    /** Jump both editors to the first differing line, leaving ~2 lines of context above. */
+    function scrollToFirstDiff() {
+        if (state.viewMode !== 'side-by-side') return;
+        const l = state.leftDraft;
+        const r = state.rightDraft;
+        if (!l || !r) return;
+        const diff = computeLineDiff(String(l.content ?? ''), String(r.content ?? ''));
+        let li = 0;
+        let ri = 0;
+        let first = null;
+        for (const item of diff) {
+            if (item.type === 'del') {
+                if (!first) first = { li, ri };
+                li += 1;
+            } else if (item.type === 'add') {
+                if (!first) first = { li, ri };
+                ri += 1;
+            } else {
+                li += 1;
+                ri += 1;
+            }
+        }
+        if (!first) return;
+        const apply = (side, line) => {
+            const ta = root.querySelector(`[data-diff-field="${side}:content"]`);
+            if (!ta) return;
+            const cs = getComputedStyle(ta);
+            const lh = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) * 1.6) || 21;
+            ta.scrollTop = Math.max(0, line * lh - lh * 2);
+            const back = root.querySelector(`[data-diff-backdrop="${side}"]`);
+            if (back) back.scrollTop = ta.scrollTop;
+        };
+        apply('left', first.li);
+        apply('right', first.ri);
+    }
+
     function refreshInlineDiffBackdrops() {
         const lText = state.leftDraft?.content ?? '';
         const rText = state.rightDraft?.content ?? '';
+        const canHighlight = state.highlightDiff && Boolean(state.leftDraft) && Boolean(state.rightDraft);
         const lBack = root.querySelector('[data-diff-backdrop="left"]');
         const rBack = root.querySelector('[data-diff-backdrop="right"]');
         const syncScroll = (back, side) => {
@@ -262,13 +333,13 @@ export function mountEntryCompareDiffView(root, {
             }
         };
         if (lBack) {
-            lBack.hidden = !state.highlightDiff;
-            if (state.highlightDiff) lBack.innerHTML = renderInlineBackdropHtml('left', lText, rText);
+            lBack.hidden = !canHighlight;
+            lBack.innerHTML = canHighlight ? renderInlineBackdropHtml('left', lText, rText) : '';
             syncScroll(lBack, 'left');
         }
         if (rBack) {
-            rBack.hidden = !state.highlightDiff;
-            if (state.highlightDiff) rBack.innerHTML = renderInlineBackdropHtml('right', lText, rText);
+            rBack.hidden = !canHighlight;
+            rBack.innerHTML = canHighlight ? renderInlineBackdropHtml('right', lText, rText) : '';
             syncScroll(rBack, 'right');
         }
     }
@@ -380,6 +451,7 @@ export function mountEntryCompareDiffView(root, {
             try { onCreated({ side: toRight ? 'right' : 'left', entry }); } catch { /* ignore */ }
         }
         showToast('success', `已在${toRight ? '右' : '左'}侧新建条目并写入内容`);
+        state.needAutoScroll = true;
         render();
     }
 
@@ -505,7 +577,8 @@ export function mountEntryCompareDiffView(root, {
         const metaOpen = side === 'left' ? state.metaOpenLeft : state.metaOpenRight;
         const lText = state.leftDraft?.content ?? '';
         const rText = state.rightDraft?.content ?? '';
-        const backdropHtml = state.highlightDiff ? renderInlineBackdropHtml(side, lText, rText) : '';
+        // No counterpart => no comparison => keep the body clean white (never paint the whole text green/red).
+        const backdropHtml = (state.highlightDiff && otherDraft) ? renderInlineBackdropHtml(side, lText, rText) : '';
 
         return `
             <div class="wbo-diffview-col" data-diff-col="${side}">
@@ -565,11 +638,11 @@ export function mountEntryCompareDiffView(root, {
                             </select>
                         </label>
                         <label class="wbo-diffview-field is-num${diffDepth ? ' is-meta-diff' : ''}">
-                            <span>深度：</span>
+                            <span>深度</span>
                             <input type="number" class="wbo-input wbo-stitch-num-input" data-diff-field="${side}:depth" value="${draft.depth}" ${readOnlyAttr}>
                         </label>
                         <label class="wbo-diffview-field is-num${diffOrder ? ' is-meta-diff' : ''}">
-                            <span>顺序：</span>
+                            <span>顺序</span>
                             <input type="number" class="wbo-input wbo-stitch-num-input" data-diff-field="${side}:order" value="${draft.order}" ${readOnlyAttr}>
                         </label>
                     </div>
@@ -612,10 +685,14 @@ export function mountEntryCompareDiffView(root, {
         }
 
         // Single-body side-by-side inline editor with direct overlay diff highlight (zero duplicate bottom pane)
+        const emptyClass = `${state.leftDraft ? '' : ' is-left-empty'}${state.rightDraft ? '' : ' is-right-empty'}`;
         return `
             <div class="wbo-diffview-sbs" data-diffview-sbs>
-                <div class="wbo-diffview-edit-grid">
+                <div class="wbo-diffview-edit-grid${emptyClass}" data-diff-grid style="--wbo-diff-top:${state.diffSplit}%">
                     ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, state.rightDraft, Boolean(leftName))}
+                    <div class="wbo-diffview-mobile-divider" data-diff-split title="拖动调整上下比例" aria-label="调整上下比例">
+                        <span class="wbo-diffview-split-bar"></span>
+                    </div>
                     ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, state.leftDraft, Boolean(rightName))}
                 </div>
             </div>
@@ -716,8 +793,8 @@ export function mountEntryCompareDiffView(root, {
 
     function render() {
         const title = state.leftDraft?.title || state.rightDraft?.title || currentPair().title || '(无标题)';
-        const hasPrev = state.index > 0;
-        const hasNext = state.index < cleanPairs.length - 1;
+        const hasPrev = findNextIndex(state.index, -1) >= 0;
+        const hasNext = findNextIndex(state.index, 1) >= 0;
         const hasDirty = isDirty();
 
         root.innerHTML = `
@@ -727,13 +804,13 @@ export function mountEntryCompareDiffView(root, {
                         <button type="button" class="wbo-diffview-back-btn" data-diff-close>返回</button>
                     </div>
                     <div class="wbo-diffview-top-mid">
-                        <button type="button" class="wbo-stitch-chip-btn wbo-diffview-nav-arrow" data-diff-prev title="上一条" aria-label="上一条" ${!hasPrev ? 'disabled' : ''}>‹</button>
+                        <button type="button" class="wbo-stitch-chip-btn wbo-diffview-nav-arrow" data-diff-prev title="上一条" aria-label="上一条" ${!hasPrev ? 'disabled' : ''}>${wboIcon('chevron-left', 14)}</button>
                         <button type="button" class="wbo-diffview-title-btn${state.jumpOpen ? ' is-open' : ''}" data-diff-jump-toggle aria-expanded="${state.jumpOpen ? 'true' : 'false'}" title="点击快速跳转任意条目">
                             <span class="wbo-diffview-title-text">${esc(title)}</span>
                             <span class="wbo-diffview-counter">${state.index + 1}/${cleanPairs.length}</span>
-                            <span class="wbo-diffview-title-chev" aria-hidden="true">${state.jumpOpen ? '▴' : '▾'}</span>
+                            <span class="wbo-diffview-title-chev" aria-hidden="true">${wboIcon(state.jumpOpen ? 'chevron-up' : 'chevron-down', 12)}</span>
                         </button>
-                        <button type="button" class="wbo-stitch-chip-btn wbo-diffview-nav-arrow" data-diff-next title="下一条" aria-label="下一条" ${!hasNext ? 'disabled' : ''}>›</button>
+                        <button type="button" class="wbo-stitch-chip-btn wbo-diffview-nav-arrow" data-diff-next title="下一条" aria-label="下一条" ${!hasNext ? 'disabled' : ''}>${wboIcon('chevron-right', 14)}</button>
                     </div>
                     <div class="wbo-diffview-top-right">
                         <button type="button" class="wbo-diffview-save-btn" data-diff-save ${!hasDirty || state.saving ? 'disabled' : ''}>${state.saving ? '保存中...' : '保存'}</button>
@@ -827,17 +904,19 @@ export function mountEntryCompareDiffView(root, {
         });
 
         root.querySelector('[data-diff-prev]')?.addEventListener('click', () => {
-            if (state.index <= 0) return;
+            const next = findNextIndex(state.index, -1);
+            if (next < 0) return;
             guardDirty(() => {
-                state.index -= 1;
+                state.index = next;
                 syncDraftsFromPair();
                 render();
             });
         });
         root.querySelector('[data-diff-next]')?.addEventListener('click', () => {
-            if (state.index >= cleanPairs.length - 1) return;
+            const next = findNextIndex(state.index, 1);
+            if (next < 0) return;
             guardDirty(() => {
-                state.index += 1;
+                state.index = next;
                 syncDraftsFromPair();
                 render();
             });
@@ -862,6 +941,7 @@ export function mountEntryCompareDiffView(root, {
                         state.rightDraft = createDraftFromEntry(hit.entry, rightKind);
                         state.dirtyRight = false;
                     }
+                    state.needAutoScroll = true;
                     render();
                 });
             });
@@ -1007,6 +1087,40 @@ export function mountEntryCompareDiffView(root, {
                 }
             });
         });
+
+        // Mobile-only splitter between the two stacked cards (15%..85%)
+        const gridEl = root.querySelector('[data-diff-grid]');
+        const splitEl = root.querySelector('[data-diff-split]');
+        if (gridEl && splitEl) {
+            splitEl.addEventListener('pointerdown', (ev) => {
+                ev.preventDefault();
+                const pointerId = ev.pointerId;
+                try { splitEl.setPointerCapture?.(pointerId); } catch { /* ignore */ }
+                const onMove = (moveEv) => {
+                    if (moveEv.pointerId !== pointerId) return;
+                    const rect = gridEl.getBoundingClientRect();
+                    if (rect.height <= 0) return;
+                    const ratio = ((moveEv.clientY - rect.top) / rect.height) * 100;
+                    state.diffSplit = Math.max(15, Math.min(85, Math.round(ratio)));
+                    gridEl.style.setProperty('--wbo-diff-top', `${state.diffSplit}%`);
+                };
+                const onUp = (upEv) => {
+                    if (upEv.pointerId !== pointerId) return;
+                    window.removeEventListener('pointermove', onMove, true);
+                    window.removeEventListener('pointerup', onUp, true);
+                    window.removeEventListener('pointercancel', onUp, true);
+                };
+                window.addEventListener('pointermove', onMove, true);
+                window.addEventListener('pointerup', onUp, true);
+                window.addEventListener('pointercancel', onUp, true);
+            });
+        }
+
+        if (state.needAutoScroll) {
+            state.needAutoScroll = false;
+            const raf = globalThis.requestAnimationFrame || ((fn) => setTimeout(fn, 0));
+            raf(() => scrollToFirstDiff());
+        }
     }
 
     render();
@@ -1031,6 +1145,7 @@ export function openEntryCompareDiffModal(opts = {}) {
         pinnedLayout: true,
         stack: opts.stack !== undefined ? opts.stack : true,
         floating: true,
+        windowClass: 'wbo-diffview-modal',
     });
     const overlay = created?.overlay || null;
     const modal = created?.modal || null;

@@ -16,6 +16,7 @@
  *   row refresh without disturbing other open editors or forcing mobile `.focus()`.
  */
 
+import { wboIcon } from './icons.js';
 import {
     WORLD_ENTRY_POSITIONS,
     addFavoriteEntryGroup,
@@ -282,7 +283,7 @@ export function mountEntryAccordion(
                         </span>
                     </span>
                 </button>
-                <button type="button" class="wbo-stitch-star-btn wbo-acc-star-btn${starred ? ' is-starred' : ''}" data-acc-star="${esc(item.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${starred ? '★' : '☆'}</button>
+                <button type="button" class="wbo-stitch-star-btn wbo-acc-star-btn${starred ? ' is-starred' : ''}" data-acc-star="${esc(item.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${wboIcon('star', 14, { filled: starred })}</button>
                 <label class="wbo-tool-switch wbo-eb-switch" title="${item.disable ? '点击启用' : '点击禁用'}">
                     <input type="checkbox" class="wbo-acc-toggle-enable" data-acc-enable="${esc(item.uid)}"${item.disable ? '' : ' checked'}>
                     <span class="wbo-switch-track"></span>
@@ -1733,7 +1734,7 @@ export function mountEntryAccordion(
             btn.classList.toggle('is-starred', on);
             btn.setAttribute('aria-pressed', on ? 'true' : 'false');
             btn.title = on ? '取消收藏' : '收藏此条目';
-            btn.textContent = on ? '★' : '☆';
+            btn.innerHTML = wboIcon('star', 14, { filled: on });
         });
     };
 

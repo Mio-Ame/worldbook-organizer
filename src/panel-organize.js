@@ -264,7 +264,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                     <div class="wbo-ai-section-head">
                         <span class="wbo-ai-quick-picks">
                             <span>1. 选择世界书</span>
-                            <span class="wbo-ai-selected-count" id="wbo-ai-selected-count" role="status" aria-atomic="true">已勾选 <strong data-ai-selected-value>${defaultChecked.size}</strong> 本世界书</span>
+                            <span class="wbo-ai-selected-count" id="wbo-ai-selected-count" role="status" aria-atomic="true">已选 <strong data-ai-selected-value>${defaultChecked.size}</strong> 本</span>
                         </span>
                         <span class="wbo-ai-quick-picks">
                             <button type="button" class="wbo-link-btn" id="wbo-pick-ungrouped">仅未分组</button>
@@ -398,10 +398,9 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                         <button type="button" class="wbo-btn" id="wbo-ai-undo-btn" ${hasUndo ? '' : 'hidden'} title="撤销上一步整理 / 打开历史回退">
                             ${HISTORY_SVG} <span id="wbo-ai-undo-label">${esc(getUndoButtonLabel())}</span>
                         </button>
-                        <span class="wbo-api-inline-info">
-                            <b id="wbo-api-summary-text">${esc(getApiSummaryText())}</b>
-                            <button type="button" class="wbo-link-btn" id="wbo-goto-api-tab">配置 API</button>
-                        </span>
+                        <button type="button" class="wbo-btn" id="wbo-goto-api-tab" title="${esc(getApiSummaryText())}">
+                            <i class="fa-solid fa-sliders" aria-hidden="true"></i> 配置 API（自定义）
+                        </button>
                     </div>
                     <div class="wbo-ai-footer-right">
                         <button type="button" class="wbo-btn" id="wbo-toggle-external-ai-btn" title="不使用 API，复制提示词给外部 AI 后粘贴 JSON">
@@ -582,7 +581,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 </div>
             </div>
         `,
-        { wide: true, pinnedLayout: true },
+        { wide: true, pinnedLayout: true, autoHeight: true },
     );
 
     const statusEl = modal.querySelector('#wbo-ai-status');
@@ -1176,6 +1175,8 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         const text = getApiSummaryText();
         if (summaryTextEl) summaryTextEl.textContent = text;
         if (tabBadgeEl) tabBadgeEl.textContent = text;
+        const apiBtn = modal.querySelector('#wbo-goto-api-tab');
+        if (apiBtn) apiBtn.title = text;
     };
 
     const populateChannelSelect = () => {

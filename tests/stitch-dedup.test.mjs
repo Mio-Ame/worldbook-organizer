@@ -949,11 +949,11 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const normTools = normalizeSettings({ managerHeaderTools: { dedup: false, stitch: false } }).managerHeaderTools;
             assert.deepEqual(normTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false });
 
-            // Verify popover z-index (45) and unified 28px / 22px button specs
+            // Verify popover z-index (45) and unified 30px / 22px button specs
             assert.match(stitchCss, /\.wbo-stitch-rules-popover,\s*\n\.wbo-stitch-fav-picker\s*\{[^}]*z-index:\s*45;/);
-            assert.match(stitchCss, /\.wbo-stitch-chip-btn\s*\{[^}]*height:\s*28px\s*!important;/);
-            assert.match(stitchCss, /\.wbo-diffview-save-btn\s*\{[^}]*height:\s*28px\s*!important;/);
-            assert.match(stitchCss, /\.wbo-diffview-back-btn\s*\{[^}]*height:\s*28px\s*!important;/);
+            assert.match(stitchCss, /\.wbo-stitch-chip-btn\s*\{[^}]*height:\s*var\(--wbo-h-md,\s*30px\)\s*!important;/);
+            assert.match(stitchCss, /\.wbo-diffview-save-btn\s*\{[^}]*height:\s*var\(--wbo-h-md,\s*30px\)\s*!important;/);
+            assert.match(stitchCss, /\.wbo-diffview-back-btn\s*\{[^}]*height:\s*var\(--wbo-h-md,\s*30px\)\s*!important;/);
             assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\s*\{[^}]*height:\s*22px\s*!important;/);
 
             // Verify instant favorite group picker appears on star click and supports creating/assigning a group or leaving ungrouped

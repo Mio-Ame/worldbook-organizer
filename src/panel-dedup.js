@@ -87,8 +87,10 @@ export function openWorldbookDedupModal({
     const created = createSubModal('', bodyHtml, {
         wide: true,
         pinnedLayout: true,
+        autoHeight: true,
         stack,
         floating: true,
+        windowClass: 'wbo-stitch-modal wbo-dedup-modal',
     });
     const overlay = created?.overlay || null;
     const modal = created?.modal || null;
@@ -162,6 +164,7 @@ export function openWorldbookDedupModal({
             rightKind: 'worldbook',
             leftName: bookA,
             rightName: bookB,
+            skipIdentical: true,
             stack: true,
         });
     }
@@ -314,11 +317,13 @@ export function openWorldbookDedupModal({
                                 </div>
                                 <div class="wbo-dedup-book-list">
                                     ${g.books.map((name) => `
-                                        <label class="wbo-dedup-book-row">
-                                            <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(name)}" ${state.selectedDelete.has(name) ? 'checked' : ''}>
+                                        <div class="wbo-dedup-book-row">
+                                            <label class="wbo-dedup-del-hit" title="勾选以加入待删除">
+                                                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(name)}" ${state.selectedDelete.has(name) ? 'checked' : ''}>
+                                            </label>
                                             <span class="wbo-dedup-book-name">${esc(name)}</span>
                                             <span class="wbo-dedup-book-badges">${renderSafetyBadges(name, name === keep)}</span>
-                                        </label>
+                                        </div>
                                     `).join('')}
                                 </div>
                             </div>
@@ -330,7 +335,7 @@ export function openWorldbookDedupModal({
 
         if (state.activeCategory === 'similar') {
             if (res.similarPairs.length === 0) {
-                return `<div class="wbo-empty-state">已扫描 ${res.scannedCount} 本，当前阈值（≥${Math.round(state.threshold * 100)}%）下未发现高度相似世界书。</div>`;
+                return `<div class="wbo-empty-state">已扫描 ${res.scannedCount} 本，当前相似度（≥${Math.round(state.threshold * 100)}%）下未发现高度相似世界书。</div>`;
             }
             const sortedPairs = [...res.similarPairs].sort((a, b) => {
                 const simA = Number.isFinite(a.similarity)
@@ -360,11 +365,13 @@ export function openWorldbookDedupModal({
                                 </div>
                                 <div class="wbo-dedup-book-list">
                                     ${[p.bookA, p.bookB].map((name) => `
-                                        <label class="wbo-dedup-book-row">
-                                            <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(name)}" ${state.selectedDelete.has(name) ? 'checked' : ''}>
+                                        <div class="wbo-dedup-book-row">
+                                            <label class="wbo-dedup-del-hit" title="勾选以加入待删除">
+                                                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(name)}" ${state.selectedDelete.has(name) ? 'checked' : ''}>
+                                            </label>
                                             <span class="wbo-dedup-book-name">${esc(name)}</span>
                                             <span class="wbo-dedup-book-badges">${renderSafetyBadges(name, false)}</span>
-                                        </label>
+                                        </div>
                                     `).join('')}
                                 </div>
                             </div>
@@ -395,11 +402,13 @@ export function openWorldbookDedupModal({
                             </div>
                             <div class="wbo-dedup-book-list">
                                 ${g.books.map((b) => `
-                                    <label class="wbo-dedup-book-row">
-                                        <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(b.worldName)}" ${state.selectedDelete.has(b.worldName) ? 'checked' : ''}>
+                                    <div class="wbo-dedup-book-row">
+                                        <label class="wbo-dedup-del-hit" title="勾选以加入待删除">
+                                            <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(b.worldName)}" ${state.selectedDelete.has(b.worldName) ? 'checked' : ''}>
+                                        </label>
                                         <span class="wbo-dedup-book-name">${esc(b.worldName)}</span>
                                         <span class="wbo-dedup-book-badges">${renderSafetyBadges(b.worldName, b.worldName === keep)}</span>
-                                    </label>
+                                    </div>
                                 `).join('')}
                             </div>
                         </div>
@@ -437,7 +446,7 @@ export function openWorldbookDedupModal({
                     </div>
                     <div class="wbo-dedup-top-actions">
                         <div class="wbo-dedup-threshold-group" data-dedup-threshold role="group" aria-label="相似度阈值">
-                            <span class="wbo-dedup-threshold-label">阈值</span>
+                            <span class="wbo-dedup-threshold-label">相似度 ≥</span>
                             <div class="wbo-dedup-threshold-pills">
                                 ${[0.5, 0.6, 0.75, 0.9].map((val) => {
                                     const pctLabel = `${Math.round(val * 100)}%`;
@@ -457,10 +466,12 @@ export function openWorldbookDedupModal({
                 </div>
                 <button type="button" class="wbo-stitch-win-close" data-dedup-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
             </div>
-            <div class="wbo-dedup-progress-wrap${state.scanning ? ' is-active' : ''}">
-                <div class="wbo-dedup-progress-track"><div class="wbo-dedup-progress-fill" data-dedup-progress-fill style="width:${state.scanning ? pct : (res ? 100 : 0)}%"></div></div>
-                ${state.scanning ? `<div class="wbo-dedup-progress-text" data-dedup-progress-text>已扫描 ${state.progress.done} / ${state.progress.total} 本 · ${esc(state.progress.currentName)}</div>` : ''}
-            </div>
+            ${state.scanning ? `
+                <div class="wbo-dedup-progress-wrap is-active">
+                    <div class="wbo-dedup-progress-track"><div class="wbo-dedup-progress-fill" data-dedup-progress-fill style="width:${pct}%"></div></div>
+                    <div class="wbo-dedup-progress-text" data-dedup-progress-text>已扫描 ${state.progress.done} / ${state.progress.total} 本 · ${esc(state.progress.currentName)}</div>
+                </div>
+            ` : ''}
             <div class="wbo-dedup-body">${renderActiveCategoryBody()}</div>
             ${selectedArr.length > 0 ? `
                 <div class="wbo-dedup-footer">

@@ -144,7 +144,7 @@ function bindImeSafeEnter(inputEl, onEnter, { preventDefault = true } = {}) {
 const UNDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
 /** Standard History (clock + counter-clockwise arc) — used by 撤销 / 历史回退, never a reply arrow. */
 const HISTORY_SVG = '<svg class="wbo-undo-svg wbo-history-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>';
-const CLOSE_SVG = '<svg class="wbo-close-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/></svg>';
+const CLOSE_SVG = '<svg class="wbo-close-svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/></svg>';
 
 /**
  * Detect whether the current SillyTavern / TauriTavern theme is light or dark
@@ -1004,7 +1004,7 @@ function openInlineTextPrompt({
                 <div class="wbo-modal-header-top">
                     <span class="wbo-modal-title">${esc(title)}</span>
                     <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭">
-                        <svg class="wbo-close-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/></svg>
+                        <svg class="wbo-close-svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/></svg>
                     </button>
                 </div>
             </div>
@@ -1082,7 +1082,7 @@ function openInlineTextPrompt({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '' } = {}) {
     if (!stack) {
         closeSubModal({ all: true });
     }
@@ -1096,10 +1096,10 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     applyTauriSurface(overlay, 'backdrop');
 
     const modal = document.createElement('div');
-    modal.className = `wbo-modal${wide ? ' is-wide' : ''}${pinnedLayout ? ' is-pinned-layout' : ''}${prompt ? ' wbo-prompt-modal' : ''}`;
+    modal.className = `wbo-modal${wide ? ' is-wide' : ''}${pinnedLayout ? ' is-pinned-layout' : ''}${autoHeight ? ' is-auto-height' : ''}${prompt ? ' wbo-prompt-modal' : ''}${windowClass ? ` ${windowClass}` : ''}`;
     applyThemeClass(modal);
     if (!prompt) applyTauriSurface(modal, 'fullscreen-window');
-    if (wide || pinnedLayout) {
+    if ((wide || pinnedLayout) && !autoHeight) {
         // Lock a steady window height so switching tabs/views NEVER jumps the modal vertically!
         const baseVh = Math.max(globalThis.innerHeight || 0, document.documentElement?.clientHeight || 0, 560);
         const stableH = wide

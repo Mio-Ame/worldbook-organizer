@@ -150,10 +150,9 @@
 
 /* 窄屏 / 手机端不显示右下角 `//` 缩放手柄，并收回为它预留的底部内边距 */
 @media (max-width: 767px) {
-    .wbo-resize-edge {
-        display: none !important;
-    }
-
+    .wbo-resize-edge,
+    .wbo-resize-se,
+    .wbo-modal > .wbo-resize-se,
     .wbo-touch-window > .wbo-resize-se {
         display: none !important;
     }
@@ -626,8 +625,14 @@
     min-width: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: thin;
+    scrollbar-width: none;
     padding-bottom: 2px;
+}
+
+.wbo-pills::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
 }
 
 .wbo-pills.is-expanded {
@@ -706,11 +711,20 @@
     background: var(--wbo-surface-hover) !important;
 }
 
+/* 轻量高光选中态：白底深字 + 石墨灰描边，不再出现整排黑块 */
 .wbo-pill.is-active {
-    border-color: var(--wbo-on-bg) !important;
-    background: var(--wbo-on-bg) !important;
-    color: var(--wbo-on-fg) !important;
-    font-weight: 600 !important;
+    border-color: #5E6470 !important;
+    border-width: 1.5px !important;
+    background: #FFFFFF !important;
+    color: #1E2024 !important;
+    font-weight: 500 !important;
+    box-shadow: 0 1px 2px rgba(30, 32, 36, 0.06) !important;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-pill.is-active {
+    border-color: #5A6478 !important;
+    background: #2C3342 !important;
+    color: #F1F4F9 !important;
 }
 
 .wbo-pill.is-active .wbo-pill-count {
@@ -1422,4 +1436,22 @@
 .wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
     background: var(--wbo-surface, #1b1d22) !important;
     opacity: 1 !important;
+}
+
+/* Final override (must sit after the 680px/coarse rule above): no resize grip on phones. */
+@media (max-width: 767px) {
+    .wbo-modal > .wbo-resize-se,
+    .wbo-modal > .wbo-resize-edge,
+    .wbo-touch-window > .wbo-resize-se {
+        display: none !important;
+    }
+}
+
+/* Final override (must sit after the 680px/coarse rule above): no resize grip on phones. */
+@media (max-width: 767px) {
+    .wbo-modal > .wbo-resize-se,
+    .wbo-modal > .wbo-resize-edge,
+    .wbo-touch-window > .wbo-resize-se {
+        display: none !important;
+    }
 }
