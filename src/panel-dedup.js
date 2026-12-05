@@ -246,17 +246,17 @@ export function openWorldbookDedupModal({
         if (!res && !state.scanning) {
             return `
                 <div class="wbo-empty-state wbo-dedup-intro">
-                    <p>流式扫描本地世界书，按类别分栏定位冗余副本与相似扩展包：</p>
+                    <p>扫描本地世界书，按类别查找重复与相似副本：</p>
                     <ul>
-                        <li><strong>完全一致</strong>：正文 100% 相同，标出推荐保留并支持一键勾选安全冗余副本；</li>
-                        <li><strong>高度相似</strong>：新版旧版、包含关系，支持全幅条目对比或直接跳双栏互缝；</li>
+                        <li><strong>完全一致</strong>：正文 100% 相同，标出推荐保留并支持一键勾选冗余副本；</li>
+                        <li><strong>高度相似</strong>：新版旧版、包含关系，支持全幅条目对比或直接跳双栏缝合；</li>
                         <li><strong>同名变体</strong>：去除 <code>(1)</code> / <code>副本</code> / <code>v2</code> 后同名的多版本世界书。</li>
                     </ul>
                 </div>
             `;
         }
         if (!res) {
-            return '<div class="wbo-empty-state">正在流式扫描世界书指纹...</div>';
+            return '<div class="wbo-empty-state">正在扫描世界书...</div>';
         }
 
         if (state.activeCategory === 'exact') {

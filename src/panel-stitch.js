@@ -109,6 +109,18 @@ export function openWorldbookStitchModal({
         rightBrowseKind: initRightKind,
         leftTarget: defaultLeft,
         rightTarget: defaultRight,
+        leftMemory: {
+            worldbook: initLeftKind === 'worldbook' ? defaultLeft : '',
+            preset: initLeftKind === 'preset' ? defaultLeft : '',
+            favorites: FAVORITE_GROUP_ALL,
+        },
+        rightMemory: {
+            worldbook: initRightKind === 'worldbook' ? defaultRight : '',
+            preset: initRightKind === 'preset' ? defaultRight : '',
+            favorites: FAVORITE_GROUP_ALL,
+        },
+        leftCache: { worldbook: null, preset: null },
+        rightCache: { worldbook: null, preset: null },
         leftGroupConfig: null,
         rightGroupConfig: null,
         leftCollapsedGroups: new Set(),
@@ -251,6 +263,7 @@ export function openWorldbookStitchModal({
             state.leftKind = kind;
             state.leftBrowseKind = kind;
             state.leftTarget = clean;
+            state.leftMemory[kind] = clean;
             state.leftSelected.clear();
             state.leftExpanded.clear();
             state.leftCollapsedGroups.clear();
@@ -260,6 +273,7 @@ export function openWorldbookStitchModal({
             state.rightKind = kind;
             state.rightBrowseKind = kind;
             state.rightTarget = clean;
+            state.rightMemory[kind] = clean;
             state.rightSelected.clear();
             state.rightExpanded.clear();
             state.rightCollapsedGroups.clear();
@@ -292,10 +306,12 @@ export function openWorldbookStitchModal({
             state.loadingLeft = false;
             state.leftRawEntries = res.ok ? res.entries : [];
             state.leftGroupConfig = groupConfig;
+            if (res.ok) state.leftCache[kind] = { target: clean, entries: res.entries, groupConfig };
         } else {
             state.loadingRight = false;
             state.rightRawEntries = res.ok ? res.entries : [];
             state.rightGroupConfig = groupConfig;
+            if (res.ok) state.rightCache[kind] = { target: clean, entries: res.entries, groupConfig };
         }
         if (!res.ok) {
             showToast('error', res.error || `读取「${clean}」失败`);
@@ -307,22 +323,83 @@ export function openWorldbookStitchModal({
     async function switchSideKind(side, nextKind) {
         const kind = nextKind === 'preset' ? 'preset' : (nextKind === 'favorites' ? 'favorites' : 'worldbook');
         const curBrowse = side === 'left' ? state.leftBrowseKind : state.rightBrowseKind;
-        if (kind === curBrowse) return;
-
-        // Non-destructive browse switch: NEVER clear already-loaded content in the pane!
-        // Only when the pane is currently empty and user clicks 收藏库, load 全部收藏 immediately.
+        const curLoadedKind = side === 'left' ? state.leftKind : state.rightKind;
         const curLoadedTarget = side === 'left' ? state.leftTarget : state.rightTarget;
-        if (side === 'left') {
-            state.leftBrowseKind = kind;
-        } else {
-            state.rightBrowseKind = kind;
+        if (kind === curBrowse && kind === curLoadedKind) return;
+
+        const mem = side === 'left' ? state.leftMemory : state.rightMemory;
+        const cache = side === 'left' ? state.leftCache : state.rightCache;
+
+        // Snapshot current loaded book/preset into per-pane memory & cache before switching away
+        if ((curLoadedKind === 'worldbook' || curLoadedKind === 'preset') && curLoadedTarget) {
+            mem[curLoadedKind] = curLoadedTarget;
+            cache[curLoadedKind] = {
+                target: curLoadedTarget,
+                entries: side === 'left' ? state.leftRawEntries : state.rightRawEntries,
+                groupConfig: side === 'left' ? state.leftGroupConfig : state.rightGroupConfig,
+            };
         }
 
-        if (kind === 'favorites' && !curLoadedTarget) {
-            await loadSide(side, FAVORITE_GROUP_ALL, { explicitKind: 'favorites' });
+        // 1. Switching to 收藏库: ALWAYS switch pane view immediately so old book entries never linger
+        if (kind === 'favorites') {
+            const favGroup = mem.favorites || FAVORITE_GROUP_ALL;
+            await loadSide(side, favGroup, { explicitKind: 'favorites' });
             return;
         }
 
+        // 2. Switching to 世界书 or 预设: restore remembered selection seamlessly if present
+        const remembered = mem[kind] || '';
+        if (remembered) {
+            const cached = cache[kind];
+            if (cached && cached.target === remembered) {
+                if (side === 'left') {
+                    state.leftKind = kind;
+                    state.leftBrowseKind = kind;
+                    state.leftTarget = remembered;
+                    state.leftRawEntries = cached.entries;
+                    state.leftGroupConfig = cached.groupConfig;
+                    state.leftSelected.clear();
+                    state.leftExpanded.clear();
+                } else {
+                    state.rightKind = kind;
+                    state.rightBrowseKind = kind;
+                    state.rightTarget = remembered;
+                    state.rightRawEntries = cached.entries;
+                    state.rightGroupConfig = cached.groupConfig;
+                    state.rightSelected.clear();
+                    state.rightExpanded.clear();
+                }
+                recomputeAlignment();
+                render();
+                if (kind === 'preset') await ensurePresetListLoaded();
+                return;
+            }
+            await loadSide(side, remembered, { explicitKind: kind });
+            if (kind === 'preset') await ensurePresetListLoaded();
+            return;
+        }
+
+        // 3. No remembered target for `kind`:
+        //    - If currently viewing 收藏库, switch to empty state of `kind`
+        //    - If currently viewing another loaded book/preset, keep it visible while browsing dropdown
+        if (side === 'left') {
+            state.leftBrowseKind = kind;
+            if (curLoadedKind === 'favorites') {
+                state.leftKind = kind;
+                state.leftTarget = '';
+                state.leftRawEntries = [];
+                state.leftGroupConfig = null;
+            }
+        } else {
+            state.rightBrowseKind = kind;
+            if (curLoadedKind === 'favorites') {
+                state.rightKind = kind;
+                state.rightTarget = '';
+                state.rightRawEntries = [];
+                state.rightGroupConfig = null;
+            }
+        }
+        recomputeAlignment();
         render({ preserveScroll: true });
         if (kind === 'preset') {
             await ensurePresetListLoaded();
@@ -354,7 +431,7 @@ export function openWorldbookStitchModal({
             const res = removeFavoriteEntryById(settings, uid);
             if (!res.ok) return;
             saveSettings();
-            showToast('info', '已移出收藏库（原世界书/预设条目不受影响）');
+            showToast('info', '已移出收藏库');
             syncFavoritesPaneData(side);
             recomputeAlignment();
             render({ preserveScroll: true });
@@ -376,7 +453,7 @@ export function openWorldbookStitchModal({
             starBtn.title = res.starred ? '取消收藏（仅移出收藏库）' : '收藏此条目';
             starBtn.textContent = res.starred ? '★' : '☆';
         }
-        showToast('info', res.starred ? `已收藏「${entry.title}」` : '已取消收藏（原条目不受影响）');
+        showToast('info', res.starred ? `已收藏「${entry.title}」` : '已取消收藏');
 
         // If the opposite pane is displaying 收藏库, refresh it live
         const otherSide = side === 'left' ? 'right' : 'left';
@@ -778,7 +855,7 @@ export function openWorldbookStitchModal({
         const isPreset = kind === 'preset';
         const name = await openInlineTextPrompt({
             title: isPreset ? '新建空白预设' : '新建空白世界书',
-            label: isPreset ? '输入新预设名称（创建后自动载入本栏）：' : '输入新世界书名称（创建后自动载入本栏）：',
+            label: isPreset ? '输入新预设名称：' : '输入新世界书名称：',
             placeholder: isPreset ? '例如：我的自定义预设' : '例如：我的缝合汇总书',
             confirmText: '创建并载入',
         });
@@ -1198,13 +1275,13 @@ export function openWorldbookStitchModal({
 
         if (loading) return '<div class="wbo-empty-state">正在读取条目...</div>';
         if (kind !== 'favorites' && !targetName) {
-            return `<div class="wbo-empty-state">请选择${kind === 'preset' ? '预设' : '世界书'}（默认不自动读取）</div>`;
+            return `<div class="wbo-empty-state">请选择${kind === 'preset' ? '预设' : '世界书'}</div>`;
         }
         if (visible.length === 0) {
             if (kind === 'favorites') {
-                return `<div class="wbo-empty-state">${query ? '没有匹配的收藏条目' : '收藏库暂无条目（在世界书或预设中点击 ☆ 即可收藏，或直接拖入本栏）'}</div>`;
+                return `<div class="wbo-empty-state">${query ? '没有匹配的收藏条目' : '暂无收藏条目，点击任意条目旁的 ☆ 即可加入收藏'}</div>`;
             }
-            return `<div class="wbo-empty-state">${state.statusFilter !== 'all' ? '当前状态筛选下没有条目' : '暂无条目（可点「+ 新建条目」或从另一栏拖入复制）'}</div>`;
+            return `<div class="wbo-empty-state">${state.statusFilter !== 'all' ? '当前筛选下没有条目' : '暂无条目'}</div>`;
         }
 
         const settings = getSettings();

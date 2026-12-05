@@ -208,7 +208,7 @@ export function openEntryCompareDiffModal({
             tasks.push({ side: 'right', kind: rightKind, name: rightName, entry: pair.right, draft: state.rightDraft });
         }
         if (tasks.length === 0) {
-            showToast('info', '当前没有未保存的修改（收藏库快照请拖入目标书后再编辑）');
+            showToast('info', '当前没有未保存的修改');
             return;
         }
         state.saving = true;
@@ -390,7 +390,7 @@ export function openEntryCompareDiffModal({
                 </div>
                 <div class="wbo-diffview-live-diff">
                     <div class="wbo-diffview-col-head">
-                        <span>实时差异高亮（编辑上方正文自动更新）</span>
+                        <span>差异高亮</span>
                         <span>左 ${lText.length} 字 / 右 ${rText.length} 字</span>
                     </div>
                     <div class="wbo-diffview-sbs-rows" data-diffview-live-rows>

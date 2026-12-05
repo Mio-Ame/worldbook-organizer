@@ -9,18 +9,18 @@
 .wbo-stitch-modal,
 .wbo-diffview-modal,
 .wbo-dedup-modal {
-    --wbo-st-canvas: #F7F6F3;
-    --wbo-st-tray: #E4E0D5;
-    --wbo-st-card-on: #FAF9F5;
-    --wbo-st-card-on-border: #CCC8BC;
-    --wbo-st-card-off: #D6D2C7;
-    --wbo-st-card-off-border: #B5B0A2;
-    --wbo-st-fg: #1F2124;
-    --wbo-st-fg-muted: #5C5952;
-    --wbo-st-fg-off: #6E6B63;
+    --wbo-st-canvas: #F5F5F7;
+    --wbo-st-tray: #E9EBEF;
+    --wbo-st-card-on: #FCFCFD;
+    --wbo-st-card-on-border: #D0D3DA;
+    --wbo-st-card-off: #DCDFE5;
+    --wbo-st-card-off-border: #B8BCC6;
+    --wbo-st-fg: #1C1E22;
+    --wbo-st-fg-muted: #5A5F6B;
+    --wbo-st-fg-off: #6E7380;
     --wbo-st-active: #222428;
-    --wbo-st-active-fg: #FAF9F5;
-    --wbo-st-switch-off: #B8B3A6;
+    --wbo-st-active-fg: #FFFFFF;
+    --wbo-st-switch-off: #B8BCC6;
     --wbo-st-amber: #C27803;
     --wbo-st-amber-bg: rgba(194, 120, 3, 0.14);
     --wbo-st-amber-fg: #9A5F02;
@@ -28,8 +28,8 @@
     --wbo-st-teal-bg: rgba(31, 122, 90, 0.14);
     --wbo-st-danger: #C53030;
     --wbo-st-danger-bg: rgba(197, 48, 48, 0.13);
-    --wbo-st-border: #CCC8BC;
-    --wbo-st-shadow: 0 1px 3px rgba(31, 33, 36, 0.07);
+    --wbo-st-border: #D0D3DA;
+    --wbo-st-shadow: 0 1px 3px rgba(28, 30, 34, 0.07);
     background: var(--wbo-st-canvas) !important;
     color: var(--wbo-st-fg) !important;
 }

@@ -724,9 +724,24 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /\.wbo-stitch-head-row1\s*\{[^}]*flex-wrap:\s*wrap;/);
             assert.match(stitchCss, /\.wbo-stitch-book-wrap\s*\{[^}]*min-width:\s*140px;/);
 
-            // Non-destructive tab switch: clicking 预设 tab MUST NOT wipe 分组测试书 entries
+            // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="preset"]').click();
-            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'switching kind tab must preserve loaded entries');
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'peeking at 预设 tab must preserve loaded entries');
+
+            // Switching to 收藏库 MUST immediately switch to favorites view (empty state, zero lingering worldbook rows)
+            handle.modal.querySelector('[data-kind-switch="left"][data-kind="favorites"]').click();
+            await new Promise((r) => setTimeout(r, 15));
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 0, 'switching to 收藏库 must clear old worldbook rows');
+            assert.match(handle.modal.querySelector('[data-pane-list="left"]')?.textContent || '', /暂无收藏条目/);
+
+            // Switching back to 世界书 MUST seamlessly restore remembered 分组测试书 entries
+            handle.modal.querySelector('[data-kind-switch="left"][data-kind="worldbook"]').click();
+            await new Promise((r) => setTimeout(r, 15));
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'switching back to 世界书 must restore remembered book');
+
+            // Verify neutral gray tray & zero doc-style copy
+            assert.match(stitchCss, /--wbo-st-tray:\s*#E9EBEF;/i);
+            assert.doesNotMatch(handle.modal.textContent || '', /默认不自动读取/);
 
             handle.close();
         } finally {
