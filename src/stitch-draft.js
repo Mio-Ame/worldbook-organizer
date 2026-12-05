@@ -10,24 +10,26 @@
  */
 
 import {
+    createNewRawWorldEntry,
+    deepClone,
+    mergeEntryPatchOntoRaw,
+} from './core.js';
+import {
     allocateUniquePresetIdentifier,
     applyPresetPromptPatch,
     assignPromptToPresetGroup,
     createNewPresetPrompt,
-    createNewRawWorldEntry,
-    deepClone,
     discoverPresetPromptGroups,
     extractPresetEntriesForStitch,
     mapPresetPromptToWorldbookEntry,
     mapWorldbookEntryToPresetPrompt,
-    mergeEntryPatchOntoRaw,
     normalizeEntryTitleKey,
     planEntryMigrationIntoTarget,
     planEntryStitchIntoTarget,
     planPresetPromptMigrationIntoTarget,
     planPresetPromptStitchIntoTarget,
     resolvePresetPromptOrderBucket,
-} from './core.js';
+} from './core/stitch.js';
 import { allocateUniqueCommentTitle } from './core/stitch.js';
 import { extractWorldbookEntriesForStitchFromPayload } from './host.js';
 import { planStitchEntryReorder, reorderPresetDraftEntries, reorderWorldbookDraft } from './stitch-reorder.js';
@@ -61,6 +63,13 @@ let _sessionStore = createInitialSessionStore();
 
 export function getStitchSessionStore() {
     return _sessionStore;
+}
+
+export function releaseCleanStitchSnapshots(session) {
+    const undoTargets = new Set(session.undoStack.map(({ targetKey }) => targetKey));
+    for (const [key, draft] of session.drafts) {
+        if (!draft.dirty && !undoTargets.has(key)) session.drafts.delete(key);
+    }
 }
 
 export function resetStitchSessionStore() {

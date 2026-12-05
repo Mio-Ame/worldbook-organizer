@@ -16,7 +16,7 @@ const row = '.wbo-book-item[data-book="' + book + '"]';
 const menuButton = row + ' [data-action="book-more-menu"]';
 const globalMenuAction = '.wbo-book-more-popover [data-more-act="toggle-global"]';
 
-async function boot(device, pluginSettings = {}) {
+async function boot(device, pluginSettings = {}, managerBox = null) {
     const server = createMockStServer();
     const baseUrl = await server.start();
     let cdp;
@@ -43,6 +43,7 @@ async function boot(device, pluginSettings = {}) {
             console.log('B266_LOADED_PANEL_MANAGER_SHA256=' + loadedHash);
             loadedHashPrinted = true;
         }
+        if (managerBox) await cdp.evalFn((box) => localStorage.setItem('wbo-desktop-window:manager', JSON.stringify(box)), managerBox);
         await openManager(cdp);
         await cdp.clickSelector(menuButton);
         assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.wbo-book-more-popover'))), true);
@@ -361,6 +362,92 @@ test('configured global shortcut remains a visible and usable row button on a ph
         await server.stop();
     }
 });
+
+for (const device of ['desktop', 'mobile']) {
+    test(`R29: ${device} row shortcut and both screen halves support open, dismiss and reopen`, async () => {
+        const managerBox = device === 'desktop' ? { left: 270, top: 48, width: 400, height: 620 } : null;
+        const { server, cdp } = await boot(device, { managerBookShortcut: 'toggle-global' }, managerBox);
+        const shortcut = row + ' [data-book-shortcut="toggle-global"]';
+        const press = async ({ x, y }) => {
+            if (device === 'desktop') return cdp.clickPoint(x, y);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        };
+        const point = (selector) => cdp.evalFn((s) => {
+            const buttons = [...document.querySelectorAll(s)].filter((el) => el.getClientRects().length);
+            const [button] = buttons;
+            if (!button) return { count: buttons.length };
+            const rect = button.getBoundingClientRect();
+            const x = Math.round(rect.left + rect.width / 2);
+            const y = Math.round(rect.top + rect.height / 2);
+            return { x, y, count: buttons.length, hit: button.contains(document.elementFromPoint(x, y)),
+                text: button.textContent.trim(), lower: y > innerHeight / 2 };
+        }, selector);
+        const open = () => waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-book-more-popover')));
+        try {
+            await cdp.pressKey('Escape');
+            await assertClosed(cdp);
+            if (device === 'desktop') {
+                const layout = await cdp.evalFn(() => {
+                    const modal = document.querySelector('.wbo-manager-modal');
+                    return { viewport: innerWidth, modal: Math.round(modal.getBoundingClientRect().width) };
+                });
+                assert.deepEqual(layout, { viewport: 1280, modal: 400 });
+            }
+            for (const active of [false, true]) {
+                const button = await point(shortcut);
+                assert.equal(button.count, 1);
+                assert.equal(button.hit, true);
+                assert.equal(button.text, active ? '已全局' : '全局');
+                await cdp.evalFn(() => {
+                    window.r29Events = [];
+                    for (const type of ['pointerdown', 'pointerup', 'click']) {
+                        document.addEventListener(type, (event) => window.r29Events.push({
+                            type, target: event.target?.outerHTML?.slice(0, 190), x: event.clientX, y: event.clientY,
+                        }), { capture: true, once: true });
+                    }
+                });
+                await press(button);
+                try {
+                    if (active) {
+                        await waitForCondition(cdp, () => jQuery('#world_info').val().length === 0);
+                    } else {
+                        await waitForCondition(cdp, () => jQuery('#world_info').val().length === 1);
+                    }
+                } catch (cause) {
+                    const events = await cdp.evalFn(() => window.r29Events);
+                    throw new Error(JSON.stringify({ button, after: await point(shortcut), events }), { cause });
+                }
+            }
+            for (const lower of [false, true]) {
+                await cdp.evalFn(({ selector, lower }) => {
+                    const button = document.querySelector(selector);
+                    const modal = button.closest('.wbo-manager-modal');
+                    modal.style.translate = '';
+                    const rect = button.getBoundingClientRect();
+                    modal.style.translate = '0 ' + (innerHeight * (lower ? 0.7 : 0.3) - rect.top - rect.height / 2) + 'px';
+                }, { selector: menuButton, lower });
+                const button = await point(menuButton);
+                assert.ok(button.hit && button.lower === lower, JSON.stringify(button));
+                await press(button);
+                await open();
+                // The configured global action has moved out of the menu into the row.
+                assert.equal((await point('.wbo-book-more-popover [data-more-act]:first-child')).hit, true);
+                const outside = await addTopLayerTarget(cdp);
+                await press(outside);
+                assert.equal((await assertClosed(cdp)).clicks, 1);
+                await cdp.evalFn(() => document.getElementById('wbo-test-higher-layer').remove());
+                await press(await point(menuButton));
+                await open();
+                await press({ x: 5, y: 5 });
+                assert.equal((await assertClosed(cdp)).clicks, 1);
+            }
+        } finally {
+            await cdp.close();
+            await server.stop();
+        }
+    });
+}
 
 test('mobile: the alias shortcut can be tapped directly in a narrow window', async () => {
     const { server, cdp } = await boot('mobile', { managerBookShortcut: 'rename-alias' });

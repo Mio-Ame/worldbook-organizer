@@ -18,18 +18,21 @@
 
 import { wboIcon } from './icons.js';
 import { applyThemeClass } from './panel-window.js';
-import { openWorldbookStitchModal } from './panel-stitch.js';
+import { openWorldbookStitchModal } from './workbench-entry.js';
+import { loadWorkbenchStyles } from './workbench-styles.js';
 import {
     WORLD_ENTRY_POSITIONS,
-    addFavoriteEntryGroup,
     estimateEntryTokens,
-    isEntryFavorited,
-    moveFavoriteEntryToGroup,
     reorderEntryUids,
     resolveEntryDisplayIndex,
     sortEntryListItems,
-    toggleFavoriteEntry,
 } from './core.js';
+import {
+    addFavoriteEntryGroup,
+    isEntryFavorited,
+    moveFavoriteEntryToGroup,
+    toggleFavoriteEntry,
+} from './core/entry-favorites.js';
 import {
     createWorldbookEntryDirect,
     deleteWorldbookEntryDirect,
@@ -1118,7 +1121,7 @@ export function mountEntryAccordion(
                 leftBook: cleanWorld,
                 focusEntryUid: String(uid),
                 stack: true,
-            });
+            }, { source: stitchBtn });
         });
 
         deleteBtn?.addEventListener('click', async () => {
@@ -1751,7 +1754,9 @@ export function mountEntryAccordion(
     const onFavoritesChanged = () => syncAccStarButtons();
     window.addEventListener('wbo:favorites-changed', onFavoritesChanged);
 
-    const openAccFavGroupPicker = (anchorBtn, favId, entryTitle) => {
+    const openAccFavGroupPicker = async (anchorBtn, favId) => {
+        await loadWorkbenchStyles();
+        if (destroyed || !anchorBtn.isConnected || anchorBtn.getAttribute('aria-pressed') !== 'true') return;
         closeAccFavPopover();
         const pop = document.createElement('div');
         pop.className = 'wbo-stitch-fav-picker wbo-acc-fav-popover wbo-theme-scope';
@@ -1897,7 +1902,7 @@ export function mountEntryAccordion(
         window.dispatchEvent(new Event('wbo:favorites-changed'));
         const favRec = res.favorite || res.item || null;
         if (res.starred && favRec?.id && !destroyed && starBtn.isConnected) {
-            openAccFavGroupPicker(starBtn, favRec.id, item.title || '(无标题)');
+            await openAccFavGroupPicker(starBtn, favRec.id);
         }
     });
 

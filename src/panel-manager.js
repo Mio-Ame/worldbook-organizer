@@ -97,8 +97,7 @@ import { openAiOrganizeModal } from './panel-organize.js';
 import { openCharacterBindingModal } from './panel-binding.js';
 import { openScanAndImportModal } from './panel-scan.js';
 import { openSettingsModal } from './panel-settings.js';
-import { loadBookIntoActiveStitchModal, openWorldbookStitchModal } from './panel-stitch.js';
-import { openWorldbookDedupModal } from './panel-dedup.js';
+import { openWorldbookDedupModal, openWorldbookStitchModal } from './workbench-entry.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 
 // 与 `entry-groups/feature-gate.js` 同值：条目分组改成懒加载后，那边不再被静态 import，
@@ -303,7 +302,8 @@ function syncEmbeddedPanelIndicators() {
             const isActive = activeGlobals.has(name);
             const isEditing = currentEditor === name;
             const globalBtn = row.querySelector('[data-action="toggle-global"]');
-            row.classList.toggle('is-active', Boolean(globalBtn && isActive));
+            // WHY: the extracted global button replaces the default control on this row.
+            row.classList.toggle('is-active', isActive && Boolean(globalBtn || row.querySelector('[data-book-shortcut="toggle-global"]')));
             row.classList.toggle('is-editing', isEditing);
             if (state?.settings.managerBookShortcut === 'toggle-global') {
                 const shortcut = row.querySelector('[data-book-shortcut="toggle-global"]');
@@ -1670,21 +1670,23 @@ function readManagerHostBars(viewportHeight) {
     const middle = viewportHeight / 2;
     const top = readBar(['#top-bar', '#top-settings-holder'], (rect) => rect.bottom > 0 && rect.bottom < middle);
     const composer = readBar(['#form_sheld', '#send_form'], (rect) => rect.top > middle && rect.top < viewportHeight);
-    return top && composer ? {
-        top: Math.ceil(top.bottom) + 6,
-        bottom: Math.floor(composer.top) - 28,
-    } : null;
+    return {
+        top: top ? Math.ceil(top.bottom) + 6 : null,
+        bottom: composer ? Math.floor(composer.top) - 28 : null,
+    };
 }
 
 function getManagerOpeningBox(area, hostBars, minHeight) {
     const top = Math.max(area.top, hostBars?.top ?? area.top);
     const bottom = Math.min(area.bottom, hostBars?.bottom ?? area.bottom);
-    const fitsBetweenBars = bottom - top >= minHeight;
+    const fitsAboveComposer = bottom - area.top >= minHeight;
+    const preferredTop = bottom - top >= minHeight ? top : area.top;
+    const sideGap = Math.min(Math.max(area.left, area.viewportWidth - area.right), Math.floor(area.viewportWidth / 4));
     return {
-        left: area.left,
-        top: fitsBetweenBars ? top : area.top,
-        width: area.right - area.left,
-        height: fitsBetweenBars ? bottom - top : area.bottom - area.top,
+        left: sideGap,
+        top: fitsAboveComposer ? preferredTop : area.top,
+        width: area.viewportWidth - sideGap * 2,
+        height: fitsAboveComposer ? bottom - preferredTop : area.bottom - area.top,
     };
 }
 
@@ -1877,11 +1879,9 @@ function openManagerModal() {
     // 打开弹窗只量一次（AGENTS §23）：把同一份 rect 喂给"定位"和"自适应标记"，
     // 之前这两处各自 getBoundingClientRect() 一次，中间还夹着 style 写 → 两次强制布局。
     const measuredAtOpen = measureModalGeometry(modal);
-    const { vh, isMobile, minH } = measuredAtOpen.bounds;
-    const hostBars = isMobile ? readManagerHostBars(vh) : null;
     const cleanupWinCtrl = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), {
         desktopWindowId: 'manager',
-        initialMobileBox: (safeArea) => getManagerOpeningBox(safeArea, hostBars, minH),
+        initialMobileBox: (safeArea) => getManagerOpeningBox(safeArea, readManagerHostBars(safeArea.viewportHeight), 250),
         measured: measuredAtOpen,
     });
     // 之前这一行把 `applyPanelAdaptiveFlags` 的返回值丢掉了（AGENTS §21）：
@@ -2844,12 +2844,12 @@ function openManagerModal() {
             }
             case 'open-stitch-modal': {
                 document.getElementById('wbo-mgr-stitch-btn')?.blur?.();
-                openWorldbookStitchModal({ stack: true });
+                void openWorldbookStitchModal({ stack: true }, { source: modal });
                 break;
             }
             case 'open-dedup-modal': {
                 document.getElementById('wbo-mgr-dedup-btn')?.blur?.();
-                openWorldbookDedupModal({ stack: true });
+                void openWorldbookDedupModal({ stack: true }, modal);
                 break;
             }
             case 'open-scan-prompt-action': {
@@ -4144,9 +4144,7 @@ async function runBookMoreAction(action, book) {
             if (!book.isInCharGroup) toggleManagerBookGlobal(book.realName);
             break;
         case 'load-into-stitch':
-            if (!loadBookIntoActiveStitchModal(book.realName)) {
-                openWorldbookStitchModal({ leftKind: 'worldbook', leftBook: book.realName, stack: true });
-            }
+            await openWorldbookStitchModal({ leftKind: 'worldbook', leftBook: book.realName, stack: true }, { loadIntoActive: true });
             break;
         case 'compare-in-stitch':
             openWorldbookStitchModal({

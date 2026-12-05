@@ -29,7 +29,6 @@ import {
     unbindWorldbookFromPersona,
 } from './host.js';
 import {
-    alignWorldbookEntriesForStitch,
     buildCharacterBindingIndex,
     compareWorldbookEntries,
     extractEmbeddedCharacterBookPreview,
@@ -45,10 +44,10 @@ import {
     setPreviewCache,
 } from './panel-manager.js';
 import { openBookEntryBrowserModal } from './panel-search.js';
-import { openEntryCompareDiffModal } from './panel-stitch-diff.js';
 import { openWorldInNativeEditor } from './native-filter.js';
 
-function buildAlignedPairsForScanCompare(leftEntries = [], rightEntries = []) {
+async function buildAlignedPairsForScanCompare(leftEntries = [], rightEntries = []) {
+    const { alignWorldbookEntriesForStitch } = await import('./core/stitch.js');
     const aligned = alignWorldbookEntriesForStitch(leftEntries, rightEntries);
     const rightByUid = new Map(aligned.rightItems.map((e) => [e.uid, e]));
     const matchedRight = new Set();
@@ -684,7 +683,9 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         showToast('error', resA.error || resB.error || '读取对比世界书失败');
                         return;
                     }
-                    const pairs = buildAlignedPairsForScanCompare(resA.entries, resB.entries);
+                    const pairs = await buildAlignedPairsForScanCompare(resA.entries, resB.entries);
+                    const { openEntryCompareDiffModal } = await import('./panel-stitch-diff.js');
+                    if (!modal.isConnected) return;
                     openEntryCompareDiffModal({
                         pairs,
                         initialIndex: 0,
@@ -728,7 +729,9 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         showToast('error', localRes.error || `无法读取本地世界书「${embWorld}」`);
                         return;
                     }
-                    const pairs = buildAlignedPairsForScanCompare(embPreview.entries, localRes.entries);
+                    const pairs = await buildAlignedPairsForScanCompare(embPreview.entries, localRes.entries);
+                    const { openEntryCompareDiffModal } = await import('./panel-stitch-diff.js');
+                    if (!modal.isConnected) return;
                     openEntryCompareDiffModal({
                         pairs,
                         initialIndex: 0,

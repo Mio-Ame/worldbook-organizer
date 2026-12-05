@@ -565,6 +565,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     let dragW = 0;
     let dragH = 0;
     let startRect = null;
+    let mobileResizeArea = null;
     let appliedDesktopBox = null;
 
     const getBounds = () => getModalViewportBounds(mobileWindowKey, desktopWindowId);
@@ -586,6 +587,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         const css = globalThis.getComputedStyle(surface);
         const inset = (edge) => Math.max(8, Math.ceil(parseFloat(css?.[edge]) || 0));
         return {
+            viewportWidth: vw,
+            viewportHeight: vh,
             left: inset('paddingLeft'),
             top: inset('paddingTop'),
             right: vw - inset('paddingRight'),
@@ -618,8 +621,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             applyDesktopBox(fitDesktopBox(saved, bounds));
             return;
         }
-        const topBar = document.querySelector('#top-bar, #top-settings-holder');
-        applyDesktopBox(defaultDesktopBox(desktopWindowId, bounds, topBar?.getBoundingClientRect().bottom));
+        applyDesktopBox(defaultDesktopBox(desktopWindowId, bounds));
     };
 
     const pinToFixedPosition = (rectOverride = null) => {
@@ -638,7 +640,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     const fitMobileBox = (box, area = getMobileArea(getBounds())) => {
         const maxW = Math.max(1, area.right - area.left);
         const maxH = Math.max(1, area.bottom - area.top);
-        const width = Math.round(Math.max(Math.min(310, maxW), Math.min(maxW, box.width)));
+        const width = Math.round(Math.max(Math.min(isManager ? 280 : 310, maxW), Math.min(maxW, box.width)));
         const height = Math.round(Math.max(Math.min(250, maxH), Math.min(maxH, box.height)));
         modal.classList.add('is-resized');
         applyTauriSurface(modal, 'free-window');
@@ -687,7 +689,6 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             const initial = typeof initialMobileBox === 'function' ? initialMobileBox(area) : initialMobileBox;
             box = initial || { width: (area.right - area.left) * 0.9, height: (area.bottom - area.top) * 0.76 };
         }
-        _sessionMobileBoxes.set(mobileWindowKey, box);
         fitMobileBox(box, area);
     };
 
@@ -925,11 +926,14 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
             edge.addEventListener('pointerdown', (ev) => {
                 if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
-                if (getBounds().isMobile && (!mobileWindowKey || dir !== 'se')) return;
+                const bounds = getBounds();
+                if (bounds.isMobile && (!mobileWindowKey || dir !== 'se')) return;
                 ev.stopPropagation();
                 ev.preventDefault();
                 pinToFixedPosition();
                 const rect = modal.getBoundingClientRect();
+                // WHY: measuring the safe area after each resize write forces layout during the gesture.
+                mobileResizeArea = bounds.isMobile ? getMobileArea(bounds) : null;
                 resizing = true;
                 resizeDir = dir;
                 startX = ev.clientX;
@@ -951,12 +955,11 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
             edge.addEventListener('pointermove', (ev) => {
                 if (!resizing || resizeDir !== dir || !startRect) return;
-                const bounds = getBounds();
                 const dxPtr = ev.clientX - startX;
                 const dyPtr = ev.clientY - startY;
-                if (bounds.isMobile) {
-                    if (!mobileWindowKey || dir !== 'se' || (!isMobileFloating() && dxPtr >= -4 && dyPtr >= -4)) return;
-                    const area = getMobileArea(bounds);
+                if (mobileResizeArea) {
+                    if (!isMobileFloating() && dxPtr >= -4 && dyPtr >= -4) return;
+                    const area = mobileResizeArea;
                     const left = Math.max(area.left, startRect.left);
                     const top = Math.max(area.top, startRect.top);
                     fitMobileBox({
@@ -967,6 +970,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                     }, area);
                     return;
                 }
+                const bounds = getBounds();
                 const { vw, vh, maxW, maxH } = bounds;
                 const edgeInset = appliedDesktopBox ? 16 : 0;
 
@@ -1017,6 +1021,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 resizeDir = '';
                 const before = startRect;
                 startRect = null;
+                mobileResizeArea = null;
                 modal.classList.remove('is-resizing-modal');
                 globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
                 try { edge.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
@@ -1031,6 +1036,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             };
             edge.addEventListener('pointerup', endResize);
             edge.addEventListener('pointercancel', endResize);
+            edge.addEventListener('lostpointercapture', endResize);
         }
     }
 
@@ -1066,6 +1072,10 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             modal.style.left = '';
             modal.style.top = '';
             modal.style.transform = '';
+            return;
+        }
+        if (isMobile && initialMobileBox && !dragging && !resizing) {
+            restoreMobileWindow();
             return;
         }
         pinToFixedPosition();

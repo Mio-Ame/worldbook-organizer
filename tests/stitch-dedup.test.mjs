@@ -430,7 +430,7 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.equal(stitchHandle.modal.querySelectorAll('[data-entry-check]').length, 0, 'default mode must have zero checkboxes');
 
         // Switch left pane to 收藏库 (favorites) and verify default 全部收藏 + inline group pills + + 分组 ▾ dropdown
-        const { FAVORITE_GROUP_ALL, FAVORITE_GROUP_UNGROUPED } = await import('../src/core.js');
+        const { FAVORITE_GROUP_ALL, FAVORITE_GROUP_UNGROUPED } = await import('../src/core/entry-favorites.js');
         const favKindBtn = stitchHandle.modal.querySelector('[data-kind-switch="left"][data-kind="favorites"]');
         assert.ok(favKindBtn, 'pane must offer 收藏库 source switcher');
         favKindBtn.click();
@@ -456,6 +456,7 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.ok(dedupHandle.overlay.classList.contains('wbo-floating-overlay'), 'dedup modal is non-modal floating');
         assert.ok(dedupHandle.modal.querySelector('.wbo-dedup-topbar[data-wbo-drag-handle]'), 'dedup topbar is draggable');
         assert.ok(dedupHandle.modal.querySelector('.wbo-dedup-topbar > .wbo-stitch-win-close[data-dedup-close] .wbo-close-svg'), 'dedup close uses 2-column Flex topbar with vector SVG ×');
+        assert.equal(dedupHandle.modal.querySelectorAll('[data-dedup-close]').length, 1, 'dedup renders a single close button');
         assert.equal(dedupHandle.modal.querySelectorAll('.wbo-dedup-top-actions [data-dedup-close]').length, 0, 'dedup close × must not mix into wrapped action buttons');
         const catTabs = [...dedupHandle.modal.querySelectorAll('[data-dedup-cat]')].map((b) => b.getAttribute('data-dedup-cat'));
         assert.deepEqual(catTabs, ['exact', 'similar', 'variant']);
@@ -891,6 +892,9 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
 
             // In-window Compare/Diff switch (no second stacked .wbo-diffview-modal) + seamless 返回
             handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="0"] [data-open-diff="left"]').click();
+            for (let attempt = 0; attempt < 50 && !handle.modal.querySelector('[data-diffview-root]'); attempt++) {
+                await new Promise((resolve) => setTimeout(resolve, 10));
+            }
             assert.ok(handle.modal.querySelector('[data-diffview-root]'), 'clicking 对比 switches to in-window compare/diff view');
             assert.equal(dom.doc.querySelectorAll('.wbo-diffview-modal').length, 0, 'must NOT open a second stacked diff modal');
             handle.modal.querySelector('[data-diff-close]').click();
@@ -1574,10 +1578,13 @@ test('Phase 6 regression: disabled entry syntax jump/fullscreen, compare filter 
         };
         diffHandle = openEntryCompareDiffModal({
             pairs: [samePair, modPair, onlyPair, modPair2],
+            leftLabel: '很长的世界书名称甲_用来验证宽窗显示完整书名（1）',
             leftName: '很长的世界书名称甲_用来验证中间省略显示效果超过二十八字',
             rightName: '测试书乙',
             defaultFilter: 'modified',
         });
+        assert.equal(diffHandle.modal.querySelector('[data-diff-col="left"] .wbo-diffview-col-title')?.textContent,
+            '很长的世界书名称甲_用来验证宽窗显示完整书名（1）');
         assert.equal(diffHandle.modal.querySelector('.wbo-diffview-counter')?.textContent.trim(), '有差异 1/2');
         // Clicking next under modified filter jumps directly from modPair to modPair2, skipping onlyPair
         diffHandle.modal.querySelector('[data-diff-next]')?.click();

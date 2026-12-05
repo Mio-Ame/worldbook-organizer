@@ -1677,8 +1677,16 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-weight: 600;
 }
 
+.wbo-stitch-replace-head > span {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+
 .wbo-stitch-replace-head b {
     font-weight: 600;
+    min-width: 0;
 }
 
 .wbo-stitch-replace-close {
@@ -2108,31 +2116,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.wbo-stitch-star-btn {
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    width: 20px !important;
-    height: 20px !important;
-    min-width: 20px !important;
-    min-height: 20px !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    border-radius: 5px !important;
-    border: 1px solid transparent !important;
-    background: transparent !important;
-    color: var(--wbo-st-fg-muted) !important;
-    font-size: 13px !important;
-    line-height: 1 !important;
-    box-shadow: none !important;
-    cursor: pointer;
-    flex-shrink: 0;
-}
-
-.wbo-stitch-star-btn.is-starred {
-    color: var(--wbo-st-amber) !important;
 }
 
 .wbo-stitch-fav-move-select {
@@ -3781,10 +3764,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     color: var(--wbo-st-fg, #181A1F) !important;
 }
 
-.wbo-acc-star-btn {
-    margin-right: 2px !important;
-}
-
 /* Standard 2-column Flex topbar: wrapping business controls on left, independent 28x28 close button on right */
 .wbo-dedup-topbar {
     display: flex;
@@ -3818,10 +3797,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 8px;
     flex: 0 1 auto;
     min-width: 0;
-}
-
-.wbo-dedup-topbar-row1 > .is-mobile-inline-close {
-    display: none;
 }
 
 .wbo-dedup-action-row {
@@ -4232,22 +4207,25 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
     /* 去重页手机端三行平衡顶栏，消除「开始扫描」孤零零折行 */
     .wbo-dedup-topbar {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 6px;
+        position: relative;
     }
 
-    .wbo-dedup-topbar > .is-desktop-side-close {
-        display: none;
+    .wbo-dedup-topbar > [data-dedup-close] {
+        position: absolute;
+        top: 6px;
+        right: 8px;
     }
 
     .wbo-dedup-topbar-row1 {
         width: 100%;
+        min-height: 28px;
+        padding-right: 34px;
+        box-sizing: border-box;
     }
 
-    .wbo-dedup-topbar-row1 > .is-mobile-inline-close {
-        display: inline-flex;
-        flex-shrink: 0;
+    .wbo-dedup-topbar-row1 .wbo-dedup-seg {
+        flex-wrap: wrap;
+        flex-shrink: 1;
     }
 
     .wbo-dedup-top-actions {

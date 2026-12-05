@@ -27,14 +27,21 @@ import {
 } from './host-preset.js';
 import {
     WORLD_ENTRY_POSITIONS,
-    analyzeEntrySyntax,
+} from './core.js';
+import {
     computeDetailedLineDiff,
     computeLineDiff,
-    middleEllipsis,
+} from './core/stitch.js';
+import {
+    analyzeEntrySyntax,
     summarizeSyntaxIssues,
-} from './core.js';
+} from './core/syntax.js';
 import { focusElementPreventScroll } from './scroll-guard.js';
+import { middleNameHtml } from './middle-name.js';
 import { wboIcon } from './icons.js';
+import { loadWorkbenchStyles } from './workbench-styles.js';
+
+await loadWorkbenchStyles();
 
 function createDraftFromEntry(entry, kind) {
     if (!entry) return null;
@@ -354,8 +361,10 @@ export function mountEntryCompareDiffView(root, {
     let unregisterJumpPopover = null;
     let backdropRaf = 0;
     let blurExitTimer = 0;
+    let stopSplitDrag = null;
 
     const cleanupView = () => {
+        stopSplitDrag?.();
         if (blurExitTimer) {
             clearTimeout(blurExitTimer);
             blurExitTimer = 0;
@@ -741,7 +750,7 @@ export function mountEntryCompareDiffView(root, {
             return `
                 <div class="wbo-diffview-col is-empty-side" data-diff-col="${side}">
                     <div class="wbo-diffview-col-head">
-                        <span class="wbo-diffview-col-title" title="${esc(label)}">${esc(middleEllipsis(label, 28))}</span>
+                        <span class="wbo-diffview-col-title" title="${esc(label)}">${middleNameHtml(label, esc)}</span>
                         <div class="wbo-diffview-col-head-right">
                             ${pickHtml}
                             <span class="wbo-diffview-empty-badge">无对应条目</span>
@@ -781,7 +790,7 @@ export function mountEntryCompareDiffView(root, {
         return `
             <div class="wbo-diffview-col" data-diff-col="${side}">
                 <div class="wbo-diffview-col-head">
-                    <span class="wbo-diffview-col-title" title="${esc(label)}">${esc(middleEllipsis(label, 28))}</span>
+                    <span class="wbo-diffview-col-title" title="${esc(label)}">${middleNameHtml(label, esc)}</span>
                     <div class="wbo-diffview-col-head-right">
                         ${pickHtml}
                         <button type="button" class="wbo-diffview-meta-toggle${metaOpen ? ' is-open' : ''}" data-diff-meta-toggle="${side}" aria-expanded="${metaOpen ? 'true' : 'false'}">
@@ -1448,11 +1457,16 @@ export function mountEntryCompareDiffView(root, {
                     state.diffSplit = Math.max(15, Math.min(85, Math.round(ratio)));
                     gridEl.style.setProperty('--wbo-diff-top', `${state.diffSplit}%`);
                 };
-                const onUp = (upEv) => {
-                    if (upEv.pointerId !== pointerId) return;
+                stopSplitDrag?.();
+                // WHY: closing the window during a drag must release its global handlers.
+                stopSplitDrag = () => {
                     window.removeEventListener('pointermove', onMove, true);
                     window.removeEventListener('pointerup', onUp, true);
                     window.removeEventListener('pointercancel', onUp, true);
+                    stopSplitDrag = null;
+                };
+                const onUp = (upEv) => {
+                    if (upEv.pointerId === pointerId) stopSplitDrag?.();
                 };
                 window.addEventListener('pointermove', onMove, true);
                 window.addEventListener('pointerup', onUp, true);

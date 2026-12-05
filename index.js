@@ -67,13 +67,13 @@ import { getEntryGroupingApi, isEntryGroupingEnabledSetting, loadEntryGroupingAp
 import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
-import { STYLE_SHEETS } from './src/style-manifest.js';
+import { STYLE_ASSET_VERSION, STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
 import { installHostScrollGuard } from './src/scroll-guard.js';
 
-export const STYLE_ASSET_VERSION = '2.35.389';
+export { STYLE_ASSET_VERSION };
 let _initialized = false;
 let _entryGroupingGate = null;
 let _disabled = false;
@@ -140,6 +140,7 @@ function ensureFreshStylesheet() {
         const targets = STYLE_SHEETS.map((rel) => new URL(`./${rel}?v=${STYLE_ASSET_VERSION}`, import.meta.url).href);
         const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
         const isOwnSheet = (el) => {
+            if (el.hasAttribute('data-wbo-workbench-style')) return false;
             const h = el.getAttribute('href') || '';
             return h.includes('worldbook-organizer/style.css') || h.includes('worldbook-organizer/styles/');
         };

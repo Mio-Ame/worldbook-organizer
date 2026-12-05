@@ -4,12 +4,14 @@
  */
 
 import {
+    compareZhCn,
+    deepClone,
+} from './core.js';
+import {
     applyPresetPromptPatch,
     assignPromptToPresetGroup,
-    compareZhCn,
     createEmptyPresetData,
     createNewPresetPrompt,
-    deepClone,
     discoverPresetPromptGroups,
     extractPresetEntriesForStitch,
     mapPresetPromptToWorldbookEntry,
@@ -19,7 +21,7 @@ import {
     planPresetPromptMigrationIntoTarget,
     planPresetPromptStitchIntoTarget,
     resolvePresetPromptOrderBucket,
-} from './core.js';
+} from './core/stitch.js';
 import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 import {
     emitBridgeEvent,

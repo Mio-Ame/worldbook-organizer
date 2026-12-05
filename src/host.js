@@ -12,7 +12,6 @@
 
 import {
     MODULE_NAME,
-    buildWorldbookFingerprint,
     charaFileName,
     computeReorderedEntries,
     createNewRawWorldEntry,
@@ -24,7 +23,6 @@ import {
     migrateSettingsOnWorldRename,
     normalizeSettings,
     parseOptionalFiniteNumber,
-    planEntryStitchIntoTarget,
     searchEntriesInPayload,
     updateCachedCharBindings,
 } from './core.js';
@@ -1481,12 +1479,13 @@ export async function callCustomApiForOrganize({ baseUrl, apiKey, model, systemP
  * @param {string} worldName
  * @returns {Promise<any | null>}
  */
-export async function fetchWorldInfoUncached(worldName) {
+export async function fetchWorldInfoUncached(worldName, { signal } = {}) {
     try {
         const res = await fetch('/api/worldinfo/get', {
             method: 'POST',
             headers: buildRequestHeaders(),
             body: JSON.stringify({ name: worldName }),
+            signal,
         });
         if (!res.ok) return null;
         return await res.json();
@@ -2335,10 +2334,10 @@ export function extractWorldbookEntriesForStitchFromPayload(data) {
     });
 }
 
-export async function fetchWorldbookEntriesForStitch(worldName) {
+export async function fetchWorldbookEntriesForStitch(worldName, options) {
     const clean = String(worldName ?? '').trim();
     if (!clean) return { ok: false, error: '世界书名称为空', entries: [] };
-    const data = await fetchWorldInfoUncached(clean);
+    const data = await fetchWorldInfoUncached(clean, options);
     if (!data || typeof data !== 'object') {
         return { ok: false, error: `无法读取世界书「${clean}」`, entries: [] };
     }
@@ -2353,23 +2352,26 @@ export async function scanWorldbookFingerprintsStream({
     worldNames = [],
     concurrency = 2,
     yieldMs = 12,
-    signal = { cancelled: false },
+    signal,
     onProgress,
 } = {}) {
+    const { buildWorldbookFingerprint } = await import('./core/stitch.js');
     const list = Array.isArray(worldNames) ? worldNames.filter(Boolean) : [];
     const total = list.length;
     const fingerprints = [];
     let done = 0;
     let cursor = 0;
     const workers = Math.max(1, Math.min(4, Number(concurrency) || 2));
+    const isCancelled = () => Boolean(signal?.aborted || signal?.cancelled);
+    const releaseFingerprints = () => { fingerprints.length = 0; };
 
     const runWorker = async () => {
-        while (cursor < total && !signal?.cancelled) {
+        while (cursor < total && !isCancelled()) {
             const idx = cursor;
             cursor += 1;
             const worldName = list[idx];
-            let payload = await fetchWorldInfoUncached(worldName);
-            if (signal?.cancelled) {
+            let payload = await fetchWorldInfoUncached(worldName, { signal: signal?.addEventListener ? signal : undefined });
+            if (isCancelled()) {
                 payload = null;
                 return;
             }
@@ -2389,12 +2391,18 @@ export async function scanWorldbookFingerprintsStream({
         }
     };
 
-    await Promise.all(Array.from({ length: Math.min(workers, Math.max(1, total)) }, () => runWorker()));
+    signal?.addEventListener?.('abort', releaseFingerprints, { once: true });
+    try {
+        await Promise.all(Array.from({ length: Math.min(workers, Math.max(1, total)) }, () => runWorker()));
+    } finally {
+        signal?.removeEventListener?.('abort', releaseFingerprints);
+    }
+    if (isCancelled()) releaseFingerprints();
     return {
         fingerprints,
         done,
         total,
-        cancelled: Boolean(signal?.cancelled),
+        cancelled: isCancelled(),
     };
 }
 
@@ -2439,6 +2447,7 @@ export async function stitchWorldbookEntriesDirect(
             return { ok: false, error: `无法读取目标世界书「${dstName}」` };
         }
 
+        const { planEntryStitchIntoTarget } = await import('./core/stitch.js');
         const plan = planEntryStitchIntoTarget(selectedRaw, dstData.entries, {
             skipIdentical: effectiveSkipIdentical,
             conflictMode: effectiveConflictMode,

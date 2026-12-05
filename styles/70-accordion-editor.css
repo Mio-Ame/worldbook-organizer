@@ -1128,4 +1128,32 @@
     .wbo-mgr-drag-hint {
         display: none;
     }
-}
+}
+.wbo-stitch-star-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 20px !important;
+    height: 20px !important;
+    min-width: 20px !important;
+    min-height: 20px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 5px !important;
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 13px !important;
+    line-height: 1 !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-star-btn.is-starred {
+    color: var(--wbo-st-amber) !important;
+}
+
+.wbo-acc-star-btn {
+    margin-right: 2px !important;
+}

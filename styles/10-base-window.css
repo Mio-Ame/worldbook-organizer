@@ -812,6 +812,25 @@
     box-sizing: border-box !important;
 }
 
+.wbo-middle-name {
+    display: inline-flex;
+    vertical-align: bottom;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    white-space: pre;
+}
+
+.wbo-middle-name-head {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wbo-middle-name-tail {
+    flex: none;
+}
+
 .wbo-mobile-trigger-text {
     flex: 1 1 auto;
     min-width: 0;

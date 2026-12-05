@@ -9,8 +9,148 @@ const load = (file) => import(pathToFileURL(resolve(suite, 'lib', file)).href);
 const { createMockStServer } = await load('mock-server.mjs');
 const { launchEdgeCdp, VIEWPORTS } = await load('cdp.mjs');
 const { createDefaultSeed } = await load('fixtures.mjs');
-const { resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
+const { openManager, resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 const plugin = '/scripts/extensions/third-party/worldbook-organizer/';
+
+test('R41: manager stays lazy and closing dedup aborts both in-flight scans', async () => {
+    const server = createMockStServer();
+    const url = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        const worldbooks = Object.fromEntries(['扫描甲', '扫描乙', '扫描丙'].map((name) => [name, { entries: {} }]));
+        const featureSnapshot = () => cdp.evalFn(() => ({
+            assets: performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname.split('/').pop())
+                .filter((name) => ['panel-stitch.js', 'panel-stitch-diff.js', 'panel-dedup.js', '90-stitch-dedup.css', 'stitch.js', 'syntax.js', 'host-preset.js'].includes(name)).sort(),
+            reads: performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname)
+                .filter((name) => name === '/api/worldinfo/get' || name.startsWith('/api/presets/')),
+            panels: document.querySelectorAll('.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal').length,
+        }));
+        for (const hidden of [true, false]) {
+            await resetAndBoot(cdp, url, { viewport: VIEWPORTS.desktop, seed: createDefaultSeed({
+                worldbooks, pluginSettings: { autoScanNewCharacters: false, managerHeaderTools: { stitch: !hidden, dedup: !hidden } },
+            }) });
+            assert.deepEqual(await featureSnapshot(), { assets: [], reads: [], panels: 0 });
+            await openManager(cdp);
+            assert.deepEqual(await featureSnapshot(), { assets: [], reads: [], panels: 0 });
+            if (hidden) {
+                assert.equal(await cdp.evalFn(() => [...document.querySelectorAll('#wbo-mgr-stitch-btn, #wbo-mgr-dedup-btn')]
+                    .every((button) => !button.getClientRects().length)), true);
+            }
+        }
+
+        await cdp.clickSelector('#wbo-mgr-stitch-btn');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-close]'));
+        assert.deepEqual((await featureSnapshot()).assets, ['90-stitch-dedup.css', 'host-preset.js', 'panel-stitch.js', 'stitch.js', 'syntax.js']);
+        const favoritesListeners = async () => {
+            const { result } = await cdp.send('Runtime.evaluate', { expression: 'window', objectGroup: 'r41-listener-check' });
+            try {
+                const { listeners } = await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId });
+                return listeners.filter(({ type }) => type === 'wbo:favorites-changed').length;
+            } finally {
+                await cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'r41-listener-check' });
+            }
+        };
+        const openFavoritesListeners = await favoritesListeners();
+        assert.ok(openFavoritesListeners > 0);
+        await cdp.clickSelector('[data-stitch-close]');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-modal'));
+        assert.equal(await favoritesListeners(), openFavoritesListeners - 1);
+
+        await cdp.clickSelector('#wbo-mgr-dedup-btn');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-dedup-start]'));
+        assert.deepEqual(await featureSnapshot(), { assets: ['90-stitch-dedup.css', 'host-preset.js', 'panel-dedup.js', 'panel-stitch.js', 'stitch.js', 'syntax.js'], reads: [], panels: 1 });
+        await cdp.evalFn(() => {
+            const fetchOriginal = window.fetch;
+            window.dedupRequests = { started: 0, aborted: 0 };
+            window.fetch = (url, options) => {
+                if (url !== '/api/worldinfo/get') return fetchOriginal(url, options);
+                window.dedupRequests.started++;
+                return new Promise((resolve, reject) => {
+                    options?.signal?.addEventListener('abort', () => {
+                        window.dedupRequests.aborted++;
+                        reject(options.signal.reason);
+                    }, { once: true });
+                });
+            };
+        });
+        await cdp.clickSelector('[data-dedup-start]');
+        await waitForCondition(cdp, () => window.dedupRequests.started === 2);
+        await cdp.clickSelector('[data-dedup-close]');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-dedup-modal'));
+        assert.deepEqual(await cdp.evalFn(() => window.dedupRequests), { started: 2, aborted: 2 });
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    } finally {
+        await cdp?.close();
+        await server.stop();
+    }
+});
+
+test('R39: wide titles stay complete, narrow titles keep their suffix, and dedup has one close button', async () => {
+    const server = createMockStServer();
+    const url = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        await resetAndBoot(cdp, url, { viewport: VIEWPORTS.desktopWide, seed: createDefaultSeed() });
+        const name = '很长的世界书名称甲_用来验证宽窗显示完整书名（1）';
+        await cdp.evalFn(async ({ path, name }) => {
+            const { openEntryCompareDiffModal } = await import(path + 'src/panel-stitch-diff.js');
+            const left = { uid: '1', title: '条目', content: '左侧正文' };
+            const right = { ...left, content: '右侧正文' };
+            window.r39Diff = openEntryCompareDiffModal({ pairs: [{ left, right, type: 'modified' }], leftLabel: name, rightLabel: '一人定序' });
+        }, { path: plugin, name });
+        const title = '[data-diff-col="left"] .wbo-diffview-col-title';
+        const measure = (width) => cdp.evalFn(({ selector, width }) => {
+            const label = document.querySelector(selector);
+            label.style.flex = '0 0 ' + width + 'px';
+            const head = label.querySelector('.wbo-middle-name-head');
+            const tail = label.querySelector('.wbo-middle-name-tail');
+            return {
+                full: label.textContent,
+                overflow: head.scrollWidth - head.clientWidth,
+                ellipsis: getComputedStyle(head).textOverflow,
+                tail: tail.textContent,
+                tailFits: tail.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1,
+            };
+        }, { selector: title, width });
+        for (const width of [360, 100, 360]) {
+            const layout = await measure(width);
+            assert.equal(layout.full, name);
+            assert.equal(layout.tail, '（1）');
+            assert.equal(layout.tailFits, true, JSON.stringify(layout));
+            assert.equal(layout.overflow > 1, width === 100, JSON.stringify(layout));
+            assert.equal(layout.ellipsis, 'ellipsis');
+        }
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-col="right"] .wbo-diffview-col-title').textContent), '一人定序');
+        await cdp.evalFn(() => window.r39Diff.close());
+        for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
+            await cdp.setViewport(viewport);
+            await cdp.evalFn(async (path) => {
+                const { openWorldbookDedupModal } = await import(path + 'src/panel-dedup.js');
+                openWorldbookDedupModal({ stack: true });
+            }, plugin);
+            const close = '.wbo-dedup-topbar > [data-dedup-close]';
+            const geometry = await cdp.evalFn((selector) => {
+                const button = document.querySelector(selector);
+                const rect = button.getBoundingClientRect();
+                const bar = button.parentElement.getBoundingClientRect();
+                return {
+                    count: document.querySelectorAll('.wbo-dedup-modal [data-dedup-close]').length,
+                    hit: button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)),
+                    rightGap: bar.right - rect.right,
+                    topGap: rect.top - bar.top,
+                };
+            }, close);
+            assert.ok(geometry.count === 1 && geometry.hit && geometry.rightGap <= 10 && geometry.topGap <= 10, JSON.stringify(geometry));
+            await cdp.clickSelector(close);
+            await waitForCondition(cdp, () => !document.querySelector('.wbo-dedup-modal'));
+        }
+    } finally {
+        await cdp?.close();
+        await server.stop();
+    }
+});
 
 test('stitch creates independent native entries, keeps draft actions below the list, and coalesces toggles', async () => {
     const server = createMockStServer();
@@ -100,6 +240,17 @@ test('stitch creates independent native entries, keeps draft actions below the l
         assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
         await click(undo);
         await waitForCondition(cdp, () => window.stitchToasts.some(({ message }) => message === '已撤回：复制为「新建乙 (1)」'));
+        await click('[data-stitch-close]');
+        await click('[data-wbo-close-keep]');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-modal'));
+        assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
+        await cdp.evalFn(async (path) => {
+            const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
+            window.stitch = openWorldbookStitchModal({ stack: true });
+        }, plugin);
+        await waitForCondition(cdp, () => !!document.querySelector('[data-save-draft="left"]'));
+        assert.deepEqual((await getRows()).map(({ title }) => title), ['已有条目', '新建甲', '新建乙', '新建丙']);
+        assert.match(await cdp.evalFn(() => document.querySelector('[data-capsule-undo]').title), /修改「新建乙」正文/);
         await click('[data-save-draft="left"]');
         await waitForCondition(cdp, () => !document.querySelector('[data-save-draft="left"]'));
         const saved = server.getStateSnapshot();

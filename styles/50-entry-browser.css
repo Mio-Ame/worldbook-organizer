@@ -223,6 +223,10 @@
     margin-left: auto;
 }
 
+[data-wbo-desktop-window="scan"] .wbo-scan-summary-btn {
+    white-space: nowrap;
+}
+
 .wbo-cov-block {
     display: flex;
     flex-direction: column;

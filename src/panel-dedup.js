@@ -27,18 +27,22 @@ import {
     showToast,
 } from './host.js';
 import {
-    alignWorldbookEntriesForStitch,
     buildCharacterBindingIndex,
     buildPersonaBindingIndex,
-    chooseRecommendedKeepBook,
     compareZhCn,
-    detectDuplicateWorldbooks,
     isBookPinned,
-    middleEllipsis,
 } from './core.js';
+import {
+    alignWorldbookEntriesForStitch,
+    chooseRecommendedKeepBook,
+    detectDuplicateWorldbooks,
+} from './core/stitch.js';
+import { middleNameHtml } from './middle-name.js';
 import { confirmAndDeleteWorldbooks } from './panel-manager.js';
-import { openEntryCompareDiffModal } from './panel-stitch-diff.js';
-import { openWorldbookStitchModal } from './panel-stitch.js';
+import { openWorldbookStitchModal } from './workbench-entry.js';
+import { loadWorkbenchStyles } from './workbench-styles.js';
+
+await loadWorkbenchStyles();
 
 function formatCharBindingSourceLabel(source) {
     if (source === 'primary') return '主书';
@@ -93,14 +97,14 @@ export function openWorldbookDedupModal({
         selectedDelete: new Set(),
         expandedBindingBooks: new Set(),
         metaMap: new Map(),
-        openingCompare: false,
+        compareRead: null,
         similarDelta: null,
         deltaTimer: null,
     };
 
     const cancelScan = () => {
         if (state.signal) {
-            state.signal.cancelled = true;
+            state.signal.abort();
             state.signal = null;
         }
         state.scanning = false;
@@ -112,8 +116,12 @@ export function openWorldbookDedupModal({
             state.deltaTimer = null;
         }
         cancelScan();
+        state.compareRead?.abort();
+        state.compareRead = null;
         state.fingerprints = null;
         state.result = null;
+        state.metaMap.clear();
+        state.selectedDelete.clear();
         state.expandedBindingBooks.clear();
     };
 
@@ -143,16 +151,17 @@ export function openWorldbookDedupModal({
     };
 
     async function openPairCompareDiff(bookA, bookB) {
-        if (state.openingCompare || !bookA || !bookB) return;
-        state.openingCompare = true;
+        if (state.compareRead || !bookA || !bookB) return;
+        const read = new AbortController();
+        state.compareRead = read;
         showToast('info', `正在读取「${bookA}」与「${bookB}」...`);
         const [resA, resB] = await Promise.all([
-            fetchWorldbookEntriesForStitch(bookA),
-            fetchWorldbookEntriesForStitch(bookB),
+            fetchWorldbookEntriesForStitch(bookA, { signal: read.signal }),
+            fetchWorldbookEntriesForStitch(bookB, { signal: read.signal }),
         ]);
-        state.openingCompare = false;
-        if (!modal.isConnected) return;
+        if (read.signal.aborted || !modal.isConnected) return;
         if (!resA.ok || !resB.ok) {
+            state.compareRead = null;
             showToast('error', resA.error || resB.error || '读取对比条目失败');
             return;
         }
@@ -179,6 +188,16 @@ export function openWorldbookDedupModal({
             };
             return score(a) - score(b);
         });
+        let openEntryCompareDiffModal;
+        try {
+            ({ openEntryCompareDiffModal } = await import('./panel-stitch-diff.js'));
+        } catch (error) {
+            if (modal.isConnected) showToast('error', '打开对比失败：' + error.message);
+            return;
+        } finally {
+            if (state.compareRead === read) state.compareRead = null;
+        }
+        if (read.signal.aborted || !modal.isConnected) return;
         openEntryCompareDiffModal({
             pairs,
             initialIndex: 0,
@@ -210,7 +229,8 @@ export function openWorldbookDedupModal({
             return;
         }
 
-        const signal = { cancelled: false };
+        // WHY: abort the in-flight response as well as preventing the next book from loading.
+        const signal = new AbortController();
         state.signal = signal;
         state.scanning = true;
         state.selectedDelete.clear();
@@ -222,7 +242,7 @@ export function openWorldbookDedupModal({
             worldNames: targets,
             concurrency: 2,
             yieldMs: 12,
-            signal,
+            signal: signal.signal,
             onProgress: ({ done, total, currentName }) => {
                 if (state.signal !== signal || !modal.isConnected) return;
                 state.progress = { done, total, currentName };
@@ -347,7 +367,7 @@ export function openWorldbookDedupModal({
                     <label class="wbo-dedup-del-hit" title="勾选以加入待删除">
                         <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(bookName)}" ${state.selectedDelete.has(bookName) ? 'checked' : ''}>
                     </label>
-                    <span class="wbo-dedup-book-name" title="${esc(bookName)}">${esc(middleEllipsis(bookName, 34))}</span>
+                    <span class="wbo-dedup-book-name" title="${esc(bookName)}">${middleNameHtml(bookName, esc)}</span>
                     <span class="wbo-dedup-book-badges">${renderSafetyBadges(bookName, isRecommendedKeep)}</span>
                 </div>
                 ${renderBindingDetailHtml(bookName)}
@@ -513,6 +533,7 @@ export function openWorldbookDedupModal({
             return m.isGlobal || m.boundCount > 0;
         }).length;
 
+        // WHY: the shared close style forces display, so the topbar has one control at every width.
         root.innerHTML = `
             <div class="wbo-dedup-topbar" data-wbo-drag-handle title="按住顶栏空白处拖动窗口">
                 <div class="wbo-dedup-topbar-left">
@@ -522,7 +543,6 @@ export function openWorldbookDedupModal({
                             <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'similar' ? ' is-active' : ''}${state.similarDelta ? ' is-pulse-changed' : ''}" data-dedup-cat="similar" role="tab" aria-selected="${state.activeCategory === 'similar' ? 'true' : 'false'}"><span>高度相似${res ? ` (${simCnt})` : ''}</span>${state.similarDelta && state.similarDelta.changed ? `<span class="wbo-dedup-delta-badge" data-dedup-delta-badge>${state.similarDelta.from} → ${state.similarDelta.to}</span>` : (state.similarDelta ? '<span class="wbo-dedup-delta-dot" data-dedup-delta-badge aria-hidden="true"></span>' : '')}</button>
                             <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'variant' ? ' is-active' : ''}" data-dedup-cat="variant" role="tab" aria-selected="${state.activeCategory === 'variant' ? 'true' : 'false'}">同名变体${res ? ` (${varCnt})` : ''}</button>
                         </div>
-                        <button type="button" class="wbo-stitch-win-close is-mobile-inline-close" data-dedup-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
                     </div>
                     <div class="wbo-dedup-top-actions">
                         <div class="wbo-dedup-threshold-group" data-dedup-threshold role="group" aria-label="相似度阈值">
@@ -546,7 +566,7 @@ export function openWorldbookDedupModal({
                         </div>
                     </div>
                 </div>
-                <button type="button" class="wbo-stitch-win-close is-desktop-side-close" data-dedup-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
+                <button type="button" class="wbo-stitch-win-close" data-dedup-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
             </div>
             ${state.scanning ? `
                 <div class="wbo-dedup-progress-wrap is-active">
@@ -672,7 +692,7 @@ export function openWorldbookDedupModal({
                             leftBook: pair[0],
                             rightBook: pair[1],
                             stack: true,
-                        });
+                        }, { source: modal });
                     }
                 } catch { /* ignore */ }
             });

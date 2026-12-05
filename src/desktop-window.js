@@ -2,15 +2,17 @@ const EDGE = 16;
 const WORKBENCHES = new Set(['manager', 'stitch', 'compare', 'expanded-editor']);
 const boxes = new Map();
 
-export function defaultDesktopBox(id, { vw, vh }, hostBottom = 0) {
+export function defaultDesktopBox(id, { vw, vh }) {
     const verticalInset = Math.min(EDGE, Math.floor((vh - 1) / 2));
-    const top = Math.max(verticalInset, Math.min(Math.ceil(hostBottom) + 12, vh - verticalInset - 280));
-    const width = Math.min(WORKBENCHES.has(id) ? 740 : 560, vw - EDGE * 2);
+    const height = Math.min(680, vh - verticalInset * 2);
+    const preferredWidth = WORKBENCHES.has(id) ? 740 : id === 'scan' ? 620 : 560;
+    const width = Math.min(preferredWidth, vw - EDGE * 2);
     return {
         left: Math.round((vw - width) / 2),
-        top,
+        // WHY: Myriad host header heights must not shift the opening baseline of a main window.
+        top: Math.round((vh - height) / 2),
         width,
-        height: Math.min(680, vh - top - verticalInset),
+        height,
     };
 }
 

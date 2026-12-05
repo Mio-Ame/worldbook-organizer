@@ -1,8 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createEmptyPresetData } from '../src/core.js';
-import { applyDraftBatchReplace, applyDraftStitchEntries, buildInlineDraftPatch } from '../src/stitch-draft.js';
+import { createEmptyPresetData } from '../src/core/stitch.js';
+import { applyDraftBatchReplace, applyDraftStitchEntries, buildInlineDraftPatch, releaseCleanStitchSnapshots } from '../src/stitch-draft.js';
+
+test('closing stitch discards only browse snapshots and keeps drafts and restore undo', () => {
+    const dirty = { dirty: true, basePayload: { entries: {} }, draftPayload: { entries: { 0: { uid: 0 } } } };
+    const restored = { dirty: false, basePayload: { entries: {} }, draftPayload: { entries: {} } };
+    const restoreUndo = { targetKey: 'worldbook::restored', prevPayload: dirty.draftPayload };
+    const session = {
+        leftTarget: 'browse',
+        drafts: new Map([['worldbook::browse', { dirty: false }], ['worldbook::dirty', dirty], ['worldbook::restored', restored]]),
+        undoStack: [restoreUndo],
+    };
+    releaseCleanStitchSnapshots(session);
+    assert.deepEqual([...session.drafts], [['worldbook::dirty', dirty], ['worldbook::restored', restored]]);
+    assert.deepEqual(session.undoStack, [restoreUndo]);
+    assert.equal(session.leftTarget, 'browse');
+});
 
 test('copy into an empty worldbook reports the new UID for draft grouping', () => {
     const source = { entries: { 3: { uid: 3, comment: 'Example', key: ['key'], content: 'Example content' } } };

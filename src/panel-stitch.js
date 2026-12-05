@@ -71,37 +71,44 @@ import {
     buildInlineDraftPatch,
     extractEntriesFromDraftPayload,
     getStitchSessionStore,
+    releaseCleanStitchSnapshots,
     stitchDraftKey,
 } from './stitch-draft.js';
+import {
+    compareZhCn,
+    deepClone,
+} from './core.js';
 import {
     FAVORITE_GROUP_ALL,
     FAVORITE_GROUP_UNGROUPED,
     addFavoriteEntryGroup,
     alignWorldbookEntriesForStitch,
     buildGroupedSectionsForEntries,
-    compareZhCn,
-    deepClone,
     deleteFavoriteEntryGroup,
     discoverPresetPromptGroups,
     extractFavoriteEntriesForStitch,
     extractPresetEntriesForStitch,
-    analyzeEntrySyntax,
     hashText64,
     isEntryFavorited,
-    middleEllipsis,
-    summarizeSyntaxIssues,
     moveFavoriteEntryToGroup,
     removeFavoriteEntryById,
     renameFavoriteEntryGroup,
     toggleFavoriteEntry,
     upsertFavoriteEntrySnapshot,
-} from './core.js';
+} from './core/stitch.js';
+import {
+    analyzeEntrySyntax,
+    summarizeSyntaxIssues,
+} from './core/syntax.js';
 import {
     attachGroupedSelectControl,
     closeGroupedSelectControl,
 } from './native-filter.js';
-import { mountEntryCompareDiffView } from './panel-stitch-diff.js';
+import { middleNameHtml } from './middle-name.js';
 import { wboIcon } from './icons.js';
+import { loadWorkbenchStyles } from './workbench-styles.js';
+
+await loadWorkbenchStyles();
 
 /** 预设显示名：优先取用户设置的别名（不改真实文件名） */
 function presetLabel(realName) {
@@ -261,7 +268,6 @@ export function openWorldbookStitchModal({
         createEntrySide: null, // 'left' | 'right' | null
         splitRatio: 50, // mobile top/bottom split percentage (25..75)
         undoStack: session.undoStack,
-        initialSnapshots: new Map(), // retained for compatibility; primary drafts live in session.drafts
         modifiedTargets: new Set(
             [...session.drafts.entries()].filter(([, d]) => Boolean(d?.dirty)).map(([k]) => k),
         ),
@@ -339,6 +345,7 @@ export function openWorldbookStitchModal({
     window.addEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
 
     let stripResizeObserver = null;
+    let stripRaf = 0;
     function syncStateToSession() {
         session.leftKind = state.leftKind;
         session.rightKind = state.rightKind;
@@ -389,6 +396,7 @@ export function openWorldbookStitchModal({
         state.favUndo = null;
         stripResizeObserver?.disconnect();
         stripResizeObserver = null;
+        if (stripRaf) globalThis.cancelAnimationFrame?.(stripRaf);
         window.removeEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
         for (const disposeFs of [...activeFullscreenDisposers]) {
             try { disposeFs(); } catch { /* ignore */ }
@@ -401,8 +409,13 @@ export function openWorldbookStitchModal({
         try { activeInlineDiffView?.destroy?.(); } catch { /* ignore */ }
         activeInlineDiffView = null;
         cleanupActive();
+        // WHY: reopen reloads clean books; retaining their snapshots keeps entire books in memory.
+        if (![...document.querySelectorAll('.wbo-stitch-modal:not(.wbo-dedup-modal)')].some((other) => other !== modal)) {
+            releaseCleanStitchSnapshots(session);
+        }
         state.virtualTargets.clear();
         state.draftEdits.clear();
+        state.inlineDiff = null;
         state.leftRawEntries = [];
         state.rightRawEntries = [];
         state.leftItems = [];
@@ -437,7 +450,6 @@ export function openWorldbookStitchModal({
     // Keep the single-row filter strip's overflow hint in sync when the floating window is resized
     // (pointer resize never fires `window.resize`). Mask-only class toggle => no layout loop.
     if (typeof globalThis.ResizeObserver === 'function') {
-        let stripRaf = 0;
         stripResizeObserver = new globalThis.ResizeObserver(() => {
             if (stripRaf) return;
             stripRaf = globalThis.requestAnimationFrame(() => {
@@ -956,7 +968,6 @@ export function openWorldbookStitchModal({
                     pendingWbGroupAssigns: [],
                 };
                 session.drafts.set(dKey, rec);
-                state.initialSnapshots.set(dKey, snap);
             }
         }
 
@@ -1382,7 +1393,6 @@ export function openWorldbookStitchModal({
                 pendingWbGroupAssigns: [],
             };
             session.drafts.set(key, rec);
-            state.initialSnapshots.set(key, snap);
             return rec;
         }
         return null;
@@ -1614,7 +1624,15 @@ export function openWorldbookStitchModal({
     }
 
     function openEntryInFullDiff(side, uid, { explicit = true } = {}) {
-        const go = () => {
+        const go = async () => {
+            let mountEntryCompareDiffView;
+            try {
+                ({ mountEntryCompareDiffView } = await import('./panel-stitch-diff.js'));
+            } catch (error) {
+                if (!disposed) showToast('error', '打开对比失败：' + error.message);
+                return;
+            }
+            if (disposed || !modal.isConnected || state.inlineDiff) return;
             const rightByUid = new Map(state.rightItems.map((e) => [e.uid, e]));
             const matchedRight = new Set();
             const pairs = [];
@@ -1643,6 +1661,7 @@ export function openWorldbookStitchModal({
             // In-window full-width Compare & Diff (mutations go into memory draft until explicit 保存)
             captureScrollPositions();
             state.inlineDiff = {
+                mount: mountEntryCompareDiffView,
                 pairs,
                 initialIndex,
                 preserveExplicitSameEntry: explicit,
@@ -1682,11 +1701,11 @@ export function openWorldbookStitchModal({
 
         if (hasUnsavedDrafts()) {
             void confirmDiscardDirty(null, '进入全幅对比').then((ok) => {
-                if (ok) go();
+                if (ok) void go();
             });
             return;
         }
-        go();
+        void go();
     }
 
     async function saveInlineEntryFields(side, uid, panelEl, overrideDraft = null) {
@@ -3805,7 +3824,7 @@ export function openWorldbookStitchModal({
             selectorHtml = `
                 <div class="wbo-stitch-preset-picker" data-preset-picker="${side}">
                     <button type="button" class="wbo-stitch-preset-trigger${pickerOpen ? ' is-open' : ''}" data-preset-picker-trigger="${side}" aria-expanded="${pickerOpen ? 'true' : 'false'}" title="${esc(selectedVal || '选择预设')}">
-                        <span class="wbo-stitch-preset-trigger-text">${esc(selectedVal ? middleEllipsis(presetLabel(selectedVal), 30) : '选择预设')}</span>
+                        <span class="wbo-stitch-preset-trigger-text">${selectedVal ? middleNameHtml(presetLabel(selectedVal), esc) : '选择预设'}</span>
                         <i class="fa-solid ${pickerOpen ? 'fa-chevron-up' : 'fa-chevron-down'}" aria-hidden="true"></i>
                     </button>
                 </div>
@@ -3816,8 +3835,8 @@ export function openWorldbookStitchModal({
             selectorHtml = `
                 <select class="wbo-select wbo-stitch-book-select" data-target-select="${side}" data-target-kind="worldbook" aria-label="选择世界书" title="${esc(selectedVal || '选择世界书')}">
                     <option value="">选择世界书</option>
-                    ${hasSyntheticVirtual ? `<option value="${esc(selectedVal)}" data-wbo-real-name="${esc(selectedVal)}" selected>[临时] ${esc(middleEllipsis(selectedVal, 26))}</option>` : ''}
-                    ${worldList.map((n) => `<option value="${esc(n)}" data-wbo-real-name="${esc(n)}"${n === selectedVal ? ' selected' : ''}>${esc(middleEllipsis(n, 30))}</option>`).join('')}
+                    ${hasSyntheticVirtual ? `<option value="${esc(selectedVal)}" data-wbo-real-name="${esc(selectedVal)}" selected>[临时] ${esc(selectedVal)}</option>` : ''}
+                    ${worldList.map((n) => `<option value="${esc(n)}" data-wbo-real-name="${esc(n)}"${n === selectedVal ? ' selected' : ''}>${esc(n)}</option>`).join('')}
                 </select>
             `;
         }
@@ -4586,7 +4605,7 @@ export function openWorldbookStitchModal({
                 const selectedVal = curKind === 'preset' ? curTarget : '';
                 listEl.innerHTML = filtered.length === 0
                     ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
-                    : filtered.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(middleEllipsis(presetLabel(n), 34))}</button>`).join('');
+                    : filtered.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${middleNameHtml(presetLabel(n), esc)}</button>`).join('');
                 bindPresetPickerOpts(listEl);
             });
         });
@@ -5084,7 +5103,7 @@ export function openWorldbookStitchModal({
             const bookName = side === 'left' ? state.leftTarget : state.rightTarget;
             pop.innerHTML = `
                 <div class="wbo-stitch-replace-head">
-                    <span>\u66ff\u6362 \u00b7 <b title="${esc(bookName || '')}">${esc(middleEllipsis(bookName || '', 30))}</b></span>
+                    <span><span>\u66ff\u6362 \u00b7</span><b title="${esc(bookName || '')}">${middleNameHtml(bookName, esc)}</b></span>
                     <button type="button" class="wbo-icon-btn wbo-stitch-replace-close" data-replace-close aria-label="\u5173\u95ed">${CLOSE_SVG}</button>
                 </div>
                 <div class="wbo-stitch-replace-fields">
@@ -5317,7 +5336,7 @@ export function openWorldbookStitchModal({
                     <div class="wbo-stitch-preset-list" data-preset-picker-list="${side}">
                         ${filteredPresets.length === 0
                             ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
-                            : filteredPresets.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(middleEllipsis(presetLabel(n), 34))}</button>`).join('')}
+                            : filteredPresets.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${middleNameHtml(presetLabel(n), esc)}</button>`).join('')}
                     </div>
                 `;
                 document.body.appendChild(pop);
@@ -5353,7 +5372,7 @@ export function openWorldbookStitchModal({
                         : state.presetNames;
                     listEl.innerHTML = nextList.length === 0
                         ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
-                        : nextList.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(middleEllipsis(presetLabel(n), 34))}</button>`).join('');
+                        : nextList.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${middleNameHtml(presetLabel(n), esc)}</button>`).join('');
                     bindOpts(listEl);
                 });
 
@@ -5476,7 +5495,8 @@ export function openWorldbookStitchModal({
         if (state.inlineDiff) {
             root.innerHTML = `<div class="wbo-diffview-root wbo-stitch-inline-diff-root" data-diffview-root></div>`;
             const diffRoot = root.querySelector('[data-diffview-root]');
-            activeInlineDiffView = mountEntryCompareDiffView(diffRoot, {
+            activeInlineDiffView?.destroy();
+            activeInlineDiffView = state.inlineDiff.mount(diffRoot, {
                 ...state.inlineDiff,
                 onClose: () => {
                     activeInlineDiffView = null;

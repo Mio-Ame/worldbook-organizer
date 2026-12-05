@@ -32,8 +32,11 @@ export function positionBookMoreMenu(anchor, menu, backdrop) {
     position();
     viewport?.addEventListener('resize', position);
     viewport?.addEventListener('scroll', position);
+    // WHY: v2.35.323 also repositioned on window resize, even without a visualViewport event.
+    globalThis.addEventListener('resize', position);
     return () => {
         viewport?.removeEventListener('resize', position);
         viewport?.removeEventListener('scroll', position);
+        globalThis.removeEventListener('resize', position);
     };
 }

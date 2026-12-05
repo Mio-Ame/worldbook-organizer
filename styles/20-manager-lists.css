@@ -131,17 +131,17 @@
     display: none !important;
 }
 
-/* WHY: Hide the touch grip artwork while preserving its hit area and pointer capture. */
+/* WHY: The corner hit area stays independent of the grip artwork. */
 .wbo-touch-window > .wbo-resize-se {
     display: block !important;
     right: max(2px, var(--tt-inset-right, env(safe-area-inset-right, 0px)));
     bottom: max(2px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
 }
 
 .wbo-touch-window .wbo-modal-footer {
-    padding-inline-end: 48px !important;
+    padding-inline-end: 52px !important;
 }
 
 .wbo-touch-window.is-resized > .wbo-resize-se {
@@ -1385,16 +1385,20 @@
     opacity: 1 !important;
 }
 
-/* Final override (must follow the touch-handle rule): hide grip artwork, retain its 36px hit target. */
-@media (max-width: 767px), (pointer: coarse) {
-    .wbo-modal > .wbo-resize-se {
-        background: none !important;
-        border: none !important;
-        border-radius: 0 !important;
-    }
+.wbo-touch-window > .wbo-resize-se::after {
+    content: '';
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 10px;
+    height: 10px;
+    border-right: 1px solid currentColor;
+    border-bottom: 1px solid currentColor;
+    border-bottom-right-radius: 3px;
+    color: var(--wbo-fg-muted);
+    pointer-events: none;
+}
 
-    .wbo-modal > .wbo-resize-se::after {
-        display: none !important;
-        content: none !important;
-    }
+.wbo-touch-window[data-wbo-hide-resize-icon] > .wbo-resize-se::after {
+    content: none;
 }

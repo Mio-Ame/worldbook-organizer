@@ -33,9 +33,9 @@ test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同
     );
 });
 
-test('§0 必须覆盖 R1~R38 且保留验收判据', () => {
+test('§0 必须覆盖 R1~R41 且保留验收判据', () => {
     const agents = read('../AGENTS.md');
-    for (let i = 1; i <= 38; i += 1) {
+    for (let i = 1; i <= 41; i += 1) {
         const head = `### R${i} `;
         assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
     }
@@ -83,8 +83,11 @@ test('§0 必须覆盖 R1~R38 且保留验收判据', () => {
         [36, ['36–38px', '箭头节点数为 0']],
         [37, ['默认关闭', '原生写入次数为 0']],
         [38, ['底部', '重叠为 0']],
+        [39, ['实际溢出时才中间省略', '末尾后缀完整可见', '关闭按钮数为 1']],
+        [40, ['辅助窗沿用侧边或锚点布局', '44×44px', '两轴中心偏差 ≤1px']],
+        [41, ['模块请求数、面板节点数', '中止进行中的书籍请求', '关闭后监听释放和草稿恢复']],
     ]) {
-        const end = id === 38 ? '### 变更记录' : '### R' + (id + 1) + ' ';
+        const end = id === 41 ? '### 变更记录' : '### R' + (id + 1) + ' ';
         const requirement = block.slice(block.indexOf('### R' + id + ' '), block.indexOf(end));
         for (const term of terms) assert.ok(requirement.includes(term), 'R' + id + ' 缺少判据 ' + term);
     }

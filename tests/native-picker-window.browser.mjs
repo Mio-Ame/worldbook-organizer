@@ -1521,6 +1521,38 @@ test('276 mobile manager first open respects the short safe area', async () => {
     });
 });
 
+test('R40: scan opens centered while group management keeps its side position', async () => {
+    await withHost(VIEWPORTS.desktopWide, async (cdp) => {
+        await openManager(cdp);
+        await cdp.clickSelector('#wbo-mgr-manage-groups-btn');
+        await waitForCondition(cdp, () => !!document.querySelector('.wbo-gm-floating-panel'));
+        const groupLayout = await cdp.evalFn(() => {
+            const manager = document.querySelector('.wbo-manager-modal').getBoundingClientRect();
+            const group = document.querySelector('.wbo-gm-floating-panel');
+            const rect = group.getBoundingClientRect();
+            return { left: rect.left, right: rect.right, width: document.documentElement.clientWidth,
+                managerLeft: manager.left, managerRight: manager.right, mainId: group.dataset.wboDesktopWindow ?? null };
+        });
+        assert.equal(groupLayout.mainId, null);
+        assert.ok(groupLayout.right <= groupLayout.managerLeft || groupLayout.left >= groupLayout.managerRight
+            || groupLayout.right >= groupLayout.width - 18, JSON.stringify(groupLayout));
+        await cdp.clickSelector('.wbo-gm-floating-panel .wbo-modal-close');
+        await cdp.clickSelector('#wbo-mgr-scan-btn');
+        await waitForCondition(cdp, () => !!document.querySelector('#wbo-scan-all-btn'));
+        const scanLayout = await cdp.evalFn(() => {
+            const button = document.querySelector('#wbo-scan-all-btn');
+            const rect = button.closest('[data-wbo-desktop-window="scan"]').getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNode(button.lastChild);
+            return { rect: rect.toJSON(), width: document.documentElement.clientWidth,
+                height: document.documentElement.clientHeight, lines: range.getClientRects().length };
+        });
+        assert.deepEqual([scanLayout.rect.width, scanLayout.rect.height, scanLayout.lines], [620, 680, 1]);
+        assert.ok(Math.abs(scanLayout.rect.left + scanLayout.rect.right - scanLayout.width) <= 1, JSON.stringify(scanLayout));
+        assert.ok(Math.abs(scanLayout.rect.top + scanLayout.rect.bottom - scanLayout.height) <= 1, JSON.stringify(scanLayout));
+    });
+});
+
 for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
     const isPhone = viewport === VIEWPORTS.mobile;
     const opening = isPhone ? 'uses the space between the visible host bars' : 'keeps the desktop size limits';
@@ -1565,17 +1597,20 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                     top: document.getElementById('top-bar').getBoundingClientRect().bottom,
                     bottom: document.getElementById('form_sheld').getBoundingClientRect().top,
                     width: document.documentElement.clientWidth,
+                    height: document.documentElement.clientHeight,
                 };
             });
             for (const rect of [geometry.first, geometry.stable]) {
                 if (isPhone) {
                     assert.ok(rect.left >= 6 && geometry.width - rect.right >= 6
                         && rect.width >= geometry.width - 24, JSON.stringify(geometry));
+                    assert.ok(Math.abs(rect.left - (geometry.width - rect.right)) <= 1, JSON.stringify(geometry));
                     assert.ok(rect.top >= geometry.top && rect.top <= geometry.top + 8
                         && geometry.bottom - rect.bottom >= 24 && geometry.bottom - rect.bottom <= 32, JSON.stringify(geometry));
                 } else {
-                    assert.deepEqual([rect.width, rect.height], [740, 720], JSON.stringify(geometry));
+                    assert.deepEqual([rect.width, rect.height], [740, 680], JSON.stringify(geometry));
                     assert.ok(Math.abs(rect.left - (geometry.width - rect.right)) <= 1, JSON.stringify(geometry));
+                    assert.ok(Math.abs(rect.top - (geometry.height - rect.bottom)) <= 1, JSON.stringify(geometry));
                 }
             }
             console.log('manager-host-bounds', viewport.name, JSON.stringify(geometry));
@@ -1593,7 +1628,7 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                         to: Math.round(send.top + send.height / 2), sendLeft: send.left, sendRight: send.right };
                 });
                 assert.deepEqual({ width: drag.width, height: drag.height, hit: drag.hit, background: drag.background, icon: drag.icon },
-                    { width: 36, height: 36, hit: true, background: 'none', icon: 'none' });
+                    { width: 44, height: 44, hit: true, background: 'none', icon: '""' });
                 assert.ok(drag.x >= drag.sendLeft && drag.x <= drag.sendRight && drag.to > drag.from + 28, JSON.stringify(drag));
                 await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: drag.x, y: drag.from }] });
                 for (let step = 1; step <= 5; step++) {
@@ -1608,6 +1643,30 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                 assert.equal(result.clicks, 0);
                 assert.ok(result.rect.height >= geometry.stable.height + 10, JSON.stringify(result));
                 assert.ok(result.rect.width <= geometry.stable.width - 10, JSON.stringify(result));
+                const shrink = await cdp.evalFn(() => {
+                    const grip = document.querySelector('.wbo-manager-modal .wbo-resize-se');
+                    grip.closest('.wbo-manager-modal').setAttribute('data-wbo-hide-resize-icon', '');
+                    const box = grip.getBoundingClientRect();
+                    return { x: box.left + box.width / 2, y: box.top + box.height / 2,
+                        icon: getComputedStyle(grip, '::after').content,
+                        touchAction: getComputedStyle(grip).touchAction, scrollY: window.scrollY };
+                });
+                assert.equal(shrink.icon, 'none');
+                assert.equal(shrink.touchAction, 'none');
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: shrink.x, y: shrink.y }] });
+                for (let step = 1; step <= 5; step++) {
+                    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove',
+                        touchPoints: [{ x: shrink.x - step * 6, y: shrink.y - step * 12 }] });
+                }
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                const resized = await cdp.evalFn(() => ({
+                    rect: document.querySelector('.wbo-manager-modal').getBoundingClientRect().toJSON(),
+                    scrollY: window.scrollY, clicks: window.wboTestSendClicks,
+                }));
+                assert.ok(resized.rect.height <= result.rect.height - 50, JSON.stringify(resized));
+                assert.ok(resized.rect.width <= result.rect.width - 20, JSON.stringify(resized));
+                assert.equal(resized.scrollY, shrink.scrollY);
+                assert.equal(resized.clicks, 0);
             }
         });
     });

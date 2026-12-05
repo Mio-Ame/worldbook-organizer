@@ -4,8 +4,9 @@
  *
  * Extracted from src/native-filter.js with behavior and public exports preserved.
  */
-import { SPECIAL_GROUPS, allGroupsExpandLimit, middleEllipsis } from '../core.js';
+import { SPECIAL_GROUPS, allGroupsExpandLimit } from '../core.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
+import { middleNameHtml } from '../middle-name.js';
 import { ensureDropdownSurface } from './bar-mount.js';
 import { liveDialogSelectFor } from './diagnostics.js';
 import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
@@ -105,6 +106,7 @@ export function attachGroupedSelectControl(
                 ? placeholder
                 : (selectEl.querySelector('option[value=""]')?.textContent?.trim() || placeholder);
             textSpan.textContent = ph;
+            trigger.removeAttribute('title');
             trigger.classList.add('is-placeholder');
             return;
         }
@@ -120,9 +122,8 @@ export function attachGroupedSelectControl(
             trigger.removeAttribute('title');
             return;
         }
-        // 长书名改中间省略（保留 _v2 / 年下 / (1) 等末尾关键后缀），完整名称放进 title
         const fullName = names[0] || '';
-        textSpan.textContent = middleEllipsis(fullName, 26);
+        textSpan.innerHTML = middleNameHtml(fullName, escHtml);
         if (fullName) trigger.title = fullName;
         else trigger.removeAttribute('title');
     };

@@ -1,6 +1,11 @@
 import {
-    computeReorderedEntries, deepClone, extractPresetEntriesForStitch, resolvePresetPromptOrderBucket,
+    computeReorderedEntries,
+    deepClone,
 } from './core.js';
+import {
+    extractPresetEntriesForStitch,
+    resolvePresetPromptOrderBucket,
+} from './core/stitch.js';
 
 export function moveBefore(items, movedIds, beforeId, uidOf = (id) => id) {
     const picked = items.filter((item) => movedIds.has(uidOf(item)));

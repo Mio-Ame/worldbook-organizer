@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { defaultDesktopBox, fitDesktopBox, readDesktopBox, saveDesktopBox } from '../src/desktop-window.js';
 
-test('desktop defaults share a top and height, with two width tiers', () => {
+test('all eight desktop window defaults center on both axes with a shared height', () => {
     const viewport = { vw: 1280, vh: 900 };
-    assert.deepEqual(defaultDesktopBox('manager', viewport, 48), { left: 270, top: 60, width: 740, height: 680 });
-    assert.deepEqual(defaultDesktopBox('settings', viewport, 48), { left: 360, top: 60, width: 560, height: 680 });
+    for (const id of ['manager', 'stitch', 'compare', 'dedup', 'scan', 'organize', 'settings', 'expanded-editor']) {
+        const box = defaultDesktopBox(id, viewport);
+        assert.deepEqual([box.left * 2 + box.width, box.top * 2 + box.height, box.height], [1280, 900, 680], id);
+    }
+    assert.equal(defaultDesktopBox('manager', viewport).width, 740);
+    assert.ok(defaultDesktopBox('scan', viewport).width > 560);
 });
 
 test('clamping a saved box to a short viewport preserves the original geometry', () => {
