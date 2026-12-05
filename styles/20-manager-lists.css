@@ -205,6 +205,26 @@
     touch-action: none;
 }
 
+/* WHY: On mobile resized host-palette windows, .wbo-modal-header-top is sticky over the list
+   and previously painted solid --wbo-bg (which can carry a yellow blur tint). Paint the host
+   paper texture with a subtle neutral scrim so the top row matches the rest of the modal. */
+.wbo-modal[data-wbo-palette="host"].wbo-theme-light.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
+    background-color: #faf8f4;
+    background-image: linear-gradient(rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.42)), var(--wbo-dropdown-shell-image, none);
+    background-size: var(--wbo-dropdown-shell-image-size, auto);
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat);
+    background-position: var(--wbo-dropdown-shell-image-position, 0 0);
+}
+
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top,
+.wbo-modal[data-wbo-palette="host"].wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
+    background-color: #1c1f26;
+    background-image: linear-gradient(rgba(18, 20, 26, 0.48), rgba(18, 20, 26, 0.48)), var(--wbo-dropdown-shell-image, none);
+    background-size: var(--wbo-dropdown-shell-image-size, auto);
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat);
+    background-position: var(--wbo-dropdown-shell-image-position, 0 0);
+}
+
 .wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-mgr-header-tools,
 .wbo-mgr-floating-tools .wbo-mgr-header-tools {
     padding: 6px 9px;
@@ -937,6 +957,17 @@
     transition: background-color 0.12s ease;
     content-visibility: auto;
     contain-intrinsic-size: auto 40px;
+}
+
+/* WHY: iOS WKWebView has a known blank-white repaint bug with content-visibility:auto and
+   stacked sticky GPU layers inside fixed touch modals after background->foreground app switch. */
+.wbo-touch-window .wbo-book-row {
+    content-visibility: visible;
+    contain-intrinsic-size: auto;
+}
+
+.wbo-touch-window .wbo-group-header {
+    position: static;
 }
 
 .wbo-book-row:last-child {

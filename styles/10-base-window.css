@@ -1778,15 +1778,17 @@
     max-height: calc(100svh - 24px);
 }
 
+/* WHY: Disable full-screen backdrop-filter on TauriTavern mobile WebViews ([data-tt-mobile-surface])
+   because 3x DPR blurred IOSurfaces spike VRAM and can purge to blank white on iOS app resume. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media not (prefers-reduced-transparency: reduce) {
-        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass] {
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]) {
             isolation: isolate;
             background-color: transparent;
             background-image: none;
         }
 
-        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]::before {
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface])::before {
             content: '';
             position: absolute;
             inset: 0;

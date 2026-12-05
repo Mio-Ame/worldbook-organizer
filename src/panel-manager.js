@@ -924,7 +924,9 @@ function bindFloatingManagerTools(modal) {
         }
         if (active) schedule();
         else {
-            modal.classList.remove('is-compact-tools');
+            // WHY: Never mutate modal classes while document.hidden is true; doing so during iOS
+            // app suspension re-triggers lifecycleObserver and contributes to resume white-screen.
+            if (!document.hidden) modal.classList.remove('is-compact-tools');
             toggle.hidden = true;
         }
     };
@@ -981,12 +983,33 @@ function bindFloatingManagerTools(modal) {
     for (const el of [overlay, modal]) {
         lifecycleObserver?.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
     }
-    document.addEventListener('visibilitychange', refresh);
+    let resumeTimer = 0;
+    const onVisibilityChange = () => {
+        if (resumeTimer) {
+            clearTimeout(resumeTimer);
+            resumeTimer = 0;
+        }
+        if (document.hidden) {
+            refresh();
+            return;
+        }
+        // WHY: Defer resume layout work ~80ms so iOS WKWebView finishes restoring its viewport
+        // before ResizeObserver/getClientRects runs, avoiding resume compositor stalls.
+        resumeTimer = setTimeout(() => {
+            resumeTimer = 0;
+            if (!disposed && !document.hidden) refresh();
+        }, 80);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     close.dispose = () => {
         disposed = true;
+        if (resumeTimer) {
+            clearTimeout(resumeTimer);
+            resumeTimer = 0;
+        }
         refresh();
         lifecycleObserver?.disconnect();
-        document.removeEventListener('visibilitychange', refresh);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         toggle.removeEventListener('click', onToggle);
         modal.removeEventListener('pointerdown', onPointerDown);
         modal.removeEventListener('keydown', onKeyDown);

@@ -808,6 +808,11 @@ function cleanupOverlayWindowControls(overlayEl) {
     if (!(overlayEl instanceof HTMLElement)) return;
     const m = overlayEl.querySelector('.wbo-modal');
     if (m instanceof HTMLElement) {
+        const disposeHostSurface = typeof _modalHostSurfaces !== 'undefined' ? _modalHostSurfaces.get(m) : null;
+        if (typeof disposeHostSurface === 'function') {
+            try { disposeHostSurface(); } catch { /* ignore */ }
+            _modalHostSurfaces.delete(m);
+        }
         const fn = _modalWindowCleanupMap.get(m);
         if (typeof fn === 'function') {
             fn();
