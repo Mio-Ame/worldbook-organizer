@@ -8,6 +8,90 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SPECIAL_GROUPS, addCustomGroup, buildCharacterBindingIndex, classifyWorldbooks, computeScanPromptState, installMockNativeFilterDom, moveBooksToNamedGroup, normalizeSettings, promoteSectionToTop, readPanelSource, readStyleSource } from './core-prelude.mjs';
 
+test('book menu uses rendered global controls and the live visual viewport', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 600, innerHeight: 800 });
+    const panel = await import('../src/panel-manager.js');
+    const { bindPanelCallbacks } = await import('../src/panel-window.js');
+    const settings = normalizeSettings({});
+    const books = ['菜单测试书'];
+    const bindingMap = new Map();
+    const classification = classifyWorldbooks({ worldNames: books, bindingMap, settings });
+    const previousHost = globalThis.SillyTavern;
+    globalThis.SillyTavern = { getContext: () => ({ getWorldInfoNames: () => books, extensionSettings: {} }) };
+    const viewport = globalThis.visualViewport;
+    Object.assign(viewport, { width: 600, height: 420, offsetTop: 20, offsetLeft: 0 });
+    bindPanelCallbacks({ getState: () => ({ classification, bindingMap, settings }) });
+    try {
+        panel.openManagerModal();
+        const anchor = dom.doc.querySelector('[data-action="book-more-menu"]');
+        anchor._rect = { top: 390, bottom: 418, left: 530, right: 554, width: 24, height: 28 };
+        const pill = anchor.parentElement.querySelector('.wbo-global-pill');
+        pill.offsetWidth = 0;
+        anchor.click();
+        const menu = dom.doc.querySelector('.wbo-book-more-popover');
+        assert.deepEqual({
+            action: menu.querySelector('[data-more-act="toggle-global"]')?.textContent.trim(),
+            maxHeight: menu.style.getPropertyValue('max-height'),
+        }, { action: '设为全局激活', maxHeight: '356px' });
+        viewport.height = 320;
+        viewport.dispatchEvent(new Event('resize'));
+        assert.equal(menu.style.getPropertyValue('max-height'), '300px');
+        dom.doc.querySelector('#wbo-vis-popover-backdrop').click();
+        assert.equal(anchor.getAttribute('aria-expanded'), 'false');
+        viewport.height = 280;
+        viewport.dispatchEvent(new Event('resize'));
+        assert.equal(menu.style.getPropertyValue('max-height'), '300px');
+        pill.offsetWidth = 40;
+        anchor.click();
+        assert.equal(dom.doc.querySelector('.wbo-book-more-popover [data-more-act="toggle-global"]'), null);
+    } finally {
+        panel.closeManagerModal();
+        globalThis.SillyTavern = previousHost;
+        dom.restore();
+    }
+});
+
+test('the configured global shortcut renders and toggles the native global selection', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const panel = await import('../src/panel-manager.js');
+    const { bindPanelCallbacks } = await import('../src/panel-window.js');
+    const settings = normalizeSettings({ managerBookShortcut: 'toggle-global' });
+    const books = ['快捷操作测试书'];
+    const bindingMap = new Map();
+    const classification = classifyWorldbooks({ worldNames: books, bindingMap, settings });
+    const previousHost = globalThis.SillyTavern;
+    globalThis.SillyTavern = { getContext: () => ({ getWorldInfoNames: () => books, extensionSettings: {} }) };
+    const select = dom.doc.createElement('select');
+    select.id = 'world_info';
+    select.multiple = true;
+    const option = dom.doc.createElement('option');
+    option.value = books[0];
+    option.textContent = books[0];
+    select.appendChild(option);
+    dom.doc.body.appendChild(select);
+    bindPanelCallbacks({ getState: () => ({ classification, bindingMap, settings }) });
+    try {
+        panel.openManagerModal();
+        const shortcut = dom.doc.querySelector('[data-book-shortcut="toggle-global"]');
+        const snapshot = () => ({
+            label: shortcut.textContent,
+            pressed: shortcut.getAttribute('aria-pressed'),
+            activeStyle: shortcut.classList.contains('is-on'),
+            selected: option.selected,
+        });
+        assert.ok(shortcut.classList.contains('wbo-global-pill'));
+        assert.deepEqual(snapshot(), { label: '全局', pressed: 'false', activeStyle: false, selected: false });
+        shortcut.click();
+        assert.deepEqual(snapshot(), { label: '已全局', pressed: 'true', activeStyle: true, selected: true });
+        shortcut.click();
+        assert.deepEqual(snapshot(), { label: '全局', pressed: 'false', activeStyle: false, selected: false });
+    } finally {
+        panel.closeManagerModal();
+        globalThis.SillyTavern = previousHost;
+        dom.restore();
+    }
+});
+
 test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 全部 pinned hoisting, bare 当前编辑, scan prompt + 1-click assign, floating settings & Quick Hub split isolation', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
     const prevConfirm = globalThis.confirm;

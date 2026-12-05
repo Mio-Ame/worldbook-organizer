@@ -33,9 +33,10 @@ test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同
     );
 });
 
-test('§0 必须覆盖 R1~R26 且保留验收判据', () => {
+test('§0 必须覆盖 R1~R26、R29 且保留验收判据', () => {
     const agents = read('../AGENTS.md');
-    for (let i = 1; i <= 26; i += 1) {
+    const releaseRequirements = [...Array.from({ length: 26 }, (_, i) => i + 1), 29];
+    for (const i of releaseRequirements) {
         const head = `### R${i} `;
         assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
     }
@@ -65,10 +66,14 @@ test('§0 必须覆盖 R1~R26 且保留验收判据', () => {
     assert.ok(r21.includes('设置各页的卡片、原有分块仍有可见边界') && r21.includes('分隔样式随主题切换'), 'R21 保留随宿主更新的主面板与设置区块边界');
     const r22 = block.slice(block.indexOf('### R22 '), block.indexOf('### R23 '));
     assert.ok(r22.includes('默认打开留边窗口') && r22.includes('保留手动全屏、还原和有效的已保存窗口尺寸'), 'R22 保留首开留边及用户的手动窗口操作');
+    assert.ok(r22.includes('缩放图标可隐藏，触摸缩放区域必须保留'), 'R22 图标与触摸缩放区域独立');
     const r23 = block.slice(block.indexOf('### R23 '), block.indexOf('### R24 '));
     assert.ok(r23.includes('默认关闭') && r23.includes('减少透明度时滤镜关闭'), 'R23 磨砂是可选的，并尊重减少透明度设置');
-    const r24 = block.slice(block.indexOf('### R24 '), block.indexOf('### 变更记录'));
-    assert.ok(r24.includes('选一个常用操作') && r24.includes('宽度不足时在「更多」里继续使用'), 'R24 一项行快捷操作保留窄窗回退');
+    const r24 = block.slice(block.indexOf('### R24 '), block.indexOf('### R25 '));
+    assert.ok(r24.includes('选一个常用操作'), 'R24 支持配置一项行快捷操作');
+    const r29 = block.slice(block.indexOf('### R29 '), block.indexOf('### 变更记录'));
+    assert.ok(r29.includes('始终可见且可点击，覆盖手机和桌面窄窗'), 'R29 已配置常用操作必须保留行内入口');
+    assert.ok(r29.includes('鼠标和触摸分别验证上、下半屏开菜单、点外部关闭、再打开') && r29.includes('外部控件收到一次点击'), 'R29 更多菜单须在上下半屏可开合且保留外部点击');
     for (const token of ['判据', '手机默认 6 行', '桌面默认 8 行', '严格', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
     }

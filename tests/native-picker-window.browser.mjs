@@ -1584,26 +1584,100 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                     const grip = document.querySelector('.wbo-manager-modal .wbo-resize-se');
                     const box = grip.getBoundingClientRect();
                     const send = document.getElementById('wbo-fixture-send').getBoundingClientRect();
-                    return { x: Math.round(box.left + box.width / 2), from: Math.round(box.top + box.height / 2),
+                    const x = Math.round(box.left + box.width / 2);
+                    const from = Math.round(box.top + box.height / 2);
+                    return { x, from, width: box.width, height: box.height,
+                        hit: document.elementFromPoint(x, from) === grip,
+                        background: getComputedStyle(grip).backgroundImage,
+                        icon: getComputedStyle(grip, '::after').content,
                         to: Math.round(send.top + send.height / 2), sendLeft: send.left, sendRight: send.right };
                 });
+                assert.deepEqual({ width: drag.width, height: drag.height, hit: drag.hit, background: drag.background, icon: drag.icon },
+                    { width: 36, height: 36, hit: true, background: 'none', icon: 'none' });
                 assert.ok(drag.x >= drag.sendLeft && drag.x <= drag.sendRight && drag.to > drag.from + 28, JSON.stringify(drag));
                 await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: drag.x, y: drag.from }] });
                 for (let step = 1; step <= 5; step++) {
                     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove',
-                        touchPoints: [{ x: drag.x, y: drag.from + (drag.to - drag.from) * step / 5 }] });
+                        touchPoints: [{ x: drag.x - 15 * step / 5, y: drag.from + (drag.to - drag.from) * step / 5 }] });
                 }
                 await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
                 const result = await cdp.evalFn(() => ({
                     clicks: window.wboTestSendClicks,
-                    height: document.querySelector('.wbo-manager-modal').getBoundingClientRect().height,
+                    rect: document.querySelector('.wbo-manager-modal').getBoundingClientRect().toJSON(),
                 }));
                 assert.equal(result.clicks, 0);
-                assert.ok(result.height >= geometry.stable.height + 10, JSON.stringify(result));
+                assert.ok(result.rect.height >= geometry.stable.height + 10, JSON.stringify(result));
+                assert.ok(result.rect.width <= geometry.stable.width - 10, JSON.stringify(result));
             }
         });
     });
 }
+
+for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
+    test(`${viewport.name}: manager search input, filter and magnifier align`, async (t) => {
+        await withHost(viewport, async (cdp) => {
+            await openManager(cdp);
+            const result = await cdp.evalFn(() => {
+                const input = document.getElementById('wbo-mgr-search-input');
+                const filter = document.getElementById('wbo-mgr-search-opts-btn');
+                const icon = input.previousElementSibling;
+                const read = (el) => {
+                    const { top, bottom, height } = el.getBoundingClientRect();
+                    return { top, bottom, height, center: (top + bottom) / 2 };
+                };
+                const style = getComputedStyle(input);
+                const textCenter = read(input).center
+                    + (parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth)
+                        - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth)) / 2;
+                return { input: read(input), filter: read(filter), icon: read(icon), textCenter };
+            });
+            t.diagnostic(JSON.stringify(result));
+            for (const edge of ['top', 'bottom', 'height']) {
+                assert.ok(Math.abs(result.input[edge] - result.filter[edge]) <= 0.5, JSON.stringify(result));
+            }
+            assert.ok(Math.abs(result.icon.center - result.textCenter) <= 0.5, JSON.stringify(result));
+        });
+    });
+}
+
+test('mobile: detailed diagnostics keep before, during and after samples of a panel drag', async () => {
+    await withHost(VIEWPORTS.mobile, async (cdp) => {
+        await assertServedManagerSources(cdp, ['src/panel-window.js', 'src/core/panel-drag-diagnostics.js', 'src/native-filter/diag-report.js']);
+        await openManager(cdp);
+        await waitForCondition(cdp, () => document.querySelector('.wbo-manager-modal .wbo-modal-title')?.getBoundingClientRect().height > 0);
+        const point = await cdp.evalFn(() => {
+            const header = document.querySelector('.wbo-manager-modal .wbo-modal-header');
+            const title = header.querySelector('.wbo-modal-title');
+            const rect = title.getBoundingClientRect();
+            const bg = document.createElement('div');
+            bg.id = 'bg1';
+            bg.style.backgroundColor = 'rgb(16, 32, 48)';
+            bg.style.backgroundImage = 'url("/diagnostic-fixture-do-not-export")';
+            document.body.append(bg);
+            header.addEventListener('pointerdown', () => { bg.style.backgroundColor = 'white'; }, { once: true });
+            const x = Math.round(rect.left + rect.width / 2);
+            const y = Math.round(rect.top + rect.height / 2);
+            return { x, y, hit: title.contains(document.elementFromPoint(x, y)) };
+        });
+        assert.equal(point.hit, true, JSON.stringify(point));
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.x, y: point.y }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x + 8, y: point.y + 24 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
+        const report = await cdp.evalFn(() => {
+            const full = JSON.parse(window.wboBuildDiagnostic('dev'));
+            return { samples: full.panelDrag, shortContainsTrace: window.wboBuildDiagnostic('env').includes('panelDrag') };
+        });
+        assert.equal(report.shortContainsTrace, false);
+        assert.equal(report.samples.length, 1);
+        const [trace] = report.samples;
+        assert.deepEqual(Object.keys(trace), ['before', 'during', 'after']);
+        assert.equal(trace.before.surfaces.hostBackground.color, 'rgb(16, 32, 48)');
+        assert.equal(trace.during.surfaces.hostBackground.color, 'rgb(255, 255, 255)');
+        assert.equal(trace.after.surfaces.hostBackground.hasImage, true);
+        assert.doesNotMatch(JSON.stringify(trace), /diagnostic-fixture-do-not-export/);
+    });
+});
 
 test('host-themed manager tool buttons retain a fine outline when the theme border is transparent', async () => {
     const fixture = seed();

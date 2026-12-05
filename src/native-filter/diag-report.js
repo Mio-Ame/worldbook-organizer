@@ -11,6 +11,7 @@ import { collectNativeEntryDiagnostics, collectPickerBoxStats, collectStrayWboNo
 import { readDropdownBackground, readDropdownToolbar } from './bar-mount.js';
 import { sampleFoldIcon } from './fold-control.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from '../core/diag-stats.js';
+import { readPanelDragDiagnostics } from '../core/panel-drag-diagnostics.js';
 import {
     ACTIVE_GLOBAL_SECTION_ID,
     _diag,
@@ -280,6 +281,7 @@ export function buildDiagnosticReport(mode = 'env') {
             : null;
         return JSON.stringify({
             env,
+            panelDrag: readPanelDragDiagnostics(),
             // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
             strays: collectStrayWboNodes(),
             dropdownLimit: {

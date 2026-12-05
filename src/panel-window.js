@@ -5,6 +5,7 @@ import {
     showToast,
 } from './host.js';
 import { isPhoneLike } from './core/env.js';
+import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
 import { ensureDropdownSurface } from './native-filter/bar-mount.js';
 
 const CHAR_TOGGLE_BTN_ID = 'wbo-hdr-show-char';
@@ -785,6 +786,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     modal.addEventListener('wbo:window-reopened', maximizeMobileWindow);
 
     let dragCaptureEl = null;
+    let recordDragPhase = null;
     try { handleEl.style.touchAction = 'none'; } catch { /* ignore */ }
     const blockDragTouchScroll = (touchEv) => {
         if (dragging || resizing) {
@@ -796,8 +798,12 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
         const target = ev.target instanceof Element ? ev.target : null;
         if (target?.closest('button, input, select, textarea, a, label, .wbo-resize-edge')) return;
-        if (getBounds().isMobile && !isMobileFloating()) return;
+        const { isMobile } = getBounds();
+        if (isMobile && !isMobileFloating()) return;
 
+        if (isMobile && isManager) {
+            recordDragPhase = beginPanelDragDiagnostic(modal);
+        }
         pinToFixedPosition();
         dragging = true;
         dragCaptureEl = captureTarget;
@@ -826,6 +832,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 Math.max(area.left, Math.min(area.right - dragW, baseLeft + ev.clientX - startX)),
                 Math.max(area.top, Math.min(area.bottom - dragH, baseTop + ev.clientY - startY)),
             );
+            if (ev.clientX !== startX || ev.clientY !== startY) recordDragPhase?.('during');
             return;
         }
         const { vw, vh } = bounds;
@@ -846,6 +853,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
         try { dragCaptureEl?.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
         dragCaptureEl = null;
+        recordDragPhase?.(ev.type === 'pointercancel' ? 'cancelled' : 'after');
+        recordDragPhase = null;
         saveWindowBox();
     };
 

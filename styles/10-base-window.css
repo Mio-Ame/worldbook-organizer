@@ -588,6 +588,20 @@
     max-width: none;
 }
 
+/* WHY: The input and filter button share the same outer height. */
+.wbo-mgr-search-row .wbo-search-input {
+    box-sizing: border-box !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
+    max-height: var(--wbo-h-md, 30px) !important;
+    padding-block: 0 !important;
+}
+
+.wbo-mgr-search-row .wbo-search-wrap > i {
+    top: 50%;
+    transform: translateY(-50%);
+}
+
 .wbo-search-opts-btn {
     padding: 0 8px !important;
     min-width: 30px !important;

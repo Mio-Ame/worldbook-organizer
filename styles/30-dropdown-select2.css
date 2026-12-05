@@ -38,7 +38,8 @@
     flex-shrink: 0;
 }
 
-.wbo-book-more-popover {
+.wbo-vis-backdrop > .wbo-book-more-popover {
+    position: absolute !important;
     padding: 5px !important;
     gap: 2px !important;
     overflow-y: auto;
