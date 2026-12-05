@@ -197,9 +197,11 @@ function syncModalHostSurface(el, palette) {
             const source = (shellRaw && !/rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)/i.test(shellRaw)) ? shellRaw : blurRaw;
             el.style.setProperty('--wbo-modal-host-bg', opaqueHostRgb(source, fallback));
         };
-        // WHY: ensureDropdownSurface returns a dispose function (not an object). Store and invoke
-        // it directly so switching away from "跟随酒馆" cleanly restores built-in palette styling.
+        // WHY: ensureDropdownSurface returns a dispose function (not an object). Use observe:false
+        // on full-window modals so an open manager panel never keeps a 180ms setInterval + body
+        // MutationObserver alive in TauriTavern/iOS WebView background (prevents resume white-screen).
         const dispose = ensureDropdownSurface(el, listEl, syncOpaqueBacking, {
+            observe: false,
             reference: () => {
                 const hostRoot = document.getElementById('WorldInfo')
                     || document.querySelector('.drawer-content.openDrawer')
@@ -321,15 +323,16 @@ function bindDrawerSafeBubbleGuard(rootEl) {
  * @param {HTMLElement} modal
  * @returns {{ bounds: any, rect: DOMRect | { left: number, top: number, width: number, height: number }, docClientWidth: number }}
  */
-export function measureModalGeometry(modal, bounds = getModalViewportBounds(modal.querySelector('[data-wbo-fullscreen-btn]')?.dataset.wboFullscreenBtn)) {
+export function measureModalGeometry(modal) {
     let rect = { left: 0, top: 0, width: 0, height: 0 };
     let docClientWidth = 0;
+    const bounds = getModalViewportBounds(modal.querySelector('[data-wbo-fullscreen-btn]')?.dataset.wboFullscreenBtn);
     try { rect = modal.getBoundingClientRect(); } catch { /* ignore */ }
     try { docClientWidth = globalThis.document?.documentElement?.clientWidth || globalThis.innerWidth || 0; } catch { /* ignore */ }
     return { bounds, rect, docClientWidth };
 }
 
-export function getModalViewportBounds(mobileWindowKey) {
+function getModalViewportBounds(mobileWindowKey) {
     const vw = Math.max(globalThis.innerWidth || document.documentElement?.clientWidth || 1200, 280);
     const vh = Math.max(globalThis.innerHeight || document.documentElement?.clientHeight || 800, 320);
     const isMobile = (vw <= 680 && Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches))
@@ -490,8 +493,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         if (isManager && !isMobile && r.width >= 300 && r.height >= 260) _sessionManagerModalBox = box;
     };
 
-    const restoreMobileWindow = (bounds = getBounds()) => {
-        const area = getMobileArea(bounds);
+    const restoreMobileWindow = () => {
+        const area = getMobileArea(getBounds());
         let box = _sessionMobileBoxes.get(mobileWindowKey);
         if (!box) {
             try {
@@ -559,11 +562,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     const initBounds = measured?.bounds || getBounds();
     const initRect = measured?.rect || null;
     modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && initBounds.isMobile));
-    if (initBounds.isMobile && mobileWindowKey && initialMobileBox) {
-        restoreMobileWindow(initBounds);
-    } else {
-        updateFullscreenButton();
-    }
+    updateFullscreenButton();
+    if (initBounds.isMobile && mobileWindowKey && initialMobileBox) restoreMobileWindow();
     if (!initBounds.isMobile) {
         const desktopBox = (isManager && _sessionManagerModalBox) || initialBox;
         if (Number.isFinite(desktopBox?.width) && Number.isFinite(desktopBox?.height)) {
@@ -808,6 +808,11 @@ function cleanupOverlayWindowControls(overlayEl) {
     if (!(overlayEl instanceof HTMLElement)) return;
     const m = overlayEl.querySelector('.wbo-modal');
     if (m instanceof HTMLElement) {
+        const disposeHostSurface = typeof _modalHostSurfaces !== 'undefined' ? _modalHostSurfaces.get(m) : null;
+        if (typeof disposeHostSurface === 'function') {
+            try { disposeHostSurface(); } catch { /* ignore */ }
+            _modalHostSurfaces.delete(m);
+        }
         const fn = _modalWindowCleanupMap.get(m);
         if (typeof fn === 'function') {
             fn();

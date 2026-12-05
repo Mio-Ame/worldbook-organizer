@@ -250,7 +250,9 @@
     background-size: var(--wbo-dropdown-shell-image-size, auto) !important;
     background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat) !important;
     background-position: var(--wbo-dropdown-shell-image-position, 0 0) !important;
-    background-attachment: var(--wbo-dropdown-shell-image-attachment, scroll) !important;
+    /* WHY: Never inherit background-attachment:fixed onto full-screen modals — iOS WKWebView
+       rasterizes huge GPU textures for fixed layers and kills the WebView on app switch. */
+    background-attachment: scroll !important;
     color: var(--wbo-fg) !important;
 }
 
@@ -422,6 +424,15 @@
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-preview-group-head {
     background-color: color-mix(in srgb, var(--SmartThemeUserMesBlurTintColor, #ffffff) 42%, rgba(255, 255, 255, 0.52));
     background-image: none;
+}
+
+.wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-char-mode-pill {
+    background: rgba(255, 255, 255, 0.62) !important;
+}
+
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-char-mode-pill,
+.wbo-modal[data-wbo-palette="host"] .wbo-char-mode-pill {
+    background: rgba(255, 255, 255, 0.08) !important;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-header,
@@ -1767,15 +1778,17 @@
     max-height: calc(100svh - 24px);
 }
 
+/* WHY: Disable full-screen backdrop-filter on TauriTavern mobile WebViews ([data-tt-mobile-surface])
+   because 3x DPR blurred IOSurfaces spike VRAM and can purge to blank white on iOS app resume. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media not (prefers-reduced-transparency: reduce) {
-        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass] {
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]) {
             isolation: isolate;
             background-color: transparent;
             background-image: none;
         }
 
-        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]::before {
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface])::before {
             content: '';
             position: absolute;
             inset: 0;

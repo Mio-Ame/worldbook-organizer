@@ -205,6 +205,26 @@
     touch-action: none;
 }
 
+/* WHY: On mobile resized host-palette windows, .wbo-modal-header-top is sticky over the list
+   and previously painted solid --wbo-bg (which can carry a yellow blur tint). Paint the host
+   paper texture with a subtle neutral scrim so the top row matches the rest of the modal. */
+.wbo-modal[data-wbo-palette="host"].wbo-theme-light.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
+    background-color: #faf8f4;
+    background-image: linear-gradient(rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.42)), var(--wbo-dropdown-shell-image, none);
+    background-size: var(--wbo-dropdown-shell-image-size, auto);
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat);
+    background-position: var(--wbo-dropdown-shell-image-position, 0 0);
+}
+
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top,
+.wbo-modal[data-wbo-palette="host"].wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
+    background-color: #1c1f26;
+    background-image: linear-gradient(rgba(18, 20, 26, 0.48), rgba(18, 20, 26, 0.48)), var(--wbo-dropdown-shell-image, none);
+    background-size: var(--wbo-dropdown-shell-image-size, auto);
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat);
+    background-position: var(--wbo-dropdown-shell-image-position, 0 0);
+}
+
 .wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-mgr-header-tools,
 .wbo-mgr-floating-tools .wbo-mgr-header-tools {
     padding: 6px 9px;
@@ -939,6 +959,17 @@
     contain-intrinsic-size: auto 40px;
 }
 
+/* WHY: iOS WKWebView has a known blank-white repaint bug with content-visibility:auto and
+   stacked sticky GPU layers inside fixed touch modals after background->foreground app switch. */
+.wbo-touch-window .wbo-book-row {
+    content-visibility: visible;
+    contain-intrinsic-size: auto;
+}
+
+.wbo-touch-window .wbo-group-header {
+    position: static;
+}
+
 .wbo-book-row:last-child {
     border-bottom: none;
 }
@@ -1089,21 +1120,30 @@
 }
 
 /* 只有手机或真正的窄屏才把「全局 / 已全局」收进省略号；桌面窗口化仍保留按钮入口。 */
-[data-wbo-phone] .wbo-global-pill:not(.wbo-book-shortcut) {
+[data-wbo-phone] .wbo-global-pill {
     display: none !important;
 }
 @media (max-width: 560px) {
-    .wbo-global-pill:not(.wbo-book-shortcut) {
+    .wbo-global-pill {
         display: none !important;
     }
 }
 
-.wbo-manager-modal .wbo-book-shortcut[hidden] {
+.wbo-manager-modal .wbo-book-shortcut {
     display: none !important;
 }
 
-.wbo-manager-modal .wbo-book-actions:has(.wbo-book-shortcut[data-book-shortcut="toggle-global"]) .wbo-global-pill:not(.wbo-book-shortcut) {
-    display: none !important;
+@container plugin-win (min-width: 420px) {
+    .wbo-manager-modal .wbo-book-shortcut:not([hidden]) {
+        display: inline-flex !important;
+    }
+    .wbo-manager-modal .wbo-book-actions:has(.wbo-book-shortcut[data-book-shortcut="toggle-global"]) .wbo-global-pill {
+        display: none !important;
+    }
+}
+
+.wbo-manager-modal .wbo-book-shortcut[aria-pressed="true"] {
+    color: var(--wbo-accent);
 }
 
 /* 展开状态下：把展开按钮挪到单独一行（右对齐），胶囊占满整行宽度。

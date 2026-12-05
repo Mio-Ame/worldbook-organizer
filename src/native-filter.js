@@ -1448,7 +1448,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.342';
+export const PLUGIN_VERSION = '2.35.344';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -6358,33 +6358,42 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         _diag.themeFlips.push(`+${Math.round(performance.now() / 1000)}s ${hash}`);
     };
     recordThemeFlip();
+    let themeObsFrame = null;
     enhancedHostThemeObserver = new MutationObserver(() => {
-        // Only a real theme variable/setting change counts; unrelated style/class noise is ignored.
-        recordThemeFlip();
-        document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style], [data-wbo-editor-picker]')
-            .forEach((element) => {
-                if (element.hasAttribute('data-wbo-editor-picker')) {
-                    element._wboRefreshToolbarSurface?.();
-                    element._wboRefreshSurface?.();
-                    return;
-                }
-                syncEnhancedHostTheme(element);
-                element._wboReleaseResultsSurface?.refresh();
+        // WHY: Skip synchronous getComputedStyle & DOM sweeps while hidden (iOS/TauriTavern app
+        // background/resume fires safe-area/style mutations that can stall WKWebView resume).
+        if (document.hidden || themeObsFrame !== null) return;
+        themeObsFrame = requestAnimationFrame(() => {
+            themeObsFrame = null;
+            if (document.hidden) return;
+            // Only a real theme variable/setting change counts; unrelated style/class noise is ignored.
+            recordThemeFlip();
+            document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style], [data-wbo-editor-picker]')
+                .forEach((element) => {
+                    if (element.hasAttribute('data-wbo-editor-picker')) {
+                        element._wboRefreshToolbarSurface?.();
+                        element._wboRefreshSurface?.();
+                        return;
+                    }
+                    syncEnhancedHostTheme(element);
+                    element._wboReleaseResultsSurface?.refresh();
+                });
+            // T3: closed mirror triggers also follow stylesheet/theme updates.
+            document.querySelectorAll('#wbo-mobile-editor-trigger, .wbo-popup-select-trigger').forEach((trigger) => {
+                const selectEl = trigger._wboSourceSelect || (trigger.id === MOBILE_TRIGGER_ID ? _mobileEditorAnchorSelect : null);
+                if (selectEl) mirrorNativeSelectAppearance(selectEl, trigger);
             });
-        // T3: closed mirror triggers also follow stylesheet/theme updates.
-        document.querySelectorAll('#wbo-mobile-editor-trigger, .wbo-popup-select-trigger').forEach((trigger) => {
-            const selectEl = trigger._wboSourceSelect || (trigger.id === MOBILE_TRIGGER_ID ? _mobileEditorAnchorSelect : null);
-            if (selectEl) mirrorNativeSelectAppearance(selectEl, trigger);
+            // T2/R11: a theme swap must re-read the effective dropdown surface for every open box,
+            // otherwise headings keep the previous theme's colour until the next open.
+            if (_surfaceRefreshFrame === null) {
+                _surfaceRefreshFrame = requestAnimationFrame(() => {
+                    _surfaceRefreshFrame = null;
+                    if (document.hidden) return;
+                    document.querySelectorAll('.select2-dropdown[data-wbo-instance-role], [data-wbo-popover-role], [class*="-wi-global-selector-dropdown"], .gr-container-enhanced')
+                        .forEach((element) => element._wboRefreshSurface?.());
+                });
+            }
         });
-        // T2/R11: a theme swap must re-read the effective dropdown surface for every open box,
-        // otherwise headings keep the previous theme's colour until the next open.
-        if (_surfaceRefreshFrame === null) {
-            _surfaceRefreshFrame = requestAnimationFrame(() => {
-                _surfaceRefreshFrame = null;
-                document.querySelectorAll('.select2-dropdown[data-wbo-instance-role], [data-wbo-popover-role], [class*="-wi-global-selector-dropdown"], .gr-container-enhanced')
-                    .forEach((element) => element._wboRefreshSurface?.());
-            });
-        }
     });
     for (const element of [document.documentElement, document.body]) {
         if (element) enhancedHostThemeObserver.observe(element, { attributes: true, attributeFilter: ['style', 'class'] });
