@@ -483,6 +483,12 @@
     font-size: 11px;
     color: var(--wbo-fg-muted);
     flex-shrink: 0;
+    transition: transform 0.15s ease;
+}
+
+/* 展开态：条目左侧折线箭头同步转向下，与分组头展开态一致 */
+.wbo-acc-item.is-expanded > .wbo-acc-row .wbo-acc-chev {
+    transform: rotate(90deg);
 }
 
 .wbo-acc-dirty-dot {
@@ -584,6 +590,11 @@
     vertical-align: -1px;
 }
 
+.wbo-history-svg {
+    width: 14px;
+    height: 14px;
+}
+
 .wbo-acc-del-entry-btn {
     color: #c53030 !important;
     border-color: rgba(197, 48, 48, 0.32) !important;
@@ -612,6 +623,10 @@
     background: var(--wbo-surface);
 }
 
+.wbo-acc-find-row[hidden] {
+    display: none !important;
+}
+
 .wbo-acc-find-nav {
     display: inline-flex;
     align-items: center;
@@ -623,7 +638,18 @@
 .wbo-acc-save-status {
     font-size: 12px;
     color: var(--wbo-fg-muted);
-    margin-left: auto;
+    margin-left: 2px;
+}
+
+.wbo-acc-meta-chev {
+    flex-shrink: 0;
+    font-size: 10px;
+    color: var(--wbo-fg-muted);
+    transition: transform 0.15s ease;
+}
+
+.wbo-acc-meta-details[open] > .wbo-acc-meta-summary .wbo-acc-meta-chev {
+    transform: rotate(180deg);
 }
 
 .wbo-acc-find-input {
@@ -773,8 +799,13 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 8px;
+}
+
+/* 删除条目靠右隔离，避免误触（.wbo-btn 自带 margin:0 !important，这里必须同样 !important） */
+.wbo-acc-editor-footer > .wbo-acc-del-entry-btn {
+    margin-left: auto !important;
 }
 
 .wbo-acc-editor-actions {

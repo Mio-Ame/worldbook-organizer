@@ -40,6 +40,7 @@
     --wbo-st-danger: #C53030;
     --wbo-st-danger-bg: rgba(197, 48, 48, 0.13);
     --wbo-st-border: #D8DCD6;
+    --wbo-st-check-border: #AEB4BC;
     --wbo-st-shadow: 0 1px 2px rgba(24, 26, 31, 0.05);
     background: var(--wbo-st-canvas) !important;
     color: var(--wbo-st-fg) !important;
@@ -83,6 +84,7 @@
     --wbo-st-danger: #f87171;
     --wbo-st-danger-bg: rgba(248, 113, 113, 0.18);
     --wbo-st-border: var(--wbo-border, #343b49);
+    --wbo-st-check-border: #5a6478;
     --wbo-st-shadow: 0 1px 4px rgba(0, 0, 0, 0.26);
 }
 
@@ -480,8 +482,8 @@ body.wbo-stitch-dragging-lock {
     margin: 0 !important;
     padding: 0 !important;
     border-radius: 4px !important;
-    border: 1.5px solid var(--wbo-st-card-on-border) !important;
-    background: var(--wbo-st-card-on) !important;
+    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
+    background: #FFFFFF !important;
     box-shadow: none !important;
     outline: none !important;
     cursor: pointer;
@@ -491,6 +493,14 @@ body.wbo-stitch-dragging-lock {
 .wbo-stitch-checkbox:checked {
     background: var(--wbo-st-active) !important;
     border-color: var(--wbo-st-active) !important;
+}
+
+/* The global `.wbo-modal input[type=checkbox]` rule is 5-token specific; match it so the
+   clearer mid-gray border actually wins (otherwise the box looks almost borderless). */
+.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]),
+.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]) {
+    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
+    background: #FFFFFF !important;
 }
 
 .wbo-stitch-checkbox:checked::after {
@@ -2924,6 +2934,20 @@ body.wbo-stitch-dragging-lock {
     gap: 4px;
 }
 
+/* Inline tokens like (1) / 副本 / v2 must not inflate the third line's height */
+.wbo-dedup-intro code {
+    padding: 1px 5px;
+    margin: 0;
+    border-radius: 4px;
+    background: var(--wbo-st-tray);
+    color: var(--wbo-st-fg-muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    line-height: 1.3;
+    vertical-align: baseline;
+    white-space: nowrap;
+}
+
 .wbo-dedup-sec-bar {
     display: flex;
     flex-wrap: wrap;
@@ -3038,12 +3062,23 @@ body.wbo-stitch-dragging-lock {
    Mobile / iOS Touch Responsive Layout (440x860 etc.)
    Top/Bottom adjustable split panes + horizontal compact capsule bar
    ========================================================================== */
-@media (max-width: 760px) {
+@media (max-width: 767px) {
     .wbo-stitch-root,
     .wbo-dedup-root,
     .wbo-diffview-root {
         padding: 6px;
         gap: 6px;
+    }
+
+    /* 手机端收紧底部安全留白，让下栏列表更贴近底边 */
+    .wbo-stitch-modal:not(.is-resized),
+    .wbo-dedup-modal:not(.is-resized),
+    .wbo-diffview-modal:not(.is-resized) {
+        padding-bottom: max(2px, calc(var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)) - 14px));
+    }
+
+    .wbo-stitch-root {
+        padding-bottom: 4px;
     }
 
     .wbo-stitch-panes {

@@ -1928,6 +1928,25 @@
     background: var(--wbo-surface-hover) !important;
 }
 
+/* Sub-modals (settings / organize / scan …) use the same borderless, centered line-icon × as the
+   stitch / dedup / diff windows. The manager modal keeps its framed button (its own header layout). */
+.wbo-submodal-overlay .wbo-modal-header .wbo-modal-close {
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    border-radius: 7px !important;
+    box-shadow: none !important;
+}
+
+.wbo-submodal-overlay .wbo-modal-header .wbo-modal-close:hover {
+    background: rgba(197, 48, 48, 0.12) !important;
+    color: #c53030 !important;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close:hover {
+    color: #f38b8b !important;
+}
+
 .wbo-resize-edge {
     position: absolute;
     z-index: 16;

@@ -199,12 +199,27 @@
 .wbo-scan-summary {
     display: flex;
     flex-wrap: wrap;
-    gap: 14px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
     font-size: 13px;
     padding: 8px 10px;
     border-radius: 6px;
     border: 1px solid var(--wbo-border);
     background: var(--wbo-surface);
+}
+
+.wbo-scan-summary-stats {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    min-width: 0;
+}
+
+.wbo-scan-summary-btn {
+    flex-shrink: 0;
+    margin-left: auto;
 }
 
 .wbo-cov-block {
@@ -1294,6 +1309,31 @@
     font-size: 12.5px;
     font-weight: 600;
     color: var(--wbo-fg);
+}
+
+/* 快捷操作收紧后单行排开，避免「全部排除」孤零零折行 */
+.wbo-exclude-head .wbo-ai-quick-picks {
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+}
+
+.wbo-exclude-head .wbo-ai-quick-picks .wbo-link-btn {
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 6px !important;
+    font-size: 11px !important;
+}
+
+@media (max-width: 760px) {
+    .wbo-exclude-head {
+        flex-wrap: wrap;
+        align-items: flex-start;
+    }
+
+    .wbo-exclude-head .wbo-ai-quick-picks {
+        flex-wrap: wrap;
+    }
 }
 
 /* Group header visibility eye pill & compact 2-checkbox popover */

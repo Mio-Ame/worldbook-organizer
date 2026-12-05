@@ -148,6 +148,21 @@
     bottom: 2px;
 }
 
+/* 窄屏 / 手机端不显示右下角 `//` 缩放手柄，并收回为它预留的底部内边距 */
+@media (max-width: 767px) {
+    .wbo-resize-edge {
+        display: none !important;
+    }
+
+    .wbo-touch-window > .wbo-resize-se {
+        display: none !important;
+    }
+
+    .wbo-touch-window:has(> .wbo-resize-se) .wbo-modal-footer {
+        padding-inline-end: 12px !important;
+    }
+}
+
 .wbo-touch-window > .wbo-resize-se::after {
     content: "";
     position: absolute;

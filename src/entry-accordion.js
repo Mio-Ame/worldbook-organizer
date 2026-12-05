@@ -515,6 +515,9 @@ export function mountEntryAccordion(
                             <button type="button" class="wbo-btn wbo-acc-mini-btn" data-acc-copy title="复制当前条目正文">
                                 <i class="fa-regular fa-copy"></i><span>复制正文</span>
                             </button>
+                            <button type="button" class="wbo-btn wbo-acc-mini-btn" data-acc-find-toggle aria-pressed="false" title="在正文中查找关键词">
+                                <i class="fa-solid fa-magnifying-glass"></i><span>查找</span>
+                            </button>
                             <button type="button" class="wbo-btn wbo-acc-mini-btn${initialMono ? ' is-active' : ''}" data-acc-mono aria-pressed="${initialMono ? 'true' : 'false'}" title="切换等宽代码字体 / 常规字体">
                                 <i class="fa-solid fa-code"></i><span>${initialMono ? '常规字体' : '等宽代码字体'}</span>
                             </button>
@@ -523,7 +526,7 @@ export function mountEntryAccordion(
                             </button>
                         </div>
                     </div>
-                    <div class="wbo-acc-find-row">
+                    <div class="wbo-acc-find-row" data-acc-find-row hidden>
                         <input type="search" class="wbo-input wbo-acc-find-input" data-acc-find-input placeholder="框内查找关键词..." autocomplete="off" spellcheck="false">
                         <div class="wbo-acc-find-nav">
                             <span class="wbo-acc-find-count" data-acc-find-count></span>
@@ -540,6 +543,7 @@ export function mountEntryAccordion(
                     <summary class="wbo-collapse-summary wbo-acc-meta-summary">
                         <span class="wbo-acc-meta-title">触发词与策略设置</span>
                         <span class="wbo-acc-meta-brief" data-acc-meta-brief>${esc(initialBrief)}</span>
+                        <i class="fa-solid fa-chevron-down wbo-acc-meta-chev" aria-hidden="true"></i>
                     </summary>
                     <div class="wbo-acc-meta-body">
                         <div class="wbo-field">
@@ -586,15 +590,13 @@ export function mountEntryAccordion(
                         <button type="button" class="wbo-btn wbo-btn-primary" data-acc-save>保存</button>
                         <button type="button" class="wbo-btn" data-acc-collapse>收起</button>
                     </span>
-                    <span class="wbo-btn-pair">
-                        <button type="button" class="wbo-btn" data-acc-native title="跳转到酒馆原生编辑器定位该条目">
-                            <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳原生定位
-                        </button>
-                        <button type="button" class="wbo-btn wbo-acc-del-entry-btn" data-acc-delete title="永久删除此条目">
-                            <i class="fa-regular fa-trash-can"></i> 删除条目
-                        </button>
-                    </span>
+                    <button type="button" class="wbo-btn" data-acc-native title="跳转到酒馆原生编辑器定位该条目">
+                        <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳原生定位
+                    </button>
                     <span class="wbo-acc-save-status" data-acc-status></span>
+                    <button type="button" class="wbo-btn wbo-acc-del-entry-btn" data-acc-delete title="永久删除此条目">
+                        <i class="fa-regular fa-trash-can"></i> 删除条目
+                    </button>
                 </div>
             </div>
         `;
@@ -619,6 +621,8 @@ export function mountEntryAccordion(
         const findCountEl = slotEl.querySelector('[data-acc-find-count]');
         const findPrevBtn = slotEl.querySelector('[data-acc-find-prev]');
         const findNextBtn = slotEl.querySelector('[data-acc-find-next]');
+        const findRow = slotEl.querySelector('[data-acc-find-row]');
+        const findToggleBtn = slotEl.querySelector('[data-acc-find-toggle]');
         const monoBtn = slotEl.querySelector('[data-acc-mono]');
         const tallBtn = slotEl.querySelector('[data-acc-tall]');
         const saveBtn = slotEl.querySelector('[data-acc-save]');
@@ -945,6 +949,36 @@ export function mountEntryAccordion(
         }
         findPrevBtn?.addEventListener('click', () => stepFindMatch(-1, { focusTextarea: true }));
         findNextBtn?.addEventListener('click', () => stepFindMatch(1, { focusTextarea: true }));
+
+        // 查找行按需展开：平时不占一整行，点工具栏「查找」才出现
+        const setFindRowOpen = (open) => {
+            if (findRow instanceof HTMLElement) findRow.hidden = !open;
+            if (findToggleBtn instanceof HTMLElement) {
+                findToggleBtn.classList.toggle('is-active', open);
+                findToggleBtn.setAttribute('aria-pressed', open ? 'true' : 'false');
+            }
+            if (!open) {
+                if (findInput instanceof HTMLInputElement && findInput.value) {
+                    findInput.value = '';
+                    findCursorIdx = -1;
+                    syncFindHighlights({ scrollToActive: false, focusTextarea: false });
+                }
+                return;
+            }
+            if (findInput instanceof HTMLInputElement) {
+                const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1200;
+                const coarse = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: coarse)').matches;
+                if (vw > 680 && !coarse) findInput.focus({ preventScroll: true });
+            }
+        };
+        findToggleBtn?.addEventListener('click', () => {
+            setFindRowOpen(!(findRow instanceof HTMLElement) || findRow.hidden);
+        });
+        findInput?.addEventListener('keydown', (ev) => {
+            if (ev.key !== 'Escape') return;
+            ev.preventDefault();
+            setFindRowOpen(false);
+        });
 
         const readFormSnapshot = () => ({
             comment: commentInput instanceof HTMLInputElement ? commentInput.value : String(entry.comment ?? ''),

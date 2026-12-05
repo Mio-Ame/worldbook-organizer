@@ -142,6 +142,8 @@ function bindImeSafeEnter(inputEl, onEnter, { preventDefault = true } = {}) {
 }
 
 const UNDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+/** Standard History (clock + counter-clockwise arc) — used by 撤销 / 历史回退, never a reply arrow. */
+const HISTORY_SVG = '<svg class="wbo-undo-svg wbo-history-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>';
 const CLOSE_SVG = '<svg class="wbo-close-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/></svg>';
 
 /**
@@ -1115,7 +1117,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>
                     </button>` : ''}
                     <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭">
-                        <i class="fa-solid fa-xmark"></i>
+                        ${CLOSE_SVG}
                     </button>
                 </div>
             </div>
@@ -1211,6 +1213,7 @@ export {
     esc,
     getPanelTheme,
     GROUP_MGR_OVERLAY_ID,
+    HISTORY_SVG,
     isDesktopAutoFocusAllowed,
     MANAGER_OVERLAY_ID,
     openInlineTextPrompt,

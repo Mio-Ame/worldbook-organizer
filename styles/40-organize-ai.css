@@ -533,6 +533,32 @@ details[open] > summary .wbo-details-chev {
     gap: 12px;
 }
 
+/* 未选中胶囊：极浅灰底 + 淡边 + 灰字（整页只有右下角主 CTA 是深色块） */
+#wbo-local-cats .wbo-local-cat-btn:not(.is-selected) {
+    background: #F3F4F2 !important;
+    border-color: #DFE2E6 !important;
+    color: #6C727A !important;
+}
+
+.wbo-modal.wbo-theme-dark #wbo-local-cats .wbo-local-cat-btn:not(.is-selected) {
+    background: var(--wbo-bg-elevated) !important;
+    border-color: var(--wbo-border) !important;
+    color: var(--wbo-fg-muted) !important;
+}
+
+/* 未选中复选框的边框加深到清晰可见（ID 选择器压过通用 input 规则） */
+.wbo-modal #wbo-local-any-prefix,
+.wbo-modal #wbo-local-clean-titles {
+    border: 1.5px solid #AEB4BC !important;
+    background: #FFFFFF !important;
+}
+
+.wbo-modal.wbo-theme-dark #wbo-local-any-prefix,
+.wbo-modal.wbo-theme-dark #wbo-local-clean-titles {
+    border-color: #5A6478 !important;
+    background: #242934 !important;
+}
+
 .wbo-scope-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -619,11 +645,14 @@ details[open] > summary .wbo-details-chev {
     background: var(--wbo-surface-hover) !important;
 }
 
+/* 选中态去黑块：柔白底 + 石墨灰描边 + 深字，整页只保留右下角深色主 CTA */
 .wbo-local-cat-btn.is-selected {
-    border-color: var(--wbo-on-bg) !important;
-    background: var(--wbo-on-bg) !important;
-    color: var(--wbo-on-fg) !important;
-    font-weight: 600 !important;
+    border-color: #5E6470 !important;
+    border-width: 1.5px !important;
+    background: #FFFFFF !important;
+    color: #1E2024 !important;
+    font-weight: 500 !important;
+    box-shadow: 0 1px 2px rgba(30, 32, 36, 0.06) !important;
 }
 
 .wbo-local-cat-mark {
@@ -638,7 +667,17 @@ details[open] > summary .wbo-details-chev {
 }
 
 .wbo-local-cat-btn.is-selected .wbo-local-cat-mark > i {
-    color: var(--wbo-on-fg) !important;
+    color: #5E6470 !important;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-local-cat-btn.is-selected {
+    border-color: #8b93a1 !important;
+    background: var(--wbo-surface) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-local-cat-btn.is-selected .wbo-local-cat-mark > i {
+    color: #cfd5df !important;
 }
 
 .wbo-local-divider {
@@ -648,8 +687,19 @@ details[open] > summary .wbo-details-chev {
 
 .wbo-exclude-chip.is-excluded {
     border-style: dashed !important;
+    border-width: 1px !important;
+    border-color: #D0D4DA !important;
     background: transparent !important;
-    color: var(--wbo-fg-muted) !important;
+    color: #9AA0A8 !important;
+}
+
+/* 设置页的「已显示」比整理页更轻：1px 中灰细边，不与白卡抢视觉重量 */
+.wbo-exclude-chip.is-selected {
+    border-width: 1px !important;
+    border-color: #C6CBD2 !important;
+    background: #FFFFFF !important;
+    color: #1E2024 !important;
+    box-shadow: none !important;
 }
 
 .wbo-exclude-chip.is-excluded .wbo-exclude-chip-name {
@@ -659,6 +709,17 @@ details[open] > summary .wbo-details-chev {
 
 .wbo-exclude-chip.is-excluded .wbo-pill-dot {
     opacity: 0.45;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-exclude-chip.is-selected {
+    border-color: #4a5368 !important;
+    background: var(--wbo-surface) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-exclude-chip.is-excluded {
+    border-color: #3a4150 !important;
+    color: #7d8694 !important;
 }
 
 .wbo-exclude-chip-state {
@@ -1113,9 +1174,43 @@ details[open] > summary .wbo-details-chev {
 }
 
 .wbo-cov-tab-bar {
-    display: flex;
+    display: inline-flex;
     flex-wrap: wrap;
-    gap: 6px;
+    align-items: center;
+    align-self: flex-start;
+    width: fit-content;
+    gap: 2px;
+    max-width: 100%;
+    padding: 2px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-bg);
+}
+
+/* 分类标签用轻量分段样式：浅灰底槽 + 白底深字高亮，不再整块纯黑 */
+.wbo-cov-tab-bar .wbo-pill {
+    position: static !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 9px !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+}
+
+.wbo-cov-tab-bar .wbo-pill:hover {
+    background: var(--wbo-surface-hover) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-cov-tab-bar .wbo-pill.is-active {
+    background: var(--wbo-surface) !important;
+    color: var(--wbo-fg) !important;
+    font-weight: 600 !important;
+    box-shadow: 0 1px 2px rgba(24, 26, 31, 0.12) !important;
 }
 
 .wbo-cov-panes {

@@ -7,6 +7,7 @@ import {
     closeSubModal,
     createSubModal,
     esc,
+    HISTORY_SVG,
     isDesktopAutoFocusAllowed,
     openInlineTextPrompt,
     UNDO_SVG,
@@ -245,8 +246,8 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 </div>
                 <div class="wbo-modal-footer wbo-ai-footer wbo-ai-footer-single wbo-pinned-footer">
                     <div class="wbo-ai-footer-left">
-                        <button type="button" class="wbo-btn" id="wbo-local-undo-btn" ${hasUndo ? '' : 'hidden'}>
-                            ${UNDO_SVG} <span id="wbo-local-undo-label">${esc(getUndoButtonLabel())}</span>
+                        <button type="button" class="wbo-btn" id="wbo-local-undo-btn" ${hasUndo ? '' : 'hidden'} title="撤销上一步整理 / 打开历史回退">
+                            ${HISTORY_SVG} <span id="wbo-local-undo-label">${esc(getUndoButtonLabel())}</span>
                         </button>
                     </div>
                     <div class="wbo-ai-footer-right">
@@ -394,8 +395,8 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
 
                 <div class="wbo-modal-footer wbo-ai-footer wbo-pinned-footer">
                     <div class="wbo-ai-footer-left">
-                        <button type="button" class="wbo-btn" id="wbo-ai-undo-btn" ${hasUndo ? '' : 'hidden'} title="恢复到上一次整理前的分组与显示名">
-                            ${UNDO_SVG} <span id="wbo-ai-undo-label">${esc(getUndoButtonLabel())}</span>
+                        <button type="button" class="wbo-btn" id="wbo-ai-undo-btn" ${hasUndo ? '' : 'hidden'} title="撤销上一步整理 / 打开历史回退">
+                            ${HISTORY_SVG} <span id="wbo-ai-undo-label">${esc(getUndoButtonLabel())}</span>
                         </button>
                         <span class="wbo-api-inline-info">
                             <b id="wbo-api-summary-text">${esc(getApiSummaryText())}</b>

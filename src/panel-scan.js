@@ -515,15 +515,14 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         return `
             <div class="wbo-step-scroll">
             <div class="wbo-scan-summary">
-                <span>角色卡：<b>${characters.length}</b> 张</span>
-                <span>已识别角色世界书：<b>${classification.charCount}</b> 本</span>
-                ${unboundChars.length > 0 ? `<button type="button" class="wbo-link-btn" data-cov-open-unbound>未绑定世界书的角色：<b>${unboundChars.length}</b> 张</button>` : ''}
-                <span>User 人设绑定：<b>${personaSummary.totalBoundCount}</b> 项${personaSummary.anomalyCount > 0 ? `（异常 ${personaSummary.anomalyCount}）` : ''}</span>
-                ${unscannedShallow.length > 0 ? `<span>待扫描：<b>${unscannedShallow.length}</b> 张</span>` : ''}
-            </div>
-
-            <div class="wbo-ai-actions-row">
-                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-scan-all-btn">
+                <div class="wbo-scan-summary-stats">
+                    <span>角色卡：<b>${characters.length}</b> 张</span>
+                    <span>已识别角色世界书：<b>${classification.charCount}</b> 本</span>
+                    ${unboundChars.length > 0 ? `<button type="button" class="wbo-link-btn" data-cov-open-unbound>未绑定世界书的角色：<b>${unboundChars.length}</b> 张</button>` : ''}
+                    <span>User 人设绑定：<b>${personaSummary.totalBoundCount}</b> 项${personaSummary.anomalyCount > 0 ? `（异常 ${personaSummary.anomalyCount}）` : ''}</span>
+                    ${unscannedShallow.length > 0 ? `<span>待扫描：<b>${unscannedShallow.length}</b> 张</span>` : ''}
+                </div>
+                <button type="button" class="wbo-btn wbo-btn-primary wbo-scan-summary-btn" id="wbo-scan-all-btn">
                     <i class="fa-solid fa-magnifying-glass"></i> ${esc(scanBtnLabel)}
                 </button>
             </div>
