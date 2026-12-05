@@ -643,6 +643,44 @@ body.wbo-stitch-dragging-lock {
     white-space: nowrap;
 }
 
+.wbo-stitch-star-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 24px !important;
+    height: 24px !important;
+    min-width: 24px !important;
+    min-height: 24px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 6px !important;
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 14px !important;
+    line-height: 1 !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-star-btn.is-starred {
+    color: var(--wbo-st-amber) !important;
+}
+
+.wbo-stitch-fav-move-select {
+    height: 22px !important;
+    min-height: 22px !important;
+    max-width: 96px !important;
+    padding: 0 4px !important;
+    font-size: 11px !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-canvas) !important;
+    color: var(--wbo-st-fg) !important;
+    flex-shrink: 0;
+}
+
 .wbo-stitch-row-diff-btn {
     display: inline-flex !important;
     align-items: center !important;

@@ -255,6 +255,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     charBookOverrides: {},
     cachedCharBindings: {},
     pinnedBooks: [],
+    favoriteEntryGroups: [], // Array<{ id: string, name: string }>
+    favoriteEntries: [], // Array<{ id, groupId, sourceKind, sourceName, sourceUid, title, content, ... }>
     undoSnapshots: [],
     initialSnapshot: null,
 });
@@ -522,6 +524,57 @@ export function normalizeSettings(raw) {
                 };
             });
     }
+
+    // Normalize favoriteEntryGroups & favoriteEntries (entry-level favorites across worldbooks & presets)
+    const rawFavGroups = Array.isArray(merged.favoriteEntryGroups) ? merged.favoriteEntryGroups : [];
+    const seenFavGroupIds = new Set();
+    merged.favoriteEntryGroups = rawFavGroups
+        .filter((g) => g && typeof g === 'object' && typeof g.id === 'string' && g.id.trim())
+        .map((g) => ({
+            id: g.id.trim(),
+            name: String(g.name ?? '未命名收藏组').trim() || '未命名收藏组',
+        }))
+        .filter((g) => {
+            if (seenFavGroupIds.has(g.id)) return false;
+            seenFavGroupIds.add(g.id);
+            return true;
+        });
+
+    const rawFavEntries = Array.isArray(merged.favoriteEntries) ? merged.favoriteEntries : [];
+    const seenFavIds = new Set();
+    merged.favoriteEntries = rawFavEntries
+        .filter((e) => e && typeof e === 'object' && typeof e.id === 'string' && e.id.trim())
+        .map((e) => {
+            const id = e.id.trim();
+            const gid = typeof e.groupId === 'string' && seenFavGroupIds.has(e.groupId.trim()) ? e.groupId.trim() : '';
+            const srcKind = e.sourceKind === 'preset' ? 'preset' : 'worldbook';
+            return {
+                id,
+                groupId: gid,
+                sourceKind: srcKind,
+                sourceName: String(e.sourceName ?? '').trim(),
+                sourceUid: String(e.sourceUid ?? '').trim(),
+                title: String(e.title ?? '').trim() || '(无标题)',
+                content: String(e.content ?? ''),
+                disabled: Boolean(e.disabled),
+                constant: e.constant !== undefined ? Boolean(e.constant) : true,
+                keys: Array.isArray(e.keys) ? e.keys.map((k) => String(k ?? '').trim()).filter(Boolean) : [],
+                secondaryKeys: Array.isArray(e.secondaryKeys) ? e.secondaryKeys.map((k) => String(k ?? '').trim()).filter(Boolean) : [],
+                position: Number.isFinite(Number(e.position)) ? Number(e.position) : 0,
+                depth: Number.isFinite(Number(e.depth)) ? Number(e.depth) : 4,
+                order: Number.isFinite(Number(e.order)) ? Number(e.order) : 100,
+                role: ['system', 'user', 'assistant'].includes(String(e.role ?? '').toLowerCase())
+                    ? String(e.role).toLowerCase()
+                    : 'system',
+                createdAt: Number.isFinite(Number(e.createdAt)) ? Number(e.createdAt) : 0,
+                updatedAt: Number.isFinite(Number(e.updatedAt)) ? Number(e.updatedAt) : 0,
+            };
+        })
+        .filter((e) => {
+            if (seenFavIds.has(e.id)) return false;
+            seenFavIds.add(e.id);
+            return true;
+        });
 
     const validGroupIds = new Set(merged.groups.map((g) => g.id));
     const specialSet = new Set(Object.values(SPECIAL_GROUPS));

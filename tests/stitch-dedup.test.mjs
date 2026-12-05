@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+    FAVORITE_GROUP_ALL,
+    FAVORITE_GROUP_UNGROUPED,
+    addFavoriteEntryGroup,
     alignWorldbookEntriesForStitch,
     applyPresetPromptPatch,
     buildWorldbookFingerprint,
@@ -9,14 +12,21 @@ import {
     computeLineDiff,
     computeSideBySideDiff,
     createEmptyPresetData,
+    deleteFavoriteEntryGroup,
     detectDuplicateWorldbooks,
+    extractFavoriteEntriesForStitch,
     extractPresetEntriesForStitch,
+    isEntryFavorited,
     mapPresetPromptToWorldbookEntry,
     mapWorldbookEntryToPresetPrompt,
+    moveFavoriteEntryToGroup,
     normalizeBookNameBase,
     planEntryStitchIntoTarget,
     planPresetPromptStitchIntoTarget,
+    renameFavoriteEntryGroup,
+    toggleFavoriteEntry,
 } from '../src/core/stitch.js';
+import { normalizeSettings } from '../src/core/settings.js';
 
 test('normalizeBookNameBase strips copy/version suffixes cleanly', () => {
     assert.equal(normalizeBookNameBase('文风增强 (1)'), '文风增强');
@@ -395,6 +405,13 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.ok(stitchHandle.modal.querySelector('[data-capsule-undo]'), 'center capsule must have 撤回');
         assert.ok(stitchHandle.modal.querySelector('[data-split-handle]'), 'must have mobile split handle');
         assert.equal(stitchHandle.modal.querySelectorAll('[data-entry-check]').length, 0, 'default mode must have zero checkboxes');
+
+        // Switch left pane to 收藏库 (favorites) and verify group filter + create group button
+        const favKindBtn = stitchHandle.modal.querySelector('[data-kind-switch="left"][data-kind="favorites"]');
+        assert.ok(favKindBtn, 'pane must offer 收藏库 source switcher');
+        favKindBtn.click();
+        assert.ok(stitchHandle.modal.querySelector('[data-fav-new-group="left"]'), '收藏库 pane must show + 新建分组');
+        assert.equal(fetchCount, 0, 'switching to 收藏库 must not trigger network fetch');
         stitchHandle.close();
 
         // 2. Independent Three-Tab Dedup Modal
@@ -431,5 +448,130 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
     } finally {
         globalThis.fetch = prevFetch;
         dom.restore?.();
+    }
+});
+
+test('entry favorites, custom favorite groups CRUD, and silent favorites -> WB/Preset import work cleanly', async () => {
+    const settings = normalizeSettings(null);
+
+    // 1. Group CRUD
+    const g1 = addFavoriteEntryGroup(settings, '常用文风');
+    const g2 = addFavoriteEntryGroup(settings, '防抢话规则');
+    assert.equal(g1.ok, true);
+    assert.equal(g2.ok, true);
+    assert.equal(addFavoriteEntryGroup(settings, '常用文风').ok, false, 'duplicate group name rejected');
+
+    const ren = renameFavoriteEntryGroup(settings, g1.group.id, '精品文风');
+    assert.equal(ren.ok, true);
+    assert.equal(settings.favoriteEntryGroups[0].name, '精品文风');
+
+    // 2. Star worldbook & preset entries and move between groups
+    const starWb = toggleFavoriteEntry(settings, {
+        sourceKind: 'worldbook',
+        sourceName: '文风库',
+        entry: { uid: '7', title: '细腻描写', content: '注重感官与细节', disabled: false, constant: false, keys: ['描写'] },
+        groupId: g1.group.id,
+    });
+    assert.equal(starWb.starred, true);
+    assert.equal(isEntryFavorited(settings, 'worldbook', '文风库', '7'), true);
+
+    const starPreset = toggleFavoriteEntry(settings, {
+        sourceKind: 'preset',
+        sourceName: '主预设',
+        entry: { uid: 'no_godmod', title: '防抢话', content: '绝不替用户发言', disabled: false, role: 'system' },
+        groupId: g2.group.id,
+    });
+    assert.equal(starPreset.starred, true);
+
+    // Filter by group
+    assert.equal(extractFavoriteEntriesForStitch(settings, FAVORITE_GROUP_ALL).length, 2);
+    assert.equal(extractFavoriteEntriesForStitch(settings, g1.group.id).length, 1);
+
+    // Move favorite between groups
+    const moved = moveFavoriteEntryToGroup(settings, starWb.favorite.id, g2.group.id);
+    assert.equal(moved.ok, true);
+    assert.equal(extractFavoriteEntriesForStitch(settings, g2.group.id).length, 2);
+
+    // Deleting group preserves favorite entries (moves them to ungrouped)
+    const delG = deleteFavoriteEntryGroup(settings, g2.group.id);
+    assert.equal(delG.ok, true);
+    assert.equal(extractFavoriteEntriesForStitch(settings, FAVORITE_GROUP_UNGROUPED).length, 2);
+
+    // Round-trip through normalizeSettings
+    const normalized = normalizeSettings(settings);
+    assert.equal(normalized.favoriteEntryGroups.length, 1);
+    assert.equal(normalized.favoriteEntries.length, 2);
+
+    // 3. Silent import from 收藏库 into Worldbook and Preset (originals in favorites preserved)
+    const store = {
+        presets: { '目标预设': createEmptyPresetData() },
+        worlds: { '目标书': { entries: {} } },
+    };
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            extensionSettings: { worldbook_organizer: settings },
+            getPresetManager: () => ({
+                getAllPresets: () => Object.keys(store.presets),
+                getCompletionPresetByName: (name) => store.presets[name] || null,
+                savePreset: async (name, data) => { store.presets[name] = data; },
+            }),
+            saveSettingsDebounced: () => {},
+        }),
+    };
+    globalThis.fetch = async (url, opts) => {
+        const body = opts?.body ? JSON.parse(opts.body) : {};
+        if (String(url).includes('/api/worldinfo/get')) {
+            return { ok: true, json: async () => store.worlds[body.name] || { entries: {} } };
+        }
+        if (String(url).includes('/api/worldinfo/edit')) {
+            store.worlds[body.name] = body.data;
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+    try {
+        const hp = await import('../src/host-preset.js');
+        const favIds = settings.favoriteEntries.map((f) => f.id);
+
+        // Favorites -> Preset (WB entry silently becomes System role)
+        const toPreset = await hp.stitchEntriesCrossTypeDirect({
+            sourceKind: 'favorites',
+            sourceUids: favIds,
+            sourceFavoriteItems: settings.favoriteEntries,
+            targetKind: 'preset',
+            targetName: '目标预设',
+        });
+        assert.equal(toPreset.ok, true);
+        assert.equal(toPreset.summary.addedCount, 2);
+        const wbImportedPrompt = store.presets['目标预设'].prompts.find((p) => p.name === '细腻描写');
+        assert.equal(wbImportedPrompt.role, 'system');
+        assert.equal(settings.favoriteEntries.length, 2, 'favorites must be preserved on copy');
+
+        // Favorites -> Worldbook (Preset entry silently becomes constant: true)
+        const toWb = await hp.stitchEntriesCrossTypeDirect({
+            sourceKind: 'favorites',
+            sourceUids: favIds,
+            sourceFavoriteItems: settings.favoriteEntries,
+            targetKind: 'worldbook',
+            targetName: '目标书',
+        });
+        assert.equal(toWb.ok, true);
+        assert.equal(toWb.summary.addedCount, 2);
+        const presetImportedWb = Object.values(store.worlds['目标书'].entries).find((e) => e.comment === '防抢话');
+        assert.equal(presetImportedWb.constant, true);
+
+        // Unstarring removes from favorites ONLY
+        const unstar = toggleFavoriteEntry(settings, {
+            sourceKind: 'worldbook',
+            sourceName: '文风库',
+            entry: { uid: '7', title: '细腻描写', content: '注重感官与细节' },
+        });
+        assert.equal(unstar.starred, false);
+        assert.equal(settings.favoriteEntries.length, 1);
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
     }
 });

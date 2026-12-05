@@ -18,6 +18,7 @@ import {
 import {
     fetchWorldInfoUncached,
     getHostContext,
+    getSettings,
     stitchWorldbookEntriesDirect,
     syncWorldInfoCacheIfPresent,
     undoWorldbookStitchDirect,
@@ -308,29 +309,39 @@ export async function createEmptyPresetDirect(presetName) {
 }
 
 /**
- * Unified cross-type stitch: supports WB->WB, WB->Preset, Preset->WB, Preset->Preset.
+ * Unified cross-type stitch: supports WB/Preset/Favorites -> WB/Preset.
  */
 export async function stitchEntriesCrossTypeDirect({
     sourceKind = 'worldbook',
     sourceName = '',
     sourceUids = [],
+    sourceFavoriteItems = null,
     targetKind = 'worldbook',
     targetName = '',
     skipIdentical = true,
     conflictMode = 'copy',
     insertBeforeUid = null,
 } = {}) {
-    const srcKind = sourceKind === 'preset' ? 'preset' : 'worldbook';
+    const srcKind = sourceKind === 'preset' ? 'preset' : (sourceKind === 'favorites' ? 'favorites' : 'worldbook');
     const dstKind = targetKind === 'preset' ? 'preset' : 'worldbook';
     const srcName = String(sourceName ?? '').trim();
     const dstName = String(targetName ?? '').trim();
     const orderedUids = [...new Set((sourceUids || []).map((u) => String(u)))];
 
-    if (!srcName || !dstName) return { ok: false, error: '来源或目标为空' };
+    if ((srcKind !== 'favorites' && !srcName) || !dstName) return { ok: false, error: '来源或目标为空' };
     if (srcKind === dstKind && srcName === dstName) {
         return { ok: false, error: '来源与目标不能是同一个对象' };
     }
     if (orderedUids.length === 0) return { ok: false, error: '请先选择要缝合的条目' };
+
+    // Helper: resolve selected favorite records in exact user order
+    const resolveSelectedFavorites = () => {
+        const pool = Array.isArray(sourceFavoriteItems)
+            ? sourceFavoriteItems
+            : (Array.isArray(getSettings()?.favoriteEntries) ? getSettings().favoriteEntries : []);
+        const byId = new Map(pool.map((f) => [String(f.id ?? f.uid ?? ''), f]));
+        return orderedUids.map((id) => byId.get(id)).filter(Boolean);
+    };
 
     // 1. WB -> WB: delegate to existing battle-tested path
     if (srcKind === 'worldbook' && dstKind === 'worldbook') {
@@ -346,21 +357,37 @@ export async function stitchEntriesCrossTypeDirect({
         return res;
     }
 
-    // 2. Preset -> WB
-    if (srcKind === 'preset' && dstKind === 'worldbook') {
-        const srcPreset = await fetchPresetPayloadUncached(srcName);
-        if (!srcPreset || typeof srcPreset !== 'object') {
-            return { ok: false, error: `无法读取来源预设「${srcName}」` };
+    // 2. Preset -> WB OR Favorites -> WB
+    if ((srcKind === 'preset' || srcKind === 'favorites') && dstKind === 'worldbook') {
+        let selectedMapped = [];
+        if (srcKind === 'preset') {
+            const srcPreset = await fetchPresetPayloadUncached(srcName);
+            if (!srcPreset || typeof srcPreset !== 'object') {
+                return { ok: false, error: `无法读取来源预设「${srcName}」` };
+            }
+            const extracted = extractPresetEntriesForStitch(srcPreset);
+            const byId = new Map(extracted.map((e) => [e.uid, e]));
+            selectedMapped = orderedUids
+                .map((id) => byId.get(id))
+                .filter(Boolean)
+                .map((item) => mapPresetPromptToWorldbookEntry(item, { enabled: !item.disabled }));
+        } else {
+            const favs = resolveSelectedFavorites();
+            selectedMapped = favs.map((fav) => {
+                if (fav.sourceKind === 'preset') {
+                    return mapPresetPromptToWorldbookEntry(fav, { enabled: !fav.disabled });
+                }
+                const base = mapPresetPromptToWorldbookEntry(fav, { enabled: !fav.disabled });
+                base.constant = fav.constant !== undefined ? Boolean(fav.constant) : true;
+                base.key = Array.isArray(fav.keys) ? [...fav.keys] : [];
+                base.keysecondary = Array.isArray(fav.secondaryKeys) ? [...fav.secondaryKeys] : [];
+                base.position = Number.isFinite(Number(fav.position)) ? Number(fav.position) : 0;
+                return base;
+            });
         }
-        const extracted = extractPresetEntriesForStitch(srcPreset);
-        const byId = new Map(extracted.map((e) => [e.uid, e]));
-        const selectedMapped = orderedUids
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((item) => mapPresetPromptToWorldbookEntry(item, { enabled: !item.disabled }));
 
         if (selectedMapped.length === 0) {
-            return { ok: false, error: '未在来源预设中找到所选条目' };
+            return { ok: false, error: '未在来源中找到所选条目' };
         }
 
         return withWorldbookWriteLock(dstName, async () => {
@@ -408,9 +435,9 @@ export async function stitchEntriesCrossTypeDirect({
                 summary: plan.summary,
                 skipped: plan.skipped,
                 undoRecord: {
-                    sourceKind: 'preset',
+                    sourceKind: srcKind,
                     targetKind: 'worldbook',
-                    sourceWorldName: srcName,
+                    sourceWorldName: srcKind === 'favorites' ? '收藏库' : srcName,
                     targetWorldName: dstName,
                     addedKeys: plan.addedUids.map((x) => x.entryKey),
                     overwritten: plan.overwritten,
@@ -422,8 +449,9 @@ export async function stitchEntriesCrossTypeDirect({
         });
     }
 
-    // 3. WB -> Preset OR Preset -> Preset
+    // 3. WB / Preset / Favorites -> Preset
     let selectedSourceItems = [];
+    let plannerSourceKind = srcKind;
     if (srcKind === 'worldbook') {
         const srcData = await fetchWorldInfoUncached(srcName);
         if (!srcData || typeof srcData !== 'object' || !srcData.entries || typeof srcData.entries !== 'object') {
@@ -435,6 +463,33 @@ export async function stitchEntriesCrossTypeDirect({
             byUid.set(String(v.uid ?? k), v);
         }
         selectedSourceItems = orderedUids.map((u) => byUid.get(u)).filter(Boolean);
+    } else if (srcKind === 'favorites') {
+        plannerSourceKind = 'auto';
+        selectedSourceItems = resolveSelectedFavorites().map((fav) => {
+            if (fav.sourceKind === 'preset') {
+                return {
+                    identifier: fav.sourceUid || fav.id,
+                    name: fav.title,
+                    content: fav.content,
+                    enabled: !fav.disabled,
+                    role: fav.role || 'system',
+                    injection_position: fav.position === 1 ? 1 : 0,
+                    injection_depth: fav.depth ?? 4,
+                    injection_order: fav.order ?? 100,
+                    sourceKind: 'preset',
+                };
+            }
+            return {
+                uid: fav.sourceUid || fav.id,
+                comment: fav.title,
+                content: fav.content,
+                disable: Boolean(fav.disabled),
+                position: fav.position ?? 0,
+                depth: fav.depth ?? 4,
+                order: fav.order ?? 100,
+                role: 0,
+            };
+        });
     } else {
         const srcPreset = await fetchPresetPayloadUncached(srcName);
         if (!srcPreset || typeof srcPreset !== 'object') {
@@ -479,7 +534,7 @@ export async function stitchEntriesCrossTypeDirect({
             skipIdentical: Boolean(skipIdentical),
             conflictMode: conflictMode === 'overwrite' ? 'overwrite' : 'copy',
             insertBeforeUid,
-            sourceKind: srcKind,
+            sourceKind: plannerSourceKind,
         });
 
         if (plan.summary.changedCount === 0) {
