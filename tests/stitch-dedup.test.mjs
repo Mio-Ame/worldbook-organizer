@@ -408,12 +408,16 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.ok(stitchHandle.modal.querySelector('[data-split-handle]'), 'must have mobile split handle');
         assert.equal(stitchHandle.modal.querySelectorAll('[data-entry-check]').length, 0, 'default mode must have zero checkboxes');
 
-        // Switch left pane to 收藏库 (favorites) and verify group filter + create group button
+        // Switch left pane to 收藏库 (favorites) and verify compact + 分组 ▾ dropdown
         const favKindBtn = stitchHandle.modal.querySelector('[data-kind-switch="left"][data-kind="favorites"]');
         assert.ok(favKindBtn, 'pane must offer 收藏库 source switcher');
         favKindBtn.click();
-        assert.ok(stitchHandle.modal.querySelector('[data-fav-new-group="left"]'), '收藏库 pane must show + 新建分组');
+        const favMenuBtn = stitchHandle.modal.querySelector('[data-create-menu-toggle="left"]');
+        assert.ok(favMenuBtn, '收藏库 pane must show compact + 分组 ▾ dropdown');
+        favMenuBtn.click();
+        assert.ok(stitchHandle.modal.querySelector('[data-fav-new-group="left"]'), 'opening + 分组 menu shows + 新建收藏分组');
         assert.equal(fetchCount, 0, 'switching to 收藏库 must not trigger network fetch');
+        assert.ok(stitchHandle.overlay.classList.contains('wbo-floating-overlay'), 'stitch modal must be non-modal floating window');
         stitchHandle.close();
 
         // 2. Independent Three-Tab Dedup Modal
@@ -722,9 +726,13 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.ok(handle.modal.querySelector('[data-capsule-diff] i.fa-circle-half-stroke'), 'diff button uses half-stroke icon');
             assert.ok(handle.modal.querySelector('[data-capsule-undo] i.fa-rotate-left'), 'undo button uses rotate-left icon');
 
-            // 4-state status filter strip [全部|差异|独有|相同] sits inside search/filter zone (.wbo-stitch-head-row3)
-            const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-head-row3 [data-status-pill]')].map((b) => b.getAttribute('data-status-pill'));
+            // 4-state status filter strip & 多选 button sit together in list bar directly above entry list
+            const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-status-pill]')].map((b) => b.getAttribute('data-status-pill'));
             assert.deepEqual(statusPills, ['all', 'modified', 'only', 'same']);
+            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-toggle-multi="left"]'), '多选 must sit in list status bar directly above entries');
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-head-row1 [data-toggle-multi]').length, 0, '多选 must not sit next to book selector');
+            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] [data-create-menu-toggle="left"]'), 'compact + 新建 ▾ dropdown present');
+            assert.ok(handle.overlay.classList.contains('wbo-floating-overlay'), 'non-modal floating overlay');
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-name'), 'title sits in dedicated top tier');
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-bottom .wbo-stitch-entry-controls'), 'controls sit in dedicated bottom tier');
 

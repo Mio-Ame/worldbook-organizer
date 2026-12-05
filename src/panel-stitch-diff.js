@@ -167,6 +167,7 @@ export function openEntryCompareDiffModal({
         wide: true,
         pinnedLayout: true,
         stack,
+        floating: true,
     });
     const overlay = created?.overlay || null;
     const modal = created?.modal || null;

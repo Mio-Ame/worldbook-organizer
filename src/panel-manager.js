@@ -2081,8 +2081,11 @@ function openManagerModal() {
             dragState = { type: 'book', bookNames, sourceGroupId };
             modal.classList.add('is-book-dragging');
             if (ev.dataTransfer) {
-                ev.dataTransfer.effectAllowed = 'move';
+                ev.dataTransfer.effectAllowed = 'copyMove';
                 ev.dataTransfer.setData('text/plain', bookNames.join('\n'));
+                try {
+                    ev.dataTransfer.setData('application/x-wbo-books', JSON.stringify(bookNames));
+                } catch { /* ignore */ }
                 try {
                     ev.dataTransfer.setDragImage?.(bookRow, 20, 16);
                 } catch { /* ignore */ }

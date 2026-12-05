@@ -147,6 +147,7 @@ export function openWorldbookStitchModal({
         skipIdentical: true,
         conflictMode: 'copy', // 'copy' | 'overwrite'
         rulesOpen: false,
+        createMenuSide: null, // 'left' | 'right' | null
         createEntrySide: null, // 'left' | 'right' | null
         splitRatio: 50, // mobile top/bottom split percentage (25..75)
         undoStack: [],
@@ -157,6 +158,7 @@ export function openWorldbookStitchModal({
         wide: true,
         pinnedLayout: true,
         stack,
+        floating: true,
     });
     const overlay = created?.overlay || null;
     const modal = created?.modal || null;
@@ -1463,15 +1465,30 @@ export function openWorldbookStitchModal({
             `;
         }
 
-        const row2BtnsHtml = browseKind === 'favorites'
+        const createMenuOpen = state.createMenuSide === side;
+        const createMenuHtml = browseKind === 'favorites'
             ? `
-                <button type="button" class="wbo-stitch-chip-btn" data-fav-new-group="${side}">+ 新建分组</button>
-                ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-chip-btn" data-fav-rename-group="${side}">重命名</button>` : ''}
-                ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-chip-btn" data-fav-delete-group="${side}">删除分组</button>` : ''}
+                <div class="wbo-stitch-create-wrap">
+                    <button type="button" class="wbo-stitch-chip-btn${createMenuOpen ? ' is-active' : ''}" data-create-menu-toggle="${side}">+ 分组 ▾</button>
+                    ${createMenuOpen ? `
+                        <div class="wbo-stitch-create-menu" data-create-menu="${side}">
+                            <button type="button" class="wbo-stitch-menu-item" data-fav-new-group="${side}">+ 新建收藏分组</button>
+                            ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-menu-item" data-fav-rename-group="${side}">重命名当前分组</button>` : ''}
+                            ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-menu-item is-danger-item" data-fav-delete-group="${side}">删除当前分组</button>` : ''}
+                        </div>
+                    ` : ''}
+                </div>
             `
             : `
-                <button type="button" class="wbo-stitch-chip-btn" data-new-entry="${side}" ${loadedKind === 'favorites' || !targetName ? 'disabled' : ''}>+ 新建条目</button>
-                <button type="button" class="wbo-stitch-chip-btn" data-new-target="${side}">${browseKind === 'preset' ? '+ 新建预设' : '+ 新建世界书'}</button>
+                <div class="wbo-stitch-create-wrap">
+                    <button type="button" class="wbo-stitch-chip-btn${createMenuOpen ? ' is-active' : ''}" data-create-menu-toggle="${side}">+ 新建 ▾</button>
+                    ${createMenuOpen ? `
+                        <div class="wbo-stitch-create-menu" data-create-menu="${side}">
+                            <button type="button" class="wbo-stitch-menu-item" data-new-entry="${side}" ${loadedKind === 'favorites' || !targetName ? 'disabled' : ''}>新建条目</button>
+                            <button type="button" class="wbo-stitch-menu-item" data-new-target="${side}">${browseKind === 'preset' ? '新建空白预设' : '新建空白世界书'}</button>
+                        </div>
+                    ` : ''}
+                </div>
             `;
 
         const loadedHintHtml = (!isShowingSameKind && targetName)
@@ -1490,18 +1507,18 @@ export function openWorldbookStitchModal({
                         <div class="wbo-stitch-book-wrap">
                             ${selectorHtml}
                         </div>
-                        <button type="button" class="wbo-stitch-chip-btn${multiMode ? ' is-active' : ''}" data-toggle-multi="${side}">多选</button>
-                    </div>
-                    <div class="wbo-stitch-head-row2">
-                        <div class="wbo-stitch-head-row2-btns">
-                            ${row2BtnsHtml}
-                            ${loadedHintHtml}
-                        </div>
-                        <span class="wbo-stitch-count-meta" data-pane-count="${side}">共 ${items.length} 条</span>
+                        ${createMenuHtml}
                     </div>
                     <div class="wbo-stitch-head-row3">
                         <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="${loadedKind === 'favorites' ? '搜标题、正文、来源...' : '搜标题、关键词、正文...'}" autocomplete="off" spellcheck="false">
-                        ${renderStatusFilterStripHtml(side)}
+                        <div class="wbo-stitch-list-bar" data-pane-list-bar="${side}">
+                            ${renderStatusFilterStripHtml(side)}
+                            <div class="wbo-stitch-list-bar-right">
+                                ${loadedHintHtml}
+                                <span class="wbo-stitch-count-meta" data-pane-count="${side}">共 ${items.length} 条</span>
+                                <button type="button" class="wbo-stitch-chip-btn${multiMode ? ' is-active' : ''}" data-toggle-multi="${side}">多选</button>
+                            </div>
+                        </div>
                     </div>
                 </div>
                 ${renderCreateEntryFormHtml(side)}
@@ -1799,19 +1816,32 @@ export function openWorldbookStitchModal({
             });
         });
 
+        // Compact + 新建 dropdown toggle
+        root.querySelectorAll('[data-create-menu-toggle]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-create-menu-toggle');
+                state.createMenuSide = state.createMenuSide === side ? null : side;
+                render({ preserveScroll: true });
+            });
+        });
+
         // Favorite group CRUD
         root.querySelectorAll('[data-fav-new-group]').forEach((btn) => {
             btn.addEventListener('click', () => {
+                state.createMenuSide = null;
                 handleCreateFavoriteGroup(btn.getAttribute('data-fav-new-group'));
             });
         });
         root.querySelectorAll('[data-fav-rename-group]').forEach((btn) => {
             btn.addEventListener('click', () => {
+                state.createMenuSide = null;
                 handleRenameFavoriteGroup(btn.getAttribute('data-fav-rename-group'));
             });
         });
         root.querySelectorAll('[data-fav-delete-group]').forEach((btn) => {
             btn.addEventListener('click', () => {
+                state.createMenuSide = null;
                 handleDeleteFavoriteGroup(btn.getAttribute('data-fav-delete-group'));
             });
         });
@@ -1820,13 +1850,59 @@ export function openWorldbookStitchModal({
         root.querySelectorAll('[data-new-entry]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const side = btn.getAttribute('data-new-entry');
+                state.createMenuSide = null;
                 state.createEntrySide = state.createEntrySide === side ? null : side;
                 render({ preserveScroll: true });
             });
         });
         root.querySelectorAll('[data-new-target]').forEach((btn) => {
             btn.addEventListener('click', () => {
+                state.createMenuSide = null;
                 handleCreateTarget(btn.getAttribute('data-new-target'));
+            });
+        });
+
+        // Manager -> Stitch direct HTML5 drag-and-drop linkage (drop worldbook(s) onto either pane)
+        root.querySelectorAll('[data-stitch-pane]').forEach((paneEl) => {
+            const side = paneEl.getAttribute('data-stitch-pane');
+            paneEl.addEventListener('dragover', (ev) => {
+                const types = [...(ev.dataTransfer?.types || [])];
+                if (!types.includes('application/x-wbo-books') && !types.includes('text/plain')) return;
+                ev.preventDefault();
+                if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+                paneEl.classList.add('is-drop-target');
+            });
+            paneEl.addEventListener('dragleave', (ev) => {
+                if (!paneEl.contains(ev.relatedTarget)) {
+                    paneEl.classList.remove('is-drop-target');
+                }
+            });
+            paneEl.addEventListener('drop', (ev) => {
+                paneEl.classList.remove('is-drop-target');
+                const dt = ev.dataTransfer;
+                if (!dt) return;
+                let draggedBooks = [];
+                const rawJson = dt.getData('application/x-wbo-books');
+                if (rawJson) {
+                    try {
+                        const parsed = JSON.parse(rawJson);
+                        if (Array.isArray(parsed)) draggedBooks = parsed.map((x) => String(x ?? '').trim()).filter(Boolean);
+                    } catch { /* ignore */ }
+                }
+                if (draggedBooks.length === 0) {
+                    const plain = dt.getData('text/plain') || '';
+                    draggedBooks = plain.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+                }
+                const validSet = new Set(allWorldNames());
+                const matched = draggedBooks.filter((n) => validSet.has(n));
+                if (matched.length === 0) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                void loadSide(side, matched[0], { explicitKind: 'worldbook' });
+                if (matched.length >= 2) {
+                    const otherSide = side === 'left' ? 'right' : 'left';
+                    void loadSide(otherSide, matched[1], { explicitKind: 'worldbook' });
+                }
             });
         });
         root.querySelector('[data-create-entry-cancel]')?.addEventListener('click', () => {
