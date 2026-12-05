@@ -18,6 +18,7 @@
 
 import { wboIcon } from './icons.js';
 import { applyThemeClass } from './panel-window.js';
+import { openWorldbookStitchModal } from './panel-stitch.js';
 import {
     WORLD_ENTRY_POSITIONS,
     addFavoriteEntryGroup,
@@ -595,6 +596,7 @@ export function mountEntryAccordion(
                     <button type="button" class="wbo-btn" data-acc-native title="跳转到酒馆原生编辑器定位该条目">
                         <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳原生定位
                     </button>
+                    <button type="button" class="wbo-btn" data-acc-stitch title="打开缝合工作台并定位到此条目">去缝合</button>
                     <span class="wbo-acc-save-status" data-acc-status></span>
                     <button type="button" class="wbo-btn wbo-acc-del-entry-btn" data-acc-delete title="永久删除此条目">
                         <i class="fa-regular fa-trash-can"></i> 删除条目
@@ -630,6 +632,7 @@ export function mountEntryAccordion(
         const saveBtn = slotEl.querySelector('[data-acc-save]');
         const collapseBtn = slotEl.querySelector('[data-acc-collapse]');
         const nativeBtn = slotEl.querySelector('[data-acc-native]');
+        const stitchBtn = slotEl.querySelector('[data-acc-stitch]');
         const deleteBtn = slotEl.querySelector('[data-acc-delete]');
         const statusEl = slotEl.querySelector('[data-acc-status]');
 
@@ -1107,6 +1110,15 @@ export function mountEntryAccordion(
 
         nativeBtn?.addEventListener('click', () => {
             onOpenNative?.(uid);
+        });
+
+        stitchBtn?.addEventListener('click', () => {
+            openWorldbookStitchModal({
+                leftKind: 'worldbook',
+                leftBook: cleanWorld,
+                focusEntryUid: String(uid),
+                stack: true,
+            });
         });
 
         deleteBtn?.addEventListener('click', async () => {
@@ -1757,19 +1769,32 @@ export function mountEntryAccordion(
             const countByGid = (gid) => allFavs.filter((f) => String(f.groupId || '') === String(gid || '')).length;
             pop.innerHTML = `
                 <div class="wbo-stitch-fav-picker-head">
-                    <span class="wbo-stitch-fav-picker-title" title="已收藏「${esc(entryTitle)}」· 选择分组">已收藏「${esc(entryTitle)}」· 选择分组</span>
+                    <span class="wbo-stitch-fav-picker-title">归入分组</span>
                     <button type="button" class="wbo-stitch-chip-btn" data-acc-fav-done>完成</button>
                 </div>
+                <div class="wbo-stitch-fav-picker-sub">已加入收藏，不选则默认保留在「未分组」</div>
                 <div class="wbo-stitch-fav-picker-groups">
                     <button type="button" class="wbo-stitch-status-pill${!curGroupId ? ' is-active' : ''}" data-acc-fav-group="">未分组 (${countByGid('')})</button>
                     ${favGroups.map((g) => `<button type="button" class="wbo-stitch-status-pill${curGroupId === g.id ? ' is-active' : ''}" data-acc-fav-group="${esc(g.id)}">${esc(g.name)} (${countByGid(g.id)})</button>`).join('')}
                 </div>
                 <div class="wbo-stitch-fav-picker-new">
-                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-acc-fav-new-input placeholder="输入新收藏分组名称..." autocomplete="off" spellcheck="false">
+                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-acc-fav-new-input placeholder="搜索或新建分组..." autocomplete="off" spellcheck="false">
                     <button type="button" class="wbo-stitch-chip-btn is-primary" data-acc-fav-new-submit>新建并加入</button>
                 </div>
             `;
             pop.querySelector('[data-acc-fav-done]')?.addEventListener('click', closeAccFavPopover);
+            const accFilterInput = pop.querySelector('[data-acc-fav-new-input]');
+            accFilterInput?.addEventListener('input', () => {
+                const needle = String(accFilterInput.value ?? '').trim().toLowerCase();
+                pop.querySelectorAll('[data-acc-fav-group]').forEach((btn) => {
+                    if (!needle) {
+                        btn.hidden = false;
+                        return;
+                    }
+                    const txt = String(btn.textContent ?? '').toLowerCase();
+                    btn.hidden = !txt.includes(needle);
+                });
+            });
             pop.querySelectorAll('[data-acc-fav-group]').forEach((btn) => {
                 btn.addEventListener('click', () => {
                     const nextGid = btn.getAttribute('data-acc-fav-group') || '';

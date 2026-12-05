@@ -439,13 +439,12 @@
 }
 
 /* Solid opaque base fallback under host palette so semi-transparent --SmartThemeBlurTintColor never bleeds text through */
-.wbo-modal[data-wbo-palette="host"].wbo-theme-light {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-light {
     background-color: #f4f5f7;
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg));
 }
 
-:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-dark,
-:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"] {
+:is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-dark {
     background-color: #1c1f26;
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg));
 }
@@ -454,8 +453,8 @@
    headers/subbars so textured paper themes flow seamlessly top-to-bottom without a yellow
    two-tone split, while still keeping title text legible over high-contrast ink art. */
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-modal-header {
-    background-color: rgba(255, 255, 255, 0.42);
-    background-image: none;
+    background-color: rgba(255, 255, 255, 0.42) !important;
+    background-image: none !important;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light .wbo-group-header,
@@ -468,21 +467,17 @@
     background: rgba(255, 255, 255, 0.62) !important;
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-char-mode-pill,
-.wbo-modal[data-wbo-palette="host"] .wbo-char-mode-pill {
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-char-mode-pill {
     background: rgba(255, 255, 255, 0.08) !important;
 }
 
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-header,
-.wbo-modal[data-wbo-palette="host"] .wbo-modal-header {
-    background-color: rgba(18, 20, 26, 0.48);
-    background-image: none;
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-header {
+    background-color: rgba(18, 20, 26, 0.48) !important;
+    background-image: none !important;
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-group-header,
-.wbo-modal[data-wbo-palette="host"] .wbo-group-header,
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-preview-group-head,
-.wbo-modal[data-wbo-palette="host"] .wbo-preview-group-head {
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-preview-group-head {
     background-color: var(--wbo-modal-host-bg, #1c1f26);
     background-image: none;
 }
@@ -497,15 +492,10 @@
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-mgr-subbar,
-.wbo-modal[data-wbo-palette="host"] .wbo-mgr-subbar,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-pinned-top,
-.wbo-modal[data-wbo-palette="host"] .wbo-pinned-top,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-pinned-tabs-bar,
-.wbo-modal[data-wbo-palette="host"] .wbo-pinned-tabs-bar,
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-footer.wbo-pinned-footer,
-.wbo-modal[data-wbo-palette="host"] .wbo-modal-footer.wbo-pinned-footer,
-.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer,
-.wbo-modal[data-wbo-palette="host"] .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer {
+.wbo-modal[data-wbo-palette="host"].wbo-theme-dark .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer {
     background-color: rgba(18, 20, 26, 0.44) !important;
     background-image: none !important;
 }
@@ -1837,22 +1827,32 @@
 }
 
 .wbo-modal.is-pinned-layout {
-    width: min(520px, 100%);
-    height: var(--wbo-stable-h, min(78vh, 600px));
-    max-height: calc(100svh - 24px);
+    width: min(560px, calc(100vw - 32px));
+    height: var(--wbo-stable-h, min(680px, 82vh));
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
 }
 
 .wbo-modal.is-wide {
-    width: min(680px, 100%);
-    height: var(--wbo-stable-h, min(82vh, 680px));
-    max-height: calc(100svh - 24px);
+    width: min(680px, calc(100vw - 32px));
+    height: var(--wbo-stable-h, min(680px, 82vh));
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
 }
 
-/* Task/config modals: size to content, cap at 86vh, scroll internally beyond that */
+.wbo-modal.wbo-dedup-modal:not(.is-auto-height) {
+    width: min(680px, calc(100vw - 32px)) !important;
+    height: var(--wbo-stable-h, min(680px, 82vh)) !important;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
+}
+
+/* Task/config lightweight dialogs: size to content, keep inside viewport with 16px safe margin */
 .wbo-modal.is-auto-height {
     height: auto !important;
-    min-height: 220px;
-    max-height: 86vh;
+    min-height: 180px;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
 }
 
 .wbo-modal.is-auto-height > .wbo-pinned-body {
@@ -1862,9 +1862,10 @@
 }
 
 .wbo-modal.wbo-manager-modal {
-    width: min(740px, 100%);
-    height: var(--wbo-stable-h, min(80vh, 680px));
-    max-height: calc(100svh - 24px);
+    width: min(740px, calc(100vw - 32px));
+    height: var(--wbo-stable-h, min(82vh, 720px));
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
 }
 
 /* WHY: Disable full-screen backdrop-filter on TauriTavern mobile WebViews ([data-tt-mobile-surface])
@@ -1995,6 +1996,16 @@
     flex-shrink: 0;
 }
 
+.wbo-mgr-header-divider {
+    display: inline-block;
+    width: 1px;
+    height: 16px;
+    margin: 0 3px;
+    background: var(--wbo-border-strong);
+    opacity: 0.72;
+    flex-shrink: 0;
+}
+
 .wbo-modal-header .wbo-modal-close,
 .wbo-modal-header .wbo-modal-minimize-btn,
 .wbo-modal-header .wbo-modal-settings-btn,
@@ -2004,42 +2015,38 @@
     width: var(--wbo-h-md, 30px) !important;
     height: var(--wbo-h-md, 30px) !important;
     min-width: var(--wbo-h-md, 30px) !important;
-    border: 1px solid var(--wbo-border) !important;
-    border-radius: 6px !important;
-    background: var(--wbo-surface) !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    background: rgba(0, 0, 0, 0.05) !important;
     color: var(--wbo-fg) !important;
     opacity: 1 !important;
     font-size: 12.5px !important;
-}
-
-.wbo-modal-header .wbo-modal-close:hover,
-.wbo-modal-header .wbo-modal-minimize-btn:hover,
-.wbo-modal-header .wbo-modal-settings-btn:hover,
-.wbo-modal-header .wbo-modal-fullscreen-btn:hover,
-.wbo-modal-header .wbo-mgr-floating-tools-btn:hover,
-.wbo-modal-header .wbo-mgr-floating-tools-btn[aria-expanded="true"] {
-    border-color: var(--wbo-border-strong) !important;
-    background: var(--wbo-surface-hover) !important;
-}
-
-/* Unified × : soft circular exit key (30px desktop / 34px mobile), no hard frame */
-.wbo-modal-header .wbo-modal-close {
-    border: 0 !important;
-    background: rgba(0, 0, 0, 0.06) !important;
-    color: #3A3F47 !important;
-    border-radius: 50% !important;
     box-shadow: none !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
     padding: 0 !important;
-    line-height: 1 !important;
 }
 
 .wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close,
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-settings-btn,
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-fullscreen-btn,
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-mgr-floating-tools-btn,
 .wbo-theme-dark .wbo-modal-header .wbo-modal-close {
-    background: rgba(255, 255, 255, 0.1) !important;
-    color: #E5E7EB !important;
+    background: rgba(255, 255, 255, 0.09) !important;
+    color: var(--wbo-fg, #E5E7EB) !important;
+}
+
+.wbo-modal-header .wbo-modal-settings-btn:hover,
+.wbo-modal-header .wbo-modal-fullscreen-btn:hover,
+.wbo-modal-header .wbo-mgr-floating-tools-btn:hover,
+.wbo-modal-header .wbo-mgr-floating-tools-btn[aria-expanded="true"] {
+    background: var(--wbo-surface-hover) !important;
+}
+
+/* Unified × : soft circular exit key (30px desktop / 34px mobile), no hard frame */
+.wbo-modal-header .wbo-modal-close {
+    line-height: 1 !important;
 }
 
 .wbo-modal-header .wbo-modal-close svg {

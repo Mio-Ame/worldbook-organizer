@@ -534,7 +534,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         `;
     };
 
-    const { modal } = createSubModal('扫描角色世界书', renderModalBody(), { wide: true, pinnedLayout: true, autoHeight: true });
+    const { modal } = createSubModal('扫描角色世界书', renderModalBody(), { wide: true, pinnedLayout: true });
     const cancelSignal = { cancelled: false };
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', () => {
         cancelSignal.cancelled = true;

@@ -17,6 +17,7 @@ import {
 } from './panel-window.js';
 import {
     createWorldbookEntryDirect,
+    getSettings,
     saveWorldbookEntryPatch,
     showToast,
 } from './host.js';
@@ -28,6 +29,7 @@ import {
     WORLD_ENTRY_POSITIONS,
     analyzeEntrySyntax,
     computeLineDiff,
+    middleEllipsis,
     summarizeSyntaxIssues,
 } from './core.js';
 import { wboIcon } from './icons.js';
@@ -176,7 +178,8 @@ export function mountEntryCompareDiffView(root, {
     rightName = '',
     leftReadOnly = false,
     rightReadOnly = false,
-    skipIdentical = false,
+    skipIdentical = undefined,
+    defaultFilter = undefined,
     onSaved = null,
     onCreated = null,
     onClose = null,
@@ -190,6 +193,18 @@ export function mountEntryCompareDiffView(root, {
         return null;
     }
 
+    const resolvedDefaultFilter = (() => {
+        if (defaultFilter === 'modified' || defaultFilter === 'skip-identical' || defaultFilter === 'all') {
+            return defaultFilter;
+        }
+        if (typeof skipIdentical === 'boolean') return skipIdentical ? 'skip-identical' : 'all';
+        try {
+            const pref = getSettings?.()?.stitchCompareDefaultFilter;
+            if (pref === 'modified' || pref === 'skip-identical' || pref === 'all') return pref;
+        } catch { /* fallback */ }
+        return 'skip-identical';
+    })();
+
     const state = {
         index: Math.max(0, Math.min(cleanPairs.length - 1, Number(initialIndex) || 0)),
         viewMode: 'side-by-side', // 'side-by-side' | 'line-diff'
@@ -198,8 +213,8 @@ export function mountEntryCompareDiffView(root, {
         metaOpenRight: false,
         jumpOpen: false,
         jumpQuery: '',
-        jumpFilter: 'all', // 'all' | 'modified' | 'only-left' | 'only-right'
-        skipIdentical: Boolean(skipIdentical),
+        jumpFilter: resolvedDefaultFilter === 'modified' ? 'modified' : 'all', // 'all' | 'modified' | 'only-left' | 'only-right'
+        skipIdentical: resolvedDefaultFilter !== 'all',
         diffSplit: 50,
         needAutoScroll: false,
         leftEntry: null,
@@ -240,7 +255,7 @@ export function mountEntryCompareDiffView(root, {
     const currentPair = () => cleanPairs[state.index] || { left: null, right: null };
     const isDirty = () => state.dirtyLeft || state.dirtyRight;
 
-    /** Prev/next follow the active filter; 全部 mode can also skip identical entries. */
+    /** Prev/next and counter strictly follow the active filter; 全部 mode can also skip identical entries. */
     const passesNavFilter = (pair) => {
         if (!pair) return false;
         const st = classifyPairStatus(pair);
@@ -250,13 +265,30 @@ export function mountEntryCompareDiffView(root, {
         if (state.skipIdentical && st === 'same') return false;
         return true;
     };
-    const findNextIndex = (from, dir) => {
-        let i = from + dir;
-        while (i >= 0 && i < cleanPairs.length) {
-            if (passesNavFilter(cleanPairs[i])) return i;
-            i += dir;
+    const getFilteredIndices = () => {
+        const list = [];
+        for (let i = 0; i < cleanPairs.length; i += 1) {
+            if (passesNavFilter(cleanPairs[i])) list.push(i);
         }
-        return -1;
+        return list;
+    };
+    const findNextIndex = (from, dir) => {
+        const list = getFilteredIndices();
+        if (list.length === 0) return -1;
+        const pos = list.indexOf(from);
+        if (pos >= 0) {
+            if (list.length <= 1) return -1;
+            const nextPos = (pos + dir + list.length) % list.length;
+            return list[nextPos];
+        }
+        if (dir > 0) {
+            const after = list.find((idx) => idx > from);
+            return after !== undefined ? after : list[0];
+        }
+        for (let k = list.length - 1; k >= 0; k -= 1) {
+            if (list[k] < from) return list[k];
+        }
+        return list[list.length - 1];
     };
 
     const syncDraftsFromPair = () => {
@@ -273,8 +305,8 @@ export function mountEntryCompareDiffView(root, {
     };
     syncDraftsFromPair();
 
-    // Default landing: first differing entry when 跳过完全相同 is on.
-    if (state.skipIdentical && !passesNavFilter(cleanPairs[state.index])) {
+    // Default landing: jump to first entry passing active default filter when needed.
+    if (!passesNavFilter(cleanPairs[state.index])) {
         const first = cleanPairs.findIndex((p) => passesNavFilter(p));
         if (first >= 0) {
             state.index = first;
@@ -616,14 +648,14 @@ export function mountEntryCompareDiffView(root, {
             return `<option value="${esc(item.entry.uid)}"${String(item.entry.uid) === curUid ? ' selected' : ''}>${esc(t)}</option>`;
         }).join('');
         const pickHtml = sideEntries.length > 1
-            ? `<select class="wbo-select wbo-diffview-col-pick" data-diff-pick="${side}" title="${esc(label)} · 切换本侧条目" aria-label="切换本侧对比条目">${pickOptions}</select>`
+            ? `<span class="wbo-diffview-col-pick-wrap"><select class="wbo-select wbo-diffview-col-pick" data-diff-pick="${side}" title="${esc(label)} · 切换本侧条目" aria-label="切换本侧对比条目">${pickOptions}</select><span class="wbo-diffview-col-pick-chev" aria-hidden="true">${wboIcon('chevron-down', 12)}</span></span>`
             : '';
 
         if (!draft) {
             return `
                 <div class="wbo-diffview-col is-empty-side" data-diff-col="${side}">
                     <div class="wbo-diffview-col-head">
-                        <span class="wbo-diffview-col-title" title="${esc(label)}">${esc(label)}</span>
+                        <span class="wbo-diffview-col-title" title="${esc(label)}">${esc(middleEllipsis(label, 28))}</span>
                         <div class="wbo-diffview-col-head-right">
                             ${pickHtml}
                             <span class="wbo-diffview-empty-badge">无对应条目</span>
@@ -661,7 +693,7 @@ export function mountEntryCompareDiffView(root, {
         return `
             <div class="wbo-diffview-col" data-diff-col="${side}">
                 <div class="wbo-diffview-col-head">
-                    <span class="wbo-diffview-col-title" title="${esc(label)}">${esc(label)}</span>
+                    <span class="wbo-diffview-col-title" title="${esc(label)}">${esc(middleEllipsis(label, 28))}</span>
                     <div class="wbo-diffview-col-head-right">
                         ${pickHtml}
                         <button type="button" class="wbo-diffview-meta-toggle${metaOpen ? ' is-open' : ''}" data-diff-meta-toggle="${side}" aria-expanded="${metaOpen ? 'true' : 'false'}">
@@ -860,16 +892,18 @@ export function mountEntryCompareDiffView(root, {
                     <div class="wbo-diffview-confirm-title">有未保存的修改</div>
                     <div class="wbo-diffview-confirm-text">继续操作前要保存这些改动吗？</div>
                     <div class="wbo-diffview-confirm-actions">
-                        <button type="button" class="wbo-btn wbo-btn-primary" data-diff-confirm-save>保存并继续</button>
-                        <button type="button" class="wbo-btn" data-diff-confirm-discard>放弃修改</button>
-                        <button type="button" class="wbo-btn" data-diff-confirm-cancel>取消</button>
+                        <button type="button" class="wbo-btn wbo-diffview-confirm-discard" data-diff-confirm-discard>放弃修改</button>
+                        <div class="wbo-diffview-confirm-right">
+                            <button type="button" class="wbo-btn" data-diff-confirm-cancel>取消</button>
+                            <button type="button" class="wbo-btn wbo-btn-primary" data-diff-confirm-save>保存并继续</button>
+                        </div>
                     </div>
                 </div>
             </div>
         `;
     }
 
-    /** 当前条目的语法体检结果（对比顶部三角警告，点击定位到出错行） */
+    /** 当前条目的语法体检结果（对比顶部三角警告，带文字提示且点击直达出错行） */
     function currentSyntaxIssues() {
         const pair = currentPair();
         const drafts = [state.leftDraft, state.rightDraft].filter(Boolean);
@@ -890,7 +924,8 @@ export function mountEntryCompareDiffView(root, {
         const issues = currentSyntaxIssues();
         if (issues.length === 0) return '';
         const tip = summarizeSyntaxIssues(issues);
-        return `<button type="button" class="wbo-stitch-warn is-inline" data-diff-warn title="${esc(tip)}" aria-label="${esc(tip)}">${wboIcon('alert-triangle', 14)}</button>`;
+        const shortMsg = String(issues[0]?.message || '语法警告');
+        return `<button type="button" class="wbo-diffview-warn-chip" data-diff-warn title="${esc(tip)}" aria-label="${esc(tip)}">${wboIcon('alert-triangle', 13)}<span>${esc(shortMsg)}${issues.length > 1 ? ` 等 ${issues.length} 处` : ''}</span></button>`;
     }
 
     function render() {
@@ -903,6 +938,17 @@ export function mountEntryCompareDiffView(root, {
             unregisterJumpPopover = null;
         }
         const title = state.leftDraft?.title || state.rightDraft?.title || currentPair().title || '(无标题)';
+        const filteredIndices = getFilteredIndices();
+        const filteredPos = filteredIndices.indexOf(state.index);
+        const counterText = (() => {
+            const total = filteredIndices.length;
+            const posText = total === 0 ? '0' : String(filteredPos >= 0 ? filteredPos + 1 : 1);
+            if (state.jumpFilter === 'modified') return `有差异 ${posText}/${total}`;
+            if (state.jumpFilter === 'only-left') return `仅左侧 ${posText}/${total}`;
+            if (state.jumpFilter === 'only-right') return `仅右侧 ${posText}/${total}`;
+            if (state.skipIdentical && total < cleanPairs.length) return `差异 ${posText}/${total}`;
+            return `${state.index + 1}/${cleanPairs.length}`;
+        })();
         const hasPrev = findNextIndex(state.index, -1) >= 0;
         const hasNext = findNextIndex(state.index, 1) >= 0;
         const hasDirty = isDirty();
@@ -917,7 +963,7 @@ export function mountEntryCompareDiffView(root, {
                         <button type="button" class="wbo-stitch-chip-btn wbo-diffview-nav-arrow" data-diff-prev title="上一条" aria-label="上一条" ${!hasPrev ? 'disabled' : ''}>${wboIcon('chevron-left', 14)}</button>
                         <button type="button" class="wbo-diffview-title-btn${state.jumpOpen ? ' is-open' : ''}" data-diff-jump-toggle aria-expanded="${state.jumpOpen ? 'true' : 'false'}" title="点击快速跳转任意条目">
                             <span class="wbo-diffview-title-text">${esc(title)}</span>
-                            <span class="wbo-diffview-counter">${state.index + 1}/${cleanPairs.length}</span>
+                            <span class="wbo-diffview-counter">${esc(counterText)}</span>
                             <span class="wbo-diffview-title-chev" aria-hidden="true">${wboIcon(state.jumpOpen ? 'chevron-up' : 'chevron-down', 12)}</span>
                         </button>
                         <button type="button" class="wbo-stitch-chip-btn wbo-diffview-nav-arrow" data-diff-next title="下一条" aria-label="下一条" ${!hasNext ? 'disabled' : ''}>${wboIcon('chevron-right', 14)}</button>
@@ -969,6 +1015,13 @@ export function mountEntryCompareDiffView(root, {
         root.querySelectorAll('[data-diff-jump-filter]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 state.jumpFilter = btn.getAttribute('data-diff-jump-filter') || 'all';
+                if (!passesNavFilter(cleanPairs[state.index]) && !isDirty()) {
+                    const first = cleanPairs.findIndex((p) => passesNavFilter(p));
+                    if (first >= 0) {
+                        state.index = first;
+                        syncDraftsFromPair();
+                    }
+                }
                 render();
             });
         });
@@ -1107,7 +1160,11 @@ export function mountEntryCompareDiffView(root, {
             showToast('info', '已恢复为最初内容（如需写回请点保存）');
             render();
         });
-        root.querySelector('[data-diff-highlight-toggle]')?.addEventListener('change', (e) => {
+        const hlToggle = root.querySelector('[data-diff-highlight-toggle]');
+        hlToggle?.closest('.wbo-diffview-hl-toggle')?.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+        });
+        hlToggle?.addEventListener('change', (e) => {
             state.highlightDiff = Boolean(e.target.checked);
             refreshInlineDiffBackdrops();
         });

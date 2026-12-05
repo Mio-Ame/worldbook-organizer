@@ -237,6 +237,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     syncEntryOrderOnDrag: false,
     stitchSkipIdentical: true,
     stitchConflictMode: 'copy', // 'copy' | 'overwrite'
+    stitchCompareDefaultFilter: 'skip-identical', // 'modified' | 'skip-identical' | 'all'
     groupPanelExpanded: false,
     charGroupCollapsed: true,
     currentCharGroupCollapsed: false,
@@ -602,6 +603,9 @@ export function normalizeSettings(raw) {
 
     merged.stitchSkipIdentical = merged.stitchSkipIdentical !== false;
     merged.stitchConflictMode = merged.stitchConflictMode === 'overwrite' ? 'overwrite' : 'copy';
+    merged.stitchCompareDefaultFilter = ['modified', 'skip-identical', 'all'].includes(merged.stitchCompareDefaultFilter)
+        ? merged.stitchCompareDefaultFilter
+        : 'skip-identical';
 
     const validGroupIds = new Set(merged.groups.map((g) => g.id));
     const specialSet = new Set(Object.values(SPECIAL_GROUPS));

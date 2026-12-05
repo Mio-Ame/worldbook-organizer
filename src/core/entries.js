@@ -260,6 +260,7 @@ export function exportConfigData(settings) {
             managerHeaderTools: cfg.managerHeaderTools,
             stitchSkipIdentical: cfg.stitchSkipIdentical,
             stitchConflictMode: cfg.stitchConflictMode,
+            stitchCompareDefaultFilter: cfg.stitchCompareDefaultFilter,
         },
     };
 }

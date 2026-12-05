@@ -628,6 +628,94 @@ export async function dissolvePresetPromptGroupDirect(presetName, groupId) {
 }
 
 /**
+ * Delete a 柏宝箱 preset prompt group AND all member prompts belonging to it atomically.
+ * Captures the pre-delete full payload in `undoRecord` so a single undo restores group + entries.
+ */
+export async function deletePresetPromptGroupWithEntriesDirect(presetName, groupId) {
+    const clean = String(presetName ?? '').trim();
+    const gid = String(groupId ?? '').trim();
+    if (!clean || !gid || gid === '__ungrouped__') return { ok: false, error: '预设或分组标识无效' };
+
+    return withPresetWriteLock(clean, async () => {
+        const payload = await fetchPresetPayloadUncached(clean);
+        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.prompts)) {
+            return { ok: false, error: `无法读取预设「${clean}」` };
+        }
+        const ppg = findPresetPromptGroupsNode(payload);
+        if (!ppg || !Array.isArray(ppg.groups)) return { ok: false, error: '未在预设中找到分组配置' };
+        const idx = ppg.groups.findIndex((g) => String(g?.id ?? '') === gid);
+        if (idx < 0) return { ok: false, error: '未找到目标预设分组' };
+        const prevSnapshot = deepClone(payload);
+        const grp = ppg.groups[idx];
+        const deletedGroupName = String(grp?.name ?? grp?.title ?? gid).trim() || gid;
+
+        // Collect all prompt identifiers assigned to this group across dicts, group arrays, and inline fields
+        const idSet = new Set();
+        for (const dictKey of ['prompts', 'assignments']) {
+            const dict = ppg[dictKey];
+            if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
+            for (const [pid, assigned] of Object.entries(dict)) {
+                const g = typeof assigned === 'object' ? (assigned?.groupId ?? assigned?.group ?? assigned?.id) : assigned;
+                const val = String(g ?? '').trim();
+                if (val === gid || val === deletedGroupName) idSet.add(String(pid).trim());
+            }
+        }
+        for (const arrKey of ['promptIds', 'identifiers', 'prompts', 'entries', 'members', 'ids']) {
+            if (!Array.isArray(grp[arrKey])) continue;
+            for (const item of grp[arrKey]) {
+                const pid = String(typeof item === 'object' ? (item?.identifier ?? item?.uid ?? item?.id ?? '') : (item ?? '')).trim();
+                if (pid) idSet.add(pid);
+            }
+        }
+        for (const p of payload.prompts) {
+            if (!p || typeof p !== 'object') continue;
+            const pid = String(p.identifier ?? '').trim();
+            if (!pid) continue;
+            for (const field of ['group', 'category', 'folder']) {
+                const fVal = String(p[field] ?? '').trim();
+                if (fVal && (fVal === gid || fVal === deletedGroupName)) idSet.add(pid);
+            }
+        }
+
+        // Remove the group + clean references
+        ppg.groups.splice(idx, 1);
+        removeIdsFromPresetGroupNode(ppg, idSet);
+        for (const dictKey of ['prompts', 'assignments']) {
+            const dict = ppg[dictKey];
+            if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
+            for (const [pid, assigned] of Object.entries(dict)) {
+                const g = typeof assigned === 'object' ? (assigned?.groupId ?? assigned?.group ?? assigned?.id) : assigned;
+                const val = String(g ?? '').trim();
+                if (val === gid || val === deletedGroupName) delete dict[pid];
+            }
+        }
+
+        // Remove all member prompts from `prompts` and every `prompt_order` bucket
+        const beforeCount = payload.prompts.length;
+        if (idSet.size > 0) {
+            payload.prompts = payload.prompts.filter((p) => !idSet.has(String(p?.identifier ?? '').trim()));
+            if (Array.isArray(payload.prompt_order)) {
+                for (const bucket of payload.prompt_order) {
+                    if (bucket && Array.isArray(bucket.order)) {
+                        bucket.order = bucket.order.filter((o) => !idSet.has(String(o?.identifier ?? '').trim()));
+                    }
+                }
+            }
+        }
+        const deletedEntryCount = Math.max(0, beforeCount - payload.prompts.length);
+
+        const saved = await persistPresetPayload(clean, payload);
+        if (!saved.ok) return saved;
+        return {
+            ok: true,
+            deletedGroupName,
+            deletedEntryCount,
+            undoRecord: presetGroupUndoRecord(clean, prevSnapshot),
+        };
+    });
+}
+
+/**
  * Reorder a single preset entry within `prompt_order` & `prompts` and optionally move it
  * into another preset prompt group (`targetGroupId`), persisting back to the native preset file.
  */

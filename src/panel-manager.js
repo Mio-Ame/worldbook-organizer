@@ -1100,6 +1100,7 @@ function syncBatchBarUi() {
     const toggleAllBtn = overlay.querySelector('#wbo-batch-toggle-all');
     const moveBtn = overlay.querySelector('#wbo-batch-move-btn');
     const stitchPairBtn = overlay.querySelector('#wbo-batch-stitch-pair-btn');
+    const comparePairBtn = overlay.querySelector('#wbo-batch-compare-pair-btn');
     const ungroupBtn = overlay.querySelector('#wbo-batch-ungroup-btn');
     const delBtn = overlay.querySelector('#wbo-batch-del-btn');
     if (batchBtn) batchBtn.classList.toggle('is-active', _batchMode);
@@ -1107,6 +1108,7 @@ function syncBatchBarUi() {
     const count = _batchSelected.size;
     if (countEl) countEl.textContent = `已选 ${count} 本`;
     if (stitchPairBtn instanceof HTMLElement) stitchPairBtn.hidden = count !== 2;
+    if (comparePairBtn instanceof HTMLElement) comparePairBtn.hidden = count !== 2;
 
     const allVisibleNames = [];
     overlay.querySelectorAll('#wbo-mgr-groups-list .wbo-group[data-group-id]').forEach((groupEl) => {
@@ -1723,6 +1725,7 @@ function openManagerModal() {
             <div class="wbo-modal-header-top">
                 <span class="wbo-modal-title">世界书分组管理</span>
                 <div class="wbo-modal-header-actions">
+                    <span class="wbo-mgr-header-divider" aria-hidden="true"></span>
                     <button type="button" class="wbo-icon-btn wbo-modal-settings-btn" data-action="open-settings-modal" title="显示与行为设置" aria-label="设置">
                         <i class="fa-solid fa-gear"></i>
                     </button>
@@ -1731,9 +1734,6 @@ function openManagerModal() {
                     </button>
                     <button type="button" class="wbo-icon-btn wbo-modal-fullscreen-btn" data-wbo-fullscreen-btn="manager" title="还原窗口后可移动和调整大小">
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>
-                    </button>
-                    <button type="button" class="wbo-icon-btn wbo-modal-minimize-btn" data-wbo-minimize-btn title="最小化（保留草稿）" aria-label="最小化">
-                        <i class="fa-solid fa-minus"></i>
                     </button>
                     <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭" title="关闭">
                         ${CLOSE_SVG}
@@ -1824,7 +1824,8 @@ function openManagerModal() {
             </div>
             <span class="wbo-spacer"></span>
             <div class="wbo-batch-bar-actions">
-                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-batch-stitch-pair-btn" data-action="batch-stitch-pair" hidden>缝合 / 对比这两本</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-batch-stitch-pair-btn" data-action="batch-stitch-pair" hidden>双栏缝合</button>
+                <button type="button" class="wbo-btn" id="wbo-batch-compare-pair-btn" data-action="batch-compare-pair" hidden>对比差异</button>
                 <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-batch-move-btn" data-action="batch-move" disabled>移入分组</button>
                 <button type="button" class="wbo-btn" id="wbo-batch-ungroup-btn" data-action="batch-ungroup" disabled title="解除选中世界书的自定义分组，恢复到未分组">解除分组</button>
                 <button type="button" class="wbo-btn wbo-btn-danger" id="wbo-batch-del-btn" data-action="batch-delete" disabled>删除选中</button>
@@ -1889,10 +1890,6 @@ function openManagerModal() {
         cleanupAdaptive?.();
         closeFloatingTools.dispose();
         cleanupWinCtrl();
-    });
-    modal.querySelector('[data-wbo-minimize-btn]')?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        minimizeManagerModal();
     });
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -2668,6 +2665,19 @@ function openManagerModal() {
                     rightKind: 'worldbook',
                     leftBook: books[0],
                     rightBook: books[1],
+                    stack: true,
+                });
+                break;
+            }
+            case 'batch-compare-pair': {
+                const books = [..._batchSelected];
+                if (books.length !== 2) break;
+                openWorldbookStitchModal({
+                    leftKind: 'worldbook',
+                    rightKind: 'worldbook',
+                    leftBook: books[0],
+                    rightBook: books[1],
+                    openCompareDirect: true,
                     stack: true,
                 });
                 break;
@@ -4147,6 +4157,14 @@ async function runBookMoreAction(action, book) {
                 openWorldbookStitchModal({ leftKind: 'worldbook', leftBook: book.realName, stack: true });
             }
             break;
+        case 'compare-in-stitch':
+            openWorldbookStitchModal({
+                leftKind: 'worldbook',
+                leftBook: book.realName,
+                autoPickRightForCompare: true,
+                stack: true,
+            });
+            break;
         case 'delete-single-book': await confirmAndDeleteWorldbooks([book.realName]); break;
     }
 }
@@ -4187,6 +4205,9 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         </button>
         <button type="button" class="wbo-book-more-item" data-more-act="load-into-stitch">
             <i class="fa-solid fa-code-merge" aria-hidden="true"></i><span>载入缝合</span>
+        </button>
+        <button type="button" class="wbo-book-more-item" data-more-act="compare-in-stitch">
+            <i class="fa-solid fa-code-compare" aria-hidden="true"></i><span>对比差异</span>
         </button>
         ${deleteInMenu ? `
             <div class="wbo-book-more-divider"></div>

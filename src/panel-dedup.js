@@ -106,7 +106,6 @@ export function openWorldbookDedupModal({
     const created = createSubModal('', bodyHtml, {
         wide: true,
         pinnedLayout: true,
-        autoHeight: true,
         stack,
         floating: true,
         windowClass: 'wbo-stitch-modal wbo-dedup-modal',

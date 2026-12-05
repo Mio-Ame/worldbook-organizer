@@ -1415,3 +1415,202 @@ test('stitch modal and portal popovers follow settings palette/mode and update l
         dom.restore();
     }
 });
+
+test('Phase 6 regression: disabled entry syntax jump/fullscreen, compare filter nav, manager quick-jumps, fav filter & v2.35.385 CSS guardrails', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const { normalizeSettings, exportConfigData, importConfigData } = await import('../src/core.js');
+    const { readFileSync } = await import('node:fs');
+
+    // 1. stitchCompareDefaultFilter normalization and export/import round-trip
+    assert.equal(normalizeSettings({}).stitchCompareDefaultFilter, 'skip-identical');
+    assert.equal(normalizeSettings({ stitchCompareDefaultFilter: 'modified' }).stitchCompareDefaultFilter, 'modified');
+    assert.equal(normalizeSettings({ stitchCompareDefaultFilter: 'all' }).stitchCompareDefaultFilter, 'all');
+    assert.equal(normalizeSettings({ stitchCompareDefaultFilter: 'bogus' }).stitchCompareDefaultFilter, 'skip-identical');
+    const exported = exportConfigData(normalizeSettings({ stitchCompareDefaultFilter: 'modified' }));
+    assert.equal(exported.data.stitchCompareDefaultFilter, 'modified');
+    const dst = normalizeSettings(null);
+    importConfigData(dst, JSON.stringify(exported));
+    assert.equal(dst.stitchCompareDefaultFilter, 'modified');
+
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 820 });
+    const pw = await import('../src/panel-window.js');
+    const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+    const { openEntryCompareDiffModal } = await import('../src/panel-stitch-diff.js');
+    const prevCallbacks = pw._callbacks;
+    const prevFetch = globalThis.fetch;
+    const prevST = globalThis.SillyTavern;
+
+    const wbStore = {
+        语法关闭书: {
+            entries: {
+                1: {
+                    uid: 1,
+                    comment: '已关闭异常条',
+                    key: ['测试'],
+                    content: '<rule>\n{{getvar::unclosed\n正文内容',
+                    disable: true,
+                },
+            },
+        },
+    };
+    const testSettings = normalizeSettings({
+        favoriteEntryGroups: [
+            { id: 'fav_a', name: '文风模板' },
+            { id: 'fav_b', name: '防抢话规则' },
+        ],
+    });
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings: testSettings, worldNames: ['语法关闭书'] }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => ['语法关闭书'],
+            world_names: ['语法关闭书'],
+            extensionSettings: { worldbook_organizer: testSettings },
+            saveSettingsDebounced: () => {},
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (u.includes('/api/worldinfo/get')) {
+            return { ok: true, json: async () => structuredClone(wbStore[body.name] || { entries: {} }) };
+        }
+        if (u.includes('/api/worldinfo/edit')) {
+            wbStore[body.name] = structuredClone(body.data);
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+
+    let stitchHandle = null;
+    let diffHandle = null;
+    try {
+        // 2. Disabled entry toolbar syntax popover -> jumpToSyntaxIssue -> inline warning banner -> 放大编辑 (zero ReferenceError)
+        stitchHandle = openWorldbookStitchModal({ stack: true, leftBook: '语法关闭书', leftKind: 'worldbook' });
+        await new Promise((r) => setTimeout(r, 40));
+
+        // Row should NOT render legacy per-row warning or per-row 迁移 button; toolbar renders 语法检查 button
+        assert.equal(stitchHandle.modal.querySelector('[data-jump-issue]'), null, 'row-level ⚠️ warning icon removed');
+        assert.equal(stitchHandle.modal.querySelector('[data-migrate-row]'), null, 'row-level 迁移 button removed');
+        assert.equal(stitchHandle.modal.querySelector('.wbo-stitch-strip-sep'), null, 'isolated strip separator removed');
+
+        const syntaxBtn = stitchHandle.modal.querySelector('[data-syntax-panel-toggle="left"]');
+        assert.ok(syntaxBtn, 'toolbar shows aggregated syntax warning button');
+        assert.ok(syntaxBtn.classList.contains('is-muted-only'), 'disabled-only warning uses muted style');
+        syntaxBtn.click();
+
+        const pop = dom.doc.querySelector('[data-syntax-popover="left"]');
+        assert.ok(pop, 'clicking toolbar syntax button opens popover');
+        assert.ok(pop.textContent.includes('已关闭条目（1）'));
+        const jumpBtn = pop.querySelector('[data-syntax-pop-jump="left"][data-uid="1"]');
+        assert.ok(jumpBtn);
+        jumpBtn.click();
+
+        const inlineBanner = stitchHandle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] .wbo-stitch-ie-warn-banner');
+        assert.ok(inlineBanner, 'clicking syntax issue opens disabled inline editor with readable warning banner');
+        const fsBtn = stitchHandle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-ie-fullscreen="left"]');
+        assert.ok(fsBtn, 'disabled entry inline editor exposes 放大编辑');
+        fsBtn.click();
+
+        const fsModal = dom.doc.querySelector('.wbo-stitch-fs-modal');
+        assert.ok(fsModal, '放大编辑 on disabled entry opens fullscreen editor without ReferenceError');
+        const fsTa = fsModal.querySelector('[data-fs-textarea]');
+        assert.ok(fsTa);
+        fsTa.value = '修复后的正文';
+        fsModal.querySelector('[data-fs-close]').click();
+        assert.equal(dom.doc.querySelector('.wbo-stitch-fs-modal'), null);
+        assert.equal(
+            stitchHandle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-ie-field="content"]')?.value,
+            '修复后的正文',
+        );
+
+        // 3. 归入分组 picker: unified title & live group filter
+        const starBtn = stitchHandle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="1"] [data-entry-star="left"]');
+        assert.ok(starBtn);
+        starBtn.click();
+        const favPicker = stitchHandle.modal.querySelector('[data-stitch-fav-picker]');
+        assert.ok(favPicker);
+        assert.match(favPicker.querySelector('.wbo-stitch-fav-picker-title')?.textContent || '', /归入分组/);
+        const favFilterInput = favPicker.querySelector('[data-fav-picker-new-input]');
+        assert.ok(favFilterInput);
+        favFilterInput.value = '文风';
+        favFilterInput.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        const visibleGroups = [...favPicker.querySelectorAll('[data-fav-picker-group]')].filter((b) => !b.hidden);
+        assert.ok(visibleGroups.some((b) => b.textContent.includes('文风模板')));
+        assert.ok(!visibleGroups.some((b) => b.textContent.includes('防抢话规则')));
+        stitchHandle.modal.querySelector('[data-fav-picker-done]')?.click();
+        stitchHandle.close();
+        stitchHandle = null;
+
+        // 4. Compare/Diff filter-bound prev/next navigation and filter-aware counter
+        const samePair = {
+            stitchStatus: 'same',
+            title: '相同条',
+            left: { uid: 's1', title: '相同条', content: 'same', keys: [], disabled: false },
+            right: { uid: 's2', title: '相同条', content: 'same', keys: [], disabled: false },
+        };
+        const modPair = {
+            stitchStatus: 'modified',
+            title: '差异条',
+            left: { uid: 'm1', title: '差异条', content: 'left-v1', keys: [], disabled: false },
+            right: { uid: 'm2', title: '差异条', content: 'right-v2', keys: [], disabled: false },
+        };
+        const modPair2 = {
+            stitchStatus: 'modified',
+            title: '差异条二',
+            left: { uid: 'm1b', title: '差异条二', content: 'left-v2', keys: [], disabled: false },
+            right: { uid: 'm2b', title: '差异条二', content: 'right-v2b', keys: [], disabled: false },
+        };
+        const onlyPair = {
+            stitchStatus: 'only',
+            side: 'left',
+            title: '仅左侧条',
+            left: { uid: 'o1', title: '仅左侧条', content: 'only-left', keys: [], disabled: false },
+            right: null,
+        };
+        diffHandle = openEntryCompareDiffModal({
+            pairs: [samePair, modPair, onlyPair, modPair2],
+            leftName: '很长的世界书名称甲_用来验证中间省略显示效果超过二十八字',
+            rightName: '测试书乙',
+            defaultFilter: 'modified',
+        });
+        assert.equal(diffHandle.modal.querySelector('.wbo-diffview-counter')?.textContent.trim(), '有差异 1/2');
+        // Clicking next under modified filter jumps directly from modPair to modPair2, skipping onlyPair
+        diffHandle.modal.querySelector('[data-diff-next]')?.click();
+        assert.equal(diffHandle.modal.querySelector('.wbo-diffview-counter')?.textContent.trim(), '有差异 2/2');
+        assert.match(diffHandle.modal.querySelector('.wbo-diffview-title-text')?.textContent || '', /差异条二/);
+        // Open jump popover, confirm modified filter pill is active, then switch to only-left
+        diffHandle.modal.querySelector('[data-diff-jump-toggle]')?.click();
+        assert.ok(diffHandle.modal.querySelector('[data-diff-jump-filter="modified"]')?.classList.contains('is-active'));
+        diffHandle.modal.querySelector('[data-diff-jump-filter="only-left"]')?.click();
+        assert.equal(diffHandle.modal.querySelector('.wbo-diffview-counter')?.textContent.trim(), '仅左侧 1/1');
+        diffHandle.close();
+        diffHandle = null;
+
+        // 5. Source & CSS guardrails from specs 4 & 5
+        const managerSrc = readFileSync(new URL('../src/panel-manager.js', import.meta.url), 'utf8');
+        const accordionSrc = readFileSync(new URL('../src/entry-accordion.js', import.meta.url), 'utf8');
+        const baseCss = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
+        const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
+
+        assert.doesNotMatch(managerSrc, /data-wbo-minimize-btn/);
+        assert.match(managerSrc, /wbo-mgr-header-divider/);
+        assert.match(managerSrc, /data-more-act="compare-in-stitch"|compare-in-stitch/);
+        assert.match(managerSrc, /wbo-batch-compare-pair-btn/);
+        assert.match(accordionSrc, /data-acc-stitch/);
+        assert.match(baseCss, /\.wbo-modal\[data-wbo-palette="host"\]\.wbo-theme-light\s+\.wbo-modal-header/);
+        assert.match(stitchCss, /100dvh/);
+        assert.match(stitchCss, /inset\s+3\.5px\s+0\s+0\s+#E59838/);
+        assert.match(stitchCss, /\.wbo-stitch-group-sec\.is-group-off\s*>\s*\.wbo-stitch-group-body/);
+    } finally {
+        if (stitchHandle) stitchHandle.close();
+        if (diffHandle) diffHandle.close();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
