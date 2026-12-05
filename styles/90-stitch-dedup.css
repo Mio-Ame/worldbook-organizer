@@ -307,60 +307,76 @@ body.wbo-stitch-dragging-lock {
     font-weight: 600 !important;
 }
 
-/* Top window drag handle bar for Stitch modal */
-.wbo-stitch-drag-bar {
+/* Single-line top bar: left blank area acts as drag handle, right holds 互换 / 设置 / 撤回 / × */
+.wbo-stitch-topbar {
     display: flex;
     align-items: center;
-    justify-content: center;
-    height: 16px;
-    margin: -4px 30px -2px 0;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 28px;
+    padding: 0 2px;
+    flex: 0 0 auto;
     cursor: grab;
     touch-action: none;
-    flex: 0 0 auto;
     user-select: none;
     -webkit-user-select: none;
 }
 
-.wbo-stitch-drag-bar:active {
+.wbo-stitch-topbar:active {
     cursor: grabbing;
 }
 
+.wbo-stitch-topbar-drag {
+    flex: 1 1 auto;
+    min-width: 32px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding-left: 6px;
+}
+
 .wbo-stitch-drag-grip {
-    width: 36px;
+    width: 32px;
     height: 4px;
     border-radius: 999px;
     background: var(--wbo-st-border);
     transition: background-color 0.14s ease;
 }
 
-.wbo-stitch-drag-bar:hover .wbo-stitch-drag-grip {
+.wbo-stitch-topbar:hover .wbo-stitch-drag-grip {
     background: var(--wbo-st-fg-muted);
 }
 
-/* Dedicated top-right corner window close button (kept strictly below popovers z-index: 45) */
+.wbo-stitch-topbar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+}
+
+/* Dedicated top-right corner window close button (in-flow inside topbar, zero overlap) */
 .wbo-stitch-win-close {
-    position: absolute !important;
-    top: 6px !important;
-    right: 8px !important;
-    z-index: 15 !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    width: 26px !important;
-    height: 26px !important;
-    min-width: 26px !important;
-    min-height: 26px !important;
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
     padding: 0 !important;
     margin: 0 !important;
-    border-radius: 7px !important;
+    border-radius: 6px !important;
     border: 1px solid var(--wbo-st-border) !important;
     background: var(--wbo-st-card-on) !important;
     color: var(--wbo-st-fg) !important;
     font-size: 15px !important;
-    font-weight: 600 !important;
+    font-weight: 500 !important;
     line-height: 1 !important;
-    box-shadow: 0 1px 4px rgba(28, 30, 34, 0.1) !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
     cursor: pointer;
+    flex-shrink: 0;
 }
 
 .wbo-stitch-pane[data-stitch-pane="right"] .wbo-stitch-head-row1 {
@@ -426,17 +442,21 @@ body.wbo-stitch-dragging-lock {
 }
 
 /* ==========================================================================
-   Dual-Pane Stitch Workbench + Center Floating Capsule (zero-width overlay)
+   Dual-Pane Stitch Workbench (clean 8px gap, zero center rail)
    ========================================================================== */
 .wbo-stitch-panes {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 6px;
+    gap: 8px;
     min-height: 0;
     flex: 1 1 auto;
     overflow: hidden;
     align-items: stretch;
+}
+
+.wbo-stitch-mobile-divider {
+    display: none;
 }
 
 .wbo-stitch-pane {
@@ -774,8 +794,9 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 21px !important;
-    min-height: 21px !important;
+    gap: 4px !important;
+    height: 22px !important;
+    min-height: 22px !important;
     padding: 0 8px !important;
     margin: 0 !important;
     border-radius: 999px !important;
@@ -788,6 +809,21 @@ body.wbo-stitch-dragging-lock {
     white-space: nowrap !important;
     box-shadow: none !important;
     cursor: pointer;
+}
+
+.wbo-stitch-legend-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-legend-dot.is-only {
+    background: var(--wbo-st-teal);
+}
+
+.wbo-stitch-legend-dot.is-modified {
+    background: var(--wbo-st-amber);
 }
 
 .wbo-stitch-status-pill.is-active {
@@ -2223,68 +2259,24 @@ body.wbo-stitch-dragging-lock {
         min-height: 120px;
     }
 
-    .wbo-stitch-win-close {
-        top: 4px !important;
-        right: 6px !important;
-    }
-
-    .wbo-stitch-pane[data-stitch-pane="right"] .wbo-stitch-head-row1,
-    .wbo-stitch-pane[data-stitch-pane="left"] .wbo-stitch-head-row1 {
-        padding-right: 0;
-    }
-
-    .wbo-stitch-center-rail {
-        position: static;
-        left: auto;
-        top: auto;
-        transform: none;
-        opacity: 1;
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-        width: 100%;
-        gap: 6px;
-        padding: 1px 0;
-    }
-
-    .wbo-stitch-split-handle {
-        display: inline-flex;
+    .wbo-stitch-mobile-divider {
+        display: flex;
         align-items: center;
         justify-content: center;
-        width: 40px;
-        height: 26px;
-        border-radius: 7px;
+        height: 14px;
+        border-radius: 6px;
         background: var(--wbo-st-tray);
         border: 1px solid var(--wbo-st-border);
         touch-action: none;
         cursor: ns-resize;
-        flex-shrink: 0;
+        flex: 0 0 auto;
     }
 
     .wbo-stitch-split-bar {
-        width: 20px;
-        height: 4px;
+        width: 28px;
+        height: 3px;
         border-radius: 999px;
         background: var(--wbo-st-fg-muted);
-    }
-
-    .wbo-stitch-capsule {
-        flex-direction: row;
-        align-items: center;
-        justify-content: center;
-        width: auto;
-        flex: 1 1 auto;
-        padding: 3px 6px;
-        border-radius: 999px;
-        gap: 6px;
-    }
-
-    .wbo-stitch-capsule-btn {
-        width: 28px !important;
-        height: 24px !important;
-        min-width: 28px !important;
-        min-height: 24px !important;
-        font-size: 12px !important;
     }
 
     .wbo-stitch-pane {

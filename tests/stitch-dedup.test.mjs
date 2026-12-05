@@ -420,10 +420,10 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.equal(fetchCount, 0, 'opening without explicit leftBook/rightBook must not auto-fetch');
         assert.equal(stitchHandle.modal.querySelectorAll('.wbo-stitch-pane').length, 2);
         assert.equal(stitchHandle.modal.querySelectorAll('[data-stitch-tab]').length, 0, 'must NOT have cross-module tabs');
-        assert.ok(stitchHandle.modal.querySelector('[data-capsule-swap]'), 'center capsule must have 互换');
-        assert.ok(stitchHandle.modal.querySelector('[data-capsule-diff]'), 'center capsule must have 差异');
-        assert.ok(stitchHandle.modal.querySelector('[data-capsule-rules]'), 'center capsule must have 规则');
-        assert.ok(stitchHandle.modal.querySelector('[data-capsule-undo]'), 'center capsule must have 撤回');
+        assert.ok(stitchHandle.modal.querySelector('[data-capsule-swap]'), 'topbar must have 互换');
+        assert.equal(stitchHandle.modal.querySelector('[data-capsule-diff]'), null, 'duplicate global diff toggle must be removed');
+        assert.ok(stitchHandle.modal.querySelector('[data-capsule-rules]'), 'topbar must have 设置');
+        assert.ok(stitchHandle.modal.querySelector('[data-capsule-undo]'), 'topbar must have 撤回');
         assert.ok(stitchHandle.modal.querySelector('[data-split-handle]'), 'must have mobile split handle');
         assert.equal(stitchHandle.modal.querySelectorAll('[data-entry-check]').length, 0, 'default mode must have zero checkboxes');
 
@@ -744,24 +744,34 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const groupHeads = [...handle.modal.querySelectorAll('[data-group-toggle="left"] .wbo-stitch-group-name')].map((el) => el.textContent);
             assert.deepEqual(groupHeads, ['核心规则', '未分组']);
 
-            // Top-right window close button lives directly on .wbo-stitch-root (outside panes)
-            assert.ok(handle.modal.querySelector('.wbo-stitch-root > .wbo-stitch-win-close[data-stitch-close]'), 'close × must sit at window top-right corner');
+            // Single-line top bar holds drag handle + text buttons 互换 / 设置 / 撤回 + × (zero center floating rail or duplicate diff toggle)
+            assert.ok(handle.modal.querySelector('.wbo-stitch-topbar[data-wbo-drag-handle]'), 'stitch modal exposes topbar drag handle');
+            assert.ok(handle.modal.querySelector('.wbo-stitch-topbar-actions > .wbo-stitch-win-close[data-stitch-close]'), 'close × sits at topbar far right');
             assert.equal(handle.modal.querySelectorAll('.wbo-stitch-pane [data-stitch-close]').length, 0, 'close × must not be mixed inside pane controls');
+            assert.equal(handle.modal.querySelector('[data-stitch-center-rail]'), null, 'center floating rail must be completely removed');
+            assert.equal(handle.modal.querySelector('[data-capsule-diff]'), null, 'duplicate global diff toggle must be removed');
+            assert.equal(handle.modal.querySelector('[data-capsule-swap]')?.textContent.trim(), '互换');
+            assert.equal(handle.modal.querySelector('[data-capsule-rules]')?.textContent.trim(), '设置');
+            assert.equal(handle.modal.querySelector('[data-capsule-rules]')?.getAttribute('title'), '同名覆盖与跳过规则');
+            assert.match(handle.modal.querySelector('[data-capsule-undo]')?.textContent.trim() || '', /^撤回/);
 
-            // Center capsule uses icon-only buttons with tooltip + 34px narrow rail
-            const rulesBtn = handle.modal.querySelector('[data-capsule-rules]');
-            assert.equal(rulesBtn?.getAttribute('title'), '同名覆盖与跳过规则');
-            assert.ok(rulesBtn?.querySelector('i.fa-gear'), 'settings capsule button uses gear icon');
-            assert.ok(handle.modal.querySelector('[data-capsule-swap] i.fa-right-left'), 'swap button uses right-left icon');
-            assert.ok(handle.modal.querySelector('[data-capsule-diff] i.fa-circle-half-stroke'), 'diff button uses half-stroke icon');
-            assert.ok(handle.modal.querySelector('[data-capsule-undo] i.fa-rotate-left'), 'undo button uses rotate-left icon');
-
-            // Plain Chinese 4-state status filter strip & 多选 compactly inside search row (zero 共 N 条)
+            // Plain Chinese status filter strip with embedded color legend dots + 只看已开 toggle
             const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-status-pill]')];
             assert.deepEqual(statusPills.map((b) => b.getAttribute('data-status-pill')), ['all', 'only', 'modified', 'same']);
             assert.match(statusPills[1].textContent, /仅本侧/);
+            assert.ok(statusPills[1].querySelector('.wbo-stitch-legend-dot.is-only'), '仅本侧 pill embeds matching teal legend dot');
             assert.match(statusPills[2].textContent, /有改动/);
+            assert.ok(statusPills[2].querySelector('.wbo-stitch-legend-dot.is-modified'), '有改动 pill embeds matching amber legend dot');
             assert.match(statusPills[3].textContent, /完全相同/);
+            assert.equal(statusPills[3].querySelector('.wbo-stitch-legend-dot'), null, '完全相同 pill stays neutral without color dot');
+            // 只看已开 hides disabled entry uid=1 and leaves enabled entry uid=0
+            const onlyEnabledBtn = handle.modal.querySelector('[data-only-enabled="left"]');
+            assert.ok(onlyEnabledBtn && onlyEnabledBtn.textContent.trim() === '只看已开');
+            onlyEnabledBtn.click();
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 1, '只看已开 must hide disabled entries');
+            assert.equal(handle.modal.querySelector('[data-stitch-row="left"]')?.getAttribute('data-entry-uid'), '0');
+            handle.modal.querySelector('[data-only-enabled="left"]').click();
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'toggling 只看已开 off restores all entries');
             assert.equal(handle.modal.querySelectorAll('[data-pane-count]').length, 0, 'must not render redundant 共 N 条');
             assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-search-row [data-toggle-multi="left"]'), '多选 sits compactly in search row');
             assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-head-row1 [data-toggle-multi]').length, 0, '多选 must not sit next to book selector');
@@ -779,10 +789,8 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(/\bmonospace\b/i.test(stitchCss), false, 'stitch/diff CSS must inherit host font, never use monospace');
             assert.match(stitchCss, /\.wbo-stitch-head-row1\s*\{[^}]*flex-wrap:\s*wrap;/);
             assert.match(stitchCss, /\.wbo-stitch-book-wrap\s*\{[^}]*min-width:\s*140px;/);
-            assert.match(stitchCss, /\.wbo-stitch-panes\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*6px;/);
-            assert.match(stitchCss, /\.wbo-stitch-center-rail\s*\{[^}]*position:\s*absolute;[^}]*left:\s*50%;/);
+            assert.match(stitchCss, /\.wbo-stitch-panes\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*8px;/);
             assert.match(stitchCss, /\.wbo-diffview-field\s*>\s*span\s*\{[^}]*white-space:\s*nowrap[^}]*flex-shrink:\s*0[^}]*writing-mode:\s*horizontal-tb/);
-            assert.ok(handle.modal.querySelector('.wbo-stitch-drag-bar[data-wbo-drag-handle]'), 'stitch modal exposes top drag handle');
 
             // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries and keeps search input
             handle.modal.querySelector('[data-kind-switch="left"][data-kind="preset"]').click();
@@ -817,8 +825,7 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const normTools = normalizeSettings({ managerHeaderTools: { dedup: false, stitch: false } }).managerHeaderTools;
             assert.deepEqual(normTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false });
 
-            // Verify z-index hierarchy (rules/fav popover z-index 45 > close btn z-index 15) and unified 28px / 22px button specs
-            assert.match(stitchCss, /\.wbo-stitch-win-close\s*\{[^}]*z-index:\s*15\s*!important;/);
+            // Verify popover z-index (45) and unified 28px / 22px button specs
             assert.match(stitchCss, /\.wbo-stitch-rules-popover,\s*\n\.wbo-stitch-fav-picker\s*\{[^}]*z-index:\s*45;/);
             assert.match(stitchCss, /\.wbo-stitch-chip-btn\s*\{[^}]*height:\s*28px\s*!important;/);
             assert.match(stitchCss, /\.wbo-diffview-save-btn\s*\{[^}]*height:\s*28px\s*!important;/);
