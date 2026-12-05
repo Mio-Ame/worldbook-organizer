@@ -1740,25 +1740,25 @@ function openManagerModal() {
                 </div>
             </div>
             <div class="wbo-mgr-header-tools">
-                <button type="button" class="wbo-tool-btn" data-action="open-ai-organize" title="本地一键整理 / AI 智能整理">
+                <button type="button" class="wbo-tool-btn" data-header-tool="organize" data-action="open-ai-organize" title="本地一键整理 / AI 智能整理">
                     <i class="fa-solid fa-wand-magic-sparkles"></i>
                     <span>整理</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-combo-btn" data-action="open-combos-modal" title="自由组合全局世界书并保存方案">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-combo-btn" data-header-tool="combo" data-action="open-combos-modal" title="自由组合全局世界书并保存方案">
                     <i class="fa-solid fa-bookmark"></i>
                     <span id="wbo-mgr-combo-label">组合</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-scan-btn" data-action="open-scan-modal" title="扫描角色世界书">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-scan-btn" data-header-tool="scan" data-action="open-scan-modal" title="扫描角色世界书">
                     <i class="fa-solid fa-arrows-rotate"></i>
                     <span id="wbo-mgr-scan-label">扫描</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-stitch-btn" data-action="open-stitch-modal" title="世界书与预设双栏互缝工作台">
-                    <i class="fa-solid fa-code-compare"></i>
-                    <span>缝合</span>
-                </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-dedup-btn" data-action="open-dedup-modal" title="重复世界书检测与安全清理">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-dedup-btn" data-header-tool="dedup" data-action="open-dedup-modal" title="重复世界书检测与安全清理">
                     <i class="fa-solid fa-copy"></i>
                     <span>去重</span>
+                </button>
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-stitch-btn" data-header-tool="stitch" data-action="open-stitch-modal" title="世界书与预设双栏互缝工作台">
+                    <i class="fa-solid fa-code-compare"></i>
+                    <span>缝合</span>
                 </button>
             </div>
         </div>
@@ -2889,6 +2889,26 @@ function refreshManagerModalContent({ backgroundCatchUp = false } = {}) {
     const { settings, classification, bindingMap } = _callbacks.getState();
     const hasCustomGroups = classification.customGroups.length > 0;
     const orderedSections = classification.orderedSections || [];
+
+    // Sync customizable topbar tool visibility & collapse container cleanly if all hidden
+    const toolsRow = overlay.querySelector('.wbo-mgr-header-tools');
+    if (toolsRow) {
+        const cfg = settings.managerHeaderTools && typeof settings.managerHeaderTools === 'object'
+            ? settings.managerHeaderTools
+            : {};
+        let visibleCount = 0;
+        let hiddenCount = 0;
+        toolsRow.querySelectorAll('[data-header-tool]').forEach((btn) => {
+            const key = btn.getAttribute('data-header-tool');
+            const isHidden = key ? cfg[key] === false : false;
+            btn.hidden = isHidden;
+            if (isHidden) hiddenCount += 1;
+            else visibleCount += 1;
+        });
+        toolsRow.hidden = visibleCount === 0;
+        if (hiddenCount > 0) toolsRow.setAttribute('data-has-hidden', '1');
+        else toolsRow.removeAttribute('data-has-hidden');
+    }
 
     const cb = overlay.querySelector('#wbo-mgr-show-char');
     const lbl = overlay.querySelector('#wbo-mgr-char-label');

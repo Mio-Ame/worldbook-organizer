@@ -114,6 +114,14 @@ function syncSettingControlsInPlace(container, settings) {
         nativeButton.disabled = !isEntryGroupingEnabled(settings) || !canConfigureNativeGrouping();
         nativeButton.checked = isEntryGroupingEnabled(settings) && nativeEntryButtonVisible();
     }
+    const headerToolsCfg = settings.managerHeaderTools && typeof settings.managerHeaderTools === 'object'
+        ? settings.managerHeaderTools
+        : {};
+    container.querySelectorAll('input[data-header-tool-toggle]').forEach((el) => {
+        if (!(el instanceof HTMLInputElement)) return;
+        const key = el.getAttribute('data-header-tool-toggle');
+        if (key) el.checked = headerToolsCfg[key] !== false;
+    });
 }
 
 /**
@@ -134,6 +142,19 @@ const QUICK_ACTION_UI_ONLY_KEYS = new Set([
 const FLOATING_BALL_KEYS = new Set(['showDiagBall', 'showQuickHubBall']);
 
 function bindSettingControlListeners(container) {
+    container.querySelectorAll('input[data-header-tool-toggle]').forEach((el) => {
+        el.addEventListener('change', async () => {
+            if (!(el instanceof HTMLInputElement) || !_callbacks) return;
+            const key = el.getAttribute('data-header-tool-toggle');
+            if (!key) return;
+            const { settings } = _callbacks.getState();
+            if (!settings.managerHeaderTools || typeof settings.managerHeaderTools !== 'object') {
+                settings.managerHeaderTools = { organize: true, combo: true, scan: true, dedup: true, stitch: true };
+            }
+            settings.managerHeaderTools[key] = el.checked;
+            await _callbacks.onMutation({ save: true });
+        });
+    });
     container.querySelectorAll('input[data-setting]').forEach((el) => {
         el.addEventListener('change', async () => {
             if (!(el instanceof HTMLInputElement) || !_callbacks) return;
@@ -554,6 +575,16 @@ function openSettingsModal() {
                             ${Object.entries(MANAGER_BOOK_SHORTCUTS).map(([action, { label }]) => `<option value="${action}">${label}</option>`).join('')}
                         </select>
                     </label>
+                    <div class="wbo-settings-subsection">
+                        <div class="wbo-settings-subsection-title">顶栏功能入口显示</div>
+                        <div class="wbo-header-tool-toggles">
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="organize"><span>整理</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="combo"><span>组合</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="scan"><span>扫描</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="dedup"><span>去重</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="stitch"><span>缝合</span></label>
+                        </div>
+                    </div>
                 </div>
             </div>
 

@@ -795,12 +795,20 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             await new Promise((r) => setTimeout(r, 15));
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'switching back to 世界书 must restore remembered book');
 
-            // Verify main-panel neutral plaster-gray palette & zero doc-style copy
+            // Verify main-panel neutral plaster-gray palette, compact high-density typography, & zero doc-style copy
             assert.match(stitchCss, /--wbo-st-canvas:\s*#F2F1EE;/i);
             assert.match(stitchCss, /--wbo-st-tray:\s*#E6E5E1;/i);
             assert.match(stitchCss, /--wbo-st-card-on:\s*#F8F8F6;/i);
             assert.match(stitchCss, /--wbo-st-card-off:\s*#DDDCD7;/i);
+            assert.match(stitchCss, /\.wbo-stitch-entry-row\s*\{[^}]*padding:\s*4px 8px;/);
+            assert.match(stitchCss, /\.wbo-stitch-entry-name\s*\{[^}]*font-size:\s*12px;/);
+            assert.match(stitchCss, /\.wbo-mgr-header-tools\[data-has-hidden="1"\]/);
             assert.doesNotMatch(handle.modal.textContent || '', /默认不自动读取/);
+
+            // Verify normalizeSettings preserves managerHeaderTools booleans and defaults unspecified keys to true
+            const { normalizeSettings } = await import('../src/core/settings.js');
+            const normTools = normalizeSettings({ managerHeaderTools: { dedup: false, stitch: false } }).managerHeaderTools;
+            assert.deepEqual(normTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false });
 
             handle.close();
         } finally {

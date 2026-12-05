@@ -146,6 +146,16 @@ export const DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS = Object.freeze(
 
 export const SECTION_ORDER_VERSION = 3;
 
+export const MANAGER_HEADER_TOOL_KEYS = Object.freeze(['organize', 'combo', 'scan', 'dedup', 'stitch']);
+
+export const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
+    organize: true,
+    combo: true,
+    scan: true,
+    dedup: true,
+    stitch: true,
+});
+
 export const MANAGER_BOOK_SHORTCUTS = Object.freeze({
     'edit-book': { label: '在编辑器中打开', icon: 'fa-arrow-up-right-from-square' },
     'toggle-global': { label: '全局激活／取消', icon: 'fa-globe' },
@@ -168,6 +178,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     mainPanelFont: 'follow',            // 'follow' | 'system' | 'sans' | 'serif'
     mainPanelGlass: false,
     managerBookShortcut: '',
+    managerHeaderTools: { ...DEFAULT_MANAGER_HEADER_TOOLS },
     outsideDropdownFollowHostTheme: true,
     includeExtraCharBooks: true,
     includeEmbeddedNameMatch: true,
@@ -575,6 +586,16 @@ export function normalizeSettings(raw) {
             seenFavIds.add(e.id);
             return true;
         });
+
+    // Normalize managerHeaderTools (per-button visibility toggles for main manager topbar)
+    const rawHeaderTools = merged.managerHeaderTools && typeof merged.managerHeaderTools === 'object'
+        ? merged.managerHeaderTools
+        : {};
+    const normalizedHeaderTools = {};
+    for (const k of MANAGER_HEADER_TOOL_KEYS) {
+        normalizedHeaderTools[k] = rawHeaderTools[k] !== false;
+    }
+    merged.managerHeaderTools = normalizedHeaderTools;
 
     const validGroupIds = new Set(merged.groups.map((g) => g.id));
     const specialSet = new Set(Object.values(SPECIAL_GROUPS));

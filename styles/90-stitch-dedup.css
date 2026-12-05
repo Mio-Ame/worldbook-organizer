@@ -204,19 +204,43 @@ body.wbo-stitch-dragging-lock {
     flex-shrink: 0;
 }
 
+/* Adaptive main-panel topbar when any tools are hidden via settings */
+.wbo-mgr-header-tools[hidden] {
+    display: none !important;
+}
+
+.wbo-mgr-header-tools[data-has-hidden="1"] {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 5px !important;
+}
+
+.wbo-mgr-header-tools[data-has-hidden="1"] > .wbo-tool-btn[hidden] {
+    display: none !important;
+}
+
+.wbo-header-tool-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding-top: 2px;
+}
+
 .wbo-stitch-seg-btn {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 24px !important;
-    min-height: 24px !important;
-    padding: 0 9px !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 8px !important;
     margin: 0 !important;
     border: 0 !important;
-    border-radius: 6px !important;
+    border-radius: 5px !important;
     background: transparent !important;
     color: var(--wbo-st-fg-muted) !important;
-    font-size: 12px !important;
+    font-size: 11.5px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
     white-space: nowrap !important;
@@ -234,15 +258,15 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 26px !important;
-    min-height: 26px !important;
-    padding: 0 9px !important;
+    height: 23px !important;
+    min-height: 23px !important;
+    padding: 0 8px !important;
     margin: 0 !important;
-    border-radius: 7px !important;
+    border-radius: 6px !important;
     border: 1px solid var(--wbo-st-border) !important;
     background: var(--wbo-st-card-on) !important;
     color: var(--wbo-st-fg) !important;
-    font-size: 12px !important;
+    font-size: 11.5px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
     white-space: nowrap !important;
@@ -607,9 +631,9 @@ body.wbo-stitch-dragging-lock {
     flex-direction: column;
     min-height: 0;
     flex: 1 1 auto;
-    border-radius: 10px;
+    border-radius: 9px;
     background: var(--wbo-st-tray);
-    padding: 6px;
+    padding: 4px;
     overflow: hidden;
 }
 
@@ -617,12 +641,12 @@ body.wbo-stitch-dragging-lock {
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 3px;
     min-height: 0;
     flex: 1 1 auto;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 1px 2px 8px 0;
+    padding: 1px 2px 6px 0;
 }
 
 .wbo-stitch-list > * {
@@ -658,15 +682,15 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 24px !important;
-    min-height: 24px !important;
-    padding: 0 10px !important;
+    height: 21px !important;
+    min-height: 21px !important;
+    padding: 0 8px !important;
     margin: 0 !important;
     border-radius: 999px !important;
     border: 1px solid var(--wbo-st-border) !important;
     background: var(--wbo-st-card-on) !important;
     color: var(--wbo-st-fg-muted) !important;
-    font-size: 11.5px !important;
+    font-size: 11px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
     white-space: nowrap !important;
@@ -692,9 +716,9 @@ body.wbo-stitch-dragging-lock {
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 7px 9px;
-    border-radius: 9px;
+    gap: 2px;
+    padding: 4px 8px;
+    border-radius: 7px;
     border: 1px solid var(--wbo-st-card-on-border);
     background: var(--wbo-st-card-on);
     box-shadow: var(--wbo-st-shadow);
@@ -907,9 +931,9 @@ body.wbo-stitch-dragging-lock {
 
 .wbo-stitch-entry-name {
     flex: 1 1 auto;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
-    line-height: 1.35;
+    line-height: 1.3;
     color: var(--wbo-st-fg);
     min-width: 0;
     display: -webkit-box;
@@ -931,17 +955,17 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    width: 24px !important;
-    height: 24px !important;
-    min-width: 24px !important;
-    min-height: 24px !important;
+    width: 20px !important;
+    height: 20px !important;
+    min-width: 20px !important;
+    min-height: 20px !important;
     padding: 0 !important;
     margin: 0 !important;
-    border-radius: 6px !important;
+    border-radius: 5px !important;
     border: 1px solid transparent !important;
     background: transparent !important;
     color: var(--wbo-st-fg-muted) !important;
-    font-size: 14px !important;
+    font-size: 13px !important;
     line-height: 1 !important;
     box-shadow: none !important;
     cursor: pointer;
@@ -1116,11 +1140,11 @@ body.wbo-stitch-dragging-lock {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 22px !important;
-    min-height: 22px !important;
-    padding: 0 7px !important;
+    height: 20px !important;
+    min-height: 20px !important;
+    padding: 0 6px !important;
     margin: 0 !important;
-    border-radius: 6px !important;
+    border-radius: 5px !important;
     border: 1px solid var(--wbo-st-border) !important;
     background: var(--wbo-st-canvas) !important;
     color: var(--wbo-st-fg-muted) !important;
@@ -1132,14 +1156,14 @@ body.wbo-stitch-dragging-lock {
     flex-shrink: 0;
 }
 
-/* Charcoal pill toggle switch */
+/* Compact charcoal pill toggle switch */
 .wbo-stitch-switch {
     position: relative !important;
-    width: 34px !important;
-    height: 20px !important;
-    min-width: 34px !important;
-    min-height: 20px !important;
-    max-height: 20px !important;
+    width: 30px !important;
+    height: 17px !important;
+    min-width: 30px !important;
+    min-height: 17px !important;
+    max-height: 17px !important;
     border-radius: 999px !important;
     border: 0 !important;
     background: var(--wbo-st-switch-off) !important;
@@ -1156,11 +1180,11 @@ body.wbo-stitch-dragging-lock {
     position: absolute;
     top: 2px;
     left: 2px;
-    width: 16px;
-    height: 16px;
+    width: 13px;
+    height: 13px;
     border-radius: 50%;
-    background: #ffffff;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    background: #F8F8F6;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
     transition: transform 0.16s ease;
 }
 
@@ -1169,7 +1193,7 @@ body.wbo-stitch-dragging-lock {
 }
 
 .wbo-stitch-switch[aria-checked="true"]::after {
-    transform: translateX(14px);
+    transform: translateX(13px);
 }
 
 /* Inline accordion preview */

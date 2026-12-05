@@ -114,10 +114,28 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
 
         panelMod.openManagerModal();
 
-        // 1. Follow-up 15:18Z 3-button header [整理, 组合, 扫描] + gear icon in header-actions + no #wbo-mgr-combo-bar
+        // 1. Follow-up header order [整理, 组合, 扫描, 去重, 缝合] + custom visibility toggles + gear icon in header-actions
         const headerTools = [...dom.doc.querySelectorAll('#wbo-manager-overlay .wbo-mgr-header-tools > .wbo-tool-btn')]
             .map((b) => b.textContent.trim().replace(/\s+/g, ' '));
-        assert.deepEqual(headerTools, ['整理', '组合 1', '扫描', '缝合', '去重']);
+        assert.deepEqual(headerTools, ['整理', '组合 1', '扫描', '去重', '缝合']);
+        const toolsRowEl = dom.doc.querySelector('#wbo-manager-overlay .wbo-mgr-header-tools');
+        assert.equal(toolsRowEl?.hidden, false);
+        assert.equal(toolsRowEl?.getAttribute('data-has-hidden'), null);
+        // Hide two tools and verify adaptive layout markers without breaking settings/close buttons
+        settings.managerHeaderTools = { organize: true, combo: false, scan: true, dedup: false, stitch: true };
+        panelMod.renderEmbeddedPanel();
+        assert.equal(dom.doc.querySelector('#wbo-manager-overlay [data-header-tool="combo"]')?.hidden, true);
+        assert.equal(dom.doc.querySelector('#wbo-manager-overlay [data-header-tool="dedup"]')?.hidden, true);
+        assert.equal(dom.doc.querySelector('#wbo-manager-overlay [data-header-tool="stitch"]')?.hidden, false);
+        assert.equal(toolsRowEl?.getAttribute('data-has-hidden'), '1');
+        // Hide all 5 tools -> entire tools bar collapses cleanly
+        settings.managerHeaderTools = { organize: false, combo: false, scan: false, dedup: false, stitch: false };
+        panelMod.renderEmbeddedPanel();
+        assert.equal(toolsRowEl?.hidden, true);
+        // Restore all visible for the remainder of the test
+        settings.managerHeaderTools = { organize: true, combo: true, scan: true, dedup: true, stitch: true };
+        panelMod.renderEmbeddedPanel();
+        assert.equal(toolsRowEl?.hidden, false);
         assert.ok(dom.doc.querySelector('#wbo-manager-overlay .wbo-modal-header-actions .wbo-modal-settings-btn'), 'gear icon in header actions');
         assert.equal(dom.doc.getElementById('wbo-mgr-combo-bar'), null, 'bulky combo bar removed from main panel body');
 
