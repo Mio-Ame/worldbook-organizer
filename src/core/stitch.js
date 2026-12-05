@@ -524,7 +524,7 @@ function allocateUniqueCommentTitle(baseTitle, existingTitleKeys) {
 export function planEntryStitchIntoTarget(
     sourceRawEntries = [],
     targetEntriesObj = {},
-    { skipIdentical = true, conflictMode = 'copy' } = {},
+    { skipIdentical = true, conflictMode = 'copy', insertBeforeUid = null } = {},
 ) {
     const nextEntriesObj = {};
     if (targetEntriesObj && typeof targetEntriesObj === 'object') {
@@ -627,11 +627,42 @@ export function planEntryStitchIntoTarget(
         });
     }
 
+    // Reindex displayIndex when new entries were inserted so dropped entries land at the exact drop slot
+    const previousDisplayIndices = {};
+    if (addedUids.length > 0) {
+        const addedKeySet = new Set(addedUids.map((x) => x.entryKey));
+        const existingKeys = Object.keys(nextEntriesObj).filter((k) => !addedKeySet.has(k));
+        for (const k of existingKeys) {
+            previousDisplayIndices[k] = nextEntriesObj[k]?.displayIndex;
+        }
+        existingKeys.sort((a, b) => {
+            const da = Number(nextEntriesObj[a]?.displayIndex);
+            const db = Number(nextEntriesObj[b]?.displayIndex);
+            const hasA = Number.isFinite(da);
+            const hasB = Number.isFinite(db);
+            if (hasA && hasB && da !== db) return da - db;
+            if (hasA !== hasB) return hasA ? -1 : 1;
+            return Number(nextEntriesObj[a]?.uid ?? a) - Number(nextEntriesObj[b]?.uid ?? b);
+        });
+        const newKeys = addedUids.map((x) => x.entryKey);
+        const beforeStr = insertBeforeUid !== null && insertBeforeUid !== undefined ? String(insertBeforeUid) : '';
+        const insertPos = beforeStr
+            ? existingKeys.findIndex((k) => String(nextEntriesObj[k]?.uid ?? k) === beforeStr || k === beforeStr)
+            : -1;
+        const finalOrder = insertPos >= 0
+            ? [...existingKeys.slice(0, insertPos), ...newKeys, ...existingKeys.slice(insertPos)]
+            : [...existingKeys, ...newKeys];
+        finalOrder.forEach((k, idx) => {
+            if (nextEntriesObj[k]) nextEntriesObj[k].displayIndex = idx;
+        });
+    }
+
     return {
         nextEntriesObj,
         addedUids,
         overwritten,
         skipped,
+        previousDisplayIndices,
         summary: {
             addedCount: addedUids.length,
             overwrittenCount: overwritten.length,

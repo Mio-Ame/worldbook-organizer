@@ -145,6 +145,26 @@ test('planEntryStitchIntoTarget handles skipIdentical, copy numbering, overwrite
     assert.equal(ovPlan.nextEntriesObj['1'].uid, 1);
     assert.equal(ovPlan.nextEntriesObj['1'].content, '新版文风');
     assert.equal(ovPlan.overwritten[0].previousRaw.content, '旧版文风');
+
+    // Drop insertion position: batch-dropped entries land in exact order right before insertBeforeUid
+    const dropTarget = {
+        0: { uid: 0, comment: '首条', content: 'A', displayIndex: 0 },
+        1: { uid: 1, comment: '尾条', content: 'B', displayIndex: 1 },
+    };
+    const dropBatch = [
+        { uid: 10, comment: '拖入1', content: 'X' },
+        { uid: 11, comment: '拖入2', content: 'Y' },
+    ];
+    const dropPlan = planEntryStitchIntoTarget(dropBatch, dropTarget, {
+        skipIdentical: true,
+        conflictMode: 'copy',
+        insertBeforeUid: '1',
+    });
+    const orderedTitles = Object.values(dropPlan.nextEntriesObj)
+        .sort((a, b) => a.displayIndex - b.displayIndex)
+        .map((e) => e.comment);
+    assert.deepEqual(orderedTitles, ['首条', '拖入1', '拖入2', '尾条']);
+    assert.equal(dropPlan.previousDisplayIndices['1'], 1);
 });
 
 test('fetchWorldbookEntriesForStitch extracts items array and full content cleanly', async () => {

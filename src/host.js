@@ -2337,28 +2337,26 @@ export async function stitchWorldbookEntriesDirect(
     sourceWorldName,
     sourceUids = [],
     targetWorldName,
-    { skipIdentical = true, conflictMode = 'copy' } = {},
+    { skipIdentical = true, conflictMode = 'copy', insertBeforeUid = null } = {},
 ) {
     const srcName = String(sourceWorldName ?? '').trim();
     const dstName = String(targetWorldName ?? '').trim();
-    const uidSet = new Set((sourceUids || []).map((u) => String(u)));
+    const orderedUids = [...new Set((sourceUids || []).map((u) => String(u)))];
     if (!srcName || !dstName) return { ok: false, error: '来源或目标世界书为空' };
     if (srcName === dstName) return { ok: false, error: '来源与目标不能是同一本世界书' };
-    if (uidSet.size === 0) return { ok: false, error: '请先选择要缝合的条目' };
+    if (orderedUids.length === 0) return { ok: false, error: '请先选择要缝合的条目' };
 
     return withWorldbookWriteLock(dstName, async () => {
         let srcData = await fetchWorldInfoUncached(srcName);
         if (!srcData || typeof srcData !== 'object' || !srcData.entries || typeof srcData.entries !== 'object') {
             return { ok: false, error: `无法读取来源世界书「${srcName}」` };
         }
-        const selectedRaw = [];
+        const byUid = new Map();
         for (const [k, v] of Object.entries(srcData.entries)) {
             if (!v || typeof v !== 'object') continue;
-            const uidStr = String(v.uid ?? k);
-            if (uidSet.has(uidStr)) {
-                selectedRaw.push(v);
-            }
+            byUid.set(String(v.uid ?? k), v);
         }
+        const selectedRaw = orderedUids.map((u) => byUid.get(u)).filter(Boolean);
         srcData = null;
         if (selectedRaw.length === 0) {
             return { ok: false, error: '未在来源世界书中找到所选条目' };
@@ -2375,6 +2373,7 @@ export async function stitchWorldbookEntriesDirect(
         const plan = planEntryStitchIntoTarget(selectedRaw, dstData.entries, {
             skipIdentical: Boolean(skipIdentical),
             conflictMode: conflictMode === 'overwrite' ? 'overwrite' : 'copy',
+            insertBeforeUid,
         });
 
         if (plan.summary.changedCount === 0) {
@@ -2418,6 +2417,7 @@ export async function stitchWorldbookEntriesDirect(
                 targetWorldName: dstName,
                 addedKeys: plan.addedUids.map((x) => x.entryKey),
                 overwritten: plan.overwritten,
+                previousDisplayIndices: plan.previousDisplayIndices || {},
                 summary: plan.summary,
                 timestamp: Date.now(),
             },
@@ -2445,6 +2445,11 @@ export async function undoWorldbookStitchDirect(undoRecord) {
             if (item?.entryKey && item?.previousRaw) {
                 dstData.entries[item.entryKey] = deepClone(item.previousRaw);
             }
+        }
+        for (const [key, prevIdx] of Object.entries(undoRecord.previousDisplayIndices || {})) {
+            if (!Object.hasOwn(dstData.entries, key) || !dstData.entries[key]) continue;
+            if (prevIdx === undefined) delete dstData.entries[key].displayIndex;
+            else dstData.entries[key].displayIndex = prevIdx;
         }
         try {
             const res = await fetch('/api/worldinfo/edit', {
