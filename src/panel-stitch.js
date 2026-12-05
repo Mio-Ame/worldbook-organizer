@@ -1,11 +1,13 @@
 /**
  * Worldbook Stitch & Duplicate Detection Workbench modal.
- * Two cleanly separated views:
- * - Tab 1 ("双栏缝合"): Minimalist dual-pane entry comparison with native pointer drag-and-drop
- *   (single entry & batch multi-select drag, desktop side-by-side & mobile top/bottom split,
- *   live insertion marker, line-level content diff drawer, and batch undo).
- * - Tab 2 ("重复检测"): Low-memory streaming duplicate & similarity scanner with recommended-keep
- *   hints, direct jump to dual-pane stitch, and safe batch deletion.
+ * - Header integrates the two-tab switcher ("双栏缝合" | "重复检测") directly into the modal
+ *   title bar to avoid wasting vertical space on mobile.
+ * - Worldbook selection reuses `attachGroupedSelectControl` so user groups, favorites, globals,
+ *   and search work identically to the rest of the plugin.
+ * - Entry rows follow main-panel visual hierarchy (distinct elevated cards, custom non-neon
+ *   checkboxes, visible enabled/disabled + constant/keyword lamp, secondary meta line).
+ * - Direct row drag-and-drop without ugly drag handles: mouse drag (>6px) on desktop, iOS-safe
+ *   260ms long-press drag (with non-passive touchmove lock & zero text-selection popup) on touch.
  */
 
 import {
@@ -39,24 +41,38 @@ import {
     detectDuplicateWorldbooks,
     isBookPinned,
 } from './core.js';
+import {
+    attachGroupedSelectControl,
+    closeGroupedSelectControl,
+} from './native-filter.js';
 import { confirmAndDeleteWorldbooks } from './panel-manager.js';
 
-function formatEntryBadgeHtml(entry) {
+function formatEntryStatusBadgeHtml(entry) {
     if (entry.stitchStatus === 'only') return '<span class="wbo-stitch-badge is-only">独有</span>';
     if (entry.stitchStatus === 'modified') return '<span class="wbo-stitch-badge is-modified">差异</span>';
     if (entry.titleDiffers) return '<span class="wbo-stitch-badge is-same">同正文</span>';
     return '';
 }
 
-function formatEntryMetaSummary(entry) {
-    const parts = [];
-    if (entry.disabled) parts.push('停用');
-    if (entry.constant) parts.push('常驻');
-    if (Array.isArray(entry.keys) && entry.keys.length > 0) {
-        const preview = entry.keys.slice(0, 3).join(', ');
-        parts.push(`${preview}${entry.keys.length > 3 ? ` +${entry.keys.length - 3}` : ''}`);
+function formatEntryEnableStateHtml(entry) {
+    if (entry.disabled) {
+        return '<span class="wbo-stitch-lamp is-off" title="条目已关闭"><span class="wbo-stitch-lamp-dot"></span>关</span>';
     }
-    parts.push(`${String(entry.content ?? '').length}字`);
+    if (entry.constant) {
+        return '<span class="wbo-stitch-lamp is-const" title="已开启（常驻蓝灯）"><span class="wbo-stitch-lamp-dot"></span>常驻</span>';
+    }
+    return '<span class="wbo-stitch-lamp is-on" title="已开启（关键词触发）"><span class="wbo-stitch-lamp-dot"></span>开</span>';
+}
+
+function formatEntrySubline(entry) {
+    const parts = [];
+    if (Array.isArray(entry.keys) && entry.keys.length > 0) {
+        const preview = entry.keys.slice(0, 3).join(' / ');
+        parts.push(`${preview}${entry.keys.length > 3 ? ` +${entry.keys.length - 3}` : ''}`);
+    } else {
+        parts.push(entry.constant ? '无关键词 · 始终生效' : '无关键词');
+    }
+    parts.push(`${String(entry.content ?? '').length} 字`);
     return parts.join(' · ');
 }
 
@@ -97,7 +113,6 @@ export function openWorldbookStitchModal({
 
     const state = {
         activeTab: initialTab === 'dedup' ? 'dedup' : 'stitch',
-        // Stitch workbench state
         leftBook: defaultLeft,
         rightBook: defaultRight,
         leftRawEntries: [],
@@ -112,10 +127,10 @@ export function openWorldbookStitchModal({
         rightSelected: new Set(),
         leftQuery: '',
         rightQuery: '',
-        statusFilter: 'all', // 'all' | 'only' | 'modified' | 'same'
+        statusFilter: 'all',
         skipIdentical: true,
-        conflictMode: 'copy', // 'copy' | 'overwrite'
-        diffPair: null, // { leftUid, rightUid }
+        conflictMode: 'copy',
+        diffPair: null,
         undoStack: [],
         // Dedup scan state
         dedupScanning: false,
@@ -130,6 +145,26 @@ export function openWorldbookStitchModal({
 
     const bodyHtml = `
         <div class="wbo-stitch-root" data-active-tab="${esc(state.activeTab)}">
+            <div class="wbo-stitch-stage" data-stitch-stage></div>
+        </div>
+    `;
+
+    const created = createSubModal('', bodyHtml, {
+        wide: true,
+        pinnedLayout: true,
+        stack,
+    });
+    const overlay = created?.overlay || null;
+    const modal = created?.modal || null;
+    if (!modal) return null;
+
+    modal.classList.add('wbo-stitch-modal');
+
+    // Integrate the two-tab switcher directly into the modal header (replacing redundant title text)
+    const headerTitle = modal.querySelector('.wbo-modal-title');
+    if (headerTitle) {
+        headerTitle.classList.add('wbo-stitch-header-tabs-slot');
+        headerTitle.innerHTML = `
             <div class="wbo-stitch-tabs" role="tablist">
                 <button type="button" class="wbo-stitch-tab${state.activeTab === 'stitch' ? ' is-active' : ''}" data-stitch-tab="stitch" role="tab" aria-selected="${state.activeTab === 'stitch' ? 'true' : 'false'}">
                     <i class="fa-solid fa-code-compare" aria-hidden="true"></i>
@@ -140,26 +175,24 @@ export function openWorldbookStitchModal({
                     <span>重复检测</span>
                 </button>
             </div>
-            <div class="wbo-stitch-stage" data-stitch-stage></div>
-        </div>
-    `;
-
-    const created = createSubModal('世界书去重与缝合', bodyHtml, {
-        wide: true,
-        pinnedLayout: true,
-        stack,
-    });
-    const overlay = created?.overlay || null;
-    const modal = created?.modal || null;
-    if (!modal) return null;
+        `;
+    }
 
     const root = modal.querySelector('.wbo-stitch-root');
     const stage = modal.querySelector('[data-stitch-stage]');
 
-    // Active drag session cleanup handle (so closing modal never leaks window listeners)
     let activeDragAbort = null;
+    const attachedSelects = new Set();
+
+    const detachAllGroupedSelects = () => {
+        for (const sel of attachedSelects) {
+            try { closeGroupedSelectControl(sel); } catch { /* ignore */ }
+        }
+        attachedSelects.clear();
+    };
 
     const cancelActiveWork = () => {
+        detachAllGroupedSelects();
         if (activeDragAbort) {
             activeDragAbort();
             activeDragAbort = null;
@@ -329,7 +362,7 @@ export function openWorldbookStitchModal({
     async function handleCreateTargetBook() {
         const name = await openInlineTextPrompt({
             title: '新建空白世界书',
-            label: '输入新世界书名称（创建后自动载入右侧作为缝合目标）：',
+            label: '输入新世界书名称（创建后自动载入第二栏作为缝合目标）：',
             placeholder: '例如：我的缝合汇总书',
             confirmText: '创建并载入',
         });
@@ -422,21 +455,20 @@ export function openWorldbookStitchModal({
     }
 
     // -------------------------------------------------------------------------
-    // Pointer drag-and-drop (single & batch, desktop & mobile touch)
+    // Direct row drag-and-drop (no drag handle):
+    // - Mouse: drag >6px immediately starts drag.
+    // - Touch / iOS: 260ms long-press (<8px move) arms drag + non-passive touchmove lock +
+    //   click swallow so native scrolling works smoothly and iOS never pops text selection.
     // -------------------------------------------------------------------------
-    function startEntryPointerDrag(ev, sourceSide, anchorUid) {
+    function startRowPointerDrag(ev, rowEl, sourceSide, anchorUid) {
         if (state.stitchBusy) return;
         const targetSide = sourceSide === 'left' ? 'right' : 'left';
         const srcBook = sourceSide === 'left' ? state.leftBook : state.rightBook;
         const dstBook = targetSide === 'left' ? state.leftBook : state.rightBook;
-        if (!srcBook || !dstBook || srcBook === dstBook) {
-            showToast('info', '请先在另一栏选择目标世界书，再拖动条目缝合');
-            return;
-        }
 
+        const isTouch = ev.pointerType === 'touch' || ev.pointerType === 'pen';
         const srcItems = sourceSide === 'left' ? state.leftItems : state.rightItems;
         const srcSelected = sourceSide === 'left' ? state.leftSelected : state.rightSelected;
-        // If dragged item is checked, batch-drag all checked items in their natural list order
         const dragUids = srcSelected.has(anchorUid)
             ? srcItems.filter((item) => srcSelected.has(item.uid)).map((item) => item.uid)
             : [anchorUid];
@@ -446,10 +478,13 @@ export function openWorldbookStitchModal({
         const startX = ev.clientX;
         const startY = ev.clientY;
         const pointerId = ev.pointerId;
+        let lastX = startX;
+        let lastY = startY;
         let dragging = false;
+        let holdTimer = 0;
         let ghost = null;
         let dropMarker = null;
-        let currentDrop = null; // { targetListEl, insertBeforeUid }
+        let currentDrop = null;
 
         const targetPane = stage.querySelector(`[data-stitch-pane="${targetSide}"]`);
         const targetList = stage.querySelector(`[data-pane-list="${targetSide}"]`);
@@ -463,9 +498,32 @@ export function openWorldbookStitchModal({
             currentDrop = null;
         };
 
+        const swallowNextClick = () => {
+            const onClick = (clickEv) => {
+                try {
+                    clickEv.preventDefault();
+                    clickEv.stopPropagation();
+                } catch { /* ignore */ }
+                document.removeEventListener('click', onClick, true);
+            };
+            document.addEventListener('click', onClick, true);
+            setTimeout(() => document.removeEventListener('click', onClick, true), 500);
+        };
+
+        const blockTouchScroll = (touchEv) => {
+            if (dragging) {
+                try { touchEv.preventDefault(); } catch { /* ignore */ }
+            }
+        };
+
         const cleanup = () => {
+            if (holdTimer) {
+                clearTimeout(holdTimer);
+                holdTimer = 0;
+            }
             activeDragAbort = null;
             root.classList.remove('is-dragging');
+            document.body?.classList?.remove('wbo-stitch-dragging-lock');
             clearDropVisuals();
             if (ghost) {
                 ghost.remove();
@@ -474,10 +532,14 @@ export function openWorldbookStitchModal({
             stage.querySelectorAll('.wbo-stitch-row.is-dragging-source').forEach((el) => {
                 el.classList.remove('is-dragging-source');
             });
+            try {
+                if (rowEl.hasPointerCapture?.(pointerId)) rowEl.releasePointerCapture(pointerId);
+            } catch { /* ignore */ }
             window.removeEventListener('pointermove', onMove, true);
             window.removeEventListener('pointerup', onUp, true);
             window.removeEventListener('pointercancel', onCancel, true);
             window.removeEventListener('keydown', onKeyDown, true);
+            window.removeEventListener('touchmove', blockTouchScroll, { capture: true });
         };
         activeDragAbort = cleanup;
 
@@ -489,7 +551,6 @@ export function openWorldbookStitchModal({
             if (!inPane) return null;
 
             const listRect = targetList.getBoundingClientRect();
-            // Gentle edge auto-scroll inside target list
             const edge = 28;
             if (clientY < listRect.top + edge) targetList.scrollTop -= 10;
             else if (clientY > listRect.bottom - edge) targetList.scrollTop += 10;
@@ -521,9 +582,24 @@ export function openWorldbookStitchModal({
             return { insertBeforeUid, markerTop };
         };
 
-        const beginDragVisuals = () => {
+        const armDrag = () => {
+            holdTimer = 0;
+            if (dragging) return;
+            if (!srcBook || !dstBook || srcBook === dstBook) {
+                cleanup();
+                showToast('info', '请先在另一栏选择目标世界书，再拖动条目缝合');
+                return;
+            }
             dragging = true;
+            swallowNextClick();
             root.classList.add('is-dragging');
+            document.body?.classList?.add('wbo-stitch-dragging-lock');
+            try { window.getSelection?.()?.removeAllRanges?.(); } catch { /* ignore */ }
+            try { rowEl.setPointerCapture?.(pointerId); } catch { /* ignore */ }
+            if (isTouch) {
+                window.addEventListener('touchmove', blockTouchScroll, { capture: true, passive: false });
+            }
+
             const dragSet = new Set(dragUids);
             stage.querySelectorAll(`[data-pane-list="${sourceSide}"] .wbo-stitch-row[data-entry-uid]`).forEach((el) => {
                 if (dragSet.has(el.getAttribute('data-entry-uid'))) {
@@ -533,25 +609,38 @@ export function openWorldbookStitchModal({
             ghost = document.createElement('div');
             ghost.className = 'wbo-stitch-drag-ghost';
             ghost.textContent = dragUids.length > 1
-                ? `批量拖动 ${dragUids.length} 条 → 拖到另一栏松手缝合`
+                ? `批量拖动 ${dragUids.length} 条 → 拖到另一栏松手`
                 : `拖动：${anchorItem?.title || '条目'}`;
+            ghost.style.left = `${lastX + 12}px`;
+            ghost.style.top = `${lastY - 20}px`;
             document.body.appendChild(ghost);
         };
 
+        if (isTouch) {
+            holdTimer = setTimeout(armDrag, 260);
+        }
+
         const onMove = (moveEv) => {
             if (moveEv.pointerId !== pointerId) return;
-            const dx = moveEv.clientX - startX;
-            const dy = moveEv.clientY - startY;
+            lastX = moveEv.clientX;
+            lastY = moveEv.clientY;
+            const dist = Math.hypot(lastX - startX, lastY - startY);
             if (!dragging) {
-                if (Math.hypot(dx, dy) < 5) return;
-                beginDragVisuals();
+                if (isTouch) {
+                    // Finger moved before 260ms hold completed -> yield to native list scrolling
+                    if (dist > 8) cleanup();
+                    return;
+                }
+                if (dist < 6) return;
+                armDrag();
+                if (!dragging) return;
             }
-            moveEv.preventDefault();
+            if (!isTouch) moveEv.preventDefault();
             if (ghost) {
-                ghost.style.left = `${moveEv.clientX + 12}px`;
-                ghost.style.top = `${moveEv.clientY - 18}px`;
+                ghost.style.left = `${lastX + 12}px`;
+                ghost.style.top = `${lastY - 20}px`;
             }
-            const drop = computeDropInTarget(moveEv.clientX, moveEv.clientY);
+            const drop = computeDropInTarget(lastX, lastY);
             if (!drop) {
                 clearDropVisuals();
                 return;
@@ -623,8 +712,8 @@ export function openWorldbookStitchModal({
                     <button type="button" class="wbo-link-btn" data-close-diff-drawer>收起</button>
                 </div>
                 <div class="wbo-stitch-diff-meta">
-                    <div><span class="wbo-stitch-side-tag">左</span> ${esc(leftEntry ? formatEntryMetaSummary(leftEntry) : '无')}</div>
-                    <div><span class="wbo-stitch-side-tag">右</span> ${esc(rightEntry ? formatEntryMetaSummary(rightEntry) : '无')}</div>
+                    <div><span class="wbo-stitch-side-tag">一</span> ${esc(leftEntry ? formatEntrySubline(leftEntry) : '无')}</div>
+                    <div><span class="wbo-stitch-side-tag">二</span> ${esc(rightEntry ? formatEntrySubline(rightEntry) : '无')}</div>
                 </div>
                 <div class="wbo-stitch-diff-lines">
                     ${shownLines.map((line) => {
@@ -647,8 +736,8 @@ export function openWorldbookStitchModal({
         const visible = filterEntriesForPane(items, query);
 
         if (loading) return '<div class="wbo-empty-state">正在读取条目...</div>';
-        if (!bookName) return `<div class="wbo-empty-state">请选择${isLeft ? '左侧 / 上方' : '右侧 / 下方'}世界书</div>`;
-        if (visible.length === 0) return '<div class="wbo-empty-state">当前条件下没有条目（可直接把另一栏条目拖进来）</div>';
+        if (!bookName) return `<div class="wbo-empty-state">点击上方选择${isLeft ? '第一本' : '第二本'}世界书（支持分组筛选）</div>`;
+        if (visible.length === 0) return '<div class="wbo-empty-state">当前没有条目（可直接把另一栏条目拖进来）</div>';
 
         return visible.map((entry) => {
             const checked = selected.has(entry.uid);
@@ -657,16 +746,17 @@ export function openWorldbookStitchModal({
                 (!isLeft && state.diffPair.rightUid === entry.uid)
             );
             return `
-                <div class="wbo-stitch-row is-${entry.stitchStatus}${isActiveDiff ? ' is-inspecting' : ''}${entry.disabled ? ' is-off' : ''}" data-entry-uid="${esc(entry.uid)}">
-                    <label class="wbo-stitch-row-check">
-                        <input type="checkbox" data-entry-check="${side}" value="${esc(entry.uid)}" ${checked ? 'checked' : ''}>
+                <div class="wbo-stitch-row is-${entry.stitchStatus}${isActiveDiff ? ' is-inspecting' : ''}${entry.disabled ? ' is-off' : ''}${checked ? ' is-checked' : ''}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
+                    <label class="wbo-stitch-row-check" title="勾选以批量拖动">
+                        <input type="checkbox" class="wbo-stitch-checkbox" data-entry-check="${side}" value="${esc(entry.uid)}" ${checked ? 'checked' : ''}>
                     </label>
-                    <button type="button" class="wbo-stitch-drag-handle" data-drag-handle="${side}" data-uid="${esc(entry.uid)}" title="按住拖动到另一栏缝合（已勾选时整批拖动）" aria-label="拖动条目">
-                        <i class="fa-solid fa-grip-vertical" aria-hidden="true"></i>
-                    </button>
-                    <div class="wbo-stitch-row-main" data-inspect-entry="${side}" data-uid="${esc(entry.uid)}" title="点击查看正文差异">
-                        <span class="wbo-stitch-row-title">${esc(entry.title)}</span>
-                        ${formatEntryBadgeHtml(entry)}
+                    <div class="wbo-stitch-row-body" data-inspect-entry="${side}" data-uid="${esc(entry.uid)}">
+                        <div class="wbo-stitch-row-top">
+                            ${formatEntryEnableStateHtml(entry)}
+                            <span class="wbo-stitch-row-title">${esc(entry.title)}</span>
+                            ${formatEntryStatusBadgeHtml(entry)}
+                        </div>
+                        <div class="wbo-stitch-row-sub">${esc(formatEntrySubline(entry))}</div>
                     </div>
                 </div>
             `;
@@ -683,15 +773,17 @@ export function openWorldbookStitchModal({
         return `
             <section class="wbo-stitch-pane" data-stitch-pane="${side}">
                 <div class="wbo-stitch-pane-head">
-                    <select class="wbo-select wbo-stitch-book-select" data-book-select="${side}" aria-label="${isLeft ? '选择第一本世界书' : '选择第二本世界书'}">
-                        <option value="">-- 选择世界书 --</option>
-                        ${worldList.map((n) => `<option value="${esc(n)}"${n === bookName ? ' selected' : ''}>${esc(n)}</option>`).join('')}
-                    </select>
+                    <div class="wbo-stitch-book-wrap">
+                        <select class="wbo-select wbo-stitch-book-select" data-book-select="${side}" aria-label="${isLeft ? '选择第一本世界书' : '选择第二本世界书'}">
+                            <option value="">选择世界书</option>
+                            ${worldList.map((n) => `<option value="${esc(n)}"${n === bookName ? ' selected' : ''}>${esc(n)}</option>`).join('')}
+                        </select>
+                    </div>
                     <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="筛条目..." autocomplete="off" spellcheck="false">
                 </div>
                 ${bookName && count > 0 ? `
                     <div class="wbo-stitch-pane-bar">
-                        <span class="wbo-subtle-tip">${selected.size > 0 ? `已选 ${selected.size} 条 · 拖 ⋮⋮ 批量缝合` : `${count} 条 · 按住 ⋮⋮ 拖至另一栏缝合`}</span>
+                        <span class="wbo-subtle-tip">${selected.size > 0 ? `已勾选 ${selected.size} 条 · 按住任意一条拖到另一栏` : `共 ${count} 条 · 按住条目拖到另一栏缝合`}</span>
                         <div class="wbo-stitch-pane-bar-links">
                             <button type="button" class="wbo-link-btn" data-select-only="${side}">选独有</button>
                             ${selected.size > 0 ? `<button type="button" class="wbo-link-btn" data-select-clear="${side}">清空</button>` : `<button type="button" class="wbo-link-btn" data-select-visible="${side}">全选</button>`}
@@ -713,25 +805,25 @@ export function openWorldbookStitchModal({
             <div class="wbo-stitch-toolbar">
                 <div class="wbo-stitch-toolbar-left">
                     <select class="wbo-select wbo-stitch-policy-select" data-status-filter-select aria-label="条目状态筛选">
-                        <option value="all"${state.statusFilter === 'all' ? ' selected' : ''}>全部 (${s.totalLeft}/${s.totalRight})</option>
-                        <option value="only"${state.statusFilter === 'only' ? ' selected' : ''}>仅独有 (${s.onlyLeft}/${s.onlyRight})</option>
-                        <option value="modified"${state.statusFilter === 'modified' ? ' selected' : ''}>有差异 (${s.modified})</option>
-                        <option value="same"${state.statusFilter === 'same' ? ' selected' : ''}>相同 (${s.same})</option>
+                        <option value="all"${state.statusFilter === 'all' ? ' selected' : ''}>显示：全部 (${s.totalLeft}/${s.totalRight})</option>
+                        <option value="only"${state.statusFilter === 'only' ? ' selected' : ''}>显示：仅独有 (${s.onlyLeft}/${s.onlyRight})</option>
+                        <option value="modified"${state.statusFilter === 'modified' ? ' selected' : ''}>显示：有差异 (${s.modified})</option>
+                        <option value="same"${state.statusFilter === 'same' ? ' selected' : ''}>显示：相同 (${s.same})</option>
                     </select>
                     <select class="wbo-select wbo-stitch-policy-select" data-opt-conflict-mode aria-label="同名条目处理策略">
                         <option value="copy"${state.conflictMode === 'copy' ? ' selected' : ''}>同名：新建副本</option>
                         <option value="overwrite"${state.conflictMode === 'overwrite' ? ' selected' : ''}>同名：覆盖目标</option>
                     </select>
                     <label class="wbo-stitch-check-label" title="目标书已有完全相同正文时自动跳过">
-                        <input type="checkbox" data-opt-skip-identical ${state.skipIdentical ? 'checked' : ''}>
+                        <input type="checkbox" class="wbo-stitch-checkbox" data-opt-skip-identical ${state.skipIdentical ? 'checked' : ''}>
                         <span>跳过同正文</span>
                     </label>
                 </div>
                 <div class="wbo-stitch-toolbar-btns">
-                    <button type="button" class="wbo-btn wbo-stitch-btn" data-action-swap title="互换两栏世界书">⇄</button>
-                    <button type="button" class="wbo-btn wbo-stitch-btn" data-action-new-book title="新建空白世界书并载入第二栏">+ 新建书</button>
-                    <button type="button" class="wbo-btn wbo-stitch-btn" data-action-undo ${state.undoStack.length === 0 || state.stitchBusy ? 'disabled' : ''} title="撤回上次缝合">
-                        ↩${state.undoStack.length > 0 ? ` ${state.undoStack.length}` : ''}
+                    <button type="button" class="wbo-btn wbo-stitch-btn" data-action-swap title="互换两栏当前的世界书">互换</button>
+                    <button type="button" class="wbo-btn wbo-stitch-btn" data-action-new-book title="新建一本空白世界书作为缝合目标">新建目标书</button>
+                    <button type="button" class="wbo-btn wbo-stitch-btn" data-action-undo ${state.undoStack.length === 0 || state.stitchBusy ? 'disabled' : ''} title="撤回最近一次拖入缝合">
+                        撤回${state.undoStack.length > 0 ? `(${state.undoStack.length})` : ''}
                     </button>
                 </div>
             </div>
@@ -801,7 +893,7 @@ export function openWorldbookStitchModal({
                                     <div class="wbo-dedup-book-list">
                                         ${g.books.map((name) => `
                                             <label class="wbo-dedup-book-row">
-                                                <input type="checkbox" data-dedup-del-check value="${esc(name)}" ${state.dedupSelectedDelete.has(name) ? 'checked' : ''}>
+                                                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(name)}" ${state.dedupSelectedDelete.has(name) ? 'checked' : ''}>
                                                 <span class="wbo-dedup-book-name">${esc(name)}</span>
                                                 <span class="wbo-dedup-book-badges">${renderBookSafetyBadges(name, name === keep)}</span>
                                             </label>
@@ -833,7 +925,7 @@ export function openWorldbookStitchModal({
                                     <div class="wbo-dedup-book-list">
                                         ${[p.bookA, p.bookB].map((name) => `
                                             <label class="wbo-dedup-book-row">
-                                                <input type="checkbox" data-dedup-del-check value="${esc(name)}" ${state.dedupSelectedDelete.has(name) ? 'checked' : ''}>
+                                                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(name)}" ${state.dedupSelectedDelete.has(name) ? 'checked' : ''}>
                                                 <span class="wbo-dedup-book-name">${esc(name)}</span>
                                                 <span class="wbo-dedup-book-badges">${renderBookSafetyBadges(name, false)}</span>
                                             </label>
@@ -862,7 +954,7 @@ export function openWorldbookStitchModal({
                                     <div class="wbo-dedup-book-list">
                                         ${g.books.map((b) => `
                                             <label class="wbo-dedup-book-row">
-                                                <input type="checkbox" data-dedup-del-check value="${esc(b.worldName)}" ${state.dedupSelectedDelete.has(b.worldName) ? 'checked' : ''}>
+                                                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(b.worldName)}" ${state.dedupSelectedDelete.has(b.worldName) ? 'checked' : ''}>
                                                 <span class="wbo-dedup-book-name">${esc(b.worldName)}</span>
                                                 <span class="wbo-dedup-book-badges">${renderBookSafetyBadges(b.worldName, b.worldName === keep)}</span>
                                             </label>
@@ -894,7 +986,7 @@ export function openWorldbookStitchModal({
                     <option value="0.9"${state.dedupThreshold === 0.9 ? ' selected' : ''}>相似 ≥ 90%</option>
                 </select>
                 <label class="wbo-stitch-check-label">
-                    <input type="checkbox" data-dedup-skip-char ${state.dedupSkipCharBooks ? 'checked' : ''} ${state.dedupScanning ? 'disabled' : ''}>
+                    <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-skip-char ${state.dedupSkipCharBooks ? 'checked' : ''} ${state.dedupScanning ? 'disabled' : ''}>
                     <span>跳过角色书</span>
                 </label>
                 <button type="button" class="wbo-btn wbo-stitch-btn ${state.dedupScanning ? 'wbo-btn-danger' : 'wbo-btn-primary'}" data-dedup-start>
@@ -930,12 +1022,13 @@ export function openWorldbookStitchModal({
                 render();
             });
         });
-        container.querySelectorAll('[data-drag-handle]').forEach((handle) => {
-            handle.addEventListener('pointerdown', (ev) => {
+        container.querySelectorAll('[data-stitch-row]').forEach((row) => {
+            row.addEventListener('pointerdown', (ev) => {
                 if (ev.button !== 0 && ev.pointerType === 'mouse') return;
-                const side = handle.getAttribute('data-drag-handle');
-                const uid = handle.getAttribute('data-uid');
-                startEntryPointerDrag(ev, side, uid);
+                if (ev.target?.closest?.('.wbo-stitch-row-check, input, button')) return;
+                const side = row.getAttribute('data-stitch-row');
+                const uid = row.getAttribute('data-entry-uid');
+                startRowPointerDrag(ev, row, side, uid);
             });
         });
         container.querySelectorAll('[data-inspect-entry]').forEach((el) => {
@@ -959,6 +1052,14 @@ export function openWorldbookStitchModal({
                 sel.addEventListener('change', () => {
                     loadSide(sel.getAttribute('data-book-select'), sel.value);
                 });
+                try {
+                    attachGroupedSelectControl(sel, {
+                        placeholder: '选择世界书',
+                        collapseCharByDefault: false,
+                        diagnosticRole: 'stitch-picker',
+                    });
+                    attachedSelects.add(sel);
+                } catch { /* fall back to native select if grouped control not initialized */ }
             });
             stage.querySelectorAll('[data-pane-search]').forEach((inp) => {
                 inp.addEventListener('input', () => {
@@ -1109,6 +1210,7 @@ export function openWorldbookStitchModal({
     }
 
     function render() {
+        detachAllGroupedSelects();
         stage.innerHTML = state.activeTab === 'stitch' ? renderStitchTabHtml() : renderDedupTabHtml();
         bindStageEvents();
     }

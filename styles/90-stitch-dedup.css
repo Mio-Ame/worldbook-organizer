@@ -1,42 +1,33 @@
 /* Worldbook Organizer — Dual-pane drag-to-stitch & duplicate detection workbench */
 
-.wbo-stitch-root {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px 14px 12px;
-    min-height: 0;
-    height: 100%;
-    flex: 1 1 auto;
-    color: var(--wbo-fg, #e6e8ec);
-    box-sizing: border-box;
+.wbo-stitch-modal .wbo-modal-header {
+    padding: 8px 12px !important;
 }
 
-.wbo-stitch-root.is-dragging {
-    user-select: none;
-    cursor: grabbing;
+.wbo-stitch-header-tabs-slot {
+    overflow: visible !important;
+    display: flex !important;
+    align-items: center !important;
 }
 
 .wbo-stitch-tabs {
-    display: grid;
+    display: inline-grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
+    gap: 3px;
     padding: 3px;
-    border-radius: 9px;
+    border-radius: 8px;
     border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.28));
-    background: var(--wbo-surface-2, rgba(128, 128, 128, 0.1));
-    flex: 0 0 auto;
-    max-width: 280px;
+    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.1));
 }
 
 .wbo-stitch-tab {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    gap: 6px !important;
-    height: 28px !important;
-    min-height: 28px !important;
-    padding: 0 10px !important;
+    gap: 5px !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 12px !important;
     margin: 0 !important;
     border-radius: 6px !important;
     border: 1px solid transparent !important;
@@ -55,6 +46,63 @@
     border-color: var(--wbo-accent, #5b8def) !important;
     color: var(--wbo-accent-fg, #ffffff) !important;
     font-weight: 600 !important;
+}
+
+.wbo-stitch-root {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 12px 10px;
+    min-height: 0;
+    height: 100%;
+    flex: 1 1 auto;
+    color: var(--wbo-fg, #e6e8ec);
+    box-sizing: border-box;
+}
+
+.wbo-stitch-root.is-dragging,
+body.wbo-stitch-dragging-lock {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+    -webkit-touch-callout: none !important;
+    cursor: grabbing;
+}
+
+/* Custom non-neon checkbox aligned with main panel theme tokens */
+.wbo-stitch-checkbox {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    position: relative !important;
+    display: inline-grid !important;
+    place-items: center !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-width: 16px !important;
+    min-height: 16px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 4px !important;
+    border: 1.5px solid var(--wbo-border-strong, rgba(128, 128, 128, 0.55)) !important;
+    background: var(--wbo-surface, transparent) !important;
+    box-shadow: none !important;
+    outline: none !important;
+    cursor: pointer;
+    flex: 0 0 auto;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.wbo-stitch-checkbox:checked {
+    background: var(--wbo-accent, #5b8def) !important;
+    border-color: var(--wbo-accent, #5b8def) !important;
+}
+
+.wbo-stitch-checkbox:checked::after {
+    content: "";
+    width: 4px;
+    height: 8px;
+    border: solid var(--wbo-accent-fg, #ffffff);
+    border-width: 0 1.8px 1.8px 0;
+    transform: rotate(42deg) translate(-0.5px, -0.5px);
 }
 
 .wbo-stitch-btn {
@@ -82,10 +130,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px 8px;
-    padding: 7px 10px;
+    padding: 7px 9px;
     border-radius: 9px;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.24));
-    background: var(--wbo-surface-2, rgba(128, 128, 128, 0.07));
+    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.26));
+    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.08));
     flex: 0 0 auto;
 }
 
@@ -104,7 +152,7 @@
 .wbo-stitch-check-label {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     font-size: 12px;
     color: var(--wbo-fg, inherit);
     cursor: pointer;
@@ -135,44 +183,51 @@
     flex-direction: column;
     gap: 6px;
     min-height: 0;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.24));
+    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.28));
     border-radius: 10px;
     padding: 8px;
-    background: var(--wbo-surface, transparent);
+    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.05));
     overflow: hidden;
     transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .wbo-stitch-pane.is-drop-target {
     border-color: var(--wbo-accent, #5b8def);
-    box-shadow: inset 0 0 0 1px var(--wbo-accent, #5b8def);
+    box-shadow: inset 0 0 0 1.5px var(--wbo-accent, #5b8def);
 }
 
 .wbo-stitch-pane-head {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(90px, 0.85fr);
+    grid-template-columns: minmax(0, 1.4fr) minmax(84px, 0.8fr);
     gap: 6px;
     align-items: center;
     flex: 0 0 auto;
 }
 
+.wbo-stitch-book-wrap {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+}
+
+.wbo-stitch-book-wrap > .wbo-mobile-editor-trigger,
 .wbo-stitch-book-select {
     min-width: 0 !important;
     width: 100% !important;
     font-size: 12.5px !important;
-    height: 28px !important;
-    min-height: 28px !important;
-    border-radius: 6px !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    border-radius: 7px !important;
 }
 
 .wbo-stitch-filter-input {
     width: 100% !important;
     min-width: 0 !important;
     font-size: 12px !important;
-    height: 28px !important;
-    min-height: 28px !important;
+    height: 30px !important;
+    min-height: 30px !important;
     padding: 0 8px !important;
-    border-radius: 6px !important;
+    border-radius: 7px !important;
 }
 
 .wbo-stitch-pane-bar {
@@ -181,6 +236,7 @@
     justify-content: space-between;
     gap: 6px;
     font-size: 11.5px;
+    color: var(--wbo-fg-muted, inherit);
     padding: 0 2px;
     flex: 0 0 auto;
 }
@@ -196,12 +252,12 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
     min-height: 0;
     flex: 1 1 auto;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 2px 2px 6px 0;
+    padding: 2px 2px 8px 0;
 }
 
 .wbo-stitch-root .wbo-empty-state {
@@ -209,43 +265,71 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 18px 12px;
+    padding: 20px 12px;
     border-radius: 8px;
-    border: 1px dashed var(--wbo-border, rgba(128, 128, 128, 0.28));
-    background: var(--wbo-surface-2, rgba(128, 128, 128, 0.04));
+    border: 1px dashed var(--wbo-border, rgba(128, 128, 128, 0.3));
+    background: var(--wbo-surface, transparent);
     color: var(--wbo-fg-muted, inherit);
     font-size: 12px;
     text-align: center;
 }
 
+/* Distinct elevated entry cards with clear borders, left accent bar, and iOS no-select protection */
 .wbo-stitch-row {
-    display: grid;
-    grid-template-columns: 20px 22px minmax(0, 1fr);
+    display: flex;
     align-items: center;
-    gap: 4px;
-    min-height: 32px;
-    padding: 4px 6px;
-    border-radius: 7px;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.18));
-    background: var(--wbo-surface-2, rgba(128, 128, 128, 0.04));
+    gap: 8px;
+    padding: 7px 9px 7px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.26));
+    background: var(--wbo-surface, #ffffff);
+    box-shadow: inset 3px 0 0 var(--wbo-border-strong, rgba(128, 128, 128, 0.35));
+    cursor: grab;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    transition: background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.wbo-stitch-row * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.wbo-stitch-row.is-only {
+    box-shadow: inset 3px 0 0 var(--wbo-accent, #5b8def);
+}
+
+.wbo-stitch-row.is-modified {
+    box-shadow: inset 3px 0 0 #d98a1c;
+}
+
+.wbo-stitch-row.is-same {
+    box-shadow: inset 3px 0 0 #3ca36b;
 }
 
 .wbo-stitch-row:hover {
-    border-color: var(--wbo-border-strong, rgba(128, 128, 128, 0.38));
-    background: var(--wbo-surface-hover, rgba(128, 128, 128, 0.09));
+    background: var(--wbo-surface-hover, rgba(128, 128, 128, 0.08));
+    border-color: var(--wbo-border-strong, rgba(128, 128, 128, 0.42));
 }
 
-.wbo-stitch-row.is-off {
-    opacity: 0.58;
+.wbo-stitch-row.is-checked {
+    background: var(--wbo-row-active-bg, rgba(91, 141, 239, 0.1));
+    border-color: var(--wbo-accent, #5b8def);
 }
 
 .wbo-stitch-row.is-inspecting {
     border-color: var(--wbo-accent, #5b8def);
-    background: var(--wbo-accent-soft, rgba(91, 141, 239, 0.12));
+    box-shadow: inset 3px 0 0 var(--wbo-accent, #5b8def), 0 0 0 1px var(--wbo-accent, #5b8def);
+}
+
+.wbo-stitch-row.is-off {
+    opacity: 0.62;
 }
 
 .wbo-stitch-row.is-dragging-source {
-    opacity: 0.35;
+    opacity: 0.32;
 }
 
 .wbo-stitch-row-check {
@@ -253,50 +337,79 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    flex: 0 0 auto;
     margin: 0 !important;
+    padding: 2px;
 }
 
-.wbo-stitch-drag-handle {
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    width: 22px !important;
-    height: 24px !important;
-    min-width: 22px !important;
-    min-height: 24px !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    border: 0 !important;
-    background: transparent !important;
-    color: var(--wbo-fg-muted, inherit) !important;
-    box-shadow: none !important;
-    touch-action: none;
-    cursor: grab;
-    user-select: none;
+.wbo-stitch-row-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1 1 auto;
 }
 
-.wbo-stitch-drag-handle:active {
-    cursor: grabbing;
-    color: var(--wbo-accent, #5b8def) !important;
-}
-
-.wbo-stitch-row-main {
+.wbo-stitch-row-top {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
-    cursor: pointer;
 }
 
 .wbo-stitch-row-title {
-    font-size: 12.5px;
-    font-weight: 500;
+    font-size: 13px;
+    font-weight: 600;
     color: var(--wbo-fg, inherit);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     flex: 1 1 auto;
     min-width: 0;
+}
+
+.wbo-stitch-row-sub {
+    font-size: 11px;
+    color: var(--wbo-fg-muted, inherit);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Enabled/disabled & constant/keyword status lamp */
+.wbo-stitch-lamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.wbo-stitch-lamp-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.wbo-stitch-lamp.is-on {
+    background: rgba(52, 168, 102, 0.16);
+    color: #2c8e58;
+}
+
+.wbo-stitch-lamp.is-const {
+    background: rgba(74, 134, 232, 0.18);
+    color: #3a75d8;
+}
+
+.wbo-stitch-lamp.is-off {
+    background: rgba(128, 128, 128, 0.16);
+    color: var(--wbo-fg-muted, #888);
 }
 
 .wbo-stitch-badge {
@@ -351,7 +464,7 @@
     position: fixed;
     z-index: 20000;
     pointer-events: none;
-    padding: 6px 10px;
+    padding: 6px 11px;
     border-radius: 8px;
     background: var(--wbo-accent, #5b8def);
     color: var(--wbo-accent-fg, #ffffff);
@@ -375,7 +488,7 @@
     border: 1px solid var(--wbo-border-strong, rgba(128, 128, 128, 0.34));
     border-radius: 9px;
     padding: 8px 10px;
-    background: var(--wbo-surface-2, rgba(128, 128, 128, 0.08));
+    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.08));
     overflow: hidden;
 }
 
@@ -462,7 +575,7 @@
 .wbo-dedup-progress-track {
     height: 6px;
     border-radius: 999px;
-    background: var(--wbo-surface-2, rgba(128, 128, 128, 0.2));
+    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.2));
     overflow: hidden;
 }
 
@@ -508,7 +621,7 @@
     padding: 6px 10px;
     border-radius: 8px;
     border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.22));
-    background: var(--wbo-surface-2, rgba(128, 128, 128, 0.08));
+    background: var(--wbo-bg-elevated, rgba(128, 128, 128, 0.08));
 }
 
 .wbo-dedup-section {
@@ -526,10 +639,10 @@
 }
 
 .wbo-dedup-card {
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.24));
+    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.26));
     border-radius: 9px;
     padding: 8px 10px;
-    background: var(--wbo-surface, transparent);
+    background: var(--wbo-bg-elevated, transparent);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -547,17 +660,17 @@
 .wbo-dedup-book-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
 }
 
 .wbo-dedup-book-row {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 5px 8px;
+    padding: 6px 8px;
     border-radius: 7px;
-    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.16));
-    background: var(--wbo-surface-2, rgba(128, 128, 128, 0.05));
+    border: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.2));
+    background: var(--wbo-surface, transparent);
     cursor: pointer;
     margin: 0 !important;
 }
@@ -606,17 +719,18 @@
 /* Mobile: top/bottom 50/50 split so both books stay visible simultaneously for drag-and-drop */
 @media (max-width: 760px) {
     .wbo-stitch-root {
-        padding: 8px 10px 10px;
-    }
-
-    .wbo-stitch-tabs {
-        max-width: none;
-        width: 100%;
+        padding: 6px 8px 8px;
+        gap: 6px;
     }
 
     .wbo-stitch-panes {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 6px;
+    }
+
+    .wbo-stitch-pane {
+        padding: 7px;
     }
 
     .wbo-stitch-diff-meta {
