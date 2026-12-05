@@ -151,6 +151,11 @@ export function openEntryCompareDiffModal({
         return 'same';
     };
 
+    const initialPairSnapshots = cleanPairs.map((p) => ({
+        left: createDraftFromEntry(p.left, leftKind),
+        right: createDraftFromEntry(p.right, rightKind),
+    }));
+
     const currentPair = () => cleanPairs[state.index] || { left: null, right: null };
 
     const syncDraftsFromPair = () => {
@@ -418,9 +423,9 @@ export function openEntryCompareDiffModal({
             });
 
         const badgeFor = (st) => {
-            if (st === 'modified') return '<span class="wbo-stitch-badge is-modified">差异</span>';
-            if (st === 'only') return '<span class="wbo-stitch-badge is-only">独有</span>';
-            return '<span class="wbo-stitch-badge is-same">相同</span>';
+            if (st === 'modified') return '<span class="wbo-stitch-badge is-modified">有改动</span>';
+            if (st === 'only') return '<span class="wbo-stitch-badge is-only">仅本侧</span>';
+            return '<span class="wbo-stitch-badge is-same">完全相同</span>';
         };
 
         return `
@@ -429,8 +434,8 @@ export function openEntryCompareDiffModal({
                     <input type="search" class="wbo-input wbo-stitch-filter-input" data-diff-jump-search value="${esc(state.jumpQuery)}" placeholder="搜索条目标题快速跳转..." autocomplete="off" spellcheck="false">
                     <div class="wbo-diffview-seg" role="tablist">
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'all' ? ' is-active' : ''}" data-diff-jump-filter="all">全部</button>
-                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'modified' ? ' is-active' : ''}" data-diff-jump-filter="modified">差异</button>
-                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only' ? ' is-active' : ''}" data-diff-jump-filter="only">独有</button>
+                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only' ? ' is-active' : ''}" data-diff-jump-filter="only">仅本侧</button>
+                        <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'modified' ? ' is-active' : ''}" data-diff-jump-filter="modified">有改动</button>
                     </div>
                 </div>
                 <div class="wbo-diffview-jump-list" data-diff-jump-list>
@@ -481,6 +486,7 @@ export function openEntryCompareDiffModal({
                     </div>
                 </div>
                 <div class="wbo-diffview-top-right">
+                    <button type="button" class="wbo-stitch-chip-btn" data-diff-restore-initial title="恢复当前条目到打开对比时的最初内容">恢复到最初</button>
                     <button type="button" class="wbo-diffview-save-btn" data-diff-save ${!hasDirty || state.saving ? 'disabled' : ''}>${state.saving ? '保存中...' : '保存'}</button>
                     <button type="button" class="wbo-diffview-back-btn" data-diff-close>返回</button>
                 </div>
@@ -556,6 +562,17 @@ export function openEntryCompareDiffModal({
             btn.addEventListener('click', () => {
                 handleOverwrite(btn.getAttribute('data-diff-ov'));
             });
+        });
+        root.querySelector('[data-diff-restore-initial]')?.addEventListener('click', () => {
+            const snap = initialPairSnapshots[state.index];
+            if (!snap) return;
+            state.leftDraft = snap.left ? { ...snap.left } : null;
+            state.rightDraft = snap.right ? { ...snap.right } : null;
+            const pairNow = currentPair();
+            state.dirtyLeft = Boolean(state.leftDraft && pairNow.left && state.leftDraft.content !== String(pairNow.left.content ?? ''));
+            state.dirtyRight = Boolean(state.rightDraft && pairNow.right && state.rightDraft.content !== String(pairNow.right.content ?? ''));
+            showToast('info', '已恢复为最初内容（如需写回请点保存）');
+            render();
         });
         root.querySelector('[data-diff-save]')?.addEventListener('click', handleSave);
         root.querySelector('[data-diff-close]')?.addEventListener('click', closeModal);

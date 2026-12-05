@@ -670,31 +670,37 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
         assert.equal(res.entries[0].disabled, false);
         assert.equal(res.entries[1].disabled, true);
 
-        // 2. Structural preset prompt group discovery + section builder
+        // 2. Real presetPromptGroups inside presetData.extensions.<any>.presetPromptGroups + group enabled state
         const discovered = discoverPresetPromptGroups(
             '我的预设',
-            { prompts: [{ identifier: 'p1' }, { identifier: 'p2' }, { identifier: 'p3' }] },
             {
-                some_preset_helper: {
-                    presetGroups: {
-                        我的预设: [
-                            { id: 'grp_sys', name: '系统核心', identifiers: ['p1', 'p2'] },
-                        ],
+                prompts: [{ identifier: 'p1' }, { identifier: 'p2' }, { identifier: 'p3' }],
+                extensions: {
+                    toolkit_ns: {
+                        presetPromptGroups: {
+                            groups: [
+                                { id: 'grp_sys', name: '系统核心', enabled: true },
+                                { id: 'grp_off', name: '关闭分组', enabled: false },
+                            ],
+                            prompts: { p1: 'grp_sys', p2: 'grp_off' },
+                        },
                     },
                 },
             },
+            null,
         );
         assert.ok(discovered);
         assert.equal(discovered.groups[0].name, '系统核心');
+        assert.equal(discovered.groups[0].enabled, true);
+        assert.equal(discovered.groups[1].enabled, false);
         const sections = buildGroupedSectionsForEntries(
             [{ uid: 'p1' }, { uid: 'p2' }, { uid: 'p3' }],
             discovered,
         );
-        assert.equal(sections.length, 2);
+        assert.equal(sections.length, 3);
         assert.equal(sections[0].name, '系统核心');
-        assert.equal(sections[0].entries.length, 2);
-        assert.equal(sections[1].name, '未分组');
-        assert.equal(sections[1].entries.length, 1);
+        assert.equal(sections[1].enabled, false);
+        assert.equal(sections[2].name, '未分组');
 
         // 3. UI verification: disabled switch = aria-checked="false" + .is-off, entry groups rendered,
         //    switching source tab preserves already-loaded book, capsule button says 冲突设置
@@ -749,10 +755,14 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.ok(handle.modal.querySelector('[data-capsule-diff] i.fa-circle-half-stroke'), 'diff button uses half-stroke icon');
             assert.ok(handle.modal.querySelector('[data-capsule-undo] i.fa-rotate-left'), 'undo button uses rotate-left icon');
 
-            // 4-state status filter strip & 多选 button sit together in list bar directly above entry list
-            const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-status-pill]')].map((b) => b.getAttribute('data-status-pill'));
-            assert.deepEqual(statusPills, ['all', 'modified', 'only', 'same']);
-            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-toggle-multi="left"]'), '多选 must sit in list status bar directly above entries');
+            // Plain Chinese 4-state status filter strip & 多选 compactly inside search row (zero 共 N 条)
+            const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-status-pill]')];
+            assert.deepEqual(statusPills.map((b) => b.getAttribute('data-status-pill')), ['all', 'only', 'modified', 'same']);
+            assert.match(statusPills[1].textContent, /仅本侧/);
+            assert.match(statusPills[2].textContent, /有改动/);
+            assert.match(statusPills[3].textContent, /完全相同/);
+            assert.equal(handle.modal.querySelectorAll('[data-pane-count]').length, 0, 'must not render redundant 共 N 条');
+            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-search-row [data-toggle-multi="left"]'), '多选 sits compactly in search row');
             assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-head-row1 [data-toggle-multi]').length, 0, '多选 must not sit next to book selector');
             assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] [data-create-menu-toggle="left"]'), 'compact + 新建 ▾ dropdown present');
             assert.ok(handle.overlay.classList.contains('wbo-floating-overlay'), 'non-modal floating overlay');

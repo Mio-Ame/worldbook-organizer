@@ -123,6 +123,27 @@
     cursor: not-allowed;
 }
 
+.wbo-stitch-search-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+.wbo-stitch-search-row > input[type="search"] {
+    flex: 1 1 auto;
+}
+
+.wbo-stitch-group-off-tag {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--wbo-st-card-off);
+    color: var(--wbo-st-fg-off);
+    flex-shrink: 0;
+}
+
 .wbo-stitch-list-bar {
     display: flex;
     flex-wrap: wrap;

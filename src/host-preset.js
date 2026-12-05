@@ -617,6 +617,57 @@ export async function stitchEntriesCrossTypeDirect({
 }
 
 /**
+ * Capture a full raw native snapshot of a worldbook or preset so the user can
+ * click "恢复到最初" at any time during the session to restore it cleanly.
+ */
+export async function captureTargetNativeSnapshot(kind, targetName) {
+    const clean = String(targetName ?? '').trim();
+    if (!clean) return null;
+    if (kind === 'preset') {
+        const payload = await fetchPresetPayloadUncached(clean);
+        return payload && typeof payload === 'object' ? deepClone(payload) : null;
+    }
+    if (kind === 'worldbook') {
+        const payload = await fetchWorldInfoUncached(clean);
+        return payload && typeof payload === 'object' ? deepClone(payload) : null;
+    }
+    return null;
+}
+
+/**
+ * Restore a previously captured native worldbook or preset snapshot back to the host.
+ */
+export async function restoreTargetNativeSnapshotDirect(kind, targetName, snapshotPayload) {
+    const clean = String(targetName ?? '').trim();
+    if (!clean || !snapshotPayload || typeof snapshotPayload !== 'object') {
+        return { ok: false, error: '没有可恢复的初始快照' };
+    }
+    const cloned = deepClone(snapshotPayload);
+    if (kind === 'preset') {
+        return withPresetWriteLock(clean, async () => persistPresetPayload(clean, cloned));
+    }
+    return withWorldbookWriteLock(clean, async () => {
+        try {
+            const res = await fetch('/api/worldinfo/edit', {
+                method: 'POST',
+                headers: buildHeaders(),
+                body: JSON.stringify({ name: clean, data: cloned }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        } catch (err) {
+            return { ok: false, error: `恢复世界书失败：${err?.message || err}` };
+        }
+        await syncWorldInfoCacheIfPresent(clean, cloned);
+        const ctx = getHostContext();
+        const et = ctx?.eventTypes || ctx?.event_types || {};
+        if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
+            try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, clean, cloned); } catch { /* ignore */ }
+        }
+        return { ok: true };
+    });
+}
+
+/**
  * Unified atomic undo for both worldbook and preset stitch operations.
  */
 export async function undoStitchDirect(undoRecord) {

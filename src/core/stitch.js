@@ -1393,7 +1393,7 @@ export function extractFavoriteEntriesForStitch(settings, groupFilter = FAVORITE
 function parseGroupCollectionShape(rawCollection, validIds) {
     if (!rawCollection || typeof rawCollection !== 'object') return null;
 
-    // Shape A: { groups: [...], assignments: { [uid]: groupId } }
+    // Shape A: { groups: [...], assignments|prompts: { [uid]: groupId | { groupId } } }
     if (Array.isArray(rawCollection.groups)) {
         const groups = [];
         const assignments = {};
@@ -1405,7 +1405,7 @@ function parseGroupCollectionShape(rawCollection, validIds) {
             const name = String(g.name ?? g.title ?? g.label ?? '').trim();
             if (!id || !name || groupIdSet.has(id)) continue;
             groupIdSet.add(id);
-            groups.push({ id, name });
+            groups.push({ id, name, enabled: g.enabled !== false });
             const memberList = g.identifiers || g.prompts || g.entries || g.members || g.items || g.ids || g.uids;
             if (Array.isArray(memberList)) {
                 for (const m of memberList) {
@@ -1414,9 +1414,14 @@ function parseGroupCollectionShape(rawCollection, validIds) {
                 }
             }
         }
-        if (rawCollection.assignments && typeof rawCollection.assignments === 'object') {
-            for (const [uid, gid] of Object.entries(rawCollection.assignments)) {
-                const cleanGid = String(gid ?? '').trim();
+        const assignMap = (rawCollection.assignments && typeof rawCollection.assignments === 'object')
+            ? rawCollection.assignments
+            : (rawCollection.prompts && !Array.isArray(rawCollection.prompts) && typeof rawCollection.prompts === 'object'
+                ? rawCollection.prompts
+                : null);
+        if (assignMap) {
+            for (const [uid, rawVal] of Object.entries(assignMap)) {
+                const cleanGid = String(typeof rawVal === 'object' ? (rawVal?.groupId ?? rawVal?.group ?? rawVal?.id ?? '') : (rawVal ?? '')).trim();
                 if (groupIdSet.has(cleanGid) && (!validIds || validIds.has(String(uid)))) {
                     assignments[String(uid)] = cleanGid;
                 }
@@ -1488,16 +1493,26 @@ export function discoverPresetPromptGroups(presetName, presetData = null, extens
         }
     }
 
-    // 2. Check preset-level embedded group definitions
+    // 2. Check preset-level embedded group definitions (including `extensions.<any>.presetPromptGroups`)
     if (presetData && typeof presetData === 'object') {
         const candidates = [
+            presetData.presetPromptGroups,
             presetData.prompt_groups,
             presetData.promptGroups,
             presetData.groups,
+            presetData.extensions?.presetPromptGroups,
             presetData.extensions?.promptGroups,
             presetData.extensions?.prompt_groups,
             presetData.extensions?.groups,
         ];
+        if (presetData.extensions && typeof presetData.extensions === 'object') {
+            for (const extBucket of Object.values(presetData.extensions)) {
+                if (!extBucket || typeof extBucket !== 'object') continue;
+                if (extBucket.presetPromptGroups) candidates.push(extBucket.presetPromptGroups);
+                if (extBucket.promptGroups) candidates.push(extBucket.promptGroups);
+                if (extBucket.groups) candidates.push(extBucket);
+            }
+        }
         for (const cand of candidates) {
             const parsed = parseGroupCollectionShape(cand, validIds);
             if (parsed) return parsed;
@@ -1574,7 +1589,7 @@ export function buildGroupedSectionsForEntries(entries = [], groupConfig = null,
         if (!byGroup.has(id)) continue;
         const list = byGroup.get(id);
         if (hideEmpty && list.length === 0) continue;
-        sections.push({ id, name: String(g.name), entries: list });
+        sections.push({ id, name: String(g.name), enabled: g.enabled !== false, entries: list });
     }
     if (ungrouped.length > 0) {
         sections.push({ id: '__ungrouped__', name: '未分组', entries: ungrouped });
