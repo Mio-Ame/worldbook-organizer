@@ -145,11 +145,13 @@ export function openWorldbookStitchModal({
         </div>
     `;
 
-    const modal = createSubModal('世界书去重与缝合', bodyHtml, {
+    const created = createSubModal('世界书去重与缝合', bodyHtml, {
         wide: true,
         pinnedLayout: true,
         stack,
     });
+    const overlay = created?.overlay || null;
+    const modal = created?.modal || null;
     if (!modal) return null;
 
     const root = modal.querySelector('.wbo-stitch-root');
@@ -1042,10 +1044,11 @@ export function openWorldbookStitchModal({
     }
 
     return {
+        overlay,
         modal,
         close: () => {
             cancelActiveScan();
-            closeSubModal(modal);
+            closeSubModal({ overlay });
         },
     };
 }

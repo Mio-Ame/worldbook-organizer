@@ -146,3 +146,43 @@ test('planEntryStitchIntoTarget handles skipIdentical, copy numbering, overwrite
     assert.equal(ovPlan.nextEntriesObj['1'].content, '新版文风');
     assert.equal(ovPlan.overwritten[0].previousRaw.content, '旧版文风');
 });
+
+test('openWorldbookStitchModal mounts cleanly, renders both tabs, and closes without errors', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 440, innerHeight: 860 });
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => {
+        const body = opts?.body ? JSON.parse(opts.body) : {};
+        if (String(url).includes('/api/worldinfo/get')) {
+            return {
+                ok: true,
+                json: async () => ({
+                    entries: {
+                        0: { uid: 0, comment: `${body.name}-条目1`, key: ['k1'], content: `正文-${body.name}` },
+                    },
+                }),
+            };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+    try {
+        const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+        const handle = openWorldbookStitchModal({ initialTab: 'stitch', stack: true });
+        assert.ok(handle && handle.modal && handle.overlay, 'must return { overlay, modal, close }');
+        const root = handle.modal.querySelector('.wbo-stitch-root');
+        assert.ok(root, '.wbo-stitch-root must exist inside modal');
+        const panes = handle.modal.querySelectorAll('.wbo-stitch-pane');
+        assert.equal(panes.length, 2, 'dual-pane view must render left and right panes');
+
+        // Switch to dedup tab
+        const dedupTabBtn = handle.modal.querySelector('[data-stitch-tab="dedup"]');
+        assert.ok(dedupTabBtn);
+        dedupTabBtn.click();
+        assert.ok(handle.modal.querySelector('[data-dedup-start]'), 'dedup tab must render scan button');
+
+        handle.close();
+    } finally {
+        globalThis.fetch = prevFetch;
+        dom.restore?.();
+    }
+});
