@@ -776,6 +776,7 @@
 }
 
 .wbo-group-header {
+    /* WHY: R42 keeps the current group's fold control reachable while its rows scroll, including on touch. */
     position: sticky;
     top: -10px;
     z-index: 3;
@@ -954,8 +955,7 @@
     contain-intrinsic-size: auto 40px;
 }
 
-/* WHY: iOS WKWebView has a known blank-white repaint bug with content-visibility:auto and
-   stacked sticky GPU layers inside fixed touch modals after background->foreground app switch. */
+/* WHY: Keep book rows painted on touch to guard against WKWebView blank repaints after resume. */
 .wbo-touch-window .wbo-book-row {
     content-visibility: visible;
     contain-intrinsic-size: auto;
@@ -973,10 +973,6 @@
         content-visibility: visible;
         contain-intrinsic-size: auto;
     }
-}
-
-.wbo-touch-window .wbo-group-header {
-    position: static;
 }
 
 .wbo-book-row:last-child {

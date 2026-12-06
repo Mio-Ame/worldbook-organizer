@@ -81,6 +81,8 @@ async function readCoordinates(cdp) {
             clipTop: modal.matches('.wbo-touch-window.is-resized')
                 ? modal.querySelector('.wbo-modal-header-top').getBoundingClientRect().bottom : box.top + host.clientTop,
             rowTop: group.querySelector('.wbo-book-row').getBoundingClientRect().top,
+            groupBottom: group.getBoundingClientRect().bottom,
+            headerHeight: header.getBoundingClientRect().height,
             windowY: window.scrollY, overlayTop: modal.parentElement.getBoundingClientRect().top,
             modalTop: modal.getBoundingClientRect().top,
             closeTop: modal.querySelector('.wbo-modal-close').getBoundingClientRect().top,
@@ -90,13 +92,15 @@ async function readCoordinates(cdp) {
 }
 
 for (const scenario of [
-    { name: 'desktop: group header enters sticky', viewport: VIEWPORTS.desktop, sticky: true },
-    { name: 'mobile maximized: group header scrolls with rows', viewport: VIEWPORTS.mobile },
-    { name: 'mobile small window: group header scrolls below the fixed title bar', viewport: VIEWPORTS.mobile, small: true },
+    { name: 'desktop', viewport: VIEWPORTS.desktop },
+    { name: 'mobile regular window', viewport: VIEWPORTS.mobile, touch: true },
+    { name: 'mobile maximized', viewport: VIEWPORTS.mobile, touch: true, maximize: true },
+    { name: 'mobile small window', viewport: VIEWPORTS.mobile, touch: true, small: true },
 ]) {
-    test(`${scenario.name} without jumping the scroll position`, async (t) => {
+    test(`${scenario.name}: current group header stays visible during scroll`, async (t) => {
         await withHost(scenario.viewport, seed(), async (cdp) => {
             if (scenario.small) await smallWindow(cdp);
+            if (scenario.maximize) await cdp.clickSelector('[data-wbo-fullscreen-btn="manager"]', { scroll: false });
             // Give the background a real scroll offset: only the panel content may move.
             await cdp.evalFn(() => {
                 document.documentElement.style.cssText += ';overflow:auto;height:auto';
@@ -133,24 +137,47 @@ for (const scenario of [
             t.diagnostic(JSON.stringify(samples));
             assert.ok(Math.abs(samples[0].headerTop - initial.clipTop - 4) <= 1);
             for (const sample of samples.slice(1)) {
-                // Touch windows avoid stacking sticky headers inside fixed WKWebView modals.
-                const expectedTop = scenario.sticky ? sample.clipTop : initial.headerTop - sample.scroll;
-                assert.ok(Math.abs(sample.headerTop - expectedTop) <= 1,
-                    `group header geometry must follow its window mode: ${JSON.stringify(sample)}`);
+                assert.ok(Math.abs(sample.headerTop - sample.clipTop) <= 1,
+                    `the group header must stick at the visible edge: ${JSON.stringify(sample)}`);
             }
-            if (scenario.sticky) return;
+            if (!scenario.touch) return;
 
-            const after = samples.at(-1);
-            await cdp.send('Input.dispatchMouseEvent', {
-                type: 'mouseWheel', x: after.x, y: after.y, deltaX: 0, deltaY: -after.scroll,
-            });
-            await settle(cdp);
-            assert.ok(Math.abs((await readCoordinates(cdp)).headerTop - initial.headerTop) <= 1);
             const toggle = '.wbo-group[data-group-id="g-0"] .wbo-group-toggle';
-            assert.ok((await cdp.clickSelector(toggle, { scroll: false })).hit);
-            assert.equal(await cdp.evalFn(selector => document.querySelector(selector).getAttribute('aria-expanded'), toggle), 'false');
-            assert.ok((await cdp.clickSelector(toggle, { scroll: false })).hit);
-            assert.equal(await cdp.evalFn(selector => document.querySelector(selector).getAttribute('aria-expanded'), toggle), 'true');
+            const nearEnd = initial.scroll + initial.groupBottom - initial.clipTop - initial.headerHeight - 90;
+            let tap;
+            for (const scrollTop of [Math.round(nearEnd / 2), Math.round(nearEnd)]) {
+                await cdp.evalFn((top) => {
+                    const modal = document.querySelector('.wbo-manager-modal');
+                    const host = modal.matches('.wbo-touch-window.is-resized')
+                        ? modal.querySelector('.wbo-mgr-window-scroll') : modal.querySelector('#wbo-mgr-groups-list');
+                    host.scrollTop = top;
+                }, scrollTop);
+                await settle(cdp);
+                const deep = await readCoordinates(cdp);
+                assert.ok(Math.abs(deep.scroll - scrollTop) <= 1, JSON.stringify(deep));
+                assert.ok(Math.abs(deep.headerTop - deep.clipTop) <= 1, JSON.stringify(deep));
+                tap = await cdp.evalFn((selector) => {
+                    const button = document.querySelector(selector);
+                    const box = button.getBoundingClientRect();
+                    const x = Math.round(box.left + box.width / 2);
+                    const y = Math.round(box.top + box.height / 2);
+                    return { x, y, hit: button.contains(document.elementFromPoint(x, y)) };
+                }, toggle);
+                assert.equal(tap.hit, true, JSON.stringify(tap));
+            }
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tap.x, y: tap.y }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await settle(cdp);
+            assert.deepEqual(await cdp.evalFn((selector) => {
+                const button = document.querySelector(selector);
+                const group = button.closest('.wbo-group');
+                return {
+                    expanded: button.getAttribute('aria-expanded'),
+                    rows: group.querySelectorAll('.wbo-book-row').length,
+                    nextExpanded: document.querySelector('.wbo-group[data-group-id="g-1"] .wbo-group-toggle').getAttribute('aria-expanded'),
+                    windowY: window.scrollY,
+                };
+            }, toggle), { expanded: 'false', rows: 0, nextExpanded: 'true', windowY: initial.windowY });
         });
     });
 }
