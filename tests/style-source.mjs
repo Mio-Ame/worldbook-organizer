@@ -7,9 +7,9 @@
  * same text they always did.
  */
 import { readFileSync } from 'node:fs';
-import { STYLE_SHEETS, WORKBENCH_STYLE } from '../src/style-manifest.js';
+import { STYLE_SHEETS, WORKBENCH_STYLE_SHEETS } from '../src/style-manifest.js';
 
-const allStyles = [...STYLE_SHEETS, WORKBENCH_STYLE];
+const allStyles = [...STYLE_SHEETS, ...WORKBENCH_STYLE_SHEETS];
 
 export const STYLE_SOURCE_FILES = allStyles.map((rel) => `../${rel}`);
 

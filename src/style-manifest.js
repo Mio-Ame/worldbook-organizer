@@ -9,8 +9,12 @@
  * The order here IS the cascade order: all of these selectors have equal specificity in the
  * original single file, so swapping two entries would change the result. Do not sort this list.
  */
-export const STYLE_ASSET_VERSION = '2.35.393';
+export const STYLE_ASSET_VERSION = '2.35.394';
 export const WORKBENCH_STYLE = 'styles/90-stitch-dedup.css';
+export const WORKBENCH_STYLE_SHEETS = Object.freeze([
+    WORKBENCH_STYLE,
+    'styles/91-workbench-contrast.css',
+]);
 
 export const STYLE_SHEETS = [
     'styles/10-base-window.css',

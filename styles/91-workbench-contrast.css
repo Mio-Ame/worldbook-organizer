@@ -1,0 +1,51 @@
+/* WHY: Dedup shares the Stitch modal class; exclude it before overriding inherited workbench tokens. */
+/* R43 — Stitch / Compare only. Keep geometry, semantic status colors and host texture intact. */
+:is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal).wbo-modal {
+    /* WHY: Header and list once shared a surface; a recessed tray needs its own theme-relative tone. */
+    --wbo-st-recess: color-mix(in srgb, var(--wbo-bg-elevated) 92%, var(--wbo-fg));
+    --wbo-st-tray: var(--wbo-st-recess);
+    --wbo-st-edge: color-mix(in srgb, var(--wbo-border-strong) 72%, var(--wbo-fg));
+    --wbo-st-border: var(--wbo-st-edge);
+    --wbo-st-pane-border: var(--wbo-st-edge);
+    --wbo-st-head-divider: var(--wbo-st-edge);
+    --wbo-st-card-surface: var(--wbo-surface);
+    --wbo-st-card-on: var(--wbo-st-card-surface);
+    --wbo-st-card-on-border: color-mix(in srgb, var(--wbo-border-strong) 80%, var(--wbo-fg));
+    --wbo-st-card-off: color-mix(in srgb, var(--wbo-st-tray) 72%, var(--wbo-st-card-surface));
+    --wbo-st-card-off-border: color-mix(in srgb, var(--wbo-border-strong) 66%, var(--wbo-fg));
+    --wbo-st-pill-active-border: color-mix(in srgb, var(--wbo-accent) 75%, var(--wbo-fg));
+    --wbo-st-shadow: 0 2px 3px rgba(0, 0, 0, 0.15);
+    border-color: var(--wbo-st-edge);
+}
+
+:is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal).wbo-theme-dark,
+.wbo-theme-dark :is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal) {
+    /* WHY: Dark mode recesses toward black, not toward its light foreground (which would flatten it). */
+    --wbo-st-recess: color-mix(in srgb, var(--wbo-bg) 86%, #000);
+    --wbo-st-card-surface: color-mix(in srgb, var(--wbo-surface) 95%, var(--wbo-fg));
+    --wbo-st-shadow: 0 2px 4px rgba(0, 0, 0, 0.44);
+}
+
+:is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal).wbo-modal[data-wbo-palette="host"] {
+    /* Preserve the existing host-backed material; no new image or blur layer is installed. */
+    --wbo-st-tray: color-mix(in srgb, var(--wbo-st-recess) 94%, transparent);
+    --wbo-st-card-on: color-mix(in srgb, var(--wbo-st-card-surface) 94%, transparent);
+}
+
+:is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal) :is(.wbo-input, .wbo-select) {
+    border-color: var(--wbo-st-border) !important;
+}
+
+:is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal) .wbo-stitch-seg-btn.is-active {
+    /* Inset ink strengthens an existing borderless segment without changing its box model. */
+    box-shadow: inset 0 0 0 1px var(--wbo-st-pill-active-border), 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+}
+
+:is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal) .wbo-diffview-col {
+    box-shadow: var(--wbo-st-shadow);
+}
+
+.wbo-diffview-modal .wbo-diffview-col-head {
+    /* WHY: Compare used the outer canvas here, flattening dark headers into the recessed tray. */
+    background: var(--wbo-st-head-bg);
+}

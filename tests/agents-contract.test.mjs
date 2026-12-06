@@ -33,9 +33,9 @@ test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同
     );
 });
 
-test('§0 必须覆盖 R1~R42 且保留验收判据', () => {
+test('§0 必须覆盖 R1~R43 且保留验收判据', () => {
     const agents = read('../AGENTS.md');
-    for (let i = 1; i <= 42; i += 1) {
+    for (let i = 1; i <= 43; i += 1) {
         const head = `### R${i} `;
         assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
     }
@@ -53,6 +53,8 @@ test('§0 必须覆盖 R1~R42 且保留验收判据', () => {
     assert.ok(r6.includes('`+N` 徽章可见数为 0'), 'R6 所有世界书下拉不得显示 +N');
     const r10 = block.slice(block.indexOf('### R10 '), block.indexOf('### R11 '));
     assert.ok(r10.includes('`{ pinBtn, checkbox, badges }`') && r10.includes('两个入口每行的 `+N` 徽章可见数均为 0'), 'R10 主框与对端保持控件一致并去掉 +N');
+    const r12 = block.slice(block.indexOf('### R12 '), block.indexOf('### R13 '));
+    assert.ok(r12.includes('本地修改与自动化测试 → 推送 GitHub `dev` → 手机实测') && r12.includes('不得把手机验收当作推送前置条件'), 'R12 手机测试在已授权推 dev 之后');
     const r17 = block.slice(block.indexOf('### R17 '), block.indexOf('### R18 '));
     assert.ok(r17.includes('所有由插件接管的选书下拉') && r17.includes('即使酒馆所选主题名没有改变'), 'R17 必须包括所有接管入口和脚本独立切色');
     const r18 = block.slice(block.indexOf('### R18 '), block.indexOf('### R19 '));
@@ -90,8 +92,9 @@ test('§0 必须覆盖 R1~R42 且保留验收判据', () => {
         [40, ['辅助窗沿用侧边或锚点布局', '44×44px', '两轴中心偏差 ≤1px', '垂直居中基准下移 16px', '已有手动几何优先']],
         [41, ['模块请求数、面板节点数', '中止进行中的书籍请求', '关闭后监听释放和草稿恢复']],
         [42, ['标题栏和收起按钮必须始终可见、可直接触摸操作', '普通窗口、最大化和手动缩小窗口', '分组中段及靠近组尾', '折叠按钮中心命中自身', '该组书行数变为 0']],
+        [43, ['五套配色及浅／深色模式', '整卡 opacity=1', '几何变化 ≤1px', '手机真机在推 dev 后验收']],
     ]) {
-        const end = id === 42 ? '### 变更记录' : '### R' + (id + 1) + ' ';
+        const end = id === 43 ? '### 变更记录' : '### R' + (id + 1) + ' ';
         const requirement = block.slice(block.indexOf('### R' + id + ' '), block.indexOf(end));
         for (const term of terms) assert.ok(requirement.includes(term), 'R' + id + ' 缺少判据 ' + term);
     }
