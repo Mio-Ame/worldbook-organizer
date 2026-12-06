@@ -4,7 +4,7 @@ let ready;
 
 export function loadWorkbenchStyles() {
     if (!globalThis.document?.head || import.meta.url.startsWith('file:')) return;
-    // WHY: Await both lazy sheets before measuring; startup and the manager must load neither.
+    // WHY: Await all lazy sheets before measuring; startup and manager must load none.
     ready ??= (() => {
         const links = [];
         return Promise.all(WORKBENCH_STYLE_SHEETS.map((path) => new Promise((resolve) => {
@@ -18,7 +18,7 @@ export function loadWorkbenchStyles() {
             document.head.append(link);
         }))).then((loaded) => {
             if (loaded.every(Boolean)) return;
-            // Retry the pair together after an asset failure, without duplicating successful links.
+            // Retry the group together after an asset failure, without duplicating successful links.
             for (const link of links) link.remove();
             ready = null;
         });

@@ -1,8 +1,8 @@
 /**
  * Independent Duplicate Worldbook Detection modal (`src/panel-dedup.js`).
- * - Standalone modal with zero cross-module tabs and no bulky title header.
+ * - Standard title/close chrome above independent category tabs.
  * - Top bar: 3-segment tabs [ 完全一致 | 高度相似 | 同名变体 ] with live counts
- *   on the left; 阈值 (50%/60%/75%/90%), 跳过已绑, 开始扫描, × on the right; thin progress bar below.
+ *   with a compact threshold / skip / scan row; thin progress bar below.
  * - `完全一致`: marks 推荐保留 + one-click 勾选全部建议删除项 (never auto-checks global or bound books).
  * - `高度相似 / 同名变体`: shows similarity & shared entry counts + `对比` (full-width diff view)
  *   and `去缝合` (opens dual-pane stitch workbench preloaded with the two books).
@@ -10,11 +10,11 @@
  */
 
 import {
-    CLOSE_SVG,
     closeSubModal,
     createSubModal,
     esc,
 } from './panel-window.js';
+import { renderDedupIntro, renderDedupToolbar } from './dedup-layout.js';
 import {
     fetchWorldbookEntriesForStitch,
     fetchWorldInfoUncached,
@@ -141,7 +141,7 @@ export function openWorldbookDedupModal({
     };
 
     const bodyHtml = `<div class="wbo-dedup-root" data-dedup-root></div>`;
-    const created = createSubModal('', bodyHtml, {
+    const created = createSubModal('世界书去重', bodyHtml, {
         wide: true,
         pinnedLayout: true,
         stack,
@@ -155,8 +155,8 @@ export function openWorldbookDedupModal({
     if (!modal) return null;
 
     modal.classList.add('wbo-stitch-modal', 'wbo-dedup-modal');
-    const defaultHeader = modal.querySelector('.wbo-modal-header');
-    if (defaultHeader) defaultHeader.classList.add('wbo-stitch-hidden-header');
+    // WHY: reuse the shared close/cleanup path instead of rendering a second close in the toolbar.
+    modal.querySelector('.wbo-modal-close')?.setAttribute('data-dedup-close', '');
 
     const root = modal.querySelector('[data-dedup-root]');
 
@@ -431,16 +431,8 @@ export function openWorldbookDedupModal({
     function renderActiveCategoryBody() {
         const res = state.result;
         if (!res && !state.scanning) {
-            return `
-                <div class="wbo-empty-state wbo-dedup-intro">
-                    <p>扫描本地世界书，按类别查找重复与相似副本：</p>
-                    <ul>
-                        <li><strong>完全一致</strong>：条目内容、顺序及世界书设置完全相同，支持一键勾选冗余副本；</li>
-                        <li><strong>高度相似</strong>：新版旧版、包含关系，支持全幅条目对比或直接跳双栏缝合；</li>
-                        <li><strong>同名变体</strong>：去除 <code>(1)</code> / <code>副本</code> / <code>v2</code> 后同名的多版本世界书。</li>
-                    </ul>
-                </div>
-            `;
+            return renderDedupIntro();
+
         }
         if (!res) {
             return '<div class="wbo-empty-state">正在扫描世界书...</div>';
@@ -546,9 +538,6 @@ export function openWorldbookDedupModal({
         const savedScroll = preserveScroll && bodyEl ? bodyEl.scrollTop : 0;
 
         const res = state.result;
-        const exactCnt = res ? res.exactGroups.length : 0;
-        const simCnt = res ? res.similarPairs.length : 0;
-        const varCnt = res ? res.nameVariantGroups.length : 0;
         const pct = state.progress.total > 0
             ? Math.round((state.progress.done / state.progress.total) * 100)
             : 0;
@@ -559,48 +548,15 @@ export function openWorldbookDedupModal({
             return m.isGlobal || m.boundCount > 0;
         }).length;
 
-        // WHY: the shared close style forces display, so the topbar has one control at every width.
         root.innerHTML = `
-            <div class="wbo-dedup-topbar" data-wbo-drag-handle title="按住顶栏空白处拖动窗口">
-                <div class="wbo-dedup-topbar-left">
-                    <div class="wbo-dedup-topbar-row1">
-                        <div class="wbo-dedup-seg" role="tablist">
-                            <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'exact' ? ' is-active' : ''}" data-dedup-cat="exact" role="tab" aria-selected="${state.activeCategory === 'exact' ? 'true' : 'false'}">完全一致${res ? ` (${exactCnt})` : ''}</button>
-                            <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'similar' ? ' is-active' : ''}${state.similarDelta ? ' is-pulse-changed' : ''}" data-dedup-cat="similar" role="tab" aria-selected="${state.activeCategory === 'similar' ? 'true' : 'false'}"><span>高度相似${res ? ` (${simCnt})` : ''}</span>${state.similarDelta && state.similarDelta.changed ? `<span class="wbo-dedup-delta-badge" data-dedup-delta-badge>${state.similarDelta.from} → ${state.similarDelta.to}</span>` : (state.similarDelta ? '<span class="wbo-dedup-delta-dot" data-dedup-delta-badge aria-hidden="true"></span>' : '')}</button>
-                            <button type="button" class="wbo-stitch-seg-btn${state.activeCategory === 'variant' ? ' is-active' : ''}" data-dedup-cat="variant" role="tab" aria-selected="${state.activeCategory === 'variant' ? 'true' : 'false'}">同名变体${res ? ` (${varCnt})` : ''}</button>
-                        </div>
-                    </div>
-                    <div class="wbo-dedup-top-actions">
-                        <div class="wbo-dedup-threshold-group" data-dedup-threshold role="group" aria-label="相似度阈值">
-                            <span class="wbo-dedup-threshold-label">相似度 ≥</span>
-                            <div class="wbo-dedup-threshold-pills">
-                                ${SIMILARITY_THRESHOLDS.map((val) => {
-                                    const pctLabel = `${Math.round(val * 100)}%`;
-                                    const active = Math.abs(state.threshold - val) < 0.001;
-                                    return `<button type="button" class="wbo-dedup-threshold-btn${active ? ' is-active' : ''}" data-dedup-threshold-val="${val}" aria-pressed="${active ? 'true' : 'false'}">${pctLabel}</button>`;
-                                }).join('')}
-                            </div>
-                        </div>
-                        <div class="wbo-dedup-action-row">
-                            <label class="wbo-stitch-check-label">
-                                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-skip-bound ${state.skipBoundBooks ? 'checked' : ''} ${state.scanning ? 'disabled' : ''}>
-                                <span>跳过已绑</span>
-                            </label>
-                            <button type="button" class="wbo-stitch-chip-btn ${state.scanning ? 'is-danger' : 'is-primary'}" data-dedup-start>
-                                ${state.scanning ? '停止扫描' : (state.thresholdDirty || res ? '重新扫描' : '开始扫描')}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-                <button type="button" class="wbo-stitch-win-close" data-dedup-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
-            </div>
+            ${renderDedupToolbar(state, SIMILARITY_THRESHOLDS)}
             ${state.scanning ? `
                 <div class="wbo-dedup-progress-wrap is-active">
                     <div class="wbo-dedup-progress-track"><div class="wbo-dedup-progress-fill" data-dedup-progress-fill style="width:${pct}%"></div></div>
                     <div class="wbo-dedup-progress-text" data-dedup-progress-text>${state.scoreAbort ? '正在计算相似度…' : `已扫描 ${state.progress.done} / ${state.progress.total} 本 · ${esc(state.progress.currentName)}`}</div>
                 </div>
             ` : ''}
-            <div class="wbo-dedup-body">${renderActiveCategoryBody()}</div>
+            <div class="wbo-dedup-body${!res && !state.scanning ? ' is-unscanned' : ''}">${renderActiveCategoryBody()}</div>
             ${selectedArr.length > 0 ? `
                 <div class="wbo-dedup-footer">
                     <span>已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}</span>
@@ -671,7 +627,6 @@ export function openWorldbookDedupModal({
             state.skipBoundBooks = Boolean(e.target.checked);
         });
         root.querySelector('[data-dedup-start]')?.addEventListener('click', startScan);
-        root.querySelectorAll('[data-dedup-close]').forEach((btn) => btn.addEventListener('click', closeModal));
 
         root.querySelector('[data-dedup-auto-select]')?.addEventListener('click', () => {
             const suggested = getSuggestedSafeDeletes();

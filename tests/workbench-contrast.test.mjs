@@ -5,7 +5,7 @@ import * as manifest from '../src/style-manifest.js';
 
 const read = (name) => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 test('R43: contrast sheet is a small lazy workbench asset, never a startup stylesheet', () => {
-    assert.deepEqual(manifest.WORKBENCH_STYLE_SHEETS, [manifest.WORKBENCH_STYLE, 'styles/91-workbench-contrast.css']);
+    assert.deepEqual(manifest.WORKBENCH_STYLE_SHEETS, [manifest.WORKBENCH_STYLE, 'styles/91-workbench-contrast.css', 'styles/92-dedup-layout.css', 'styles/93-compare-editor.css']);
     assert.ok(!manifest.STYLE_SHEETS.includes('styles/91-workbench-contrast.css'));
     const loader = read('src/workbench-styles.js');
     assert.match(loader, /Promise\.all/);
@@ -30,7 +30,7 @@ test('R43: scoped theme-derived hierarchy does not replace host textures or layo
     }
 });
 
-test('R41/R43: lazy styles share readiness, wait for both assets and retry a failed pair without duplicates', async (t) => {
+test('R41/R43: lazy styles share readiness, wait for all assets and retry a failed group without duplicates', async (t) => {
     const originalDocument = globalThis.document;
     t.after(() => { if (originalDocument === undefined) delete globalThis.document; else globalThis.document = originalDocument; });
     const links = [];
@@ -50,7 +50,7 @@ test('R41/R43: lazy styles share readiness, wait for both assets and retry a fai
     const { loadWorkbenchStyles } = await import('data:text/javascript,' + encodeURIComponent(source));
     const first = loadWorkbenchStyles();
     assert.equal(loadWorkbenchStyles(), first);
-    assert.equal(links.length, 2);
+    assert.equal(links.length, manifest.WORKBENCH_STYLE_SHEETS.length);
     assert.ok(links.every((link) => link.href.endsWith('?v=' + manifest.STYLE_ASSET_VERSION)));
     let finished = false;
     first.then(() => { finished = true; });
@@ -58,13 +58,14 @@ test('R41/R43: lazy styles share readiness, wait for both assets and retry a fai
     await Promise.resolve();
     assert.equal(finished, false, 'measurements must wait for the contrast sheet too');
     links[1].emit('error');
+    links.slice(2).forEach((link) => link.emit('load'));
     await first;
-    assert.equal(links.length, 0, 'asset failure removes the whole pair');
+    assert.equal(links.length, 0, 'asset failure removes the whole group');
     const retry = loadWorkbenchStyles();
     assert.notEqual(retry, first);
-    assert.equal(links.length, 2);
+    assert.equal(links.length, manifest.WORKBENCH_STYLE_SHEETS.length);
     links.forEach((link) => link.emit('load'));
     await retry;
     assert.equal(loadWorkbenchStyles(), retry);
-    assert.equal(links.length, 2, 'successful reopening must not duplicate sheets');
+    assert.equal(links.length, manifest.WORKBENCH_STYLE_SHEETS.length, 'successful reopening must not duplicate sheets');
 });

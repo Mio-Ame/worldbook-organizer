@@ -7,6 +7,7 @@ import {
 import { isPhoneLike } from './core/env.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
 import { ensureDropdownSurface } from './native-filter/bar-mount.js';
+import { createDesktopMaximizeController } from './desktop-maximize.js';
 import { defaultDesktopBox, fitDesktopBox, readDesktopBox, saveDesktopBox } from './desktop-window.js';
 
 const CHAR_TOGGLE_BTN_ID = 'wbo-hdr-show-char';
@@ -623,7 +624,12 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         applyFixedPosition(box.left, box.top);
     };
 
+    const desktopMaximize = desktopWindowId === 'dedup' ? createDesktopMaximizeController({
+        modal, button: fullScreen, getBox: () => appliedDesktopBox, applyBox: applyDesktopBox,
+    }) : null;
+
     const restoreDesktopWindow = (bounds) => {
+        if (desktopMaximize?.resize(bounds)) return;
         const saved = readDesktopBox(desktopWindowId);
         if (saved) {
             // WHY: a temporary small viewport must not replace the user's preferred box.
@@ -810,6 +816,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         updateFullscreenButton();
     };
     fullScreen?.addEventListener('click', () => {
+        if (desktopMaximize?.toggle(getBounds())) return;
         if (!getBounds().isMobile) return;
         if (isMobileFloating()) maximizeMobileWindow();
         else restoreMobileWindow();
@@ -826,6 +833,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     };
 
     const beginDrag = (ev, captureTarget) => {
+        if (desktopMaximize?.active) return;
         if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
         const target = ev.target instanceof Element ? ev.target : null;
         if (target?.closest('button, input, select, textarea, a, label, .wbo-resize-edge')) return;
@@ -934,6 +942,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             modal.appendChild(edge);
 
             edge.addEventListener('pointerdown', (ev) => {
+                if (desktopMaximize?.active) return;
                 if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
                 const bounds = getBounds();
                 if (bounds.isMobile && (!mobileWindowKey || dir !== 'se')) return;
@@ -1075,6 +1084,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             if (!dragging && !resizing) restoreDesktopWindow(bounds);
             return;
         }
+        desktopMaximize?.reset();
+        updateFullscreenButton();
         if (appliedDesktopBox) {
             appliedDesktopBox = null;
             delete modal.dataset.wboDesktopWindow;

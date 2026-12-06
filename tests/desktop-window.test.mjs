@@ -2,20 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { defaultDesktopBox, fitDesktopBox, readDesktopBox, saveDesktopBox } from '../src/desktop-window.js';
 
-test('desktop windows share a centered baseline, with dedup 16px below it', () => {
+test('desktop windows including dedup share the manager opening top and height', () => {
     const viewport = { vw: 1280, vh: 900 };
     for (const id of ['manager', 'stitch', 'compare', 'dedup', 'scan', 'organize', 'settings', 'expanded-editor']) {
         const box = defaultDesktopBox(id, viewport);
-        assert.deepEqual([box.left * 2 + box.width, box.top * 2 + box.height, box.height], [1280, id === 'dedup' ? 932 : 900, 680], id);
+        assert.deepEqual([box.left * 2 + box.width, box.top * 2 + box.height, box.height], [1280, 900, 680], id);
     }
     assert.equal(defaultDesktopBox('manager', viewport).width, 740);
     assert.ok(defaultDesktopBox('scan', viewport).width > 560);
 });
 
-test('dedup clamps its opening offset to the safe bottom edge', () => {
+test('dedup and manager share the safe baseline in short viewports', () => {
     const box = defaultDesktopBox('dedup', { vw: 768, vh: 720 });
-    assert.equal(box.top, 24);
-    assert.equal(720 - box.top - box.height, 16);
+    assert.equal(box.top, 20);
+    assert.equal(720 - box.top - box.height, 20);
+    assert.equal(box.top, defaultDesktopBox('manager', { vw: 768, vh: 720 }).top);
 });
 
 test('clamping a saved box to a short viewport preserves the original geometry', () => {

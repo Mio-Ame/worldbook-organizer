@@ -1,0 +1,59 @@
+/* Compare-only defensive controls. Keep ordinary plugin/host inputs and their read-only state untouched. */
+.wbo-diffview-col-head {
+    flex-wrap: wrap;
+}
+.wbo-diffview-col-head-right {
+    /* WHY: the picker must shrink inside this group before it can push the switch past the clipping card. */
+    flex: 1 1 220px;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+}
+.wbo-diffview-col-pick-wrap {
+    flex: 1 1 0;
+    min-width: min(100%, 100px);
+}
+.wbo-diffview-col-pick {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+}
+.wbo-diffview-col-pick option {
+    color: var(--wbo-st-fg) !important;
+    -webkit-text-fill-color: var(--wbo-st-fg) !important;
+}
+.wbo-diffview-col-pick-label {
+    position: absolute;
+    inset: 0 22px 0 7px;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+    pointer-events: none;
+    font-size: 11.5px;
+    color: var(--wbo-st-fg);
+}
+.wbo-diffview-col-head-right > :is(.wbo-diffview-meta-toggle, .wbo-diffview-inline-switch) {
+    flex: 0 0 auto;
+}
+.wbo-diffview-col .wbo-diffview-meta-editor :is(input, select) {
+    /* WHY: host input[type=text/number] rules outrank the old one-class defenses and paint an unrelated gray. */
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+    -webkit-text-fill-color: var(--wbo-st-fg) !important;
+}
+.wbo-diffview-col .wbo-diffview-field.is-meta-diff > :is(input, select) {
+    background: var(--wbo-st-amber-bg) !important;
+    border-color: var(--wbo-st-amber) !important;
+}
+.wbo-diffview-col .wbo-diffview-textarea {
+    background: transparent !important;
+    color: var(--wbo-st-fg) !important;
+    -webkit-text-fill-color: var(--wbo-st-fg) !important;
+    caret-color: var(--wbo-st-fg) !important;
+}
+@media (min-width: 768px) {
+    .wbo-diffview-col-title { flex-basis: 90px; }
+}

@@ -37,6 +37,7 @@ import { createRenderedDiff, renderDiffBackdrop, renderLineDiff } from './stitch
 import { normalizeTextareaNewlines, selectTextareaRange } from './textarea-selection.js';
 import { middleNameHtml } from './middle-name.js';
 import { wboIcon } from './icons.js';
+import { renderDiffEntryPicker, selectedTextWithin } from './diff-editor-controls.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
 
 await loadWorkbenchStyles();
@@ -695,13 +696,7 @@ export function mountEntryCompareDiffView(root, {
     function renderSideEditorColHtml(side, label, draft, otherDraft, canPersist, diff) {
         const sideEntries = side === 'left' ? leftEntries : rightEntries;
         const curUid = String((side === 'left' ? state.leftEntry : state.rightEntry)?.uid ?? '');
-        const pickOptions = sideEntries.map((item) => {
-            const t = String(item.entry.title || '(无标题)');
-            return `<option value="${esc(item.entry.uid)}"${String(item.entry.uid) === curUid ? ' selected' : ''}>${esc(t)}</option>`;
-        }).join('');
-        const pickHtml = sideEntries.length > 1
-            ? `<span class="wbo-diffview-col-pick-wrap"><select class="wbo-select wbo-diffview-col-pick" data-diff-pick="${side}" title="${esc(label)} · 切换本侧条目" aria-label="切换本侧对比条目">${pickOptions}</select><span class="wbo-diffview-col-pick-chev" aria-hidden="true">${wboIcon('chevron-down', 12)}</span></span>`
-            : '';
+        const pickHtml = renderDiffEntryPicker({ side, entries: sideEntries, currentUid: curUid, label }, esc);
 
         if (!draft) {
             return `
@@ -1350,7 +1345,7 @@ export function mountEntryCompareDiffView(root, {
             if (!side) return;
             backEl.addEventListener('click', () => {
                 if (!state.highlightDiff || state.editingSide === side) return;
-                const selText = String(globalThis.getSelection?.()?.toString?.() ?? '');
+                const selText = selectedTextWithin(backEl, globalThis.getSelection?.());
                 if (selText.trim()) {
                     if (side === 'left') state.leftSel = selText;
                     else state.rightSel = selText;
@@ -1358,7 +1353,7 @@ export function mountEntryCompareDiffView(root, {
                     return;
                 }
                 const ta = root.querySelector(`[data-diff-field="${side}:content"]`);
-                if (!ta) return;
+                if (!ta || ta.disabled || ta.readOnly) return;
                 if (blurExitTimer) {
                     clearTimeout(blurExitTimer);
                     blurExitTimer = 0;

@@ -104,6 +104,7 @@ import {
     attachGroupedSelectControl,
     closeGroupedSelectControl,
 } from './native-filter.js';
+import { renderStitchEntryFooter } from './stitch-entry-footer.js';
 import { middleNameHtml } from './middle-name.js';
 import { wboIcon } from './icons.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
@@ -3476,7 +3477,6 @@ export function openWorldbookStitchModal({
         const rawOrder = draft?.order !== undefined ? draft.order : entry.order;
         const safeDepth = Number.isFinite(Number(rawDepth)) ? Number(rawDepth) : 4;
         const safeOrder = Number.isFinite(Number(rawOrder)) ? Number(rawOrder) : 100;
-        const virtualReadOnlyAttr = isVirtualSide(side) ? ' disabled title="临时载入的 JSON 只读"' : '';
         return `
             <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(side)}:${esc(entry.uid)}">
                 ${renderInlineSyntaxBannerHtml(side, entry)}
@@ -3542,17 +3542,7 @@ export function openWorldbookStitchModal({
                         ` : ''}
                     </div>
                 </div>
-                <div class="wbo-stitch-inline-foot">
-                    <div class="wbo-stitch-inline-foot-left">
-                        <button type="button" class="wbo-stitch-chip-btn is-danger-outline" data-ie-delete="${esc(side)}" data-uid="${esc(entry.uid)}"${virtualReadOnlyAttr}>${wboIcon('trash-2', 13)}删除</button>
-                        <button type="button" class="wbo-stitch-chip-btn" data-ie-duplicate${virtualReadOnlyAttr}>复制条目</button>
-                    </div>
-                    <div class="wbo-stitch-inline-foot-right">
-                        <button type="button" class="wbo-stitch-chip-btn" data-ie-collapse="${esc(side)}" data-uid="${esc(entry.uid)}">收起</button>
-                        <button type="button" class="wbo-stitch-chip-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">全幅对比</button>
-                        <button type="button" class="wbo-stitch-chip-btn" data-ie-save="${esc(side)}" data-uid="${esc(entry.uid)}"${virtualReadOnlyAttr}>确认修改</button>
-                    </div>
-                </div>
+                ${renderStitchEntryFooter({ side, uid: entry.uid, readOnly: isVirtualSide(side) }, esc, wboIcon('trash-2', 13))}
             </div>
         `;
     }

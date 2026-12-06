@@ -2354,10 +2354,16 @@
 
 /* 搜索框最终收紧（用户 2026-11-30）：整行 ≈ 32px，与分组栏同高；
    图标绝对定位在左侧，输入框用左内边距让位，避免文字跑到图标下面。 */
+/* WHY: clear-selection belongs to the search row, not a spacer between search and groups. */
 .wbo-mp-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     padding: 4px 8px !important;
 }
 .wbo-mp-top .wbo-search-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
     position: relative !important;
     display: flex !important;
     align-items: center !important;
@@ -2429,11 +2435,12 @@
     cursor: pointer;
 }
 
-.wbo-mp-popover > .wbo-mp-clear-selection {
-    align-self: flex-end;
+.wbo-mp-popover .wbo-mp-top > .wbo-mp-clear-selection {
+    align-self: center;
     flex: 0 0 auto;
+    white-space: nowrap;
     padding: 3px 6px !important;
-    margin: 2px 8px !important;
+    margin: 0 !important;
     min-height: 24px !important;
     border: 0 !important;
     background: transparent !important;
@@ -2443,19 +2450,19 @@
     cursor: pointer;
 }
 
-.wbo-mp-popover > .wbo-mp-clear-selection:hover {
+.wbo-mp-popover .wbo-mp-top > .wbo-mp-clear-selection:hover {
     background: var(--wbo-surface-hover) !important;
     color: var(--wbo-fg) !important;
 }
 
 .wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear[hidden],
-.wbo-mp-popover > .wbo-mp-clear-selection[hidden] {
+.wbo-mp-popover .wbo-mp-top > .wbo-mp-clear-selection[hidden] {
     display: none !important;
 }
 
 /* WHY: A separate clear-selection row crowds the group controls on phones. */
 @media (max-width: 767px) {
-    .wbo-mp-popover > .wbo-mp-clear-selection {
+    .wbo-mp-popover .wbo-mp-top > .wbo-mp-clear-selection {
         display: none !important;
     }
 }

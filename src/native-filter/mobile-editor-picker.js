@@ -205,8 +205,8 @@ export function openMobileEditorPickerSheet() {
     popover.innerHTML = `
         <div class="wbo-mp-top">
             ${pickerSearchHtml('wbo-mp-search', '搜索世界书...', '搜索世界书')}
+            <button type="button" class="wbo-mp-clear-selection" id="wbo-mp-clear"${currentSelectedVal ? '' : ' hidden'}>清空已选</button>
         </div>
-        <button type="button" class="wbo-mp-clear-selection" id="wbo-mp-clear"${currentSelectedVal ? '' : ' hidden'}>清空已选</button>
         <div class="wbo-mp-pills-row">
             <div class="wbo-pills-rail">
                 <button type="button" class="wbo-pill-expand-btn" id="wbo-mp-expand" title="展开全部分组"${sections.length < 2 ? ' hidden' : ''}>

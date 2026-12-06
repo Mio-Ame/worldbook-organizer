@@ -450,10 +450,12 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         const dedupHandle = openWorldbookDedupModal({ stack: true });
         assert.ok(dedupHandle && dedupHandle.modal && dedupHandle.overlay);
         assert.ok(dedupHandle.overlay.classList.contains('wbo-floating-overlay'), 'dedup modal is non-modal floating');
-        assert.ok(dedupHandle.modal.querySelector('.wbo-dedup-topbar[data-wbo-drag-handle]'), 'dedup topbar is draggable');
-        assert.ok(dedupHandle.modal.querySelector('.wbo-dedup-topbar > .wbo-stitch-win-close[data-dedup-close] .wbo-close-svg'), 'dedup close uses 2-column Flex topbar with vector SVG ×');
+        assert.ok(dedupHandle.modal.querySelector('.wbo-modal-header.wbo-draggable-header'), 'dedup topbar is draggable');
+        assert.ok(dedupHandle.modal.querySelector('.wbo-modal-header .wbo-modal-close[data-dedup-close] .wbo-close-svg'), 'dedup close reuses the standard header vector SVG ×');
         assert.equal(dedupHandle.modal.querySelectorAll('[data-dedup-close]').length, 1, 'dedup renders a single close button');
         assert.equal(dedupHandle.modal.querySelectorAll('.wbo-dedup-top-actions [data-dedup-close]').length, 0, 'dedup close × must not mix into wrapped action buttons');
+        assert.equal(dedupHandle.modal.querySelector('.wbo-modal-title').textContent, '世界书去重');
+        assert.ok(dedupHandle.modal.querySelector('.wbo-dedup-body.is-unscanned .wbo-dedup-intro'));
         const catTabs = [...dedupHandle.modal.querySelectorAll('[data-dedup-cat]')].map((b) => b.getAttribute('data-dedup-cat'));
         assert.deepEqual(catTabs, ['exact', 'similar', 'variant']);
         assert.ok(dedupHandle.modal.querySelector('[data-dedup-start]'));

@@ -130,7 +130,7 @@ test('R39: wide titles stay complete, narrow titles keep their suffix, and dedup
                 const { openWorldbookDedupModal } = await import(path + 'src/panel-dedup.js');
                 openWorldbookDedupModal({ stack: true });
             }, plugin);
-            const close = '.wbo-dedup-topbar > [data-dedup-close]';
+            const close = '.wbo-dedup-modal .wbo-modal-header [data-dedup-close]';
             const geometry = await cdp.evalFn((selector) => {
                 const button = document.querySelector(selector);
                 const rect = button.getBoundingClientRect();
@@ -147,7 +147,7 @@ test('R39: wide titles stay complete, narrow titles keep their suffix, and dedup
                 };
             }, close);
             assert.ok(geometry.count === 1 && geometry.hit && geometry.rightGap <= 10 && geometry.topGap <= 10, JSON.stringify(geometry));
-            if (!viewport.mobile) assert.ok(Math.abs(geometry.windowOffset - 16) <= 1, JSON.stringify(geometry));
+            if (!viewport.mobile) assert.ok(Math.abs(geometry.windowOffset) <= 1, JSON.stringify(geometry));
             await cdp.clickSelector(close);
             await waitForCondition(cdp, () => !document.querySelector('.wbo-dedup-modal'));
         }

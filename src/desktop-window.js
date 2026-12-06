@@ -8,11 +8,10 @@ export function defaultDesktopBox(id, { vw, vh }) {
     const preferredWidth = WORKBENCHES.has(id) ? 740 : id === 'scan' ? 620 : 560;
     const width = Math.min(preferredWidth, vw - EDGE * 2);
     const centerTop = Math.round((vh - height) / 2);
-    const offset = id === 'dedup' ? 16 : 0;
     return {
         left: Math.round((vw - width) / 2),
-        // WHY: Myriad host header heights must not shift the opening baseline of a main window.
-        top: Math.min(centerTop + offset, vh - height - verticalInset),
+        // WHY: dedup and manager share one first-open baseline; saved manual geometry still wins.
+        top: Math.min(centerTop, vh - height - verticalInset),
         width,
         height,
     };

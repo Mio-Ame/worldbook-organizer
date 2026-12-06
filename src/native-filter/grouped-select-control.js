@@ -221,8 +221,8 @@ export function attachGroupedSelectControl(
         popover.innerHTML = `
             <div class="wbo-mp-top">
                 ${pickerSearchHtml('wbo-pop-search', '搜索世界书 / 角色名...', '搜索世界书或角色名')}
+                ${panelRoot ? '' : `<button type="button" class="wbo-mp-clear-selection" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清空已选</button>`}
             </div>
-            ${panelRoot ? '' : `<button type="button" class="wbo-mp-clear-selection" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清空已选</button>`}
             <div class="wbo-mp-pills-row">
                 <div class="wbo-pills-rail">
                     <div class="wbo-pills" id="wbo-pop-pills"></div>

@@ -2731,7 +2731,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    flex-wrap: nowrap;
+    /* WHY: grouped cards may be narrower than the viewport; never clip Confirm. */
+    flex-wrap: wrap;
 }
 
 .wbo-stitch-inline-foot-left,
@@ -2739,10 +2740,16 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    flex-shrink: 0;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
 }
 
+.wbo-stitch-inline-foot-right { margin-left: auto; }
+
 .wbo-stitch-inline-foot .wbo-stitch-chip-btn {
+    flex-shrink: 0;
     height: 30px !important;
     min-height: 30px !important;
     display: inline-flex !important;
@@ -2791,12 +2798,13 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex: 0 0 auto;
 }
 
-/* 单行等高底栏：左「全选 / 选仅本侧 / 清空」，右「迁移 / 批量删除」，窄屏可横向滚动 */
+/* 等高操作底栏：左右子组在窄栏内自然换行，不隐藏必要操作。 */
 .wbo-stitch-sel-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: nowrap;
+    /* WHY: nested action groups must wrap too; hidden scrollbars concealed required batch actions. */
+    flex-wrap: wrap;
     gap: 8px;
     padding: 4px 8px;
     min-height: 40px;
@@ -2805,7 +2813,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     background: var(--wbo-st-card-on);
     font-size: 11.5px;
     color: var(--wbo-st-fg);
-    overflow-x: auto;
+    overflow-x: visible;
     scrollbar-width: none;
 }
 
@@ -2817,8 +2825,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    flex-shrink: 0;
-    flex-wrap: nowrap;
+    flex: 0 1 auto;
+    max-width: 100%;
+    flex-wrap: wrap;
     min-width: 0;
 }
 
@@ -2827,6 +2836,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-sel-bar .wbo-stitch-chip-btn {
+    flex-shrink: 0;
     height: 30px !important;
     min-height: 30px !important;
     padding: 0 10px !important;
@@ -2978,8 +2988,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     align-items: center;
     justify-content: space-between;
     gap: 6px 10px;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    /* WHY: editing actions are not a pill strip; all must remain visible without horizontal scrolling. */
+    flex-wrap: wrap;
+    overflow-x: visible;
     padding-top: 4px;
     border-top: 1px solid var(--wbo-st-border);
 }
@@ -2988,7 +2999,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    flex-shrink: 0;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
 }
 
 .wbo-diffview-hl-toggle {
