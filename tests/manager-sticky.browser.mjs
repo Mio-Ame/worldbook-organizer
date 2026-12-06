@@ -90,11 +90,11 @@ async function readCoordinates(cdp) {
 }
 
 for (const scenario of [
-    { name: 'desktop', viewport: VIEWPORTS.desktop },
-    { name: 'mobile maximized', viewport: VIEWPORTS.mobile },
-    { name: 'mobile small window', viewport: VIEWPORTS.mobile, small: true },
+    { name: 'desktop: group header enters sticky', viewport: VIEWPORTS.desktop, sticky: true },
+    { name: 'mobile maximized: group header scrolls with rows', viewport: VIEWPORTS.mobile },
+    { name: 'mobile small window: group header scrolls below the fixed title bar', viewport: VIEWPORTS.mobile, small: true },
 ]) {
-    test(`${scenario.name}: group header enters sticky without clipping its top or jumping the scroll position`, async (t) => {
+    test(`${scenario.name} without jumping the scroll position`, async (t) => {
         await withHost(scenario.viewport, seed(), async (cdp) => {
             if (scenario.small) await smallWindow(cdp);
             // Give the background a real scroll offset: only the panel content may move.
@@ -133,9 +133,24 @@ for (const scenario of [
             t.diagnostic(JSON.stringify(samples));
             assert.ok(Math.abs(samples[0].headerTop - initial.clipTop - 4) <= 1);
             for (const sample of samples.slice(1)) {
-                assert.ok(Math.abs(sample.headerTop - sample.clipTop) <= 1,
-                    `sticky header must remain fully inside the content viewport: ${JSON.stringify(sample)}`);
+                // Touch windows avoid stacking sticky headers inside fixed WKWebView modals.
+                const expectedTop = scenario.sticky ? sample.clipTop : initial.headerTop - sample.scroll;
+                assert.ok(Math.abs(sample.headerTop - expectedTop) <= 1,
+                    `group header geometry must follow its window mode: ${JSON.stringify(sample)}`);
             }
+            if (scenario.sticky) return;
+
+            const after = samples.at(-1);
+            await cdp.send('Input.dispatchMouseEvent', {
+                type: 'mouseWheel', x: after.x, y: after.y, deltaX: 0, deltaY: -after.scroll,
+            });
+            await settle(cdp);
+            assert.ok(Math.abs((await readCoordinates(cdp)).headerTop - initial.headerTop) <= 1);
+            const toggle = '.wbo-group[data-group-id="g-0"] .wbo-group-toggle';
+            assert.ok((await cdp.clickSelector(toggle, { scroll: false })).hit);
+            assert.equal(await cdp.evalFn(selector => document.querySelector(selector).getAttribute('aria-expanded'), toggle), 'false');
+            assert.ok((await cdp.clickSelector(toggle, { scroll: false })).hit);
+            assert.equal(await cdp.evalFn(selector => document.querySelector(selector).getAttribute('aria-expanded'), toggle), 'true');
         });
     });
 }

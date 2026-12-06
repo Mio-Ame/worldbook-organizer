@@ -27,7 +27,17 @@ async function withPicker(verify) {
             const add = EventTarget.prototype.addEventListener;
             const remove = EventTarget.prototype.removeEventListener;
             const tracked = [];
-            const types = new Set(['pointerdown', 'resize', 'orientationchange', 'scroll']);
+            const types = new Set(['pointerdown', 'pointerup', 'pointercancel', 'click', 'resize', 'orientationchange', 'scroll']);
+            const gestureTail = new Set([
+                'pointerdown:false:recordGestureDownBubble',
+                'pointerup:false:recordGestureUpBubble',
+                'pointerup:true:recordGestureUp',
+                'pointercancel:true:recordGestureCancel',
+                'click:true:recordGestureClick',
+                'click:false:recordGestureClickBubble',
+            ]);
+            const isGestureTail = ({ target, type, callback, capture }) =>
+                target === document && gestureTail.has(`${type}:${capture}:${callback?.name}`);
             const relevant = target => target === document || target === window || target === visualViewport;
             const capture = opts => typeof opts === 'boolean' ? opts : !!opts?.capture;
             EventTarget.prototype.addEventListener = function(type, callback, options) {
@@ -39,7 +49,9 @@ async function withPicker(verify) {
                 if (at >= 0) tracked.splice(at, 1);
                 return remove.call(this, type, callback, options);
             };
-            window.pickerListenerCount = () => tracked.length;
+            // The native gesture recorder outlives the picker and has its own disable boundary.
+            window.pickerListenerCount = () => tracked.filter(listener => !isGestureTail(listener)).length;
+            window.nativeGestureTailCount = () => tracked.filter(isGestureTail).length;
             const NativeObserver = MutationObserver;
             const drawerObservers = new Set();
             let drawerCallbacks = 0;
@@ -66,7 +78,7 @@ async function withPicker(verify) {
             const drawer = document.getElementById('WorldInfo');
             const input = document.getElementById('wbo-mp-search');
             return { open: !!input?.isConnected && !!input.getBoundingClientRect().height, drawerOpen: drawer.classList.contains('openDrawer') && !drawer.classList.contains('closedDrawer'), listeners: window.pickerListenerCount() };
-        }), { open: true, drawerOpen: true, listeners: 6 }, 'fixture must open a visible picker in an open drawer');
+        }), { open: true, drawerOpen: true, listeners: 5 }, 'fixture must open a visible picker in an open drawer');
         await verify(cdp);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     } finally { await cdp?.close(); await server.stop(); }
@@ -173,14 +185,18 @@ test('closing cancels pending search work on the removed list', async () => with
 }));
 
 test('twenty open and close cycles and final stop release every picker listener', async () => withPicker(async cdp => {
+    assert.equal(await cdp.evalFn(() => nativeGestureTailCount()), 6);
     for (let i = 0; i < 20; i++) {
         await cdp.evalFn(async p => (await import(p + 'src/native-filter.js')).closeAllOpenWorldDropdowns(), prefix);
-        assert.equal(await cdp.evalFn(() => pickerListenerCount()), 0);
+        assert.deepEqual(await cdp.evalFn(() => [pickerListenerCount(), nativeGestureTailCount()]), [0, 6]);
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         assert.equal(await cdp.evalFn(() => pickerListenerCount()), 5);
     }
     await cdp.evalFn(async p => (await import(p + 'src/native-filter.js')).stopNativeObservers(), prefix);
-    assert.deepEqual(await cdp.evalFn(() => ({ listeners: pickerListenerCount(), overlay: !!document.getElementById('wbo-mobile-picker-overlay') })), { listeners: 0, overlay: false });
+    assert.deepEqual(await cdp.evalFn(() => ({
+        picker: pickerListenerCount(), gestureTail: nativeGestureTailCount(),
+        overlay: !!document.getElementById('wbo-mobile-picker-overlay'),
+    })), { picker: 0, gestureTail: 0, overlay: false });
 }));
 
 for (const activation of ['click', 'keyboard', 'pointer']) {
@@ -197,7 +213,7 @@ for (const activation of ['click', 'keyboard', 'pointer']) {
         assert.deepEqual(await cdp.evalFn(() => ({
             listeners: pickerListenerCount(), overlays: document.querySelectorAll('#wbo-mobile-picker-overlay').length,
             observers: pickerDrawerObservers().active,
-        })), { listeners: 6, overlays: 1, observers: 1 });
+        })), { listeners: 5, overlays: 1, observers: 1 });
         await cdp.evalFn(() => document.getElementById('wbo-mp-search').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
         assert.equal(await cdp.evalFn(() => document.getElementById('wbo-mobile-editor-trigger').classList.contains('is-open')), true);
     }));
@@ -314,6 +330,7 @@ test('mobile picker groups mounted globals above the favorites and the opened gr
                     groups: [{ id: 'g-style', name: '文风' }],
                     assignments: { 收藏书: 'g-style', 普通甲: 'g-style', 全局甲: 'g-style' },
                     pinnedBooks: ['收藏书'],
+                    dropdownCollapsed: { '__globals__@__all__': false },
                 },
             }),
         });
@@ -338,7 +355,7 @@ test('mobile picker groups mounted globals above the favorites and the opened gr
         assert.deepEqual(all.rows, [...threeGlobals].sort());
         assert.deepEqual(all.globalsInBare, []);
         assert.ok(all.pills.includes('__globals__'));
-        // Inside a group pill the globals section stays above it and reads the same saved fold.
+        // R7: another pill starts with globals folded even when they are expanded in All.
         await cdp.evalFn(() => {
             [...document.querySelectorAll('#wbo-mp-pills [data-mp-pill]')]
                 .find((pill) => pill.getAttribute('data-mp-pill') === 'g-style')?.click();
@@ -351,20 +368,21 @@ test('mobile picker groups mounted globals above the favorites and the opened gr
                 rows: document.querySelectorAll('#wbo-mp-list [data-mp-globals-sec] [data-mp-world]').length,
             };
         });
-        assert.deepEqual(folded, { present: true, collapsed: false, rows: 3 });
-        // The head folds it...
-        await cdp.evalFn(() => {
-            document.querySelector('#wbo-mp-list [data-mp-toggle="__globals__"]')
-                ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        });
-        assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-mp-list [data-mp-globals-sec]')?.classList.contains('is-collapsed')), true);
-        assert.equal(await cdp.evalFn(() => document.querySelectorAll('#wbo-mp-list [data-mp-globals-sec] [data-mp-world]').length), 0);
-        // ...and reopens it from the same saved key.
+        assert.deepEqual(folded, { present: true, collapsed: true, rows: 0 });
+        // The head opens the current view's global section.
         await cdp.evalFn(() => {
             document.querySelector('#wbo-mp-list [data-mp-toggle="__globals__"]')
                 ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
         });
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-mp-list [data-mp-globals-sec]')?.classList.contains('is-collapsed')), false);
+        assert.equal(await cdp.evalFn(() => document.querySelectorAll('#wbo-mp-list [data-mp-globals-sec] [data-mp-world]').length), 3);
+        // Closing it in this view leaves the saved All view expanded.
+        await cdp.evalFn(() => {
+            document.querySelector('#wbo-mp-list [data-mp-toggle="__globals__"]')
+                ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        });
+        assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-mp-list [data-mp-globals-sec]')?.classList.contains('is-collapsed')), true);
+        await cdp.evalFn(() => document.querySelector('#wbo-mp-pills [data-mp-pill="__all__"]').click());
         assert.equal(await cdp.evalFn(() => document.querySelectorAll('#wbo-mp-list [data-mp-globals-sec] [data-mp-world]').length), 3);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     } finally {

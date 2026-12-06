@@ -1415,26 +1415,26 @@ test('mobile manager can be resized and moved by touch and returned to full scre
         await drag(`${panel} .wbo-resize-se`, 0, -360);
         const short = await rect(panel);
         assert.ok(short.height <= 260);
+        await waitForCondition(cdp, () => document.querySelector('.wbo-manager-modal').classList.contains('is-compact-tools'));
         await cdp.clickSelector('#wbo-mgr-pills [data-group-id="__ungrouped__"]');
         const metrics = await cdp.evalFn(() => {
             const host = document.querySelector('.wbo-mgr-window-scroll');
             const first = document.querySelector('#wbo-mgr-groups-list .wbo-group-header');
             host.scrollTop = 0;
             const bar = document.querySelector('.wbo-modal-header-top');
-            const create = document.querySelector('#wbo-mgr-groupbar [data-action="create-group"]');
-            const stickyTop = bar.getBoundingClientRect().bottom;
-            const limit = Math.round(first.getBoundingClientRect().top - stickyTop);
-            const createAbove = create.getBoundingClientRect().top;
+            const clipTop = bar.getBoundingClientRect().bottom;
+            const limit = Math.round(first.getBoundingClientRect().top - clipTop);
             const sizes = [limit - 3, limit, limit + 3, limit + 24].map((top) => {
                 host.scrollTop = top;
-                return [host.scrollTop, Math.round(first.getBoundingClientRect().top - stickyTop)];
+                return [host.scrollTop, Math.round(first.getBoundingClientRect().top - clipTop)];
             });
-            return { limit, sizes, createAbove, createBelow: create.getBoundingClientRect().top,
-                titleStable: Math.abs(bar.getBoundingClientRect().bottom - stickyTop) <= 1 };
+            return { limit, sizes,
+                titleStable: Math.abs(bar.getBoundingClientRect().bottom - clipTop) <= 1 };
         });
         assert.ok(metrics.limit > 0);
-        assert.deepEqual(metrics.sizes, [[metrics.limit - 3, 3], [metrics.limit, 0], [metrics.limit + 3, 0], [metrics.limit + 24, 0]]);
-        assert.ok(metrics.createBelow < metrics.createAbove && metrics.titleStable);
+        // Touch windows keep one sticky title bar to avoid stacked WKWebView compositor layers.
+        assert.deepEqual(metrics.sizes, [[metrics.limit - 3, 3], [metrics.limit, 0], [metrics.limit + 3, -3], [metrics.limit + 24, -24]]);
+        assert.ok(metrics.titleStable, JSON.stringify(metrics));
         const toolsButton = '#wbo-mgr-floating-tools-btn';
         const toolsPanel = '#wbo-mgr-floating-tools';
         await waitForCondition(cdp, () => {
@@ -1464,11 +1464,15 @@ test('mobile manager can be resized and moved by touch and returned to full scre
         assert.ok((await cdp.clickSelector(`${toolsPanel} #wbo-mgr-groupbar [data-action="create-group"]`, { scroll: false })).hit);
         await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-mgr-window-scroll').scrollTop), metrics.limit + 24);
-        await cdp.evalFn(() => { document.querySelector('.wbo-mgr-window-scroll').scrollTop = 0; });
-        assert.ok((await cdp.clickSelector('#wbo-mgr-groupbar [data-action="create-group"]', { scroll: false })).hit);
-        await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
         await cdp.clickSelector(windowButton);
         assert.equal((await rect(panel)).height, full.height);
+        await cdp.evalFn(() => { document.querySelector('.wbo-mgr-window-scroll').scrollTop = 0; });
+        await waitForCondition(cdp, () => {
+            const create = document.querySelector('.wbo-mgr-window-scroll #wbo-mgr-groupbar [data-action="create-group"]');
+            return create?.getBoundingClientRect().height > 0;
+        });
+        assert.ok((await cdp.clickSelector('#wbo-mgr-groupbar [data-action="create-group"]', { scroll: false })).hit);
+        await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
         await cdp.navigate(await cdp.evalFn(() => location.href));
         await openManager(cdp);
         const reopened = await rect(panel);
