@@ -1775,14 +1775,14 @@ test('263 paper opt-out: warm mobile list keeps its palette and host follow rest
 
         await openManager(cdp);
         await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-settings-btn');
-        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-settings-close-btn')));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-settings-font-surface .wbo-modal-close')));
         await cdp.clickSelector('input[data-setting="outsideDropdownFollowHostTheme"]');
         await cdp.clickSelector('[data-theme-palette="host"]');
         await waitForCondition(cdp, () => {
             const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
             return settings.outsideDropdownFollowHostTheme === true && settings.themePalette === 'host';
         });
-        await cdp.clickSelector('#wbo-settings-close-btn');
+        await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
         await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
         await waitForCondition(cdp, () => !document.getElementById('wbo-manager-overlay'));
 
@@ -5126,8 +5126,8 @@ for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
             assert.equal(only.confirmLeft, true);
             await cdp.clickSelector('#wbo-cmb-cancel-edit-btn');
             await waitForCondition(cdp, () => !document.getElementById('wbo-cmb-step-list').hidden);
-            await cdp.clickSelector('#wbo-cmb-close-btn');
-            await waitForCondition(cdp, () => !document.getElementById('wbo-cmb-close-btn'));
+            await cdp.clickSelector('.wbo-modal:has(#wbo-cmb-step-list) .wbo-modal-close');
+            await waitForCondition(cdp, () => !document.getElementById('wbo-cmb-step-list'));
 
             await cdp.evalFn((p) => import(p + 'src/panel-import-rules.js').then((m) => m.openImportRulesModal({ stack: true })), prefix);
             await waitForCondition(cdp, () => document.querySelector('[data-import-rules-save]'));
@@ -5239,10 +5239,12 @@ for (const viewport of IPAD_PORTRAIT) {
             await openManager(cdp);
             const mgr = await cdp.evalFn(() => {
                 const r = document.querySelector('.wbo-manager-modal').getBoundingClientRect();
-                return { height: r.height, top: r.top, bottom: r.bottom, vh: innerHeight };
+                return { width: r.width, height: r.height, left: r.left, top: r.top, vw: innerWidth, vh: innerHeight };
             });
-            assert.ok(mgr.height > 0.8 * mgr.vh, `manager fills the portrait screen: ${JSON.stringify(mgr)}`);
-            assert.ok(mgr.top >= 0 && mgr.bottom <= mgr.vh, JSON.stringify(mgr));
+            // R40 treats these widths as desktop even when the device has a touch pointer.
+            assert.equal(mgr.height, 680);
+            assert.ok(mgr.width < mgr.vw && Math.abs(mgr.left * 2 + mgr.width - mgr.vw) <= 1, JSON.stringify(mgr));
+            assert.ok(Math.abs(mgr.top * 2 + mgr.height - mgr.vh) <= 1, JSON.stringify(mgr));
             await cdp.clickSelector('[data-action="open-combos-modal"]');
             await cdp.clickSelector('#wbo-cmb-free-new-btn');
             const combo = await footerOrder(cdp, '#wbo-cmb-save-apply-btn', '#wbo-cmb-cancel-edit-btn');
@@ -5642,10 +5644,10 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
         });
         await openManager(cdp);
         await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
-        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-settings-close-btn')));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-settings-font-surface .wbo-modal-close')));
 
         const sections = await cdp.evalFn(() => {
-            const modal = document.querySelector('#wbo-settings-close-btn')?.closest('.wbo-modal');
+            const modal = document.querySelector('.wbo-settings-font-surface .wbo-modal-close')?.closest('.wbo-modal');
             const paneFor = (selector) => modal?.querySelector(selector)?.closest('[data-settings-pane]')?.getAttribute('data-settings-pane') || null;
             const sectionFor = (selector) => modal?.querySelector(selector)?.closest('[data-settings-section]')?.getAttribute('data-settings-section') || null;
             return {
@@ -5671,7 +5673,7 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
                 diagnostic: Boolean(modal.querySelector('#wbo-modal-diag-btn')),
                 managerFont: getComputedStyle(document.querySelector('#wbo-manager-overlay .wbo-manager-modal')).fontFamily,
                 settingsFont: getComputedStyle(modal).fontFamily,
-                settingsDoneFont: getComputedStyle(modal.querySelector('#wbo-settings-close-btn')).fontFamily,
+                settingsDoneFont: getComputedStyle(modal.querySelector('.wbo-modal-close')).fontFamily,
                 tabGeometry: [...modal.querySelectorAll('[data-settings-tab]')].map((el) => {
                     const box = el.getBoundingClientRect();
                     return { id: el.getAttribute('data-settings-tab'), width: box.width, left: box.left, right: box.right,
@@ -5718,9 +5720,9 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
         await waitForCondition(cdp, () => getComputedStyle(document.querySelector('#wbo-manager-overlay .wbo-manager-modal')).fontFamily.includes('Courier New'));
         const variableFollow = await cdp.evalFn(() => {
             const manager = document.querySelector('#wbo-manager-overlay .wbo-manager-modal');
-            const settings = document.querySelector('#wbo-settings-close-btn')?.closest('.wbo-modal');
+            const settings = document.querySelector('.wbo-settings-font-surface .wbo-modal-close')?.closest('.wbo-modal');
             return { host: getComputedStyle(document.body).fontFamily, manager: getComputedStyle(manager).fontFamily,
-                settings: getComputedStyle(settings).fontFamily, done: getComputedStyle(settings.querySelector('#wbo-settings-close-btn')).fontFamily };
+                settings: getComputedStyle(settings).fontFamily, done: getComputedStyle(settings.querySelector('.wbo-modal-close')).fontFamily };
         });
         assert.match(variableFollow.host, /Courier New/);
         assert.match(variableFollow.manager, /Courier New/);
@@ -5750,14 +5752,14 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
         assert.equal(await cdp.evalFn(() => SillyTavern.getContext().extensionSettings.worldbook_organizer.mainPanelFont), 'system');
         const manualMetrics = await cdp.evalFn(() => {
             const root = document.querySelector('#wbo-manager-overlay .wbo-manager-modal');
-            const settings = document.querySelector('#wbo-settings-close-btn')?.closest('.wbo-modal');
+            const settings = document.querySelector('.wbo-settings-font-surface .wbo-modal-close')?.closest('.wbo-modal');
             const text = getComputedStyle(root.querySelector('.wbo-modal-title'));
             const icon = root.querySelector('.wbo-modal-close svg');
             return { family: getComputedStyle(root).fontFamily, size: text.fontSize, lineHeight: text.lineHeight,
                 iconFont: getComputedStyle(icon).fontFamily,
                 button: getComputedStyle(root.querySelector('[data-action="open-settings-modal"]')).fontFamily,
                 settings: getComputedStyle(settings).fontFamily,
-                done: getComputedStyle(settings.querySelector('#wbo-settings-close-btn')).fontFamily };
+                done: getComputedStyle(settings.querySelector('.wbo-modal-close')).fontFamily };
         });
         assert.match(manualMetrics.family, /system-ui/);
         assert.match(manualMetrics.button, /system-ui/);
@@ -5773,17 +5775,17 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
         });
         assert.match(await cdp.evalFn(() => getComputedStyle(document.querySelector('#wbo-manager-overlay .wbo-manager-modal')).fontFamily), /system-ui/,
             'manual font remains independent from the host font while the panel is open');
-        assert.match(await cdp.evalFn(() => getComputedStyle(document.querySelector('#wbo-settings-close-btn')).fontFamily), /system-ui/,
+        assert.match(await cdp.evalFn(() => getComputedStyle(document.querySelector('.wbo-settings-font-surface .wbo-modal-close')).fontFamily), /system-ui/,
             'the settings action remains on the manual font while the host directly changes body font-family');
 
-        await cdp.clickSelector('#wbo-settings-close-btn');
+        await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
         await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
         await waitForCondition(cdp, () => !document.getElementById('wbo-manager-overlay'));
         await openManager(cdp);
         assert.match(await cdp.evalFn(() => getComputedStyle(document.querySelector('#wbo-manager-overlay .wbo-manager-modal')).fontFamily), /system-ui/,
             'the manual font override survives closing and reopening the manager');
         await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
-        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-settings-close-btn')));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-settings-font-surface .wbo-modal-close')));
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-setting-select="mainPanelFont"]')?.value), 'system',
             'the settings control retains the manual override after reopening');
 
@@ -5796,27 +5798,27 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
         assert.equal(await cdp.evalFn(() => SillyTavern.getContext().extensionSettings.worldbook_organizer.mainPanelFont), 'follow');
         const directFollow = await cdp.evalFn(() => {
             const manager = document.querySelector('#wbo-manager-overlay .wbo-manager-modal');
-            const settings = document.querySelector('#wbo-settings-close-btn')?.closest('.wbo-modal');
+            const settings = document.querySelector('.wbo-settings-font-surface .wbo-modal-close')?.closest('.wbo-modal');
             return { host: getComputedStyle(document.body).fontFamily, manager: getComputedStyle(manager).fontFamily,
                 managerButton: getComputedStyle(manager.querySelector('[data-action="open-settings-modal"]')).fontFamily,
-                settings: getComputedStyle(settings).fontFamily, done: getComputedStyle(settings.querySelector('#wbo-settings-close-btn')).fontFamily };
+                settings: getComputedStyle(settings).fontFamily, done: getComputedStyle(settings.querySelector('.wbo-modal-close')).fontFamily };
         });
         for (const key of ['manager', 'managerButton', 'settings', 'done']) assert.match(directFollow[key], /Georgia/, `${key} follows the direct body font`);
         assert.match(directFollow.host, /Georgia/);
 
         await cdp.clickSelector('[data-settings-tab="organize"]');
         await waitForCondition(cdp, () => SillyTavern.getContext().extensionSettings.worldbook_organizer.settingsLastTab === 'organize');
-        await cdp.clickSelector('#wbo-settings-close-btn');
+        await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
         await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
         await waitForCondition(cdp, () => !document.getElementById('wbo-manager-overlay'));
         await openManager(cdp);
         const reopenedFont = await cdp.evalFn(() => getComputedStyle(document.querySelector('#wbo-manager-overlay .wbo-manager-modal')).fontFamily);
         assert.match(reopenedFont, /Georgia/, 'reopening the panel follows the latest direct Tavern body font');
         await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
-        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-settings-close-btn')));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-settings-font-surface .wbo-modal-close')));
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-settings-tab].is-active')?.getAttribute('data-settings-tab')), 'organize');
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-setting-select="mainPanelFont"]')?.value), 'follow');
-        await cdp.clickSelector('#wbo-settings-close-btn');
+        await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
         await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
     });
 });
@@ -6156,7 +6158,7 @@ test('273 settings: dropdown behavior, scoped exclusions, recognition, and compa
         await withHost(viewport, seed, async (cdp) => {
             await openManager(cdp);
             await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
-            await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-settings-close-btn')));
+            await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-settings-font-surface .wbo-modal-close')));
             const themeModes = [
                 { mode: 'light', palette: 'classic', body: 'rgb(248,248,246)', border: 'rgba(20,20,20,.12)' },
                 { mode: 'dark', palette: 'ink', body: 'rgb(36,39,45)', border: 'rgba(220,225,235,.18)' },
@@ -6174,7 +6176,7 @@ test('273 settings: dropdown behavior, scoped exclusions, recognition, and compa
                 await cdp.clickSelector(`[data-theme-mode="${theme.mode}"]`);
                 await cdp.clickSelector('[data-settings-tab="advanced"]');
                 const advancedZones = await cdp.evalFn(() => {
-                    const modal = document.querySelector('#wbo-settings-close-btn')?.closest('.wbo-modal');
+                    const modal = document.querySelector('.wbo-settings-font-surface .wbo-modal-close')?.closest('.wbo-modal');
                     const role = modal.querySelector('[data-setting="hideCharBooksByDefault"]')?.closest('[data-settings-section]')?.getBoundingClientRect();
                     const third = modal.querySelector('[data-setting="foreignDropdownBar"]')?.closest('[data-settings-section]')?.getBoundingClientRect();
                     return { role: role?.toJSON() || null, third: third?.toJSON() || null };
@@ -6183,7 +6185,7 @@ test('273 settings: dropdown behavior, scoped exclusions, recognition, and compa
                     `recognition/automation and third-party compatibility are distinct cards: ${JSON.stringify(advancedZones)}`);
                 await cdp.clickSelector('[data-settings-tab="worldbook"]');
                 const layout = await cdp.evalFn(() => {
-                    const modal = document.querySelector('#wbo-settings-close-btn')?.closest('.wbo-modal');
+                    const modal = document.querySelector('.wbo-settings-font-surface .wbo-modal-close')?.closest('.wbo-modal');
                     const sections = [...modal.querySelectorAll('[data-settings-section]')].map(el => ({
                         id: el.dataset.settingsSection, rect: el.getBoundingClientRect().toJSON(),
                         border: getComputedStyle(el).borderTopColor,
@@ -6211,7 +6213,7 @@ test('273 settings: dropdown behavior, scoped exclusions, recognition, and compa
                             const b = el.getBoundingClientRect(), r = modal.getBoundingClientRect();
                             return b.width > 0 && b.left >= r.left && b.right <= r.right && el.scrollWidth <= el.clientWidth + 1;
                         }),
-                        footerReachable: ['#wbo-modal-export-btn','#wbo-modal-import-btn','#wbo-modal-diag-btn','#wbo-settings-close-btn']
+                        footerReachable: ['#wbo-modal-export-btn','#wbo-modal-import-btn','#wbo-modal-diag-btn','.wbo-modal-close']
                             .every(selector => { const el = modal.querySelector(selector), b = el?.getBoundingClientRect(); return b?.width > 0 && b.height > 0; }),
                         scopedButtons: ['globalHiddenGroupIds','editorHiddenGroupIds'].map(key => {
                             const block = modal.querySelector(`[data-exclude-list="${key}"]`)?.closest('[data-exclude-area]');
@@ -6245,10 +6247,10 @@ test('273 settings: dropdown behavior, scoped exclusions, recognition, and compa
                 await cdp.evalFn(() => {
                     const s = SillyTavern.getContext().extensionSettings.worldbook_organizer;
                     s.globalHiddenGroupIds = ['g-a']; s.editorHiddenGroupIds = ['g-b'];
-                    document.querySelector('#wbo-settings-close-btn')?.closest('.wbo-modal')?.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips'));
+                    document.querySelector('.wbo-settings-font-surface .wbo-modal-close')?.closest('.wbo-modal')?.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips'));
                 });
             }
-            await cdp.clickSelector('#wbo-settings-close-btn');
+            await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
             await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
         });
     }

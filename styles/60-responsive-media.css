@@ -805,7 +805,8 @@ body.dark-mode [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
 }
 
 @media (max-width: 767px) {
-    .wbo-modal-overlay:not(.wbo-floating-overlay),
+    /* WHY: Entry search sizes its overlay to the visual viewport when the keyboard opens. */
+    .wbo-modal-overlay:not(.wbo-floating-overlay, .wbo-es-overlay),
     .wbo-modal-overlay.wbo-floating-overlay:not(:has(> .wbo-modal.is-resized)) {
         position: fixed !important;
         inset: 0 !important;

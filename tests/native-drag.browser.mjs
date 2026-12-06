@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,9 +9,13 @@ const suite = process.env.WBO_E2E_SUITE;
 if (!suite) throw new Error('Set WBO_E2E_SUITE to the retained browser regression suite');
 // Read-only upstream asset snapshot, kept outside the extension and host installation.
 const assets = process.env.WBO_NATIVE_DRAG_ASSETS || resolve(tmpdir(), 'wbo-native-drag-assets');
-const jquerySource = readFileSync(resolve(assets, 'lib-jquery-3.5.1.min.js'), 'utf8');
-const sortableSource = readFileSync(resolve(assets, 'lib-jquery-ui.min.js'), 'utf8');
-const touchSource = readFileSync(resolve(assets, 'lib-jquery.ui.touch-punch.min.js'), 'utf8');
+function readHostAsset(name) {
+    const snapshot = resolve(assets, 'lib-' + name);
+    return readFileSync(existsSync(snapshot) ? snapshot : resolve(assets, name), 'utf8');
+}
+const jquerySource = readHostAsset('jquery-3.5.1.min.js');
+const sortableSource = readHostAsset('jquery-ui.min.js');
+const touchSource = readHostAsset('jquery.ui.touch-punch.min.js');
 assert.match(sortableSource, /jQuery UI - v1\.13\.2/);
 const load = (name) => import(pathToFileURL(resolve(suite, 'lib', name)).href);
 const { createMockStServer } = await load('mock-server.mjs');

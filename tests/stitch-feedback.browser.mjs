@@ -490,6 +490,30 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
         const highlights = await cdp.evalFn(() => Array.from(document.querySelectorAll('.wbo-stitch-list-bar, .wbo-stitch-status-strip, [data-status-pill], [data-only-enabled]')).map((element) => getComputedStyle(element).webkitTapHighlightColor));
         assert.ok(highlights.length >= 10);
         assert.deepEqual([...new Set(highlights)], ['rgba(0, 0, 0, 0)']);
+        const filterResult = await cdp.evalFn(() => {
+            const bar = document.querySelector('[data-pane-list-bar="left"]');
+            const only = bar.querySelector('[data-status-pill="only"]');
+            const enabled = bar.querySelector('[data-only-enabled]');
+            const rightList = document.querySelector('[data-pane-list="right"]');
+            only.focus({ preventScroll: true });
+            only.click();
+            const keptFocus = document.activeElement === only;
+            const onlySelected = only.getAttribute('aria-selected');
+            bar.querySelector('[data-status-pill="all"]').click();
+            enabled.click();
+            const enabledPressed = enabled.getAttribute('aria-pressed');
+            enabled.click();
+            return { keptFocus, onlySelected, enabledPressed, barRetained: bar.isConnected, rightRetained: rightList.isConnected };
+        });
+        assert.deepEqual(filterResult, { keptFocus: true, onlySelected: 'true', enabledPressed: 'true', barRetained: true, rightRetained: true });
+        const onlyEnabled = '[data-only-enabled="left"]';
+        const point = await cdp.evalFn((selector) => {
+            const box = document.querySelector(selector).getBoundingClientRect();
+            return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        }, onlyEnabled);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await waitForCondition(cdp, () => document.querySelector('[data-only-enabled="left"]')?.getAttribute('aria-pressed') === 'true', 2000);
         await click('[data-create-menu-toggle="left"]');
         await click('[data-new-entry="left"]');
         const fields = { title: '未提交新条目', content: '保留正文', keys: '保留关键词', trigger: 'selective' };

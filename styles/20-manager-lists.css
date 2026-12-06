@@ -77,7 +77,7 @@
    worldbook list owns the viewport; opening the toolbox flyout portals them outside
    .wbo-mgr-window-scroll where they render normally. */
 .wbo-manager-modal.is-compact-tools .wbo-mgr-window-scroll .wbo-mgr-header-tools,
-.wbo-manager-modal.is-compact-tools .wbo-mgr-window-scroll .wbo-mgr-subbar {
+.wbo-manager-modal.is-compact-tools .wbo-mgr-window-scroll .wbo-mgr-subbar:not(:focus-within) {
     display: none !important;
 }
 
@@ -140,7 +140,8 @@
     height: 44px;
 }
 
-.wbo-touch-window .wbo-modal-footer {
+/* WHY: Keep the footer reservation when pinned footers apply their mobile padding. */
+.wbo-touch-window:has(> .wbo-resize-se) .wbo-modal-footer {
     padding-inline-end: 52px !important;
 }
 

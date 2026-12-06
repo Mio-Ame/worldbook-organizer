@@ -11,7 +11,7 @@ const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed, makeBook, makeEntry } = await load('fixtures.mjs');
 const { getServerState, openManager, resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 
-test('scan compares full text in three columns, confirms deletion, and links to unbound characters', async () => {
+test('scan opens full-text comparison, confirms deletion, and links to unbound characters', async () => {
     const bound = '已绑定测试书';
     const candidate = '同名候选角色';
     const embedded = '仅有内嵌书';
@@ -73,25 +73,21 @@ test('scan compares full text in three columns, confirms deletion, and links to 
         assert.match(layout.note, /目前暂未自动归入「角色世界书」/);
         assert.equal(layout.rows.length, 2);
         assert.ok(layout.rows.every(([roleTop, bookTop, actionLeft]) => roleTop === bookTop && actionLeft === layout.rows[0][2]));
-        await cdp.clickSelector('[data-cov-same-compare]');
-        await waitForCondition(cdp, () => !!document.querySelector('.wbo-diff-table'));
-        const diff = await cdp.evalFn(() => {
-            const t = document.querySelector('.wbo-diff-table');
-            return {
-                columns: [...t.querySelectorAll('thead th')].map((cell) => cell.textContent),
-                rowCount: t.querySelectorAll('tbody tr').length,
-                row: [...t.querySelector('tbody tr').children].map((cell) => cell.textContent),
-                summary: [...t.closest('.wbo-cov-drawer').querySelectorAll('.wbo-diff-summary span')].map((item) => item.textContent),
-            };
-        });
-        assert.deepEqual(diff.columns, ['条目名', '角色卡绑定的世界书', '同名未绑定的世界书']);
-        assert.deepEqual(diff.summary, ['条目相同 1 条', '角色卡绑定的世界书独有 1 条', '同名未绑定的世界书独有 1 条', '同名但内容不同 14 条']);
-        assert.equal(diff.rowCount, 14);
-        assert.deepEqual(diff.row, ['测试条目 0', '1701 字', '2 字']);
-        await cdp.clickSelector('[data-cov-emb-diff]');
-        await waitForCondition(cdp, () => !!document.querySelector('.wbo-cov-match-card:has([data-cov-emb-diff]) .wbo-diff-table'));
-        assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-cov-match-card:has([data-cov-emb-diff]) .wbo-diff-table tbody td').textContent), '1602 字');
-        assert.match(await cdp.evalFn(() => document.querySelector('.wbo-cov-match-card:has([data-cov-emb-diff]) .wbo-diff-summary').textContent), /角色卡内嵌世界书独有/);
+        const expectComparison = async (button, labels, bodies) => {
+            await cdp.clickSelector(button);
+            await waitForCondition(cdp, () => Boolean(document.querySelector('[data-diff-field="left:content"]')));
+            const diff = await cdp.evalFn(() => ({
+                labels: [...document.querySelectorAll('.wbo-diffview-col-title')].map((title) => title.title),
+                bodies: [...document.querySelectorAll('[data-diff-field$=":content"]')].map((field) => field.value),
+            }));
+            assert.deepEqual(diff, { labels, bodies });
+            await cdp.clickSelector('[data-diff-close]');
+            await waitForCondition(cdp, () => !document.querySelector('[data-diff-close]'));
+        };
+        await expectComparison('[data-cov-same-compare]',
+            [`角色卡绑定 · ${bound}`, `同名未绑定 · ${candidate}`], [`${'文'.repeat(1700)}🙂`, '测试']);
+        await expectComparison('[data-cov-emb-diff]',
+            ['角色卡内嵌世界书', `本地世界书 · ${embedded}`], [`${'文'.repeat(1600)}甲🙂`, `${'文'.repeat(1600)}乙`]);
 
         const remove = '[data-cov-delete-book="同名候选角色"]';
         await cdp.clickSelector(remove);

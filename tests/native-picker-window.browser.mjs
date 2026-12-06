@@ -916,7 +916,7 @@ test('compatible worldbook dropdown style override follows host colors, is rever
             await cdp.clickSelector('[data-settings-tab="advanced"]');
         };
         const closeSettings = async () => {
-            await cdp.clickSelector('#wbo-settings-close-btn');
+            await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
             await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
         };
         await cdp.evalFn(() => {
@@ -981,7 +981,7 @@ test('preset group switching is offered only when the compatible script is detec
             await cdp.clickSelector('[data-settings-tab="advanced"]');
         };
         const closeSettings = async () => {
-            await cdp.clickSelector('#wbo-settings-close-btn');
+            await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
             await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
         };
         await openSettings();
@@ -1376,8 +1376,9 @@ test('mobile manager can be resized and moved by touch and returned to full scre
             `fresh mobile manager must open as a floating window: ${JSON.stringify(initial)}`);
         const gutters = (box) => [box.left, box.top, viewport.width - box.right, viewport.height - box.bottom];
         for (const box of [firstFrame, initial]) {
-            assert.ok(gutters(box).every((edge) => edge >= 8 && edge <= 9),
-                `the fresh manager should use the available mobile area with an 8px gutter: ${JSON.stringify(box)}`);
+            const [left, top, right, bottom] = gutters(box);
+            assert.ok([left, right, bottom].every((edge) => edge >= 8 && edge <= 9) && top >= 8,
+                `the fresh manager follows R22 with horizontal gutters and top-bar clearance: ${JSON.stringify(box)}`);
         }
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-wbo-fullscreen-btn="manager"]').getAttribute('aria-label')), '最大化');
         const initialClose = await rect(`${panel} .wbo-modal-close`);
@@ -1390,10 +1391,8 @@ test('mobile manager can be resized and moved by touch and returned to full scre
         await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
         assert.deepEqual(await cdp.evalFn(() => {
             const restore = document.querySelector('[data-wbo-fullscreen-btn="manager"]');
-            const minimize = document.querySelector('[data-wbo-minimize-btn]');
-            return [restore.getAttribute('aria-label'), restore.offsetHeight, minimize.offsetHeight,
-                getComputedStyle(restore).border === getComputedStyle(minimize).border];
-        }), ['还原窗口', 30, 30, true]);
+            return [restore.getAttribute('aria-label'), restore.offsetHeight];
+        }), ['还原窗口', 30]);
         await cdp.clickSelector(windowButton);
         assert.deepEqual(await rect(panel), initial, 'manual restore returns to the initial near-fullscreen window');
         await cdp.clickSelector(windowButton);
@@ -3089,7 +3088,7 @@ test('a disabled dropdown script leaves no stale styles or shells behind', async
 });
 
 test('reference dropdown script and the plugin coexist on the editor dropdown', async (t) => {
-    const script = JSON.parse(readFileSync(resolve('..', '参考仓库', '下拉框美化.json'), 'utf8')).content;
+    const script = JSON.parse(readFileSync(process.env.WBO_DROPDOWN_FIXTURE || resolve('..', '参考仓库', '下拉框美化.json'), 'utf8')).content;
     const storageKey = script.match(/const STORAGE_KEY = '([^']+)'/)?.[1];
     const instanceFlag = script.match(/const INSTANCE_FLAG = '([^']+)'/)?.[1];
     assert.ok(storageKey && instanceFlag);
@@ -6021,30 +6020,20 @@ test('open/close cycles leave no plugin listeners or observers behind', async ()
 });
 
 test('no restore pill lingers after the manager is closed', async () => {
-    await withHost(VIEWPORTS.desktop, async (cdp) => {
-        await openManager(cdp);
-        await cdp.clickSelector('[data-wbo-minimize-btn]');
-        await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-restore-pill')));
-        await cdp.evalFn(() => document.querySelector('#wbo-manager-overlay .wbo-modal-close')?.click());
-        await waitForCondition(cdp, () => !document.getElementById('wbo-manager-overlay'));
-        await new Promise((done) => setTimeout(done, 100));
-        assert.equal(await cdp.evalFn(() => Boolean(document.getElementById('wbo-restore-pill'))), false,
-            'closing a minimized manager must remove the restore pill');
-    });
-    await withHost(VIEWPORTS.mobile, async (cdp) => {
-        // The mobile E2E viewport does not always report touch points; force the phone branch.
-        await cdp.evalFn(() => {
-            try { Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 1 }); } catch { /* ignore */ }
-            window.dispatchEvent(new Event('resize'));
+    // Exercise the current close control on both device classes since the minimize button was removed.
+    for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
+        await withHost(viewport, async (cdp) => {
+            const hasRestorePill = () => cdp.evalFn(() => Boolean(document.getElementById('wbo-restore-pill')));
+            await openManager(cdp);
+            assert.equal(await hasRestorePill(), false);
+            const close = await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
+            assert.equal(close.hit, true);
+            await waitForCondition(cdp, () => !document.getElementById('wbo-manager-overlay'));
+            assert.equal(await hasRestorePill(), false);
+            await openManager(cdp);
+            assert.equal(await hasRestorePill(), false);
         });
-        await openManager(cdp);
-        await cdp.clickSelector('[data-wbo-minimize-btn]');
-        await new Promise((done) => setTimeout(done, 160));
-        assert.equal(await cdp.evalFn(() => Boolean(document.getElementById('wbo-restore-pill'))), false,
-            'the phone must never show a restore pill');
-        await cdp.evalFn(() => document.querySelector('#wbo-manager-overlay .wbo-modal-close')?.click());
-        await waitForCondition(cdp, () => !document.getElementById('wbo-manager-overlay'));
-    });
+    }
 });
 
 test('shared worldbook pickers use the actual dialog font and mask moving names beneath solid sticky headings', async (t) => {

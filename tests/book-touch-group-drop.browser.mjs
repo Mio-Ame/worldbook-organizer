@@ -42,18 +42,19 @@ test('mobile can drag a worldbook into a top group pill without selecting row te
         });
 
         const handles = await cdp.evalFn((name) => {
-            const handle = document.querySelector(`.wbo-book-row[data-book="${CSS.escape(name)}"] .wbo-drag-handle`);
+            const row = document.querySelector(`.wbo-book-row[data-book="${CSS.escape(name)}"]`);
             const pill = document.querySelector('.wbo-pill[data-group-id="target"]');
-            const handleRect = handle?.getBoundingClientRect();
+            const rowRect = row?.getBoundingClientRect();
             const pillRect = pill?.getBoundingClientRect();
             return {
-                handle: handleRect && { x: handleRect.left + handleRect.width / 2, y: handleRect.top + handleRect.height / 2, width: handleRect.width, height: handleRect.height },
+                handle: rowRect && { x: rowRect.left + 5, y: rowRect.top + rowRect.height / 2, width: rowRect.width, height: rowRect.height },
                 pill: pillRect && { x: pillRect.left + pillRect.width / 2, y: pillRect.top + pillRect.height / 2 },
             };
         }, book);
-        assert.ok(handles.handle?.width >= 24 && handles.handle?.height >= 24, `touch drag handle must be visible and reachable: ${JSON.stringify(handles)}`);
+        assert.ok(handles.handle?.width >= 24 && handles.handle?.height >= 24, `the phone row must be reachable for long-press drag: ${JSON.stringify(handles)}`);
         assert.ok(handles.pill, 'top target group pill must be available');
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: handles.handle.x, y: handles.handle.y, id: 1 }] });
+        await new Promise((resolve) => setTimeout(resolve, 320));
         for (let step = 1; step <= 8; step++) {
             await cdp.send('Input.dispatchTouchEvent', {
                 type: 'touchMove',

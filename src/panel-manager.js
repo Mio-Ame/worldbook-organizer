@@ -1152,6 +1152,7 @@ function openManageGroupsModal() {
     if (existingOverlay instanceof HTMLElement) {
         existingOverlay.hidden = false;
         existingOverlay.style.display = '';
+        bringOverlayToFront(existingOverlay);
         _syncFloatingGroupManager?.();
         return;
     }
@@ -1236,6 +1237,7 @@ function openManageGroupsModal() {
 
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
+    bringOverlayToFront(overlay);
     bindDrawerSafeBubbleGuard(modal);
     modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
 

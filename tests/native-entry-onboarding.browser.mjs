@@ -111,7 +111,7 @@ for (const device of ['desktop', 'mobile']) {
             assert.deepEqual((await settings(cdp)).books, before);
             await cdp.clickSelector(toggle);
             await waitForCondition(cdp, () => !document.getElementById('weg-native-entry-controls') && !document.querySelector('.weg-native-group-heading'));
-            await cdp.clickSelector('#wbo-settings-close-btn');
+            await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
             await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
             await cdp.evalFn(() => window.dispatchEvent(new CustomEvent('weg:open-panel', { detail: { worldName: '引导测试书' } })));
             await waitForCondition(cdp, () => document.getElementById('weg-btn-settings'));
@@ -256,7 +256,7 @@ for (const device of ['desktop', 'mobile']) {
             assert.equal(after.nativeEntryChoiceSeen, true);
             assert.deepEqual(after.books, before.books);
             await assertActive(cdp);
-            await cdp.clickSelector('#wbo-settings-close-btn');
+            await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
             await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
             await waitSaved(cdp, true);
             await cdp.reload();

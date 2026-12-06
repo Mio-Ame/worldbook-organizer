@@ -18,6 +18,16 @@ class Surface {
         this.style = { display: '' };
         this.listeners = new Map();
         this.attrs = new Map();
+        const classes = new Set();
+        this.classList = {
+            contains: (name) => classes.has(name),
+            toggle: (name, force = !classes.has(name)) => {
+                if (force) classes.add(name);
+                else classes.delete(name);
+                return force;
+            },
+            remove: (name) => classes.delete(name),
+        };
         this.scrollTop = 0;
         this.clientTop = 0;
         this.clientLeft = 0;
@@ -80,6 +90,8 @@ function host({ touch = true, resized = true } = {}) {
         getComputedStyle: (node) => ({ display: 'block', visibility: 'visible', overflowX: 'visible', overflowY: node === scroll ? 'auto' : 'visible', position: 'static', ...node.css }),
         requestAnimationFrame: (fn) => { frames.set(++frameId, fn); return frameId; },
         cancelAnimationFrame: (id) => frames.delete(id),
+        setTimeout: (fn) => { frames.set(++frameId, fn); return frameId; },
+        clearTimeout: (id) => frames.delete(id),
     });
     const close = vm.runInContext(`(${binding})(globalThis.modal)`, Object.assign(context, { modal }));
     function flush() { for (let i = 0; frames.size && i < 10; i++) { const pending = [...frames.values()]; frames.clear(); pending.forEach((fn) => fn()); } }

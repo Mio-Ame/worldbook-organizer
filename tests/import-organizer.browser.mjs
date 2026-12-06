@@ -119,7 +119,7 @@ test('saved title rules handle a native import batch without treating new, bound
         });
         await cdp.clickSelector('[data-import-rules-save]');
         await waitForCondition(cdp, () => !document.querySelector('[data-import-rules-save]'));
-        await cdp.clickSelector('#wbo-settings-close-btn');
+        await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
         await cdp.evalFn(() => {
             const input = document.createElement('input');
             input.type = 'file';

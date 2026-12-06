@@ -17,8 +17,9 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 function instrument(source) {
     source = source.replace('const sweepOpenEnhancedPopovers = () => {',
         'const sweepOpenEnhancedPopovers = () => { if (window.sweepMetrics?.active) window.sweepMetrics.sweeps++;');
+    // Older release baselines define the enhancer in this file.
+    source = instrumentEnhancer(source);
     for (const [name, key] of [
-        ['enhanceCustomDropdownPopover', 'enhancements'],
         ['getEnhancedPopoverOptionText', 'textReads'],
         ['syncEnhancedScriptTheme', 'themeSamples'],
         ['createDropdownFilterBar', 'rebuilds'],
@@ -31,12 +32,20 @@ function instrument(source) {
     return source;
 }
 
+function instrumentEnhancer(source) {
+    return source.replace(
+        'function enhanceCustomDropdownPopover(containerEl) {',
+        'function enhanceCustomDropdownPopover(containerEl) { if (window.sweepMetrics?.active) window.sweepMetrics.enhancements++;',
+    );
+}
+
 async function withHost(verify) {
     const backend = createMockStServer();
     const upstream = await backend.start();
     const proxy = http.createServer((req, res) => {
         const request = http.request(upstream + req.url, { method: req.method, headers: req.headers }, (response) => {
-            if (!req.url.endsWith('/src/native-filter.js')) {
+            const popoverModule = req.url.endsWith('/src/native-filter/enhanced-popover.js');
+            if (!popoverModule && !req.url.endsWith('/src/native-filter.js')) {
                 res.writeHead(response.statusCode, response.headers);
                 response.pipe(res);
                 return;
@@ -47,7 +56,9 @@ async function withHost(verify) {
                 const headers = { ...response.headers };
                 delete headers['content-length'];
                 res.writeHead(response.statusCode, headers);
-                res.end(instrument(Buffer.concat(chunks).toString('utf8')));
+                const source = Buffer.concat(chunks).toString('utf8');
+                // The enhancer is now an imported binding. Count calls inside its defining module.
+                res.end(popoverModule ? instrumentEnhancer(source) : instrument(source));
             });
         });
         request.on('error', (error) => res.destroy(error));

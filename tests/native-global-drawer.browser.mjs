@@ -11,7 +11,7 @@ const { createMockStServer } = await load('mock-server.mjs');
 const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed } = await load('fixtures.mjs');
 const { resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
-const enhancement = JSON.parse(readFileSync(resolve('..', '参考仓库', '下拉框美化.json'), 'utf8')).content;
+const enhancement = JSON.parse(readFileSync(process.env.WBO_DROPDOWN_FIXTURE || resolve('..', '参考仓库', '下拉框美化.json'), 'utf8')).content;
 const storageKey = enhancement.match(/const STORAGE_KEY = '([^']+)'/)?.[1];
 const instanceFlag = enhancement.match(/const INSTANCE_FLAG = '([^']+)'/)?.[1];
 assert.ok(storageKey && instanceFlag);

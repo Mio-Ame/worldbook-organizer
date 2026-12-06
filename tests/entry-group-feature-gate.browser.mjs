@@ -300,7 +300,7 @@ for (const device of ['desktop', 'mobile']) {
             });
             await openSettings();
             await cdp.clickSelector('[data-settings-tab="organize"]');
-            assert.equal(await cdp.evalFn(() => document.querySelector('[data-settings-pane="organize"] > .wbo-card .wbo-ai-section-head').textContent.trim()), '条目分组（测试）');
+            assert.equal(await cdp.evalFn(() => document.querySelector('[data-settings-pane="organize"] [data-setting="entryGroupsEnabled"]').closest('.wbo-card').querySelector('.wbo-ai-section-head').textContent.trim()), '条目分组（测试）');
             const selector = 'input[data-setting="entryGroupsEnabled"]';
             assert.equal(await cdp.evalFn(() => document.querySelector('input[data-setting="entryGroupsEnabled"]').checked), false);
             writeFileSync(resolve(tmpdir(), `wbo-feature-gate-${device}.png`), Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
@@ -311,7 +311,7 @@ for (const device of ['desktop', 'mobile']) {
             });
             assert.equal((await read()).stylesheet, true);
             await waitForCondition(cdp, () => document.getElementById('weg-native-entry-controls'));
-            await cdp.clickSelector('#wbo-settings-close-btn');
+            await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
             if (!await cdp.evalFn(() => document.querySelector('.wbo-book-row.is-preview-open'))) {
                 await cdp.clickSelector('.wbo-book-item .wbo-book-main');
             }
@@ -359,7 +359,7 @@ for (const device of ['desktop', 'mobile']) {
             assert.deepEqual(await cdp.evalFn(world => SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books[world], world), records);
             await cdp.evalFn(() => window.dispatchEvent(new CustomEvent('weg:open-panel')));
             assert.equal(await cdp.evalFn(() => !!document.getElementById('weg-modal-backdrop')), false);
-            await cdp.clickSelector('#wbo-settings-close-btn');
+            await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
             await openSettings();
             assert.equal(await cdp.evalFn(() => document.querySelector('input[data-setting="entryGroupsEnabled"]').checked), false);
             await cdp.clickSelector(selector);

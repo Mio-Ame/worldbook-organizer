@@ -64,7 +64,7 @@ test('AI picks can be restored in bulk, switched by category, grouped explicitly
         const picks = () => cdp.evalFn(() => document.querySelector('#wbo-ai-selected-count').textContent);
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-ai-pick-default-hint')?.textContent), '默认只勾选未分组的世界书，可手动调整。');
         assert.equal(await safetyText(), defaultWarning);
-        assert.equal(await picks(), '已勾选 1 本世界书');
+        assert.equal(await picks(), '已选 1 本');
         assert.equal(await cdp.evalFn(() => {
             const count = document.querySelector('#wbo-ai-selected-count');
             const value = count.querySelector('strong');
@@ -79,11 +79,11 @@ test('AI picks can be restored in bulk, switched by category, grouped explicitly
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-ai-sensitive-actions').hidden), true);
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-pick-none').textContent), '全选');
         await cdp.clickSelector('#wbo-pick-none');
-        assert.equal(await picks(), '已勾选 3 本世界书');
+        assert.equal(await picks(), '已选 3 本');
         assert.equal(await safetyText(), warning);
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-pick-none').textContent), '取消全选');
         await cdp.clickSelector('#wbo-pick-none');
-        assert.equal(await picks(), '已勾选 0 本世界书');
+        assert.equal(await picks(), '已选 0 本');
         assert.equal(await safetyText(), defaultWarning);
         await cdp.clickSelector('[data-ai-book-tab="sensitive"]');
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-ai-section="normal"]').hidden), true);
@@ -109,7 +109,7 @@ test('AI picks can be restored in bulk, switched by category, grouped explicitly
         assert.deepEqual(layout, { aligned: true, adjacent: true, labelFits: true, arrow: true });
         await cdp.clickSelector('#wbo-pick-toggle-sens');
         assert.deepEqual(await readLayout(), { ...layout, width });
-        assert.equal(await picks(), '已勾选 1 本世界书');
+        assert.equal(await picks(), '已选 1 本');
         assert.equal(await safetyText(), warning);
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-sens-move-nsfw-btn').matches('.wbo-btn-primary:enabled')), true);
         const selectTarget = (label) => cdp.evalFn((name) => {
@@ -126,7 +126,7 @@ test('AI picks can be restored in bulk, switched by category, grouped explicitly
         assert.equal(before.extension_settings.worldbook_organizer.assignments[sensitive], undefined);
         await cdp.clickSelector('#wbo-sens-confirm-ok');
         await waitForCondition(cdp, () => document.querySelector('#wbo-sens-result-text')?.textContent.includes('测试归档'));
-        assert.equal(await picks(), '已勾选 0 本世界书');
+        assert.equal(await picks(), '已选 0 本');
         await waitForCondition(cdp, async () => {
             const state = await fetch('/__test/state').then((res) => res.json());
             return state.extension_settings.worldbook_organizer.assignments['成人向测试书'] === 'fixture-destination';
@@ -143,7 +143,7 @@ test('AI picks can be restored in bulk, switched by category, grouped explicitly
         assert.equal(await cdp.evalFn(() => document.activeElement.id === 'wbo-inline-prompt-input'), false);
         await cdp.clickSelector('#wbo-inline-prompt-cancel');
         assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-sens-confirm-bar').hidden), true);
-        assert.equal(await picks(), '已勾选 1 本世界书');
+        assert.equal(await picks(), '已选 1 本');
         await cdp.clickSelector('#wbo-sens-move-nsfw-btn');
         await cdp.typeInto('#wbo-inline-prompt-input', '新建测试分组');
         await cdp.clickSelector('#wbo-inline-prompt-ok');
@@ -181,12 +181,12 @@ test('AI organize starts with no picks when all worldbooks are already grouped',
         await openManager(cdp);
         await cdp.clickSelector('[data-action="open-ai-organize"]');
         const picks = () => cdp.evalFn(() => document.querySelector('#wbo-ai-selected-count').textContent);
-        assert.equal(await picks(), '已勾选 0 本世界书');
+        assert.equal(await picks(), '已选 0 本');
         await cdp.clickSelector('#wbo-pick-nonchar');
-        assert.equal(await picks(), '已勾选 1 本世界书');
+        assert.equal(await picks(), '已选 1 本');
         await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
         await cdp.clickSelector('[data-action="open-ai-organize"]');
-        assert.equal(await picks(), '已勾选 0 本世界书');
+        assert.equal(await picks(), '已选 0 本');
     });
 });
 
@@ -258,7 +258,7 @@ test('mobile worldbook search stays compact and group creation toggles the filte
             const input = document.querySelector(target);
             return [getComputedStyle(input).fontSize, input.getBoundingClientRect().height];
         }, selector);
-        assert.deepEqual(await readSize('#wbo-mgr-search-input'), ['12.5px', 28]);
+        assert.deepEqual(await readSize('#wbo-mgr-search-input'), ['12.5px', 30]);
         await cdp.clickSelector('#wbo-mgr-list-create-btn');
         assert.deepEqual(await readSize('#wbo-group-pick-filter'), ['12px', 26]);
         await cdp.evalFn(() => {

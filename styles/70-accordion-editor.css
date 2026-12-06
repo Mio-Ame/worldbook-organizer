@@ -408,9 +408,10 @@
     align-items: center !important;
     justify-content: center !important;
     gap: 5px !important;
-    height: 30px !important;
-    min-height: 30px !important;
-    max-height: 30px !important;
+    /* WHY: Preserve the shared touch height of New Entry and Entry Groups. */
+    height: 34px !important;
+    min-height: 34px !important;
+    max-height: 34px !important;
     padding: 0 10px !important;
     margin: 0 !important;
     line-height: 1 !important;

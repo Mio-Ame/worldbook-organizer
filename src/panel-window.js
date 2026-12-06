@@ -32,14 +32,10 @@ const _previewCache = new Map();
 
 function placeOverlayAboveOpenPanels(overlay) {
     if (!(overlay instanceof HTMLElement)) return;
-    if (overlay.classList.contains('wbo-prompt-overlay')) {
-        overlay.style.zIndex = '10300';
-        return;
-    }
+    // WHY: Prompts and their children share a stack with the entry groups window.
     const panels = [...document.querySelectorAll('.wbo-modal-overlay, .weg-modal-backdrop')]
         .filter((panel) => (
             panel instanceof HTMLElement
-            && !panel.classList.contains('wbo-prompt-overlay')
             && (panel === overlay || (!panel.hidden && panel.getClientRects().length > 0))
         ));
     panels.sort((a, b) => {
@@ -49,6 +45,11 @@ function placeOverlayAboveOpenPanels(overlay) {
         const zb = Number.parseInt(b.style.zIndex || getComputedStyle(b).zIndex, 10) || 10010;
         return za - zb;
     });
+    // WHY: The exposed book list remains interactive underneath its group management window.
+    if (overlay.id === MANAGER_OVERLAY_ID) {
+        const groupManagerIndex = panels.findIndex((panel) => panel.id === GROUP_MGR_OVERLAY_ID);
+        if (groupManagerIndex !== -1) panels.push(...panels.splice(groupManagerIndex, 1));
+    }
     panels.forEach((panel, idx) => {
         panel.style.zIndex = String(Math.min(10099, 10010 + idx));
     });
@@ -1366,9 +1367,6 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     const overlay = document.createElement('div');
     overlay.id = stackIdx === 0 ? SUBMODAL_OVERLAY_ID : `${SUBMODAL_OVERLAY_ID}-${stackIdx}`;
     overlay.className = `wbo-modal-overlay wbo-submodal-overlay${floating ? ' wbo-floating-overlay' : ''}${prompt ? ' wbo-prompt-overlay' : ''}`;
-    if (stackIdx > 0) {
-        overlay.style.zIndex = String(10020 + stackIdx);
-    }
     applyTauriSurface(overlay, 'backdrop');
 
     const modal = document.createElement('div');

@@ -3,7 +3,7 @@
  */
 
 import {
-    applyPanelAdaptiveFlags, attachModalWindowControls, closeSubModal, createSubModal, getPanelTheme, isDesktopAutoFocusAllowed, UNDO_SVG } from '../panel-window.js';
+    applyPanelAdaptiveFlags, attachModalWindowControls, bringOverlayToFront, closeSubModal, createSubModal, getPanelTheme, isDesktopAutoFocusAllowed, UNDO_SVG } from '../panel-window.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
 
 import {
@@ -941,6 +941,7 @@ function restoreMinimizedModal() {
     const backdrop = document.getElementById(MODAL_BACKDROP_ID);
     if (backdrop instanceof HTMLElement) {
         backdrop.hidden = false;
+        bringOverlayToFront(backdrop);
         const modal = backdrop.querySelector('.weg-modal');
         if (modal instanceof HTMLElement) {
             applyModalThemeAttributes(modal);
@@ -1444,6 +1445,7 @@ export async function openEntryGroupsModal(opts = {}) {
     const reopening = !_isOpen;
     _isOpen = true;
     backdrop.hidden = false;
+    bringOverlayToFront(backdrop);
     if (!_groupNavigationCleanup) {
         const navigation = backdrop.querySelector('#weg-group-navigation');
         let frame = 0;

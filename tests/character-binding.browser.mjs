@@ -58,7 +58,7 @@ test('scan review, primary replacement and auxiliary bindings use the intended c
         async function chooseBook(book) {
             await cdp.clickSelector(`.wbo-book-item[data-book="${book}"] [data-action="book-more-menu"]`);
             const actions = await cdp.evalFn(() => [...document.querySelectorAll('.wbo-book-more-popover [data-more-act]')].map((button) => button.dataset.moreAct));
-            assert.deepEqual(actions, ['edit-book', 'bind-book-to-character', 'move-group', 'rename-alias']);
+            assert.deepEqual(actions, ['edit-book', 'bind-book-to-character', 'move-group', 'rename-alias', 'load-into-stitch', 'compare-in-stitch']);
             const visibleFirst = await cdp.evalFn(() => {
                 const buttons = [...document.querySelectorAll('.wbo-book-more-popover [data-more-act]')]
                     .filter((button) => button.offsetWidth > 0);

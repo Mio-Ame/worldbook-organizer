@@ -66,7 +66,7 @@ async function withPicker(verify) {
             const drawer = document.getElementById('WorldInfo');
             const input = document.getElementById('wbo-mp-search');
             return { open: !!input?.isConnected && !!input.getBoundingClientRect().height, drawerOpen: drawer.classList.contains('openDrawer') && !drawer.classList.contains('closedDrawer'), listeners: window.pickerListenerCount() };
-        }), { open: true, drawerOpen: true, listeners: 5 }, 'fixture must open a visible picker in an open drawer');
+        }), { open: true, drawerOpen: true, listeners: 6 }, 'fixture must open a visible picker in an open drawer');
         await verify(cdp);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     } finally { await cdp?.close(); await server.stop(); }
@@ -197,7 +197,7 @@ for (const activation of ['click', 'keyboard', 'pointer']) {
         assert.deepEqual(await cdp.evalFn(() => ({
             listeners: pickerListenerCount(), overlays: document.querySelectorAll('#wbo-mobile-picker-overlay').length,
             observers: pickerDrawerObservers().active,
-        })), { listeners: 5, overlays: 1, observers: 1 });
+        })), { listeners: 6, overlays: 1, observers: 1 });
         await cdp.evalFn(() => document.getElementById('wbo-mp-search').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
         assert.equal(await cdp.evalFn(() => document.getElementById('wbo-mobile-editor-trigger').classList.contains('is-open')), true);
     }));

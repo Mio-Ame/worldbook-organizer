@@ -11,7 +11,7 @@ const { createMockStServer } = await load('mock-server.mjs');
 const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed } = await load('fixtures.mjs');
 const { resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
-const enhancement = JSON.parse(readFileSync(resolve('..', '参考仓库', '下拉框美化.json'), 'utf8')).content;
+const enhancement = JSON.parse(readFileSync(process.env.WBO_DROPDOWN_FIXTURE || resolve('..', '参考仓库', '下拉框美化.json'), 'utf8')).content;
 const storageKey = enhancement.match(/const STORAGE_KEY = '([^']+)'/)?.[1];
 assert.ok(storageKey);
 const root = '#gr-global-dropdown-container';
@@ -115,6 +115,8 @@ async function state(cdp) {
         globals: [...document.getElementById('world_info').selectedOptions].map((option) => option.textContent),
         pins: JSON.parse(localStorage.getItem(key)).pinned,
         favoritePill: document.querySelector('#gr-global-dropdown-container [data-wbo-pill="__pinned__"]')?.textContent ?? '',
+        favoriteCount: Number([...document.querySelectorAll('#gr-global-dropdown-container .wbo-dd-group-head[data-wbo-dd-group="__pinned__"]')]
+            .find((head) => head.getClientRects().length)?.dataset.wboGroupCount),
         open: Boolean(document.querySelector('#gr-global-dropdown-container')),
     }), storageKey);
 }
@@ -225,13 +227,14 @@ for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
             assert.deepEqual(result.globals, ['测试书甲'], 'star must never select the underlying global option');
             assert.deepEqual(result.favorites, ['测试书乙']);
             assert.deepEqual(result.pins, {}, 'star must not write the script pin store');
-            assert.match(result.favoritePill, /已收藏.*1/);
+            assert.equal(result.favoritePill, '已收藏');
             assert.equal(result.open, true);
             await waitForCondition(cdp, async () => {
                 const saved = await fetch('/__test/state').then((response) => response.json());
                 return saved.extension_settings.worldbook_organizer.pinnedBooks.includes('测试书乙');
             });
             await activate(cdp, `${root} [data-wbo-pill="__pinned__"]`, viewport);
+            assert.equal((await state(cdp)).favoriteCount, 1);
             assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('#gr-global-dropdown-container .wbo-gr-pin-btn')]
                 .filter((el) => el.getBoundingClientRect().height > 0).map((el) => el.dataset.pinWorld)), ['测试书甲', '测试书乙']);
             await activate(cdp, favorite, viewport);
@@ -269,7 +272,7 @@ for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
             assert.deepEqual((await state(cdp)).favorites, ['测试书乙']);
             assert.deepEqual((await state(cdp)).pins, pinned.pins);
             assert.deepEqual((await state(cdp)).globals, ['测试书甲']);
-            assert.match((await state(cdp)).favoritePill, /已收藏.*1/);
+            assert.equal((await state(cdp)).favoritePill, '已收藏');
             await activate(cdp, `${root} [data-wbo-pill="__pinned__"]`, viewport);
             assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('#gr-global-dropdown-container .wbo-gr-pin-btn')]
                 .filter((el) => el.getBoundingClientRect().height > 0).map((el) => el.dataset.pinWorld)), ['测试书乙', '测试书甲'],

@@ -4583,6 +4583,15 @@ export function openWorldbookStitchModal({
         });
     }
 
+    function refreshPaneList(side) {
+        const list = root.querySelector(`[data-pane-list="${side}"]`);
+        if (!list) return;
+        const scrollTop = list.scrollTop;
+        list.innerHTML = renderPaneListHtml(side);
+        bindPaneListRowEvents(list);
+        list.scrollTop = scrollTop;
+    }
+
     function bindAllEvents() {
         // Close button
         root.querySelector('[data-stitch-close]')?.addEventListener('click', closeModal);
@@ -4828,11 +4837,7 @@ export function openWorldbookStitchModal({
                 const side = inp.getAttribute('data-pane-search');
                 if (side === 'left') state.leftQuery = inp.value;
                 else state.rightQuery = inp.value;
-                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
-                if (listEl) {
-                    listEl.innerHTML = renderPaneListHtml(side);
-                    bindPaneListRowEvents(listEl);
-                }
+                refreshPaneList(side);
             });
         });
 
@@ -4871,15 +4876,26 @@ export function openWorldbookStitchModal({
                     if (state.rightStatusFilter === next) return;
                     state.rightStatusFilter = next;
                 }
-                render({ preserveScroll: true });
+                // WHY: Replacing the pressed filter row interrupts touch feedback and loses focus.
+                for (const pill of btn.parentElement.querySelectorAll('[data-status-pill]')) {
+                    const selected = pill === btn;
+                    pill.classList.toggle('is-active', selected);
+                    pill.setAttribute('aria-selected', String(selected));
+                }
+                refreshPaneList(side);
             });
         });
         root.querySelectorAll('[data-only-enabled]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const side = btn.getAttribute('data-only-enabled');
-                if (side === 'left') state.leftOnlyEnabled = !state.leftOnlyEnabled;
-                else state.rightOnlyEnabled = !state.rightOnlyEnabled;
-                render({ preserveScroll: true });
+                const enabled = side === 'left' ? !state.leftOnlyEnabled : !state.rightOnlyEnabled;
+                if (side === 'left') state.leftOnlyEnabled = enabled;
+                else state.rightOnlyEnabled = enabled;
+                btn.classList.toggle('is-active', enabled);
+                btn.setAttribute('aria-pressed', String(enabled));
+                btn.title = enabled ? '点击恢复显示全部条目' : '仅显示当前已启用的条目';
+                btn.querySelector('.wbo-stitch-only-label').textContent = enabled ? '查看全部' : '只看已开';
+                refreshPaneList(side);
             });
         });
         root.querySelector('[data-capsule-undo]')?.addEventListener('click', performUndo);

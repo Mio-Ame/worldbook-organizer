@@ -503,7 +503,8 @@
 /* R276: keep the manager and its settings readable when a host theme supplies a near-transparent border. */
 .wbo-manager-modal[data-wbo-palette="host"],
 .wbo-settings-font-surface[data-wbo-palette="host"] {
-    --wbo-section-border: color-mix(in srgb, var(--wbo-border) 65%, var(--wbo-fg) 35%);
+    /* WHY: A sampled drawer ink can match the modal backing when the host theme changes. */
+    --wbo-section-border: color-mix(in srgb, var(--wbo-border) 65%, var(--SmartThemeBodyColor, var(--wbo-fg)) 35%);
     --wbo-section-surface: color-mix(in srgb, var(--wbo-surface) 98%, var(--wbo-fg) 2%);
 }
 
@@ -512,7 +513,8 @@
 }
 
 .wbo-manager-modal[data-wbo-palette="host"] #wbo-mgr-pills > .wbo-pill:not(.is-active, .wbo-drop-target) {
-    border-color: var(--wbo-section-border) !important;
+    /* WHY: The host's body ink can diverge from the palette of the open manager. */
+    border-color: color-mix(in srgb, var(--wbo-section-border) 70%, var(--wbo-on-fg) 30%) !important;
 }
 
 .wbo-manager-modal[data-wbo-palette="host"] #wbo-mgr-pills > .wbo-pill.is-active:not(.wbo-drop-target) {

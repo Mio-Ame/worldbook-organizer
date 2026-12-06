@@ -25,14 +25,12 @@ for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.mobileCompact, VIEWPORTS.des
                     footers: modal.querySelectorAll('.wbo-modal-footer').length };
             });
             assert.equal(mainBefore.footers, 0, 'the manager has no footer to reserve');
-            await cdp.clickSelector('#wbo-mgr-combo-btn');
-            await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-cmb-close-btn')));
+            await cdp.clickSelector('[data-action="open-combos-modal"]');
+            await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-cmb-free-new-btn')));
             await cdp.clickSelector('#wbo-cmb-free-new-btn');
             await waitForCondition(cdp, () => !document.getElementById('wbo-cmb-step-edit').hidden);
-            await cdp.clickSelector('#wbo-cmb-cancel-edit-btn');
-            await waitForCondition(cdp, () => !document.getElementById('wbo-cmb-step-list').hidden);
             const metrics = await cdp.evalFn(() => {
-                const button = document.getElementById('wbo-cmb-close-btn');
+                const button = document.getElementById('wbo-cmb-cancel-edit-btn');
                 const modal = button.closest('.wbo-modal');
                 const edge = modal.querySelector('.wbo-resize-se');
                 const rect = button.getBoundingClientRect();
@@ -40,7 +38,7 @@ for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.mobileCompact, VIEWPORTS.des
                 const main = document.querySelector('.wbo-manager-modal');
                 return { button: rect.toJSON(), corner: edge.getBoundingClientRect().toJSON(),
                     hitClass: hit?.className, hittable: button.contains(hit),
-                    footerPaddingRight: parseFloat(getComputedStyle(button.parentElement).paddingRight),
+                    footerPaddingRight: parseFloat(getComputedStyle(button.closest('.wbo-modal-footer')).paddingRight),
                     main: { rect: main.getBoundingClientRect().toJSON(), paddingRight: getComputedStyle(main).paddingRight,
                         footers: main.querySelectorAll('.wbo-modal-footer').length } };
             });
@@ -52,9 +50,9 @@ for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.mobileCompact, VIEWPORTS.des
             } else {
                 assert.ok(metrics.footerPaddingRight < 48, 'desktop footers retain their normal spacing');
             }
-            const click = await cdp.clickSelector('#wbo-cmb-close-btn');
+            const click = await cdp.clickSelector('#wbo-cmb-cancel-edit-btn');
             assert.equal(click.hit, true, 'use a physical click with a verified hit target');
-            await waitForCondition(cdp, () => !document.getElementById('wbo-submodal-overlay'), 2000);
+            await waitForCondition(cdp, () => !document.getElementById('wbo-cmb-step-list').hidden, 2000);
             assert.deepEqual(cdp.getErrors().runtimeErrors, []);
         } finally {
             await cdp?.close();

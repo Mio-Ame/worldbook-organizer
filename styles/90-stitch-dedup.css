@@ -280,8 +280,8 @@
 .wbo-stitch-status-strip,
 .wbo-stitch-fav-groups-wrap,
 .wbo-stitch-pane-head,
-.wbo-stitch-list-bar :is(div, button, span),
-.wbo-stitch-status-strip :is(button, span),
+.wbo-stitch-head-row3,
+.wbo-stitch-list-bar *,
 .wbo-stitch-fav-groups-wrap :is(div, button, span),
 .wbo-diffview-jump-head,
 .wbo-diffview-jump-head :is(div, button) {
@@ -1212,9 +1212,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 /* Overflow hint: fade the cut edge while more pills wait off-screen (class toggled in JS) */
-.wbo-stitch-status-strip.is-overflowing:not(.is-scroll-end) {
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), rgba(0, 0, 0, 0.12));
-    mask-image: linear-gradient(to right, #000 calc(100% - 16px), rgba(0, 0, 0, 0.12));
+/* WHY: Keep the touch scroller out of a separate mask layer during tap feedback. */
+@media (hover: hover) and (pointer: fine) {
+    .wbo-stitch-status-strip.is-overflowing:not(.is-scroll-end) {
+        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), rgba(0, 0, 0, 0.12));
+        mask-image: linear-gradient(to right, #000 calc(100% - 16px), rgba(0, 0, 0, 0.12));
+    }
 }
 
 .wbo-stitch-status-pill {
