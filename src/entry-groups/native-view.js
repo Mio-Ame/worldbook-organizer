@@ -2,6 +2,7 @@ import { GROUP_MODES, SPECIAL_GROUP_UNGROUPED } from './core.js';
 import { detectHostColorScheme, getCurrentEditorWorldName, getNativeGroupingState, locateEntryInNativeEditor, showToast } from './host.js';
 import { findScrollableContent, restoreContentAnchor } from '../content-scroll.js';
 import { getNativeGroupOrder } from './entry-reorder.js';
+import { syncGroupPinIcon } from './pin-icon.js';
 
 const BUTTON_ID = 'weg-native-group-manager';
 const HEADING_CLASS = 'weg-native-group-heading';
@@ -304,7 +305,7 @@ function updateGroupControls(parent, name, collapsed, canFold, total, enabled, r
     setAttributeIfChanged(pin, 'aria-pressed', String(Boolean(pinned)));
     setAttributeIfChanged(pin, 'aria-label', pinned ? '取消收藏分组' : '收藏分组');
     setAttributeIfChanged(pin, 'title', pinned ? '取消收藏分组' : '收藏分组');
-    pin.firstElementChild.className = `${pinned ? 'fa-solid' : 'fa-regular'} fa-star`;
+    syncGroupPinIcon(pin, pinned);
     const pinText = pinned ? '取消收藏分组' : '收藏分组';
     if (pin.lastElementChild.textContent !== pinText) pin.lastElementChild.textContent = pinText;
     updateNativeGroupMenu(parent.querySelector('.weg-native-group-menu'));

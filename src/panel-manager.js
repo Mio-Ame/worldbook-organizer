@@ -793,6 +793,8 @@ function restoreManagerModal() {
     if (!(overlay instanceof HTMLElement)) return;
     overlay.hidden = false;
     overlay.style.display = '';
+    // WHY: reopening must recover invalid geometry without resetting a valid manual window.
+    overlay.querySelector('.wbo-manager-modal')?.dispatchEvent(new Event('wbo:window-recover'));
     const snaps = _minimizedScrollSnapshots;
     _minimizedScrollSnapshots = [];
     requestAnimationFrame(() => {
@@ -2883,7 +2885,8 @@ function syncManagerPillsExpansion(overlay, preferExpanded) {
     // 写完立刻读 scrollWidth → 一次强制布局。所以按"签名"只测一次：
     // 子节点数 / 胶囊宽度 / 展开态都没变时，整段跳过，一个字节都不写（AGENTS §19 / §23）。
     const wasExpanded = pills.classList.contains('is-expanded');
-    const sig = `${pills.children.length}|${pills.clientWidth}|${subbar.clientWidth}|${wasExpanded ? 1 : 0}|${preferExpanded ? 1 : 0}`;
+    // WHY: showing the overflow button shrinks pills, not its rail; caching pills width retriggers layout on its own resize echo.
+    const sig = `${pills.children.length}|${pills.parentElement.clientWidth}|${subbar.clientWidth}|${wasExpanded ? 1 : 0}|${preferExpanded ? 1 : 0}`;
     if (subbar.dataset.wboPillsSig === sig) return;
     subbar.dataset.wboPillsSig = sig;
 

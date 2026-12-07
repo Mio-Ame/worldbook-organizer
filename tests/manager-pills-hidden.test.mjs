@@ -19,3 +19,27 @@ test('a hidden compact pill rail preserves expansion until it has a measurable w
     assert.equal(toggle.hidden, false);
     assert.equal(subbar.dataset.wboPillsSig, undefined, 'hidden geometry must not poison the measurement cache');
 });
+
+test('showing the overflow toggle does not invalidate its own pill-width measurement', () => {
+    let writes = 0;
+    const classes = () => ({ contains: () => false, remove() { writes++; }, toggle() { writes++; } });
+    const rail = { clientWidth: 300 };
+    const pills = { clientWidth: 300, scrollWidth: 650, children: Array(8), scrollLeft: 0, scrollTop: 0,
+        parentElement: rail, classList: classes() };
+    const subbar = { clientWidth: 450, dataset: {}, classList: classes() };
+    const attrs = new Map();
+    const toggle = { hidden: true, title: '', style: { removeProperty() { writes++; } },
+        getAttribute: key => attrs.get(key), setAttribute: (key, val) => attrs.set(key, val), querySelector() {} };
+    const overlay = { querySelector: selector => ({ '.wbo-mgr-subbar': subbar, '#wbo-mgr-pills': pills, '#wbo-mgr-pills-expand': toggle })[selector] };
+    const sync = vm.runInNewContext('(' + binding + ')', { getManagerScrollHost: () => null });
+    sync(overlay, false);
+    assert.equal(toggle.hidden, false);
+    pills.clientWidth = 268; // Showing the button shrinks the pills, while the available rail is unchanged.
+    const previous = writes;
+    sync(overlay, false);
+    assert.equal(writes, previous, 'the initial ResizeObserver echo must not repeat measure-write-measure');
+    rail.clientWidth = 250;
+    pills.clientWidth = 218;
+    sync(overlay, false);
+    assert.ok(writes > previous, 'a real available-width change still remeasures');
+});

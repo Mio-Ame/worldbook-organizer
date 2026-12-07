@@ -255,3 +255,24 @@ test('jumping to a far group keeps the render budget bounded instead of mounting
             'navigation is not a filter and must retain the initially rendered groups');
     }, { count: 180, short: true });
 });
+
+for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
+    for (const selector of ['#weg-group-nav-expand', '#weg-collapse-all']) {
+        test(`${viewport.name}: ${selector} survives host SVG icon conversion`, async () => {
+            await withPanel(viewport, async cdp => {
+                await cdp.evalFn(selector => {
+                    const button = document.querySelector(selector);
+                    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                    svg.setAttribute('width', '14');
+                    svg.setAttribute('height', '14');
+                    button.querySelector('i').replaceWith(svg);
+                }, selector);
+                assert.ok((await cdp.clickSelector(selector)).hit);
+                await settle(cdp);
+                assert.deepEqual(cdp.getErrors().runtimeErrors, [], 'host SVG conversion must not abort group controls');
+                assert.equal(await cdp.evalFn(selector => Boolean(document.querySelector(selector).querySelector('svg path, i')), selector), true,
+                    'state icon stays visible after host conversion');
+            });
+        });
+    }
+}

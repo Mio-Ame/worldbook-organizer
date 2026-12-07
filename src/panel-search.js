@@ -1,6 +1,7 @@
 /** Cross-worldbook entry search and entry browser. */
 
 import { noteDiagStat } from './core/diag-stats.js';
+import { syncWindowFullscreenIcon } from './window-controls-state.js';
 import {
     _callbacks,
     _modalWindowCleanupMap,
@@ -551,7 +552,8 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
     sizeButton.addEventListener('click', () => {
         const reduced = modal.classList.toggle('is-es-compact');
         sizeButton.setAttribute('aria-label', reduced ? '恢复搜索窗口' : '缩小搜索窗口');
-        sizeButton.firstElementChild.className = reduced ? 'fa-solid fa-expand' : 'fa-solid fa-compress';
+        // WHY: host SVG icons expose a read-only className; window controls must sync without assigning it.
+        syncWindowFullscreenIcon(sizeButton, reduced);
     });
     const viewport = globalThis.visualViewport;
     const sizeToViewport = () => {

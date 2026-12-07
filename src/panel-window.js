@@ -5,6 +5,7 @@ import {
     showToast,
 } from './host.js';
 import { isPhoneLike } from './core/env.js';
+import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
 import { ensureDropdownSurface } from './native-filter/bar-mount.js';
 import { createDesktopMaximizeController } from './desktop-maximize.js';
@@ -588,7 +589,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         const label = floating ? '最大化' : '还原窗口';
         fullScreen.setAttribute('aria-label', label);
         fullScreen.title = floating ? '最大化' : '还原窗口后可移动和调整大小';
-        fullScreen.querySelector('i').className = `fa-solid ${floating ? 'fa-expand' : 'fa-compress'}`;
+        syncWindowFullscreenIcon(fullScreen, floating);
         if (isManager && modal.classList.contains('wbo-touch-window')) modal.toggleAttribute('data-wbo-full', !floating);
     };
 
@@ -821,7 +822,18 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         if (isMobileFloating()) maximizeMobileWindow();
         else restoreMobileWindow();
     });
+    const onWindowRecovery = () => {
+        const bounds = getBounds();
+        recoverWindowOnReopen(modal, bounds, () => {
+            if (bounds.isMobile && mobileWindowKey) {
+                if (isMobileFloating()) restoreMobileWindow();
+                else maximizeMobileWindow();
+            } else if (desktopWindowId && !bounds.isNarrow) restoreDesktopWindow(bounds);
+            else clampIntoViewport();
+        });
+    };
     modal.addEventListener('wbo:window-reopened', maximizeMobileWindow);
+    modal.addEventListener('wbo:window-recover', onWindowRecovery);
 
     let dragCaptureEl = null;
     let recordDragPhase = null;
@@ -1140,6 +1152,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
         handleEl.removeEventListener('touchmove', blockHandleTouchMove);
         modal.removeEventListener('wbo:window-reopened', maximizeMobileWindow);
+        modal.removeEventListener('wbo:window-recover', onWindowRecovery);
         if (resizeClampRaf && typeof globalThis.cancelAnimationFrame === 'function') {
             globalThis.cancelAnimationFrame(resizeClampRaf);
             resizeClampRaf = 0;

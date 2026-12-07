@@ -24,6 +24,30 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
     const doc = modal.ownerDocument || globalThis.document;
     let gesture = null;
     let frame = 0;
+    let clearDragClickGuard = () => {};
+    // WHY: only a completed drag may suppress its own ghost click, never the next physical tap.
+    const guardDragClick = (current) => {
+        clearDragClickGuard();
+        if (!current.fromRow || !doc.addEventListener) return;
+        let timer = 0;
+        const clear = () => {
+            doc.removeEventListener('click', swallow, true);
+            doc.removeEventListener('pointerdown', clear, true);
+            clearTimeout(timer);
+            clearDragClickGuard = () => {};
+        };
+        const swallow = (ev) => {
+            if (ev.detail === 0 || (ev.pointerId != null && ev.pointerId !== current.pointerId)) return;
+            if (ev.target !== modal && ev.target !== current.source && !current.source.contains?.(ev.target)) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            clear();
+        };
+        clearDragClickGuard = clear;
+        doc.addEventListener('click', swallow, true);
+        doc.addEventListener('pointerdown', clear, true);
+        timer = setTimeout(clear, 600);
+    };
     const trace = (label) => { try { pushDiagTrace(`drag:${label}`); } catch { /* 诊断不可用时不影响手势 */ } };
     const makeEvent = (target, event) => ({ target, clientX: event.clientX, clientY: event.clientY,
         preventDefault() {}, dataTransfer: null });
@@ -66,6 +90,7 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
     };
     /** 中止手势：清定时器、放指针、通知面板把占位/高亮收掉。 */
     const cancelGesture = (reason = 'cancel') => {
+        clearDragClickGuard();
         if (!gesture) return;
         const current = gesture;
         clearHold(current);
@@ -82,6 +107,7 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
         if (!gesture || (event && event.pointerId !== gesture.pointerId)) return;
         const current = gesture;
         if (event?.type === 'pointerup' && current.active) {
+            guardDragClick(current);
             clearHold(current);
             gesture = null;
             if (frame) cancelAnimationFrame(frame);
@@ -104,16 +130,6 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
         gesture.active = true;
         trace('hold');
         try { modal.setPointerCapture?.(gesture.pointerId); } catch { /* ignore */ }
-        // 行内长按起手后，松手会产生一次 click；若那一下落在分组标题上会把组折叠起来。
-        // 这里在捕获阶段吞掉紧接着的一次 click（600ms 内），短按不受影响。
-        if (gesture.fromRow) {
-            const swallow = (ev) => {
-                try { ev.preventDefault(); ev.stopPropagation(); } catch { /* ignore */ }
-                doc.removeEventListener?.('click', swallow, true);
-            };
-            doc.addEventListener?.('click', swallow, true);
-            setTimeout(() => doc.removeEventListener?.('click', swallow, true), 600);
-        }
         start(makeEvent(gesture.source, gesture));
         trace('start');
         if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(scrollAtEdge);

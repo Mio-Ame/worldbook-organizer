@@ -343,7 +343,11 @@ test('273 enhanced ordinary mobile: the separate pill rail clips at pinned all w
                 const point = await cdp.evalFn(reverse => { const r = document.querySelector('.wbo-pop-filter-bar .wbo-dd-pill-scroll').getBoundingClientRect(); return { from: reverse ? r.left + 12 : r.right - 12, to: reverse ? r.right - 12 : r.left + 12, y: r.top + 11 }; }, reverse);
                 await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.from, y: point.y, id: 1 }] });
                 for (let i = 1; i <= 5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.from + (point.to - point.from) * i / 5, y: point.y, id: 1 }] });
-                await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await pause(250);
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                // WHY: Stop fling inertia before paired pixel captures; a valid reverse swipe can otherwise reach zero between samples.
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.to, y: point.y, id: 1 }] });
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+                await cdp.evalFn(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
                 const sample = await cdp.evalFn(() => {
                     const root = document.getElementById('gr-global-dropdown-container'), rail = root.querySelector('.wbo-dd-pill-scroll'), all = root.querySelector('.is-pinned-all');
                     const r = rail.getBoundingClientRect(), a = all.getBoundingClientRect(), cs = getComputedStyle(rail);

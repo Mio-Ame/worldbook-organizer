@@ -4,6 +4,7 @@
 
 import {
     applyPanelAdaptiveFlags, attachModalWindowControls, bringOverlayToFront, closeSubModal, createSubModal, getPanelTheme, isDesktopAutoFocusAllowed, UNDO_SVG } from '../panel-window.js';
+import { syncGroupChevronIcon } from '../group-chevron-icon.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
 
 import {
@@ -1580,8 +1581,7 @@ function measureGroupNavigation() {
     button.setAttribute('aria-expanded', String(expanded));
     button.setAttribute('aria-label', expanded ? '收起分组导航' : '展开所有分组');
     button.title = expanded ? '收起分组导航' : '展开所有分组';
-    button.querySelector('i').classList.toggle('fa-angles-up', expanded);
-    button.querySelector('i').classList.toggle('fa-angles-down', !expanded);
+    syncGroupChevronIcon(button, expanded);
 }
 
 function renderGroupNavigation(sections) {
@@ -2735,8 +2735,7 @@ function renderBodyAndFooterOnly() {
         const allCollapsed = collapseTargets.every((section) => section.effectiveCollapsed);
         collapseAllBtn.hidden = collapseTargets.length === 0;
         collapseAllBtn.querySelector('span').textContent = allCollapsed ? '全部展开' : '全部折叠';
-        collapseAllBtn.querySelector('i').classList.toggle('fa-angles-down', allCollapsed);
-        collapseAllBtn.querySelector('i').classList.toggle('fa-angles-up', !allCollapsed);
+        syncGroupChevronIcon(collapseAllBtn, !allCollapsed);
         collapseAllBtn.onclick = () => toggleCollapseAllGroups(collapseTargets.map(({ id }) => id), !allCollapsed);
     }
 

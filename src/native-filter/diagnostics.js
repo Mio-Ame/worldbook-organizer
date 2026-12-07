@@ -1672,8 +1672,9 @@ export function detectDiagnosticEnv() {
         // 能力探针：老 WebView（某些套壳浏览器 / 定制 APK）可能不支持这些特性，
         // 而我们的分组标题、粘滞、渐变色都依赖它们。写进报告里，避免再靠猜。
         caps: (() => {
-            const supports = (prop, value) => {
-                try { return Boolean(globalThis.CSS?.supports?.(prop, value)); } catch { return false; }
+            // WHY: selector conditions use the one-argument overload; forwarding undefined as a second argument reports false.
+            const supports = (...args) => {
+                try { return Boolean(globalThis.CSS?.supports?.(...args)); } catch { return false; }
             };
             return {
                 colorMix: supports('color', 'color-mix(in srgb, red, blue)'),

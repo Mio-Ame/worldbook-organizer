@@ -13,6 +13,7 @@
  * - Entry `对比` opens the independent full-width Compare & Diff modal (`openEntryCompareDiffModal`).
  */
 
+import { armDragReleaseClickGuard, clearDragReleaseClickGuard } from './drag-release-click-guard.js';
 import { findStitchGroupDrop, moveBefore, pointInElement } from './stitch-reorder.js';
 import { selectTextareaRange } from './textarea-selection.js';
 import { describeStitchUndo, recordStitchUndo } from './stitch-undo.js';
@@ -314,6 +315,7 @@ export function openWorldbookStitchModal({
     };
 
     const cleanupActive = () => {
+        clearDragReleaseClickGuard(root);
         cleanupBodyPortals();
         detachAllGroupedSelects();
         windowReads.abort();
@@ -2852,18 +2854,6 @@ export function openWorldbookStitchModal({
             favDropGroupId = null;
         };
 
-        const swallowNextClick = () => {
-            const onClick = (clickEv) => {
-                try {
-                    clickEv.preventDefault();
-                    clickEv.stopPropagation();
-                } catch { /* ignore */ }
-                document.removeEventListener('click', onClick, true);
-            };
-            document.addEventListener('click', onClick, true);
-            setTimeout(() => document.removeEventListener('click', onClick, true), 120);
-        };
-
         const blockTouchScroll = (touchEv) => {
             if (dragging) {
                 try { touchEv.preventDefault(); } catch { /* ignore */ }
@@ -3104,7 +3094,7 @@ export function openWorldbookStitchModal({
             const drop = wasDragging && favTarget === null ? computeDropInTarget(upEv.clientX, upEv.clientY) : null;
             const favUid = anchorUid;
             cleanup();
-            if (wasDragging) swallowNextClick();
+            if (wasDragging) armDragReleaseClickGuard(root, rowEl, pointerId);
             if (wasDragging && favTarget !== null) {
                 if (favTarget !== FAVORITE_GROUP_ALL) moveFavoriteById(sourceSide, favUid, favTarget);
                 return;
@@ -3365,12 +3355,7 @@ export function openWorldbookStitchModal({
             const didReorder = pointInElement(listEl, upEv.clientX, upEv.clientY) && Boolean(dropMarker);
             cleanup();
             if (didDrag) {
-                const swallow = (clickEv) => {
-                    try { clickEv.preventDefault(); clickEv.stopPropagation(); } catch { /* ignore */ }
-                    document.removeEventListener('click', swallow, true);
-                };
-                document.addEventListener('click', swallow, true);
-                setTimeout(() => document.removeEventListener('click', swallow, true), 120);
+                armDragReleaseClickGuard(root, gripEl, pointerId);
                 if (didCross) {
                     void handleCopyGroupToOtherPane(side, sourceGroupId);
                 } else if (didReorder && dstGid !== sourceGroupId) {
