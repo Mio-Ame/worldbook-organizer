@@ -86,6 +86,20 @@ async function assertRow(cdp, wrapSelector, buttonSelector, label) {
         && Math.abs(sizes.wrapTop - sizes.buttonTop) <= 1
         && Math.abs(sizes.wrapBottom - sizes.buttonBottom) <= 1,
     `${label}: search shell must match the adjacent button box: ${JSON.stringify(sizes)}`);
+    // WHY: host global `input` rules add a bottom margin / taller line-height; the shell must win.
+    const reset = await cdp.evalFn((sel) => {
+        const input = document.querySelector(sel).querySelector('input');
+        const cs = getComputedStyle(input);
+        return { marginTop: cs.marginTop, marginBottom: cs.marginBottom,
+            paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom,
+            lineHeight: cs.lineHeight, border: cs.borderTopWidth };
+    }, wrapSelector);
+    for (const [key, value] of Object.entries(reset)) {
+        if (key === 'lineHeight') continue;
+        assert.ok(Math.abs(Number.parseFloat(value) || 0) <= 0.5,
+            `${label}: input ${key} must be reset: ${JSON.stringify(reset)}`);
+    }
+    assert.equal(reset.lineHeight, 'normal', `${label}: input line-height must be reset: ${JSON.stringify(reset)}`);
     const { ink, layout } = await inkCenters(cdp, wrapSelector);
     assert.ok(ink.icon.found && ink.text.found, `${label}: glyph/text must be visible: ${JSON.stringify(ink)}`);
     assert.ok(Math.abs(ink.icon.center - ink.text.center) <= 1,
@@ -94,46 +108,69 @@ async function assertRow(cdp, wrapSelector, buttonSelector, label) {
         `${label}: text must start after the magnifier: ${JSON.stringify(layout)}`);
 }
 
-for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
-    test(`search shells share one midline with icons and adjacent buttons at ${viewport.name}`, async () => {
-        const server = createMockStServer();
-        const baseUrl = await server.start();
-        let cdp;
-        try {
-            cdp = await launchEdgeCdp();
-            await resetAndBoot(cdp, baseUrl, { viewport, seed: seed() });
-            await openManager(cdp);
-            await assertRow(cdp, '.wbo-mgr-search-row .wbo-search-wrap', '.wbo-search-opts-btn', 'manager search');
-
-            await cdp.clickSelector('.wbo-book-item[data-book="测试书甲"] .wbo-book-main');
-            await waitForCondition(cdp, () => document.querySelector('.wbo-acc-search-wrap input'));
-            await assertRow(cdp, '.wbo-acc-search-wrap', '.wbo-acc-new-btn', 'entry toolbar search');
-
-            await cdp.clickSelector('[data-action="open-stitch-modal"]');
-            await waitForCondition(cdp, () => document.querySelector('.wbo-stitch-search-row input'));
-            const stitch = await cdp.evalFn(() => {
-                const input = document.querySelector('.wbo-stitch-search-row input');
-                const button = document.querySelector('.wbo-stitch-search-row .wbo-stitch-chip-btn');
-                const ir = input.getBoundingClientRect();
-                const br = button.getBoundingClientRect();
-                return { inputH: ir.height, buttonH: br.height, inputTop: ir.top, buttonTop: br.top,
-                    inputBottom: ir.bottom, buttonBottom: br.bottom };
-            });
-            assert.ok(Math.abs(stitch.inputH - stitch.buttonH) <= 1
-                && Math.abs(stitch.inputTop - stitch.buttonTop) <= 1
-                && Math.abs(stitch.inputBottom - stitch.buttonBottom) <= 1,
-            `stitch search must match its chip buttons: ${JSON.stringify(stitch)}`);
-
-            if (await cdp.evalFn(() => Boolean(document.getElementById('wbo-wi-entry-search-btn')))) {
-                await cdp.evalFn(() => document.getElementById('wbo-wi-entry-search-btn').click());
-                await waitForCondition(cdp, () => document.querySelector('.wbo-es-input-wrap'));
-                await assertRow(cdp, '.wbo-es-input-wrap', '.wbo-es-top > .wbo-btn', 'entry search');
+// WHY: SillyTavern's global input rules inject a bottom margin, asymmetric padding and a tall
+// line-height; centering the margin box inside our flex shell pushes the text above the magnifier.
+async function installHostInputStyles(cdp) {
+    await cdp.evalFn(() => {
+        const style = document.createElement('style');
+        style.id = 'host-global-input-styles';
+        style.textContent = `
+            input[type="search"], input[type="text"], .text_pole {
+                margin: 0 0 10px !important;
+                padding: 5px 4px 7px !important;
+                line-height: 2 !important;
+                height: 34px !important;
+                border: 1px solid #8a8a8a !important;
+                background: #fff !important;
             }
-        } finally {
-            await cdp?.close();
-            await server.stop();
-        }
+        `;
+        document.head.append(style);
     });
+}
+
+for (const hostile of [false, true]) {
+    for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
+        test(`search shells share one midline with icons and adjacent buttons at ${viewport.name}${hostile ? ' (host input styles)' : ''}`, async () => {
+            const server = createMockStServer();
+            const baseUrl = await server.start();
+            let cdp;
+            try {
+                cdp = await launchEdgeCdp();
+                await resetAndBoot(cdp, baseUrl, { viewport, seed: seed() });
+                if (hostile) await installHostInputStyles(cdp);
+                await openManager(cdp);
+                await assertRow(cdp, '.wbo-mgr-search-row .wbo-search-wrap', '.wbo-search-opts-btn', 'manager search');
+
+                await cdp.clickSelector('.wbo-book-item[data-book="测试书甲"] .wbo-book-main');
+                await waitForCondition(cdp, () => document.querySelector('.wbo-acc-search-wrap input'));
+                await assertRow(cdp, '.wbo-acc-search-wrap', '.wbo-acc-new-btn', 'entry toolbar search');
+
+                await cdp.clickSelector('[data-action="open-stitch-modal"]');
+                await waitForCondition(cdp, () => document.querySelector('.wbo-stitch-search-row input'));
+                const stitch = await cdp.evalFn(() => {
+                    const input = document.querySelector('.wbo-stitch-search-row input');
+                    const button = document.querySelector('.wbo-stitch-search-row .wbo-stitch-chip-btn');
+                    const ir = input.getBoundingClientRect();
+                    const br = button.getBoundingClientRect();
+                    return { inputH: ir.height, buttonH: br.height, inputTop: ir.top, buttonTop: br.top,
+                        inputBottom: ir.bottom, buttonBottom: br.bottom };
+                });
+                assert.ok(Math.abs(stitch.inputH - stitch.buttonH) <= 1
+                    && Math.abs(stitch.inputTop - stitch.buttonTop) <= 1
+                    && Math.abs(stitch.inputBottom - stitch.buttonBottom) <= 1,
+                `stitch search must match its chip buttons: ${JSON.stringify(stitch)}`);
+
+                if (await cdp.evalFn(() => Boolean(document.getElementById('wbo-wi-entry-search-btn')))) {
+                    await cdp.evalFn(() => document.getElementById('wbo-wi-entry-search-btn').click());
+                    await waitForCondition(cdp, () => document.querySelector('.wbo-es-input-wrap'));
+                    await assertRow(cdp, '.wbo-es-input-wrap', '.wbo-es-top > .wbo-btn', 'entry search');
+                }
+            } finally {
+                await cdp?.close();
+                await server.stop();
+            }
+        });
+    }
 }
 
 test('mobile picker search shell shares the midline with its done button', async () => {
@@ -143,6 +180,7 @@ test('mobile picker search shell shares the midline with its done button', async
     try {
         cdp = await launchEdgeCdp();
         await resetAndBoot(cdp, baseUrl, { viewport: VIEWPORTS.mobile, seed: seed() });
+        await installHostInputStyles(cdp);
         await cdp.evalFn(() => {
             const rendered = jQuery('#world_editor_select').data('select2')?.$container?.[0]?.querySelector('.select2-selection__rendered');
             if (rendered) rendered.id = 'select2-world_editor_select-container';
@@ -163,6 +201,19 @@ test('mobile picker search shell shares the midline with its done button', async
             `mobile picker magnifier must share the text midline: ${JSON.stringify(ink)}`);
         assert.ok(layout.input.left >= layout.icon.right + 4,
             `mobile picker text must start after the magnifier: ${JSON.stringify(layout)}`);
+        const reset = await cdp.evalFn(() => {
+            const input = document.querySelector('#wbo-mobile-picker-overlay .wbo-mp-top .wbo-search-wrap input');
+            const cs = getComputedStyle(input);
+            return { marginTop: cs.marginTop, marginBottom: cs.marginBottom,
+                paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, lineHeight: cs.lineHeight };
+        });
+        for (const [key, value] of Object.entries(reset)) {
+            if (key === 'lineHeight') continue;
+            assert.ok(Math.abs(Number.parseFloat(value) || 0) <= 0.5,
+                `mobile picker input ${key} must be reset: ${JSON.stringify(reset)}`);
+        }
+        assert.equal(reset.lineHeight, 'normal',
+            `mobile picker input line-height must be reset: ${JSON.stringify(reset)}`);
     } finally {
         await cdp?.close();
         await server.stop();

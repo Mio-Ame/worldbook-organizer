@@ -1,4 +1,5 @@
 import { createDrawerOpeningGesture } from './native-filter/drawer-opening-gesture.js';
+import { syncIconClass } from './group-chevron-icon.js';
 /**
  * Worldbook Organizer — Native SillyTavern / TauriTavern selector filter & display layer.
  *
@@ -1454,7 +1455,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.401';
+export const PLUGIN_VERSION = '2.35.402';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5045,8 +5046,7 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         if (button.title !== nextTitle) button.title = nextTitle;
         if (button.getAttribute('aria-expanded') !== nextAria) button.setAttribute('aria-expanded', nextAria);
         const iconClass = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
-        const icon = button.querySelector('i');
-        if (icon && icon.className !== iconClass) icon.className = iconClass;
+        syncIconClass(button.querySelector('i, svg'), iconClass);
         if (expandedEl.classList.contains('is-expanded') !== expanded) {
             expandedEl.classList.toggle('is-expanded', expanded);
         }
@@ -5074,8 +5074,8 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         } catch { /* ignore */ }
         button.setAttribute('aria-expanded', String(preferExpanded));
         button.title = preferExpanded ? '收起为单行' : '展开查看所有分组';
-        const iconNow = button.querySelector('i');
-        if (iconNow) iconNow.className = preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+        const iconNow = button.querySelector('i, svg');
+        syncIconClass(iconNow, preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down');
         button.closest('[data-wbo-editor-picker]')?._wboRefreshToolbarSurface?.();
         recordDropdownToolbarFrame(bar, 'after-toggle');
         pillsState.setGuard(400);

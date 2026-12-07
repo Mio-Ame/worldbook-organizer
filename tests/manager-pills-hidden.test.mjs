@@ -13,7 +13,7 @@ test('a hidden compact pill rail preserves expansion until it has a measurable w
     const subbar = { clientWidth: 0, dataset: {}, classList: pills.classList };
     const toggle = { hidden: false, style: { removeProperty() {} }, title: '', getAttribute() {}, setAttribute() {}, querySelector() {} };
     const overlay = { querySelector: selector => ({ '.wbo-mgr-subbar': subbar, '#wbo-mgr-pills': pills, '#wbo-mgr-pills-expand': toggle })[selector] };
-    const sync = vm.runInNewContext('(' + binding + ')', { getManagerScrollHost: () => null });
+    const sync = vm.runInNewContext('(' + binding + ')', { getManagerScrollHost: () => null, syncChevronIcon: () => {} });
     sync(overlay, true);
     assert.equal(classes.has('is-expanded'), true, 'display:none is not evidence that the single row fits');
     assert.equal(toggle.hidden, false);
@@ -31,7 +31,7 @@ test('showing the overflow toggle does not invalidate its own pill-width measure
     const toggle = { hidden: true, title: '', style: { removeProperty() { writes++; } },
         getAttribute: key => attrs.get(key), setAttribute: (key, val) => attrs.set(key, val), querySelector() {} };
     const overlay = { querySelector: selector => ({ '.wbo-mgr-subbar': subbar, '#wbo-mgr-pills': pills, '#wbo-mgr-pills-expand': toggle })[selector] };
-    const sync = vm.runInNewContext('(' + binding + ')', { getManagerScrollHost: () => null });
+    const sync = vm.runInNewContext('(' + binding + ')', { getManagerScrollHost: () => null, syncChevronIcon: () => {} });
     sync(overlay, false);
     assert.equal(toggle.hidden, false);
     pills.clientWidth = 268; // Showing the button shrinks the pills, while the available rail is unchanged.

@@ -1,6 +1,6 @@
 import { createManagerPillsResizeSync } from './manager-pills-resize.js';
 import { createManagerRowQueue } from './manager-row-queue.js';
-import { syncChevronIcon } from './group-chevron-icon.js';
+import { syncChevronIcon, syncIconClass } from './group-chevron-icon.js';
 /** Worldbook group manager and inline previews. */
 
 import { scrollContentToItem } from './content-scroll.js';
@@ -2769,8 +2769,8 @@ function openManagerModal() {
                         btn.classList.toggle('is-pinned', nextPinned);
                         btn.setAttribute('aria-pressed', nextPinned ? 'true' : 'false');
                         btn.setAttribute('title', nextPinned ? '取消收藏' : '收藏此世界书');
-                        const icon = btn.querySelector('i');
-                        if (icon) icon.className = `${nextPinned ? 'fa-solid' : 'fa-regular'} fa-star`;
+                        syncIconClass(btn.querySelector('i, svg'),
+                            `${nextPinned ? 'fa-solid' : 'fa-regular'} fa-star`);
                     });
 
                     // Update `★ 已收藏` filter pill count in-place
@@ -2904,13 +2904,11 @@ function syncManagerPillsExpansion(overlay, preferExpanded) {
     const nextHidden = !canExpand;
     const nextTitle = expanded ? '收起为单行' : '展开查看全部分组';
     const nextAria = String(expanded);
-    const nextIcon = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
     // 幂等：值没变就一个属性都不碰（写属性 = 失效样式 = 多一次重算）。
     if (toggle.hidden !== nextHidden) toggle.hidden = nextHidden;
     if (toggle.title !== nextTitle) toggle.title = nextTitle;
     if (toggle.getAttribute('aria-expanded') !== nextAria) toggle.setAttribute('aria-expanded', nextAria);
-    const icon = toggle.querySelector('i');
-    if (icon && icon.className !== nextIcon) icon.className = nextIcon;
+    syncChevronIcon(toggle.querySelector('i, svg'), expanded ? 'up' : 'down', '');
     if (subbar.classList.contains('is-pills-expanded') !== expanded) subbar.classList.toggle('is-pills-expanded', expanded);
     if (pills.classList.contains('is-expanded') !== expanded) pills.classList.toggle('is-expanded', expanded);
     // WHY: Zero scroll cannot be clamped by measuring; avoid a cold-open layout after the writes above.

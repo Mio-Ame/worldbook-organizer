@@ -742,10 +742,14 @@
 }
 
 /* WHY: the magnifier is a flex sibling now, so the input must not keep the old absolute-icon
-   left padding or draw a second border/background inside the shell. */
+   left padding or draw a second border/background inside the shell.
+   The reset is also a host stay-out: SillyTavern's global `input` rules add a bottom margin and a
+   taller line-height, which center the input's *margin box* in the flex line and push the text up. */
 .wbo-search-wrap > .wbo-search-input {
     flex: 1 1 auto;
     min-width: 0;
+    box-sizing: border-box !important;
+    margin: 0 !important;
     height: 100% !important;
     min-height: 0 !important;
     padding: 0 !important;
@@ -753,6 +757,9 @@
     border-radius: 0 !important;
     background: transparent !important;
     box-shadow: none !important;
+    line-height: normal !important;
+    -webkit-appearance: none !important;
+    appearance: none !important;
 }
 
 .wbo-search-wrap > .wbo-search-input:focus {

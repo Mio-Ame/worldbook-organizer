@@ -1,13 +1,13 @@
 /** Desktop-only maximize state. Never persists a fullscreen box over the user's manual geometry. */
 import { fitDesktopBox } from './desktop-window.js';
+import { syncIconClass } from './group-chevron-icon.js';
 export function createDesktopMaximizeController({ modal, button, getBox, applyBox }) {
     let restoreBox = null;
     const syncButton = () => {
         const label = restoreBox ? '还原窗口' : '最大化';
         button?.setAttribute('aria-label', label);
         if (button) button.title = label;
-        const icon = button?.querySelector('i');
-        if (icon) icon.className = `fa-solid ${restoreBox ? 'fa-compress' : 'fa-expand'}`;
+        syncIconClass(button?.querySelector('i, svg'), `fa-solid ${restoreBox ? 'fa-compress' : 'fa-expand'}`);
     };
     const resize = bounds => {
         syncButton();

@@ -196,11 +196,14 @@ test('Android 360: host mobile CSS cannot bury dialogs or collapse the maximized
         await settings.locator('.wbo-modal-close').tap();
         await settings.waitFor({ state: 'detached' });
 
-        // Maximize relies on CSS for its box; a host rule that zeroes it must fall back to the floating window.
+        // Maximize relies on CSS for its box; a host rule that zeroes it must fall back to an
+        // explicit visual-viewport box (not the smaller saved floating window).
         await manager.locator('[data-wbo-fullscreen-btn="manager"]').tap();
         await page.waitForTimeout(150);
         const box = await manager.boundingBox();
         assert.ok(box && box.width > 40 && box.height > 40, `maximize left no usable panel: ${JSON.stringify(box)}`);
+        assert.ok(box.width >= 360 - 24 && box.height >= 762 - 24,
+            `maximize must pin a full visual-viewport box before falling back: ${JSON.stringify(box)}`);
         await assertReachable(manager, { width: 360, height: 762 });
         await page.locator('[data-action="open-settings-modal"]').tap();
         await assertReachable(page.locator('#wbo-submodal-overlay .wbo-modal'), { width: 360, height: 762 });

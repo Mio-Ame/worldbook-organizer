@@ -672,6 +672,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         const height = Math.round(Math.max(Math.min(250, maxH), Math.min(maxH, box.height)));
         modal.classList.add('is-resized');
         applyTauriSurface(modal, 'free-window');
+        // Clear any maximize fallback that was pinned with !important, else these writes lose.
+        for (const property of ['left', 'top', 'width', 'height', 'max-height']) modal.style.removeProperty(property);
         modal.style.width = `${width}px`;
         modal.style.height = `${height}px`;
         modal.style.maxHeight = `${height}px`;
@@ -827,16 +829,33 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         }
         modal.style.setProperty('--wbo-stable-h', stableHeight);
         updateFullscreenButton();
-        // WHY: fullscreen sizing now comes only from `.wbo-touch-window:not(.is-resized)`. If a host rule
-        // overrides it (or the engine lacks dvh), the panel is left with no/offscreen box and looks gone;
-        // restore the last floating box instead of leaving a dead window.
+        // WHY: fullscreen sizing comes only from `.wbo-touch-window:not(.is-resized)`. If a host rule
+        // overrides it (or the engine lacks dvh), pin an explicit visual-viewport box first — inset so
+        // the host top bar / composer stay reachable — and only then fall back to the saved window.
         if (modal.getClientRects().length === 0) return;
         const rect = modal.getBoundingClientRect();
-        const vw = globalThis.visualViewport?.width || globalThis.innerWidth || 0;
-        const vh = globalThis.visualViewport?.height || globalThis.innerHeight || 0;
+        const vv = globalThis.visualViewport;
+        const vw = vv?.width || globalThis.innerWidth || 0;
+        const vh = vv?.height || globalThis.innerHeight || 0;
         const invisible = rect.width < 1 || rect.height < 1
             || rect.right <= 1 || rect.bottom <= 1 || rect.left >= vw - 1 || rect.top >= vh - 1;
-        if (invisible) restoreMobileWindow();
+        if (!invisible) return;
+        const inset = 8;
+        const pinnedWidth = Math.round(vw - inset * 2);
+        const pinnedHeight = Math.round(vh - inset * 2);
+        if (pinnedWidth > 80 && pinnedHeight > 80) {
+            posLeft = Math.round((vv?.offsetLeft || 0) + inset);
+            posTop = Math.round((vv?.offsetTop || 0) + inset);
+            hasFixedPos = true;
+            for (const [property, value] of [
+                ['left', posLeft], ['top', posTop],
+                ['width', pinnedWidth], ['height', pinnedHeight], ['max-height', pinnedHeight],
+            ]) modal.style.setProperty(property, `${value}px`, 'important');
+            modal.classList.add('is-positioned');
+            const pinned = modal.getBoundingClientRect();
+            if (pinned.width >= 1 && pinned.height >= 1 && pinned.right > 1 && pinned.bottom > 1) return;
+        }
+        restoreMobileWindow();
     };
     fullScreen?.addEventListener('click', () => {
         if (desktopMaximize?.toggle(getBounds())) return;

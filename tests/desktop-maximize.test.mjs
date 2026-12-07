@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createDesktopMaximizeController } from '../src/desktop-maximize.js';
 function fixture() {
     let box = { left: 200, top: 110, width: 560, height: 680 };
-    const attributes = new Map(); const icon = {};
+    const attributes = new Map(); const icon = { tagName: 'I', className: '' };
     const button = { setAttribute: (k, v) => attributes.set('button:' + k, v), querySelector: () => icon };
     const modal = { setAttribute: (k, v) => attributes.set(k, v), removeAttribute: k => attributes.delete(k) };
     const control = createDesktopMaximizeController({ modal, button, getBox: () => box, applyBox: b => { box = b; } });

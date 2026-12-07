@@ -1,6 +1,7 @@
 /** Local and AI-assisted worldbook organization. */
 
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
+import { syncIconClass } from './group-chevron-icon.js';
 import {
     _callbacks,
     bindImeSafeEnter,
@@ -1374,8 +1375,8 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         if (!(keyInput instanceof HTMLInputElement)) return;
         const show = keyInput.type === 'password';
         keyInput.type = show ? 'text' : 'password';
-        const icon = ev.currentTarget?.querySelector?.('i');
-        if (icon) icon.className = show ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye';
+        const icon = ev.currentTarget?.querySelector?.('i, svg');
+        syncIconClass(icon, show ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye');
     });
 
     modal.querySelector('#wbo-fetch-models-btn')?.addEventListener('click', async (ev) => {

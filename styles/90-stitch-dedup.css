@@ -241,6 +241,9 @@
     height: var(--wbo-h-md, 30px) !important;
     min-height: var(--wbo-h-md, 30px) !important;
     margin: 0 !important;
+    line-height: normal !important;
+    -webkit-appearance: none !important;
+    appearance: none !important;
 }
 
 .wbo-stitch-group-off-tag {

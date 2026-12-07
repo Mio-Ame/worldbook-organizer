@@ -608,7 +608,7 @@
     margin-block: 0 !important;
     -webkit-appearance: none;
     appearance: none;
-    line-height: 1.4 !important;
+    line-height: normal !important;
 }
 
 .wbo-search-opts-btn {
@@ -869,7 +869,9 @@
 .wbo-mp-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 10020;
+    /* WHY: panel overlays raise themselves to 10010-10099 on pointerdown; a floating sheet must
+       stay above that whole band or the panel would bury an open picker. */
+    z-index: 10200;
     background: transparent;
 }
 
@@ -2290,7 +2292,7 @@
 .wbo-mp-popover .wbo-search-input {
     padding: 3px 8px !important;
     font-size: 12px !important;
-    line-height: 1.5 !important;
+    line-height: normal !important;
     min-height: 0 !important;
     height: 28px !important;
 }
@@ -2380,9 +2382,12 @@
 .wbo-mp-top .wbo-search-input {
     height: 100% !important;
     min-height: 0 !important;
-    line-height: 1.4 !important;
+    line-height: normal !important;
     padding: 0 !important;
+    margin: 0 !important;
     font-size: 12px !important;
+    -webkit-appearance: none !important;
+    appearance: none !important;
 }
 .wbo-mp-top .wbo-search-input::placeholder {
     font-size: 12px !important;

@@ -400,7 +400,9 @@
 /* WHY: the entry toolbar's buttons are 34px; the shell and buttons share that height. */
 .wbo-acc-search-wrap > .wbo-acc-search {
     font-size: 13px !important;
-    line-height: 1.4 !important;
+    line-height: normal !important;
+    -webkit-appearance: none !important;
+    appearance: none !important;
 }
 
 .wbo-acc-search-wrap > i {

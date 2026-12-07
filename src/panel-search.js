@@ -1,6 +1,7 @@
 /** Cross-worldbook entry search and entry browser. */
 
 import { noteDiagStat } from './core/diag-stats.js';
+import { syncIconClass } from './group-chevron-icon.js';
 import { syncWindowFullscreenIcon } from './window-controls-state.js';
 import {
     _callbacks,
@@ -77,8 +78,8 @@ function syncManagerSearchBarUi() {
         goBtn.hidden = !inEntries;
         const running = Boolean(_mgrInlineEntrySignal);
         goBtn.classList.toggle('is-active', running);
-        const icon = goBtn.querySelector('i');
-        if (icon) icon.className = running ? 'fa-solid fa-stop' : 'fa-solid fa-magnifying-glass';
+        syncIconClass(goBtn.querySelector('i, svg'),
+            running ? 'fa-solid fa-stop' : 'fa-solid fa-magnifying-glass');
         if (goLabel) goLabel.textContent = running ? '停止' : '搜索';
     }
 
