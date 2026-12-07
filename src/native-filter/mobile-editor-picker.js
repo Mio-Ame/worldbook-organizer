@@ -367,9 +367,7 @@ export function openMobileEditorPickerSheet() {
         });
     }
 
-    const closePicker = () => {
-        if (pickerClosed) return;
-        pickerClosed = true;
+    const runPickerCloseCleanup = () => {
         saveViewScrollNow();
         if (viewScrollTimer) {
             clearTimeout(viewScrollTimer);
@@ -412,9 +410,21 @@ export function openMobileEditorPickerSheet() {
         disposePillsExpand = null;
         popover._wboRefreshSurface = null;
         releasePopoverSurface();
-        overlay.remove();
-        triggerEl.classList.remove('is-open');
-        flushPinDirtyOnClose();
+    };
+    const closePicker = () => {
+        if (pickerClosed) return;
+        pickerClosed = true;
+        // WHY: the sheet backdrop is a full-screen 10200 layer. Any throwing cleanup step must not
+        // leave it behind, otherwise it would swallow every later tap (panel, menus, even the entry).
+        try {
+            runPickerCloseCleanup();
+        } finally {
+            overlay.remove();
+            try {
+                triggerEl.classList.remove('is-open');
+                flushPinDirtyOnClose();
+            } catch { /* ignore */ }
+        }
     };
     setCloseMobileEditorPicker(closePicker);
     const pickerCloserEntry = ({ except } = {}) => {

@@ -4251,6 +4251,7 @@ function teardownPanels() {
     document.getElementById('wbo-header-bar')?.remove();
     document.getElementById(WAND_ENTRY_ID)?.remove();
     document.getElementById(SETTINGS_ROOT_ID)?.remove();
+    disposePopoverGlobalListeners();
 }
 
 export {

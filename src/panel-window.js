@@ -120,6 +120,7 @@ function unbindPopoverGlobalListeners() {
 function disposePopoverGlobalListeners() {
     dismissAllPopovers();
     unbindPopoverGlobalListeners();
+    disposeTapBlockerHealer();
 }
 
 /**
@@ -453,7 +454,7 @@ function bindPanelCallbacks(callbacks) {
     ensureTapBlockerHealer();
 }
 
-let _tapBlockerHealerBound = false;
+let _tapBlockerHealerHandler = null;
 
 /**
  * WHY: an orphan popover backdrop sits at z-index 10200 with a transparent background and eats every
@@ -481,9 +482,15 @@ function healTapBlockerAt(target) {
 }
 
 function ensureTapBlockerHealer() {
-    if (_tapBlockerHealerBound || typeof document === 'undefined') return;
-    _tapBlockerHealerBound = true;
-    document.addEventListener('pointerdown', (ev) => healTapBlockerAt(ev.target), true);
+    if (_tapBlockerHealerHandler || typeof document === 'undefined') return;
+    _tapBlockerHealerHandler = (ev) => healTapBlockerAt(ev.target);
+    document.addEventListener('pointerdown', _tapBlockerHealerHandler, true);
+}
+
+function disposeTapBlockerHealer() {
+    if (!_tapBlockerHealerHandler) return;
+    document.removeEventListener('pointerdown', _tapBlockerHealerHandler, true);
+    _tapBlockerHealerHandler = null;
 }
 
 function closeGroupVisibilityPopover() {
