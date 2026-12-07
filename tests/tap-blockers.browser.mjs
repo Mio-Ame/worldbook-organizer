@@ -58,6 +58,26 @@ test('390: stale tap blockers are healed on reopen and rebuilt controls keep wor
         await page.waitForTimeout(80);
         assert.equal(await page.evaluate(() => Boolean(document.getElementById('wbo-stale-backdrop'))), false,
             'the blocking backdrop must be healed on the tap that hits it');
+
+        // 1b) a popped-but-zero-size child still counts as dead (getClientRects stays 1 for 0x0)
+        await page.evaluate(() => {
+            const backdrop = document.createElement('div');
+            backdrop.className = 'wbo-vis-backdrop';
+            backdrop.id = 'wbo-stale-backdrop';
+            const pop = document.createElement('div');
+            pop.className = 'wbo-modal wbo-vis-popover';
+            // Inline !important so the sheet's own width/height/padding cannot give it a real box.
+            for (const [prop, value] of [['width', '0px'], ['height', '0px'], ['padding', '0px'],
+                ['border', '0'], ['min-height', '0px'], ['max-height', '0px']]) {
+                pop.style.setProperty(prop, value, 'important');
+            }
+            backdrop.append(pop);
+            document.body.append(backdrop);
+        });
+        await page.touchscreen.tap(360, 300);
+        await page.waitForTimeout(80);
+        assert.equal(await page.evaluate(() => Boolean(document.getElementById('wbo-stale-backdrop'))), false,
+            'a zero-size popover must not keep its full-screen backdrop alive');
         await page.locator('[data-action="open-settings-modal"]').tap();
         await page.locator('#wbo-submodal-overlay .wbo-modal').waitFor({ state: 'visible' });
         await page.locator('#wbo-submodal-overlay .wbo-modal .wbo-modal-close').tap();

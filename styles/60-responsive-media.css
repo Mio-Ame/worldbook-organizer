@@ -806,7 +806,17 @@ body.dark-mode [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
 
 @media (max-width: 767px) {
     /* WHY: Entry search sizes its overlay to the visual viewport when the keyboard opens. */
-    .wbo-modal-overlay:not(.wbo-floating-overlay, .wbo-es-overlay),
+    .wbo-modal-overlay:not(.wbo-floating-overlay, .wbo-es-overlay) {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+
+    /* WHY: kept as its own rule — an engine without :has() then drops only this one instead of the
+       whole selector list above, which would leave mobile floating overlays un-fixed. */
     .wbo-modal-overlay.wbo-floating-overlay:not(:has(> .wbo-modal.is-resized)) {
         position: fixed !important;
         inset: 0 !important;

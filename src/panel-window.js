@@ -461,13 +461,22 @@ let _tapBlockerHealerHandler = null;
  * tap — the panel, its entry and every button look dead while the page looks normal. The capture-phase
  * tap still reaches `document`, so heal the blocker on the same tap; the retry then hits the control.
  */
+/** A popup is "live" only if it has a real box and can receive taps. */
+function isLivePopup(el) {
+    if (!(el instanceof HTMLElement) || !el.isConnected) return false;
+    const rect = el.getBoundingClientRect();
+    if (!(rect.width > 1 && rect.height > 1)) return false;
+    const style = globalThis.getComputedStyle(el);
+    if (style.visibility === 'hidden' || style.pointerEvents === 'none') return false;
+    return Number.parseFloat(style.opacity || '1') > 0;
+}
+
 function healTapBlockerAt(target) {
     const element = target instanceof Element ? target : null;
     if (!element) return;
     const overlay = element.closest('.wbo-submodal-overlay');
     if (overlay) {
-        const modal = overlay.querySelector('.wbo-modal');
-        if (!modal || modal.getClientRects().length === 0) {
+        if (!isLivePopup(overlay.querySelector('.wbo-modal'))) {
             cleanupOverlayWindowControls(overlay);
             overlay.remove();
         }
@@ -476,8 +485,7 @@ function healTapBlockerAt(target) {
     const backdrop = element.closest('.wbo-vis-backdrop, .wbo-mp-backdrop');
     if (!backdrop) return;
     const popover = backdrop.querySelector('.wbo-modal, .wbo-mp-popover, .wbo-vis-popover, .wbo-book-more-popover');
-    if (popover && popover.getClientRects().length > 0
-        && globalThis.getComputedStyle(popover).visibility !== 'hidden') return;
+    if (isLivePopup(popover)) return;
     backdrop.remove();
 }
 
@@ -873,7 +881,10 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         // WHY: fullscreen sizing comes only from `.wbo-touch-window:not(.is-resized)`. If a host rule
         // overrides it (or the engine lacks dvh), pin an explicit visual-viewport box first — inset so
         // the host top bar / composer stay reachable — and only then fall back to the saved window.
-        if (modal.getClientRects().length === 0) return;
+        // Skip only when the panel is really detached or its overlay is hidden; a host rule that zeroes
+        // the fullscreen box must still reach the pin / fallback below.
+        const hostOverlay = modal.parentElement;
+        if (!modal.isConnected || !hostOverlay || hostOverlay.hidden) return;
         const rect = modal.getBoundingClientRect();
         const vv = globalThis.visualViewport;
         const vw = vv?.width || globalThis.innerWidth || 0;
@@ -908,7 +919,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     // markup (or swaps its icon for an <svg>) can no longer orphan the control and leave it dead.
     const onFullscreenDelegatedClick = (ev) => {
         const target = ev.target instanceof Element ? ev.target.closest('[data-wbo-fullscreen-btn]') : null;
-        if (!target || target !== fullScreen) return;
+        if (!target || !modal.contains(target)) return;
         ev.preventDefault();
         ev.stopPropagation();
         runFullscreenToggle();
@@ -1371,8 +1382,7 @@ function sweepStaleTapLayers() {
         backdrop.remove();
     }
     for (const overlay of document.querySelectorAll('.wbo-submodal-overlay')) {
-        const modal = overlay.querySelector('.wbo-modal');
-        if (modal && modal.getClientRects().length > 0) continue;
+        if (isLivePopup(overlay.querySelector('.wbo-modal'))) continue;
         cleanupOverlayWindowControls(overlay);
         overlay.remove();
     }
