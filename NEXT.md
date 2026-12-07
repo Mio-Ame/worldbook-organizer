@@ -2,7 +2,7 @@
 
 ## 交接快照（2026-12-07 第二轮完成，本节优先于下文旧进度）
 
-- 2026-12-07 按用户指令发布：升版 **v2.35.397** 并推送 **dev**（手机真机在推送后自测）；**main 未推送**。main 仍不能报“门禁全绿”：存在两个在基线 66e10a3 上同样复现的既有红项（见下）。
+- 2026-12-07 按用户指令发布：升版 **v2.35.397**（提交 `7fe0646`）并推送 **dev**（远端回读 `refs/heads/dev = 7fe0646d340ffbaa560fcc1dedc068c1499b3cd3`；手机真机在推送后自测）；**main 未推送**（仍为 `66e10a3`）。main 仍不能报“门禁全绿”：存在两个在基线 66e10a3 上同样复现的既有红项（见下）。
 - 47629 已结束（`preflight-rechecks-current.txt = complete`）。复跑结果：favorites 12/12、drawer、window、feedback 轨道两轮、units 406/406、assets 118/333/0/0、diff 均通过。
 - **263 global favorites（间歇超时，未解决）**：整文件复跑 exit=1，超时点仍是 `native-picker-window.browser.mjs:5453` 等 `.wbo-foreign-dd-bar`；单独跑 263 全 4 个 pin 迭代（含两本都已挂载）通过；随后整文件重跑 **109/109 通过**；基线 66e10a3 干净导出整文件 **109/109 通过**。→ 判定为整文件负载下的间歇超时，根因未证实；**未改产品代码**。独立只读审查指出 `scheduleForeignGrouping` 的 `_timer` 早退、`watchForeignDropdownOpen` 的 `pendingOpen` 窗口、`refreshForeignGrouping` 的 `no-classification` 早退可能构成“错过一次且不重试”的窗口，但无证据证明是确定性缺陷；若再红，先补 `foreignGrouping` 诊断再定位。
 - **native-toggle 185（既有确定性失败）**：复跑 7/8，1280x860 断言 `#gr-global-dropdown-container.dataset.wboSourceRole === 'editor'` 得到 undefined（390 跳过该行所以通过）。用基线 66e10a3 干净导出单独跑同一测试**同样失败** → 非本轮引入；`#gr-global-dropdown-container .wbo-pop-filter-bar` 实际已出现，仅来源角色标记缺失（`detectEnhancedPopoverRole` 的 sharedPopoverOpening/<750ms/previous 分支未命中）。

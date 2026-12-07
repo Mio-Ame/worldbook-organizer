@@ -29,7 +29,7 @@
 
 同一测试对基线 66e10a3 干净导出运行：1280 通过，390px 失败并报 4 次 `Cannot set properties of null (setting 'className')`（`preflight-host-svg-baseline.log`）——正好对应用户“设置右侧放大按钮点后设置/插件打不开”的移动端路径：宿主把按钮里的 `<i>` 换成 `<svg>` 后，旧代码向已不存在的 `<i>` 写 `className` 抛异常，放大与后续窗口初始化被中断。候选的 `window-controls-state.js`（SVG/缺图标同步）与 `wbo:window-recover` 恢复路径消除了这两类失败。
 
-清理：确认无本轮遗留 Edge/node 测试进程；删除残留 `.edge-profile-18948-1796649275205`；删除本轮基线导出 `F:\MyAiProject\.codex-tmp\wbo-baseline-66e10a3` 及 zip。本节复跑阶段未改产品代码；随后按用户指令升版 v2.35.397 并推送 dev，main 未推送。
+清理：确认无本轮遗留 Edge/node 测试进程；删除残留 `.edge-profile-18948-1796649275205`；删除本轮基线导出 `F:\MyAiProject\.codex-tmp\wbo-baseline-66e10a3` 及 zip。本节复跑阶段未改产品代码；随后按用户指令升版 v2.35.397（提交 `7fe0646`）并推送 dev（远端回读 `refs/heads/dev = 7fe0646d340ffbaa560fcc1dedc068c1499b3cd3`），main 未推送（仍为 `66e10a3`）。
 
 # 窗口与按钮响应修复 · 2026-12-07
 
