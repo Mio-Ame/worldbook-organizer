@@ -52,8 +52,20 @@ function placeOverlayAboveOpenPanels(overlay) {
         const groupManagerIndex = panels.findIndex((panel) => panel.id === GROUP_MGR_OVERLAY_ID);
         if (groupManagerIndex !== -1) panels.push(...panels.splice(groupManagerIndex, 1));
     }
+    // WHY: A panel raises itself on every pointerdown. An already-open dialog (settings / delete confirm)
+    // must stay on top of it, otherwise it is buried and the button looks dead ("设置打不开/删除没反应").
+    if (!overlay.classList.contains('wbo-submodal-overlay')) {
+        const dialogs = panels.filter((panel) => panel.classList.contains('wbo-submodal-overlay'));
+        if (dialogs.length > 0) {
+            panels.splice(0, panels.length,
+                ...panels.filter((panel) => !panel.classList.contains('wbo-submodal-overlay')),
+                ...dialogs);
+        }
+    }
     panels.forEach((panel, idx) => {
-        panel.style.zIndex = String(Math.min(10099, 10010 + idx));
+        // WHY: Native mobile stylesheets sometimes pin `z-index` on dialogs with !important; an inline
+        // important declaration keeps our dialogs above the panel instead of silently opening behind it.
+        panel.style.setProperty('z-index', String(Math.min(10099, 10010 + idx)), 'important');
     });
 }
 
@@ -815,6 +827,16 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         }
         modal.style.setProperty('--wbo-stable-h', stableHeight);
         updateFullscreenButton();
+        // WHY: fullscreen sizing now comes only from `.wbo-touch-window:not(.is-resized)`. If a host rule
+        // overrides it (or the engine lacks dvh), the panel is left with no/offscreen box and looks gone;
+        // restore the last floating box instead of leaving a dead window.
+        if (modal.getClientRects().length === 0) return;
+        const rect = modal.getBoundingClientRect();
+        const vw = globalThis.visualViewport?.width || globalThis.innerWidth || 0;
+        const vh = globalThis.visualViewport?.height || globalThis.innerHeight || 0;
+        const invisible = rect.width < 1 || rect.height < 1
+            || rect.right <= 1 || rect.bottom <= 1 || rect.left >= vw - 1 || rect.top >= vh - 1;
+        if (invisible) restoreMobileWindow();
     };
     fullScreen?.addEventListener('click', () => {
         if (desktopMaximize?.toggle(getBounds())) return;
