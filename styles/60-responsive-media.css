@@ -845,12 +845,13 @@ body.dark-mode [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
         padding-right: var(--tt-inset-right, env(safe-area-inset-right, 0px));
     }
 
+    /* The magnifier is a flex sibling now; mobile keeps the same shell padding, not an absolute offset. */
     .wbo-search-wrap > i {
-        left: 10px !important;
+        margin-inline: 0 !important;
     }
 
     .wbo-search-wrap > .wbo-search-input {
-        padding-left: 34px !important;
+        padding-left: 0 !important;
     }
 
     .wbo-modal.is-auto-height:not(.wbo-es-window) {

@@ -588,10 +588,10 @@
     flex: 1 1 auto;
     min-width: 0;
     max-width: none;
+    height: var(--wbo-h-md, 30px);
 }
 
-/* WHY: The input and filter button share the same outer height. */
-.wbo-manager-modal .wbo-mgr-search-row > .wbo-search-wrap > .wbo-search-input,
+/* WHY: the input lives inside the flex search shell now; only the adjacent button owns the row height. */
 .wbo-manager-modal .wbo-mgr-search-row > .wbo-search-opts-btn {
     box-sizing: border-box !important;
     height: var(--wbo-h-md, 30px) !important;
@@ -602,16 +602,13 @@
 }
 
 .wbo-manager-modal .wbo-mgr-search-row > .wbo-search-wrap > .wbo-search-input {
+    height: 100% !important;
+    min-height: 0 !important;
+    padding-block: 0 !important;
+    margin-block: 0 !important;
     -webkit-appearance: none;
     appearance: none;
     line-height: 1.4 !important;
-}
-
-.wbo-manager-modal .wbo-mgr-search-row .wbo-search-wrap > i {
-    inset-block: 0;
-    block-size: 1em;
-    margin-block: auto;
-    line-height: 1;
 }
 
 .wbo-search-opts-btn {
@@ -2365,25 +2362,26 @@
 .wbo-mp-top .wbo-search-wrap {
     flex: 1 1 auto;
     min-width: 0;
+    height: 30px !important;
     position: relative !important;
     display: flex !important;
     align-items: center !important;
+    gap: 7px !important;
+    padding: 0 8px 0 9px !important;
 }
 .wbo-mp-top .wbo-search-wrap > i {
-    position: absolute !important;
-    left: 9px !important;
-    top: 50% !important;
-    transform: translateY(-50%) !important;
+    flex: 0 0 auto;
+    position: static !important;
     font-size: 12px !important;
     line-height: 1 !important;
     pointer-events: none !important;
     opacity: 0.7;
 }
 .wbo-mp-top .wbo-search-input {
-    height: 30px !important;
+    height: 100% !important;
     min-height: 0 !important;
-    line-height: 28px !important;
-    padding: 0 8px 0 28px !important;
+    line-height: 1.4 !important;
+    padding: 0 !important;
     font-size: 12px !important;
 }
 .wbo-mp-top .wbo-search-input::placeholder {
@@ -2391,9 +2389,8 @@
     opacity: 0.75;
 }
 
-/* WHY: the generic search icon carries a vertical transform and margin from the manager. */
-.wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear,
-.wbo-mp-top .wbo-picker-search > i {
+/* WHY: the clear button stays absolutely placed; the magnifier is a normal flex sibling now. */
+.wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear {
     position: absolute !important;
     inset-block: 0 !important;
     margin-block: auto !important;
@@ -2401,9 +2398,9 @@
 }
 
 .wbo-mp-top .wbo-picker-search > i {
-    display: grid;
-    place-items: center;
-    height: 100%;
+    position: static !important;
+    margin-inline: 0 !important;
+    transform: none !important;
 }
 
 .wbo-picker-search {

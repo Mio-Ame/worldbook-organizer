@@ -1427,11 +1427,12 @@
     flex: 1 1 auto !important;
     max-width: none !important;
     min-width: 0 !important;
+    height: 34px !important;
 }
 
 .wbo-es-input-wrap > .wbo-search-input {
-    height: 34px !important;
-    min-height: 34px !important;
+    height: 100% !important;
+    min-height: 0 !important;
     font-size: 13.5px !important;
 }
 

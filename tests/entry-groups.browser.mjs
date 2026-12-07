@@ -355,25 +355,66 @@ test('custom schemes preview across books, stop cleanly and only apply selected 
             const style = getComputedStyle(input);
             return {
                 inputH: Math.round(ir.height),
+                wrapH: Math.round(wrap.getBoundingClientRect().height),
                 createH: Math.round(create.getBoundingClientRect().height),
+                createLeft: create.getBoundingClientRect().left,
                 groupH: Math.round(group.getBoundingClientRect().height),
-                iconDelta: Math.abs((ic.top + ic.height / 2) - (ir.top + ir.height / 2)),
-                iconRight: ic.right - ir.left,
+                icon: { left: ic.left, right: ic.right, top: ic.top, bottom: ic.bottom },
+                input: { left: ir.left, right: ir.right, top: ir.top, bottom: ir.bottom },
                 textLeft: parseFloat(style.paddingLeft || 0),
                 inputWidth: Math.round(ir.width),
                 rowWidth: Math.round(wrap.parentElement.getBoundingClientRect().width),
             };
         });
         assert.deepEqual(
-            { inputH: toolbarLayout.inputH, createH: toolbarLayout.createH, groupH: toolbarLayout.groupH },
-            { inputH: 34, createH: 34, groupH: 34 },
-            'search field and adjacent buttons must share one 34px row height',
+            { wrapH: toolbarLayout.wrapH, createH: toolbarLayout.createH, groupH: toolbarLayout.groupH },
+            { wrapH: 34, createH: 34, groupH: 34 },
+            'search shell and adjacent buttons must share one 34px row height',
         );
-        assert.ok(toolbarLayout.iconDelta <= 1,
-            `magnifier must share the input's vertical midline: ${JSON.stringify(toolbarLayout)}`);
-        assert.ok(toolbarLayout.textLeft >= toolbarLayout.iconRight + 4,
+        // WHY: the user-visible alignment is icon ink vs placeholder ink, not two box centers.
+        // Compare dark-pixel bounding boxes from one screenshot so font/glyph offsets are included.
+        const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+        const ink = await cdp.evalFn(async (png, layout) => {
+            const image = new Image();
+            image.src = 'data:image/png;base64,' + png;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = image.width; canvas.height = image.height;
+            const context = canvas.getContext('2d');
+            context.drawImage(image, 0, 0);
+            const sx = image.width / innerWidth, sy = image.height / innerHeight;
+            const inkBox = (x, y, w, h) => {
+                const left = Math.max(0, Math.floor(x * sx));
+                const top = Math.max(0, Math.floor(y * sy));
+                const width = Math.max(1, Math.min(image.width - left, Math.ceil(w * sx)));
+                const height = Math.max(1, Math.min(image.height - top, Math.ceil(h * sy)));
+                const data = context.getImageData(left, top, width, height).data;
+                let minY = Infinity, maxY = -1, count = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    if (data[i + 3] < 128) continue;
+                    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                    if (lum >= 170) continue;
+                    const row = Math.floor((i / 4) / width);
+                    minY = Math.min(minY, row); maxY = Math.max(maxY, row); count++;
+                }
+                if (!count) return { found: false, count: 0 };
+                const center = top + (minY + maxY) / 2;
+                return { found: true, count, top: minY / sy, bottom: maxY / sy, center: center / sy };
+            };
+            const icon = layout.icon;
+            const input = layout.input;
+            return {
+                icon: inkBox(icon.left - 1, input.top + 2, icon.right - icon.left + 2, input.bottom - input.top - 4),
+                text: inkBox(input.left + layout.textLeft, input.top + 2, input.right - input.left - layout.textLeft - 4, input.bottom - input.top - 4),
+            };
+        }, shot.data, toolbarLayout);
+        assert.ok(ink.icon.found && ink.text.found, `both search glyph and text must be visible: ${JSON.stringify(ink)}`);
+        const inkDelta = Math.abs(ink.icon.center - ink.text.center);
+        assert.ok(inkDelta <= 1,
+            `magnifier ink must share the placeholder text's vertical center: ${JSON.stringify({ inkDelta, ink })}`);
+        assert.ok(toolbarLayout.input.left >= toolbarLayout.icon.right + 4,
             `placeholder text must start after the magnifier: ${JSON.stringify(toolbarLayout)}`);
-        assert.ok(toolbarLayout.inputWidth > 120 && toolbarLayout.inputWidth < toolbarLayout.rowWidth,
+        assert.ok(toolbarLayout.inputWidth >= 60 && toolbarLayout.input.right <= toolbarLayout.createLeft - 4,
             `search field must keep a usable width without covering the buttons: ${JSON.stringify(toolbarLayout)}`);
         await cdp.clickSelector(groupButton);
         await waitForCondition(cdp, () => document.querySelector('[data-weg-entry-row="0"]'));

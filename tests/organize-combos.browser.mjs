@@ -256,7 +256,8 @@ test('mobile worldbook search stays compact and group creation toggles the filte
         await openManager(cdp);
         const readSize = (selector) => cdp.evalFn((target) => {
             const input = document.querySelector(target);
-            return [getComputedStyle(input).fontSize, input.getBoundingClientRect().height];
+            const box = input.closest('.wbo-search-wrap') || input;
+            return [getComputedStyle(input).fontSize, box.getBoundingClientRect().height];
         }, selector);
         assert.deepEqual(await readSize('#wbo-mgr-search-input'), ['12.5px', 30]);
         await cdp.clickSelector('#wbo-mgr-list-create-btn');

@@ -1708,6 +1708,7 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
             await openManager(cdp);
             const result = await cdp.evalFn(() => {
                 const input = document.getElementById('wbo-mgr-search-input');
+                const wrap = input.closest('.wbo-search-wrap');
                 const filter = document.getElementById('wbo-mgr-search-opts-btn');
                 const icon = input.previousElementSibling;
                 const read = (el) => {
@@ -1718,11 +1719,11 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                 const textCenter = read(input).center
                     + (parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth)
                         - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth)) / 2;
-                return { input: read(input), filter: read(filter), icon: read(icon), textCenter };
+                return { input: read(input), wrap: read(wrap), filter: read(filter), icon: read(icon), textCenter };
             });
             t.diagnostic(JSON.stringify(result));
             for (const edge of ['top', 'bottom', 'height']) {
-                assert.ok(Math.abs(result.input[edge] - result.filter[edge]) <= 0.5, JSON.stringify(result));
+                assert.ok(Math.abs(result.wrap[edge] - result.filter[edge]) <= 0.5, JSON.stringify(result));
             }
             assert.ok(Math.abs(result.icon.center - result.textCenter) <= 0.5, JSON.stringify(result));
         });

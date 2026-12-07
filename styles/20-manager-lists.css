@@ -712,33 +712,55 @@
     font-size: 0.92em;
 }
 
+/* One shell owns border/background/height; icon and input are flex items on the same midline. */
 .wbo-search-wrap {
     position: relative;
     display: inline-flex;
     align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    height: 30px;
+    padding: 0 8px 0 9px;
+    border: 1px solid var(--wbo-border);
+    border-radius: 6px;
+    background: var(--wbo-surface);
     flex: 1 1 200px;
     min-width: 150px;
     max-width: 340px;
 }
 
+.wbo-search-wrap:focus-within {
+    border-color: var(--wbo-accent);
+}
+
 .wbo-search-wrap > i {
-    position: absolute;
-    left: 10px;
-    /* WHY: flex alignment does not position an absolutely placed icon; center it in the same
-       box model as the input so the glyph and placeholder share one visual midline everywhere. */
-    inset-block: 0;
-    block-size: 1em;
-    margin-block: auto;
+    flex: 0 0 auto;
     line-height: 1;
     opacity: 0.55;
     font-size: 12px;
     pointer-events: none;
 }
 
+/* WHY: the magnifier is a flex sibling now, so the input must not keep the old absolute-icon
+   left padding or draw a second border/background inside the shell. */
+.wbo-search-wrap > .wbo-search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+.wbo-search-wrap > .wbo-search-input:focus {
+    border: 0 !important;
+    outline: none !important;
+}
+
 .wbo-search-input {
-    height: 28px !important;
-    min-height: 28px !important;
-    padding: 0 10px 0 32px !important;
     font-size: 12.5px !important;
 }
 

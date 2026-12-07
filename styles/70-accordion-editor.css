@@ -394,22 +394,16 @@
     flex: 1 1 0;
     min-width: 0;
     max-width: none;
+    height: 34px;
 }
 
-/* WHY: the entry toolbar's buttons are 34px; a 28px search field made the row look stepped.
-   Keep the search field, its icon and the adjacent buttons on the same 34px midline. */
+/* WHY: the entry toolbar's buttons are 34px; the shell and buttons share that height. */
 .wbo-acc-search-wrap > .wbo-acc-search {
-    box-sizing: border-box !important;
-    height: 34px !important;
-    min-height: 34px !important;
-    max-height: 34px !important;
-    padding: 0 12px 0 36px !important;
     font-size: 13px !important;
     line-height: 1.4 !important;
 }
 
 .wbo-acc-search-wrap > i {
-    left: 12px;
     font-size: 13px;
 }
 
