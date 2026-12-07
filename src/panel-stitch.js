@@ -5580,7 +5580,9 @@ export function openWorldbookStitchModal({
     if (state.leftTarget) void loadSide('left', state.leftTarget, { explicitKind: state.leftKind, restoring: restoreLeft });
     if (state.rightTarget) void loadSide('right', state.rightTarget, { explicitKind: state.rightKind, restoring: restoreRight });
     if (state.awaitingRightPickForCompare && !state.rightTarget) {
-        showToast('info', '请在右侧选择要对比的世界书或预设');
+        // WHY: under the 767px breakpoint the two panes stack vertically, so "right side" is wrong there.
+        const stackedPanes = (globalThis.innerWidth || globalThis.document?.documentElement?.clientWidth || 0) < 768;
+        showToast('info', stackedPanes ? '请在下方选择要对比的世界书或预设' : '请在右侧选择要对比的世界书或预设');
         requestAnimationFrame(() => {
             const rightSel = root.querySelector('[data-target-select="right"], [data-preset-picker-trigger="right"]');
             if (rightSel instanceof HTMLElement && isDesktopAutoFocusAllowed()) {

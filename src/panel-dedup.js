@@ -169,7 +169,6 @@ export function openWorldbookDedupModal({
         if (state.compareRead || !bookA || !bookB) return;
         const read = new AbortController();
         state.compareRead = read;
-        showToast('info', `正在读取「${bookA}」与「${bookB}」...`);
         const [resA, resB] = await Promise.all([
             fetchWorldbookEntriesForStitch(bookA, { signal: read.signal }),
             fetchWorldbookEntriesForStitch(bookB, { signal: read.signal }),

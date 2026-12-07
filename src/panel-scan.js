@@ -672,7 +672,6 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 const [bookA, bookB] = names;
                 const sameNameComparison = btn.hasAttribute('data-cov-same-compare');
                 openingDiffModal = true;
-                showToast('info', `正在读取「${bookA}」与「${bookB}」...`);
                 try {
                     const [resA, resB] = await Promise.all([
                         fetchWorldbookEntriesForStitch(bookA),
@@ -713,7 +712,6 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 const embWorld = btn.getAttribute('data-cov-emb-world') || '';
                 if (!avatar || !embWorld) return;
                 openingDiffModal = true;
-                showToast('info', `正在读取卡内世界书与本地「${embWorld}」...`);
                 try {
                     const [charObj, localRes] = await Promise.all([
                         fetchFullCharacterOnDemand(avatar, { allowUnshallow: false }),
