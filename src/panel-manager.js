@@ -33,6 +33,7 @@ import {
     openInlineTextPrompt,
     PROMPT_OVERLAY_ID,
     stableWindowHeight,
+    sweepStaleTapLayers,
     WAND_ENTRY_ID,
     WI_QUICK_ACTIONS_ID,
 } from './panel-window.js';
@@ -784,6 +785,7 @@ function closeFloatingGroupManager() {
 
 function restoreManagerModal() {
     _managerMinimized = false;
+    sweepStaleTapLayers();
     syncRestorePill();
     const overlay = document.getElementById(MANAGER_OVERLAY_ID);
     const gmOverlay = document.getElementById(GROUP_MGR_OVERLAY_ID);
@@ -1708,6 +1710,7 @@ function openManagerModal() {
 
     _lastModalListSig = null;
     _hasPendingPinResort = false;
+    sweepStaleTapLayers();
     const overlay = document.createElement('div');
     overlay.id = MANAGER_OVERLAY_ID;
     overlay.className = 'wbo-modal-overlay wbo-floating-overlay';
@@ -4211,13 +4214,15 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         if (ev.target === backdrop) cleanup(true);
     });
 
-    pop.querySelectorAll('[data-more-act]').forEach((btn) => {
-        btn.addEventListener('click', async (ev) => {
-            ev.stopPropagation();
-            const act = btn.getAttribute('data-more-act');
-            cleanup();
-            await runBookMoreAction(act, bookMeta);
-        });
+    // WHY: one delegated listener on the popover — if a host/theme rebuilds the item markup (or swaps
+    // icons for <svg>), per-button listeners would be lost and every entry would look dead on phones.
+    pop.addEventListener('click', async (ev) => {
+        const btn = ev.target instanceof Element ? ev.target.closest('[data-more-act]') : null;
+        if (!btn || !pop.contains(btn)) return;
+        ev.stopPropagation();
+        const act = btn.getAttribute('data-more-act');
+        cleanup();
+        await runBookMoreAction(act, bookMeta);
     });
     if (isDesktopAutoFocusAllowed()) {
         pop.querySelector('[data-more-act]')?.focus({ preventScroll: true });

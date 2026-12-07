@@ -450,6 +450,40 @@ function esc(str) {
  */
 function bindPanelCallbacks(callbacks) {
     _callbacks = callbacks;
+    ensureTapBlockerHealer();
+}
+
+let _tapBlockerHealerBound = false;
+
+/**
+ * WHY: an orphan popover backdrop sits at z-index 10200 with a transparent background and eats every
+ * tap — the panel, its entry and every button look dead while the page looks normal. The capture-phase
+ * tap still reaches `document`, so heal the blocker on the same tap; the retry then hits the control.
+ */
+function healTapBlockerAt(target) {
+    const element = target instanceof Element ? target : null;
+    if (!element) return;
+    const overlay = element.closest('.wbo-submodal-overlay');
+    if (overlay) {
+        const modal = overlay.querySelector('.wbo-modal');
+        if (!modal || modal.getClientRects().length === 0) {
+            cleanupOverlayWindowControls(overlay);
+            overlay.remove();
+        }
+        return;
+    }
+    const backdrop = element.closest('.wbo-vis-backdrop, .wbo-mp-backdrop');
+    if (!backdrop) return;
+    const popover = backdrop.querySelector('.wbo-modal, .wbo-mp-popover, .wbo-vis-popover, .wbo-book-more-popover');
+    if (popover && popover.getClientRects().length > 0
+        && globalThis.getComputedStyle(popover).visibility !== 'hidden') return;
+    backdrop.remove();
+}
+
+function ensureTapBlockerHealer() {
+    if (_tapBlockerHealerBound || typeof document === 'undefined') return;
+    _tapBlockerHealerBound = true;
+    document.addEventListener('pointerdown', (ev) => healTapBlockerAt(ev.target), true);
 }
 
 function closeGroupVisibilityPopover() {
@@ -857,12 +891,22 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         }
         restoreMobileWindow();
     };
-    fullScreen?.addEventListener('click', () => {
+    const runFullscreenToggle = () => {
         if (desktopMaximize?.toggle(getBounds())) return;
         if (!getBounds().isMobile) return;
         if (isMobileFloating()) maximizeMobileWindow();
         else restoreMobileWindow();
-    });
+    };
+    // WHY: delegate on the modal instead of the button: a host/theme that rebuilds the button's inner
+    // markup (or swaps its icon for an <svg>) can no longer orphan the control and leave it dead.
+    const onFullscreenDelegatedClick = (ev) => {
+        const target = ev.target instanceof Element ? ev.target.closest('[data-wbo-fullscreen-btn]') : null;
+        if (!target || target !== fullScreen) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        runFullscreenToggle();
+    };
+    if (fullScreen) modal.addEventListener('click', onFullscreenDelegatedClick);
     const onWindowRecovery = () => {
         const bounds = getBounds();
         recoverWindowOnReopen(modal, bounds, () => {
@@ -1194,6 +1238,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         handleEl.removeEventListener('touchmove', blockHandleTouchMove);
         modal.removeEventListener('wbo:window-reopened', maximizeMobileWindow);
         modal.removeEventListener('wbo:window-recover', onWindowRecovery);
+        if (fullScreen) modal.removeEventListener('click', onFullscreenDelegatedClick);
         if (resizeClampRaf && typeof globalThis.cancelAnimationFrame === 'function') {
             globalThis.cancelAnimationFrame(resizeClampRaf);
             resizeClampRaf = 0;
@@ -1302,6 +1347,28 @@ function closeSubModal(opts = null) {
         prunePreviewCacheAfterSubModal();
     }
     document.getElementById('wbo-mgr-scan-btn')?.blur?.();
+}
+
+/**
+ * Remove full-screen layers that can no longer be dismissed but still eat every tap on phones.
+ *
+ * WHY: an orphan popover backdrop or a zero-size dialog stays above the panel with transparent
+ * background; taps then never reach 设置 / 全屏 / …菜单项 and the panel looks dead. Only layers
+ * with no interactive child (or no visible box) are touched, so open dialogs are never closed.
+ */
+function sweepStaleTapLayers() {
+    for (const backdrop of document.querySelectorAll('.wbo-vis-backdrop, .wbo-mp-backdrop')) {
+        const popover = backdrop.querySelector('.wbo-modal, .wbo-mp-popover, .wbo-vis-popover, .wbo-book-more-popover');
+        if (popover && popover.getClientRects().length > 0
+            && globalThis.getComputedStyle(popover).visibility !== 'hidden') continue;
+        backdrop.remove();
+    }
+    for (const overlay of document.querySelectorAll('.wbo-submodal-overlay')) {
+        const modal = overlay.querySelector('.wbo-modal');
+        if (modal && modal.getClientRects().length > 0) continue;
+        cleanupOverlayWindowControls(overlay);
+        overlay.remove();
+    }
 }
 
 /**
@@ -1428,6 +1495,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     if (!stack) {
         closeSubModal({ all: true });
     }
+    sweepStaleTapLayers();
     const stackIdx = _subModalStack.length;
     const overlay = document.createElement('div');
     overlay.id = stackIdx === 0 ? SUBMODAL_OVERLAY_ID : `${SUBMODAL_OVERLAY_ID}-${stackIdx}`;
@@ -1555,6 +1623,7 @@ export {
     bindImeSafeEnter,
     bindPanelCallbacks,
     bringOverlayToFront,
+    sweepStaleTapLayers,
     CHAR_TOGGLE_BTN_ID,
     cleanupOverlayWindowControls,
     CLOSE_SVG,
