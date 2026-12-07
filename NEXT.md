@@ -2,7 +2,7 @@
 
 ## 交接快照（2026-12-07 v2.35.398 全绿，本节优先于下文旧进度）
 
-- 2026-12-07 最终发布：升版 **v2.35.398**。完整浏览器 **56 文件全绿**（含新增 host-svg-actions）；units **406/406**；源码语法 103 份通过；运行资源 118、相对导入 333、缺失 0、悬浮球引用 0；`git diff --check` 通过。首开性能重复 3 轮：桌面布局 9／样式 13，手机 5／10，阈值 11/16 未放宽。
+- 2026-12-07 最终发布：升版 **v2.35.398**（发布提交 `fe34d74`）。远端回读 **dev = main = `fe34d74aaf469bc7f6de681855eb7393e1b6596a`**；本条及交接 SHA 记录在 dev 的后续 docs 提交，main 停在发布提交。完整浏览器 **56 文件全绿**（含新增 host-svg-actions）；units **406/406**；源码语法 103 份通过；运行资源 118、相对导入 333、缺失 0、悬浮球引用 0；`git diff --check` 通过。首开性能重复 3 轮：桌面布局 9／样式 13，手机 5／10，阈值 11/16 未放宽。
 - 全量首跑 4 个红项（native-toggle、native-favorites-script、native-global-drawer、native-picker-window）均为私有全量启动器无 BOM，PS5.1 读错中文 fixture 路径（ENOENT），产品用例未失败；启动器补 BOM 后四个文件串行复跑全绿（picker 109/109、toggle 8/8、favorites 12/12、drawer 通过）。
 - native-toggle 185：共享容器在 `sharedPopoverOpening` 不可用时由选项匹配判定为 editor 后，现在写回 `data-wboSourceRole='editor'`，后续帧与诊断同源；8/8。
 - r275 daylight glass：30px backdrop-blur 下切换工具栏背景会让合成层重新采样（同一栏 172/154，基线 1 失败 2 通过），像素差不是产品第二层；改为确定性契约断言——bar/head 自身 background/image/backdrop/box-shadow 与伪元素均无绘制，像素截图保留在诊断。复跑 3/3 + 全量通过。

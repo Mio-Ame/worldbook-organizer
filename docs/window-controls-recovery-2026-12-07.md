@@ -1,6 +1,6 @@
 # v2.35.398 最终门禁（2026-12-07）
 
-- 完整浏览器 **56 文件全绿**（含新增 host-svg-actions）；units **406/406**；源码语法 103 份通过；运行资源 118、相对导入 333、缺失 0、悬浮球引用 0；`git diff --check` 通过。
+发布提交 `fe34d74`；远端回读 **dev = main = `fe34d74aaf469bc7f6de681855eb7393e1b6596a`**（本段 SHA 记录在 dev 的后续 docs 提交，main 停在发布提交）。完整浏览器 **56 文件全绿**（含新增 host-svg-actions）；units **406/406**；源码语法 103 份通过；运行资源 118、相对导入 333、缺失 0、悬浮球引用 0；`git diff --check` 通过。
 - 全量首跑 4 个红项（native-toggle / native-favorites-script / native-global-drawer / native-picker-window）均为私有全量启动器缺 UTF-8 BOM，Windows PowerShell 5.1 把中文 fixture 路径读成乱码（ENOENT）；产品用例本身未失败。启动器补 BOM 后四个文件串行复跑全绿：picker 109/109、toggle 8/8、favorites 12/12、drawer 通过。
 - native-toggle 185：`detectEnhancedPopoverRole` 在共享容器无法使用 press 记录时，由选项匹配判定为 editor 后写回 `data-wboSourceRole='editor'`，后续帧与诊断同源；8/8。
 - r275 daylight glass：30px backdrop-blur 下切换工具栏背景会让合成层重新采样（同一栏 172/154；基线重复为 1 红 2 绿），像素差不是产品第二层。改为确定性的自绘层契约断言——bar/head 自身 background/image/backdrop/box-shadow 与伪元素均无绘制，像素截图保留在诊断。复跑 3/3 且全量通过。
