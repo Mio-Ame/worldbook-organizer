@@ -44,6 +44,14 @@ test('390: stale tap blockers are healed on reopen and rebuilt controls keep wor
         await page.locator('#wbo-wand-entry').waitFor({ state: 'attached' });
         await openManager(page);
         const manager = page.locator('#wbo-manager-overlay .wbo-modal');
+        const raised = await page.evaluate(() => {
+            const overlay = document.getElementById('wbo-manager-overlay');
+            const style = overlay.style;
+            return { z: Number.parseInt(getComputedStyle(overlay).zIndex, 10),
+                inline: style.getPropertyValue('z-index'), priority: style.getPropertyPriority('z-index') };
+        });
+        assert.ok(raised.z >= 10010 && raised.priority === 'important',
+            `the panel must already be raised when it opens: ${JSON.stringify(raised)}`);
 
         // 1) an orphan transparent backdrop above the panel must not keep every button dead
         await page.evaluate(() => {

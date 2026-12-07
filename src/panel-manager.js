@@ -796,6 +796,7 @@ function restoreManagerModal() {
     if (!(overlay instanceof HTMLElement)) return;
     overlay.hidden = false;
     overlay.style.display = '';
+    bringOverlayToFront(overlay);
     // WHY: reopening must recover invalid geometry without resetting a valid manual window.
     overlay.querySelector('.wbo-manager-modal')?.dispatchEvent(new Event('wbo:window-recover'));
     const snaps = _minimizedScrollSnapshots;
@@ -1844,6 +1845,9 @@ function openManagerModal() {
 
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
+    // WHY: do not wait for the first pointerdown to raise the panel — a host layer above 9990 would
+    // swallow that very tap and leave the panel self-locked under it.
+    bringOverlayToFront(overlay);
     _managerMinimized = false;
     syncRestorePill();
     if (!overlay._wboRestorePillSyncBound) {
