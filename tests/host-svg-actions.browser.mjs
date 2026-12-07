@@ -177,7 +177,23 @@ for (const viewport of [{ width: 1280, height: 860 }, { width: 390, height: 844 
             await confirmBox.waitFor({ state: 'detached' });
             assert.equal(server.getStateSnapshot().metrics.worldDeleteCalls.length, 0);
 
-            // 7) phone worldbook picker: folding a group must not throw on a class-preserving <svg>
+            // 7) other menu entries still open their own surface (rename dialog, character binding)
+            await more.tap();
+            await page.locator('.wbo-book-more-popover').waitFor({ state: 'visible' });
+            await page.locator('.wbo-book-more-popover [data-more-act="rename-alias"]').tap();
+            const rename = page.locator('#wbo-submodal-overlay .wbo-modal');
+            await rename.waitFor({ state: 'visible' });
+            await rename.locator('#wbo-cancel-btn').tap();
+            await rename.waitFor({ state: 'detached' });
+            await more.tap();
+            await page.locator('.wbo-book-more-popover').waitFor({ state: 'visible' });
+            await page.locator('.wbo-book-more-popover [data-more-act="bind-book-to-character"]').tap();
+            const binding = page.locator('#wbo-submodal-overlay .wbo-modal');
+            await binding.waitFor({ state: 'visible' });
+            await binding.locator('.wbo-modal-close').tap();
+            await binding.waitFor({ state: 'detached' });
+
+            // 8) phone worldbook picker: folding a group must not throw on a class-preserving <svg>
             if (mobile) {
                 await manager.locator('.wbo-modal-close').tap();
                 await manager.waitFor({ state: 'detached' });
