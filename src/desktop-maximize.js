@@ -4,10 +4,13 @@ import { syncIconClass } from './group-chevron-icon.js';
 export function createDesktopMaximizeController({ modal, button, getBox, applyBox }) {
     let restoreBox = null;
     const syncButton = () => {
+        const activeButton = (button && button.isConnected !== false)
+            ? button
+            : (modal?.querySelector?.('[data-wbo-fullscreen-btn]') || button);
         const label = restoreBox ? '还原窗口' : '最大化';
-        button?.setAttribute('aria-label', label);
-        if (button) button.title = label;
-        syncIconClass(button?.querySelector('i, svg'), `fa-solid ${restoreBox ? 'fa-compress' : 'fa-expand'}`);
+        activeButton?.setAttribute('aria-label', label);
+        if (activeButton) activeButton.title = label;
+        syncIconClass(activeButton?.querySelector('i, svg'), `fa-solid ${restoreBox ? 'fa-compress' : 'fa-expand'}`);
     };
     const resize = bounds => {
         syncButton();

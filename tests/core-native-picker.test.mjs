@@ -715,3 +715,43 @@ test('v2.35.1 polish: deleteWorldbookEntryDirect, gr-option pin stars across fla
         globalThis.fetch = prevFetch;
     }
 });
+
+test('grouped-select-control closePopover always removes the full-screen backdrop in finally when cleanup throws', async () => {
+    const vm = await import('node:vm');
+    const source = readFileSync(new URL('../src/native-filter/grouped-select-control.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const start = source.indexOf('    const closePopover = () => {');
+    const end = source.indexOf('\n    const popoverCloserEntry =', start);
+    assert.ok(start > 0 && end > start, 'locate closePopover block in grouped-select-control.js');
+
+    let overlayRemoved = 0;
+    let flushedPins = 0;
+    const classes = new Set(['is-open']);
+    const attrs = new Map([['aria-expanded', 'true']]);
+    const overlay = { isConnected: true, remove() { overlayRemoved += 1; } };
+    const ctx = vm.createContext({
+        openOverlay: overlay,
+        captureEntryPickerOnClose: null,
+        diagnosticRole: null,
+        updateDropdownInstance() {},
+        _openCustomPickerClosers: new Set(['entry']),
+        popoverCloserEntry: 'entry',
+        clearPendingSearchTimers() {},
+        flushPopoverPillScroll: null,
+        removeGlobalDismiss() { throw new Error('boom during dismiss teardown'); },
+        disposePopoverSurface: null,
+        disposePopoverAffordance: null,
+        disposePopoverPills: null,
+        trigger: {
+            classList: { remove: (cls) => classes.delete(cls) },
+            setAttribute: (k, v) => attrs.set(k, v),
+        },
+        flushPinDirtyOnClose() { flushedPins += 1; },
+    });
+    vm.runInContext(`${source.slice(start, end)}\nglobalThis.closePopover = closePopover;`, ctx);
+    assert.throws(() => ctx.closePopover(), /boom during dismiss teardown/);
+    assert.equal(overlayRemoved, 1, 'backdrop must be removed even when removeGlobalDismiss throws');
+    assert.equal(classes.has('is-open'), false);
+    assert.equal(attrs.get('aria-expanded'), 'false');
+    assert.equal(flushedPins, 1);
+    assert.equal(ctx.openOverlay, null);
+});

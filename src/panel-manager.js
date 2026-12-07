@@ -1162,7 +1162,7 @@ function openManageGroupsModal() {
 
     const vw = Math.max(globalThis.innerWidth || document.documentElement?.clientWidth || 1200, 280);
     const vh = Math.max(globalThis.innerHeight || document.documentElement?.clientHeight || 800, 320);
-    const isMobile = (vw <= 680 && Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches))
+    const isMobile = (vw <= 680 && (Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches) || isPhoneLike()))
         || globalThis.__TAURITAVERN_HOST__?.kind === 'mobile';
     let initialBox = null;
     if (isMobile) {

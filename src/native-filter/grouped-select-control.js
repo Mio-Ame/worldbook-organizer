@@ -146,33 +146,37 @@ export function attachGroupedSelectControl(
     let lastSelection = null;
     const closePopover = () => {
         if (!openOverlay) return false;
-        try { if (openOverlay.isConnected) captureEntryPickerOnClose?.(); } catch { /* diagnostics must not block closing */ }
-        captureEntryPickerOnClose = null;
-        if (diagnosticRole) updateDropdownInstance('entryPicker', { currentState: 'closed' });
-        _openCustomPickerClosers.delete(popoverCloserEntry);
-        // 关闭时清掉搜索去抖（AGENTS §26）：否则 80ms 后还会对已分离的列表跑一次 renderList。
-        clearPendingSearchTimers();
-        if (flushPopoverPillScroll) {
-            try { flushPopoverPillScroll(); } catch { /* ignore */ }
-            flushPopoverPillScroll = null;
+        const overlayToRemove = openOverlay;
+        openOverlay = null;
+        try {
+            try { if (overlayToRemove.isConnected) captureEntryPickerOnClose?.(); } catch { /* diagnostics must not block closing */ }
+            captureEntryPickerOnClose = null;
+            if (diagnosticRole) updateDropdownInstance('entryPicker', { currentState: 'closed' });
+            _openCustomPickerClosers.delete(popoverCloserEntry);
+            // 关闭时清掉搜索去抖（AGENTS §26）：否则 80ms 后还会对已分离的列表跑一次 renderList。
+            clearPendingSearchTimers();
+            if (flushPopoverPillScroll) {
+                try { flushPopoverPillScroll(); } catch { /* ignore */ }
+                flushPopoverPillScroll = null;
+            }
+            if (removeGlobalDismiss) {
+                removeGlobalDismiss();
+                removeGlobalDismiss = null;
+            }
+            try { disposePopoverSurface?.(); } catch { /* ignore */ }
+            disposePopoverSurface = null;
+            try { disposePopoverAffordance?.disconnect?.(); } catch { /* ignore */ }
+            disposePopoverAffordance = null;
+            try { disposePopoverPills?.dispose?.(); } catch { /* ignore */ }
+            disposePopoverPills = null;
+        } finally {
+            overlayToRemove.remove();
+            try {
+                trigger.classList.remove('is-open');
+                trigger.setAttribute('aria-expanded', 'false');
+                flushPinDirtyOnClose();
+            } catch { /* ignore */ }
         }
-        if (removeGlobalDismiss) {
-            removeGlobalDismiss();
-            removeGlobalDismiss = null;
-        }
-        try { disposePopoverSurface?.(); } catch { /* ignore */ }
-        disposePopoverSurface = null;
-        try { disposePopoverAffordance?.disconnect?.(); } catch { /* ignore */ }
-        disposePopoverAffordance = null;
-        try { disposePopoverPills?.dispose?.(); } catch { /* ignore */ }
-        disposePopoverPills = null;
-        if (openOverlay) {
-            openOverlay.remove();
-            openOverlay = null;
-        }
-        trigger.classList.remove('is-open');
-        trigger.setAttribute('aria-expanded', 'false');
-        flushPinDirtyOnClose();
         return true;
     };
     const popoverCloserEntry = ({ except } = {}) => {

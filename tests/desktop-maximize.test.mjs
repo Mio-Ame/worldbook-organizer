@@ -34,3 +34,28 @@ test('R44: desktop maximize does not handle phone controls or keep state across 
     f.control.toggle(desktop); f.control.reset();
     assert.equal(f.control.active, false); assert.equal(f.control.resize(desktop), false);
 });
+
+test('R44: desktop maximize re-queries the fullscreen button when the initial node is replaced', () => {
+    let box = { left: 200, top: 110, width: 560, height: 680 };
+    const attrs = new Map();
+    const initialIcon = { tagName: 'I', className: '' };
+    const initialBtn = { isConnected: false, setAttribute() {}, querySelector: () => initialIcon };
+    const replacementIcon = { tagName: 'I', className: '' };
+    const replacementAttrs = new Map();
+    const replacementBtn = {
+        isConnected: true,
+        setAttribute: (k, v) => replacementAttrs.set(k, v),
+        querySelector: () => replacementIcon,
+    };
+    const modal = {
+        setAttribute: (k, v) => attrs.set(k, v),
+        removeAttribute: (k) => attrs.delete(k),
+        querySelector: (sel) => (sel === '[data-wbo-fullscreen-btn]' ? replacementBtn : null),
+    };
+    const control = createDesktopMaximizeController({ modal, button: initialBtn, getBox: () => box, applyBox: (b) => { box = b; } });
+    assert.equal(control.toggle(desktop), true);
+    assert.equal(replacementBtn.title, '还原窗口');
+    assert.equal(replacementAttrs.get('aria-label'), '还原窗口');
+    assert.equal(replacementIcon.className, 'fa-solid fa-compress');
+    assert.equal(initialIcon.className, '');
+});

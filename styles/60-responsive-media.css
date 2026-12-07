@@ -810,7 +810,8 @@ body.dark-mode [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
         position: fixed !important;
         inset: 0 !important;
         width: 100% !important;
-        height: 100% !important;
+        height: 100vh !important;
+        height: 100dvh !important;
         padding: 0 !important;
         margin: 0 !important;
     }
@@ -821,7 +822,8 @@ body.dark-mode [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
         position: fixed !important;
         inset: 0 !important;
         width: 100% !important;
-        height: 100% !important;
+        height: 100vh !important;
+        height: 100dvh !important;
         padding: 0 !important;
         margin: 0 !important;
     }
@@ -841,7 +843,8 @@ body.dark-mode [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
         bottom: 0 !important;
         width: 100% !important;
         max-width: none !important;
-        height: 100% !important;
+        height: 100vh !important;
+        height: 100dvh !important;
         min-height: 0 !important;
         max-height: none !important;
         margin: 0 !important;

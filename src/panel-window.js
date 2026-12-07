@@ -52,20 +52,38 @@ function placeOverlayAboveOpenPanels(overlay) {
         const groupManagerIndex = panels.findIndex((panel) => panel.id === GROUP_MGR_OVERLAY_ID);
         if (groupManagerIndex !== -1) panels.push(...panels.splice(groupManagerIndex, 1));
     }
-    // WHY: A panel raises itself on every pointerdown. An already-open dialog (settings / delete confirm)
+    // WHY: A panel raises itself on every pointerdown. An already-open blocking dialog (settings / delete confirm)
     // must stay on top of it, otherwise it is buried and the button looks dead ("设置打不开/删除没反应").
-    if (!overlay.classList.contains('wbo-submodal-overlay')) {
-        const dialogs = panels.filter((panel) => panel.classList.contains('wbo-submodal-overlay'));
+    // Non-blocking floating windows (`wbo-floating-overlay`, e.g. settings/stitch/dedup) can swap order freely
+    // with the manager, while still keeping blocking dialogs above themselves.
+    const isBlockingSubmodal = (panel) => (
+        panel.classList.contains('wbo-submodal-overlay')
+        && !panel.classList.contains('wbo-floating-overlay')
+    );
+    if (!isBlockingSubmodal(overlay)) {
+        const overlayIsSubmodal = overlay.classList.contains('wbo-submodal-overlay');
+        const overlayZ = overlayIsSubmodal ? Number.parseInt(overlay.style.zIndex, 10) : Number.NaN;
+        const keepAbove = (panel) => {
+            if (!isBlockingSubmodal(panel)) return false;
+            if (!overlayIsSubmodal) return true;
+            if (!Number.isFinite(overlayZ)) return false;
+            const panelZ = Number.parseInt(panel.style.zIndex || getComputedStyle(panel).zIndex, 10) || 10010;
+            return panelZ > overlayZ;
+        };
+        const dialogs = panels.filter(keepAbove);
         if (dialogs.length > 0) {
             panels.splice(0, panels.length,
-                ...panels.filter((panel) => !panel.classList.contains('wbo-submodal-overlay')),
+                ...panels.filter((panel) => !keepAbove(panel)),
                 ...dialogs);
         }
     }
     panels.forEach((panel, idx) => {
         // WHY: Native mobile stylesheets sometimes pin `z-index` on dialogs with !important; an inline
         // important declaration keeps our dialogs above the panel instead of silently opening behind it.
-        panel.style.setProperty('z-index', String(Math.min(10099, 10010 + idx)), 'important');
+        const nextZ = String(Math.min(10099, 10010 + idx));
+        if (panel.style.getPropertyValue('z-index') !== nextZ || panel.style.getPropertyPriority('z-index') !== 'important') {
+            panel.style.setProperty('z-index', nextZ, 'important');
+        }
     });
 }
 
@@ -486,6 +504,7 @@ function healTapBlockerAt(target) {
     if (!backdrop) return;
     const popover = backdrop.querySelector('.wbo-modal, .wbo-mp-popover, .wbo-vis-popover, .wbo-book-more-popover');
     if (isLivePopup(popover)) return;
+    try { backdrop.dispatchEvent(new Event('wbo:popover-close')); } catch { /* ignore */ }
     backdrop.remove();
 }
 
@@ -557,13 +576,21 @@ export function measureModalGeometry(modal) {
     return { bounds, rect, docClientWidth };
 }
 
+const VIEWPORT_PIN_PROPS = ['left', 'top', 'width', 'height', 'max-height'];
+
+function isBoxVisibleInViewport(rect, vw, vh) {
+    return rect.width >= 1 && rect.height >= 1
+        && rect.right > 1 && rect.bottom > 1
+        && rect.left < vw - 1 && rect.top < vh - 1;
+}
+
 function getModalViewportBounds(mobileWindowKey, desktopWindowId = null) {
     const vv = globalThis.visualViewport;
     const layoutWidth = globalThis.innerWidth || document.documentElement?.clientWidth || 1200;
     const vw = Math.max(Math.floor(vv?.width || layoutWidth), 280);
     // WHY: a vertical host scrollbar reduces visualViewport.width without changing the desktop breakpoint.
     const isNarrow = (desktopWindowId ? layoutWidth : vw) < 768;
-    const isMobile = (isNarrow && Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches))
+    const isMobile = (isNarrow && (Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches) || isPhoneLike()))
         || Boolean(mobileWindowKey && globalThis.__TAURITAVERN_HOST__?.kind === 'mobile');
     const desktopFrame = desktopWindowId && !isNarrow && !isMobile;
     const vh = Math.max(Math.round(vv?.height || globalThis.innerHeight || document.documentElement?.clientHeight || 800), desktopFrame ? 1 : 320);
@@ -616,7 +643,7 @@ export function applyPanelAdaptiveFlags(modal, { measured = null } = {}) {
     };
 }
 
-function attachModalWindowControls(modal, handleEl, { initialBox = null, initialMobileBox = null, measured = null, desktopWindowId = null } = {}) {
+function attachModalWindowControls(modal, handleEl, { initialBox = null, initialMobileBox = null, measured = null, desktopWindowId = null, ensureVisibleOnMount = false } = {}) {
     if (!modal || !handleEl) return () => {};
 
     const isManager = modal.classList.contains('wbo-manager-modal');
@@ -627,6 +654,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     let posLeft = 0;
     let posTop = 0;
     let hasFixedPos = false;
+    let viewportPinActive = false;
     let dragging = false;
     let resizing = false;
     let resizeDir = '';
@@ -644,13 +672,20 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
     const isMobileFloating = () => Boolean(mobileWindowKey && modal.classList.contains('is-resized'));
 
+    const getFullscreenButton = () => (
+        fullScreen && fullScreen.isConnected !== false
+            ? fullScreen
+            : modal.querySelector('[data-wbo-fullscreen-btn]')
+    );
+
     const updateFullscreenButton = () => {
-        if (!fullScreen) return;
+        const btn = getFullscreenButton();
+        if (!btn) return;
         const floating = isMobileFloating();
         const label = floating ? '最大化' : '还原窗口';
-        fullScreen.setAttribute('aria-label', label);
-        fullScreen.title = floating ? '最大化' : '还原窗口后可移动和调整大小';
-        syncWindowFullscreenIcon(fullScreen, floating);
+        btn.setAttribute('aria-label', label);
+        btn.title = floating ? '最大化' : '还原窗口后可移动和调整大小';
+        syncWindowFullscreenIcon(btn, floating);
         if (isManager && modal.classList.contains('wbo-touch-window')) modal.toggleAttribute('data-wbo-full', !floating);
     };
 
@@ -668,6 +703,44 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         };
     };
 
+    const clearViewportPin = ({ clearTransform = false } = {}) => {
+        if (!viewportPinActive) return;
+        viewportPinActive = false;
+        hasFixedPos = false;
+        modal.classList.remove('is-positioned');
+        for (const property of VIEWPORT_PIN_PROPS) modal.style.removeProperty(property);
+        if (clearTransform) modal.style.removeProperty('transform');
+    };
+
+    const pinVisibleViewportBox = ({ inset = 8, minBox = 80 } = {}) => {
+        const hostOverlay = modal.parentElement;
+        if (!modal.isConnected || !hostOverlay || hostOverlay.hidden) return true;
+        if (typeof modal.getBoundingClientRect !== 'function') return true;
+        const vv = globalThis.visualViewport;
+        const vw = vv?.width || globalThis.innerWidth || 0;
+        const vh = vv?.height || globalThis.innerHeight || 0;
+        if (vw <= 0 || vh <= 0) return true;
+        const rect = modal.getBoundingClientRect();
+        if (isBoxVisibleInViewport(rect, vw, vh)) return true;
+        const pinnedWidth = Math.round(vw - inset * 2);
+        const pinnedHeight = Math.round(vh - inset * 2);
+        if (pinnedWidth > minBox && pinnedHeight > minBox) {
+            posLeft = Math.round((vv?.offsetLeft || 0) + inset);
+            posTop = Math.round((vv?.offsetTop || 0) + inset);
+            hasFixedPos = true;
+            viewportPinActive = true;
+            for (const [property, value] of [
+                ['left', posLeft], ['top', posTop],
+                ['width', pinnedWidth], ['height', pinnedHeight], ['max-height', pinnedHeight],
+            ]) modal.style.setProperty(property, `${value}px`, 'important');
+            modal.classList.add('is-positioned');
+            const pinned = modal.getBoundingClientRect();
+            if (isBoxVisibleInViewport(pinned, vw, vh)) return true;
+            clearViewportPin();
+        }
+        return false;
+    };
+
     const applyFixedPosition = (left, top) => {
         posLeft = Math.round(left);
         posTop = Math.round(top);
@@ -679,6 +752,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     };
 
     const applyDesktopBox = (box) => {
+        clearViewportPin();
         appliedDesktopBox = box;
         modal.dataset.wboDesktopWindow = desktopWindowId;
         modal.style.setProperty('--wbo-desktop-width', `${box.width}px`);
@@ -719,10 +793,11 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         const maxH = Math.max(1, area.bottom - area.top);
         const width = Math.round(Math.max(Math.min(isManager ? 280 : 310, maxW), Math.min(maxW, box.width)));
         const height = Math.round(Math.max(Math.min(250, maxH), Math.min(maxH, box.height)));
+        viewportPinActive = false;
         modal.classList.add('is-resized');
         applyTauriSurface(modal, 'free-window');
         // Clear any maximize fallback that was pinned with !important, else these writes lose.
-        for (const property of ['left', 'top', 'width', 'height', 'max-height']) modal.style.removeProperty(property);
+        for (const property of VIEWPORT_PIN_PROPS) modal.style.removeProperty(property);
         modal.style.width = `${width}px`;
         modal.style.height = `${height}px`;
         modal.style.maxHeight = `${height}px`;
@@ -867,13 +942,19 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             pinToFixedPosition(initRect);
         }
     }
+    if (ensureVisibleOnMount && !modal.classList.contains('wbo-es-window')) {
+        if (!pinVisibleViewportBox() && initBounds.isMobile && mobileWindowKey) {
+            restoreMobileWindow();
+        }
+    }
 
     const maximizeMobileWindow = () => {
         if (!getBounds().isMobile || !mobileWindowKey) return;
+        viewportPinActive = false;
         hasFixedPos = false;
         modal.classList.remove('is-positioned', 'is-resized');
         applyTauriSurface(modal, 'fullscreen-window');
-        for (const property of ['left', 'top', 'width', 'height', 'max-height', 'transform']) {
+        for (const property of [...VIEWPORT_PIN_PROPS, 'transform']) {
             modal.style.removeProperty(property);
         }
         modal.style.setProperty('--wbo-stable-h', stableHeight);
@@ -883,30 +964,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         // the host top bar / composer stay reachable — and only then fall back to the saved window.
         // Skip only when the panel is really detached or its overlay is hidden; a host rule that zeroes
         // the fullscreen box must still reach the pin / fallback below.
-        const hostOverlay = modal.parentElement;
-        if (!modal.isConnected || !hostOverlay || hostOverlay.hidden) return;
-        const rect = modal.getBoundingClientRect();
-        const vv = globalThis.visualViewport;
-        const vw = vv?.width || globalThis.innerWidth || 0;
-        const vh = vv?.height || globalThis.innerHeight || 0;
-        const invisible = rect.width < 1 || rect.height < 1
-            || rect.right <= 1 || rect.bottom <= 1 || rect.left >= vw - 1 || rect.top >= vh - 1;
-        if (!invisible) return;
-        const inset = 8;
-        const pinnedWidth = Math.round(vw - inset * 2);
-        const pinnedHeight = Math.round(vh - inset * 2);
-        if (pinnedWidth > 80 && pinnedHeight > 80) {
-            posLeft = Math.round((vv?.offsetLeft || 0) + inset);
-            posTop = Math.round((vv?.offsetTop || 0) + inset);
-            hasFixedPos = true;
-            for (const [property, value] of [
-                ['left', posLeft], ['top', posTop],
-                ['width', pinnedWidth], ['height', pinnedHeight], ['max-height', pinnedHeight],
-            ]) modal.style.setProperty(property, `${value}px`, 'important');
-            modal.classList.add('is-positioned');
-            const pinned = modal.getBoundingClientRect();
-            if (pinned.width >= 1 && pinned.height >= 1 && pinned.right > 1 && pinned.bottom > 1) return;
-        }
+        if (pinVisibleViewportBox()) return;
         restoreMobileWindow();
     };
     const runFullscreenToggle = () => {
@@ -1195,6 +1253,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         const bounds = getBounds();
         const { isMobile, isNarrow } = bounds;
         modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && isMobile));
+        if (!isMobile && !isNarrow) clearViewportPin({ clearTransform: true });
         if (desktopWindowId && !isMobile && !isNarrow) {
             if (!dragging && !resizing) restoreDesktopWindow(bounds);
             return;
@@ -1210,11 +1269,17 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             }
         }
         if ((isMobile || isNarrow) && !isMobileFloating()) {
+            const wasPinned = viewportPinActive;
+            viewportPinActive = false;
             hasFixedPos = false;
             modal.classList.remove('is-positioned');
-            modal.style.left = '';
-            modal.style.top = '';
-            modal.style.transform = '';
+            for (const property of [...VIEWPORT_PIN_PROPS, 'transform']) {
+                modal.style.removeProperty(property);
+            }
+            if (wasPinned || ensureVisibleOnMount) {
+                if (isMobile && mobileWindowKey) maximizeMobileWindow();
+                else if (ensureVisibleOnMount && !modal.classList.contains('wbo-es-window')) pinVisibleViewportBox();
+            }
             return;
         }
         if (isMobile && initialMobileBox && !dragging && !resizing) {
@@ -1377,8 +1442,8 @@ function closeSubModal(opts = null) {
 function sweepStaleTapLayers() {
     for (const backdrop of document.querySelectorAll('.wbo-vis-backdrop, .wbo-mp-backdrop')) {
         const popover = backdrop.querySelector('.wbo-modal, .wbo-mp-popover, .wbo-vis-popover, .wbo-book-more-popover');
-        if (popover && popover.getClientRects().length > 0
-            && globalThis.getComputedStyle(popover).visibility !== 'hidden') continue;
+        if (isLivePopup(popover)) continue;
+        try { backdrop.dispatchEvent(new Event('wbo:popover-close')); } catch { /* ignore */ }
         backdrop.remove();
     }
     for (const overlay of document.querySelectorAll('.wbo-submodal-overlay')) {
@@ -1567,7 +1632,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     if (floating) {
         modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
     }
-    const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, desktopWindowId });
+    const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, desktopWindowId, ensureVisibleOnMount: true });
     let cleaned = false;
     const fullCleanup = () => {
         if (cleaned) return;
