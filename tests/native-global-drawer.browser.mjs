@@ -38,6 +38,9 @@ async function withHost(viewport, verify) {
     try {
         cdp = await launchEdgeCdp();
         await resetAndBoot(cdp, baseUrl, { viewport, seed: seed() });
+        // WHY: a hidden headless target stalls touch ACKs; this suite measures visible drawer interaction.
+        await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+        assert.equal(await cdp.evalFn(() => document.hidden), false);
         // Match the native multi-select wrapper expected by the unmodified reference script.
         await cdp.evalFn(() => {
             const wrapper = document.createElement('div');
@@ -264,6 +267,35 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
             // adaptation is held to our no-orphan-overlay acceptance contract.
             assert.equal(samples.filter((sample) => sample.adaptation)
                 .every((sample) => !sample.frames[1].visible), true, JSON.stringify(samples));
+        });
+    });
+}
+
+for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
+    test(`${viewport.name}: a slow opening keeps its retargeted click inside the drawer gesture`, async () => {
+        await withHost(viewport, async (cdp) => {
+            await setScript(cdp, true);
+            await cdp.evalFn(() => {
+                // WHY: synchronous host/script work can outlive a 500ms wall-clock guard.
+                document.addEventListener('mousedown', event => {
+                    if (!event.target.closest?.('#WIMultiSelector .gr-select2-display')) return;
+                    const start = performance.now();
+                    while (performance.now() - start < 650) { /* simulate a slow opening handler */ }
+                }, { capture: true, once: true });
+                window.slowOpeningClicks = [];
+                document.addEventListener('click', event => window.slowOpeningClicks.push(event.target.tagName), true);
+            });
+            const point = await cdp.evalFn(selector => {
+                const rect = document.querySelector(selector).getBoundingClientRect();
+                return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+            }, enhancedTrigger);
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 });
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 });
+            assert.deepEqual(await cdp.evalFn(() => window.slowOpeningClicks), ['BODY']);
+            assert.equal((await drawerState(cdp)).open, true, 'the opening click must not dismiss its own drawer');
+            await activate(cdp, '#host-outside-blank', viewport);
+            assert.equal((await drawerState(cdp)).open, false, 'the next genuine outside gesture must still close');
         });
     });
 }

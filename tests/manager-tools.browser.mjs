@@ -157,6 +157,8 @@ test('binding: minimize/touch exit suspend geometry work; dispose removes all ow
     h.scroll.fire('scroll'); h.flush();
     assert.equal(h.toggle.hidden, false);
     h.modal.touch = false; h.changed();
+    assert.equal(h.toggle.hidden, false, 'a narrow desktop still needs the toolbox');
+    h.modal.rect.right = 1280; h.changed();
     assert.equal(h.toggle.hidden, true);
     assert.equal(typeof h.close.dispose, 'function');
     h.close.dispose();
@@ -306,9 +308,11 @@ test('browser: maximized touch toolbox stays inside a short viewport with many e
         await toolbox.waitFor({ state: 'visible' });
         assert.equal(await modal.evaluate((el) => el.classList.contains('wbo-touch-window') && !el.classList.contains('is-resized')), true,
             'exercise the maximized route, not the already-covered resized window');
-        assert.equal(await page.locator('#wbo-mgr-pills').evaluate((el) => el.classList.contains('is-expanded') && el.children.length >= 40), true);
+        assert.ok(await page.locator('#wbo-mgr-pills').evaluate(el => el.children.length >= 40));
         const before = await modal.evaluate((el) => ({ top: el.getBoundingClientRect().top, page: scrollY }));
         await toolbox.click();
+        // Hidden compact tools cannot be measured until they enter the visible toolbox.
+        await page.waitForFunction(() => document.querySelector('#wbo-mgr-pills')?.classList.contains('is-expanded'));
         const metrics = await page.locator('#wbo-mgr-floating-tools').evaluate((el) => {
             const box = el.getBoundingClientRect();
             const title = document.querySelector('.wbo-modal-header-top').getBoundingClientRect();

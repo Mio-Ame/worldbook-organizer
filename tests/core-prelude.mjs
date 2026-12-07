@@ -509,6 +509,12 @@ export function installMockNativeFilterDom({ innerWidth = 390, innerHeight = 844
                 this.insertBefore(typeof node === 'string' ? new MockNode(3, node) : node, this.firstChild);
             }
         }
+        // WHY: Model the browser's standard sibling insertion used by borrowed-title cleanup.
+        before(...nodes) {
+            const parent = this.parentNode;
+            if (!parent) return;
+            for (const node of nodes) parent.insertBefore(typeof node === 'string' ? new MockNode(3, node) : node, this);
+        }
         replaceWith(...nodes) {
             const parent = this.parentNode;
             if (!parent) return;

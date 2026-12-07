@@ -289,6 +289,9 @@ async function withHost(viewport, verify, extraBooks, fixture = seed(extraBooks)
     try {
         cdp = await launchEdgeCdp();
         await resetAndBoot(cdp, baseUrl, { seed: fixture, viewport });
+        // WHY: resetAndBoot creates a new target; timer/paint and real-input checks require its visible focused lifecycle.
+        await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+        assert.equal(await cdp.evalFn(() => document.hidden), false);
         await verify(cdp);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     } finally {
@@ -308,8 +311,9 @@ test('desktop native global picker keeps its search, filters by group and opens 
         assert.equal(await cdp.evalFn(() => {
             const group = document.querySelector('#wbo-mgr-groups-list [data-group-id="__pinned__"]');
             return Boolean(group)
-                && Boolean(group.querySelector('.wbo-group-toggle.is-static'))
-                && !group.querySelector('.wbo-chevron');
+                && Boolean(group.querySelector('button.wbo-group-toggle[data-action="toggle-group-collapse"]'))
+                && Boolean(group.querySelector('.wbo-chevron'))
+                && !group.querySelector('.wbo-group-toggle.is-static');
         }), true);
         await cdp.clickSelector('.wbo-manager-modal .wbo-modal-close');
         await cdp.clickSelector('#WIMultiSelector .select2-container');
@@ -1121,6 +1125,9 @@ test('mobile global dropdown handles direct option rows without native search', 
         await cdp.typeInto(`${pop} .wbo-pop-search`, '普通');
         // v2.35.77: the global list also renders the plugin-owned panel instead of filtering rows.
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-enhanced-search-panel')));
+        // WHY: Hiding this direct-row list for search must not look like a closed/reopened popup.
+        assert.equal(await cdp.evalFn(() => document.getElementById('gr-global-dropdown-container').dataset.wboGlobalOpen), '1');
+        await cdp.evalFn(() => { window.directOptionsRail = document.querySelector('#gr-global-dropdown-container .wbo-pop-filter-bar'); });
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('.wbo-esp-row')]
             .map((row) => row.getAttribute('data-wbo-esp'))), [other]);
         // Clear the term again so the width/expand checks work on the normal list.
@@ -1130,6 +1137,8 @@ test('mobile global dropdown handles direct option rows without native search', 
             input.dispatchEvent(new Event('input', { bubbles: true }));
         });
         await waitForCondition(cdp, () => !document.querySelector('.wbo-enhanced-search-panel'));
+        await cdp.evalFn(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        assert.equal(await cdp.evalFn(() => window.directOptionsRail === document.querySelector('#gr-global-dropdown-container .wbo-pop-filter-bar')), true);
         await cdp.evalFn(() => {
             const pop = document.getElementById('gr-global-dropdown-container');
             pop.style.width = '185px';
@@ -1137,6 +1146,8 @@ test('mobile global dropdown handles direct option rows without native search', 
         });
         await waitForCondition(cdp, () => !document.querySelector('.wbo-pop-filter-bar .wbo-dd-expand-btn').hidden);
         await cdp.clickSelector(`${bar} .wbo-dd-expand-btn`);
+        // WHY: confirm the click transition before the unrelated viewport change can rebuild the rail.
+        await waitForCondition(cdp, () => document.querySelector('#gr-global-dropdown-container .wbo-dd-expand-btn')?.getAttribute('aria-expanded') === 'true');
         // Widen the viewport too: the global pill now adds another real item, and the
         // mobile shell correctly stays clamped to the viewport regardless of its width.
         await cdp.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 844, deviceScaleFactor: 1, mobile: false });
@@ -1432,8 +1443,8 @@ test('mobile manager can be resized and moved by touch and returned to full scre
                 titleStable: Math.abs(bar.getBoundingClientRect().bottom - clipTop) <= 1 };
         });
         assert.ok(metrics.limit > 0);
-        // Touch windows keep one sticky title bar to avoid stacked WKWebView compositor layers.
-        assert.deepEqual(metrics.sizes, [[metrics.limit - 3, 3], [metrics.limit, 0], [metrics.limit + 3, -3], [metrics.limit + 24, -24]]);
+        // R42: a resized phone keeps the current group header below the window title.
+        assert.deepEqual(metrics.sizes, [[metrics.limit - 3, 3], [metrics.limit, 0], [metrics.limit + 3, 0], [metrics.limit + 24, 0]]);
         assert.ok(metrics.titleStable, JSON.stringify(metrics));
         const toolsButton = '#wbo-mgr-floating-tools-btn';
         const toolsPanel = '#wbo-mgr-floating-tools';
@@ -3530,9 +3541,9 @@ test('R11 iOS touch: closing a dropdown keeps its last open frame for the diagno
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await waitForCondition(cdp, () => document.querySelector('#wbo-mp-pills [data-mp-pill="__all__"]'));
         await new Promise((done) => setTimeout(done, 220));
-        const rail = await cdp.evalFn(() => { const r = document.querySelector('#wbo-mp-pills > .wbo-mp-pills-scroll').getBoundingClientRect(); return { left: r.left + 12, right: r.right - 12, y: r.top + 12 }; });
+        const rail = await cdp.evalFn(() => { const r = document.querySelector('#wbo-mp-pills').getBoundingClientRect(); return { left: r.left + 12, right: r.right - 12, y: r.top + 12 }; });
         await swipe(cdp, rail, false);
-        const scrolled = await cdp.evalFn(() => document.querySelector('#wbo-mp-pills > .wbo-mp-pills-scroll').scrollLeft);
+        const scrolled = await cdp.evalFn(() => document.querySelector('#wbo-mp-pills').scrollLeft);
         assert.ok(scrolled > 0, `mobile pill rail did not scroll (${scrolled})`);
         const beforeClose = await cdp.evalFn(() => ({
             rows: [...document.querySelectorAll('#wbo-mp-list .wbo-mp-row')].filter((el) => el.getClientRects().length).length,
@@ -5120,7 +5131,8 @@ test('262 mobile: a rebound editor keeps one click target through layout toggles
                     return { tag: element.tagName, id: element.id, parent: element.parentElement.className,
                         x, y, width, height, clickable: !!hit && element.contains(hit), hit: hit?.className };
                 };
-                return { wbo, layoutOn, optimized: Boolean(bound), native: sample(select), bound: sample(bound), sameBound: bound === window.editor261Bound,
+                return { wbo, layoutOn, popupY: document.getElementById('world_popup').getBoundingClientRect().y,
+                    optimized: Boolean(bound), native: sample(select), bound: sample(bound), sameBound: bound === window.editor261Bound,
                     replacement: sample(document.getElementById('wbo-mobile-editor-trigger')), icon: sample(icon),
                     page: [document.documentElement.scrollWidth, document.documentElement.clientWidth] };
             };
@@ -5210,8 +5222,8 @@ test('262 mobile: a rebound editor keeps one click target through layout toggles
             assert.deepEqual(sample.page, baseline.page);
             const active = [sample.native, sample.bound, sample.replacement].find((node) => node?.clickable);
             const baselineActive = [baseline.native, baseline.bound].find((node) => node?.clickable);
-            assert.ok(Math.abs(active.width - baselineActive.width) <= 1 && Math.abs(active.y - baselineActive.y) <= 1, JSON.stringify(sample));
-            assert.ok(Math.abs(sample.icon.y - baseline.icon.y) <= 1 && sample.icon.clickable, JSON.stringify(sample));
+            assert.ok(Math.abs(active.width - baselineActive.width) <= 1 && Math.abs((active.y - sample.popupY) - (baselineActive.y - baseline.popupY)) <= 1, JSON.stringify(sample));
+            assert.ok(Math.abs((sample.icon.y - sample.popupY) - (baseline.icon.y - baseline.popupY)) <= 1 && sample.icon.clickable, JSON.stringify(sample));
         }
     }, [], seed());
 });
@@ -6122,7 +6134,9 @@ test('shared worldbook pickers use the actual dialog font and mask moving names 
             if (role === 'character-extra-glass') {
                 assert.equal(layout.shell, 'rgba(255, 253, 247, 0.4)', role);
                 assert.equal(layout.backdrop, 'blur(12px)', role);
-                assert.ok(layout.clip >= layout.overlap, role + ': the glass title must mask the overlapping section body');
+                // The current solid cover masks moving rows while the popup keeps its glass material.
+                assert.match(layout.head, /^rgb\(/, role + ': the sticky title must have an opaque cover');
+                assert.ok(pixel.length > 0, role + ': verify actual title pixels');
                 assert.ok(!pixel.some((sample) => sample.rgb === '229,0,200'), role);
                 continue;
             }
@@ -6310,8 +6324,9 @@ test('mobile pickers keep group controls directly under search with an existing 
         await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-pop-clear')));
         const read = () => cdp.evalFn(() => {
             const clear = document.querySelector('#wbo-pop-clear');
-            const group = clear.parentElement.querySelector('.wbo-mp-pills-row');
-            const search = clear.parentElement.querySelector('.wbo-mp-top');
+            const popover = clear.closest('.wbo-mp-popover');
+            const group = popover.querySelector('.wbo-mp-pills-row');
+            const search = popover.querySelector('.wbo-mp-top');
             return { clearVisible: clear.getClientRects().length, gap: group.getBoundingClientRect().top - search.getBoundingClientRect().bottom };
         });
         assert.deepEqual(await read(), { clearVisible: 0, gap: 0 });

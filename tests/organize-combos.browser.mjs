@@ -215,7 +215,7 @@ test('global combo names are safe to select and their editors can jump directly 
         assert.deepEqual(await readActive(), ['组合测试书']);
 
         await cdp.clickSelector('#wbo-qhub-free-new');
-        assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-cmb-seed-active-btn').textContent), '加入已开启的全局世界书');
+        assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-cmb-seed-active-btn').textContent), '加入已开全局');
         await cdp.clickSelector('#wbo-cmb-seed-active-btn');
         assert.match(await cdp.evalFn(() => document.querySelector('#wbo-cmb-pick-feedback').textContent), /已勾选 1 本/);
         const comboTags = () => cdp.evalFn(() => [...document.querySelectorAll('[data-cmb-gid="fixture-quick-group"]:not([hidden]) .wbo-tag')]

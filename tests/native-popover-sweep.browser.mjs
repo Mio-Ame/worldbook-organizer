@@ -10,7 +10,7 @@ const load = (name) => import(pathToFileURL(resolve(suite, 'lib', name)).href);
 const { createMockStServer } = await load('mock-server.mjs');
 const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed } = await load('fixtures.mjs');
-const { resetAndBoot } = await load('assert-helpers.mjs');
+const { resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // Instrument only the browser response: no test exports or counters in production.
@@ -79,6 +79,9 @@ async function withHost(verify) {
         });
         cdp = await launchEdgeCdp();
         await resetAndBoot(cdp, `http://127.0.0.1:${proxy.address().port}`, { seed, viewport: VIEWPORTS.mobile });
+        // WHY: resetAndBoot creates a new target; timer/paint and real-input checks require its visible focused lifecycle.
+        await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+        assert.equal(await cdp.evalFn(() => document.hidden), false);
         await pause(300);
         await cdp.evalFn(() => {
             const marker = document.createElement('style');
@@ -122,7 +125,9 @@ async function gesture(cdp, { paired = true, delay = null } = {}) {
         if (delay !== null) setTimeout(() => window.mountSweepPopover(false, true), delay);
         else document.getElementById('gr-global-dropdown-container').style.display = 'block';
     }, paired, delay);
-    await pause(280);
+    // WHY: Node's wall clock can expire while a busy browser still owes its 35/110ms callbacks.
+    await cdp.evalFn(() => new Promise((done) => setTimeout(done, 280)));
+    await waitForCondition(cdp, () => window.sweepMetrics.sweeps >= 3);
     return cdp.evalFn(() => {
         window.sweepMetrics.active = false;
         return {
@@ -184,7 +189,8 @@ test('an independent opening at 80ms enhances its nested popover mounted at 145m
             }, 80);
             setTimeout(() => window.mountSweepPopover(false, true), 145);
         });
-        await pause(350);
+        // WHY: A delayed second press schedules its own fallbacks after the first timer deadline.
+        await waitForCondition(cdp, () => window.sweepMetrics.sweeps >= 6);
         const result = await cdp.evalFn(() => ({
             ...window.sweepMetrics,
             ready: document.getElementById('gr-global-dropdown-container')?.dataset.wboPopoverReady,
@@ -209,7 +215,7 @@ test('stopping observers cancels a pending batch and restarting does not retain 
             select.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
             native.stopNativeObservers();
         });
-        await pause(240);
+        await cdp.evalFn(() => new Promise((done) => setTimeout(done, 240)));
         assert.equal(await cdp.evalFn(() => window.sweepMetrics.sweeps), 0);
         await cdp.evalFn(async () => {
             window.sweepMetrics.active = false;

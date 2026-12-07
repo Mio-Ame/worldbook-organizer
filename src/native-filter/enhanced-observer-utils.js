@@ -1,9 +1,8 @@
 /**
  * observer utility helpers for the enhanced popovers.
  *
- * Move-only slice of src/native-filter.js (original lines 8473-8698). Not a single body was
- * rewritten: the declarations are byte-identical and the surrounding wiring is import/export
- * only. The hub re-imports whatever it still calls, so import sites outside did not change.
+ * Extracted from src/native-filter.js. The hub re-imports the helpers it still calls;
+ * borrowed DOM and listeners are restored here when the enhancement closes or stops.
  */
 
 import { SCRIPT_THEME_PROPERTIES, _observersActive, captureOpenVisualSnapshot, detectEnhancedPopoverRole, enhanceCustomDropdownPopover, getEnhancedOptionNodes, getEnhancedPopoverOptionText, unbindDrawerSafeBubbleGuard } from '../native-filter.js';
@@ -34,8 +33,6 @@ export const _activeEnhancedRafs = new Set();
 const _borrowedListeners = new WeakMap();
 
 const _borrowedLayouts = new WeakMap();
-
-const _borrowedRowText = new WeakMap();
 
 export function listenOnBorrowed(target, type, listener, options) {
     target.addEventListener(type, listener, options);
@@ -80,11 +77,15 @@ export function restoreBorrowedPopover(container) {
     container.querySelectorAll('.wbo-pop-filter-bar, .wbo-preset-filter-bar, .wbo-pop-search, .wbo-enhanced-picker-clear, .wbo-s2-right, [data-wbo-editing-badge]').forEach((node) => node.remove());
     container.querySelectorAll('.wbo-enhanced-sticky').forEach((node) => node.replaceWith(...node.children));
     for (const row of getEnhancedOptionNodes(container)) {
-        const originalText = _borrowedRowText.get(row);
-        if (originalText) {
-            row.querySelector('.wbo-gr-world-title')?.replaceWith(...originalText);
-            _borrowedRowText.delete(row);
+        // WHY: Restore borrowed text before the host's controls, preserving node identity and order on disable.
+        const label = row.querySelector(':scope > .wbo-gr-world-title');
+        for (const holder of row.querySelectorAll(':scope > .wbo-orig-text')) {
+            if (label) {
+                label.before(...holder.childNodes);
+                holder.remove();
+            } else holder.replaceWith(...holder.childNodes);
         }
+        label?.remove();
     }
     for (const node of [container, ...container.querySelectorAll('*')]) {
         for (const [type, listener, options] of _borrowedListeners.get(node) || []) node.removeEventListener(type, listener, options);
@@ -147,6 +148,8 @@ function isWboInjectedMutationNode(node) {
 
 
 export function markIfPersistentPopover(el) {
+    // WHY: Our detached search panel hides a direct-row list, not the host popup's open lifecycle (R3/R13).
+    if (el?._wboSearchPanelListHost === el && el._wboSearchPanel?.isConnected && !el.hidden) return;
     if (el instanceof HTMLElement && (el.hidden || el.style.display === 'none')) {
         el.dataset.wboPersistentPopover = '1';
         delete el.dataset.wboGlobalOpen;

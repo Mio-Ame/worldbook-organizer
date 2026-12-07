@@ -52,7 +52,7 @@ for (const kind of ['mobile-editor', 'desktop-editor', 'native-global', 'enhance
             if (!active) await cdp.clickSelector(pill);
             assert.match(await cdp.evalFn((sel) => document.querySelector(sel).textContent, pill), /已收藏/);
             const head = kind === 'mobile-editor' ? '[data-mp-toggle="__pinned__"]'
-                : kind === 'desktop-editor' ? 'li:not(.wbo-dd-group-hidden) > .select2-results__group.wbo-dd-group-head'
+                : kind === 'desktop-editor' ? 'li[data-wbo-dd-group="__pinned__"] > .select2-results__group.wbo-dd-group-head'
                     : kind === 'native-global' ? '.wbo-global-group-heading'
                         : '.wbo-pop-section[data-wbo-dd-group="__pinned__"] > .wbo-dd-group-head';
             assert.equal(await cdp.evalFn((sel) => {
@@ -60,19 +60,41 @@ for (const kind of ['mobile-editor', 'desktop-editor', 'native-global', 'enhance
                 return Boolean(el && !el.hidden && !el.matches('.is-static, .is-isolated'));
             }, head), true, 'favorites heading must be interactive, with the same chevron as other groups');
             const row = kind === 'mobile-editor' ? '[data-mp-world="测试书乙"]'
+                : kind === 'desktop-editor' ? 'li[data-wbo-dd-group="__pinned__"] [data-pin-world="测试书乙"]'
                 : kind === 'enhanced-global' ? '#gr-global-dropdown-container [data-pin-world="测试书乙"]'
                     : '.select2-dropdown [data-pin-world="测试书乙"]';
             await cdp.clickSelector(head);
             assert.equal(await cdp.evalFn((sel) => (document.querySelector(sel)?.getBoundingClientRect().height || 0) > 0, row), false);
             await cdp.clickSelector(head);
             assert.equal(await cdp.evalFn((sel) => document.querySelector(sel)?.getBoundingClientRect().height > 0, row), true);
+            if (kind === 'desktop-editor') {
+                const summary = await cdp.evalFn((sel) => {
+                    const h = document.querySelector(sel);
+                    return { text: h.textContent, count: h.dataset.wboGroupCount,
+                        rows: [...document.querySelectorAll('.select2-dropdown [data-pin-world="测试书乙"]')]
+                            .filter(el => el.getClientRects().length > 0).length,
+                        icon: Boolean(h.querySelector('[data-wbo-fold-icon]')) };
+                }, head);
+                assert.match(summary.text, /已收藏.*1/);
+                assert.equal(summary.count, '1');
+                assert.equal(summary.rows, 1, 'a favorite must be visible once, not again in its origin group');
+                assert.equal(summary.icon, true);
+                // Select the book label, not its independent favorite toggle.
+                await cdp.clickSelector('li[data-wbo-dd-group="__pinned__"] li[data-wbo-mirror-of="测试书乙"] .wbo-s2-title');
+                assert.equal(await cdp.evalFn(() => document.getElementById('world_editor_select').selectedOptions[0]?.textContent.trim()), '测试书乙');
+            }
             if (kind === 'enhanced-global') {
                 await cdp.clickSelector('[data-wbo-pill="g-b"]');
-                await cdp.clickSelector(head);
-                assert.equal(await cdp.evalFn((sel) => document.querySelector(sel)?.getBoundingClientRect().height > 0, row), false,
-                    'favorites sub-section also folds when viewing its original group');
-                await cdp.clickSelector(head);
+                // In an ordinary group the favorite lives under its origin heading, not a second favorites block.
+                assert.equal(await cdp.evalFn(sel => document.querySelector(sel)?.getClientRects().length > 0, head), false);
+                const originHead = '#gr-global-dropdown-container .wbo-pop-section[data-wbo-dd-group="g-b"] > .wbo-dd-group-head';
+                await cdp.clickSelector(originHead);
+                assert.equal(await cdp.evalFn((sel) => (document.querySelector(sel)?.getBoundingClientRect().height || 0) > 0, row), false,
+                    'the visible origin group also folds its favorited row');
+                assert.equal(await cdp.evalFn(sel => document.querySelector(sel)?.getAttribute('aria-expanded'), originHead), 'false');
+                await cdp.clickSelector(originHead);
                 assert.equal(await cdp.evalFn((sel) => document.querySelector(sel)?.getBoundingClientRect().height > 0, row), true);
+                assert.equal(await cdp.evalFn(sel => document.querySelector(sel)?.getAttribute('aria-expanded'), originHead), 'true');
             }
         }, kind === 'mobile-editor' || kind === 'enhanced-global' ? VIEWPORTS.mobile : VIEWPORTS.desktop,
         { pinnedBooks: ['测试书乙'] });
@@ -84,11 +106,17 @@ async function tap(cdp, selector, move = 0) {
         const el = document.querySelector(sel);
         el.scrollIntoView({ block: 'nearest' });
         const r = el.getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2, id: 1 };
+        const x = r.x + r.width / 2, y = r.y + r.height / 2;
+        return { x, y, id: 1, visible: r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1,
+            hit: el.contains(document.elementFromPoint(x, y)) };
     }, selector);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-    if (move) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, y: point.y + move }] });
+    assert.equal(point.visible, true, 'the real-touch target must remain fully within the narrow viewport');
+    assert.equal(point.hit, true, 'the real-touch target must hit the star, not a hidden row or another element');
+    const { visible, hit, ...touch } = point;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] });
+    if (move) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...touch, y: touch.y + move }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.evalFn(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 for (const enhanced of [false, true]) {
@@ -109,6 +137,13 @@ for (const enhanced of [false, true]) {
             assert.deepEqual(await favorites(), ['测试书乙'], 'touch should add favorite');
             assert.deepEqual(await selection(), before, 'favorite must not change enabled global books');
             assert.equal(await cdp.evalFn((sel) => document.querySelector(sel)?.getAttribute('aria-pressed'), pin), 'true');
+            if (!enhanced) {
+                // Pinning regroups the row into the saved collapsed favorites block; reveal it before touching again.
+                const head = root + ' .wbo-global-group-head[data-wbo-dd-group="__pinned__"]';
+                if (await cdp.evalFn(sel => document.querySelector(sel)?.getAttribute('aria-expanded') === 'false', head)) {
+                    await cdp.clickSelector(head);
+                }
+            }
             await tap(cdp, pin);
             assert.deepEqual(await favorites(), [], 'second touch should remove favorite exactly once');
             await tap(cdp, pin, 45);
@@ -126,5 +161,62 @@ for (const enhanced of [false, true]) {
             assert.deepEqual(await favorites(), ['测试书乙'], 'favorite survives a reload');
             assert.deepEqual(await selection(), before);
         }, enhanced ? VIEWPORTS.mobile : VIEWPORTS.desktop);
+    });
+}
+
+for (const width of [360, 390]) {
+    test(`mobile enhanced favorite regroup keeps the ${width}px popup bounded while pills scroll and expand`, async (t) => {
+        await withHost(async (cdp) => {
+            await cdp.evalFn(() => window.__ST_TEST_HELPERS__.openGrGlobalPopover());
+            const root = '#gr-global-dropdown-container';
+            const pin = `${root} [data-pin-world="测试书乙"]`;
+            await waitForCondition(cdp, () => !!document.querySelector('#gr-global-dropdown-container [data-pin-world="测试书乙"]'));
+            await tap(cdp, pin);
+            // Regrouping restores saved pill scroll at 35/110/210ms; measure user scrolling after that phase.
+            await new Promise(resolve => setTimeout(resolve, 240));
+            const measure = () => {
+                const pop = document.querySelector('#gr-global-dropdown-container');
+                const bar = pop.querySelector('.wbo-pop-filter-bar');
+                const rail = bar.querySelector('.wbo-dd-pill-scroll');
+                const rect = pop.getBoundingClientRect();
+                const pills = [...rail.querySelectorAll('.wbo-dd-pill')].filter(el => el.getClientRects().length);
+                return {
+                    left: rect.left, right: rect.right, viewport: innerWidth,
+                    maxScroll: rail.scrollWidth - rail.clientWidth, scroll: rail.scrollLeft,
+                    expanded: bar.classList.contains('is-expanded'),
+                    rows: new Set(pills.map(el => Math.round(el.getBoundingClientRect().top))).size,
+                    folds: [...pop.querySelectorAll('.wbo-dd-group-head')].map(el => [el.textContent, el.getAttribute('aria-expanded')]),
+                };
+            };
+            const bounded = (state) => assert.ok(state.left >= -1 && state.right <= state.viewport + 1,
+                `popup must not push touch targets beyond the viewport: ${JSON.stringify(state)}`);
+            const before = await cdp.evalFn(measure);
+            bounded(before);
+            assert.ok(before.maxScroll > 0, 'the narrow rail must retain horizontal scrolling');
+            await cdp.evalFn(() => {
+                const rail = document.querySelector('#gr-global-dropdown-container .wbo-dd-pill-scroll');
+                rail.scrollLeft = rail.scrollWidth;
+            });
+            const scrolled = await cdp.evalFn(measure);
+            assert.ok(Math.abs(scrolled.scroll - scrolled.maxScroll) <= 2, JSON.stringify(scrolled));
+            const expand = `${root} .wbo-dd-expand-btn`;
+            await cdp.clickSelector(expand);
+            const expanded = await cdp.evalFn(measure);
+            bounded(expanded);
+            assert.equal(expanded.expanded, true);
+            assert.ok(expanded.rows >= 2, 'expanded pills must wrap, not disappear');
+            assert.deepEqual(expanded.folds, before.folds, 'expanding pills must not fold book groups');
+            await cdp.clickSelector(expand);
+            const restored = await cdp.evalFn(measure);
+            bounded(restored);
+            assert.equal(restored.expanded, false);
+            assert.ok(restored.maxScroll > 0);
+            assert.deepEqual(restored.folds, before.folds);
+            await tap(cdp, pin);
+            assert.deepEqual(await cdp.evalFn(() => SillyTavern.getContext().extensionSettings.worldbook_organizer.pinnedBooks), []);
+            t.diagnostic(JSON.stringify({ width, before, scrolled, expanded, restored }));
+        }, { ...VIEWPORTS.mobile, name: `${width}x844`, width }, {
+            groups: [{ id: 'g-a', name: '用于验证横滑的较长分组甲' }, { id: 'g-b', name: '用于验证横滑的较长分组乙' }],
+        });
     });
 }

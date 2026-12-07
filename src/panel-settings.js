@@ -671,7 +671,8 @@ function openSettingsModal() {
     const moveTo = (node, target, before = null) => {
         if (node && target) target.insertBefore(node, before);
     };
-    moveTo(modal.querySelector('.wbo-entry-settings-card'), organizePane);
+    // WHY: Recovery of a hidden native entry must remain above secondary settings.
+    moveTo(modal.querySelector('.wbo-entry-settings-card'), organizePane, organizePane?.firstElementChild);
     const titleCard = worldbookPane?.querySelector('[data-setting-select="charBookTitleMode"]')?.closest('.wbo-card');
     moveTo(titleCard, organizePane);
     const quickActionsCard = modal.querySelector('[data-quick-actions-mode]')?.closest('.wbo-card');

@@ -53,7 +53,11 @@ async function withScript(viewport, run, extras = {}) {
             (0, eval)(code);
         }, storageKey, enhancement);
         await waitForCondition(cdp, () => document.querySelector('#WIMultiSelector .gr-select2-display'));
-        await cdp.clickSelector('#WIMultiSelector .gr-select2-display');
+        // WHY: the script opens on mousedown; CDP's default buttons=0 is not a primary press.
+        const point = await cdp.evalFn(() => { const r = document.querySelector('#WIMultiSelector .gr-select2-display').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 });
         await waitForCondition(cdp, () => document.querySelector('#gr-global-dropdown-container[data-wbo-popover-ready="1"] .wbo-gr-pin-btn'));
         await run(cdp);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
@@ -64,6 +68,8 @@ async function withScript(viewport, run, extras = {}) {
 }
 
 async function activate(cdp, selector, viewport, move = 0) {
+    // WHY: opening/pin rebuilds restore the rail asynchronously; do not tap a moving target.
+    await waitForCondition(cdp, () => !document.querySelector('#gr-global-dropdown-container')?._wboPopState?.isRestoringScroll?.());
     await waitForCondition(cdp, () => !document.getAnimations().some((animation) =>
         animation.playState === 'running' && animation.effect?.target?.closest?.('#gr-global-dropdown-container')));
     await cdp.evalFn((sel) => {
@@ -81,6 +87,8 @@ async function activate(cdp, selector, viewport, move = 0) {
         if (r.bottom > h.bottom) host.scrollTop += r.bottom - h.bottom + 4;
         else if (r.top < h.top) host.scrollTop += r.top - h.top - 4;
     }, selector);
+    // Commit the scroll to the compositor before dispatching a physical touch.
+    await cdp.evalFn(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     const point = await cdp.evalFn((sel) => {
         const el = document.querySelector(sel);
         const r = el.getBoundingClientRect();
@@ -154,6 +162,7 @@ for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
             assert.equal(await visibleFavorite(), true, 'All must show the favorite instead of hiding its only home');
             await cdp.screenshot(`pin-favorite-all-${viewport.name}`);
             await activate(cdp, `${root} [data-wbo-pill="test-b"]`, viewport);
+            assert.equal(await cdp.evalFn(() => document.querySelector('#gr-global-dropdown-container .wbo-dd-pill.is-active')?.dataset.wboPill), 'test-b');
             assert.equal(await cdp.evalFn(() => document.querySelector('#gr-global-dropdown-container [data-pin-world="测试书乙"]')?.getBoundingClientRect().height > 0), true,
                 'moving favorites back to their group must clear stale hidden flags');
             await activate(cdp, `${root} [data-wbo-pill="__all__"]`, viewport);

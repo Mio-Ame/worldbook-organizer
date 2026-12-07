@@ -374,6 +374,10 @@ test('enhanced group headings and pills follow the script colors unless its sepa
         // The borrowed surface may animate its theme change; compare settled colors.
         await new Promise((resolve) => setTimeout(resolve, 400));
         assert.deepEqual(await colors(), { background: 'rgb(30, 29, 35)', heading: 'rgb(180, 170, 195)', activeBackground: 'rgb(65, 45, 75)', active: 'rgb(220, 180, 240)' });
+        // Repainting must follow both directions, without freezing an intermediate animated color.
+        await cdp.evalFn(() => document.body.classList.remove('dark-mode'));
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        assert.equal((await colors()).background, 'rgb(252, 250, 247)');
         await cdp.evalFn(async (prefix) => {
             const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
             settings.overrideEnhancedDropdownStyle = true;
@@ -417,6 +421,9 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
             await cdp.evalFn(() => {
                 document.querySelector('.wbo-global-dd-bar [data-wbo-pill="sample"]').textContent = '分类';
             });
+            // WHY: A remembered expansion keeps its collapse control even when labels shrink.
+            assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-global-dd-bar .wbo-dd-expand-btn').hidden), false);
+            await cdp.evalFn(() => document.querySelector('.wbo-global-dd-bar .wbo-dd-expand-btn').click());
             await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar .wbo-dd-expand-btn').hidden);
             for (const width of [110, 600, 110, 600]) {
                 await resize(width);

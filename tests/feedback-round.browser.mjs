@@ -21,6 +21,9 @@ async function withHost(viewport, seedOptions, run, query = '') {
     try {
         cdp = await launchEdgeCdp();
         await resetAndBoot(cdp, baseUrl, { viewport, query, seed: createDefaultSeed(seedOptions) });
+        // WHY: resetAndBoot creates a new target; timer/paint and real-input checks require its visible focused lifecycle.
+        await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+        assert.equal(await cdp.evalFn(() => document.hidden), false);
         await run(cdp);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     } finally {
@@ -275,19 +278,19 @@ test('273 ordinary mobile: scrolling pills cannot paint through pinned all in ei
         for (const view of ['__all__', 'ordinary-5']) {
             await cdp.evalFn(gid => document.querySelector(`#wbo-mp-pills [data-mp-pill="${gid}"]`).click(), view);
             await pause(100);
-            await cdp.evalFn(() => { const rail = document.querySelector('#wbo-mp-pills > .wbo-mp-pills-scroll'); rail.scrollLeft = (rail.scrollWidth - rail.clientWidth) / 2; });
+            await cdp.evalFn(() => { const rail = document.querySelector('#wbo-mp-pills'); rail.scrollLeft = (rail.scrollWidth - rail.clientWidth) / 2; });
             for (const direction of ['left', 'right', 'end']) {
                 if (direction === 'end') {
                     // Stop touch momentum before measuring the independently settable right bound.
-                    const point = await cdp.evalFn(() => { const r = document.querySelector('#wbo-mp-pills > .wbo-mp-pills-scroll').getBoundingClientRect(); return { x: r.right - 12, y: r.top + 12 }; });
+                    const point = await cdp.evalFn(() => { const r = document.querySelector('#wbo-mp-pills').getBoundingClientRect(); return { x: r.right - 12, y: r.top + 12 }; });
                     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...point, id: 1 }] });
                     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-                    await cdp.evalFn(() => { const rail = document.querySelector('#wbo-mp-pills > .wbo-mp-pills-scroll'); rail.scrollLeft = rail.scrollWidth; });
+                    await cdp.evalFn(() => { const rail = document.querySelector('#wbo-mp-pills'); rail.scrollLeft = rail.scrollWidth; });
                 }
                 else {
                     const points = await cdp.evalFn(reverse => {
-                        const rail = document.querySelector('#wbo-mp-pills > .wbo-mp-pills-scroll'), r = rail.getBoundingClientRect();
-                        const all = rail.parentElement.querySelector('[data-mp-pill="__all__"]').getBoundingClientRect();
+                        const rail = document.querySelector('#wbo-mp-pills'), r = rail.getBoundingClientRect();
+                        const all = rail.querySelector('[data-mp-pill="__all__"]').getBoundingClientRect();
                         const left = Math.max(r.left + 10, all.right + 12), right = r.right - 12;
                         return { start: reverse ? left : right, end: reverse ? right : left, y: r.top + 12 };
                     }, direction === 'right');
@@ -296,18 +299,23 @@ test('273 ordinary mobile: scrolling pills cannot paint through pinned all in ei
                     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
                 }
                 await pause(250);
+                // WHY: Paired pixel captures need one scroll position; inertia otherwise moves the sticky pill between images.
+                const stop = await cdp.evalFn(() => { const r = document.querySelector('#wbo-mp-pills').getBoundingClientRect(); return {x:r.right-12,y:r.top+12}; });
+                await cdp.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{...stop,id:1}]});
+                await cdp.send('Input.dispatchTouchEvent', {type:'touchCancel',touchPoints:[]});
+                await cdp.evalFn(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
                 const sample = await cdp.evalFn(() => {
-                    const rail = document.querySelector('#wbo-mp-pills > .wbo-mp-pills-scroll'), all = rail.parentElement.querySelector('[data-mp-pill="__all__"]'), cs = getComputedStyle(all), r = all.getBoundingClientRect();
+                    const rail = document.querySelector('#wbo-mp-pills'), all = rail.querySelector('[data-mp-pill="__all__"]'), cs = getComputedStyle(all), r = all.getBoundingClientRect();
                     return { all: r.toJSON(), rail: rail.getBoundingClientRect().toJSON(), scrollLeft: rail.scrollLeft, max: rail.scrollWidth - rail.clientWidth,
                         background: cs.backgroundColor, image: cs.backgroundImage, opacity: cs.opacity,
                         active: rail.parentElement.querySelector('.is-active').dataset.mpPill, hit: all.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
                 });
-                const otherPillPixels = await scrollingPillPixelsInside(cdp, sample.all, '#wbo-mp-pills .wbo-mp-pills-scroll > .wbo-pill:not([data-mp-pill="__all__"])');
+                const otherPillPixels = await scrollingPillPixelsInside(cdp, sample.all, '#wbo-mp-pills > .wbo-pill:not([data-mp-pill="__all__"])');
                 samples.push({ view, direction, ...sample, otherPillPixels }); t.diagnostic(JSON.stringify(samples.at(-1)));
                 await cdp.screenshot(`273-mobile-all-${view}-${direction}`);
             }
         }
-        assert.ok(samples.every(s => s.otherPillPixels === 0 && s.rail.left >= s.all.right && s.hit && s.active === s.view), JSON.stringify(samples));
+        assert.ok(samples.every(s => s.otherPillPixels === 0 && s.all.left >= s.rail.left - 1 && s.all.right <= s.rail.right + 1 && s.hit && s.active === s.view), JSON.stringify(samples));
         assert.ok(samples.filter(s => s.direction === 'end').every(s => Math.abs(s.scrollLeft - s.max) <= 2));
     }, 'mobile=1');
 });
@@ -528,7 +536,7 @@ test('263 T2: shared group headings follow the current dropdown surface in every
             base: root ? getComputedStyle(root).getPropertyValue('--wbo-dropdown-base') : null,
             ink: root ? getComputedStyle(root).getPropertyValue('--wbo-dropdown-ink') : null,
             surfaceSource: root?._wboDropdownSurfaceSource || null,
-            arrow: icon ? getComputedStyle(icon).borderRightColor : getComputedStyle(head, '::before').borderRightColor,
+            arrow: icon ? getComputedStyle(icon).borderRightColor : head ? getComputedStyle(head, '::before').borderRightColor : null,
             expanded: head?.getAttribute('aria-expanded'), rowsTotal: rows.length,
             rowsVisible: rows.filter((el) => el.getClientRects().length).length,
         };
@@ -543,7 +551,13 @@ test('263 T2: shared group headings follow the current dropdown surface in every
                 root.innerHTML = '<div><input class="t2-wi-global-selector-search" type="search" placeholder="search"></div><div class="t2-wi-global-selector-options" style="overflow:auto"></div>';
                 list.forEach((name, i) => { const row = document.createElement('div'); row.className = 't2-wi-global-selector-option'; row.dataset.value = String(i); row.textContent = name; root.lastElementChild.append(row); });
                 document.body.append(root);
-                document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+                // Match the host's semantic trigger and primary press so its first-open observer is armed.
+                let trigger = document.getElementById('t2-foreign-trigger');
+                if (!trigger) {
+                    trigger = document.createElement('button'); trigger.id = 't2-foreign-trigger';
+                    trigger.className = 't2-wi-global-selector-display'; document.body.append(trigger);
+                }
+                trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, button: 0 }));
             }, names);
         } else {
             await cdp.evalFn((r) => { jQuery('#world_editor_select,#world_info').select2('close'); jQuery(r === 'editor' ? '#world_editor_select' : '#world_info').select2('open'); }, role);
@@ -3139,7 +3153,7 @@ const pinnedSyntheticSeed = {
     },
 };
 
-test('desktop 已收藏/全局视图 hide group heads and put the origin on each row', async () => {
+test('desktop 已收藏/全局视图 keep counted fold controls and put the origin on each row', async () => {
     await withHost(VIEWPORTS.desktop, pinnedSyntheticSeed, async (cdp) => {
         await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
         await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__pinned__"]')));
@@ -3147,7 +3161,7 @@ test('desktop 已收藏/全局视图 hide group heads and put the origin on each
             const dropdown = document.querySelector('.select2-dropdown');
             const rows = [...dropdown.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')]
                 .filter((row) => row.getBoundingClientRect().height > 0);
-            const heads = [...dropdown.querySelectorAll('.wbo-dd-group-head, .select2-results__group')];
+            const heads = [...dropdown.querySelectorAll('.wbo-dd-group-head, .select2-results__group')].filter(head => head.getClientRects().length);
             return {
                 heads: heads.length,
                 rows: rows.length,
@@ -3156,6 +3170,8 @@ test('desktop 已收藏/全局视图 hide group heads and put the origin on each
                 headDetails: heads.map((head) => ({
                     text: head.textContent?.trim().slice(0, 20),
                     cls: head.className,
+                    count: Number(head.dataset.wboGroupCount),
+                    expanded: head.getAttribute('aria-expanded'),
                     hidden: head.hidden,
                     display: head.style.display,
                     group: head.closest('li.select2-results__option--group')?.getAttribute('data-wbo-dd-group') || '',
@@ -3165,14 +3181,21 @@ test('desktop 已收藏/全局视图 hide group heads and put the origin on each
         await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__pinned__"]');
         await waitForCondition(cdp, () => document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__pinned__"]')?.classList.contains('is-active'));
         const pinned = await measure();
-        assert.equal(pinned.heads, 0, `已收藏 view must not render a group head: ${JSON.stringify(pinned)}`);
+        // WHY: R3/R7 require a visible counted, collapsible header in synthetic views too.
+        const pinnedHead = pinned.headDetails.find(head => head.group === '__pinned__');
+        assert.ok(pinnedHead, JSON.stringify(pinned));
+        assert.equal(pinnedHead.count, 1, JSON.stringify(pinned));
+        assert.equal(pinnedHead.expanded, 'true', JSON.stringify(pinned));
         assert.ok(pinned.rows > 0, '已收藏 view must still render its rows');
         assert.equal(pinned.badgesAll, true, `every pinned row must carry an origin badge: ${JSON.stringify(pinned)}`);
 
         await cdp.clickSelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__globals__"]');
         await waitForCondition(cdp, () => document.querySelector('.select2-dropdown .wbo-dd-pill[data-wbo-pill="__globals__"]')?.classList.contains('is-active'));
         const globals = await measure();
-        assert.equal(globals.heads, 0, `全局视图 must not render a group head: ${JSON.stringify(globals)}`);
+        const globalHead = globals.headDetails.find(head => head.group === '__globals__');
+        assert.ok(globalHead, JSON.stringify(globals));
+        assert.equal(globalHead.count, 3, JSON.stringify(globals));
+        assert.equal(globalHead.expanded, 'true', JSON.stringify(globals));
         assert.ok(globals.rows > 0, '全局视图 must still render its rows');
         assert.equal(globals.badgesAll, true, `every global row must carry an origin badge: ${JSON.stringify(globals)}`);
     });
@@ -4927,7 +4950,7 @@ test('390x844: pills keep their horizontal scroll between opens', async () => {
     await withHost(VIEWPORTS.mobile, pillScrollSeed, async (cdp) => {
         await openMobileEditor(cdp);
         const set = await cdp.evalFn(() => {
-            const pills = document.querySelector('#wbo-mp-pills > .wbo-mp-pills-scroll');
+            const pills = document.querySelector('#wbo-mp-pills');
             const max = Math.max(0, pills.scrollWidth - pills.clientWidth);
             pills.scrollLeft = Math.min(120, max);
             pills.dispatchEvent(new Event('scroll'));
@@ -4940,7 +4963,7 @@ test('390x844: pills keep their horizontal scroll between opens', async () => {
         await openMobileEditor(cdp);
         await pause(160); // restore runs in rAF after the pill row is laid out
         const after = await cdp.evalFn(() => {
-            const pills = document.querySelector('#wbo-mp-pills > .wbo-mp-pills-scroll');
+            const pills = document.querySelector('#wbo-mp-pills');
             return { left: pills.scrollLeft, max: Math.max(0, pills.scrollWidth - pills.clientWidth) };
         });
         assert.ok(Math.abs(after.left - 120) <= 4, `expected scrollLeft ≈120, got ${after.left} (max=${after.max})`);
@@ -4952,7 +4975,7 @@ test('390x844: the all pill stays pinned while the pill row scrolls', async () =
         await openMobileEditor(cdp);
         const state = await cdp.evalFn(() => {
             const pills = document.getElementById('wbo-mp-pills');
-            const track = pills.querySelector('.wbo-mp-pills-scroll');
+            const track = pills;
             track.scrollLeft = track.scrollWidth - track.clientWidth;
             const all = pills.querySelector('[data-mp-pill="__all__"]');
             const pr = pills.getBoundingClientRect();
@@ -4970,8 +4993,9 @@ test('390x844: the all pill stays pinned while the pill row scrolls', async () =
         });
         assert.ok(state.max > 0, 'the pill row must overflow for this test');
         assert.ok(state.delta <= 2, `the all pill must stay at the left edge (delta=${state.delta}px)`);
-        assert.equal(state.position, 'relative');
-        assert.ok(state.trackLeft >= state.allRight);
+        // WHY: The current rail owns the sticky all pill; it is not a separate sibling track.
+        assert.equal(state.position, 'sticky');
+        assert.ok(state.allRight > state.trackLeft);
         assert.ok(state.zIndex >= 3, `the sticky all pill must paint above the row (z=${state.zIndex})`);
         assert.notEqual(state.background, 'rgba(0, 0, 0, 0)', 'the sticky all pill needs an opaque background');
     }, 'mobile=1');
@@ -5735,7 +5759,7 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
             const icon = root.querySelector('.wbo-modal-close svg');
             const style = getComputedStyle(text);
             return { family: getComputedStyle(root).fontFamily, size: style.fontSize, lineHeight: style.lineHeight,
-                iconFont: getComputedStyle(icon).fontFamily };
+                iconShape: { paths: icon.innerHTML, width: icon.getBoundingClientRect().width, height: icon.getBoundingClientRect().height } };
         });
         for (const tab of ['appearance', 'worldbook', 'organize', 'advanced']) {
             await cdp.clickSelector(`[data-settings-tab="${tab}"]`);
@@ -5756,7 +5780,7 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
             const text = getComputedStyle(root.querySelector('.wbo-modal-title'));
             const icon = root.querySelector('.wbo-modal-close svg');
             return { family: getComputedStyle(root).fontFamily, size: text.fontSize, lineHeight: text.lineHeight,
-                iconFont: getComputedStyle(icon).fontFamily,
+                iconShape: { paths: icon.innerHTML, width: icon.getBoundingClientRect().width, height: icon.getBoundingClientRect().height },
                 button: getComputedStyle(root.querySelector('[data-action="open-settings-modal"]')).fontFamily,
                 settings: getComputedStyle(settings).fontFamily,
                 done: getComputedStyle(settings.querySelector('.wbo-modal-close')).fontFamily };
@@ -5767,7 +5791,7 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
         assert.match(manualMetrics.done, /system-ui/);
         assert.equal(manualMetrics.size, managerMetricsBefore.size);
         assert.equal(manualMetrics.lineHeight, managerMetricsBefore.lineHeight);
-        assert.equal(manualMetrics.iconFont, managerMetricsBefore.iconFont);
+        assert.deepEqual(manualMetrics.iconShape, managerMetricsBefore.iconShape);
 
         await cdp.evalFn(() => {
             document.documentElement.style.setProperty('--mainFontFamily', '"Courier New", monospace');

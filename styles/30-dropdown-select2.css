@@ -496,7 +496,8 @@
     gap: 5px;
     overflow-x: auto;
     overflow-y: hidden;
-    contain: paint;
+    /* WHY: A scrolling rail must not widen an auto-sized popup and push its star buttons offscreen. */
+    contain: inline-size paint;
     scrollbar-width: thin;
 }
 

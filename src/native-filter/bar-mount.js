@@ -332,6 +332,9 @@ const toolbarBackings = new WeakMap();
 export function paintDropdownToolbarSurface(root, toolbar) {
     // G1: a genuinely blurred toolbar already masks what's behind it; do not flatten it.
     if (hasGlassBlur(toolbar)) return;
+    // WHY: Sampling a restored background during its transition freezes the previous theme color.
+    const transition = [toolbar.style.getPropertyValue('transition'), toolbar.style.getPropertyPriority('transition')];
+    toolbar.style.setProperty('transition', 'none', 'important');
     const saved = toolbarBackings.get(toolbar);
     if (saved) {
         for (const [property, value, priority] of saved.properties) {
@@ -362,6 +365,10 @@ export function paintDropdownToolbarSurface(root, toolbar) {
         toolbar.style.setProperty('background-position', image.position, 'important');
         toolbar.style.setProperty('background-attachment', image.attachment || 'scroll', 'important');
     }
+    // Commit the new backing before re-enabling the host's transition.
+    getComputedStyle(toolbar).backgroundColor;
+    if (transition[0]) toolbar.style.setProperty('transition', ...transition);
+    else toolbar.style.removeProperty('transition');
 }
 
 /** The surface a reader actually sees behind the rows (R16/T2 headings follow it, not an ancestor). */
@@ -461,7 +468,8 @@ function uncheckedControlMaterial(list, probe, surface) {
         result[pseudoName === '::before' ? 'before' : 'after'] = true;
         result.color ||= outline;
     }
-    const controls = row.querySelectorAll('input[type="checkbox"]:not(:checked), [role="checkbox"][aria-checked="false"]');
+    // WHY: the normal paint sample can differ from the row containing native checkbox controls.
+    const controls = list.querySelectorAll('input[type="checkbox"]:not(:checked), [role="checkbox"][aria-checked="false"]');
     for (const control of controls) {
         if (!control.getClientRects().length) continue;
         const rect = control.getBoundingClientRect();
@@ -739,7 +747,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
             const shellInk = shellContrast >= 3 ? cssRgb(shellForeground)
                 : luminance(shellEffectivePaint) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
-            const uncheckedMaterial = uncheckedControlMaterial(sampleList, probe, surface);
+            // WHY: borrowed theme probes provide paint, but the live dropdown owns the actual controls.
+            const uncheckedMaterial = uncheckedControlMaterial(list, sampleList === list ? probe : visiblePaintProbe(list), surface);
             for (const [name, enabled] of [['before', uncheckedMaterial.before], ['after', uncheckedMaterial.after], ['control', uncheckedMaterial.control]]) {
                 const attribute = `data-wbo-unchecked-${name}`;
                 if (enabled && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');

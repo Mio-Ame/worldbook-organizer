@@ -1,3 +1,4 @@
+import { createDrawerOpeningGesture } from './native-filter/drawer-opening-gesture.js';
 /**
  * Worldbook Organizer — Native SillyTavern / TauriTavern selector filter & display layer.
  *
@@ -35,6 +36,7 @@ import {
 } from './core.js';
 import { getActiveGlobalWorldSet, getCharLoreEntries, getCurrentCharacterAvatar, getCurrentEditorWorldName, getHostContext, getPowerUserSettings, getWorldNames, isTauriTavern, saveSettings } from './host.js';
 import { isPhoneLike } from './core/env.js';
+import { schedulePickerOpenFocus } from './native-filter/picker-focus-diagnostics.js';
 import { restoreContentAnchor, scrollContentToItem, scrollNativeWorldEntry } from './content-scroll.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 import { closeGroupVisibilityPopover } from './panel-window.js';
@@ -1448,7 +1450,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.395';
+export const PLUGIN_VERSION = '2.35.396';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2121,8 +2123,11 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     const { map: detachedMap, index: detachedIndex } = getGlobalDetachedMaps(selectEl);
     const $select = $ ? $(selectEl) : null;
     const hasSelect2 = Boolean($select && ($select.data('select2') || $select.hasClass('select2-hidden-accessible')));
-    // The global drawer belongs to SillyTavern. Never inject a second trigger/chips row or an
-    // extra search field there — that produced duplicated rows and a stuck soft keyboard.
+    // WHY: Phones without Select2 still need the same grouped picker (R3); never duplicate Select2.
+    if (!hasSelect2 && isNativeMobileSelectMode()) {
+        attachGroupedSelectControl(selectEl, { multiple: true, role: 'global', diagnosticRole: 'primaryGlobal',
+            collapseCharByDefault: !Boolean(settings.showCharBooks), placeholder: '没有激活的世界书。点击这里选择。' });
+    }
 
     const sig = computeSelectSignature(selectEl, detachedMap, classification, settings, 'global');
     if (sig === _lastGlobalSignatures.get(selectEl)) return;
@@ -2667,23 +2672,12 @@ function releaseSearchFocusOnOpen() {
 }
 
 function notePickerOpenFocus(source) {
-    // 单测/Node 环境没有 DOM，也没有必要探测：直接返回，避免测试结束后定时器报错。
-    if (typeof document === 'undefined' || typeof globalThis.setTimeout !== 'function') return;
     try {
-        setTimeout(() => {
-            // 单测会在测试结束后拆掉假 DOM，定时器里必须再确认一次，否则会抛 document is not defined。
-            if (typeof document === 'undefined') return;
-            const el = document.activeElement;
-            const isSearchInput = Boolean(el && el.tagName === 'INPUT' && /search/i.test(el.type || ''));
-            _diag.pickerOpenFocus = {
-                source,
-                active: el ? `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}` : 'none',
-                isSearchInput,
-                valueLen: isSearchInput ? String(el.value || '').length : 0,
-                mobile: isNativeMobileSelectMode(),
-                at: Date.now(),
-            };
-        }, 250);
+        schedulePickerOpenFocus(source, {
+            signal: _lifecycle?.signal,
+            diagnostics: _diag,
+            isMobile: isNativeMobileSelectMode,
+        });
     } catch { /* ignore */ }
 }
 
@@ -4767,12 +4761,12 @@ let _docDrawerGuardMouseDown = null;
 /** @type {((ev: Event) => void) | null} */
 let _docDrawerGuardClick = null;
 /** @type {((ev: Event) => void) | null} */
-let _docDrawerGuardHtmlClick = null;
+let _docDrawerGuardCaptureClick = null;
 /** @type {MutationObserver | null} */
 let _worldDrawerCloseObserver = null;
 /** @type {((ev: MouseEvent) => void) | null} */
 let _docWorldJumpPreAttach = null;
-let _lastWorldSelectMouseDownAt = 0;
+const _drawerOpeningGesture = createDrawerOpeningGesture();
 
 /**
  * Persistent in-session memory for `#world_editor_select` dropdown (both native Select2
@@ -5086,7 +5080,11 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
     if (typeof globalThis.ResizeObserver === 'function') {
         // RO/MO 一律走同一个 rAF 合并入口（卡顿 H2）：RO 回调里直接调 sync 会在 RO 帧里
         // 写 class/inline style → 触发自己 → 真机上就是 `ResizeObserver loop …` 那条报错。
-        const pillsObserver = new MutationObserver(() => pillsState.schedule(sync));
+        // WHY: Caption edits change overflow without changing pill count or track width.
+        const pillsObserver = new MutationObserver(() => {
+            lastMeasureSig = '';
+            pillsState.schedule(sync);
+        });
         const sizeObserver = new globalThis.ResizeObserver(() => {
             if (pills.isConnected) pillsState.schedule(sync);
             else {
@@ -6699,11 +6697,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             inWorldEnhanced,
         );
         // A host sort menu can disappear on mousedown, before the resulting click reaches the drawer guard.
-        if (inWorldSelect || inSortTrigger || inSortS2Drop || enhancedContainer?.dataset.wboSourceRole === 'sort') {
-            _lastWorldSelectMouseDownAt = Date.now();
-        } else {
-            _lastWorldSelectMouseDownAt = 0;
-        }
+        _drawerOpeningGesture.begin(inWorldSelect || inSortTrigger || inSortS2Drop || enhancedContainer?.dataset.wboSourceRole === 'sort');
     };
     _docDrawerGuardClick = (ev) => {
         const wiDrawer = document.getElementById('WorldInfo');
@@ -6727,23 +6721,22 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             '#world_info, #WIMultiSelector, #world_editor_select, #wbo-mobile-editor-trigger, '
             + '.gr-select2-display[data-gr-select-id="world_info"], .gr-select2-display[data-gr-select-id="world_editor_select"]',
         ));
-        const isRecentOrphanClick =
-            Date.now() - _lastWorldSelectMouseDownAt < 500 &&
-            (t === document.body || t === document.documentElement || !t.isConnected);
+        const isRecentOrphanClick = _drawerOpeningGesture.protects(ev);
         if (inDropdownOverlay || inWorldTriggerPath || isRecentOrphanClick || consumePickerDismissClick(ev)) {
             ev.stopPropagation();
         }
     };
-    _docDrawerGuardHtmlClick = (ev) => {
-        if (ev.target !== document.documentElement || !_lastWorldSelectMouseDownAt
-            || Date.now() - _lastWorldSelectMouseDownAt >= 500) return;
-        _lastWorldSelectMouseDownAt = 0;
-        ev.stopPropagation();
+    _docDrawerGuardCaptureClick = (ev) => {
+        // WHY: slow synchronous opening can exhaust a timer before its own click reaches body (R29).
+        const orphan = ev.target === document.body || ev.target === document.documentElement || !ev.target?.isConnected;
+        const protect = _drawerOpeningGesture.capture(ev, orphan);
+        if (protect && ev.target === document.documentElement) ev.stopPropagation();
     };
     document.addEventListener('pointerdown', _docDrawerGuardMouseDown, true);
     document.addEventListener('mousedown', _docDrawerGuardMouseDown, true);
+    document.addEventListener('pointercancel', _drawerOpeningGesture.reset, true);
     // An html-retargeted click never passes through body; only that orphan case is intercepted early.
-    document.addEventListener('click', _docDrawerGuardHtmlClick, true);
+    document.addEventListener('click', _docDrawerGuardCaptureClick, true);
     // Attach on `document.body` in BUBBLE phase (fires AFTER all dropdown inner buttons/options,
     // and strictly BEFORE SillyTavern's `$(document).on('click')` unpinned-drawer auto-closer!).
     document.body.addEventListener('click', _docDrawerGuardClick);
@@ -6754,7 +6747,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             if (!_observersActive || !worldDrawer.classList.contains('closedDrawer')) return;
             clearTimeout(enhancedGlobalRecoveryTimer);
             enhancedGlobalRecoveryTimer = null;
-            _lastWorldSelectMouseDownAt = 0;
+            _drawerOpeningGesture.reset();
             closeAllOpenWorldDropdowns();
         });
         _worldDrawerCloseObserver.observe(worldDrawer, { attributes: true, attributeFilter: ['class'] });
@@ -6923,17 +6916,18 @@ export function stopNativeObservers() {
     if (_docDrawerGuardMouseDown) {
         document.removeEventListener('pointerdown', _docDrawerGuardMouseDown, true);
         document.removeEventListener('mousedown', _docDrawerGuardMouseDown, true);
+        document.removeEventListener('pointercancel', _drawerOpeningGesture.reset, true);
         _docDrawerGuardMouseDown = null;
     }
     if (_docDrawerGuardClick) {
         document.body.removeEventListener('click', _docDrawerGuardClick);
         _docDrawerGuardClick = null;
     }
-    if (_docDrawerGuardHtmlClick) {
-        document.removeEventListener('click', _docDrawerGuardHtmlClick, true);
-        _docDrawerGuardHtmlClick = null;
+    if (_docDrawerGuardCaptureClick) {
+        document.removeEventListener('click', _docDrawerGuardCaptureClick, true);
+        _docDrawerGuardCaptureClick = null;
     }
-    _lastWorldSelectMouseDownAt = 0;
+    _drawerOpeningGesture.reset();
     if (globalThis.jQuery) {
         if (_editorSelect2OpeningHandler) {
             globalThis.jQuery(window).off('select2:opening.wboEditorOpen', _editorSelect2OpeningHandler);

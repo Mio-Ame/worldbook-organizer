@@ -1413,7 +1413,8 @@
 
 .wbo-manager-modal[data-wbo-palette="host"] :where(.wbo-mgr-header-tools, .wbo-mgr-subbar, .wbo-mgr-floating-tools)
     :where(.wbo-tool-btn, .wbo-tool-switch):not(.is-active) {
-    border-color: var(--wbo-section-border) !important;
+    /* WHY: Match the sampled window ink when live global ink has the opposite brightness. */
+    border-color: color-mix(in srgb, var(--wbo-section-border) 70%, var(--wbo-on-fg) 30%) !important;
 }
 
 .wbo-manager-modal[data-wbo-palette="host"] :where(.wbo-mgr-header-tools, .wbo-mgr-subbar, .wbo-mgr-floating-tools)

@@ -549,8 +549,14 @@ test('batch group checkboxes preserve multiselect after moving and pinned entrie
         assert.equal(await count(), '0');
         await cdp.clickSelector('[data-weg-footer-action="exit-batch"]');
         assert.equal(await count(), undefined);
+        // WHY: Mobile intentionally hides drag handles; retain the touch batch checks above,
+        // then exercise actual pointer reordering through the visible desktop handle.
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-weg-entry-row="2"] [data-weg-entry-drag]').getClientRects().length), 0);
+        await cdp.setViewport(VIEWPORTS.desktop);
+        await waitForCondition(cdp, () => document.querySelector('[data-weg-entry-row="2"] [data-weg-entry-drag]').getBoundingClientRect().width > 0);
         const point = await cdp.evalFn(() => {
             const handle = document.querySelector('[data-weg-entry-row="2"] [data-weg-entry-drag]');
+            handle.scrollIntoView({ block: 'center' });
             const target = document.querySelector('[data-weg-entry-row="0"]');
             const a = handle.getBoundingClientRect();
             const b = target.getBoundingClientRect();

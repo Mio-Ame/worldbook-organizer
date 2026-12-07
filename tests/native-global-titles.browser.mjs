@@ -45,6 +45,9 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                         pin.textContent = '⌖';
                         row.append(pin);
                     }
+                    window.__wboOriginalTitleNodes = [...host.querySelectorAll('.gr-option')].map((row) => ({
+                        row, nodes: [...row.childNodes],
+                    }));
                 });
                 await waitForCondition(cdp, () => document.querySelector('#gr-global-dropdown-container[data-wbo-popover-ready="1"] .wbo-gr-pin-btn'));
                 const result = await cdp.evalFn((names) => names.map((name) => {
@@ -68,6 +71,14 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                     label: Boolean(row.querySelector('.wbo-gr-world-title')), pins: row.querySelectorAll('.gr-option-pin').length,
                 })).sort((a, b) => a.text.localeCompare(b.text, 'zh-CN'))), [characterBook, aliasBook].sort((a, b) => a.localeCompare(b, 'zh-CN'))
                     .map((text) => ({ text, label: false, pins: 1 })));
+                assert.equal(await cdp.evalFn(async () => {
+                    const restored = () => window.__wboOriginalTitleNodes.every(({ row, nodes }) =>
+                        nodes.length === row.childNodes.length && nodes.every((node, index) => row.childNodes[index] === node)
+                        && !row.querySelector('.wbo-gr-world-title, .wbo-orig-text'));
+                    if (!restored()) return false;
+                    await (await import('/scripts/extensions/third-party/worldbook-organizer/index.js')).onDisable();
+                    return restored();
+                }), true, 'disable must unwrap the original host nodes, preserve identity and be idempotent');
                 assert.deepEqual(cdp.getErrors().runtimeErrors, []);
             } finally {
                 await cdp?.close();

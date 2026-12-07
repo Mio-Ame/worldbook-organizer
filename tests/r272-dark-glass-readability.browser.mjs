@@ -211,7 +211,7 @@ test('272 mobile fixed host texture stays aligned on collapsed and expanded pill
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         await waitForCondition(cdp, () => {
             const pills = document.getElementById('wbo-mp-pills');
-            const track = pills?.querySelector('.wbo-mp-pills-scroll');
+            const track = pills;
             return track?.scrollWidth > track?.clientWidth && pills.querySelector('[data-mp-pill="__all__"]');
         });
         await new Promise((resolve) => setTimeout(resolve, 180));
@@ -254,7 +254,7 @@ test('272 mobile fixed host texture stays aligned on collapsed and expanded pill
                     shellImageAttachment: popover?._wboDropdownShellImage?.attachment || null,
                 },
                 overflow: (() => {
-                    const track = pills?.querySelector('.wbo-mp-pills-scroll');
+                    const track = pills;
                     return { scrollWidth: track?.scrollWidth || 0, clientWidth: track?.clientWidth || 0 };
                 })(),
                 expanded: pills?.classList.contains('is-expanded') || false,
@@ -269,7 +269,7 @@ test('272 mobile fixed host texture stays aligned on collapsed and expanded pill
             const pills = document.getElementById('wbo-mp-pills');
             const all = pills?.querySelector('[data-mp-pill="__all__"]');
             if (!pills || !all) return null;
-            const track = pills.querySelector('.wbo-mp-pills-scroll');
+            const track = pills;
             track.scrollLeft = track.scrollWidth - track.clientWidth;
             const viewport = track.getBoundingClientRect();
             const allRect = all.getBoundingClientRect();
@@ -295,7 +295,7 @@ test('272 mobile fixed host texture stays aligned on collapsed and expanded pill
             height: 6,
         });
         await new Promise((resolve) => setTimeout(resolve, 80));
-        await cdp.evalFn(() => { const pills = document.getElementById('wbo-mp-pills'); const track = pills?.querySelector('.wbo-mp-pills-scroll'); if (track) track.scrollLeft = 0; });
+        await cdp.evalFn(() => { const pills = document.getElementById('wbo-mp-pills'); const track = pills; if (track) track.scrollLeft = 0; });
         await cdp.clickSelector('#wbo-mp-expand');
         await waitForCondition(cdp, () => document.getElementById('wbo-mp-pills')?.classList.contains('is-expanded'));
         await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 420, y: 20 });
@@ -306,10 +306,10 @@ test('272 mobile fixed host texture stays aligned on collapsed and expanded pill
         assert.equal(collapsed.hostAttachment, 'fixed', JSON.stringify(collapsed));
         assert.equal(collapsed.expanded, false, JSON.stringify(collapsed));
         assert.ok(collapsed.overflow.scrollWidth > collapsed.overflow.clientWidth, JSON.stringify(collapsed));
-        assert.equal(collapsed.all.position, 'relative', JSON.stringify(collapsed));
+        assert.equal(collapsed.all.position, 'sticky', JSON.stringify(collapsed));
         assert.ok(scrolled && scrolled.scrollLeft >= scrolled.maxScrollLeft - 2,
             `the pill rail must still reach its right edge: ${JSON.stringify(scrolled)}`);
-        assert.ok(scrolled.allRight <= scrolled.railLeft && scrolled.railLeft - scrolled.allRight <= 8,
+        assert.ok(Math.abs(scrolled.allLeft - scrolled.railLeft) <= 8,
             `the All pill stays pinned beside the scroll rail during horizontal scroll: ${JSON.stringify(scrolled)}`);
         assert.equal(scrolled.allAttachment, 'fixed', `the pinned All texture keeps its coordinate when scrolling: ${JSON.stringify(scrolled)}`);
         assert.equal(scrolledPixel.mode, collapsedPixel.mode,
@@ -1389,6 +1389,8 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
         await new Promise((done) => setTimeout(done, 420));
         await cdp.evalFn(() => document.documentElement.style.setProperty('--r272-page-underlay', '#111318'));
         await new Promise((done) => setTimeout(done, 180));
+        // Wait for the asynchronously observed theme rather than sampling the previous CSS rule.
+        await waitForCondition(cdp, () => document.querySelector('.wbo-mp-popover')?._wboDropdownMaterialReference?.backgroundImage?.includes('92%'));
         const complexBounded = await sample('complex-gradient-conservative-bound', 'dark');
         await cdp.screenshot('272-complex-gradient-conservative-bound');
         await cdp.evalFn(() => {
@@ -1398,6 +1400,7 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
             document.head.append(style);
         });
         await new Promise((done) => setTimeout(done, 420));
+        await waitForCondition(cdp, () => document.querySelector('.wbo-mp-popover')?._wboDropdownMaterialReference?.backgroundImage?.includes('102, 51, 153'));
         const unsupportedBounded = await sample('unsupported-gradient-color-conservative-bound', 'dark');
         await cdp.screenshot('272-unsupported-gradient-color-conservative-bound');
         t.diagnostic(JSON.stringify({ runtime, dark, light, selectedDark, selectedLight, paleDark, paleLight, paleDenseDark, paleDenseLight, darkGlassDark, darkGlassLight, complexBounded, unsupportedBounded }));

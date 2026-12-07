@@ -94,10 +94,11 @@ test('P1: an old undo finally cannot unlock a new switch after stop/start', asyn
         await openPanel(cdp);
         await cdp.evalFn(() => { window.__undoRace.arm = 'new'; });
         await cdp.clickSelector(toggle);
-        await waitForCondition(cdp, () => window.__undoRace.reads.new);
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-weg-group-toggle="a"]')?.disabled), true);
+        // WHY: The per-worldbook write lock queues the new read behind the held old undo; release it before awaiting the new read.
+        assert.equal(await cdp.evalFn(() => window.__undoRace.consumed.new === true), false);
         await cdp.evalFn(() => { window.__undoRace.releases.old(); });
-        await waitForCondition(cdp, () => window.__undoRace.consumed.old);
+        await waitForCondition(cdp, () => window.__undoRace.consumed.old && window.__undoRace.reads.new);
         // Drain promise continuations and two paint turns while the new read remains held.
         await cdp.evalFn(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-weg-group-toggle="a"]')?.disabled), true,

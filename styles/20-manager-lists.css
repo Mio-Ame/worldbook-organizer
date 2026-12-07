@@ -748,6 +748,8 @@
     overflow-x: hidden;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
+    /* WHY: Rows recreated with intrinsic-size estimates must not override explicit scroll restoration. */
+    overflow-anchor: none;
 }
 
 .wbo-group {

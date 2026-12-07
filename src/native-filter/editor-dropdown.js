@@ -22,7 +22,8 @@ import {
     readDropdownBackground,
     resolveDropdownNode,
 } from './bar-mount.js';
-import { captureSelect2Fold, syncFoldControl } from './fold-control.js';
+import { captureSelect2Fold } from './fold-control.js';
+import { decorateEditorGroupHeads } from './editor-group-heads.js';
 import {
     EDITOR_GLOBALS_GROUP_ID,
     SEARCH_MATCHES_GROUP_ID,
@@ -300,8 +301,8 @@ export function enhanceOpenEditorDropdown() {
             return false;
         }
         let rebuilt = buildEditorMirrorBlock(EDITOR_GLOBALS_GROUP_ID, '全局世界书', hasEditorGlobalBlock ? editorGlobalNames : []);
-        // Favorites only get their own block in the "all" view; the pill itself already filters.
-        if (activePillGroupId === SPECIAL_GROUPS.ALL && showFavorites) {
+        // WHY: The favorites pill needs the same titled, counted, foldable block as the all view (R3/R7).
+        if ([SPECIAL_GROUPS.ALL, SPECIAL_GROUPS.PINNED].includes(activePillGroupId) && showFavorites) {
             // A book that is both favorited and mounted belongs to the global area only, so it
             // never shows up twice. The note points to the books shown under globals.
             const favoriteNames = pinnedNames.filter((name) => !editorGlobalNameSet.has(name));
@@ -600,7 +601,7 @@ export function enhanceOpenEditorDropdown() {
 
     /**
      * In the two synthetic views (★ 已收藏 / 全局世界书) the origin group is carried by a
-     * non-interactive badge on each row; no group heading is rendered (v2.35.236).
+     * non-interactive badge on each row, alongside the interactive block heading.
      */
     const syncOriginBadges = (enabled) => {
         resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')
@@ -637,11 +638,9 @@ export function enhanceOpenEditorDropdown() {
         layoutEditorGlobalBlock(pinnedNames);
         const searching = isSearching();
         const isPinFilter = !searching && activePillGroupId === SPECIAL_GROUPS.PINNED;
-        const isGroupIsolated = !searching && activePillGroupId !== SPECIAL_GROUPS.ALL && !isPinFilter;
         const isSyntheticView = !searching
             && (isPinFilter || activePillGroupId === EDITOR_GLOBALS_GROUP_ID);
         const foldIsolated = !searching && activePillGroupId !== SPECIAL_GROUPS.ALL;
-        const groupNodes = resultsList.querySelectorAll(':scope > li.select2-results__option--group');
 
         const existingPinEmpty = resultsList.querySelector(':scope > [data-wbo-editor-pin-empty]');
         if (isPinFilter && !pinnedNames.length) {
@@ -666,56 +665,9 @@ export function enhanceOpenEditorDropdown() {
             });
         }
 
-        groupNodes.forEach((li) => {
-            if (!(li instanceof HTMLElement)) return;
-            const label = li.getAttribute('aria-label') || li.querySelector(':scope > .select2-results__group')?.textContent?.trim() || '';
-            const desc = groupByLabel.get(label);
-            const gid = li.getAttribute('data-wbo-dd-group') || desc?.id || label;
-            li.setAttribute('data-wbo-dd-group', gid);
-
-            let head = li.querySelector(':scope > .select2-results__group');
-            const isIsolated = searching;
-            if (!head && !isSyntheticView && li._wboSyntheticHead instanceof HTMLElement) {
-                head = li._wboSyntheticHead;
-                li.prepend(head);
-                delete li._wboSyntheticHead;
-            }
-            if (head instanceof HTMLElement) {
-                head.hidden = false;
-                head.classList.remove('wbo-synthetic-head-hidden');
-                head.classList.add('wbo-dd-group-head');
-                head.classList.toggle('is-isolated', isIsolated);
-                head.setAttribute('data-wbo-dd-group', gid);
-                head.setAttribute('title', isIsolated ? '' : '点击展开或折叠该分组');
-                if (isSyntheticView) {
-                    // Detach, don't just hide: these two views must contain no group head at all.
-                    li._wboSyntheticHead = head;
-                    head.remove();
-                }
-            }
-
-            if (isPinFilter) {
-                const hasPinnedChild = Boolean(li.querySelector('.select2-results__option:not(.select2-results__option--group):not(.wbo-dd-pin-hidden)'));
-                li.classList.toggle('wbo-dd-group-hidden', !hasPinnedChild);
-                li.classList.toggle('wbo-dd-collapsed', !isSyntheticView && !searching
-                    && isDropdownGroupCollapsed(gid, { isolated: foldIsolated }));
-            } else {
-                // The globals block stays visible above whatever group the user opened. Its fold is
-                // the same saved key in every pill (v2.35.228), so opening another group no longer
-                // forces it shut with a second store.
-                const hiddenByPill = isGroupIsolated && gid !== activePillGroupId && gid !== EDITOR_GLOBALS_GROUP_ID;
-                li.classList.toggle('wbo-dd-group-hidden', hiddenByPill);
-                const isCollapsed = !isSyntheticView && !searching
-                    && isDropdownGroupCollapsed(gid, { isolated: foldIsolated });
-                li.classList.toggle('wbo-dd-collapsed', isCollapsed);
-            }
-            if (head?.isConnected && !searching) {
-                const collapsed = li.classList.contains('wbo-dd-collapsed');
-                syncFoldControl(head, collapsed);
-                li.querySelectorAll('li.select2-results__option').forEach((row) => row.classList.toggle('wbo-dd-forced-hidden', collapsed));
-            } else {
-                li.querySelectorAll('.wbo-dd-forced-hidden').forEach((row) => row.classList.remove('wbo-dd-forced-hidden'));
-            }
+        decorateEditorGroupHeads(resultsList, {
+            searching, activePill: activePillGroupId, globalsId: EDITOR_GLOBALS_GROUP_ID, groupByLabel,
+            isCollapsed: (gid) => isDropdownGroupCollapsed(gid, { isolated: foldIsolated }),
         });
         syncOriginBadges(isSyntheticView);
 

@@ -1,3 +1,5 @@
+import { createManagerPillsResizeSync } from './manager-pills-resize.js';
+import { createManagerRowQueue } from './manager-row-queue.js';
 /** Worldbook group manager and inline previews. */
 
 import { scrollContentToItem } from './content-scroll.js';
@@ -133,22 +135,8 @@ const _batchSelected = new Set();
 /** @type {Map<string, string[]>} */
 const _renderedGroupBooksMap = new Map();
 
-/**
- * 分组懒渲染（卡顿 H3 / AGENTS §18）。
- *
- * 现象：212 本书时打开主管理器 = 同步 **84.8 ms**、一次 `innerHTML` 造 **4461** 个节点，
- * 真机（iOS 3×）≈250 ms 白屏。
- * 根因：`listEl.innerHTML = sections.join('')` 一次性把**所有分组的每一行**都建出来，
- * 而一屏只看得到 2~3 组。
- * 做法：首屏 N 组同步建行，其余只出分组头 + 一个空占位（`data-wbo-defer-group`），
- * 然后 rAF/idle 分片把占位补齐（补齐发生在视口下方，所以不会推动已看到的行）。
- * 搜索 / 批量模式 / 单组视图一律**不延迟**（这些场景需要完整行集合）。
- * @type {Map<string, { books: any[], embeddedMatchSet: Set<string> | null }>}
- */
-const _deferredGroupRows = new Map();
-let _deferQueueToken = 0;
-/** 首屏同步建行的分组数（再往后交给 rAF/idle 分片）。 */
-const DEFERRED_FIRST_SCREEN_GROUPS = 3;
+// WHY: A group may contain hundreds of books; only a shared row budget bounds the first paint.
+const _managerRowQueue = createManagerRowQueue();
 
 /** @type {Map<string, any>} */
 const _activePreviewControllers = new Map();
@@ -676,16 +664,12 @@ function renderGroupSectionHtml({
         `
         : '';
 
-    const rowsHtml = collapsed
-        ? ''
-        : (books.length > 0
-            ? (deferRows
-                ? (() => {
-                    _deferredGroupRows.set(id, { books, embeddedMatchSet });
-                    return `<div class="wbo-group-body wbo-group-body-deferred" data-wbo-defer-group="${esc(id)}"></div>`;
-                })()
-                : `<div class="wbo-group-body">${books.map((b) => renderBookRowHtml(b, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('')}</div>`)
-            : `<div class="wbo-group-body wbo-empty-hint">暂无世界书，可直接拖动世界书到此处</div>`);
+    const visibleBooks = collapsed ? [] : _managerRowQueue.partition(
+        id, books, embeddedMatchSet, deferRows);
+    const pendingRows = _managerRowQueue.has(id);
+    const rowsHtml = collapsed ? '' : books.length > 0
+        ? `<div class="wbo-group-body${pendingRows ? ' wbo-group-body-deferred' : ''}"${pendingRows ? ` data-wbo-defer-group="${esc(id)}"` : ''}>${visibleBooks.map((book) => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('')}</div>`
+        : '<div class="wbo-group-body wbo-empty-hint">暂无世界书，可直接拖动世界书到此处</div>';
 
     const batchGroupCheckHtml = _batchMode
         ? `<input type="checkbox" class="wbo-batch-check wbo-batch-group-check" data-action="toggle-batch-group" data-group-id="${esc(id)}" title="全选或取消全选本组世界书"${books.length === 0 ? ' disabled' : ''}>`
@@ -1061,6 +1045,7 @@ function minimizeManagerModal() {
 }
 
 function closeManagerModal() {
+    _managerRowQueue.reset();
     window.removeEventListener(ENTRY_GROUPING_STATE_CHANGED, syncPreviewEntryGrouping);
     _managerMinimized = false;
     syncRestorePill();
@@ -1734,6 +1719,8 @@ function openManagerModal() {
     applyTauriSurface(modal, 'fullscreen-window');
     const desktopHeight = stableWindowHeight(Math.max(globalThis.innerHeight || 0, 560), 0.84, 720);
     modal.style.setProperty('--wbo-stable-h', `${desktopHeight}px`);
+    // WHY: Seed the checked state before geometry reads; opening must not animate a false off state.
+    const showCharBooks = Boolean(_callbacks.getState()?.settings?.showCharBooks);
     modal.innerHTML = `<div class="wbo-mgr-window-scroll">
         <div class="wbo-modal-header wbo-draggable-header">
             <div class="wbo-modal-header-top">
@@ -1812,7 +1799,7 @@ function openManagerModal() {
                 </div>
                 <div class="wbo-mgr-list-tools">
                     <label class="wbo-tool-switch" title="开启后显示角色卡世界书，关闭则隐藏">
-                        <input type="checkbox" class="wbo-show-char-checkbox" id="wbo-mgr-show-char">
+                        <input type="checkbox" class="wbo-show-char-checkbox" id="wbo-mgr-show-char"${showCharBooks ? ' checked' : ''}>
                         <span class="wbo-switch-track"></span>
                         <span id="wbo-mgr-char-label">角色书 0</span>
                     </label>
@@ -1890,16 +1877,16 @@ function openManagerModal() {
     // 它内部挂了一条 window.resize，于是每开一次主管理器就多一条，实测 13 → 14 → 16 从不回落。
     const cleanupAdaptive = applyPanelAdaptiveFlags(modal, { measured: measuredAtOpen });
     const closeFloatingTools = bindFloatingManagerTools(modal);
-    // RO 回调**不能**直接调 syncManagerPillsExpansion（AGENTS §19 / §23）：
-    // 那个函数要写 class 才测得出溢出，而它观察的是 modal 本身 → 写完立刻回声，
-    // 实测一次打开会被自己的 RO 连续叫醒、每次都做 9 次布局读。
-    // 这里改成 rAF 合并 + "刚写完 250ms 内忽略回声"。
+    const syncPillsOnResize = createManagerPillsResizeSync(() => {
+        if (overlay.isConnected) syncManagerPillsExpansion(overlay, _callbacks?.getState()?.settings?.groupPanelExpanded);
+    });
     const pillsResizeObserver = typeof globalThis.ResizeObserver === 'function'
-        ? new globalThis.ResizeObserver(() => scheduleManagerPillsSync(overlay))
+        ? new globalThis.ResizeObserver(syncPillsOnResize)
         : null;
-    pillsResizeObserver?.observe(modal);
+    pillsResizeObserver?.observe(modal.querySelector('#wbo-mgr-pills'));
     _modalWindowCleanupMap.set(modal, () => {
         pillsResizeObserver?.disconnect();
+        syncPillsOnResize.dispose();
         cleanupAdaptive?.();
         closeFloatingTools.dispose();
         cleanupWinCtrl();
@@ -2880,36 +2867,13 @@ function openManagerModal() {
     triggerPanelCatchupScanIfNeeded();
 }
 
-/**
- * 分组胶囊行展开状态的合并调度（AGENTS §19 / §23）。
- *
- * `syncManagerPillsExpansion()` 必须"先去掉展开态才量得到溢出"，也就是**写 class 再读**，
- * 而它的调用方之一是观察 `modal` 的 ResizeObserver —— 直接调用会被自己的回声反复唤醒
- * （实测一次冷开管理器：RO 连叫多次，每次都做 9 次布局读）。
- * 所以：rAF 合并 + 刚写完 250 ms 内忽略 RO 回声。
- * @type {boolean}
- */
-let _pillsSyncPending = false;
-let _pillsSyncedAt = 0;
-
-function scheduleManagerPillsSync(overlay) {
-    if (!overlay || _pillsSyncPending) return;
-    _pillsSyncPending = true;
-    const run = () => {
-        _pillsSyncPending = false;
-        if (!overlay.isConnected) return;
-        if (Date.now() - _pillsSyncedAt < 250) return; // 刚写过 → 这次是回声，跳过
-        syncManagerPillsExpansion(overlay, _callbacks?.getState()?.settings?.groupPanelExpanded);
-    };
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
-    else setTimeout(run, 16);
-}
-
 function syncManagerPillsExpansion(overlay, preferExpanded) {
     const subbar = overlay.querySelector('.wbo-mgr-subbar');
     const pills = overlay.querySelector('#wbo-mgr-pills');
     const toggle = overlay.querySelector('#wbo-mgr-pills-expand');
     if (overlay.hidden || !subbar || !pills || !toggle) return;
+    // WHY: compact tools use display:none; zero width must not erase saved pill expansion.
+    if (pills.clientWidth === 0) return;
 
     const { scrollLeft, scrollTop } = pills;
     const scrollHost = getManagerScrollHost(overlay.querySelector('#wbo-mgr-groups-list'));
@@ -2926,9 +2890,11 @@ function syncManagerPillsExpansion(overlay, preferExpanded) {
     // Compare against the single row's full width before reserving room for the toggle.
     subbar.classList.remove('is-pills-expanded');
     pills.classList.remove('is-expanded');
-    toggle.style.position = 'absolute';
+    // WHY: A hidden toggle occupies no width; temporary positioning only adds style invalidations.
+    const measureToggle = !toggle.hidden;
+    if (measureToggle) toggle.style.position = 'absolute';
     const canExpand = pills.clientWidth > 0 && pills.scrollWidth > pills.clientWidth;
-    toggle.style.removeProperty('position');
+    if (measureToggle) toggle.style.removeProperty('position');
     const expanded = canExpand && Boolean(preferExpanded);
 
     const nextHidden = !canExpand;
@@ -2943,12 +2909,11 @@ function syncManagerPillsExpansion(overlay, preferExpanded) {
     if (icon && icon.className !== nextIcon) icon.className = nextIcon;
     if (subbar.classList.contains('is-pills-expanded') !== expanded) subbar.classList.toggle('is-pills-expanded', expanded);
     if (pills.classList.contains('is-expanded') !== expanded) pills.classList.toggle('is-expanded', expanded);
-    if (expanded && pills.scrollTop !== scrollTop) pills.scrollTop = scrollTop;
-    else if (!expanded && pills.scrollLeft !== scrollLeft) pills.scrollLeft = scrollLeft;
+    // WHY: Zero scroll cannot be clamped by measuring; avoid a cold-open layout after the writes above.
+    if (expanded && scrollTop > 0 && pills.scrollTop !== scrollTop) pills.scrollTop = scrollTop;
+    else if (!expanded && scrollLeft > 0 && pills.scrollLeft !== scrollLeft) pills.scrollLeft = scrollLeft;
     // The temporary single-row measurement can clamp the small window's outer scroll.
-    if (scrollHost && scrollHost.scrollTop !== hostScrollTop) scrollHost.scrollTop = hostScrollTop;
-    // 记下"刚写过"的时间：RO 回声在这个窗口内直接跳过（见 scheduleManagerPillsSync）。
-    _pillsSyncedAt = Date.now();
+    if (scrollHost && hostScrollTop > 0 && scrollHost.scrollTop !== hostScrollTop) scrollHost.scrollTop = hostScrollTop;
 }
 
 /**
@@ -3073,8 +3038,6 @@ function refreshManagerModalContent({ backgroundCatchUp = false } = {}) {
             : '';
     }
 
-    syncManagerPillsExpansion(overlay, settings.groupPanelExpanded);
-
     syncManagerComboStripUi();
     syncManagerSearchBarUi();
     if (backgroundCatchUp && _activePreviewControllers.size > 0) {
@@ -3083,57 +3046,18 @@ function refreshManagerModalContent({ backgroundCatchUp = false } = {}) {
         _hasPendingDeferredListRender = false;
         renderManagerGroupsListOnly();
     }
+    // WHY: render reads the existing scroll anchor; measuring pills before it forced a second layout.
+    syncManagerPillsExpansion(overlay, settings.groupPanelExpanded);
     _syncFloatingGroupManager?.();
 }
 
-/**
- * 把某个被推迟的分组建成真实行（H3）。
- * 用**当前**的全局/编辑状态建行，而不是渲染当时的快照 —— 补齐可能发生在几百毫秒后。
- * @param {string} id
- * @returns {boolean} 是否真的补了一组
- */
-function materializeDeferredGroup(id) {
-    const spec = _deferredGroupRows.get(id);
-    _deferredGroupRows.delete(id);
-    if (!spec) return false;
-    const body = document.querySelector(`#wbo-mgr-groups-list [data-wbo-defer-group="${CSS.escape(id)}"]`);
-    if (!(body instanceof HTMLElement)) return false;
-    const activeGlobals = getActiveGlobalWorldSet();
-    const currentEditor = getCurrentEditorWorldName();
-    body.classList.remove('wbo-group-body-deferred');
-    body.removeAttribute('data-wbo-defer-group');
-    const shortcutAction = _callbacks?.getState?.()?.settings?.managerBookShortcut;
-    body.innerHTML = spec.books.map((b) => renderBookRowHtml(b, activeGlobals, currentEditor, spec.embeddedMatchSet, shortcutAction)).join('');
-    return true;
-}
-
-/**
- * 分片补齐被推迟的分组：每帧一次（rAF 排第一片，之后走 idle），每次补 2 组。
- * 任何一次重新渲染都会 `_deferQueueToken++`，旧队列自动作废（不会往新 DOM 里塞旧行）。
- * @param {HTMLElement} listEl
- */
 function scheduleDeferredGroupMaterialization(listEl) {
-    if (!(listEl instanceof HTMLElement) || _deferredGroupRows.size === 0) return;
-    const token = ++_deferQueueToken;
-    const step = () => {
-        if (token !== _deferQueueToken || !listEl.isConnected || document.hidden) return;
-        const pending = [...listEl.querySelectorAll('[data-wbo-defer-group]')]
-            .map((el) => el.getAttribute('data-wbo-defer-group'))
-            .filter(Boolean)
-            // 一次补齐**所有**剩余分组（AGENTS §23.2 的 LayoutCount 门禁）：
-            // 分 2 组分片虽然"看起来更温和"，但每片都会各自触发一次布局 ——
-            // 实测 6 组 = 6 次布局，把开管理器首帧后的 LayoutCount 顶到 12。
-            // 一次补完 = 1 次布局；代价是这一片更长，但它发生在 idle 里，不影响首帧。
-            // 只有极端多的分组才会分批（>40 组），避免单帧过长。
-            .slice(0, 40);
-        if (pending.length === 0) return;
-        for (const id of pending) materializeDeferredGroup(id);
-        if (listEl.querySelector('[data-wbo-defer-group]')) {
-            if (typeof globalThis.requestIdleCallback === 'function') globalThis.requestIdleCallback(step, { timeout: 200 });
-            else globalThis.requestAnimationFrame?.(step);
-        }
-    };
-    globalThis.requestAnimationFrame?.(step);
+    _managerRowQueue.schedule(listEl, (books, embeddedMatchSet) => {
+        const activeGlobals = getActiveGlobalWorldSet();
+        const currentEditor = getCurrentEditorWorldName();
+        const shortcutAction = _callbacks?.getState?.()?.settings?.managerBookShortcut;
+        return books.map(book => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('');
+    });
 }
 
 /**
@@ -3227,11 +3151,11 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
     listEl.dataset.wboActiveGlobals = activeGlobalKey;
 
     const scrollHost = getManagerScrollHost(listEl);
-    const prevScroll = scrollHost.scrollTop;
+    // WHY: a new empty list has no scroll anchor; reading scrollTop here forced header layout before row insertion.
+    const prevScroll = listEl.childElementCount > 0 ? scrollHost.scrollTop : 0;
     _renderedGroupBooksMap.clear();
     // 旧一轮的占位/队列全部作废（H3）：新 DOM 只能由本轮重新登记。
-    _deferredGroupRows.clear();
-    _deferQueueToken += 1;
+    _managerRowQueue.reset();
     const hasCustomGroups = classification.customGroups.length > 0;
     const includeCharExplicitly = filterId === SPECIAL_GROUPS.CHARACTER || isAllView;
     const currentChatAvatar = getCurrentCharacterAvatar();
@@ -3354,10 +3278,10 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
                 id: SPECIAL_GROUPS.PINNED,
                 name: '★ 已收藏',
                 color: '#e09f3e',
-                // Single-group view: same static header as every other group, no fold chevron.
-                collapsed: false,
+                // WHY: The favorites pill keeps its fold control and saved state, just like its all-view block (R7).
+                collapsed: Boolean(q) ? false : Boolean(settings.pinnedGroupCollapsed),
                 isCustom: false,
-                isSingleView: true,
+                isSingleView: false,
                 isMovable: false,
                 books: pinnedList,
             });
@@ -3439,13 +3363,12 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
     const boundsMap = getVisibleSectionMoveBounds(visibleMovableIds);
 
     // 懒渲染预算：搜索 / 批量模式下必须完整（要按行做匹配与多选），单组视图本来只有一组。
-    const deferAllowed = !q && !_batchMode;
-    let syncGroupBudget = deferAllowed ? DEFERRED_FIRST_SCREEN_GROUPS : Number.POSITIVE_INFINITY;
+    // WHY: Truncating a scrolled list clamps scrollTop before deferred rows can restore its height.
+    const deferAllowed = !q && !_batchMode && prevScroll === 0;
     const sections = renderSpecs.map((spec) => {
         if (spec.type === 'raw') return spec.html;
         const bnd = spec.isMovable ? boundsMap.get(spec.id) : null;
-        const deferRows = deferAllowed && !spec.isSingleView && !spec.collapsed && syncGroupBudget <= 0;
-        if (!deferRows && !spec.collapsed) syncGroupBudget -= 1;
+        const deferRows = deferAllowed && !spec.isSingleView && !spec.collapsed;
         return renderGroupSectionHtml({
             shortcutAction: settings.managerBookShortcut,
             id: spec.id,
@@ -3486,10 +3409,11 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
             ? '<div class="wbo-empty-hint">按回车或点上方「搜索」开始检索条目内容</div>'
             : '<div class="wbo-empty-hint">无匹配世界书</div>');
 
-    // 首屏之外的占位在这里补齐（rAF/idle 分片；补齐都在视口下方，不会推动已看到的行）。
+    // First paint contains a bounded set of rows; append remaining rows after that paint.
     scheduleDeferredGroupMaterialization(listEl);
 
-    scrollHost.scrollTop = prevScroll;
+    // WHY: Setting even scrollTop=0 forces layout before the remaining UI writes on a cold open.
+    if (prevScroll > 0) scrollHost.scrollTop = prevScroll;
     syncBatchBarUi();
     return true;
 }

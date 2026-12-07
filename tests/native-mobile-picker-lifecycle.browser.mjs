@@ -166,6 +166,23 @@ for (const action of ['overlay', 'choose', 'drawer', 'trigger', 'disable']) {
     }));
 }
 
+test('disable cancels delayed open-focus diagnostics before they can rebind window listeners', async () => withPicker(async cdp => {
+    const state = await cdp.evalFn(async p => {
+        const native = await import(p + 'src/native-filter.js');
+        const entry = await import(p + 'index.js');
+        const before = native._diag.pickerOpenFocus;
+        native.notePickerOpenFocus('disable-regression');
+        entry.onDisable();
+        await new Promise(resolve => setTimeout(resolve, 350));
+        return {
+            overlay: !!document.getElementById('wbo-mobile-picker-overlay'),
+            listeners: pickerListenerCount(),
+            unchanged: native._diag.pickerOpenFocus === before,
+        };
+    }, prefix);
+    assert.deepEqual(state, { overlay: false, listeners: 0, unchanged: true });
+}));
+
 test('closing cancels pending search work on the removed list', async () => withPicker(async cdp => {
     const changes = await cdp.evalFn(async p => {
         const native = await import(p + 'src/native-filter.js');
