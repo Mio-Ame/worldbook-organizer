@@ -54,12 +54,14 @@ async function openManager(page) {
 }
 
 // WHY: reproduces themes/host scripts that replace every Font Awesome <i> with an <svg>, including
-// icons inserted later, without touching any plugin source or class names.
+// icons inserted later, without touching any plugin source or class names. Classes are copied over
+// (Font Awesome's SVG+JS does this), so plugin querySelectors on `.wbo-chevron` now return an <svg>.
 async function installHostSvgIcons(page) {
     await page.evaluate(() => {
         const toSvg = icon => {
             const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             svg.setAttribute('data-fa-i2svg', '');
+            svg.setAttribute('class', icon.getAttribute('class') || '');
             svg.setAttribute('viewBox', '0 0 16 16');
             svg.setAttribute('width', '14');
             svg.setAttribute('height', '14');
@@ -174,6 +176,34 @@ for (const viewport of [{ width: 1280, height: 860 }, { width: 390, height: 844 
             await page.locator('#wbo-cancel-btn').tap();
             await confirmBox.waitFor({ state: 'detached' });
             assert.equal(server.getStateSnapshot().metrics.worldDeleteCalls.length, 0);
+
+            // 7) phone worldbook picker: folding a group must not throw on a class-preserving <svg>
+            if (mobile) {
+                await manager.locator('.wbo-modal-close').tap();
+                await manager.waitFor({ state: 'detached' });
+                const trigger = page.locator('#wbo-mobile-editor-trigger');
+                await trigger.waitFor({ state: 'visible' });
+                await trigger.tap();
+                const head = page.locator('#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle]').first();
+                await head.waitFor({ state: 'visible' });
+                const gid = await head.getAttribute('data-mp-toggle');
+                await head.tap();
+                await page.waitForFunction((id) => {
+                    const el = document.querySelector(`#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle="${id}"]`);
+                    return Boolean(el && el.getAttribute('aria-expanded') === 'false'
+                        && el.closest('.wbo-mp-sec')?.classList.contains('is-collapsed'));
+                }, gid);
+                const chevron = await page.evaluate((id) => {
+                    const el = document.querySelector(`#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle="${id}"] .wbo-chevron`);
+                    return el ? { tag: el.tagName, cls: el.getAttribute('class') || '' } : null;
+                }, gid);
+                assert.ok(chevron && /fa-chevron-(right|down)/.test(chevron.cls), `fold chevron lost: ${JSON.stringify(chevron)}`);
+                await head.tap();
+                await page.waitForFunction((id) => {
+                    const el = document.querySelector(`#wbo-mp-list .wbo-mp-sec-head[data-mp-toggle="${id}"]`);
+                    return Boolean(el && el.getAttribute('aria-expanded') === 'true');
+                }, gid);
+            }
         });
     });
 }

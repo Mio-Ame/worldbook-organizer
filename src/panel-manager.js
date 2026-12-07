@@ -1,5 +1,6 @@
 import { createManagerPillsResizeSync } from './manager-pills-resize.js';
 import { createManagerRowQueue } from './manager-row-queue.js';
+import { syncChevronIcon } from './group-chevron-icon.js';
 /** Worldbook group manager and inline previews. */
 
 import { scrollContentToItem } from './content-scroll.js';
@@ -3630,8 +3631,7 @@ function openCreateOrRenameGroupModal(group, { initialBookName = null } = {}) {
             otherSecEl.classList.toggle('is-collapsed', !showOtherBody);
             otherBodyEl.hidden = !showOtherBody;
             otherToggleBtn.setAttribute('aria-expanded', showOtherBody ? 'true' : 'false');
-            const chev = otherToggleBtn.querySelector('.wbo-gp-chev');
-            if (chev) chev.className = `fa-solid ${showOtherBody ? 'fa-chevron-down' : 'fa-chevron-right'} wbo-gp-chev`;
+            syncChevronIcon(otherToggleBtn.querySelector('.wbo-gp-chev'), showOtherBody ? 'down' : 'right', 'wbo-gp-chev');
         }
 
         let totalVisibleRows = 0;
@@ -3667,8 +3667,7 @@ function openCreateOrRenameGroupModal(group, { initialBookName = null } = {}) {
                 const toggle = subEl.querySelector('.wbo-gp-sub-toggle');
                 if (body) body.hidden = false;
                 if (toggle) toggle.setAttribute('aria-expanded', 'true');
-                const icon = toggle?.querySelector('.wbo-gp-chev');
-                if (icon) icon.className = 'fa-solid fa-chevron-down wbo-gp-chev';
+                syncChevronIcon(toggle?.querySelector('.wbo-gp-chev'), 'down', 'wbo-gp-chev');
             }
         });
         pickListEl.querySelectorAll('.wbo-gp-sec').forEach((secEl) => {
@@ -3711,8 +3710,7 @@ function openCreateOrRenameGroupModal(group, { initialBookName = null } = {}) {
         const willOpen = body.hidden;
         body.hidden = !willOpen;
         subToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-        const chev = subToggle.querySelector('.wbo-gp-chev');
-        if (chev) chev.className = `fa-solid ${willOpen ? 'fa-chevron-down' : 'fa-chevron-right'} wbo-gp-chev`;
+        syncChevronIcon(subToggle.querySelector('.wbo-gp-chev'), willOpen ? 'down' : 'right', 'wbo-gp-chev');
     });
 
     pickListEl?.addEventListener('change', (ev) => {

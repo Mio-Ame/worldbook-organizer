@@ -20,3 +20,26 @@ export function syncGroupChevronIcon(button, pointsUp) {
     if (oldSvg) oldSvg.replaceWith(svg);
     else button.prepend(svg);
 }
+
+const CHEVRON_DIRECTIONS = new Set(['left', 'right', 'up', 'down']);
+
+/**
+ * Flip a chevron node to `direction`, surviving host Font Awesome -> SVG conversion.
+ *
+ * WHY: `SVGElement.className` is a read-only `SVGAnimatedString`; assigning it throws and aborts
+ * the whole click handler (fold state applied, cap/height never recomputed). A foreign node also
+ * cannot change its own glyph, so swap in a fresh `<i>` and let the host converter take it again.
+ */
+export function syncChevronIcon(node, direction, className = 'wbo-chevron') {
+    if (!node) return;
+    const dir = CHEVRON_DIRECTIONS.has(direction) ? direction : 'down';
+    const classes = `fa-solid fa-chevron-${dir}${className ? ` ${className}` : ''}`;
+    if (node.tagName === 'I' && typeof node.className === 'string') {
+        if (node.className !== classes) node.className = classes;
+        return;
+    }
+    const icon = node.ownerDocument.createElement('i');
+    icon.className = classes;
+    icon.setAttribute('aria-hidden', 'true');
+    node.replaceWith(icon);
+}

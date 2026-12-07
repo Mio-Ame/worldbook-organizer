@@ -17,6 +17,7 @@ import {
     saveSettings,
 } from '../host.js';
 import { scrollContentToItem } from '../content-scroll.js';
+import { syncChevronIcon } from '../group-chevron-icon.js';
 import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     ensureDropdownSurface,
@@ -1121,8 +1122,7 @@ export function openMobileEditorPickerSheet() {
                     }
                 }
                 toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
-                const chevNow = toggleBtn.querySelector('.wbo-chevron');
-                if (chevNow) chevNow.className = `fa-solid ${willCollapse ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron`;
+                syncChevronIcon(toggleBtn.querySelector('.wbo-chevron'), willCollapse ? 'right' : 'down');
                 listEl.dataset.wboCapSig = '';
                 capInfo = applyPickerListCap(listEl, {
                     isolated: activePillId !== SPECIAL_GROUPS.ALL,

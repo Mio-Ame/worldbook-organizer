@@ -69,9 +69,24 @@ test('Android 360: SVG-converted fullscreen icons do not break settings, maximiz
         await toggle.tap();
         assert.equal(await toggle.getAttribute('aria-label'), '最大化');
         assert.deepEqual(await manager.boundingBox(), initial);
+        assert.equal(await manager.evaluate(el => {
+            const header = el.querySelector('.wbo-modal-header-top');
+            const content = el.querySelector('.wbo-mgr-header-tools, .wbo-book-item, .wbo-mgr-list');
+            if (!header || !content) return false;
+            const r = header.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return Boolean(hit && el.contains(hit)) && content.getClientRects().length > 0;
+        }), true, 'maximize/restore must leave the manager header hittable and content visible');
         await page.locator('[data-action="open-settings-modal"]').tap();
         const settings = page.locator('#wbo-submodal-overlay .wbo-modal');
         await assertReachable(settings, { width: 360, height: 762 });
+        assert.equal(await page.evaluate(() => {
+            const modal = document.querySelector('#wbo-submodal-overlay .wbo-modal');
+            const header = modal.querySelector('.wbo-modal-header-top');
+            const r = header.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return Boolean(hit && modal.contains(hit));
+        }), true, 'settings must not open behind the panel');
         const settingsToggle = settings.locator('[data-wbo-fullscreen-btn]');
         await replaceIcon(settingsToggle);
         await settingsToggle.tap();
@@ -91,6 +106,13 @@ test('Android 360: SVG-converted fullscreen icons do not break settings, maximiz
             await page.locator('[data-action="book-more-menu"]').first().tap();
             await page.locator('[data-more-act="delete-single-book"]').tap();
             await assertReachable(page.locator('#wbo-submodal-overlay .wbo-modal'), { width: 360, height: 762 });
+            assert.equal(await page.evaluate(() => {
+                const modal = document.querySelector('#wbo-submodal-overlay .wbo-modal');
+                const button = document.querySelector('#wbo-confirm-del-btn');
+                const r = button.getBoundingClientRect();
+                const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                return Boolean(hit && modal.contains(hit));
+            }), true, 'delete confirmation must not open behind the panel');
             assert.equal(server.getStateSnapshot().metrics.worldDeleteCalls.length, 0);
             await page.locator(accept ? '#wbo-confirm-del-btn' : '#wbo-cancel-btn').tap();
             await page.locator('#wbo-confirm-del-btn').waitFor({ state: 'detached' });
