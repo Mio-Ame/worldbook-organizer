@@ -344,6 +344,37 @@ test('custom schemes preview across books, stop cleanly and only apply selected 
             const create = group.nextElementSibling;
             return [group.textContent.trim(), create.textContent.trim(), group.offsetHeight, create.offsetHeight];
         }, groupButton), ['条目分组', '新建条目', 34, 34]);
+        const toolbarLayout = await cdp.evalFn(() => {
+            const wrap = document.querySelector('.wbo-acc-search-wrap');
+            const input = wrap.querySelector('.wbo-acc-search');
+            const icon = wrap.querySelector('i');
+            const create = document.querySelector('.wbo-acc-new-btn');
+            const group = document.querySelector('[data-acc-extra="open-entry-groups"]');
+            const ir = input.getBoundingClientRect();
+            const ic = icon.getBoundingClientRect();
+            const style = getComputedStyle(input);
+            return {
+                inputH: Math.round(ir.height),
+                createH: Math.round(create.getBoundingClientRect().height),
+                groupH: Math.round(group.getBoundingClientRect().height),
+                iconDelta: Math.abs((ic.top + ic.height / 2) - (ir.top + ir.height / 2)),
+                iconRight: ic.right - ir.left,
+                textLeft: parseFloat(style.paddingLeft || 0),
+                inputWidth: Math.round(ir.width),
+                rowWidth: Math.round(wrap.parentElement.getBoundingClientRect().width),
+            };
+        });
+        assert.deepEqual(
+            { inputH: toolbarLayout.inputH, createH: toolbarLayout.createH, groupH: toolbarLayout.groupH },
+            { inputH: 34, createH: 34, groupH: 34 },
+            'search field and adjacent buttons must share one 34px row height',
+        );
+        assert.ok(toolbarLayout.iconDelta <= 1,
+            `magnifier must share the input's vertical midline: ${JSON.stringify(toolbarLayout)}`);
+        assert.ok(toolbarLayout.textLeft >= toolbarLayout.iconRight + 4,
+            `placeholder text must start after the magnifier: ${JSON.stringify(toolbarLayout)}`);
+        assert.ok(toolbarLayout.inputWidth > 120 && toolbarLayout.inputWidth < toolbarLayout.rowWidth,
+            `search field must keep a usable width without covering the buttons: ${JSON.stringify(toolbarLayout)}`);
         await cdp.clickSelector(groupButton);
         await waitForCondition(cdp, () => document.querySelector('[data-weg-entry-row="0"]'));
         await cdp.clickSelector('#weg-btn-auto-detect');

@@ -724,6 +724,12 @@
 .wbo-search-wrap > i {
     position: absolute;
     left: 10px;
+    /* WHY: flex alignment does not position an absolutely placed icon; center it in the same
+       box model as the input so the glyph and placeholder share one visual midline everywhere. */
+    inset-block: 0;
+    block-size: 1em;
+    margin-block: auto;
+    line-height: 1;
     opacity: 0.55;
     font-size: 12px;
     pointer-events: none;

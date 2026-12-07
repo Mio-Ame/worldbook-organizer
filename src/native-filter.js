@@ -892,6 +892,10 @@ function detectEnhancedPopoverRole(containerEl) {
             return 'global';
         }
         if (!matchesEditor) return null;
+        // WHY: the shared container keeps its node between opens; when the press record is unusable
+        // (reused container/too late), option matching still proves it is the editor picker. Persist
+        // that decision so later frames and diagnostics see the same source role.
+        containerEl.dataset.wboSourceRole = 'editor';
     }
     return 'editor';
 }
@@ -1450,7 +1454,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.397';
+export const PLUGIN_VERSION = '2.35.398';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
