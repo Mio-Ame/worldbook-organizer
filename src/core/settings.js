@@ -254,7 +254,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     foreignDropdownBarMigrated: false,
     activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
     sectionOrder: [SPECIAL_GROUPS.CHARACTER, SPECIAL_GROUPS.UNGROUPED],
-    apiProvider: 'host', // 'host' | 'custom'
+    apiProvider: 'custom', // 'custom' | 'host'
     activeApiChannelId: '',
     apiChannels: [], // Array<{ id, name, baseUrl, apiKey, model }>
     groups: [],
@@ -347,8 +347,8 @@ export function normalizeSettings(raw) {
         merged.initialSnapshot = null;
     }
 
-    if (merged.apiProvider !== 'custom') {
-        merged.apiProvider = 'host';
+    if (merged.apiProvider !== 'host') {
+        merged.apiProvider = 'custom';
     }
     if (!Array.isArray(merged.apiChannels)) {
         merged.apiChannels = [];

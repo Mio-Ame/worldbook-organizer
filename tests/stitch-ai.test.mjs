@@ -110,3 +110,50 @@ test('prompt builders generate lean prompts and parseStitchAiResponse normalizes
 
     assert.equal(parseStitchAiResponse('完全不是 JSON 的废话').ok, false);
 });
+
+test('reconcileCrossEntrySyntax pairs split entry tags, notes half-disabled wrappers, and suppresses inline citations', async () => {
+    const { analyzeEntrySyntax, reconcileCrossEntrySyntax } = await import('../src/core/syntax.js');
+    const items = [
+        { uid: 'open1', title: '输入开始', content: '<USER_INPUT_PROCESSING>', disabled: false },
+        { uid: 'mid1', title: '捕捉输入', content: '<LAST_USER_INPUT>\n{{lastUserMessage}}\n</LAST_USER_INPUT>\n- 回应<LAST_USER_INPUT>内容', disabled: false },
+        { uid: 'close1', title: '输入结束', content: '</USER_INPUT_PROCESSING>', disabled: false },
+        { uid: 'half_open', title: '规范开始', content: '<PortrayalGuidelines>', disabled: false },
+        { uid: 'half_close', title: '规范结束', content: '</PortrayalGuidelines>', disabled: true },
+        { uid: 'quote1', title: '引号示例', content: "使用'<thinking>'标签以及独立失衡<orphan>", disabled: false },
+    ];
+    const baseMap = new Map(items.map((e) => [String(e.uid), analyzeEntrySyntax(e.content)]));
+    const reconciled = reconcileCrossEntrySyntax(items, baseMap);
+
+    assert.deepEqual(reconciled.get('open1')?.issues, [], 'active split opener is cleared by matching closer');
+    assert.deepEqual(reconciled.get('close1')?.issues, [], 'active split closer is cleared by matching opener');
+    assert.deepEqual(reconciled.get('mid1')?.issues, [], 'inline prose mention of paired custom tag is suppressed');
+
+    const halfIssues = reconciled.get('half_open')?.issues || [];
+    assert.equal(halfIssues.length, 1);
+    assert.match(halfIssues[0].message, /已关闭条目「规范结束」/);
+
+    const quoteIssues = reconciled.get('quote1')?.issues || [];
+    assert.equal(quoteIssues.length, 1);
+    assert.match(quoteIssues[0].message, /未闭合：<orphan>/);
+});
+
+test('detects # [StepN:...] modular CoT inside flat ThinkingProtocols boundaries and defaults settings apiProvider to custom', async () => {
+    const { normalizeSettings } = await import('../src/core/settings.js');
+    assert.equal(normalizeSettings({}).apiProvider, 'custom');
+
+    const items = [
+        { uid: 'c_open', title: 'Cot开启', content: '<ThinkingProtocols>\n请在下方思维链记录：', disabled: false },
+        { uid: 's0', title: '指令确认', content: '# [Step0:输入确认]\n确认最新输入', disabled: true },
+        { uid: 's1', title: '历史召回', content: '# [Step1:召回设定]\n继承基线', disabled: false },
+        { uid: 's4', title: '角色分析', content: '# [Step4:角色分析]\n推演情绪与动机', disabled: false },
+        { uid: 'c_close', title: 'Cot结束', content: '</ThinkingProtocols>', disabled: false },
+    ];
+    const ctx = extractActiveTargetContext({ kind: 'preset', name: '步骤式预设', items, groupConfig: null });
+    assert.equal(ctx.cotStructure.type, 'phase_modular');
+    assert.equal(ctx.cotStructure.styleKind, 'step');
+    assert.equal(ctx.cotStructure.wrapperTag, 'ThinkingProtocols');
+    assert.equal(ctx.cotStructure.startUid, 'c_open');
+    assert.equal(ctx.cotStructure.endUid, 'c_close');
+    assert.equal(ctx.cotStructure.activeCount, 2);
+    assert.equal(ctx.cotStructure.nodes.map((n) => n.phaseName).includes('Step4: 角色分析'), true);
+});

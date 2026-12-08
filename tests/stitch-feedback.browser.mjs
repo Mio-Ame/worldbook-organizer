@@ -610,8 +610,31 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
         await click('.wbo-stitch-ai-modal .wbo-modal-close');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-ai-modal'));
         await click('[data-stitch-ai-open]');
-        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-stitch-ai-modal [data-stai-tab="placement"].is-active')));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-stitch-ai-modal [data-stai-tab="write"].is-active')));
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-stitch-ai-modal .wbo-modal-title')?.textContent?.trim()), 'AI 辅助缝合');
+        await click('[data-stai-api-cfg-toggle]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-stitch-ai-modal [data-stai-api-cfg-card]')));
+        const aiCfgCheck = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-stitch-ai-modal');
+            const root = modal.querySelector('[data-stai-root]');
+            const tabOrder = [...modal.querySelectorAll('[data-stai-tab]')].map((el) => el.getAttribute('data-stai-tab'));
+            const chVal = modal.querySelector('[data-stai-channel]')?.value || '';
+            const cfgInputs = [...modal.querySelectorAll('[data-stai-api-cfg-card] input')];
+            return {
+                tabOrder,
+                defaultsToCustomApi: chVal.startsWith('custom:'),
+                cfgInputsCount: cfgInputs.length,
+                allSpellcheckFalse: cfgInputs.length === 4 && cfgInputs.every((inp) => inp.getAttribute('spellcheck') === 'false'),
+                noHorizOverflow: root.scrollWidth <= root.clientWidth + 1,
+            };
+        });
+        assert.deepEqual(aiCfgCheck, {
+            tabOrder: ['write', 'cot', 'placement', 'audit'],
+            defaultsToCustomApi: true,
+            cfgInputsCount: 4,
+            allSpellcheckFalse: true,
+            noHorizOverflow: true,
+        });
         await click('.wbo-stitch-ai-modal .wbo-modal-close');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-ai-modal'));
 

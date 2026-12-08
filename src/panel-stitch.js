@@ -101,6 +101,7 @@ import {
 } from './core/stitch.js';
 import {
     analyzeEntrySyntax,
+    reconcileCrossEntrySyntax,
     summarizeSyntaxIssues,
 } from './core/syntax.js';
 import {
@@ -875,6 +876,23 @@ export function openWorldbookStitchModal({
         }
     }
 
+    function buildEntryActiveChecker(kind, groupConfig) {
+        if (kind !== 'preset' || !groupConfig) {
+            return (entry) => !(entry?.disabled !== undefined ? entry.disabled : entry?.disable);
+        }
+        const assignments = groupConfig.assignments && typeof groupConfig.assignments === 'object' ? groupConfig.assignments : {};
+        const groupEnabled = new Map(
+            (Array.isArray(groupConfig.groups) ? groupConfig.groups : []).map((g) => [String(g.id), g.enabled !== false]),
+        );
+        return (entry) => {
+            const selfOff = entry?.disabled !== undefined ? Boolean(entry.disabled) : Boolean(entry?.disable);
+            if (selfOff) return false;
+            const gid = String(assignments[String(entry.uid)] ?? '').trim();
+            if (gid && groupEnabled.has(gid) && groupEnabled.get(gid) === false) return false;
+            return true;
+        };
+    }
+
     function recomputeAlignment() {
         const left = prepareStitchEntryContent(state.leftRawEntries, paneContent.left);
         const right = prepareStitchEntryContent(state.rightRawEntries, paneContent.right);
@@ -886,8 +904,12 @@ export function openWorldbookStitchModal({
         state.leftItems = aligned.leftItems;
         state.rightItems = aligned.rightItems;
         state.summary = aligned.summary;
-        state.leftSyntax = left.syntax;
-        state.rightSyntax = right.syntax;
+        state.leftSyntax = reconcileCrossEntrySyntax(state.leftRawEntries, left.syntax, {
+            isActiveFn: buildEntryActiveChecker(state.leftKind, state.leftGroupConfig),
+        });
+        state.rightSyntax = reconcileCrossEntrySyntax(state.rightRawEntries, right.syntax, {
+            isActiveFn: buildEntryActiveChecker(state.rightKind, state.rightGroupConfig),
+        });
         const leftValid = new Set(state.leftItems.map((e) => String(e.uid)));
         const rightValid = new Set(state.rightItems.map((e) => String(e.uid)));
         for (const uid of [...state.leftSelected]) {
@@ -2182,6 +2204,7 @@ export function openWorldbookStitchModal({
                     },
                 }),
                 getSettings,
+                saveSettings,
                 onApplyActions: applyAiDraftActions,
                 onJumpToEntry: (jumpSide, jumpUid) => {
                     if ((globalThis.innerWidth || 1024) <= 767) activeAiModal?.close?.();
@@ -5286,7 +5309,7 @@ export function openWorldbookStitchModal({
         root.querySelector('[data-stitch-ai-open]')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             clearOpenMenuStates();
-            void openStitchAiModalForTab('placement');
+            void openStitchAiModalForTab('write');
         });
         root.querySelector('[data-stitch-audit-open]')?.addEventListener('click', (ev) => {
             ev.stopPropagation();

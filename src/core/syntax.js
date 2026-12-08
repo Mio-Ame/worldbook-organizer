@@ -189,10 +189,15 @@ export function analyzeEntrySyntax(content) {
         const [, closing, rawName, , selfClose] = m;
         const name = rawName.toLowerCase();
         const offset = m.index;
-        // 排除 `a < b`、`1<2>` 之类的数学比较（仅对开标签生效，否则 `</b>` 会被误判）
+        // 排除 `a < b`、`1<2>` 之类的数学比较，以及 `'...'` / `"..."` / `「...」` 直接包裹的标签示例
         const prevChar = offset > 0 ? masked[offset - 1] : '';
+        const nextChar = offset + m[0].length < masked.length ? masked[offset + m[0].length] : '';
         const looksLikeMath = closing !== '/' && Boolean(prevChar) && /[A-Za-z0-9_)\]]/.test(prevChar);
-        if (!VOID_TAGS.has(name) && selfClose !== '/' && !looksLikeMath) {
+        const isQuotedLiteral = (prevChar === "'" && nextChar === "'")
+            || (prevChar === '"' && nextChar === '"')
+            || (prevChar === '“' && nextChar === '”')
+            || (prevChar === '「' && nextChar === '」');
+        if (!VOID_TAGS.has(name) && selfClose !== '/' && !looksLikeMath && !isQuotedLiteral) {
             const len = m[0].length;
             const line = lineAt(offset);
             tagTokens.push({ closing: closing === '/', name, offset, len, line });
@@ -219,6 +224,7 @@ export function analyzeEntrySyntax(content) {
             if (found < 0) {
                 issues.push({
                     type: 'tag',
+                    closing: true,
                     name,
                     start: offset,
                     end: offset + len,
@@ -232,6 +238,7 @@ export function analyzeEntrySyntax(content) {
                     if (k > found) {
                         issues.push({
                             type: 'tag',
+                            closing: false,
                             name: entry.name,
                             start: entry.start,
                             end: entry.end,
@@ -254,6 +261,7 @@ export function analyzeEntrySyntax(content) {
     for (const open of stack) {
         issues.push({
             type: 'tag',
+            closing: false,
             name: open.name,
             start: open.start,
             end: open.end,
@@ -302,4 +310,154 @@ export function summarizeSyntaxIssues(issues) {
     if (!Array.isArray(issues) || issues.length === 0) return '';
     const head = issues.slice(0, 3).map((i) => i.message).join('；');
     return issues.length > 3 ? `${head}；等 ${issues.length} 处` : head;
+}
+
+const STANDARD_HTML_OR_COT_TAGS = new Set([
+    'a', 'b', 'i', 'u', 'p', 'em', 'strong', 'span', 'div', 'code', 'pre',
+    'details', 'summary', 'style', 'script', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
+    'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'font', 'mark', 'small', 'sub', 'sup',
+    'blockquote', 'think', 'thinking', 'thought', 'cot', 'section', 'article', 'header',
+    'footer', 'main', 'nav', 'aside', 'label', 'button', 'form', 'select', 'option', 'textarea',
+]);
+
+function isProseTagMentionOnLine(content, issue) {
+    const src = String(content ?? '');
+    const lineStart = src.lastIndexOf('\n', Math.max(0, issue.start - 1)) + 1;
+    const rawLineEnd = src.indexOf('\n', issue.end);
+    const lineEnd = rawLineEnd < 0 ? src.length : rawLineEnd;
+    const before = src.slice(lineStart, issue.start).replace(/[`*_~\s]/g, '');
+    const after = src.slice(issue.end, lineEnd).replace(/[`*_~\s]/g, '');
+    return before.length > 0 || after.length > 0;
+}
+
+/**
+ * Reconcile tag closures across ordered entries without mutating entries inside `syntaxMap`.
+ * - Pairs opener tags in one entry with matching closer tags in subsequent entries (same active state).
+ * - Annotates active issues whose counterpart lives in a disabled entry.
+ * - Suppresses inline prose mentions of known custom structural tags (e.g. `- 专注回应<LAST_USER_INPUT>的内容`).
+ * @param {Array<object>} entries
+ * @param {Map<string, { issues: Array<object>, firstLine: number }>} syntaxMap
+ * @param {{ isActiveFn?: (entry: object) => boolean }} [options]
+ * @returns {Map<string, { issues: Array<object>, firstLine: number }>}
+ */
+export function reconcileCrossEntrySyntax(entries, syntaxMap, { isActiveFn } = {}) {
+    const out = new Map();
+    const list = Array.isArray(entries) ? entries : [];
+    const pairedTags = new Set();
+    const closerScanRe = /<\/\s*([A-Za-z_][A-Za-z0-9_.:-]*)\s*>/g;
+
+    const clonesByUid = new Map();
+    const activeByUid = new Map();
+    const entryByUid = new Map();
+
+    for (const entry of list) {
+        if (!entry || entry.marker) continue;
+        const uid = String(entry.uid);
+        entryByUid.set(uid, entry);
+        const text = String(entry.content ?? '');
+        closerScanRe.lastIndex = 0;
+        let cm = closerScanRe.exec(text);
+        while (cm) {
+            pairedTags.add(cm[1].toLowerCase());
+            cm = closerScanRe.exec(text);
+        }
+        const rawSyn = syntaxMap instanceof Map && syntaxMap.has(uid)
+            ? syntaxMap.get(uid)
+            : analyzeEntrySyntax(text);
+        const issues = Array.isArray(rawSyn?.issues) ? rawSyn.issues.map((it) => ({ ...it })) : [];
+        clonesByUid.set(uid, issues);
+        const active = isActiveFn
+            ? Boolean(isActiveFn(entry))
+            : !(entry.disabled !== undefined ? entry.disabled : entry.disable);
+        activeByUid.set(uid, active);
+    }
+
+    const activeStacks = new Map();
+    const inactiveStacks = new Map();
+    const resolved = new Set();
+    const issueKey = (uid, idx) => `${uid}::${idx}`;
+
+    for (const entry of list) {
+        if (!entry || entry.marker) continue;
+        const uid = String(entry.uid);
+        const issues = clonesByUid.get(uid) || [];
+        const active = activeByUid.get(uid);
+        const stacks = active ? activeStacks : inactiveStacks;
+        for (let i = 0; i < issues.length; i += 1) {
+            const it = issues[i];
+            if (it.type !== 'tag') continue;
+            if (!it.closing) {
+                if (!stacks.has(it.name)) stacks.set(it.name, []);
+                stacks.get(it.name).push({ uid, idx: i, title: String(entry.title || '(无标题)') });
+            } else {
+                const st = stacks.get(it.name);
+                if (st && st.length > 0) {
+                    const match = st.pop();
+                    resolved.add(issueKey(match.uid, match.idx));
+                    resolved.add(issueKey(uid, i));
+                    pairedTags.add(it.name);
+                }
+            }
+        }
+    }
+
+    // Cross-state orphan diagnostics (e.g. opener active, closer in disabled entry, or vice versa)
+    for (const entry of list) {
+        if (!entry || entry.marker) continue;
+        const uid = String(entry.uid);
+        if (!activeByUid.get(uid)) continue;
+        const issues = clonesByUid.get(uid) || [];
+        for (let i = 0; i < issues.length; i += 1) {
+            if (resolved.has(issueKey(uid, i))) continue;
+            const it = issues[i];
+            if (it.type !== 'tag') continue;
+            if (!it.closing) {
+                const disabledClose = list.find((other) => {
+                    if (!other || other.marker || activeByUid.get(String(other.uid))) return false;
+                    const oUid = String(other.uid);
+                    return (clonesByUid.get(oUid) || []).some((oi, oiIdx) => (
+                        !resolved.has(issueKey(oUid, oiIdx)) && oi.type === 'tag' && oi.closing && oi.name === it.name
+                    ));
+                });
+                if (disabledClose) {
+                    it.message = `${it.message}（对应闭合标签在已关闭条目「${String(disabledClose.title || '(无标题)')}」中）`;
+                }
+            } else {
+                const stDisabled = inactiveStacks.get(it.name);
+                const disabledOpen = stDisabled?.find((item) => !resolved.has(issueKey(item.uid, item.idx)));
+                if (disabledOpen) {
+                    it.message = `${it.message}（对应开头标签在已关闭条目「${disabledOpen.title}」中）`;
+                }
+            }
+        }
+    }
+
+    // Filter out resolved cross-entry issues & inline prose citations of proven paired custom tags
+    for (const entry of list) {
+        if (!entry) continue;
+        const uid = String(entry.uid);
+        if (entry.marker) {
+            out.set(uid, { issues: [], firstLine: 0 });
+            continue;
+        }
+        const issues = clonesByUid.get(uid) || [];
+        const content = String(entry.content ?? '');
+        const kept = [];
+        for (let i = 0; i < issues.length; i += 1) {
+            if (resolved.has(issueKey(uid, i))) continue;
+            const it = issues[i];
+            if (
+                it.type === 'tag'
+                && !it.closing
+                && !STANDARD_HTML_OR_COT_TAGS.has(it.name)
+                && pairedTags.has(it.name)
+                && isProseTagMentionOnLine(content, it)
+            ) {
+                continue;
+            }
+            kept.push(it);
+        }
+        out.set(uid, { issues: kept, firstLine: kept[0]?.line ?? 0 });
+    }
+    return out;
 }

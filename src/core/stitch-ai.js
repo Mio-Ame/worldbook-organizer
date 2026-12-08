@@ -3,13 +3,17 @@
  * Zero DOM dependencies, zero host writes, lazy-imported only when user opens AI/Audit tools (R41).
  */
 
-import { analyzeEntrySyntax } from './syntax.js';
+import { analyzeEntrySyntax, reconcileCrossEntrySyntax } from './syntax.js';
 
 const READ_MACRO_RE = /\{\{\s*(?:getvar|get_var|getglobalvar|get_global_var)\s*::\s*([^}:]+?)(?:\s*::[^}]*)?\s*\}\}/gi;
 const WRITE_MACRO_RE = /\{\{\s*(?:setvar|set_var|addvar|add_var|incvar|decvar|setglobalvar|set_global_var)\s*::\s*([^}:]+?)(?:\s*::[^}]*)?\s*\}\}/gi;
 const READ_JS_RE = /\b(?:getvar|getVariable|getGlobalVariable)\s*\(\s*['"]([^'"]+)['"]/gi;
 const WRITE_JS_RE = /\b(?:setvar|setVariable|addvar|setGlobalVariable)\s*\(\s*['"]([^'"]+)['"]/gi;
-const PHASE_HEADING_RE = /^#{1,3}\s*Phase\s*(?:【([^】]+)】|[:：\s-]*([^\n]+))/im;
+const PHASE_HEADING_RE = /^#{1,3}\s*(?:\[)?\s*Phase\s*\d*\s*(?:【([^】]+)】|[:：\s|-]+([^\n\]]+?))\]?\s*$/im;
+const STEP_HEADING_RE = /^#{1,3}\s*(?:\[)?\s*(Step\s*\d+)(?:\s*[:：|\s-]+\s*([^\n\]]*?))?\]?\s*$/im;
+const STAGE_ZH_HEADING_RE = /^#{1,3}\s*(?:\[)?\s*(?:步骤|阶段|第[一二三四五六七八九十\d]+步)\s*\d*\s*[:：|\s-]+([^\n\]]+?)\]?\s*$/im;
+const COT_BOUNDARY_OPEN_RE = /<\s*(ThinkingProtocols|thinking|think|cot)\b|<!--\s*START:\s*(?:COT|THINKING?)\s*-->|(?:cot|思维链)\s*(?:开启|开始)|开始思考/i;
+const COT_BOUNDARY_CLOSE_RE = /<\/\s*(ThinkingProtocols|thinking|think|cot)\s*>|<!--\s*END:\s*(?:COT|THINKING?)\s*-->|(?:cot|思维链)\s*(?:结束|闭合)|思考结束|结束思考|直接呈递/i;
 const COT_KEYWORD_RE = /思维链|思路|思考|cot|<think|thought|phase\s*[【:\d]/i;
 const BANLIST_TITLE_RE = /禁词|违禁|禁用词|黑名单|词汇黑名单|去坏点|去欧化|语体净化/;
 const QUOTED_TOKEN_RE = /[“「`《]([^”」`》\n]{1,12})[”」`》]/g;
@@ -88,29 +92,169 @@ function detectWrapperBounds(entries) {
     return { bounds, unclosedBlockOpeners: openers };
 }
 
-function detectCotStructure(entries, kind, groupById, assignments) {
-    // 1) Look for modular Phase-based entries (grouped or contiguous)
-    const phaseEntries = [];
-    for (const e of entries) {
-        const text = String(e?.content ?? '');
-        const match = text.match(PHASE_HEADING_RE);
-        if (match) {
-            const gid = String(assignments?.[String(e.uid)] ?? '').trim();
-            const grp = gid ? groupById?.get(gid) : null;
-            phaseEntries.push({
-                uid: String(e.uid),
-                title: String(e.title || ''),
-                phaseName: String(match[1] || match[2] || e.title || '').trim(),
-                headingSample: match[0].trim(),
-                groupId: gid,
-                groupName: grp?.name || '',
-                enabled: isEntryEffectivelyActive(e, kind, groupById, assignments),
-                summary: summarizeContent(text.replace(PHASE_HEADING_RE, ''), 64),
-            });
+function parseModularCotHeading(text, fallbackTitle = '') {
+    const src = String(text ?? '');
+    const stepMatch = src.match(STEP_HEADING_RE);
+    if (stepMatch) {
+        const sub = String(stepMatch[2] || '').trim();
+        return {
+            styleKind: 'step',
+            phaseName: sub ? `${stepMatch[1].trim()}: ${sub}` : stepMatch[1].trim(),
+            headingSample: stepMatch[0].trim(),
+            cleanedSummary: summarizeContent(src.replace(STEP_HEADING_RE, ''), 64),
+        };
+    }
+    const phaseMatch = src.match(PHASE_HEADING_RE);
+    if (phaseMatch) {
+        return {
+            styleKind: 'phase',
+            phaseName: String(phaseMatch[1] || phaseMatch[2] || fallbackTitle || '').trim(),
+            headingSample: phaseMatch[0].trim(),
+            cleanedSummary: summarizeContent(src.replace(PHASE_HEADING_RE, ''), 64),
+        };
+    }
+    const zhMatch = src.match(STAGE_ZH_HEADING_RE);
+    if (zhMatch) {
+        return {
+            styleKind: 'phase',
+            phaseName: String(zhMatch[1] || fallbackTitle || '').trim(),
+            headingSample: zhMatch[0].trim(),
+            cleanedSummary: summarizeContent(src.replace(STAGE_ZH_HEADING_RE, ''), 64),
+        };
+    }
+    return null;
+}
+
+function findBestCotBoundary(entries) {
+    const opens = [];
+    for (let i = 0; i < entries.length; i += 1) {
+        const e = entries[i];
+        if (!e || e.marker) continue;
+        const text = String(e.content ?? '');
+        const headProbe = `${String(e.title || '')}\n${text.slice(0, 260)}`;
+        const openMatch = headProbe.match(COT_BOUNDARY_OPEN_RE);
+        if (openMatch) {
+            opens.push({ idx: i, entry: e, tag: String(openMatch[1] || '').toLowerCase() });
+        }
+        const closeMatch = headProbe.match(COT_BOUNDARY_CLOSE_RE);
+        if (closeMatch && opens.length > 0) {
+            const closeTag = String(closeMatch[1] || '').toLowerCase();
+            let pick = -1;
+            if (closeTag) {
+                for (let k = opens.length - 1; k >= 0; k -= 1) {
+                    if (opens[k].tag === closeTag) { pick = k; break; }
+                }
+            }
+            if (pick < 0) pick = opens.length - 1;
+            const openRec = opens[pick];
+            opens.length = pick;
+            if (i - openRec.idx >= 2) {
+                const startText = String(openRec.entry.content ?? '').slice(0, 260);
+                const endTag = closeMatch[1] || '';
+                const startTag = startText.match(/<\s*(ThinkingProtocols|thinking|think|cot)\b/i)?.[1] || openRec.tag || '';
+                return {
+                    openIdx: openRec.idx,
+                    closeIdx: i,
+                    startEntry: openRec.entry,
+                    endEntry: e,
+                    wrapperTag: endTag || startTag,
+                };
+            }
         }
     }
+    return null;
+}
+
+function detectCotStructure(entries, kind, groupById, assignments) {
+    const boundary = findBestCotBoundary(entries);
+
+    // 1) Look for modular Step / Phase / Stage entries (inside boundary range if present, else globally)
+    const phaseEntries = [];
+    for (let i = 0; i < entries.length; i += 1) {
+        const e = entries[i];
+        if (!e || e.marker) continue;
+        const text = String(e?.content ?? '');
+        const parsed = parseModularCotHeading(text, e.title);
+        if (!parsed) continue;
+        const gid = String(assignments?.[String(e.uid)] ?? '').trim();
+        const grp = gid ? groupById?.get(gid) : null;
+        const inBoundary = Boolean(boundary && i > boundary.openIdx && i < boundary.closeIdx);
+        phaseEntries.push({
+            uid: String(e.uid),
+            index: i,
+            inBoundary,
+            title: String(e.title || ''),
+            styleKind: parsed.styleKind,
+            phaseName: parsed.phaseName,
+            headingSample: parsed.headingSample,
+            groupId: gid,
+            groupName: grp?.name || '',
+            enabled: isEntryEffectivelyActive(e, kind, groupById, assignments),
+            summary: parsed.cleanedSummary,
+        });
+    }
+
+    const boundaryHeadings = phaseEntries.filter((p) => p.inBoundary);
+    if (boundaryHeadings.length >= 2) {
+        const activeNodes = boundaryHeadings.filter((p) => p.enabled);
+        const activeTargetNodes = activeNodes.length > 0 ? activeNodes : boundaryHeadings;
+        const styleKind = boundaryHeadings.some((p) => p.styleKind === 'step') ? 'step' : 'phase';
+        const firstGrpName = activeTargetNodes.find((p) => p.groupName)?.groupName || boundaryHeadings.find((p) => p.groupName)?.groupName || '';
+        const firstGrpId = activeTargetNodes.find((p) => p.groupId)?.groupId || boundaryHeadings.find((p) => p.groupId)?.groupId || '';
+        return {
+            type: 'phase_modular',
+            styleKind,
+            wrapperTag: boundary.wrapperTag,
+            groupId: firstGrpId,
+            groupName: firstGrpName,
+            phaseStyle: activeTargetNodes[0]?.headingSample || boundaryHeadings[0]?.headingSample || '# [Step1:步骤]',
+            startUid: String(boundary.startEntry.uid),
+            startTitle: String(boundary.startEntry.title || ''),
+            endUid: String(boundary.endEntry.uid),
+            endTitle: String(boundary.endEntry.title || ''),
+            activeCount: activeNodes.length,
+            totalCount: boundaryHeadings.length,
+            nodes: activeTargetNodes.slice(0, 24),
+        };
+    }
+
+    if (boundary) {
+        const inner = entries
+            .slice(boundary.openIdx + 1, boundary.closeIdx)
+            .filter((e) => e && !e.marker && String(e.content ?? '').trim())
+            .map((e) => ({
+                uid: String(e.uid),
+                title: String(e.title || ''),
+                phaseName: String(e.title || ''),
+                headingSample: String(e.content ?? '').split(/\r?\n/)[0]?.trim()?.slice(0, 48) || '',
+                groupId: String(assignments?.[String(e.uid)] ?? '').trim(),
+                groupName: groupById?.get(String(assignments?.[String(e.uid)] ?? '').trim())?.name || '',
+                enabled: isEntryEffectivelyActive(e, kind, groupById, assignments),
+                summary: summarizeContent(e.content, 64),
+            }));
+        if (inner.length >= 2) {
+            const activeInner = inner.filter((p) => p.enabled);
+            const activeTargetNodes = activeInner.length > 0 ? activeInner : inner;
+            return {
+                type: 'phase_modular',
+                styleKind: 'boundary',
+                wrapperTag: boundary.wrapperTag,
+                groupId: activeTargetNodes[0]?.groupId || '',
+                groupName: activeTargetNodes[0]?.groupName || '',
+                phaseStyle: activeTargetNodes[0]?.headingSample || `# ${boundary.startEntry.title || '思考节点'}`,
+                startUid: String(boundary.startEntry.uid),
+                startTitle: String(boundary.startEntry.title || ''),
+                endUid: String(boundary.endEntry.uid),
+                endTitle: String(boundary.endEntry.title || ''),
+                activeCount: activeInner.length,
+                totalCount: inner.length,
+                nodes: activeTargetNodes.slice(0, 24),
+            };
+        }
+    }
+
     if (phaseEntries.length >= 2) {
-        // Prefer the active group if multiple Phase groups exist, else the largest group
+        // Prefer the active group if multiple Phase/Step groups exist, else the largest group
         const countsByGroup = new Map();
         for (const p of phaseEntries) {
             const k = p.groupId || '__ungrouped__';
@@ -133,16 +277,21 @@ function detectCotStructure(entries, kind, groupById, assignments) {
             ? entries.filter((e) => String(assignments?.[String(e.uid)] ?? '').trim() === bestGid)
             : [];
         const activePhases = scopedPhases.filter((p) => p.enabled);
-        const startCandidate = scopedAll.find((e) => !PHASE_HEADING_RE.test(String(e.content || '')) && /start|thinking|<think|开始思考/i.test(`${e.title} ${e.content}`));
-        const endCandidate = [...scopedAll].reverse().find((e) => !PHASE_HEADING_RE.test(String(e.content || '')) && /end|<\/think|思考结束|直接呈递/i.test(`${e.title} ${e.content}`));
+        const startCandidate = scopedAll.find((e) => !parseModularCotHeading(e.content, e.title) && COT_BOUNDARY_OPEN_RE.test(`${e.title}\n${e.content}`));
+        const endCandidate = [...scopedAll].reverse().find((e) => !parseModularCotHeading(e.content, e.title) && COT_BOUNDARY_CLOSE_RE.test(`${e.title}\n${e.content}`));
         const activeTargetNodes = activePhases.length > 0 ? activePhases : scopedPhases;
+        const styleKind = scopedPhases.some((p) => p.styleKind === 'step') ? 'step' : 'phase';
         return {
             type: 'phase_modular',
+            styleKind,
+            wrapperTag: '',
             groupId: bestGid === '__ungrouped__' ? '' : bestGid,
             groupName: countsByGroup.get(bestGid)?.groupName || '',
-            phaseStyle: scopedPhases[0]?.headingSample || '## Phase【节点】',
+            phaseStyle: activeTargetNodes[0]?.headingSample || scopedPhases[0]?.headingSample || '## Phase【节点】',
             startUid: startCandidate ? String(startCandidate.uid) : (activeTargetNodes[0]?.uid || ''),
+            startTitle: startCandidate ? String(startCandidate.title || '') : '',
             endUid: endCandidate ? String(endCandidate.uid) : (activeTargetNodes[activeTargetNodes.length - 1]?.uid || ''),
+            endTitle: endCandidate ? String(endCandidate.title || '') : '',
             activeCount: activePhases.length,
             totalCount: scopedPhases.length,
             nodes: activeTargetNodes.slice(0, 24),
@@ -273,8 +422,11 @@ export function extractActiveTargetContext({ kind = 'worldbook', name = '', item
         skeletonEntries.push(`…其余 ${activeEntries.length - maxSkeleton} 条生效条目省略`);
     }
 
+    const cotStyleLabel = cotStructure.styleKind === 'step'
+        ? '分段 Step 式'
+        : (cotStructure.styleKind === 'boundary' ? '区块分段式' : '分段 Phase 式');
     const cotLine = cotStructure.type === 'phase_modular'
-        ? `分段 Phase 式（分组「${cotStructure.groupName || '思维链'}」id=${cotStructure.groupId || '无'}，示例「${cotStructure.phaseStyle}」，生效 ${cotStructure.activeCount} 节点${cotStructure.endUid ? `，结束锚点 uid=${cotStructure.endUid}` : ''}）`
+        ? `${cotStyleLabel}（${cotStructure.groupName ? `分组「${cotStructure.groupName}」id=${cotStructure.groupId || '无'}` : '顺序排列'}${cotStructure.wrapperTag ? `，外壳 <${cotStructure.wrapperTag}>` : ''}，示例「${cotStructure.phaseStyle}」，生效 ${cotStructure.activeCount} 节点${cotStructure.endUid ? `，结束锚点 uid=${cotStructure.endUid}${cotStructure.endTitle ? `「${cotStructure.endTitle}」` : ''}` : ''}）`
         : (cotStructure.type === 'monolithic_numbered'
             ? `单条完整式（条目「${cotStructure.mainTitle}」uid=${cotStructure.mainUid}${cotStructure.wrapperTag ? `，外壳 <${cotStructure.wrapperTag}>` : ''}，${cotStructure.stepsCount} 步）`
             : '未检测到显式思维链结构');
@@ -370,15 +522,28 @@ function scanVariablesInEntries(entries) {
  */
 export function analyzeLocalAudit({ kind = 'worldbook', name = '', items = [], groupConfig = null, syntaxMap = null } = {}) {
     const ctx = extractActiveTargetContext({ kind, name, items, groupConfig });
+    const baseSyntaxMap = new Map();
+    for (const e of ctx.allEntries) {
+        if (e.marker) continue;
+        const uid = String(e.uid);
+        baseSyntaxMap.set(
+            uid,
+            syntaxMap instanceof Map && syntaxMap.has(uid)
+                ? syntaxMap.get(uid)
+                : analyzeEntrySyntax(e.content),
+        );
+    }
+    const reconciledSyntaxMap = reconcileCrossEntrySyntax(ctx.allEntries, baseSyntaxMap, {
+        isActiveFn: (entry) => entry.effectivelyActive,
+    });
+
     const activeIssues = [];
     let disabledSyntaxCount = 0;
 
     for (const e of ctx.allEntries) {
         if (e.marker) continue;
         const uid = String(e.uid);
-        const syn = syntaxMap instanceof Map && syntaxMap.has(uid)
-            ? syntaxMap.get(uid)
-            : analyzeEntrySyntax(e.content);
+        const syn = reconciledSyntaxMap.get(uid);
         const list = Array.isArray(syn?.issues) ? syn.issues : [];
         if (list.length === 0) continue;
         if (!e.effectivelyActive) {
@@ -578,13 +743,16 @@ export function buildCotAdaptPrompt({ targetContext, sourceEntries = [], userNot
     const cot = targetContext.cotStructure;
     let cotGuide = '';
     if (cot.type === 'phase_modular') {
+        const modeDesc = cot.styleKind === 'step'
+            ? '分段 Step 式'
+            : (cot.styleKind === 'boundary' ? '区块分段式' : '分段 Phase 式');
         const nodesText = cot.nodes.map((n) => `- [uid:${n.uid}] 「${n.title}」(${n.phaseName}): ${n.summary}`).join('\n');
-        cotGuide = `目标采用「分段 Phase 式」思维链（分组「${cot.groupName}」id=${cot.groupId || '无'}，闭合边界 uid=${cot.endUid || '无'}）。
-现有生效 Phase 节点职责地图：
+        cotGuide = `目标采用「${modeDesc}」思维链（${cot.groupName ? `分组「${cot.groupName}」id=${cot.groupId || '无'}` : '顺序分段'}${cot.wrapperTag ? `，思维链外壳 <${cot.wrapperTag}>` : ''}，开始边界 uid=${cot.startUid || '无'}，结束边界 uid=${cot.endUid || '无'}）。
+现有生效思维链节点职责地图：
 ${nodesText}
 适配要求：
-1. 将来源条目核心要求改写为符合目标风格（如 \`${cot.phaseStyle}\`）的精简 Phase 节点（\`type: "create"\` 且 \`groupId: "${cot.groupId}"\`，\`insertAfterUid\` 放在合适节点之后、且绝对不能越过思考结束节点）；
-2. 若该维度更适合并入某个现有 Phase 节点，请输出对该现有节点 \`type: "patch"\`（传入原 \`uid\`），并严防跨节点职责重复或摊薄单节点核心火力。`;
+1. 将来源条目核心要求改写为符合目标风格（如 \`${cot.phaseStyle}\`）的精简思考节点（\`type: "create"\`${cot.groupId ? ` 且 \`groupId: "${cot.groupId}"\`` : ''}，\`insertAfterUid\` 放在开始节点之后、且绝对不能越过思考结束节点 uid=${cot.endUid || '无'}）；
+2. 若该维度更适合并入某个现有节点，请输出对该现有节点 \`type: "patch"\`（传入原 \`uid\`），并严防跨节点职责重复或摊薄单节点核心火力。`;
     } else if (cot.type === 'monolithic_numbered') {
         cotGuide = `目标采用「单条完整编号/要点式」思维链（主条目 uid=${cot.mainUid}「${cot.mainTitle}」${cot.wrapperTag ? `，标签 <${cot.wrapperTag}>` : ''}，现有 ${cot.stepsCount} 条步骤）。
 适配要求：
@@ -626,7 +794,7 @@ export function buildWriteEntryPrompt({
     };
     const cot = targetContext.cotStructure;
     const cotNote = cot.type === 'phase_modular'
-        ? `目标思维链为 Phase 分段式（分组 id=${cot.groupId}，示例「${cot.phaseStyle}」，结束节点 uid=${cot.endUid || '无'}）。`
+        ? `目标思维链为${cot.styleKind === 'step' ? '分段 Step 式' : (cot.styleKind === 'boundary' ? '区块分段式' : 'Phase 分段式')}（${cot.groupName ? `分组「${cot.groupName}」id=${cot.groupId}` : '顺序分段'}，示例「${cot.phaseStyle}」，开始边界 uid=${cot.startUid || '无'}，结束边界 uid=${cot.endUid || '无'}）。`
         : (cot.type === 'monolithic_numbered'
             ? `目标思维链为单条整合式（主条目 uid=${cot.mainUid}「${cot.mainTitle}」）。`
             : '');
