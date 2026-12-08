@@ -284,7 +284,6 @@ export function openWorldbookDedupModal({
 
         if (scanRes.cancelled) {
             state.scanning = false;
-            showToast('info', '已停止扫描');
             render();
             return;
         }
@@ -639,14 +638,12 @@ export function openWorldbookDedupModal({
                     state.selectedDelete.delete(name);
                     state.autoDeleteKeeps.delete(name);
                 }
-                showToast('info', '已取消全选建议删除项');
             } else {
                 for (const [name, suggestion] of suggested) {
                     if (state.selectedDelete.has(name)) continue;
                     state.selectedDelete.add(name);
                     state.autoDeleteKeeps.set(name, suggestion);
                 }
-                showToast('info', `已勾选 ${suggested.size} 本建议删除的副本`);
             }
             render({ preserveScroll: true });
         });

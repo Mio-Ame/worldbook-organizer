@@ -643,14 +643,23 @@ export function extractEmbeddedCharacterBookPreview(charObj, maxChars = 1600) {
                 ? `${rawContent.slice(0, maxChars)}…`
                 : rawContent;
             const disabled = e.enabled !== undefined ? !e.enabled : Boolean(e.disable);
-            return {
+            const rawComment = String(e.comment ?? e.name ?? '');
+            const base = {
                 uid: String(e.id ?? e.uid ?? idx),
-                title: String(e.comment || e.name || '').trim() || keys.slice(0, 2).join(' / ') || `条目 #${idx + 1}`,
-                keys: keys.slice(0, 6),
+                title: rawComment.trim() || keys.slice(0, 2).join(' / ') || `条目 #${idx + 1}`,
+                keys: maxChars === Infinity ? keys : keys.slice(0, 6),
                 content,
                 disabled,
                 constant: Boolean(e.constant),
             };
+            if (maxChars === Infinity) {
+                const rawSecondary = Array.isArray(e.secondary_keys)
+                    ? e.secondary_keys
+                    : (Array.isArray(e.keysecondary) ? e.keysecondary : []);
+                base.rawComment = rawComment;
+                base.secondaryKeys = rawSecondary.map((k) => String(k ?? '').trim()).filter(Boolean);
+            }
+            return base;
         });
 
     const enabledCount = entries.filter((x) => !x.disabled).length;

@@ -403,7 +403,7 @@ export function planEntryStitchIntoTarget(
 
 const PRESET_DEFAULT_CHAR_ID = 100001;
 
-function presetRoleToWorldbookRole(role) {
+export function presetRoleToWorldbookRole(role) {
     const r = normalizePresetRole(role);
     if (r === 'user') return 1;
     if (r === 'assistant') return 2;

@@ -2288,7 +2288,6 @@ function openManagerModal() {
                     }
                     _lastModalListSig = null;
                     await _callbacks.onMutation({ save: true, pinInPlaceOnly: true });
-                    showToast('success', '已调整组内顺序');
                 }
                 return;
             }
@@ -2867,7 +2866,6 @@ function openManagerModal() {
                 const nextMode = order[(curIdx + 1) % order.length];
                 settings.charBookTitleMode = nextMode;
                 await _callbacks.onMutation({ save: true });
-                showToast('info', `角色世界书标题：${getCharTitleModeShortLabel(nextMode)}`);
                 break;
             }
         }

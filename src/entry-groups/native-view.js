@@ -251,9 +251,7 @@ function makeGroupControls(parent, resolveGroup, { withUndo = true } = {}) {
         const collapsed = !collapsedGroups.delete(groupId);
         if (collapsed) collapsedGroups.add(groupId);
         refreshNativeRows();
-        if (restoreContentAnchor(scroller, heading, offset) > 8 && collapsed) {
-            showToast('info', `已折叠「${disclosure.textContent}」`);
-        }
+        restoreContentAnchor(scroller, heading, offset);
         scheduleStickyUpdate();
     });
     const toggle = document.createElement('button');

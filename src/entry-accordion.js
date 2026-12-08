@@ -1805,7 +1805,6 @@ export function mountEntryAccordion(
                         saveSettings();
                         curGroupId = nextGid;
                         window.dispatchEvent(new Event('wbo:favorites-changed'));
-                        showToast('success', nextGid ? '已归入所选收藏分组' : '已设为未分组');
                         renderPop();
                     }
                 });
@@ -1827,7 +1826,6 @@ export function mountEntryAccordion(
                 saveSettings();
                 curGroupId = created.group.id;
                 window.dispatchEvent(new Event('wbo:favorites-changed'));
-                showToast('success', `已新建「${created.group.name}」并加入收藏`);
                 renderPop();
             });
         };
@@ -1873,7 +1871,6 @@ export function mountEntryAccordion(
             saveSettings();
             closeAccFavPopover();
             window.dispatchEvent(new Event('wbo:favorites-changed'));
-            showToast('info', '已取消收藏');
             return;
         }
 

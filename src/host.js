@@ -28,6 +28,7 @@ import {
 } from './core.js';
 import { pushCrumb } from './core/crumbs.js';
 import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
+import { shouldSuppressDuplicateToast } from './toast-dedup.js';
 
 const CUSTOM_API_STORAGE_KEY = 'wbo_custom_api_v1';
 
@@ -2160,6 +2161,7 @@ export function applyTauriSurface(el, surface) {
 export function showToast(type, message) {
     const toastr = globalThis.toastr;
     if (toastr && typeof toastr[type] === 'function') {
+        if (shouldSuppressDuplicateToast(toastr, type, message, '世界书分组管理')) return;
         toastr[type](message, '世界书分组管理');
     } else {
         console.log(`[WorldbookOrganizer][${type}] ${message}`);
@@ -2310,8 +2312,15 @@ export function extractWorldbookEntriesForStitchFromPayload(data) {
         const isDisabled = raw?.disable !== undefined
             ? Boolean(raw.disable)
             : (raw?.enabled !== undefined ? !raw.enabled : Boolean(item.disable));
+        const fullKeys = Array.isArray(raw?.key)
+            ? raw.key.map((x) => String(x ?? '').trim()).filter(Boolean)
+            : (Array.isArray(item.keys) ? [...item.keys] : []);
+        const rawComment = raw ? String(raw.comment ?? '') : String(item.title ?? '');
         return {
             ...item,
+            keys: fullKeys,
+            rawComment,
+            selective: raw?.selective !== undefined ? Boolean(raw.selective) : Boolean(item.selective),
             disable: isDisabled,
             disabled: isDisabled,
             content: String(raw?.content ?? ''),

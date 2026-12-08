@@ -29,6 +29,10 @@ import {
     WORLD_ENTRY_POSITIONS,
 } from './core.js';
 import {
+    normalizePresetRole,
+    presetRoleToWorldbookRole,
+} from './core/stitch.js';
+import {
     analyzeEntrySyntax,
     summarizeSyntaxIssues,
 } from './core/syntax.js';
@@ -50,53 +54,66 @@ function createDraftFromEntry(entry, kind) {
     const disabled = entry.disabled !== undefined
         ? Boolean(entry.disabled)
         : (entry.disable !== undefined ? Boolean(entry.disable) : false);
+    const title = entry.rawComment !== undefined
+        ? String(entry.rawComment)
+        : String(entry.title ?? entry.comment ?? entry.name ?? '');
     return {
         uid: String(entry.uid ?? entry.identifier ?? ''),
         isPreset,
-        title: String(entry.title ?? entry.comment ?? entry.name ?? ''),
+        title,
         content: String(entry.content ?? ''),
         enabled: !disabled,
         constant: entry.constant !== undefined ? Boolean(entry.constant) : true,
         keysText: Array.isArray(entry.keys) ? entry.keys.join(', ') : '',
-        role: String(entry.role || 'system').toLowerCase(),
+        secondaryKeys: Array.isArray(entry.secondaryKeys) ? [...entry.secondaryKeys] : [],
+        role: isPreset
+            ? normalizePresetRole(entry.role)
+            : (Number.isFinite(Number(entry.role)) ? Number(entry.role) : 0),
         position: Number.isFinite(Number(entry.position)) ? Number(entry.position) : 0,
         depth: Number.isFinite(Number(entry.depth)) ? Number(entry.depth) : 4,
         order: Number.isFinite(Number(entry.order)) ? Number(entry.order) : 100,
     };
 }
 
-function buildNativePatchFromDraft(draft) {
+function buildNativePatchFromDraft(draft, { baseline = null, forCreate = false } = {}) {
     if (draft.isPreset) {
         return {
             name: draft.title.trim() || '(无标题)',
             content: draft.content,
             enabled: Boolean(draft.enabled),
-            role: draft.role,
+            role: normalizePresetRole(draft.role),
             injection_position: Number(draft.position) === 1 ? 1 : 0,
             injection_depth: Number.isFinite(Number(draft.depth)) ? Number(draft.depth) : 4,
             injection_order: Number.isFinite(Number(draft.order)) ? Number(draft.order) : 100,
         };
     }
-    const keys = String(draft.keysText ?? '')
-        .split(/[,，\n]/)
-        .map((k) => k.trim())
-        .filter(Boolean);
-    return {
-        comment: draft.title.trim() || '(无标题)',
+    const patch = {
         content: draft.content,
         disable: !draft.enabled,
         constant: Boolean(draft.constant),
-        selective: !draft.constant,
-        key: keys,
         position: Number.isFinite(Number(draft.position)) ? Number(draft.position) : 0,
         depth: Number.isFinite(Number(draft.depth)) ? Number(draft.depth) : 4,
         order: Number.isFinite(Number(draft.order)) ? Number(draft.order) : 100,
     };
+    if (forCreate) {
+        patch.comment = draft.title.trim() || '(无标题)';
+        patch.key = String(draft.keysText ?? '').split(/[,，\n]/).map((k) => k.trim()).filter(Boolean);
+        patch.keysecondary = Array.isArray(draft.secondaryKeys) ? [...draft.secondaryKeys] : [];
+        patch.role = Number.isFinite(Number(draft.role)) ? Number(draft.role) : presetRoleToWorldbookRole(draft.role);
+    } else {
+        if (!baseline || draft.title.trim() !== baseline.title.trim()) {
+            patch.comment = draft.title.trim();
+        }
+        if (!baseline || String(draft.keysText ?? '') !== String(baseline.keysText ?? '')) {
+            patch.key = String(draft.keysText ?? '').split(/[,，\n]/).map((k) => k.trim()).filter(Boolean);
+        }
+    }
+    return patch;
 }
 
-async function persistEntryPatch(kind, targetName, uid, draft) {
+async function persistEntryPatch(kind, targetName, uid, draft, baseline = null) {
     if (!targetName || !uid || !draft) return { ok: false, error: '目标不存在' };
-    const patch = buildNativePatchFromDraft(draft);
+    const patch = buildNativePatchFromDraft(draft, { baseline });
     if (kind === 'preset') {
         return savePresetEntryPatch(targetName, uid, patch);
     }
@@ -106,7 +123,7 @@ async function persistEntryPatch(kind, targetName, uid, draft) {
 /** Create a brand-new native entry on the target side from an existing draft. */
 async function createEntryFromDraft(kind, targetName, draft) {
     if (!targetName || !draft) return { ok: false, error: '目标不存在' };
-    const patch = buildNativePatchFromDraft(draft);
+    const patch = buildNativePatchFromDraft(draft, { forCreate: true });
     if (kind === 'preset') {
         const res = await createPresetEntryDirect(targetName, patch);
         if (!res.ok) return res;
@@ -119,12 +136,15 @@ async function createEntryFromDraft(kind, targetName, draft) {
 
 function applyDraftToEntryObject(entry, draft) {
     if (!entry || !draft) return;
-    entry.title = draft.title.trim() || '(无标题)';
+    const keys = String(draft.keysText ?? '').split(/[,，\n]/).map((k) => k.trim()).filter(Boolean);
+    const trimmedTitle = draft.title.trim();
+    if (entry.rawComment !== undefined) entry.rawComment = trimmedTitle;
+    entry.title = trimmedTitle || keys.slice(0, 2).join(' / ') || '(无标题)';
     entry.content = draft.content;
     entry.disabled = !draft.enabled;
     entry.disable = !draft.enabled;
     entry.constant = Boolean(draft.constant);
-    entry.keys = String(draft.keysText ?? '').split(/[,，\n]/).map((k) => k.trim()).filter(Boolean);
+    entry.keys = keys;
     entry.role = draft.role;
     entry.position = draft.position;
     entry.depth = draft.depth;
@@ -453,13 +473,28 @@ export function mountEntryCompareDiffView(root, {
         if (state.saving) return false;
         const tasks = [];
         if (state.dirtyLeft && state.leftEntry && state.leftDraft && canPersistLeft) {
-            tasks.push({ side: 'left', kind: leftKind, name: leftName, entry: state.leftEntry, draft: state.leftDraft, draftSnap: { ...state.leftDraft } });
+            tasks.push({
+                side: 'left',
+                kind: leftKind,
+                name: leftName,
+                entry: state.leftEntry,
+                draft: state.leftDraft,
+                draftSnap: { ...state.leftDraft },
+                baseline: createDraftFromEntry(state.leftEntry, leftKind),
+            });
         }
         if (state.dirtyRight && state.rightEntry && state.rightDraft && canPersistRight) {
-            tasks.push({ side: 'right', kind: rightKind, name: rightName, entry: state.rightEntry, draft: state.rightDraft, draftSnap: { ...state.rightDraft } });
+            tasks.push({
+                side: 'right',
+                kind: rightKind,
+                name: rightName,
+                entry: state.rightEntry,
+                draft: state.rightDraft,
+                draftSnap: { ...state.rightDraft },
+                baseline: createDraftFromEntry(state.rightEntry, rightKind),
+            });
         }
         if (tasks.length === 0 && !state.pendingCreate) {
-            showToast('info', '当前没有可保存的修改');
             return false;
         }
         state.saving = true;
@@ -470,8 +505,8 @@ export function mountEntryCompareDiffView(root, {
         try {
             for (const t of tasks) {
                 const res = isDraftBacked
-                    ? await onSaveDraftPatch(t.side, t.entry.uid, buildNativePatchFromDraft(t.draftSnap))
-                    : await persistEntryPatch(t.kind, t.name, t.entry.uid, t.draftSnap);
+                    ? await onSaveDraftPatch(t.side, t.entry.uid, buildNativePatchFromDraft(t.draftSnap, { baseline: t.baseline }))
+                    : await persistEntryPatch(t.kind, t.name, t.entry.uid, t.draftSnap, t.baseline);
                 if (!res?.ok) {
                     showToast('error', res?.error || `保存${t.side === 'left' ? '左侧' : '右侧'}条目失败`);
                 } else {
@@ -564,9 +599,23 @@ export function mountEntryCompareDiffView(root, {
         const tgtKind = toRight ? rightKind : leftKind;
         const targetIdx = state.index;
         const pair = currentPair();
-        const draftSnap = { ...sourceDraft, isPreset: tgtKind === 'preset' };
+        const tgtIsPreset = tgtKind === 'preset';
+        const crossType = Boolean(sourceDraft.isPreset) !== tgtIsPreset;
+        const draftSnap = {
+            ...sourceDraft,
+            isPreset: tgtIsPreset,
+            ...(crossType && tgtIsPreset ? {
+                position: Number(sourceDraft.position) === 4 ? 1 : 0,
+                role: normalizePresetRole(sourceDraft.role),
+            } : {}),
+            ...(crossType && !tgtIsPreset ? {
+                position: Number(sourceDraft.position) === 1 ? 4 : 0,
+                constant: true,
+                role: presetRoleToWorldbookRole(sourceDraft.role),
+            } : {}),
+        };
         const res = typeof onCreateDraftEntry === 'function'
-            ? await onCreateDraftEntry(toRight ? 'right' : 'left', buildNativePatchFromDraft(draftSnap))
+            ? await onCreateDraftEntry(toRight ? 'right' : 'left', buildNativePatchFromDraft(draftSnap, { forCreate: true }))
             : await createEntryFromDraft(tgtKind, tgtName, draftSnap);
         if (!res?.ok || !res.uid) {
             showToast('error', res?.error || '在对面新建条目失败');
@@ -972,7 +1021,6 @@ export function mountEntryCompareDiffView(root, {
         selectTextareaRange(textarea, first);
         const backdrop = root.querySelector(`[data-diff-backdrop="${first.side}"]`);
         if (backdrop) backdrop.scrollTop = textarea.scrollTop;
-        showToast('warning', summarizeSyntaxIssues(issues));
     }
 
     function render() {
@@ -1199,7 +1247,6 @@ export function mountEntryCompareDiffView(root, {
             const curRightBaseline = state.rightEntry ? createDraftFromEntry(state.rightEntry, rightKind) : null;
             state.dirtyLeft = Boolean(state.leftDraft && curLeftBaseline && !areDraftsEqual(state.leftDraft, curLeftBaseline));
             state.dirtyRight = Boolean(state.rightDraft && curRightBaseline && !areDraftsEqual(state.rightDraft, curRightBaseline));
-            showToast('info', '已恢复为最初内容（如需写回请点保存）');
             render();
         });
         const hlToggle = root.querySelector('[data-diff-highlight-toggle]');

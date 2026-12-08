@@ -54,7 +54,7 @@ import { pushCrumb } from './core/crumbs.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
 import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
-import { attachGroupedSelectControl, closeGroupedSelectControl, groupedSelectControls } from './native-filter/grouped-select-control.js';
+import { attachGroupedSelectControl, closeGroupedSelectControl, detachGroupedSelectControl, groupedSelectControls } from './native-filter/grouped-select-control.js';
 import { openMobileEditorPickerSheet } from './native-filter/mobile-editor-picker.js';
 import { enhanceOpenGlobalDropdown } from './native-filter/global-dropdown.js';
 import { cleanupOpenEditorDropdown, enhanceOpenEditorDropdown } from './native-filter/editor-dropdown.js';
@@ -675,6 +675,7 @@ function restoreGlobalPickerFromStaleDisplay(display, { open = false } = {}) {
     display.remove();
     if (select.style.display === 'none') select.style.removeProperty('display');
     if (nativeDisplay?.style.display === 'none') nativeDisplay.style.removeProperty('display');
+    syncGlobalMobileFallbackControl(select, _latestSettings);
     if (!open) return;
     if (select2) $select.select2('open');
     else {
@@ -1455,7 +1456,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.408';
+export const PLUGIN_VERSION = '2.35.409';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2065,9 +2066,69 @@ function syncSplitGlobalSearch(select = getPrimaryGlobalSelectEl()) {
     });
 }
 
+const FOREIGN_GLOBAL_CONTROL_SELECTOR = [
+    '[class*="-wi-global-selector-display"]',
+    '[class*="-wi-global-selector"]',
+    '[class*="-wi-global-selection"]',
+    '[id*="-wi-global-selection"]',
+].join(', ');
+
+function hasVisibleForeignGlobalControl(root) {
+    if (!(root instanceof Element)) return false;
+    for (const el of root.querySelectorAll(FOREIGN_GLOBAL_CONTROL_SELECTOR)) {
+        if (!(el instanceof HTMLElement)) continue;
+        if (el.matches('[class*="-wi-global-selector-dropdown"]') || el.closest('[class*="-wi-global-selector-dropdown"]')) continue;
+        if (el.hidden || el.style.display === 'none') continue;
+        try {
+            if (typeof getComputedStyle === 'function' && getComputedStyle(el).display === 'none') continue;
+        } catch { /* ignore */ }
+        return true;
+    }
+    return false;
+}
+
+function shouldAttachGlobalMobileFallback(selectEl) {
+    if (!isSelectElement(selectEl) || selectEl !== getPrimaryGlobalSelectEl()) return false;
+    if (!isNativeMobileSelectMode()) return false;
+    if (selectEl.hidden || selectEl.style.display === 'none') return false;
+    const $select = globalThis.jQuery ? globalThis.jQuery(selectEl) : null;
+    const hasSelect2 = Boolean(
+        selectEl.classList.contains('select2-hidden-accessible')
+        || $select?.data?.('select2')
+        || selectEl.parentElement?.querySelector(':scope > .select2-container'),
+    );
+    if (hasSelect2) return false;
+    const scope = selectEl.closest('#WIMultiSelector') || selectEl.parentElement;
+    if (scope?.querySelector('.gr-select2-display[data-gr-select-id="world_info"]')) return false;
+    if (hasVisibleForeignGlobalControl(scope) || hasVisibleForeignGlobalControl(scope?.parentElement)) return false;
+    return true;
+}
+
+function syncGlobalMobileFallbackControl(selectEl, settings = _latestSettings, { refreshText = false } = {}) {
+    if (!isSelectElement(selectEl)) return;
+    const attached = Boolean(groupedSelectControls.get(selectEl));
+    const want = shouldAttachGlobalMobileFallback(selectEl);
+    if (!want) {
+        if (attached) detachGroupedSelectControl(selectEl);
+        return;
+    }
+    if (!attached) {
+        attachGroupedSelectControl(selectEl, {
+            multiple: true,
+            role: 'global',
+            diagnosticRole: 'primaryGlobal',
+            collapseCharByDefault: !Boolean(settings?.showCharBooks),
+            placeholder: '没有激活的世界书。点击这里选择。',
+        });
+    } else if (refreshText) {
+        groupedSelectControls.get(selectEl)?.syncTriggerText();
+    }
+}
+
 function syncEnhancedGlobalPrompt() {
     for (const select of getGlobalSelectEls()) {
         syncSplitGlobalSearch(select);
+        syncGlobalMobileFallbackControl(select, _latestSettings);
         if (!select.selectedOptions.length) syncGlobalPromptForSelect(select);
     }
 }
@@ -2128,11 +2189,9 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     const { map: detachedMap, index: detachedIndex } = getGlobalDetachedMaps(selectEl);
     const $select = $ ? $(selectEl) : null;
     const hasSelect2 = Boolean($select && ($select.data('select2') || $select.hasClass('select2-hidden-accessible')));
-    // WHY: Phones without Select2 still need the same grouped picker (R3); never duplicate Select2.
-    if (!hasSelect2 && isNativeMobileSelectMode()) {
-        attachGroupedSelectControl(selectEl, { multiple: true, role: 'global', diagnosticRole: 'primaryGlobal',
-            collapseCharByDefault: !Boolean(settings.showCharBooks), placeholder: '没有激活的世界书。点击这里选择。' });
-    }
+    // WHY: Phones without Select2 still need the same grouped picker (R3); never duplicate
+    // native Select2 or any third-party global selector that attaches after boot.
+    syncGlobalMobileFallbackControl(selectEl, settings, { refreshText: true });
 
     const sig = computeSelectSignature(selectEl, detachedMap, classification, settings, 'global');
     if (sig === _lastGlobalSignatures.get(selectEl)) return;
@@ -6439,11 +6498,23 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         for (const globalEl of globalEls) {
             _globalSelectObserver.observe(globalEl, { childList: true, subtree: false });
         }
-        const promptParents = [...new Set(globalEls.map((el) => el.parentElement).filter(Boolean))];
-        if (promptParents.length) {
+        const promptObserveTargets = new Map();
+        for (const el of globalEls) {
+            const scope = el.closest('#WIMultiSelector') || el.parentElement;
+            if (scope) promptObserveTargets.set(scope, true);
+            if (scope?.id === 'WIMultiSelector' && scope.parentElement && !promptObserveTargets.has(scope.parentElement)) {
+                promptObserveTargets.set(scope.parentElement, false);
+            }
+        }
+        if (promptObserveTargets.size) {
             _globalPromptObserver = new MutationObserver(syncEnhancedGlobalPrompt);
-            for (const parent of promptParents) {
-                _globalPromptObserver.observe(parent, { childList: true, subtree: true });
+            for (const [target, subtree] of promptObserveTargets) {
+                _globalPromptObserver.observe(
+                    target,
+                    subtree
+                        ? { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] }
+                        : { childList: true, subtree: false },
+                );
             }
             syncEnhancedGlobalPrompt();
         }
@@ -6973,13 +7044,7 @@ export function teardownNativeFilters() {
     disposeAllDropdownSurfaces();
     document.querySelectorAll(ENHANCED_POPOVER_SELECTORS.containerSelector).forEach(restoreBorrowedPopover);
     document.querySelectorAll('[data-wbo-grouped-control]').forEach((select) => {
-        const control = groupedSelectControls.get(select);
-        control?.closePopover();
-        control?.trigger?.remove();
-        if (control) select.removeEventListener('change', control.syncTriggerText);
-        groupedSelectControls.delete(select);
-        select.classList.remove('wbo-mobile-select-hidden');
-        delete select.dataset.wboGroupedControl;
+        detachGroupedSelectControl(select);
     });
     _currentlyEditingWorld = null;
     _pendingClearedEditingWorld = false;
@@ -7033,5 +7098,5 @@ export function teardownNativeFilters() {
  * submodules only read these, and where they touch a shared object they mutate its members, so
  * the live-binding semantics are exactly what the single-file version had.
  * ------------------------------------------------------------------------------------------- */
-export { ACTIVE_GLOBAL_SECTION_ID, EDITOR_GLOBALS_GROUP_ID, ENHANCED_POPOVER_SELECTORS, ENHANCED_STYLE_SELECTOR, MOBILE_PICKER_OVERLAY_ID, MOBILE_TRIGGER_ID, NATIVE_ACTION_HINT, NATIVE_ACTION_TEXT, NATIVE_WB_AREA_SELECTOR, SCRIPT_THEME_PROPERTIES, SEARCH_MATCHES_GROUP_ID, SPECIAL_GROUPS, _activeGlobalPillId, _closeMobileEditorPicker, _currentlyEditingWorld, _diag, _dropdownHostSeq, _dropdownMemory, _dropdownOpenLog, _editorDetachedMap, _editorSelectObserver, _enhancedSearchKeyboardIntent, _foldUserKeys, _globalDetachedMap, _isApplying, _latestClassification, _latestSettings, _observersActive, _openCustomPickerClosers, _openDropdownCleanup, _openDropdownResultsObserver, _openGlobalDropdownCleanups, _pendingSearchTimers, _releaseNativeSearchLock, _sessionGlobalPillId, applyDesktopResultsFit, applyPickerListCap, attachGroupedSelectControl, bareTopTier, bindDrawerSafeBubbleGuard, bindDropdownPillsExpansion, bindSelect2PinHandlers, buildPopupGroupedSections, captureMobilePickerSnapshot, cleanupOpenGlobalDropdown, clearEnhancedPresetGroups, clearPendingSearchTimers, closeGroupedSelectControl, collectRowGeometry, consumeRecentDismissedTap, createDropdownFilterBar, createHostWorldbookSurfaceReference, currentChatCharName, customSelect2Matcher, describeDiagTarget, desktopGeometrySafe, detectEnhancedPopoverRole, detectMobilePickerThemeClass, diagNow, editingWorldForRender, elChainText, elTagClass, enhanceCustomDropdownPopover, enhancePresetDropdownGroups, ensureDropdownBar, ensureDropdownInstanceId, ensureSelect2RowsHavePinBtn, escHtml, findMetaByAnyName, findScrollableListEl, fitBookLabels, flushPinDirtyOnClose, getCurrentCharacterAvatar, getCurrentEditorWorldName, getEnhancedOptionNodes, getEnhancedPopoverOptionText, getGlobalSelectEls, getHostContext, getLiveWorldIndexMap, getOutsideDropdownPalette, getPowerUserSettings, getPrimaryGlobalSelectEl, hashDiagLabel, isDropdownGroupCollapsed, isGlobalSelectElement, isPointInsideElementRect, isTauriTavern, keepLeadingBareSectionVisible, manualFoldSet, markPickerDismissTap, matchKnownWorldName, matchesGlobalDropdownGroup, measureRowGeometry, mirrorNativeSelectAppearance, mountEnhancedDropdownBar, mountedGlobalsForRender, nextDropdownHostSeq, nextGlobalSelectInstanceId, noteDropdownLimitStats, notePickerOpenFocus, orderSectionsForExternalDropdown, patchExistingSelect2InPlace, readDropdownGroupFold, readEditorEntrypoints, recordDesktopDropdownDiagnostics, recordDropdownSnapshot, releaseGlobalSearchFocusOnce, releaseSearchFocusOnOpen, rememberDropdownPill, rememberEditorListAnchor, renderSelect2OptionResult, resolveEnhancedRowMeta, restoreEditorListPosition, restoreSelect2Options, scheduleOpenSnapshot, setActiveGlobalPillId, setCloseMobileEditorPicker, setIsApplying, setOpenDropdownCleanup, setOpenDropdownResultsObserver, setPendingClearedEditingWorld, setReleaseNativeSearchLock, setSessionGlobalPillId, storeDropdownBarCheck, syncEditorBeforeOpen, syncEnhancedHostTheme, syncEnhancedPinButton, syncEnhancedWorldOptionTitle, syncMobileEditorCharacterRows, syncSelectOptionsWithLiveWorldNames, syncSplitGlobalSearch, syncWorldbookPickerFont, themeIdentity, themeLabel, toggleDropdownGroupCollapsed, unbindDrawerSafeBubbleGuard };
+export { ACTIVE_GLOBAL_SECTION_ID, EDITOR_GLOBALS_GROUP_ID, ENHANCED_POPOVER_SELECTORS, ENHANCED_STYLE_SELECTOR, MOBILE_PICKER_OVERLAY_ID, MOBILE_TRIGGER_ID, NATIVE_ACTION_HINT, NATIVE_ACTION_TEXT, NATIVE_WB_AREA_SELECTOR, SCRIPT_THEME_PROPERTIES, SEARCH_MATCHES_GROUP_ID, SPECIAL_GROUPS, _activeGlobalPillId, _closeMobileEditorPicker, _currentlyEditingWorld, _diag, _dropdownHostSeq, _dropdownMemory, _dropdownOpenLog, _editorDetachedMap, _editorSelectObserver, _enhancedSearchKeyboardIntent, _foldUserKeys, _globalDetachedMap, _isApplying, _latestClassification, _latestSettings, _observersActive, _openCustomPickerClosers, _openDropdownCleanup, _openDropdownResultsObserver, _openGlobalDropdownCleanups, _pendingSearchTimers, _releaseNativeSearchLock, _sessionGlobalPillId, applyDesktopResultsFit, applyPickerListCap, attachGroupedSelectControl, bareTopTier, bindDrawerSafeBubbleGuard, bindDropdownPillsExpansion, bindSelect2PinHandlers, buildPopupGroupedSections, captureMobilePickerSnapshot, cleanupOpenGlobalDropdown, clearEnhancedPresetGroups, clearPendingSearchTimers, closeGroupedSelectControl, collectRowGeometry, consumeRecentDismissedTap, createDropdownFilterBar, createHostWorldbookSurfaceReference, currentChatCharName, customSelect2Matcher, describeDiagTarget, desktopGeometrySafe, detectEnhancedPopoverRole, detectMobilePickerThemeClass, detachGroupedSelectControl, diagNow, editingWorldForRender, elChainText, elTagClass, enhanceCustomDropdownPopover, enhancePresetDropdownGroups, ensureDropdownBar, ensureDropdownInstanceId, ensureSelect2RowsHavePinBtn, escHtml, findMetaByAnyName, findScrollableListEl, fitBookLabels, flushPinDirtyOnClose, getCurrentCharacterAvatar, getCurrentEditorWorldName, getEnhancedOptionNodes, getEnhancedPopoverOptionText, getGlobalSelectEls, getHostContext, getLiveWorldIndexMap, getOutsideDropdownPalette, getPowerUserSettings, getPrimaryGlobalSelectEl, hashDiagLabel, isDropdownGroupCollapsed, isGlobalSelectElement, isPointInsideElementRect, isTauriTavern, keepLeadingBareSectionVisible, manualFoldSet, markPickerDismissTap, matchKnownWorldName, matchesGlobalDropdownGroup, measureRowGeometry, mirrorNativeSelectAppearance, mountEnhancedDropdownBar, mountedGlobalsForRender, nextDropdownHostSeq, nextGlobalSelectInstanceId, noteDropdownLimitStats, notePickerOpenFocus, orderSectionsForExternalDropdown, patchExistingSelect2InPlace, readDropdownGroupFold, readEditorEntrypoints, recordDesktopDropdownDiagnostics, recordDropdownSnapshot, releaseGlobalSearchFocusOnce, releaseSearchFocusOnOpen, rememberDropdownPill, rememberEditorListAnchor, renderSelect2OptionResult, resolveEnhancedRowMeta, restoreEditorListPosition, restoreSelect2Options, scheduleOpenSnapshot, setActiveGlobalPillId, setCloseMobileEditorPicker, setIsApplying, setOpenDropdownCleanup, setOpenDropdownResultsObserver, setPendingClearedEditingWorld, setReleaseNativeSearchLock, setSessionGlobalPillId, storeDropdownBarCheck, syncEditorBeforeOpen, syncEnhancedHostTheme, syncEnhancedPinButton, syncEnhancedWorldOptionTitle, syncMobileEditorCharacterRows, syncSelectOptionsWithLiveWorldNames, syncSplitGlobalSearch, syncWorldbookPickerFont, themeIdentity, themeLabel, toggleDropdownGroupCollapsed, unbindDrawerSafeBubbleGuard };
 

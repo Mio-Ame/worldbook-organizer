@@ -564,8 +564,14 @@
     display: none !important;
 }
 
-/* Only one renderer owns the global selector while its enhanced display is present. */
-#WIMultiSelector :has(> .gr-select2-display[data-gr-select-id="world_info"]) > .wbo-popup-select-trigger {
+/* Only one renderer owns the global selector while native Select2 or a third-party display is present. */
+#WIMultiSelector #world_info.select2-hidden-accessible ~ .wbo-popup-select-trigger {
+    display: none !important;
+}
+
+#WIMultiSelector :has(> .gr-select2-display[data-gr-select-id="world_info"]) > .wbo-popup-select-trigger,
+#WIMultiSelector :has(> .select2-container) > .wbo-popup-select-trigger,
+#WIMultiSelector:has([class*="-wi-global-selector"]:not([class*="-wi-global-selector-dropdown"]):not([hidden]):not([style*="display: none"]):not([style*="display:none"]), [class*="-wi-global-selection"]:not([hidden]):not([style*="display: none"]):not([style*="display:none"]), [id*="-wi-global-selection"]:not([hidden]):not([style*="display: none"]):not([style*="display:none"])) .wbo-popup-select-trigger {
     display: none !important;
 }
 

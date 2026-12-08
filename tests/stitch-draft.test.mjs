@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createEmptyPresetData } from '../src/core/stitch.js';
-import { applyDraftBatchReplace, applyDraftStitchEntries, buildInlineDraftPatch, releaseCleanStitchSnapshots } from '../src/stitch-draft.js';
+import { applyDraftBatchReplace, applyDraftCreateEntry, applyDraftPatchEntry, applyDraftStitchEntries, buildInlineDraftPatch, releaseCleanStitchSnapshots } from '../src/stitch-draft.js';
+import { extractWorldbookEntriesForStitchFromPayload } from '../src/host.js';
+import { extractEmbeddedCharacterBookPreview } from '../src/core/bindings.js';
+import { mergeEntryPatchOntoRaw } from '../src/core/entries.js';
 
 test('closing stitch discards only browse snapshots and keeps drafts and restore undo', () => {
     const dirty = { dirty: true, basePayload: { entries: {} }, draftPayload: { entries: { 0: { uid: 0 } } } };
@@ -93,4 +96,167 @@ test('deleting a preset group uses effective assignments, and dissolving preserv
     const legacyResult = applyDraftDeletePresetGroupWithEntries(legacy, 'pg_0', { confirmedIds: ['A'] });
     assert.equal(legacyResult.ok, true, legacyResult.error);
     assert.deepEqual(extractEntriesFromDraftPayload('preset', '', legacyResult.nextPayload).groupConfig.assignments, { B: 'pg_1' });
+});
+
+test('P0-1: stitch extraction, infinite char preview, and untitled inline patch preserve >6 keys, empty comment, selective, and role', () => {
+    const tenKeys = Array.from({ length: 10 }, (_, idx) => `kw_${idx + 1}`);
+    const wbPayload = {
+        entries: {
+            0: {
+                uid: 0,
+                comment: '',
+                key: tenKeys,
+                keysecondary: ['sub_1'],
+                content: 'Body',
+                constant: false,
+                selective: false,
+                position: 4,
+                depth: 3,
+                order: 25,
+                role: 2,
+            },
+        },
+    };
+    const [extracted] = extractWorldbookEntriesForStitchFromPayload(wbPayload);
+    assert.equal(extracted.keys.length, 10);
+    assert.deepEqual(extracted.keys, tenKeys);
+    assert.equal(extracted.rawComment, '');
+    assert.equal(extracted.selective, false);
+    assert.equal(extracted.role, 2);
+
+    const charPreview = extractEmbeddedCharacterBookPreview({
+        name: 'TestChar',
+        data: { character_book: { entries: [{ id: 1, comment: '', keys: tenKeys, secondary_keys: ['sub_1'], content: 'Body', constant: false }] } },
+    }, Infinity);
+    assert.equal(charPreview.entries[0].keys.length, 10);
+    assert.equal(charPreview.entries[0].rawComment, '');
+    assert.deepEqual(charPreview.entries[0].secondaryKeys, ['sub_1']);
+
+    const patch = buildInlineDraftPatch('worldbook', { content: 'Updated body', constant: false, dirty: true });
+    assert.deepEqual(patch, { content: 'Updated body', constant: false });
+    const merged = mergeEntryPatchOntoRaw(wbPayload.entries[0], patch);
+    assert.equal(merged.comment, '');
+    assert.deepEqual(merged.key, tenKeys);
+    assert.equal(merged.selective, false);
+    assert.equal(merged.role, 2);
+
+    const patchedDraft = applyDraftPatchEntry('worldbook', wbPayload, '0', { ...patch, role: 1 });
+    assert.equal(patchedDraft.ok, true);
+    assert.equal(patchedDraft.nextPayload.entries[0].selective, false);
+    assert.equal(patchedDraft.nextPayload.entries[0].role, 1);
+    assert.deepEqual(patchedDraft.nextPayload.entries[0].key, tenKeys);
+});
+
+test('P0-2: stitching WB->Preset and Favorites(WB)->Preset/WB preserves titles, role, enabled, and placement without double conversion', () => {
+    const wbPayload = {
+        entries: {
+            7: {
+                uid: 7,
+                comment: '规则条目',
+                key: ['k1'],
+                content: 'Rule body',
+                disable: false,
+                position: 4,
+                depth: 2,
+                order: 55,
+                role: 2,
+            },
+        },
+    };
+    const wbToPreset = applyDraftStitchEntries({
+        srcKind: 'worldbook',
+        srcPayload: wbPayload,
+        sourceUids: ['7'],
+        dstKind: 'preset',
+        dstPayload: createEmptyPresetData(),
+    });
+    assert.equal(wbToPreset.ok, true);
+    const createdPrompt = wbToPreset.nextPayload.prompts[0];
+    assert.equal(createdPrompt.name, '规则条目');
+    assert.equal(createdPrompt.role, 'assistant');
+    assert.equal(createdPrompt.injection_position, 1);
+    assert.equal(createdPrompt.injection_depth, 2);
+    assert.equal(createdPrompt.injection_order, 55);
+    assert.equal(wbToPreset.nextPayload.prompt_order[0].order[0].enabled, true);
+
+    const favItems = [{
+        uid: 'fav-wb-1',
+        sourceKind: 'worldbook',
+        title: '收藏规则',
+        content: 'Fav body',
+        keys: ['fk1'],
+        secondaryKeys: ['fsk1'],
+        constant: false,
+        disabled: true,
+        position: 4,
+        depth: 6,
+        order: 88,
+        role: 1,
+    }];
+    const favToPreset = applyDraftStitchEntries({
+        srcKind: 'favorites',
+        srcItems: favItems,
+        sourceUids: ['fav-wb-1'],
+        dstKind: 'preset',
+        dstPayload: createEmptyPresetData(),
+    });
+    assert.equal(favToPreset.ok, true);
+    const favPrompt = favToPreset.nextPayload.prompts[0];
+    assert.equal(favPrompt.name, '收藏规则');
+    assert.equal(favPrompt.role, 'user');
+    assert.equal(favPrompt.injection_position, 1);
+    assert.equal(favPrompt.injection_depth, 6);
+    assert.equal(favPrompt.injection_order, 88);
+    assert.equal(favToPreset.nextPayload.prompt_order[0].order[0].enabled, false);
+
+    const favToWb = applyDraftStitchEntries({
+        srcKind: 'favorites',
+        srcItems: favItems,
+        sourceUids: ['fav-wb-1'],
+        dstKind: 'worldbook',
+        dstPayload: { entries: {} },
+    });
+    assert.equal(favToWb.ok, true);
+    const wbEntry = Object.values(favToWb.nextPayload.entries)[0];
+    assert.equal(wbEntry.comment, '收藏规则');
+    assert.deepEqual(wbEntry.keysecondary, ['fsk1']);
+    assert.equal(wbEntry.position, 4);
+    assert.equal(wbEntry.depth, 6);
+    assert.equal(wbEntry.order, 88);
+    assert.equal(wbEntry.role, 1);
+});
+
+test('P0-3: applyDraftCreateEntry on preset avoids identifier collisions, appends prompt_order, and preserves placement fields', () => {
+    const presetPayload = {
+        prompts: [
+            { identifier: 'main', name: 'Main', content: 'A', role: 'system' },
+        ],
+        prompt_order: [
+            {
+                character_id: 100001,
+                order: [
+                    { identifier: 'main', enabled: true },
+                    { identifier: 'orphan_id', enabled: true },
+                ],
+            },
+        ],
+    };
+    const res = applyDraftCreateEntry('preset', presetPayload, {
+        title: '新建提示词',
+        content: 'New prompt body',
+        role: 'assistant',
+        position: 1,
+        depth: 5,
+        order: 77,
+    });
+    assert.equal(res.ok, true);
+    assert.ok(res.uid && res.uid !== 'main' && res.uid !== 'orphan_id');
+    assert.equal(res.nextPayload.prompts.length, 2);
+    const created = res.nextPayload.prompts.find((p) => p.identifier === res.uid);
+    assert.equal(created.name, '新建提示词');
+    assert.equal(created.role, 'assistant');
+    assert.equal(created.injection_position, 1);
+    assert.equal(created.injection_depth, 5);
+    assert.equal(created.injection_order, 77);
+    assert.equal(res.nextPayload.prompt_order[0].order.some((o) => o.identifier === res.uid && o.enabled === true), true);
 });

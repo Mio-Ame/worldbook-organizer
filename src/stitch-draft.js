@@ -28,6 +28,7 @@ import {
     planEntryStitchIntoTarget,
     planPresetPromptMigrationIntoTarget,
     planPresetPromptStitchIntoTarget,
+    presetRoleToWorldbookRole,
     resolvePresetPromptOrderBucket,
 } from './core/stitch.js';
 import { allocateUniqueCommentTitle } from './core/stitch.js';
@@ -252,7 +253,11 @@ export function buildInlineDraftPatch(kind, fields) {
     const patch = {};
     const preset = kind === 'preset';
     // WHY: The fullscreen editor may record only the body; untouched fields must survive.
-    if (fields.title !== undefined) patch[preset ? 'name' : 'comment'] = String(fields.title).trim() || '(无标题)';
+    if (fields.title !== undefined) {
+        patch[preset ? 'name' : 'comment'] = preset
+            ? (String(fields.title).trim() || '(无标题)')
+            : String(fields.title).trim();
+    }
     if (fields.content !== undefined) patch.content = String(fields.content);
     if (Number.isFinite(fields.depth)) patch[preset ? 'injection_depth' : 'depth'] = fields.depth;
     if (Number.isFinite(fields.order)) patch[preset ? 'injection_order' : 'order'] = fields.order;
@@ -262,7 +267,6 @@ export function buildInlineDraftPatch(kind, fields) {
     } else {
         if (fields.constant !== undefined) {
             patch.constant = Boolean(fields.constant);
-            patch.selective = !patch.constant;
         }
         if (fields.keys !== undefined) patch.key = String(fields.keys).split(/[,，\n]/).map((key) => key.trim()).filter(Boolean);
     }
@@ -293,23 +297,27 @@ export function applyDraftCreateEntry(kind, payload, initialFields = {}) {
     const next = deepClone(payload);
     if (kind === 'preset') {
         if (!Array.isArray(next.prompts)) next.prompts = [];
-        const existingIds = new Set(next.prompts.map((p) => String(p?.identifier ?? '')).filter(Boolean));
+        const existingIds = new Set(next.prompts.map((p) => String(p?.identifier ?? '').trim()).filter(Boolean));
+        for (const b of Array.isArray(next.prompt_order) ? next.prompt_order : []) {
+            for (const item of Array.isArray(b?.order) ? b.order : []) {
+                const oid = String(item?.identifier ?? '').trim();
+                if (oid) existingIds.add(oid);
+            }
+        }
         const name = String(initialFields.name ?? initialFields.title ?? '新建条目').trim() || '新建条目';
-        const identifier = allocateUniquePresetIdentifier(name, existingIds);
         const created = createNewPresetPrompt({
-            identifier,
             name,
             content: String(initialFields.content ?? ''),
             role: initialFields.role || 'system',
             enabled: initialFields.enabled !== false,
-            position: initialFields.position ?? initialFields.injection_position ?? 0,
-            depth: initialFields.depth ?? initialFields.injection_depth ?? 4,
-            order: initialFields.order ?? initialFields.injection_order ?? 100,
-        });
+            injection_position: initialFields.injection_position ?? initialFields.position ?? 0,
+            injection_depth: initialFields.injection_depth ?? initialFields.depth ?? 4,
+            injection_order: initialFields.injection_order ?? initialFields.order ?? 100,
+        }, existingIds);
         next.prompts.push(created);
         const bucket = resolvePresetPromptOrderBucket(next, { createIfMissing: true });
-        bucket.order.push({ identifier, enabled: created.enabled !== false });
-        return { ok: true, uid: identifier, nextPayload: next };
+        bucket.order.push({ identifier: created.identifier, enabled: created.enabled !== false });
+        return { ok: true, uid: created.identifier, nextPayload: next };
     }
     if (!next.entries || typeof next.entries !== 'object') next.entries = {};
     const title = String(initialFields.title ?? initialFields.comment ?? '新建条目').trim() || '新建条目';
@@ -317,13 +325,17 @@ export function applyDraftCreateEntry(kind, payload, initialFields = {}) {
     const raw = createNewRawWorldEntry(next.entries, {
         comment: title,
         key: initialFields.keys ?? initialFields.key ?? [],
+        keysecondary: initialFields.keysecondary ?? initialFields.secondaryKeys ?? [],
         content: String(initialFields.content ?? ''),
         constant: initialFields.constant !== undefined ? Boolean(initialFields.constant) : true,
         disable: initialFields.disable !== undefined ? Boolean(initialFields.disable) : false,
+        position: initialFields.position,
+        depth: initialFields.depth,
+        order: initialFields.order,
+        role: initialFields.role !== undefined
+            ? (Number.isFinite(Number(initialFields.role)) ? Number(initialFields.role) : presetRoleToWorldbookRole(initialFields.role))
+            : undefined,
     });
-    if (Number.isFinite(Number(initialFields.position))) raw.position = Number(initialFields.position);
-    if (Number.isFinite(Number(initialFields.depth))) raw.depth = Number(initialFields.depth);
-    if (Number.isFinite(Number(initialFields.order))) raw.order = Number(initialFields.order);
     if (Array.isArray(next.entries)) next.entries.push(raw);
     else next.entries[raw.uid] = raw;
     return { ok: true, uid: String(raw.uid), nextPayload: next };
@@ -490,9 +502,16 @@ export function applyDraftStitchEntries({
                 return createNewRawWorldEntry({}, {
                     comment: src.title || '',
                     key: src.keys || [],
+                    keysecondary: src.secondaryKeys || [],
                     content: src.content || '',
                     constant: src.constant !== undefined ? src.constant : true,
                     disable: Boolean(src.disabled),
+                    position: src.position,
+                    depth: src.depth,
+                    order: src.order,
+                    role: src.role !== undefined
+                        ? (Number.isFinite(Number(src.role)) ? Number(src.role) : presetRoleToWorldbookRole(src.role))
+                        : undefined,
                 });
             }
             return mapPresetPromptToWorldbookEntry(src, { enabled: src.enabled !== undefined ? src.enabled : !src.disabled });
@@ -515,14 +534,16 @@ export function applyDraftStitchEntries({
     const presetInputs = rawList.map((src) => {
         if (srcKind === 'preset' || (srcKind === 'favorites' && src.sourceKind === 'preset')) return src;
         if (srcKind === 'favorites') {
-            return mapWorldbookEntryToPresetPrompt({
+            const m = mapWorldbookEntryToPresetPrompt({
                 comment: src.title || '',
                 content: src.content || '',
                 disable: Boolean(src.disabled),
                 position: src.position,
                 depth: src.depth,
                 order: src.order,
-            }, {}).prompt;
+                role: src.role,
+            }, {});
+            return { ...m.prompt, enabled: m.enabled };
         }
         const m = mapWorldbookEntryToPresetPrompt(src, {});
         return { ...m.prompt, enabled: m.enabled };
@@ -531,7 +552,7 @@ export function applyDraftStitchEntries({
         skipIdentical,
         conflictMode,
         insertBeforeUid,
-        sourceKind: srcKind,
+        sourceKind: 'preset',
     });
     if (plan.summary.changedCount === 0) {
         return { ok: true, nextPayload: nextDst, summary: plan.summary, addedKeys: [] };

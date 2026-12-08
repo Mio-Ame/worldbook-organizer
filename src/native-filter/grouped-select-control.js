@@ -63,6 +63,25 @@ export function closeGroupedSelectControl(selectEl) {
     return groupedSelectControls.get(selectEl)?.closePopover() ?? false;
 }
 
+export function detachGroupedSelectControl(selectEl) {
+    if (!selectEl) return false;
+    const control = groupedSelectControls.get(selectEl);
+    if (!control) {
+        if (selectEl.dataset?.wboGroupedControl) {
+            selectEl.classList.remove('wbo-mobile-select-hidden');
+            delete selectEl.dataset.wboGroupedControl;
+        }
+        return false;
+    }
+    control.closePopover();
+    control.trigger?.remove();
+    selectEl.removeEventListener('change', control.syncTriggerText);
+    groupedSelectControls.delete(selectEl);
+    selectEl.classList.remove('wbo-mobile-select-hidden');
+    delete selectEl.dataset.wboGroupedControl;
+    return true;
+}
+
 export function attachGroupedSelectControl(
     selectEl,
     {

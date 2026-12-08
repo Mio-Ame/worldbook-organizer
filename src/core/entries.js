@@ -1025,6 +1025,12 @@ export function mergeEntryPatchOntoRaw(rawEntry, patch = {}) {
         const ord = parseOptionalFiniteNumber(patch.order);
         next.order = ord !== null ? Math.round(ord) : (base.order ?? 100);
     }
+    if (patch.role !== undefined) {
+        const r = parseOptionalFiniteNumber(patch.role);
+        if (r !== null && Number.isInteger(r) && r >= 0 && r <= 2) {
+            next.role = r;
+        }
+    }
     if (patch.content !== undefined) {
         next.content = String(patch.content);
     }

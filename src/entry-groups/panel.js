@@ -718,9 +718,6 @@ export async function handleExternalEntriesUpdated(worldName, { showToastOnCompl
     }
 
     renderBodyAndFooterOnly();
-    if (showToastOnComplete) {
-        showToast('info', '已刷新当前世界书');
-    }
 }
 
 export function handleExternalWorldbookRenamed(oldName, newName) {
@@ -1961,8 +1958,6 @@ function togglePinGroup(groupId) {
         updateQuickFilterBar(backdrop, bookCfg);
         updateUndoButtonInPlace(backdrop);
     }
-
-    showToast('info', res.pinned ? '已置顶该分组' : '已取消置顶分组');
 }
 
 function togglePinEntry(uid) {
@@ -1990,8 +1985,6 @@ function togglePinEntry(uid) {
         updateQuickFilterBar(backdrop, bookCfg);
         updateUndoButtonInPlace(backdrop);
     }
-
-    showToast('info', res.pinned ? '已置顶该条目' : '已取消置顶条目');
 }
 
 function openGroupActionsMenu(anchorEl, groupId) {
@@ -2092,9 +2085,6 @@ function openGroupActionsMenu(anchorEl, groupId) {
                 grp.mode = grp.mode === GROUP_MODES.SCENE ? GROUP_MODES.NORMAL : GROUP_MODES.SCENE;
                 saveBookConfigWithCleanEmpty(settings, _currentBook, bookCfg);
                 renderModalContents();
-                showToast('info', grp.mode === GROUP_MODES.SCENE
-                    ? `已将「${grp.name}」设为情境按需组（日常关 / 触发自动开）`
-                    : `已将「${grp.name}」改回普通组`);
             },
         },
         {
@@ -3455,7 +3445,6 @@ function mountAccordionFormIntoPanel(panelEl, state, { hydrateFromDraft = false 
         state.externalDeleted = false;
         applySnapshotToMountedForm(panelEl, state);
         updateAccordionPanelChrome(panelEl, state);
-        showToast('info', `已载入条目 #${uid} 最新内容`);
     });
 
     updateAccordionPanelChrome(panelEl, state);

@@ -35,6 +35,7 @@ import {
     upsertStoredChatProfile,
 } from './core.js';
 import { findScrollableContent, scrollNativeWorldEntry } from '../content-scroll.js';
+import { shouldSuppressDuplicateToast } from '../toast-dedup.js';
 
 let _worldInfoModule = null;
 let _worldInfoModuleTried = false;
@@ -1554,6 +1555,7 @@ export function detectHostColorScheme() {
 export function showToast(type, message) {
     const toastr = globalThis.toastr;
     if (toastr && typeof toastr[type] === 'function') {
+        if (shouldSuppressDuplicateToast(toastr, type, message, '世界书条目分组')) return;
         toastr[type](message, '世界书条目分组');
     } else {
         console.log(`[WorldbookEntryGroups][${type}] ${message}`);

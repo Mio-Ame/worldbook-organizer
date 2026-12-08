@@ -723,7 +723,6 @@ export function openWorldbookStitchModal({
                 if (choice === 'keep') {
                     commitOpenInlineEditsToDrafts();
                     syncStateToSession();
-                    showToast('info', '已保留内存草稿，下次打开可继续编辑');
                     disposeStitchModal();
                     closeSubModal({ overlay });
                     return;
@@ -731,7 +730,6 @@ export function openWorldbookStitchModal({
                 if (choice === 'discard') {
                     discardAllDirtyDrafts();
                     syncStateToSession();
-                    showToast('info', '已放弃未保存修改');
                     disposeStitchModal();
                     closeSubModal({ overlay });
                     return;
@@ -1204,8 +1202,6 @@ export function openWorldbookStitchModal({
         saveSettings();
         window.dispatchEvent(new Event('wbo:favorites-changed'));
         refreshFavoritePanes();
-        const grp = (settings.favoriteEntryGroups || []).find((g) => g.id === groupId);
-        showToast('success', grp ? `已归入「${grp.name}」` : '已设为未分组');
         render({ preserveScroll: true });
     }
 
@@ -1343,7 +1339,6 @@ export function openWorldbookStitchModal({
             return;
         }
         saveSettings();
-        showToast('success', `已创建收藏分组「${res.group.name}」`);
         await loadSide(side, res.group.id);
     }
 
@@ -1366,7 +1361,6 @@ export function openWorldbookStitchModal({
             return;
         }
         saveSettings();
-        showToast('success', `已重命名为「${res.group.name}」`);
         render({ preserveScroll: true });
     }
 
@@ -1381,7 +1375,6 @@ export function openWorldbookStitchModal({
             return;
         }
         saveSettings();
-        showToast('info', `已删除收藏分组「${group.name}」，组内条目已移入未分组`);
         void loadSide(side, FAVORITE_GROUP_ALL);
     }
 
@@ -1756,7 +1749,8 @@ export function openWorldbookStitchModal({
 
         const dKey = draftKeyFor(side, kind, targetName, uid);
         const storedDraft = state.draftEdits.get(dKey) || null;
-        const title = String(overrideDraft?.title ?? panelEl?.querySelector('[data-ie-field="title"]')?.value ?? storedDraft?.title ?? rawEntry.title ?? '').trim() || '(无标题)';
+        const titleEl = panelEl?.querySelector('[data-ie-field="title"]');
+        const inputTitle = overrideDraft?.title ?? titleEl?.value ?? storedDraft?.title;
         const content = String(overrideDraft?.content ?? panelEl?.querySelector('[data-ie-field="content"]')?.value ?? storedDraft?.content ?? rawEntry.content ?? '');
         const depth = Number(overrideDraft?.depth ?? panelEl?.querySelector('[data-ie-field="depth"]')?.value ?? storedDraft?.depth ?? rawEntry.depth ?? 4);
         const order = Number(overrideDraft?.order ?? panelEl?.querySelector('[data-ie-field="order"]')?.value ?? storedDraft?.order ?? rawEntry.order ?? 100);
@@ -1764,11 +1758,13 @@ export function openWorldbookStitchModal({
         let savedOk = false;
         await runBusy(async () => {
             let patch;
+            let displayTitle;
             if (kind === 'preset') {
+                displayTitle = String(inputTitle ?? rawEntry.title ?? '').trim() || '(无标题)';
                 const role = String(overrideDraft?.role ?? panelEl?.querySelector('[data-ie-field="role"]')?.value ?? storedDraft?.role ?? rawEntry.role ?? 'system');
                 const pos = Number(overrideDraft?.position ?? panelEl?.querySelector('[data-ie-field="position"]')?.value ?? storedDraft?.position ?? rawEntry.position ?? 0);
                 patch = {
-                    name: title,
+                    name: displayTitle,
                     content,
                     role,
                     injection_position: pos === 1 ? 1 : 0,
@@ -1776,23 +1772,33 @@ export function openWorldbookStitchModal({
                     injection_order: Number.isFinite(order) ? order : 100,
                 };
             } else {
+                const origComment = rawEntry.rawComment !== undefined ? String(rawEntry.rawComment) : String(rawEntry.title ?? '');
+                const nextComment = inputTitle !== undefined ? String(inputTitle).trim() : origComment.trim();
+                displayTitle = nextComment || origComment.trim() || '(无标题)';
                 const constEl = panelEl?.querySelector('[data-ie-field="constant"]');
                 const constant = overrideDraft?.constant !== undefined
                     ? Boolean(overrideDraft.constant)
                     : (constEl ? constEl.value === '1' : Boolean(storedDraft?.constant ?? rawEntry.constant));
-                const keysRaw = String(overrideDraft?.keys ?? panelEl?.querySelector('[data-ie-field="keys"]')?.value ?? storedDraft?.keys ?? (Array.isArray(rawEntry.keys) ? rawEntry.keys.join(', ') : ''));
-                const keys = keysRaw.split(/[,，\n]/).map((k) => k.trim()).filter(Boolean);
+                const origKeysStr = Array.isArray(rawEntry.keys) ? rawEntry.keys.join(', ') : '';
+                const keysEl = panelEl?.querySelector('[data-ie-field="keys"]');
+                const keysChanged = overrideDraft?.keys !== undefined
+                    || storedDraft?.keys !== undefined
+                    || (keysEl != null && keysEl.value.trim() !== origKeysStr.trim());
                 patch = {
-                    comment: title,
                     content,
                     constant,
-                    selective: !constant,
-                    key: keys,
                     depth: Number.isFinite(depth) ? depth : 4,
                     order: Number.isFinite(order) ? order : 100,
                 };
+                if (inputTitle !== undefined && nextComment !== origComment.trim()) {
+                    patch.comment = nextComment;
+                }
+                if (keysChanged) {
+                    const keysRaw = String(overrideDraft?.keys ?? keysEl?.value ?? storedDraft?.keys ?? origKeysStr);
+                    patch.key = keysRaw.split(/[,，\n]/).map((k) => k.trim()).filter(Boolean);
+                }
             }
-            const label = content !== String(rawEntry.content ?? '') ? `修改「${title}」正文` : `编辑「${title}」`;
+            const label = content !== String(rawEntry.content ?? '') ? `修改「${displayTitle}」正文` : `编辑「${displayTitle}」`;
             const res = await applyTargetDraftMutation(kind, targetName, label, (draftPayload) => (
                 applyDraftPatchEntry(kind, draftPayload, uid, patch)
             ));
@@ -1853,7 +1859,7 @@ export function openWorldbookStitchModal({
                 else state.rightSelected.clear();
                 syncFavoritesPaneData(dstSide);
                 recomputeAlignment();
-                showToast('success', `已收藏 ${added} 条到收藏库`);
+                if (added > 1) showToast('success', `已收藏 ${added} 条到收藏库`);
                 render({ preserveScroll: true });
             }
             return;
@@ -2189,7 +2195,6 @@ export function openWorldbookStitchModal({
             rowEl.classList.add('is-jump-highlight');
             setTimeout(() => rowEl.classList.remove('is-jump-highlight'), 1800);
         }
-        showToast('success', `已跳转至「${targetName}」· ${matched.title || targetTitle}`);
     }
 
     /**
@@ -2390,7 +2395,6 @@ export function openWorldbookStitchModal({
                 return;
             }
             state.presetGroupMenu = null;
-            showToast('success', `已在草稿创建预设分组「${clean}」${res.assigned ? `，归入 ${res.assigned} 条` : ''}`);
             render({ preserveScroll: false });
             restoreScrollPositions(scrollSaved);
         });
@@ -2421,7 +2425,6 @@ export function openWorldbookStitchModal({
                 return;
             }
             state.presetGroupMenu = null;
-            showToast('success', `分组已在草稿重命名为「${clean}」`);
             render({ preserveScroll: false });
             restoreScrollPositions(scrollSaved);
         });
@@ -2451,7 +2454,6 @@ export function openWorldbookStitchModal({
                 return;
             }
             state.presetGroupMenu = null;
-            showToast('success', `已在草稿解散分组「${res.dissolvedName || ''}」，组内条目原地保留`);
             render({ preserveScroll: false });
             restoreScrollPositions(scrollSaved);
         });
@@ -2482,7 +2484,6 @@ export function openWorldbookStitchModal({
                 return;
             }
             state.presetGroupMenu = null;
-            showToast('success', `已在草稿删除分组「${res.deletedGroupName || ''}」及 ${res.deletedEntryCount || 0} 条条目`);
             render({ preserveScroll: false });
             restoreScrollPositions(scrollSaved);
         });
@@ -3452,7 +3453,8 @@ export function openWorldbookStitchModal({
         const keysStr = draft?.keys !== undefined
             ? String(draft.keys)
             : (Array.isArray(entry.keys) ? entry.keys.join(', ') : '');
-        const dTitle = draft?.title !== undefined ? String(draft.title) : String(entry.title || '');
+        const origTitle = entry.rawComment !== undefined ? String(entry.rawComment) : String(entry.title || '');
+        const dTitle = draft?.title !== undefined ? String(draft.title) : origTitle;
         const dContent = draft?.content !== undefined ? String(draft.content) : String(entry.content || '');
         const safeContent = dContent.startsWith('\n') ? `\n${dContent}` : dContent;
         const dRole = draft?.role !== undefined ? String(draft.role) : String(entry.role || 'system');
@@ -4132,12 +4134,17 @@ export function openWorldbookStitchModal({
     }
 
     const openFullscreenBodyEditor = (panel, side, uidKey) => {
-        const kind = side === 'left' ? state.leftKind : state.rightKind;
-        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
-        const dKey = draftKeyFor(side, kind, targetName, uidKey);
+        const originKind = side === 'left' ? state.leftKind : state.rightKind;
+        const originTarget = side === 'left' ? state.leftTarget : state.rightTarget;
+        const originUid = uidKey;
+        const dKey = draftKeyFor(side, originKind, originTarget, originUid);
+        const originIsVirtual = isVirtualSide(side);
+        const isOriginActiveOnSide = () => (
+            (side === 'left' ? state.leftKind : state.rightKind) === originKind
+            && (side === 'left' ? state.leftTarget : state.rightTarget) === originTarget
+        );
         const inlineTa = panel.querySelector('[data-ie-field="content"]');
         const titleVal = String(panel.querySelector('[data-ie-field="title"]')?.value ?? state.draftEdits.get(dKey)?.title ?? '').trim() || '编辑条目内容';
-        const isVirtual = isVirtualSide(side);
         let fsOverlay = null;
         let fsTa = null;
         let fsClosed = false;
@@ -4153,7 +4160,8 @@ export function openWorldbookStitchModal({
             fsClosed = true;
             activeFullscreenDisposers.delete(closeFs);
             document.removeEventListener('keydown', onEsc, true);
-            const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(uidKey)}"] .wbo-stitch-inline-panel`);
+            if (!isOriginActiveOnSide()) return;
+            const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(originUid)}"] .wbo-stitch-inline-panel`);
             const liveTa = livePanel?.querySelector('[data-ie-field="content"]') || (inlineTa?.isConnected ? inlineTa : null);
             if (liveTa && fsTa) liveTa.value = fsTa.value;
         };
@@ -4167,7 +4175,7 @@ export function openWorldbookStitchModal({
                 <div class="wbo-stitch-fs-topbar" data-wbo-drag-handle title="按住顶栏空白处拖动窗口">
                     <span class="wbo-stitch-fs-title" title="${esc(titleVal)}">${esc(titleVal)}</span>
                     <div class="wbo-stitch-fs-actions">
-                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-fs-save${isVirtual ? ' disabled title="临时载入的 JSON 只读"' : ''}>保存</button>
+                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-fs-save${originIsVirtual ? ' disabled title="临时载入的 JSON 只读"' : ''}>保存</button>
                         <button type="button" class="wbo-icon-btn wbo-stitch-fs-close" data-fs-close aria-label="关闭">${CLOSE_SVG}</button>
                     </div>
                 </div>
@@ -4189,7 +4197,8 @@ export function openWorldbookStitchModal({
         if (fsTa) fsTa.value = String(state.draftEdits.get(dKey)?.content ?? inlineTa?.value ?? '');
         document.addEventListener('keydown', onEsc, true);
         fsTa?.addEventListener('input', () => {
-            const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(uidKey)}"] .wbo-stitch-inline-panel`);
+            if (!isOriginActiveOnSide()) return;
+            const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(originUid)}"] .wbo-stitch-inline-panel`);
             const liveTa = livePanel?.querySelector('[data-ie-field="content"]') || (inlineTa?.isConnected ? inlineTa : null);
             if (liveTa) liveTa.value = fsTa.value;
             const prevDraft = state.draftEdits.get(dKey) || {};
@@ -4201,11 +4210,30 @@ export function openWorldbookStitchModal({
         });
         fsModal.querySelector('[data-fs-save]')?.addEventListener('click', async (ev) => {
             ev.stopPropagation();
-            const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(uidKey)}"] .wbo-stitch-inline-panel`) || panel;
-            const liveTa = livePanel?.querySelector('[data-ie-field="content"]');
-            if (liveTa && fsTa) liveTa.value = fsTa.value;
-            const ok = await saveInlineEntryFields(side, uidKey, livePanel, { ...(state.draftEdits.get(dKey) || {}), content: fsTa?.value ?? '' });
-            if (ok) closeFs();
+            if (disposed || originIsVirtual) return;
+            if (isOriginActiveOnSide()) {
+                const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(originUid)}"] .wbo-stitch-inline-panel`) || panel;
+                const liveTa = livePanel?.querySelector('[data-ie-field="content"]');
+                if (liveTa && fsTa) liveTa.value = fsTa.value;
+                const ok = await saveInlineEntryFields(side, originUid, livePanel, { ...(state.draftEdits.get(dKey) || {}), content: fsTa?.value ?? '' });
+                if (ok) closeFs();
+                return;
+            }
+            if (!originTarget || originKind === 'favorites') return;
+            let savedOk = false;
+            await runBusy(async () => {
+                const res = await applyTargetDraftMutation(originKind, originTarget, `修改「${titleVal}」正文`, (draftPayload) => (
+                    applyDraftPatchEntry(originKind, draftPayload, originUid, { content: String(fsTa?.value ?? '') })
+                ));
+                if (!res.ok) {
+                    showToast('error', res.error || '更新草稿失败');
+                    return;
+                }
+                savedOk = true;
+                state.draftEdits.delete(dKey);
+                render({ preserveScroll: true });
+            });
+            if (savedOk) closeFs();
         });
         // 只在桌面端自动聚焦（手机上不弹键盘、不引起视口跳动）
         const vw = globalThis.innerWidth || 0;
@@ -4346,7 +4374,6 @@ export function openWorldbookStitchModal({
             selectTextareaRange(ta, issue);
         }
         scrollWithinContainer(root.querySelector(`[data-pane-list="${side}"]`), ta, { block: 'center', behavior: 'auto' });
-        showToast('info', summarizeSyntaxIssues(info.issues));
     }
 
     function bindPaneListRowEvents(container) {
@@ -4914,7 +4941,6 @@ export function openWorldbookStitchModal({
             if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
             if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
             recomputeAlignment();
-            showToast('info', '已移出收藏库');
             render({ preserveScroll: true });
         });
         root.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
@@ -4929,7 +4955,6 @@ export function openWorldbookStitchModal({
                     if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
                     if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
                     recomputeAlignment();
-                    showToast('success', nextGid ? '已归入所选收藏分组' : '已设为未分组');
                     render({ preserveScroll: true });
                 }
             });
@@ -4966,7 +4991,6 @@ export function openWorldbookStitchModal({
             if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
             if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
             recomputeAlignment();
-            showToast('success', `已新建「${created.group.name}」并加入收藏`);
             render({ preserveScroll: true });
         });
 
@@ -5580,9 +5604,6 @@ export function openWorldbookStitchModal({
     if (state.leftTarget) void loadSide('left', state.leftTarget, { explicitKind: state.leftKind, restoring: restoreLeft });
     if (state.rightTarget) void loadSide('right', state.rightTarget, { explicitKind: state.rightKind, restoring: restoreRight });
     if (state.awaitingRightPickForCompare && !state.rightTarget) {
-        // WHY: under the 767px breakpoint the two panes stack vertically, so "right side" is wrong there.
-        const stackedPanes = (globalThis.innerWidth || globalThis.document?.documentElement?.clientWidth || 0) < 768;
-        showToast('info', stackedPanes ? '请在下方选择要对比的世界书或预设' : '请在右侧选择要对比的世界书或预设');
         requestAnimationFrame(() => {
             const rightSel = root.querySelector('[data-target-select="right"], [data-preset-picker-trigger="right"]');
             if (rightSel instanceof HTMLElement && isDesktopAutoFocusAllowed()) {
