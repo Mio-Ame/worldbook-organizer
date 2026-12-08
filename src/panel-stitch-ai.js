@@ -146,7 +146,7 @@ export function openStitchAiModal({
     headerCfgBtn.type = 'button';
     headerCfgBtn.className = 'wbo-stitch-chip-btn wbo-stai-header-cfg';
     headerCfgBtn.setAttribute('data-stai-api-cfg-toggle', '');
-    headerCfgBtn.innerHTML = '<span class="wbo-stai-header-cfg-label">API 配置</span><span class="wbo-stai-nav-caret" data-stai-header-cfg-caret aria-hidden="true">▾</span>';
+    headerCfgBtn.innerHTML = '<span class="wbo-stai-header-cfg-label">API 配置</span>';
     modal.querySelector('.wbo-modal-title')?.insertAdjacentElement('afterend', headerCfgBtn);
     headerCfgBtn.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -157,9 +157,7 @@ export function openStitchAiModal({
         const isOpen = Boolean(apiCfgModalRef?.bodyEl?.isConnected);
         headerCfgBtn.classList.toggle('is-active', isOpen);
         headerCfgBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-        headerCfgBtn.title = isOpen ? 'API 配置已打开' : '编辑自定义 API（与「AI 整理」共用同一份通道配置）';
-        const caret = headerCfgBtn.querySelector('[data-stai-header-cfg-caret]');
-        if (caret) caret.textContent = isOpen ? '▴' : '▾';
+        headerCfgBtn.title = isOpen ? 'API 配置已打开' : '编辑自定义 API';
     };
 
     const getTargetInfo = () => {
@@ -894,7 +892,6 @@ export function openStitchAiModal({
                         <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-eye>${state.apiCfgShowKey ? '隐藏' : '显示'}</button>
                     </div>
                 </div>
-                <div class="wbo-stai-muted-note is-span-2">与「AI 整理」共用同一份自定义通道配置，保存后两边同步生效。</div>
                 ${state.apiCfgStatus ? `<div class="wbo-stai-cfg-status is-span-2${state.apiCfgError ? ' is-error' : ''}">${esc(state.apiCfgStatus)}</div>` : ''}
             </div>
             <div class="wbo-stai-cfg-modal-foot">

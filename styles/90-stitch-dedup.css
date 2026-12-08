@@ -585,6 +585,82 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-weight: 400 !important;
 }
 
+.wbo-stitch-chrome-btn.is-policy[aria-expanded="true"] {
+    background: var(--wbo-st-hover) !important;
+    border-color: var(--wbo-st-pill-active-border, var(--wbo-st-border)) !important;
+}
+
+.wbo-stitch-chrome-btn.is-policy svg {
+    width: 11px;
+    height: 11px;
+    opacity: 0.72;
+}
+
+/* 遇重策略改成选择框（点开一次选完），不再靠反复点击循环切换。 */
+.wbo-stitch-policy-menu {
+    position: fixed;
+    z-index: 60;
+    min-width: 212px;
+    max-width: min(280px, calc(100vw - 16px));
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 5px;
+    border-radius: 9px;
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    background: var(--wbo-st-card-on, #FCFCFB);
+    box-shadow: 0 8px 20px rgba(28, 30, 34, 0.16);
+}
+
+.wbo-stitch-policy-menu-title {
+    padding: 3px 8px 6px;
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-stitch-policy-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    min-height: 44px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--wbo-st-fg);
+    text-align: left;
+    cursor: pointer;
+}
+
+.wbo-stitch-policy-item:hover {
+    background: var(--wbo-st-hover, rgba(24, 26, 31, 0.06));
+}
+
+.wbo-stitch-policy-item.is-active {
+    background: color-mix(in srgb, var(--wbo-st-active, #4A6578) 10%, transparent);
+}
+
+.wbo-stitch-policy-item-label {
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.wbo-stitch-policy-item.is-active .wbo-stitch-policy-item-label::after {
+    content: ' ✓';
+    color: var(--wbo-st-active, #4A6578);
+}
+
+.wbo-stitch-policy-item-desc {
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-stitch-group-chev svg {
+    display: block;
+}
+
 /* R27: one shared multi-select switch (both panes enter/exit together).
    Icon + word keeps it findable next to the faceless chrome icons, while the tint stays quiet. */
 .wbo-stitch-multi-btn {

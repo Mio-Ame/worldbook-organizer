@@ -1,6 +1,6 @@
 # NEXT · Worldbook Organizer
 
-## 当前已推 dev 状态（2026-12-09 v2.35.429）
+## 当前已推 dev 状态（2026-12-09 v2.35.430）
 - 工作树：`F:\MyAiProject\01-酒馆-ST\插件与工具\worldbook-organizer\.codex-release-235389`（分支 `codex/mobile-group-sticky-2.35.393`，已推 `origin/dev`，严禁私推 `main` 或触碰用户本地 ST/TT 目录）。
 - 本轮按用户三条口头要求改 AI 辅助缝合窗口（**未动任何冻结契约**，`AGENTS.md` / `docs/用户需求-冻结-v1.md` 本轮零改动）：
   1. **删掉缝合窗口右上角的全屏／还原键**（用户：手机容易误触）。
@@ -18,8 +18,13 @@
      - 字段仍是 名称 / 模型（+拉取模型）/ Base URL / API Key（+显示），底部 `新建 / 删除 … 保存`；保存与删除走同一份 `apiChannels`，子窗与 AI 面板同时刷新（`refreshCfgUi()`）。
      - 尺寸：桌面 `min(520px, 94vw)`、内容高 316px；手机必须显式 `height:auto !important; flex:0 0 auto; align-self:center`（否则窗口控制器会把它拉到视口高），并 `left/right:12px` 让它在窄屏左右对称。
 - 用户上一轮的要求（复制不展开、按栏撤回、手机 `···`、无草稿栏）全部保持。
+- 本轮追加四件小事（同样未动冻结契约）：
+  1. **「遇重」由循环点击改为下拉选择器**：顶栏按钮只显示当前策略（`询问 / 副本 / 覆盖 / 跳过`）+ 一个小 `chevron-down`，去掉 `遇重:` 前缀；点开是 body 挂载的 `[data-stitch-dup-menu]`，标题「遇到重复条目时」+ 4 项（每项 44px，带一句说明，当前项打 ✓）。选中即写 `session.duplicateChoice` 并关闭，不再一格一格循环。副作用：360px 顶栏从溢出变成 **314/314 零溢出**（原「遇重:询问」被裁一半的问题一并解决）。
+  2. **删除配置弹窗里的说明文字**「与『AI 整理』共用同一份自定义通道配置，保存后两边同步生效。」
+  3. **分组展开箭头改用插件自带 SVG**（`wboIcon('chevron-right' | 'chevron-down', 12, { strokeWidth: 2 })`）：宿主把 Font Awesome `<i>` 转 SVG 时形状会走样，改用自带图标后与其它页面的细线折叠箭头一致；`styles` 里补 `.wbo-stitch-group-chev svg { display:block }`。
+  4. **「API 配置」按钮去掉 ▾**：它现在是弹窗入口，不再表示展开，`syncHeaderCfgBtn` 只维护 `is-active` / `aria-expanded` / title。
 
-## 验证数字（v2.35.429）
+## 验证数字（v2.35.430）
 - 单测 **447/447**；`agents-contract` 2/2；`stitch-dedup` 22/22。
 - 浏览器：`stitch-feedback` 5/5（断言改为「正文无配置表单 + 独立子窗 + 标题旁 chip 紧邻 title + 无可见全屏键」）、`action-layout` 4/4、`batch-c-workbench` 3/3、`stitch-p0-safety` 3/3、`search-align` 5/5、`workbench-contrast` 1/1、`release-audit` version 2.35.429 / 122 files / unresolved 0。
 - 视觉核查（`.main-optimize/shot-ai-panel.mjs`，私有）：

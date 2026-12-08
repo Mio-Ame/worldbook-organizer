@@ -253,7 +253,8 @@ export function openWorldbookStitchModal({
         presetPickerQuery: '',
         createMenuSide: null, // 'left' | 'right' | null
         presetGroupMenu: null,
-        rowActionMenu: null, // { side, groupId } | null
+        rowActionMenu: null,
+        dupPolicyMenu: null, // { side, groupId } | null
         replacePicker: null, // { targetScope: 'left'|'right'|'both', pairs: Array<{ find, replacement }>, scope: { content, title, keys }, caseSensitive, useRegex, selected:Set }
         syntaxPopoverSide: null, // 'left' | 'right' | null
         virtualTargets: new Map(), // `${kind}::${name}` -> { entries, groupConfig }（仅临时对比，不写盘）
@@ -340,6 +341,7 @@ export function openWorldbookStitchModal({
         }
         if (except !== 'presetGroupMenu') state.presetGroupMenu = null;
         if (except !== 'rowActionMenu') state.rowActionMenu = null;
+        if (except !== 'dupPolicyMenu') state.dupPolicyMenu = null;
         if (except !== 'syntaxPopover') state.syntaxPopoverSide = null;
     };
 
@@ -1857,20 +1859,27 @@ export function openWorldbookStitchModal({
             : 'ask';
     }
 
+    const DUP_POLICY_OPTIONS = [
+        { id: 'ask', short: '询问', desc: '拖入遇到相同/同名条目时弹窗三选一' },
+        { id: 'copy', short: '副本', desc: '直接作为编号副本插入' },
+        { id: 'overwrite', short: '覆盖', desc: '直接覆盖已有条目' },
+        { id: 'skip', short: '跳过', desc: '跳过相同条目，不写入' },
+    ];
+
     function formatDuplicatePolicyChip() {
         const p = getEffectiveDuplicatePolicy();
-        if (p === 'copy') return { short: '副本', tip: '遇重直接作为编号副本插入（点击切换策略）' };
-        if (p === 'overwrite') return { short: '覆盖', tip: '遇重直接覆盖已有条目（点击切换策略）' };
-        if (p === 'skip') return { short: '跳过', tip: '遇重跳过相同条目（点击切换策略）' };
-        return { short: '询问', tip: '跨栏拖入遇相同/同名条目时弹窗三选一（点击切换策略）' };
+        const hit = DUP_POLICY_OPTIONS.find((o) => o.id === p) || DUP_POLICY_OPTIONS[0];
+        return { short: hit.short, tip: `遇到重复条目：${hit.short}（${hit.desc}）。点击选择其它方式` };
     }
 
     function updateChromePolicyUi() {
         const btn = root.querySelector('[data-stitch-dup-policy]');
         if (!btn) return;
         const info = formatDuplicatePolicyChip();
-        btn.textContent = `遇重:${info.short}`;
+        const label = btn.querySelector('.wbo-stitch-policy-label');
+        if (label) label.textContent = info.short;
         btn.title = info.tip;
+        btn.setAttribute('aria-expanded', state.dupPolicyMenu ? 'true' : 'false');
     }
 
     function updateChromeAuditDot() {
@@ -4481,7 +4490,7 @@ export function openWorldbookStitchModal({
                 <div class="wbo-stitch-group-sec${isCollapsed ? ' is-collapsed' : ''}${isGroupOff ? ' is-group-off' : ''}" data-group-section-id="${esc(sec.id)}">
                     <div class="wbo-stitch-group-head-bar">
                         <button type="button" class="wbo-stitch-group-head" data-group-toggle="${side}" data-group-id="${esc(sec.id)}"${sec.id !== '__ungrouped__' ? ` data-stitch-group-drag="${side}"` : ''} aria-expanded="${isCollapsed ? 'false' : 'true'}"${showPresetSwitch ? ' title="点击折叠/展开，按住上下拖动可调整分组顺序"' : ''}>
-                            <span class="wbo-stitch-group-chev" aria-hidden="true"><i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i></span>
+                            <span class="wbo-stitch-group-chev" aria-hidden="true">${wboIcon(isCollapsed ? 'chevron-right' : 'chevron-down', 12, { strokeWidth: 2 })}</span>
                             <span class="wbo-stitch-group-name">${esc(sec.name)}</span>
                             <span class="wbo-stitch-group-cnt">${countLabel}</span>
                         </button>
@@ -5554,11 +5563,10 @@ export function openWorldbookStitchModal({
         });
         root.querySelector('[data-stitch-dup-policy]')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            const order = ['ask', 'copy', 'overwrite', 'skip'];
-            const cur = getEffectiveDuplicatePolicy();
-            const next = order[(order.indexOf(cur) + 1) % order.length];
-            session.duplicateChoice = next;
-            updateChromePolicyUi();
+            const willOpen = !state.dupPolicyMenu;
+            clearOpenMenuStates('dupPolicyMenu');
+            state.dupPolicyMenu = willOpen ? { side: 'chrome' } : null;
+            render({ preserveScroll: true });
         });
 
         root.querySelectorAll('[data-replace-toggle]').forEach((btn) => {
@@ -6129,6 +6137,51 @@ export function openWorldbookStitchModal({
                 portalEl.remove();
             };
         };
+
+        // 0.4 遇重策略下拉（选择框语义；反复点击循环切换太容易过冲）
+        if (state.dupPolicyMenu) {
+            const dupAnchor = root.querySelector('[data-stitch-dup-policy]');
+            if (!dupAnchor) {
+                state.dupPolicyMenu = null;
+            } else {
+                const curPolicy = getEffectiveDuplicatePolicy();
+                const menu = document.createElement('div');
+                menu.className = 'wbo-stitch-policy-menu wbo-stitch-portal-popover wbo-theme-scope';
+                menu.setAttribute('data-stitch-dup-menu', '');
+                applyThemeClass(menu);
+                menu.innerHTML = `
+                    <div class="wbo-stitch-policy-menu-title">遇到重复条目时</div>
+                    ${DUP_POLICY_OPTIONS.map((o) => `
+                        <button type="button" class="wbo-stitch-policy-item${o.id === curPolicy ? ' is-active' : ''}" data-dup-choice="${o.id}" role="menuitemradio" aria-checked="${o.id === curPolicy ? 'true' : 'false'}">
+                            <span class="wbo-stitch-policy-item-label">${esc(o.short)}</span>
+                            <span class="wbo-stitch-policy-item-desc">${esc(o.desc)}</span>
+                        </button>
+                    `).join('')}
+                `;
+                document.body.appendChild(menu);
+                const dupRect = dupAnchor.getBoundingClientRect();
+                const dupW = Math.max(210, menu.offsetWidth || 210);
+                const dupLeft = Math.max(8, Math.min(dupRect.left, vw - dupW - 8));
+                const dupTop = Math.max(8, Math.min(dupRect.bottom + 6, vh - menu.offsetHeight - 8));
+                menu.style.left = `${Math.round(dupLeft)}px`;
+                menu.style.top = `${Math.round(dupTop)}px`;
+                const closeDupMenu = () => {
+                    if (!state.dupPolicyMenu) return;
+                    state.dupPolicyMenu = null;
+                    cleanupBodyPortals();
+                    updateChromePolicyUi();
+                };
+                menu.querySelectorAll('[data-dup-choice]').forEach((optBtn) => {
+                    optBtn.addEventListener('click', (ev2) => {
+                        ev2.stopPropagation();
+                        const picked = optBtn.getAttribute('data-dup-choice');
+                        if (picked) session.duplicateChoice = picked;
+                        closeDupMenu();
+                    });
+                });
+                attachDismiss('stitch-dup-menu', menu, dupAnchor, closeDupMenu);
+            }
+        }
 
         // 0.5 Per-row ··· menu on phones (收藏 / 复制 / 删除), body-mounted so the list can't clip it
         if (state.rowActionMenu) {
@@ -6750,7 +6803,7 @@ export function openWorldbookStitchModal({
                     ${renderMultiToggleBtnHtml()}
                     <button type="button" class="wbo-stitch-chrome-btn${state.replacePicker ? ' is-active' : ''}" data-replace-toggle="all" title="在单栏或双栏中批量查找替换（支持多组与正则）">批量替换</button>
                     <button type="button" class="wbo-stitch-chrome-btn" data-stitch-audit-open title="本地检查变量引用、闭合标签与结构问题">体检${auditCount > 0 ? '<span class="wbo-stitch-chrome-dot" aria-hidden="true"></span>' : ''}</button>
-                    <button type="button" class="wbo-stitch-chrome-btn is-policy" data-stitch-dup-policy title="${esc(dupInfo.tip)}">遇重:${esc(dupInfo.short)}</button>
+                    <button type="button" class="wbo-stitch-chrome-btn is-policy" data-stitch-dup-policy aria-haspopup="menu" aria-expanded="${state.dupPolicyMenu ? 'true' : 'false'}" title="${esc(dupInfo.tip)}"><span class="wbo-stitch-policy-label">${esc(dupInfo.short)}</span>${wboIcon('chevron-down', 11)}</button>
                 </div>
                 <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
             </div>

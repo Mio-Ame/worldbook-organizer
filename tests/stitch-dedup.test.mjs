@@ -766,7 +766,13 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             // Entry group header rendered for 分组测试书 with hairline chevron icon & one-click 全部折叠/展开
             const groupHeads = [...handle.modal.querySelectorAll('[data-group-toggle="left"] .wbo-stitch-group-name')].map((el) => el.textContent);
             assert.deepEqual(groupHeads, ['核心规则', '未分组']);
-            assert.ok(handle.modal.querySelector('[data-group-toggle="left"] .wbo-stitch-group-chev i.fa-chevron-down'), 'group header uses chevron icon instead of solid triangle');
+            // The group chevron must be the plugin's own hairline SVG (same glyph as other pages),
+            // never a host-converted <i> or a solid triangle.
+            const groupChev = handle.modal.querySelector('[data-group-toggle="left"] .wbo-stitch-group-chev');
+            assert.ok(groupChev?.querySelector('svg path'), 'group header keeps a hairline chevron icon');
+            assert.equal(groupChev?.querySelector('i'), null, 'group header no longer ships a font-awesome <i>');
+            assert.match(groupChev?.querySelector('svg path')?.getAttribute('d') || '', /^m6 9 6 6 6-6$/, 'expanded groups use the chevron-down path');
+            assert.equal(handle.modal.querySelector('[data-group-toggle="left"] .wbo-stitch-group-chev .fa-caret-down, [data-group-toggle="left"] .wbo-stitch-group-chev .fa-caret-right'), null, 'no solid triangle');
             const toggleAllGrpBtn = handle.modal.querySelector('[data-toggle-all-groups="left"]');
             assert.equal(toggleAllGrpBtn?.textContent.trim(), '全部折叠');
             toggleAllGrpBtn.click();
