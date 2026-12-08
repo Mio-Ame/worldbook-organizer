@@ -10,6 +10,7 @@
  */
 
 import {
+    bringOverlayToFront,
     closeSubModal,
     createSubModal,
     esc,
@@ -35,6 +36,7 @@ import {
 } from './core.js';
 import { alignWorldbookEntriesForStitch } from './core/stitch.js';
 import {
+    buildWorldbookFingerprint,
     chooseRecommendedKeepBook,
     scoreDuplicateWorldbooks,
     verifySuggestedDuplicateDelete,
@@ -85,11 +87,20 @@ function buildBookSafetyMetaMap(worldNames) {
     return metaMap;
 }
 
+let _activeDedupHandle = null;
+
 export function openWorldbookDedupModal({
     stack = true,
 } = {}) {
+    if (_activeDedupHandle?.modal?.isConnected) {
+        bringOverlayToFront(_activeDedupHandle.overlay);
+        return _activeDedupHandle;
+    }
     void loadWorkbenchStyles();
     const allWorldNames = () => [...getWorldNames()].sort(compareZhCn);
+    let handle = null;
+    const pendingRefreshBooks = new Set();
+    let refreshTimer = null;
 
     const state = {
         activeCategory: 'exact', // 'exact' | 'similar' | 'variant'
@@ -122,6 +133,11 @@ export function openWorldbookDedupModal({
     };
 
     const cleanupModalState = () => {
+        if (refreshTimer) {
+            clearTimeout(refreshTimer);
+            refreshTimer = null;
+        }
+        pendingRefreshBooks.clear();
         if (state.deltaTimer) {
             clearTimeout(state.deltaTimer);
             state.deltaTimer = null;
@@ -139,6 +155,7 @@ export function openWorldbookDedupModal({
         state.autoDeleteKeeps.clear();
         state.rejectedSuggestions.clear();
         state.expandedBindingBooks.clear();
+        if (_activeDedupHandle === handle) _activeDedupHandle = null;
     };
 
     const bodyHtml = `<div class="wbo-dedup-root" data-dedup-root></div>`;
@@ -166,53 +183,91 @@ export function openWorldbookDedupModal({
         closeSubModal({ overlay });
     };
 
+    function scheduleRefreshBookFingerprint(bookName) {
+        if (!bookName || !modal.isConnected || !state.fingerprints || state.signal) return;
+        pendingRefreshBooks.add(bookName);
+        if (refreshTimer) return;
+        refreshTimer = setTimeout(async () => {
+            refreshTimer = null;
+            const names = [...pendingRefreshBooks];
+            pendingRefreshBooks.clear();
+            if (!modal.isConnected || !state.fingerprints || state.signal || names.length === 0) return;
+            let updated = false;
+            for (const name of names) {
+                try {
+                    const raw = await fetchWorldInfoUncached(name);
+                    if (!modal.isConnected || !state.fingerprints || state.signal) return;
+                    if (!raw || typeof raw !== 'object') continue;
+                    const fp = buildWorldbookFingerprint(name, raw);
+                    const idx = state.fingerprints.findIndex((item) => item.worldName === name);
+                    if (idx >= 0) {
+                        state.fingerprints[idx] = fp;
+                        updated = true;
+                    }
+                    const meta = state.metaMap.get(name) || {};
+                    meta.entryCount = fp.entryCount;
+                    meta.totalChars = fp.totalChars;
+                    state.metaMap.set(name, meta);
+                } catch { /* ignore stale or missing book */ }
+            }
+            if (updated && modal.isConnected && !state.signal) {
+                state.scoredResults = null;
+                state.result = null;
+                await scoreScan({ preserveScroll: true });
+            }
+        }, 50);
+    }
+
     async function openPairCompareDiff(bookA, bookB) {
         if (state.compareRead || !bookA || !bookB) return;
         const read = new AbortController();
         state.compareRead = read;
-        const [resA, resB] = await Promise.all([
-            fetchWorldbookEntriesForStitch(bookA, { signal: read.signal }),
-            fetchWorldbookEntriesForStitch(bookB, { signal: read.signal }),
-        ]);
-        if (read.signal.aborted || !modal.isConnected) return;
-        if (!resA.ok || !resB.ok) {
-            state.compareRead = null;
-            showToast('error', resA.error || resB.error || '读取对比条目失败');
-            return;
-        }
-        const aligned = alignWorldbookEntriesForStitch(resA.entries, resB.entries);
-        const rightByUid = new Map(aligned.rightItems.map((e) => [e.uid, e]));
-        const matchedRight = new Set();
-        const pairs = [];
-        for (const l of aligned.leftItems) {
-            const r = l.counterpartUid ? (rightByUid.get(l.counterpartUid) || null) : null;
-            if (r) matchedRight.add(r.uid);
-            pairs.push({ left: l, right: r, title: l.title || r?.title || '(无标题)' });
-        }
-        for (const r of aligned.rightItems) {
-            if (!matchedRight.has(r.uid)) {
-                pairs.push({ left: null, right: r, title: r.title || '(无标题)' });
-            }
-        }
-        // Prioritize modified / only entries first so user lands immediately on differences
-        pairs.sort((a, b) => {
-            const score = (p) => {
-                if (p.left && p.right && p.left.stitchStatus === 'modified') return 0;
-                if (!p.left || !p.right) return 1;
-                return 2;
-            };
-            return score(a) - score(b);
-        });
-        let openEntryCompareDiffModal;
+        let pairs = null;
+        let openEntryCompareDiffModal = null;
         try {
+            const [resA, resB] = await Promise.all([
+                fetchWorldbookEntriesForStitch(bookA, { signal: read.signal }),
+                fetchWorldbookEntriesForStitch(bookB, { signal: read.signal }),
+            ]);
+            if (read.signal.aborted || !modal.isConnected) return;
+            if (!resA.ok || !resB.ok) {
+                showToast('error', resA.error || resB.error || '读取对比条目失败');
+                return;
+            }
+            const aligned = alignWorldbookEntriesForStitch(resA.entries, resB.entries);
+            const rightByUid = new Map(aligned.rightItems.map((e) => [e.uid, e]));
+            const matchedRight = new Set();
+            pairs = [];
+            for (const l of aligned.leftItems) {
+                const r = l.counterpartUid ? (rightByUid.get(l.counterpartUid) || null) : null;
+                if (r) matchedRight.add(r.uid);
+                pairs.push({ left: l, right: r, title: l.title || r?.title || '(无标题)' });
+            }
+            for (const r of aligned.rightItems) {
+                if (!matchedRight.has(r.uid)) {
+                    pairs.push({ left: null, right: r, title: r.title || '(无标题)' });
+                }
+            }
+            // Prioritize modified / only entries first so user lands immediately on differences
+            pairs.sort((a, b) => {
+                const score = (p) => {
+                    if (p.left && p.right && p.left.stitchStatus === 'modified') return 0;
+                    if (!p.left || !p.right) return 1;
+                    return 2;
+                };
+                return score(a) - score(b);
+            });
             ({ openEntryCompareDiffModal } = await import('./panel-stitch-diff.js'));
         } catch (error) {
-            if (modal.isConnected) showToast('error', '打开对比失败：' + error.message);
+            if (modal.isConnected && !read.signal.aborted) {
+                showToast('error', '打开对比失败：' + error.message);
+            }
             return;
         } finally {
             if (state.compareRead === read) state.compareRead = null;
         }
-        if (read.signal.aborted || !modal.isConnected) return;
+        if (read.signal.aborted || !modal.isConnected || !pairs || !openEntryCompareDiffModal) return;
+        const hasDiff = pairs.some((p) => !p.left || !p.right || p.left.stitchStatus === 'modified');
         openEntryCompareDiffModal({
             pairs,
             initialIndex: 0,
@@ -222,8 +277,10 @@ export function openWorldbookDedupModal({
             rightKind: 'worldbook',
             leftName: bookA,
             rightName: bookB,
-            skipIdentical: true,
+            skipIdentical: hasDiff,
             stack: true,
+            onSaved: ({ side }) => scheduleRefreshBookFingerprint(side === 'left' ? bookA : bookB),
+            onCreated: ({ side }) => scheduleRefreshBookFingerprint(side === 'left' ? bookA : bookB),
         });
     }
 
@@ -300,7 +357,7 @@ export function openWorldbookDedupModal({
         await scoreScan();
     }
 
-    async function scoreScan() {
+    async function scoreScan({ preserveScroll = false } = {}) {
         // WHY: a threshold change or close must invalidate in-flight scoring before it can
         // replace the current threshold's result. The host reads are shared across thresholds.
         state.scoreAbort?.abort();
@@ -319,13 +376,13 @@ export function openWorldbookDedupModal({
         state.thresholdDirty = false;
         state.result = scores.get(state.threshold);
 
-        // Auto-select first non-empty tab if current tab has 0 hits
+        // Auto-select first non-empty tab on initial scan if exact tab has 0 hits
         const res = state.result;
-        if (state.activeCategory === 'exact' && res.exactGroups.length === 0) {
+        if (!preserveScroll && state.activeCategory === 'exact' && res.exactGroups.length === 0) {
             if (res.similarPairs.length > 0) state.activeCategory = 'similar';
             else if (res.nameVariantGroups.length > 0) state.activeCategory = 'variant';
         }
-        render();
+        render({ preserveScroll });
     }
 
     function formatBoundSummaryLabel(meta) {
@@ -483,7 +540,11 @@ export function openWorldbookDedupModal({
                         const containPct = Math.round(p.containment * 100);
                         const relationLabel = p.kind === 'contains-b'
                             ? `前者包含后者 (${containPct}%)`
-                            : (p.kind === 'contains-a' ? `后者包含前者 (${containPct}%)` : `相似度 ${simPct}%`);
+                            : (p.kind === 'contains-a'
+                                ? `后者包含前者 (${containPct}%)`
+                                : (p.kind === 'subset'
+                                    ? (p.countA >= p.countB ? `前者大部包含后者 (${containPct}%)` : `后者大部包含前者 (${containPct}%)`)
+                                    : `相似度 ${simPct}%`));
                         return `
                             <div class="wbo-dedup-card">
                                 <div class="wbo-dedup-card-head">
@@ -595,7 +656,13 @@ export function openWorldbookDedupModal({
                 const prevSimCnt = state.result ? state.result.similarPairs.length : null;
                 state.threshold = val;
                 if (state.scoreAbort) {
-                    void scoreScan();
+                    // WHY: All thresholds are scored in one pass; update active button state in place without restarting.
+                    root.querySelectorAll('[data-dedup-threshold-val]').forEach((pill) => {
+                        const pv = Number(pill.getAttribute('data-dedup-threshold-val'));
+                        const active = Number.isFinite(pv) && Math.abs(pv - state.threshold) < 0.001;
+                        pill.classList.toggle('is-active', active);
+                        pill.setAttribute('aria-pressed', active ? 'true' : 'false');
+                    });
                     return;
                 }
                 const cached = state.scoredResults?.get(val);
@@ -613,7 +680,9 @@ export function openWorldbookDedupModal({
                         state.deltaTimer = setTimeout(() => {
                             state.similarDelta = null;
                             state.deltaTimer = null;
-                            if (modal.isConnected) render({ preserveScroll: true });
+                            if (!modal.isConnected) return;
+                            root.querySelectorAll('[data-dedup-delta-badge]').forEach((el) => el.remove());
+                            root.querySelector('[data-dedup-cat="similar"]')?.classList.remove('is-pulse-changed');
                         }, 3200);
                     }
                 } else {
@@ -740,7 +809,7 @@ export function openWorldbookDedupModal({
                         state.fingerprints = state.fingerprints.filter((fp) => !deletedSet.has(fp.worldName));
                         state.scoredResults = null;
                         state.result = null;
-                        void scoreScan();
+                        void scoreScan({ preserveScroll: true });
                         return;
                     }
                     render({ preserveScroll: true });
@@ -756,9 +825,11 @@ export function openWorldbookDedupModal({
 
     render();
 
-    return {
+    handle = {
         overlay,
         modal,
         close: closeModal,
     };
+    _activeDedupHandle = handle;
+    return handle;
 }

@@ -12,12 +12,20 @@ export async function openWorldbookStitchModal(options, { loadIntoActive = false
     }
 }
 
-export async function openWorldbookDedupModal(options, source) {
-    try {
-        const dedup = await import('./panel-dedup.js');
-        if (source && !source.isConnected) return;
-        dedup.openWorldbookDedupModal(options);
-    } catch (error) {
-        showToast('error', '打开去重失败：' + error.message);
-    }
+let _openingDedupPromise = null;
+
+export function openWorldbookDedupModal(options, source) {
+    if (_openingDedupPromise) return _openingDedupPromise;
+    _openingDedupPromise = (async () => {
+        try {
+            const dedup = await import('./panel-dedup.js');
+            if (source && !source.isConnected) return;
+            dedup.openWorldbookDedupModal(options);
+        } catch (error) {
+            showToast('error', '打开去重失败：' + error.message);
+        } finally {
+            _openingDedupPromise = null;
+        }
+    })();
+    return _openingDedupPromise;
 }

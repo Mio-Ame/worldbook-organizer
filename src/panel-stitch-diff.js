@@ -13,6 +13,7 @@ import {
     closeSubModal,
     createSubModal,
     esc,
+    isDesktopAutoFocusAllowed,
     registerOpenPopover,
 } from './panel-window.js';
 import {
@@ -251,6 +252,14 @@ export function mountEntryCompareDiffView(root, {
         return 'same';
     };
 
+    const syncPairStatus = (pair) => {
+        if (!pair?.left || !pair?.right) return;
+        const same = String(pair.left.content ?? '').trim() === String(pair.right.content ?? '').trim();
+        const nextStatus = same ? 'same' : 'modified';
+        pair.left.stitchStatus = nextStatus;
+        pair.right.stitchStatus = nextStatus;
+    };
+
     // Per-entry original drafts so 恢复 still works after independently switching one column.
     const initialDraftByKey = new Map();
     cleanPairs.forEach((p) => {
@@ -267,7 +276,7 @@ export function mountEntryCompareDiffView(root, {
     // WHY: An explicitly opened identical entry takes priority over the default navigation group.
     if (!(preserveExplicitSameEntry && classifyPairStatus(cleanPairs[state.index]) === 'same')) {
         if (resolvedDefaultFilter === 'skip-identical' && skipIdentical === true) {
-            state.skipIdentical = true;
+            state.skipIdentical = cleanPairs.some((pair) => classifyPairStatus(pair) !== 'same');
         } else if (resolvedDefaultFilter !== 'all') {
             if (cleanPairs.some((pair) => classifyPairStatus(pair) === 'modified')) state.jumpFilter = 'modified';
             else if (cleanPairs.some((pair) => pair.left && !pair.right)) state.jumpFilter = 'only-left';
@@ -319,6 +328,7 @@ export function mountEntryCompareDiffView(root, {
         state.editingSide = null;
         state.dirtyLeft = false;
         state.dirtyRight = false;
+        state.pendingCreate = null;
         state.leftSel = '';
         state.rightSel = '';
         state.needAutoScroll = true;
@@ -335,6 +345,7 @@ export function mountEntryCompareDiffView(root, {
     let liveDiffTimer = 0;
     let autoScrollTimer = 0;
     let blurExitTimer = 0;
+    let suppressSelectionClearUntil = 0;
     let stopSplitDrag = null;
     let diffCache = null;
     let syntaxCache = new Map();
@@ -348,12 +359,58 @@ export function mountEntryCompareDiffView(root, {
         blurExitTimer = liveDiffTimer = autoScrollTimer = 0;
         diffCache = null;
         syntaxCache.clear();
+        document.removeEventListener('selectionchange', syncActiveSelections);
         globalThis.removeEventListener?.('resize', handleViewportResize);
         if (typeof unregisterJumpPopover === 'function') {
             try { unregisterJumpPopover(); } catch { /* ignore */ }
             unregisterJumpPopover = null;
         }
     };
+
+    function syncActiveSelections() {
+        if (!root.isConnected || state.viewMode !== 'side-by-side') return;
+        const activeEl = document.activeElement;
+        if (activeEl instanceof HTMLElement && root.contains(activeEl)) {
+            const fieldAttr = activeEl.getAttribute('data-diff-field') || '';
+            if (fieldAttr.endsWith(':content')) {
+                const side = fieldAttr.startsWith('left:') ? 'left' : 'right';
+                const ta = /** @type {HTMLTextAreaElement} */ (activeEl);
+                const start = Number(ta.selectionStart) || 0;
+                const end = Number(ta.selectionEnd) || 0;
+                const text = end > start ? String(ta.value || '').slice(start, end) : '';
+                if (text.trim()) {
+                    state.leftSel = side === 'left' ? text : '';
+                    state.rightSel = side === 'right' ? text : '';
+                    updateActionButtons();
+                    return;
+                }
+            }
+        }
+        const sel = globalThis.getSelection?.();
+        const leftBack = root.querySelector('[data-diff-backdrop="left"]');
+        const rightBack = root.querySelector('[data-diff-backdrop="right"]');
+        const lText = leftBack && !leftBack.hidden ? selectedTextWithin(leftBack, sel) : '';
+        const rText = rightBack && !rightBack.hidden ? selectedTextWithin(rightBack, sel) : '';
+        if (lText.trim()) {
+            state.leftSel = lText;
+            state.rightSel = '';
+            updateActionButtons();
+            return;
+        }
+        if (rText.trim()) {
+            state.rightSel = rText;
+            state.leftSel = '';
+            updateActionButtons();
+            return;
+        }
+        if (Date.now() < suppressSelectionClearUntil) return;
+        if (state.leftSel || state.rightSel) {
+            state.leftSel = '';
+            state.rightSel = '';
+            updateActionButtons();
+        }
+    }
+    document.addEventListener('selectionchange', syncActiveSelections);
 
     function handleViewportResize() {
         if (root.isConnected) updateActionButtons();
@@ -374,7 +431,7 @@ export function mountEntryCompareDiffView(root, {
             return;
         }
         state.pendingAction = action;
-        render();
+        render({ preserveScroll: true });
     }
 
     function syncSaveButtonState() {
@@ -412,7 +469,15 @@ export function mountEntryCompareDiffView(root, {
             if (!scroller) return;
             const cs = getComputedStyle(scroller);
             const lh = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) * 1.6) || 21;
-            const top = Math.max(0, line * lh - lh * 2);
+            let top = Math.max(0, line * lh - lh * 2);
+            if (back && !back.hidden) {
+                const firstChanged = back.querySelector('.wbo-diff-hl-line.is-del, .wbo-diff-hl-line.is-add, .wbo-diff-hl-line.is-mod-line, mark');
+                const backRect = back.getBoundingClientRect?.();
+                const elRect = firstChanged?.getClientRects?.().length ? firstChanged.getBoundingClientRect() : null;
+                if (elRect && backRect && backRect.height > 0) {
+                    top = Math.max(0, elRect.top - backRect.top + (back.scrollTop || 0) - lh * 2);
+                }
+            }
             if (ta) ta.scrollTop = top;
             if (back) back.scrollTop = top;
         };
@@ -511,6 +576,9 @@ export function mountEntryCompareDiffView(root, {
                     showToast('error', res?.error || `保存${t.side === 'left' ? '左侧' : '右侧'}条目失败`);
                 } else {
                     applyDraftToEntryObject(t.entry, t.draftSnap);
+                    cleanPairs.forEach((p) => {
+                        if (p.left === t.entry || p.right === t.entry) syncPairStatus(p);
+                    });
                     if (t.side === 'left') {
                         if (state.leftEntry === t.entry && areDraftsEqual(state.leftDraft, t.draftSnap)) {
                             state.dirtyLeft = false;
@@ -533,7 +601,10 @@ export function mountEntryCompareDiffView(root, {
             }
             if (state.pendingCreate) {
                 const { toRight, draft } = state.pendingCreate;
-                if (await createCounterpart(toRight, draft)) state.pendingCreate = null;
+                if (await createCounterpart(toRight, draft)) {
+                    state.pendingCreate = null;
+                    savedCount += 1;
+                }
             }
         } finally {
             state.saving = false;
@@ -570,7 +641,7 @@ export function mountEntryCompareDiffView(root, {
             if (toRight) state.dirtyRight = true;
             else state.dirtyLeft = true;
             state.editingSide = null;
-            render();
+            render({ preserveScroll: true });
             return;
         }
 
@@ -581,11 +652,11 @@ export function mountEntryCompareDiffView(root, {
         if (typeof onCreateDraftEntry !== 'function') {
             // WHY: The standalone view can write native data only through its Save action.
             state.pendingCreate = { toRight, draft: { ...srcDraft } };
-            render();
+            render({ preserveScroll: true });
             return;
         }
         state.saving = true;
-        render();
+        render({ preserveScroll: true });
         try {
             await createCounterpart(toRight, srcDraft);
         } finally {
@@ -653,6 +724,7 @@ export function mountEntryCompareDiffView(root, {
                 state.dirtyLeft = false;
             }
         }
+        syncPairStatus(pair);
         if (typeof onCreated === 'function') {
             try { onCreated({ side: toRight ? 'right' : 'left', entry }); } catch { /* ignore */ }
         }
@@ -720,7 +792,7 @@ export function mountEntryCompareDiffView(root, {
                 btn.textContent = vert
                     ? (side === 'left' ? '选区追加到下' : '选区追加到上')
                     : (side === 'left' ? '选区追加到右' : '选区追加到左');
-                btn.disabled = false;
+                btn.disabled = Boolean(state.saving);
                 btn.dataset.mode = 'append';
                 btn.title = '把当前选中的正文片段追加到对面末尾';
                 return;
@@ -728,13 +800,13 @@ export function mountEntryCompareDiffView(root, {
             delete btn.dataset.mode;
             if (tgtDraft) {
                 btn.textContent = baseLabel;
-                btn.disabled = false;
+                btn.disabled = Boolean(state.saving);
                 btn.title = vert ? '用本侧正文覆盖对面正文' : '用本侧正文覆盖对面正文';
             } else {
                 btn.textContent = vert
                     ? (side === 'left' ? '复制到下方' : '复制到上方')
                     : (side === 'left' ? '复制到右侧' : '复制到左侧');
-                btn.disabled = false;
+                btn.disabled = Boolean(state.saving);
                 btn.title = '对面没有对应条目：点击新建并写入本侧内容';
             }
         };
@@ -742,22 +814,37 @@ export function mountEntryCompareDiffView(root, {
         apply(rBtn, 'right');
     }
 
+    const resolvePendingCreateDraft = (side) => (
+        state.pendingCreate && ((side === 'right') === Boolean(state.pendingCreate.toRight))
+            ? state.pendingCreate.draft
+            : null
+    );
+
     function renderSideEditorColHtml(side, label, draft, otherDraft, canPersist, diff) {
         const sideEntries = side === 'left' ? leftEntries : rightEntries;
         const curUid = String((side === 'left' ? state.leftEntry : state.rightEntry)?.uid ?? '');
         const pickHtml = renderDiffEntryPicker({ side, entries: sideEntries, currentUid: curUid, label }, esc);
+        const pendingDraft = !draft ? resolvePendingCreateDraft(side) : null;
 
         if (!draft) {
             return `
-                <div class="wbo-diffview-col is-empty-side" data-diff-col="${side}">
+                <div class="wbo-diffview-col is-empty-side${pendingDraft ? ' has-pending-create' : ''}" data-diff-col="${side}">
                     <div class="wbo-diffview-col-head">
                         <span class="wbo-diffview-col-title" title="${esc(label)}">${middleNameHtml(label, esc)}</span>
                         <div class="wbo-diffview-col-head-right">
                             ${pickHtml}
-                            <span class="wbo-diffview-empty-badge">无对应条目</span>
+                            <span class="wbo-diffview-empty-badge">${pendingDraft ? '待新建（保存生效）' : '无对应条目'}</span>
                         </div>
                     </div>
-                    <div class="wbo-empty-state">该侧没有匹配的条目</div>
+                    ${pendingDraft ? `
+                        <div class="wbo-diffview-pending-preview-wrap">
+                            <div class="wbo-diffview-pending-title">
+                                <span>待新建：${esc(pendingDraft.title || '(无标题)')}</span>
+                                <button type="button" class="wbo-stitch-status-pill" data-diff-cancel-pending-create>取消新建</button>
+                            </div>
+                            <pre class="wbo-diffview-pending-preview">${esc(pendingDraft.content || '')}</pre>
+                        </div>
+                    ` : '<div class="wbo-empty-state">该侧没有匹配的条目</div>'}
                 </div>
             `;
         }
@@ -1007,7 +1094,8 @@ export function mountEntryCompareDiffView(root, {
         clearTimeout(autoScrollTimer);
         clearTimeout(blurExitTimer);
         autoScrollTimer = blurExitTimer = 0;
-        state.editingSide = first.side;
+        const editable = first.side === 'left' ? canPersistLeft : canPersistRight;
+        state.editingSide = editable ? first.side : null;
         if (state.viewMode === 'line-diff') {
             state.viewMode = 'side-by-side';
             render();
@@ -1016,18 +1104,41 @@ export function mountEntryCompareDiffView(root, {
         }
         const textarea = root.querySelector(`[data-diff-field="${first.side}:content"]`);
         if (!textarea) return;
-        const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches === true;
-        if (globalThis.innerWidth > 680 && !coarse) focusElementPreventScroll(textarea);
+        if (editable && isDesktopAutoFocusAllowed()) focusElementPreventScroll(textarea);
         selectTextareaRange(textarea, first);
         const backdrop = root.querySelector(`[data-diff-backdrop="${first.side}"]`);
-        if (backdrop) backdrop.scrollTop = textarea.scrollTop;
+        if (backdrop) {
+            if (!editable || textarea.scrollTop === 0) {
+                const totalLines = Math.max(1, String(textarea.value || '').split('\n').length);
+                const ratio = Math.max(0, (Math.max(1, first.line || 1) - 2) / totalLines);
+                const lineScroll = Math.max(0, Math.round((backdrop.scrollHeight || 0) * ratio));
+                if (lineScroll > 0) {
+                    backdrop.scrollTop = lineScroll;
+                    if (!textarea.hidden) textarea.scrollTop = lineScroll;
+                }
+            } else {
+                backdrop.scrollTop = textarea.scrollTop;
+            }
+        }
     }
 
-    function render() {
+    function render({ preserveScroll = false } = {}) {
         if (!root.isConnected) {
             cleanupView();
             return;
         }
+        const captureScroll = (sel) => {
+            const el = root.querySelector(sel);
+            return el ? { top: el.scrollTop, left: el.scrollLeft } : null;
+        };
+        const savedScrolls = preserveScroll ? {
+            stage: captureScroll('.wbo-diffview-stage'),
+            leftBackdrop: captureScroll('[data-diff-backdrop="left"]'),
+            rightBackdrop: captureScroll('[data-diff-backdrop="right"]'),
+            leftTextarea: captureScroll('[data-diff-field="left:content"]'),
+            rightTextarea: captureScroll('[data-diff-field="right:content"]'),
+            linesBody: captureScroll('.wbo-diffview-lines'),
+        } : null;
         clearTimeout(liveDiffTimer);
         liveDiffTimer = 0;
         if (typeof unregisterJumpPopover === 'function') {
@@ -1119,7 +1230,7 @@ export function mountEntryCompareDiffView(root, {
         }
         toggleBtn?.addEventListener('click', () => {
             state.jumpOpen = !state.jumpOpen;
-            render();
+            render({ preserveScroll: true });
         });
         root.querySelectorAll('[data-diff-jump-filter]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -1190,7 +1301,7 @@ export function mountEntryCompareDiffView(root, {
                 render();
                 const selector = (direction) => `[data-diff-lines-step="${direction}"]:not(:disabled)`;
                 const nextButton = root.querySelector(selector(step)) || root.querySelector(selector(-step));
-                if (nextButton) focusElementPreventScroll(nextButton);
+                if (nextButton && isDesktopAutoFocusAllowed()) focusElementPreventScroll(nextButton);
             });
         });
         root.querySelector('[data-diff-prev]')?.addEventListener('click', () => {
@@ -1238,6 +1349,15 @@ export function mountEntryCompareDiffView(root, {
         });
 
         root.querySelectorAll('[data-diff-ov]').forEach((btn) => {
+            btn.addEventListener('pointerdown', () => {
+                // WHY: Avoid preventDefault on pointerdown so touch taps/clicks never get suppressed on mobile.
+                suppressSelectionClearUntil = Date.now() + 500;
+            });
+            btn.addEventListener('mousedown', (ev) => {
+                // WHY: Pressing toolbar append button blurs/retargets active selection on desktop.
+                ev.preventDefault();
+                suppressSelectionClearUntil = Date.now() + 500;
+            });
             btn.addEventListener('click', () => {
                 if (btn.dataset.mode === 'append') {
                     handleAppendSelection(btn.getAttribute('data-diff-ov') === 'left-to-right' ? 'left' : 'right');
@@ -1245,6 +1365,10 @@ export function mountEntryCompareDiffView(root, {
                 }
                 handleOverwrite(btn.getAttribute('data-diff-ov'));
             });
+        });
+        root.querySelector('[data-diff-cancel-pending-create]')?.addEventListener('click', () => {
+            state.pendingCreate = null;
+            render({ preserveScroll: true });
         });
         root.querySelector('[data-diff-restore-initial]')?.addEventListener('click', () => {
             state.pendingCreate = null;
@@ -1256,7 +1380,7 @@ export function mountEntryCompareDiffView(root, {
             const curRightBaseline = state.rightEntry ? createDraftFromEntry(state.rightEntry, rightKind) : null;
             state.dirtyLeft = Boolean(state.leftDraft && curLeftBaseline && !areDraftsEqual(state.leftDraft, curLeftBaseline));
             state.dirtyRight = Boolean(state.rightDraft && curRightBaseline && !areDraftsEqual(state.rightDraft, curRightBaseline));
-            render();
+            render({ preserveScroll: true });
         });
         const hlToggle = root.querySelector('[data-diff-highlight-toggle]');
         hlToggle?.closest('.wbo-diffview-hl-toggle')?.addEventListener('pointerdown', (e) => {
@@ -1295,7 +1419,7 @@ export function mountEntryCompareDiffView(root, {
         // Confirm dialog (三选一)
         root.querySelector('[data-diff-confirm-cancel]')?.addEventListener('click', () => {
             state.pendingAction = null;
-            render();
+            render({ preserveScroll: true });
         });
         root.querySelector('[data-diff-confirm-discard]')?.addEventListener('click', () => {
             const action = state.pendingAction;
@@ -1306,14 +1430,14 @@ export function mountEntryCompareDiffView(root, {
             state.leftDraft = createDraftFromEntry(state.leftEntry, leftKind);
             state.rightDraft = createDraftFromEntry(state.rightEntry, rightKind);
             if (action) action();
-            else render();
+            else render({ preserveScroll: true });
         });
         root.querySelector('[data-diff-confirm-save]')?.addEventListener('click', async () => {
             const action = state.pendingAction;
             state.pendingAction = null;
             const clean = await handleSave();
             if (clean && action) action();
-            else if (!clean) render();
+            else if (!clean) render({ preserveScroll: true });
         });
 
         // Bind direct inline native field editors + 1:1 scroll sync for inline diff backdrop
@@ -1381,6 +1505,7 @@ export function mountEntryCompareDiffView(root, {
                 if (field === 'constant') {
                     draft.constant = el.value === '1';
                 } else if (field === 'position' || field === 'depth' || field === 'order') {
+                    if (String(el.value ?? '').trim() === '') return;
                     const num = Number(el.value);
                     if (Number.isFinite(num)) draft[field] = num;
                 } else {
@@ -1410,6 +1535,9 @@ export function mountEntryCompareDiffView(root, {
                     updateActionButtons();
                     return;
                 }
+                if (side === 'left') state.leftSel = '';
+                else state.rightSel = '';
+                updateActionButtons();
                 const ta = root.querySelector(`[data-diff-field="${side}:content"]`);
                 if (!ta || ta.disabled || ta.readOnly) return;
                 if (blurExitTimer) {
@@ -1456,6 +1584,23 @@ export function mountEntryCompareDiffView(root, {
                 window.addEventListener('pointerup', onUp, true);
                 window.addEventListener('pointercancel', onUp, true);
             });
+        }
+
+        if (savedScrolls) {
+            const restoreScroll = (sel, pos) => {
+                if (!pos) return;
+                const el = root.querySelector(sel);
+                if (el) {
+                    el.scrollTop = pos.top;
+                    el.scrollLeft = pos.left;
+                }
+            };
+            restoreScroll('.wbo-diffview-stage', savedScrolls.stage);
+            restoreScroll('[data-diff-backdrop="left"]', savedScrolls.leftBackdrop);
+            restoreScroll('[data-diff-backdrop="right"]', savedScrolls.rightBackdrop);
+            restoreScroll('[data-diff-field="left:content"]', savedScrolls.leftTextarea);
+            restoreScroll('[data-diff-field="right:content"]', savedScrolls.rightTextarea);
+            restoreScroll('.wbo-diffview-lines', savedScrolls.linesBody);
         }
 
         if (state.needAutoScroll) {

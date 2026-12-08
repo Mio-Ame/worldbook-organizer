@@ -10,6 +10,7 @@
  */
 
 import {
+    computeReorderedEntries,
     createNewRawWorldEntry,
     deepClone,
     mergeEntryPatchOntoRaw,
@@ -37,7 +38,7 @@ import {
 } from './core/stitch.js';
 import { allocateUniqueCommentTitle } from './core/stitch.js';
 import { extractWorldbookEntriesForStitchFromPayload } from './host.js';
-import { planStitchEntryReorder, reorderPresetDraftEntries, reorderWorldbookDraft } from './stitch-reorder.js';
+import { moveBefore, planStitchEntryReorder, reorderPresetDraftEntries, reorderWorldbookDraft } from './stitch-reorder.js';
 import { getWorldbookEntryGroupConfig } from './host-preset.js';
 
 function createInitialSessionStore() {
@@ -146,10 +147,32 @@ function ensurePresetGroupsNode(payload) {
     return node;
 }
 
-function isThirdPartyGroupNode(payload, ppg) {
-    if (!ppg) return false;
-    const holders = findAuthoritativePresetGroupHolders(payload);
-    return holders.thirdParty.some((h) => h.ppg === ppg);
+function resolveEditablePresetGroupHolder(next, {
+    presetName = '',
+    groupConfig = null,
+    extensionSettings = undefined,
+    createIfMissing = false,
+} = {}) {
+    const holders = findAuthoritativePresetGroupHolders(next);
+    if (holders.stitchLayout) return { kind: 'ppg', ppg: holders.stitchLayout, isThirdParty: false };
+    if (holders.thirdParty.length > 0) return { kind: 'ppg', ppg: holders.thirdParty[0].ppg, isThirdParty: true };
+    if (holders.own) return { kind: 'ppg', ppg: holders.own, isThirdParty: false };
+    if (holders.rangeGroups) return { kind: 'range', rangeGroups: holders.rangeGroups };
+
+    let extSettings = extensionSettings;
+    if (extSettings === undefined) {
+        try {
+            extSettings = globalThis.SillyTavern?.getContext?.()?.extensionSettings || null;
+        } catch {
+            extSettings = null;
+        }
+    }
+    const discovered = groupConfig || discoverPresetPromptGroups(presetName, next, extSettings);
+    if (!discovered) {
+        if (!createIfMissing) return null;
+        return { kind: 'ppg', ppg: ensurePresetGroupsNode(next), isThirdParty: false };
+    }
+    return { kind: 'ppg', ppg: editableStitchPresetGroups(next, discovered), isThirdParty: false };
 }
 
 function syncInclusiveRangeBounds(payload, orderedUids, nextGroupOf) {
@@ -235,18 +258,21 @@ export function applyDraftToggleEntry(kind, payload, uid, nextEnabled) {
         const toggleAfter = JSON.stringify([Boolean(nextEnabled), Boolean(nextEnabled)]);
         return { ...res, nextPayload: res.nextPresetData, toggleBefore, toggleAfter };
     }
-    const next = deepClone(payload);
-    if (!next.entries || typeof next.entries !== 'object') next.entries = {};
+    if (!payload.entries || typeof payload.entries !== 'object') return { ok: false, error: '未找到目标条目' };
+    const nextEntries = Array.isArray(payload.entries) ? payload.entries.slice() : { ...payload.entries };
+    const next = { ...payload, entries: nextEntries };
     const ref = findWorldEntryRef(next.entries, cleanUid);
     if (!ref) return { ok: false, error: '未找到目标条目' };
-    const toggleState = () => JSON.stringify([
-        Boolean(ref.entry.disable ?? (ref.entry.enabled === undefined ? false : !ref.entry.enabled)),
-        ref.entry.enabled ?? null,
+    const toggleState = (entry) => JSON.stringify([
+        Boolean(entry.disable ?? (entry.enabled === undefined ? false : !entry.enabled)),
+        entry.enabled ?? null,
     ]);
-    const toggleBefore = toggleState();
-    ref.entry.disable = !nextEnabled;
-    if (ref.entry.enabled !== undefined) ref.entry.enabled = Boolean(nextEnabled);
-    return { ok: true, nextPayload: next, toggleBefore, toggleAfter: toggleState() };
+    const toggleBefore = toggleState(ref.entry);
+    const entryCopy = { ...ref.entry };
+    entryCopy.disable = !nextEnabled;
+    if (entryCopy.enabled !== undefined) entryCopy.enabled = Boolean(nextEnabled);
+    next.entries[ref.key] = entryCopy;
+    return { ok: true, nextPayload: next, toggleBefore, toggleAfter: toggleState(entryCopy) };
 }
 
 export function buildInlineDraftPatch(kind, fields) {
@@ -282,14 +308,13 @@ export function applyDraftPatchEntry(kind, payload, uid, patch = {}) {
         if (!res.ok) return res;
         return { ok: true, nextPayload: res.nextPresetData };
     }
-    const next = deepClone(payload);
-    if (!next.entries || typeof next.entries !== 'object') next.entries = {};
-    const ref = findWorldEntryRef(next.entries, cleanUid);
+    if (!payload.entries || typeof payload.entries !== 'object') return { ok: false, error: '未找到目标条目' };
+    const ref = findWorldEntryRef(payload.entries, cleanUid);
     if (!ref) return { ok: false, error: '未找到目标条目' };
     const merged = mergeEntryPatchOntoRaw(ref.entry, patch);
-    if (ref.isArray) next.entries[ref.key] = merged;
-    else next.entries[ref.key] = merged;
-    return { ok: true, nextPayload: next };
+    const nextEntries = Array.isArray(payload.entries) ? payload.entries.slice() : { ...payload.entries };
+    nextEntries[ref.key] = merged;
+    return { ok: true, nextPayload: { ...payload, entries: nextEntries } };
 }
 
 export function applyDraftCreateEntry(kind, payload, initialFields = {}) {
@@ -345,10 +370,10 @@ export function applyDraftDeleteEntries(kind, payload, uids = []) {
     if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
     const idSet = new Set((Array.isArray(uids) ? uids : []).map((u) => String(u ?? '').trim()).filter(Boolean));
     if (idSet.size === 0) return { ok: false, error: '未选择要删除的条目' };
-    const next = deepClone(payload);
 
     if (kind === 'preset') {
-        const orig = Array.isArray(next.prompts) ? next.prompts : [];
+        const next = { ...payload };
+        const orig = Array.isArray(payload.prompts) ? payload.prompts : [];
         let deletedCount = 0;
         next.prompts = orig.filter((p) => {
             const id = String(p?.identifier ?? '').trim();
@@ -358,12 +383,23 @@ export function applyDraftDeleteEntries(kind, payload, uids = []) {
             }
             return true;
         });
-        if (Array.isArray(next.prompt_order)) {
-            for (const b of next.prompt_order) {
-                if (!b || !Array.isArray(b.order)) continue;
-                const beforeLen = b.order.length;
-                b.order = b.order.filter((o) => !idSet.has(String(o?.identifier ?? '').trim()));
-                if (deletedCount === 0 && b.order.length < beforeLen) deletedCount = beforeLen - b.order.length;
+        if (Array.isArray(payload.prompt_order)) {
+            next.prompt_order = payload.prompt_order.map((b) => {
+                if (!b || !Array.isArray(b.order)) return b;
+                const filteredOrder = b.order.filter((o) => !idSet.has(String(o?.identifier ?? '').trim()));
+                if (deletedCount === 0 && filteredOrder.length < b.order.length) {
+                    deletedCount = b.order.length - filteredOrder.length;
+                }
+                return filteredOrder.length === b.order.length ? b : { ...b, order: filteredOrder };
+            });
+        }
+        if (deletedCount === 0) return { ok: false, error: '未在预设中找到要删除的条目' };
+        if (payload.extensions && typeof payload.extensions === 'object' && !Array.isArray(payload.extensions)) {
+            next.extensions = deepClone(payload.extensions);
+        }
+        for (const topKey of ['presetPromptGroups', 'prompt_groups', 'promptGroups']) {
+            if (payload[topKey] && typeof payload[topKey] === 'object') {
+                next[topKey] = deepClone(payload[topKey]);
             }
         }
         const holders = findAuthoritativePresetGroupHolders(next);
@@ -390,33 +426,32 @@ export function applyDraftDeleteEntries(kind, payload, uids = []) {
                 else rg.end = nextEnd;
             }
         }
-        if (deletedCount === 0) return { ok: false, error: '未在预设中找到要删除的条目' };
         return { ok: true, deletedCount, nextPayload: next };
     }
 
-    if (!next.entries || typeof next.entries !== 'object') return { ok: false, error: '世界书数据无效' };
+    if (!payload.entries || typeof payload.entries !== 'object') return { ok: false, error: '世界书数据无效' };
     let deletedCount = 0;
-    if (Array.isArray(next.entries)) {
-        const kept = [];
-        for (let i = 0; i < next.entries.length; i += 1) {
-            const e = next.entries[i];
+    let nextEntries;
+    if (Array.isArray(payload.entries)) {
+        nextEntries = [];
+        for (let i = 0; i < payload.entries.length; i += 1) {
+            const e = payload.entries[i];
             const entryUid = String(e?.uid ?? i);
             if (idSet.has(entryUid)) deletedCount += 1;
-            else kept.push(e);
+            else nextEntries.push(e);
         }
-        next.entries = kept;
     } else {
-        for (const key of Object.keys(next.entries)) {
-            const e = next.entries[key];
+        nextEntries = {};
+        for (const key of Object.keys(payload.entries)) {
+            if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+            const e = payload.entries[key];
             const entryUid = String(e?.uid ?? key);
-            if (idSet.has(entryUid)) {
-                delete next.entries[key];
-                deletedCount += 1;
-            }
+            if (idSet.has(entryUid)) deletedCount += 1;
+            else nextEntries[key] = e;
         }
     }
     if (deletedCount === 0) return { ok: false, error: '未在世界书中找到要删除的条目' };
-    return { ok: true, deletedCount, nextPayload: next };
+    return { ok: true, deletedCount, nextPayload: { ...payload, entries: nextEntries } };
 }
 
 export function applyDraftBatchReplace(kind, payload, patches = []) {
@@ -686,22 +721,28 @@ export function applyDraftCopyEntryGroup({
     };
 }
 
-export function applyDraftCreatePresetGroup(payload, groupName, uids = []) {
+export function applyDraftCreatePresetGroup(payload, groupName, uids = [], options = {}) {
     const name = String(groupName ?? '').trim();
     if (!payload || !Array.isArray(payload.prompts)) return { ok: false, error: '预设数据无效' };
     if (!name) return { ok: false, error: '分组名不能为空' };
     const next = deepClone(payload);
-    const ppg = ensurePresetGroupsNode(next);
+    const holders = findAuthoritativePresetGroupHolders(next);
+    if (!holders.stitchLayout && !holders.thirdParty.length && !holders.own && holders.rangeGroups) {
+        const discovered = options.groupConfig || discoverPresetPromptGroups(options.presetName || '', next, options.extensionSettings ?? null);
+        editableStitchPresetGroups(next, discovered || { groups: [], assignments: {} });
+    }
+    const resolved = resolveEditablePresetGroupHolder(next, { ...options, createIfMissing: true });
+    const ppg = resolved.ppg;
     if (!Array.isArray(ppg.groups)) ppg.groups = [];
     if (!ppg.prompts || typeof ppg.prompts !== 'object' || Array.isArray(ppg.prompts)) ppg.prompts = {};
     if (ppg.groups.some((g) => String(g?.name ?? '').trim() === name)) {
         return { ok: false, error: `已存在同名预设分组「${name}」` };
     }
-    const used = new Set(ppg.groups.map((g) => String(g?.id ?? '')));
+    const used = new Set(ppg.groups.map((g, idx) => String(g?.id ?? g?.groupId ?? `pg_${idx}`)));
     let seq = ppg.groups.length + 1;
     let id = `pg_${seq}`;
     while (used.has(id)) { seq += 1; id = `pg_${seq}`; }
-    const isThirdParty = isThirdPartyGroupNode(next, ppg);
+    const isThirdParty = resolved.isThirdParty;
     const hasMemberArrays = ppg.groups.some((g) => g && Array.isArray(g.promptIds));
     ppg.groups.push(hasMemberArrays || !isThirdParty
         ? { id, name, enabled: true, promptIds: [] }
@@ -713,30 +754,31 @@ export function applyDraftCreatePresetGroup(payload, groupName, uids = []) {
     return { ok: true, groupId: id, assigned: ids.length, nextPayload: next };
 }
 
-export function applyDraftRenamePresetGroup(payload, groupId, newName) {
+export function applyDraftRenamePresetGroup(payload, groupId, newName, options = {}) {
     const gid = String(groupId ?? '').trim();
     const name = String(newName ?? '').trim();
     if (!payload || !gid || !name) return { ok: false, error: '分组名或标识无效' };
     const next = deepClone(payload);
-    const holders = findAuthoritativePresetGroupHolders(next);
-    const ppg = findPresetPromptGroupsNode(next);
-    if (ppg && Array.isArray(ppg.groups)) {
-        const group = ppg.groups.find((g) => String(g?.id ?? g?.groupId ?? '') === gid);
+    const resolved = resolveEditablePresetGroupHolder(next, options);
+    if (resolved?.kind === 'ppg' && Array.isArray(resolved.ppg?.groups)) {
+        const groups = resolved.ppg.groups;
+        const group = groups.find((g, idx) => String(g?.id ?? g?.groupId ?? `pg_${idx}`).trim() === gid);
         if (!group) return { ok: false, error: '未找到目标预设分组' };
-        if (ppg.groups.some((g) => g !== group && String(g?.name ?? '').trim() === name)) {
+        if (groups.some((g) => g !== group && String(g?.name ?? g?.title ?? '').trim() === name)) {
             return { ok: false, error: `已存在同名预设分组「${name}」` };
         }
         group.name = name;
         group.title = name;
         return { ok: true, groupId: gid, nextPayload: next };
     }
-    if (holders.rangeGroups) {
-        const rg = holders.rangeGroups.find((r, idx) => String(r?.id ?? `eg_${idx}`).trim() === gid);
+    if (resolved?.kind === 'range') {
+        const rg = resolved.rangeGroups.find((r, idx) => String(r?.id ?? `eg_${idx}`).trim() === gid);
         if (!rg) return { ok: false, error: '未找到目标预设分组' };
-        if (holders.rangeGroups.some((r) => r !== rg && String(r?.name ?? r?.title ?? '').trim() === name)) {
+        if (resolved.rangeGroups.some((r) => r !== rg && String(r?.name ?? r?.title ?? '').trim() === name)) {
             return { ok: false, error: `已存在同名预设分组「${name}」` };
         }
         rg.name = name;
+        if ('title' in rg) rg.title = name;
         return { ok: true, groupId: gid, nextPayload: next };
     }
     return { ok: false, error: '未在预设中找到分组配置' };
@@ -798,18 +840,18 @@ export function applyDraftDeletePresetGroupWithEntries(payload, groupId, options
     return removePresetGroup(payload, groupId, { ...options, deleteEntries: true });
 }
 
-export function applyDraftTogglePresetGroupEnabled(payload, groupId, enabled) {
+export function applyDraftTogglePresetGroupEnabled(payload, groupId, enabled, options = {}) {
     const gid = String(groupId ?? '').trim();
     if (!payload || !gid || gid === '__ungrouped__') return { ok: false, error: '预设或分组标识无效' };
     const nextOn = Boolean(enabled);
     const next = deepClone(payload);
-    const holders = findAuthoritativePresetGroupHolders(next);
-    const ppg = findPresetPromptGroupsNode(next);
+    const resolved = resolveEditablePresetGroupHolder(next, options);
 
     let targetGroup = null;
     const memberIds = new Set();
-    if (ppg && Array.isArray(ppg.groups)) {
-        targetGroup = ppg.groups.find((g) => String(g?.id ?? g?.groupId ?? '').trim() === gid) || null;
+    if (resolved?.kind === 'ppg' && Array.isArray(resolved.ppg?.groups)) {
+        const ppg = resolved.ppg;
+        targetGroup = ppg.groups.find((g, idx) => String(g?.id ?? g?.groupId ?? `pg_${idx}`).trim() === gid) || null;
         if (!targetGroup) return { ok: false, error: '未找到目标预设分组' };
         const collectAssigned = (mapObj) => {
             if (!mapObj || typeof mapObj !== 'object') return;
@@ -822,17 +864,18 @@ export function applyDraftTogglePresetGroupEnabled(payload, groupId, enabled) {
         };
         collectAssigned(ppg.prompts);
         collectAssigned(ppg.assignments);
-        const directIds = targetGroup.promptIds || targetGroup.identifiers || targetGroup.prompts;
-        if (Array.isArray(directIds)) {
+        for (const arrKey of ['promptIds', 'identifiers', 'prompts', 'entries', 'members', 'items', 'ids', 'uids']) {
+            const directIds = targetGroup[arrKey];
+            if (!Array.isArray(directIds)) continue;
             for (const pid of directIds) {
                 const s = String(typeof pid === 'object' ? (pid?.identifier ?? pid?.uid ?? pid?.id ?? '') : (pid ?? '')).trim();
                 if (s) memberIds.add(s);
             }
         }
-    } else if (holders.rangeGroups) {
-        targetGroup = holders.rangeGroups.find((r, idx) => String(r?.id ?? `eg_${idx}`).trim() === gid) || null;
+    } else if (resolved?.kind === 'range') {
+        targetGroup = resolved.rangeGroups.find((r, idx) => String(r?.id ?? `eg_${idx}`).trim() === gid) || null;
         if (!targetGroup) return { ok: false, error: '未找到目标预设分组' };
-        const discovered = discoverPresetPromptGroups('', next, null);
+        const discovered = discoverPresetPromptGroups(options.presetName || '', next, options.extensionSettings ?? null);
         for (const [pid, assignedGid] of Object.entries(discovered?.assignments || {})) {
             if (assignedGid === gid) memberIds.add(pid);
         }
@@ -887,7 +930,10 @@ export function applyDraftReorderPresetGroups(payload, orderedGroupIds = [], gro
         next.extensions.entryGrouping = nextRanges;
         return { ok: true, nextPayload: next };
     }
-    const ppg = groupConfig ? editableStitchPresetGroups(next, groupConfig) : findPresetPromptGroupsNode(next);
+    const resolved = groupConfig
+        ? { kind: 'ppg', ppg: editableStitchPresetGroups(next, groupConfig) }
+        : resolveEditablePresetGroupHolder(next, {});
+    const ppg = resolved?.ppg || null;
     if (!ppg || !Array.isArray(ppg.groups) || ppg.groups.length < 2) {
         return { ok: false, error: '未在预设中找到可调序的分组' };
     }
@@ -985,70 +1031,159 @@ export function applyDraftReorderEntries(kind, name, payload, sourceUids, drop, 
 }
 
 export function applyDraftDuplicateEntry(kind, name, payload, uid, pending = [], patch) {
+    if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
     const { entries, groupConfig } = extractEntriesFromDraftPayload(kind, name, payload, pending);
     const index = entries.findIndex((entry) => String(entry.uid) === uid);
     if (index < 0) return { ok: false, error: '未找到要复制的条目' };
     const source = entries[index];
     const ids = entries.map((entry) => String(entry.uid));
     const groupId = groupConfig?.assignments?.[uid];
-    const patched = patch ? applyDraftPatchEntry(kind, payload, uid, patch) : null;
-    if (patched && !patched.ok) return patched;
-    const sourcePayload = patched?.nextPayload ?? payload;
     const titles = new Set(entries.map((entry) => normalizeEntryTitleKey(entry.title)));
-    const next = deepClone(payload);
 
     if (kind === 'worldbook') {
-        const raw = findWorldEntryRef(sourcePayload.entries, uid).entry;
-        const baseTitle = String(raw.comment || source.title);
+        if (!payload.entries || typeof payload.entries !== 'object') return { ok: false, error: '未找到要复制的条目' };
+        const ref = findWorldEntryRef(payload.entries, String(uid));
+        if (!ref) return { ok: false, error: '未找到要复制的条目' };
+        const effectiveRaw = patch ? mergeEntryPatchOntoRaw(ref.entry, patch) : ref.entry;
+        const baseTitle = String(effectiveRaw.comment || source.title);
         titles.add(normalizeEntryTitleKey(baseTitle));
         const title = allocateUniqueCommentTitle(baseTitle, titles);
-        const newUid = createNewRawWorldEntry(next.entries).uid;
-        const copy = { ...deepClone(raw), uid: newUid, comment: title };
-        if (Array.isArray(next.entries)) next.entries.push(copy);
-        else next.entries[newUid] = copy;
+        const newUid = createNewRawWorldEntry(payload.entries).uid;
+        const copy = { ...deepClone(effectiveRaw), uid: newUid, comment: title };
+        const nextEntries = Array.isArray(payload.entries) ? payload.entries.slice() : { ...payload.entries };
+        if (Array.isArray(nextEntries)) nextEntries.push(copy);
+        else nextEntries[newUid] = copy;
         const copyId = String(newUid);
         ids.splice(index + 1, 0, copyId);
+
+        const nextPayload = { ...payload, entries: nextEntries };
+        let origEntries = payload.originalData?.entries;
+        let origById = null;
+        let nextOrigEntries = null;
+        if (origEntries && typeof origEntries === 'object') {
+            nextOrigEntries = Array.isArray(origEntries) ? origEntries.slice() : { ...origEntries };
+            origById = new Map(Object.entries(nextOrigEntries).map(([k, entry]) => [String(entry?.uid ?? entry?.id ?? k), { k, entry }]));
+        }
+        for (const { key, uid: uKey, displayIndex } of computeReorderedEntries(nextEntries, ids).updates) {
+            const raw = nextEntries[key];
+            if (raw) {
+                const rawExt = raw.extensions && typeof raw.extensions === 'object' && !Array.isArray(raw.extensions) ? raw.extensions : null;
+                if (raw.displayIndex !== displayIndex || rawExt?.display_index !== displayIndex) {
+                    nextEntries[key] = {
+                        ...raw,
+                        displayIndex,
+                        extensions: { ...(rawExt || {}), display_index: displayIndex },
+                    };
+                }
+            }
+            const origHit = origById?.get(uKey);
+            if (origHit?.entry && typeof origHit.entry === 'object') {
+                const origEntry = origHit.entry;
+                const origExt = origEntry.extensions && typeof origEntry.extensions === 'object' && !Array.isArray(origEntry.extensions) ? origEntry.extensions : null;
+                const clonedOrig = {
+                    ...origEntry,
+                    extensions: { ...(origExt || {}), display_index: displayIndex },
+                };
+                if (Object.hasOwn(origEntry, 'displayIndex')) clonedOrig.displayIndex = displayIndex;
+                nextOrigEntries[origHit.k] = clonedOrig;
+            }
+        }
+        if (nextOrigEntries) {
+            nextPayload.originalData = { ...payload.originalData, entries: nextOrigEntries };
+        }
         return {
-            ok: true, uid: copyId, title, nextPayload: reorderWorldbookDraft(next, ids),
+            ok: true, uid: copyId, title, nextPayload,
             nextPendingWbAssigns: groupId ? [...pending, { groupId, uids: [copyId] }] : pending,
         };
     }
 
-    const raw = sourcePayload.prompts.find((prompt) => String(prompt?.identifier ?? '') === uid);
-    const baseTitle = String(raw.name || source.title);
+    const srcPrompts = Array.isArray(payload.prompts) ? payload.prompts : [];
+    const rawPrompt = srcPrompts.find((prompt) => String(prompt?.identifier ?? '') === uid);
+    if (!rawPrompt) return { ok: false, error: '未找到要复制的条目' };
+    let copySource = deepClone(rawPrompt);
+    if (patch) {
+        const patchedRes = applyPresetPromptPatch({ prompts: [copySource], prompt_order: [] }, uid, patch);
+        if (!patchedRes.ok) return patchedRes;
+        copySource = patchedRes.nextPresetData.prompts[0];
+    }
+    const baseTitle = String(copySource.name || source.title);
     titles.add(normalizeEntryTitleKey(baseTitle));
     const title = allocateUniqueCommentTitle(baseTitle, titles);
     const identifiers = new Set(ids);
-    const buckets = Array.isArray(next.prompt_order) ? next.prompt_order : [];
-    for (const bucket of buckets) {
+    const srcBuckets = Array.isArray(payload.prompt_order) ? payload.prompt_order : [];
+    for (const bucket of srcBuckets) {
         if (!Array.isArray(bucket?.order)) continue;
         for (const item of bucket.order) identifiers.add(String(item?.identifier ?? ''));
     }
     const copyId = allocateUniquePresetIdentifier(baseTitle, identifiers);
-    const rawIndex = next.prompts.findIndex((prompt) => String(prompt?.identifier ?? '') === uid);
-    next.prompts.splice(rawIndex + 1, 0, { ...deepClone(raw), identifier: copyId, name: title });
-    for (const bucket of buckets) {
-        if (!Array.isArray(bucket?.order)) continue;
-        const orderIndex = bucket.order.findIndex((item) => String(item?.identifier ?? '') === uid);
-        // WHY: Preserve enabled state and custom order fields per native preset bucket.
-        if (orderIndex >= 0) bucket.order.splice(orderIndex + 1, 0, { ...deepClone(bucket.order[orderIndex]), identifier: copyId });
-    }
+    const rawIndex = srcPrompts.findIndex((prompt) => String(prompt?.identifier ?? '') === uid);
+    const copyPrompt = { ...copySource, identifier: copyId, name: title };
+
     ids.splice(index + 1, 0, copyId);
-    if (groupId && groupConfig.groups.some((group) => group.id === groupId)) {
-        const holders = findAuthoritativePresetGroupHolders(next);
-        if (!holders.stitchLayout && !holders.thirdParty.length && !holders.own && holders.rangeGroups) {
-            syncInclusiveRangeBounds(next, ids, (id) => (id === copyId ? groupId : (groupConfig.assignments?.[id] || '')));
-        } else {
-            const targetHolders = holders.thirdParty.length > 0 && !holders.stitchLayout
-                ? holders.thirdParty.map((h) => ({ ppg: h.ppg, isThirdParty: true }))
-                : [{ ppg: editableStitchPresetGroups(next, groupConfig), isThirdParty: false }];
-            for (const { ppg, isThirdParty } of targetHolders) {
-                writePresetGroupMemberAssignment(ppg, copyId, groupId, { isThirdParty, insertAfterId: uid });
+    const moved = new Set([copyId]);
+    const beforeId = ids[index + 2];
+    const uidOf = (item) => String(item?.identifier ?? '');
+
+    const tempPrompts = srcPrompts.slice();
+    tempPrompts.splice(rawIndex + 1, 0, copyPrompt);
+    const nextPrompts = moveBefore(tempPrompts, moved, beforeId, uidOf);
+
+    const next = { ...payload, prompts: nextPrompts };
+    if (Array.isArray(payload.prompt_order)) {
+        const nextBuckets = payload.prompt_order.map((b) => (b && typeof b === 'object' ? { ...b } : b));
+        next.prompt_order = nextBuckets;
+        const activeBucket = resolvePresetPromptOrderBucket(next, { createIfMissing: false });
+        for (const bucket of nextBuckets) {
+            if (!Array.isArray(bucket?.order)) continue;
+            const orderList = bucket.order.slice();
+            const orderIndex = orderList.findIndex((item) => String(item?.identifier ?? '') === uid);
+            // WHY: Preserve enabled state and custom order fields per native preset bucket.
+            if (orderIndex >= 0) {
+                orderList.splice(orderIndex + 1, 0, { ...deepClone(orderList[orderIndex]), identifier: copyId });
+            }
+            if (bucket === activeBucket) {
+                const rank = new Map(ids.map((id, i) => [id, i]));
+                const known = orderList.filter((item) => rank.has(uidOf(item)))
+                    .sort((a, b) => rank.get(uidOf(a)) - rank.get(uidOf(b)));
+                let kIdx = 0;
+                bucket.order = orderList.map((item) => (rank.has(uidOf(item)) ? known[kIdx++] : item));
+            } else {
+                bucket.order = moveBefore(orderList, moved, beforeId, uidOf);
             }
         }
     }
-    return {
-        ok: true, uid: copyId, title,
-        nextPayload: reorderPresetDraftEntries(next, { orderedUids: ids, moved: new Set([copyId]), before: ids[index + 2] }),
-    };
+
+    // Clone only extensions container when group metadata or stitchEntryOrder needs mutation.
+    const needsGroupAssign = Boolean(groupId && groupConfig?.groups?.some((group) => group.id === groupId));
+    const currentEntriesOrder = extractPresetEntriesForStitch(next);
+    const needsStitchOrder = currentEntriesOrder.some((entry, i) => entry.uid !== ids[i]);
+    const hasExistingStitchOrder = Boolean(payload.extensions?.worldbook_organizer && Object.hasOwn(payload.extensions.worldbook_organizer, 'stitchEntryOrder'));
+    if (needsGroupAssign || needsStitchOrder || hasExistingStitchOrder) {
+        next.extensions = payload.extensions && typeof payload.extensions === 'object' && !Array.isArray(payload.extensions)
+            ? deepClone(payload.extensions)
+            : {};
+        const owner = next.extensions.worldbook_organizer;
+        if (owner && typeof owner === 'object') delete owner.stitchEntryOrder;
+        if (needsStitchOrder) {
+            if (!next.extensions.worldbook_organizer || typeof next.extensions.worldbook_organizer !== 'object') {
+                next.extensions.worldbook_organizer = {};
+            }
+            next.extensions.worldbook_organizer.stitchEntryOrder = ids;
+        }
+        if (needsGroupAssign) {
+            const holders = findAuthoritativePresetGroupHolders(next);
+            if (!holders.stitchLayout && !holders.thirdParty.length && !holders.own && holders.rangeGroups) {
+                syncInclusiveRangeBounds(next, ids, (id) => (id === copyId ? groupId : (groupConfig.assignments?.[id] || '')));
+            } else {
+                const targetHolders = holders.thirdParty.length > 0 && !holders.stitchLayout
+                    ? holders.thirdParty.map((h) => ({ ppg: h.ppg, isThirdParty: true }))
+                    : [{ ppg: editableStitchPresetGroups(next, groupConfig), isThirdParty: false }];
+                for (const { ppg, isThirdParty } of targetHolders) {
+                    writePresetGroupMemberAssignment(ppg, copyId, groupId, { isThirdParty, insertAfterId: uid });
+                }
+            }
+        }
+    }
+
+    return { ok: true, uid: copyId, title, nextPayload: next };
 }

@@ -1611,6 +1611,7 @@ async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete
         ? `<p class="wbo-subtle-tip" data-delete-embedded-note>以下文件与角色卡内嵌世界书同名。卡内条目会保留在角色卡里。<br>${esc(embeddedMatches.slice(0, 5).join('；'))}${embeddedMatches.length > 5 ? ' 等' : ''}</p>`
         : '';
 
+    let deleting = false;
     const { modal, overlay } = createSubModal(
         `确认删除 ${bookNames.length} 本世界书`,
         `
@@ -1624,31 +1625,59 @@ async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete
                 <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
             </div>
         `,
-        { stack },
+        {
+            stack,
+            closeProtection: {
+                isProtected: () => deleting,
+                requestClose: () => {
+                    if (!deleting && overlay.isConnected) closeSubModal({ overlay });
+                },
+            },
+        },
     );
 
-    modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', closeSubModal);
+    const cancelBtn = modal.querySelector('#wbo-cancel-btn');
+    const closeBtn = modal.querySelector('.wbo-modal-close');
+    cancelBtn?.addEventListener('click', () => {
+        if (!deleting && overlay.isConnected) closeSubModal({ overlay });
+    });
     modal.querySelector('#wbo-confirm-del-btn')?.addEventListener('click', async (ev) => {
+        if (deleting) return;
+        deleting = true;
         const btn = ev.currentTarget;
         if (btn instanceof HTMLButtonElement) btn.disabled = true;
+        if (cancelBtn instanceof HTMLButtonElement) cancelBtn.disabled = true;
+        if (closeBtn instanceof HTMLButtonElement) closeBtn.disabled = true;
         const statusEl = modal.querySelector('#wbo-del-status');
         if (statusEl) statusEl.textContent = '正在删除世界书...';
 
-        const res = await deleteWorldbooksFromHost(bookNames, { beforeDelete });
-        if (res.deleted.length > 0) {
-            cleanupDeletedWorldSettings(settings, res.deleted);
-            for (const name of res.deleted) {
-                _batchSelected.delete(name);
-                _previewCache.delete(name);
+        try {
+            const res = await deleteWorldbooksFromHost(bookNames, { beforeDelete });
+            if (res.deleted.length > 0) {
+                cleanupDeletedWorldSettings(settings, res.deleted);
+                for (const name of res.deleted) {
+                    _batchSelected.delete(name);
+                    _previewCache.delete(name);
+                }
+            }
+            if (overlay.isConnected) closeSubModal({ overlay });
+            await _callbacks.onMutation({ save: true });
+            onComplete?.(res);
+            showToast(
+                res.failed.length > 0 ? 'warning' : 'success',
+                `已删除 ${res.deleted.length} 本世界书${res.failed.length > 0 ? `，失败 ${res.failed.length} 本` : ''}`,
+            );
+        } catch (err) {
+            showToast('error', err?.message || '删除世界书失败');
+            if (statusEl) statusEl.textContent = '';
+        } finally {
+            deleting = false;
+            if (overlay.isConnected) {
+                if (btn instanceof HTMLButtonElement) btn.disabled = false;
+                if (cancelBtn instanceof HTMLButtonElement) cancelBtn.disabled = false;
+                if (closeBtn instanceof HTMLButtonElement) closeBtn.disabled = false;
             }
         }
-        if (overlay.isConnected) closeSubModal({ overlay });
-        await _callbacks.onMutation({ save: true });
-        onComplete?.(res);
-        showToast(
-            res.failed.length > 0 ? 'warning' : 'success',
-            `已删除 ${res.deleted.length} 本世界书${res.failed.length > 0 ? `，失败 ${res.failed.length} 本` : ''}`,
-        );
     });
 }
 
@@ -2086,7 +2115,15 @@ function openManagerModal() {
         });
     };
 
+    let lastNonMousePointerAt = 0;
     const enableHandleDraggable = (ev) => {
+        if (ev.type === 'pointerdown' && ev.pointerType && ev.pointerType !== 'mouse') {
+            lastNonMousePointerAt = Date.now();
+            return;
+        }
+        if (ev.type === 'mousedown' && (ev.sourceCapabilities?.firesTouchEvents || (Date.now() - lastNonMousePointerAt < 800))) {
+            return;
+        }
         if (ev.pointerType && ev.pointerType !== 'mouse') return;
         const target = ev.target instanceof Element ? ev.target : null;
         if (!target) return;

@@ -45,7 +45,7 @@
     box-shadow: var(--wbo-st-shadow);
 }
 
-.wbo-diffview-modal .wbo-diffview-col-head {
+:is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal) .wbo-diffview-col-head {
     /* WHY: Compare used the outer canvas here, flattening dark headers into the recessed tray. */
     background: var(--wbo-st-head-bg);
 }

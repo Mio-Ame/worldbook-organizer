@@ -533,7 +533,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         `;
     };
 
-    const { modal } = createSubModal('扫描角色世界书', renderModalBody(), { wide: true, pinnedLayout: true, desktopWindowId: 'scan' });
+    const { modal, overlay } = createSubModal('扫描角色世界书', renderModalBody(), { wide: true, pinnedLayout: true, desktopWindowId: 'scan' });
     const cancelSignal = { cancelled: false };
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', () => {
         cancelSignal.cancelled = true;
@@ -588,7 +588,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
 
         modal.querySelector('#wbo-scan-close-btn')?.addEventListener('click', () => {
             cancelSignal.cancelled = true;
-            closeSubModal();
+            closeSubModal({ overlay });
         });
 
         modal.querySelectorAll('[data-cov-tab]').forEach((tabBtn) => {

@@ -54,7 +54,16 @@
     padding: 0 4px !important;
     border-radius: 7px !important;
     white-space: nowrap;
+    overflow: hidden;
     gap: 3px;
+}
+.wbo-dedup-modal .wbo-dedup-seg > .wbo-tab > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+.wbo-dedup-modal .wbo-dedup-delta-badge {
+    flex-shrink: 0;
 }
 .wbo-dedup-modal .wbo-dedup-seg > .wbo-tab.is-active {
     background: var(--wbo-surface) !important;
@@ -109,4 +118,19 @@
 }
 .wbo-dedup-modal .wbo-dedup-intro strong {
     color: var(--wbo-fg);
+}
+@media (max-width: 400px) {
+    .wbo-dedup-modal .wbo-dedup-seg {
+        gap: 3px;
+        padding: 3px;
+    }
+    .wbo-dedup-modal .wbo-dedup-seg > .wbo-tab {
+        font-size: 11px;
+        padding: 0 3px !important;
+        gap: 2px;
+    }
+    .wbo-dedup-modal .wbo-dedup-delta-badge {
+        font-size: 9.5px;
+        padding: 0 3px;
+    }
 }

@@ -320,6 +320,12 @@ export function planEntryStitchIntoTarget(
             const targetUidNum = Number.isFinite(Number(prev?.uid)) ? Number(prev.uid) : targetKey;
             const cloned = deepClone(src);
             cloned.uid = targetUidNum;
+            if (prev && prev.displayIndex !== undefined) cloned.displayIndex = prev.displayIndex;
+            else delete cloned.displayIndex;
+            for (const field of ['group', 'groupId', 'group_id']) {
+                if (prev && prev[field] !== undefined) cloned[field] = prev[field];
+                else delete cloned[field];
+            }
             overwritten.push({
                 entryKey: targetKey,
                 uid: String(targetUidNum),
@@ -361,8 +367,8 @@ export function planEntryStitchIntoTarget(
             previousDisplayIndices[k] = nextEntriesObj[k]?.displayIndex;
         }
         existingKeys.sort((a, b) => {
-            const da = Number(nextEntriesObj[a]?.displayIndex);
-            const db = Number(nextEntriesObj[b]?.displayIndex);
+            const da = parseDisplayIndex(nextEntriesObj[a]);
+            const db = parseDisplayIndex(nextEntriesObj[b]);
             const hasA = Number.isFinite(da);
             const hasB = Number.isFinite(db);
             if (hasA && hasB && da !== db) return da - db;
@@ -653,10 +659,11 @@ export function applyPresetPromptPatch(presetData, identifier, patch = {}) {
     const id = String(identifier ?? '').trim();
     if (!id) return { ok: false, error: '条目标识为空' };
 
-    const next = deepClone(presetData);
-    if (!Array.isArray(next.prompts)) next.prompts = [];
-    const prompt = next.prompts.find((p) => p && String(p.identifier ?? '') === id);
-    if (!prompt) return { ok: false, error: `未找到预设条目「${id}」` };
+    const srcPrompts = Array.isArray(presetData.prompts) ? presetData.prompts : [];
+    const promptIndex = srcPrompts.findIndex((p) => p && String(p.identifier ?? '') === id);
+    if (promptIndex < 0) return { ok: false, error: `未找到预设条目「${id}」` };
+
+    const prompt = deepClone(srcPrompts[promptIndex]);
 
     if (patch.name !== undefined) prompt.name = String(patch.name ?? '').trim() || prompt.name;
     if (patch.title !== undefined) prompt.name = String(patch.title ?? '').trim() || prompt.name;
@@ -674,14 +681,21 @@ export function applyPresetPromptPatch(presetData, identifier, patch = {}) {
         ? Boolean(patch.enabled)
         : (patch.disable !== undefined ? !patch.disable : (patch.disabled !== undefined ? !patch.disabled : undefined));
 
+    const prompts = srcPrompts.slice();
+    prompts[promptIndex] = prompt;
+    const next = { ...presetData, prompts };
+
     if (enabledPatch !== undefined) {
         prompt.enabled = enabledPatch;
+        const srcOrderBuckets = Array.isArray(presetData.prompt_order) ? presetData.prompt_order : [];
+        next.prompt_order = srcOrderBuckets.map((b) => (b && typeof b === 'object' ? { ...b } : b));
         const bucket = resolvePresetPromptOrderBucket(next, { createIfMissing: true });
-        const existingOrder = bucket.order.find((o) => o && String(o.identifier ?? '') === id);
-        if (existingOrder) {
-            existingOrder.enabled = enabledPatch;
+        const origOrder = Array.isArray(bucket.order) ? bucket.order : [];
+        const existingIdx = origOrder.findIndex((o) => o && String(o.identifier ?? '') === id);
+        if (existingIdx >= 0) {
+            bucket.order = origOrder.map((o, i) => (i === existingIdx ? { ...o, enabled: enabledPatch } : o));
         } else {
-            bucket.order.push({ identifier: id, enabled: enabledPatch });
+            bucket.order = [...origOrder, { identifier: id, enabled: enabledPatch }];
         }
     }
 
@@ -858,17 +872,20 @@ export function planPresetPromptStitchIntoTarget(
     const bucket = resolvePresetPromptOrderBucket(nextPresetData, { createIfMissing: true });
     const previousPromptOrder = deepClone(bucket.order);
 
-    const existingIds = new Set(
-        nextPresetData.prompts.map((p) => String(p?.identifier ?? '').trim()).filter(Boolean),
-    );
+    const existingIds = new Set();
     const existingTitleKeys = new Set();
     const targetByTitle = new Map(); // normTitle -> Array<identifier>
     const targetContentHashes = new Map(); // contentHash -> Array<identifier>
+    const promptById = new Map();
+    const promptIndexById = new Map();
+    const orderById = new Map();
 
-    const indexTargetPrompt = (prompt) => {
+    const indexTargetPrompt = (prompt, idx = -1) => {
         const id = String(prompt?.identifier ?? '').trim();
         if (!id) return;
         existingIds.add(id);
+        promptById.set(id, prompt);
+        if (idx >= 0) promptIndexById.set(id, idx);
         const tKey = normalizeEntryTitleKey(prompt?.name ?? '');
         if (tKey) {
             existingTitleKeys.add(tKey);
@@ -883,8 +900,13 @@ export function planPresetPromptStitchIntoTarget(
         }
     };
 
-    for (const p of nextPresetData.prompts) {
-        if (p && typeof p === 'object') indexTargetPrompt(p);
+    for (let i = 0; i < nextPresetData.prompts.length; i += 1) {
+        const p = nextPresetData.prompts[i];
+        if (p && typeof p === 'object') indexTargetPrompt(p, i);
+    }
+    for (const o of Array.isArray(bucket?.order) ? bucket.order : []) {
+        const id = String(o?.identifier ?? '').trim();
+        if (id && !orderById.has(id)) orderById.set(id, o);
     }
 
     const addedIdentifiers = [];
@@ -907,7 +929,7 @@ export function planPresetPromptStitchIntoTarget(
         if (skipIdentical && srcContentHash && targetContentHashes.has(srcContentHash)) {
             const candidates = targetContentHashes.get(srcContentHash);
             const exactMatchId = candidates.find((id) => {
-                const tp = nextPresetData.prompts.find((p) => String(p?.identifier ?? '') === id);
+                const tp = promptById.get(id);
                 return tp && normalizeEntryText(tp.content ?? '') === srcNormContent;
             });
             if (exactMatchId !== undefined) {
@@ -949,7 +971,7 @@ export function planPresetPromptStitchIntoTarget(
         const sameTitleIds = srcTitleKey ? (targetByTitle.get(srcTitleKey) || []) : [];
         if (conflictMode === 'overwrite' && sameTitleIds.length === 1) {
             const targetId = sameTitleIds[0];
-            const idx = nextPresetData.prompts.findIndex((p) => String(p?.identifier ?? '') === targetId);
+            const idx = promptIndexById.get(targetId) ?? -1;
             if (idx >= 0 && !nextPresetData.prompts[idx].marker) {
                 const prev = nextPresetData.prompts[idx];
                 overwritten.push({
@@ -960,7 +982,8 @@ export function planPresetPromptStitchIntoTarget(
                 mappedPrompt.identifier = targetId;
                 mappedPrompt.system_prompt = Boolean(prev.system_prompt);
                 nextPresetData.prompts[idx] = mappedPrompt;
-                const orderEntry = bucket.order.find((o) => o && String(o.identifier ?? '') === targetId);
+                promptById.set(targetId, mappedPrompt);
+                const orderEntry = orderById.get(targetId);
                 if (orderEntry) orderEntry.enabled = mappedEnabled;
                 if (srcContentHash) {
                     if (!targetContentHashes.has(srcContentHash)) targetContentHashes.set(srcContentHash, []);
@@ -1313,13 +1336,21 @@ export function buildGroupedSectionsForEntries(entries = [], groupConfig = null,
 // In-place migration ("迁移到对侧对应位置")
 // ============================================================================
 
+/** Read a finite numeric displayIndex, returning NaN for null/undefined/blank (never coercing null -> 0). */
+function parseDisplayIndex(entry) {
+    const raw = entry?.displayIndex;
+    if (raw === null || raw === undefined || raw === '') return NaN;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : NaN;
+}
+
 /** Order entry keys the same way the host displays them (displayIndex, then uid). */
 function orderWorldbookKeys(entriesObj = {}) {
     return Object.keys(entriesObj || {}).sort((a, b) => {
         const ea = entriesObj[a];
         const eb = entriesObj[b];
-        const da = Number(ea?.displayIndex);
-        const db = Number(eb?.displayIndex);
+        const da = parseDisplayIndex(ea);
+        const db = parseDisplayIndex(eb);
         const hasA = Number.isFinite(da);
         const hasB = Number.isFinite(db);
         if (hasA && hasB && da !== db) return da - db;
@@ -1442,7 +1473,7 @@ export function planEntryMigrationIntoTarget(sourceEntries = [], targetEntriesOb
 /**
  * Same in-place migration for presets: matched prompts are patched in place (identifier kept,
  * order position kept); unmatched prompts are inserted right below their anchor inside both
- * `prompts` and the prompt-order bucket, and optionally dropped into the matching 柏宝箱 group.
+ * `prompts` and the prompt-order bucket, and optionally dropped into the matching third-party preset group.
  */
 export function planPresetPromptMigrationIntoTarget(sourceItems = [], targetPresetData = {}, plans = []) {
     const nextPresetData = targetPresetData && typeof targetPresetData === 'object'

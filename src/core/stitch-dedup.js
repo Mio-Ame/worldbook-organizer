@@ -146,14 +146,22 @@ function* scanDuplicates(fingerprints, thresholds, containmentThreshold, maxSimi
     const list = (fingerprints || []).filter((fp) => fp?.worldName).sort((a, b) => compareNames(a.worldName, b.worldName));
     const byHash = new Map();
     const byNormName = new Map();
-    const postings = new Map();
-    let operations = 0;
-    for (const [index, fp] of list.entries()) {
-        if (fp.bookHash) appendGroup(byHash, fp.bookHash, fp);
+    const reps = [];
+    const repByHash = new Map();
+    for (const fp of list) {
         if (fp.normalizedName) appendGroup(byNormName, fp.normalizedName, fp);
-        for (const hash of fp.entryHashes || []) {
-            appendGroup(postings, hash, index);
-            if (++operations % OPERATIONS_PER_BATCH === 0) yield;
+        if (fp.bookHash) {
+            appendGroup(byHash, fp.bookHash, fp);
+            let rep = repByHash.get(fp.bookHash);
+            if (rep) {
+                rep.members.push(fp);
+                continue;
+            }
+            rep = { fp, members: [fp] };
+            repByHash.set(fp.bookHash, rep);
+            reps.push(rep);
+        } else {
+            reps.push({ fp, members: [fp] });
         }
     }
 
@@ -182,22 +190,31 @@ function* scanDuplicates(fingerprints, thresholds, containmentThreshold, maxSimi
     }
     nameVariantGroups.sort((a, b) => b.books.length - a.books.length || compareNames(a.baseName, b.baseName));
 
+    const postings = new Map();
+    let operations = 0;
+    for (const [index, rep] of reps.entries()) {
+        for (const hash of rep.fp.entryHashes || []) {
+            appendGroup(postings, hash, index);
+            if (++operations % OPERATIONS_PER_BATCH === 0) yield;
+        }
+    }
+
     const results = new Map(thresholds.map((threshold) => [threshold, {
         scannedCount: list.length, exactGroups, similarPairs: [], nameVariantGroups,
     }]));
-    if (maxSimilarPairs === 0 || byHash.size === 1 && byHash.values().next().value.length === list.length) return results;
+    if (maxSimilarPairs === 0 || reps.length <= 1) return results;
 
-    // WHY: common hashes count too. Keep candidate counts for just one book and compare the
-    // exact group hashes directly, so neither common nor exact pairs require quadratic storage.
-    const sharedCounts = new Uint32Array(list.length);
+    // WHY: Collapse exact copies into one representative before intersecting postings,
+    // then expand surviving candidate pairs so duplicate copies never pay O(K^2) work.
+    const sharedCounts = new Uint32Array(reps.length);
     const candidates = [];
-    for (const [i, fpA] of list.entries()) {
+    for (const [i, repA] of reps.entries()) {
+        const fpA = repA.fp;
         for (const hash of fpA.entryHashes || []) {
             const indices = postings.get(hash);
             for (let offset = indices.length - 1; offset >= 0 && indices[offset] > i; offset -= 1) {
                 if (++operations % OPERATIONS_PER_BATCH === 0) yield;
                 const j = indices[offset];
-                if (fpA.bookHash && fpA.bookHash === list[j].bookHash) continue;
                 if (sharedCounts[j] === 0) candidates.push(j);
                 sharedCounts[j] += 1;
             }
@@ -206,17 +223,30 @@ function* scanDuplicates(fingerprints, thresholds, containmentThreshold, maxSimi
         for (const j of candidates) {
             const sharedCount = sharedCounts[j];
             sharedCounts[j] = 0;
-            const fpB = list[j];
+            const repB = reps[j];
+            const fpB = repB.fp;
             const sizeA = fpA.entryHashes.size;
             const sizeB = fpB.entryHashes.size;
             const jaccard = sharedCount / (sizeA + sizeB - sharedCount);
             const containment = sharedCount / Math.min(sizeA, sizeB);
             const qualifiesByContainment = containment >= containmentThreshold && sharedCount >= 2;
-            let pair;
+            const passing = [];
             for (const [threshold, result] of results) {
-                if (jaccard < threshold && !qualifiesByContainment) continue;
-                pair ??= makeSimilarPair(fpA, fpB, sizeA, sizeB, sharedCount, jaccard, containment, containmentThreshold);
-                addTopPair(result.similarPairs, pair, maxSimilarPairs);
+                if (jaccard >= threshold || qualifiesByContainment) passing.push(result);
+            }
+            if (passing.length > 0) {
+                for (const mA of repA.members) {
+                    for (const mB of repB.members) {
+                        const [first, second] = compareNames(mA.worldName, mB.worldName) <= 0 ? [mA, mB] : [mB, mA];
+                        const pair = makeSimilarPair(
+                            first, second, first.entryHashes.size, second.entryHashes.size,
+                            sharedCount, jaccard, containment, containmentThreshold,
+                        );
+                        for (const result of passing) {
+                            addTopPair(result.similarPairs, pair, maxSimilarPairs);
+                        }
+                    }
+                }
             }
             if (++operations % OPERATIONS_PER_BATCH === 0) yield;
         }
@@ -252,16 +282,28 @@ export function detectDuplicateWorldbooks(fingerprints = [], {
     return step.value.get(similarityThreshold);
 }
 
+const nowMs = () => globalThis.performance?.now?.() ?? Date.now();
+
 /** Cache a bounded result for each interactive threshold in a single pass. */
 export async function scoreDuplicateWorldbooks(fingerprints = [], {
     thresholds = [0.6], containmentThreshold = 0.8, maxSimilarPairs = 120, signal,
 } = {}) {
     const scan = scanDuplicates(fingerprints, thresholds, containmentThreshold, maxSimilarPairs);
+    let firstTurn = true;
     while (!signal?.aborted) {
         await new Promise((resolve) => setTimeout(resolve, 0));
         if (signal?.aborted) break;
-        const step = scan.next();
-        if (step.done) return step.value;
+        if (firstTurn) {
+            firstTurn = false;
+            const step = scan.next();
+            if (step.done) return step.value;
+            continue;
+        }
+        const deadline = nowMs() + 8;
+        do {
+            const step = scan.next();
+            if (step.done) return step.value;
+        } while (!signal?.aborted && nowMs() < deadline);
     }
     return null;
 }
