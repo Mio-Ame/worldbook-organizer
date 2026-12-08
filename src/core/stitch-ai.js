@@ -963,6 +963,41 @@ const UNIVERSAL_WRITING_PRINCIPLES = `通用提示词编写规范：
 4. 兼顾可执行与泛化：写明「触发条件 → 权衡维度 → 行为落点」，避免空洞文学词，不用僵化动作菜单清单代替角色现场推演，克制无意义的“绝对不/绝不”堆叠（仅对模型顽固格式红线保留清晰边界）；
 5. 替换既有规则优先考虑保持原条位置思路或「关旧开新」（新建紧邻原条并关闭原条）。`;
 
+/**
+ * Seven generic entry categories shared with the panel. Only structural rules are described here —
+ * never a personal style preference — so the same list works for any preset/worldbook.
+ */
+export const ENTRY_CATEGORY_HINTS = Object.freeze({
+    rule: '写一条职责单一、可执行且适应全题材的通用核心规则条目。',
+    cot_phase: '写一个思维链思考节点（沿用目标思维链既有标题与包裹格式，并放在思考结束节点之前）。',
+    style: '写一个可切换的文风与语体条目（沿用目标文风分组的包裹/前缀习惯，只描述语体与叙述质感）。',
+    plot: '写一条剧情与互动推进条目（覆盖回合推进、冲突节奏、互动边界，不替用户角色决定行动或台词）。',
+    utility: '写一条功能组件条目（变量装配、状态栏/表格、格式约束与正则清洗等机械化组件，保持可执行与幂等）。',
+    worldbook: '写一条设定清晰、便于触发检索的世界书条目（可提供合适的常驻/关键词触发与 depth/order 建议）。',
+    free: '按用户自定义用途撰写条目，但必须遵守上面的通用编写规范与目标语体。',
+});
+
+export const OPTIMIZE_DIRECTIONS = Object.freeze([
+    '精简字数',
+    '去绝对化禁令',
+    '防人设误伤',
+    '查重合并',
+    '贴合目标语体',
+]);
+
+const normalizeDirections = (directions = []) => {
+    if (!Array.isArray(directions)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of directions) {
+        const item = String(raw ?? '').trim();
+        if (!item || seen.has(item)) continue;
+        seen.add(item);
+        out.push(item);
+    }
+    return out.slice(0, 6);
+};
+
 const formatEntryCode = (targetContext, uid) => targetContext?.codeMap?.uidToCode?.get(String(uid || '')) || String(uid || '');
 const formatGroupCode = (targetContext, gid) => targetContext?.codeMap?.groupIdToCode?.get(String(gid || '')) || String(gid || '');
 
@@ -1047,22 +1082,20 @@ ${AI_JSON_SCHEMA}`;
 }
 
 /**
- * Prompt Builder 3: Write a new entry tailored to the target's existing architecture & style.
+ * Prompt Builder 3: Write a new entry, or rewrite/merge already-checked entries of the target.
  */
 export function buildWriteEntryPrompt({
     targetContext,
     category = 'rule',
     requirement = '',
     preferDisableOriginal = true,
+    mode = 'create',
+    optimizeEntries = [],
+    directions = [],
 }) {
     const fE = (u) => formatEntryCode(targetContext, u);
     const fG = (g) => formatGroupCode(targetContext, g);
-    const categoryHints = {
-        rule: '写一条职责单一、可执行且适应全题材的通用核心规则条目。',
-        cot_phase: '写一个思维链思考节点（沿用目标思维链既有标题与包裹格式，并放在思考结束节点之前）。',
-        style: '写一个可切换的文风/叙事笔调条目（注意沿用目标文风分组的前缀或包裹习惯）。',
-        worldbook: '写一条设定清晰、便于触发检索的世界书条目（可提供合适的常驻/关键词触发与 depth/order 建议）。',
-    };
+    const isOptimize = String(mode) === 'optimize';
     const cot = targetContext.cotStructure;
     const cotNote = cot.type === 'var_assembled'
         ? `目标思维链为变量装配式（主模板 ${fE(cot.mainUid)}「${cot.mainTitle}」）。`
@@ -1079,15 +1112,68 @@ export function buildWriteEntryPrompt({
         ? '若目标是替代某条既有失效/重叠规则，请采用「关旧开新」：创建新条放在原条正下方，并在动作里填上 `disableOriginalUid`。'
         : '优先创建或精简更新条目，无需保留停用旧版时 `disableOriginalUid` 留空。';
 
+    const directionList = normalizeDirections(directions);
+    const optimizeNote = isOptimize
+        ? `优化方向（用户勾选，按顺序收紧）：${directionList.length > 0 ? directionList.join(' / ') : '结构清晰 / 去冗余 / 贴合目标语体'}
+改写约束：
+1. 只改用户勾选的条目，输出 \`type: "patch"\` 并给出改写后的完整 \`content\`（保留原 uid；标题、分组、position/depth/order 不变，除非用户明确要求）；
+2. 若优化方向是「查重合并」且与其他条目重叠，可只保留信息量最大的一条做 patch，其余用 \`disableOriginalUid\` 关旧，或直接 \`type: "toggle"\` 停用被吸收的条目；
+3. 确实需要拆分为多条时才用 \`type: "create"\`，并填 \`disableOriginalUid\` 关旧开新；
+4. 不得顺手改动未勾选条目，不得删减与优化方向无关的设定。`
+        : '';
+
     const systemPrompt = `${ANTI_INJECTION_GUARD}
 
 你是 SillyTavern 预设与世界书条目撰写助手。
 ${UNIVERSAL_WRITING_PRINCIPLES}
-任务类型：${categoryHints[category] || categoryHints.rule}
+本次任务：${isOptimize ? '优化旧条目（改写用户勾选/提供的现有条目）' : (ENTRY_CATEGORY_HINTS[category] || ENTRY_CATEGORY_HINTS.rule)}
+${optimizeNote}
 ${replacePolicy}
 ${AI_JSON_SCHEMA}`;
 
-    const userPrompt = `${targetContext.skeletonText}\n\n风格观察：${styleNote} ${cotNote}\n${banNote}\n\n编写需求：\n${String(requirement ?? '').trim()}`;
+    const optimizeText = isOptimize
+        ? (optimizeEntries.length > 0
+            ? `\n\n待优化条目原文（只允许改这些条目）：\n${optimizeEntries.map((e) => {
+                const grp = e.groupName ? `（组:${e.groupName}）` : '';
+                return `[${fE(e.uid)}]「${e.title || '(无标题)'}」${grp}\n\`\`\`\n${String(e.content ?? '').slice(0, 2600)}\n\`\`\``;
+            }).join('\n\n')}`
+            : '')
+        : '';
+
+    const userPrompt = `${targetContext.skeletonText}\n\n风格观察：${styleNote} ${cotNote}\n${banNote}${optimizeText}\n\n${isOptimize ? '优化目标与补充要求' : '编写需求'}：\n${String(requirement ?? '').trim() || (isOptimize ? '按上述优化方向改写勾选条目' : '')}`;
+    return { systemPrompt, userPrompt };
+}
+
+/**
+ * Prompt Builder 5: Semantic duplicate/conflict review across the entries that are actually active.
+ * Works even when the local syntax/variable audit reports zero issues.
+ */
+export function buildConflictReviewPrompt({
+    targetContext,
+    activeEntries = [],
+    userNote = '',
+    maxEntries = 14,
+    maxCharsPerEntry = 1800,
+} = {}) {
+    const fE = (u) => formatEntryCode(targetContext, u);
+    const picked = (Array.isArray(activeEntries) ? activeEntries : []).slice(0, maxEntries);
+    const omitted = Math.max(0, (Array.isArray(activeEntries) ? activeEntries.length : 0) - picked.length);
+    const bodies = picked.map((e) => {
+        const grp = e.groupName ? `（组:${e.groupName}）` : '';
+        return `[${fE(e.uid)}]「${e.title || '(无标题)'}」${grp}\n\`\`\`\n${String(e.content ?? '').slice(0, maxCharsPerEntry)}\n\`\`\``;
+    }).join('\n\n');
+
+    const systemPrompt = `${ANTI_INJECTION_GUARD}
+
+你是 SillyTavern 预设/世界书语义审校助手，负责「查重与冲突审查」。本地语法与变量体检可能已全部通过，但条目之间仍可能存在语义层面的问题。请只审查下面列出的实际生效条目：
+1. 跨条指令冲突：同一种行为被两条条目要求成互斥做法，或 A 条要求做而 B 条禁止做；
+2. 重复冗余与功能重叠：语义近乎一致的多条指令、同组内重复约束、可合并的零碎条目；
+3. 过度绝对化或易误伤主线的禁令：仅当它压制了目标本该表达的行为时才算问题；
+4. 不评价个人文风偏好，不引入目标中不存在的概念或机制，不改写与问题无关的条目。
+${AI_JSON_SCHEMA}
+输出建议时：冲突/重复优先用 \`type: "patch"\`（合并后保留信息量最大的一条）；被吸收的条目用 \`disableOriginalUid\` 关旧或 \`type: "toggle"\` 停用；只有确实需要拆条才用 \`type: "create"\`。每条 \`reason\` 必须写明它与哪一条（E 编号或标题）冲突或重复。若确实没有冲突或重复，返回空的 actions 数组并在 summary 说明「未发现跨条冲突」。`;
+
+    const userPrompt = `${targetContext.skeletonText}\n\n待审查的生效条目正文（共 ${picked.length} 条${omitted > 0 ? `，另有 ${omitted} 条生效条目因长度限制未列出` : ''}）：\n${bodies || '（无生效条目）'}${userNote ? `\n\n用户补充说明：${userNote}` : ''}`;
     return { systemPrompt, userPrompt };
 }
 
@@ -1118,7 +1204,7 @@ ${AI_JSON_SCHEMA}`;
  * Extract balanced JSON object string even if surrounded by conversational prose or code fences.
  * Resolves `E1`/`G1` short codes back to real UIDs/groupIds via optional `codeMap`.
  */
-export function parseStitchAiResponse(rawText, { codeMap = null } = {}) {
+export function parseStitchAiResponse(rawText, { codeMap = null, allowEmpty = false } = {}) {
     const text = String(rawText ?? '').trim();
     if (!text) return { ok: false, error: 'AI 返回内容为空' };
 
@@ -1199,7 +1285,14 @@ export function parseStitchAiResponse(rawText, { codeMap = null } = {}) {
     }
 
     if (actions.length === 0) {
-        return { ok: false, error: 'AI 返回中未包含可执行的建议条目（actions 为空）' };
+        if (!allowEmpty) {
+            return { ok: false, error: 'AI 返回中未包含可执行的建议条目（actions 为空）' };
+        }
+        return {
+            ok: true,
+            summary: String(parsed.summary || '').trim() || 'AI 未发现需要改动的条目',
+            actions: [],
+        };
     }
     return {
         ok: true,

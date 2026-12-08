@@ -7,8 +7,11 @@
 import { createApiChannelId } from './core/classify.js';
 import { buildGroupedSectionsForEntries } from './core/stitch.js';
 import {
+    ENTRY_CATEGORY_HINTS,
+    OPTIMIZE_DIRECTIONS,
     analyzeLocalAudit,
     buildAuditRepairPrompt,
+    buildConflictReviewPrompt,
     buildCotAdaptPrompt,
     buildStitchPlacementPrompt,
     buildWriteEntryPrompt,
@@ -22,6 +25,23 @@ import {
     showToast,
 } from './host.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
+
+const ENTRY_CATEGORIES = [
+    { id: 'rule', label: '核心规则' },
+    { id: 'cot_phase', label: '思维链节点' },
+    { id: 'style', label: '文风与语体' },
+    { id: 'plot', label: '剧情与互动' },
+    { id: 'utility', label: '功能组件' },
+    { id: 'worldbook', label: '世界书设定' },
+    { id: 'free', label: '自由/自定义' },
+];
+
+const NOTE_EXAMPLES = {
+    cot: ['并入现有最贴近的思考节点', '新建独立节点，贴合分组顺序', '只做精简，不改思维链结构'],
+    placement: ['放在核心规则之后', '归入文风分组', '尽量靠前注入'],
+    audit: ['只修标签闭合，别改语义', '保留原有变量名', '允许合并同名重复条目'],
+    optimize: ['只精简不改语义', '去掉绝对化禁令', '合并组内重复条目', '贴合目标平均篇幅'],
+};
 
 export function openStitchAiModal({
     initialTab = 'write',
@@ -50,11 +70,16 @@ export function openStitchAiModal({
         targetSide: defaultTargetSide,
         candidateSourceSide: defaultTargetSide === 'right' ? 'left' : 'right',
         selectedCandidateUids: new Set(),
+        selectedOptimizeUids: new Set(),
         selectedAuditIssueIds: new Set(),
         userNote: '',
         category: 'rule',
         requirement: '',
         preferDisableOriginal: true,
+        writeMode: 'create',
+        directions: new Set(),
+        optSearch: '',
+        auditIntent: 'repair',
         selectedChannelVal: initChannelVal,
         showApiConfig: false,
         apiCfgEditId: activeCh0 ? activeCh0.id : '',
@@ -99,7 +124,6 @@ export function openStitchAiModal({
     };
 
     const created = createSubModal('AI 辅助缝合', '<div class="wbo-stai-root" data-stai-root></div>', {
-        wide: true,
         pinnedLayout: true,
         stack: true,
         floating: true,
@@ -152,7 +176,7 @@ export function openStitchAiModal({
         }
     };
 
-    const buildPromptsForActiveTab = () => {
+    const buildPromptsForActiveTab = (intent = 'repair') => {
         const { sides, target } = getTargetInfo();
         if (!isWritableTarget(target)) {
             return { error: '当前目标栏未打开可写世界书或预设（收藏库和临时 JSON 只读）' };
@@ -179,6 +203,25 @@ export function openStitchAiModal({
         }
 
         if (state.tab === 'write') {
+            if (state.writeMode === 'optimize') {
+                const ownEntries = (Array.isArray(target.items) ? target.items : []).filter((e) => !e.marker);
+                const picked = ownEntries.filter((e) => state.selectedOptimizeUids.has(String(e.uid)));
+                if (picked.length === 0) {
+                    return { error: '请先勾选至少 1 条要优化的现有条目' };
+                }
+                return {
+                    prompts: buildWriteEntryPrompt({
+                        targetContext,
+                        category: state.category,
+                        requirement: state.requirement,
+                        preferDisableOriginal: state.preferDisableOriginal,
+                        mode: 'optimize',
+                        optimizeEntries: picked.slice(0, 8),
+                        directions: [...state.directions],
+                    }),
+                    targetContext,
+                };
+            }
             if (!String(state.requirement || '').trim()) {
                 return { error: '请填写需要 AI 编写的规则或条目需求' };
             }
@@ -188,12 +231,26 @@ export function openStitchAiModal({
                     category: state.category,
                     requirement: state.requirement,
                     preferDisableOriginal: state.preferDisableOriginal,
+                    mode: 'create',
                 }),
                 targetContext,
             };
         }
 
         if (state.tab === 'audit') {
+            if (intent === 'conflict') {
+                if (targetContext.activeCount === 0) {
+                    return { error: '当前生效条目为 0，无法做查重与冲突审查' };
+                }
+                return {
+                    prompts: buildConflictReviewPrompt({
+                        targetContext,
+                        activeEntries: targetContext.activeEntries,
+                        userNote: state.userNote,
+                    }),
+                    targetContext,
+                };
+            }
             const audit = analyzeLocalAudit({
                 kind: target.kind,
                 name: target.name,
@@ -205,7 +262,7 @@ export function openStitchAiModal({
                 ? audit.issues.filter((it) => state.selectedAuditIssueIds.has(it.id))
                 : audit.issues.slice(0, 10);
             if (selectedIssues.length === 0) {
-                return { error: '当前未发现或未勾选需要 AI 修复的问题' };
+                return { error: '当前未发现或未勾选需要 AI 修复的问题，可改用「AI 查重与冲突审查」' };
             }
             const uidSet = new Set(selectedIssues.map((it) => String(it.uid || '')).filter(Boolean));
             const affectedEntries = targetContext.allEntries.filter((e) => uidSet.has(String(e.uid))).slice(0, 8);
@@ -223,9 +280,9 @@ export function openStitchAiModal({
         return { error: '未知模式' };
     };
 
-    const runAiGeneration = async ({ copyOnly = false } = {}) => {
+    const runAiGeneration = async ({ copyOnly = false, intent = 'repair' } = {}) => {
         if (state.busy || disposed) return;
-        const built = buildPromptsForActiveTab();
+        const built = buildPromptsForActiveTab(intent);
         if (built.error) {
             state.statusMsg = built.error;
             state.statusError = true;
@@ -266,12 +323,16 @@ export function openStitchAiModal({
         try {
             const raw = await invokeAiWithCurrentChannel(prompts);
             if (disposed) return;
-            const parsed = parseStitchAiResponse(raw, { codeMap: state.lastCodeMap });
+            const parsed = parseStitchAiResponse(raw, { codeMap: state.lastCodeMap, allowEmpty: intent === 'conflict' });
             if (!parsed.ok) {
                 state.statusMsg = parsed.error || '解析 AI 返回失败';
                 state.statusError = true;
                 state.showManualBox = true;
                 state.manualJsonText = String(raw ?? '');
+            } else if (parsed.actions.length === 0) {
+                state.result = null;
+                state.statusMsg = parsed.summary || '未发现跨条冲突或重复冗余';
+                state.statusError = false;
             } else {
                 state.result = {
                     summary: parsed.summary,
@@ -304,10 +365,17 @@ export function openStitchAiModal({
                 })?.codeMap || null;
             }
         }
-        const parsed = parseStitchAiResponse(state.manualJsonText, { codeMap });
+        const parsed = parseStitchAiResponse(state.manualJsonText, { codeMap, allowEmpty: state.tab === 'audit' && state.auditIntent === 'conflict' });
         if (!parsed.ok) {
             state.statusMsg = parsed.error || 'JSON 解析失败';
             state.statusError = true;
+            render();
+            return;
+        }
+        if (parsed.actions.length === 0) {
+            state.result = null;
+            state.statusMsg = parsed.summary || '未发现跨条冲突或重复冗余';
+            state.statusError = false;
             render();
             return;
         }
@@ -507,36 +575,62 @@ export function openStitchAiModal({
                     </div>
                 </div>
             </details>
-            <div class="wbo-stai-card">
+            <div class="wbo-stai-card is-conflict">
                 <div class="wbo-stai-card-head">
-                    <span class="wbo-stai-card-title">AI 修复说明</span>
-                    <span class="wbo-stai-card-meta">可选</span>
+                    <span class="wbo-stai-card-title">AI 查重与冲突审查</span>
+                    <span class="wbo-stai-card-meta">需 API · 0 报错也能用</span>
                 </div>
-                <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input" data-stai-note value="${esc(state.userNote)}" placeholder="可选：补充排错说明（例如保留某个全局读取）..." spellcheck="false" autocomplete="off">
+                <div class="wbo-stai-hint-text">只按当前实际生效条目（尊重分组总闸、prompt_order 与条目开关）排查跨条指令冲突、重复冗余与功能重叠；命中的建议可勾选后写入草稿。</div>
+                <div class="wbo-stai-card-actions">
+                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-conflict-run ${state.busy ? 'disabled' : ''}>${state.busy && state.auditIntent === 'conflict' ? '审查中...' : `AI 查重与冲突审查（${audit.activeCount} 条生效）`}</button>
+                </div>
             </div>
+            ${renderNoteCardHtml({
+                title: 'AI 修复 / 审查补充说明',
+                examples: NOTE_EXAMPLES.audit,
+                placeholder: '可选：补充说明（例如只修标签闭合、保留某个全局读取）...',
+            })}
         `;
     };
 
-    const getCandCollapseSet = (srcSide, srcInfo, sections = []) => {
-        const key = `${srcSide}:${String(srcInfo?.name || '')}`;
-        if (!state.candCollapsed.has(key)) {
+    const getPickProfile = (flavor) => {
+        const side = flavor === 'opt' ? state.targetSide : state.candidateSourceSide;
+        const sides = getSidesState?.() || {};
+        const info = sides[side] || {};
+        return {
+            flavor,
+            side,
+            info,
+            set: flavor === 'opt' ? state.selectedOptimizeUids : state.selectedCandidateUids,
+            search: flavor === 'opt' ? state.optSearch : state.candSearch,
+            key: `${flavor}:${side}:${String(info?.name || '')}`,
+            list: flavor === 'opt' ? 'data-stai-opt-list' : 'data-stai-cand-list',
+            clear: flavor === 'opt' ? 'data-stai-opt-clear' : 'data-stai-cand-clear',
+            attr: flavor === 'opt'
+                ? { check: 'data-stai-opt-check', toggle: 'data-stai-opt-gtoggle', select: 'data-stai-opt-gselect', group: 'data-stai-opt-group', meta: 'data-stai-opt-gmeta' }
+                : { check: 'data-stai-cand-check', toggle: 'data-stai-cand-gtoggle', select: 'data-stai-cand-gselect', group: 'data-stai-cand-group', meta: 'data-stai-cand-gmeta' },
+        };
+    };
+
+    const getPickCollapseSet = (profile, sections = []) => {
+        if (!state.candCollapsed.has(profile.key)) {
             const set = new Set();
             if (sections.length >= 4) {
                 for (let i = 1; i < sections.length; i += 1) {
                     const sec = sections[i];
-                    const hasChecked = (sec.entries || []).some((e) => state.selectedCandidateUids.has(String(e.uid)));
+                    const hasChecked = (sec.entries || []).some((e) => profile.set.has(String(e.uid)));
                     if (!hasChecked) set.add(sec.id);
                 }
             }
-            state.candCollapsed.set(key, set);
+            state.candCollapsed.set(profile.key, set);
         }
-        return state.candCollapsed.get(key);
+        return state.candCollapsed.get(profile.key);
     };
 
-    const getCandGroupedModel = (srcInfo) => {
-        const nonMarker = (Array.isArray(srcInfo?.items) ? srcInfo.items : []).filter((e) => !e.marker);
-        const q = String(state.candSearch || '').trim().toLowerCase();
-        const sections = buildGroupedSectionsForEntries(nonMarker, srcInfo?.groupConfig || null, { hideEmpty: true });
+    const getGroupedPickModel = (profile) => {
+        const nonMarker = (Array.isArray(profile.info?.items) ? profile.info.items : []).filter((e) => !e.marker);
+        const q = String(profile.search || '').trim().toLowerCase();
+        const sections = buildGroupedSectionsForEntries(nonMarker, profile.info?.groupConfig || null, { hideEmpty: true });
         const hasGroups = Array.isArray(sections) && (sections.length > 1 || (sections.length === 1 && sections[0].id !== '__ungrouped__'));
         if (!hasGroups) {
             const filtered = q
@@ -556,57 +650,74 @@ export function openStitchAiModal({
         return { nonMarker, hasGroups: true, q, sections, visibleSections };
     };
 
-    const renderCandRowHtml = (e) => {
+    const renderPickRowHtml = (e, profile) => {
         const uid = String(e.uid);
-        const checked = state.selectedCandidateUids.has(uid);
+        const checked = profile.set.has(uid);
+        const isOff = profile.flavor === 'opt'
+            ? Boolean(e.disabled !== undefined ? e.disabled : e.disable)
+            : Boolean(e.disabled);
+        const badge = profile.flavor === 'opt'
+            ? (e.stitchStatus === 'modified' ? '<span class="wbo-stai-badge">有差异</span>' : '')
+            : (e.stitchStatus === 'only' ? '<span class="wbo-stai-badge">仅本侧</span>' : (e.stitchStatus === 'modified' ? '<span class="wbo-stai-badge">有差异</span>' : ''));
         return `
-            <label class="wbo-stai-cand-row${e.disabled ? ' is-off' : ''}">
-                <input type="checkbox" class="wbo-stitch-checkbox" data-stai-cand-check="${esc(uid)}" ${checked ? 'checked' : ''}>
+            <label class="wbo-stai-cand-row${isOff ? ' is-off' : ''}">
+                <input type="checkbox" class="wbo-stitch-checkbox" ${profile.attr.check}="${esc(uid)}" ${checked ? 'checked' : ''}>
                 <span class="wbo-stai-cand-title">${esc(e.title || '(无标题)')}</span>
-                ${e.stitchStatus === 'only' ? '<span class="wbo-stai-badge">仅本侧</span>' : (e.stitchStatus === 'modified' ? '<span class="wbo-stai-badge">有差异</span>' : '')}
+                ${badge}
             </label>
         `;
     };
 
-    const renderCandListInnerHtml = (srcSide, srcInfo) => {
-        const model = getCandGroupedModel(srcInfo);
+    const renderPickInnerHtml = (profile) => {
+        const model = getGroupedPickModel(profile);
+        const emptyText = profile.flavor === 'opt' ? '当前目标暂无可优化的条目' : '该来源栏暂无可选条目';
         if (model.nonMarker.length === 0) {
-            return '<div class="wbo-stai-empty-note">该来源栏暂无可选条目</div>';
+            return `<div class="wbo-stai-empty-note">${emptyText}</div>`;
         }
         if (!model.hasGroups) {
             if (model.filtered.length === 0) {
-                return '<div class="wbo-stai-empty-note">未找到匹配的来源条目</div>';
+                return '<div class="wbo-stai-empty-note">未找到匹配的条目</div>';
             }
-            return model.filtered.map(renderCandRowHtml).join('');
+            return model.filtered.map((e) => renderPickRowHtml(e, profile)).join('');
         }
         if (model.visibleSections.length === 0) {
-            return '<div class="wbo-stai-empty-note">未找到匹配的来源条目或分组</div>';
+            return '<div class="wbo-stai-empty-note">未找到匹配的条目或分组</div>';
         }
-        const collapsedSet = getCandCollapseSet(srcSide, srcInfo, model.sections);
+        const collapsedSet = getPickCollapseSet(profile, model.sections);
         return model.visibleSections.map((sec) => {
             const isCollapsed = !model.q && collapsedSet.has(sec.id);
-            const checkedCount = sec.visibleEntries.filter((e) => state.selectedCandidateUids.has(String(e.uid))).length;
+            const checkedCount = sec.visibleEntries.filter((e) => profile.set.has(String(e.uid))).length;
             const allChecked = sec.visibleEntries.length > 0 && checkedCount === sec.visibleEntries.length;
             return `
-                <div class="wbo-stai-cand-group${isCollapsed ? ' is-collapsed' : ''}" data-stai-cand-group="${esc(sec.id)}">
+                <div class="wbo-stai-cand-group${isCollapsed ? ' is-collapsed' : ''}" ${profile.attr.group}="${esc(sec.id)}">
                     <div class="wbo-stai-cand-ghead">
-                        <button type="button" class="wbo-stai-cand-gtoggle" data-stai-cand-gtoggle="${esc(sec.id)}" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+                        <button type="button" class="wbo-stai-cand-gtoggle" ${profile.attr.toggle}="${esc(sec.id)}" aria-expanded="${isCollapsed ? 'false' : 'true'}">
                             <span class="wbo-stai-cand-chev">${isCollapsed ? '▸' : '▾'}</span>
                             <span class="wbo-stai-cand-gtitle">${esc(sec.name)}</span>
                             ${sec.enabled === false ? '<span class="wbo-stai-badge">已关</span>' : ''}
-                            <span class="wbo-stai-cand-gmeta" data-stai-cand-gmeta="${esc(sec.id)}">${checkedCount}/${sec.visibleEntries.length}</span>
+                            <span class="wbo-stai-cand-gmeta" ${profile.attr.meta}="${esc(sec.id)}">${checkedCount}/${sec.visibleEntries.length}</span>
                         </button>
-                        <button type="button" class="wbo-stitch-chip-btn wbo-stai-cand-gselect" data-stai-cand-gselect="${esc(sec.id)}">${allChecked ? '取消此组' : '全选此组'}</button>
+                        <button type="button" class="wbo-stitch-chip-btn wbo-stai-cand-gselect" ${profile.attr.select}="${esc(sec.id)}">${allChecked ? '取消此组' : '全选此组'}</button>
                     </div>
-                    ${isCollapsed ? '' : `<div class="wbo-stai-cand-grows">${sec.visibleEntries.map(renderCandRowHtml).join('')}</div>`}
+                    ${isCollapsed ? '' : `<div class="wbo-stai-cand-grows">${sec.visibleEntries.map((e) => renderPickRowHtml(e, profile)).join('')}</div>`}
                 </div>
             `;
         }).join('');
     };
 
+    const renderNoteCardHtml = ({ title, examples = [], placeholder }) => `
+        <div class="wbo-stai-card">
+            <div class="wbo-stai-card-head">
+                <span class="wbo-stai-card-title">${esc(title)}</span>
+                <span class="wbo-stai-card-meta">可选</span>
+            </div>
+            ${examples.length > 0 ? `<div class="wbo-stai-examples">${examples.map((t) => `<button type="button" class="wbo-stitch-chip-btn wbo-stai-example" data-stai-note-ex="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}
+            <textarea class="wbo-stai-note-input" data-stai-note rows="2" spellcheck="false" placeholder="${esc(placeholder)}">${esc(state.userNote)}</textarea>
+        </div>
+    `;
+
     const renderCandPickTabHtml = (sides, targetContext) => {
-        const srcSide = state.candidateSourceSide;
-        const srcInfo = sides[srcSide] || {};
+        const profile = getPickProfile('cand');
         const { leftTag, rightTag } = getSideLabels();
         const cot = targetContext?.cotStructure;
         const cotStyleMap = {
@@ -641,44 +752,78 @@ export function openStitchAiModal({
                     </div>
                 </div>
                 <div class="wbo-stai-side-grid">
-                    ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'left', tag: leftTag, name: sides.left?.name, active: srcSide === 'left', disabled: false })}
-                    ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'right', tag: rightTag, name: sides.right?.name, active: srcSide === 'right', disabled: false })}
+                    ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'left', tag: leftTag, name: sides.left?.name, active: profile.side === 'left', disabled: false })}
+                    ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'right', tag: rightTag, name: sides.right?.name, active: profile.side === 'right', disabled: false })}
                 </div>
                 <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-cand-search value="${esc(state.candSearch)}" placeholder="按标题或分组名筛选来源条目..." spellcheck="false" autocomplete="off">
-                <div class="wbo-stai-list" data-stai-cand-list>${renderCandListInnerHtml(srcSide, srcInfo)}</div>
+                <div class="wbo-stai-list" data-stai-cand-list>${renderPickInnerHtml(profile)}</div>
             </div>
-            <div class="wbo-stai-card">
+            ${renderNoteCardHtml({
+                title: state.tab === 'cot' ? '适配要求' : '用途说明',
+                examples: state.tab === 'cot' ? NOTE_EXAMPLES.cot : NOTE_EXAMPLES.placement,
+                placeholder: state.tab === 'cot' ? '可选：说明适配要求（如合并到现有步骤或独立 Phase）...' : '可选：说明用途或期望放置分组...',
+            })}
+        `;
+    };
+
+    const renderOptimizePickCard = () => {
+        const profile = getPickProfile('opt');
+        return `
+            <div class="wbo-stai-card is-list-card">
                 <div class="wbo-stai-card-head">
-                    <span class="wbo-stai-card-title">${state.tab === 'cot' ? '适配要求' : '用途说明'}</span>
-                    <span class="wbo-stai-card-meta">可选</span>
+                    <span class="wbo-stai-card-title">选择要优化的现有条目</span>
+                    <div class="wbo-stai-card-actions">
+                        <button type="button" class="wbo-stitch-chip-btn" data-stai-opt-clear>清空 (${profile.set.size})</button>
+                    </div>
                 </div>
-                <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input" data-stai-note value="${esc(state.userNote)}" placeholder="${state.tab === 'cot' ? '可选：说明适配要求（如合并到现有步骤或独立 Phase）...' : '可选：说明用途或期望放置分组...'}" spellcheck="false" autocomplete="off">
+                <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-opt-search value="${esc(state.optSearch)}" placeholder="按标题或分组名筛选现有条目..." spellcheck="false" autocomplete="off">
+                <div class="wbo-stai-list" data-stai-opt-list>${renderPickInnerHtml(profile)}</div>
             </div>
         `;
     };
 
+    const renderDirectionCard = () => `
+        <div class="wbo-stai-card">
+            <div class="wbo-stai-card-head">
+                <span class="wbo-stai-card-title">优化方向</span>
+                <span class="wbo-stai-card-meta" data-stai-direction-meta>可多选 · 已选 ${state.directions.size}</span>
+            </div>
+            <div class="wbo-stai-examples">
+                ${OPTIMIZE_DIRECTIONS.map((d) => `<button type="button" class="wbo-stitch-chip-btn${state.directions.has(d) ? ' is-active' : ''}" data-stai-direction="${esc(d)}">${esc(d)}</button>`).join('')}
+            </div>
+        </div>
+    `;
+
     const renderWriteTabHtml = () => {
-        const cats = [
-            { id: 'rule', label: '规则条目' },
-            { id: 'cot_phase', label: '思维链节点' },
-            { id: 'style', label: '文风模块' },
-            { id: 'worldbook', label: '世界书设定' },
-        ];
+        const isOpt = state.writeMode === 'optimize';
         return `
             <div class="wbo-stai-card">
                 <div class="wbo-stai-card-head">
-                    <span class="wbo-stai-card-title">条目类型</span>
+                    <span class="wbo-stai-card-title">编写模式</span>
+                    <span class="wbo-stai-card-meta">${isOpt ? '改写已勾选的旧条目' : '新增一条条目'}</span>
                 </div>
-                <div class="wbo-stai-cat-grid">
-                    ${cats.map((c) => `<button type="button" class="wbo-stitch-chip-btn${state.category === c.id ? ' is-active' : ''}" data-stai-cat="${c.id}">${c.label}</button>`).join('')}
+                <div class="wbo-stai-tabs wbo-stai-tabs-2" role="tablist">
+                    <button type="button" class="wbo-stitch-seg-btn${isOpt ? '' : ' is-active'}" data-stai-wmode="create">新建条目</button>
+                    <button type="button" class="wbo-stitch-seg-btn${isOpt ? ' is-active' : ''}" data-stai-wmode="optimize">优化旧条目</button>
                 </div>
             </div>
+            ${isOpt ? renderOptimizePickCard() : `
             <div class="wbo-stai-card">
                 <div class="wbo-stai-card-head">
-                    <span class="wbo-stai-card-title">编写需求</span>
-                    <span class="wbo-stai-card-meta">遵循通用结构与目标语体</span>
+                    <span class="wbo-stai-card-title">条目类型</span>
+                    <span class="wbo-stai-card-meta">7 类通用类型</span>
                 </div>
-                <textarea class="wbo-stitch-inline-textarea wbo-stai-req-input" data-stai-req placeholder="描述你想新增的条目需求，或需要替代/优化的目标现有规则；AI 会先对照已生效骨架、思维链格式和语体习惯后再落笔..." spellcheck="false">${esc(state.requirement)}</textarea>
+                <div class="wbo-stai-cat-grid wbo-stai-cat-grid-7">
+                    ${ENTRY_CATEGORIES.map((c) => `<button type="button" class="wbo-stitch-chip-btn${state.category === c.id ? ' is-active' : ''}" data-stai-cat="${c.id}">${esc(c.label)}</button>`).join('')}
+                </div>
+            </div>`}
+            ${isOpt ? renderDirectionCard() : ''}
+            <div class="wbo-stai-card">
+                <div class="wbo-stai-card-head">
+                    <span class="wbo-stai-card-title">${isOpt ? '优化要求' : '编写需求'}</span>
+                    <span class="wbo-stai-card-meta">${isOpt ? '可留空，按方向改写' : '遵循通用结构与目标语体'}</span>
+                </div>
+                <textarea class="wbo-stitch-inline-textarea wbo-stai-req-input" data-stai-req placeholder="${isOpt ? '可选：补充勾选条目现在哪里不对、想改成什么样...' : '描述你想新增的条目需求，或需要替代/优化的目标现有规则；AI 会先对照已生效骨架、思维链格式和语体习惯后再落笔...'}" spellcheck="false">${esc(state.requirement)}</textarea>
                 <label class="wbo-stitch-check-label wbo-stai-toggle-row">
                     <input type="checkbox" class="wbo-stitch-checkbox" data-stai-disable-orig ${state.preferDisableOriginal ? 'checked' : ''}>
                     <span>替换旧规则时「关旧开新」（保留原版并插在紧邻下方）</span>
@@ -687,38 +832,74 @@ export function openStitchAiModal({
         `;
     };
 
-    const renderApiConfigCardHtml = (channels) => {
+    const getApiChipLabel = () => {
+        if (state.selectedChannelVal === 'host') return 'API · 酒馆当前';
+        const s = getSettings?.() || {};
+        const id = state.selectedChannelVal.startsWith('custom:') ? state.selectedChannelVal.slice(7) : '';
+        const ch = (s.apiChannels || []).find((c) => c.id === id);
+        if (!ch) return 'API · 未配置';
+        const model = String(ch.model || '').trim();
+        return `API · ${model || ch.name || '通道'}`;
+    };
+
+    const renderApiDrawerHtml = (channels) => {
         if (!state.showApiConfig) return '';
         return `
-            <div class="wbo-stai-card is-api-cfg" data-stai-api-cfg-card>
-                <div class="wbo-stai-card-head">
-                    <span class="wbo-stai-card-title">自定义 API 配置</span>
-                    <div class="wbo-stai-card-actions">
-                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-new>新建</button>
-                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-cfg-save>保存</button>
-                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-del ${!state.apiCfgEditId ? 'disabled' : ''}>删除</button>
-                    </div>
+            <div class="wbo-stai-api-drawer" data-stai-api-drawer>
+                <div class="wbo-stai-api-row">
+                    <span class="wbo-stai-field-label">AI 接口</span>
+                    <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-channel aria-label="AI 接口">
+                        ${channels.length === 0
+                            ? `<option value="custom:__none__"${state.selectedChannelVal !== 'host' ? ' selected' : ''}>自定义 API（未配置）</option>`
+                            : channels.map((c) => `<option value="custom:${esc(c.id)}"${state.selectedChannelVal === `custom:${c.id}` ? ' selected' : ''}>自定义 · ${esc(c.name || '通道')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
+                        <option value="host"${state.selectedChannelVal === 'host' ? ' selected' : ''}>酒馆当前 API（备用）</option>
+                    </select>
                 </div>
-                <div class="wbo-stai-cfg-form">
-                    ${channels.length > 0 ? `
-                        <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-cfg-select aria-label="选择已保存自定义通道">
-                            <option value=""${!state.apiCfgEditId ? ' selected' : ''}>+ 新建配置</option>
-                            ${channels.map((c) => `<option value="${esc(c.id)}"${state.apiCfgEditId === c.id ? ' selected' : ''}>${esc(c.name || '自定义')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
-                        </select>
-                    ` : ''}
-                    <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-name value="${esc(state.apiCfgName)}" placeholder="配置名称，例如：常用通道 1" spellcheck="false" autocomplete="off">
-                    <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-url value="${esc(state.apiCfgUrl)}" placeholder="Base URL，例如 https://api.openai.com/v1" spellcheck="false" autocomplete="off">
-                    <div class="wbo-stai-cfg-row">
-                        <input type="${state.apiCfgShowKey ? 'text' : 'password'}" class="wbo-input wbo-stai-input" data-stai-cfg-key value="${esc(state.apiCfgKey)}" placeholder="API Key（可选）" spellcheck="false" autocomplete="off">
-                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-eye>${state.apiCfgShowKey ? '隐藏' : '显示'}</button>
+                <div class="wbo-stai-card is-api-cfg" data-stai-api-cfg-card>
+                    <div class="wbo-stai-card-head">
+                        <span class="wbo-stai-card-title">自定义 API 配置</span>
+                        <div class="wbo-stai-card-actions">
+                            <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-new>新建</button>
+                            <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-cfg-save>保存</button>
+                            <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-del ${!state.apiCfgEditId ? 'disabled' : ''}>删除</button>
+                        </div>
                     </div>
-                    <div class="wbo-stai-cfg-row">
-                        <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-model value="${esc(state.apiCfgModel)}" list="wbo-stai-models-datalist" placeholder="模型名称，例如 gpt-4o" spellcheck="false" autocomplete="off">
-                        <datalist id="wbo-stai-models-datalist">${state.apiCfgModels.map((m) => `<option value="${esc(m)}"></option>`).join('')}</datalist>
-                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-fetch ${state.apiCfgBusy ? 'disabled' : ''}>${state.apiCfgBusy ? '拉取中...' : '拉取模型'}</button>
+                    <div class="wbo-stai-cfg-form">
+                        ${channels.length > 0 ? `
+                            <div class="wbo-stai-cfg-field is-span-2">
+                                <span class="wbo-stai-field-label">已保存通道</span>
+                                <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-cfg-select aria-label="选择已保存自定义通道">
+                                    <option value=""${!state.apiCfgEditId ? ' selected' : ''}>+ 新建配置</option>
+                                    ${channels.map((c) => `<option value="${esc(c.id)}"${state.apiCfgEditId === c.id ? ' selected' : ''}>${esc(c.name || '自定义')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
+                                </select>
+                            </div>
+                        ` : ''}
+                        <div class="wbo-stai-cfg-field">
+                            <span class="wbo-stai-field-label">名称</span>
+                            <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-name value="${esc(state.apiCfgName)}" placeholder="例如：常用通道 1" spellcheck="false" autocomplete="off">
+                        </div>
+                        <div class="wbo-stai-cfg-field">
+                            <span class="wbo-stai-field-label">模型</span>
+                            <div class="wbo-stai-cfg-row">
+                                <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-model value="${esc(state.apiCfgModel)}" list="wbo-stai-models-datalist" placeholder="例如 gpt-4o" spellcheck="false" autocomplete="off">
+                                <datalist id="wbo-stai-models-datalist">${state.apiCfgModels.map((m) => `<option value="${esc(m)}"></option>`).join('')}</datalist>
+                                <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-fetch ${state.apiCfgBusy ? 'disabled' : ''}>${state.apiCfgBusy ? '拉取中...' : '拉取模型'}</button>
+                            </div>
+                        </div>
+                        <div class="wbo-stai-cfg-field is-span-2">
+                            <span class="wbo-stai-field-label">Base URL</span>
+                            <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-url value="${esc(state.apiCfgUrl)}" placeholder="例如 https://api.openai.com/v1" spellcheck="false" autocomplete="off">
+                        </div>
+                        <div class="wbo-stai-cfg-field is-span-2">
+                            <span class="wbo-stai-field-label">API Key</span>
+                            <div class="wbo-stai-cfg-row">
+                                <input type="${state.apiCfgShowKey ? 'text' : 'password'}" class="wbo-input wbo-stai-input" data-stai-cfg-key value="${esc(state.apiCfgKey)}" placeholder="可选" spellcheck="false" autocomplete="off">
+                                <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-eye>${state.apiCfgShowKey ? '隐藏' : '显示'}</button>
+                            </div>
+                        </div>
+                        <div class="wbo-stai-muted-note is-span-2">与「AI 整理」共用自定义通道配置，保存后两边同步生效。</div>
+                        ${state.apiCfgStatus ? `<div class="wbo-stai-cfg-status is-span-2${state.apiCfgError ? ' is-error' : ''}">${esc(state.apiCfgStatus)}</div>` : ''}
                     </div>
-                    <div class="wbo-stai-muted-note">与「AI 整理」共用自定义通道配置，保存后两边同步生效。</div>
-                    ${state.apiCfgStatus ? `<div class="wbo-stai-cfg-status${state.apiCfgError ? ' is-error' : ''}">${esc(state.apiCfgStatus)}</div>` : ''}
                 </div>
             </div>
         `;
@@ -749,15 +930,17 @@ export function openStitchAiModal({
         else if (state.tab === 'write') bodyHtml = renderWriteTabHtml();
         else bodyHtml = renderCandPickTabHtml(sides, targetContext);
 
-        const copyBtnText = state.tab === 'audit' ? '复制修复提示词' : '复制提示词';
+        const isConflictIntent = state.tab === 'audit' && state.auditIntent === 'conflict';
+        const isOptimizeWrite = state.tab === 'write' && state.writeMode === 'optimize';
+        const copyBtnText = state.tab === 'audit' ? (isConflictIntent ? '复制审查提示词' : '复制修复提示词') : '复制提示词';
         const runBtnText = state.busy
-            ? (state.tab === 'write' ? '撰写中...' : (state.tab === 'audit' ? '分析中...' : '生成中...'))
+            ? (isConflictIntent ? '审查中...' : (state.tab === 'write' ? '撰写中...' : (state.tab === 'audit' ? '分析中...' : '生成中...')))
             : (state.tab === 'audit'
-                ? 'AI 生成修复'
+                ? (isConflictIntent ? 'AI 审查冲突' : 'AI 生成修复')
                 : (state.tab === 'write'
-                    ? 'AI 生成条目'
+                    ? (isOptimizeWrite ? 'AI 改写条目' : 'AI 生成条目')
                     : (state.tab === 'cot' ? 'AI 思维链适配' : 'AI 定位与参数建议')));
-        const runBtnDisabled = state.busy || (state.tab === 'audit' && (!audit || audit.issues.length === 0));
+        const runBtnDisabled = state.busy || (state.tab === 'audit' && !isConflictIntent && (!audit || audit.issues.length === 0));
 
         root.innerHTML = `
             <div class="wbo-stai-nav-bar">
@@ -767,30 +950,20 @@ export function openStitchAiModal({
                     <button type="button" class="wbo-stitch-seg-btn${state.tab === 'placement' ? ' is-active' : ''}" data-stai-tab="placement">定位建议</button>
                     <button type="button" class="wbo-stitch-seg-btn${state.tab === 'audit' ? ' is-active' : ''}" data-stai-tab="audit">体检排错</button>
                 </div>
-            </div>
-            <div class="wbo-stai-scroll">
-                <div class="wbo-stai-card is-config">
-                    <div class="wbo-stai-card-head">
-                        <span class="wbo-stai-card-title">应用目标</span>
-                        <span class="wbo-stai-card-meta">${esc(targetKindLabel)}</span>
-                    </div>
-                    <div class="wbo-stai-side-grid">
+                <div class="wbo-stai-nav-tools">
+                    <div class="wbo-stai-side-grid wbo-stai-side-grid-nav" title="应用目标（${esc(targetKindLabel)}）">
                         ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'left', tag: leftTag, name: sides.left?.name, active: state.targetSide === 'left', disabled: !isWritableTarget(sides.left) })}
                         ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'right', tag: rightTag, name: sides.right?.name, active: state.targetSide === 'right', disabled: !isWritableTarget(sides.right) })}
                     </div>
-                    <div class="wbo-stai-api-row">
-                        <span class="wbo-stai-field-label">AI 接口</span>
-                        <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-channel aria-label="AI 接口">
-                            ${channels.length === 0
-                                ? `<option value="custom:__none__"${state.selectedChannelVal !== 'host' ? ' selected' : ''}>自定义 API（未配置）</option>`
-                                : channels.map((c) => `<option value="custom:${esc(c.id)}"${state.selectedChannelVal === `custom:${c.id}` ? ' selected' : ''}>自定义 · ${esc(c.name || '通道')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
-                            <option value="host"${state.selectedChannelVal === 'host' ? ' selected' : ''}>酒馆当前 API（备用）</option>
-                        </select>
-                        <button type="button" class="wbo-stitch-chip-btn${state.showApiConfig ? ' is-active' : ''}" data-stai-api-cfg-toggle>配置 API</button>
-                        <button type="button" class="wbo-stitch-chip-btn${state.showManualBox ? ' is-active' : ''}" data-stai-manual-toggle>粘贴 JSON</button>
-                    </div>
+                    <button type="button" class="wbo-stitch-chip-btn wbo-stai-nav-chip${state.showApiConfig ? ' is-active' : ''}" data-stai-api-cfg-toggle title="展开 / 收起 AI 接口选择与自定义配置">
+                        <span class="wbo-stai-nav-chip-text">${esc(getApiChipLabel())}</span>
+                        <span class="wbo-stai-nav-caret" aria-hidden="true">${state.showApiConfig ? '▴' : '▾'}</span>
+                    </button>
+                    <button type="button" class="wbo-stitch-chip-btn wbo-stai-nav-chip${state.showManualBox ? ' is-active' : ''}" data-stai-manual-toggle title="复制提示词 / 粘贴外部 AI 返回的 JSON">JSON</button>
                 </div>
-                ${renderApiConfigCardHtml(channels)}
+            </div>
+            ${renderApiDrawerHtml(channels)}
+            <div class="wbo-stai-scroll">
                 ${state.statusMsg ? `<div class="wbo-stai-status${state.statusError ? ' is-error' : ''}">${esc(state.statusMsg)}</div>` : ''}
                 ${state.showManualBox ? `
                     <div class="wbo-stai-card is-manual">
@@ -813,73 +986,71 @@ export function openStitchAiModal({
         bindEvents();
     };
 
-    const refreshCandListInPlace = () => {
-        const listEl = root.querySelector('[data-stai-cand-list]');
+    const refreshPickInPlace = (flavor) => {
+        const profile = getPickProfile(flavor);
+        const listEl = root.querySelector(`[${profile.list}]`);
         if (!listEl) {
             render();
             return;
         }
-        const sides = getSidesState?.() || {};
-        const srcInfo = sides[state.candidateSourceSide] || {};
         const prevScroll = listEl.scrollTop;
-        listEl.innerHTML = renderCandListInnerHtml(state.candidateSourceSide, srcInfo);
+        listEl.innerHTML = renderPickInnerHtml(profile);
         listEl.scrollTop = prevScroll;
-        bindCandListEvents(listEl);
-        const clearBtn = root.querySelector('[data-stai-cand-clear]');
-        if (clearBtn) clearBtn.textContent = `清空 (${state.selectedCandidateUids.size})`;
+        bindPickEvents(listEl, flavor);
+        const clearBtn = root.querySelector(`[${profile.clear}]`);
+        if (clearBtn) clearBtn.textContent = `清空 (${profile.set.size})`;
     };
 
-    const bindCandListEvents = (listEl) => {
+    const bindPickEvents = (listEl, flavor) => {
         if (!listEl) return;
-        listEl.querySelectorAll('[data-stai-cand-check]').forEach((cb) => {
+        const profile = getPickProfile(flavor);
+        listEl.querySelectorAll(`[${profile.attr.check}]`).forEach((cb) => {
             cb.addEventListener('change', () => {
-                const uid = cb.getAttribute('data-stai-cand-check');
-                if (cb.checked) state.selectedCandidateUids.add(uid);
-                else state.selectedCandidateUids.delete(uid);
-                const clearBtn = root.querySelector('[data-stai-cand-clear]');
-                if (clearBtn) clearBtn.textContent = `清空 (${state.selectedCandidateUids.size})`;
-                const grpEl = cb.closest('[data-stai-cand-group]');
+                const uid = cb.getAttribute(profile.attr.check);
+                if (cb.checked) profile.set.add(uid);
+                else profile.set.delete(uid);
+                const clearBtn = root.querySelector(`[${profile.clear}]`);
+                if (clearBtn) clearBtn.textContent = `清空 (${profile.set.size})`;
+                const grpEl = cb.closest(`[${profile.attr.group}]`);
                 if (grpEl) {
-                    const boxes = [...grpEl.querySelectorAll('[data-stai-cand-check]')];
+                    const boxes = [...grpEl.querySelectorAll(`[${profile.attr.check}]`)];
                     const checkedCount = boxes.filter((b) => b.checked).length;
-                    const metaEl = grpEl.querySelector('[data-stai-cand-gmeta]');
-                    const selBtn = grpEl.querySelector('[data-stai-cand-gselect]');
+                    const metaEl = grpEl.querySelector(`[${profile.attr.meta}]`);
+                    const selBtn = grpEl.querySelector(`[${profile.attr.select}]`);
                     if (metaEl) metaEl.textContent = `${checkedCount}/${boxes.length}`;
                     if (selBtn) selBtn.textContent = (boxes.length > 0 && checkedCount === boxes.length) ? '取消此组' : '全选此组';
                 }
             });
         });
-        listEl.querySelectorAll('[data-stai-cand-gtoggle]').forEach((btn) => {
+        listEl.querySelectorAll(`[${profile.attr.toggle}]`).forEach((btn) => {
             btn.addEventListener('click', () => {
-                const gid = btn.getAttribute('data-stai-cand-gtoggle');
+                const gid = btn.getAttribute(profile.attr.toggle);
                 if (!gid) return;
-                const sides = getSidesState?.() || {};
-                const srcInfo = sides[state.candidateSourceSide] || {};
-                const model = getCandGroupedModel(srcInfo);
+                const liveProfile = getPickProfile(flavor);
+                const model = getGroupedPickModel(liveProfile);
                 if (!model.hasGroups) return;
-                const collapsedSet = getCandCollapseSet(state.candidateSourceSide, srcInfo, model.sections);
+                const collapsedSet = getPickCollapseSet(liveProfile, model.sections);
                 if (collapsedSet.has(gid)) collapsedSet.delete(gid);
                 else collapsedSet.add(gid);
-                refreshCandListInPlace();
+                refreshPickInPlace(flavor);
             });
         });
-        listEl.querySelectorAll('[data-stai-cand-gselect]').forEach((btn) => {
+        listEl.querySelectorAll(`[${profile.attr.select}]`).forEach((btn) => {
             btn.addEventListener('click', () => {
-                const gid = btn.getAttribute('data-stai-cand-gselect');
+                const gid = btn.getAttribute(profile.attr.select);
                 if (!gid) return;
-                const sides = getSidesState?.() || {};
-                const srcInfo = sides[state.candidateSourceSide] || {};
-                const model = getCandGroupedModel(srcInfo);
+                const liveProfile = getPickProfile(flavor);
+                const model = getGroupedPickModel(liveProfile);
                 if (!model.hasGroups) return;
                 const sec = model.visibleSections.find((s) => s.id === gid);
                 if (!sec) return;
                 const uids = sec.visibleEntries.map((e) => String(e.uid));
-                const allChecked = uids.length > 0 && uids.every((u) => state.selectedCandidateUids.has(u));
+                const allChecked = uids.length > 0 && uids.every((u) => liveProfile.set.has(u));
                 for (const u of uids) {
-                    if (allChecked) state.selectedCandidateUids.delete(u);
-                    else state.selectedCandidateUids.add(u);
+                    if (allChecked) liveProfile.set.delete(u);
+                    else liveProfile.set.add(u);
                 }
-                refreshCandListInPlace();
+                refreshPickInPlace(flavor);
             });
         });
     };
@@ -892,8 +1063,11 @@ export function openStitchAiModal({
                     state.targetSide = side;
                     state.candidateSourceSide = side === 'left' ? 'right' : 'left';
                     state.selectedCandidateUids.clear();
+                    state.selectedOptimizeUids.clear();
                     state.selectedAuditIssueIds.clear();
                     state.candSearch = '';
+                    state.optSearch = '';
+                    state.auditIntent = 'repair';
                     state.lastCodeMap = null;
                     state.result = null;
                     render();
@@ -905,6 +1079,7 @@ export function openStitchAiModal({
                 const next = btn.getAttribute('data-stai-tab');
                 if (next && next !== state.tab) {
                     state.tab = next;
+                    state.auditIntent = 'repair';
                     state.result = null;
                     state.statusMsg = '';
                     render();
@@ -1076,7 +1251,7 @@ export function openStitchAiModal({
         });
         root.querySelector('[data-stai-cand-search]')?.addEventListener('input', (ev) => {
             state.candSearch = ev.target.value;
-            refreshCandListInPlace();
+            refreshPickInPlace('cand');
         });
         root.querySelector('[data-stai-cand-only]')?.addEventListener('click', () => {
             const sides = getSidesState?.() || {};
@@ -1085,13 +1260,13 @@ export function openStitchAiModal({
             for (const e of items) {
                 if (e.stitchStatus === 'only' && !e.marker) state.selectedCandidateUids.add(String(e.uid));
             }
-            refreshCandListInPlace();
+            refreshPickInPlace('cand');
         });
         root.querySelector('[data-stai-cand-clear]')?.addEventListener('click', () => {
             state.selectedCandidateUids.clear();
-            refreshCandListInPlace();
+            refreshPickInPlace('cand');
         });
-        bindCandListEvents(root.querySelector('[data-stai-cand-list]'));
+        bindPickEvents(root.querySelector('[data-stai-cand-list]'), 'cand');
 
         root.querySelectorAll('[data-stai-cat]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -1099,6 +1274,37 @@ export function openStitchAiModal({
                 render();
             });
         });
+        root.querySelectorAll('[data-stai-wmode]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const next = btn.getAttribute('data-stai-wmode') === 'optimize' ? 'optimize' : 'create';
+                if (next === state.writeMode) return;
+                state.writeMode = next;
+                state.result = null;
+                state.statusMsg = '';
+                render();
+            });
+        });
+        root.querySelectorAll('[data-stai-direction]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const dir = btn.getAttribute('data-stai-direction') || '';
+                if (!dir) return;
+                if (state.directions.has(dir)) state.directions.delete(dir);
+                else state.directions.add(dir);
+                btn.classList.toggle('is-active', state.directions.has(dir));
+                const meta = root.querySelector('[data-stai-direction-meta]');
+                if (meta) meta.textContent = `可多选 · 已选 ${state.directions.size}`;
+            });
+        });
+        root.querySelector('[data-stai-opt-search]')?.addEventListener('input', (ev) => {
+            state.optSearch = ev.target.value;
+            refreshPickInPlace('opt');
+        });
+        root.querySelector('[data-stai-opt-clear]')?.addEventListener('click', () => {
+            state.selectedOptimizeUids.clear();
+            refreshPickInPlace('opt');
+        });
+        bindPickEvents(root.querySelector('[data-stai-opt-list]'), 'opt');
+
         root.querySelector('[data-stai-req]')?.addEventListener('input', (ev) => {
             state.requirement = ev.target.value;
         });
@@ -1107,6 +1313,17 @@ export function openStitchAiModal({
         });
         root.querySelector('[data-stai-note]')?.addEventListener('input', (ev) => {
             state.userNote = ev.target.value;
+        });
+        root.querySelectorAll('[data-stai-note-ex]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const text = btn.getAttribute('data-stai-note-ex') || '';
+                if (!text) return;
+                const cur = String(state.userNote || '').trim();
+                if (!cur) state.userNote = text;
+                else if (!cur.includes(text)) state.userNote = `${cur}；${text}`;
+                const ta = root.querySelector('[data-stai-note]');
+                if (ta) ta.value = state.userNote;
+            });
         });
 
         root.querySelectorAll('[data-stai-audit-check]').forEach((cb) => {
@@ -1124,8 +1341,22 @@ export function openStitchAiModal({
             });
         });
 
-        root.querySelector('[data-stai-run]')?.addEventListener('click', () => { void runAiGeneration({ copyOnly: false }); });
-        root.querySelector('[data-stai-copy-prompt]')?.addEventListener('click', () => { void runAiGeneration({ copyOnly: true }); });
+        root.querySelector('[data-stai-run]')?.addEventListener('click', () => {
+            if (state.tab === 'audit' && state.auditIntent === 'conflict') {
+                void runAiGeneration({ copyOnly: false, intent: 'conflict' });
+                return;
+            }
+            if (state.tab === 'audit') state.auditIntent = 'repair';
+            void runAiGeneration({ copyOnly: false, intent: 'repair' });
+        });
+        root.querySelector('[data-stai-copy-prompt]')?.addEventListener('click', () => {
+            const intent = state.tab === 'audit' && state.auditIntent === 'conflict' ? 'conflict' : 'repair';
+            void runAiGeneration({ copyOnly: true, intent });
+        });
+        root.querySelector('[data-stai-conflict-run]')?.addEventListener('click', () => {
+            state.auditIntent = 'conflict';
+            void runAiGeneration({ copyOnly: false, intent: 'conflict' });
+        });
         root.querySelector('[data-stai-apply]')?.addEventListener('click', () => { void applyCheckedActions(); });
 
         root.querySelectorAll('[data-stai-act-check]').forEach((cb) => {

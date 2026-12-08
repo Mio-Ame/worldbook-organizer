@@ -592,6 +592,11 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
                 cardBorderWidth: parseFloat(cardStyle.borderTopWidth),
                 cardPadLeft: parseFloat(cardStyle.paddingLeft),
                 footerPinnedBottom: Math.abs(rootRect.bottom - footerRect.bottom) <= 2 && footerRect.height >= 44,
+                navTargets: modal.querySelectorAll('.wbo-stai-nav-tools [data-stai-target]').length,
+                drawerClosedByDefault: !modal.querySelector('[data-stai-api-drawer]'),
+                conflictButton: (modal.querySelector('[data-stai-conflict-run]')?.textContent || '').includes('AI 查重与冲突审查'),
+                noteTag: modal.querySelector('[data-stai-note]')?.tagName || '',
+                noteExamples: modal.querySelectorAll('[data-stai-note-ex]').length,
             };
         });
         assert.deepEqual(auditLayout, {
@@ -606,6 +611,11 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
             cardBorderWidth: 1,
             cardPadLeft: 12,
             footerPinnedBottom: true,
+            navTargets: 2,
+            drawerClosedByDefault: true,
+            conflictButton: true,
+            noteTag: 'TEXTAREA',
+            noteExamples: 3,
         });
         await click('.wbo-stitch-ai-modal .wbo-modal-close');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-ai-modal'));
@@ -620,20 +630,37 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
             const tabOrder = [...modal.querySelectorAll('[data-stai-tab]')].map((el) => el.getAttribute('data-stai-tab'));
             const chVal = modal.querySelector('[data-stai-channel]')?.value || '';
             const cfgInputs = [...modal.querySelectorAll('[data-stai-api-cfg-card] input')];
+            const cfgSelects = [...modal.querySelectorAll('.wbo-stai-cfg-form select')];
             return {
                 tabOrder,
                 defaultsToCustomApi: chVal.startsWith('custom:'),
                 cfgInputsCount: cfgInputs.length,
                 allSpellcheckFalse: cfgInputs.length === 4 && cfgInputs.every((inp) => inp.getAttribute('spellcheck') === 'false'),
                 noHorizOverflow: root.scrollWidth <= root.clientWidth + 1,
+                cfgInputHeights: cfgInputs.map((inp) => Math.round(inp.getBoundingClientRect().height)),
+                cfgSelectHeights: cfgSelects.map((sel) => Math.round(sel.getBoundingClientRect().height)),
+                drawerOpen: Boolean(modal.querySelector('[data-stai-api-drawer]')),
+                categories: modal.querySelectorAll('[data-stai-cat]').length,
+                modes: [...modal.querySelectorAll('[data-stai-wmode]')].map((b) => b.getAttribute('data-stai-wmode')),
+                apiChipHasModel: (modal.querySelector('[data-stai-api-cfg-toggle]')?.textContent || '').includes('API ·'),
             };
         });
-        assert.deepEqual(aiCfgCheck, {
+        const { cfgInputHeights, ...aiCfgRest } = aiCfgCheck;
+        assert.ok(
+            cfgInputHeights.length === 4 && cfgInputHeights.every((h) => h >= 28 && h <= 40),
+            `cfg inputs must stay one-line tall (root cause: flex-basis leaking into a column form), got ${JSON.stringify(cfgInputHeights)}`,
+        );
+        assert.deepEqual(aiCfgRest, {
             tabOrder: ['write', 'cot', 'placement', 'audit'],
             defaultsToCustomApi: true,
             cfgInputsCount: 4,
             allSpellcheckFalse: true,
             noHorizOverflow: true,
+            cfgSelectHeights: [],
+            drawerOpen: true,
+            categories: 7,
+            modes: ['create', 'optimize'],
+            apiChipHasModel: true,
         });
         await click('.wbo-stitch-ai-modal .wbo-modal-close');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-ai-modal'));

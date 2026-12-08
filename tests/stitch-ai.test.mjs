@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+    ENTRY_CATEGORY_HINTS,
+    OPTIMIZE_DIRECTIONS,
     analyzeLocalAudit,
     buildAuditRepairPrompt,
+    buildConflictReviewPrompt,
     buildCotAdaptPrompt,
     buildStitchPlacementPrompt,
     buildWriteEntryPrompt,
@@ -342,4 +345,74 @@ test('detects variable shells, unwraps safely, matches preset regex scripts, and
     assert.equal(draftRes.nextPayload.extensions.regex_scripts.length, 2);
     const stitchedPrompt = draftRes.nextPayload.prompts.find((p) => p.name === '外壳规则');
     assert.equal(stitchedPrompt?.content, '这是一段只在原预设变量装配中使用的长规则说明。');
+});
+
+test('write prompt covers 7 generic categories and an optimize mode bound to checked entries', () => {
+    const items = [
+        { uid: 'r1', title: '核心法则', content: '- 遵循既定人设。', disabled: false, role: 'system' },
+        { uid: 'r2', title: '防抢话', content: '- 不代写用户台词，也不预设用户选择。', disabled: false, role: 'system' },
+        { uid: 'r3', title: '已关旧条', content: '- 旧版规则。', disabled: true, role: 'system' },
+    ];
+    const ctx = extractActiveTargetContext({ kind: 'preset', name: '七类示例', items });
+
+    // 7 generic categories, each with its own structural hint (no personal style baked in)
+    assert.deepEqual(Object.keys(ENTRY_CATEGORY_HINTS), ['rule', 'cot_phase', 'style', 'plot', 'utility', 'worldbook', 'free']);
+    for (const [id, hint] of Object.entries(ENTRY_CATEGORY_HINTS)) {
+        const built = buildWriteEntryPrompt({ targetContext: ctx, category: id, requirement: `需求-${id}` });
+        assert.ok(built.systemPrompt.includes(hint), `${id} hint should reach the system prompt`);
+        assert.match(built.userPrompt, new RegExp(`需求-${id}`));
+        assert.match(built.systemPrompt, /结构资料/, 'anti-injection boundary stays in every prompt');
+    }
+    assert.ok(ENTRY_CATEGORY_HINTS.plot.includes('不替用户角色'));
+    assert.ok(ENTRY_CATEGORY_HINTS.utility.includes('正则清洗'));
+
+    // optimize mode: only the checked entries are sent, plus the checked directions
+    const picked = ctx.allEntries.filter((e) => ['r2'].includes(String(e.uid)));
+    const opt = buildWriteEntryPrompt({
+        targetContext: ctx,
+        mode: 'optimize',
+        requirement: '',
+        optimizeEntries: picked,
+        directions: ['精简字数', '去掉绝对化禁令', '精简字数'],
+        preferDisableOriginal: true,
+    });
+    assert.match(opt.systemPrompt, /优化旧条目/);
+    assert.match(opt.systemPrompt, /精简字数 \/ 去掉绝对化禁令/, 'directions are de-duplicated in order');
+    assert.match(opt.systemPrompt, /只改用户勾选的条目/);
+    assert.match(opt.userPrompt, /待优化条目原文/);
+    assert.match(opt.userPrompt, /不代写用户台词/);
+    assert.ok(!opt.userPrompt.includes('旧版规则'), 'never ship unchecked/disabled entries to the optimizer');
+    assert.equal(OPTIMIZE_DIRECTIONS.length, 5);
+
+    const create = buildWriteEntryPrompt({ targetContext: ctx, requirement: '补一条边界规则' });
+    assert.match(create.systemPrompt, /关旧开新/);
+    assert.ok(!create.userPrompt.includes('待优化条目原文'));
+});
+
+test('conflict review prompt only ships active entries and tolerates an empty suggestion list', () => {
+    const items = [
+        { uid: 'a1', title: '允许描述心理', content: '- 可以细腻描写角色内心活动。', disabled: false },
+        { uid: 'a2', title: '禁止心理描写', content: '- 严禁任何心理描写，只写外部动作。', disabled: false },
+        { uid: 'a3', title: '状态栏', content: '每轮末尾输出 <status_card>。', disabled: false },
+        { uid: 'off1', title: '已关闭冲突条', content: '- 这条已关闭，不应送审。', disabled: true },
+    ];
+    const groupConfig = {
+        groups: [{ id: 'g_off', name: '停用组', enabled: false }],
+        assignments: { a3: 'g_off' },
+    };
+    const ctx = extractActiveTargetContext({ kind: 'preset', name: '冲突示例', items, groupConfig });
+    const built = buildConflictReviewPrompt({ targetContext: ctx, activeEntries: ctx.activeEntries });
+    assert.match(built.systemPrompt, /查重与冲突审查/);
+    assert.match(built.systemPrompt, /结构资料/);
+    assert.match(built.userPrompt, /允许描述心理/);
+    assert.match(built.userPrompt, /禁止心理描写/);
+    assert.ok(!built.userPrompt.includes('这条已关闭，不应送审'), 'disabled entries stay out of review');
+    assert.ok(!built.userPrompt.includes('<status_card>'), 'entries inside a disabled group stay out of review');
+    assert.match(built.userPrompt, /\[E1\]/);
+
+    const empty = parseStitchAiResponse('{"summary":"未发现跨条冲突","actions":[]}', { allowEmpty: true });
+    assert.equal(empty.ok, true);
+    assert.equal(empty.actions.length, 0);
+    assert.equal(empty.summary, '未发现跨条冲突');
+    assert.equal(parseStitchAiResponse('{"summary":"x","actions":[]}').ok, false, 'strict mode still errors on empty actions');
 });
