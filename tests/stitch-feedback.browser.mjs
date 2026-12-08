@@ -561,6 +561,60 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
         const { entries } = server.getStateSnapshot().worldbooks[book];
         assert.equal(entries[0].content, '正文');
         assert.equal(entries[1].content, '新文本');
+
+        // Verify unified modal title & framed 3-zone mobile layout for AI Stitch Assistant (both triggers)
+        await click('[data-stitch-audit-open]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-stitch-ai-modal [data-stai-root] .wbo-stai-footer')));
+        const auditLayout = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-stitch-ai-modal');
+            const root = modal.querySelector('[data-stai-root]');
+            const tabs = [...modal.querySelectorAll('[data-stai-tab]')].map((el) => el.getBoundingClientRect());
+            const sideBtns = [...modal.querySelectorAll('[data-stai-target]')].map((el) => {
+                const br = el.getBoundingClientRect();
+                const tr = el.querySelector('.wbo-stai-side-tag').getBoundingClientRect();
+                return { br, tagInside: tr.left >= br.left - 0.5 && tr.right <= br.right + 0.5 };
+            });
+            const card = modal.querySelector('.wbo-stai-card');
+            const cardStyle = getComputedStyle(card);
+            const rootRect = root.getBoundingClientRect();
+            const footerRect = modal.querySelector('.wbo-stai-footer').getBoundingClientRect();
+            const tabWidths = tabs.map((t) => t.width);
+            const tabTops = tabs.map((t) => t.top);
+            return {
+                title: modal.querySelector('.wbo-modal-title')?.textContent?.trim(),
+                activeTab: modal.querySelector('[data-stai-tab].is-active')?.getAttribute('data-stai-tab'),
+                noHorizOverflow: root.scrollWidth <= root.clientWidth + 1,
+                tabCount: tabs.length,
+                tabsSameRow: Math.max(...tabTops) - Math.min(...tabTops) <= 2,
+                tabsEqualWidth: Math.max(...tabWidths) - Math.min(...tabWidths) <= 2,
+                sideColsSideBySide: sideBtns.length === 2 && Math.abs(sideBtns[0].br.top - sideBtns[1].br.top) <= 2,
+                tagsNotClipped: sideBtns.every((s) => s.tagInside),
+                cardBorderWidth: parseFloat(cardStyle.borderTopWidth),
+                cardPadLeft: parseFloat(cardStyle.paddingLeft),
+                footerPinnedBottom: Math.abs(rootRect.bottom - footerRect.bottom) <= 2 && footerRect.height >= 44,
+            };
+        });
+        assert.deepEqual(auditLayout, {
+            title: 'AI 辅助缝合',
+            activeTab: 'audit',
+            noHorizOverflow: true,
+            tabCount: 4,
+            tabsSameRow: true,
+            tabsEqualWidth: true,
+            sideColsSideBySide: true,
+            tagsNotClipped: true,
+            cardBorderWidth: 1,
+            cardPadLeft: 12,
+            footerPinnedBottom: true,
+        });
+        await click('.wbo-stitch-ai-modal .wbo-modal-close');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-ai-modal'));
+        await click('[data-stitch-ai-open]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-stitch-ai-modal [data-stai-tab="placement"].is-active')));
+        assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-stitch-ai-modal .wbo-modal-title')?.textContent?.trim()), 'AI 辅助缝合');
+        await click('.wbo-stitch-ai-modal .wbo-modal-close');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-ai-modal'));
+
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     } finally {
         await cdp?.close();

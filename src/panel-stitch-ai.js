@@ -81,8 +81,7 @@ export function openStitchAiModal({
         onClose?.();
     };
 
-    const titleText = state.tab === 'audit' ? '体检排错 · AI 辅助' : 'AI 辅助缝合';
-    const created = createSubModal(titleText, '<div class="wbo-stai-root" data-stai-root></div>', {
+    const created = createSubModal('AI 辅助缝合', '<div class="wbo-stai-root" data-stai-root></div>', {
         wide: true,
         pinnedLayout: true,
         stack: true,
@@ -306,6 +305,18 @@ export function openStitchAiModal({
         render();
     };
 
+    const getSideLabels = () => {
+        const isMobile = (globalThis.innerWidth || document.documentElement?.clientWidth || 1024) <= 767;
+        return { leftTag: isMobile ? '上栏' : '左栏', rightTag: isMobile ? '下栏' : '右栏' };
+    };
+
+    const renderSideBtnHtml = ({ attr, side, tag, name, active, disabled }) => `
+        <button type="button" class="wbo-stai-side-btn${active ? ' is-active' : ''}" ${attr}="${side}" ${disabled ? 'disabled' : ''} title="${esc(tag)}${name ? `：${esc(name)}` : '（未选）'}">
+            <span class="wbo-stai-side-tag">${tag}</span>
+            <span class="wbo-stai-side-name">${esc(name || '未选择')}</span>
+        </button>
+    `;
+
     const renderActionPreviewHtml = (targetContext) => {
         if (!state.result) return '';
         const { actions, checked } = state.result;
@@ -314,9 +325,9 @@ export function openStitchAiModal({
         const typeLabel = { create: '新建/插入', patch: '修改正文', move: '调序/归组', toggle: '启停开关' };
 
         return `
-            <div class="wbo-stai-results" data-stai-results>
-                <div class="wbo-stai-results-head">
-                    <span>建议预览（共 ${actions.length} 项，勾选后写入内存草稿）</span>
+            <div class="wbo-stai-card is-results" data-stai-results>
+                <div class="wbo-stai-card-head wbo-stai-results-head">
+                    <span class="wbo-stai-card-title">建议预览（共 ${actions.length} 项）</span>
                     <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-apply ${checked.size === 0 ? 'disabled' : ''}>应用所选到草稿 (${checked.size})</button>
                 </div>
                 <div class="wbo-stai-results-list">
@@ -353,63 +364,86 @@ export function openStitchAiModal({
         `;
     };
 
-    const renderAuditTabHtml = (sides, target, targetContext) => {
-        if (!target?.name) {
-            return '<div class="wbo-empty-state">请先在对应栏选择世界书或预设</div>';
-        }
-        const audit = analyzeLocalAudit({
-            kind: target.kind,
-            name: target.name,
-            items: target.items || [],
-            groupConfig: target.groupConfig || null,
-            syntaxMap: target.syntax || null,
-        });
-        const sevLabel = { error: '异常', warn: '提醒', info: '提示' };
-        return `
-            <div class="wbo-stai-audit-summary">
-                <span class="wbo-stai-stat">已生效 <b>${audit.activeCount}</b></span>
-                <span class="wbo-stai-stat">未生效 ${audit.inactiveCount}</span>
-                <span class="wbo-stai-stat">变量读 ${audit.variableAudit.reads.length} / 写 ${audit.variableAudit.writes.length}</span>
-                ${audit.variableAudit.undefinedReads.length > 0 ? `<span class="wbo-stai-stat is-warn">读未写 <b>${audit.variableAudit.undefinedReads.length}</b></span>` : ''}
-                ${audit.disabledSyntaxCount > 0 ? `<span class="wbo-stai-stat">已关条目告警 ${audit.disabledSyntaxCount}</span>` : ''}
-            </div>
-            ${audit.variableAudit.similarNameHints.length > 0 ? `
-                <div class="wbo-stai-hint-box">疑似变量名拼写差异：${audit.variableAudit.similarNameHints.map((h) => `<code>${esc(h.readName)}</code> ≈ <code>${esc(h.suggestedWriteName)}</code>`).join('，')}</div>
-            ` : ''}
-            <div class="wbo-stai-list">
-                ${audit.issues.length === 0
-                    ? '<div class="wbo-empty-state">当前已生效条目未检出标签未闭合、读未写变量或结构异常</div>'
-                    : audit.issues.map((it) => `
-                        <div class="wbo-stai-issue-row is-${esc(it.severity)}">
-                            <label class="wbo-stai-issue-check">
-                                <input type="checkbox" class="wbo-stitch-checkbox" data-stai-audit-check="${esc(it.id)}" ${state.selectedAuditIssueIds.has(it.id) ? 'checked' : ''}>
-                                <span class="wbo-stai-sev">${sevLabel[it.severity] || '提示'}</span>
-                            </label>
-                            <div class="wbo-stai-issue-main">
-                                <div class="wbo-stai-issue-title">${esc(it.title || '全局结构')}</div>
-                                <div class="wbo-stai-issue-msg">${esc(it.message)}</div>
-                            </div>
-                            ${it.uid ? `<button type="button" class="wbo-stitch-chip-btn" data-stai-jump="${esc(state.targetSide)}" data-uid="${esc(it.uid)}">定位</button>` : ''}
-                        </div>
-                    `).join('')}
-            </div>
-            <details class="wbo-stai-var-details">
-                <summary>查看变量读写清单（读 ${audit.variableAudit.reads.length} / 写 ${audit.variableAudit.writes.length} / 写了未读 ${audit.variableAudit.unusedWrites.length}）</summary>
-                <div class="wbo-stai-var-grid">
-                    <div>
-                        <b>写入变量</b>：${audit.variableAudit.writes.map((w) => `<code>${esc(w.name)}</code>`).join('、') || '无'}
+    const renderAuditTabHtml = (target, audit) => {
+        if (!target?.name || !audit) {
+            return `
+                <div class="wbo-stai-card">
+                    <div class="wbo-stai-card-head">
+                        <span class="wbo-stai-card-title">本地体检</span>
+                        <span class="wbo-stai-card-meta">免 API</span>
                     </div>
-                    <div>
-                        <b>读取变量</b>：${audit.variableAudit.reads.map((r) => `<code>${esc(r.name)}</code>`).join('、') || '无'}
+                    <div class="wbo-empty-state">请先在对应栏选择世界书或预设</div>
+                </div>
+            `;
+        }
+        const sevLabel = { error: '异常', warn: '提醒', info: '提示' };
+        const undefinedCount = audit.variableAudit.undefinedReads.length;
+        return `
+            <div class="wbo-stai-card">
+                <div class="wbo-stai-card-head">
+                    <span class="wbo-stai-card-title">本地体检概览</span>
+                    <span class="wbo-stai-card-meta">免 API · 仅统计生效条目</span>
+                </div>
+                <div class="wbo-stai-stat-grid">
+                    <div class="wbo-stai-stat-tile">
+                        <span class="wbo-stai-stat-val">${audit.activeCount}</span>
+                        <span class="wbo-stai-stat-label">已生效</span>
+                    </div>
+                    <div class="wbo-stai-stat-tile">
+                        <span class="wbo-stai-stat-val">${audit.inactiveCount}</span>
+                        <span class="wbo-stai-stat-label">未生效</span>
+                    </div>
+                    <div class="wbo-stai-stat-tile${undefinedCount > 0 ? ' is-warn' : ''}">
+                        <span class="wbo-stai-stat-val">${audit.variableAudit.reads.length}/${audit.variableAudit.writes.length}</span>
+                        <span class="wbo-stai-stat-label">${undefinedCount > 0 ? `变量(读未写 ${undefinedCount})` : '变量 读/写'}</span>
+                    </div>
+                    <div class="wbo-stai-stat-tile${audit.issues.length > 0 ? ' is-warn' : ''}">
+                        <span class="wbo-stai-stat-val">${audit.issues.length}</span>
+                        <span class="wbo-stai-stat-label">生效异常</span>
                     </div>
                 </div>
-            </details>
-            <div class="wbo-stai-controls">
-                <input type="text" class="wbo-input wbo-stitch-filter-input" data-stai-note value="${esc(state.userNote)}" placeholder="可选：补充排错说明（例如保留某个全局读取）..." spellcheck="false" autocomplete="off">
-                <button type="button" class="wbo-stitch-chip-btn" data-stai-copy-prompt ${state.busy ? 'disabled' : ''}>复制修复提示词</button>
-                <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-run ${state.busy || audit.issues.length === 0 ? 'disabled' : ''}>${state.busy ? '分析中...' : 'AI 生成修复'}</button>
+                ${audit.disabledSyntaxCount > 0 ? `<div class="wbo-stai-muted-note">另有 ${audit.disabledSyntaxCount} 条已关闭条目存在语法告警，不计入生效体检</div>` : ''}
+                ${audit.variableAudit.similarNameHints.length > 0 ? `
+                    <div class="wbo-stai-hint-box">疑似变量名拼写差异：${audit.variableAudit.similarNameHints.map((h) => `<code>${esc(h.readName)}</code> ≈ <code>${esc(h.suggestedWriteName)}</code>`).join('，')}</div>
+                ` : ''}
             </div>
-            ${renderActionPreviewHtml(targetContext)}
+            <div class="wbo-stai-card">
+                <div class="wbo-stai-card-head">
+                    <span class="wbo-stai-card-title">检测明细</span>
+                    <span class="wbo-stai-card-meta">${audit.issues.length > 0 ? `共 ${audit.issues.length} 项` : '全部正常'}</span>
+                </div>
+                ${audit.issues.length === 0
+                    ? '<div class="wbo-stai-empty-note">当前已生效条目未检出标签未闭合、读未写变量或结构异常</div>'
+                    : `<div class="wbo-stai-list">
+                        ${audit.issues.map((it) => `
+                            <div class="wbo-stai-issue-row is-${esc(it.severity)}">
+                                <label class="wbo-stai-issue-check">
+                                    <input type="checkbox" class="wbo-stitch-checkbox" data-stai-audit-check="${esc(it.id)}" ${state.selectedAuditIssueIds.has(it.id) ? 'checked' : ''}>
+                                    <span class="wbo-stai-sev">${sevLabel[it.severity] || '提示'}</span>
+                                </label>
+                                <div class="wbo-stai-issue-main">
+                                    <div class="wbo-stai-issue-title">${esc(it.title || '全局结构')}</div>
+                                    <div class="wbo-stai-issue-msg">${esc(it.message)}</div>
+                                </div>
+                                ${it.uid ? `<button type="button" class="wbo-stitch-chip-btn" data-stai-jump="${esc(state.targetSide)}" data-uid="${esc(it.uid)}">定位</button>` : ''}
+                            </div>
+                        `).join('')}
+                    </div>`}
+            </div>
+            <details class="wbo-stai-card wbo-stai-var-card">
+                <summary>查看变量读写清单（读 ${audit.variableAudit.reads.length} / 写 ${audit.variableAudit.writes.length} / 写了未读 ${audit.variableAudit.unusedWrites.length}）</summary>
+                <div class="wbo-stai-var-grid">
+                    <div><b>写入变量</b>：${audit.variableAudit.writes.map((w) => `<code>${esc(w.name)}</code>`).join('、') || '无'}</div>
+                    <div><b>读取变量</b>：${audit.variableAudit.reads.map((r) => `<code>${esc(r.name)}</code>`).join('、') || '无'}</div>
+                </div>
+            </details>
+            <div class="wbo-stai-card">
+                <div class="wbo-stai-card-head">
+                    <span class="wbo-stai-card-title">AI 修复说明</span>
+                    <span class="wbo-stai-card-meta">可选</span>
+                </div>
+                <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input" data-stai-note value="${esc(state.userNote)}" placeholder="可选：补充排错说明（例如保留某个全局读取）..." spellcheck="false" autocomplete="off">
+            </div>
         `;
     };
 
@@ -417,6 +451,7 @@ export function openStitchAiModal({
         const srcSide = state.candidateSourceSide;
         const srcInfo = sides[srcSide] || {};
         const items = Array.isArray(srcInfo.items) ? srcInfo.items : [];
+        const { leftTag, rightTag } = getSideLabels();
         const cot = targetContext?.cotStructure;
         const cotBadge = cot?.type === 'phase_modular'
             ? `已识别目标思维链：分段 Phase 式（分组「${esc(cot.groupName || '思维链')}」，生效 ${cot.activeCount} 节点）`
@@ -425,39 +460,53 @@ export function openStitchAiModal({
                 : '未识别固定思维链区块，将结合已有生效骨架智能定位');
 
         return `
-            ${state.tab === 'cot' ? `<div class="wbo-stai-hint-box">${cotBadge}</div>` : ''}
-            <div class="wbo-stai-cand-bar">
-                <span>选择待分析来源条目：</span>
-                <button type="button" class="wbo-stitch-chip-btn${srcSide === 'left' ? ' is-active' : ''}" data-stai-cand-side="left">${sides.left?.name ? `左/上：${esc(sides.left.name)}` : '左/上栏'}</button>
-                <button type="button" class="wbo-stitch-chip-btn${srcSide === 'right' ? ' is-active' : ''}" data-stai-cand-side="right">${sides.right?.name ? `右/下：${esc(sides.right.name)}` : '右/下栏'}</button>
-                <button type="button" class="wbo-stitch-chip-btn" data-stai-cand-only>全选仅本侧</button>
-                <button type="button" class="wbo-stitch-chip-btn" data-stai-cand-clear>清空 (${state.selectedCandidateUids.size})</button>
+            ${state.tab === 'cot' ? `
+                <div class="wbo-stai-card is-hint">
+                    <div class="wbo-stai-card-head">
+                        <span class="wbo-stai-card-title">目标思维链识别</span>
+                    </div>
+                    <div class="wbo-stai-hint-text">${cotBadge}</div>
+                </div>
+            ` : ''}
+            <div class="wbo-stai-card is-list-card">
+                <div class="wbo-stai-card-head">
+                    <span class="wbo-stai-card-title">选择来源条目</span>
+                    <div class="wbo-stai-card-actions">
+                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cand-only>全选仅本侧</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cand-clear>清空 (${state.selectedCandidateUids.size})</button>
+                    </div>
+                </div>
+                <div class="wbo-stai-side-grid">
+                    ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'left', tag: leftTag, name: sides.left?.name, active: srcSide === 'left', disabled: false })}
+                    ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'right', tag: rightTag, name: sides.right?.name, active: srcSide === 'right', disabled: false })}
+                </div>
+                <div class="wbo-stai-list">
+                    ${items.length === 0
+                        ? '<div class="wbo-stai-empty-note">该来源栏暂无可选条目</div>'
+                        : items.filter((e) => !e.marker).slice(0, 120).map((e) => {
+                            const uid = String(e.uid);
+                            const checked = state.selectedCandidateUids.has(uid);
+                            return `
+                                <label class="wbo-stai-cand-row${e.disabled ? ' is-off' : ''}">
+                                    <input type="checkbox" class="wbo-stitch-checkbox" data-stai-cand-check="${esc(uid)}" ${checked ? 'checked' : ''}>
+                                    <span class="wbo-stai-cand-title">${esc(e.title || '(无标题)')}</span>
+                                    ${e.stitchStatus === 'only' ? '<span class="wbo-stai-badge">仅本侧</span>' : (e.stitchStatus === 'modified' ? '<span class="wbo-stai-badge">有差异</span>' : '')}
+                                </label>
+                            `;
+                        }).join('')}
+                </div>
             </div>
-            <div class="wbo-stai-list">
-                ${items.length === 0
-                    ? '<div class="wbo-empty-state">该来源栏暂无可选条目</div>'
-                    : items.filter((e) => !e.marker).slice(0, 120).map((e) => {
-                        const uid = String(e.uid);
-                        const checked = state.selectedCandidateUids.has(uid);
-                        return `
-                            <label class="wbo-stai-cand-row${e.disabled ? ' is-off' : ''}">
-                                <input type="checkbox" class="wbo-stitch-checkbox" data-stai-cand-check="${esc(uid)}" ${checked ? 'checked' : ''}>
-                                <span class="wbo-stai-cand-title">${esc(e.title || '(无标题)')}</span>
-                                ${e.stitchStatus === 'only' ? '<span class="wbo-stai-badge">仅本侧</span>' : (e.stitchStatus === 'modified' ? '<span class="wbo-stai-badge">有差异</span>' : '')}
-                            </label>
-                        `;
-                    }).join('')}
+            <div class="wbo-stai-card">
+                <div class="wbo-stai-card-head">
+                    <span class="wbo-stai-card-title">${state.tab === 'cot' ? '适配要求' : '用途说明'}</span>
+                    <span class="wbo-stai-card-meta">可选</span>
+                </div>
+                <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input" data-stai-note value="${esc(state.userNote)}" placeholder="${state.tab === 'cot' ? '可选：说明适配要求（如合并到现有步骤或独立 Phase）...' : '可选：说明用途或期望放置分组...'}" spellcheck="false" autocomplete="off">
             </div>
-            <div class="wbo-stai-controls">
-                <input type="text" class="wbo-input wbo-stitch-filter-input" data-stai-note value="${esc(state.userNote)}" placeholder="${state.tab === 'cot' ? '可选：说明适配要求（如合并到现有步骤或独立 Phase）...' : '可选：说明用途或期望放置分组...'}" spellcheck="false" autocomplete="off">
-                <button type="button" class="wbo-stitch-chip-btn" data-stai-copy-prompt ${state.busy ? 'disabled' : ''}>复制提示词</button>
-                <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-run ${state.busy ? 'disabled' : ''}>${state.busy ? '生成中...' : (state.tab === 'cot' ? 'AI 思维链适配' : 'AI 定位与参数建议')}</button>
-            </div>
-            ${renderActionPreviewHtml(targetContext)}
         `;
     };
 
-    const renderWriteTabHtml = (targetContext) => {
+    const renderWriteTabHtml = () => {
         const cats = [
             { id: 'rule', label: '规则条目' },
             { id: 'cot_phase', label: '思维链节点' },
@@ -465,20 +514,25 @@ export function openStitchAiModal({
             { id: 'worldbook', label: '世界书设定' },
         ];
         return `
-            <div class="wbo-stai-write-cats">
-                ${cats.map((c) => `<button type="button" class="wbo-stitch-chip-btn${state.category === c.id ? ' is-active' : ''}" data-stai-cat="${c.id}">${c.label}</button>`).join('')}
+            <div class="wbo-stai-card">
+                <div class="wbo-stai-card-head">
+                    <span class="wbo-stai-card-title">条目类型</span>
+                </div>
+                <div class="wbo-stai-cat-grid">
+                    ${cats.map((c) => `<button type="button" class="wbo-stitch-chip-btn${state.category === c.id ? ' is-active' : ''}" data-stai-cat="${c.id}">${c.label}</button>`).join('')}
+                </div>
             </div>
-            <textarea class="wbo-stitch-inline-textarea wbo-stai-req-input" data-stai-req placeholder="描述你想新增的条目需求，或需要替代/优化的目标现有规则；AI 会先对照已生效骨架、思维链格式和语体习惯后再落笔..." spellcheck="false">${esc(state.requirement)}</textarea>
-            <div class="wbo-stai-controls">
-                <label class="wbo-stitch-check-label">
+            <div class="wbo-stai-card">
+                <div class="wbo-stai-card-head">
+                    <span class="wbo-stai-card-title">编写需求</span>
+                    <span class="wbo-stai-card-meta">遵循通用结构与目标语体</span>
+                </div>
+                <textarea class="wbo-stitch-inline-textarea wbo-stai-req-input" data-stai-req placeholder="描述你想新增的条目需求，或需要替代/优化的目标现有规则；AI 会先对照已生效骨架、思维链格式和语体习惯后再落笔..." spellcheck="false">${esc(state.requirement)}</textarea>
+                <label class="wbo-stitch-check-label wbo-stai-toggle-row">
                     <input type="checkbox" class="wbo-stitch-checkbox" data-stai-disable-orig ${state.preferDisableOriginal ? 'checked' : ''}>
                     <span>替换旧规则时「关旧开新」（保留原版并插在紧邻下方）</span>
                 </label>
-                <span class="wbo-spacer"></span>
-                <button type="button" class="wbo-stitch-chip-btn" data-stai-copy-prompt ${state.busy ? 'disabled' : ''}>复制提示词</button>
-                <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-run ${state.busy ? 'disabled' : ''}>${state.busy ? '撰写中...' : 'AI 生成条目'}</button>
             </div>
-            ${renderActionPreviewHtml(targetContext)}
         `;
     };
 
@@ -490,45 +544,78 @@ export function openStitchAiModal({
         const targetContext = target?.name
             ? extractActiveTargetContext({ kind: target.kind, name: target.name, items: target.items || [], groupConfig: target.groupConfig || null })
             : null;
-        const leftLabel = sides.left?.name ? `左/上：${sides.left.name}` : '左/上栏（未选）';
-        const rightLabel = sides.right?.name ? `右/下：${sides.right.name}` : '右/下栏（未选）';
+        const audit = (state.tab === 'audit' && target?.name)
+            ? analyzeLocalAudit({
+                kind: target.kind,
+                name: target.name,
+                items: target.items || [],
+                groupConfig: target.groupConfig || null,
+                syntaxMap: target.syntax || null,
+            })
+            : null;
+        const { leftTag, rightTag } = getSideLabels();
+        const targetKindLabel = target?.kind === 'preset' ? '预设' : (target?.kind === 'worldbook' ? '世界书' : '未选择');
 
         let bodyHtml = '';
-        if (state.tab === 'audit') bodyHtml = renderAuditTabHtml(sides, target, targetContext);
-        else if (state.tab === 'write') bodyHtml = renderWriteTabHtml(targetContext);
+        if (state.tab === 'audit') bodyHtml = renderAuditTabHtml(target, audit);
+        else if (state.tab === 'write') bodyHtml = renderWriteTabHtml();
         else bodyHtml = renderCandPickTabHtml(sides, targetContext);
 
+        const copyBtnText = state.tab === 'audit' ? '复制修复提示词' : '复制提示词';
+        const runBtnText = state.busy
+            ? (state.tab === 'write' ? '撰写中...' : (state.tab === 'audit' ? '分析中...' : '生成中...'))
+            : (state.tab === 'audit'
+                ? 'AI 生成修复'
+                : (state.tab === 'write'
+                    ? 'AI 生成条目'
+                    : (state.tab === 'cot' ? 'AI 思维链适配' : 'AI 定位与参数建议')));
+        const runBtnDisabled = state.busy || (state.tab === 'audit' && (!audit || audit.issues.length === 0));
+
         root.innerHTML = `
-            <div class="wbo-stai-topbar">
-                <div class="wbo-stai-target-seg">
-                    <span class="wbo-stai-label">应用目标</span>
-                    <button type="button" class="wbo-stitch-chip-btn${state.targetSide === 'left' ? ' is-active' : ''}" data-stai-target="left" ${!isWritableTarget(sides.left) ? 'disabled' : ''} title="${esc(leftLabel)}">${esc(leftLabel)}</button>
-                    <button type="button" class="wbo-stitch-chip-btn${state.targetSide === 'right' ? ' is-active' : ''}" data-stai-target="right" ${!isWritableTarget(sides.right) ? 'disabled' : ''} title="${esc(rightLabel)}">${esc(rightLabel)}</button>
-                </div>
-                <div class="wbo-stai-api-wrap">
-                    <select class="wbo-select wbo-stitch-policy-select" data-stai-channel aria-label="AI 接口">
-                        <option value="host"${state.selectedChannelVal === 'host' ? ' selected' : ''}>酒馆当前 API</option>
-                        ${channels.map((c) => `<option value="custom:${esc(c.id)}"${state.selectedChannelVal === `custom:${c.id}` ? ' selected' : ''}>${esc(c.name || '自定义')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
-                    </select>
-                    <button type="button" class="wbo-stitch-chip-btn${state.showManualBox ? ' is-active' : ''}" data-stai-manual-toggle>粘贴 JSON</button>
+            <div class="wbo-stai-nav-bar">
+                <div class="wbo-stai-tabs" role="tablist">
+                    <button type="button" class="wbo-stitch-seg-btn${state.tab === 'placement' ? ' is-active' : ''}" data-stai-tab="placement">定位建议</button>
+                    <button type="button" class="wbo-stitch-seg-btn${state.tab === 'cot' ? ' is-active' : ''}" data-stai-tab="cot">思维链适配</button>
+                    <button type="button" class="wbo-stitch-seg-btn${state.tab === 'write' ? ' is-active' : ''}" data-stai-tab="write">AI 写条目</button>
+                    <button type="button" class="wbo-stitch-seg-btn${state.tab === 'audit' ? ' is-active' : ''}" data-stai-tab="audit">体检排错</button>
                 </div>
             </div>
-            <div class="wbo-stai-tabs" role="tablist">
-                <button type="button" class="wbo-stitch-seg-btn${state.tab === 'placement' ? ' is-active' : ''}" data-stai-tab="placement">定位建议</button>
-                <button type="button" class="wbo-stitch-seg-btn${state.tab === 'cot' ? ' is-active' : ''}" data-stai-tab="cot">思维链适配</button>
-                <button type="button" class="wbo-stitch-seg-btn${state.tab === 'write' ? ' is-active' : ''}" data-stai-tab="write">AI 写条目</button>
-                <button type="button" class="wbo-stitch-seg-btn${state.tab === 'audit' ? ' is-active' : ''}" data-stai-tab="audit">体检排错</button>
-            </div>
-            ${state.statusMsg ? `<div class="wbo-stai-status${state.statusError ? ' is-error' : ''}">${esc(state.statusMsg)}</div>` : ''}
-            ${state.showManualBox ? `
-                <div class="wbo-stai-manual-box">
-                    <textarea class="wbo-stitch-inline-textarea" data-stai-manual-json placeholder="将外部 AI 返回的 JSON 粘贴到此处..." spellcheck="false">${esc(state.manualJsonText)}</textarea>
-                    <div class="wbo-stai-controls">
-                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-parse-manual>解析并预览</button>
+            <div class="wbo-stai-scroll">
+                <div class="wbo-stai-card is-config">
+                    <div class="wbo-stai-card-head">
+                        <span class="wbo-stai-card-title">应用目标</span>
+                        <span class="wbo-stai-card-meta">${esc(targetKindLabel)}</span>
+                    </div>
+                    <div class="wbo-stai-side-grid">
+                        ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'left', tag: leftTag, name: sides.left?.name, active: state.targetSide === 'left', disabled: !isWritableTarget(sides.left) })}
+                        ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'right', tag: rightTag, name: sides.right?.name, active: state.targetSide === 'right', disabled: !isWritableTarget(sides.right) })}
+                    </div>
+                    <div class="wbo-stai-api-row">
+                        <span class="wbo-stai-field-label">AI 接口</span>
+                        <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-channel aria-label="AI 接口">
+                            <option value="host"${state.selectedChannelVal === 'host' ? ' selected' : ''}>酒馆当前 API</option>
+                            ${channels.map((c) => `<option value="custom:${esc(c.id)}"${state.selectedChannelVal === `custom:${c.id}` ? ' selected' : ''}>${esc(c.name || '自定义')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
+                        </select>
+                        <button type="button" class="wbo-stitch-chip-btn${state.showManualBox ? ' is-active' : ''}" data-stai-manual-toggle>粘贴 JSON</button>
                     </div>
                 </div>
-            ` : ''}
-            <div class="wbo-stai-body">${bodyHtml}</div>
+                ${state.statusMsg ? `<div class="wbo-stai-status${state.statusError ? ' is-error' : ''}">${esc(state.statusMsg)}</div>` : ''}
+                ${state.showManualBox ? `
+                    <div class="wbo-stai-card is-manual">
+                        <div class="wbo-stai-card-head">
+                            <span class="wbo-stai-card-title">导入外部 AI 结果</span>
+                            <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-parse-manual>解析并预览</button>
+                        </div>
+                        <textarea class="wbo-stitch-inline-textarea" data-stai-manual-json placeholder="将外部 AI 返回的 JSON 粘贴到此处..." spellcheck="false">${esc(state.manualJsonText)}</textarea>
+                    </div>
+                ` : ''}
+                ${bodyHtml}
+                ${renderActionPreviewHtml(targetContext)}
+            </div>
+            <div class="wbo-stai-footer">
+                <button type="button" class="wbo-stitch-chip-btn wbo-stai-footer-sec" data-stai-copy-prompt ${state.busy ? 'disabled' : ''}>${copyBtnText}</button>
+                <button type="button" class="wbo-stitch-chip-btn is-primary wbo-stai-footer-pri" data-stai-run ${runBtnDisabled ? 'disabled' : ''}>${runBtnText}</button>
+            </div>
         `;
 
         bindEvents();
