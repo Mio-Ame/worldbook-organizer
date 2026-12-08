@@ -26,7 +26,7 @@
 }
 .wbo-diffview-col-pick-label {
     position: absolute;
-    inset: 0 22px 0 7px;
+    inset: 0 22px 0 8px;
     display: flex;
     align-items: center;
     min-width: 0;
@@ -56,4 +56,61 @@
 }
 @media (min-width: 768px) {
     .wbo-diffview-col-title { flex-basis: 90px; }
+}
+
+/* WHY: iOS/WebKit ignores `color: transparent` on a closed <select> and keeps painting the
+   selected option's own text (the `option` rule below is opaque by design, for the popup), so the
+   absolutely-positioned label produced a second, 1px-offset copy of the title ("两层文字").
+   Making the control itself fully transparent is engine-independent: the wrapper draws the visible
+   box, the label draws the text, and the invisible <select> still owns the tap/open behaviour and
+   the native option list. */
+.wbo-diffview-col-pick-wrap {
+    height: 22px;
+    box-sizing: border-box;
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    border-radius: 6px;
+    background: var(--wbo-st-card-on, #FCFCFB);
+    overflow: hidden;
+}
+
+.wbo-diffview-col-pick {
+    opacity: 0 !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    text-shadow: none !important;
+}
+
+.wbo-diffview-col-pick option {
+    font-size: 12px !important;
+    line-height: normal !important;
+}
+
+.wbo-diffview-col-pick-wrap:has(.wbo-diffview-col-pick:focus-visible) {
+    outline: 2px solid var(--wbo-st-active);
+    outline-offset: 1px;
+}
+
+/* Property fields follow the same 12px scale as the rest of the compare chrome; the host
+   mobile sheet forces 16px on inputs with ID-scoped rules, so this needs 4 selectors + !important. */
+.wbo-modal .wbo-diffview-root .wbo-diffview-col .wbo-diffview-meta-editor :is(input, select) {
+    font-size: 12px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    line-height: 26px !important;
+    padding: 0 8px !important;
+    border-radius: 6px !important;
+}
+
+.wbo-modal .wbo-diffview-root .wbo-diffview-col .wbo-diffview-meta-editor .wbo-diffview-field > span {
+    font-size: 12px !important;
+}
+
+@media (min-width: 768px) {
+    .wbo-modal .wbo-diffview-root .wbo-diffview-col .wbo-diffview-meta-editor :is(input, select) {
+        font-size: 13px !important;
+    }
 }

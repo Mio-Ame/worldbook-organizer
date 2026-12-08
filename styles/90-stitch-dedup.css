@@ -5910,3 +5910,126 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-size: 10.5px;
     white-space: nowrap;
 }
+
+/* ==========================================================================
+   Phone short pane: fold the head's extra rows into one 「工具」 popover
+   (mirrors the manager's folded button rows; entries keep the remaining height)
+   ========================================================================== */
+.wbo-stitch-toolbox-btn {
+    display: none;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 28px;
+    padding: 0;
+    border-radius: 7px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg-muted);
+    box-shadow: none;
+    cursor: pointer;
+}
+
+.wbo-stitch-toolbox-btn.is-active,
+.wbo-stitch-toolbox-btn[aria-expanded="true"] {
+    border-color: var(--wbo-st-active);
+    color: var(--wbo-st-fg);
+}
+
+.wbo-stitch-pane-toolbox {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 9px 9px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    background: var(--wbo-st-card-on, #FCFCFB);
+    box-shadow: 0 8px 22px rgba(24, 26, 31, 0.2);
+    box-sizing: border-box;
+}
+
+.wbo-stitch-toolbox-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--wbo-st-fg-muted);
+    letter-spacing: 0.02em;
+}
+
+.wbo-stitch-toolbox-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.wbo-stitch-toolbox-label {
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-stitch-toolbox-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-width: 0;
+}
+
+.wbo-stitch-toolbox-chips .wbo-stitch-chip-btn {
+    height: 30px;
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+}
+
+.wbo-stitch-toolbox-chips .wbo-stitch-chip-btn.is-warn {
+    color: var(--wbo-st-amber, #B4690E);
+    border-color: var(--wbo-st-amber, #B4690E);
+}
+
+@media (max-width: 767px) {
+    .wbo-stitch-pane.is-head-compact .wbo-stitch-toolbox-btn {
+        display: inline-flex;
+    }
+
+    .wbo-stitch-pane.is-head-compact .wbo-stitch-kind-seg,
+    .wbo-stitch-pane.is-head-compact .wbo-stitch-syntax-slot,
+    .wbo-stitch-pane.is-head-compact .wbo-stitch-list-bar {
+        display: none !important;
+    }
+
+    .wbo-stitch-pane.is-head-compact .wbo-stitch-pane-head {
+        padding: 5px 6px;
+        gap: 4px;
+    }
+
+    .wbo-stitch-pane.is-head-compact .wbo-stitch-head-row1 {
+        min-height: 28px;
+    }
+
+    .wbo-stitch-pane.is-head-compact .wbo-stitch-book-wrap {
+        min-width: 72px;
+    }
+}
+
+/* AI 面板内直接换书（不要求先回缝合页） */
+.wbo-stai-book-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.wbo-stai-book-row > .wbo-stai-select {
+    flex: 1 1 150px;
+    min-width: 0;
+    height: 28px !important;
+    min-height: 28px !important;
+    font-size: 12px !important;
+}
+
+.wbo-modal .wbo-stai-root .wbo-stai-select,
+.wbo-modal .wbo-stai-root .wbo-stai-book-row > .wbo-stai-select {
+    font-size: 12px !important;
+}

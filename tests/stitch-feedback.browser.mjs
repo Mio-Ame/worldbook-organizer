@@ -750,3 +750,147 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
         await server.stop();
     }
 });
+
+test('R48-R51: phone compact pane toolbox, in-panel book pick and the unsaved-close copy', async () => {
+    const server = createMockStServer();
+    const url = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        const bookA = '折叠测试甲';
+        const bookB = '折叠测试乙';
+        const bookC = '折叠测试丙';
+        const entry = (uid, comment, content) => ({ uid, comment, content, displayIndex: uid });
+        await resetAndBoot(cdp, url, { viewport: VIEWPORTS.mobile, seed: createDefaultSeed({
+            characters: [],
+            worldbooks: {
+                [bookA]: { entries: {
+                    0: entry(0, '共享一', '甲一'),
+                    1: entry(1, '共享二', '甲二'),
+                    2: entry(2, '左独有', '甲三'),
+                } },
+                [bookB]: { entries: {
+                    0: entry(0, '共享一', '乙一'),
+                    1: entry(1, '共享二', '乙二'),
+                } },
+                [bookC]: { entries: {
+                    0: entry(0, '丙一', '丙一正文'),
+                    1: entry(1, '丙二', '丙二正文'),
+                } },
+            },
+        }) });
+        await cdp.evalFn(async ({ path, a, b }) => {
+            const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
+            window.stitch = openWorldbookStitchModal({ leftBook: a, rightBook: b });
+        }, { path: plugin, a: bookA, b: bookB });
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-entry-switch="left"]').length === 3);
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-entry-switch="right"]').length === 2);
+
+        // R48: drag the stacked splitter down to the floor -> the head folds into 书目 + 工具.
+        const grip = await cdp.evalFn(() => {
+            const panes = document.querySelector('.wbo-stitch-panes');
+            const handle = document.querySelector('[data-split-handle]');
+            const pr = panes.getBoundingClientRect();
+            const hr = handle.getBoundingClientRect();
+            return { x: Math.round(hr.left + hr.width / 2), y1: Math.round(hr.top + hr.height / 2), y2: Math.round(pr.top + pr.height * 0.25) };
+        });
+        await cdp.mouseDrag(grip.x, grip.y1, grip.x, grip.y2, 8);
+        await waitForCondition(cdp, () => document.querySelector('[data-stitch-pane="left"]').classList.contains('is-head-compact'));
+        const compact = await cdp.evalFn(() => {
+            const pane = document.querySelector('[data-stitch-pane="left"]');
+            const head = pane.querySelector('.wbo-stitch-pane-head');
+            const tray = pane.querySelector('.wbo-stitch-list-tray');
+            return {
+                headH: Math.round(head.getBoundingClientRect().height),
+                trayH: Math.round(tray.getBoundingClientRect().height),
+                kindVisible: pane.querySelector('.wbo-stitch-kind-seg').getClientRects().length,
+                stripVisible: pane.querySelector('.wbo-stitch-list-bar').getClientRects().length,
+                toolboxVisible: pane.querySelector('[data-pane-toolbox-toggle]').getClientRects().length,
+                searchVisible: pane.querySelector('.wbo-stitch-search-row').getClientRects().length,
+            };
+        });
+        assert.deepEqual(compact, { headH: compact.headH, trayH: compact.trayH, kindVisible: 0, stripVisible: 0, toolboxVisible: 1, searchVisible: 1 });
+        assert.ok(compact.headH <= 80, 'compact head must stay under 80px: ' + compact.headH);
+        assert.ok(compact.trayH >= 100, 'entries keep the remaining height: ' + compact.trayH);
+
+        await cdp.clickSelector('[data-stitch-pane="left"] [data-pane-toolbox-toggle]', { scroll: false });
+        await waitForCondition(cdp, () => !!document.querySelector('[data-pane-toolbox-menu]'));
+        const box = await cdp.evalFn(() => {
+            const menu = document.querySelector('[data-pane-toolbox-menu]');
+            const r = menu.getBoundingClientRect();
+            return {
+                offRight: Math.round(r.right - innerWidth),
+                offBottom: Math.round(r.bottom - innerHeight),
+                offLeft: Math.round(r.left),
+                chips: [...menu.querySelectorAll('button')].map((b) => b.textContent.trim()),
+                hit: [...menu.querySelectorAll('button')].every((b) => {
+                    const br = b.getBoundingClientRect();
+                    const el = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
+                    return el === b || b.contains(el);
+                }),
+            };
+        });
+        assert.ok(box.offRight <= 0 && box.offBottom <= 0 && box.offLeft >= 0, 'toolbox must stay inside the viewport: ' + JSON.stringify(box));
+        for (const label of ['世界书', '预设', '收藏库', '全部', '仅本侧 1', '只看已开']) assert.ok(box.chips.some((t) => t.includes(label)), 'toolbox missing ' + label);
+        assert.equal(box.hit, true);
+
+        await cdp.clickSelector('[data-toolbox-filter="only"]', { scroll: false });
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-stitch-row="left"]').length === 1);
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-stitch-row="left"] .wbo-stitch-entry-name')?.textContent), '左独有');
+        await cdp.clickSelector('[data-stitch-pane="left"] [data-pane-toolbox-toggle]', { scroll: false });
+        await cdp.clickSelector('[data-toolbox-filter="all"]', { scroll: false });
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-stitch-row="left"]').length === 3);
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-pane-toolbox-menu]'))), false);
+
+        // R49: pick another book for the source pane without leaving the AI dialog.
+        await cdp.clickSelector('[data-stitch-ai-open]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-root] .wbo-stai-book-row'));
+        await cdp.clickSelector('[data-stai-tab="placement"]');
+        await waitForCondition(cdp, () => document.querySelectorAll('.wbo-stai-book-row').length >= 2);
+        const picked = await cdp.evalFn((name) => {
+            const rows = [...document.querySelectorAll('.wbo-stai-book-row')];
+            const source = rows.find((r) => r.querySelector('.wbo-stai-field-label')?.textContent === '来源书目');
+            const sel = source.querySelector('select');
+            const opt = [...sel.options].find((o) => o.value.endsWith('::' + name));
+            if (!opt) return { ok: false, options: [...sel.options].map((o) => o.textContent) };
+            sel.value = opt.value;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+            return { ok: true, side: sel.getAttribute('data-stai-book-pick') };
+        }, bookC);
+        assert.equal(picked.ok, true, 'source picker must list the third book');
+        assert.ok(['left', 'right'].includes(picked.side), 'source picker must name its pane: ' + picked.side);
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-stai-cand-check]').length === 2);
+        assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('.wbo-stai-cand-title')].map((e) => e.textContent)), ['丙一', '丙二']);
+        await waitForCondition(cdp, new Function('return [...document.querySelectorAll(\'[data-stitch-pane="' + picked.side + '"] [data-stitch-row] .wbo-stitch-entry-name\')].map((e) => e.textContent).join(",") === "丙一,丙二"'), 5000);
+        await cdp.clickSelector('.wbo-stitch-ai-modal .wbo-modal-close');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-ai-modal'));
+
+        // R51: the close dialog names the actual draft and asks how to proceed.
+        await cdp.clickSelector('[data-entry-switch="left"][data-uid="0"]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-save-draft="left"]')));
+        await cdp.clickSelector('[data-stitch-close]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-wbo-close-keep]'));
+        const dialog = await cdp.evalFn(() => {
+            const overlay = document.querySelector('[data-wbo-close-keep]').closest('.wbo-modal');
+            const title = document.querySelectorAll('.wbo-modal-title');
+            return {
+                title: [...title].map((t) => t.textContent.trim()).find((t) => t.includes('没有保存')) || '',
+                body: overlay?.textContent || '',
+                buttons: ['[data-wbo-close-save]', '[data-wbo-close-keep]', '[data-wbo-close-discard]']
+                    .map((sel) => document.querySelectorAll(sel).length),
+            };
+        });
+        assert.equal(dialog.title, '存在没有保存的修改');
+        assert.ok(dialog.body.includes('存在没有保存的修改'), dialog.body);
+        assert.ok(dialog.body.includes('关闭前要怎么处理？'), dialog.body);
+        assert.ok(dialog.body.includes(bookC), 'dialog must name the dirty book: ' + dialog.body);
+        assert.deepEqual(dialog.buttons, [1, 1, 1]);
+        assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
+
+        await cdp.clickSelector('[data-wbo-close-keep]');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-modal'));
+    } finally {
+        await cdp.close();
+        await server.stop();
+    }
+});

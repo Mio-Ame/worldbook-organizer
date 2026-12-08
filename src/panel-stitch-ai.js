@@ -55,6 +55,7 @@ export function openStitchAiModal({
     saveSettings,
     onApplyActions,
     onJumpToEntry,
+    onLoadSide,
     onClose,
 } = {}) {
     const sides0 = getSidesState?.() || {};
@@ -457,6 +458,50 @@ export function openStitchAiModal({
         </button>
     `;
 
+    const getCatalog = () => {
+        const sides = getSidesState?.() || {};
+        const cat = sides.catalog || {};
+        const clean = (list) => (Array.isArray(list) ? list.map((n) => String(n ?? '').trim()).filter(Boolean) : []);
+        return { worldbooks: clean(cat.worldbooks), presets: clean(cat.presets) };
+    };
+
+    /**
+     * 在 AI 面板里直接换书：用户不必先关掉这个窗、回缝合页选书、再打开。
+     * 选中后走 `onLoadSide` 载入该栏（沿用草稿保护与空态规则），随后原地刷新。
+     */
+    const renderBookPickHtml = (side, label) => {
+        if (typeof onLoadSide !== 'function') return '';
+        const sides = getSidesState?.() || {};
+        const info = sides[side] || {};
+        const curKind = info.kind === 'preset' ? 'preset' : (info.kind === 'favorites' ? 'favorites' : 'worldbook');
+        const curName = String(info.name || '');
+        const curLabel = curKind === 'favorites' ? '收藏库' : curName;
+        const catalog = getCatalog();
+        const known = curKind === 'preset' ? catalog.presets : catalog.worldbooks;
+        const option = (kind, name, prefix = '') => {
+            const value = `${kind}::${name}`;
+            const selected = kind === curKind && name === curName;
+            return `<option value="${esc(value)}"${selected ? ' selected' : ''}>${esc(prefix + name)}</option>`;
+        };
+        return `
+            <div class="wbo-stai-book-row">
+                <span class="wbo-stai-field-label">${label}</span>
+                <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-book-pick="${esc(side)}" aria-label="${esc(label)}">
+                    <option value="">${curLabel ? `当前：${esc(curLabel)}` : '选择世界书或预设…'}</option>
+                    ${curName && curKind !== 'favorites' && !known.includes(curName)
+                        ? option(curKind, curName, '[临时] ')
+                        : ''}
+                    <optgroup label="世界书">
+                        ${catalog.worldbooks.map((n) => option('worldbook', n)).join('')}
+                    </optgroup>
+                    ${catalog.presets.length > 0 ? `<optgroup label="预设">
+                        ${catalog.presets.map((n) => option('preset', n)).join('')}
+                    </optgroup>` : ''}
+                </select>
+            </div>
+        `;
+    };
+
     const renderActionPreviewHtml = (targetContext) => {
         if (!state.result) return '';
         const { actions, checked } = state.result;
@@ -779,6 +824,7 @@ export function openStitchAiModal({
                     ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'left', tag: leftTag, name: sides.left?.name, active: profile.side === 'left', disabled: false })}
                     ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'right', tag: rightTag, name: sides.right?.name, active: profile.side === 'right', disabled: false })}
                 </div>
+                ${renderBookPickHtml(profile.side, '来源书目')}
                 <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-cand-search value="${esc(state.candSearch)}" placeholder="按标题或分组名筛选来源条目..." spellcheck="false" autocomplete="off">
                 <div class="wbo-stai-list" data-stai-cand-list>${renderPickInnerHtml(profile)}</div>
             </div>
@@ -1105,6 +1151,7 @@ export function openStitchAiModal({
                 ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'left', tag: leftTag, name: sides.left?.name, active: state.targetSide === 'left', disabled: !isWritableTarget(sides.left) })}
                 ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'right', tag: rightTag, name: sides.right?.name, active: state.targetSide === 'right', disabled: !isWritableTarget(sides.right) })}
             </div>
+            ${renderBookPickHtml(state.targetSide, '目标书目')}
             <div class="wbo-stai-api-row">
                 <span class="wbo-stai-field-label">AI 接口</span>
                 <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-channel aria-label="AI 接口">
@@ -1352,6 +1399,46 @@ export function openStitchAiModal({
                 }
             });
         });
+        // 在面板内直接换书（不必回缝合页选书再打开本窗）
+        let bookPickBusy = false;
+        root.querySelectorAll('[data-stai-book-pick]').forEach((sel) => {
+            sel.addEventListener('change', async () => {
+                const pickSide = sel.getAttribute('data-stai-book-pick');
+                const raw = String(sel.value || '');
+                const sep = raw.indexOf('::');
+                if (!pickSide || sep < 0 || typeof onLoadSide !== 'function' || bookPickBusy) {
+                    sel.value = '';
+                    return;
+                }
+                const kind = raw.slice(0, sep);
+                const name = raw.slice(sep + 2);
+                if (!name) return;
+                bookPickBusy = true;
+                sel.disabled = true;
+                try {
+                    state.statusMsg = `正在载入「${name}」…`;
+                    state.statusError = false;
+                    const ok = await onLoadSide(pickSide, kind, name);
+                    if (disposed) return;
+                    state.selectedCandidateUids.clear();
+                    state.selectedOptimizeUids.clear();
+                    state.selectedAuditIssueIds.clear();
+                    state.candSearch = '';
+                    state.optSearch = '';
+                    state.result = null;
+                    state.statusMsg = ok === false ? '载入失败，请重试或在缝合页选择' : '';
+                    state.statusError = ok === false;
+                } catch (err) {
+                    if (!disposed) {
+                        state.statusMsg = `载入失败：${err?.message || err}`;
+                        state.statusError = true;
+                    }
+                } finally {
+                    bookPickBusy = false;
+                    if (!disposed) render();
+                }
+            });
+        });
         root.querySelector('[data-stai-cand-search]')?.addEventListener('input', (ev) => {
             state.candSearch = ev.target.value;
             refreshPickInPlace('cand');
@@ -1543,6 +1630,9 @@ export function openStitchAiModal({
     return {
         close: () => {
             if (!disposed && overlayRef) closeSubModal({ overlay: overlayRef });
+        },
+        refresh: () => {
+            if (!disposed) render();
         },
         setTab: (nextTab) => {
             if (['placement', 'cot', 'write', 'audit'].includes(nextTab)) {

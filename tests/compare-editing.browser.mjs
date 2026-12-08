@@ -163,3 +163,97 @@ test('R47: explicit readonly sources and missing write targets remain disabled',
     }
     assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length,0);
 }));
+
+test('R50: compare picker paints a single text layer and property fields follow one type scale', async () => fixture(async (cdp, url) => {
+    for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
+        await boot(cdp, url, viewport);
+        await cdp.clickSelector('[data-diff-meta-toggle="left"]');
+        const metrics = await cdp.evalFn(() => {
+            const pick = document.querySelector('[data-diff-pick="left"]');
+            const pickCs = getComputedStyle(pick);
+            const label = pick.parentElement.querySelector('.wbo-diffview-col-pick-label');
+            const labelCs = getComputedStyle(label);
+            const fields = [...document.querySelectorAll('[data-diff-col="left"] .wbo-diffview-meta-editor input, [data-diff-col="left"] .wbo-diffview-meta-editor select')]
+                .map((el) => ({ field: el.getAttribute('data-diff-field'), font: getComputedStyle(el).fontSize, h: Math.round(el.getBoundingClientRect().height) }));
+            const wrap = pick.parentElement;
+            const wrapCs = getComputedStyle(wrap);
+            return {
+                pickOpacity: pickCs.opacity,
+                pickFill: pickCs.webkitTextFillColor,
+                optFont: getComputedStyle(pick.options[0]).fontSize,
+                labelFont: labelCs.fontSize,
+                labelText: label.textContent.trim(),
+                labelFits: label.getBoundingClientRect().width <= pick.getBoundingClientRect().width + 1,
+                wrapH: Math.round(wrap.getBoundingClientRect().height),
+                wrapBorder: wrapCs.borderTopWidth + ' ' + wrapCs.borderTopStyle,
+                pickCovers: pick.getBoundingClientRect().width >= wrap.getBoundingClientRect().width - 2,
+                fields,
+                labelSpan: getComputedStyle(document.querySelector('[data-diff-col="left"] .wbo-diffview-meta-editor .wbo-diffview-field > span')).fontSize,
+            };
+        });
+        // WHY: iOS still paints a closed select's own text even with a transparent fill, so the
+        // control itself is fully transparent and the wrapper/label are the only visible layer.
+        assert.equal(metrics.pickOpacity, '0', viewport.name);
+        assert.equal(metrics.pickFill, 'rgba(0, 0, 0, 0)', viewport.name);
+        assert.equal(metrics.wrapH, 22, viewport.name);
+        assert.ok(metrics.wrapBorder.startsWith('1px solid'), viewport.name + ' ' + metrics.wrapBorder);
+        assert.equal(metrics.pickCovers, true, viewport.name);
+        assert.equal(metrics.optFont, '12px', viewport.name);
+        assert.equal(metrics.labelFont, '11.5px', viewport.name);
+        assert.ok(metrics.labelText.length > 0);
+        assert.equal(metrics.labelFits, true, viewport.name);
+        const expected = viewport.width <= 767 ? '12px' : '13px';
+        for (const field of metrics.fields) {
+            assert.equal(field.font, expected, viewport.name + ' ' + field.field);
+            assert.equal(field.h, 28, viewport.name + ' ' + field.field);
+        }
+        assert.equal(metrics.labelSpan, '12px', viewport.name);
+    }
+}));
+
+test('R50: compare picker paints a single text layer and property fields follow one type scale', async () => fixture(async (cdp, url) => {
+    for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
+        await boot(cdp, url, viewport);
+        await cdp.clickSelector('[data-diff-meta-toggle="left"]');
+        const metrics = await cdp.evalFn(() => {
+            const pick = document.querySelector('[data-diff-pick="left"]');
+            const pickCs = getComputedStyle(pick);
+            const label = pick.parentElement.querySelector('.wbo-diffview-col-pick-label');
+            const labelCs = getComputedStyle(label);
+            const fields = [...document.querySelectorAll('[data-diff-col="left"] .wbo-diffview-meta-editor input, [data-diff-col="left"] .wbo-diffview-meta-editor select')]
+                .map((el) => ({ field: el.getAttribute('data-diff-field'), font: getComputedStyle(el).fontSize, h: Math.round(el.getBoundingClientRect().height) }));
+            const wrap = pick.parentElement;
+            const wrapCs = getComputedStyle(wrap);
+            return {
+                pickOpacity: pickCs.opacity,
+                pickFill: pickCs.webkitTextFillColor,
+                optFont: getComputedStyle(pick.options[0]).fontSize,
+                labelFont: labelCs.fontSize,
+                labelText: label.textContent.trim(),
+                labelFits: label.getBoundingClientRect().width <= pick.getBoundingClientRect().width + 1,
+                wrapH: Math.round(wrap.getBoundingClientRect().height),
+                wrapBorder: wrapCs.borderTopWidth + ' ' + wrapCs.borderTopStyle,
+                pickCovers: pick.getBoundingClientRect().width >= wrap.getBoundingClientRect().width - 2,
+                fields,
+                labelSpan: getComputedStyle(document.querySelector('[data-diff-col="left"] .wbo-diffview-meta-editor .wbo-diffview-field > span')).fontSize,
+            };
+        });
+        // WHY: iOS still paints a closed select's own text even with a transparent fill, so the
+        // control itself is fully transparent and the wrapper/label are the only visible layer.
+        assert.equal(metrics.pickOpacity, '0', viewport.name);
+        assert.equal(metrics.pickFill, 'rgba(0, 0, 0, 0)', viewport.name);
+        assert.equal(metrics.wrapH, 22, viewport.name);
+        assert.ok(metrics.wrapBorder.startsWith('1px solid'), viewport.name + ' ' + metrics.wrapBorder);
+        assert.equal(metrics.pickCovers, true, viewport.name);
+        assert.equal(metrics.optFont, '12px', viewport.name);
+        assert.equal(metrics.labelFont, '11.5px', viewport.name);
+        assert.ok(metrics.labelText.length > 0);
+        assert.equal(metrics.labelFits, true, viewport.name);
+        const expected = viewport.width <= 767 ? '12px' : '13px';
+        for (const field of metrics.fields) {
+            assert.equal(field.font, expected, viewport.name + ' ' + field.field);
+            assert.equal(field.h, 28, viewport.name + ' ' + field.field);
+        }
+        assert.equal(metrics.labelSpan, '12px', viewport.name);
+    }
+}));

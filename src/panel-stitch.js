@@ -254,6 +254,7 @@ export function openWorldbookStitchModal({
         createMenuSide: null, // 'left' | 'right' | null
         presetGroupMenu: null,
         rowActionMenu: null,
+        paneToolbox: null, // 'left' | 'right' | null — phone-only compact pane toolbox
         dupPolicyMenu: null, // { side, groupId } | null
         replacePicker: null, // { targetScope: 'left'|'right'|'both', pairs: Array<{ find, replacement }>, scope: { content, title, keys }, caseSensitive, useRegex, selected:Set }
         syntaxPopoverSide: null, // 'left' | 'right' | null
@@ -341,6 +342,7 @@ export function openWorldbookStitchModal({
         }
         if (except !== 'presetGroupMenu') state.presetGroupMenu = null;
         if (except !== 'rowActionMenu') state.rowActionMenu = null;
+        if (except !== 'paneToolbox') state.paneToolbox = null;
         if (except !== 'dupPolicyMenu') state.dupPolicyMenu = null;
         if (except !== 'syntaxPopover') state.syntaxPopoverSide = null;
     };
@@ -427,6 +429,10 @@ export function openWorldbookStitchModal({
         state.favUndo = null;
         stripResizeObserver?.disconnect();
         stripResizeObserver = null;
+        paneResizeObserver?.disconnect();
+        paneResizeObserver = null;
+        if (paneRaf) globalThis.cancelAnimationFrame?.(paneRaf);
+        paneRaf = 0;
         if (stripRaf) globalThis.cancelAnimationFrame?.(stripRaf);
         window.removeEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
         document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -513,6 +519,59 @@ export function openWorldbookStitchModal({
             });
         });
         stripResizeObserver.observe(modal);
+    }
+
+    // ---- Phone short-pane head ----
+    // WHY: on phones the two panes are stacked and the user can drag one down to its 120px floor.
+    // At that height the 3-row head ate the whole pane, so nothing was left for entries. Below
+    // ~205px we fold 类型 / 语法告警 / 状态筛选 / 分组操作 into one 「工具」 popover and keep only
+    // the book picker + search row, exactly like the manager's folded button rows.
+    let paneResizeObserver = null;
+    let paneRaf = 0;
+    const PANE_COMPACT_MAX_H = 205;
+
+    function syncPaneCompactHeads() {
+        if (!root?.isConnected) return false;
+        const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
+        const phone = vw <= 767;
+        let changed = false;
+        for (const side of ['left', 'right']) {
+            const pane = root.querySelector(`[data-stitch-pane="${side}"]`);
+            if (!pane) continue;
+            // Desktop never folds; skip the layout read entirely there (AGENTS §2).
+            const compact = phone ? (() => {
+                const h = pane.getBoundingClientRect().height;
+                return h > 0 && h < PANE_COMPACT_MAX_H;
+            })() : false;
+            if (compact !== pane.classList.contains('is-head-compact')) {
+                pane.classList.toggle('is-head-compact', compact);
+                changed = true;
+            }
+            if (!compact && state.paneToolbox === side) {
+                state.paneToolbox = null;
+                cleanupBodyPortals();
+            }
+        }
+        return changed;
+    }
+
+    function ensurePaneResizeObserver() {
+        if (typeof globalThis.ResizeObserver !== 'function') return;
+        const wrap = root.querySelector('.wbo-stitch-panes');
+        paneResizeObserver?.disconnect();
+        if (!wrap) return;
+        if (!paneResizeObserver) {
+            paneResizeObserver = new globalThis.ResizeObserver(() => {
+                if (paneRaf) return;
+                paneRaf = globalThis.requestAnimationFrame(() => {
+                    paneRaf = 0;
+                    if (!root?.isConnected) return;
+                    syncPaneCompactHeads();
+                });
+            });
+        }
+        paneResizeObserver.observe(wrap);
+        for (const pane of root.querySelectorAll('[data-stitch-pane]')) paneResizeObserver.observe(pane);
     }
 
     /** In-plugin confirm dialog (safe replacement for `window.confirm` in iOS WKWebView / TauriTavern). */
@@ -640,12 +699,16 @@ export function openWorldbookStitchModal({
             for (const rec of session.drafts.values()) {
                 if (rec?.dirty && rec.name) dirtyNames.push(rec.name);
             }
-            const nameSummary = dirtyNames.length > 0
-                ? `（${dirtyNames.slice(0, 3).map((n) => `「${n}」`).join('、')}${dirtyNames.length > 3 ? ` 等 ${dirtyNames.length} 本` : ''}）`
-                : '';
-            const dlg = createSubModal('有未保存的修改', `
+            const pendingInline = [...state.draftEdits.values()].filter((d) => d?.dirty).length;
+            const detailParts = [];
+            if (dirtyNames.length > 0) {
+                detailParts.push(`${dirtyNames.length} 本：${dirtyNames.slice(0, 3).map((n) => `「${n}」`).join('、')}${dirtyNames.length > 3 ? ` 等` : ''}`);
+            }
+            if (pendingInline > 0) detailParts.push(`${pendingInline} 条正在编辑`);
+            const dirtyDetail = detailParts.length > 0 ? `（${detailParts.join('；')}）` : '';
+            const dlg = createSubModal('存在没有保存的修改', `
                 <div class="wbo-stitch-confirm-body">
-                    <p style="margin:0 0 10px;line-height:1.5;font-size:13px;">工作台内有尚未写入酒馆的草稿修改${esc(nameSummary)}，关闭前要如何处理？</p>
+                    <p style="margin:0 0 10px;line-height:1.5;font-size:13px;">存在没有保存的修改${esc(dirtyDetail)}，关闭前要怎么处理？</p>
                     <div class="wbo-stitch-close-3choice">
                         <button type="button" class="wbo-btn wbo-btn-danger" data-wbo-close-discard>放弃修改</button>
                         <div class="wbo-stitch-close-3choice-right">
@@ -2303,6 +2366,10 @@ export function openWorldbookStitchModal({
             activeAiModal = openStitchAiModal({
                 initialTab: tabName,
                 getSidesState: () => ({
+                    catalog: {
+                        worldbooks: allWorldNames(),
+                        presets: Array.isArray(state.presetNames) ? state.presetNames : [],
+                    },
                     left: {
                         kind: state.leftKind,
                         name: state.leftTarget,
@@ -2325,6 +2392,15 @@ export function openWorldbookStitchModal({
                 getSettings,
                 saveSettings,
                 onApplyActions: applyAiDraftActions,
+                onLoadSide: async (loadSideKey, loadKind, loadName) => {
+                    // WHY: the AI panel now owns the book picker, so its request must go through the
+                    // same load path (dirty-target guard, virtual targets, scroll/selection resets).
+                    await loadSide(loadSideKey, loadName, { explicitKind: loadKind });
+                    const curKind = loadSideKey === 'left' ? state.leftKind : state.rightKind;
+                    const curName = loadSideKey === 'left' ? state.leftTarget : state.rightTarget;
+                    activeAiModal?.refresh?.();
+                    return curKind === loadKind && curName === loadName;
+                },
                 onJumpToEntry: (jumpSide, jumpUid) => {
                     if ((globalThis.innerWidth || 1024) <= 767) activeAiModal?.close?.();
                     jumpToSyntaxIssue(jumpSide, jumpUid, { requireSyntaxIssue: false });
@@ -4652,6 +4728,7 @@ export function openWorldbookStitchModal({
                             ${selectorHtml || '<span class="wbo-stitch-book-placeholder" aria-hidden="true"></span>'}
                         </div>
                         <div class="wbo-stitch-syntax-slot" data-pane-syntax-slot="${side}">${renderToolbarSyntaxBtnHtml(side)}</div>
+                        <button type="button" class="wbo-stitch-toolbox-btn${state.paneToolbox === side ? ' is-active' : ''}" data-pane-toolbox-toggle="${side}" aria-haspopup="dialog" aria-expanded="${state.paneToolbox === side ? 'true' : 'false'}" title="本栏工具：类型 / 筛选 / 分组折叠">${wboIcon('settings', 14, { strokeWidth: 2 })}</button>
                     </div>
                     <div class="wbo-stitch-head-row3">
                         <div class="wbo-stitch-search-row">
@@ -5442,7 +5519,9 @@ export function openWorldbookStitchModal({
             }
             const row = target.closest('[data-stitch-row]');
             if (row) {
-                if (target.closest('.wbo-stitch-row-check, .wbo-stitch-switch, .wbo-stitch-row-diff-btn, .wbo-stitch-star-btn, .wbo-stitch-fav-move-select, input, textarea, select')) return;
+                // WHY: the 260ms hold-to-drag used to arm on the row's own action icons, so a slightly
+                // slow tap on ··· / 复制 / 删除 was swallowed by the drag (menu "could not open").
+                if (target.closest('.wbo-stitch-row-check, .wbo-stitch-switch, .wbo-stitch-row-diff-btn, .wbo-stitch-star-btn, .wbo-stitch-row-act, [data-row-menu-toggle], [data-row-copy], [data-row-delete], .wbo-stitch-fav-move-select, input, textarea, select')) return;
                 startRowPointerDrag(ev, row, row.getAttribute('data-stitch-row'), row.getAttribute('data-entry-uid'));
             }
         });
@@ -5483,6 +5562,17 @@ export function openWorldbookStitchModal({
         root.querySelectorAll('[data-kind-switch]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 switchSideKind(btn.getAttribute('data-kind-switch'), btn.getAttribute('data-kind'));
+            });
+        });
+
+        // Phone compact pane: fold the extra head rows into one body-mounted toolbox.
+        root.querySelectorAll('[data-pane-toolbox-toggle]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-pane-toolbox-toggle');
+                clearOpenMenuStates('paneToolbox');
+                state.paneToolbox = state.paneToolbox === side ? null : side;
+                render({ preserveScroll: true });
             });
         });
 
@@ -6119,6 +6209,77 @@ export function openWorldbookStitchModal({
         });
     }
 
+    /**
+     * Place a body-mounted popover next to its anchor inside the *visual* viewport.
+     *
+     * WHY this exists (main-panel `positionBookMoreMenu` lessons, R29 / v2.35.323 / v2.35.390):
+     *  - `innerWidth/Height` ignore the iOS keyboard, pinch-zoom and browser chrome; a menu clamped
+     *    with them lands under the keyboard ("跑到屏幕外").
+     *  - One-shot math silently leaves the menu behind when the visual viewport pans or the phone rotates.
+     *  - A fixed `vh - 168` reserve assumes the menu is always 3×44px, so longer menus overflow the screen.
+     * This keeps the menu inside the visible box, flips it above when the space below is short,
+     * caps its height (scrolls inside), and re-runs on every visualViewport/window change.
+     * @returns {() => void} detach
+     */
+    function positionAnchoredPortal(anchor, menu, { gap = 4, align = 'end', minWidth = 0 } = {}) {
+        const vv = globalThis.visualViewport;
+        let raf = 0;
+        const position = () => {
+            if (!anchor?.isConnected || !menu.isConnected) return;
+            const a = anchor.getBoundingClientRect();
+            const offsetLeft = vv?.offsetLeft ?? 0;
+            const offsetTop = vv?.offsetTop ?? 0;
+            const vw = vv?.width || globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
+            const vh = vv?.height || globalThis.innerHeight || document.documentElement?.clientHeight || 768;
+            const minLeft = offsetLeft + 8;
+            const maxRight = offsetLeft + vw - 8;
+            const minTop = offsetTop + 8;
+            const maxBottom = offsetTop + vh - 8;
+
+            menu.style.maxWidth = `${Math.max(120, Math.round(maxRight - minLeft))}px`;
+            const menuW = Math.max(minWidth, Math.min(menu.offsetWidth || minWidth || 132, maxRight - minLeft));
+            const rawLeft = align === 'end' ? a.right - menuW : a.left;
+            const left = Math.max(minLeft, Math.min(rawLeft, maxRight - menuW));
+            menu.style.left = `${Math.round(left)}px`;
+
+            const belowEdge = Math.min(Math.max(a.bottom + gap, minTop), maxBottom);
+            const aboveEdge = Math.max(Math.min(a.top - gap, maxBottom), minTop);
+            const below = Math.max(0, maxBottom - belowEdge);
+            const above = Math.max(0, aboveEdge - minTop);
+            const wantedH = menu.scrollHeight + 8;
+            const openAbove = wantedH > below && above > below;
+            const cap = Math.max(72, Math.round(openAbove ? above : below));
+            menu.style.setProperty('max-height', `${cap}px`, 'important');
+            menu.style.overflowY = 'auto';
+            const h = menu.getBoundingClientRect().height;
+            const wantedTop = openAbove ? aboveEdge - h : belowEdge;
+            const top = Math.max(minTop, Math.min(wantedTop, maxBottom - h));
+            menu.style.top = `${Math.round(top)}px`;
+        };
+
+        const schedule = () => {
+            if (raf) return;
+            raf = globalThis.requestAnimationFrame(() => {
+                raf = 0;
+                position();
+            });
+        };
+        position();
+        vv?.addEventListener('resize', schedule);
+        vv?.addEventListener('scroll', schedule);
+        globalThis.addEventListener('resize', schedule);
+        // Scroll events do not bubble, but a capture listener still sees the pane list scroll.
+        globalThis.addEventListener('scroll', schedule, true);
+        return () => {
+            if (raf) globalThis.cancelAnimationFrame?.(raf);
+            raf = 0;
+            vv?.removeEventListener('resize', schedule);
+            vv?.removeEventListener('scroll', schedule);
+            globalThis.removeEventListener('resize', schedule);
+            globalThis.removeEventListener('scroll', schedule, true);
+        };
+    }
+
     function mountActiveBodyPortals() {
         cleanupBodyPortals();
         const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
@@ -6159,12 +6320,7 @@ export function openWorldbookStitchModal({
                     `).join('')}
                 `;
                 document.body.appendChild(menu);
-                const dupRect = dupAnchor.getBoundingClientRect();
-                const dupW = Math.max(210, menu.offsetWidth || 210);
-                const dupLeft = Math.max(8, Math.min(dupRect.left, vw - dupW - 8));
-                const dupTop = Math.max(8, Math.min(dupRect.bottom + 6, vh - menu.offsetHeight - 8));
-                menu.style.left = `${Math.round(dupLeft)}px`;
-                menu.style.top = `${Math.round(dupTop)}px`;
+                const stopDupMenuPosition = positionAnchoredPortal(dupAnchor, menu, { gap: 6, align: 'end', minWidth: 210 });
                 const closeDupMenu = () => {
                     if (!state.dupPolicyMenu) return;
                     state.dupPolicyMenu = null;
@@ -6179,7 +6335,7 @@ export function openWorldbookStitchModal({
                         closeDupMenu();
                     });
                 });
-                attachDismiss('stitch-dup-menu', menu, dupAnchor, closeDupMenu);
+                attachDismiss('stitch-dup-menu', menu, dupAnchor, closeDupMenu, stopDupMenuPosition);
             }
         }
 
@@ -6204,12 +6360,7 @@ export function openWorldbookStitchModal({
                     <button type="button" class="wbo-stitch-menu-item is-danger-item" data-row-menu-delete="${esc(menuSide)}" data-uid="${esc(uidKey)}">删除条目</button>
                 `;
                 document.body.appendChild(menu);
-                const anchorRect = anchor.getBoundingClientRect();
-                const menuW = Math.max(132, menu.offsetWidth || 136);
-                const left = Math.max(8, Math.min(anchorRect.right - menuW, vw - menuW - 8));
-                const top = Math.max(8, Math.min(anchorRect.bottom + 4, vh - 168));
-                menu.style.left = `${Math.round(left)}px`;
-                menu.style.top = `${Math.round(top)}px`;
+                const stopRowMenuPosition = positionAnchoredPortal(anchor, menu, { gap: 4, align: 'end', minWidth: 132 });
                 const closeRowMenu = () => {
                     if (!state.rowActionMenu) return;
                     state.rowActionMenu = null;
@@ -6236,7 +6387,117 @@ export function openWorldbookStitchModal({
                     closeRowMenu();
                     void handleDeleteEntries(vSide, [vUid]);
                 }));
-                attachDismiss('stitch-row-menu', menu, anchor, closeRowMenu);
+                attachDismiss('stitch-row-menu', menu, anchor, closeRowMenu, stopRowMenuPosition);
+            }
+        }
+
+        // 0.6 Phone-only compact pane toolbox: 类型 / 筛选 / 分组折叠 … folded out of the head
+        if (state.paneToolbox) {
+            const tbSide = state.paneToolbox;
+            const tbAnchor = root.querySelector(`[data-pane-toolbox-toggle="${tbSide}"]`);
+            if (!tbAnchor || tbAnchor.getClientRects().length === 0) {
+                state.paneToolbox = null;
+            } else {
+                const isLeft = tbSide === 'left';
+                const browseKind = isLeft ? state.leftBrowseKind : state.rightBrowseKind;
+                const curFilter = isLeft ? state.leftStatusFilter : state.rightStatusFilter;
+                const onlyEn = isLeft ? state.leftOnlyEnabled : state.rightOnlyEnabled;
+                const summary = state.summary || {};
+                const onlyCnt = isLeft ? (summary.onlyLeft || 0) : (summary.onlyRight || 0);
+                const gcfg = isLeft ? state.leftGroupConfig : state.rightGroupConfig;
+                const collapsedSet = isLeft ? state.leftCollapsedGroups : state.rightCollapsedGroups;
+                const groupIds = gcfg?.groups?.length ? [...gcfg.groups.map((g) => g.id), '__ungrouped__'] : [];
+                const allCollapsed = groupIds.length > 0 && gcfg.groups.every((g) => collapsedSet.has(g.id));
+                const warnings = collectPaneSyntaxWarnings(tbSide);
+                const warnRecord = warnings.enabled[0] || warnings.disabled[0] || null;
+
+                const kindChip = (kind, label) => `<button type="button" class="wbo-stitch-chip-btn${browseKind === kind ? ' is-active' : ''}" data-toolbox-kind="${kind}">${label}</button>`;
+                const filterChip = (value, label) => `<button type="button" class="wbo-stitch-chip-btn${curFilter === value ? ' is-active' : ''}" data-toolbox-filter="${value}">${label}</button>`;
+
+                const menu = document.createElement('div');
+                menu.className = 'wbo-stitch-pane-toolbox wbo-stitch-portal-popover wbo-theme-scope';
+                menu.setAttribute('data-pane-toolbox-menu', tbSide);
+                applyThemeClass(menu);
+                menu.innerHTML = `
+                    <div class="wbo-stitch-toolbox-title">本栏工具</div>
+                    <div class="wbo-stitch-toolbox-sec">
+                        <span class="wbo-stitch-toolbox-label">类型</span>
+                        <div class="wbo-stitch-toolbox-chips">
+                            ${kindChip('worldbook', '世界书')}
+                            ${kindChip('preset', '预设')}
+                            ${kindChip('favorites', '收藏库')}
+                        </div>
+                    </div>
+                    <div class="wbo-stitch-toolbox-sec">
+                        <span class="wbo-stitch-toolbox-label">筛选</span>
+                        <div class="wbo-stitch-toolbox-chips">
+                            ${browseKind === 'favorites' ? '' : `
+                                ${filterChip('all', '全部')}
+                                ${filterChip('only', `仅本侧 ${onlyCnt}`)}
+                                ${filterChip('modified', `有差异 ${summary.modified || 0}`)}
+                                ${filterChip('same', `相同 ${summary.same || 0}`)}
+                            `}
+                            <button type="button" class="wbo-stitch-chip-btn${onlyEn ? ' is-active' : ''}" data-toolbox-only-enabled>${onlyEn ? '查看全部' : '只看已开'}</button>
+                            ${groupIds.length > 0 ? `<button type="button" class="wbo-stitch-chip-btn" data-toolbox-groups>${allCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
+                        </div>
+                    </div>
+                    ${warnRecord ? `
+                        <div class="wbo-stitch-toolbox-sec">
+                            <span class="wbo-stitch-toolbox-label">语法</span>
+                            <div class="wbo-stitch-toolbox-chips">
+                                <button type="button" class="wbo-stitch-chip-btn is-warn" data-toolbox-syntax>异常 ${warnings.total} 处 · 定位</button>
+                            </div>
+                        </div>
+                    ` : ''}
+                `;
+                document.body.appendChild(menu);
+                const stopToolboxPosition = positionAnchoredPortal(tbAnchor, menu, { gap: 6, align: 'end', minWidth: 236 });
+                const closeToolbox = () => {
+                    if (!state.paneToolbox) return;
+                    state.paneToolbox = null;
+                    cleanupBodyPortals();
+                };
+                menu.querySelectorAll('[data-toolbox-kind]').forEach((b) => b.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    const kind = b.getAttribute('data-toolbox-kind');
+                    closeToolbox();
+                    if (kind && kind !== browseKind) switchSideKind(tbSide, kind);
+                    else render({ preserveScroll: true });
+                }));
+                menu.querySelectorAll('[data-toolbox-filter]').forEach((b) => b.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    const next = b.getAttribute('data-toolbox-filter') || 'all';
+                    if (isLeft) state.leftStatusFilter = next;
+                    else state.rightStatusFilter = next;
+                    closeToolbox();
+                    refreshPaneList(tbSide);
+                }));
+                menu.querySelector('[data-toolbox-only-enabled]')?.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    if (isLeft) state.leftOnlyEnabled = !state.leftOnlyEnabled;
+                    else state.rightOnlyEnabled = !state.rightOnlyEnabled;
+                    closeToolbox();
+                    refreshPaneList(tbSide);
+                });
+                menu.querySelector('[data-toolbox-groups]')?.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    if (groupIds.length > 0) {
+                        if (allCollapsed) collapsedSet.clear();
+                        else {
+                            for (const g of gcfg.groups) collapsedSet.add(g.id);
+                            collapsedSet.add('__ungrouped__');
+                        }
+                    }
+                    closeToolbox();
+                    render({ preserveScroll: true });
+                });
+                menu.querySelector('[data-toolbox-syntax]')?.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    const record = warnRecord;
+                    closeToolbox();
+                    if (record) jumpToSyntaxIssue(tbSide, record.uid);
+                });
+                attachDismiss('stitch-pane-toolbox', menu, tbAnchor, closeToolbox, stopToolboxPosition);
             }
         }
 
@@ -6501,12 +6762,7 @@ export function openWorldbookStitchModal({
                     `;
                 document.body.appendChild(menu);
 
-                const rect = anchor.getBoundingClientRect();
-                const menuW = Math.max(152, menu.offsetWidth || 156);
-                const left = Math.max(8, Math.min(rect.right - menuW, vw - menuW - 8));
-                const top = Math.max(8, Math.min(rect.bottom + 4, vh - 110));
-                menu.style.left = `${Math.round(left)}px`;
-                menu.style.top = `${Math.round(top)}px`;
+                const stopCreateMenuPosition = positionAnchoredPortal(anchor, menu, { gap: 4, align: 'end', minWidth: 152 });
 
                 menu.querySelectorAll('[data-fav-new-group]').forEach((b) => b.addEventListener('click', () => {
                     state.createMenuSide = null;
@@ -6564,7 +6820,7 @@ export function openWorldbookStitchModal({
                     state.createMenuSide = null;
                     cleanupBodyPortals();
                     anchor?.classList.remove('is-active');
-                });
+                }, stopCreateMenuPosition);
                 return;
             }
         }
@@ -6820,6 +7076,9 @@ export function openWorldbookStitchModal({
         const nextForm = previousForm && root.querySelector('[data-create-entry-form=' + formSide + ']');
         if (nextForm) restoreNewEntryFields(nextForm, readNewEntryFields(previousForm));
         bindAllEvents();
+        // WHY: the head must be folded before the toolbox portal is measured/positioned.
+        syncPaneCompactHeads();
+        ensurePaneResizeObserver();
         mountActiveBodyPortals();
         positionFavPicker();
         syncStatusStripOverflowHints();
