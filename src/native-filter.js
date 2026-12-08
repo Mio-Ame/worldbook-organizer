@@ -1457,7 +1457,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.411';
+export const PLUGIN_VERSION = '2.35.412';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -2106,7 +2106,7 @@ function shouldAttachGlobalMobileFallback(selectEl) {
 }
 
 function syncGlobalMobileFallbackControl(selectEl, settings = _latestSettings, { refreshText = false } = {}) {
-    if (!isSelectElement(selectEl)) return;
+    if (!isSelectElement(selectEl) || selectEl !== getPrimaryGlobalSelectEl()) return;
     const attached = Boolean(groupedSelectControls.get(selectEl));
     const want = shouldAttachGlobalMobileFallback(selectEl);
     if (!want) {
@@ -5802,7 +5802,12 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             pushDiagUi(`key:${navigation.includes(event.key) ? event.key : 'text'}`, event.target instanceof Element ? event.target : null);
             if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) watchForeignDropdownOpen(event);
         };
+        const onForeignMouseDown = (event) => {
+            if (event.button === 0) watchForeignDropdownOpen(event);
+        };
         document.addEventListener('pointerdown', logDown, { capture: true, signal });
+        document.addEventListener('mousedown', onForeignMouseDown, { capture: true, signal });
+        document.addEventListener('pointercancel', watchForeignDropdownOpen, { capture: true, signal });
         document.addEventListener('click', watchForeignDropdownOpen, { capture: true, signal });
         // Two global boxes (a third-party clone) must stay in lockstep. Capture runs before the
         // host's own change handlers; the guard inside avoids feedback when we dispatch on clones.

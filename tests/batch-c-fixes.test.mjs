@@ -291,7 +291,7 @@ test('C1/C2: mountEntryCompareDiffView handles pendingCreate, syncPairStatus, em
     }
 });
 
-test('C1/C2/C3/C4 structural invariants & version 2.35.411 hold across all files', () => {
+test('C1/C2/C3/C4 structural invariants & 4-file version parity hold across all files', () => {
     const manifest = JSON.parse(read('manifest.json'));
     const styleCss = read('style.css');
     const styleManifest = read('src/style-manifest.js');
@@ -307,11 +307,12 @@ test('C1/C2/C3/C4 structural invariants & version 2.35.411 hold across all files
     const contrastCss = read('styles/91-workbench-contrast.css');
     const dedupCss = read('styles/92-dedup-layout.css');
 
-    // Version bump to 2.35.411 in all 4 places
-    assert.equal(manifest.version, '2.35.411');
-    assert.match(styleCss, /v2\.35\.411/);
-    assert.match(styleManifest, /STYLE_ASSET_VERSION = '2\.35\.411'/);
-    assert.match(nativeFilter, /PLUGIN_VERSION = '2\.35\.411'/);
+    // Synchronized version parity across all 4 files
+    assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+    const escapedVersion = manifest.version.replace(/\./g, '\\.');
+    assert.match(styleCss, new RegExp(`v${escapedVersion}`));
+    assert.match(styleManifest, new RegExp(`STYLE_ASSET_VERSION = '${escapedVersion}'`));
+    assert.match(nativeFilter, new RegExp(`PLUGIN_VERSION = '${escapedVersion}'`));
 
     // Replace popover uses ResizeObserver + actual height flip
     assert.match(popoverJs, /ResizeObserver/);

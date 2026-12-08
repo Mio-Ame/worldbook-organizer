@@ -13,12 +13,13 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, renderSelect2OptionResult, setDropdownGroupCollapsed, syncPickerFontFollow, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
+import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, setDropdownGroupCollapsed, syncPickerFontFollow, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
 import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
 import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, readDropdownBackground, syncDropdownTypography } from './bar-mount.js';
 import { computeDropdownHeight } from './dropdown-height.js';
 import { matchFoldControl, measureFoldRows, sampleFoldIcon, syncFoldControl, trackFoldState } from './fold-control.js';
+import { createForeignReopenGuard } from './foreign-reopen-guard.js';
 import {
     ALL_PILL,
     GLOBALS_BLOCK,
@@ -42,6 +43,18 @@ const FOREIGN_ROW_SEL = '[class*="-wi-global-selector-option"]:not([class*="-wi-
 const FOREIGN_SEARCH_SEL = 'input[class*="-wi-global-selector-search"], [class*="-wi-global-selector-search-box"] input';
 const FOREIGN_TRIGGER_SEL = '[class*="-wi-global-selector-display"]';
 const FOREIGN_OPEN_TRIGGER_SEL = `${FOREIGN_TRIGGER_SEL}, [class*="-wi-global-selector-placeholder"], [role="button"][class*="-wi-global-selector"]`;
+const FOREIGN_TRIGGER_ACTION_SEL = [
+    '[class*="remove"]',
+    '[class*="clear"]',
+    '[class*="delete"]',
+    '[class*="tag-close"]',
+    '[class*="chip-close"]',
+    '[data-remove]',
+    'input',
+    'textarea',
+    'select',
+    'button:not([class*="-wi-global-selector"])',
+].join(', ');
 const FOREIGN_BAR_CLASS = 'wbo-foreign-dd-bar';
 const FOREIGN_HIDDEN_CLASS = 'wbo-foreign-pill-hidden';
 const FOREIGN_HEAD_CLASS = 'wbo-foreign-group-head';
@@ -76,12 +89,14 @@ export const _foreignGroupingStats = {
     candidateProbe: [],
     chosen: -1,
     fold: { hits: 0, misses: 0, lastLevel: 0, lastGid: '' },
+    reopenGuard: { blocked: 0, blockedMouseDown: 0, lastMs: 0, lastEvent: '' },
     reason: '',
     at: 0,
 };
 
 /** Per-list state; kept across idempotent refreshes and disposed when the list leaves the DOM. */
 const _foreignStates = new Map();
+const _reopenGuard = createForeignReopenGuard();
 let _refreshing = false;
 
 let _timer = null;
@@ -99,6 +114,27 @@ function isVisible(el) {
     } catch {
         return false;
     }
+}
+
+function findVisibleForeignLists() {
+    return [...document.querySelectorAll(FOREIGN_OPTIONS_SEL)].filter((list) => list.isConnected && isVisible(list));
+}
+
+function hasVisibleForeignDropdown() {
+    return [...document.querySelectorAll(`${FOREIGN_DROPDOWN_SEL}, ${FOREIGN_OPTIONS_SEL}`)].some(isVisible);
+}
+
+function matchEventTarget(event, selector) {
+    const direct = event.target instanceof Element ? event.target : event.target?.parentElement;
+    const hit = direct?.closest?.(selector);
+    if (hit) return hit;
+    return event.composedPath?.()?.find((node) => node instanceof HTMLElement && node.matches(selector)) || null;
+}
+
+function isForeignTriggerAction(event, trigger) {
+    const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+    const action = target?.closest?.(FOREIGN_TRIGGER_ACTION_SEL);
+    return Boolean(action && trigger && action !== trigger && trigger.contains(action));
 }
 
 /** 这本书名字 → 分组归属（用的就是设置面板/普通下拉同一套分类）。 */
@@ -219,7 +255,7 @@ function disposeForeignState(state) {
 }
 
 /** AC2：第三方行补上与主框同款的星标按钮（同一个类名/行为）。 */
-function ensureForeignActions(row, name, showGroupPill) {
+function ensureForeignActions(row, name, showGroupPill, pinnedSet = null) {
     if (!(row instanceof HTMLElement) || !name) return;
     let button = row.querySelector('.wbo-s2-pin-btn');
     if (!button) {
@@ -240,13 +276,17 @@ function ensureForeignActions(row, name, showGroupPill) {
         const actions = document.createElement('span');
         actions.className = 'wbo-s2-right wbo-foreign-actions';
         actions.dataset.wboForeignActions = '1';
-        const rendered = renderSelect2OptionResult({ id: name, text: name }, { showGroupPill });
-        rendered?.[0]?.querySelectorAll?.('.wbo-s2-badge').forEach((badge) => {
-            badge.dataset.wboBadgeLabel = badge.textContent;
-            badge.setAttribute('aria-label', badge.textContent);
-            badge.textContent = '';
+        const meta = _latestClassification?.byName?.get(String(name).trim());
+        const hasCustomGroups = (_latestClassification?.customGroups?.length || 0) > 0;
+        if (showGroupPill && meta && (hasCustomGroups || meta.isInCharGroup)) {
+            const label = String(meta.groupName ?? '');
+            const badge = document.createElement('span');
+            badge.className = `wbo-s2-badge${meta.isInCharGroup ? ' is-char' : ''}`;
+            badge.title = label;
+            badge.dataset.wboBadgeLabel = label;
+            badge.setAttribute('aria-label', label);
             actions.append(badge);
-        });
+        }
         const rawTitle = [...row.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
         if (rawTitle) {
             const title = document.createElement('span');
@@ -259,7 +299,10 @@ function ensureForeignActions(row, name, showGroupPill) {
         actions.append(button);
         row.append(actions);
     }
-    syncForeignPin(button, Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.includes(name));
+    const isPinned = pinnedSet
+        ? pinnedSet.has(name)
+        : (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.includes(name));
+    syncForeignPin(button, isPinned);
 }
 
 function syncForeignPin(button, pinned) {
@@ -615,16 +658,17 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         });
         root._wboRefreshSurface = state.releaseSurface.refresh;
         state.observer = new MutationObserver((records) => {
-            if (!list.isConnected) {
+            if (!list.isConnected || !isVisible(list)) {
                 disposeForeignState(state);
                 _foreignStates.delete(list);
                 return;
             }
-            if (records.some(({ target }) => target === list || target.closest?.('[data-wbo-foreign-head]')
-                || (target.parentElement === list && isForeignRow(target)))) scheduleForeignGrouping();
+            if (records.some(({ type, target }) => type === 'childList'
+                && (target === list || target.closest?.('[data-wbo-foreign-head]')
+                    || (target.parentElement === list && isForeignRow(target))))) scheduleForeignGrouping();
         });
         state.observer.observe(list, { childList: true, subtree: true });
-        if (root !== list) state.observer.observe(root, { childList: true });
+        if (root !== list) state.observer.observe(root, { childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
         if (root.parentElement) state.observer.observe(root.parentElement, { childList: true });
         for (const type of ['click', 'keydown']) {
             document.addEventListener(type, (event) => onForeignFold(event, state), { capture: true, signal: state.handlers.signal });
@@ -691,7 +735,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
             if (!byName.has(item.name)) byName.set(item.name, []);
             byName.get(item.name).push(item.row);
             item.row.classList.add('wbo-foreign-option');
-            ensureForeignActions(item.row, item.name, state.active === ALL_PILL || state.active === PINNED_BLOCK);
+            ensureForeignActions(item.row, item.name, state.active === ALL_PILL || state.active === PINNED_BLOCK, pinned);
         }
         const placed = new Set();
         const vendorHeads = [...list.children].filter((node) => node.matches('.select2-results__group, [role="button"][aria-expanded]'));
@@ -752,6 +796,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     applyForeignVisibility(state, !state.px && action === 'sync' ? 'open' : action, foldedGid);
     // Rows now carry .wbo-foreign-option, so re-probe the actual row surface (T2).
     state.releaseSurface?.refresh?.();
+    state.observer.takeRecords();
     // R11: the vendor removes its list on close; refresh the pre-close frame on every
     // grouping/fold pass so the export still has geometry even after teardown.
     if (state.bar) captureOpenVisualSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
@@ -908,14 +953,54 @@ export function scheduleForeignGrouping() {
 }
 
 export function watchForeignDropdownOpen(event) {
-    if (_latestSettings?.foreignDropdownBar !== true || typeof MutationObserver !== 'function') return;
+    if (_latestSettings?.foreignDropdownBar !== true || typeof MutationObserver !== 'function') {
+        _reopenGuard.reset();
+        return;
+    }
+    if (event.type === 'pointercancel') {
+        _reopenGuard.reset();
+        return;
+    }
     // Native dispatch preserves the trigger in the event path even if an earlier capture
     // listener detached its pressed child while opening the popup.
-    const path = event.composedPath?.();
-    const hits = (selector) => event.target?.closest?.(selector)
-        || path?.some((node) => node instanceof HTMLElement && node.matches(selector));
-    if (!hits(FOREIGN_OPEN_TRIGGER_SEL) || hits(FOREIGN_DROPDOWN_SEL)) return;
-    if (event.type === 'click' && pendingOpen) return;
+    const trigger = matchEventTarget(event, FOREIGN_OPEN_TRIGGER_SEL);
+    const inDropdown = Boolean(matchEventTarget(event, FOREIGN_DROPDOWN_SEL));
+    const onTrigger = Boolean(trigger && !inDropdown);
+    const isAction = isForeignTriggerAction(event, trigger);
+    if (event.type === 'pointerdown') {
+        const visibleLists = findVisibleForeignLists();
+        const hasUntrackedVisible = visibleLists.some((list) => !_foreignStates.has(list));
+        const hasOpenDropdown = _foreignStates.size > 0 || hasVisibleForeignDropdown();
+        const armedClose = _reopenGuard.onPress({ onTrigger, isAction, hasOpenDropdown, hasUntrackedVisible });
+        if (!onTrigger || isAction || armedClose) return;
+    } else if (event.type === 'mousedown') {
+        const res = _reopenGuard.onMouseDown({ onTrigger, isAction, dropdownVisibleNow: hasVisibleForeignDropdown() });
+        if (res.block) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            _foreignGroupingStats.reopenGuard.blockedMouseDown += 1;
+            _foreignGroupingStats.reopenGuard.lastMs = res.elapsedMs;
+            _foreignGroupingStats.reopenGuard.lastEvent = 'mousedown';
+        }
+        return;
+    } else if (event.type === 'click') {
+        const res = _reopenGuard.onClick({ onTrigger, isAction, dropdownVisibleNow: hasVisibleForeignDropdown() });
+        if (res.block) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            _foreignGroupingStats.reopenGuard.blocked += 1;
+            _foreignGroupingStats.reopenGuard.lastMs = res.elapsedMs;
+            _foreignGroupingStats.reopenGuard.lastEvent = 'click';
+            return;
+        }
+        if (res.closing || !onTrigger || isAction) return;
+        if (pendingOpen) return;
+    } else if (event.type === 'keydown') {
+        _reopenGuard.reset();
+        if (!onTrigger || isAction) return;
+    } else if (!onTrigger || isAction) {
+        return;
+    }
     pendingOpen?.stop();
     const startedAt = performance.now();
     let timeout = null;
@@ -970,6 +1055,7 @@ export function installForeignGroupingObserver() {
 
 export function teardownForeignGrouping() {
     _installed = false;
+    _reopenGuard.reset();
     pendingOpen?.stop();
     if (_timer !== null) clearTimeout(_timer);
     _timer = null;
