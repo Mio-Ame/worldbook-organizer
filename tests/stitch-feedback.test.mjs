@@ -195,3 +195,28 @@ test('creating, copying a draft, and saving it use the background preset file pa
     assert.equal((await afterReload.restoreTargetNativeSnapshotDirect('preset', '草稿副本', draft)).ok, true);
     assert.deepEqual(host, before);
 });
+
+test('per-pane undo: records filter by target and interleaved toggles coalesce inside their own target', async () => {
+    const { recordStitchUndo, filterStitchUndoRecords, describeStitchUndoRecords } = await import('../src/stitch-undo.js');
+    const leftKey = 'worldbook::左书';
+    const rightKey = 'worldbook::右书';
+    const stack = [];
+    const push = (targetKey, label, extra = {}) => recordStitchUndo(stack, { targetKey, label, prevPayload: { targetKey }, ...extra });
+
+    push(leftKey, '关闭「甲」');
+    push(rightKey, '删除「乙」');
+    assert.equal(filterStitchUndoRecords(stack, leftKey).length, 1);
+    assert.equal(filterStitchUndoRecords(stack, rightKey).length, 1);
+    assert.match(describeStitchUndoRecords(filterStitchUndoRecords(stack, leftKey)), /本栏可撤回 1 次/);
+    assert.deepEqual(filterStitchUndoRecords(stack, 'worldbook::没有这本书'), []);
+
+    // A toggle run on the right, then one on the left, then the right run returns to its start.
+    push(rightKey, '开启「乙」', { toggleKey: 'entry:0', toggleBefore: '[true]', toggleAfter: '[false]' });
+    push(leftKey, '开启「甲」', { toggleKey: 'entry:0', toggleBefore: '[true]', toggleAfter: '[false]' });
+    assert.equal(filterStitchUndoRecords(stack, rightKey).length, 2, 'right keeps its own toggle run');
+    assert.equal(filterStitchUndoRecords(stack, leftKey).length, 2, 'left toggle must never merge into the right run');
+    push(rightKey, '恢复', { toggleKey: 'entry:0', toggleBefore: '[false]', toggleAfter: '[true]' });
+    assert.equal(filterStitchUndoRecords(stack, rightKey).length, 1, 'right run cancels back to its start, leaving only 删除「乙」');
+    assert.equal(filterStitchUndoRecords(stack, leftKey).length, 2);
+    assert.equal(stack.length, 3);
+});

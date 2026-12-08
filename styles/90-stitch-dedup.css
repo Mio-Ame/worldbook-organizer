@@ -610,12 +610,15 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex-shrink: 0;
 }
 
-.wbo-stitch-win-chrome .wbo-stitch-undo-btn {
-    height: 24px !important;
-    min-height: 24px !important;
+/* R38 revised: 撤回 moved from the chrome into each pane's search row (the old 多选 slot). */
+.wbo-stitch-search-row .wbo-stitch-undo-btn {
+    flex: 0 0 auto;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
     padding: 0 8px !important;
     border-radius: 5px !important;
-    font-size: 11px !important;
+    font-size: 11.5px !important;
+    white-space: nowrap;
 }
 
 .wbo-stitch-modal:not(.wbo-dedup-modal) .wbo-stitch-win-chrome .wbo-stitch-win-max {

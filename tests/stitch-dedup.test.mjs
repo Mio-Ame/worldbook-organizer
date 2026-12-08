@@ -421,7 +421,9 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.equal(stitchHandle.modal.querySelector('[data-capsule-rules]'), null, 'local 缝合设置 button moved into main Settings');
         assert.equal(stitchHandle.modal.querySelector('[data-stitch-footer-bar]'), null, 'bottom footer bar must be removed');
         assert.ok(stitchHandle.modal.querySelector('.wbo-stitch-win-chrome[data-wbo-drag-handle] .wbo-stitch-win-close[data-stitch-close]'), 'dedicated top window chrome separates × from pane buttons');
-        assert.ok(stitchHandle.modal.querySelector('.wbo-stitch-root > [data-capsule-undo]'), 'floating 撤回 pill lives directly in root');
+        assert.ok(stitchHandle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-search-row [data-capsule-undo="left"]'), 'per-pane 撤回 chip sits in the left search row');
+        assert.ok(stitchHandle.modal.querySelector('[data-stitch-pane="right"] .wbo-stitch-search-row [data-capsule-undo="right"]'), 'per-pane 撤回 chip sits in the right search row');
+        assert.equal(stitchHandle.modal.querySelectorAll('.wbo-stitch-win-chrome [data-capsule-undo]').length, 0, 'top chrome no longer hosts 撤回');
         assert.ok(stitchHandle.modal.querySelector('[data-split-handle]'), 'must have mobile split handle');
         assert.equal(stitchHandle.modal.querySelectorAll('[data-entry-check]').length, 0, 'default mode must have zero checkboxes');
 
@@ -783,8 +785,8 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(handle.modal.querySelector('[data-stitch-footer-bar]'), null, 'bottom footer bar must be removed');
             assert.equal(handle.modal.querySelector('[data-capsule-swap]'), null, '互换 button must be removed');
             assert.equal(handle.modal.querySelector('[data-capsule-rules]'), null, 'local 缝合设置 moved into main Settings');
-            const undoFloatBtn = handle.modal.querySelector('.wbo-stitch-root > [data-capsule-undo]');
-            assert.ok(undoFloatBtn && undoFloatBtn.hidden === true, 'floating 撤回 pill auto-hides when undoStack is empty');
+            const undoFloatBtn = handle.modal.querySelector('[data-stitch-pane="left"] [data-capsule-undo="left"]');
+            assert.ok(undoFloatBtn && undoFloatBtn.hidden === true, 'per-pane 撤回 chip auto-hides when that pane has no undo record');
 
             // Status filter strip: 有差异 keeps amber dot and 仅本侧 restores teal dot; 相同 stays neutral
             const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-status-pill]')];

@@ -16,7 +16,7 @@
 import { armDragReleaseClickGuard, clearDragReleaseClickGuard } from './drag-release-click-guard.js';
 import { findStitchGroupDrop, moveBefore, pointInElement } from './stitch-reorder.js';
 import { selectTextareaRange } from './textarea-selection.js';
-import { describeStitchUndo, recordStitchUndo } from './stitch-undo.js';
+import { describeStitchUndoRecords, filterStitchUndoRecords, recordStitchUndo } from './stitch-undo.js';
 
 import {
     _callbacks,
@@ -2630,18 +2630,21 @@ export function openWorldbookStitchModal({
         });
     }
 
-    async function performUndo() {
-        if (state.stitchBusy || session.undoStack.length === 0) return;
-        const record = session.undoStack[session.undoStack.length - 1];
+    async function performUndo(side = 'left') {
+        if (state.stitchBusy) return;
+        const records = sideUndoRecords(side);
+        if (records.length === 0) return;
+        const record = records[records.length - 1];
+        const stackIndex = session.undoStack.indexOf(record);
         await runBusy(async () => {
             const targetKey = record.targetKey || stitchDraftKey(record.targetKind, record.targetName || record.targetWorldName || '');
             const rec = session.drafts.get(targetKey);
             if (!rec || !record.prevPayload) {
-                session.undoStack.pop();
+                if (stackIndex >= 0) session.undoStack.splice(stackIndex, 1);
                 showToast('error', '未找到可撤回的内存快照');
                 return;
             }
-            session.undoStack.pop();
+            if (stackIndex >= 0) session.undoStack.splice(stackIndex, 1);
             rec.draftPayload = record.prevPayload;
             rec.dirty = Boolean(record.prevDirty);
             rec.pendingWbGroupAssigns = record.prevPendingAssigns || [];
@@ -3404,12 +3407,14 @@ export function openWorldbookStitchModal({
     }
 
     function updateCapsuleState() {
-        const undoBtn = root.querySelector('[data-capsule-undo]');
-        if (undoBtn) {
-            const cnt = state.undoStack.length;
+        for (const side of ['left', 'right']) {
+            const undoBtn = root.querySelector(`[data-capsule-undo="${side}"]`);
+            if (!undoBtn) continue;
+            const records = sideUndoRecords(side);
+            const cnt = records.length;
             undoBtn.hidden = cnt === 0;
             undoBtn.disabled = cnt === 0 || state.stitchBusy;
-            undoBtn.title = describeStitchUndo(state.undoStack);
+            undoBtn.title = describeStitchUndoRecords(records);
             undoBtn.textContent = cnt > 0 ? `撤回 (${cnt})` : '撤回';
         }
         updateChromeAuditDot();
@@ -3431,10 +3436,11 @@ export function openWorldbookStitchModal({
                 showToast('error', res.error || '复制条目失败');
                 return;
             }
+            // WHY: opening the fresh copy used to shove the rest of the list out of view.
+            // Keep both rows collapsed; the copy is still one tap away from editing.
             const expanded = side === 'left' ? state.leftExpanded : state.rightExpanded;
-            const draftKey = draftKeyFor(side, kind, targetName, uid);
-            if (!state.draftEdits.get(draftKey)?.dirty) expanded.delete(uid);
-            expanded.add(res.uid);
+            expanded.delete(res.uid);
+            if (!state.draftEdits.get(draftKeyFor(side, kind, targetName, uid))?.dirty) expanded.delete(uid);
             if (side === 'left') {
                 state.leftStatusFilter = 'all';
                 state.leftOnlyEnabled = false;
@@ -4669,6 +4675,7 @@ export function openWorldbookStitchModal({
                     <div class="wbo-stitch-head-row3">
                         <div class="wbo-stitch-search-row">
                             <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="搜索条目..." autocomplete="off" spellcheck="false">
+                            ${renderPaneUndoButtonHtml(side)}
                             ${createMenuHtml}
                         </div>
                         <div class="wbo-stitch-list-bar" data-pane-list-bar="${side}">
@@ -4802,10 +4809,23 @@ export function openWorldbookStitchModal({
         `;
     }
 
-    function renderUndoButtonHtml() {
-        const undoCnt = state.undoStack.length;
+    function sideUndoTargetKey(side) {
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        if (!targetName || (kind !== 'worldbook' && kind !== 'preset')) return '';
+        return stitchDraftKey(kind, targetName);
+    }
+
+    /** Records belonging to THIS pane's current target: each pane gets its own undo count. */
+    function sideUndoRecords(side) {
+        return filterStitchUndoRecords(state.undoStack, sideUndoTargetKey(side));
+    }
+
+    function renderPaneUndoButtonHtml(side) {
+        const records = sideUndoRecords(side);
+        const undoCnt = records.length;
         return `
-            <button type="button" class="wbo-stitch-chip-btn wbo-stitch-undo-btn" data-capsule-undo title="${esc(describeStitchUndo(state.undoStack))}"${undoCnt === 0 ? ' hidden' : ''}${state.stitchBusy ? ' disabled' : ''}>${undoCnt > 0 ? `撤回 (${undoCnt})` : '撤回'}</button>
+            <button type="button" class="wbo-stitch-chip-btn wbo-stitch-undo-btn" data-capsule-undo="${side}" title="${esc(describeStitchUndoRecords(records))}"${undoCnt === 0 ? ' hidden' : ''}${state.stitchBusy ? ' disabled' : ''}>${undoCnt > 0 ? `撤回 (${undoCnt})` : '撤回'}</button>
         `;
     }
 
@@ -5816,7 +5836,9 @@ export function openWorldbookStitchModal({
                 refreshPaneList(side);
             });
         });
-        root.querySelector('[data-capsule-undo]')?.addEventListener('click', performUndo);
+        root.querySelectorAll('[data-capsule-undo]').forEach((undoBtn) => {
+            undoBtn.addEventListener('click', () => { void performUndo(undoBtn.getAttribute('data-capsule-undo') || 'left'); });
+        });
         root.querySelector('[data-fav-undo]')?.addEventListener('click', handleUndoUnfavorite);
 
         // Favorite instant group picker popover
@@ -6697,7 +6719,6 @@ export function openWorldbookStitchModal({
                     <button type="button" class="wbo-stitch-chrome-btn" data-stitch-audit-open title="本地检查变量引用、闭合标签与结构问题">体检${auditCount > 0 ? '<span class="wbo-stitch-chrome-dot" aria-hidden="true"></span>' : ''}</button>
                     <button type="button" class="wbo-stitch-chrome-btn is-policy" data-stitch-dup-policy title="${esc(dupInfo.tip)}">遇重:${esc(dupInfo.short)}</button>
                 </div>
-                ${renderUndoButtonHtml()}
                 ${renderFullscreenButtonHtml()}
                 <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
             </div>

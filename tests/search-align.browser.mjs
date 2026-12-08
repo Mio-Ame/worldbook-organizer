@@ -149,7 +149,8 @@ for (const hostile of [false, true]) {
                 await waitForCondition(cdp, () => document.querySelector('.wbo-stitch-search-row input'));
                 const stitch = await cdp.evalFn(() => {
                     const input = document.querySelector('.wbo-stitch-search-row input');
-                    const button = document.querySelector('.wbo-stitch-search-row .wbo-stitch-chip-btn');
+                    const button = [...document.querySelectorAll('.wbo-stitch-search-row .wbo-stitch-chip-btn')]
+                        .find((el) => !el.hidden && el.getClientRects().length > 0);
                     const ir = input.getBoundingClientRect();
                     const br = button.getBoundingClientRect();
                     return { inputH: ir.height, buttonH: br.height, inputTop: ir.top, buttonTop: br.top,

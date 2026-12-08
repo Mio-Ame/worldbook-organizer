@@ -224,15 +224,15 @@ test('stitch creates independent native entries, keeps draft actions below the l
             const left = document.querySelector('[data-pane-list="left"]');
             const right = document.querySelector('[data-pane-list="right"]');
             const footer = document.querySelector('[data-pane-draft-footer="left"]');
-            const undo = document.querySelector('[data-capsule-undo]');
+            const undo = document.querySelector('[data-capsule-undo="left"]');
             const row = left.querySelector('.wbo-stitch-entry-row');
             const chrome = document.querySelector('.wbo-stitch-win-chrome');
             return {
                 listTopDelta: Math.abs(left.getBoundingClientRect().top - right.getBoundingClientRect().top),
                 footerBelow: footer.getBoundingClientRect().top >= left.getBoundingClientRect().bottom,
-                undoBesideClose: undo.parentElement === chrome
-                    && undo.getBoundingClientRect().right <= chrome.querySelector('[data-stitch-close]').getBoundingClientRect().left
-                    && !!chrome.querySelector('[data-wbo-fullscreen-btn]'),
+                undoInLeftSearchRow: undo.parentElement.classList.contains('wbo-stitch-search-row')
+                    && undo.closest('[data-stitch-pane="left"]') === left.closest('[data-stitch-pane="left"]'),
+                undoNotInChrome: !chrome.querySelector('[data-capsule-undo]'),
                 undoAboveList: undo.getBoundingClientRect().bottom <= left.getBoundingClientRect().top,
                 titleSize: getComputedStyle(row.querySelector('.wbo-stitch-entry-name')).fontSize,
                 minHeight: getComputedStyle(row).minHeight,
@@ -240,7 +240,7 @@ test('stitch creates independent native entries, keeps draft actions below the l
             };
         });
         assert.deepEqual(layout, {
-            listTopDelta: 0, footerBelow: true, undoBesideClose: true, undoAboveList: true,
+            listTopDelta: 0, footerBelow: true, undoInLeftSearchRow: true, undoNotInChrome: true, undoAboveList: true,
             titleSize: '14px', minHeight: '37px', gap: '6px',
         });
         assert.deepEqual(await cdp.evalFn(() => window.stitchToasts), []);
@@ -351,7 +351,7 @@ test('stitch preserves the other pane and drives reorder, undo, compare and synt
         await waitForCondition(cdp, () => document.querySelector('[data-entry-wrap="right"]')?.dataset.entryUid === 'b');
         assert.deepEqual((await rows()).slice(0, 2), ['b', 'a']);
         await new Promise((done) => setTimeout(done, 150));
-        await cdp.clickSelector('[data-capsule-undo]');
+        await cdp.clickSelector('[data-capsule-undo="right"]');
         await waitForCondition(cdp, () => document.querySelector('[data-entry-wrap="right"]')?.dataset.entryUid === 'a');
         assert.deepEqual((await rows()).slice(0, 2), original.slice(1, 3));
 
