@@ -223,13 +223,14 @@ test('stitch creates independent native entries, keeps draft actions below the l
         const layout = await cdp.evalFn(() => {
             const left = document.querySelector('[data-pane-list="left"]');
             const right = document.querySelector('[data-pane-list="right"]');
-            const footer = document.querySelector('[data-pane-draft-footer="left"]');
+            const saveChip = document.querySelector('[data-save-draft="left"]');
             const undo = document.querySelector('[data-capsule-undo="left"]');
             const row = left.querySelector('.wbo-stitch-entry-row');
             const chrome = document.querySelector('.wbo-stitch-win-chrome');
             return {
                 listTopDelta: Math.abs(left.getBoundingClientRect().top - right.getBoundingClientRect().top),
-                footerBelow: footer.getBoundingClientRect().top >= left.getBoundingClientRect().bottom,
+                noDraftFooterBar: document.querySelectorAll('[data-pane-draft-footer]').length === 0,
+                saveChipInLeftSearchRow: Boolean(saveChip) && saveChip.closest('.wbo-stitch-search-row') !== null,
                 undoInLeftSearchRow: undo.parentElement.classList.contains('wbo-stitch-search-row')
                     && undo.closest('[data-stitch-pane="left"]') === left.closest('[data-stitch-pane="left"]'),
                 undoNotInChrome: !chrome.querySelector('[data-capsule-undo]'),
@@ -240,7 +241,8 @@ test('stitch creates independent native entries, keeps draft actions below the l
             };
         });
         assert.deepEqual(layout, {
-            listTopDelta: 0, footerBelow: true, undoInLeftSearchRow: true, undoNotInChrome: true, undoAboveList: true,
+            listTopDelta: 0, noDraftFooterBar: true, saveChipInLeftSearchRow: true,
+            undoInLeftSearchRow: true, undoNotInChrome: true, undoAboveList: true,
             titleSize: '14px', minHeight: '37px', gap: '6px',
         });
         assert.deepEqual(await cdp.evalFn(() => window.stitchToasts), []);

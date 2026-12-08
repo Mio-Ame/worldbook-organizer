@@ -64,8 +64,8 @@ function measureWorkbench({ scope, diff = false }) {
         switchOff: sample('.wbo-stitch-entry-row.is-off .wbo-stitch-switch[aria-checked="false"]'),
         pillMod: sample('.wbo-stitch-row-diff-btn.is-status-modified'),
         rowCompare: sample('.wbo-stitch-row-act.is-compare'),
-        rowCopy: sample('[data-row-copy]'),
-        rowDelete: sample('[data-row-delete]'),
+        // Phones fold 收藏/复制/删除 into one ··· (R43 mobile note); both forms share the ghost class.
+        rowAction: sample('.wbo-stitch-entry-controls .wbo-stitch-row-act:not(.is-compare)'),
         dotOnly: sample('.wbo-stitch-status-pill[data-status-pill="only"] .wbo-stitch-legend-dot.is-only'),
         dotMod: sample('.wbo-stitch-status-pill[data-status-pill="modified"] .wbo-stitch-legend-dot.is-modified'),
         dotOnlyPill: sample('[data-status-strip="left"] [data-status-pill="only"]'),
@@ -121,7 +121,7 @@ function checkHierarchy(before, after, label, { diff = false } = {}) {
         // R43 revised (plan A): only 有差异 keeps a ghost text tag; other rows use quiet icon actions
         check(after.pillMod.border === 'solid' && after.pillMod.edge >= 1.05, 'pillMod requires ghost tag border');
         check(after.pillMod.textContrast >= 4.5, 'pillMod text contrast must reach AA');
-        for (const actKey of ['rowCompare', 'rowCopy', 'rowDelete']) {
+        for (const actKey of ['rowCompare', 'rowAction']) {
             check(after[actKey].textContrast >= 4.5, actKey + ' icon must stay legible on the row');
             check(rgbDistance(after[actKey].rgb, after.on.rgb) <= 16, actKey + ' must stay a ghost button, never a filled chip');
         }
@@ -186,8 +186,7 @@ test('R43: five palettes in light/dark, mobile/desktop deliver soft hierarchy, s
                 && !!document.querySelector('.wbo-stitch-entry-row.is-off')
                 && !!document.querySelector('.wbo-stitch-row-diff-btn.is-status-modified')
                 && !!document.querySelector('.wbo-stitch-row-act.is-compare')
-                && !!document.querySelector('[data-row-copy]')
-                && !!document.querySelector('[data-row-delete]'));
+                && !!document.querySelector('.wbo-stitch-entry-controls .wbo-stitch-row-act:not(.is-compare)'));
             const stitchArgs = { scope: '.wbo-stitch-modal' };
             await toggleContrast(cdp, false);
             const before = await cdp.evalFn(measureWorkbench, stitchArgs);

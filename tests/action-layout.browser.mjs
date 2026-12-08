@@ -228,3 +228,47 @@ test('R46: actual manager, settings, organize, scan, grouping, dedup, compare an
     console.log('REAL_ACTION_AUDIT', JSON.stringify({ evidence, failures }));
     assert.deepEqual(failures, []);
 }));
+
+test('R43 mobile: row 收藏/复制/删除 collapse into one ··· menu on phones, desktop keeps three icons', async () => fixture(async (cdp, url, server) => {
+    const book = '行操作形状';
+    for (const viewport of [VIEWPORTS.mobile, { ...VIEWPORTS.mobile, width: 360 }, VIEWPORTS.desktop]) {
+        await resetAndBoot(cdp, url, { viewport, seed: createDefaultSeed({ worldbooks: { [book]: { entries: {
+            0: { uid: 0, comment: '条目甲', content: '正文甲', displayIndex: 0 },
+        } } } }) });
+        await cdp.evalFn(async ({ path, bookName }) => {
+            const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
+            window.shapeStitch = openWorldbookStitchModal({ leftBook: bookName });
+        }, { path: plugin, bookName: book });
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-row="left"][data-entry-uid="0"]'));
+
+        const shape = await cdp.evalFn(() => ({
+            vw: window.innerWidth,
+            more: document.querySelectorAll('[data-stitch-pane="left"] [data-row-menu-toggle]').length,
+            copy: document.querySelectorAll('[data-stitch-pane="left"] [data-row-copy]').length,
+            del: document.querySelectorAll('[data-stitch-pane="left"] [data-row-delete]').length,
+            star: document.querySelectorAll('[data-stitch-pane="left"] [data-entry-star]').length,
+        }));
+        const compact = shape.vw <= 767;
+        const label = JSON.stringify({ viewport, shape });
+        assert.equal(shape.more, compact ? 1 : 0, `··· only on phones ${label}`);
+        assert.equal(shape.copy, compact ? 0 : 1, `quick copy only on desktop ${label}`);
+        assert.equal(shape.del, compact ? 0 : 1, `quick delete only on desktop ${label}`);
+        assert.equal(shape.star, compact ? 0 : 1, `inline star only on desktop ${label}`);
+
+        if (compact) {
+            await cdp.evalFn(() => document.querySelector('[data-row-menu-toggle]').click());
+            await waitForCondition(cdp, () => !!document.querySelector('[data-row-action-menu]'));
+            const items = await cdp.evalFn(() => [...document.querySelectorAll('[data-row-action-menu] .wbo-stitch-menu-item')]
+                .map((b) => ({ text: b.textContent.trim(), h: Math.round(b.getBoundingClientRect().height) })));
+            assert.deepEqual(items.map((i) => i.text), ['收藏此条目', '复制条目', '删除条目'], label);
+            assert.ok(items.every((i) => i.h >= 44), `menu items need 44px thumbs ${JSON.stringify(items)}`);
+            assert.equal(await cdp.evalFn(() => document.querySelector('[data-row-action-menu]').getBoundingClientRect().width > 100), true);
+            await cdp.evalFn(() => document.querySelector('[data-row-menu-copy]').click());
+            await waitForCondition(cdp, () => document.querySelectorAll('[data-stitch-row="left"]').length === 2);
+            assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-row-action-menu]'))), false, 'menu closes after an action');
+            assert.equal(await cdp.evalFn(() => document.querySelectorAll('[data-entry-wrap="left"].is-expanded').length), 0, 'copied row stays collapsed');
+            assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
+        }
+        // Each iteration reboots the page, so no need to close a window that still holds a dirty draft.
+    }
+}));

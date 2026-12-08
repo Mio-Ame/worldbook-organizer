@@ -242,6 +242,29 @@
     background: var(--wbo-st-tray) !important;
 }
 
+/* R43 mobile note: phones collapse 收藏 / 复制 / 删除 into one per-row ··· menu.
+   The menu is body-mounted (fixed) so the scrollable list can never clip it, and every
+   item stays 44px tall for a comfortable thumb target. */
+.wbo-stitch-row-menu {
+    position: fixed;
+    z-index: 60;
+    min-width: 132px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 9px;
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    background: var(--wbo-st-card-on, #FCFCFB);
+    box-shadow: 0 8px 20px rgba(28, 30, 34, 0.16);
+}
+
+.wbo-stitch-row-menu .wbo-stitch-menu-item {
+    min-height: 44px;
+    padding: 0 12px !important;
+    font-size: 13px !important;
+}
+
 .wbo-stitch-menu-item.is-danger-item {
     color: var(--wbo-st-danger) !important;
 }
@@ -313,21 +336,16 @@
     opacity: 0.72;
 }
 
-.wbo-stitch-draft-footer {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    flex-shrink: 0;
-    padding: 4px 0 1px;
-    border-top: 1px solid var(--wbo-st-border);
+/* R26/R38 revised: the draft footer bar is retired; the only in-window save affordance is
+   the compact 保存 chip rendered inside each pane's search row while that pane is dirty. */
+.wbo-stitch-save-slot {
+    display: contents;
 }
 
-.wbo-stitch-draft-footer > .wbo-stitch-dirty-badge {
-    margin-inline-end: auto;
+.wbo-stitch-save-slot:empty {
+    display: none;
 }
 
-.wbo-stitch-draft-footer:empty,
 .wbo-stitch-syntax-slot:empty {
     display: none;
 }
@@ -4698,25 +4716,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-size: 12.5px;
     font-weight: 600;
     pointer-events: none;
-}
-
-.wbo-stitch-dirty-badge {
-    display: inline-flex;
-    align-items: center;
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--wbo-st-amber-bg);
-    border: 1px solid color-mix(in srgb, var(--wbo-st-amber) 45%, transparent);
-    color: var(--wbo-st-amber-fg);
-    font-size: 10.5px;
-    font-weight: 600;
-    white-space: nowrap;
-    flex-shrink: 0;
-}
-
-.wbo-stitch-chip-btn.is-dirty-save {
-    font-weight: 600 !important;
 }
 
 .wbo-stitch-close-3choice {

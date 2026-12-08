@@ -295,17 +295,17 @@ test('dragging WB/multi-select/Favorites into expanded and collapsed third-party
             && Boolean(document.querySelector('[data-stitch-pane="right"] [data-group-section-id="grp_exp"] [data-entry-uid="p_exp"]'))
         ));
 
-        // B2 check: open + 新建 popover, click 多选 in a SINGLE click -> closes popover AND activates 多选
+        // B2 check: open + 新建 popover, click 多选 in a SINGLE click -> closes popover AND arms both panes
         await cdp.clickSelector('[data-create-menu-toggle="left"]');
         await waitForCondition(cdp, () => !!document.querySelector('[data-create-menu="left"]'));
-        await cdp.clickSelector('[data-toggle-multi="left"]');
+        await cdp.clickSelector('[data-toggle-multi-all]');
         await waitForCondition(cdp, () => (
             !document.querySelector('[data-create-menu="left"]')
-            && document.querySelector('[data-toggle-multi="left"]')?.classList.contains('is-active')
+            && document.querySelector('[data-toggle-multi-all]')?.getAttribute('aria-pressed') === 'true'
         ));
         // Toggle multi back off for first single drag
-        await cdp.clickSelector('[data-toggle-multi="left"]');
-        await waitForCondition(cdp, () => !document.querySelector('[data-toggle-multi="left"]')?.classList.contains('is-active'));
+        await cdp.clickSelector('[data-toggle-multi-all]');
+        await waitForCondition(cdp, () => document.querySelector('[data-toggle-multi-all]')?.getAttribute('aria-pressed') === 'false');
 
         // Collapse 折叠组 before dragging
         await cdp.clickSelector('[data-group-toggle="right"][data-group-id="grp_col"]');
@@ -328,7 +328,7 @@ test('dragging WB/multi-select/Favorites into expanded and collapsed third-party
         assert.deepEqual(expTitles, ['展开原条目', '拖进展开组']);
 
         // 2. Multi-select WB entries 1 & 2 and drag onto COLLAPSED 折叠组 header
-        await cdp.clickSelector('[data-toggle-multi="left"]');
+        await cdp.clickSelector('[data-toggle-multi-all]');
         await waitForCondition(cdp, () => document.querySelectorAll('[data-entry-check="left"]').length === 3);
         await cdp.evalFn(() => {
             for (const uid of ['1', '2']) {
