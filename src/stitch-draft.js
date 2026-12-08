@@ -18,9 +18,11 @@ import {
     allocateUniquePresetIdentifier,
     applyPresetPromptPatch,
     assignPromptToPresetGroup,
+    computePresetGroupInsertionAnchor,
     createNewPresetPrompt,
     discoverPresetPromptGroups,
     extractPresetEntriesForStitch,
+    findAuthoritativePresetGroupHolders,
     mapPresetPromptToWorldbookEntry,
     mapWorldbookEntryToPresetPrompt,
     normalizeEntryTitleKey,
@@ -29,7 +31,9 @@ import {
     planPresetPromptMigrationIntoTarget,
     planPresetPromptStitchIntoTarget,
     presetRoleToWorldbookRole,
+    removeIdsFromPresetGroupCollection,
     resolvePresetPromptOrderBucket,
+    writePresetGroupMemberAssignment,
 } from './core/stitch.js';
 import { allocateUniqueCommentTitle } from './core/stitch.js';
 import { extractWorldbookEntriesForStitchFromPayload } from './host.js';
@@ -123,15 +127,8 @@ export function extractEntriesFromDraftPayload(kind, name, payload, pendingWbAss
 }
 
 function findPresetPromptGroupsNode(payload) {
-    if (!payload?.extensions || typeof payload.extensions !== 'object') return null;
-    const layout = payload.extensions.worldbook_organizer?.presetPromptGroups;
-    if (layout?.stitchLayout === true) return layout;
-    for (const val of Object.values(payload.extensions)) {
-        if (val && typeof val === 'object' && val.presetPromptGroups && typeof val.presetPromptGroups === 'object') {
-            return val.presetPromptGroups;
-        }
-    }
-    return null;
+    const holders = findAuthoritativePresetGroupHolders(payload);
+    return holders.stitchLayout || holders.thirdParty[0]?.ppg || holders.own || null;
 }
 
 function ensurePresetGroupsNode(payload) {
@@ -149,27 +146,30 @@ function ensurePresetGroupsNode(payload) {
     return node;
 }
 
-function removeIdsFromPresetGroupNode(ppg, idSet) {
-    if (!ppg || typeof ppg !== 'object' || !(idSet instanceof Set) || idSet.size === 0) return;
-    for (const dictKey of ['prompts', 'assignments']) {
-        const dict = ppg[dictKey];
-        if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
-        for (const pid of Object.keys(dict)) {
-            if (idSet.has(String(pid).trim())) delete dict[pid];
-        }
-    }
-    if (Array.isArray(ppg.groups)) {
-        for (const g of ppg.groups) {
-            if (!g || typeof g !== 'object') continue;
-            for (const arrKey of ['promptIds', 'identifiers', 'prompts', 'entries', 'members', 'items', 'ids', 'uids']) {
-                if (Array.isArray(g[arrKey])) {
-                    g[arrKey] = g[arrKey].filter((item) => {
-                        const s = String(typeof item === 'object' ? (item?.identifier ?? item?.uid ?? item?.id ?? '') : (item ?? '')).trim();
-                        return !idSet.has(s);
-                    });
-                }
-            }
-        }
+function isThirdPartyGroupNode(payload, ppg) {
+    if (!ppg) return false;
+    const holders = findAuthoritativePresetGroupHolders(payload);
+    return holders.thirdParty.some((h) => h.ppg === ppg);
+}
+
+function syncInclusiveRangeBounds(payload, orderedUids, nextGroupOf) {
+    const rangeGroups = Array.isArray(payload?.extensions?.entryGrouping)
+        ? payload.extensions.entryGrouping
+        : null;
+    if (!rangeGroups) return;
+    for (let idx = 0; idx < rangeGroups.length; idx += 1) {
+        const rg = rangeGroups[idx];
+        if (!rg || rg.mode === 'exclusive') continue;
+        const rgId = String(rg.id ?? `eg_${idx}`).trim();
+        const members = orderedUids.filter((id) => nextGroupOf(id) === rgId);
+        const startVal = members[0] || '';
+        const endVal = members[members.length - 1] || '';
+        if ('startIdentifier' in rg || (!('startId' in rg) && !('start' in rg))) rg.startIdentifier = startVal;
+        else if ('startId' in rg) rg.startId = startVal;
+        else rg.start = startVal;
+        if ('endIdentifier' in rg || (!('endId' in rg) && !('end' in rg))) rg.endIdentifier = endVal;
+        else if ('endId' in rg) rg.endId = endVal;
+        else rg.end = endVal;
     }
 }
 
@@ -366,8 +366,30 @@ export function applyDraftDeleteEntries(kind, payload, uids = []) {
                 if (deletedCount === 0 && b.order.length < beforeLen) deletedCount = beforeLen - b.order.length;
             }
         }
-        const ppg = findPresetPromptGroupsNode(next);
-        if (ppg) removeIdsFromPresetGroupNode(ppg, idSet);
+        const holders = findAuthoritativePresetGroupHolders(next);
+        for (const { ppg } of holders.thirdParty) removeIdsFromPresetGroupCollection(ppg, idSet);
+        if (holders.own) removeIdsFromPresetGroupCollection(holders.own, idSet);
+        for (const cand of holders.topLevelCandidates) removeIdsFromPresetGroupCollection(cand, idSet);
+        if (holders.rangeGroups) {
+            const oldConfig = discoverPresetPromptGroups('', payload, null);
+            const remainingOrder = extractPresetEntriesForStitch(next).map((e) => String(e.uid));
+            for (const rg of holders.rangeGroups) {
+                if (!rg || rg.mode === 'exclusive') continue;
+                const rgId = String(rg.id ?? '').trim();
+                const startId = String(rg.startIdentifier ?? rg.startId ?? rg.start ?? '').trim();
+                const endId = String(rg.endIdentifier ?? rg.endId ?? rg.end ?? '').trim();
+                if (!idSet.has(startId) && !idSet.has(endId)) continue;
+                const surviving = remainingOrder.filter((id) => oldConfig?.assignments?.[id] === rgId && !idSet.has(id));
+                const nextStart = surviving[0] || '';
+                const nextEnd = surviving[surviving.length - 1] || '';
+                if ('startIdentifier' in rg || (!('startId' in rg) && !('start' in rg))) rg.startIdentifier = nextStart;
+                else if ('startId' in rg) rg.startId = nextStart;
+                else rg.start = nextStart;
+                if ('endIdentifier' in rg || (!('endId' in rg) && !('end' in rg))) rg.endIdentifier = nextEnd;
+                else if ('endId' in rg) rg.endId = nextEnd;
+                else rg.end = nextEnd;
+            }
+        }
         if (deletedCount === 0) return { ok: false, error: '未在预设中找到要删除的条目' };
         return { ok: true, deletedCount, nextPayload: next };
     }
@@ -486,6 +508,7 @@ export function applyDraftStitchEntries({
     skipIdentical = true,
     conflictMode = 'copy',
     insertBeforeUid = null,
+    dropGroupId = '',
 } = {}) {
     if (!dstPayload || typeof dstPayload !== 'object') return { ok: false, error: '目标数据无效' };
     const cleanUids = [...new Set((sourceUids || []).map((u) => String(u ?? '').trim()).filter(Boolean))];
@@ -548,14 +571,31 @@ export function applyDraftStitchEntries({
         const m = mapWorldbookEntryToPresetPrompt(src, {});
         return { ...m.prompt, enabled: m.enabled };
     });
+    const cleanDropGroupId = String(dropGroupId ?? '').trim();
+    const { insertBeforeUid: resolvedBefore, insertAfterUid: resolvedAfter } = cleanDropGroupId
+        ? computePresetGroupInsertionAnchor(nextDst, cleanDropGroupId, insertBeforeUid)
+        : { insertBeforeUid, insertAfterUid: null };
     const plan = planPresetPromptStitchIntoTarget(presetInputs, nextDst, {
         skipIdentical,
         conflictMode,
-        insertBeforeUid,
+        insertBeforeUid: resolvedBefore,
+        insertAfterUid: resolvedAfter,
         sourceKind: 'preset',
     });
     if (plan.summary.changedCount === 0) {
         return { ok: true, nextPayload: nextDst, summary: plan.summary, addedKeys: [] };
+    }
+    if (cleanDropGroupId && cleanDropGroupId !== '__ungrouped__' && Array.isArray(plan.addedIdentifiers) && plan.addedIdentifiers.length > 0) {
+        let prevAnchor = resolvedAfter;
+        for (let i = 0; i < plan.addedIdentifiers.length; i += 1) {
+            const newId = String(plan.addedIdentifiers[i].identifier);
+            assignPromptToPresetGroup(plan.nextPresetData, newId, cleanDropGroupId, {
+                insertBeforeId: i === 0 ? resolvedBefore : null,
+                insertAfterId: prevAnchor,
+                createIfMissing: false,
+            });
+            prevAnchor = newId;
+        }
     }
     return {
         ok: true,
@@ -661,9 +701,15 @@ export function applyDraftCreatePresetGroup(payload, groupName, uids = []) {
     let seq = ppg.groups.length + 1;
     let id = `pg_${seq}`;
     while (used.has(id)) { seq += 1; id = `pg_${seq}`; }
-    ppg.groups.push({ id, name, enabled: true, promptIds: [] });
+    const isThirdParty = isThirdPartyGroupNode(next, ppg);
+    const hasMemberArrays = ppg.groups.some((g) => g && Array.isArray(g.promptIds));
+    ppg.groups.push(hasMemberArrays || !isThirdParty
+        ? { id, name, enabled: true, promptIds: [] }
+        : { id, name, enabled: true });
     const ids = [...new Set((Array.isArray(uids) ? uids : []).map((u) => String(u ?? '').trim()).filter(Boolean))];
-    for (const pid of ids) ppg.prompts[pid] = id;
+    for (const pid of ids) {
+        writePresetGroupMemberAssignment(ppg, pid, id, { isThirdParty });
+    }
     return { ok: true, groupId: id, assigned: ids.length, nextPayload: next };
 }
 
@@ -672,16 +718,28 @@ export function applyDraftRenamePresetGroup(payload, groupId, newName) {
     const name = String(newName ?? '').trim();
     if (!payload || !gid || !name) return { ok: false, error: '分组名或标识无效' };
     const next = deepClone(payload);
+    const holders = findAuthoritativePresetGroupHolders(next);
     const ppg = findPresetPromptGroupsNode(next);
-    if (!ppg || !Array.isArray(ppg.groups)) return { ok: false, error: '未在预设中找到分组配置' };
-    const group = ppg.groups.find((g) => String(g?.id ?? '') === gid);
-    if (!group) return { ok: false, error: '未找到目标预设分组' };
-    if (ppg.groups.some((g) => g !== group && String(g?.name ?? '').trim() === name)) {
-        return { ok: false, error: `已存在同名预设分组「${name}」` };
+    if (ppg && Array.isArray(ppg.groups)) {
+        const group = ppg.groups.find((g) => String(g?.id ?? g?.groupId ?? '') === gid);
+        if (!group) return { ok: false, error: '未找到目标预设分组' };
+        if (ppg.groups.some((g) => g !== group && String(g?.name ?? '').trim() === name)) {
+            return { ok: false, error: `已存在同名预设分组「${name}」` };
+        }
+        group.name = name;
+        group.title = name;
+        return { ok: true, groupId: gid, nextPayload: next };
     }
-    group.name = name;
-    group.title = name;
-    return { ok: true, groupId: gid, nextPayload: next };
+    if (holders.rangeGroups) {
+        const rg = holders.rangeGroups.find((r, idx) => String(r?.id ?? `eg_${idx}`).trim() === gid);
+        if (!rg) return { ok: false, error: '未找到目标预设分组' };
+        if (holders.rangeGroups.some((r) => r !== rg && String(r?.name ?? r?.title ?? '').trim() === name)) {
+            return { ok: false, error: `已存在同名预设分组「${name}」` };
+        }
+        rg.name = name;
+        return { ok: true, groupId: gid, nextPayload: next };
+    }
+    return { ok: false, error: '未在预设中找到分组配置' };
 }
 
 export function getPresetGroupMemberIds(groupConfig, groupId) {
@@ -703,11 +761,25 @@ function removePresetGroup(payload, groupId, { presetName = '', confirmedIds, de
         return { ok: false, error: '组内条目已变化，请重新确认' };
     }
     const next = deepClone(payload);
-    const layout = editableStitchPresetGroups(next, groupConfig);
-    layout.groups = layout.groups
-        .map((candidate, index) => ({ ...candidate, id: String(candidate?.id ?? candidate?.groupId ?? ('pg_' + index)).trim() }))
-        .filter((candidate) => candidate.id !== gid);
-    removeIdsFromPresetGroupNode(layout, idSet);
+    const holders = findAuthoritativePresetGroupHolders(next);
+    if (!holders.stitchLayout && !holders.thirdParty.length && !holders.own && holders.rangeGroups) {
+        const rgIdx = holders.rangeGroups.findIndex((r, idx) => String(r?.id ?? `eg_${idx}`).trim() === gid);
+        if (rgIdx >= 0) holders.rangeGroups.splice(rgIdx, 1);
+    } else {
+        const layout = editableStitchPresetGroups(next, groupConfig);
+        layout.groups = layout.groups
+            .map((candidate, index) => ({ ...candidate, id: String(candidate?.id ?? candidate?.groupId ?? ('pg_' + index)).trim() }))
+            .filter((candidate) => candidate.id !== gid);
+        removeIdsFromPresetGroupCollection(layout, idSet);
+        for (const dictKey of ['prompts', 'assignments']) {
+            const dict = layout[dictKey];
+            if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
+            for (const [pid, assigned] of Object.entries(dict)) {
+                const rawVal = typeof assigned === 'object' ? (assigned?.groupId ?? assigned?.group ?? assigned?.id) : assigned;
+                if (String(rawVal ?? '').trim() === gid) delete dict[pid];
+            }
+        }
+    }
     if (!deleteEntries) return { ok: true, dissolvedName: group.name, nextPayload: next };
     next.prompts = next.prompts.filter((prompt) => !idSet.has(String(prompt?.identifier ?? '').trim()));
     for (const bucket of Array.isArray(next.prompt_order) ? next.prompt_order : []) {
@@ -731,29 +803,41 @@ export function applyDraftTogglePresetGroupEnabled(payload, groupId, enabled) {
     if (!payload || !gid || gid === '__ungrouped__') return { ok: false, error: '预设或分组标识无效' };
     const nextOn = Boolean(enabled);
     const next = deepClone(payload);
+    const holders = findAuthoritativePresetGroupHolders(next);
     const ppg = findPresetPromptGroupsNode(next);
-    if (!ppg || !Array.isArray(ppg.groups)) return { ok: false, error: '未在预设中找到分组配置' };
-    const targetGroup = ppg.groups.find((g) => String(g?.id ?? '').trim() === gid);
-    if (!targetGroup) return { ok: false, error: '未找到目标预设分组' };
 
+    let targetGroup = null;
     const memberIds = new Set();
-    const collectAssigned = (mapObj) => {
-        if (!mapObj || typeof mapObj !== 'object') return;
-        for (const [pid, assignedGid] of Object.entries(mapObj)) {
-            const rawVal = typeof assignedGid === 'object'
-                ? (assignedGid?.groupId ?? assignedGid?.group ?? assignedGid?.id ?? '')
-                : assignedGid;
-            if (String(rawVal ?? '').trim() === gid) memberIds.add(String(pid));
+    if (ppg && Array.isArray(ppg.groups)) {
+        targetGroup = ppg.groups.find((g) => String(g?.id ?? g?.groupId ?? '').trim() === gid) || null;
+        if (!targetGroup) return { ok: false, error: '未找到目标预设分组' };
+        const collectAssigned = (mapObj) => {
+            if (!mapObj || typeof mapObj !== 'object') return;
+            for (const [pid, assignedGid] of Object.entries(mapObj)) {
+                const rawVal = typeof assignedGid === 'object'
+                    ? (assignedGid?.groupId ?? assignedGid?.group ?? assignedGid?.id ?? '')
+                    : assignedGid;
+                if (String(rawVal ?? '').trim() === gid) memberIds.add(String(pid));
+            }
+        };
+        collectAssigned(ppg.prompts);
+        collectAssigned(ppg.assignments);
+        const directIds = targetGroup.promptIds || targetGroup.identifiers || targetGroup.prompts;
+        if (Array.isArray(directIds)) {
+            for (const pid of directIds) {
+                const s = String(typeof pid === 'object' ? (pid?.identifier ?? pid?.uid ?? pid?.id ?? '') : (pid ?? '')).trim();
+                if (s) memberIds.add(s);
+            }
         }
-    };
-    collectAssigned(ppg.prompts);
-    collectAssigned(ppg.assignments);
-    const directIds = targetGroup.promptIds || targetGroup.identifiers || targetGroup.prompts;
-    if (Array.isArray(directIds)) {
-        for (const pid of directIds) {
-            const s = String(pid ?? '').trim();
-            if (s) memberIds.add(s);
+    } else if (holders.rangeGroups) {
+        targetGroup = holders.rangeGroups.find((r, idx) => String(r?.id ?? `eg_${idx}`).trim() === gid) || null;
+        if (!targetGroup) return { ok: false, error: '未找到目标预设分组' };
+        const discovered = discoverPresetPromptGroups('', next, null);
+        for (const [pid, assignedGid] of Object.entries(discovered?.assignments || {})) {
+            if (assignedGid === gid) memberIds.add(pid);
         }
+    } else {
+        return { ok: false, error: '未在预设中找到分组配置' };
     }
 
     const toggled = [{ item: targetGroup, enabled: targetGroup.enabled !== false }];
@@ -784,11 +868,30 @@ export function applyDraftReorderPresetGroups(payload, orderedGroupIds = [], gro
         return { ok: false, error: '预设数据或分组顺序为空' };
     }
     const next = deepClone(payload);
+    const holders = findAuthoritativePresetGroupHolders(next);
+    if (!holders.stitchLayout && !holders.thirdParty.length && !holders.own && holders.rangeGroups) {
+        if (holders.rangeGroups.length < 2) return { ok: false, error: '未在预设中找到可调序的分组' };
+        const byId = new Map(holders.rangeGroups.map((r, idx) => [String(r?.id ?? `eg_${idx}`), r]));
+        const nextRanges = [];
+        const seen = new Set();
+        for (const rawId of orderedGroupIds) {
+            const id = String(rawId ?? '').trim();
+            if (!id || seen.has(id) || !byId.has(id)) continue;
+            seen.add(id);
+            nextRanges.push(byId.get(id));
+        }
+        for (const r of holders.rangeGroups) {
+            const id = String(r?.id ?? '');
+            if (!seen.has(id)) nextRanges.push(r);
+        }
+        next.extensions.entryGrouping = nextRanges;
+        return { ok: true, nextPayload: next };
+    }
     const ppg = groupConfig ? editableStitchPresetGroups(next, groupConfig) : findPresetPromptGroupsNode(next);
     if (!ppg || !Array.isArray(ppg.groups) || ppg.groups.length < 2) {
         return { ok: false, error: '未在预设中找到可调序的分组' };
     }
-    const byId = new Map(ppg.groups.map((g) => [String(g?.id ?? ''), g]));
+    const byId = new Map(ppg.groups.map((g) => [String(g?.id ?? g?.groupId ?? ''), g]));
     const nextGroups = [];
     const seen = new Set();
     for (const rawId of orderedGroupIds) {
@@ -798,7 +901,7 @@ export function applyDraftReorderPresetGroups(payload, orderedGroupIds = [], gro
         nextGroups.push(byId.get(id));
     }
     for (const g of ppg.groups) {
-        const id = String(g?.id ?? '');
+        const id = String(g?.id ?? g?.groupId ?? '');
         if (!seen.has(id)) nextGroups.push(g);
     }
     ppg.groups = nextGroups;
@@ -806,15 +909,16 @@ export function applyDraftReorderPresetGroups(payload, orderedGroupIds = [], gro
 }
 
 function editableStitchPresetGroups(payload, groupConfig) {
+    const holders = findAuthoritativePresetGroupHolders(payload);
+    if (holders.stitchLayout) return holders.stitchLayout;
+    if (holders.thirdParty.length > 0) return holders.thirdParty[0].ppg;
+    if (holders.own) return holders.own;
     if (!payload.extensions || typeof payload.extensions !== 'object' || Array.isArray(payload.extensions)) payload.extensions = {};
     const owner = payload.extensions.worldbook_organizer ??= {};
-    const existing = owner.presetPromptGroups;
-    if (existing?.stitchLayout === true) return existing;
-    // Keep third-party representations intact and persist the editable layout in the preset itself.
     owner.presetPromptGroups = {
         stitchLayout: true,
-        groups: deepClone(groupConfig.groups),
-        prompts: { ...groupConfig.assignments },
+        groups: deepClone(groupConfig?.groups || []),
+        prompts: { ...(groupConfig?.assignments || {}) },
     };
     return owner.presetPromptGroups;
 }
@@ -831,12 +935,50 @@ export function applyDraftReorderEntries(kind, name, payload, sourceUids, drop, 
         return { ok: true, nextPayload, nextPendingWbAssigns };
     }
 
+    const holdersBefore = findAuthoritativePresetGroupHolders(payload);
+    if (
+        drop?.targetUid == null
+        && !holdersBefore.stitchLayout
+        && !holdersBefore.thirdParty.length
+        && !holdersBefore.own
+        && holdersBefore.rangeGroups
+        && plan.targetGroup !== '__ungrouped__'
+    ) {
+        const anchor = computePresetGroupInsertionAnchor(payload, plan.targetGroup, null, { excludeIds: plan.moved });
+        const rg = holdersBefore.rangeGroups.find((r, idx) => String(r?.id ?? `eg_${idx}`).trim() === plan.targetGroup);
+        if (rg?.mode === 'exclusive' && anchor.insertBeforeUid) {
+            const movedArr = entries.map((e) => String(e.uid)).filter((id) => plan.moved.has(id));
+            const remaining = entries.map((e) => String(e.uid)).filter((id) => !plan.moved.has(id));
+            const insertIdx = remaining.indexOf(String(anchor.insertBeforeUid));
+            if (insertIdx >= 0) {
+                remaining.splice(insertIdx, 0, ...movedArr);
+                plan.orderedUids = remaining;
+                plan.before = String(anchor.insertBeforeUid);
+            }
+        }
+    }
+
     const next = reorderPresetDraftEntries(payload, plan);
-    if (plan.groupChanged) {
-        const groups = editableStitchPresetGroups(next, groupConfig);
-        for (const uid of plan.moved) {
-            if (plan.targetGroup === '__ungrouped__') delete groups.prompts[uid];
-            else groups.prompts[uid] = plan.targetGroup;
+    const holdersAfter = findAuthoritativePresetGroupHolders(next);
+    if (!holdersAfter.stitchLayout && !holdersAfter.thirdParty.length && !holdersAfter.own && holdersAfter.rangeGroups) {
+        const oldAssignments = groupConfig?.assignments || {};
+        syncInclusiveRangeBounds(next, plan.orderedUids, (id) => (
+            plan.moved.has(id)
+                ? (plan.targetGroup === '__ungrouped__' ? '' : plan.targetGroup)
+                : (oldAssignments[id] || '')
+        ));
+    } else if (plan.groupChanged) {
+        const targetHolders = holdersAfter.thirdParty.length > 0 && !holdersAfter.stitchLayout
+            ? holdersAfter.thirdParty.map((h) => ({ ppg: h.ppg, isThirdParty: true }))
+            : [{ ppg: editableStitchPresetGroups(next, groupConfig), isThirdParty: false }];
+        for (const { ppg, isThirdParty } of targetHolders) {
+            const orderedMoved = plan.orderedUids.filter((id) => plan.moved.has(id));
+            for (const uid of orderedMoved) {
+                writePresetGroupMemberAssignment(ppg, uid, plan.targetGroup, {
+                    isThirdParty,
+                    insertBeforeId: plan.before || null,
+                });
+            }
         }
     }
     return { ok: true, nextPayload: next };
@@ -891,10 +1033,20 @@ export function applyDraftDuplicateEntry(kind, name, payload, uid, pending = [],
         // WHY: Preserve enabled state and custom order fields per native preset bucket.
         if (orderIndex >= 0) bucket.order.splice(orderIndex + 1, 0, { ...deepClone(bucket.order[orderIndex]), identifier: copyId });
     }
-    if (groupId && groupConfig.groups.some((group) => group.id === groupId)) {
-        editableStitchPresetGroups(next, groupConfig).prompts[copyId] = groupId;
-    }
     ids.splice(index + 1, 0, copyId);
+    if (groupId && groupConfig.groups.some((group) => group.id === groupId)) {
+        const holders = findAuthoritativePresetGroupHolders(next);
+        if (!holders.stitchLayout && !holders.thirdParty.length && !holders.own && holders.rangeGroups) {
+            syncInclusiveRangeBounds(next, ids, (id) => (id === copyId ? groupId : (groupConfig.assignments?.[id] || '')));
+        } else {
+            const targetHolders = holders.thirdParty.length > 0 && !holders.stitchLayout
+                ? holders.thirdParty.map((h) => ({ ppg: h.ppg, isThirdParty: true }))
+                : [{ ppg: editableStitchPresetGroups(next, groupConfig), isThirdParty: false }];
+            for (const { ppg, isThirdParty } of targetHolders) {
+                writePresetGroupMemberAssignment(ppg, copyId, groupId, { isThirdParty, insertAfterId: uid });
+            }
+        }
+    }
     return {
         ok: true, uid: copyId, title,
         nextPayload: reorderPresetDraftEntries(next, { orderedUids: ids, moved: new Set([copyId]), before: ids[index + 2] }),

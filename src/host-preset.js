@@ -14,6 +14,7 @@ import {
     createNewPresetPrompt,
     discoverPresetPromptGroups,
     extractPresetEntriesForStitch,
+    findAuthoritativePresetGroupHolders,
     mapPresetPromptToWorldbookEntry,
     mapWorldbookEntryToPresetPrompt,
     planEntryMigrationIntoTarget,
@@ -21,6 +22,7 @@ import {
     planPresetPromptMigrationIntoTarget,
     planPresetPromptStitchIntoTarget,
     resolvePresetPromptOrderBucket,
+    writePresetGroupMemberAssignment,
 } from './core/stitch.js';
 import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 import { verifyNativeDraftBase } from './host-native-write-safety.js';
@@ -586,8 +588,16 @@ export async function createPresetPromptGroupDirect(presetName, groupName, uids 
         let seq = ppg.groups.length + 1;
         let id = `pg_${seq}`;
         while (used.has(id)) { seq += 1; id = `pg_${seq}`; }
-        ppg.groups.push({ id, name, enabled: true, promptIds: [] });
-        for (const pid of ids) ppg.prompts[pid] = id;
+        const holders = findAuthoritativePresetGroupHolders(payload);
+        const isThirdParty = holders.thirdParty.some((h) => h.ppg === ppg);
+        const hasMemberArrays = ppg.groups.some((g) => g && Array.isArray(g.promptIds));
+        const nextGroup = hasMemberArrays || !isThirdParty
+            ? { id, name, enabled: true, promptIds: [] }
+            : { id, name, enabled: true };
+        ppg.groups.push(nextGroup);
+        for (const pid of ids) {
+            writePresetGroupMemberAssignment(ppg, pid, id, { isThirdParty });
+        }
         const saved = await persistPresetPayload(clean, payload);
         if (!saved.ok) return saved;
         return { ok: true, groupId: id, assigned: ids.length, undoRecord: presetGroupUndoRecord(clean, prevSnapshot) };
@@ -810,14 +820,13 @@ export async function reorderPresetEntryDirect(presetName, sourceUid, { targetUi
 
         // 3. Optionally move across presetPromptGroups
         if (targetGroupId !== null && targetGroupId !== undefined) {
-            const ppg = findPresetPromptGroupsNode(payload);
-            if (ppg && typeof ppg === 'object') {
-                removeIdsFromPresetGroupNode(ppg, new Set([srcId]));
-                if (!ppg.prompts || typeof ppg.prompts !== 'object' || Array.isArray(ppg.prompts)) ppg.prompts = {};
-                const cleanGid = String(targetGroupId).trim();
-                if (cleanGid && cleanGid !== '__ungrouped__') {
-                    ppg.prompts[srcId] = cleanGid;
-                }
+            const holders = findAuthoritativePresetGroupHolders(payload);
+            const targetHolders = holders.thirdParty.length > 0
+                ? holders.thirdParty.map((h) => ({ ppg: h.ppg, isThirdParty: true }))
+                : (holders.own ? [{ ppg: holders.own, isThirdParty: false }] : []);
+            const cleanGid = String(targetGroupId).trim();
+            for (const { ppg, isThirdParty } of targetHolders) {
+                writePresetGroupMemberAssignment(ppg, srcId, cleanGid, { isThirdParty, insertBeforeId: dstId || null });
             }
         }
 
@@ -1484,12 +1493,11 @@ export async function copyEntryGroupToTargetDirect({
                 targetGroup = { id: newGid, name: group.name, enabled: true, promptIds: [] };
                 ppg.groups.push(targetGroup);
             }
+            const holders = findAuthoritativePresetGroupHolders(plan.nextPresetData);
+            const isThirdParty = holders.thirdParty.some((h) => h.ppg === ppg);
             const gid = String(targetGroup.id ?? '');
             for (const item of plan.addedIdentifiers) {
-                ppg.prompts[String(item.identifier)] = gid;
-                if (Array.isArray(targetGroup.promptIds) && !targetGroup.promptIds.map(String).includes(String(item.identifier))) {
-                    targetGroup.promptIds.push(String(item.identifier));
-                }
+                writePresetGroupMemberAssignment(ppg, item.identifier, gid, { isThirdParty });
                 try { assignPromptToPresetGroup(plan.nextPresetData, item.identifier, group.name); } catch { /* non-fatal */ }
             }
         }
@@ -1677,7 +1685,7 @@ export async function saveBookAsCopyDirect(kind, sourceName, newName) {
     });
 }
 
-/** 校验导入的 JSON 是酒馆世界书 / 预设结构，并给出安全的名字建议。 */
+/** 校验导入的 JSON 是酒馆世界书 / 预设结构，并给出安全的名字建议与跨格式切换提示。 */
 export function validateImportedBookJson(raw, expectedKind = 'worldbook') {
     let data = raw;
     if (typeof data === 'string') {
@@ -1686,17 +1694,56 @@ export function validateImportedBookJson(raw, expectedKind = 'worldbook') {
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
         return { ok: false, error: 'JSON 根节点必须是对象' };
     }
-    const isWorldbook = data.entries && typeof data.entries === 'object' && !Array.isArray(data.entries);
-    const isPreset = Array.isArray(data.prompts);
-    if (expectedKind === 'preset' && !isPreset) return { ok: false, error: '这个文件不是酒馆预设（缺少 prompts 数组）' };
-    if (expectedKind === 'worldbook' && !isWorldbook) return { ok: false, error: '这个文件不是酒馆世界书（缺少 entries 对象）' };
+    const isWorldbook = Boolean(data.entries && typeof data.entries === 'object');
+    const isPreset = Array.isArray(data.prompts) || Array.isArray(data.prompt_order);
+    const wbCount = isWorldbook
+        ? (Array.isArray(data.entries) ? data.entries.length : Object.keys(data.entries).length)
+        : 0;
+    const presetCount = isPreset
+        ? (Array.isArray(data.prompts)
+            ? data.prompts.length
+            : (Array.isArray(data.prompt_order?.[0]?.order) ? data.prompt_order[0].order.length : 0))
+        : 0;
+
+    if (expectedKind === 'worldbook') {
+        if (isWorldbook) return { ok: true, kind: 'worldbook', data, count: wbCount };
+        if (isPreset) {
+            return {
+                ok: false,
+                mismatch: true,
+                detectedKind: 'preset',
+                expectedKind: 'worldbook',
+                data,
+                count: presetCount,
+                error: '这是一个酒馆预设 JSON，而非世界书 JSON',
+            };
+        }
+        return { ok: false, error: '这个文件不是酒馆世界书（缺少 entries 对象）' };
+    }
+
+    if (expectedKind === 'preset') {
+        if (isPreset) return { ok: true, kind: 'preset', data, count: presetCount };
+        if (isWorldbook) {
+            return {
+                ok: false,
+                mismatch: true,
+                detectedKind: 'worldbook',
+                expectedKind: 'preset',
+                data,
+                count: wbCount,
+                error: '这是一个酒馆世界书 JSON，而非预设 JSON',
+            };
+        }
+        return { ok: false, error: '这个文件不是酒馆预设（缺少 prompts / prompt_order）' };
+    }
+
     if (!isWorldbook && !isPreset) return { ok: false, error: '无法识别的酒馆文件结构' };
-    const resolvedKind = isPreset && expectedKind !== 'worldbook' ? 'preset' : (isWorldbook ? 'worldbook' : 'preset');
+    const resolvedKind = isPreset ? 'preset' : 'worldbook';
     return {
         ok: true,
         kind: resolvedKind,
         data,
-        count: resolvedKind === 'preset' ? data.prompts.length : Object.keys(data.entries).length,
+        count: resolvedKind === 'preset' ? presetCount : wbCount,
     };
 }
 
@@ -1736,7 +1783,10 @@ export async function saveImportedBookDirect(kind, name, payload, { background =
         if (names.some((name) => name.toLowerCase() === clean.toLowerCase())) {
             return { ok: false, error: `已存在同名预设「${clean}」` };
         }
-        const saved = await persistPresetPayload(clean, checked.data, { background });
+        const savePayload = Array.isArray(checked.data.prompts)
+            ? checked.data
+            : { ...deepClone(checked.data), prompts: [] };
+        const saved = await persistPresetPayload(clean, savePayload, { background });
         if (!saved.ok) return saved;
         return { ok: true, kind: 'preset', name: clean };
     });

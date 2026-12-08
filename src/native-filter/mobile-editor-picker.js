@@ -451,6 +451,7 @@ export function openMobileEditorPickerSheet() {
 
     bindDrawerSafeBubbleGuard(overlay);
     bindDrawerSafeBubbleGuard(popover);
+    overlay.addEventListener('wbo:popover-close', () => closePicker());
     overlay.addEventListener('click', (ev) => {
         ev.stopPropagation();
         if (ev.target === overlay) closePicker();

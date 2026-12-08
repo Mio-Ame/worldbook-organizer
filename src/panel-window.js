@@ -77,10 +77,16 @@ function placeOverlayAboveOpenPanels(overlay) {
                 ...dialogs);
         }
     }
+    const firstPromptIdx = panels.findIndex((panel) => panel.classList.contains('wbo-prompt-overlay'));
     panels.forEach((panel, idx) => {
         // WHY: Native mobile stylesheets sometimes pin `z-index` on dialogs with !important; an inline
         // important declaration keeps our dialogs above the panel instead of silently opening behind it.
-        const nextZ = String(Math.min(10099, 10010 + idx));
+        // Keep blocking prompt overlays (and any child submodal stacked above them) in the 10300+ band
+        // so prompts never fall below minimized pills (10100) or body portals (10200..10210) while
+        // preserving strict monotonic stacking order.
+        const nextZ = (firstPromptIdx >= 0 && idx >= firstPromptIdx)
+            ? String(10300 + (idx - firstPromptIdx))
+            : String(Math.min(10099, 10010 + idx));
         if (panel.style.getPropertyValue('z-index') !== nextZ || panel.style.getPropertyPriority('z-index') !== 'important') {
             panel.style.setProperty('z-index', nextZ, 'important');
         }
@@ -195,7 +201,7 @@ function stableWindowHeight(baseVh, ratio, cap) {
 function isDesktopAutoFocusAllowed() {
     const w = globalThis.innerWidth || (typeof document !== 'undefined' ? document.documentElement?.clientWidth : 0) || 0;
     const coarse = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: coarse)').matches;
-    return w > 680 && !coarse;
+    return w > 680 && !coarse && !isPhoneLike();
 }
 
 function bindImeSafeEnter(inputEl, onEnter, { preventDefault = true } = {}) {
@@ -489,14 +495,25 @@ function isLivePopup(el) {
     return Number.parseFloat(style.opacity || '1') > 0;
 }
 
+function removeStaleSubModalOverlay(overlay) {
+    if (!(overlay instanceof HTMLElement)) return;
+    if (overlay.classList.contains('wbo-prompt-overlay') || overlay.id === PROMPT_OVERLAY_ID) {
+        closeInlinePrompt();
+        if (!overlay.isConnected) return;
+    }
+    const idx = _subModalStack.indexOf(overlay);
+    if (idx >= 0) _subModalStack.splice(idx, 1);
+    cleanupOverlayWindowControls(overlay);
+    overlay.remove();
+}
+
 function healTapBlockerAt(target) {
     const element = target instanceof Element ? target : null;
     if (!element) return;
     const overlay = element.closest('.wbo-submodal-overlay');
     if (overlay) {
         if (!isLivePopup(overlay.querySelector('.wbo-modal'))) {
-            cleanupOverlayWindowControls(overlay);
-            overlay.remove();
+            removeStaleSubModalOverlay(overlay);
         }
         return;
     }
@@ -522,10 +539,13 @@ function disposeTapBlockerHealer() {
 
 function closeGroupVisibilityPopover() {
     const visibilityPopover = document.getElementById('wbo-vis-popover-backdrop');
-    visibilityPopover?.dispatchEvent(new Event('wbo:popover-close'));
-    visibilityPopover?.remove();
-    document.getElementById('wbo-quick-exclude-backdrop')?.remove();
-    document.getElementById('wbo-search-opts-backdrop')?.remove();
+    try {
+        visibilityPopover?.dispatchEvent(new Event('wbo:popover-close'));
+    } finally {
+        visibilityPopover?.remove();
+        document.getElementById('wbo-quick-exclude-backdrop')?.remove();
+        document.getElementById('wbo-search-opts-backdrop')?.remove();
+    }
 }
 
 /** @type {WeakMap<HTMLElement, () => void>} */
@@ -576,7 +596,7 @@ export function measureModalGeometry(modal) {
     return { bounds, rect, docClientWidth };
 }
 
-const VIEWPORT_PIN_PROPS = ['left', 'top', 'width', 'height', 'max-height'];
+const VIEWPORT_PIN_PROPS = ['left', 'top', 'width', 'height', 'min-height', 'max-height'];
 
 function isBoxVisibleInViewport(rect, vw, vh) {
     return rect.width >= 1 && rect.height >= 1
@@ -731,7 +751,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             viewportPinActive = true;
             for (const [property, value] of [
                 ['left', posLeft], ['top', posTop],
-                ['width', pinnedWidth], ['height', pinnedHeight], ['max-height', pinnedHeight],
+                ['width', pinnedWidth], ['height', pinnedHeight], ['min-height', 0], ['max-height', pinnedHeight],
             ]) modal.style.setProperty(property, `${value}px`, 'important');
             modal.classList.add('is-positioned');
             const pinned = modal.getBoundingClientRect();
@@ -1119,6 +1139,11 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
                 const bounds = getBounds();
                 if (bounds.isMobile && (!mobileWindowKey || dir !== 'se')) return;
+                if (bounds.isMobile && mobileWindowKey) {
+                    const fsBtn = getFullscreenButton();
+                    const hiddenHeader = Boolean(fsBtn?.closest?.('.wbo-stitch-hidden-header'));
+                    if (hiddenHeader || !fsBtn || !isLivePopup(fsBtn)) return;
+                }
                 ev.stopPropagation();
                 ev.preventDefault();
                 pinToFixedPosition();
@@ -1448,8 +1473,7 @@ function sweepStaleTapLayers() {
     }
     for (const overlay of document.querySelectorAll('.wbo-submodal-overlay')) {
         if (isLivePopup(overlay.querySelector('.wbo-modal'))) continue;
-        cleanupOverlayWindowControls(overlay);
-        overlay.remove();
+        removeStaleSubModalOverlay(overlay);
     }
 }
 
@@ -1520,7 +1544,7 @@ function openInlineTextPrompt({
 
         bindDrawerSafeBubbleGuard(overlay);
         bindDrawerSafeBubbleGuard(modal);
-        const promptWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'));
+        const promptWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { ensureVisibleOnMount: true });
         _modalWindowCleanupMap.set(modal, promptWinCleanup);
 
         const input = modal.querySelector('#wbo-inline-prompt-input');
@@ -1603,7 +1627,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
             <div class="wbo-modal-header-top">
                 <span class="wbo-modal-title">${esc(title)}</span>
                 <div class="wbo-modal-header-actions">
-                    ${floating && !prompt ? `<button type="button" class="wbo-icon-btn wbo-modal-fullscreen-btn" data-wbo-fullscreen-btn="submodal:${esc(title)}" aria-label="还原窗口" title="还原窗口后可移动和调整大小">
+                    ${floating && !prompt ? `<button type="button" class="wbo-icon-btn wbo-modal-fullscreen-btn" data-wbo-fullscreen-btn="submodal:${esc(title || desktopWindowId || 'dialog')}" aria-label="还原窗口" title="还原窗口后可移动和调整大小">
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>
                     </button>` : ''}
                     <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭">

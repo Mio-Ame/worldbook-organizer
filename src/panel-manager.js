@@ -1478,9 +1478,16 @@ function openManageGroupsModal() {
         const shellHeight = rect.height - scroll.getBoundingClientRect().height;
         initialMobileBox = { width: rect.width, height: Math.min(vh * 0.75, Math.ceil(shellHeight + contentHeight)) };
     }
-    const gmWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, initialMobileBox });
+    const gmWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), {
+        initialBox,
+        initialMobileBox,
+        ensureVisibleOnMount: true,
+    });
     const cleanupAdaptive = applyPanelAdaptiveFlags(modal);
-    _modalWindowCleanupMap.set(modal, gmWinCleanup);
+    _modalWindowCleanupMap.set(modal, () => {
+        try { gmWinCleanup?.(); } catch { /* ignore */ }
+        try { cleanupAdaptive?.(); } catch { /* ignore */ }
+    });
 }
 
 /**

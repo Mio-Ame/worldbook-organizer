@@ -27,12 +27,41 @@ export function planStitchEntryReorder(entries, groupConfig, sourceUids, { targe
 
     const anchorIndex = ordered.indexOf(target);
     const groupIds = ordered.filter((id) => groupOf(id) === targetGroup);
+    const remainingGroupIds = groupIds.filter((id) => !moved.has(id));
     let before = anchorIndex >= 0
         ? ordered.slice(anchorIndex).find((id) => !moved.has(id) && groupOf(id) === targetGroup)
         : undefined;
-    if (before === undefined && groupIds.length) {
-        const groupEnd = ordered.lastIndexOf(groupIds.at(-1));
+    if (before === undefined && remainingGroupIds.length) {
+        const groupEnd = ordered.lastIndexOf(remainingGroupIds.at(-1));
         before = ordered.slice(groupEnd + 1).find((id) => !moved.has(id));
+    }
+    if (before === undefined && remainingGroupIds.length === 0 && targetGroup !== '__ungrouped__' && groupConfig?.groups?.length) {
+        const gIdx = groupConfig.groups.findIndex((g) => String(g.id) === targetGroup);
+        if (gIdx >= 0) {
+            for (let i = gIdx + 1; i < groupConfig.groups.length; i += 1) {
+                const nextGid = String(groupConfig.groups[i].id);
+                const firstNext = ordered.find((id) => !moved.has(id) && groupOf(id) === nextGid);
+                if (firstNext !== undefined) {
+                    before = firstNext;
+                    break;
+                }
+            }
+            if (before === undefined) {
+                for (let i = gIdx - 1; i >= 0; i -= 1) {
+                    const prevGid = String(groupConfig.groups[i].id);
+                    const prevRemaining = ordered.filter((id) => !moved.has(id) && groupOf(id) === prevGid);
+                    if (prevRemaining.length > 0) {
+                        const prevEnd = ordered.lastIndexOf(prevRemaining.at(-1));
+                        before = ordered.slice(prevEnd + 1).find((id) => !moved.has(id));
+                        break;
+                    }
+                }
+            }
+            if (before === undefined) {
+                const firstUngrouped = ordered.find((id) => !moved.has(id) && groupOf(id) === '__ungrouped__');
+                if (firstUngrouped !== undefined) before = firstUngrouped;
+            }
+        }
     }
     const groupChanged = Boolean(groupConfig && ordered.some((id) => moved.has(id) && groupOf(id) !== targetGroup));
     if (!groupChanged && groupIds.every((id) => moved.has(id))) return null;

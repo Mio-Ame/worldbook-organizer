@@ -27,6 +27,7 @@ import {
     updateCachedCharBindings,
 } from './core.js';
 import { pushCrumb } from './core/crumbs.js';
+import { isPhoneLike } from './core/env.js';
 import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
 import { shouldSuppressDuplicateToast } from './toast-dedup.js';
 
@@ -1172,7 +1173,7 @@ export async function scanShallowCharactersInBatches(targets, { onProgress, sign
     const scanned = [];
     const total = targets.length;
     const width = Number(globalThis.innerWidth) || 0;
-    const mobile = (width > 0 && width <= 680) || globalThis.matchMedia?.('(pointer: coarse)').matches === true;
+    const mobile = (width > 0 && width <= 680) || globalThis.matchMedia?.('(pointer: coarse)').matches === true || isPhoneLike();
     const step = Math.max(1, Math.min(mobile ? 1 : 3, Number(batchSize) || 2));
     const pauseMs = Math.max(mobile ? 80 : 16, Number(yieldMs) || 30);
     let done = 0;

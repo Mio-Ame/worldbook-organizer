@@ -304,6 +304,7 @@ function openSettingsModal() {
             data-quick-actions-mode="${esc(m.id)}">${esc(m.label)}</button>
     `).join('');
 
+    let closeDiagMenu = () => {};
     const { modal } = createSubModal(
         '设置',
         `
@@ -652,7 +653,7 @@ function openSettingsModal() {
                 </button>
             </div>
         `,
-        { pinnedLayout: true, floating: true, desktopWindowId: 'settings' },
+        { pinnedLayout: true, floating: true, desktopWindowId: 'settings', onCleanup: () => closeDiagMenu() },
     );
 
     modal.classList.add('wbo-settings-font-surface');
@@ -887,7 +888,7 @@ function openSettingsModal() {
     // 「复制简要诊断」 (Discord-friendly text) or 「下载详细诊断」 (a .txt file).
     // Both are structure-only — no book, character or group name ever leaves the user's machine.
     let diagMenuOpenedAt = 0;
-    const closeDiagMenu = () => {
+    closeDiagMenu = () => {
         const menu = document.getElementById('wbo-diag-menu');
         menu?.remove();
         diagMenuOpenedAt = 0;
@@ -1201,7 +1202,6 @@ function openSettingsModal() {
         });
         document.addEventListener('pointerdown', onDiagOutside, true);
     });
-    modal.addEventListener('close', closeDiagMenu);
     const importInput = modal.querySelector('#wbo-modal-import-file');
     modal.querySelector('#wbo-modal-import-btn')?.addEventListener('click', () => {
         if (importInput instanceof HTMLInputElement) {

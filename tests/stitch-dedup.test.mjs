@@ -947,7 +947,8 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /:not\(\[data-wbo-palette="host"\]\)\s*\{\s*background:\s*var\(--wbo-st-canvas\)/i);
             assert.match(stitchCss, /\.wbo-stitch-entry-row\s*\{[^}]*padding:\s*4px 8px;/);
             assert.match(stitchCss, /\.wbo-stitch-entry-name\s*\{[^}]*font-size:\s*12px;/);
-            assert.match(stitchCss, /\.wbo-mgr-header-tools\[data-has-hidden="1"\]/);
+            const managerListsCss = readFileSync(new URL('../styles/20-manager-lists.css', import.meta.url), 'utf8');
+            assert.match(managerListsCss, /\.wbo-mgr-header-tools\[data-has-hidden="1"\]/);
             assert.doesNotMatch(handle.modal.textContent || '', /默认不自动读取/);
 
             // Verify normalizeSettings preserves managerHeaderTools booleans and defaults unspecified keys to true

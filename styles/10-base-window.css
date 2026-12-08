@@ -2371,7 +2371,8 @@
     gap: 7px !important;
     padding: 0 8px 0 9px !important;
 }
-.wbo-mp-top .wbo-search-wrap > i {
+.wbo-mp-top .wbo-search-wrap > i,
+.wbo-mp-top .wbo-search-wrap > svg {
     flex: 0 0 auto;
     position: static !important;
     font-size: 12px !important;

@@ -32,6 +32,7 @@ import {
 } from './panel-window.js';
 import {
     createEmptyWorldbookDirect,
+    extractWorldbookEntriesForStitchFromPayload,
     fetchWorldInfoUncached,
     getSettings,
     getWorldNames,
@@ -169,6 +170,7 @@ export function openWorldbookStitchModal({
     openCompareDirect = false,
     stack = true,
 } = {}) {
+    void loadWorkbenchStyles();
     const allWorldNames = () => [...getWorldNames()].sort(compareZhCn);
     const initialWorlds = allWorldNames();
     const normalizeKind = (k) => (k === 'preset' ? 'preset' : (k === 'favorites' ? 'favorites' : 'worldbook'));
@@ -485,6 +487,7 @@ export function openWorldbookStitchModal({
         confirmText = '确定',
         cancelText = '取消',
         danger = false,
+        dismissValue = false,
     } = {}) {
         return new Promise((resolve) => {
             let settled = false;
@@ -500,7 +503,7 @@ export function openWorldbookStitchModal({
                 if (ev.key === 'Escape') {
                     ev.preventDefault();
                     ev.stopPropagation();
-                    finish(false);
+                    finish(dismissValue);
                 }
             };
             const dlg = createSubModal(title, `
@@ -519,7 +522,7 @@ export function openWorldbookStitchModal({
                     document.removeEventListener('keydown', onEsc, true);
                     if (!settled) {
                         settled = true;
-                        resolve(false);
+                        resolve(dismissValue);
                     }
                 },
             });
@@ -1888,6 +1891,7 @@ export function openWorldbookStitchModal({
                     skipIdentical: stitchSettings.stitchSkipIdentical === true,
                     conflictMode: srcKind === dstKind && srcName === dstName ? 'copy' : stitchSettings.stitchConflictMode,
                     insertBeforeUid,
+                    dropGroupId,
                 });
                 if (!stitched.ok) return stitched;
                 const changedCount = stitched.summary?.changedCount || 0;
@@ -2285,7 +2289,10 @@ export function openWorldbookStitchModal({
     }
 
     async function handleImportJson(side) {
-        const kind = currentBookKind(side) || 'worldbook';
+        const browseKind = side === 'left' ? state.leftBrowseKind : state.rightBrowseKind;
+        let kind = (browseKind === 'worldbook' || browseKind === 'preset')
+            ? browseKind
+            : (currentBookKind(side) || 'worldbook');
         const fileInput = document.createElement('input');
         fileInput.type = 'file';
         fileInput.accept = '.json,application/json';
@@ -2308,12 +2315,28 @@ export function openWorldbookStitchModal({
                 showToast('error', `读取文件失败：${err?.message || err}`);
                 return;
             }
-            const checked = validateImportedBookJson(raw, kind);
+            let checked = validateImportedBookJson(raw, kind);
+            if (!checked.ok && checked.mismatch && checked.detectedKind) {
+                const detectedLabel = checked.detectedKind === 'preset' ? '酒馆预设' : '酒馆世界书';
+                const currentLabel = kind === 'preset' ? '预设' : '世界书';
+                const switchOk = await openConfirmDialog({
+                    title: '文件类型与当前栏不一致',
+                    message: `检测到该文件为${detectedLabel}（共 ${checked.count} 条），而当前栏处于「${currentLabel}」模式。是否切换到${detectedLabel}模式并继续导入？`,
+                    confirmText: `切换到${checked.detectedKind === 'preset' ? '预设' : '世界书'}并导入`,
+                    cancelText: '取消',
+                });
+                if (!switchOk) return;
+                kind = checked.detectedKind;
+                if (side === 'left') state.leftBrowseKind = kind;
+                else state.rightBrowseKind = kind;
+                checked = { ok: true, kind, data: checked.data, count: checked.count };
+            }
             if (!checked.ok) {
                 showToast('error', checked.error);
                 return;
             }
-            const baseName = String(file.name ?? '').replace(/\.json$/i, '').trim() || '导入的世界书';
+            const baseName = String(file.name ?? '').replace(/\.json$/i, '').trim()
+                || (checked.kind === 'preset' ? '导入的预设' : '导入的世界书');
             const name = await openInlineTextPrompt({
                 title: '导入 JSON',
                 label: '名称（同时用作临时标识）',
@@ -2330,22 +2353,14 @@ export function openWorldbookStitchModal({
                 message: '是否仅临时载入当前栏做对比 / 缝合？（临时载入只存在内存，不会写入酒馆）',
                 confirmText: '仅临时载入',
                 cancelText: '保存进酒馆',
+                dismissValue: null,
             });
+            if (tempOnly === null) return;
             if (tempOnly) {
                 const data = checked.data;
                 const entries = checked.kind === 'preset'
                     ? extractPresetEntriesForStitch(data)
-                    : Object.entries(data.entries || {}).map(([k, v], idx) => ({
-                        uid: String(v?.uid ?? k ?? idx),
-                        title: String(v?.comment ?? v?.name ?? '未命名条目'),
-                        content: String(v?.content ?? ''),
-                        disabled: Boolean(v?.disable ?? v?.disabled ?? false),
-                        keys: Array.isArray(v?.key) ? [...v.key] : [],
-                        position: Number.isFinite(Number(v?.position)) ? Number(v.position) : 0,
-                        depth: Number.isFinite(Number(v?.depth)) ? Number(v.depth) : 4,
-                        order: Number.isFinite(Number(v?.order)) ? Number(v.order) : idx,
-                        role: v?.role ?? 0,
-                    }));
+                    : extractWorldbookEntriesForStitchFromPayload(data);
                 const groupConfig = checked.kind === 'preset'
                     ? discoverPresetPromptGroups(clean, data, null)
                     : null;
@@ -2363,6 +2378,12 @@ export function openWorldbookStitchModal({
                 if (!res.ok) {
                     showToast('error', res.error || '导入失败');
                     return;
+                }
+                if (checked.kind === 'preset') {
+                    const refreshed = await fetchPresetNames({ signal: windowReads.signal });
+                    state.presetNames = [...new Set([...state.presetNames, ...refreshed, clean])].sort(compareZhCn);
+                } else if (typeof _callbacks?.onRefresh === 'function') {
+                    _callbacks.onRefresh();
                 }
                 showToast('success', `已导入并保存为「${clean}」`);
                 await loadSide(side, clean, { explicitKind: checked.kind });
@@ -2954,7 +2975,7 @@ export function openWorldbookStitchModal({
                 ?? listRect.top + 8;
             const markerTop = Math.max(0, markerEdge - listRect.top + listEl.scrollTop);
             const insertBeforeUid = before?.getAttribute('data-entry-uid') ?? null;
-            return { mode, paneEl, listEl, insertBeforeUid, dropGroupId, markerTop, empty: wraps.length === 0 };
+            return { mode, paneEl, listEl, insertBeforeUid, dropGroupId, markerTop, empty: !section && wraps.length === 0 };
         };
 
         const computeDropInTarget = (clientX, clientY) => {
@@ -4333,8 +4354,10 @@ export function openWorldbookStitchModal({
                 advBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
                 const chev = advBtn.querySelector('.wbo-chevron');
                 if (chev) {
-                    chev.classList.toggle('fa-chevron-down', nextOpen);
-                    chev.classList.toggle('fa-chevron-right', !nextOpen);
+                    const nextChev = document.createElement('i');
+                    nextChev.className = `fa-solid ${nextOpen ? 'fa-chevron-down' : 'fa-chevron-right'} wbo-chevron`;
+                    nextChev.setAttribute('aria-hidden', 'true');
+                    chev.replaceWith(nextChev);
                 }
             });
         });
@@ -4919,7 +4942,8 @@ export function openWorldbookStitchModal({
                 close: () => {
                     if (!state.favPicker || !modal.isConnected) return;
                     state.favPicker = null;
-                    render({ preserveScroll: true });
+                    unregisterFavPopover();
+                    favPickerEl.remove();
                 },
             });
         }
@@ -5259,7 +5283,8 @@ export function openWorldbookStitchModal({
             attachDismiss('stitch-replace', pop, anchor, () => {
                 if (!state.replacePicker) return;
                 state.replacePicker = null;
-                render({ preserveScroll: true });
+                cleanupBodyPortals();
+                anchor?.classList.remove('is-active');
             }, () => {
                 clearTimeout(previewTimer);
                 stopPositioning();
@@ -5276,6 +5301,7 @@ export function openWorldbookStitchModal({
                 const loadedKind = isLeft ? state.leftKind : state.rightKind;
                 const targetName = isLeft ? state.leftTarget : state.rightTarget;
                 const isShowingSameKind = browseKind === loadedKind;
+                const canMutateCurrent = Boolean(targetName && loadedKind !== 'favorites' && isShowingSameKind);
                 const isCustomFavGroup = browseKind === 'favorites'
                     && isShowingSameKind
                     && Boolean(targetName)
@@ -5293,12 +5319,12 @@ export function openWorldbookStitchModal({
                         ${isCustomFavGroup ? `<button type="button" class="wbo-stitch-menu-item is-danger-item" data-fav-delete-group="${side}">删除当前分组</button>` : ''}
                     `
                     : `
-                        <button type="button" class="wbo-stitch-menu-item" data-new-entry="${side}" ${loadedKind === 'favorites' || !targetName ? 'disabled' : ''}>新建条目</button>
+                        <button type="button" class="wbo-stitch-menu-item" data-new-entry="${side}" ${!canMutateCurrent ? 'disabled' : ''}>新建条目</button>
                         <button type="button" class="wbo-stitch-menu-item" data-new-target="${side}">${browseKind === 'preset' ? '新建空白预设' : '新建空白世界书'}</button>
-                        <button type="button" class="wbo-stitch-menu-item" data-rename-target="${side}" ${!targetName || loadedKind === 'favorites' ? 'disabled' : ''}>重命名当前${browseKind === 'preset' ? '预设' : '世界书'}</button>
-                        ${browseKind === 'preset' && targetName ? `<button type="button" class="wbo-stitch-menu-item" data-preset-new-group="${side}">新建预设分组</button>` : ''}
+                        <button type="button" class="wbo-stitch-menu-item" data-rename-target="${side}" ${!canMutateCurrent ? 'disabled' : ''}>重命名当前${browseKind === 'preset' ? '预设' : '世界书'}</button>
+                        ${browseKind === 'preset' && canMutateCurrent ? `<button type="button" class="wbo-stitch-menu-item" data-preset-new-group="${side}">新建预设分组</button>` : ''}
                         <div class="wbo-stitch-menu-sep"></div>
-                        ${targetName ? `
+                        ${canMutateCurrent ? `
                             <button type="button" class="wbo-stitch-menu-item" data-book-save-copy="${side}">另存为副本</button>
                             <button type="button" class="wbo-stitch-menu-item" data-book-export="${side}">导出 JSON</button>
                         ` : ''}
@@ -5367,7 +5393,8 @@ export function openWorldbookStitchModal({
                 attachDismiss('stitch-create-menu', menu, anchor, () => {
                     if (!state.createMenuSide) return;
                     state.createMenuSide = null;
-                    render({ preserveScroll: true });
+                    cleanupBodyPortals();
+                    anchor?.classList.remove('is-active');
                 });
                 return;
             }
@@ -5440,7 +5467,16 @@ export function openWorldbookStitchModal({
                     if (!state.presetPickerSide) return;
                     state.presetPickerSide = null;
                     state.presetPickerQuery = '';
-                    render({ preserveScroll: true });
+                    cleanupBodyPortals();
+                    anchor?.classList.remove('is-open');
+                    anchor?.setAttribute('aria-expanded', 'false');
+                    const chev = anchor?.querySelector('i, svg');
+                    if (chev) {
+                        const nextChev = document.createElement('i');
+                        nextChev.className = 'fa-solid fa-chevron-down';
+                        nextChev.setAttribute('aria-hidden', 'true');
+                        chev.replaceWith(nextChev);
+                    }
                 });
             }
         }
@@ -5499,7 +5535,8 @@ export function openWorldbookStitchModal({
                 attachDismiss('stitch-syntax-popover', pop, anchor, () => {
                     if (!state.syntaxPopoverSide) return;
                     state.syntaxPopoverSide = null;
-                    render({ preserveScroll: true });
+                    cleanupBodyPortals();
+                    anchor?.classList.remove('is-active');
                 });
             }
         }

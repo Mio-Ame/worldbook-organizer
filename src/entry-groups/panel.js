@@ -1458,8 +1458,12 @@ export async function openEntryGroupsModal(opts = {}) {
         };
     }
     if (modal instanceof HTMLElement && !_windowInteractCleanup) {
-        _windowInteractCleanup = attachModalWindowControls(modal, modal.querySelector('[data-weg-drag-handle]'));
-    applyPanelAdaptiveFlags(modal);
+        const winCleanup = attachModalWindowControls(modal, modal.querySelector('[data-weg-drag-handle]'), { ensureVisibleOnMount: true });
+        const adaptiveCleanup = applyPanelAdaptiveFlags(modal);
+        _windowInteractCleanup = () => {
+            try { winCleanup?.(); } catch { /* ignore */ }
+            try { adaptiveCleanup?.(); } catch { /* ignore */ }
+        };
     } else if (reopening) {
         modal?.dispatchEvent(new Event('wbo:window-reopened'));
     }
@@ -1928,10 +1932,12 @@ function updatePinButtonElement(btn, isPinned, itemKind) {
     btn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
     btn.setAttribute('aria-label', label);
     btn.setAttribute('title', label);
-    const icon = btn.querySelector('i');
-    if (icon instanceof HTMLElement) {
-        icon.classList.toggle('fa-solid', isPinned);
-        icon.classList.toggle('fa-regular', !isPinned);
+    const icon = btn.querySelector('i, svg');
+    if (icon) {
+        const nextIcon = document.createElement('i');
+        nextIcon.className = `fa-${isPinned ? 'solid' : 'regular'} fa-star`;
+        nextIcon.setAttribute('aria-hidden', 'true');
+        icon.replaceWith(nextIcon);
     }
 }
 

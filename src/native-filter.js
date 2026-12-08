@@ -1176,9 +1176,10 @@ export function isTabletViewport() {
     if (/iPad/i.test(ua)) return true;
     if (/Macintosh/i.test(ua) && (globalThis.navigator?.maxTouchPoints || 0) > 1) return true;
     try {
-        const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches;
+        const coarse = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
+        const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
         const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-        return Boolean(coarse && shortSide >= 700);
+        return (coarse || touchy) && shortSide >= 700;
     } catch { return false; }
 }
 
@@ -1456,7 +1457,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.409';
+export const PLUGIN_VERSION = '2.35.410';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and

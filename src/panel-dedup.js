@@ -88,6 +88,7 @@ function buildBookSafetyMetaMap(worldNames) {
 export function openWorldbookDedupModal({
     stack = true,
 } = {}) {
+    void loadWorkbenchStyles();
     const allWorldNames = () => [...getWorldNames()].sort(compareZhCn);
 
     const state = {

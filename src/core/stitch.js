@@ -688,6 +688,159 @@ export function applyPresetPromptPatch(presetData, identifier, patch = {}) {
     return { ok: true, nextPresetData: next };
 }
 
+const PRESET_MEMBER_ARRAY_KEYS = ['promptIds', 'identifiers', 'prompts', 'entries', 'members', 'items', 'ids', 'uids'];
+
+function readAssignedPresetGroupId(rawVal) {
+    return String(
+        rawVal && typeof rawVal === 'object'
+            ? (rawVal.groupId ?? rawVal.group ?? rawVal.id ?? '')
+            : (rawVal ?? ''),
+    ).trim();
+}
+
+function getArrayMemberUid(item) {
+    return String(
+        item && typeof item === 'object'
+            ? (item.identifier ?? item.uid ?? item.id ?? '')
+            : (item ?? ''),
+    ).trim();
+}
+
+/**
+ * Structurally locate preset group holders inside a preset payload without hardcoding any vendor name.
+ */
+export function findAuthoritativePresetGroupHolders(presetData) {
+    const ext = presetData?.extensions && typeof presetData.extensions === 'object' && !Array.isArray(presetData.extensions)
+        ? presetData.extensions
+        : null;
+    const thirdParty = [];
+    if (ext) {
+        for (const [ns, bucket] of Object.entries(ext)) {
+            if (ns === 'worldbook_organizer') continue;
+            const ppg = bucket && typeof bucket === 'object' ? bucket.presetPromptGroups : null;
+            if (ppg && typeof ppg === 'object' && !Array.isArray(ppg)) {
+                thirdParty.push({ ns, ppg });
+            }
+        }
+    }
+    const ownRaw = ext?.worldbook_organizer?.presetPromptGroups;
+    const own = ownRaw && typeof ownRaw === 'object' && !Array.isArray(ownRaw) ? ownRaw : null;
+    const stitchLayout = own?.stitchLayout === true ? own : null;
+    const topLevelCandidates = [
+        presetData?.presetPromptGroups,
+        ext?.presetPromptGroups,
+        presetData?.prompt_groups,
+        presetData?.promptGroups,
+        ext?.promptGroups,
+        ext?.prompt_groups,
+    ].filter((c) => c && typeof c === 'object');
+    const rangeGroups = Array.isArray(ext?.entryGrouping) && ext.entryGrouping.length > 0
+        ? ext.entryGrouping
+        : null;
+    return { thirdParty, own, stitchLayout, topLevelCandidates, rangeGroups };
+}
+
+export function detectPresetGroupMapUsesObjectValues(ppg, { isThirdParty = false } = {}) {
+    for (const dictKey of ['prompts', 'assignments']) {
+        const dict = ppg?.[dictKey];
+        if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
+        for (const val of Object.values(dict)) {
+            if (val === null || val === undefined) continue;
+            if (typeof val === 'object' && !Array.isArray(val)) return true;
+            if (typeof val === 'string') return false;
+        }
+    }
+    // Third-party preset grouping maps store `{ groupId }` objects when empty; preserve member-array collections as-is.
+    if (isThirdParty) {
+        const hasPopulatedArrays = Array.isArray(ppg?.groups) && ppg.groups.some((g) => (
+            g && typeof g === 'object' && PRESET_MEMBER_ARRAY_KEYS.some((k) => Array.isArray(g[k]) && g[k].length > 0)
+        ));
+        if (!hasPopulatedArrays) return true;
+    }
+    return false;
+}
+
+export function removeIdsFromPresetGroupCollection(ppg, idSet) {
+    if (!ppg || typeof ppg !== 'object' || !(idSet instanceof Set) || idSet.size === 0) return;
+    for (const dictKey of ['prompts', 'assignments']) {
+        const dict = ppg[dictKey];
+        if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
+        for (const pid of Object.keys(dict)) {
+            if (idSet.has(String(pid).trim())) delete dict[pid];
+        }
+    }
+    const groups = Array.isArray(ppg) ? ppg : (Array.isArray(ppg.groups) ? ppg.groups : null);
+    if (groups) {
+        for (const g of groups) {
+            if (!g || typeof g !== 'object') continue;
+            for (const arrKey of PRESET_MEMBER_ARRAY_KEYS) {
+                if (Array.isArray(g[arrKey])) {
+                    g[arrKey] = g[arrKey].filter((item) => !idSet.has(getArrayMemberUid(item)));
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Assign (or unassign when `groupId` is empty/`__ungrouped__`) `promptId` in `ppg`,
+ * preserving `{ groupId }` object values vs plain string values and updating member arrays in place.
+ */
+export function writePresetGroupMemberAssignment(
+    ppg,
+    promptId,
+    groupId,
+    { isThirdParty = false, insertBeforeId = null, insertAfterId = null } = {},
+) {
+    const pid = String(promptId ?? '').trim();
+    if (!ppg || typeof ppg !== 'object' || !pid) return false;
+    const cleanGid = String(groupId ?? '').trim();
+    const unassign = !cleanGid || cleanGid === '__ungrouped__';
+    const prevRaw = ppg.prompts?.[pid] ?? ppg.assignments?.[pid];
+    const useObj = detectPresetGroupMapUsesObjectValues(ppg, { isThirdParty });
+
+    removeIdsFromPresetGroupCollection(ppg, new Set([pid]));
+    if (unassign) return true;
+
+    const nextValue = useObj
+        ? { ...(prevRaw && typeof prevRaw === 'object' && !Array.isArray(prevRaw) ? prevRaw : {}), groupId: cleanGid }
+        : cleanGid;
+
+    const hasAssignmentsDict = Boolean(ppg.assignments && typeof ppg.assignments === 'object' && !Array.isArray(ppg.assignments));
+    const hasPromptsDict = Boolean(ppg.prompts && typeof ppg.prompts === 'object' && !Array.isArray(ppg.prompts));
+    if (hasPromptsDict || (!hasAssignmentsDict && !Array.isArray(ppg))) {
+        if (!hasPromptsDict) ppg.prompts = {};
+        ppg.prompts[pid] = typeof nextValue === 'object' ? { ...nextValue } : nextValue;
+    }
+    if (hasAssignmentsDict) {
+        ppg.assignments[pid] = typeof nextValue === 'object' ? { ...nextValue } : nextValue;
+    }
+
+    const groups = Array.isArray(ppg) ? ppg : (Array.isArray(ppg.groups) ? ppg.groups : null);
+    if (groups) {
+        const targetGroup = groups.find((g) => String(g?.id ?? g?.groupId ?? '').trim() === cleanGid);
+        if (targetGroup && typeof targetGroup === 'object') {
+            const arrKey = PRESET_MEMBER_ARRAY_KEYS.find((k) => Array.isArray(targetGroup[k]));
+            if (arrKey) {
+                const list = targetGroup[arrKey];
+                const beforeStr = insertBeforeId != null ? String(insertBeforeId).trim() : '';
+                const afterStr = insertAfterId != null ? String(insertAfterId).trim() : '';
+                let pos = -1;
+                if (beforeStr) {
+                    pos = list.findIndex((item) => getArrayMemberUid(item) === beforeStr);
+                }
+                if (pos < 0 && afterStr) {
+                    const aIdx = list.findIndex((item) => getArrayMemberUid(item) === afterStr);
+                    if (aIdx >= 0) pos = aIdx + 1;
+                }
+                if (pos >= 0) list.splice(pos, 0, pid);
+                else list.push(pid);
+            }
+        }
+    }
+    return true;
+}
+
 /**
  * Pure planner for stitching source entries (worldbook or preset) into a target OpenAI preset.
  * Never mutates inputs; returns `{ nextPresetData, addedIdentifiers, overwritten, skipped, previousPromptOrder, summary }`.
@@ -695,7 +848,7 @@ export function applyPresetPromptPatch(presetData, identifier, patch = {}) {
 export function planPresetPromptStitchIntoTarget(
     sourceEntries = [],
     targetPresetData = {},
-    { skipIdentical = true, conflictMode = 'copy', insertBeforeUid = null, sourceKind = 'auto' } = {},
+    { skipIdentical = true, conflictMode = 'copy', insertBeforeUid = null, insertAfterUid = null, sourceKind = 'auto' } = {},
 ) {
     const nextPresetData = targetPresetData && typeof targetPresetData === 'object'
         ? deepClone(targetPresetData)
@@ -735,6 +888,7 @@ export function planPresetPromptStitchIntoTarget(
     }
 
     const addedIdentifiers = [];
+    const addedPrompts = [];
     const overwritten = [];
     const skipped = [];
 
@@ -785,6 +939,11 @@ export function planPresetPromptStitchIntoTarget(
             mappedPrompt = mapped.prompt;
             mappedEnabled = mapped.enabled;
         }
+        // Strip source inline group tags so source preset metadata never hijacks target grouping.
+        delete mappedPrompt.group;
+        delete mappedPrompt.category;
+        delete mappedPrompt.folder;
+        delete mappedPrompt.sourceKind;
 
         // 2. Overwrite same-title prompt when conflictMode === 'overwrite'
         const sameTitleIds = srcTitleKey ? (targetByTitle.get(srcTitleKey) || []) : [];
@@ -811,14 +970,14 @@ export function planPresetPromptStitchIntoTarget(
             }
         }
 
-        // 3. Append as new prompt with unique identifier & numbered title if colliding
+        // 3. Allocate new prompt with unique identifier & numbered title if colliding
         const newId = allocateUniquePresetIdentifier(srcTitle || 'prompt', existingIds);
         mappedPrompt.identifier = newId;
         if (srcTitle) {
             mappedPrompt.name = allocateUniqueCommentTitle(srcTitle, existingTitleKeys);
         }
-        nextPresetData.prompts.push(mappedPrompt);
         indexTargetPrompt(mappedPrompt);
+        addedPrompts.push(mappedPrompt);
         addedIdentifiers.push({
             identifier: newId,
             sourceUid: srcUid,
@@ -827,20 +986,53 @@ export function planPresetPromptStitchIntoTarget(
         });
     }
 
-    // Insert newly added identifiers into prompt_order at the exact drop slot
-    if (addedIdentifiers.length > 0) {
-        const newOrderItems = addedIdentifiers.map((x) => ({
+    // Insert newly added prompts and identifiers at exact [insertBeforeUid / insertAfterUid] boundary slot
+    if (addedPrompts.length > 0) {
+        const beforeStr = insertBeforeUid !== null && insertBeforeUid !== undefined ? String(insertBeforeUid).trim() : '';
+        const afterStr = insertAfterUid !== null && insertAfterUid !== undefined ? String(insertAfterUid).trim() : '';
+        const findInsertIndex = (list, getId) => {
+            if (beforeStr) {
+                const idx = list.findIndex((item) => getId(item) === beforeStr);
+                if (idx >= 0) return idx;
+            }
+            if (afterStr) {
+                const idx = list.findIndex((item) => getId(item) === afterStr);
+                if (idx >= 0) return idx + 1;
+            }
+            return -1;
+        };
+
+        const promptPos = findInsertIndex(nextPresetData.prompts, (p) => String(p?.identifier ?? '').trim());
+        if (promptPos >= 0) {
+            nextPresetData.prompts.splice(promptPos, 0, ...addedPrompts);
+        } else {
+            nextPresetData.prompts.push(...addedPrompts);
+        }
+
+        const makeOrderItems = () => addedIdentifiers.map((x) => ({
             identifier: x.identifier,
             enabled: Boolean(x.enabled),
         }));
-        const beforeStr = insertBeforeUid !== null && insertBeforeUid !== undefined ? String(insertBeforeUid) : '';
-        const insertPos = beforeStr
-            ? bucket.order.findIndex((o) => String(o?.identifier ?? '') === beforeStr)
-            : -1;
-        if (insertPos >= 0) {
-            bucket.order.splice(insertPos, 0, ...newOrderItems);
+        const activeOrderPos = findInsertIndex(bucket.order, (o) => String(o?.identifier ?? '').trim());
+        if (activeOrderPos >= 0) {
+            bucket.order.splice(activeOrderPos, 0, ...makeOrderItems());
         } else {
-            bucket.order.push(...newOrderItems);
+            bucket.order.push(...makeOrderItems());
+        }
+        // Keep sibling prompt_order buckets consistent when they contain the same anchor prompt.
+        for (const otherBucket of Array.isArray(nextPresetData.prompt_order) ? nextPresetData.prompt_order : []) {
+            if (!otherBucket || otherBucket === bucket || !Array.isArray(otherBucket.order)) continue;
+            const otherPos = findInsertIndex(otherBucket.order, (o) => String(o?.identifier ?? '').trim());
+            if (otherPos >= 0) {
+                otherBucket.order.splice(otherPos, 0, ...makeOrderItems());
+            }
+        }
+        const stitchOrder = nextPresetData.extensions?.worldbook_organizer?.stitchEntryOrder;
+        if (Array.isArray(stitchOrder)) {
+            const addedIds = addedIdentifiers.map((x) => String(x.identifier));
+            const stitchPos = findInsertIndex(stitchOrder, (id) => String(id ?? '').trim());
+            if (stitchPos >= 0) stitchOrder.splice(stitchPos, 0, ...addedIds);
+            else stitchOrder.push(...addedIds);
         }
     }
 
@@ -958,25 +1150,7 @@ export function discoverPresetPromptGroups(presetName, presetData = null, extens
     const stitchLayout = presetData?.extensions?.worldbook_organizer?.presetPromptGroups;
     if (stitchLayout?.stitchLayout === true) return parseGroupCollectionShape(stitchLayout, validIds);
 
-    // 1. Check inline group/category fields on prompts themselves
-    if (prompts.length > 0) {
-        const inlineMap = {};
-        let hasInline = false;
-        for (const p of prompts) {
-            const id = String(p?.identifier ?? '').trim();
-            const g = String(p?.group ?? p?.category ?? p?.folder ?? '').trim();
-            if (id && g) {
-                inlineMap[id] = g;
-                hasInline = true;
-            }
-        }
-        if (hasInline) {
-            const parsed = parseGroupCollectionShape(inlineMap, validIds);
-            if (parsed) return parsed;
-        }
-    }
-
-    // 2. Check preset-level embedded group definitions (including `extensions.<any>.presetPromptGroups`)
+    // 1. Check preset-level embedded group definitions (including `extensions.<any>.presetPromptGroups`)
     if (presetData && typeof presetData === 'object') {
         const candidates = [
             presetData.presetPromptGroups,
@@ -1002,7 +1176,61 @@ export function discoverPresetPromptGroups(presetName, presetData = null, extens
         }
     }
 
-    // 3. Structural scan of host extensionSettings for preset-scoped group collections
+    // 2. Range-boundary groups stored in `extensions.entryGrouping`
+    const rangeGroups = Array.isArray(presetData?.extensions?.entryGrouping)
+        ? presetData.extensions.entryGrouping
+        : null;
+    if (rangeGroups && rangeGroups.length > 0) {
+        const orderedIds = extractPresetEntriesForStitch(presetData).map((e) => String(e.uid));
+        const posById = new Map(orderedIds.map((id, idx) => [id, idx]));
+        const groups = [];
+        const assignments = {};
+        const seenGroupIds = new Set();
+        for (let idx = 0; idx < rangeGroups.length; idx += 1) {
+            const rg = rangeGroups[idx];
+            if (!rg || typeof rg !== 'object') continue;
+            const id = String(rg.id ?? `eg_${idx}`).trim();
+            const name = String(rg.name ?? rg.title ?? id).trim();
+            if (!id || !name || seenGroupIds.has(id)) continue;
+            seenGroupIds.add(id);
+            groups.push({ id, name, enabled: rg.enabled !== false });
+            const startId = String(rg.startIdentifier ?? rg.startId ?? rg.start ?? '').trim();
+            const endId = String(rg.endIdentifier ?? rg.endId ?? rg.end ?? '').trim();
+            const startIdx = posById.get(startId);
+            const endIdx = posById.get(endId);
+            if (startIdx === undefined || endIdx === undefined) continue;
+            const lo = Math.min(startIdx, endIdx);
+            const hi = Math.max(startIdx, endIdx);
+            const mode = rg.mode === 'exclusive' ? 'exclusive' : 'inclusive';
+            const members = mode === 'exclusive'
+                ? orderedIds.slice(lo + 1, hi)
+                : orderedIds.slice(lo, hi + 1);
+            for (const mid of members) {
+                if (!validIds || validIds.has(mid)) assignments[mid] = id;
+            }
+        }
+        if (groups.length > 0) return { groups, assignments };
+    }
+
+    // 3. Check inline group/category fields on prompts themselves
+    if (prompts.length > 0) {
+        const inlineMap = {};
+        let hasInline = false;
+        for (const p of prompts) {
+            const id = String(p?.identifier ?? '').trim();
+            const g = String(p?.group ?? p?.category ?? p?.folder ?? '').trim();
+            if (id && g) {
+                inlineMap[id] = g;
+                hasInline = true;
+            }
+        }
+        if (hasInline) {
+            const parsed = parseGroupCollectionShape(inlineMap, validIds);
+            if (parsed) return parsed;
+        }
+    }
+
+    // 4. Structural scan of host extensionSettings for preset-scoped group collections
     if (cleanName && extensionSettings && typeof extensionSettings === 'object') {
         const lowerName = cleanName.toLowerCase();
         const containerKeys = [
@@ -1334,87 +1562,248 @@ export function planPresetPromptMigrationIntoTarget(sourceItems = [], targetPres
 }
 
 /**
- * Put `promptId` into the preset group named `groupName`, writing back in whatever shape the
- * preset already uses (inline field on the prompt, or a group collection with assignments/members).
- * Returns `true` when the group was found and updated.
+ * Compute exact `[insertBeforeUid, insertAfterUid]` anchor inside `prompt_order` for placing or
+ * moving entries into `targetGroupId`, including expanded bottoms, collapsed groups, empty groups,
+ * and `extensions.entryGrouping` range boundaries.
  */
-export function assignPromptToPresetGroup(presetData, promptId, groupName) {
-    const clean = String(groupName ?? '').trim();
+export function computePresetGroupInsertionAnchor(
+    presetData,
+    targetGroupId,
+    insertBeforeUid = null,
+    { excludeIds = new Set() } = {},
+) {
+    const beforeStr = insertBeforeUid !== null && insertBeforeUid !== undefined ? String(insertBeforeUid).trim() : '';
+    const gid = String(targetGroupId ?? '').trim();
+    if (!presetData || !gid) {
+        return { insertBeforeUid: beforeStr || null, insertAfterUid: null };
+    }
+    const groupConfig = discoverPresetPromptGroups('', presetData, null);
+    if (!groupConfig || !Array.isArray(groupConfig.groups) || groupConfig.groups.length === 0) {
+        return { insertBeforeUid: beforeStr || null, insertAfterUid: null };
+    }
+    const excluded = excludeIds instanceof Set ? excludeIds : new Set([...excludeIds].map(String));
+    const orderedIds = extractPresetEntriesForStitch(presetData)
+        .map((e) => String(e.uid))
+        .filter((id) => !excluded.has(id));
+    const assignments = groupConfig.assignments || {};
+
+    if (gid === '__ungrouped__') {
+        const validIds = new Set(groupConfig.groups.map((g) => String(g.id)));
+        const ungrouped = orderedIds.filter((id) => !validIds.has(String(assignments[id] ?? '')));
+        if (beforeStr && ungrouped.includes(beforeStr)) {
+            return { insertBeforeUid: beforeStr, insertAfterUid: null };
+        }
+        if (ungrouped.length > 0) {
+            return { insertBeforeUid: null, insertAfterUid: ungrouped[ungrouped.length - 1] };
+        }
+        if (orderedIds.length > 0) {
+            return { insertBeforeUid: null, insertAfterUid: orderedIds[orderedIds.length - 1] };
+        }
+        return { insertBeforeUid: null, insertAfterUid: null };
+    }
+
+    const groupIdx = groupConfig.groups.findIndex((g) => String(g.id) === gid);
+    if (groupIdx < 0) {
+        return { insertBeforeUid: beforeStr || null, insertAfterUid: null };
+    }
+    const groupMembers = orderedIds.filter((id) => String(assignments[id] ?? '') === gid);
+
+    const rangeGroups = Array.isArray(presetData?.extensions?.entryGrouping)
+        ? presetData.extensions.entryGrouping
+        : null;
+    if (rangeGroups && rangeGroups.length > 0) {
+        const rg = rangeGroups.find((r, idx) => String(r?.id ?? `eg_${idx}`).trim() === gid);
+        if (rg && rg.mode === 'exclusive') {
+            if (beforeStr && groupMembers.includes(beforeStr)) {
+                return { insertBeforeUid: beforeStr, insertAfterUid: null };
+            }
+            const endId = String(rg.endIdentifier ?? rg.endId ?? rg.end ?? '').trim();
+            if (endId && orderedIds.includes(endId)) {
+                return { insertBeforeUid: endId, insertAfterUid: null };
+            }
+        }
+    }
+
+    if (beforeStr && groupMembers.includes(beforeStr)) {
+        return { insertBeforeUid: beforeStr, insertAfterUid: null };
+    }
+    if (groupMembers.length > 0) {
+        return { insertBeforeUid: null, insertAfterUid: groupMembers[groupMembers.length - 1] };
+    }
+
+    // Empty group: anchor directly before the next non-empty group's first member (or after previous group's last member).
+    for (let i = groupIdx + 1; i < groupConfig.groups.length; i += 1) {
+        const nextGid = String(groupConfig.groups[i].id);
+        const firstNext = orderedIds.find((id) => String(assignments[id] ?? '') === nextGid);
+        if (firstNext) return { insertBeforeUid: firstNext, insertAfterUid: null };
+    }
+    for (let i = groupIdx - 1; i >= 0; i -= 1) {
+        const prevGid = String(groupConfig.groups[i].id);
+        const prevMembers = orderedIds.filter((id) => String(assignments[id] ?? '') === prevGid);
+        if (prevMembers.length > 0) {
+            return { insertBeforeUid: null, insertAfterUid: prevMembers[prevMembers.length - 1] };
+        }
+    }
+    const firstUngrouped = orderedIds.find((id) => !assignments[id]);
+    if (firstUngrouped) return { insertBeforeUid: firstUngrouped, insertAfterUid: null };
+    return { insertBeforeUid: null, insertAfterUid: null };
+}
+
+function setRangeBoundKey(rg, kind, identifier) {
+    if (kind === 'start') {
+        if ('startIdentifier' in rg || (!('startId' in rg) && !('start' in rg))) rg.startIdentifier = identifier;
+        else if ('startId' in rg) rg.startId = identifier;
+        else rg.start = identifier;
+    } else {
+        if ('endIdentifier' in rg || (!('endId' in rg) && !('end' in rg))) rg.endIdentifier = identifier;
+        else if ('endId' in rg) rg.endId = identifier;
+        else rg.end = identifier;
+    }
+}
+
+/**
+ * Put `promptId` into the preset group identified by `groupIdOrName` (matching `id` first, then `name`/`title`),
+ * writing back in the preset's authoritative structure (`{ groupId }` objects vs strings, member arrays,
+ * `extensions.entryGrouping` bounds, or inline fields).
+ * Returns `true` when the group was found/created and updated.
+ */
+export function assignPromptToPresetGroup(presetData, promptId, groupIdOrName, opts = {}) {
+    const clean = String(groupIdOrName ?? '').trim();
     const id = String(promptId ?? '').trim();
     if (!presetData || !clean || !id) return false;
+    const { insertBeforeId = null, insertAfterId = null, createIfMissing = true } = opts && typeof opts === 'object' ? opts : {};
     const prompts = Array.isArray(presetData.prompts) ? presetData.prompts : [];
     const prompt = prompts.find((p) => String(p?.identifier ?? '') === id);
     if (!prompt) return false;
 
-    const layout = presetData.extensions?.worldbook_organizer?.presetPromptGroups;
-    // Shape A: inline groups remain authoritative until a workbench layout is saved.
-    if (layout?.stitchLayout !== true) {
-        for (const field of ['group', 'category', 'folder']) {
-            if (prompt[field] !== undefined && prompt[field] !== '') {
-                prompt[field] = clean;
-                return true;
+    const matchGroup = (groups) => (
+        groups.find((g) => String(g?.id ?? g?.groupId ?? '').trim() === clean)
+        || groups.find((g) => String(g?.name ?? g?.title ?? g?.label ?? '').trim() === clean)
+    );
+    const ensureGroupInCollection = (ppg) => {
+        if (!Array.isArray(ppg.groups)) ppg.groups = [];
+        let target = matchGroup(ppg.groups);
+        if (!target && createIfMissing && clean !== '__ungrouped__') {
+            let seq = ppg.groups.length + 1;
+            let gid = `pg_${Date.now().toString(36)}_${seq}`;
+            const taken = new Set(ppg.groups.map((g) => String(g?.id ?? '')));
+            while (taken.has(gid)) { seq += 1; gid = `pg_${Date.now().toString(36)}_${seq}`; }
+            target = { id: gid, name: clean, enabled: true };
+            ppg.groups.push(target);
+        }
+        return target;
+    };
+
+    const holders = findAuthoritativePresetGroupHolders(presetData);
+
+    // 1. Third-party `extensions.<ns>.presetPromptGroups` holders (preserves `{ groupId }` object format)
+    if (holders.thirdParty.length > 0 && !holders.stitchLayout) {
+        let updated = false;
+        for (const { ppg } of holders.thirdParty) {
+            if (!Array.isArray(ppg.groups) && !ppg.prompts && !ppg.assignments) continue;
+            const target = ensureGroupInCollection(ppg);
+            if (!target) continue;
+            const gid = String(target.id ?? target.groupId ?? clean).trim();
+            if (writePresetGroupMemberAssignment(ppg, id, gid, { isThirdParty: true, insertBeforeId, insertAfterId })) {
+                updated = true;
             }
         }
-    }
-
-    // Check `extensions.<vendor>.presetPromptGroups` (e.g. 柏宝箱) first if present
-    if (presetData.extensions && typeof presetData.extensions === 'object') {
-        const groupNodes = layout?.stitchLayout === true
-            ? [layout]
-            : Object.values(presetData.extensions).map((ext) => ext?.presetPromptGroups);
-        for (const ppg of groupNodes) {
-            if (!ppg || typeof ppg !== 'object' || !Array.isArray(ppg.groups)) continue;
-            let target = ppg.groups.find((g) => String(g?.name ?? g?.title ?? '').trim() === clean);
-            if (!target) {
-                let seq = ppg.groups.length + 1;
-                let gid = `pg_${Date.now().toString(36)}_${seq}`;
-                const taken = new Set(ppg.groups.map((g) => String(g?.id ?? '')));
-                while (taken.has(gid)) { seq += 1; gid = `pg_${Date.now().toString(36)}_${seq}`; }
-                target = { id: gid, name: clean, enabled: true };
-                ppg.groups.push(target);
-            }
-            if (!ppg.prompts || typeof ppg.prompts !== 'object' || Array.isArray(ppg.prompts)) {
-                ppg.prompts = {};
-            }
-            ppg.prompts[id] = String(target.id ?? clean);
+        if (updated) {
+            delete prompt.group;
+            delete prompt.category;
+            delete prompt.folder;
             return true;
         }
     }
 
-    const collections = [
-        presetData.presetPromptGroups,
-        presetData.prompt_groups,
-        presetData.promptGroups,
-        presetData.groups,
-        presetData.extensions?.presetPromptGroups,
-        presetData.extensions?.promptGroups,
-        presetData.extensions?.prompt_groups,
-    ].filter((c) => c && typeof c === 'object');
-    for (const collection of collections) {
+    // 2. Own `worldbook_organizer.presetPromptGroups` (`stitchLayout` or plain)
+    const ownTargetNodes = holders.stitchLayout
+        ? [...holders.thirdParty.map((h) => ({ ppg: h.ppg, isThirdParty: true })), { ppg: holders.stitchLayout, isThirdParty: false }]
+        : (holders.own ? [{ ppg: holders.own, isThirdParty: false }] : []);
+    if (ownTargetNodes.length > 0) {
+        let updated = false;
+        for (const { ppg, isThirdParty } of ownTargetNodes) {
+            if (!Array.isArray(ppg.groups)) continue;
+            const target = ensureGroupInCollection(ppg);
+            if (!target) continue;
+            const gid = String(target.id ?? target.groupId ?? clean).trim();
+            if (writePresetGroupMemberAssignment(ppg, id, gid, { isThirdParty, insertBeforeId, insertAfterId })) {
+                updated = true;
+            }
+        }
+        if (updated) {
+            delete prompt.group;
+            delete prompt.category;
+            delete prompt.folder;
+            return true;
+        }
+    }
+
+    // 3. Legacy/top-level embedded collections
+    for (const collection of holders.topLevelCandidates) {
         const groups = Array.isArray(collection)
             ? collection
             : (Array.isArray(collection.groups) ? collection.groups : null);
         if (!groups) continue;
-        const target = groups.find((g) => String(g?.name ?? g?.title ?? '').trim() === clean);
+        const target = matchGroup(groups);
         if (!target) continue;
-        // Member list shapes: identifiers / promptIds / prompts / entries / members / ids
-        for (const field of ['identifiers', 'promptIds', 'prompts', 'entries', 'members', 'ids']) {
-            if (Array.isArray(target[field])) {
-                if (!target[field].map((x) => String(x)).includes(id)) target[field].push(id);
+        const gid = String(target.id ?? target.groupId ?? target.name ?? clean).trim();
+        if (Array.isArray(collection)) {
+            const arrKey = PRESET_MEMBER_ARRAY_KEYS.find((k) => Array.isArray(target[k]));
+            if (arrKey) {
+                if (!target[arrKey].map(getArrayMemberUid).includes(id)) target[arrKey].push(id);
+            } else {
+                target.identifiers = [id];
+            }
+            return true;
+        }
+        if (writePresetGroupMemberAssignment(collection, id, gid, { isThirdParty: true, insertBeforeId, insertAfterId })) {
+            return true;
+        }
+    }
+
+    // 4. Range-boundary groups in `extensions.entryGrouping`
+    if (holders.rangeGroups) {
+        const rgIdx = holders.rangeGroups.findIndex((r, idx) => (
+            String(r?.id ?? `eg_${idx}`).trim() === clean || String(r?.name ?? r?.title ?? '').trim() === clean
+        ));
+        if (rgIdx >= 0) {
+            const rg = holders.rangeGroups[rgIdx];
+            const orderedIds = extractPresetEntriesForStitch(presetData).map((e) => String(e.uid));
+            const idIdx = orderedIds.indexOf(id);
+            if (rg.mode === 'exclusive') {
+                return idIdx >= 0;
+            }
+            const startId = String(rg.startIdentifier ?? rg.startId ?? rg.start ?? '').trim();
+            const endId = String(rg.endIdentifier ?? rg.endId ?? rg.end ?? '').trim();
+            const startIdx = orderedIds.indexOf(startId);
+            const endIdx = orderedIds.indexOf(endId);
+            if (idIdx >= 0) {
+                if (startIdx < 0 || endIdx < 0) {
+                    setRangeBoundKey(rg, 'start', id);
+                    setRangeBoundKey(rg, 'end', id);
+                } else {
+                    const lo = Math.min(startIdx, endIdx);
+                    const hi = Math.max(startIdx, endIdx);
+                    if (idIdx < lo) setRangeBoundKey(rg, startIdx <= endIdx ? 'start' : 'end', id);
+                    else if (idIdx > hi) setRangeBoundKey(rg, startIdx <= endIdx ? 'end' : 'start', id);
+                }
                 return true;
             }
         }
-        const assignments = collection && !Array.isArray(collection)
-            ? (collection.assignments && typeof collection.assignments === 'object'
-                ? collection.assignments
-                : (collection.prompts && !Array.isArray(collection.prompts) && typeof collection.prompts === 'object' ? collection.prompts : null))
-            : null;
-        if (assignments) {
-            assignments[id] = String(target.id ?? target.name ?? clean);
-            return true;
-        }
-        target.identifiers = [id];
+    }
+
+    // 5. Inline prompt fields when preset already uses inline grouping
+    const inlineField = ['group', 'category', 'folder'].find((field) => (
+        (prompt[field] !== undefined && prompt[field] !== '')
+        || prompts.some((p) => p && typeof p[field] === 'string' && p[field].trim() !== '')
+    ));
+    if (inlineField) {
+        const cfg = discoverPresetPromptGroups('', presetData, null);
+        const matched = cfg?.groups?.find((g) => String(g.id) === clean || String(g.name) === clean);
+        prompt[inlineField] = matched ? matched.name : clean;
         return true;
     }
+
     return false;
 }

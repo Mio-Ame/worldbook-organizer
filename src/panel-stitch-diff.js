@@ -1104,7 +1104,16 @@ export function mountEntryCompareDiffView(root, {
                 close: () => {
                     if (!state.jumpOpen) return;
                     state.jumpOpen = false;
-                    if (root.isConnected) render();
+                    if (typeof unregisterJumpPopover === 'function') {
+                        const prevUnreg = unregisterJumpPopover;
+                        unregisterJumpPopover = null;
+                        try { prevUnreg(); } catch { /* ignore */ }
+                    }
+                    jumpPopEl.remove();
+                    toggleBtn?.classList.remove('is-open');
+                    toggleBtn?.setAttribute('aria-expanded', 'false');
+                    const chevSlot = toggleBtn?.querySelector('.wbo-diffview-title-chev');
+                    if (chevSlot) chevSlot.innerHTML = wboIcon('chevron-down', 12);
                 },
             });
         }
@@ -1270,8 +1279,10 @@ export function mountEntryCompareDiffView(root, {
                 btn.setAttribute('aria-expanded', open ? 'true' : 'false');
                 const chev = btn.querySelector('.wbo-chevron');
                 if (chev) {
-                    chev.classList.toggle('fa-chevron-up', open);
-                    chev.classList.toggle('fa-chevron-down', !open);
+                    const nextChev = document.createElement('i');
+                    nextChev.className = `fa-solid ${open ? 'fa-chevron-up' : 'fa-chevron-down'} wbo-chevron`;
+                    nextChev.setAttribute('aria-hidden', 'true');
+                    chev.replaceWith(nextChev);
                 }
             });
         });
@@ -1470,6 +1481,7 @@ export function mountEntryCompareDiffView(root, {
 }
 
 export function openEntryCompareDiffModal(opts = {}) {
+    void loadWorkbenchStyles();
     const cleanPairs = Array.isArray(opts.pairs) ? opts.pairs.filter((p) => p && (p.left || p.right)) : [];
     if (cleanPairs.length === 0) {
         showToast('info', '没有可供对比的条目');

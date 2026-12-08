@@ -261,6 +261,7 @@ export function attachGroupedSelectControl(
         mountRoot.appendChild(overlay);
         trigger.classList.add('is-open');
         trigger.setAttribute('aria-expanded', 'true');
+        overlay.addEventListener('wbo:popover-close', () => closePopover());
         overlay.addEventListener('keydown', (event) => {
             if (event.key !== 'Escape' || event.isComposing) return;
             event.stopPropagation();

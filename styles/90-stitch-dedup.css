@@ -388,30 +388,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     padding: 0 6px !important;
 }
 
-/* Adaptive main-panel topbar when any tools are hidden via settings */
-.wbo-mgr-header-tools[hidden] {
-    display: none !important;
-}
-
-.wbo-mgr-header-tools[data-has-hidden="1"] {
-    display: flex !important;
-    flex-wrap: nowrap !important;
-    align-items: center !important;
-    gap: 5px !important;
-}
-
-.wbo-mgr-header-tools[data-has-hidden="1"] > .wbo-tool-btn[hidden] {
-    display: none !important;
-}
-
-.wbo-header-tool-toggles {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-    padding-top: 2px;
-}
-
 .wbo-stitch-seg-btn {
     display: inline-flex !important;
     align-items: center !important;
@@ -2627,11 +2603,13 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 @media (max-width: 767px) {
-    .wbo-stitch-fs-modal {
+    .wbo-stitch-fs-modal:not(.is-resized) {
         width: 100vw !important;
         max-width: 100vw !important;
+        height: 100vh !important;
         height: 100dvh !important;
-        max-height: 100dvh !important;
+        min-height: 0 !important;
+        max-height: none !important;
         border-radius: 0 !important;
         border: 0 !important;
     }
@@ -4240,8 +4218,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         bottom: 0 !important;
         width: 100% !important;
         max-width: none !important;
-        height: 100% !important;
-        min-height: 100dvh !important;
+        height: 100vh !important;
+        height: 100dvh !important;
+        min-height: 0 !important;
         max-height: none !important;
         margin: 0 !important;
         border-radius: 0 !important;
