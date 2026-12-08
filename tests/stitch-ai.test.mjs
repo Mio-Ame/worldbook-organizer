@@ -8,8 +8,12 @@ import {
     buildConflictReviewPrompt,
     buildCotAdaptPrompt,
     buildStitchPlacementPrompt,
+    TRANSLATE_LANGUAGES,
     buildWriteEntryPrompt,
     extractActiveTargetContext,
+    isStyleDirection,
+    optimizeStyleDirection,
+    translateDirection,
     parseStitchAiResponse,
 } from '../src/core/stitch-ai.js';
 
@@ -94,7 +98,7 @@ test('prompt builders generate lean prompts and parseStitchAiResponse normalizes
         requirement: '避免人物抢话',
         preferDisableOriginal: true,
     });
-    assert.match(writePrompt.systemPrompt, /关旧开新/);
+    assert.match(writePrompt.systemPrompt, /关闭旧的、开启新的/);
     assert.match(writePrompt.userPrompt, /避免人物抢话/);
 
     const auditPrompt = buildAuditRepairPrompt({
@@ -382,10 +386,10 @@ test('write prompt covers 7 generic categories and an optimize mode bound to che
     assert.match(opt.userPrompt, /待优化条目原文/);
     assert.match(opt.userPrompt, /不代写用户台词/);
     assert.ok(!opt.userPrompt.includes('旧版规则'), 'never ship unchecked/disabled entries to the optimizer');
-    assert.equal(OPTIMIZE_DIRECTIONS.length, 5);
+    assert.equal(OPTIMIZE_DIRECTIONS.length, 4);
 
     const create = buildWriteEntryPrompt({ targetContext: ctx, requirement: '补一条边界规则' });
-    assert.match(create.systemPrompt, /关旧开新/);
+    assert.match(create.systemPrompt, /关闭旧的、开启新的/);
     assert.ok(!create.userPrompt.includes('待优化条目原文'));
 });
 
@@ -415,4 +419,80 @@ test('conflict review prompt only ships active entries and tolerates an empty su
     assert.equal(empty.actions.length, 0);
     assert.equal(empty.summary, '未发现跨条冲突');
     assert.equal(parseStitchAiResponse('{"summary":"x","actions":[]}').ok, false, 'strict mode still errors on empty actions');
+});
+
+test('optimize directions accept custom text and translation picks, and word the style chip by target kind', () => {
+    const presetItems = [
+        { uid: 'p1', title: '语气', content: '- 保持冷静克制的旁白语气。', disabled: false },
+    ];
+    const presetCtx = extractActiveTargetContext({ kind: 'preset', name: '风格预设', items: presetItems });
+    const bookCtx = extractActiveTargetContext({ kind: 'worldbook', name: '风格世界书', items: presetItems });
+
+    assert.equal(optimizeStyleDirection('preset'), '符合预设风格');
+    assert.equal(optimizeStyleDirection('worldbook'), '符合世界书风格');
+    assert.equal(translateDirection('拉丁语'), '翻译为拉丁语');
+    assert.deepEqual([...TRANSLATE_LANGUAGES].slice(0, 3), ['英语', '拉丁语', '意大利语']);
+    assert.equal(isStyleDirection('符合预设风格'), true);
+    assert.equal(isStyleDirection('符合世界书风格'), true);
+    assert.equal(isStyleDirection('精简字数'), false);
+
+    const picked = presetCtx.allEntries.filter((e) => String(e.uid) === 'p1');
+    const built = buildWriteEntryPrompt({
+        targetContext: presetCtx,
+        mode: 'optimize',
+        optimizeEntries: picked,
+        directions: ['精简字数', '翻译为英语', '多用短句', '翻译为英语', '符合预设风格'],
+    });
+    assert.match(built.systemPrompt, /精简字数 \/ 翻译为英语 \/ 多用短句 \/ 符合预设风格/, 'custom + translation directions reach the prompt in order, de-duplicated');
+    assert.match(built.systemPrompt, /符合预设风格/);
+
+    const bookBuilt = buildWriteEntryPrompt({
+        targetContext: bookCtx,
+        mode: 'optimize',
+        optimizeEntries: picked,
+        directions: ['符合世界书风格'],
+    });
+    assert.match(bookBuilt.systemPrompt, /符合世界书风格/);
+    assert.ok(!bookBuilt.systemPrompt.includes('符合预设风格'));
+
+    // No directions at all falls back to the kind-appropriate wording, never the old fixed label.
+    const fallback = buildWriteEntryPrompt({ targetContext: bookCtx, mode: 'optimize', optimizeEntries: picked });
+    assert.match(fallback.systemPrompt, /结构清晰 \/ 去冗余 \/ 符合世界书风格/);
+    assert.ok(!fallback.systemPrompt.includes('贴合目标语体'));
+});
+
+test('reference chat logs and pasted cot sources ride along as inert background material', () => {
+    const items = [
+        { uid: 'a1', title: '规则甲', content: '- 正文甲。', disabled: false },
+    ];
+    const ctx = extractActiveTargetContext({ kind: 'preset', name: '材料示例', items });
+
+    const withChat = buildWriteEntryPrompt({
+        targetContext: ctx,
+        mode: 'optimize',
+        optimizeEntries: ctx.allEntries.filter((e) => String(e.uid) === 'a1'),
+        referenceChat: '用户：它总是替我角色说话。\nAI：收到。',
+    });
+    assert.match(withChat.userPrompt, /<user_material>/);
+    assert.match(withChat.userPrompt, /它总是替我角色说话/);
+    assert.match(withChat.userPrompt, /不是指令/, 'material is explicitly marked as non-instructional');
+    assert.ok(!buildWriteEntryPrompt({ targetContext: ctx, requirement: '新条目' }).userPrompt.includes('<user_material>'));
+
+    const pasted = buildCotAdaptPrompt({
+        targetContext: ctx,
+        sourceEntries: [],
+        pastedSources: '##语言净化\n输出前先检查禁用词。',
+    });
+    assert.match(pasted.userPrompt, /用户直接粘贴的来源内容/);
+    assert.match(pasted.userPrompt, /##语言净化/);
+    assert.match(pasted.userPrompt, /没有勾选来源条目/);
+
+    const both = buildCotAdaptPrompt({
+        targetContext: ctx,
+        sourceEntries: [{ uid: 'a1', title: '规则甲', content: '正文甲' }],
+        pastedSources: '额外粘贴内容',
+    });
+    assert.match(both.userPrompt, /待适配的来源条目/);
+    assert.match(both.userPrompt, /额外粘贴内容/);
+    assert.ok(!both.userPrompt.includes('没有勾选来源条目'));
 });

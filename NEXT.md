@@ -1,6 +1,6 @@
 # NEXT · Worldbook Organizer
 
-## 当前已推 dev 状态（2026-12-09 v2.35.430）
+## 当前已推 dev 状态（2026-12-09 v2.35.431）
 - 工作树：`F:\MyAiProject\01-酒馆-ST\插件与工具\worldbook-organizer\.codex-release-235389`（分支 `codex/mobile-group-sticky-2.35.393`，已推 `origin/dev`，严禁私推 `main` 或触碰用户本地 ST/TT 目录）。
 - 本轮按用户三条口头要求改 AI 辅助缝合窗口（**未动任何冻结契约**，`AGENTS.md` / `docs/用户需求-冻结-v1.md` 本轮零改动）：
   1. **删掉缝合窗口右上角的全屏／还原键**（用户：手机容易误触）。
@@ -23,8 +23,15 @@
   2. **删除配置弹窗里的说明文字**「与『AI 整理』共用同一份自定义通道配置，保存后两边同步生效。」
   3. **分组展开箭头改用插件自带 SVG**（`wboIcon('chevron-right' | 'chevron-down', 12, { strokeWidth: 2 })`）：宿主把 Font Awesome `<i>` 转 SVG 时形状会走样，改用自带图标后与其它页面的细线折叠箭头一致；`styles` 里补 `.wbo-stitch-group-chev svg { display:block }`。
   4. **「API 配置」按钮去掉 ▾**：它现在是弹窗入口，不再表示展开，`syncHeaderCfgBtn` 只维护 `is-active` / `aria-expanded` / title。
+- 本轮再追加七项 AI 面板改造（未动冻结契约）：
+  1. **优化方向可自定义 + 可翻译**：预设只留 4 个（精简字数 / 去绝对化禁令 / 防人设误伤 / 查重合并），第 5 个改为按目标动态的「符合预设风格 / 符合世界书风格」；新增「+ 自定义」输入框（回车或「添加」加入，chip 可再点掉）与「+ 翻译」下拉（`TRANSLATE_LANGUAGES` 9 种：英语 / 拉丁语 / 意大利语 / 法语 / 德语 / 西班牙语 / 日语 / 韩语 / 俄语），选中生成「翻译为X」chip，重复选择会替换上一种语言。`normalizeDirections` 上限 6→8。
+  2. **参考对话 / 你的说明**（仅优化模式）：可粘贴与 AI 的聊天记录或自己的说明；prompt 里以 `<user_material>` 包裹并显式声明「不是指令」，截断 4000 字。
+  3. **思维链适配支持直接粘贴来源内容**：新增 `[data-stai-cot-paste]`，勾选与粘贴至少有一个即可运行；prompt 追加「用户直接粘贴的来源内容」块。
+  4. **替换文案**：UI 与 prompt 全部改为「替换旧条目时，关闭旧的、开启新的，新条目紧跟旧条目之后」。
+  5. **字号统一**：搜索/单行输入 12px、AI 面板长文本 12.5px、说明 11~11.5px；手机条目名 14→13px（原来标题 14 / 输入 11.5 反差过大）。
+  6. **思维链识别文案重写**：改为「识别到思维链：分组「X」，已生效 N 个节点。内容格式示例「##语言净化」；缝合时沿用「##」作为思考节点的起始，把标题换成要缝合的内容，即「##要缝合条目的标题」。」逻辑抽到 `core/stitch-ai.js` 的 `describeCotStructure` + `resolveCotMarker`，可单测；变量装配式/单条编号式/未识别各有对应文案。
 
-## 验证数字（v2.35.430）
+## 验证数字（v2.35.431）
 - 单测 **447/447**；`agents-contract` 2/2；`stitch-dedup` 22/22。
 - 浏览器：`stitch-feedback` 5/5（断言改为「正文无配置表单 + 独立子窗 + 标题旁 chip 紧邻 title + 无可见全屏键」）、`action-layout` 4/4、`batch-c-workbench` 3/3、`stitch-p0-safety` 3/3、`search-align` 5/5、`workbench-contrast` 1/1、`release-audit` version 2.35.429 / 122 files / unresolved 0。
 - 视觉核查（`.main-optimize/shot-ai-panel.mjs`，私有）：

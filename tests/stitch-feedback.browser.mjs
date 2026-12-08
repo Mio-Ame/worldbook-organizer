@@ -243,7 +243,8 @@ test('stitch creates independent native entries, keeps draft actions below the l
         assert.deepEqual(layout, {
             listTopDelta: 0, noDraftFooterBar: true, saveChipInLeftSearchRow: true,
             undoInLeftSearchRow: true, undoNotInChrome: true, undoAboveList: true,
-            titleSize: '14px', minHeight: '37px', gap: '6px',
+            // Phones used to render row titles at 14px next to 11.5px inputs; the panel now shares one scale.
+            titleSize: '13px', minHeight: '37px', gap: '6px',
         });
         assert.deepEqual(await cdp.evalFn(() => window.stitchToasts), []);
         assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
@@ -676,6 +677,70 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
         });
         await click('.wbo-stitch-api-cfg-modal .wbo-modal-close');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-api-cfg-modal'));
+
+        // 优化方向：自定义 + 翻译、参考对话、思维链粘贴来源、统一字号
+        await click('[data-stai-wmode="optimize"]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-direction-more]'));
+        const directionUi = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-stitch-ai-modal');
+            const texts = [...modal.querySelectorAll('[data-stai-direction]')].map((b) => b.textContent.trim());
+            return {
+                hasStyleChip: texts.some((t) => /^符合(预设|世界书)风格$/.test(t)),
+                noLegacyLabel: !texts.includes('贴合目标语体'),
+                hasCustom: !!modal.querySelector('[data-stai-direction-more]'),
+                hasTranslate: !!modal.querySelector('[data-stai-direction-translate]'),
+                hasRefChat: !!modal.querySelector('[data-stai-refchat]'),
+                fonts: {
+                    optSearch: parseFloat(getComputedStyle(modal.querySelector('[data-stai-opt-search]')).fontSize),
+                    refChat: parseFloat(getComputedStyle(modal.querySelector('[data-stai-refchat]')).fontSize),
+                },
+            };
+        });
+        assert.deepEqual(
+            { ...directionUi, fonts: undefined },
+            { hasStyleChip: true, noLegacyLabel: true, hasCustom: true, hasTranslate: true, hasRefChat: true, fonts: undefined },
+        );
+        // Host mobile CSS forces form controls to 16px to stop auto-zoom; the panel scale is 12 otherwise.
+        assert.ok(directionUi.fonts.optSearch >= 12 && directionUi.fonts.optSearch <= 16,
+            `search box must stay on the shared scale, got ${directionUi.fonts.optSearch}`);
+        assert.ok(directionUi.fonts.refChat >= 12 && directionUi.fonts.refChat <= 16,
+            `long-form box must stay on the shared scale, got ${directionUi.fonts.refChat}`);
+
+        await click('[data-stai-direction-translate]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-translate-lang]'));
+        await cdp.evalFn(() => {
+            const sel = document.querySelector('[data-stai-translate-lang]');
+            sel.value = '英语';
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        await waitForCondition(cdp, () => [...document.querySelectorAll('[data-stai-direction]')]
+            .some((b) => b.textContent.trim() === '翻译为英语'));
+
+        await click('[data-stai-direction-more]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-direction-input]'));
+        await cdp.evalFn(() => {
+            const inp = document.querySelector('[data-stai-direction-input]');
+            inp.value = '多用短句';
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('[data-stai-direction-add]').click();
+        });
+        await waitForCondition(cdp, () => [...document.querySelectorAll('[data-stai-direction]')]
+            .some((b) => b.textContent.trim() === '多用短句'));
+
+        await click('[data-stai-tab="cot"]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-cot-paste]'));
+        const cotUi = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-stitch-ai-modal');
+            const hint = (modal.querySelector('.wbo-stai-hint-text')?.textContent || '').trim();
+            return {
+                hasPaste: !!modal.querySelector('[data-stai-cot-paste]'),
+                hintIsNewStyle: hint.startsWith('识别到思维链') || hint.startsWith('未识别到固定思维链'),
+                hintHasMarkerGuide: /作为思考节点的起始/.test(hint) || hint.startsWith('未识别到固定思维链'),
+                font: parseFloat(getComputedStyle(modal.querySelector('[data-stai-note]')).fontSize),
+            };
+        });
+        assert.deepEqual({ ...cotUi, font: undefined }, { hasPaste: true, hintIsNewStyle: true, hintHasMarkerGuide: true, font: undefined });
+        assert.ok(cotUi.font >= 12 && cotUi.font <= 16, `note box must stay on the shared scale, got ${cotUi.font}`);
         await click('.wbo-stitch-ai-modal .wbo-modal-close');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-ai-modal'));
 

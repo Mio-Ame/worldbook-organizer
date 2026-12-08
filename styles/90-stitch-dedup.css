@@ -1080,7 +1080,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-filter-input {
     width: 100% !important;
     min-width: 0 !important;
-    font-size: 11.5px !important;
+    font-size: 12px !important;
     height: 24px !important;
     min-height: 24px !important;
     padding: 0 7px !important;
@@ -4558,7 +4558,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
    ========================================================================== */
 @media (min-width: 768px) {
     .wbo-stitch-entry-name {
-        font-size: 14px;
+        font-size: 13px;
         font-weight: 500;
     }
 
@@ -5280,7 +5280,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     width: 100% !important;
     min-width: 0 !important;
     height: 32px !important;
-    font-size: 12.5px !important;
+    font-size: 12px !important;
     box-sizing: border-box;
 }
 
@@ -5450,7 +5450,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     background: var(--wbo-st-card-on);
     color: var(--wbo-st-fg);
     font-family: inherit;
-    font-size: 11.5px;
+    font-size: 12px;
     line-height: 1.5;
     padding: 6px 9px;
     outline: none;
@@ -5459,7 +5459,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stai-note-input::placeholder {
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--wbo-st-fg-muted);
 }
 
@@ -5607,6 +5607,33 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stai-req-input {
     min-height: 96px;
+}
+
+/* The AI dialog is a form, not an editor: keep every textarea on the 12.5px body scale so the
+   search box (12px), note box (12px) and long inputs read as one system. */
+.wbo-stai-root .wbo-stitch-inline-textarea {
+    font-size: 12.5px;
+    line-height: 1.55;
+    min-height: 84px;
+    max-height: 240px;
+}
+
+.wbo-stai-refchat {
+    min-height: 74px !important;
+    max-height: 200px !important;
+}
+
+.wbo-stai-dir-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.wbo-stai-dir-row .wbo-stai-input,
+.wbo-stai-dir-row .wbo-stai-select {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .wbo-stai-toggle-row {

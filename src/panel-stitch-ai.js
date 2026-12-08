@@ -9,12 +9,17 @@ import { buildGroupedSectionsForEntries } from './core/stitch.js';
 import {
     ENTRY_CATEGORY_HINTS,
     OPTIMIZE_DIRECTIONS,
+    TRANSLATE_LANGUAGES,
+    isStyleDirection,
+    optimizeStyleDirection,
+    translateDirection,
     analyzeLocalAudit,
     buildAuditRepairPrompt,
     buildConflictReviewPrompt,
     buildCotAdaptPrompt,
     buildStitchPlacementPrompt,
     buildWriteEntryPrompt,
+    describeCotStructure,
     extractActiveTargetContext,
     parseStitchAiResponse,
 } from './core/stitch-ai.js';
@@ -78,6 +83,11 @@ export function openStitchAiModal({
         preferDisableOriginal: true,
         writeMode: 'create',
         directions: new Set(),
+        customDirectionDraft: '',
+        showCustomDirection: false,
+        showTranslatePicker: false,
+        referenceChat: '',
+        cotPastedText: '',
         optSearch: '',
         auditIntent: 'repair',
         selectedChannelVal: initChannelVal,
@@ -214,12 +224,13 @@ export function openStitchAiModal({
             const srcInfo = sides[state.candidateSourceSide] || {};
             const allCands = Array.isArray(srcInfo.items) ? srcInfo.items : [];
             const picked = allCands.filter((e) => state.selectedCandidateUids.has(String(e.uid)));
-            if (picked.length === 0) {
-                return { error: '请先勾选至少 1 条来源条目' };
+            const pasted = state.tab === 'cot' ? String(state.cotPastedText || '').trim() : '';
+            if (picked.length === 0 && !pasted) {
+                return { error: state.tab === 'cot' ? '请勾选至少 1 条来源条目，或直接粘贴来源内容' : '请先勾选至少 1 条来源条目' };
             }
             const limited = picked.slice(0, 12);
             const prompts = state.tab === 'cot'
-                ? buildCotAdaptPrompt({ targetContext, sourceEntries: limited, userNote: state.userNote })
+                ? buildCotAdaptPrompt({ targetContext, sourceEntries: limited, userNote: state.userNote, pastedSources: pasted })
                 : buildStitchPlacementPrompt({ targetContext, candidateEntries: limited, userNote: state.userNote });
             return { prompts, targetContext };
         }
@@ -240,6 +251,7 @@ export function openStitchAiModal({
                         mode: 'optimize',
                         optimizeEntries: picked.slice(0, 8),
                         directions: [...state.directions],
+                        referenceChat: state.referenceChat,
                     }),
                     targetContext,
                 };
@@ -738,23 +750,13 @@ export function openStitchAiModal({
         </div>
     `;
 
+    const buildCotBadge = (cot) => esc(describeCotStructure(cot));
+
     const renderCandPickTabHtml = (sides, targetContext) => {
         const profile = getPickProfile('cand');
         const { leftTag, rightTag } = getSideLabels();
         const cot = targetContext?.cotStructure;
-        const cotStyleMap = {
-            xml_step: 'XML <step> 分段式',
-            step: '分段 Step 式',
-            boundary: '区块分段式',
-        };
-        const cotStyleName = cotStyleMap[cot?.styleKind] || '分段 Phase 式';
-        const cotBadge = cot?.type === 'var_assembled'
-            ? `已识别目标思维链：变量装配式（「${esc(cot.mainTitle)}」${cot.wrapperTag ? `，外壳 <${esc(cot.wrapperTag)}>` : ''}，已装配 ${cot.activeCount} 个变量槽位）`
-            : (cot?.type === 'phase_modular'
-                ? `已识别目标思维链：${cotStyleName}（${cot.groupName ? `分组「${esc(cot.groupName)}」` : '顺序分段'}${cot.wrapperTag ? `，外壳 <${esc(cot.wrapperTag)}>` : ''}，格式示例「${esc(cot.phaseStyle)}」，生效 ${cot.activeCount} 节点）`
-                : (cot?.type === 'monolithic_numbered'
-                    ? `已识别目标思维链：单条编号式（「${esc(cot.mainTitle)}」，${cot.stepsCount} 步）`
-                    : '未识别固定思维链区块，将结合已有生效骨架智能定位'));
+        const cotBadge = buildCotBadge(cot);
 
         return `
             ${state.tab === 'cot' ? `
@@ -780,6 +782,7 @@ export function openStitchAiModal({
                 <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-cand-search value="${esc(state.candSearch)}" placeholder="按标题或分组名筛选来源条目..." spellcheck="false" autocomplete="off">
                 <div class="wbo-stai-list" data-stai-cand-list>${renderPickInnerHtml(profile)}</div>
             </div>
+            ${state.tab === 'cot' ? renderCotPasteCard() : ''}
             ${renderNoteCardHtml({
                 title: state.tab === 'cot' ? '适配要求' : '用途说明',
                 examples: state.tab === 'cot' ? NOTE_EXAMPLES.cot : NOTE_EXAMPLES.placement,
@@ -804,15 +807,59 @@ export function openStitchAiModal({
         `;
     };
 
-    const renderDirectionCard = () => `
+    const renderDirectionCard = (targetKind) => {
+        const styleDir = optimizeStyleDirection(targetKind);
+        const fixed = [...OPTIMIZE_DIRECTIONS, styleDir];
+        // Anything the user typed (or a 翻译为X pick) renders as its own removable chip.
+        const extras = [...state.directions].filter((d) => !fixed.includes(d) && !isStyleDirection(d));
+        const chip = (d) => `<button type="button" class="wbo-stitch-chip-btn${state.directions.has(d) ? ' is-active' : ''}" data-stai-direction="${esc(d)}">${esc(d)}</button>`;
+        return `
+            <div class="wbo-stai-card">
+                <div class="wbo-stai-card-head">
+                    <span class="wbo-stai-card-title">优化方向</span>
+                    <span class="wbo-stai-card-meta" data-stai-direction-meta>可多选 · 已选 ${state.directions.size}</span>
+                </div>
+                <div class="wbo-stai-examples">
+                    ${fixed.map(chip).join('')}
+                    ${extras.map(chip).join('')}
+                    <button type="button" class="wbo-stitch-chip-btn${state.showCustomDirection ? ' is-active' : ''}" data-stai-direction-more>+ 自定义</button>
+                    <button type="button" class="wbo-stitch-chip-btn${state.showTranslatePicker ? ' is-active' : ''}" data-stai-direction-translate>+ 翻译</button>
+                </div>
+                ${state.showCustomDirection ? `
+                    <div class="wbo-stai-dir-row">
+                        <input type="text" class="wbo-input wbo-stai-input" data-stai-direction-input value="${esc(state.customDirectionDraft)}" placeholder="写下你想要的方向，回车添加" spellcheck="false" autocomplete="off">
+                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-direction-add>添加</button>
+                    </div>
+                ` : ''}
+                ${state.showTranslatePicker ? `
+                    <div class="wbo-stai-dir-row">
+                        <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-translate-lang aria-label="翻译成哪种语言">
+                            <option value="">选择语言…</option>
+                            ${TRANSLATE_LANGUAGES.map((l) => `<option value="${esc(l)}">翻译为${esc(l)}</option>`).join('')}
+                        </select>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+    };
+
+    const renderReferenceCard = () => `
         <div class="wbo-stai-card">
             <div class="wbo-stai-card-head">
-                <span class="wbo-stai-card-title">优化方向</span>
-                <span class="wbo-stai-card-meta" data-stai-direction-meta>可多选 · 已选 ${state.directions.size}</span>
+                <span class="wbo-stai-card-title">参考对话 / 你的说明</span>
+                <span class="wbo-stai-card-meta">可选 · 仅作背景</span>
             </div>
-            <div class="wbo-stai-examples">
-                ${OPTIMIZE_DIRECTIONS.map((d) => `<button type="button" class="wbo-stitch-chip-btn${state.directions.has(d) ? ' is-active' : ''}" data-stai-direction="${esc(d)}">${esc(d)}</button>`).join('')}
+            <textarea class="wbo-stai-note-input wbo-stai-refchat" data-stai-refchat rows="3" spellcheck="false" placeholder="可粘贴你与 AI 的聊天记录，或说明具体哪里不对、想改成什么样；AI 会据此判断问题点">${esc(state.referenceChat)}</textarea>
+        </div>
+    `;
+
+    const renderCotPasteCard = () => `
+        <div class="wbo-stai-card">
+            <div class="wbo-stai-card-head">
+                <span class="wbo-stai-card-title">直接粘贴来源内容</span>
+                <span class="wbo-stai-card-meta">可选 · 免勾选</span>
             </div>
+            <textarea class="wbo-stai-note-input" data-stai-cot-paste rows="3" spellcheck="false" placeholder="不想回缝合页勾选？把要适配的条目正文粘贴到这里，AI 直接用它">${esc(state.cotPastedText)}</textarea>
         </div>
     `;
 
@@ -839,7 +886,8 @@ export function openStitchAiModal({
                     ${ENTRY_CATEGORIES.map((c) => `<button type="button" class="wbo-stitch-chip-btn${state.category === c.id ? ' is-active' : ''}" data-stai-cat="${c.id}">${esc(c.label)}</button>`).join('')}
                 </div>
             </div>`}
-            ${isOpt ? renderDirectionCard() : ''}
+            ${isOpt ? renderDirectionCard(state.targetSide === 'left' ? state.leftKind : state.rightKind) : ''}
+            ${isOpt ? renderReferenceCard() : ''}
             <div class="wbo-stai-card">
                 <div class="wbo-stai-card-head">
                     <span class="wbo-stai-card-title">${isOpt ? '优化要求' : '编写需求'}</span>
@@ -848,7 +896,7 @@ export function openStitchAiModal({
                 <textarea class="wbo-stitch-inline-textarea wbo-stai-req-input" data-stai-req placeholder="${isOpt ? '可选：补充勾选条目现在哪里不对、想改成什么样...' : '描述你想新增的条目需求，或需要替代/优化的目标现有规则；AI 会先对照已生效骨架、思维链格式和语体习惯后再落笔...'}" spellcheck="false">${esc(state.requirement)}</textarea>
                 <label class="wbo-stitch-check-label wbo-stai-toggle-row">
                     <input type="checkbox" class="wbo-stitch-checkbox" data-stai-disable-orig ${state.preferDisableOriginal ? 'checked' : ''}>
-                    <span>替换旧规则时「关旧开新」（保留原版并插在紧邻下方）</span>
+                    <span>替换旧条目时，关闭旧的、开启新的，新条目紧跟旧条目之后</span>
                 </label>
             </div>
         `;
@@ -1225,6 +1273,13 @@ export function openStitchAiModal({
                 const side = btn.getAttribute('data-stai-target');
                 if (side !== state.targetSide) {
                     state.targetSide = side;
+                    // The style direction is worded per target kind; swap it instead of leaving a stale label.
+                    const nextKind = side === 'left' ? state.leftKind : state.rightKind;
+                    for (const d of [...state.directions]) {
+                        if (!isStyleDirection(d)) continue;
+                        state.directions.delete(d);
+                        state.directions.add(optimizeStyleDirection(nextKind));
+                    }
                     state.candidateSourceSide = side === 'left' ? 'right' : 'left';
                     state.selectedCandidateUids.clear();
                     state.selectedOptimizeUids.clear();
@@ -1342,6 +1397,55 @@ export function openStitchAiModal({
                 const meta = root.querySelector('[data-stai-direction-meta]');
                 if (meta) meta.textContent = `可多选 · 已选 ${state.directions.size}`;
             });
+        });
+        const commitCustomDirection = () => {
+            const value = String(state.customDirectionDraft || '').trim();
+            if (!value) return;
+            const kind = state.targetSide === 'left' ? state.leftKind : state.rightKind;
+            const styleDir = optimizeStyleDirection(kind);
+            if (!OPTIMIZE_DIRECTIONS.includes(value) && value !== styleDir && !isStyleDirection(value)) {
+                state.directions.add(value);
+            }
+            state.customDirectionDraft = '';
+            state.showCustomDirection = false;
+            render();
+        };
+        root.querySelector('[data-stai-direction-more]')?.addEventListener('click', () => {
+            state.showCustomDirection = !state.showCustomDirection;
+            if (state.showCustomDirection) state.showTranslatePicker = false;
+            render();
+        });
+        root.querySelector('[data-stai-direction-translate]')?.addEventListener('click', () => {
+            state.showTranslatePicker = !state.showTranslatePicker;
+            if (state.showTranslatePicker) state.showCustomDirection = false;
+            render();
+        });
+        root.querySelector('[data-stai-direction-input]')?.addEventListener('input', (ev) => {
+            state.customDirectionDraft = ev.target.value;
+        });
+        root.querySelector('[data-stai-direction-input]')?.addEventListener('keydown', (ev) => {
+            if (ev.key !== 'Enter') return;
+            ev.preventDefault();
+            commitCustomDirection();
+        });
+        root.querySelector('[data-stai-direction-add]')?.addEventListener('click', () => {
+            commitCustomDirection();
+        });
+        root.querySelector('[data-stai-translate-lang]')?.addEventListener('change', (ev) => {
+            const lang = String(ev.currentTarget.value || '').trim();
+            if (!lang) return;
+            for (const d of [...state.directions]) {
+                if (String(d).startsWith('翻译为')) state.directions.delete(d);
+            }
+            state.directions.add(translateDirection(lang));
+            state.showTranslatePicker = false;
+            render();
+        });
+        root.querySelector('[data-stai-refchat]')?.addEventListener('input', (ev) => {
+            state.referenceChat = ev.target.value;
+        });
+        root.querySelector('[data-stai-cot-paste]')?.addEventListener('input', (ev) => {
+            state.cotPastedText = ev.target.value;
         });
         root.querySelector('[data-stai-opt-search]')?.addEventListener('input', (ev) => {
             state.optSearch = ev.target.value;
