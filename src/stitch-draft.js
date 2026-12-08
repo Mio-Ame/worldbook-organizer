@@ -629,13 +629,22 @@ export function applyDraftStitchEntries({
     conflictMode = 'copy',
     insertBeforeUid = null,
     dropGroupId = '',
+    contentOverrides = null,
+    mergeRegexScripts = [],
 } = {}) {
     if (!dstPayload || typeof dstPayload !== 'object') return { ok: false, error: '目标数据无效' };
     const cleanUids = [...new Set((sourceUids || []).map((u) => String(u ?? '').trim()).filter(Boolean))];
     if (cleanUids.length === 0) return { ok: false, error: '未选择源条目' };
 
-    const rawList = resolveSourceRawListForStitch(srcKind, srcPayload, srcItems, cleanUids);
-    if (rawList.length === 0) return { ok: false, error: '未找到所选来源条目' };
+    const resolvedRawList = resolveSourceRawListForStitch(srcKind, srcPayload, srcItems, cleanUids);
+    if (resolvedRawList.length === 0) return { ok: false, error: '未找到所选来源条目' };
+    const rawList = contentOverrides instanceof Map && contentOverrides.size > 0
+        ? resolvedRawList.map((src) => {
+            const key = String(src?.identifier ?? src?.uid ?? '');
+            if (!contentOverrides.has(key)) return src;
+            return { ...src, content: contentOverrides.get(key) };
+        })
+        : resolvedRawList;
 
     const nextDst = deepClone(dstPayload);
     if (dstKind === 'worldbook') {
@@ -717,11 +726,35 @@ export function applyDraftStitchEntries({
             prevAnchor = newId;
         }
     }
+    let regexAddedCount = 0;
+    if (Array.isArray(mergeRegexScripts) && mergeRegexScripts.length > 0) {
+        if (!plan.nextPresetData.extensions || typeof plan.nextPresetData.extensions !== 'object' || Array.isArray(plan.nextPresetData.extensions)) {
+            plan.nextPresetData.extensions = {};
+        }
+        if (!Array.isArray(plan.nextPresetData.extensions.regex_scripts)) {
+            plan.nextPresetData.extensions.regex_scripts = [];
+        }
+        const targetScripts = plan.nextPresetData.extensions.regex_scripts;
+        const existingIds = new Set(targetScripts.map((r) => String(r?.id ?? '').trim()).filter(Boolean));
+        const existingFinds = new Set(targetScripts.map((r) => String(r?.findRegex ?? '').trim()).filter(Boolean));
+        for (const item of mergeRegexScripts) {
+            const rawScript = item?.raw && typeof item.raw === 'object' ? item.raw : item;
+            if (!rawScript || typeof rawScript !== 'object') continue;
+            const rid = String(rawScript.id ?? '').trim();
+            const rfind = String(rawScript.findRegex ?? '').trim();
+            if (!rfind || (rid && existingIds.has(rid)) || existingFinds.has(rfind)) continue;
+            targetScripts.push(deepClone(rawScript));
+            if (rid) existingIds.add(rid);
+            existingFinds.add(rfind);
+            regexAddedCount += 1;
+        }
+    }
     return {
         ok: true,
         nextPayload: plan.nextPresetData,
-        summary: plan.summary,
+        summary: { ...plan.summary, regexAddedCount },
         addedKeys: plan.addedIdentifiers.map(({ identifier }) => String(identifier)),
+        regexAddedCount,
     };
 }
 
@@ -778,6 +811,8 @@ export function applyDraftCopyEntryGroup({
     dstPayload = null,
     skipIdentical = true,
     conflictMode = 'copy',
+    contentOverrides = null,
+    mergeRegexScripts = [],
 } = {}) {
     const stitchRes = applyDraftStitchEntries({
         srcKind,
@@ -787,6 +822,8 @@ export function applyDraftCopyEntryGroup({
         dstPayload,
         skipIdentical,
         conflictMode,
+        contentOverrides,
+        mergeRegexScripts,
     });
     if (!stitchRes.ok) return stitchRes;
     let nextPayload = stitchRes.nextPayload;
@@ -803,6 +840,7 @@ export function applyDraftCopyEntryGroup({
         summary: stitchRes.summary,
         addedKeys: stitchRes.addedKeys,
         targetGroupId,
+        regexAddedCount: stitchRes.regexAddedCount || 0,
     };
 }
 

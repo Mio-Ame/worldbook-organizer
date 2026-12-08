@@ -93,6 +93,8 @@ import {
     discoverPresetPromptGroups,
     extractFavoriteEntriesForStitch,
     extractPresetEntriesForStitch,
+    findMissingPresetRegexScripts,
+    inspectVariableShellCompatibility,
     moveFavoriteEntryToGroup,
     removeFavoriteEntryById,
     renameFavoriteEntryGroup,
@@ -2027,6 +2029,145 @@ export function openWorldbookStitchModal({
         };
     }
 
+    function openStitchCompatDialog({ dstName, unreferencedVarShells = [], missingRegexes = [] }) {
+        return new Promise((resolve) => {
+            let settled = false;
+            let dlgOverlay = null;
+            let dlgModal = null;
+            const finish = (payload) => {
+                if (settled) return;
+                settled = true;
+                document.removeEventListener('keydown', onEsc, true);
+                if (dlgOverlay) closeSubModal({ overlay: dlgOverlay });
+                resolve(payload);
+            };
+            const onEsc = (ev) => {
+                if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    finish(null);
+                }
+            };
+
+            const varHtml = unreferencedVarShells.length > 0 ? `
+                <div class="wbo-stitch-compat-sec">
+                    <div class="wbo-stitch-compat-head">发现 ${unreferencedVarShells.length} 条依赖原预设变量的条目</div>
+                    <p class="wbo-stitch-compat-tip">目标「${esc(dstName)}」中未读取下列 setvar/addvar 变量，直接缝入不会生效：</p>
+                    <label class="wbo-stitch-check-label wbo-stitch-compat-opt">
+                        <input type="checkbox" class="wbo-stitch-checkbox" data-compat-unwrap checked>
+                        <span>自动剥离变量外壳，转为直出正文</span>
+                    </label>
+                    <div class="wbo-stitch-compat-list">
+                        ${unreferencedVarShells.slice(0, 6).map((item) => (
+                            `<div class="wbo-stitch-compat-item"><b>${esc(item.title)}</b><span>变量：${esc(item.varName)}</span></div>`
+                        )).join('')}
+                        ${unreferencedVarShells.length > 6 ? `<div class="wbo-stitch-compat-more">…等共 ${unreferencedVarShells.length} 条</div>` : ''}
+                    </div>
+                </div>
+            ` : '';
+
+            const regexHtml = missingRegexes.length > 0 ? `
+                <div class="wbo-stitch-compat-sec">
+                    <div class="wbo-stitch-compat-head">发现 ${missingRegexes.length} 条来源预设配套正则</div>
+                    <p class="wbo-stitch-compat-tip">所选条目包含自定义美化/格式标签，目标「${esc(dstName)}」中缺少以下配套正则：</p>
+                    <div class="wbo-stitch-compat-list">
+                        ${missingRegexes.map((rx, idx) => `
+                            <label class="wbo-stitch-check-label wbo-stitch-compat-rx-row">
+                                <input type="checkbox" class="wbo-stitch-checkbox" data-compat-regex-idx="${idx}" ${!rx.disabled ? 'checked' : ''}>
+                                <span class="wbo-stitch-compat-rx-name">${esc(rx.scriptName)}</span>
+                                <span class="wbo-stitch-compat-rx-tag">${rx.markdownOnly ? '显示美化' : '提示词生效'}${rx.disabled ? ' · 原关' : ''}</span>
+                            </label>
+                        `).join('')}
+                    </div>
+                </div>
+            ` : '';
+
+            const dlg = createSubModal('缝合兼容提醒', `
+                <div class="wbo-stitch-conflict-body">
+                    ${varHtml}
+                    ${regexHtml}
+                    <div class="wbo-stitch-conflict-actions">
+                        <button type="button" class="wbo-btn wbo-btn-primary" data-compat-apply>按勾选项缝入</button>
+                        <button type="button" class="wbo-btn" data-compat-raw>保持原样缝入</button>
+                        <button type="button" class="wbo-btn" data-compat-cancel>取消</button>
+                    </div>
+                </div>
+            `, {
+                stack: true,
+                prompt: true,
+                autoHeight: true,
+                windowClass: 'wbo-stitch-conflict-modal',
+                onCleanup: () => {
+                    document.removeEventListener('keydown', onEsc, true);
+                    if (!settled) {
+                        settled = true;
+                        resolve(null);
+                    }
+                },
+            });
+            dlgOverlay = dlg?.overlay || null;
+            dlgModal = dlg?.modal || null;
+            if (!dlgModal) {
+                resolve(null);
+                return;
+            }
+            document.addEventListener('keydown', onEsc, true);
+            dlgModal.querySelector('[data-compat-apply]')?.addEventListener('click', () => {
+                const unwrap = Boolean(dlgModal?.querySelector('[data-compat-unwrap]')?.checked);
+                const selectedRegexIdx = [...(dlgModal?.querySelectorAll('[data-compat-regex-idx]:checked') || [])]
+                    .map((cb) => Number(cb.getAttribute('data-compat-regex-idx')))
+                    .filter((i) => Number.isInteger(i) && i >= 0);
+                finish({ unwrap, selectedRegexIdx });
+            });
+            dlgModal.querySelector('[data-compat-raw]')?.addEventListener('click', () => finish({ unwrap: false, selectedRegexIdx: [] }));
+            dlgModal.querySelector('[data-compat-cancel]')?.addEventListener('click', () => finish(null));
+        });
+    }
+
+    async function resolveStitchCompatPlan({
+        srcKind,
+        srcName,
+        srcPayload,
+        srcItems,
+        effectiveUids,
+        dstKind,
+        dstName,
+        dstPayload,
+    }) {
+        if ((srcKind === dstKind && srcName === dstName) || !dstPayload) {
+            return { cancelled: false, contentOverrides: null, mergeRegexScripts: [] };
+        }
+        const uidSet = new Set((effectiveUids || []).map((u) => String(u)));
+        const pickedEntries = (Array.isArray(srcItems) ? srcItems : []).filter((e) => uidSet.has(String(e?.uid)));
+        if (pickedEntries.length === 0) {
+            return { cancelled: false, contentOverrides: null, mergeRegexScripts: [] };
+        }
+
+        const { unreferencedVarShells } = inspectVariableShellCompatibility(pickedEntries, dstPayload, dstKind);
+        const missingRegexes = (srcKind === 'preset' && dstKind === 'preset' && srcPayload)
+            ? findMissingPresetRegexScripts(pickedEntries, srcPayload, dstPayload)
+            : [];
+
+        if (unreferencedVarShells.length === 0 && missingRegexes.length === 0) {
+            return { cancelled: false, contentOverrides: null, mergeRegexScripts: [] };
+        }
+
+        const ans = await openStitchCompatDialog({ dstName, unreferencedVarShells, missingRegexes });
+        if (disposed || !ans) return { cancelled: true, contentOverrides: null, mergeRegexScripts: [] };
+
+        let contentOverrides = null;
+        if (ans.unwrap && unreferencedVarShells.length > 0) {
+            contentOverrides = new Map();
+            for (const item of unreferencedVarShells) {
+                contentOverrides.set(item.uid, item.unwrappedContent);
+            }
+        }
+        const mergeRegexScripts = Array.isArray(ans.selectedRegexIdx)
+            ? ans.selectedRegexIdx.map((idx) => missingRegexes[idx]).filter(Boolean)
+            : [];
+        return { cancelled: false, contentOverrides, mergeRegexScripts };
+    }
+
     async function applyAiDraftActions(side, actions = []) {
         if (guardVirtualWrite(side, '应用 AI 建议')) return { ok: false, error: '当前目标只读' };
         const kind = side === 'left' ? state.leftKind : state.rightKind;
@@ -2305,6 +2446,17 @@ export function openWorldbookStitchModal({
             render({ preserveScroll: true });
             return;
         }
+        const compatPlan = await resolveStitchCompatPlan({
+            srcKind,
+            srcName,
+            srcPayload: srcRec?.draftPayload || null,
+            srcItems,
+            effectiveUids: plan.effectiveUids,
+            dstKind,
+            dstName,
+            dstPayload: dstSnapRec?.draftPayload || null,
+        });
+        if (disposed || compatPlan.cancelled) return;
 
         await runBusy(async () => {
             const scrollSaved = captureScrollPositions();
@@ -2320,6 +2472,8 @@ export function openWorldbookStitchModal({
                     conflictMode: plan.conflictMode,
                     insertBeforeUid,
                     dropGroupId,
+                    contentOverrides: compatPlan.contentOverrides,
+                    mergeRegexScripts: compatPlan.mergeRegexScripts,
                 });
                 if (!stitched.ok) return stitched;
                 const changedCount = stitched.summary?.changedCount || 0;
@@ -2352,13 +2506,16 @@ export function openWorldbookStitchModal({
                 return;
             }
 
-            const { addedCount = 0, overwrittenCount = 0 } = res.summary || {};
+            const { addedCount = 0, overwrittenCount = 0, regexAddedCount = 0 } = res.summary || {};
             const skippedCount = plan.skippedCount || res.summary?.skippedCount || 0;
+            const unwrappedCount = compatPlan.contentOverrides?.size || 0;
             const parts = [];
             if (addedCount > 0) parts.push(`新增 ${addedCount} 条`);
             if (overwrittenCount > 0) parts.push(`覆盖 ${overwrittenCount} 条`);
             if (skippedCount > 0) parts.push(`跳过相同 ${skippedCount} 条`);
-            if (cleanUids.length > 1 || overwrittenCount > 0 || skippedCount > 0) {
+            if (unwrappedCount > 0) parts.push(`剥离变量壳 ${unwrappedCount} 条`);
+            if (regexAddedCount > 0) parts.push(`同步正则 ${regexAddedCount} 条`);
+            if (cleanUids.length > 1 || overwrittenCount > 0 || skippedCount > 0 || unwrappedCount > 0 || regexAddedCount > 0) {
                 showToast('success', `已写入「${dstName}」草稿：${parts.join('，')}`);
             }
             render({ preserveScroll: false });
@@ -3748,6 +3905,17 @@ export function openWorldbookStitchModal({
             showToast('info', `已跳过 ${plan.skippedCount} 条重复条目`);
             return;
         }
+        const compatPlan = await resolveStitchCompatPlan({
+            srcKind,
+            srcName,
+            srcPayload: srcRec?.draftPayload || null,
+            srcItems: sourceEntries,
+            effectiveUids: plan.effectiveUids,
+            dstKind,
+            dstName,
+            dstPayload: dstSnapRec?.draftPayload || null,
+        });
+        if (disposed || compatPlan.cancelled) return;
         await runBusy(async () => {
             const res = await applyTargetDraftMutation(dstKind, dstName, ({ summary }) => (
                 `复制「${group.name}」的 ${summary.changedCount} 条到「${dstName}」`
@@ -3761,6 +3929,8 @@ export function openWorldbookStitchModal({
                     dstPayload,
                     skipIdentical: plan.skipIdentical,
                     conflictMode: plan.conflictMode,
+                    contentOverrides: compatPlan.contentOverrides,
+                    mergeRegexScripts: compatPlan.mergeRegexScripts,
                 });
                 if (!copied.ok) return copied;
                 const match = targetGroups?.groups?.find((item) => item.name === group.name);
@@ -3773,12 +3943,15 @@ export function openWorldbookStitchModal({
                 showToast('error', res.error || '整组复制失败');
                 return;
             }
-            const { addedCount = 0, overwrittenCount = 0 } = res.summary || {};
+            const { addedCount = 0, overwrittenCount = 0, regexAddedCount = 0 } = res.summary || {};
             const skippedCount = plan.skippedCount || 0;
+            const unwrappedCount = compatPlan.contentOverrides?.size || 0;
             const parts = [];
             if (addedCount > 0) parts.push(`新增 ${addedCount} 条`);
             if (overwrittenCount > 0) parts.push(`覆盖 ${overwrittenCount} 条`);
             if (skippedCount > 0) parts.push(`跳过相同 ${skippedCount} 条`);
+            if (unwrappedCount > 0) parts.push(`剥离变量壳 ${unwrappedCount} 条`);
+            if (regexAddedCount > 0) parts.push(`同步正则 ${regexAddedCount} 条`);
             showToast('success', `已复制分组至「${dstName}」草稿：${parts.join('，') || '完成'}`);
             render({ preserveScroll: true });
         });

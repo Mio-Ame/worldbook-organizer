@@ -1856,3 +1856,192 @@ export function assignPromptToPresetGroup(presetData, promptId, groupIdOrName, o
 
     return false;
 }
+
+/**
+ * Unwrap an outer `{{setvar::name::...}}` / `{{addvar::name::...}}` shell that wraps a whole rule body.
+ * Returns `{ varName, unwrappedContent }` or `null` (ignores short scalar variables < 16 chars).
+ * @param {string} content
+ */
+export function unwrapVariableShell(content) {
+    const raw = String(content ?? '');
+    if (!raw.includes('{{')) return null;
+    const prefixRe = /^(?:\s|\{\{\s*\/\/[\s\S]*?\}\}|\{\{\s*trim\s*\}\})*/i;
+    const leadMatch = raw.match(prefixRe);
+    const startIdx = leadMatch ? leadMatch[0].length : 0;
+    const rest = raw.slice(startIdx);
+    const headMatch = rest.match(/^\{\{\s*(setvar|set_var|addvar|add_var)\s*::\s*([^:}]+?)\s*::/i);
+    if (!headMatch) return null;
+
+    const varName = String(headMatch[2] || '').trim();
+    if (!varName) return null;
+
+    let depth = 0;
+    let closeEnd = -1;
+    for (let i = 0; i < rest.length; i += 1) {
+        if (rest[i] === '{' && rest[i + 1] === '{') {
+            depth += 1;
+            i += 1;
+        } else if (rest[i] === '}' && rest[i + 1] === '}') {
+            depth -= 1;
+            i += 1;
+            if (depth === 0) {
+                closeEnd = i + 1;
+                break;
+            }
+        }
+    }
+    if (closeEnd < 0) return null;
+    const trailing = rest.slice(closeEnd);
+    const cleanTrailing = trailing.replace(/(?:\s|\{\{\s*\/\/[\s\S]*?\}\}|\{\{\s*trim\s*\}\})+/gi, '');
+    if (cleanTrailing.length > 0) return null;
+
+    const innerRaw = rest.slice(headMatch[0].length, closeEnd - 2);
+    const cleaned = innerRaw.replace(/^\s*\n|\n\s*$/g, '');
+    if (cleaned.trim().length < 16) return null;
+    return { varName, unwrappedContent: cleaned };
+}
+
+/**
+ * Check whether dragged/copied source entries rely on `setvar/addvar` wrappers not read by destination.
+ */
+export function inspectVariableShellCompatibility(sourceEntries = [], dstPayload = null, dstKind = 'worldbook') {
+    const dstEntries = dstKind === 'preset'
+        ? (Array.isArray(dstPayload?.prompts) ? dstPayload.prompts : [])
+        : (Array.isArray(dstPayload?.entries)
+            ? dstPayload.entries
+            : (dstPayload?.entries && typeof dstPayload.entries === 'object' ? Object.values(dstPayload.entries) : []));
+    const readMacroRe = /\{\{\s*(?:getvar|get_var|getglobalvar|get_global_var)\s*::\s*([^}:]+?)(?:\s*::[^}]*)?\s*\}\}/gi;
+    const readJsRe = /\b(?:getvar|getVariable|getGlobalVariable)\s*\(\s*['"]([^'"]+)['"]/gi;
+    const dstReads = new Set();
+    for (const item of dstEntries) {
+        const text = String(item?.content ?? '');
+        if (!text) continue;
+        readMacroRe.lastIndex = 0;
+        let m = readMacroRe.exec(text);
+        while (m) {
+            const v = String(m[1] || '').trim();
+            if (v) dstReads.add(v);
+            m = readMacroRe.exec(text);
+        }
+        readJsRe.lastIndex = 0;
+        let jm = readJsRe.exec(text);
+        while (jm) {
+            const v = String(jm[1] || '').trim();
+            if (v) dstReads.add(v);
+            jm = readJsRe.exec(text);
+        }
+    }
+
+    const unreferencedVarShells = [];
+    for (const entry of (Array.isArray(sourceEntries) ? sourceEntries : [])) {
+        if (!entry || entry.marker) continue;
+        const unwrapped = unwrapVariableShell(entry.content);
+        if (!unwrapped) continue;
+        if (!dstReads.has(unwrapped.varName)) {
+            unreferencedVarShells.push({
+                uid: String(entry.uid ?? entry.identifier ?? ''),
+                title: String(entry.title || entry.name || entry.comment || '(无标题)'),
+                varName: unwrapped.varName,
+                unwrappedContent: unwrapped.unwrappedContent,
+            });
+        }
+    }
+    return { unreferencedVarShells };
+}
+
+/**
+ * Structurally locate embedded preset regex script arrays (`extensions.regex_scripts` or similar).
+ */
+export function extractPresetRegexScripts(payload) {
+    const ext = payload?.extensions;
+    if (!ext || typeof ext !== 'object') return [];
+    if (Array.isArray(ext.regex_scripts)) return ext.regex_scripts;
+    const stack = [ext];
+    const seen = new Set();
+    while (stack.length > 0) {
+        const cur = stack.pop();
+        if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+        seen.add(cur);
+        for (const val of Object.values(cur)) {
+            if (Array.isArray(val) && val.some((item) => item && typeof item === 'object' && 'findRegex' in item)) {
+                return val;
+            }
+            if (val && typeof val === 'object' && !Array.isArray(val)) stack.push(val);
+        }
+    }
+    return [];
+}
+
+const GENERIC_REGEX_SKIP_TAGS = new Set([
+    'user', 'char', 'bot', 'system', 'assistant', 'persona', 'group',
+    'div', 'span', 'p', 'br', 'hr', 'b', 'i', 'u', 'em', 'strong', 'a', 'img',
+    'code', 'pre', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'td', 'th',
+    'details', 'summary', 'style', 'script', 'think', 'thinking', 'thought', 'cot',
+    'content', 'rule', 'step', 'phase', 'module_description', 'purpose', 'note',
+    'section', 'article', 'header', 'footer', 'main', 'nav', 'aside', 'font',
+    'mark', 'small', 'sub', 'sup', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+]);
+
+/**
+ * Find source preset regex scripts tied to custom tags used in `sourceEntries` that are absent in `dstPayload`.
+ */
+export function findMissingPresetRegexScripts(sourceEntries = [], srcPayload = null, dstPayload = null) {
+    const srcScripts = extractPresetRegexScripts(srcPayload);
+    if (!Array.isArray(srcScripts) || srcScripts.length === 0) return [];
+
+    const customTags = new Set();
+    const tagScanRe = /<\s*\/?\s*([A-Za-z_][A-Za-z0-9_.:-]{2,})/g;
+    for (const entry of (Array.isArray(sourceEntries) ? sourceEntries : [])) {
+        if (!entry || entry.marker) continue;
+        const text = String(entry.content ?? '');
+        tagScanRe.lastIndex = 0;
+        let m = tagScanRe.exec(text);
+        while (m) {
+            const name = m[1].toLowerCase();
+            if (!GENERIC_REGEX_SKIP_TAGS.has(name)) customTags.add(name);
+            m = tagScanRe.exec(text);
+        }
+    }
+    if (customTags.size === 0) return [];
+
+    const dstScripts = extractPresetRegexScripts(dstPayload);
+    const dstIds = new Set(dstScripts.map((r) => String(r?.id ?? '').trim()).filter(Boolean));
+    const dstFinds = new Set(dstScripts.map((r) => String(r?.findRegex ?? '').trim()).filter(Boolean));
+    const dstNames = new Set(dstScripts.map((r) => String(r?.scriptName ?? '').trim().toLowerCase()).filter(Boolean));
+
+    const results = [];
+    const seenFind = new Set();
+    const tagsList = [...customTags];
+    for (const r of srcScripts) {
+        if (!r || typeof r !== 'object') continue;
+        const findStr = String(r.findRegex ?? '').trim();
+        if (!findStr || seenFind.has(findStr)) continue;
+        // Skip global catch-all or comment-strip scripts unrelated to stitched blocks
+        if (/^\/?(?:\^?\[\\s\\S\]\+?\*?\$?)\/?[gimsuy]*$/i.test(findStr)) continue;
+        if (/<!--[\s\S]*?-->/.test(findStr) && !/<[a-z]/i.test(findStr)) continue;
+
+        const id = String(r.id ?? '').trim();
+        const name = String(r.scriptName ?? '').trim();
+        if ((id && dstIds.has(id)) || dstFinds.has(findStr) || (name && dstNames.has(name.toLowerCase()))) {
+            continue;
+        }
+        const findLower = findStr.toLowerCase();
+        const matched = tagsList.some((tag) => (
+            findLower.includes(`<${tag}`)
+            || findLower.includes(`</${tag}`)
+            || new RegExp(`\\b${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(findStr)
+        ));
+        if (!matched) continue;
+        seenFind.add(findStr);
+        results.push({
+            id,
+            scriptName: name || findStr.slice(0, 28),
+            findRegex: findStr,
+            markdownOnly: Boolean(r.markdownOnly),
+            disabled: Boolean(r.disabled),
+            raw: r,
+        });
+    }
+    results.sort((a, b) => Number(a.disabled) - Number(b.disabled));
+    return results;
+}

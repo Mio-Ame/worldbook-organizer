@@ -5,6 +5,7 @@
  */
 
 import { createApiChannelId } from './core/classify.js';
+import { buildGroupedSectionsForEntries } from './core/stitch.js';
 import {
     analyzeLocalAudit,
     buildAuditRepairPrompt,
@@ -68,6 +69,9 @@ export function openStitchAiModal({
         apiCfgError: false,
         showManualBox: false,
         manualJsonText: '',
+        candSearch: '',
+        candCollapsed: new Map(),
+        lastCodeMap: null,
         busy: false,
         statusMsg: '',
         statusError: false,
@@ -228,7 +232,8 @@ export function openStitchAiModal({
             render();
             return;
         }
-        const { prompts } = built;
+        const { prompts, targetContext } = built;
+        state.lastCodeMap = targetContext?.codeMap || null;
         if (copyOnly) {
             const full = `${prompts.systemPrompt}\n\n---\n\n${prompts.userPrompt}`;
             state.showManualBox = true;
@@ -261,7 +266,7 @@ export function openStitchAiModal({
         try {
             const raw = await invokeAiWithCurrentChannel(prompts);
             if (disposed) return;
-            const parsed = parseStitchAiResponse(raw);
+            const parsed = parseStitchAiResponse(raw, { codeMap: state.lastCodeMap });
             if (!parsed.ok) {
                 state.statusMsg = parsed.error || '解析 AI 返回失败';
                 state.statusError = true;
@@ -287,7 +292,19 @@ export function openStitchAiModal({
     };
 
     const parseManualResponse = () => {
-        const parsed = parseStitchAiResponse(state.manualJsonText);
+        let codeMap = state.lastCodeMap;
+        if (!codeMap) {
+            const { target } = getTargetInfo();
+            if (target?.name) {
+                codeMap = extractActiveTargetContext({
+                    kind: target.kind,
+                    name: target.name,
+                    items: target.items || [],
+                    groupConfig: target.groupConfig || null,
+                })?.codeMap || null;
+            }
+        }
+        const parsed = parseStitchAiResponse(state.manualJsonText, { codeMap });
         if (!parsed.ok) {
             state.statusMsg = parsed.error || 'JSON 解析失败';
             state.statusError = true;
@@ -451,6 +468,32 @@ export function openStitchAiModal({
                         `).join('')}
                     </div>`}
             </div>
+            ${audit.cotCoverage?.hasCot ? (() => {
+                const renderCovChips = (list = []) => {
+                    if (!Array.isArray(list) || list.length === 0) return '<span class="wbo-stai-muted-note">无</span>';
+                    const shown = list.slice(0, 60).map((item) => `<span class="wbo-stai-var-chip">${esc(item.title || '(无标题)')}</span>`).join('');
+                    return list.length > 60 ? `${shown}<span class="wbo-stai-muted-note">…等共 ${list.length} 条</span>` : shown;
+                };
+                return `
+                    <details class="wbo-stai-card wbo-stai-var-card">
+                        <summary>思维链关联度（变量注入 ${audit.cotCoverage.byVar.length} / 名称提及 ${audit.cotCoverage.byMention.length} / 未点名 ${audit.cotCoverage.unlinked.length}）</summary>
+                        <div class="wbo-stai-var-grid">
+                            <div class="wbo-stai-var-group">
+                                <div class="wbo-stai-var-head">变量直接装配进思维链（${audit.cotCoverage.byVar.length}）</div>
+                                <div class="wbo-stai-var-chips">${renderCovChips(audit.cotCoverage.byVar)}</div>
+                            </div>
+                            <div class="wbo-stai-var-group">
+                                <div class="wbo-stai-var-head">思维链正文提及（${audit.cotCoverage.byMention.length}）</div>
+                                <div class="wbo-stai-var-chips">${renderCovChips(audit.cotCoverage.byMention)}</div>
+                            </div>
+                            <div class="wbo-stai-var-group">
+                                <div class="wbo-stai-var-head">全局常驻/未在思维链点名（${audit.cotCoverage.unlinked.length}）</div>
+                                <div class="wbo-stai-var-chips">${renderCovChips(audit.cotCoverage.unlinked)}</div>
+                            </div>
+                        </div>
+                    </details>
+                `;
+            })() : ''}
             <details class="wbo-stai-card wbo-stai-var-card">
                 <summary>查看变量读写清单（读 ${audit.variableAudit.reads.length} / 写 ${audit.variableAudit.writes.length} / 写了未读 ${audit.variableAudit.unusedWrites.length}）</summary>
                 <div class="wbo-stai-var-grid">
@@ -474,20 +517,111 @@ export function openStitchAiModal({
         `;
     };
 
+    const getCandCollapseSet = (srcSide, srcInfo, sections = []) => {
+        const key = `${srcSide}:${String(srcInfo?.name || '')}`;
+        if (!state.candCollapsed.has(key)) {
+            const set = new Set();
+            if (sections.length >= 4) {
+                for (let i = 1; i < sections.length; i += 1) {
+                    const sec = sections[i];
+                    const hasChecked = (sec.entries || []).some((e) => state.selectedCandidateUids.has(String(e.uid)));
+                    if (!hasChecked) set.add(sec.id);
+                }
+            }
+            state.candCollapsed.set(key, set);
+        }
+        return state.candCollapsed.get(key);
+    };
+
+    const getCandGroupedModel = (srcInfo) => {
+        const nonMarker = (Array.isArray(srcInfo?.items) ? srcInfo.items : []).filter((e) => !e.marker);
+        const q = String(state.candSearch || '').trim().toLowerCase();
+        const sections = buildGroupedSectionsForEntries(nonMarker, srcInfo?.groupConfig || null, { hideEmpty: true });
+        const hasGroups = Array.isArray(sections) && (sections.length > 1 || (sections.length === 1 && sections[0].id !== '__ungrouped__'));
+        if (!hasGroups) {
+            const filtered = q
+                ? nonMarker.filter((e) => String(e.title || '').toLowerCase().includes(q))
+                : nonMarker;
+            return { nonMarker, hasGroups: false, q, sections: [], filtered };
+        }
+        const visibleSections = [];
+        for (const sec of sections) {
+            const secMatch = q ? sec.name.toLowerCase().includes(q) : true;
+            const visibleEntries = !q || secMatch
+                ? sec.entries
+                : sec.entries.filter((e) => String(e.title || '').toLowerCase().includes(q));
+            if (visibleEntries.length === 0) continue;
+            visibleSections.push({ ...sec, visibleEntries });
+        }
+        return { nonMarker, hasGroups: true, q, sections, visibleSections };
+    };
+
+    const renderCandRowHtml = (e) => {
+        const uid = String(e.uid);
+        const checked = state.selectedCandidateUids.has(uid);
+        return `
+            <label class="wbo-stai-cand-row${e.disabled ? ' is-off' : ''}">
+                <input type="checkbox" class="wbo-stitch-checkbox" data-stai-cand-check="${esc(uid)}" ${checked ? 'checked' : ''}>
+                <span class="wbo-stai-cand-title">${esc(e.title || '(无标题)')}</span>
+                ${e.stitchStatus === 'only' ? '<span class="wbo-stai-badge">仅本侧</span>' : (e.stitchStatus === 'modified' ? '<span class="wbo-stai-badge">有差异</span>' : '')}
+            </label>
+        `;
+    };
+
+    const renderCandListInnerHtml = (srcSide, srcInfo) => {
+        const model = getCandGroupedModel(srcInfo);
+        if (model.nonMarker.length === 0) {
+            return '<div class="wbo-stai-empty-note">该来源栏暂无可选条目</div>';
+        }
+        if (!model.hasGroups) {
+            if (model.filtered.length === 0) {
+                return '<div class="wbo-stai-empty-note">未找到匹配的来源条目</div>';
+            }
+            return model.filtered.map(renderCandRowHtml).join('');
+        }
+        if (model.visibleSections.length === 0) {
+            return '<div class="wbo-stai-empty-note">未找到匹配的来源条目或分组</div>';
+        }
+        const collapsedSet = getCandCollapseSet(srcSide, srcInfo, model.sections);
+        return model.visibleSections.map((sec) => {
+            const isCollapsed = !model.q && collapsedSet.has(sec.id);
+            const checkedCount = sec.visibleEntries.filter((e) => state.selectedCandidateUids.has(String(e.uid))).length;
+            const allChecked = sec.visibleEntries.length > 0 && checkedCount === sec.visibleEntries.length;
+            return `
+                <div class="wbo-stai-cand-group${isCollapsed ? ' is-collapsed' : ''}" data-stai-cand-group="${esc(sec.id)}">
+                    <div class="wbo-stai-cand-ghead">
+                        <button type="button" class="wbo-stai-cand-gtoggle" data-stai-cand-gtoggle="${esc(sec.id)}" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+                            <span class="wbo-stai-cand-chev">${isCollapsed ? '▸' : '▾'}</span>
+                            <span class="wbo-stai-cand-gtitle">${esc(sec.name)}</span>
+                            ${sec.enabled === false ? '<span class="wbo-stai-badge">已关</span>' : ''}
+                            <span class="wbo-stai-cand-gmeta" data-stai-cand-gmeta="${esc(sec.id)}">${checkedCount}/${sec.visibleEntries.length}</span>
+                        </button>
+                        <button type="button" class="wbo-stitch-chip-btn wbo-stai-cand-gselect" data-stai-cand-gselect="${esc(sec.id)}">${allChecked ? '取消此组' : '全选此组'}</button>
+                    </div>
+                    ${isCollapsed ? '' : `<div class="wbo-stai-cand-grows">${sec.visibleEntries.map(renderCandRowHtml).join('')}</div>`}
+                </div>
+            `;
+        }).join('');
+    };
+
     const renderCandPickTabHtml = (sides, targetContext) => {
         const srcSide = state.candidateSourceSide;
         const srcInfo = sides[srcSide] || {};
-        const items = Array.isArray(srcInfo.items) ? srcInfo.items : [];
         const { leftTag, rightTag } = getSideLabels();
         const cot = targetContext?.cotStructure;
-        const cotStyleName = cot?.styleKind === 'step'
-            ? '分段 Step 式'
-            : (cot?.styleKind === 'boundary' ? '区块分段式' : '分段 Phase 式');
-        const cotBadge = cot?.type === 'phase_modular'
-            ? `已识别目标思维链：${cotStyleName}（${cot.groupName ? `分组「${esc(cot.groupName)}」` : '顺序分段'}${cot.wrapperTag ? `，外壳 <${esc(cot.wrapperTag)}>` : ''}，格式示例「${esc(cot.phaseStyle)}」，生效 ${cot.activeCount} 节点）`
-            : (cot?.type === 'monolithic_numbered'
-                ? `已识别目标思维链：单条编号式（「${esc(cot.mainTitle)}」，${cot.stepsCount} 步）`
-                : '未识别固定思维链区块，将结合已有生效骨架智能定位');
+        const cotStyleMap = {
+            xml_step: 'XML <step> 分段式',
+            step: '分段 Step 式',
+            boundary: '区块分段式',
+        };
+        const cotStyleName = cotStyleMap[cot?.styleKind] || '分段 Phase 式';
+        const cotBadge = cot?.type === 'var_assembled'
+            ? `已识别目标思维链：变量装配式（「${esc(cot.mainTitle)}」${cot.wrapperTag ? `，外壳 <${esc(cot.wrapperTag)}>` : ''}，已装配 ${cot.activeCount} 个变量槽位）`
+            : (cot?.type === 'phase_modular'
+                ? `已识别目标思维链：${cotStyleName}（${cot.groupName ? `分组「${esc(cot.groupName)}」` : '顺序分段'}${cot.wrapperTag ? `，外壳 <${esc(cot.wrapperTag)}>` : ''}，格式示例「${esc(cot.phaseStyle)}」，生效 ${cot.activeCount} 节点）`
+                : (cot?.type === 'monolithic_numbered'
+                    ? `已识别目标思维链：单条编号式（「${esc(cot.mainTitle)}」，${cot.stepsCount} 步）`
+                    : '未识别固定思维链区块，将结合已有生效骨架智能定位'));
 
         return `
             ${state.tab === 'cot' ? `
@@ -510,21 +644,8 @@ export function openStitchAiModal({
                     ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'left', tag: leftTag, name: sides.left?.name, active: srcSide === 'left', disabled: false })}
                     ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'right', tag: rightTag, name: sides.right?.name, active: srcSide === 'right', disabled: false })}
                 </div>
-                <div class="wbo-stai-list">
-                    ${items.length === 0
-                        ? '<div class="wbo-stai-empty-note">该来源栏暂无可选条目</div>'
-                        : items.filter((e) => !e.marker).slice(0, 120).map((e) => {
-                            const uid = String(e.uid);
-                            const checked = state.selectedCandidateUids.has(uid);
-                            return `
-                                <label class="wbo-stai-cand-row${e.disabled ? ' is-off' : ''}">
-                                    <input type="checkbox" class="wbo-stitch-checkbox" data-stai-cand-check="${esc(uid)}" ${checked ? 'checked' : ''}>
-                                    <span class="wbo-stai-cand-title">${esc(e.title || '(无标题)')}</span>
-                                    ${e.stitchStatus === 'only' ? '<span class="wbo-stai-badge">仅本侧</span>' : (e.stitchStatus === 'modified' ? '<span class="wbo-stai-badge">有差异</span>' : '')}
-                                </label>
-                            `;
-                        }).join('')}
-                </div>
+                <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-cand-search value="${esc(state.candSearch)}" placeholder="按标题或分组名筛选来源条目..." spellcheck="false" autocomplete="off">
+                <div class="wbo-stai-list" data-stai-cand-list>${renderCandListInnerHtml(srcSide, srcInfo)}</div>
             </div>
             <div class="wbo-stai-card">
                 <div class="wbo-stai-card-head">
@@ -692,6 +813,77 @@ export function openStitchAiModal({
         bindEvents();
     };
 
+    const refreshCandListInPlace = () => {
+        const listEl = root.querySelector('[data-stai-cand-list]');
+        if (!listEl) {
+            render();
+            return;
+        }
+        const sides = getSidesState?.() || {};
+        const srcInfo = sides[state.candidateSourceSide] || {};
+        const prevScroll = listEl.scrollTop;
+        listEl.innerHTML = renderCandListInnerHtml(state.candidateSourceSide, srcInfo);
+        listEl.scrollTop = prevScroll;
+        bindCandListEvents(listEl);
+        const clearBtn = root.querySelector('[data-stai-cand-clear]');
+        if (clearBtn) clearBtn.textContent = `清空 (${state.selectedCandidateUids.size})`;
+    };
+
+    const bindCandListEvents = (listEl) => {
+        if (!listEl) return;
+        listEl.querySelectorAll('[data-stai-cand-check]').forEach((cb) => {
+            cb.addEventListener('change', () => {
+                const uid = cb.getAttribute('data-stai-cand-check');
+                if (cb.checked) state.selectedCandidateUids.add(uid);
+                else state.selectedCandidateUids.delete(uid);
+                const clearBtn = root.querySelector('[data-stai-cand-clear]');
+                if (clearBtn) clearBtn.textContent = `清空 (${state.selectedCandidateUids.size})`;
+                const grpEl = cb.closest('[data-stai-cand-group]');
+                if (grpEl) {
+                    const boxes = [...grpEl.querySelectorAll('[data-stai-cand-check]')];
+                    const checkedCount = boxes.filter((b) => b.checked).length;
+                    const metaEl = grpEl.querySelector('[data-stai-cand-gmeta]');
+                    const selBtn = grpEl.querySelector('[data-stai-cand-gselect]');
+                    if (metaEl) metaEl.textContent = `${checkedCount}/${boxes.length}`;
+                    if (selBtn) selBtn.textContent = (boxes.length > 0 && checkedCount === boxes.length) ? '取消此组' : '全选此组';
+                }
+            });
+        });
+        listEl.querySelectorAll('[data-stai-cand-gtoggle]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const gid = btn.getAttribute('data-stai-cand-gtoggle');
+                if (!gid) return;
+                const sides = getSidesState?.() || {};
+                const srcInfo = sides[state.candidateSourceSide] || {};
+                const model = getCandGroupedModel(srcInfo);
+                if (!model.hasGroups) return;
+                const collapsedSet = getCandCollapseSet(state.candidateSourceSide, srcInfo, model.sections);
+                if (collapsedSet.has(gid)) collapsedSet.delete(gid);
+                else collapsedSet.add(gid);
+                refreshCandListInPlace();
+            });
+        });
+        listEl.querySelectorAll('[data-stai-cand-gselect]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const gid = btn.getAttribute('data-stai-cand-gselect');
+                if (!gid) return;
+                const sides = getSidesState?.() || {};
+                const srcInfo = sides[state.candidateSourceSide] || {};
+                const model = getCandGroupedModel(srcInfo);
+                if (!model.hasGroups) return;
+                const sec = model.visibleSections.find((s) => s.id === gid);
+                if (!sec) return;
+                const uids = sec.visibleEntries.map((e) => String(e.uid));
+                const allChecked = uids.length > 0 && uids.every((u) => state.selectedCandidateUids.has(u));
+                for (const u of uids) {
+                    if (allChecked) state.selectedCandidateUids.delete(u);
+                    else state.selectedCandidateUids.add(u);
+                }
+                refreshCandListInPlace();
+            });
+        });
+    };
+
     const bindEvents = () => {
         root.querySelectorAll('[data-stai-target]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -701,6 +893,8 @@ export function openStitchAiModal({
                     state.candidateSourceSide = side === 'left' ? 'right' : 'left';
                     state.selectedCandidateUids.clear();
                     state.selectedAuditIssueIds.clear();
+                    state.candSearch = '';
+                    state.lastCodeMap = null;
                     state.result = null;
                     render();
                 }
@@ -875,9 +1069,14 @@ export function openStitchAiModal({
                 if (s && s !== state.candidateSourceSide) {
                     state.candidateSourceSide = s;
                     state.selectedCandidateUids.clear();
+                    state.candSearch = '';
                     render();
                 }
             });
+        });
+        root.querySelector('[data-stai-cand-search]')?.addEventListener('input', (ev) => {
+            state.candSearch = ev.target.value;
+            refreshCandListInPlace();
         });
         root.querySelector('[data-stai-cand-only]')?.addEventListener('click', () => {
             const sides = getSidesState?.() || {};
@@ -886,21 +1085,13 @@ export function openStitchAiModal({
             for (const e of items) {
                 if (e.stitchStatus === 'only' && !e.marker) state.selectedCandidateUids.add(String(e.uid));
             }
-            render();
+            refreshCandListInPlace();
         });
         root.querySelector('[data-stai-cand-clear]')?.addEventListener('click', () => {
             state.selectedCandidateUids.clear();
-            render();
+            refreshCandListInPlace();
         });
-        root.querySelectorAll('[data-stai-cand-check]').forEach((cb) => {
-            cb.addEventListener('change', () => {
-                const uid = cb.getAttribute('data-stai-cand-check');
-                if (cb.checked) state.selectedCandidateUids.add(uid);
-                else state.selectedCandidateUids.delete(uid);
-                const clearBtn = root.querySelector('[data-stai-cand-clear]');
-                if (clearBtn) clearBtn.textContent = `清空 (${state.selectedCandidateUids.size})`;
-            });
-        });
+        bindCandListEvents(root.querySelector('[data-stai-cand-list]'));
 
         root.querySelectorAll('[data-stai-cat]').forEach((btn) => {
             btn.addEventListener('click', () => {

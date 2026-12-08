@@ -157,3 +157,189 @@ test('detects # [StepN:...] modular CoT inside flat ThinkingProtocols boundaries
     assert.equal(ctx.cotStructure.activeCount, 2);
     assert.equal(ctx.cotStructure.nodes.map((n) => n.phaseName).includes('Step4: 角色分析'), true);
 });
+
+test('detects xml_step, unnumbered/no-space Step headings, var_assembled CoT, and ignores lock stubs', () => {
+    // 1. XML <step title="..."> inside emoji-decorated boundary
+    const xmlItems = [
+        { uid: 'x_open', title: '┏╔思考🧠开始╗┓', content: '<thinking>\n开始思考。', disabled: false },
+        { uid: 'x1', title: '步骤读取', content: '<step title="读取输入">\n确认对话状态。\n</step>', disabled: false },
+        { uid: 'x2', title: '步骤推演', content: '<step title="性格推演">\n推导角色反应。\n</step>', disabled: false },
+        { uid: 'x_close', title: '┗╚思考🧠结束╝┛', content: '</thinking>', disabled: false },
+        { uid: 'x_lock', title: '尾部① 卡思维链锁', content: '<thinking>\n1. 截断。\n2. 锁死。\n3. 预填充。', disabled: false },
+    ];
+    const xmlCtx = extractActiveTargetContext({ kind: 'preset', name: 'XML思维链示例', items: xmlItems });
+    assert.equal(xmlCtx.cotStructure.type, 'phase_modular');
+    assert.equal(xmlCtx.cotStructure.styleKind, 'xml_step');
+    assert.equal(xmlCtx.cotStructure.wrapperTag, 'thinking');
+    assert.equal(xmlCtx.cotStructure.activeCount, 2);
+    assert.equal(xmlCtx.cotStructure.nodes.map((n) => n.phaseName).includes('读取输入'), true);
+    assert.notEqual(xmlCtx.cotStructure.endUid, 'x_lock');
+
+    // 2. Unnumbered `## Step 角色信息` & no-space `## Step文风确认:` inside </Think>
+    const unnumItems = [
+        { uid: 'u_open', title: '˙⟡💭开启思维链₊˚⊹', content: '<Think>', disabled: false },
+        { uid: 'u1', title: '角色节点', content: '## Step 角色信息\n检查人物边界与关系。', disabled: false },
+        { uid: 'u2', title: '文风节点', content: '## Step文风确认:\n严格维持冷峻叙述质感。', disabled: false },
+        { uid: 'u_close', title: '˙⟡💭思维链结束₊˚⊹', content: '</Think>', disabled: false },
+    ];
+    const unnumCtx = extractActiveTargetContext({ kind: 'preset', name: '无编号步骤示例', items: unnumItems });
+    assert.equal(unnumCtx.cotStructure.type, 'phase_modular');
+    assert.equal(unnumCtx.cotStructure.styleKind, 'step');
+    assert.equal(unnumCtx.cotStructure.wrapperTag, 'Think');
+    assert.equal(unnumCtx.cotStructure.activeCount, 2);
+    assert.deepEqual(unnumCtx.cotStructure.nodes.map((n) => n.phaseName), ['角色信息', '文风确认']);
+
+    // 3. Variable-assembled CoT reading >= 3 {{getvar::...}} slots from writers (ignores lock stubs)
+    const varItems = [
+        { uid: 'v1', title: '叙事视角模块', content: '{{setvar::视角约束::保持第三人称有限视角，不可越界全知叙述。}}', disabled: false },
+        { uid: 'v2', title: '对话节奏模块', content: '{{setvar::节奏控制::快慢交替推进冲突，避免无意义拖沓描写。}}', disabled: false },
+        { uid: 'v3', title: '文风校准模块', content: '{{setvar::文风基调::保持克制白描与准确动词，不堆砌形容词。}}', disabled: false },
+        { uid: 'v_main', title: '主思维链模板', content: '<reasoning>\n1. {{getvar::视角约束}}\n2. {{getvar::节奏控制}}\n3. {{getvar::文风基调}}\n4. 组织最终思考与回答。\n</reasoning>', disabled: false },
+        { uid: 'v_lock', title: '预填充锁', content: '1. 预填充\n2. 截断\n3. 跳过', disabled: false },
+    ];
+    const varCtx = extractActiveTargetContext({ kind: 'preset', name: '变量装配示例', items: varItems });
+    assert.equal(varCtx.cotStructure.type, 'var_assembled');
+    assert.equal(varCtx.cotStructure.mainUid, 'v_main');
+    assert.equal(varCtx.cotStructure.wrapperTag, 'reasoning');
+    assert.equal(varCtx.cotStructure.activeCount, 3);
+    assert.equal(varCtx.cotStructure.readVarCount, 3);
+});
+
+test('uses short E1/G1 codes with anti-injection guard and analyzes CoT coverage', () => {
+    const items = [
+        { uid: 'real-uid-rule', title: '基础人设', content: '{{setvar::性格底色::外冷内热但极重承诺的性格基调。}}', disabled: false },
+        { uid: 'real-uid-mention', title: '状态栏规则', content: '每轮正文末尾附带 <status_card> 状态快照，不要遗漏。', disabled: false },
+        { uid: 'real-uid-unlinked', title: '常驻防抢话规则', content: '严禁替用户角色决定行动或编写台词。', disabled: false },
+        { uid: 'real-uid-cot', title: '核心思路', content: '<thinking>\n1. 先读 {{getvar::性格底色}}。\n2. 核对 <status_card> 所需数值。\n3. 检查剧情连贯性并输出。\n</thinking>', disabled: false },
+    ];
+    const groupConfig = {
+        groups: [{ id: 'real-gid-rules', name: '核心规则组', enabled: true }],
+        assignments: {
+            'real-uid-rule': 'real-gid-rules',
+            'real-uid-mention': 'real-gid-rules',
+            'real-uid-unlinked': 'real-gid-rules',
+        },
+    };
+    const ctx = extractActiveTargetContext({ kind: 'preset', name: '短码示例', items, groupConfig });
+    assert.equal(ctx.codeMap.uidToCode.get('real-uid-rule'), 'E1');
+    assert.equal(ctx.codeMap.groupIdToCode.get('real-gid-rules'), 'G1');
+    assert.match(ctx.skeletonText, /\[E1\]/);
+    assert.match(ctx.skeletonText, /\[G1\]/);
+
+    const p1 = buildStitchPlacementPrompt({ targetContext: ctx, candidateEntries: [{ uid: 'src1', title: '新规则', content: '内容' }] });
+    const p2 = buildCotAdaptPrompt({ targetContext: ctx, sourceEntries: [{ uid: 'src1', title: '新思考', content: '内容' }] });
+    const p3 = buildWriteEntryPrompt({ targetContext: ctx, category: 'rule', requirement: '保持一致' });
+    const p4 = buildAuditRepairPrompt({ targetContext: ctx, selectedIssues: [{ severity: 'warn', uid: 'real-uid-rule', title: '基础人设', message: '示例问题' }], affectedEntries: ctx.allEntries.slice(0, 1) });
+    for (const p of [p1, p2, p3, p4]) {
+        assert.match(p.systemPrompt, /结构资料/);
+    }
+
+    const parsed = parseStitchAiResponse(
+        JSON.stringify({
+            summary: '短码映射测试',
+            actions: [{
+                type: 'create',
+                uid: 'E1',
+                disableOriginalUid: 'E3',
+                insertAfterUid: 'E2',
+                groupId: 'G1',
+                title: '改写规则',
+                content: '完整内容',
+            }],
+        }),
+        { codeMap: ctx.codeMap },
+    );
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.actions[0].uid, 'real-uid-rule');
+    assert.equal(parsed.actions[0].disableOriginalUid, 'real-uid-unlinked');
+    assert.equal(parsed.actions[0].insertAfterUid, 'real-uid-mention');
+    assert.equal(parsed.actions[0].groupId, 'real-gid-rules');
+
+    const audit = analyzeLocalAudit({ kind: 'preset', name: '短码示例', items, groupConfig });
+    assert.equal(audit.cotCoverage.hasCot, true);
+    assert.deepEqual(audit.cotCoverage.byVar.map((x) => x.uid), ['real-uid-rule']);
+    assert.deepEqual(audit.cotCoverage.byMention.map((x) => x.uid), ['real-uid-mention']);
+    assert.deepEqual(audit.cotCoverage.unlinked.map((x) => x.uid), ['real-uid-unlinked']);
+});
+
+test('detects variable shells, unwraps safely, matches preset regex scripts, and merges into draft', async () => {
+    const {
+        unwrapVariableShell,
+        inspectVariableShellCompatibility,
+        findMissingPresetRegexScripts,
+    } = await import('../src/core/stitch.js');
+    const { applyDraftStitchEntries } = await import('../src/stitch-draft.js');
+
+    // Nested macro {{user}} preserved inside {{setvar::...}}
+    const shell = unwrapVariableShell('{{trim}}\n{{setvar::行为规则::尊重 {{user}} 的所有选择，不代写主观意愿与台词。}}\n{{// trailing comment}}');
+    assert.ok(shell);
+    assert.equal(shell.varName, '行为规则');
+    assert.equal(shell.unwrappedContent, '尊重 {{user}} 的所有选择，不代写主观意愿与台词。');
+
+    // Short scalar < 16 chars ignored; mixed trailing text rejected
+    assert.equal(unwrapVariableShell('{{setvar::开关::true}}'), null);
+    assert.equal(unwrapVariableShell('{{setvar::行为规则::尊重 {{user}} 的所有选择，不代写台词。}}\n额外直出段落'), null);
+
+    const srcEntries = [
+        { uid: 's1', title: '外壳规则', content: '{{setvar::外部变量A::这是一段只在原预设变量装配中使用的长规则说明。}}' },
+        { uid: 's2', title: '已读取规则', content: '{{setvar::共用变量B::目标里已经读取了这段变量说明，应当被正常保留。}}' },
+        { uid: 's3', title: '状态栏出力', content: '请在结尾渲染 <status_card>状态明细</status_card> 并附带 <thinking>思考</thinking>' },
+    ];
+
+    // Destination worldbook (entries object format!)
+    const dstWorldbook = {
+        entries: {
+            0: { uid: 0, comment: '读取共用变量', content: '引用：{{getvar::共用变量B}}' },
+        },
+    };
+    const wbCompat = inspectVariableShellCompatibility(srcEntries, dstWorldbook, 'worldbook');
+    assert.equal(wbCompat.unreferencedVarShells.length, 1);
+    assert.equal(wbCompat.unreferencedVarShells[0].uid, 's1');
+    assert.equal(wbCompat.unreferencedVarShells[0].varName, '外部变量A');
+
+    // Destination preset
+    const srcPresetPayload = {
+        prompts: srcEntries.map((e) => ({ identifier: e.uid, name: e.title, content: e.content, role: 'system' })),
+        prompt_order: [{ character_id: 100001, order: srcEntries.map((e) => ({ identifier: e.uid, enabled: true })) }],
+        extensions: {
+            regex_scripts: [
+                { id: 'rx_card', scriptName: '状态栏美化正则', findRegex: '/<status_card>([\\s\\S]*?)<\\/status_card>/gs', replaceString: '<div>$1</div>', markdownOnly: true, disabled: false },
+                { id: 'rx_existing', scriptName: '已有正则', findRegex: '/<status_card>exist/g', replaceString: '', markdownOnly: true, disabled: false },
+                { id: 'rx_generic', scriptName: '通用思考标签', findRegex: '/<thinking>[\\s\\S]*?<\\/thinking>/g', replaceString: '', markdownOnly: true, disabled: false },
+            ],
+        },
+    };
+    const dstPresetPayload = {
+        prompts: [{ identifier: 'd1', name: '汇总', content: '{{getvar::共用变量B}}', role: 'system' }],
+        prompt_order: [{ character_id: 100001, order: [{ identifier: 'd1', enabled: true }] }],
+        extensions: {
+            regex_scripts: [
+                { id: 'rx_existing', scriptName: '已有正则', findRegex: '/<status_card>exist/g', replaceString: '', markdownOnly: true, disabled: false },
+            ],
+        },
+    };
+
+    const presetCompat = inspectVariableShellCompatibility(srcEntries, dstPresetPayload, 'preset');
+    assert.equal(presetCompat.unreferencedVarShells.length, 1);
+    assert.equal(presetCompat.unreferencedVarShells[0].uid, 's1');
+
+    const missingRx = findMissingPresetRegexScripts(srcEntries, srcPresetPayload, dstPresetPayload);
+    assert.equal(missingRx.length, 1);
+    assert.equal(missingRx[0].id, 'rx_card');
+
+    const overrides = new Map([['s1', wbCompat.unreferencedVarShells[0].unwrappedContent]]);
+    const draftRes = applyDraftStitchEntries({
+        srcKind: 'preset',
+        srcPayload: srcPresetPayload,
+        sourceUids: ['s1', 's3'],
+        dstKind: 'preset',
+        dstPayload: dstPresetPayload,
+        contentOverrides: overrides,
+        mergeRegexScripts: [missingRx[0], { raw: srcPresetPayload.extensions.regex_scripts[1] }],
+    });
+    assert.equal(draftRes.ok, true);
+    assert.equal(draftRes.regexAddedCount, 1);
+    assert.equal(draftRes.nextPayload.extensions.regex_scripts.length, 2);
+    const stitchedPrompt = draftRes.nextPayload.prompts.find((p) => p.name === '外壳规则');
+    assert.equal(stitchedPrompt?.content, '这是一段只在原预设变量装配中使用的长规则说明。');
+});
