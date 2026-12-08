@@ -39,11 +39,13 @@ function measureWorkbench({ scope, diff = false }) {
         const cs = getComputedStyle(el);
         const rect = el.getBoundingClientRect();
         const bg = background(el);
+        const fg = over(rgba(cs.color), bg);
         const border = over(rgba(cs.borderTopColor), bg);
         const parentBg = background(el.parentElement);
         const borderParent = over(rgba(cs.borderTopColor), parentBg);
         const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
-        return { rgb: bg, lum: luminance(bg), edge: Math.max(contrast(border, bg), contrast(borderParent, parentBg)),
+        return { rgb: bg, lum: luminance(bg), textContrast: contrast(fg, bg),
+            edge: Math.max(contrast(border, bg), contrast(borderParent, parentBg)),
             border: cs.borderTopStyle, borderColor: cs.borderTopColor, divider: cs.borderBottomColor, shadow: cs.boxShadow,
             opacity: cs.opacity, image: cs.backgroundImage, color: cs.color, rect: [rect.x, rect.y, rect.width, rect.height] };
     };
@@ -52,10 +54,17 @@ function measureWorkbench({ scope, diff = false }) {
         on: sample('.wbo-diffview-col'), input: sample('.wbo-diffview-field input'),
         button: sample('.wbo-stitch-chip-btn:not(.is-primary,.is-active)'),
     } : {
-        root: sample(''), pane: sample('.wbo-stitch-pane'), head: sample('.wbo-stitch-pane-head'),
+        root: sample(''), pane: sample('.wbo-stitch-pane'),
+        head: sample('[data-stitch-pane="left"] .wbo-stitch-pane-head'),
+        rightHead: sample('[data-stitch-pane="right"] .wbo-stitch-pane-head'),
         tray: sample('.wbo-stitch-list-tray'), on: sample('.wbo-stitch-entry-row.is-on'), off: sample('.wbo-stitch-entry-row.is-off'),
         input: sample('.wbo-stitch-filter-input'), button: sample('.wbo-stitch-chip-btn:not(.is-primary,.is-active)'),
-        pill: sample('.wbo-stitch-status-pill.is-active'),
+        seg: sample('.wbo-stitch-seg-btn.is-active'), pill: sample('.wbo-stitch-status-pill.is-active'),
+        switchOn: sample('.wbo-stitch-entry-row.is-on .wbo-stitch-switch[aria-checked="true"]'),
+        switchOff: sample('.wbo-stitch-entry-row.is-off .wbo-stitch-switch[aria-checked="false"]'),
+        pillMod: sample('.wbo-stitch-row-diff-btn.is-status-modified'),
+        pillOnly: sample('.wbo-stitch-row-diff-btn.is-status-only'),
+        pillSame: sample('.wbo-stitch-row-diff-btn.is-status-same'),
     };
 }
 
@@ -73,6 +82,14 @@ function geometrySpread(before, after) {
     return Math.max(...Object.keys(before).flatMap((key) => before[key].rect.map((v, i) => Math.abs(v - after[key].rect[i]))));
 }
 
+function rgbDistance(a, b) {
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+function rgbChroma(rgb) {
+    return Math.max(rgb[0], rgb[1], rgb[2]) - Math.min(rgb[0], rgb[1], rgb[2]);
+}
+
 function checkHierarchy(before, after, label, { diff = false } = {}) {
     const problems = [];
     const check = (ok, message) => { if (!ok) problems.push(label + ': ' + message); };
@@ -80,20 +97,34 @@ function checkHierarchy(before, after, label, { diff = false } = {}) {
     check(after.tray.lum + 0.003 < after.on.lum, 'tray must be visibly darker than enabled card');
     check(after.tray.lum < after.root.lum, 'tray must be darker than outer canvas');
     check(after.on.border === 'solid' && after.on.shadow !== 'none', 'enabled card needs solid border and shadow');
-    check(after.on.edge > before.on.edge + 0.05, 'enabled border contrast must increase');
+    check(after.on.edge >= 1.05, 'enabled card must retain soft visible border');
     check(geometrySpread(before, after) <= 1, 'same-state geometry must not change');
-    for (const key of ['input', 'button']) check(after[key].edge > before[key].edge + 0.05, key + ' edge must sharpen');
+    for (const key of ['input', 'button']) check(after[key].border === 'solid' && after[key].edge >= 1.05, key + ' must keep soft solid border');
     if (!diff) {
-        check(after.off.border === 'dashed' && after.off.opacity === '1', 'off card stays dashed without dimming entire card');
-        check(after.off.edge > before.off.edge + 0.05, 'disabled dashed border contrast must increase');
-        check(after.pane.edge > before.pane.edge + 0.05, 'pane frame contrast must increase');
-        check(after.pill.edge >= before.pill.edge, 'active pill edge must not weaken');
-        check(after.head.divider !== before.head.divider, 'header divider must change');
+        check(after.off.lum + 0.002 < after.on.lum, 'off card must sit calmer than enabled card');
+        check(after.off.border === 'solid' && after.off.opacity === '1', 'off card uses calm solid border without dimming entire card');
+        check(after.off.edge >= 1.05, 'off card border must stay legible');
+        check(after.pane.border === 'solid' && after.pane.edge >= 1.05, 'pane frame must keep soft solid border');
+        check(after.seg.textContrast >= 4.5, 'active segment text contrast must reach AA');
+        check(rgbDistance(after.seg.rgb, after.head.rgb) >= 10, 'active segment must have distinct accent tint fill');
+        check(after.pill.textContrast >= 4.5, 'active filter pill text contrast must reach AA');
+        check(rgbDistance(after.switchOn.rgb, after.switchOff.rgb) >= 20, 'ON switch must clearly separate from OFF switch');
+        check(rgbDistance(after.switchOn.rgb, after.head.rgb) >= 20, 'ON switch must separate from neutral header');
+        check(rgbChroma(after.switchOn.rgb) >= 12, 'ON switch must carry theme accent color (including classic and host)');
+        check(after.head.shadow !== 'none' && after.rightHead.shadow !== 'none', 'two panes need top accent markers');
+        check(after.head.shadow !== after.rightHead.shadow, 'left/right pane top markers must be distinguishable');
+        for (const pillKey of ['pillMod', 'pillOnly', 'pillSame']) {
+            check(after[pillKey].border === 'solid' && after[pillKey].edge >= 1.05, pillKey + ' requires capsule border');
+            check(after[pillKey].textContrast >= 4.5, pillKey + ' text contrast must reach AA');
+        }
+        check(rgbDistance(after.pillMod.rgb, after.pillOnly.rgb) >= 8, 'modified pill color must differ from only pill');
+        check(rgbDistance(after.pillMod.rgb, after.pillSame.rgb) >= 8, 'modified pill color must differ from same pill');
+        check(rgbDistance(after.pillOnly.rgb, after.pillSame.rgb) >= 8, 'only pill color must differ from same pill');
     }
     return problems;
 }
 
-test('R43: five palettes in light/dark, mobile/desktop sharpen stitch and compare without changing geometry', { timeout: 300000 }, async () => {
+test('R43: five palettes in light/dark, mobile/desktop deliver soft hierarchy, semantic pills, and host-safe accents without changing geometry', { timeout: 300000 }, async () => {
     const server = createMockStServer();
     const url = await server.start();
     let cdp;
@@ -106,15 +137,23 @@ test('R43: five palettes in light/dark, mobile/desktop sharpen stitch and compar
         const modes = quick ? ['light'] : ['light', 'dark'];
         const viewports = quick ? [VIEWPORTS.mobile] : [VIEWPORTS.mobile, VIEWPORTS.desktopWide];
         const book = '层次回归（1）';
+        const rightBook = '层次回归（2）';
         for (const viewport of viewports) for (const palette of palettes) for (const mode of modes) {
             const label = `${viewport.mobile ? 'mobile' : 'desktop'}-${palette}-${mode}`;
             console.log('R43 begin', label);
             await resetAndBoot(cdp, url, { viewport, seed: createDefaultSeed({
-                worldbooks: { [book]: makeBook([
-                    makeEntry(0, { comment: '已开启 · 世界观设定', content: '保留纸色与主题色，卡片边缘清晰可辨。' }),
-                    makeEntry(1, { comment: '已关闭 · 背景补充', content: '虚线边界保留，不降低整卡透明度。', disable: true }),
-                    makeEntry(2, { comment: '已开启 · 人物关系', content: '明暗层级不改变保存和操作行为。' }),
-                ]) }, pluginSettings: { themePalette: palette, themeMode: mode, autoScanNewCharacters: false },
+                worldbooks: {
+                    [book]: makeBook([
+                        makeEntry(0, { comment: '已开启 · 世界观设定', content: '两侧完全一致的正文内容。' }),
+                        makeEntry(1, { comment: '已关闭 · 背景补充', content: '左侧修订前版本正文。', disable: true }),
+                        makeEntry(2, { comment: '已开启 · 仅本侧条目', content: '仅在左侧世界书出现的设定。' }),
+                    ]),
+                    [rightBook]: makeBook([
+                        makeEntry(0, { comment: '已开启 · 世界观设定', content: '两侧完全一致的正文内容。' }),
+                        makeEntry(1, { comment: '已关闭 · 背景补充', content: '右侧已调整后的版本正文。', disable: true }),
+                        makeEntry(3, { comment: '已开启 · 右侧独有条目', content: '右侧对照用的设定条目。' }),
+                    ]),
+                }, pluginSettings: { themePalette: palette, themeMode: mode, autoScanNewCharacters: false },
             }) });
             if (palette === 'host') await cdp.evalFn((dark) => {
                 const style = document.createElement('style');
@@ -131,11 +170,15 @@ test('R43: five palettes in light/dark, mobile/desktop sharpen stitch and compar
             await cdp.send('Page.bringToFront');
             await openManager(cdp);
             assert.equal(await cdp.evalFn(() => performance.getEntriesByType('resource').some(({ name }) => /9[01]-.*\.css/.test(name))), false, 'workbench CSS must remain lazy');
-            await cdp.evalFn(async (path, name) => {
+            await cdp.evalFn(async (path, name, other) => {
                 const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
-                window.contrastStitch = openWorldbookStitchModal({ stack: true, leftBook: name, rightBook: name });
-            }, plugin, book);
-            await waitForCondition(cdp, () => !!document.querySelector('.wbo-stitch-entry-row.is-on') && !!document.querySelector('.wbo-stitch-entry-row.is-off'));
+                window.contrastStitch = openWorldbookStitchModal({ stack: true, leftBook: name, rightBook: other });
+            }, plugin, book, rightBook);
+            await waitForCondition(cdp, () => !!document.querySelector('.wbo-stitch-entry-row.is-on')
+                && !!document.querySelector('.wbo-stitch-entry-row.is-off')
+                && !!document.querySelector('.wbo-stitch-row-diff-btn.is-status-modified')
+                && !!document.querySelector('.wbo-stitch-row-diff-btn.is-status-only')
+                && !!document.querySelector('.wbo-stitch-row-diff-btn.is-status-same'));
             const stitchArgs = { scope: '.wbo-stitch-modal' };
             await toggleContrast(cdp, false);
             const before = await cdp.evalFn(measureWorkbench, stitchArgs);

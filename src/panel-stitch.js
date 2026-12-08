@@ -3783,12 +3783,23 @@ export function openWorldbookStitchModal({
                 ? Boolean(entry.disabled)
                 : (entry.disable !== undefined ? Boolean(entry.disable) : false);
             const enabled = !isDisabled;
-            // Only highlight `有差异` (amber stripe) in the mixed 「全部」 view when comparing two books/presets;
-            // single-status views (仅本侧 / 有差异) and 仅本侧 / 完全相同 stay visually neutral to reduce noise.
-            const showModifiedStripe = bothComparableBooks
-                && paneStatusFilter === 'all'
-                && entry.stitchStatus === 'modified';
-            const statusClass = showModifiedStripe ? ' is-status-modified' : '';
+            const resolveRowDiffPill = (status) => {
+                if (isFavPane || !bothComparableBooks) {
+                    return { cls: 'is-status-neutral', label: '对比', title: '点击打开对比视图' };
+                }
+                if (status === 'modified') {
+                    return { cls: 'is-status-modified', label: '有差异', title: '与对侧有差异，点击查看详细对比' };
+                }
+                if (status === 'only') {
+                    return { cls: 'is-status-only', label: '仅本侧', title: '仅本侧存在，点击查看对比' };
+                }
+                if (status === 'same') {
+                    return { cls: 'is-status-same', label: '相同', title: '两侧内容一致，点击查看对比' };
+                }
+                return { cls: 'is-status-neutral', label: '对比', title: '点击打开对比视图' };
+            };
+            const diffPill = resolveRowDiffPill(entry.stitchStatus);
+            const diffBtnHtml = `<button type="button" class="wbo-stitch-row-diff-btn ${diffPill.cls}" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}" title="${esc(diffPill.title)}">${diffPill.label}</button>`;
             const starred = isFavPane || favKeySet.has(uidKey.trim());
             const sourceKindLabel = entry.sourceKind === 'preset' ? '预设' : '世界书';
             // 来源标签本身就是「跳转原书」：点击载入原书并定位原条目（末尾 ↗ 提示可跳转）
@@ -3806,7 +3817,7 @@ export function openWorldbookStitchModal({
 
             return `
                 <div class="wbo-stitch-entry-wrap${isExpanded ? ' is-expanded' : ''}" data-entry-wrap="${side}" data-entry-uid="${esc(entry.uid)}">
-                    <div class="wbo-stitch-entry-row ${enabled ? 'is-on' : 'is-off'}${checked ? ' is-checked' : ''}${statusClass}${isFavPane ? ' is-fav-row' : ''}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
+                    <div class="wbo-stitch-entry-row ${enabled ? 'is-on' : 'is-off'}${checked ? ' is-checked' : ''}${isFavPane ? ' is-fav-row' : ''}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
                         <div class="wbo-stitch-entry-top">
                             ${multiMode ? `
                                 <label class="wbo-stitch-row-check" title="勾选以批量拖动复制">
@@ -3819,7 +3830,7 @@ export function openWorldbookStitchModal({
                             ${!isFavPane ? `
                                 <div class="wbo-stitch-entry-controls">
                                     <button type="button" class="wbo-stitch-star-btn${starred ? ' is-starred' : ''}" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${wboIcon('star', 14, { filled: starred })}</button>
-                                    <button type="button" class="wbo-stitch-row-diff-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
+                                    ${diffBtnHtml}
                                     <button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${enabled ? 'true' : 'false'}" data-entry-switch="${side}" data-uid="${esc(entry.uid)}" title="${enabled ? '点击关闭此条目' : '点击开启此条目'}"></button>
                                 </div>
                             ` : ''}
@@ -3829,7 +3840,7 @@ export function openWorldbookStitchModal({
                                 <div class="wbo-stitch-entry-meta-left">${sourceTagHtml}${favGroupTagHtml}</div>
                                 <div class="wbo-stitch-entry-controls">
                                     <button type="button" class="wbo-stitch-star-btn is-starred" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="true" title="移出收藏库（4 秒内可撤销）">${wboIcon('star', 14, { filled: true })}</button>
-                                    <button type="button" class="wbo-stitch-row-diff-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
+                                    ${diffBtnHtml}
                                 </div>
                             </div>
                         ` : ''}
@@ -4141,7 +4152,7 @@ export function openWorldbookStitchModal({
         return `
             <div class="wbo-stitch-status-strip" data-status-strip="${side}" role="tablist" aria-label="条目状态筛选">
                 <button type="button" class="wbo-stitch-status-pill${cur === 'all' ? ' is-active' : ''}" data-status-pill="all" data-status-side="${side}" aria-selected="${cur === 'all' ? 'true' : 'false'}">全部</button>
-                <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" data-status-side="${side}" aria-selected="${cur === 'only' ? 'true' : 'false'}">仅本侧 ${onlyCnt}</button>
+                <button type="button" class="wbo-stitch-status-pill${cur === 'only' ? ' is-active' : ''}" data-status-pill="only" data-status-side="${side}" aria-selected="${cur === 'only' ? 'true' : 'false'}"><span class="wbo-stitch-legend-dot is-only" aria-hidden="true"></span>仅本侧 ${onlyCnt}</button>
                 <button type="button" class="wbo-stitch-status-pill${cur === 'modified' ? ' is-active' : ''}" data-status-pill="modified" data-status-side="${side}" aria-selected="${cur === 'modified' ? 'true' : 'false'}"><span class="wbo-stitch-legend-dot is-modified" aria-hidden="true"></span>有差异 ${s.modified || 0}</button>
                 <button type="button" class="wbo-stitch-status-pill${cur === 'same' ? ' is-active' : ''}" data-status-pill="same" data-status-side="${side}" aria-selected="${cur === 'same' ? 'true' : 'false'}">相同 ${s.same || 0}</button>
             </div>

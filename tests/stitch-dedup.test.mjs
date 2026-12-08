@@ -786,11 +786,11 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const undoFloatBtn = handle.modal.querySelector('.wbo-stitch-root > [data-capsule-undo]');
             assert.ok(undoFloatBtn && undoFloatBtn.hidden === true, 'floating 撤回 pill auto-hides when undoStack is empty');
 
-            // Plain Chinese status filter strip: only 有差异 keeps amber legend dot; 仅本侧 & 完全相同 stay neutral
+            // Status filter strip: 有差异 keeps amber dot and 仅本侧 restores teal dot; 相同 stays neutral
             const statusPills = [...handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-list-bar [data-status-pill]')];
             assert.deepEqual(statusPills.map((b) => b.getAttribute('data-status-pill')), ['all', 'only', 'modified', 'same']);
             assert.match(statusPills[1].textContent, /仅本侧/);
-            assert.equal(statusPills[1].querySelector('.wbo-stitch-legend-dot'), null, '仅本侧 pill stays neutral without bright dot');
+            assert.ok(statusPills[1].querySelector('.wbo-stitch-legend-dot.is-only'), '仅本侧 pill embeds matching teal legend dot');
             assert.match(statusPills[2].textContent, /有差异/);
             assert.ok(statusPills[2].querySelector('.wbo-stitch-legend-dot.is-modified'), '有差异 pill embeds matching amber legend dot');
             assert.match(statusPills[3].textContent, /相同/);
@@ -842,7 +842,9 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /\.wbo-stitch-pane\s*\{[^}]*border:\s*1px solid var\(--wbo-st-pane-border\);[^}]*border-radius:\s*10px;[^}]*overflow:\s*hidden;/);
             assert.match(stitchCss, /\.wbo-stitch-pane-head\s*\{[^}]*border-bottom:\s*1px solid var\(--wbo-st-head-divider\);/);
             assert.match(stitchCss, /\.wbo-stitch-switch\s*\{[^}]*width:\s*28px\s*!important;[^}]*height:\s*16px\s*!important;/);
-            assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\s*\{[^}]*border:\s*none\s*!important;[^}]*background:\s*transparent\s*!important;/);
+            assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\s*\{[^}]*border-radius:\s*999px\s*!important;/);
+            assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-modified\s*\{/);
+            assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-only\s*\{/);
             assert.match(stitchCss, /\.wbo-stitch-fav-picker-new\s*>\s*input\s*\{[^}]*min-width:\s*0\s*!important;/);
             assert.match(stitchCss, /\.wbo-stitch-seg-btn\.is-pulse-changed\s*\{/);
             assert.match(stitchCss, /\.wbo-stitch-preset-opt\s*\{[^}]*flex-shrink:\s*0\s*!important;[^}]*min-height:\s*32px\s*!important;/);
@@ -867,10 +869,11 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.ok(presetSearchInput, 'preset pane must include entry search input');
             assert.equal(presetSearchInput.getAttribute('placeholder'), '搜索条目...');
 
-            // Switching right pane to 收藏库 must NOT paint `is-status-only` color bars on left worldbook entries
+            // Switching right pane to 收藏库 must NOT paint `is-status-only` status pills on left worldbook entries
             handle.modal.querySelector('[data-kind-switch="right"][data-kind="favorites"]').click();
             await new Promise((r) => setTimeout(r, 15));
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"].is-status-only').length, 0, 'worldbook pane must suppress 仅本侧 color bars when opposite pane is 收藏库');
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-diff-btn.is-status-only').length, 0, 'worldbook pane must suppress 仅本侧 status pills when opposite pane is 收藏库');
 
             // Scroll memory: remember worldbook scrollTop when switching to 收藏库 and back
             const leftListBefore = handle.modal.querySelector('[data-pane-list="left"]');
@@ -1610,11 +1613,90 @@ test('Phase 6 regression: disabled entry syntax jump/fullscreen, compare filter 
         assert.match(accordionSrc, /data-acc-stitch/);
         assert.match(baseCss, /\.wbo-modal\[data-wbo-palette="host"\]\.wbo-theme-light\s+\.wbo-modal-header/);
         assert.match(stitchCss, /100dvh/);
-        assert.match(stitchCss, /inset\s+3\.5px\s+0\s+0\s+#E59838/);
+        assert.equal(stitchCss.includes('#E59838'), false, 'modified state must use theme CSS tokens, not hardcoded #E59838');
+        assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-modified\s*\{[^}]*var\(--wbo-st-amber-bg\)/);
+        assert.match(stitchCss, /\.wbo-stitch-entry-row\.is-off\s*\{[^}]*border-style:\s*solid;/);
         assert.match(stitchCss, /\.wbo-stitch-group-sec\.is-group-off\s*>\s*\.wbo-stitch-group-body/);
     } finally {
         if (stitchHandle) stitchHandle.close();
         if (diffHandle) diffHandle.close();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('R43: row diff buttons show semantic status pills in dual compare and fall back to 对比 with favorites', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 768 });
+    const pw = await import('../src/panel-window.js');
+    const { normalizeSettings } = await import('../src/core/settings.js');
+    const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+    const prevCallbacks = pw._callbacks;
+    const prevFetch = globalThis.fetch;
+    const prevST = globalThis.SillyTavern;
+
+    const wbStore = {
+        源书A: {
+            entries: {
+                1: { uid: 1, comment: '相同条目', key: ['a'], content: '一致正文', disable: false },
+                2: { uid: 2, comment: '差异条目', key: ['b'], content: '左版正文', disable: false },
+                3: { uid: 3, comment: '仅左条目', key: ['c'], content: '独占正文', disable: true },
+            },
+        },
+        对照B: {
+            entries: {
+                1: { uid: 1, comment: '相同条目', key: ['a'], content: '一致正文', disable: false },
+                2: { uid: 2, comment: '差异条目', key: ['b'], content: '右版改动正文', disable: false },
+            },
+        },
+    };
+    const settings = normalizeSettings({});
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings, worldNames: ['源书A', '对照B'] }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => ['源书A', '对照B'],
+            world_names: ['源书A', '对照B'],
+            extensionSettings: { worldbook_organizer: settings },
+            saveSettingsDebounced: () => {},
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (u.includes('/api/worldinfo/get')) {
+            return { ok: true, json: async () => structuredClone(wbStore[body.name] || { entries: {} }) };
+        }
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+    let handle = null;
+    try {
+        handle = openWorldbookStitchModal({ stack: true, leftBook: '源书A', rightBook: '对照B' });
+        await new Promise((r) => setTimeout(r, 40));
+
+        const sameBtn = handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="1"] .wbo-stitch-row-diff-btn');
+        const modBtn = handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="2"] .wbo-stitch-row-diff-btn');
+        const onlyBtn = handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="3"] .wbo-stitch-row-diff-btn');
+        assert.equal(sameBtn?.textContent.trim(), '相同');
+        assert.ok(sameBtn?.classList.contains('is-status-same'));
+        assert.equal(modBtn?.textContent.trim(), '有差异');
+        assert.ok(modBtn?.classList.contains('is-status-modified'));
+        assert.equal(onlyBtn?.textContent.trim(), '仅本侧');
+        assert.ok(onlyBtn?.classList.contains('is-status-only'));
+        assert.equal(handle.modal.querySelectorAll('[data-stitch-row].is-status-modified, [data-stitch-row].is-status-only').length, 0, 'rows no longer use left border stripe classes');
+
+        handle.modal.querySelector('[data-kind-switch="right"][data-kind="favorites"]')?.click();
+        await new Promise((r) => setTimeout(r, 20));
+        const fallbackBtns = [...handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-diff-btn')];
+        assert.equal(fallbackBtns.length, 3);
+        assert.ok(fallbackBtns.every((b) => b.textContent.trim() === '对比' && b.classList.contains('is-status-neutral')));
+    } finally {
+        handle?.close();
         pw.bindPanelCallbacks(prevCallbacks);
         globalThis.SillyTavern = prevST;
         globalThis.fetch = prevFetch;

@@ -48,10 +48,13 @@
     --wbo-st-switch-off: var(--wbo-track-off, #D2D5DC);
     --wbo-st-switch-thumb-on: var(--wbo-accent-fg, #FFFFFF);
     --wbo-st-amber: #C27803;
-    --wbo-st-amber-bg: rgba(194, 120, 3, 0.14);
-    --wbo-st-amber-fg: #9A5F02;
-    --wbo-st-teal: #1F7A5A;
-    --wbo-st-teal-bg: rgba(31, 122, 90, 0.14);
+    --wbo-st-amber-bg: rgba(194, 120, 3, 0.12);
+    --wbo-st-amber-fg: #8A5200;
+    --wbo-st-amber-border: rgba(194, 120, 3, 0.34);
+    --wbo-st-teal: #1F7A68;
+    --wbo-st-teal-bg: rgba(31, 122, 104, 0.11);
+    --wbo-st-teal-fg: #165E4F;
+    --wbo-st-teal-border: rgba(31, 122, 104, 0.32);
     --wbo-st-danger: #C53030;
     --wbo-st-danger-fg: #ffffff;
     --wbo-st-danger-bg: rgba(197, 48, 48, 0.13);
@@ -107,10 +110,13 @@
     --wbo-st-switch-off: var(--wbo-track-off, #484a52);
     --wbo-st-switch-thumb-on: var(--wbo-accent-fg, #FFFFFF);
     --wbo-st-amber: #f59e0b;
-    --wbo-st-amber-bg: rgba(245, 158, 11, 0.2);
-    --wbo-st-amber-fg: #fbbf24;
-    --wbo-st-teal: #2dd4bf;
-    --wbo-st-teal-bg: rgba(45, 212, 191, 0.18);
+    --wbo-st-amber-bg: rgba(245, 158, 11, 0.18);
+    --wbo-st-amber-fg: #fcd34d;
+    --wbo-st-amber-border: rgba(245, 158, 11, 0.40);
+    --wbo-st-teal: #38d3be;
+    --wbo-st-teal-bg: rgba(56, 211, 190, 0.16);
+    --wbo-st-teal-fg: #7cece0;
+    --wbo-st-teal-border: rgba(56, 211, 190, 0.38);
     --wbo-st-danger: #f87171;
     --wbo-st-danger-fg: #211313;
     --wbo-st-danger-bg: rgba(248, 113, 113, 0.18);
@@ -1279,7 +1285,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex-direction: column;
     gap: 2px;
     padding: 4px 8px;
-    border-radius: 7px;
+    border-radius: 8px;
     border: 1px solid var(--wbo-st-card-on-border);
     background: var(--wbo-st-card-on);
     box-shadow: var(--wbo-st-shadow);
@@ -1288,19 +1294,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
-}
-
-.wbo-stitch-entry-row.is-status-modified,
-.wbo-stitch-entry-row.is-status-only {
-    padding-left: 11px;
-}
-
-.wbo-stitch-entry-row.is-status-modified {
-    box-shadow: inset 3.5px 0 0 #E59838, var(--wbo-st-shadow);
-}
-
-.wbo-stitch-entry-row.is-status-only {
-    box-shadow: inset 3.5px 0 0 var(--wbo-st-teal), var(--wbo-st-shadow);
 }
 
 .wbo-stitch-entry-meta-left {
@@ -1762,9 +1755,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-entry-row.is-off {
     background: var(--wbo-st-card-off);
-    border-style: dashed;
+    border-style: solid;
     border-color: var(--wbo-st-card-off-border);
     box-shadow: none;
+    opacity: 1;
 }
 
 .wbo-stitch-entry-row.is-off .wbo-stitch-entry-name {
@@ -1784,11 +1778,11 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     opacity: 0.68;
 }
 
-/* Single-layer selection frame: a dashed 已关闭 row must NOT end up with a dashed border
-   plus an inset solid shadow (that reads as a jagged double frame). */
+/* Single-layer selection frame: keep selected rows calm and accent-tinted. */
 .wbo-stitch-entry-row.is-checked {
     border-style: solid;
-    border-color: var(--wbo-st-active);
+    border-color: var(--wbo-st-accent-border, var(--wbo-st-active));
+    background: var(--wbo-st-accent-tint, var(--wbo-st-card-on));
     box-shadow: none;
 }
 
@@ -1913,8 +1907,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-group-sec {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin-top: 4px;
+    gap: 0;
+    margin-top: 6px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-group-border, var(--wbo-st-border));
+    background: var(--wbo-st-group-bg, color-mix(in srgb, var(--wbo-st-card-on) 48%, var(--wbo-st-tray)));
+    overflow: visible;
 }
 
 .wbo-stitch-group-sec:first-child {
@@ -1925,12 +1923,13 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 34px;
+    min-height: 32px;
     padding: 5px 10px;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-st-card-on-border);
-    background: var(--wbo-st-card-on);
-    box-shadow: 0 1px 2px rgba(28, 30, 34, 0.06);
+    border-radius: 9px 9px 0 0;
+    border: 0;
+    border-bottom: 1px solid var(--wbo-st-group-divider, var(--wbo-st-head-divider));
+    background: var(--wbo-st-group-head-bg, color-mix(in srgb, var(--wbo-st-active) 7%, var(--wbo-st-head-bg)));
+    box-shadow: none;
 }
 
 .wbo-stitch-group-drag-grip {
@@ -1951,11 +1950,21 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     color: var(--wbo-st-fg);
 }
 
+.wbo-stitch-group-sec.is-group-off {
+    border-color: var(--wbo-st-card-off-border);
+    background: color-mix(in srgb, var(--wbo-st-card-off) 65%, var(--wbo-st-tray));
+}
+
 .wbo-stitch-group-sec.is-group-off > .wbo-stitch-group-head-bar {
     background: var(--wbo-st-card-off);
-    border-style: dashed;
-    border-color: var(--wbo-st-card-off-border);
+    border-style: solid;
+    border-bottom-color: var(--wbo-st-card-off-border);
     box-shadow: none;
+}
+
+.wbo-stitch-group-sec.is-collapsed > .wbo-stitch-group-head-bar {
+    border-radius: 9px;
+    border-bottom: 0;
 }
 
 .wbo-stitch-group-sec.is-group-off > .wbo-stitch-group-head-bar .wbo-stitch-group-head {
@@ -1970,12 +1979,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-group-sec.is-group-off > .wbo-stitch-group-body {
-    opacity: 0.62;
+    opacity: 0.72;
 }
 
 .wbo-stitch-group-sec.is-group-off > .wbo-stitch-group-body .wbo-stitch-entry-row {
     background: var(--wbo-st-card-off);
-    border-style: dashed;
+    border-style: solid;
     border-color: var(--wbo-st-card-off-border);
     box-shadow: none;
 }
@@ -2019,20 +2028,21 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-group-cnt {
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--wbo-st-fg-muted);
     padding: 1px 6px;
     border-radius: 999px;
-    background: var(--wbo-st-tray);
+    background: color-mix(in srgb, var(--wbo-st-fg) 6%, transparent);
 }
 
 .wbo-stitch-group-body {
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    padding-left: 10px;
-    margin-left: 8px;
-    border-left: 2px solid var(--wbo-st-border);
+    gap: 4px;
+    padding: 5px;
+    margin-left: 0;
+    border-left: 0;
+    border-radius: 0 0 9px 9px;
 }
 
 .wbo-stitch-ie-grid {
@@ -2178,26 +2188,55 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     justify-content: center !important;
     height: 22px !important;
     min-height: 22px !important;
-    padding: 0 6px !important;
+    padding: 0 7px !important;
     margin: 0 !important;
-    border-radius: 5px !important;
-    border: none !important;
-    background: transparent !important;
-    color: var(--wbo-st-fg-muted, #7C828A) !important;
-    font-size: 11px !important;
-    font-weight: 400 !important;
+    border-radius: 999px !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-st-border) 88%, transparent) !important;
+    background: color-mix(in srgb, var(--wbo-st-fg) 4%, var(--wbo-st-card-on)) !important;
+    color: color-mix(in srgb, var(--wbo-st-fg) 76%, var(--wbo-st-fg-muted)) !important;
+    font-size: 10.5px !important;
+    font-weight: 500 !important;
     line-height: 1 !important;
     white-space: nowrap !important;
     box-sizing: border-box !important;
     box-shadow: none !important;
     cursor: pointer;
     flex-shrink: 0;
-    transition: background-color 0.14s ease, color 0.14s ease;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .wbo-stitch-row-diff-btn:hover {
     background: var(--wbo-st-hover, rgba(24, 26, 31, 0.07)) !important;
+    border-color: var(--wbo-st-edge, var(--wbo-st-border)) !important;
     color: var(--wbo-st-fg) !important;
+}
+
+.wbo-stitch-row-diff-btn.is-status-modified {
+    border-color: var(--wbo-st-amber-border, rgba(194, 120, 3, 0.34)) !important;
+    background: var(--wbo-st-amber-bg) !important;
+    color: var(--wbo-st-amber-fg) !important;
+}
+
+.wbo-stitch-row-diff-btn.is-status-modified:hover {
+    background: color-mix(in srgb, var(--wbo-st-amber) 22%, var(--wbo-st-card-on)) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-amber) 52%, transparent) !important;
+}
+
+.wbo-stitch-row-diff-btn.is-status-only {
+    border-color: var(--wbo-st-teal-border, rgba(31, 122, 104, 0.32)) !important;
+    background: var(--wbo-st-teal-bg) !important;
+    color: var(--wbo-st-teal-fg, var(--wbo-st-teal)) !important;
+}
+
+.wbo-stitch-row-diff-btn.is-status-only:hover {
+    background: color-mix(in srgb, var(--wbo-st-teal) 20%, var(--wbo-st-card-on)) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-teal) 50%, transparent) !important;
+}
+
+.wbo-stitch-entry-row.is-off .wbo-stitch-row-diff-btn.is-status-same,
+.wbo-stitch-entry-row.is-off .wbo-stitch-row-diff-btn.is-status-neutral {
+    background: color-mix(in srgb, var(--wbo-st-fg) 3%, transparent) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-border) 72%, transparent) !important;
 }
 
 /* Slim, low-contrast neutral slate pill toggle switch (28x16) — no green, per color spec */
@@ -4029,20 +4068,20 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         display: flex;
         align-items: center;
         justify-content: center;
-        height: 14px;
-        border-radius: 6px;
-        background: var(--wbo-st-tray);
-        border: 1px solid var(--wbo-st-border);
+        height: 12px;
+        border-radius: 999px;
+        background: transparent;
+        border: 0;
         touch-action: none;
         cursor: ns-resize;
         flex: 0 0 auto;
     }
 
     .wbo-stitch-split-bar {
-        width: 28px;
-        height: 3px;
+        width: 34px;
+        height: 3.5px;
         border-radius: 999px;
-        background: var(--wbo-st-fg-muted);
+        background: color-mix(in srgb, var(--wbo-st-fg-muted) 42%, transparent);
     }
 
     .wbo-stitch-pane {
@@ -4229,7 +4268,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     }
 
     .wbo-stitch-row-diff-btn {
-        font-size: 12px !important;
+        font-size: 11px !important;
+        padding: 0 8px !important;
     }
 }
 
