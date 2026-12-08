@@ -1438,14 +1438,14 @@ export async function fetchCustomApiModels({ baseUrl, apiKey }) {
  * @param {{ baseUrl: string, apiKey: string, model: string, systemPrompt: string, userPrompt: string }} params
  * @returns {Promise<string>}
  */
-export async function callCustomApiForOrganize({ baseUrl, apiKey, model, systemPrompt, userPrompt }) {
+export async function callCustomApiForOrganize({ baseUrl, apiKey, model, systemPrompt, userPrompt, signal }) {
     const cleanModel = String(model || '').trim();
     if (!cleanModel) throw new Error('请填写模型名称');
     const url = buildOpenAiEndpoint(baseUrl, '/chat/completions');
     const headers = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-    const res = await fetch(url, {
+    const fetchOpts = {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -1456,7 +1456,9 @@ export async function callCustomApiForOrganize({ baseUrl, apiKey, model, systemP
                 { role: 'user', content: userPrompt },
             ],
         }),
-    });
+    };
+    if (signal) fetchOpts.signal = signal;
+    const res = await fetch(url, fetchOpts);
 
     if (!res.ok) {
         let detail = '';

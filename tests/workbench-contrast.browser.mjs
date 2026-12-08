@@ -44,7 +44,7 @@ function measureWorkbench({ scope, diff = false }) {
         const parentBg = background(el.parentElement);
         const borderParent = over(rgba(cs.borderTopColor), parentBg);
         const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
-        return { rgb: bg, lum: luminance(bg), textContrast: contrast(fg, bg),
+        return { rgb: bg, lum: luminance(bg), fgRgb: fg.slice(0, 3), textContrast: contrast(fg, bg),
             edge: Math.max(contrast(border, bg), contrast(borderParent, parentBg)),
             border: cs.borderTopStyle, borderColor: cs.borderTopColor, divider: cs.borderBottomColor, shadow: cs.boxShadow,
             opacity: cs.opacity, image: cs.backgroundImage, color: cs.color, rect: [rect.x, rect.y, rect.width, rect.height] };
@@ -114,12 +114,12 @@ function checkHierarchy(before, after, label, { diff = false } = {}) {
         check(after.head.shadow !== 'none' && after.rightHead.shadow !== 'none', 'two panes need top accent markers');
         check(after.head.shadow !== after.rightHead.shadow, 'left/right pane top markers must be distinguishable');
         for (const pillKey of ['pillMod', 'pillOnly', 'pillSame']) {
-            check(after[pillKey].border === 'solid' && after[pillKey].edge >= 1.05, pillKey + ' requires capsule border');
+            check(after[pillKey].border === 'solid' && after[pillKey].edge >= 1.05, pillKey + ' requires ghost tag border');
             check(after[pillKey].textContrast >= 4.5, pillKey + ' text contrast must reach AA');
         }
-        check(rgbDistance(after.pillMod.rgb, after.pillOnly.rgb) >= 8, 'modified pill color must differ from only pill');
-        check(rgbDistance(after.pillMod.rgb, after.pillSame.rgb) >= 8, 'modified pill color must differ from same pill');
-        check(rgbDistance(after.pillOnly.rgb, after.pillSame.rgb) >= 8, 'only pill color must differ from same pill');
+        check(rgbDistance(after.pillMod.fgRgb, after.pillOnly.fgRgb) >= 16, 'modified status hue must differ from only status hue');
+        check(rgbDistance(after.pillMod.fgRgb, after.pillSame.fgRgb) >= 16, 'modified status hue must differ from same status hue');
+        check(rgbDistance(after.pillOnly.fgRgb, after.pillSame.fgRgb) >= 16, 'only status hue must differ from same status hue');
     }
     return problems;
 }

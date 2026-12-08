@@ -233,6 +233,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     syncEntryOrderOnDrag: false,
     stitchSkipIdentical: false,
     stitchConflictMode: 'copy', // 'copy' | 'overwrite'
+    stitchDuplicatePolicy: 'ask', // 'ask' | 'copy' | 'overwrite' | 'skip'
     stitchCompareDefaultFilter: 'skip-identical', // 'modified' | 'skip-identical' | 'all'
     groupPanelExpanded: false,
     charGroupCollapsed: true,
@@ -599,6 +600,9 @@ export function normalizeSettings(raw) {
 
     merged.stitchSkipIdentical = merged.stitchSkipIdentical === true;
     merged.stitchConflictMode = merged.stitchConflictMode === 'overwrite' ? 'overwrite' : 'copy';
+    merged.stitchDuplicatePolicy = ['ask', 'copy', 'overwrite', 'skip'].includes(merged.stitchDuplicatePolicy)
+        ? merged.stitchDuplicatePolicy
+        : 'ask';
     merged.stitchCompareDefaultFilter = ['modified', 'skip-identical', 'all'].includes(merged.stitchCompareDefaultFilter)
         ? merged.stitchCompareDefaultFilter
         : 'skip-identical';

@@ -519,15 +519,13 @@ function openSettingsModal() {
                 </div>
                 <div class="wbo-card" data-settings-section="stitch-rules">
                     <div class="wbo-ai-section-head"><span>缝合默认规则</span></div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="stitchSkipIdentical">
-                        <span>跳过完全相同正文</span>
-                    </label>
                     <label class="wbo-setting-inline-row">
-                        <span>同名冲突策略</span>
-                        <select class="wbo-select" data-setting-select="stitchConflictMode">
-                            <option value="copy">新建编号副本</option>
-                            <option value="overwrite">覆盖目标同名条目</option>
+                        <span>拖入重复条目处理</span>
+                        <select class="wbo-select" data-setting-select="stitchDuplicatePolicy">
+                            <option value="ask">有冲突时询问（推荐）</option>
+                            <option value="copy">直接作为编号副本插入</option>
+                            <option value="overwrite">覆盖目标已有条目</option>
+                            <option value="skip">跳过相同条目</option>
                         </select>
                     </label>
                     <label class="wbo-setting-inline-row">

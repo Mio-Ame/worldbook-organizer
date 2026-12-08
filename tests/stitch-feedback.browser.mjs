@@ -548,7 +548,7 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
         assert.deepEqual(created?.key, [fields.keys]);
         await openStitch();
         await waitForCondition(cdp, () => Boolean(document.querySelector('[data-entry-wrap="left"]')));
-        await click('[data-replace-toggle="left"]');
+        await click('[data-replace-toggle]');
         await cdp.typeInto('[data-replace-find]', '正文');
         await cdp.typeInto('[data-replace-with]', '新文本');
         await waitForCondition(cdp, () => document.querySelectorAll('[data-replace-hit]').length === 3);

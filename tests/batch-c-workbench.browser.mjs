@@ -66,24 +66,24 @@ test('C1/C2: Stitch workbench debounced search, blank numeric guard, replace pop
         await waitForCondition(cdp, () => !!document.querySelector('[data-save-draft="left"]'));
 
         // 3) Replace popover repositions within viewport as preview grows
-        await cdp.clickSelector('[data-replace-toggle="left"]');
-        await waitForCondition(cdp, () => !!document.querySelector('[data-replace-popover="left"]'));
+        await cdp.clickSelector('[data-replace-toggle]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-replace-popover]'));
         await cdp.evalFn(() => {
-            const find = document.querySelector('[data-replace-popover="left"] [data-replace-find]');
+            const find = document.querySelector('[data-replace-popover] [data-replace-find]');
             find.value = '统一匹配内容';
             find.dispatchEvent(new Event('input', { bubbles: true }));
         });
-        await waitForCondition(cdp, () => document.querySelectorAll('[data-replace-popover="left"] [data-replace-hit]').length >= 8);
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-replace-popover] [data-replace-hit]').length >= 8);
         await sleep(50);
         const popBounds = await cdp.evalFn(() => {
-            const pop = document.querySelector('[data-replace-popover="left"]');
+            const pop = document.querySelector('[data-replace-popover]');
             const r = pop.getBoundingClientRect();
             return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vw: window.innerWidth, vh: window.innerHeight };
         });
         assert.ok(popBounds.top >= 0 && popBounds.bottom <= popBounds.vw && popBounds.left >= 0 && popBounds.right <= popBounds.vw, JSON.stringify(popBounds));
         assert.ok(popBounds.bottom <= popBounds.vh + 1, JSON.stringify(popBounds));
         await cdp.clickSelector('[data-replace-close]');
-        await waitForCondition(cdp, () => !document.querySelector('[data-replace-popover="left"]'));
+        await waitForCondition(cdp, () => !document.querySelector('[data-replace-popover]'));
 
         // 4) Rename left target preserves dirty draft & updates opposite pane pointing to same book
         await cdp.clickSelector('[data-create-menu-toggle="left"]');

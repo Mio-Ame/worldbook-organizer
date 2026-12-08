@@ -839,10 +839,10 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /\.wbo-diffview-backdrop\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.6;/);
             assert.match(stitchCss, /\.wbo-diffview-textarea\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.6;/);
             assert.match(stitchCss, /\.wbo-stitch-panes\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*8px;/);
-            assert.match(stitchCss, /\.wbo-stitch-pane\s*\{[^}]*border:\s*1px solid var\(--wbo-st-pane-border\);[^}]*border-radius:\s*10px;[^}]*overflow:\s*hidden;/);
+            assert.match(stitchCss, /\.wbo-stitch-pane\s*\{[^}]*border:\s*1px solid var\(--wbo-st-pane-border\);[^}]*border-radius:\s*7px;[^}]*overflow:\s*hidden;/);
             assert.match(stitchCss, /\.wbo-stitch-pane-head\s*\{[^}]*border-bottom:\s*1px solid var\(--wbo-st-head-divider\);/);
             assert.match(stitchCss, /\.wbo-stitch-switch\s*\{[^}]*width:\s*28px\s*!important;[^}]*height:\s*16px\s*!important;/);
-            assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\s*\{[^}]*border-radius:\s*999px\s*!important;/);
+            assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\s*\{[^}]*border-radius:\s*4px\s*!important;/);
             assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-modified\s*\{/);
             assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-only\s*\{/);
             assert.match(stitchCss, /\.wbo-stitch-fav-picker-new\s*>\s*input\s*\{[^}]*min-width:\s*0\s*!important;/);
@@ -1616,7 +1616,7 @@ test('Phase 6 regression: disabled entry syntax jump/fullscreen, compare filter 
         assert.match(baseCss, /\.wbo-modal\[data-wbo-palette="host"\]\.wbo-theme-light\s+\.wbo-modal-header/);
         assert.match(stitchCss, /100dvh/);
         assert.equal(stitchCss.includes('#E59838'), false, 'modified state must use theme CSS tokens, not hardcoded #E59838');
-        assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-modified\s*\{[^}]*var\(--wbo-st-amber-bg\)/);
+        assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-modified\s*\{[^}]*background:\s*transparent\s*!important;[^}]*var\(--wbo-st-amber-fg\)/);
         assert.match(stitchCss, /\.wbo-stitch-entry-row\.is-off\s*\{[^}]*border-style:\s*solid;/);
         assert.match(stitchCss, /\.wbo-stitch-group-sec\.is-group-off\s*>\s*\.wbo-stitch-group-body/);
     } finally {
@@ -1691,16 +1691,19 @@ test('R43: row diff buttons show semantic status pills in dual compare and fall 
         assert.equal(onlyBtn?.textContent.trim(), '仅本侧');
         assert.ok(onlyBtn?.classList.contains('is-status-only'));
         assert.equal(handle.modal.querySelectorAll('[data-stitch-row].is-status-modified, [data-stitch-row].is-status-only').length, 0, 'rows no longer use left border stripe classes');
-        assert.equal(handle.modal.querySelector('.wbo-stitch-win-chrome .wbo-stitch-win-title')?.textContent.trim(), '条目缝合');
-        const summaryText = handle.modal.querySelector('[data-stitch-chrome-summary]')?.textContent || '';
-        assert.ok(summaryText.includes('差异 1') && summaryText.includes('仅左 1'), `expected diff summary on chrome, got: ${summaryText}`);
+        const chrome = handle.modal.querySelector('.wbo-stitch-win-chrome');
+        assert.equal(chrome?.querySelector('.wbo-stitch-win-title'), null, 'meaningless static title removed from top chrome');
+        assert.equal(chrome?.querySelector('[data-stitch-chrome-summary]'), null, 'redundant top summary removed from chrome');
+        assert.ok(chrome?.querySelector('[data-stitch-ai-open]'), 'AI assist button lives in top chrome');
+        assert.ok(chrome?.querySelector('[data-replace-toggle]'), 'unified batch replace button lives in top chrome');
+        assert.ok(chrome?.querySelector('[data-stitch-audit-open]'), 'local audit button lives in top chrome');
+        assert.ok(chrome?.querySelector('[data-stitch-dup-policy]'), 'duplicate conflict policy button lives in top chrome');
         const fsBtns = handle.modal.querySelectorAll('[data-wbo-fullscreen-btn]');
         assert.equal(fsBtns.length, 1, 'chrome hosts exactly one live fullscreen toggle');
         assert.ok(fsBtns[0].closest('.wbo-stitch-win-chrome'));
 
         handle.modal.querySelector('[data-kind-switch="right"][data-kind="favorites"]')?.click();
         await new Promise((r) => setTimeout(r, 20));
-        assert.equal(handle.modal.querySelector('[data-stitch-chrome-summary]')?.textContent, '', 'favorites view clears comparison summary');
         const fallbackBtns = [...handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-diff-btn')];
         assert.equal(fallbackBtns.length, 3);
         assert.ok(fallbackBtns.every((b) => b.textContent.trim() === '对比' && b.classList.contains('is-status-neutral')));
@@ -1738,4 +1741,70 @@ test('syntax analyzer ignores repeated open mentions inside closed blocks and ba
     const noCloseAtAll = analyzeEntrySyntax('<rule>第一处\n<rule>第二处').issues;
     assert.equal(noCloseAtAll.length, 1);
     assert.match(noCloseAtAll[0].message, /未闭合：<rule>/);
+});
+
+test('R37: duplicate conflict policy normalizes cleanly and inspectStitchConflicts detects same content & title', async () => {
+    const { normalizeSettings } = await import('../src/core/settings.js');
+    const { inspectStitchConflicts, applyDraftStitchEntries } = await import('../src/stitch-draft.js');
+
+    assert.equal(normalizeSettings({}).stitchDuplicatePolicy, 'ask');
+    assert.equal(normalizeSettings({ stitchDuplicatePolicy: 'copy' }).stitchDuplicatePolicy, 'copy');
+    assert.equal(normalizeSettings({ stitchDuplicatePolicy: 'overwrite' }).stitchDuplicatePolicy, 'overwrite');
+    assert.equal(normalizeSettings({ stitchDuplicatePolicy: 'skip' }).stitchDuplicatePolicy, 'skip');
+    assert.equal(normalizeSettings({ stitchDuplicatePolicy: 'weird' }).stitchDuplicatePolicy, 'ask');
+
+    const srcPayload = {
+        entries: {
+            0: { uid: 0, comment: '相同规则', content: '保持人物一致。' },
+            1: { uid: 1, comment: '改名但同文', content: '另一段重复内容。' },
+            2: { uid: 2, comment: '全新规则', content: '全新不重复内容。' },
+        },
+    };
+    const dstPayload = {
+        entries: {
+            10: { uid: 10, comment: '相同规则', content: '旧版本正文。' },
+            11: { uid: 11, comment: '目标旧标题', content: '另一段重复内容。' },
+        },
+    };
+    const info = inspectStitchConflicts({
+        srcKind: 'worldbook',
+        srcPayload,
+        sourceUids: ['0', '1', '2'],
+        dstKind: 'worldbook',
+        dstPayload,
+    });
+    assert.equal(info.totalCount, 3);
+    assert.equal(info.conflictCount, 2);
+    assert.equal(info.nonConflictCount, 1);
+    assert.equal(info.sameTitleCount, 1);
+    assert.equal(info.exactContentCount, 1);
+
+    // Copy creates numbered copy even when body matches
+    const copied = applyDraftStitchEntries({
+        srcKind: 'worldbook',
+        srcPayload,
+        sourceUids: ['0', '1'],
+        dstKind: 'worldbook',
+        dstPayload,
+        skipIdentical: false,
+        conflictMode: 'copy',
+    });
+    assert.equal(copied.ok, true);
+    assert.equal(copied.summary.addedCount, 2);
+    assert.ok(Object.values(copied.nextPayload.entries).some((e) => e.comment === '相同规则 (1)'));
+
+    // Overwrite updates both same-title and unique exact-content match in place
+    const overwritten = applyDraftStitchEntries({
+        srcKind: 'worldbook',
+        srcPayload,
+        sourceUids: ['0', '1'],
+        dstKind: 'worldbook',
+        dstPayload,
+        skipIdentical: false,
+        conflictMode: 'overwrite',
+    });
+    assert.equal(overwritten.ok, true);
+    assert.equal(overwritten.summary.overwrittenCount, 2);
+    assert.equal(overwritten.nextPayload.entries['10'].content, '保持人物一致。');
+    assert.equal(overwritten.nextPayload.entries['11'].comment, '改名但同文');
 });

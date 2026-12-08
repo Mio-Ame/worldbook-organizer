@@ -36,9 +36,13 @@
     --wbo-st-group-divider: var(--wbo-st-head-divider);
     --wbo-st-pane-a-mark: color-mix(in srgb, var(--wbo-st-accent-tone) 74%, transparent);
     --wbo-st-pane-b-mark: color-mix(in srgb, var(--wbo-st-teal) 68%, transparent);
-    --wbo-st-pill-neutral-bg: color-mix(in srgb, var(--wbo-fg) 4%, var(--wbo-surface));
-    --wbo-st-pill-neutral-border: color-mix(in srgb, var(--wbo-border-strong) 62%, var(--wbo-surface));
-    --wbo-st-pill-neutral-fg: color-mix(in srgb, var(--wbo-fg) 76%, var(--wbo-fg-muted));
+    --wbo-st-pill-neutral-bg: transparent;
+    --wbo-st-pill-neutral-border: color-mix(in srgb, var(--wbo-fg) 22%, var(--wbo-surface));
+    --wbo-st-pill-neutral-fg: color-mix(in srgb, var(--wbo-fg) 78%, var(--wbo-fg-muted));
+    --wbo-st-amber-fg: #7D4800;
+    --wbo-st-amber-border: rgba(194, 120, 3, 0.42);
+    --wbo-st-teal-fg: #125648;
+    --wbo-st-teal-border: rgba(31, 122, 104, 0.40);
     --wbo-st-shadow: 0 1px 2px rgba(24, 26, 31, 0.07);
     border-color: var(--wbo-st-edge);
 }
@@ -70,9 +74,13 @@
     --wbo-st-card-on-border: color-mix(in srgb, var(--wbo-border-strong) 78%, var(--wbo-bg));
     --wbo-st-card-off-border: color-mix(in srgb, var(--wbo-border-strong) 56%, var(--wbo-bg));
     --wbo-st-group-head-bg: color-mix(in srgb, var(--wbo-st-accent-tone) 10%, var(--wbo-bg-elevated));
-    --wbo-st-pill-neutral-bg: color-mix(in srgb, var(--wbo-fg) 5%, var(--wbo-surface));
-    --wbo-st-pill-neutral-border: color-mix(in srgb, var(--wbo-border-strong) 68%, var(--wbo-bg));
-    --wbo-st-pill-neutral-fg: color-mix(in srgb, var(--wbo-fg) 80%, var(--wbo-fg-muted));
+    --wbo-st-pill-neutral-bg: transparent;
+    --wbo-st-pill-neutral-border: color-mix(in srgb, var(--wbo-fg) 24%, var(--wbo-surface));
+    --wbo-st-pill-neutral-fg: color-mix(in srgb, var(--wbo-fg) 82%, var(--wbo-fg-muted));
+    --wbo-st-amber-fg: #fcd34d;
+    --wbo-st-amber-border: rgba(245, 158, 11, 0.48);
+    --wbo-st-teal-fg: #7cece0;
+    --wbo-st-teal-border: rgba(56, 211, 190, 0.45);
     --wbo-st-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 }
 

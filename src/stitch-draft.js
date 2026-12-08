@@ -24,8 +24,10 @@ import {
     discoverPresetPromptGroups,
     extractPresetEntriesForStitch,
     findAuthoritativePresetGroupHolders,
+    hashText64,
     mapPresetPromptToWorldbookEntry,
     mapWorldbookEntryToPresetPrompt,
+    normalizeEntryText,
     normalizeEntryTitleKey,
     planEntryMigrationIntoTarget,
     planEntryStitchIntoTarget,
@@ -62,6 +64,7 @@ function createInitialSessionStore() {
         rightScrollMem: new Map(),
         drafts: new Map(), // `${kind}::${name}` -> { kind, name, basePayload, draftPayload, dirty, pendingWbGroupAssigns }
         newEntryForm: null,
+        duplicateChoice: '', // '' | 'copy' | 'overwrite' | 'skip' (session remember)
         undoStack: [],     // { targetKey, label, prevPayload, prevDirty, prevPendingAssigns }
     };
 }
@@ -531,6 +534,88 @@ function resolveSourceRawListForStitch(srcKind, srcPayload, srcItems, cleanUids)
         }
     }
     return cleanUids.map((id) => byUid.get(id)).filter(Boolean);
+}
+
+export function inspectStitchConflicts({
+    srcKind = 'worldbook',
+    srcPayload = null,
+    srcItems = [],
+    sourceUids = [],
+    dstKind = 'worldbook',
+    dstPayload = null,
+} = {}) {
+    const cleanUids = [...new Set((sourceUids || []).map((u) => String(u ?? '').trim()).filter(Boolean))];
+    if (cleanUids.length === 0 || !dstPayload || typeof dstPayload !== 'object') {
+        return { totalCount: cleanUids.length, conflictCount: 0, exactContentCount: 0, sameTitleCount: 0, nonConflictCount: cleanUids.length, conflicts: [] };
+    }
+    const rawList = resolveSourceRawListForStitch(srcKind, srcPayload, srcItems, cleanUids);
+    const byNormTitle = new Map();
+    const byContentHash = new Map();
+
+    const indexTarget = (uid, title, content) => {
+        const cleanTitle = String(title ?? '').trim();
+        const tKey = normalizeEntryTitleKey(cleanTitle);
+        const normContent = normalizeEntryText(content ?? '');
+        const hash = normContent ? hashText64(normContent) : '';
+        const rec = { uid: String(uid), title: cleanTitle || '(无标题)', normContent };
+        if (tKey) {
+            if (!byNormTitle.has(tKey)) byNormTitle.set(tKey, []);
+            byNormTitle.get(tKey).push(rec);
+        }
+        if (hash) {
+            if (!byContentHash.has(hash)) byContentHash.set(hash, []);
+            byContentHash.get(hash).push(rec);
+        }
+    };
+
+    if (dstKind === 'preset') {
+        for (const p of Array.isArray(dstPayload.prompts) ? dstPayload.prompts : []) {
+            if (!p || typeof p !== 'object' || p.marker || !p.identifier) continue;
+            indexTarget(String(p.identifier), p.name ?? '', p.content ?? '');
+        }
+    } else {
+        for (const [k, e] of Object.entries(buildWorldEntriesKeyMap(dstPayload))) {
+            indexTarget(String(e?.uid ?? k), e?.comment ?? e?.title ?? '', e?.content ?? '');
+        }
+    }
+
+    const conflicts = [];
+    let exactContentCount = 0;
+    let sameTitleCount = 0;
+    for (const src of rawList) {
+        const srcUid = String(src?.identifier ?? src?.uid ?? '');
+        const srcTitle = String(src?.comment ?? src?.name ?? src?.title ?? '').trim();
+        const tKey = normalizeEntryTitleKey(srcTitle);
+        const normContent = normalizeEntryText(src?.content ?? '');
+        const hash = normContent ? hashText64(normContent) : '';
+        const titleHits = tKey ? (byNormTitle.get(tKey) || []) : [];
+        const contentHits = hash
+            ? (byContentHash.get(hash) || []).filter((item) => item.normContent === normContent)
+            : [];
+        if (contentHits.length === 0 && titleHits.length === 0) continue;
+        const hit = contentHits[0] || titleHits[0];
+        const matchType = contentHits.length > 0 && titleHits.length > 0
+            ? 'both'
+            : (contentHits.length > 0 ? 'content' : 'title');
+        if (contentHits.length > 0) exactContentCount += 1;
+        if (titleHits.length > 0) sameTitleCount += 1;
+        conflicts.push({
+            sourceUid: srcUid,
+            title: srcTitle || '(无标题)',
+            matchType,
+            targetUid: hit.uid,
+            targetTitle: hit.title,
+        });
+    }
+
+    return {
+        totalCount: rawList.length,
+        conflictCount: conflicts.length,
+        exactContentCount,
+        sameTitleCount,
+        nonConflictCount: Math.max(0, rawList.length - conflicts.length),
+        conflicts,
+    };
 }
 
 export function applyDraftStitchEntries({

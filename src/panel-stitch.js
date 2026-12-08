@@ -75,6 +75,7 @@ import {
     buildInlineDraftPatch,
     extractEntriesFromDraftPayload,
     getStitchSessionStore,
+    inspectStitchConflicts,
     releaseCleanStitchSnapshots,
     stitchDraftKey,
 } from './stitch-draft.js';
@@ -249,7 +250,7 @@ export function openWorldbookStitchModal({
         presetPickerQuery: '',
         createMenuSide: null, // 'left' | 'right' | null
         presetGroupMenu: null, // { side, groupId } | null
-        replacePicker: null, // { side, find, replacement, scope, caseSensitive, selected:Set }
+        replacePicker: null, // { targetScope: 'left'|'right'|'both', pairs: Array<{ find, replacement }>, scope: { content, title, keys }, caseSensitive, useRegex, selected:Set }
         syntaxPopoverSide: null, // 'left' | 'right' | null
         virtualTargets: new Map(), // `${kind}::${name}` -> { entries, groupConfig }（仅临时对比，不写盘）
         createEntrySide: null, // 'left' | 'right' | null
@@ -269,6 +270,7 @@ export function openWorldbookStitchModal({
     let unregisterFavPicker = null;
     let unregisterPresetGroupMenu = null;
     let activeInlineDiffView = null;
+    let activeAiModal = null;
     const attachedSelects = new Set();
     const activeFullscreenDisposers = new Set();
     const pendingFileInputs = new Set();
@@ -429,6 +431,8 @@ export function openWorldbookStitchModal({
             try { fi.remove(); } catch { /* ignore */ }
         }
         pendingFileInputs.clear();
+        try { activeAiModal?.close?.(); } catch { /* ignore */ }
+        activeAiModal = null;
         try { activeInlineDiffView?.destroy?.(); } catch { /* ignore */ }
         activeInlineDiffView = null;
         cleanupActive();
@@ -898,7 +902,7 @@ export function openWorldbookStitchModal({
         for (const uid of [...state.rightExpanded]) {
             if (!rightValid.has(String(uid))) state.rightExpanded.delete(uid);
         }
-        updateChromeSummary();
+        updateChromeAuditDot();
     }
 
     function syncFavoritesPaneData(side) {
@@ -1852,6 +1856,346 @@ export function openWorldbookStitchModal({
         return savedOk;
     }
 
+    function getEffectiveDuplicatePolicy() {
+        if (session.duplicateChoice) return session.duplicateChoice;
+        const s = getSettings();
+        return ['ask', 'copy', 'overwrite', 'skip'].includes(s.stitchDuplicatePolicy)
+            ? s.stitchDuplicatePolicy
+            : 'ask';
+    }
+
+    function formatDuplicatePolicyChip() {
+        const p = getEffectiveDuplicatePolicy();
+        if (p === 'copy') return { short: '副本', tip: '遇重直接作为编号副本插入（点击切换策略）' };
+        if (p === 'overwrite') return { short: '覆盖', tip: '遇重直接覆盖已有条目（点击切换策略）' };
+        if (p === 'skip') return { short: '跳过', tip: '遇重跳过相同条目（点击切换策略）' };
+        return { short: '询问', tip: '跨栏拖入遇相同/同名条目时弹窗三选一（点击切换策略）' };
+    }
+
+    function updateChromePolicyUi() {
+        const btn = root.querySelector('[data-stitch-dup-policy]');
+        if (!btn) return;
+        const info = formatDuplicatePolicyChip();
+        btn.textContent = `遇重:${info.short}`;
+        btn.title = info.tip;
+    }
+
+    function updateChromeAuditDot() {
+        const btn = root.querySelector('[data-stitch-audit-open]');
+        if (!btn) return;
+        const issueCount = collectPaneSyntaxWarnings('left').enabled.length + collectPaneSyntaxWarnings('right').enabled.length;
+        let dot = btn.querySelector('.wbo-stitch-chrome-dot');
+        if (issueCount > 0) {
+            if (!dot) {
+                dot = document.createElement('span');
+                dot.className = 'wbo-stitch-chrome-dot';
+                dot.setAttribute('aria-hidden', 'true');
+                btn.appendChild(dot);
+            }
+        } else {
+            dot?.remove();
+        }
+    }
+
+    function openStitchConflictDialog({ dstName, inspection }) {
+        return new Promise((resolve) => {
+            let settled = false;
+            let dlgOverlay = null;
+            let dlgModal = null;
+            const finish = (choice) => {
+                if (settled) return;
+                settled = true;
+                const remember = Boolean(dlgModal?.querySelector('[data-conflict-remember]')?.checked);
+                document.removeEventListener('keydown', onEsc, true);
+                if (dlgOverlay) closeSubModal({ overlay: dlgOverlay });
+                resolve(choice ? { choice, remember } : null);
+            };
+            const onEsc = (ev) => {
+                if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    finish(null);
+                }
+            };
+            const sampleNames = inspection.conflicts.slice(0, 4).map((c) => `「${esc(c.title)}」`).join('、');
+            const moreText = inspection.conflicts.length > 4 ? ` 等 ${inspection.conflicts.length} 条` : '';
+            const intro = inspection.totalCount <= 1
+                ? `目标「${esc(dstName)}」中已存在${inspection.exactContentCount > 0 ? '相同正文或同名' : '同名'}条目 ${sampleNames}。`
+                : `待处理 ${inspection.totalCount} 条，其中 ${inspection.conflictCount} 条在「${esc(dstName)}」中已存在相同正文或同名（${sampleNames}${moreText}）。`;
+            const skipLabel = inspection.nonConflictCount > 0
+                ? `跳过相同，只插入其余 ${inspection.nonConflictCount} 条`
+                : '跳过相同条目';
+
+            const dlg = createSubModal('发现重复条目', `
+                <div class="wbo-stitch-conflict-body">
+                    <p class="wbo-stitch-conflict-msg">${intro}</p>
+                    <label class="wbo-stitch-check-label wbo-stitch-conflict-rem">
+                        <input type="checkbox" class="wbo-stitch-checkbox" data-conflict-remember>
+                        <span>本次缝合都按此处理</span>
+                    </label>
+                    <div class="wbo-stitch-conflict-actions">
+                        <button type="button" class="wbo-btn wbo-btn-primary" data-conflict-choice="copy">仍作为副本插入（加编号）</button>
+                        <button type="button" class="wbo-btn" data-conflict-choice="overwrite">覆盖已有条目</button>
+                        <button type="button" class="wbo-btn" data-conflict-choice="skip">${esc(skipLabel)}</button>
+                        <button type="button" class="wbo-btn" data-conflict-cancel>取消</button>
+                    </div>
+                </div>
+            `, {
+                stack: true,
+                prompt: true,
+                autoHeight: true,
+                windowClass: 'wbo-stitch-conflict-modal',
+                onCleanup: () => {
+                    document.removeEventListener('keydown', onEsc, true);
+                    if (!settled) {
+                        settled = true;
+                        resolve(null);
+                    }
+                },
+            });
+            dlgOverlay = dlg?.overlay || null;
+            dlgModal = dlg?.modal || null;
+            if (!dlgModal) {
+                resolve(null);
+                return;
+            }
+            document.addEventListener('keydown', onEsc, true);
+            dlgModal.querySelectorAll('[data-conflict-choice]').forEach((btn) => {
+                btn.addEventListener('click', () => finish(btn.getAttribute('data-conflict-choice')));
+            });
+            dlgModal.querySelector('[data-conflict-cancel]')?.addEventListener('click', () => finish(null));
+        });
+    }
+
+    async function resolveDuplicateStitchPlan({ srcKind, srcName, srcPayload, srcItems, sourceUids, dstKind, dstName, dstPayload }) {
+        if (srcKind === dstKind && srcName === dstName) {
+            return { cancelled: false, effectiveUids: sourceUids, conflictMode: 'copy', skipIdentical: false, skippedCount: 0 };
+        }
+        const inspection = inspectStitchConflicts({ srcKind, srcPayload, srcItems, sourceUids, dstKind, dstPayload });
+        if (inspection.conflictCount === 0) {
+            return { cancelled: false, effectiveUids: sourceUids, conflictMode: 'copy', skipIdentical: false, skippedCount: 0 };
+        }
+        let policy = getEffectiveDuplicatePolicy();
+        if (policy === 'ask') {
+            const ans = await openStitchConflictDialog({ dstName, inspection });
+            if (disposed || !ans) return { cancelled: true };
+            policy = ans.choice;
+            if (ans.remember) {
+                session.duplicateChoice = policy;
+                updateChromePolicyUi();
+            }
+        }
+        if (policy === 'skip') {
+            const conflictSet = new Set(inspection.conflicts.map((c) => String(c.sourceUid)));
+            const remaining = sourceUids.filter((u) => !conflictSet.has(String(u)));
+            return {
+                cancelled: false,
+                effectiveUids: remaining,
+                conflictMode: 'copy',
+                skipIdentical: false,
+                skippedCount: sourceUids.length - remaining.length,
+            };
+        }
+        return {
+            cancelled: false,
+            effectiveUids: sourceUids,
+            conflictMode: policy === 'overwrite' ? 'overwrite' : 'copy',
+            skipIdentical: false,
+            skippedCount: 0,
+        };
+    }
+
+    async function applyAiDraftActions(side, actions = []) {
+        if (guardVirtualWrite(side, '应用 AI 建议')) return { ok: false, error: '当前目标只读' };
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        if (!targetName || (kind !== 'worldbook' && kind !== 'preset')) {
+            return { ok: false, error: '请选择可写世界书或预设' };
+        }
+        if (!Array.isArray(actions) || actions.length === 0) {
+            return { ok: false, error: '没有可应用的建议条目' };
+        }
+        let result = null;
+        await runBusy(async () => {
+            const scrollSaved = captureScrollPositions();
+            result = await applyTargetDraftMutation(kind, targetName, `AI 辅助应用 ${actions.length} 项`, (payload, rec) => {
+                let curPayload = payload;
+                let curPending = deepClone(rec.pendingWbGroupAssigns || []);
+                let appliedCount = 0;
+
+                const resolveGroupAndAnchor = (curPay, curPend, act) => {
+                    const { entries, groupConfig } = extractEntriesFromDraftPayload(kind, targetName, curPay, curPend);
+                    const groups = Array.isArray(groupConfig?.groups) ? groupConfig.groups : [];
+                    const matchedGroup = (act.groupId && groups.find((g) => String(g.id) === act.groupId))
+                        || (act.groupName && groups.find((g) => String(g.name).trim() === act.groupName));
+                    const targetGroupId = matchedGroup ? String(matchedGroup.id) : '';
+                    let targetUid = null;
+                    const afterUid = act.insertAfterUid || act.disableOriginalUid;
+                    if (afterUid) {
+                        const idx = entries.findIndex((e) => String(e.uid) === String(afterUid));
+                        if (idx >= 0 && idx + 1 < entries.length) {
+                            const nextEntry = entries[idx + 1];
+                            const nextGid = String(groupConfig?.assignments?.[String(nextEntry.uid)] ?? '').trim();
+                            if (!targetGroupId || nextGid === targetGroupId) {
+                                targetUid = String(nextEntry.uid);
+                            }
+                        }
+                    }
+                    return { targetGroupId, targetUid };
+                };
+
+                for (const act of actions) {
+                    if (!act || typeof act !== 'object') continue;
+                    if (act.type === 'create') {
+                        const { targetGroupId, targetUid } = resolveGroupAndAnchor(curPayload, curPending, act);
+                        const created = applyDraftCreateEntry(kind, curPayload, {
+                            title: act.title || 'AI 新建条目',
+                            name: act.title || 'AI 新建条目',
+                            content: act.content ?? '',
+                            role: act.role,
+                            position: act.position,
+                            depth: act.depth,
+                            order: act.order,
+                            constant: act.constant,
+                            keys: act.keys,
+                            enabled: act.enabled !== false,
+                            disable: act.enabled === false,
+                        });
+                        if (!created.ok) return created;
+                        curPayload = created.nextPayload;
+                        appliedCount += 1;
+                        if (targetGroupId || targetUid !== null) {
+                            const reordered = applyDraftReorderEntries(
+                                kind, targetName, curPayload, [created.uid],
+                                { targetUid, targetGroupId: targetGroupId || '__ungrouped__' },
+                                curPending,
+                            );
+                            if (reordered?.ok && reordered.nextPayload) {
+                                curPayload = reordered.nextPayload;
+                                if (Array.isArray(reordered.nextPendingWbAssigns)) curPending = reordered.nextPendingWbAssigns;
+                            }
+                        }
+                        if (act.disableOriginalUid) {
+                            const toggled = applyDraftToggleEntry(kind, curPayload, act.disableOriginalUid, false);
+                            if (toggled.ok && toggled.nextPayload) curPayload = toggled.nextPayload;
+                        }
+                    } else if (act.type === 'patch' && act.uid) {
+                        const patch = buildInlineDraftPatch(kind, {
+                            title: act.title || undefined,
+                            content: act.content,
+                            role: act.role,
+                            position: act.position,
+                            depth: act.depth,
+                            order: act.order,
+                            constant: act.constant,
+                            keys: Array.isArray(act.keys) ? act.keys.join(', ') : undefined,
+                        });
+                        const patched = applyDraftPatchEntry(kind, curPayload, act.uid, patch);
+                        if (!patched.ok) return patched;
+                        curPayload = patched.nextPayload;
+                        appliedCount += 1;
+                        if (act.enabled !== undefined) {
+                            const toggled = applyDraftToggleEntry(kind, curPayload, act.uid, act.enabled);
+                            if (toggled.ok && toggled.nextPayload) curPayload = toggled.nextPayload;
+                        }
+                        if (act.groupId || act.groupName || act.insertAfterUid) {
+                            const { targetGroupId, targetUid } = resolveGroupAndAnchor(curPayload, curPending, act);
+                            if (targetGroupId || targetUid !== null) {
+                                const reordered = applyDraftReorderEntries(
+                                    kind, targetName, curPayload, [act.uid],
+                                    { targetUid, targetGroupId: targetGroupId || '__ungrouped__' },
+                                    curPending,
+                                );
+                                if (reordered?.ok && reordered.nextPayload) {
+                                    curPayload = reordered.nextPayload;
+                                    if (Array.isArray(reordered.nextPendingWbAssigns)) curPending = reordered.nextPendingWbAssigns;
+                                }
+                            }
+                        }
+                    } else if (act.type === 'move' && act.uid) {
+                        if (act.role !== undefined || act.position !== undefined || act.depth !== undefined || act.order !== undefined) {
+                            const patch = buildInlineDraftPatch(kind, {
+                                role: act.role,
+                                position: act.position,
+                                depth: act.depth,
+                                order: act.order,
+                            });
+                            const patched = applyDraftPatchEntry(kind, curPayload, act.uid, patch);
+                            if (patched.ok && patched.nextPayload) curPayload = patched.nextPayload;
+                        }
+                        const { targetGroupId, targetUid } = resolveGroupAndAnchor(curPayload, curPending, act);
+                        const reordered = applyDraftReorderEntries(
+                            kind, targetName, curPayload, [act.uid],
+                            { targetUid, targetGroupId: targetGroupId || '__ungrouped__' },
+                            curPending,
+                        );
+                        if (reordered?.ok && reordered.nextPayload) {
+                            curPayload = reordered.nextPayload;
+                            if (Array.isArray(reordered.nextPendingWbAssigns)) curPending = reordered.nextPendingWbAssigns;
+                        }
+                        appliedCount += 1;
+                    } else if (act.type === 'toggle' && act.uid) {
+                        const toggled = applyDraftToggleEntry(kind, curPayload, act.uid, Boolean(act.enabled));
+                        if (!toggled.ok) return toggled;
+                        curPayload = toggled.nextPayload;
+                        appliedCount += 1;
+                    }
+                }
+                return { ok: true, changedCount: appliedCount, nextPayload: curPayload, nextPendingWbAssigns: curPending };
+            });
+            if (disposed || !result?.ok) return;
+            render({ preserveScroll: false });
+            restoreScrollPositions(scrollSaved);
+        });
+        if (!result?.ok) return { ok: false, error: result?.error || '写入草稿失败' };
+        return { ok: true, appliedCount: result.changedCount || actions.length, message: `已应用 ${result.changedCount || actions.length} 项到「${targetName}」草稿` };
+    }
+
+    async function openStitchAiModalForTab(tabName) {
+        if (activeAiModal) {
+            activeAiModal.setTab(tabName);
+            return;
+        }
+        try {
+            const { openStitchAiModal } = await import('./panel-stitch-ai.js');
+            if (disposed || !modal.isConnected) return;
+            activeAiModal = openStitchAiModal({
+                initialTab: tabName,
+                getSidesState: () => ({
+                    left: {
+                        kind: state.leftKind,
+                        name: state.leftTarget,
+                        items: state.leftItems,
+                        groupConfig: state.leftGroupConfig,
+                        syntax: state.leftSyntax,
+                        selectedUids: [...state.leftSelected],
+                        isVirtual: isVirtualSide('left'),
+                    },
+                    right: {
+                        kind: state.rightKind,
+                        name: state.rightTarget,
+                        items: state.rightItems,
+                        groupConfig: state.rightGroupConfig,
+                        syntax: state.rightSyntax,
+                        selectedUids: [...state.rightSelected],
+                        isVirtual: isVirtualSide('right'),
+                    },
+                }),
+                getSettings,
+                onApplyActions: applyAiDraftActions,
+                onJumpToEntry: (jumpSide, jumpUid) => {
+                    if ((globalThis.innerWidth || 1024) <= 767) activeAiModal?.close?.();
+                    jumpToSyntaxIssue(jumpSide, jumpUid, { requireSyntaxIssue: false });
+                },
+                onClose: () => {
+                    activeAiModal = null;
+                },
+            });
+        } catch (err) {
+            if (!disposed) showToast('error', `打开 AI 辅助失败：${err?.message || err}`);
+        }
+    }
+
     async function performStitch(direction, uids, { insertBeforeUid = null, dropGroupId = '' } = {}) {
         if (state.stitchBusy) return;
         if (state.loadingLeft || state.loadingRight) {
@@ -1913,23 +2257,44 @@ export function openWorldbookStitchModal({
             return;
         }
 
+        const srcRec = (srcKind === 'worldbook' || srcKind === 'preset')
+            ? await ensureInitialSnapshot(srcKind, srcName)
+            : null;
+        if (disposed) return;
+        const dstSnapRec = await ensureInitialSnapshot(dstKind, dstName);
+        if (disposed) return;
+        const srcItems = srcSide === 'left' ? state.leftItems : state.rightItems;
+        const plan = await resolveDuplicateStitchPlan({
+            srcKind,
+            srcName,
+            srcPayload: srcRec?.draftPayload || null,
+            srcItems,
+            sourceUids: cleanUids,
+            dstKind,
+            dstName,
+            dstPayload: dstSnapRec?.draftPayload || null,
+        });
+        if (disposed || plan.cancelled) return;
+        if (plan.effectiveUids.length === 0) {
+            if (srcSide === 'left') state.leftSelected.clear();
+            else state.rightSelected.clear();
+            showToast('info', `已跳过 ${plan.skippedCount} 条重复条目`);
+            render({ preserveScroll: true });
+            return;
+        }
+
         await runBusy(async () => {
-            const srcRec = (srcKind === 'worldbook' || srcKind === 'preset')
-                ? await ensureInitialSnapshot(srcKind, srcName)
-                : null;
-            const srcItems = srcSide === 'left' ? state.leftItems : state.rightItems;
-            const stitchSettings = getSettings();
             const scrollSaved = captureScrollPositions();
             const res = await applyTargetDraftMutation(dstKind, dstName, ({ summary }) => `复制 ${summary.changedCount} 条到「${dstName}」`, (dstDraftPayload, dstRec) => {
                 const stitched = applyDraftStitchEntries({
                     srcKind,
                     srcPayload: srcRec?.draftPayload || null,
                     srcItems,
-                    sourceUids: cleanUids,
+                    sourceUids: plan.effectiveUids,
                     dstKind,
                     dstPayload: dstDraftPayload,
-                    skipIdentical: stitchSettings.stitchSkipIdentical === true,
-                    conflictMode: srcKind === dstKind && srcName === dstName ? 'copy' : stitchSettings.stitchConflictMode,
+                    skipIdentical: plan.skipIdentical,
+                    conflictMode: plan.conflictMode,
                     insertBeforeUid,
                     dropGroupId,
                 });
@@ -1956,8 +2321,7 @@ export function openWorldbookStitchModal({
 
             if (!res.ok) {
                 if (res.skippedAll) {
-                    const skippedCount = res.summary?.skippedCount || 0;
-                    showToast('info', `未新增条目（跳过 ${skippedCount} 条相同正文）`);
+                    showToast('info', '未新增条目');
                     render({ preserveScroll: true });
                     return;
                 }
@@ -1965,12 +2329,15 @@ export function openWorldbookStitchModal({
                 return;
             }
 
-            const { addedCount = 0, overwrittenCount = 0, skippedCount = 0 } = res.summary || {};
+            const { addedCount = 0, overwrittenCount = 0 } = res.summary || {};
+            const skippedCount = plan.skippedCount || res.summary?.skippedCount || 0;
             const parts = [];
             if (addedCount > 0) parts.push(`新增 ${addedCount} 条`);
             if (overwrittenCount > 0) parts.push(`覆盖 ${overwrittenCount} 条`);
             if (skippedCount > 0) parts.push(`跳过相同 ${skippedCount} 条`);
-            if (cleanUids.length > 1) showToast('success', `已复制至「${dstName}」草稿：${parts.join('，')}`);
+            if (cleanUids.length > 1 || overwrittenCount > 0 || skippedCount > 0) {
+                showToast('success', `已写入「${dstName}」草稿：${parts.join('，')}`);
+            }
             render({ preserveScroll: false });
             restoreScrollPositions(scrollSaved);
         });
@@ -2865,7 +3232,7 @@ export function openWorldbookStitchModal({
             undoBtn.title = describeStitchUndo(state.undoStack);
             undoBtn.textContent = cnt > 0 ? `撤回 (${cnt})` : '撤回';
         }
-        updateChromeSummary();
+        updateChromeAuditDot();
     }
 
     async function duplicateEntryInPane(side, uid) {
@@ -3338,14 +3705,39 @@ export function openWorldbookStitchModal({
             showToast('info', '该分组下没有条目');
             return;
         }
+        const srcRec = await ensureInitialSnapshot(srcKind, srcName);
+        if (disposed) return;
+        const dstSnapRec = await ensureInitialSnapshot(dstKind, dstName);
+        if (disposed) return;
+        const groupUids = group.entries.map((entry) => String(entry.uid));
+        const plan = await resolveDuplicateStitchPlan({
+            srcKind,
+            srcName,
+            srcPayload: srcRec?.draftPayload || null,
+            srcItems: sourceEntries,
+            sourceUids: groupUids,
+            dstKind,
+            dstName,
+            dstPayload: dstSnapRec?.draftPayload || null,
+        });
+        if (disposed || plan.cancelled) return;
+        if (plan.effectiveUids.length === 0) {
+            showToast('info', `已跳过 ${plan.skippedCount} 条重复条目`);
+            return;
+        }
         await runBusy(async () => {
-            const srcRec = await ensureInitialSnapshot(srcKind, srcName);
             const res = await applyTargetDraftMutation(dstKind, dstName, ({ summary }) => (
                 `复制「${group.name}」的 ${summary.changedCount} 条到「${dstName}」`
             ), (dstPayload, dstRec) => {
                 const copied = applyDraftCopyEntryGroup({
-                    srcKind, srcPayload: srcRec?.draftPayload, srcGroupName: group.name,
-                    sourceUids: group.entries.map((entry) => entry.uid), dstKind, dstPayload, skipIdentical: false,
+                    srcKind,
+                    srcPayload: srcRec?.draftPayload,
+                    srcGroupName: group.name,
+                    sourceUids: plan.effectiveUids,
+                    dstKind,
+                    dstPayload,
+                    skipIdentical: plan.skipIdentical,
+                    conflictMode: plan.conflictMode,
                 });
                 if (!copied.ok) return copied;
                 const match = targetGroups?.groups?.find((item) => item.name === group.name);
@@ -3358,7 +3750,13 @@ export function openWorldbookStitchModal({
                 showToast('error', res.error || '整组复制失败');
                 return;
             }
-            showToast('success', '已复制 ' + res.summary.addedCount + ' 条到「' + dstName + '」草稿');
+            const { addedCount = 0, overwrittenCount = 0 } = res.summary || {};
+            const skippedCount = plan.skippedCount || 0;
+            const parts = [];
+            if (addedCount > 0) parts.push(`新增 ${addedCount} 条`);
+            if (overwrittenCount > 0) parts.push(`覆盖 ${overwrittenCount} 条`);
+            if (skippedCount > 0) parts.push(`跳过相同 ${skippedCount} 条`);
+            showToast('success', `已复制分组至「${dstName}」草稿：${parts.join('，') || '完成'}`);
             render({ preserveScroll: true });
         });
     }
@@ -3822,7 +4220,10 @@ export function openWorldbookStitchModal({
                 return { cls: 'is-status-neutral', label: '对比', title: '点击打开对比视图' };
             };
             const diffPill = resolveRowDiffPill(entry.stitchStatus);
-            const diffBtnHtml = `<button type="button" class="wbo-stitch-row-diff-btn ${diffPill.cls}" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}" title="${esc(diffPill.title)}">${diffPill.label}</button>`;
+            const dotHtml = (diffPill.cls === 'is-status-modified' || diffPill.cls === 'is-status-only')
+                ? '<span class="wbo-stitch-row-status-dot" aria-hidden="true"></span>'
+                : '';
+            const diffBtnHtml = `<button type="button" class="wbo-stitch-row-diff-btn ${diffPill.cls}" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}" title="${esc(diffPill.title)}">${dotHtml}${diffPill.label}</button>`;
             const starred = isFavPane || favKeySet.has(uidKey.trim());
             const sourceKindLabel = entry.sourceKind === 'preset' ? '预设' : '世界书';
             // 来源标签本身就是「跳转原书」：点击载入原书并定位原条目（末尾 ↗ 提示可跳转）
@@ -4065,7 +4466,6 @@ export function openWorldbookStitchModal({
                     <div class="wbo-stitch-head-row3">
                         <div class="wbo-stitch-search-row">
                             <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="搜索条目..." autocomplete="off" spellcheck="false">
-                            ${loadedKind !== 'favorites' && targetName ? `<button type="button" class="wbo-stitch-chip-btn${state.replacePicker?.side === side ? ' is-active' : ''}" data-replace-toggle="${side}" title="仅在当前这一本里查找替换"${paneLoading ? ' disabled' : ''}>替换</button>` : ''}
                             <button type="button" class="wbo-stitch-chip-btn${multiMode ? ' is-active' : ''}" data-toggle-multi="${side}">${multiBtnLabel}</button>
                             ${createMenuHtml}
                         </div>
@@ -4184,34 +4584,6 @@ export function openWorldbookStitchModal({
                 ${hasGroups ? `<button type="button" class="wbo-stitch-status-pill" data-toggle-all-groups="${side}">${allGroupsCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
             </div>
         `;
-    }
-
-    function formatChromeSummaryText() {
-        const bothComparable = Boolean(
-            state.leftTarget && state.rightTarget
-            && state.leftKind !== 'favorites'
-            && state.rightKind !== 'favorites'
-            && !state.loadingLeft
-            && !state.loadingRight,
-        );
-        if (!bothComparable) return '';
-        const s = state.summary || {};
-        const total = (s.same || 0) + (s.modified || 0) + (s.onlyLeft || 0) + (s.onlyRight || 0);
-        if (total === 0) return '';
-        if (!s.modified && !s.onlyLeft && !s.onlyRight) {
-            return `· 两侧一致 ${s.same || 0}`;
-        }
-        const isMobileStack = (globalThis.innerWidth || 1024) <= 767;
-        const parts = [];
-        if (s.modified > 0) parts.push(`差异 ${s.modified}`);
-        if (s.onlyLeft > 0) parts.push(`${isMobileStack ? '仅上' : '仅左'} ${s.onlyLeft}`);
-        if (s.onlyRight > 0) parts.push(`${isMobileStack ? '仅下' : '仅右'} ${s.onlyRight}`);
-        return parts.length ? `· ${parts.join(' · ')}` : '';
-    }
-
-    function updateChromeSummary() {
-        const el = root.querySelector('[data-stitch-chrome-summary]');
-        if (el) el.textContent = formatChromeSummaryText();
     }
 
     function renderFullscreenButtonHtml() {
@@ -4571,13 +4943,13 @@ export function openWorldbookStitchModal({
         });
     };
 
-    function jumpToSyntaxIssue(side, uidKey) {
+    function jumpToSyntaxIssue(side, uidKey, { requireSyntaxIssue = true } = {}) {
         clearPaneSearchTimers();
         const key = String(uidKey);
         const info = state[side + 'Syntax']?.get(key);
         const items = state[side + 'Items'];
         const entry = items.find((item) => String(item.uid) === key);
-        if (!info?.issues.length || !entry) return;
+        if (!entry || (requireSyntaxIssue && !info?.issues.length)) return;
 
         const filters = {
             onlyEnabled: state[side + 'OnlyEnabled'],
@@ -4911,15 +5283,57 @@ export function openWorldbookStitchModal({
             }
         });
 
+        root.querySelector('[data-stitch-ai-open]')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            clearOpenMenuStates();
+            void openStitchAiModalForTab('placement');
+        });
+        root.querySelector('[data-stitch-audit-open]')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            clearOpenMenuStates();
+            void openStitchAiModalForTab('audit');
+        });
+        root.querySelector('[data-stitch-dup-policy]')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const order = ['ask', 'copy', 'overwrite', 'skip'];
+            const cur = getEffectiveDuplicatePolicy();
+            const next = order[(order.indexOf(cur) + 1) % order.length];
+            session.duplicateChoice = next;
+            updateChromePolicyUi();
+        });
+
         root.querySelectorAll('[data-replace-toggle]').forEach((btn) => {
             btn.addEventListener('click', (ev) => {
                 ev.stopPropagation();
-                const side = btn.getAttribute('data-replace-toggle');
-                const nextVal = state.replacePicker?.side === side
-                    ? null
-                    : { side, find: '', replacement: '', scope: { content: true, title: false, keys: false }, caseSensitive: false, selected: new Set() };
+                if (state.replacePicker) {
+                    clearOpenMenuStates('replacePicker');
+                    state.replacePicker = null;
+                    render({ preserveScroll: true });
+                    return;
+                }
+                const isWritable = (s) => {
+                    const kind = s === 'left' ? state.leftKind : state.rightKind;
+                    const name = s === 'left' ? state.leftTarget : state.rightTarget;
+                    return Boolean(name && kind !== 'favorites' && !isVirtualSide(s));
+                };
+                const canLeft = isWritable('left');
+                const canRight = isWritable('right');
+                if (!canLeft && !canRight) {
+                    showToast('info', '请先打开至少一本世界书或预设');
+                    return;
+                }
+                const sameBook = canLeft && canRight && state.leftKind === state.rightKind && state.leftTarget === state.rightTarget;
+                const targetScope = (canLeft && canRight && !sameBook) ? 'both' : (canLeft ? 'left' : 'right');
                 clearOpenMenuStates('replacePicker');
-                state.replacePicker = nextVal;
+                state.replacePicker = {
+                    targetScope,
+                    pairs: [{ find: '', replacement: '' }],
+                    scope: { content: true, title: false, keys: false },
+                    caseSensitive: false,
+                    useRegex: false,
+                    selected: new Set(),
+                    regexError: '',
+                };
                 render({ preserveScroll: true });
             });
         });
@@ -5286,94 +5700,170 @@ export function openWorldbookStitchModal({
         bindPaneSelectionBarEvents(root);
     }
 
-    function replaceLiteral(text, needle, replacement, caseSensitive) {
-        const src = String(text ?? '');
-        if (!needle) return src;
-        if (caseSensitive) return src.split(needle).join(replacement);
-        const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        try { return src.replace(new RegExp(escaped, 'gi'), () => replacement); } catch { return src; }
+    function buildReplaceMatcher(pair, { caseSensitive = false, useRegex = false } = {}) {
+        const find = String(pair?.find ?? '');
+        if (!find) return { ok: true, re: null };
+        const flags = caseSensitive ? 'g' : 'gi';
+        if (useRegex) {
+            try {
+                return { ok: true, re: new RegExp(find, flags) };
+            } catch (err) {
+                return { ok: false, error: `正则表达式有误：${err?.message || '语法错误'}` };
+            }
+        }
+        const escaped = find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return { ok: true, re: new RegExp(escaped, flags) };
     }
 
-    function replaceHitInText(text, needle, caseSensitive) {
-        const src = String(text ?? '');
-        if (!needle) return { hit: false, snippet: '' };
-        const idx = caseSensitive ? src.indexOf(needle) : src.toLowerCase().indexOf(needle.toLowerCase());
-        if (idx < 0) return { hit: false, snippet: '' };
-        const start = Math.max(0, idx - 34);
-        const end = Math.min(src.length, idx + needle.length + 34);
-        const snippet = `${start > 0 ? '\u2026' : ''}${src.slice(start, end).replace(/\s+/g, ' ')}${end < src.length ? '\u2026' : ''}`;
-        return { hit: true, snippet };
+    function applyPairListToText(text, compiledPairs, useRegex) {
+        let out = String(text ?? '');
+        for (const p of compiledPairs) {
+            if (!p.re) continue;
+            p.re.lastIndex = 0;
+            out = useRegex
+                ? out.replace(p.re, p.replacement)
+                : out.replace(p.re, () => p.replacement);
+        }
+        return out;
     }
 
-    /** 逐条预览命中；范围严格限定当前栏这一本，且只渲染命中行前后文，不渲染整篇长文。 */
+    function replaceHitWithPairs(text, compiledPairs) {
+        const src = String(text ?? '');
+        for (const p of compiledPairs) {
+            if (!p.re) continue;
+            p.re.lastIndex = 0;
+            const m = p.re.exec(src);
+            if (!m) continue;
+            const idx = m.index;
+            const len = Math.max(1, m[0].length);
+            const start = Math.max(0, idx - 30);
+            const end = Math.min(src.length, idx + len + 30);
+            const snippet = `${start > 0 ? '\u2026' : ''}${src.slice(start, end).replace(/\s+/g, ' ')}${end < src.length ? '\u2026' : ''}`;
+            return { hit: true, snippet };
+        }
+        return { hit: false, snippet: '' };
+    }
+
+    function resolveReplaceTargetSides(rp) {
+        const isWritable = (s) => {
+            const kind = s === 'left' ? state.leftKind : state.rightKind;
+            const name = s === 'left' ? state.leftTarget : state.rightTarget;
+            return Boolean(name && kind !== 'favorites' && !isVirtualSide(s));
+        };
+        if (rp?.targetScope === 'left') return isWritable('left') ? ['left'] : [];
+        if (rp?.targetScope === 'right') return isWritable('right') ? ['right'] : [];
+        const sides = ['left', 'right'].filter(isWritable);
+        if (sides.length === 2 && state.leftKind === state.rightKind && state.leftTarget === state.rightTarget) {
+            return ['left'];
+        }
+        return sides;
+    }
+
+    /** 逐条预览命中；支持单栏/双栏、多组词对及正则，只渲染命中行前后文。 */
     function computeReplaceHits(rp) {
-        const needle = String(rp?.find ?? '');
-        if (!needle) return [];
-        const side = rp.side;
-        const items = side === 'left' ? state.leftItems : state.rightItems;
+        rp.regexError = '';
+        const pairs = Array.isArray(rp?.pairs) ? rp.pairs : [];
+        const compiled = [];
+        for (const pair of pairs) {
+            if (!String(pair?.find ?? '')) continue;
+            const m = buildReplaceMatcher(pair, { caseSensitive: rp.caseSensitive, useRegex: rp.useRegex });
+            if (!m.ok) {
+                rp.regexError = m.error;
+                return [];
+            }
+            if (m.re) compiled.push({ re: m.re, replacement: String(pair.replacement ?? '') });
+        }
+        if (compiled.length === 0) return [];
+        const sides = resolveReplaceTargetSides(rp);
+        if (sides.length === 0) return [];
+        const multiSide = sides.length > 1;
         const hits = [];
-        for (const entry of items || []) {
-            let snippet = '';
-            if (rp.scope.content) {
-                const r = replaceHitInText(entry.content, needle, rp.caseSensitive);
-                if (r.hit) snippet = r.snippet;
+        for (const side of sides) {
+            const items = side === 'left' ? state.leftItems : state.rightItems;
+            for (const entry of items || []) {
+                let snippet = '';
+                if (rp.scope.content) {
+                    const r = replaceHitWithPairs(entry.content, compiled);
+                    if (r.hit) snippet = r.snippet;
+                }
+                if (!snippet && rp.scope.title) {
+                    const r = replaceHitWithPairs(entry.title, compiled);
+                    if (r.hit) snippet = `\u6807\u9898\uff1a${r.snippet}`;
+                }
+                if (!snippet && rp.scope.keys) {
+                    const r = replaceHitWithPairs((entry.keys || []).join(', '), compiled);
+                    if (r.hit) snippet = `\u5173\u952e\u8bcd\uff1a${r.snippet}`;
+                }
+                if (snippet) {
+                    const uid = String(entry.uid);
+                    const key = multiSide ? `${side}::${uid}` : uid;
+                    hits.push({ key, side, uid, title: String(entry.title || '\u672a\u547d\u540d'), snippet });
+                }
             }
-            if (!snippet && rp.scope.title) {
-                const r = replaceHitInText(entry.title, needle, rp.caseSensitive);
-                if (r.hit) snippet = `\u6807\u9898\uff1a${r.snippet}`;
-            }
-            if (!snippet && rp.scope.keys) {
-                const r = replaceHitInText((entry.keys || []).join(', '), needle, rp.caseSensitive);
-                if (r.hit) snippet = `\u5173\u952e\u8bcd\uff1a${r.snippet}`;
-            }
-            if (snippet) hits.push({ uid: String(entry.uid), title: String(entry.title || '\u672a\u547d\u540d'), snippet });
         }
         return hits;
     }
 
-    /** 整批替换只在内存里算完，再交给宿主一次性写回（原子撤回）。 */
+    /** 整批替换只在内存里算完，再按栏分别写入草稿（原子撤回）。 */
     async function submitReplace(rp) {
         if (state.loadingLeft || state.loadingRight) {
             showToast('info', '正在读取目标内容，请稍候');
             return;
         }
-        const side = rp.side;
-        if (guardVirtualWrite(side, '执行批量替换')) return;
-        const kind = currentBookKind(side);
-        const name = currentBookName(side);
-        if (!kind || !name) return;
-        const needle = String(rp.find ?? '');
-        if (!needle) {
+        const pairs = Array.isArray(rp?.pairs) ? rp.pairs.filter((p) => String(p?.find ?? '')) : [];
+        if (pairs.length === 0) {
             showToast('warning', '\u8bf7\u5148\u8f93\u5165\u8981\u67e5\u627e\u7684\u5185\u5bb9');
             return;
         }
-        const hits = computeReplaceHits(rp).filter((h) => rp.selected.has(h.uid));
+        const hits = computeReplaceHits(rp).filter((h) => rp.selected.has(h.key));
+        if (rp.regexError) {
+            showToast('warning', rp.regexError);
+            return;
+        }
         if (hits.length === 0) {
             showToast('info', '\u6ca1\u6709\u52fe\u9009\u4efb\u4f55\u8981\u66ff\u6362\u7684\u6761\u76ee');
             return;
         }
-        const items = side === 'left' ? state.leftItems : state.rightItems;
-        const byUid = new Map(items.map((e) => [String(e.uid), e]));
-        const patches = hits.map((h) => {
-            const entry = byUid.get(h.uid) || {};
-            const patch = { uid: h.uid };
-            if (rp.scope.content) patch.content = replaceLiteral(entry.content, needle, rp.replacement, rp.caseSensitive);
-            if (rp.scope.title) patch.title = replaceLiteral(entry.title, needle, rp.replacement, rp.caseSensitive);
-            if (rp.scope.keys) patch.keys = (entry.keys || []).map((k) => replaceLiteral(k, needle, rp.replacement, rp.caseSensitive));
-            return patch;
-        });
+        const compiled = [];
+        for (const p of pairs) {
+            const m = buildReplaceMatcher(p, { caseSensitive: rp.caseSensitive, useRegex: rp.useRegex });
+            if (m.ok && m.re) compiled.push({ re: m.re, replacement: String(p.replacement ?? '') });
+        }
+
+        const hitsBySide = new Map();
+        for (const h of hits) {
+            if (!hitsBySide.has(h.side)) hitsBySide.set(h.side, []);
+            hitsBySide.get(h.side).push(h);
+        }
 
         await runBusy(async () => {
-            const res = await applyTargetDraftMutation(kind, name, ({ changedCount }) => `批量替换 ${changedCount} 条`, (payload) => (
-                applyDraftBatchReplace(kind, payload, patches)
-            ));
-            if (!res.ok) {
-                showToast('error', res.error || '批量替换失败');
-                return;
+            let totalChanged = 0;
+            for (const [side, sideHits] of hitsBySide.entries()) {
+                if (guardVirtualWrite(side, '执行批量替换')) continue;
+                const kind = currentBookKind(side);
+                const name = currentBookName(side);
+                if (!kind || !name) continue;
+                const items = side === 'left' ? state.leftItems : state.rightItems;
+                const byUid = new Map(items.map((e) => [String(e.uid), e]));
+                const patches = sideHits.map((h) => {
+                    const entry = byUid.get(h.uid) || {};
+                    const patch = { uid: h.uid };
+                    if (rp.scope.content) patch.content = applyPairListToText(entry.content, compiled, rp.useRegex);
+                    if (rp.scope.title) patch.title = applyPairListToText(entry.title, compiled, rp.useRegex);
+                    if (rp.scope.keys) patch.keys = (entry.keys || []).map((k) => applyPairListToText(k, compiled, rp.useRegex));
+                    return patch;
+                });
+                const res = await applyTargetDraftMutation(kind, name, ({ changedCount }) => `批量替换 ${changedCount} 条`, (payload) => (
+                    applyDraftBatchReplace(kind, payload, patches)
+                ));
+                if (!res.ok) {
+                    showToast('error', res.error || '批量替换失败');
+                    return;
+                }
+                totalChanged += res.changedCount || 0;
             }
             state.replacePicker = null;
-            const changed = res.changedCount || 0;
-            showToast(changed > 0 ? 'success' : 'info', changed > 0 ? '已在草稿中替换 ' + changed + ' 条' : '没有实际变化');
+            showToast(totalChanged > 0 ? 'success' : 'info', totalChanged > 0 ? '已在草稿中替换 ' + totalChanged + ' 条' : '没有实际变化');
             render({ preserveScroll: true });
         });
     }
@@ -5415,51 +5905,82 @@ export function openWorldbookStitchModal({
             });
         }
 
-        // 0. 单本批量查找替换弹层（body 挂载，避免被栏内 overflow 裁切）
+        // 0. 单栏/双栏批量查找替换弹层（body 挂载，避免被栏内 overflow 裁切）
         if (state.replacePicker) {
             const rp = state.replacePicker;
-            const side = rp.side;
-            const anchor = root.querySelector(`[data-replace-toggle="${side}"]`);
+            const anchor = root.querySelector('[data-replace-toggle]');
             const pop = document.createElement('div');
             pop.className = 'wbo-stitch-replace-popover wbo-stitch-portal-popover wbo-theme-scope';
-            pop.setAttribute('data-replace-popover', side);
+            pop.setAttribute('data-replace-popover', rp.targetScope || 'both');
             applyThemeClass(pop);
-            const bookName = side === 'left' ? state.leftTarget : state.rightTarget;
+            const isMobile = vw <= 767;
+            const canSide = (s) => {
+                const k = s === 'left' ? state.leftKind : state.rightKind;
+                const n = s === 'left' ? state.leftTarget : state.rightTarget;
+                return Boolean(n && k !== 'favorites' && !isVirtualSide(s));
+            };
+            const canLeft = canSide('left');
+            const canRight = canSide('right');
+            const sameBook = canLeft && canRight && state.leftKind === state.rightKind && state.leftTarget === state.rightTarget;
+            const canBoth = canLeft && canRight && !sameBook;
+            const renderPairRowHtml = (pair, idx) => `
+                <div class="wbo-stitch-replace-pair-row" data-replace-pair="${idx}">
+                    <input type="text" class="wbo-input wbo-stitch-filter-input" ${idx === 0 ? 'data-replace-find' : ''} data-replace-pair-find="${idx}" value="${esc(pair.find)}" placeholder="${idx === 0 ? '查找（支持多组或正则）' : `查找词 ${idx + 1}`}" spellcheck="false" autocomplete="off">
+                    <input type="text" class="wbo-input wbo-stitch-filter-input" ${idx === 0 ? 'data-replace-with' : ''} data-replace-pair-with="${idx}" value="${esc(pair.replacement)}" placeholder="替换为" spellcheck="false" autocomplete="off">
+                    ${idx > 0 ? `<button type="button" class="wbo-stitch-chip-btn wbo-stitch-replace-del-pair" data-replace-del-pair="${idx}" aria-label="删除此组">×</button>` : ''}
+                </div>
+            `;
             pop.innerHTML = `
                 <div class="wbo-stitch-replace-head">
-                    <span><span>\u66ff\u6362 \u00b7</span><b title="${esc(bookName || '')}">${middleNameHtml(bookName, esc)}</b></span>
-                    <button type="button" class="wbo-icon-btn wbo-stitch-replace-close" data-replace-close aria-label="\u5173\u95ed">${CLOSE_SVG}</button>
+                    <span>批量替换</span>
+                    <div class="wbo-stitch-replace-scope-seg" role="group" aria-label="作用范围">
+                        <button type="button" class="wbo-stitch-seg-btn${rp.targetScope === 'left' ? ' is-active' : ''}" data-replace-target-scope="left" ${!canLeft ? 'disabled' : ''} title="${esc(state.leftTarget || '')}">${isMobile ? '上栏' : '左栏'}</button>
+                        <button type="button" class="wbo-stitch-seg-btn${rp.targetScope === 'right' ? ' is-active' : ''}" data-replace-target-scope="right" ${!canRight ? 'disabled' : ''} title="${esc(state.rightTarget || '')}">${isMobile ? '下栏' : '右栏'}</button>
+                        <button type="button" class="wbo-stitch-seg-btn${rp.targetScope === 'both' ? ' is-active' : ''}" data-replace-target-scope="both" ${!canBoth ? 'disabled' : ''} title="${sameBook ? '双栏打开同一目标，单栏替换即可生效' : ''}">双栏</button>
+                    </div>
+                    <button type="button" class="wbo-icon-btn wbo-stitch-replace-close" data-replace-close aria-label="关闭">${CLOSE_SVG}</button>
                 </div>
-                <div class="wbo-stitch-replace-fields">
-                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-replace-find value="${esc(rp.find)}" placeholder="\u67e5\u627e\uff08\u7eaf\u6587\u672c\uff09" spellcheck="false" autocomplete="off">
-                    <input type="text" class="wbo-input wbo-stitch-filter-input" data-replace-with value="${esc(rp.replacement)}" placeholder="\u66ff\u6362\u4e3a" spellcheck="false" autocomplete="off">
+                <div class="wbo-stitch-replace-fields" data-replace-pairs-wrap>
+                    ${rp.pairs.map(renderPairRowHtml).join('')}
                 </div>
                 <div class="wbo-stitch-replace-opts">
-                    <label><input type="checkbox" data-replace-scope="content" ${rp.scope.content ? 'checked' : ''}>\u6b63\u6587</label>
-                    <label><input type="checkbox" data-replace-scope="title" ${rp.scope.title ? 'checked' : ''}>\u6807\u9898</label>
-                    <label><input type="checkbox" data-replace-scope="keys" ${rp.scope.keys ? 'checked' : ''}>\u5173\u952e\u8bcd</label>
-                    <label><input type="checkbox" data-replace-case ${rp.caseSensitive ? 'checked' : ''}>\u533a\u5206\u5927\u5c0f\u5199</label>
+                    <label><input type="checkbox" data-replace-scope="content" ${rp.scope.content ? 'checked' : ''}>正文</label>
+                    <label><input type="checkbox" data-replace-scope="title" ${rp.scope.title ? 'checked' : ''}>标题</label>
+                    <label><input type="checkbox" data-replace-scope="keys" ${rp.scope.keys ? 'checked' : ''}>关键词</label>
+                    <label><input type="checkbox" data-replace-case ${rp.caseSensitive ? 'checked' : ''}>区分大小写</label>
+                    <label><input type="checkbox" data-replace-regex ${rp.useRegex ? 'checked' : ''}>正则</label>
+                    <button type="button" class="wbo-stitch-chip-btn wbo-stitch-replace-add-btn" data-replace-add-pair>+ 加一组</button>
                 </div>
                 <div class="wbo-stitch-replace-preview" data-replace-preview></div>
                 <div class="wbo-stitch-replace-foot">
-                    <button type="button" class="wbo-stitch-chip-btn" data-replace-select-all>\u5168\u9009</button>
+                    <button type="button" class="wbo-stitch-chip-btn" data-replace-select-all>全选</button>
                     <span class="wbo-spacer"></span>
-                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-replace-submit>\u66ff\u6362 0 \u6761</button>
+                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-replace-submit>替换 0 条</button>
                 </div>
             `;
             document.body.appendChild(pop);
             const stopPositioning = anchorReplacePopover(pop, anchor);
             let previewTimer;
 
+            const updateSubmitCount = () => {
+                const btn = pop.querySelector('[data-replace-submit]');
+                if (btn) btn.textContent = `替换 ${rp.selected.size} 条`;
+            };
             const bindPreview = (hits) => {
                 const preview = pop.querySelector('[data-replace-preview]');
                 if (!preview) return;
+                if (rp.regexError) {
+                    preview.innerHTML = `<div class="wbo-stitch-replace-empty is-error">${esc(rp.regexError)}</div>`;
+                    updateSubmitCount();
+                    return;
+                }
+                const sidesCount = resolveReplaceTargetSides(rp).length;
                 preview.innerHTML = hits.length === 0
-                    ? '<div class="wbo-stitch-replace-empty">\u6ca1\u6709\u5339\u914d\u6761\u76ee\uff08\u9ed8\u8ba4\u7eaf\u6587\u672c\u5339\u914d\uff09</div>'
+                    ? `<div class="wbo-stitch-replace-empty">没有匹配条目（${rp.useRegex ? '正则模式' : '纯文本匹配'}）</div>`
                     : hits.map((hit) => `
                         <label class="wbo-stitch-replace-hit">
-                            <input type="checkbox" data-replace-hit value="${esc(hit.uid)}" ${rp.selected.has(hit.uid) ? 'checked' : ''}>
-                            <span><b>${esc(hit.title)}</b><em>${esc(hit.snippet)}</em></span>
+                            <input type="checkbox" data-replace-hit value="${esc(hit.key)}" ${rp.selected.has(hit.key) ? 'checked' : ''}>
+                            <span><b>${sidesCount > 1 ? `[${hit.side === 'left' ? (isMobile ? '上' : '左') : (isMobile ? '下' : '右')}] ` : ''}${esc(hit.title)}</b><em>${esc(hit.snippet)}</em></span>
                         </label>
                     `).join('');
                 preview.querySelectorAll('[data-replace-hit]').forEach((cb) => {
@@ -5471,37 +5992,77 @@ export function openWorldbookStitchModal({
                 });
                 updateSubmitCount();
             };
-            const updateSubmitCount = () => {
-                const btn = pop.querySelector('[data-replace-submit]');
-                if (btn) btn.textContent = `\u66ff\u6362 ${rp.selected.size} \u6761`;
-            };
             const refresh = () => {
                 clearTimeout(previewTimer);
                 previewTimer = undefined;
                 const hits = computeReplaceHits(rp);
-                rp.selected = new Set(hits.map((hit) => hit.uid));
+                rp.selected = new Set(hits.map((hit) => hit.key));
                 rp.refreshPending = false;
                 bindPreview(hits);
             };
-            pop.querySelector('[data-replace-close]')?.addEventListener('click', () => {
-                state.replacePicker = null;
-                cleanupBodyPortals();
-                render({ preserveScroll: true });
-            });
-            const findInput = pop.querySelector('[data-replace-find]');
             const schedulePreview = () => {
-                if (rp.find === findInput.value) return;
-                rp.find = findInput.value;
                 rp.refreshPending = true;
                 clearTimeout(previewTimer);
                 previewTimer = setTimeout(refresh, 120);
             };
-            findInput.addEventListener('input', (event) => {
-                if (!event.isComposing) schedulePreview();
+            const bindPairInputs = () => {
+                const wrap = pop.querySelector('[data-replace-pairs-wrap]');
+                if (!wrap) return;
+                wrap.querySelectorAll('[data-replace-pair-find]').forEach((inp) => {
+                    const idx = Number(inp.getAttribute('data-replace-pair-find'));
+                    const syncFind = () => {
+                        if (!rp.pairs[idx] || rp.pairs[idx].find === inp.value) return;
+                        rp.pairs[idx].find = inp.value;
+                        schedulePreview();
+                    };
+                    inp.addEventListener('input', (ev) => { if (!ev.isComposing) syncFind(); });
+                    inp.addEventListener('compositionend', syncFind);
+                });
+                wrap.querySelectorAll('[data-replace-pair-with]').forEach((inp) => {
+                    const idx = Number(inp.getAttribute('data-replace-pair-with'));
+                    inp.addEventListener('input', () => {
+                        if (rp.pairs[idx]) rp.pairs[idx].replacement = inp.value;
+                    });
+                });
+                wrap.querySelectorAll('[data-replace-del-pair]').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const idx = Number(btn.getAttribute('data-replace-del-pair'));
+                        if (rp.pairs.length > 1 && idx > 0) {
+                            rp.pairs.splice(idx, 1);
+                            wrap.innerHTML = rp.pairs.map(renderPairRowHtml).join('');
+                            bindPairInputs();
+                            refresh();
+                        }
+                    });
+                });
+            };
+            bindPairInputs();
+
+            pop.querySelectorAll('[data-replace-target-scope]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const nextScope = btn.getAttribute('data-replace-target-scope');
+                    if (!nextScope || nextScope === rp.targetScope) return;
+                    rp.targetScope = nextScope;
+                    pop.setAttribute('data-replace-popover', nextScope);
+                    pop.querySelectorAll('[data-replace-target-scope]').forEach((b) => {
+                        b.classList.toggle('is-active', b === btn);
+                    });
+                    refresh();
+                });
             });
-            findInput.addEventListener('compositionend', schedulePreview);
-            pop.querySelector('[data-replace-with]')?.addEventListener('input', (ev) => {
-                rp.replacement = ev.target.value;
+            pop.querySelector('[data-replace-add-pair]')?.addEventListener('click', () => {
+                rp.pairs.push({ find: '', replacement: '' });
+                const wrap = pop.querySelector('[data-replace-pairs-wrap]');
+                if (wrap) {
+                    wrap.innerHTML = rp.pairs.map(renderPairRowHtml).join('');
+                    bindPairInputs();
+                    wrap.querySelector(`[data-replace-pair-find="${rp.pairs.length - 1}"]`)?.focus?.();
+                }
+            });
+            pop.querySelector('[data-replace-close]')?.addEventListener('click', () => {
+                state.replacePicker = null;
+                cleanupBodyPortals();
+                render({ preserveScroll: true });
             });
             pop.querySelectorAll('[data-replace-scope]').forEach((cb) => {
                 cb.addEventListener('change', () => {
@@ -5511,6 +6072,10 @@ export function openWorldbookStitchModal({
             });
             pop.querySelector('[data-replace-case]')?.addEventListener('change', (ev) => {
                 rp.caseSensitive = ev.target.checked;
+                refresh();
+            });
+            pop.querySelector('[data-replace-regex]')?.addEventListener('change', (ev) => {
+                rp.useRegex = ev.target.checked;
                 refresh();
             });
             pop.querySelector('[data-replace-select-all]')?.addEventListener('click', () => {
@@ -5876,11 +6441,15 @@ export function openWorldbookStitchModal({
         activeInlineDiffView = null;
 
         const worldList = allWorldNames();
+        const dupInfo = formatDuplicatePolicyChip();
+        const auditCount = collectPaneSyntaxWarnings('left').enabled.length + collectPaneSyntaxWarnings('right').enabled.length;
         root.innerHTML = `
             <div class="wbo-stitch-win-chrome" data-wbo-drag-handle>
-                <div class="wbo-stitch-win-title-group">
-                    <span class="wbo-stitch-win-title">条目缝合</span>
-                    <span class="wbo-stitch-win-summary" data-stitch-chrome-summary>${esc(formatChromeSummaryText())}</span>
+                <div class="wbo-stitch-chrome-tools">
+                    <button type="button" class="wbo-stitch-chrome-btn is-ai" data-stitch-ai-open title="AI 辅助定位、思维链适配与条目撰写">AI 辅助</button>
+                    <button type="button" class="wbo-stitch-chrome-btn${state.replacePicker ? ' is-active' : ''}" data-replace-toggle="all" title="在单栏或双栏中批量查找替换（支持多组与正则）">批量替换</button>
+                    <button type="button" class="wbo-stitch-chrome-btn" data-stitch-audit-open title="本地检查变量引用、闭合标签与结构问题">体检${auditCount > 0 ? '<span class="wbo-stitch-chrome-dot" aria-hidden="true"></span>' : ''}</button>
+                    <button type="button" class="wbo-stitch-chrome-btn is-policy" data-stitch-dup-policy title="${esc(dupInfo.tip)}">遇重:${esc(dupInfo.short)}</button>
                 </div>
                 ${renderUndoButtonHtml()}
                 ${renderFullscreenButtonHtml()}

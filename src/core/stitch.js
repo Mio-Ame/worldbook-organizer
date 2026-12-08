@@ -269,13 +269,13 @@ export function planEntryStitchIntoTarget(
         if (tKey) {
             existingTitleKeys.add(tKey);
             if (!targetByTitle.has(tKey)) targetByTitle.set(tKey, []);
-            targetByTitle.get(tKey).push(entryKey);
+            if (!targetByTitle.get(tKey).includes(entryKey)) targetByTitle.get(tKey).push(entryKey);
         }
         const normContent = normalizeEntryText(entry?.content ?? '');
         if (normContent) {
             const h = hashText64(normContent);
             if (!targetContentHashes.has(h)) targetContentHashes.set(h, []);
-            targetContentHashes.get(h).push(entryKey);
+            if (!targetContentHashes.get(h).includes(entryKey)) targetContentHashes.get(h).push(entryKey);
         }
     };
 
@@ -312,10 +312,22 @@ export function planEntryStitchIntoTarget(
             }
         }
 
-        // 2. Check same-title overwrite when conflictMode === 'overwrite'
+        // 2. Check same-title or exact-content overwrite when conflictMode === 'overwrite'
         const sameTitleKeys = srcTitleKey ? (targetByTitle.get(srcTitleKey) || []) : [];
-        if (conflictMode === 'overwrite' && sameTitleKeys.length === 1) {
-            const targetKey = sameTitleKeys[0];
+        let overwriteTargetKey = '';
+        if (conflictMode === 'overwrite') {
+            if (sameTitleKeys.length === 1) {
+                overwriteTargetKey = sameTitleKeys[0];
+            } else if (!skipIdentical && srcContentHash && targetContentHashes.has(srcContentHash)) {
+                const exactMatches = targetContentHashes.get(srcContentHash).filter((k) => {
+                    const targetEntry = nextEntriesObj[k];
+                    return targetEntry && normalizeEntryText(targetEntry.content ?? '') === srcNormContent;
+                });
+                if (exactMatches.length === 1) overwriteTargetKey = exactMatches[0];
+            }
+        }
+        if (overwriteTargetKey) {
+            const targetKey = overwriteTargetKey;
             const prev = nextEntriesObj[targetKey];
             const targetUidNum = Number.isFinite(Number(prev?.uid)) ? Number(prev.uid) : targetKey;
             const cloned = deepClone(src);
@@ -333,10 +345,7 @@ export function planEntryStitchIntoTarget(
                 previousRaw: deepClone(prev),
             });
             nextEntriesObj[targetKey] = cloned;
-            if (srcContentHash) {
-                if (!targetContentHashes.has(srcContentHash)) targetContentHashes.set(srcContentHash, []);
-                targetContentHashes.get(srcContentHash).push(targetKey);
-            }
+            indexTargetEntry(targetKey, cloned);
             continue;
         }
 
@@ -890,13 +899,13 @@ export function planPresetPromptStitchIntoTarget(
         if (tKey) {
             existingTitleKeys.add(tKey);
             if (!targetByTitle.has(tKey)) targetByTitle.set(tKey, []);
-            targetByTitle.get(tKey).push(id);
+            if (!targetByTitle.get(tKey).includes(id)) targetByTitle.get(tKey).push(id);
         }
         const normContent = normalizeEntryText(prompt?.content ?? '');
         if (normContent) {
             const h = hashText64(normContent);
             if (!targetContentHashes.has(h)) targetContentHashes.set(h, []);
-            targetContentHashes.get(h).push(id);
+            if (!targetContentHashes.get(h).includes(id)) targetContentHashes.get(h).push(id);
         }
     };
 
@@ -967,10 +976,22 @@ export function planPresetPromptStitchIntoTarget(
         delete mappedPrompt.folder;
         delete mappedPrompt.sourceKind;
 
-        // 2. Overwrite same-title prompt when conflictMode === 'overwrite'
+        // 2. Overwrite same-title or exact-content prompt when conflictMode === 'overwrite'
         const sameTitleIds = srcTitleKey ? (targetByTitle.get(srcTitleKey) || []) : [];
-        if (conflictMode === 'overwrite' && sameTitleIds.length === 1) {
-            const targetId = sameTitleIds[0];
+        let overwriteTargetId = '';
+        if (conflictMode === 'overwrite') {
+            if (sameTitleIds.length === 1) {
+                overwriteTargetId = sameTitleIds[0];
+            } else if (!skipIdentical && srcContentHash && targetContentHashes.has(srcContentHash)) {
+                const exactMatches = targetContentHashes.get(srcContentHash).filter((id) => {
+                    const tp = promptById.get(id);
+                    return tp && !tp.marker && normalizeEntryText(tp.content ?? '') === srcNormContent;
+                });
+                if (exactMatches.length === 1) overwriteTargetId = exactMatches[0];
+            }
+        }
+        if (overwriteTargetId) {
+            const targetId = overwriteTargetId;
             const idx = promptIndexById.get(targetId) ?? -1;
             if (idx >= 0 && !nextPresetData.prompts[idx].marker) {
                 const prev = nextPresetData.prompts[idx];
@@ -985,10 +1006,7 @@ export function planPresetPromptStitchIntoTarget(
                 promptById.set(targetId, mappedPrompt);
                 const orderEntry = orderById.get(targetId);
                 if (orderEntry) orderEntry.enabled = mappedEnabled;
-                if (srcContentHash) {
-                    if (!targetContentHashes.has(srcContentHash)) targetContentHashes.set(srcContentHash, []);
-                    targetContentHashes.get(srcContentHash).push(targetId);
-                }
+                indexTargetPrompt(mappedPrompt, idx);
                 continue;
             }
         }

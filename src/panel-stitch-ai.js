@@ -1,0 +1,682 @@
+/**
+ * Lazy-loaded AI Stitch Assistant & Local Variable/Syntax Audit modal (`src/panel-stitch-ai.js`).
+ * Reuses Organize AI API settings (`apiProvider` / `apiChannels` / host API) + Copy/Paste JSON fallback.
+ * Strictly writes ONLY into Stitch memory drafts via `onApplyActions`; never writes host files directly.
+ */
+
+import {
+    analyzeLocalAudit,
+    buildAuditRepairPrompt,
+    buildCotAdaptPrompt,
+    buildStitchPlacementPrompt,
+    buildWriteEntryPrompt,
+    extractActiveTargetContext,
+    parseStitchAiResponse,
+} from './core/stitch-ai.js';
+import {
+    callCustomApiForOrganize,
+    callHostAiForOrganize,
+    showToast,
+} from './host.js';
+import { closeSubModal, createSubModal, esc } from './panel-window.js';
+
+export function openStitchAiModal({
+    initialTab = 'placement',
+    getSidesState,
+    getSettings,
+    onApplyActions,
+    onJumpToEntry,
+    onClose,
+} = {}) {
+    const sides0 = getSidesState?.() || {};
+    const isWritableTarget = (s) => Boolean(s && s.name && (s.kind === 'worldbook' || s.kind === 'preset') && !s.isVirtual);
+    const defaultTargetSide = isWritableTarget(sides0.right)
+        ? (isWritableTarget(sides0.left) && sides0.left.kind === 'preset' && sides0.right.kind !== 'preset' ? 'left' : 'right')
+        : (isWritableTarget(sides0.left) ? 'left' : 'right');
+
+    const state = {
+        tab: ['placement', 'cot', 'write', 'audit'].includes(initialTab) ? initialTab : 'placement',
+        targetSide: defaultTargetSide,
+        candidateSourceSide: defaultTargetSide === 'right' ? 'left' : 'right',
+        selectedCandidateUids: new Set(),
+        selectedAuditIssueIds: new Set(),
+        userNote: '',
+        category: 'rule',
+        requirement: '',
+        preferDisableOriginal: true,
+        selectedChannelVal: '',
+        showManualBox: false,
+        manualJsonText: '',
+        busy: false,
+        statusMsg: '',
+        statusError: false,
+        result: null, // { summary, actions, checked:Set<number> }
+    };
+
+    const settings0 = getSettings?.() || {};
+    if (settings0.apiProvider === 'custom') {
+        const ch = (settings0.apiChannels || []).find((c) => c.id === settings0.activeApiChannelId) || settings0.apiChannels?.[0];
+        state.selectedChannelVal = ch ? `custom:${ch.id}` : 'host';
+    } else {
+        state.selectedChannelVal = 'host';
+    }
+
+    // Pre-select opposite pane checked entries (if user already checked rows)
+    const initCandSideInfo = sides0[state.candidateSourceSide];
+    if (Array.isArray(initCandSideInfo?.selectedUids) && initCandSideInfo.selectedUids.length > 0) {
+        for (const u of initCandSideInfo.selectedUids) state.selectedCandidateUids.add(String(u));
+    }
+
+    let disposed = false;
+    let activeAbort = null;
+    let overlayRef = null;
+
+    const cleanup = () => {
+        if (disposed) return;
+        disposed = true;
+        if (activeAbort) {
+            try { activeAbort.abort(); } catch { /* ignore */ }
+            activeAbort = null;
+        }
+        onClose?.();
+    };
+
+    const titleText = state.tab === 'audit' ? '体检排错 · AI 辅助' : 'AI 辅助缝合';
+    const created = createSubModal(titleText, '<div class="wbo-stai-root" data-stai-root></div>', {
+        wide: true,
+        pinnedLayout: true,
+        stack: true,
+        floating: true,
+        windowClass: 'wbo-stitch-ai-modal',
+        onCleanup: cleanup,
+    });
+    if (!created?.modal) {
+        cleanup();
+        return null;
+    }
+    overlayRef = created.overlay;
+    const modal = created.modal;
+    const root = modal.querySelector('[data-stai-root]');
+
+    const getTargetInfo = () => {
+        const sides = getSidesState?.() || {};
+        return { sides, target: sides[state.targetSide] || {}, otherSide: state.targetSide === 'left' ? 'right' : 'left' };
+    };
+
+    const resolveApiMode = () => {
+        const s = getSettings?.() || {};
+        const val = state.selectedChannelVal;
+        if (val.startsWith('custom:')) {
+            const id = val.slice(7);
+            const ch = (s.apiChannels || []).find((c) => c.id === id);
+            if (ch?.baseUrl && ch?.model) return { kind: 'custom', channel: ch };
+        }
+        return { kind: 'host' };
+    };
+
+    const invokeAiWithCurrentChannel = async (prompts) => {
+        activeAbort?.abort();
+        const controller = new AbortController();
+        activeAbort = controller;
+        const api = resolveApiMode();
+        try {
+            if (api.kind === 'custom') {
+                return await callCustomApiForOrganize({
+                    baseUrl: api.channel.baseUrl,
+                    apiKey: api.channel.apiKey || '',
+                    model: api.channel.model,
+                    systemPrompt: prompts.systemPrompt,
+                    userPrompt: prompts.userPrompt,
+                    signal: controller.signal,
+                });
+            }
+            return await callHostAiForOrganize(prompts);
+        } finally {
+            if (activeAbort === controller) activeAbort = null;
+        }
+    };
+
+    const buildPromptsForActiveTab = () => {
+        const { sides, target } = getTargetInfo();
+        if (!isWritableTarget(target)) {
+            return { error: '当前目标栏未打开可写世界书或预设（收藏库和临时 JSON 只读）' };
+        }
+        const targetContext = extractActiveTargetContext({
+            kind: target.kind,
+            name: target.name,
+            items: target.items || [],
+            groupConfig: target.groupConfig || null,
+        });
+
+        if (state.tab === 'placement' || state.tab === 'cot') {
+            const srcInfo = sides[state.candidateSourceSide] || {};
+            const allCands = Array.isArray(srcInfo.items) ? srcInfo.items : [];
+            const picked = allCands.filter((e) => state.selectedCandidateUids.has(String(e.uid)));
+            if (picked.length === 0) {
+                return { error: '请先勾选至少 1 条来源条目' };
+            }
+            const limited = picked.slice(0, 12);
+            const prompts = state.tab === 'cot'
+                ? buildCotAdaptPrompt({ targetContext, sourceEntries: limited, userNote: state.userNote })
+                : buildStitchPlacementPrompt({ targetContext, candidateEntries: limited, userNote: state.userNote });
+            return { prompts, targetContext };
+        }
+
+        if (state.tab === 'write') {
+            if (!String(state.requirement || '').trim()) {
+                return { error: '请填写需要 AI 编写的规则或条目需求' };
+            }
+            return {
+                prompts: buildWriteEntryPrompt({
+                    targetContext,
+                    category: state.category,
+                    requirement: state.requirement,
+                    preferDisableOriginal: state.preferDisableOriginal,
+                }),
+                targetContext,
+            };
+        }
+
+        if (state.tab === 'audit') {
+            const audit = analyzeLocalAudit({
+                kind: target.kind,
+                name: target.name,
+                items: target.items || [],
+                groupConfig: target.groupConfig || null,
+                syntaxMap: target.syntax || null,
+            });
+            const selectedIssues = state.selectedAuditIssueIds.size > 0
+                ? audit.issues.filter((it) => state.selectedAuditIssueIds.has(it.id))
+                : audit.issues.slice(0, 10);
+            if (selectedIssues.length === 0) {
+                return { error: '当前未发现或未勾选需要 AI 修复的问题' };
+            }
+            const uidSet = new Set(selectedIssues.map((it) => String(it.uid || '')).filter(Boolean));
+            const affectedEntries = targetContext.allEntries.filter((e) => uidSet.has(String(e.uid))).slice(0, 8);
+            return {
+                prompts: buildAuditRepairPrompt({
+                    targetContext,
+                    selectedIssues: selectedIssues.slice(0, 12),
+                    affectedEntries,
+                    userNote: state.userNote,
+                }),
+                targetContext,
+            };
+        }
+
+        return { error: '未知模式' };
+    };
+
+    const runAiGeneration = async ({ copyOnly = false } = {}) => {
+        if (state.busy || disposed) return;
+        const built = buildPromptsForActiveTab();
+        if (built.error) {
+            state.statusMsg = built.error;
+            state.statusError = true;
+            render();
+            return;
+        }
+        const { prompts } = built;
+        if (copyOnly) {
+            const full = `${prompts.systemPrompt}\n\n---\n\n${prompts.userPrompt}`;
+            state.showManualBox = true;
+            state.manualJsonText = '';
+            try {
+                await navigator.clipboard?.writeText(full);
+                state.statusMsg = '已复制提示词，请将外部 AI 返回的 JSON 粘贴到下方后点击「解析预览」';
+                state.statusError = false;
+            } catch {
+                state.manualJsonText = full;
+                state.statusMsg = '剪贴板不可用，已把提示词填入下方文本框供手动复制';
+                state.statusError = false;
+            }
+            render();
+            return;
+        }
+
+        state.busy = true;
+        state.statusMsg = '正在调用 AI 分析与生成建议...';
+        state.statusError = false;
+        render();
+        try {
+            const raw = await invokeAiWithCurrentChannel(prompts);
+            if (disposed) return;
+            const parsed = parseStitchAiResponse(raw);
+            if (!parsed.ok) {
+                state.statusMsg = parsed.error || '解析 AI 返回失败';
+                state.statusError = true;
+                state.showManualBox = true;
+                state.manualJsonText = String(raw ?? '');
+            } else {
+                state.result = {
+                    summary: parsed.summary,
+                    actions: parsed.actions,
+                    checked: new Set(parsed.actions.map((_, idx) => idx)),
+                };
+                state.statusMsg = parsed.summary || `已生成 ${parsed.actions.length} 条建议，请核对后应用到草稿`;
+                state.statusError = false;
+            }
+        } catch (err) {
+            if (disposed || err?.name === 'AbortError') return;
+            state.statusMsg = `AI 调用失败：${err?.message || err}`;
+            state.statusError = true;
+        } finally {
+            state.busy = false;
+            if (!disposed) render();
+        }
+    };
+
+    const parseManualResponse = () => {
+        const parsed = parseStitchAiResponse(state.manualJsonText);
+        if (!parsed.ok) {
+            state.statusMsg = parsed.error || 'JSON 解析失败';
+            state.statusError = true;
+            render();
+            return;
+        }
+        state.result = {
+            summary: parsed.summary,
+            actions: parsed.actions,
+            checked: new Set(parsed.actions.map((_, idx) => idx)),
+        };
+        state.statusMsg = parsed.summary || `已解析 ${parsed.actions.length} 条建议`;
+        state.statusError = false;
+        render();
+    };
+
+    const applyCheckedActions = async () => {
+        if (!state.result || state.busy || disposed) return;
+        const chosen = state.result.actions.filter((_, idx) => state.result.checked.has(idx));
+        if (chosen.length === 0) {
+            showToast('info', '请先勾选要应用到草稿的建议');
+            return;
+        }
+        const res = await onApplyActions?.(state.targetSide, chosen);
+        if (disposed) return;
+        if (!res?.ok) {
+            state.statusMsg = res?.error || '应用到草稿失败';
+            state.statusError = true;
+            render();
+            return;
+        }
+        showToast('success', res.message || `已将 ${chosen.length} 条 AI 建议写入草稿（可撤回）`);
+        state.result = null;
+        state.statusMsg = `已写入草稿（${res.appliedCount ?? chosen.length} 项），关闭缝合前请记得点「保存到酒馆」`;
+        state.statusError = false;
+        render();
+    };
+
+    const renderActionPreviewHtml = (targetContext) => {
+        if (!state.result) return '';
+        const { actions, checked } = state.result;
+        const entryByUid = new Map((targetContext?.allEntries || []).map((e) => [String(e.uid), e]));
+        const groupById = new Map((targetContext?.groups || []).map((g) => [String(g.id), g.name]));
+        const typeLabel = { create: '新建/插入', patch: '修改正文', move: '调序/归组', toggle: '启停开关' };
+
+        return `
+            <div class="wbo-stai-results" data-stai-results>
+                <div class="wbo-stai-results-head">
+                    <span>建议预览（共 ${actions.length} 项，勾选后写入内存草稿）</span>
+                    <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-apply ${checked.size === 0 ? 'disabled' : ''}>应用所选到草稿 (${checked.size})</button>
+                </div>
+                <div class="wbo-stai-results-list">
+                    ${actions.map((act, idx) => {
+                        const isChecked = checked.has(idx);
+                        const anchorEntry = act.insertAfterUid ? entryByUid.get(act.insertAfterUid) : null;
+                        const origEntry = act.disableOriginalUid ? entryByUid.get(act.disableOriginalUid) : null;
+                        const grpLabel = groupById.get(act.groupId) || act.groupName || '';
+                        return `
+                            <div class="wbo-stai-action-card" data-stai-action-idx="${idx}">
+                                <div class="wbo-stai-action-top">
+                                    <label class="wbo-stitch-check-label">
+                                        <input type="checkbox" class="wbo-stitch-checkbox" data-stai-act-check="${idx}" ${isChecked ? 'checked' : ''}>
+                                        <span class="wbo-stai-badge">${esc(typeLabel[act.type] || act.type)}</span>
+                                    </label>
+                                    <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-title-input" data-stai-act-title="${idx}" value="${esc(act.title || entryByUid.get(act.uid)?.title || '')}" placeholder="条目标题" spellcheck="false" autocomplete="off">
+                                </div>
+                                <div class="wbo-stai-action-meta">
+                                    ${grpLabel ? `<span>分组：<b>${esc(grpLabel)}</b></span>` : ''}
+                                    ${anchorEntry ? `<span>插在「${esc(anchorEntry.title)}」后</span>` : ''}
+                                    ${act.role ? `<span>role=${esc(act.role)}</span>` : ''}
+                                    ${act.position !== undefined ? `<span>pos=${act.position}</span>` : ''}
+                                    ${act.depth !== undefined ? `<span>d=${act.depth}</span>` : ''}
+                                    ${act.order !== undefined ? `<span>ord=${act.order}</span>` : ''}
+                                    ${origEntry ? `<span class="is-warn">关旧原条：「${esc(origEntry.title)}」</span>` : ''}
+                                </div>
+                                ${act.reason ? `<div class="wbo-stai-action-reason">${esc(act.reason)}</div>` : ''}
+                                ${act.content !== undefined ? `<textarea class="wbo-stitch-inline-textarea wbo-stai-action-body" data-stai-act-content="${idx}" spellcheck="false">${esc(act.content)}</textarea>` : ''}
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `;
+    };
+
+    const renderAuditTabHtml = (sides, target, targetContext) => {
+        if (!target?.name) {
+            return '<div class="wbo-empty-state">请先在对应栏选择世界书或预设</div>';
+        }
+        const audit = analyzeLocalAudit({
+            kind: target.kind,
+            name: target.name,
+            items: target.items || [],
+            groupConfig: target.groupConfig || null,
+            syntaxMap: target.syntax || null,
+        });
+        const sevLabel = { error: '异常', warn: '提醒', info: '提示' };
+        return `
+            <div class="wbo-stai-audit-summary">
+                <span class="wbo-stai-stat">已生效 <b>${audit.activeCount}</b></span>
+                <span class="wbo-stai-stat">未生效 ${audit.inactiveCount}</span>
+                <span class="wbo-stai-stat">变量读 ${audit.variableAudit.reads.length} / 写 ${audit.variableAudit.writes.length}</span>
+                ${audit.variableAudit.undefinedReads.length > 0 ? `<span class="wbo-stai-stat is-warn">读未写 <b>${audit.variableAudit.undefinedReads.length}</b></span>` : ''}
+                ${audit.disabledSyntaxCount > 0 ? `<span class="wbo-stai-stat">已关条目告警 ${audit.disabledSyntaxCount}</span>` : ''}
+            </div>
+            ${audit.variableAudit.similarNameHints.length > 0 ? `
+                <div class="wbo-stai-hint-box">疑似变量名拼写差异：${audit.variableAudit.similarNameHints.map((h) => `<code>${esc(h.readName)}</code> ≈ <code>${esc(h.suggestedWriteName)}</code>`).join('，')}</div>
+            ` : ''}
+            <div class="wbo-stai-list">
+                ${audit.issues.length === 0
+                    ? '<div class="wbo-empty-state">当前已生效条目未检出标签未闭合、读未写变量或结构异常</div>'
+                    : audit.issues.map((it) => `
+                        <div class="wbo-stai-issue-row is-${esc(it.severity)}">
+                            <label class="wbo-stai-issue-check">
+                                <input type="checkbox" class="wbo-stitch-checkbox" data-stai-audit-check="${esc(it.id)}" ${state.selectedAuditIssueIds.has(it.id) ? 'checked' : ''}>
+                                <span class="wbo-stai-sev">${sevLabel[it.severity] || '提示'}</span>
+                            </label>
+                            <div class="wbo-stai-issue-main">
+                                <div class="wbo-stai-issue-title">${esc(it.title || '全局结构')}</div>
+                                <div class="wbo-stai-issue-msg">${esc(it.message)}</div>
+                            </div>
+                            ${it.uid ? `<button type="button" class="wbo-stitch-chip-btn" data-stai-jump="${esc(state.targetSide)}" data-uid="${esc(it.uid)}">定位</button>` : ''}
+                        </div>
+                    `).join('')}
+            </div>
+            <details class="wbo-stai-var-details">
+                <summary>查看变量读写清单（读 ${audit.variableAudit.reads.length} / 写 ${audit.variableAudit.writes.length} / 写了未读 ${audit.variableAudit.unusedWrites.length}）</summary>
+                <div class="wbo-stai-var-grid">
+                    <div>
+                        <b>写入变量</b>：${audit.variableAudit.writes.map((w) => `<code>${esc(w.name)}</code>`).join('、') || '无'}
+                    </div>
+                    <div>
+                        <b>读取变量</b>：${audit.variableAudit.reads.map((r) => `<code>${esc(r.name)}</code>`).join('、') || '无'}
+                    </div>
+                </div>
+            </details>
+            <div class="wbo-stai-controls">
+                <input type="text" class="wbo-input wbo-stitch-filter-input" data-stai-note value="${esc(state.userNote)}" placeholder="可选：补充排错说明（例如保留某个全局读取）..." spellcheck="false" autocomplete="off">
+                <button type="button" class="wbo-stitch-chip-btn" data-stai-copy-prompt ${state.busy ? 'disabled' : ''}>复制修复提示词</button>
+                <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-run ${state.busy || audit.issues.length === 0 ? 'disabled' : ''}>${state.busy ? '分析中...' : 'AI 生成修复'}</button>
+            </div>
+            ${renderActionPreviewHtml(targetContext)}
+        `;
+    };
+
+    const renderCandPickTabHtml = (sides, targetContext) => {
+        const srcSide = state.candidateSourceSide;
+        const srcInfo = sides[srcSide] || {};
+        const items = Array.isArray(srcInfo.items) ? srcInfo.items : [];
+        const cot = targetContext?.cotStructure;
+        const cotBadge = cot?.type === 'phase_modular'
+            ? `已识别目标思维链：分段 Phase 式（分组「${esc(cot.groupName || '思维链')}」，生效 ${cot.activeCount} 节点）`
+            : (cot?.type === 'monolithic_numbered'
+                ? `已识别目标思维链：单条编号式（「${esc(cot.mainTitle)}」，${cot.stepsCount} 步）`
+                : '未识别固定思维链区块，将结合已有生效骨架智能定位');
+
+        return `
+            ${state.tab === 'cot' ? `<div class="wbo-stai-hint-box">${cotBadge}</div>` : ''}
+            <div class="wbo-stai-cand-bar">
+                <span>选择待分析来源条目：</span>
+                <button type="button" class="wbo-stitch-chip-btn${srcSide === 'left' ? ' is-active' : ''}" data-stai-cand-side="left">${sides.left?.name ? `左/上：${esc(sides.left.name)}` : '左/上栏'}</button>
+                <button type="button" class="wbo-stitch-chip-btn${srcSide === 'right' ? ' is-active' : ''}" data-stai-cand-side="right">${sides.right?.name ? `右/下：${esc(sides.right.name)}` : '右/下栏'}</button>
+                <button type="button" class="wbo-stitch-chip-btn" data-stai-cand-only>全选仅本侧</button>
+                <button type="button" class="wbo-stitch-chip-btn" data-stai-cand-clear>清空 (${state.selectedCandidateUids.size})</button>
+            </div>
+            <div class="wbo-stai-list">
+                ${items.length === 0
+                    ? '<div class="wbo-empty-state">该来源栏暂无可选条目</div>'
+                    : items.filter((e) => !e.marker).slice(0, 120).map((e) => {
+                        const uid = String(e.uid);
+                        const checked = state.selectedCandidateUids.has(uid);
+                        return `
+                            <label class="wbo-stai-cand-row${e.disabled ? ' is-off' : ''}">
+                                <input type="checkbox" class="wbo-stitch-checkbox" data-stai-cand-check="${esc(uid)}" ${checked ? 'checked' : ''}>
+                                <span class="wbo-stai-cand-title">${esc(e.title || '(无标题)')}</span>
+                                ${e.stitchStatus === 'only' ? '<span class="wbo-stai-badge">仅本侧</span>' : (e.stitchStatus === 'modified' ? '<span class="wbo-stai-badge">有差异</span>' : '')}
+                            </label>
+                        `;
+                    }).join('')}
+            </div>
+            <div class="wbo-stai-controls">
+                <input type="text" class="wbo-input wbo-stitch-filter-input" data-stai-note value="${esc(state.userNote)}" placeholder="${state.tab === 'cot' ? '可选：说明适配要求（如合并到现有步骤或独立 Phase）...' : '可选：说明用途或期望放置分组...'}" spellcheck="false" autocomplete="off">
+                <button type="button" class="wbo-stitch-chip-btn" data-stai-copy-prompt ${state.busy ? 'disabled' : ''}>复制提示词</button>
+                <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-run ${state.busy ? 'disabled' : ''}>${state.busy ? '生成中...' : (state.tab === 'cot' ? 'AI 思维链适配' : 'AI 定位与参数建议')}</button>
+            </div>
+            ${renderActionPreviewHtml(targetContext)}
+        `;
+    };
+
+    const renderWriteTabHtml = (targetContext) => {
+        const cats = [
+            { id: 'rule', label: '规则条目' },
+            { id: 'cot_phase', label: '思维链节点' },
+            { id: 'style', label: '文风模块' },
+            { id: 'worldbook', label: '世界书设定' },
+        ];
+        return `
+            <div class="wbo-stai-write-cats">
+                ${cats.map((c) => `<button type="button" class="wbo-stitch-chip-btn${state.category === c.id ? ' is-active' : ''}" data-stai-cat="${c.id}">${c.label}</button>`).join('')}
+            </div>
+            <textarea class="wbo-stitch-inline-textarea wbo-stai-req-input" data-stai-req placeholder="描述你想新增的条目需求，或需要替代/优化的目标现有规则；AI 会先对照已生效骨架、思维链格式和语体习惯后再落笔..." spellcheck="false">${esc(state.requirement)}</textarea>
+            <div class="wbo-stai-controls">
+                <label class="wbo-stitch-check-label">
+                    <input type="checkbox" class="wbo-stitch-checkbox" data-stai-disable-orig ${state.preferDisableOriginal ? 'checked' : ''}>
+                    <span>替换旧规则时「关旧开新」（保留原版并插在紧邻下方）</span>
+                </label>
+                <span class="wbo-spacer"></span>
+                <button type="button" class="wbo-stitch-chip-btn" data-stai-copy-prompt ${state.busy ? 'disabled' : ''}>复制提示词</button>
+                <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-run ${state.busy ? 'disabled' : ''}>${state.busy ? '撰写中...' : 'AI 生成条目'}</button>
+            </div>
+            ${renderActionPreviewHtml(targetContext)}
+        `;
+    };
+
+    const render = () => {
+        if (disposed || !root) return;
+        const { sides, target } = getTargetInfo();
+        const settings = getSettings?.() || {};
+        const channels = Array.isArray(settings.apiChannels) ? settings.apiChannels : [];
+        const targetContext = target?.name
+            ? extractActiveTargetContext({ kind: target.kind, name: target.name, items: target.items || [], groupConfig: target.groupConfig || null })
+            : null;
+        const leftLabel = sides.left?.name ? `左/上：${sides.left.name}` : '左/上栏（未选）';
+        const rightLabel = sides.right?.name ? `右/下：${sides.right.name}` : '右/下栏（未选）';
+
+        let bodyHtml = '';
+        if (state.tab === 'audit') bodyHtml = renderAuditTabHtml(sides, target, targetContext);
+        else if (state.tab === 'write') bodyHtml = renderWriteTabHtml(targetContext);
+        else bodyHtml = renderCandPickTabHtml(sides, targetContext);
+
+        root.innerHTML = `
+            <div class="wbo-stai-topbar">
+                <div class="wbo-stai-target-seg">
+                    <span class="wbo-stai-label">应用目标</span>
+                    <button type="button" class="wbo-stitch-chip-btn${state.targetSide === 'left' ? ' is-active' : ''}" data-stai-target="left" ${!isWritableTarget(sides.left) ? 'disabled' : ''} title="${esc(leftLabel)}">${esc(leftLabel)}</button>
+                    <button type="button" class="wbo-stitch-chip-btn${state.targetSide === 'right' ? ' is-active' : ''}" data-stai-target="right" ${!isWritableTarget(sides.right) ? 'disabled' : ''} title="${esc(rightLabel)}">${esc(rightLabel)}</button>
+                </div>
+                <div class="wbo-stai-api-wrap">
+                    <select class="wbo-select wbo-stitch-policy-select" data-stai-channel aria-label="AI 接口">
+                        <option value="host"${state.selectedChannelVal === 'host' ? ' selected' : ''}>酒馆当前 API</option>
+                        ${channels.map((c) => `<option value="custom:${esc(c.id)}"${state.selectedChannelVal === `custom:${c.id}` ? ' selected' : ''}>${esc(c.name || '自定义')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
+                    </select>
+                    <button type="button" class="wbo-stitch-chip-btn${state.showManualBox ? ' is-active' : ''}" data-stai-manual-toggle>粘贴 JSON</button>
+                </div>
+            </div>
+            <div class="wbo-stai-tabs" role="tablist">
+                <button type="button" class="wbo-stitch-seg-btn${state.tab === 'placement' ? ' is-active' : ''}" data-stai-tab="placement">定位建议</button>
+                <button type="button" class="wbo-stitch-seg-btn${state.tab === 'cot' ? ' is-active' : ''}" data-stai-tab="cot">思维链适配</button>
+                <button type="button" class="wbo-stitch-seg-btn${state.tab === 'write' ? ' is-active' : ''}" data-stai-tab="write">AI 写条目</button>
+                <button type="button" class="wbo-stitch-seg-btn${state.tab === 'audit' ? ' is-active' : ''}" data-stai-tab="audit">体检排错</button>
+            </div>
+            ${state.statusMsg ? `<div class="wbo-stai-status${state.statusError ? ' is-error' : ''}">${esc(state.statusMsg)}</div>` : ''}
+            ${state.showManualBox ? `
+                <div class="wbo-stai-manual-box">
+                    <textarea class="wbo-stitch-inline-textarea" data-stai-manual-json placeholder="将外部 AI 返回的 JSON 粘贴到此处..." spellcheck="false">${esc(state.manualJsonText)}</textarea>
+                    <div class="wbo-stai-controls">
+                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-parse-manual>解析并预览</button>
+                    </div>
+                </div>
+            ` : ''}
+            <div class="wbo-stai-body">${bodyHtml}</div>
+        `;
+
+        bindEvents();
+    };
+
+    const bindEvents = () => {
+        root.querySelectorAll('[data-stai-target]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-stai-target');
+                if (side !== state.targetSide) {
+                    state.targetSide = side;
+                    state.candidateSourceSide = side === 'left' ? 'right' : 'left';
+                    state.selectedCandidateUids.clear();
+                    state.selectedAuditIssueIds.clear();
+                    state.result = null;
+                    render();
+                }
+            });
+        });
+        root.querySelectorAll('[data-stai-tab]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const next = btn.getAttribute('data-stai-tab');
+                if (next && next !== state.tab) {
+                    state.tab = next;
+                    state.result = null;
+                    state.statusMsg = '';
+                    render();
+                }
+            });
+        });
+        root.querySelector('[data-stai-channel]')?.addEventListener('change', (ev) => {
+            state.selectedChannelVal = ev.currentTarget.value;
+        });
+        root.querySelector('[data-stai-manual-toggle]')?.addEventListener('click', () => {
+            state.showManualBox = !state.showManualBox;
+            render();
+        });
+        root.querySelector('[data-stai-manual-json]')?.addEventListener('input', (ev) => {
+            state.manualJsonText = ev.target.value;
+        });
+        root.querySelector('[data-stai-parse-manual]')?.addEventListener('click', parseManualResponse);
+
+        root.querySelectorAll('[data-stai-cand-side]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const s = btn.getAttribute('data-stai-cand-side');
+                if (s && s !== state.candidateSourceSide) {
+                    state.candidateSourceSide = s;
+                    state.selectedCandidateUids.clear();
+                    render();
+                }
+            });
+        });
+        root.querySelector('[data-stai-cand-only]')?.addEventListener('click', () => {
+            const sides = getSidesState?.() || {};
+            const items = sides[state.candidateSourceSide]?.items || [];
+            state.selectedCandidateUids.clear();
+            for (const e of items) {
+                if (e.stitchStatus === 'only' && !e.marker) state.selectedCandidateUids.add(String(e.uid));
+            }
+            render();
+        });
+        root.querySelector('[data-stai-cand-clear]')?.addEventListener('click', () => {
+            state.selectedCandidateUids.clear();
+            render();
+        });
+        root.querySelectorAll('[data-stai-cand-check]').forEach((cb) => {
+            cb.addEventListener('change', () => {
+                const uid = cb.getAttribute('data-stai-cand-check');
+                if (cb.checked) state.selectedCandidateUids.add(uid);
+                else state.selectedCandidateUids.delete(uid);
+                const clearBtn = root.querySelector('[data-stai-cand-clear]');
+                if (clearBtn) clearBtn.textContent = `清空 (${state.selectedCandidateUids.size})`;
+            });
+        });
+
+        root.querySelectorAll('[data-stai-cat]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.category = btn.getAttribute('data-stai-cat') || 'rule';
+                render();
+            });
+        });
+        root.querySelector('[data-stai-req]')?.addEventListener('input', (ev) => {
+            state.requirement = ev.target.value;
+        });
+        root.querySelector('[data-stai-disable-orig]')?.addEventListener('change', (ev) => {
+            state.preferDisableOriginal = ev.target.checked;
+        });
+        root.querySelector('[data-stai-note]')?.addEventListener('input', (ev) => {
+            state.userNote = ev.target.value;
+        });
+
+        root.querySelectorAll('[data-stai-audit-check]').forEach((cb) => {
+            cb.addEventListener('change', () => {
+                const id = cb.getAttribute('data-stai-audit-check');
+                if (cb.checked) state.selectedAuditIssueIds.add(id);
+                else state.selectedAuditIssueIds.delete(id);
+            });
+        });
+        root.querySelectorAll('[data-stai-jump]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-stai-jump');
+                const uid = btn.getAttribute('data-uid');
+                if (side && uid) onJumpToEntry?.(side, uid);
+            });
+        });
+
+        root.querySelector('[data-stai-run]')?.addEventListener('click', () => { void runAiGeneration({ copyOnly: false }); });
+        root.querySelector('[data-stai-copy-prompt]')?.addEventListener('click', () => { void runAiGeneration({ copyOnly: true }); });
+        root.querySelector('[data-stai-apply]')?.addEventListener('click', () => { void applyCheckedActions(); });
+
+        root.querySelectorAll('[data-stai-act-check]').forEach((cb) => {
+            cb.addEventListener('change', () => {
+                const idx = Number(cb.getAttribute('data-stai-act-check'));
+                if (!state.result) return;
+                if (cb.checked) state.result.checked.add(idx);
+                else state.result.checked.delete(idx);
+                const applyBtn = root.querySelector('[data-stai-apply]');
+                if (applyBtn) {
+                    applyBtn.textContent = `应用所选到草稿 (${state.result.checked.size})`;
+                    applyBtn.disabled = state.result.checked.size === 0;
+                }
+            });
+        });
+        root.querySelectorAll('[data-stai-act-title]').forEach((inp) => {
+            inp.addEventListener('input', () => {
+                const idx = Number(inp.getAttribute('data-stai-act-title'));
+                if (state.result?.actions[idx]) state.result.actions[idx].title = inp.value;
+            });
+        });
+        root.querySelectorAll('[data-stai-act-content]').forEach((ta) => {
+            ta.addEventListener('input', () => {
+                const idx = Number(ta.getAttribute('data-stai-act-content'));
+                if (state.result?.actions[idx]) state.result.actions[idx].content = ta.value;
+            });
+        });
+    };
+
+    render();
+
+    return {
+        close: () => {
+            if (!disposed && overlayRef) closeSubModal({ overlay: overlayRef });
+        },
+        setTab: (nextTab) => {
+            if (['placement', 'cot', 'write', 'audit'].includes(nextTab)) {
+                state.tab = nextTab;
+                render();
+            }
+        },
+    };
+}
