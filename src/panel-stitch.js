@@ -36,6 +36,7 @@ import {
     fetchWorldInfoUncached,
     getSettings,
     getWorldNames,
+    isTauriTavern,
     realRenameWorldbook,
     saveSettings,
     showToast,
@@ -351,6 +352,17 @@ export function openWorldbookStitchModal({
     };
     window.addEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
 
+    const onVisibilityChange = () => {
+        if (!document.hidden || disposed) return;
+        // WHY: On iOS TauriTavern WKWebView, release clean snapshots & caches before backgrounding so resume does not white-screen.
+        state.leftCache = { worldbook: null, preset: null };
+        state.rightCache = { worldbook: null, preset: null };
+        if (![...document.querySelectorAll('.wbo-stitch-modal:not(.wbo-dedup-modal)')].some((other) => other !== modal)) {
+            releaseCleanStitchSnapshots(session);
+        }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     let stripResizeObserver = null;
     let stripRaf = 0;
     function syncStateToSession() {
@@ -408,6 +420,7 @@ export function openWorldbookStitchModal({
         stripResizeObserver = null;
         if (stripRaf) globalThis.cancelAnimationFrame?.(stripRaf);
         window.removeEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         for (const disposeFs of [...activeFullscreenDisposers]) {
             try { disposeFs(); } catch { /* ignore */ }
         }
@@ -430,10 +443,13 @@ export function openWorldbookStitchModal({
         state.inlineDiff = null;
         state.leftRawEntries = [];
         state.rightRawEntries = [];
+        state.leftSyntax.clear();
+        state.rightSyntax.clear();
         state.leftItems = [];
         state.rightItems = [];
         state.leftCache = { worldbook: null, preset: null };
         state.rightCache = { worldbook: null, preset: null };
+        if (root) root.innerHTML = '';
     };
 
     const bodyHtml = `<div class="wbo-stitch-root" data-stitch-root></div>`;
@@ -459,7 +475,11 @@ export function openWorldbookStitchModal({
 
     modal.classList.add('wbo-stitch-modal');
     const defaultHeader = modal.querySelector('.wbo-modal-header');
-    if (defaultHeader) defaultHeader.classList.add('wbo-stitch-hidden-header');
+    if (defaultHeader) {
+        defaultHeader.classList.add('wbo-stitch-hidden-header');
+        // WHY: Avoid duplicate [data-wbo-fullscreen-btn] so panel-window targets the live button in .wbo-stitch-win-chrome.
+        defaultHeader.querySelector('[data-wbo-fullscreen-btn]')?.remove();
+    }
 
     const root = modal.querySelector('[data-stitch-root]');
 
@@ -693,7 +713,7 @@ export function openWorldbookStitchModal({
         for (const [k, rec] of [...session.drafts.entries()]) {
             if (rec?.dirty) {
                 if (rec.basePayload) {
-                    rec.draftPayload = deepClone(rec.basePayload);
+                    rec.draftPayload = rec.basePayload;
                     rec.dirty = false;
                     rec.pendingWbGroupAssigns = [];
                 } else {
@@ -878,6 +898,7 @@ export function openWorldbookStitchModal({
         for (const uid of [...state.rightExpanded]) {
             if (!rightValid.has(String(uid))) state.rightExpanded.delete(uid);
         }
+        updateChromeSummary();
     }
 
     function syncFavoritesPaneData(side) {
@@ -994,8 +1015,9 @@ export function openWorldbookStitchModal({
                 rec = {
                     kind,
                     name: clean,
-                    basePayload: deepClone(snap),
-                    draftPayload: deepClone(snap),
+                    // WHY: captureTargetNativeSnapshot already returns a fresh detached clone and every mutator clones copy-on-write.
+                    basePayload: snap,
+                    draftPayload: snap,
                     dirty: false,
                     pendingWbGroupAssigns: [],
                 };
@@ -1428,8 +1450,8 @@ export function openWorldbookStitchModal({
             rec = {
                 kind,
                 name: clean,
-                basePayload: deepClone(snap),
-                draftPayload: deepClone(snap),
+                basePayload: snap,
+                draftPayload: snap,
                 dirty: false,
                 pendingWbGroupAssigns: [],
             };
@@ -1441,7 +1463,7 @@ export function openWorldbookStitchModal({
 
     function pushUndoRecord(record) {
         if (!record) return;
-        return recordStitchUndo(session.undoStack, record);
+        return recordStitchUndo(session.undoStack, record, isTauriTavern() ? 10 : 25);
     }
 
     function invalidateSideCaches(kind, targetName) {
@@ -1650,7 +1672,7 @@ export function openWorldbookStitchModal({
                 prevPendingAssigns,
                 timestamp: Date.now(),
             });
-            rec.draftPayload = deepClone(rec.basePayload);
+            rec.draftPayload = rec.basePayload;
             rec.dirty = false;
             rec.pendingWbGroupAssigns = [];
             invalidateSideCaches(kind, targetName);
@@ -2843,6 +2865,7 @@ export function openWorldbookStitchModal({
             undoBtn.title = describeStitchUndo(state.undoStack);
             undoBtn.textContent = cnt > 0 ? `撤回 (${cnt})` : '撤回';
         }
+        updateChromeSummary();
     }
 
     async function duplicateEntryInPane(side, uid) {
@@ -4160,6 +4183,48 @@ export function openWorldbookStitchModal({
                 <button type="button" class="wbo-stitch-status-pill is-only-enabled${onlyEnabled ? ' is-active' : ''}" data-only-enabled="${side}" aria-pressed="${onlyEnabled ? 'true' : 'false'}" title="${onlyEnabled ? '点击恢复显示全部条目' : '仅显示当前已启用的条目'}"><span class="wbo-stitch-only-box" aria-hidden="true"></span><span class="wbo-stitch-only-label">${onlyEnabled ? '查看全部' : '只看已开'}</span></button>
                 ${hasGroups ? `<button type="button" class="wbo-stitch-status-pill" data-toggle-all-groups="${side}">${allGroupsCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
             </div>
+        `;
+    }
+
+    function formatChromeSummaryText() {
+        const bothComparable = Boolean(
+            state.leftTarget && state.rightTarget
+            && state.leftKind !== 'favorites'
+            && state.rightKind !== 'favorites'
+            && !state.loadingLeft
+            && !state.loadingRight,
+        );
+        if (!bothComparable) return '';
+        const s = state.summary || {};
+        const total = (s.same || 0) + (s.modified || 0) + (s.onlyLeft || 0) + (s.onlyRight || 0);
+        if (total === 0) return '';
+        if (!s.modified && !s.onlyLeft && !s.onlyRight) {
+            return `· 两侧一致 ${s.same || 0}`;
+        }
+        const isMobileStack = (globalThis.innerWidth || 1024) <= 767;
+        const parts = [];
+        if (s.modified > 0) parts.push(`差异 ${s.modified}`);
+        if (s.onlyLeft > 0) parts.push(`${isMobileStack ? '仅上' : '仅左'} ${s.onlyLeft}`);
+        if (s.onlyRight > 0) parts.push(`${isMobileStack ? '仅下' : '仅右'} ${s.onlyRight}`);
+        return parts.length ? `· ${parts.join(' · ')}` : '';
+    }
+
+    function updateChromeSummary() {
+        const el = root.querySelector('[data-stitch-chrome-summary]');
+        if (el) el.textContent = formatChromeSummaryText();
+    }
+
+    function renderFullscreenButtonHtml() {
+        const isTouchWin = modal.classList.contains('wbo-touch-window');
+        const isMaximized = isTouchWin
+            ? !modal.classList.contains('is-resized')
+            : modal.hasAttribute('data-wbo-desktop-maximized');
+        const label = isMaximized ? '还原窗口' : '最大化';
+        const title = (isTouchWin && isMaximized) ? '还原窗口后可移动和调整大小' : label;
+        return `
+            <button type="button" class="wbo-stitch-win-max" data-wbo-fullscreen-btn="submodal:stitch" aria-label="${label}" title="${title}">
+                <i class="fa-solid ${isMaximized ? 'fa-compress' : 'fa-expand'}" aria-hidden="true"></i>
+            </button>
         `;
     }
 
@@ -5696,12 +5761,27 @@ export function openWorldbookStitchModal({
                 document.body.appendChild(pop);
 
                 const rect = anchor.getBoundingClientRect();
-                const popW = Math.min(360, vw - 16);
-                const left = Math.max(8, Math.min(rect.right - popW, vw - popW - 8));
-                const top = Math.max(8, Math.min(rect.bottom + 4, vh - 320));
+                const effVw = Math.round(globalThis.visualViewport?.width || vw);
+                const effVh = Math.round(globalThis.visualViewport?.height || vh);
+                const popW = Math.min(360, Math.max(220, effVw - 16));
+                const left = Math.max(8, Math.min(rect.right - popW, effVw - popW - 8));
+                const spaceBelow = Math.floor(effVh - rect.bottom - 12);
+                const spaceAbove = Math.floor(rect.top - 12);
+                const capH = Math.min(420, Math.floor(effVh * 0.68), Math.max(150, effVh - 24));
                 pop.style.width = `${Math.round(popW)}px`;
                 pop.style.left = `${Math.round(left)}px`;
-                pop.style.top = `${Math.round(top)}px`;
+                if (spaceBelow >= 220 || spaceBelow >= spaceAbove) {
+                    const top = Math.max(8, Math.round(rect.bottom + 4));
+                    const maxH = Math.max(140, Math.min(capH, effVh - top - 12));
+                    pop.style.maxHeight = `${maxH}px`;
+                    pop.style.top = `${top}px`;
+                } else {
+                    const maxH = Math.max(140, Math.min(capH, spaceAbove));
+                    pop.style.maxHeight = `${maxH}px`;
+                    const actualH = Math.min(maxH, Math.ceil(pop.getBoundingClientRect().height || pop.scrollHeight || maxH));
+                    const top = Math.max(8, Math.round(rect.top - 4 - actualH));
+                    pop.style.top = `${top}px`;
+                }
 
                 pop.querySelector('[data-syntax-pop-close]')?.addEventListener('click', () => {
                     state.syntaxPopoverSide = null;
@@ -5798,8 +5878,12 @@ export function openWorldbookStitchModal({
         const worldList = allWorldNames();
         root.innerHTML = `
             <div class="wbo-stitch-win-chrome" data-wbo-drag-handle>
-                <span class="wbo-stitch-win-chrome-spacer"></span>
+                <div class="wbo-stitch-win-title-group">
+                    <span class="wbo-stitch-win-title">条目缝合</span>
+                    <span class="wbo-stitch-win-summary" data-stitch-chrome-summary>${esc(formatChromeSummaryText())}</span>
+                </div>
                 ${renderUndoButtonHtml()}
+                ${renderFullscreenButtonHtml()}
                 <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
             </div>
             ${renderFavPickerPopoverHtml()}
@@ -5821,12 +5905,21 @@ export function openWorldbookStitchModal({
         if (saved) restoreScrollPositions(saved);
     }
 
+    if (state.leftTarget && state.leftKind !== 'favorites') state.loadingLeft = true;
+    if (state.rightTarget && state.rightKind !== 'favorites') state.loadingRight = true;
     render();
     if (state.leftKind === 'preset' || state.rightKind === 'preset') {
         void ensurePresetListLoaded();
     }
-    if (state.leftTarget) void loadSide('left', state.leftTarget, { explicitKind: state.leftKind, restoring: restoreLeft });
-    if (state.rightTarget) void loadSide('right', state.rightTarget, { explicitKind: state.rightKind, restoring: restoreRight });
+    // WHY: Reopen loads serially so two giant payloads do not double-spike RAM on iOS WebKit.
+    void (async () => {
+        if (state.leftTarget && !disposed) {
+            await loadSide('left', state.leftTarget, { explicitKind: state.leftKind, restoring: restoreLeft });
+        }
+        if (state.rightTarget && !disposed) {
+            await loadSide('right', state.rightTarget, { explicitKind: state.rightKind, restoring: restoreRight });
+        }
+    })();
     if (state.awaitingRightPickForCompare && !state.rightTarget) {
         requestAnimationFrame(() => {
             const rightSel = root.querySelector('[data-target-select="right"], [data-preset-picker-trigger="right"]');

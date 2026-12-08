@@ -25,6 +25,7 @@ import {
     getPowerUserSettings,
     getSettings,
     getWorldNames,
+    isTauriTavern,
     scanWorldbookFingerprintsStream,
     showToast,
 } from './host.js';
@@ -155,6 +156,7 @@ export function openWorldbookDedupModal({
         state.autoDeleteKeeps.clear();
         state.rejectedSuggestions.clear();
         state.expandedBindingBooks.clear();
+        if (root) root.innerHTML = '';
         if (_activeDedupHandle === handle) _activeDedupHandle = null;
     };
 
@@ -316,10 +318,11 @@ export function openWorldbookDedupModal({
         state.progress = { done: 0, total: targets.length, currentName: '' };
         render();
 
+        const lowMem = isTauriTavern();
         const scanRes = await scanWorldbookFingerprintsStream({
             worldNames: targets,
-            concurrency: 2,
-            yieldMs: 12,
+            concurrency: lowMem ? 1 : 2,
+            yieldMs: lowMem ? 32 : 12,
             signal: signal.signal,
             onProgress: ({ done, total, currentName }) => {
                 if (state.signal !== signal || !modal.isConnected) return;

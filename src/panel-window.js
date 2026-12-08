@@ -780,7 +780,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         applyFixedPosition(box.left, box.top);
     };
 
-    const desktopMaximize = desktopWindowId === 'dedup' ? createDesktopMaximizeController({
+    const desktopMaximize = (desktopWindowId === 'dedup' || desktopWindowId === 'stitch') ? createDesktopMaximizeController({
         modal, button: fullScreen, getBox: () => appliedDesktopBox, applyBox: applyDesktopBox,
     }) : null;
 

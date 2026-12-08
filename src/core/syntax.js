@@ -69,6 +69,73 @@ function blankMacros(text) {
     return parts.join('');
 }
 
+/** 把 ```...``` 代码块与同成对反引号内的示例内容涂成等长空格（保留换行，未闭合不涂白）。 */
+function blankCodeSpans(text) {
+    if (!text.includes('`')) return text;
+    const len = text.length;
+    const runs = [];
+    for (let i = 0; i < len;) {
+        if (text[i] === '`') {
+            let run = 1;
+            while (i + run < len && text[i + run] === '`') run += 1;
+            runs.push({ start: i, run });
+            i += run;
+        } else {
+            i += 1;
+        }
+    }
+    if (runs.length < 2) return text;
+    const nextByRun = new Map();
+    const out = text.split('');
+    let idx = 0;
+    while (idx < runs.length) {
+        const open = runs[idx];
+        const isFence = open.run >= 3;
+        let matchIdx = -1;
+        if (isFence) {
+            let list = nextByRun.get(open.run);
+            if (!list) {
+                list = [];
+                for (let k = 0; k < runs.length; k += 1) {
+                    if (runs[k].run === open.run) list.push(k);
+                }
+                nextByRun.set(open.run, list);
+            }
+            let lo = 0;
+            let hi = list.length - 1;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (list[mid] > idx) {
+                    matchIdx = list[mid];
+                    hi = mid - 1;
+                } else {
+                    lo = mid + 1;
+                }
+            }
+        } else {
+            const nl = text.indexOf('\n', open.start + open.run);
+            const lineEnd = nl === -1 ? len : nl;
+            for (let k = idx + 1; k < runs.length; k += 1) {
+                if (runs[k].start > lineEnd) break;
+                if (runs[k].run === open.run) {
+                    matchIdx = k;
+                    break;
+                }
+            }
+        }
+        if (matchIdx >= 0) {
+            const end = runs[matchIdx].start + runs[matchIdx].run;
+            for (let p = open.start; p < end; p += 1) {
+                if (out[p] !== '\n' && out[p] !== '\r') out[p] = ' ';
+            }
+            idx = matchIdx + 1;
+        } else {
+            idx += 1;
+        }
+    }
+    return out.join('');
+}
+
 /**
  * @param {string} content
  * @returns {{issues: Array<{type: 'tag'|'macro'|'bracket', name: string, line: number, start: number, end: number, message: string}>, firstLine: number}}
@@ -112,9 +179,10 @@ export function analyzeEntrySyntax(content) {
         });
     }
 
-    // ---- 2. 标签栈校验（先抹掉宏，避免宏内尖括号干扰） ----
-    const masked = blankMacros(text);
-    const stack = [];
+    // ---- 2. 标签栈校验（先抹掉宏与反引号示例，避免宏/示例内尖括号干扰） ----
+    const masked = blankCodeSpans(blankMacros(text));
+    const tagTokens = [];
+    const remainingCloses = new Map();
     TAG_RE.lastIndex = 0;
     let m = TAG_RE.exec(masked);
     while (m) {
@@ -124,12 +192,23 @@ export function analyzeEntrySyntax(content) {
         // 排除 `a < b`、`1<2>` 之类的数学比较（仅对开标签生效，否则 `</b>` 会被误判）
         const prevChar = offset > 0 ? masked[offset - 1] : '';
         const looksLikeMath = closing !== '/' && Boolean(prevChar) && /[A-Za-z0-9_)\]]/.test(prevChar);
-        if (VOID_TAGS.has(name) || selfClose === '/' || looksLikeMath) {
-            m = TAG_RE.exec(masked);
-            continue;
+        if (!VOID_TAGS.has(name) && selfClose !== '/' && !looksLikeMath) {
+            const len = m[0].length;
+            const line = lineAt(offset);
+            tagTokens.push({ closing: closing === '/', name, offset, len, line });
+            if (closing === '/') {
+                remainingCloses.set(name, (remainingCloses.get(name) || 0) + 1);
+            }
         }
-        const line = lineAt(offset);
-        if (closing === '/') {
+        m = TAG_RE.exec(masked);
+    }
+
+    const stack = [];
+    const openDepth = new Map();
+    for (const tok of tagTokens) {
+        const { closing, name, offset, len, line } = tok;
+        if (closing) {
+            remainingCloses.set(name, Math.max(0, (remainingCloses.get(name) || 0) - 1));
             let found = -1;
             for (let k = stack.length - 1; k >= 0; k -= 1) {
                 if (stack[k].name === name) {
@@ -142,28 +221,35 @@ export function analyzeEntrySyntax(content) {
                     type: 'tag',
                     name,
                     start: offset,
-                    end: offset + m[0].length,
+                    end: offset + len,
                     line,
                     message: `多余闭合：</${name}>（第 ${line} 行）`,
                 });
             } else {
-                for (let k = stack.length - 1; k > found; k -= 1) {
-                    const open = stack[k];
-                    issues.push({
-                        type: 'tag',
-                        name: open.name,
-                        start: open.start,
-                        end: open.end,
-                        line: open.line,
-                        message: `未闭合：<${open.name}>（第 ${open.line} 行）`,
-                    });
+                for (let k = stack.length - 1; k >= found; k -= 1) {
+                    const entry = stack[k];
+                    openDepth.set(entry.name, Math.max(0, (openDepth.get(entry.name) || 0) - 1));
+                    if (k > found) {
+                        issues.push({
+                            type: 'tag',
+                            name: entry.name,
+                            start: entry.start,
+                            end: entry.end,
+                            line: entry.line,
+                            message: `未闭合：<${entry.name}>（第 ${entry.line} 行）`,
+                        });
+                    }
                 }
                 stack.length = found;
             }
         } else {
-            stack.push({ name, line, start: offset, end: offset + m[0].length });
+            const curOpen = openDepth.get(name) || 0;
+            const remClose = remainingCloses.get(name) || 0;
+            // WHY: Prose/rules inside `<tag>...</tag>` often mention `<tag>` inline without another `</tag>`.
+            if (curOpen > 0 && curOpen >= remClose) continue;
+            stack.push({ name, line, start: offset, end: offset + len });
+            openDepth.set(name, curOpen + 1);
         }
-        m = TAG_RE.exec(masked);
     }
     for (const open of stack) {
         issues.push({

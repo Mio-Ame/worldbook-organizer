@@ -230,7 +230,9 @@ test('stitch creates independent native entries, keeps draft actions below the l
             return {
                 listTopDelta: Math.abs(left.getBoundingClientRect().top - right.getBoundingClientRect().top),
                 footerBelow: footer.getBoundingClientRect().top >= left.getBoundingClientRect().bottom,
-                undoBesideClose: undo.parentElement === chrome && undo.nextElementSibling?.matches('[data-stitch-close]'),
+                undoBesideClose: undo.parentElement === chrome
+                    && undo.getBoundingClientRect().right <= chrome.querySelector('[data-stitch-close]').getBoundingClientRect().left
+                    && !!chrome.querySelector('[data-wbo-fullscreen-btn]'),
                 undoAboveList: undo.getBoundingClientRect().bottom <= left.getBoundingClientRect().top,
                 titleSize: getComputedStyle(row.querySelector('.wbo-stitch-entry-name')).fontSize,
                 minHeight: getComputedStyle(row).minHeight,

@@ -1511,6 +1511,8 @@ test('Phase 6 regression: disabled entry syntax jump/fullscreen, compare filter 
 
         const pop = dom.doc.querySelector('[data-syntax-popover="left"]');
         assert.ok(pop, 'clicking toolbar syntax button opens popover');
+        assert.ok(Number.parseInt(pop.style.maxHeight, 10) >= 140 && Number.parseInt(pop.style.maxHeight, 10) <= 420, 'syntax popover clamps maxHeight inside viewport');
+        assert.ok(Number.parseInt(pop.style.top, 10) >= 8, 'syntax popover top stays inside viewport');
         assert.ok(pop.textContent.includes('已关闭条目（1）'));
         const jumpBtn = pop.querySelector('[data-syntax-pop-jump="left"][data-uid="1"]');
         assert.ok(jumpBtn);
@@ -1689,9 +1691,16 @@ test('R43: row diff buttons show semantic status pills in dual compare and fall 
         assert.equal(onlyBtn?.textContent.trim(), '仅本侧');
         assert.ok(onlyBtn?.classList.contains('is-status-only'));
         assert.equal(handle.modal.querySelectorAll('[data-stitch-row].is-status-modified, [data-stitch-row].is-status-only').length, 0, 'rows no longer use left border stripe classes');
+        assert.equal(handle.modal.querySelector('.wbo-stitch-win-chrome .wbo-stitch-win-title')?.textContent.trim(), '条目缝合');
+        const summaryText = handle.modal.querySelector('[data-stitch-chrome-summary]')?.textContent || '';
+        assert.ok(summaryText.includes('差异 1') && summaryText.includes('仅左 1'), `expected diff summary on chrome, got: ${summaryText}`);
+        const fsBtns = handle.modal.querySelectorAll('[data-wbo-fullscreen-btn]');
+        assert.equal(fsBtns.length, 1, 'chrome hosts exactly one live fullscreen toggle');
+        assert.ok(fsBtns[0].closest('.wbo-stitch-win-chrome'));
 
         handle.modal.querySelector('[data-kind-switch="right"][data-kind="favorites"]')?.click();
         await new Promise((r) => setTimeout(r, 20));
+        assert.equal(handle.modal.querySelector('[data-stitch-chrome-summary]')?.textContent, '', 'favorites view clears comparison summary');
         const fallbackBtns = [...handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-diff-btn')];
         assert.equal(fallbackBtns.length, 3);
         assert.ok(fallbackBtns.every((b) => b.textContent.trim() === '对比' && b.classList.contains('is-status-neutral')));
@@ -1702,4 +1711,31 @@ test('R43: row diff buttons show semantic status pills in dual compare and fall 
         globalThis.fetch = prevFetch;
         dom.restore();
     }
+});
+
+test('syntax analyzer ignores repeated open mentions inside closed blocks and backtick code spans while catching real unclosed tags', async () => {
+    const { analyzeEntrySyntax } = await import('../src/core/syntax.js');
+    assert.deepEqual(
+        analyzeEntrySyntax('<rule>\n正文提到 <rule> 作为示例\n</rule>').issues,
+        [],
+    );
+    assert.deepEqual(
+        analyzeEntrySyntax('使用 `<foo>` 和\n```\n<bar>\n```\n示例').issues,
+        [],
+    );
+    assert.deepEqual(
+        analyzeEntrySyntax('<div><div>ok</div></div>').issues,
+        [],
+    );
+    const innerUnclosed = analyzeEntrySyntax('<rule>\n<inner>\n</rule>').issues;
+    assert.equal(innerUnclosed.length, 1);
+    assert.match(innerUnclosed[0].message, /未闭合：<inner>/);
+
+    const trailingUnclosed = analyzeEntrySyntax('<rule>ok</rule>\n<rule>').issues;
+    assert.equal(trailingUnclosed.length, 1);
+    assert.match(trailingUnclosed[0].message, /未闭合：<rule>/);
+
+    const noCloseAtAll = analyzeEntrySyntax('<rule>第一处\n<rule>第二处').issues;
+    assert.equal(noCloseAtAll.length, 1);
+    assert.match(noCloseAtAll[0].message, /未闭合：<rule>/);
 });

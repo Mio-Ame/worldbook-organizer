@@ -1,7 +1,7 @@
 /* WHY: Dedup shares the Stitch modal class; exclude it before overriding inherited workbench tokens. */
-/* R43 — Stitch / Compare only. Calm theme-tinted borders, 4-layer tonal hierarchy, semantic pills, host material preserved. */
+/* R43 — Stitch / Compare only. Flat theme tokens for iOS WKWebView stability, 4-layer tonal hierarchy, host preserved. */
 :is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal).wbo-modal {
-    /* WHY: Soft tonal layering replaces harsh wireframe borders while preserving clear section boundaries across themes. */
+    /* WHY: Flat 1-step tokens replace heavy wireframe borders while keeping WebKit style recalculation lightweight. */
     --wbo-st-accent-tone: var(--wbo-accent);
     --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 12%, var(--wbo-surface));
     --wbo-st-accent-border: color-mix(in srgb, var(--wbo-st-accent-tone) 34%, var(--wbo-border-strong));
@@ -23,20 +23,23 @@
     --wbo-st-tray: var(--wbo-st-recess);
     --wbo-st-card-surface: var(--wbo-surface);
     --wbo-st-card-on: var(--wbo-st-card-surface);
-    --wbo-st-card-off: color-mix(in srgb, var(--wbo-st-tray) 58%, var(--wbo-st-card-surface));
+    --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg-elevated) 78%, var(--wbo-surface));
     --wbo-st-edge: color-mix(in srgb, var(--wbo-border-strong) 82%, var(--wbo-st-accent-tone));
-    --wbo-st-pane-border: color-mix(in srgb, var(--wbo-border-strong) 82%, var(--wbo-st-accent-tone));
+    --wbo-st-pane-border: var(--wbo-st-edge);
     --wbo-st-border: color-mix(in srgb, var(--wbo-border-strong) 72%, var(--wbo-bg));
     --wbo-st-head-divider: color-mix(in srgb, var(--wbo-border-strong) 62%, var(--wbo-bg));
     --wbo-st-card-on-border: color-mix(in srgb, var(--wbo-border-strong) 74%, var(--wbo-bg));
     --wbo-st-card-off-border: color-mix(in srgb, var(--wbo-border-strong) 56%, var(--wbo-bg));
-    --wbo-st-group-bg: color-mix(in srgb, var(--wbo-st-card-surface) 44%, var(--wbo-st-tray));
-    --wbo-st-group-head-bg: color-mix(in srgb, var(--wbo-st-accent-tone) 7%, var(--wbo-st-head-bg));
-    --wbo-st-group-border: color-mix(in srgb, var(--wbo-border-strong) 72%, var(--wbo-st-accent-tone));
-    --wbo-st-group-divider: color-mix(in srgb, var(--wbo-border-strong) 54%, var(--wbo-bg));
+    --wbo-st-group-bg: var(--wbo-st-card-off);
+    --wbo-st-group-head-bg: color-mix(in srgb, var(--wbo-st-accent-tone) 7%, var(--wbo-surface));
+    --wbo-st-group-border: var(--wbo-st-border);
+    --wbo-st-group-divider: var(--wbo-st-head-divider);
     --wbo-st-pane-a-mark: color-mix(in srgb, var(--wbo-st-accent-tone) 74%, transparent);
     --wbo-st-pane-b-mark: color-mix(in srgb, var(--wbo-st-teal) 68%, transparent);
-    --wbo-st-shadow: 0 1px 2px color-mix(in srgb, var(--wbo-fg) 6%, transparent);
+    --wbo-st-pill-neutral-bg: color-mix(in srgb, var(--wbo-fg) 4%, var(--wbo-surface));
+    --wbo-st-pill-neutral-border: color-mix(in srgb, var(--wbo-border-strong) 62%, var(--wbo-surface));
+    --wbo-st-pill-neutral-fg: color-mix(in srgb, var(--wbo-fg) 76%, var(--wbo-fg-muted));
+    --wbo-st-shadow: 0 1px 2px rgba(24, 26, 31, 0.07);
     border-color: var(--wbo-st-edge);
 }
 
@@ -54,8 +57,8 @@
     --wbo-st-head-bg: var(--wbo-bg-elevated);
     --wbo-st-recess: color-mix(in srgb, var(--wbo-bg) 82%, #000);
     --wbo-st-card-surface: color-mix(in srgb, var(--wbo-surface) 94%, var(--wbo-fg));
-    --wbo-st-card-off: color-mix(in srgb, var(--wbo-st-tray) 62%, var(--wbo-st-card-surface));
-    --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 18%, var(--wbo-st-card-surface));
+    --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg) 52%, var(--wbo-surface));
+    --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 18%, var(--wbo-surface));
     --wbo-st-accent-border: color-mix(in srgb, var(--wbo-st-accent-tone) 42%, var(--wbo-border-strong));
     --wbo-st-accent-ink: color-mix(in srgb, var(--wbo-st-accent-tone) 38%, var(--wbo-fg));
     --wbo-st-active-fg: var(--wbo-bg, #191a1d);
@@ -66,7 +69,10 @@
     --wbo-st-head-divider: color-mix(in srgb, var(--wbo-border-strong) 64%, var(--wbo-bg));
     --wbo-st-card-on-border: color-mix(in srgb, var(--wbo-border-strong) 78%, var(--wbo-bg));
     --wbo-st-card-off-border: color-mix(in srgb, var(--wbo-border-strong) 56%, var(--wbo-bg));
-    --wbo-st-group-head-bg: color-mix(in srgb, var(--wbo-st-accent-tone) 10%, var(--wbo-st-head-bg));
+    --wbo-st-group-head-bg: color-mix(in srgb, var(--wbo-st-accent-tone) 10%, var(--wbo-bg-elevated));
+    --wbo-st-pill-neutral-bg: color-mix(in srgb, var(--wbo-fg) 5%, var(--wbo-surface));
+    --wbo-st-pill-neutral-border: color-mix(in srgb, var(--wbo-border-strong) 68%, var(--wbo-bg));
+    --wbo-st-pill-neutral-fg: color-mix(in srgb, var(--wbo-fg) 80%, var(--wbo-fg-muted));
     --wbo-st-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 }
 
@@ -89,7 +95,7 @@
     --wbo-st-head-bg: color-mix(in srgb, var(--wbo-surface) 84%, transparent);
     --wbo-st-tray: color-mix(in srgb, var(--wbo-st-recess) 90%, transparent);
     --wbo-st-card-on: color-mix(in srgb, var(--wbo-st-card-surface) 92%, transparent);
-    --wbo-st-card-off: color-mix(in srgb, var(--wbo-st-tray) 58%, var(--wbo-st-card-on));
+    --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg-elevated) 84%, transparent);
     --wbo-st-accent-tone: var(--SmartThemeQuoteColor, var(--wbo-accent, var(--wbo-fg)));
     --wbo-st-active: var(--wbo-st-accent-tone);
     --wbo-st-active-fg: var(--wbo-surface, #ffffff);
@@ -107,6 +113,7 @@
 :is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal).wbo-modal.wbo-theme-dark[data-wbo-palette="host"],
 .wbo-theme-dark :is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal).wbo-modal[data-wbo-palette="host"] {
     --wbo-st-head-bg: color-mix(in srgb, var(--wbo-bg-elevated) 86%, transparent);
+    --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg) 72%, transparent);
     --wbo-st-active-fg: var(--wbo-bg, #191a1d);
     --wbo-st-switch-thumb-on: var(--wbo-bg, #191a1d);
     --wbo-st-check-tick: var(--wbo-bg, #191a1d);
@@ -123,7 +130,7 @@
 }
 
 :is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal) .wbo-stitch-status-pill:not(.is-active):not(.is-only-enabled) {
-    background: color-mix(in srgb, var(--wbo-st-card-on) 70%, transparent) !important;
+    background: var(--wbo-st-card-on) !important;
 }
 
 :is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal) .wbo-stitch-status-pill.is-active:not(.is-only-enabled) {
