@@ -1721,9 +1721,12 @@ test('R43: row diff buttons show semantic status pills in dual compare and fall 
         assert.ok(chrome?.querySelector('[data-replace-toggle]'), 'unified batch replace button lives in top chrome');
         assert.ok(chrome?.querySelector('[data-stitch-audit-open]'), 'local audit button lives in top chrome');
         assert.ok(chrome?.querySelector('[data-stitch-dup-policy]'), 'duplicate conflict policy button lives in top chrome');
+        // R44 revised (user: the corner maximize key kept getting tapped by accident on phones).
+        assert.equal(chrome?.querySelector('[data-wbo-fullscreen-btn]'), null, 'chrome no longer hosts a maximize toggle');
+        assert.equal(chrome?.querySelector('.wbo-stitch-win-max'), null, 'the old .wbo-stitch-win-max control is gone');
         const fsBtns = handle.modal.querySelectorAll('[data-wbo-fullscreen-btn]');
-        assert.equal(fsBtns.length, 1, 'chrome hosts exactly one live fullscreen toggle');
-        assert.ok(fsBtns[0].closest('.wbo-stitch-win-chrome'));
+        assert.equal(fsBtns.length, 1, 'the window-control anchor stays in the hidden header (display:none)');
+        assert.ok(!fsBtns[0].closest('.wbo-stitch-win-chrome'), 'and it must not be reachable from the visible chrome');
 
         handle.modal.querySelector('[data-kind-switch="right"][data-kind="favorites"]')?.click();
         await new Promise((r) => setTimeout(r, 20));

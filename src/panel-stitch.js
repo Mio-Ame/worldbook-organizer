@@ -486,8 +486,9 @@ export function openWorldbookStitchModal({
     const defaultHeader = modal.querySelector('.wbo-modal-header');
     if (defaultHeader) {
         defaultHeader.classList.add('wbo-stitch-hidden-header');
-        // WHY: Avoid duplicate [data-wbo-fullscreen-btn] so panel-window targets the live button in .wbo-stitch-win-chrome.
-        defaultHeader.querySelector('[data-wbo-fullscreen-btn]')?.remove();
+        // WHY: keep the header's own [data-wbo-fullscreen-btn] as the window-control anchor (it lives in a
+        // display:none header, so nobody can tap it). The visible chrome no longer has a 最大化 button:
+        // on phones it sat right under the thumb and kept firing by accident.
     }
 
     const root = modal.querySelector('[data-stitch-root]');
@@ -4766,20 +4767,6 @@ export function openWorldbookStitchModal({
         `;
     }
 
-    function renderFullscreenButtonHtml() {
-        const isTouchWin = modal.classList.contains('wbo-touch-window');
-        const isMaximized = isTouchWin
-            ? !modal.classList.contains('is-resized')
-            : modal.hasAttribute('data-wbo-desktop-maximized');
-        const label = isMaximized ? '还原窗口' : '最大化';
-        const title = (isTouchWin && isMaximized) ? '还原窗口后可移动和调整大小' : label;
-        return `
-            <button type="button" class="wbo-stitch-win-max" data-wbo-fullscreen-btn="submodal:stitch" aria-label="${label}" title="${title}">
-                <i class="fa-solid ${isMaximized ? 'fa-compress' : 'fa-expand'}" aria-hidden="true"></i>
-            </button>
-        `;
-    }
-
     /** Phones collapse the per-row 收藏/复制/删除 into one ··· menu (R43 mobile note). */
     function isCompactRowActions() {
         const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
@@ -6765,7 +6752,6 @@ export function openWorldbookStitchModal({
                     <button type="button" class="wbo-stitch-chrome-btn" data-stitch-audit-open title="本地检查变量引用、闭合标签与结构问题">体检${auditCount > 0 ? '<span class="wbo-stitch-chrome-dot" aria-hidden="true"></span>' : ''}</button>
                     <button type="button" class="wbo-stitch-chrome-btn is-policy" data-stitch-dup-policy title="${esc(dupInfo.tip)}">遇重:${esc(dupInfo.short)}</button>
                 </div>
-                ${renderFullscreenButtonHtml()}
                 <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
             </div>
             ${renderFavPickerPopoverHtml()}

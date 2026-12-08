@@ -594,8 +594,10 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
                 cardBorderWidth: parseFloat(cardStyle.borderTopWidth),
                 cardPadLeft: parseFloat(cardStyle.paddingLeft),
                 footerPinnedBottom: Math.abs(rootRect.bottom - footerRect.bottom) <= 2 && footerRect.height >= 44,
-                navTargets: modal.querySelectorAll('.wbo-stai-nav-tools [data-stai-target]').length,
-                drawerClosedByDefault: !modal.querySelector('[data-stai-api-drawer]'),
+                navTargets: modal.querySelectorAll('.wbo-stai-card.is-config [data-stai-target]').length,
+                targetCardInScroll: Boolean(modal.querySelector('.wbo-stai-scroll > .wbo-stai-card.is-config')),
+                headerCfgBesideTitle: modal.querySelector('.wbo-modal-title + [data-stai-api-cfg-toggle]') !== null,
+                noCfgFormInBody: !modal.querySelector('[data-stai-root] [data-stai-cfg-form]') && !modal.querySelector('[data-stai-root] [data-stai-cfg-save]'),
                 conflictButton: (modal.querySelector('[data-stai-conflict-run]')?.textContent || '').includes('AI 查重与冲突审查'),
                 noteTag: modal.querySelector('[data-stai-note]')?.tagName || '',
                 noteExamples: modal.querySelectorAll('[data-stai-note-ex]').length,
@@ -614,7 +616,9 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
             cardPadLeft: 12,
             footerPinnedBottom: true,
             navTargets: 2,
-            drawerClosedByDefault: true,
+            targetCardInScroll: true,
+            headerCfgBesideTitle: true,
+            noCfgFormInBody: true,
             conflictButton: true,
             noteTag: 'TEXTAREA',
             noteExamples: 3,
@@ -624,15 +628,16 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
         await click('[data-stitch-ai-open]');
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-stitch-ai-modal [data-stai-tab="write"].is-active')));
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-stitch-ai-modal .wbo-modal-title')?.textContent?.trim()), 'AI 辅助缝合');
-        await click('[data-stai-api-cfg-toggle]');
-        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-stitch-ai-modal [data-stai-api-cfg-card]')));
+        await click('.wbo-stitch-ai-modal .wbo-modal-title + [data-stai-api-cfg-toggle]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-stitch-api-cfg-modal [data-stai-cfg-save]')));
         const aiCfgCheck = await cdp.evalFn(() => {
             const modal = document.querySelector('.wbo-stitch-ai-modal');
             const root = modal.querySelector('[data-stai-root]');
             const tabOrder = [...modal.querySelectorAll('[data-stai-tab]')].map((el) => el.getAttribute('data-stai-tab'));
             const chVal = modal.querySelector('[data-stai-channel]')?.value || '';
-            const cfgInputs = [...modal.querySelectorAll('[data-stai-api-cfg-card] input')];
-            const cfgSelects = [...modal.querySelectorAll('.wbo-stai-cfg-form select')];
+            const cfgModal = document.querySelector('.wbo-stitch-api-cfg-modal');
+            const cfgInputs = [...(cfgModal?.querySelectorAll('[data-stai-cfg-form] input, .wbo-stai-cfg-form input') || [])];
+            const cfgSelects = [...(cfgModal?.querySelectorAll('.wbo-stai-cfg-form select') || [])];
             return {
                 tabOrder,
                 defaultsToCustomApi: chVal.startsWith('custom:'),
@@ -641,10 +646,13 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
                 noHorizOverflow: root.scrollWidth <= root.clientWidth + 1,
                 cfgInputHeights: cfgInputs.map((inp) => Math.round(inp.getBoundingClientRect().height)),
                 cfgSelectHeights: cfgSelects.map((sel) => Math.round(sel.getBoundingClientRect().height)),
-                drawerOpen: Boolean(modal.querySelector('[data-stai-api-drawer]')),
+                cfgModalOpen: Boolean(cfgModal) && Boolean(cfgModal.querySelector('[data-stai-cfg-save]')),
+                cfgModalSeparate: Boolean(cfgModal) && !modal.contains(cfgModal),
                 categories: modal.querySelectorAll('[data-stai-cat]').length,
                 modes: [...modal.querySelectorAll('[data-stai-wmode]')].map((b) => b.getAttribute('data-stai-wmode')),
-                apiChipHasModel: (modal.querySelector('[data-stai-api-cfg-toggle]')?.textContent || '').includes('API ·'),
+                headerCfgBesideTitle: modal.querySelector('.wbo-modal-title + [data-stai-api-cfg-toggle]') !== null,
+                noVisibleFullscreenBtn: ![...modal.querySelectorAll('[data-wbo-fullscreen-btn]')]
+                    .some((b) => b.getClientRects().length > 0),
             };
         });
         const { cfgInputHeights, ...aiCfgRest } = aiCfgCheck;
@@ -659,11 +667,15 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
             allSpellcheckFalse: true,
             noHorizOverflow: true,
             cfgSelectHeights: [],
-            drawerOpen: true,
+            cfgModalOpen: true,
+            cfgModalSeparate: true,
             categories: 7,
             modes: ['create', 'optimize'],
-            apiChipHasModel: true,
+            headerCfgBesideTitle: true,
+            noVisibleFullscreenBtn: true,
         });
+        await click('.wbo-stitch-api-cfg-modal .wbo-modal-close');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-api-cfg-modal'));
         await click('.wbo-stitch-ai-modal .wbo-modal-close');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-ai-modal'));
 

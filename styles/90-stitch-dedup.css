@@ -4841,72 +4841,102 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border-bottom: 1px solid var(--wbo-st-border);
 }
 
-.wbo-stai-nav-tools {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 8px;
-    min-width: 0;
-}
-
-.wbo-stai-side-grid-nav {
-    flex: 1 1 190px;
-    min-width: 0;
-}
-
-.wbo-stai-side-grid-nav .wbo-stai-side-btn {
-    height: 30px;
-    padding: 0 6px;
-    font-size: 11.5px;
-}
-
-.wbo-stai-side-grid-nav .wbo-stai-side-tag {
-    padding: 0 4px;
-    font-size: 10px;
-}
-
-.wbo-stai-nav-chip {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 46%;
-    height: 30px !important;
-    min-height: 30px !important;
-    padding: 0 8px !important;
-    font-size: 11.5px !important;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.wbo-stai-nav-chip-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .wbo-stai-nav-caret {
     flex-shrink: 0;
     font-size: 10px;
     color: var(--wbo-st-fg-muted);
 }
 
-.wbo-stai-api-drawer {
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    max-height: 52vh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 9px 12px 10px;
-    background: var(--wbo-st-tray);
-    border-bottom: 1px solid var(--wbo-st-border);
+/* The API config entry sits on the title line, right after 「AI 辅助缝合」. The title no longer pushes
+   everything to the right, so the chip reads as part of the heading instead of a stray toolbar item.
+   Phones lay the header out as a flex row with space-between — pin it to flex-start so the chip stays
+   glued to the title and the close button keeps the far edge. */
+.wbo-stitch-ai-modal .wbo-modal-header-top {
+    justify-content: flex-start;
 }
 
-.wbo-stai-api-drawer .wbo-stai-api-row {
-    padding-top: 0;
-    border-top: 0;
+.wbo-stitch-ai-modal .wbo-modal-title {
+    margin-right: 8px;
+}
+
+.wbo-stitch-ai-modal .wbo-modal-header-actions {
+    margin-left: auto;
+}
+
+@media (max-width: 767px) {
+    /* Phones flip header-top to a real flex row; there the source order already reads
+       title → chip → close, so the desktop order value must be dropped. */
+    .wbo-stitch-ai-modal .wbo-stai-header-cfg {
+        order: 0;
+    }
+
+    /* Keep the config dialog symmetric on narrow screens (the controller pins it to left:0). */
+    .wbo-modal.wbo-stitch-api-cfg-modal:not([data-wbo-desktop-window]) {
+        left: 12px !important;
+        right: 12px !important;
+        width: auto !important;
+        max-width: none !important;
+    }
+}
+
+/* The restore/maximize corner button is unreachable by design here (phones kept tapping it).
+   Specificity must beat 10-base-window's `.wbo-modal-header .wbo-modal-fullscreen-btn` !important. */
+.wbo-modal.wbo-stitch-ai-modal .wbo-modal-header .wbo-modal-fullscreen-btn {
+    display: none !important;
+}
+
+.wbo-stai-header-cfg {
+    /* Desktop: the header lays its children out directly (header-top is display:contents), so the
+       chip needs an explicit order to sit after the title (title=1, actions=3). */
+    order: 2;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px !important;
+    min-height: 24px !important;
+    padding: 0 8px !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+}
+
+/* 「API 配置」 is a standalone dialog (same editor as the Organize page), never a card inside
+   the AI window. */
+.wbo-modal.wbo-stitch-api-cfg-modal:not([data-wbo-desktop-window]) {
+    width: min(520px, 94vw) !important;
+    max-width: min(520px, 94vw) !important;
+    /* The window controller stretches small dialogs to the phone viewport; this one is a compact
+       editor, so keep it content-sized and let the inner form scroll instead. */
+    height: auto !important;
+    max-height: calc(100vh - 24px) !important;
+    flex: 0 0 auto;
+    align-self: center;
+}
+
+.wbo-stitch-api-cfg-modal .wbo-modal-body {
+    padding: 12px;
+}
+
+.wbo-stai-cfg-scope {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: calc(100vh - 220px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.wbo-stai-cfg-modal-foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-top: 2px;
+    border-top: 1px solid var(--wbo-st-border);
+    padding-top: 10px;
+}
+
+.wbo-stai-cfg-foot-gap {
+    flex: 1 1 auto;
 }
 
 .wbo-stai-tabs {
@@ -5281,6 +5311,18 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     height: 30px !important;
     justify-content: center !important;
     padding: 0 6px !important;
+}
+
+@media (max-width: 430px) {
+    .wbo-stai-footer {
+        gap: 6px;
+        padding: 9px 10px calc(9px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .wbo-stai-footer-sec {
+        padding: 0 9px !important;
+        font-size: 12px !important;
+    }
 }
 
 @media (max-width: 440px) {

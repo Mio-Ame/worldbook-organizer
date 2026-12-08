@@ -81,7 +81,6 @@ export function openStitchAiModal({
         optSearch: '',
         auditIntent: 'repair',
         selectedChannelVal: initChannelVal,
-        showApiConfig: false,
         apiCfgEditId: activeCh0 ? activeCh0.id : '',
         apiCfgName: activeCh0?.name || '',
         apiCfgUrl: activeCh0?.baseUrl || 'https://api.openai.com/v1',
@@ -102,6 +101,9 @@ export function openStitchAiModal({
         statusError: false,
         result: null, // { summary, actions, checked:Set<number> }
     };
+
+    /** Standalone API config dialog (opened from the title chip). */
+    let apiCfgModalRef = null;
 
     // Pre-select opposite pane checked entries (if user already checked rows)
     const initCandSideInfo = sides0[state.candidateSourceSide];
@@ -137,6 +139,28 @@ export function openStitchAiModal({
     overlayRef = created.overlay;
     const modal = created.modal;
     const root = modal.querySelector('[data-stai-root]');
+
+    // WHY: the API config entry belongs next to the window title — cramming it into the tab toolbar made
+    // a second row of chips of unclear meaning. It stays a plain chip on the title line.
+    const headerCfgBtn = document.createElement('button');
+    headerCfgBtn.type = 'button';
+    headerCfgBtn.className = 'wbo-stitch-chip-btn wbo-stai-header-cfg';
+    headerCfgBtn.setAttribute('data-stai-api-cfg-toggle', '');
+    headerCfgBtn.innerHTML = '<span class="wbo-stai-header-cfg-label">API 配置</span><span class="wbo-stai-nav-caret" data-stai-header-cfg-caret aria-hidden="true">▾</span>';
+    modal.querySelector('.wbo-modal-title')?.insertAdjacentElement('afterend', headerCfgBtn);
+    headerCfgBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openApiCfgModal();
+    });
+
+    const syncHeaderCfgBtn = () => {
+        const isOpen = Boolean(apiCfgModalRef?.bodyEl?.isConnected);
+        headerCfgBtn.classList.toggle('is-active', isOpen);
+        headerCfgBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        headerCfgBtn.title = isOpen ? 'API 配置已打开' : '编辑自定义 API（与「AI 整理」共用同一份通道配置）';
+        const caret = headerCfgBtn.querySelector('[data-stai-header-cfg-caret]');
+        if (caret) caret.textContent = isOpen ? '▴' : '▾';
+    };
 
     const getTargetInfo = () => {
         const sides = getSidesState?.() || {};
@@ -309,7 +333,7 @@ export function openStitchAiModal({
         }
 
         if (state.selectedChannelVal !== 'host' && resolveApiMode().kind !== 'custom') {
-            state.showApiConfig = true;
+            openApiCfgModal();
             state.statusMsg = '当前默认使用自定义 API，请先填写并保存 Base URL 与模型（或改选酒馆当前 API）';
             state.statusError = true;
             render();
@@ -832,78 +856,221 @@ export function openStitchAiModal({
         `;
     };
 
-    const getApiChipLabel = () => {
-        if (state.selectedChannelVal === 'host') return 'API · 酒馆当前';
-        const s = getSettings?.() || {};
-        const id = state.selectedChannelVal.startsWith('custom:') ? state.selectedChannelVal.slice(7) : '';
-        const ch = (s.apiChannels || []).find((c) => c.id === id);
-        if (!ch) return 'API · 未配置';
-        const model = String(ch.model || '').trim();
-        return `API · ${model || ch.name || '通道'}`;
-    };
-
-    const renderApiDrawerHtml = (channels) => {
-        if (!state.showApiConfig) return '';
+    /** Standalone 「API 配置」 dialog body — same fields the Organize page edits. */
+    const renderApiCfgBodyHtml = () => {
+        const settings = getSettings?.() || {};
+        const channels = Array.isArray(settings.apiChannels) ? settings.apiChannels : [];
         return `
-            <div class="wbo-stai-api-drawer" data-stai-api-drawer>
-                <div class="wbo-stai-api-row">
-                    <span class="wbo-stai-field-label">AI 接口</span>
-                    <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-channel aria-label="AI 接口">
-                        ${channels.length === 0
-                            ? `<option value="custom:__none__"${state.selectedChannelVal !== 'host' ? ' selected' : ''}>自定义 API（未配置）</option>`
-                            : channels.map((c) => `<option value="custom:${esc(c.id)}"${state.selectedChannelVal === `custom:${c.id}` ? ' selected' : ''}>自定义 · ${esc(c.name || '通道')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
-                        <option value="host"${state.selectedChannelVal === 'host' ? ' selected' : ''}>酒馆当前 API（备用）</option>
-                    </select>
-                </div>
-                <div class="wbo-stai-card is-api-cfg" data-stai-api-cfg-card>
-                    <div class="wbo-stai-card-head">
-                        <span class="wbo-stai-card-title">自定义 API 配置</span>
-                        <div class="wbo-stai-card-actions">
-                            <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-new>新建</button>
-                            <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-cfg-save>保存</button>
-                            <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-del ${!state.apiCfgEditId ? 'disabled' : ''}>删除</button>
-                        </div>
+            <div class="wbo-stai-cfg-form">
+                ${channels.length > 0 ? `
+                    <div class="wbo-stai-cfg-field is-span-2">
+                        <span class="wbo-stai-field-label">已保存通道</span>
+                        <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-cfg-select aria-label="选择已保存自定义通道">
+                            <option value=""${!state.apiCfgEditId ? ' selected' : ''}>+ 新建配置</option>
+                            ${channels.map((c) => `<option value="${esc(c.id)}"${state.apiCfgEditId === c.id ? ' selected' : ''}>${esc(c.name || '自定义')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
+                        </select>
                     </div>
-                    <div class="wbo-stai-cfg-form">
-                        ${channels.length > 0 ? `
-                            <div class="wbo-stai-cfg-field is-span-2">
-                                <span class="wbo-stai-field-label">已保存通道</span>
-                                <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-cfg-select aria-label="选择已保存自定义通道">
-                                    <option value=""${!state.apiCfgEditId ? ' selected' : ''}>+ 新建配置</option>
-                                    ${channels.map((c) => `<option value="${esc(c.id)}"${state.apiCfgEditId === c.id ? ' selected' : ''}>${esc(c.name || '自定义')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
-                                </select>
-                            </div>
-                        ` : ''}
-                        <div class="wbo-stai-cfg-field">
-                            <span class="wbo-stai-field-label">名称</span>
-                            <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-name value="${esc(state.apiCfgName)}" placeholder="例如：常用通道 1" spellcheck="false" autocomplete="off">
-                        </div>
-                        <div class="wbo-stai-cfg-field">
-                            <span class="wbo-stai-field-label">模型</span>
-                            <div class="wbo-stai-cfg-row">
-                                <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-model value="${esc(state.apiCfgModel)}" list="wbo-stai-models-datalist" placeholder="例如 gpt-4o" spellcheck="false" autocomplete="off">
-                                <datalist id="wbo-stai-models-datalist">${state.apiCfgModels.map((m) => `<option value="${esc(m)}"></option>`).join('')}</datalist>
-                                <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-fetch ${state.apiCfgBusy ? 'disabled' : ''}>${state.apiCfgBusy ? '拉取中...' : '拉取模型'}</button>
-                            </div>
-                        </div>
-                        <div class="wbo-stai-cfg-field is-span-2">
-                            <span class="wbo-stai-field-label">Base URL</span>
-                            <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-url value="${esc(state.apiCfgUrl)}" placeholder="例如 https://api.openai.com/v1" spellcheck="false" autocomplete="off">
-                        </div>
-                        <div class="wbo-stai-cfg-field is-span-2">
-                            <span class="wbo-stai-field-label">API Key</span>
-                            <div class="wbo-stai-cfg-row">
-                                <input type="${state.apiCfgShowKey ? 'text' : 'password'}" class="wbo-input wbo-stai-input" data-stai-cfg-key value="${esc(state.apiCfgKey)}" placeholder="可选" spellcheck="false" autocomplete="off">
-                                <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-eye>${state.apiCfgShowKey ? '隐藏' : '显示'}</button>
-                            </div>
-                        </div>
-                        <div class="wbo-stai-muted-note is-span-2">与「AI 整理」共用自定义通道配置，保存后两边同步生效。</div>
-                        ${state.apiCfgStatus ? `<div class="wbo-stai-cfg-status is-span-2${state.apiCfgError ? ' is-error' : ''}">${esc(state.apiCfgStatus)}</div>` : ''}
+                ` : ''}
+                <div class="wbo-stai-cfg-field">
+                    <span class="wbo-stai-field-label">名称</span>
+                    <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-name value="${esc(state.apiCfgName)}" placeholder="例如：常用通道 1" spellcheck="false" autocomplete="off">
+                </div>
+                <div class="wbo-stai-cfg-field">
+                    <span class="wbo-stai-field-label">模型</span>
+                    <div class="wbo-stai-cfg-row">
+                        <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-model value="${esc(state.apiCfgModel)}" list="wbo-stai-models-datalist" placeholder="例如 gpt-4o" spellcheck="false" autocomplete="off">
+                        <datalist id="wbo-stai-models-datalist">${state.apiCfgModels.map((m) => `<option value="${esc(m)}"></option>`).join('')}</datalist>
+                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-fetch ${state.apiCfgBusy ? 'disabled' : ''}>${state.apiCfgBusy ? '拉取中...' : '拉取模型'}</button>
                     </div>
                 </div>
+                <div class="wbo-stai-cfg-field is-span-2">
+                    <span class="wbo-stai-field-label">Base URL</span>
+                    <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-url value="${esc(state.apiCfgUrl)}" placeholder="例如 https://api.openai.com/v1" spellcheck="false" autocomplete="off">
+                </div>
+                <div class="wbo-stai-cfg-field is-span-2">
+                    <span class="wbo-stai-field-label">API Key</span>
+                    <div class="wbo-stai-cfg-row">
+                        <input type="${state.apiCfgShowKey ? 'text' : 'password'}" class="wbo-input wbo-stai-input" data-stai-cfg-key value="${esc(state.apiCfgKey)}" placeholder="可选" spellcheck="false" autocomplete="off">
+                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-eye>${state.apiCfgShowKey ? '隐藏' : '显示'}</button>
+                    </div>
+                </div>
+                <div class="wbo-stai-muted-note is-span-2">与「AI 整理」共用同一份自定义通道配置，保存后两边同步生效。</div>
+                ${state.apiCfgStatus ? `<div class="wbo-stai-cfg-status is-span-2${state.apiCfgError ? ' is-error' : ''}">${esc(state.apiCfgStatus)}</div>` : ''}
+            </div>
+            <div class="wbo-stai-cfg-modal-foot">
+                <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-new>新建</button>
+                <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-del ${!state.apiCfgEditId ? 'disabled' : ''}>删除</button>
+                <span class="wbo-stai-cfg-foot-gap"></span>
+                <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-cfg-save>保存</button>
             </div>
         `;
     };
+
+    const renderCfgModal = () => {
+        const bodyEl = apiCfgModalRef?.bodyEl;
+        if (!bodyEl || !bodyEl.isConnected) return;
+        bodyEl.innerHTML = renderApiCfgBodyHtml();
+        bindCfgEvents(bodyEl);
+    };
+
+    /** Refresh both the dialog and the parent panel (channel select / API chip). */
+    const refreshCfgUi = () => {
+        renderCfgModal();
+        render();
+    };
+
+    const openApiCfgModal = () => {
+        if (apiCfgModalRef?.bodyEl?.isConnected) return;
+        const created2 = createSubModal('API 配置', '<div class="wbo-stai-cfg-scope" data-stai-cfg-modal></div>', {
+            stack: true,
+            autoHeight: true,
+            windowClass: 'wbo-stitch-api-cfg-modal',
+            onCleanup: () => {
+                apiCfgModalRef = null;
+                syncHeaderCfgBtn();
+            },
+        });
+        if (!created2?.modal) return;
+        apiCfgModalRef = { modal: created2.modal, bodyEl: created2.modal.querySelector('[data-stai-cfg-modal]') };
+        renderCfgModal();
+        syncHeaderCfgBtn();
+    };
+
+    const bindCfgEvents = (scope) => {
+        if (!scope) return;
+        scope.querySelector('[data-stai-cfg-select]')?.addEventListener('change', (ev) => {
+            const id = ev.currentTarget.value;
+            const s = getSettings?.() || {};
+            const ch = (s.apiChannels || []).find((c) => c.id === id) || null;
+            state.apiCfgEditId = ch ? ch.id : '';
+            state.apiCfgName = ch?.name || '';
+            state.apiCfgUrl = ch?.baseUrl || 'https://api.openai.com/v1';
+            state.apiCfgKey = ch?.apiKey || '';
+            state.apiCfgModel = ch?.model || '';
+            state.apiCfgStatus = '';
+            state.apiCfgError = false;
+            if (ch && typeof s === 'object') {
+                s.apiProvider = 'custom';
+                s.activeApiChannelId = ch.id;
+                state.selectedChannelVal = `custom:${ch.id}`;
+                saveSettings?.();
+            }
+            refreshCfgUi();
+        });
+        scope.querySelector('[data-stai-cfg-new]')?.addEventListener('click', () => {
+            state.apiCfgEditId = '';
+            state.apiCfgName = '';
+            state.apiCfgUrl = 'https://api.openai.com/v1';
+            state.apiCfgKey = '';
+            state.apiCfgModel = '';
+            state.apiCfgStatus = '已切换为新建配置，填写后点击「保存」';
+            state.apiCfgError = false;
+            renderCfgModal();
+        });
+        scope.querySelector('[data-stai-cfg-name]')?.addEventListener('input', (ev) => { state.apiCfgName = ev.target.value; });
+        scope.querySelector('[data-stai-cfg-url]')?.addEventListener('input', (ev) => { state.apiCfgUrl = ev.target.value; });
+        scope.querySelector('[data-stai-cfg-key]')?.addEventListener('input', (ev) => { state.apiCfgKey = ev.target.value; });
+        scope.querySelector('[data-stai-cfg-model]')?.addEventListener('input', (ev) => { state.apiCfgModel = ev.target.value; });
+        scope.querySelector('[data-stai-cfg-eye]')?.addEventListener('click', () => {
+            state.apiCfgShowKey = !state.apiCfgShowKey;
+            renderCfgModal();
+        });
+        scope.querySelector('[data-stai-cfg-fetch]')?.addEventListener('click', async () => {
+            if (state.apiCfgBusy) return;
+            state.apiCfgBusy = true;
+            state.apiCfgStatus = '正在拉取模型列表...';
+            state.apiCfgError = false;
+            renderCfgModal();
+            try {
+                const models = await fetchCustomApiModels({ baseUrl: state.apiCfgUrl, apiKey: state.apiCfgKey });
+                if (disposed) return;
+                state.apiCfgModels = models;
+                if (!String(state.apiCfgModel || '').trim() && models.length > 0) {
+                    state.apiCfgModel = models[0];
+                }
+                state.apiCfgStatus = models.length > 0 ? `已拉取 ${models.length} 个模型，可在输入框选择` : '接口未返回模型列表，请手动填写模型名';
+                state.apiCfgError = false;
+            } catch (err) {
+                if (disposed) return;
+                state.apiCfgStatus = String(err?.message || err);
+                state.apiCfgError = true;
+            } finally {
+                state.apiCfgBusy = false;
+                if (!disposed) refreshCfgUi();
+            }
+        });
+        scope.querySelector('[data-stai-cfg-save]')?.addEventListener('click', () => {
+            const baseUrl = String(state.apiCfgUrl || '').trim();
+            const model = String(state.apiCfgModel || '').trim();
+            const apiKey = String(state.apiCfgKey || '').trim();
+            const name = String(state.apiCfgName || '').trim() || '自定义通道';
+            if (!baseUrl) {
+                state.apiCfgStatus = '请先填写 Base URL';
+                state.apiCfgError = true;
+                renderCfgModal();
+                return;
+            }
+            const s = getSettings?.();
+            if (!s || typeof s !== 'object') return;
+            if (!Array.isArray(s.apiChannels)) s.apiChannels = [];
+            let savedCh = state.apiCfgEditId ? s.apiChannels.find((c) => c.id === state.apiCfgEditId) : null;
+            if (savedCh) {
+                Object.assign(savedCh, { name, baseUrl, apiKey, model });
+            } else {
+                savedCh = { id: createApiChannelId(s.apiChannels), name, baseUrl, apiKey, model };
+                s.apiChannels.push(savedCh);
+                state.apiCfgEditId = savedCh.id;
+            }
+            s.apiProvider = 'custom';
+            s.activeApiChannelId = savedCh.id;
+            state.selectedChannelVal = `custom:${savedCh.id}`;
+            state.apiCfgStatus = model ? `已保存「${name} · ${model}」` : `已保存「${name}」，请再填写或拉取模型名`;
+            state.apiCfgError = false;
+            saveSettings?.();
+            refreshCfgUi();
+        });
+        scope.querySelector('[data-stai-cfg-del]')?.addEventListener('click', () => {
+            if (!state.apiCfgEditId) return;
+            const s = getSettings?.();
+            if (!s || !Array.isArray(s.apiChannels)) return;
+            const idx = s.apiChannels.findIndex((c) => c.id === state.apiCfgEditId);
+            if (idx >= 0) s.apiChannels.splice(idx, 1);
+            const next = s.apiChannels[0] || null;
+            s.activeApiChannelId = next?.id || '';
+            state.apiCfgEditId = next?.id || '';
+            state.apiCfgName = next?.name || '';
+            state.apiCfgUrl = next?.baseUrl || 'https://api.openai.com/v1';
+            state.apiCfgKey = next?.apiKey || '';
+            state.apiCfgModel = next?.model || '';
+            state.selectedChannelVal = next ? `custom:${next.id}` : 'custom:__none__';
+            state.apiCfgStatus = '已删除该配置';
+            state.apiCfgError = false;
+            saveSettings?.();
+            refreshCfgUi();
+        });
+    };
+
+    const renderTargetCardHtml = ({ channels, sides, leftTag, rightTag, targetKindLabel }) => `
+        <div class="wbo-stai-card is-config">
+            <div class="wbo-stai-card-head">
+                <span class="wbo-stai-card-title">应用目标</span>
+                <span class="wbo-stai-card-meta">${esc(targetKindLabel)}</span>
+            </div>
+            <div class="wbo-stai-side-grid">
+                ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'left', tag: leftTag, name: sides.left?.name, active: state.targetSide === 'left', disabled: !isWritableTarget(sides.left) })}
+                ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'right', tag: rightTag, name: sides.right?.name, active: state.targetSide === 'right', disabled: !isWritableTarget(sides.right) })}
+            </div>
+            <div class="wbo-stai-api-row">
+                <span class="wbo-stai-field-label">AI 接口</span>
+                <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-channel aria-label="AI 接口">
+                    ${channels.length === 0
+                        ? `<option value="custom:__none__"${state.selectedChannelVal !== 'host' ? ' selected' : ''}>自定义 API（未配置）</option>`
+                        : channels.map((c) => `<option value="custom:${esc(c.id)}"${state.selectedChannelVal === `custom:${c.id}` ? ' selected' : ''}>自定义 · ${esc(c.name || '通道')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
+                    <option value="host"${state.selectedChannelVal === 'host' ? ' selected' : ''}>酒馆当前 API（备用）</option>
+                </select>
+            </div>
+        </div>
+    `;
 
     const render = () => {
         if (disposed || !root) return;
@@ -950,28 +1117,17 @@ export function openStitchAiModal({
                     <button type="button" class="wbo-stitch-seg-btn${state.tab === 'placement' ? ' is-active' : ''}" data-stai-tab="placement">定位建议</button>
                     <button type="button" class="wbo-stitch-seg-btn${state.tab === 'audit' ? ' is-active' : ''}" data-stai-tab="audit">体检排错</button>
                 </div>
-                <div class="wbo-stai-nav-tools">
-                    <div class="wbo-stai-side-grid wbo-stai-side-grid-nav" title="应用目标（${esc(targetKindLabel)}）">
-                        ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'left', tag: leftTag, name: sides.left?.name, active: state.targetSide === 'left', disabled: !isWritableTarget(sides.left) })}
-                        ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'right', tag: rightTag, name: sides.right?.name, active: state.targetSide === 'right', disabled: !isWritableTarget(sides.right) })}
-                    </div>
-                    <button type="button" class="wbo-stitch-chip-btn wbo-stai-nav-chip${state.showApiConfig ? ' is-active' : ''}" data-stai-api-cfg-toggle title="展开 / 收起 AI 接口选择与自定义配置">
-                        <span class="wbo-stai-nav-chip-text">${esc(getApiChipLabel())}</span>
-                        <span class="wbo-stai-nav-caret" aria-hidden="true">${state.showApiConfig ? '▴' : '▾'}</span>
-                    </button>
-                    <button type="button" class="wbo-stitch-chip-btn wbo-stai-nav-chip${state.showManualBox ? ' is-active' : ''}" data-stai-manual-toggle title="复制提示词 / 粘贴外部 AI 返回的 JSON">JSON</button>
-                </div>
             </div>
-            ${renderApiDrawerHtml(channels)}
             <div class="wbo-stai-scroll">
+                ${renderTargetCardHtml({ channels, sides, leftTag, rightTag, targetKindLabel })}
                 ${state.statusMsg ? `<div class="wbo-stai-status${state.statusError ? ' is-error' : ''}">${esc(state.statusMsg)}</div>` : ''}
                 ${state.showManualBox ? `
                     <div class="wbo-stai-card is-manual">
                         <div class="wbo-stai-card-head">
-                            <span class="wbo-stai-card-title">导入外部 AI 结果</span>
+                            <span class="wbo-stai-card-title">粘贴外部 AI 的回复</span>
                             <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-parse-manual>解析并预览</button>
                         </div>
-                        <textarea class="wbo-stitch-inline-textarea" data-stai-manual-json placeholder="将外部 AI 返回的 JSON 粘贴到此处..." spellcheck="false">${esc(state.manualJsonText)}</textarea>
+                        <textarea class="wbo-stitch-inline-textarea" data-stai-manual-json placeholder="把外部 AI 回复的 JSON 粘贴到这里：解析后只做预览，点「应用所选到草稿」才会进草稿。" spellcheck="false">${esc(state.manualJsonText)}</textarea>
                     </div>
                 ` : ''}
                 ${bodyHtml}
@@ -979,11 +1135,22 @@ export function openStitchAiModal({
             </div>
             <div class="wbo-stai-footer">
                 <button type="button" class="wbo-stitch-chip-btn wbo-stai-footer-sec" data-stai-copy-prompt ${state.busy ? 'disabled' : ''}>${copyBtnText}</button>
+                <button type="button" class="wbo-stitch-chip-btn wbo-stai-footer-sec${state.showManualBox ? ' is-active' : ''}" data-stai-manual-toggle title="把外部 AI 回复的 JSON 粘进来，解析成可勾选的建议">粘贴结果</button>
                 <button type="button" class="wbo-stitch-chip-btn is-primary wbo-stai-footer-pri" data-stai-run ${runBtnDisabled ? 'disabled' : ''}>${runBtnText}</button>
             </div>
         `;
 
+        syncHeaderCfgBtn();
         bindEvents();
+    };
+
+    /** Bring a freshly opened card into view without scrolling the page behind the dialog. */
+    const revealInScroll = (selector) => {
+        const box = root.querySelector('.wbo-stai-scroll');
+        const card = root.querySelector(selector);
+        if (!box || !card) return;
+        const delta = card.getBoundingClientRect().top - box.getBoundingClientRect().top;
+        if (delta < 0 || delta > box.clientHeight - 80) box.scrollTop += delta - 8;
     };
 
     const refreshPickInPlace = (flavor) => {
@@ -1110,128 +1277,12 @@ export function openStitchAiModal({
                 }
                 saveSettings?.();
             }
-            if (val === 'custom:__none__') {
-                state.showApiConfig = true;
-                render();
-            }
-        });
-        root.querySelector('[data-stai-api-cfg-toggle]')?.addEventListener('click', () => {
-            state.showApiConfig = !state.showApiConfig;
-            render();
-        });
-        root.querySelector('[data-stai-cfg-select]')?.addEventListener('change', (ev) => {
-            const id = ev.currentTarget.value;
-            const s = getSettings?.() || {};
-            const ch = (s.apiChannels || []).find((c) => c.id === id) || null;
-            state.apiCfgEditId = ch ? ch.id : '';
-            state.apiCfgName = ch?.name || '';
-            state.apiCfgUrl = ch?.baseUrl || 'https://api.openai.com/v1';
-            state.apiCfgKey = ch?.apiKey || '';
-            state.apiCfgModel = ch?.model || '';
-            state.apiCfgStatus = '';
-            state.apiCfgError = false;
-            if (ch && typeof s === 'object') {
-                s.apiProvider = 'custom';
-                s.activeApiChannelId = ch.id;
-                state.selectedChannelVal = `custom:${ch.id}`;
-                saveSettings?.();
-            }
-            render();
-        });
-        root.querySelector('[data-stai-cfg-new]')?.addEventListener('click', () => {
-            state.apiCfgEditId = '';
-            state.apiCfgName = '';
-            state.apiCfgUrl = 'https://api.openai.com/v1';
-            state.apiCfgKey = '';
-            state.apiCfgModel = '';
-            state.apiCfgStatus = '已切换为新建配置，填写后点击「保存」';
-            state.apiCfgError = false;
-            render();
-        });
-        root.querySelector('[data-stai-cfg-name]')?.addEventListener('input', (ev) => { state.apiCfgName = ev.target.value; });
-        root.querySelector('[data-stai-cfg-url]')?.addEventListener('input', (ev) => { state.apiCfgUrl = ev.target.value; });
-        root.querySelector('[data-stai-cfg-key]')?.addEventListener('input', (ev) => { state.apiCfgKey = ev.target.value; });
-        root.querySelector('[data-stai-cfg-model]')?.addEventListener('input', (ev) => { state.apiCfgModel = ev.target.value; });
-        root.querySelector('[data-stai-cfg-eye]')?.addEventListener('click', () => {
-            state.apiCfgShowKey = !state.apiCfgShowKey;
-            render();
-        });
-        root.querySelector('[data-stai-cfg-fetch]')?.addEventListener('click', async () => {
-            if (state.apiCfgBusy) return;
-            state.apiCfgBusy = true;
-            state.apiCfgStatus = '正在拉取模型列表...';
-            state.apiCfgError = false;
-            render();
-            try {
-                const models = await fetchCustomApiModels({ baseUrl: state.apiCfgUrl, apiKey: state.apiCfgKey });
-                if (disposed) return;
-                state.apiCfgModels = models;
-                if (!String(state.apiCfgModel || '').trim() && models.length > 0) {
-                    state.apiCfgModel = models[0];
-                }
-                state.apiCfgStatus = models.length > 0 ? `已拉取 ${models.length} 个模型，可在输入框选择` : '接口未返回模型列表，请手动填写模型名';
-                state.apiCfgError = false;
-            } catch (err) {
-                if (disposed) return;
-                state.apiCfgStatus = String(err?.message || err);
-                state.apiCfgError = true;
-            } finally {
-                state.apiCfgBusy = false;
-                if (!disposed) render();
-            }
-        });
-        root.querySelector('[data-stai-cfg-save]')?.addEventListener('click', () => {
-            const baseUrl = String(state.apiCfgUrl || '').trim();
-            const model = String(state.apiCfgModel || '').trim();
-            const apiKey = String(state.apiCfgKey || '').trim();
-            const name = String(state.apiCfgName || '').trim() || '自定义通道';
-            if (!baseUrl) {
-                state.apiCfgStatus = '请先填写 Base URL';
-                state.apiCfgError = true;
-                render();
-                return;
-            }
-            const s = getSettings?.();
-            if (!s || typeof s !== 'object') return;
-            if (!Array.isArray(s.apiChannels)) s.apiChannels = [];
-            let savedCh = state.apiCfgEditId ? s.apiChannels.find((c) => c.id === state.apiCfgEditId) : null;
-            if (savedCh) {
-                Object.assign(savedCh, { name, baseUrl, apiKey, model });
-            } else {
-                savedCh = { id: createApiChannelId(s.apiChannels), name, baseUrl, apiKey, model };
-                s.apiChannels.push(savedCh);
-                state.apiCfgEditId = savedCh.id;
-            }
-            s.apiProvider = 'custom';
-            s.activeApiChannelId = savedCh.id;
-            state.selectedChannelVal = `custom:${savedCh.id}`;
-            state.apiCfgStatus = model ? `已保存「${name} · ${model}」` : `已保存「${name}」，请再填写或拉取模型名`;
-            state.apiCfgError = false;
-            saveSettings?.();
-            render();
-        });
-        root.querySelector('[data-stai-cfg-del]')?.addEventListener('click', () => {
-            if (!state.apiCfgEditId) return;
-            const s = getSettings?.();
-            if (!s || !Array.isArray(s.apiChannels)) return;
-            const idx = s.apiChannels.findIndex((c) => c.id === state.apiCfgEditId);
-            if (idx >= 0) s.apiChannels.splice(idx, 1);
-            const next = s.apiChannels[0] || null;
-            s.activeApiChannelId = next ? next.id : '';
-            state.apiCfgEditId = next ? next.id : '';
-            state.apiCfgName = next?.name || '';
-            state.apiCfgUrl = next?.baseUrl || 'https://api.openai.com/v1';
-            state.apiCfgKey = next?.apiKey || '';
-            state.apiCfgModel = next?.model || '';
-            state.selectedChannelVal = next ? `custom:${next.id}` : 'custom:__none__';
-            state.apiCfgStatus = '已删除该通道';
-            state.apiCfgError = false;
-            saveSettings?.();
-            render();
+            if (val === 'custom:__none__') openApiCfgModal();
         });
         root.querySelector('[data-stai-manual-toggle]')?.addEventListener('click', () => {
             state.showManualBox = !state.showManualBox;
             render();
+            if (state.showManualBox) revealInScroll('.wbo-stai-card.is-manual');
         });
         root.querySelector('[data-stai-manual-json]')?.addEventListener('input', (ev) => {
             state.manualJsonText = ev.target.value;
