@@ -62,10 +62,13 @@ test('R46: real stitch expanded actions fit phone and indented desktop panes and
         });
         await waitForCondition(cdp, () => !!document.querySelector('[data-save-draft="left"]'));
         assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
-        await cdp.evalFn(() => document.querySelector('[data-toggle-multi="left"]').click());
+        await cdp.evalFn(() => document.querySelector('[data-toggle-multi-all]').click());
         await cdp.clickSelector('[data-select-all="left"]');
         await cdp.evalFn(() => { document.querySelector('[data-pane-sel-slot="left"]').style.maxWidth = '200px'; });
         assert.deepEqual(await cdp.evalFn(auditButtons, '[data-pane-sel-slot="left"]'), []);
+        // R43: row-level compare/copy/delete icons must stay inside a 200px pane even with the multi checkbox on
+        await cdp.evalFn(() => { document.querySelector('[data-pane-list="left"]').style.maxWidth = '200px'; });
+        assert.deepEqual(await cdp.evalFn(auditButtons, '[data-stitch-pane="left"] [data-stitch-row="left"]'), [], JSON.stringify({ viewport }));
     }
 }));
 
@@ -218,7 +221,7 @@ test('R46: actual manager, settings, organize, scan, grouping, dedup, compare an
         await cdp.clickSelector('[data-toggle-expand="left"]');
         await waitForCondition(cdp, () => !!document.querySelector('[data-inline-panel]'));
         await audit('收藏库只读展开', '.wbo-stitch-inline-tools', viewport);
-        await cdp.clickSelector('[data-toggle-multi="left"]');
+        await cdp.clickSelector('[data-toggle-multi-all]');
         await cdp.clickSelector('[data-select-all="left"]');
         await audit('收藏库多选', '.wbo-stitch-sel-bar', viewport);
     }

@@ -439,7 +439,7 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         favMenuBtn.click();
         assert.ok(dom.doc.querySelector('[data-fav-new-group="left"]'), 'opening + 分组 menu mounts + 新建收藏分组 on document.body');
         // Clicking another button (多选) immediately auto-dismisses the open popover
-        stitchHandle.modal.querySelector('[data-toggle-multi="left"]').click();
+        stitchHandle.modal.querySelector('[data-toggle-multi-all]').click();
         assert.equal(dom.doc.querySelector('[data-fav-new-group="left"]'), null, 'clicking another button auto-dismisses open popover');
         assert.equal(fetchCount, 0, 'switching to 收藏库 must not trigger network fetch');
         assert.ok(stitchHandle.overlay.classList.contains('wbo-floating-overlay'), 'stitch modal must be non-modal floating window');
@@ -817,9 +817,22 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(handle.modal.querySelector('[data-only-enabled="left"]')?.textContent.trim(), '只看已开', 'toggling off restores 只看已开 label');
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'toggling 只看已开 off restores all entries');
             assert.equal(handle.modal.querySelectorAll('[data-pane-count]').length, 0, 'must not render redundant 共 N 条');
-            assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-search-row [data-toggle-multi="left"]'), '多选 sits compactly in search row');
+            const chromeMultiBtn = handle.modal.querySelector('.wbo-stitch-win-chrome [data-toggle-multi-all]');
+            assert.ok(chromeMultiBtn, 'R27: one shared 多选 switch lives in the top chrome');
+            assert.equal(chromeMultiBtn.textContent.trim(), '多选');
+            assert.equal(chromeMultiBtn.querySelector('.wbo-stitch-multi-glyph svg') !== null, true, '多选 keeps an icon glyph so it reads apart from the other chrome chips');
+            assert.equal(handle.modal.querySelectorAll('[data-toggle-multi]').length, 0, 'R27: pane search rows must not carry a per-side 多选 button');
             assert.ok(handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-search-row [data-create-menu-toggle="left"]'), '+ 新建 sits cleanly in search row without clipping row 1');
-            assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-head-row1 [data-toggle-multi]').length, 0, '多选 must not sit next to book selector');
+            chromeMultiBtn.click();
+            assert.equal(chromeMultiBtn.getAttribute('aria-pressed'), 'true', 'one click arms both panes');
+            assert.ok(chromeMultiBtn.classList.contains('is-multi-on'));
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="left"] [data-entry-check]').length > 0, true, 'left pane gains checkboxes');
+            const rightRowCount = handle.modal.querySelectorAll('[data-stitch-pane="right"] [data-stitch-row]').length;
+            assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="right"] [data-entry-check]').length, rightRowCount, 'right pane follows the same single click for every row it has');
+            chromeMultiBtn.click();
+            assert.equal(chromeMultiBtn.getAttribute('aria-pressed'), 'false');
+            assert.equal(handle.modal.querySelectorAll('[data-entry-check]').length, 0, 'second click exits multi-select on both panes at once');
+            assert.equal(chromeMultiBtn.textContent.trim(), '多选');
             assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-head-row1 [data-create-menu-toggle]').length, 0, '+ 新建 must not squeeze row 1 book selector');
             assert.ok(handle.overlay.classList.contains('wbo-floating-overlay'), 'non-modal floating overlay');
             assert.ok(onRow?.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-name'), 'title sits in single compact row');
@@ -1681,15 +1694,23 @@ test('R43: row diff buttons show semantic status pills in dual compare and fall 
         handle = openWorldbookStitchModal({ stack: true, leftBook: '源书A', rightBook: '对照B' });
         await new Promise((r) => setTimeout(r, 40));
 
-        const sameBtn = handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="1"] .wbo-stitch-row-diff-btn');
-        const modBtn = handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="2"] .wbo-stitch-row-diff-btn');
-        const onlyBtn = handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="3"] .wbo-stitch-row-diff-btn');
-        assert.equal(sameBtn?.textContent.trim(), '相同');
-        assert.ok(sameBtn?.classList.contains('is-status-same'));
+        // R43 revised (plan A): only 有差异 keeps a text micro-label; 相同 / 仅本侧 become icon compare + quick copy/delete
+        const rowOf = (uid) => handle.modal.querySelector(`[data-stitch-row="left"][data-entry-uid="${uid}"]`);
+        const sameBtn = rowOf(1).querySelector('.wbo-stitch-row-diff-btn');
+        const modBtn = rowOf(2).querySelector('.wbo-stitch-row-diff-btn');
+        const onlyBtn = rowOf(3).querySelector('.wbo-stitch-row-diff-btn');
+        assert.equal(sameBtn, null, '相同 rows no longer render a text badge');
+        assert.equal(onlyBtn, null, '仅本侧 rows no longer render a text badge');
         assert.equal(modBtn?.textContent.trim(), '有差异');
         assert.ok(modBtn?.classList.contains('is-status-modified'));
-        assert.equal(onlyBtn?.textContent.trim(), '仅本侧');
-        assert.ok(onlyBtn?.classList.contains('is-status-only'));
+        assert.equal(handle.modal.querySelector('[data-stitch-row="left"]').textContent.includes('仅本侧'), false, 'no visible 仅本侧 text inside the row list');
+        for (const uid of [1, 3]) {
+            assert.ok(rowOf(uid).querySelector('.wbo-stitch-row-act.is-compare'), `row ${uid} keeps a card-top compare entry as an icon`);
+        }
+        for (const uid of [1, 2, 3]) {
+            assert.ok(rowOf(uid).querySelector('[data-row-copy]'), `row ${uid} exposes quick duplicate`);
+            assert.ok(rowOf(uid).querySelector('[data-row-delete]'), `row ${uid} exposes quick delete`);
+        }
         assert.equal(handle.modal.querySelectorAll('[data-stitch-row].is-status-modified, [data-stitch-row].is-status-only').length, 0, 'rows no longer use left border stripe classes');
         const chrome = handle.modal.querySelector('.wbo-stitch-win-chrome');
         assert.equal(chrome?.querySelector('.wbo-stitch-win-title'), null, 'meaningless static title removed from top chrome');
@@ -1705,8 +1726,9 @@ test('R43: row diff buttons show semantic status pills in dual compare and fall 
         handle.modal.querySelector('[data-kind-switch="right"][data-kind="favorites"]')?.click();
         await new Promise((r) => setTimeout(r, 20));
         const fallbackBtns = [...handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-diff-btn')];
-        assert.equal(fallbackBtns.length, 3);
-        assert.ok(fallbackBtns.every((b) => b.textContent.trim() === '对比' && b.classList.contains('is-status-neutral')));
+        assert.equal(fallbackBtns.length, 0, 'favorites counterpart no longer paints 对比 text pills on worldbook rows');
+        const fallbackIcons = [...handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-act.is-compare')];
+        assert.equal(fallbackIcons.length, 3, 'every row still keeps an icon compare entry');
     } finally {
         handle?.close();
         pw.bindPanelCallbacks(prevCallbacks);

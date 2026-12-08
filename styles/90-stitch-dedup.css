@@ -567,6 +567,41 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-weight: 400 !important;
 }
 
+/* R27: one shared multi-select switch (both panes enter/exit together).
+   Icon + word keeps it findable next to the faceless chrome icons, while the tint stays quiet. */
+.wbo-stitch-multi-btn {
+    gap: 5px !important;
+    min-width: 76px !important;
+    padding: 0 8px !important;
+    font-weight: 600 !important;
+    border-color: color-mix(in srgb, var(--wbo-st-active, #4A6578) 26%, var(--wbo-st-border)) !important;
+    background: var(--wbo-st-card-on) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-stitch-multi-glyph {
+    display: inline-flex;
+    align-items: center;
+    color: var(--wbo-st-active, #4A6578);
+    opacity: 0.92;
+}
+
+.wbo-stitch-multi-btn:hover {
+    background: var(--wbo-st-hover) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-active, #4A6578) 44%, var(--wbo-st-border)) !important;
+}
+
+.wbo-stitch-multi-btn.is-multi-on,
+.wbo-stitch-multi-btn.is-multi-mixed {
+    background: color-mix(in srgb, var(--wbo-st-active, #4A6578) 11%, var(--wbo-st-card-on)) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-active, #4A6578) 38%, var(--wbo-st-border)) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-stitch-multi-btn.is-multi-on .wbo-stitch-multi-label {
+    color: var(--wbo-st-active, #4A6578);
+}
+
 .wbo-stitch-chrome-dot {
     width: 5px;
     height: 5px;
@@ -2340,6 +2375,48 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     height: 6px;
     border-radius: 2px;
     flex-shrink: 0;
+}
+
+/* R43 revised (plan A): quiet per-row icon actions — compare (kept as icon when the row is not
+   "有差异"), duplicate and delete. No filled buttons, no extra borders until hover. */
+.wbo-stitch-row-act {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 22px !important;
+    min-width: 22px !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 4px !important;
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    color: color-mix(in srgb, var(--wbo-st-fg) 62%, var(--wbo-st-fg-muted)) !important;
+    cursor: pointer;
+    transition: color 0.14s, background 0.14s, border-color 0.14s;
+}
+
+.wbo-stitch-row-act:hover {
+    background: var(--wbo-st-hover, rgba(24, 26, 31, 0.06)) !important;
+    border-color: var(--wbo-st-border) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-stitch-row-act.is-compare:hover {
+    color: var(--wbo-st-teal-fg, var(--wbo-st-teal)) !important;
+    border-color: var(--wbo-st-teal-border, var(--wbo-st-border)) !important;
+    background: var(--wbo-st-teal-bg, var(--wbo-st-hover)) !important;
+}
+
+.wbo-stitch-row-act.is-danger:hover {
+    color: var(--wbo-st-danger) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-danger) 38%, var(--wbo-st-border)) !important;
+    background: var(--wbo-st-danger-bg, var(--wbo-st-hover)) !important;
+}
+
+.wbo-stitch-entry-row.is-off .wbo-stitch-row-act {
+    opacity: 0.72;
 }
 
 .wbo-stitch-row-diff-btn:hover {

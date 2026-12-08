@@ -4420,6 +4420,16 @@ export function openWorldbookStitchModal({
                 ? '<span class="wbo-stitch-row-status-dot" aria-hidden="true"></span>'
                 : '';
             const diffBtnHtml = `<button type="button" class="wbo-stitch-row-diff-btn ${diffPill.cls}" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}" title="${esc(diffPill.title)}">${dotHtml}${diffPill.label}</button>`;
+            // R43 修订（方案 A）：只有「有差异」行保留对比微标签，其余行把无意义的「仅本侧/相同」
+            // 文字换成图标形式的对比入口 + 快捷复制/删除，卡片顶部对比入口（R46）依然保留。
+            const keepDiffLabel = diffPill.cls === 'is-status-modified';
+            const compareBtnHtml = keepDiffLabel
+                ? diffBtnHtml
+                : `<button type="button" class="wbo-stitch-row-act is-compare" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}" title="${esc(diffPill.title)}" aria-label="打开对比">${wboIcon('columns-2', 14, { strokeWidth: 2 })}</button>`;
+            const quickRowActionsHtml = `
+                <button type="button" class="wbo-stitch-row-act" data-row-copy="${esc(side)}" data-uid="${esc(entry.uid)}" title="复制此条目（写入草稿，可撤回）" aria-label="复制条目">${wboIcon('copy', 14, { strokeWidth: 2 })}</button>
+                <button type="button" class="wbo-stitch-row-act is-danger" data-row-delete="${esc(side)}" data-uid="${esc(entry.uid)}" title="删除此条目（写入草稿，可撤回）" aria-label="删除条目">${wboIcon('trash-2', 14, { strokeWidth: 2 })}</button>
+            `;
             const starred = isFavPane || favKeySet.has(uidKey.trim());
             const sourceKindLabel = entry.sourceKind === 'preset' ? '预设' : '世界书';
             // 来源标签本身就是「跳转原书」：点击载入原书并定位原条目（末尾 ↗ 提示可跳转）
@@ -4450,7 +4460,8 @@ export function openWorldbookStitchModal({
                             ${!isFavPane ? `
                                 <div class="wbo-stitch-entry-controls">
                                     <button type="button" class="wbo-stitch-star-btn${starred ? ' is-starred' : ''}" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${wboIcon('star', 14, { filled: starred })}</button>
-                                    ${diffBtnHtml}
+                                    ${compareBtnHtml}
+                                    ${quickRowActionsHtml}
                                     <button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${enabled ? 'true' : 'false'}" data-entry-switch="${side}" data-uid="${esc(entry.uid)}" title="${enabled ? '点击关闭此条目' : '点击开启此条目'}"></button>
                                 </div>
                             ` : ''}
@@ -4584,7 +4595,6 @@ export function openWorldbookStitchModal({
         const browseKind = isLeft ? state.leftBrowseKind : state.rightBrowseKind;
         const targetName = isLeft ? state.leftTarget : state.rightTarget;
         const items = isLeft ? state.leftItems : state.rightItems;
-        const multiMode = isLeft ? state.leftMultiSelect : state.rightMultiSelect;
         const query = isLeft ? state.leftQuery : state.rightQuery;
         const isShowingSameKind = browseKind === loadedKind;
         const isCustomFavGroup = browseKind === 'favorites'
@@ -4642,9 +4652,6 @@ export function openWorldbookStitchModal({
 
         const paneLoading = isLeft ? state.loadingLeft : state.loadingRight;
         const selected = isLeft ? state.leftSelected : state.rightSelected;
-        const multiBtnLabel = multiMode
-            ? (selected.size > 0 ? `已选 ${selected.size} 条` : '退出多选')
-            : '多选';
         return `
             <section class="wbo-stitch-pane" data-stitch-pane="${side}">
                 <div class="wbo-stitch-pane-head" data-wbo-drag-handle>
@@ -4662,7 +4669,6 @@ export function openWorldbookStitchModal({
                     <div class="wbo-stitch-head-row3">
                         <div class="wbo-stitch-search-row">
                             <input type="search" class="wbo-input wbo-stitch-filter-input" data-pane-search="${side}" value="${esc(query)}" placeholder="搜索条目..." autocomplete="off" spellcheck="false">
-                            <button type="button" class="wbo-stitch-chip-btn${multiMode ? ' is-active' : ''}" data-toggle-multi="${side}">${multiBtnLabel}</button>
                             ${createMenuHtml}
                         </div>
                         <div class="wbo-stitch-list-bar" data-pane-list-bar="${side}">
@@ -4819,15 +4825,64 @@ export function openWorldbookStitchModal({
             slot.innerHTML = renderPaneSelectionBarHtml(side);
             bindPaneSelectionBarEvents(slot);
         }
-        const multiBtn = root.querySelector(`[data-toggle-multi="${side}"]`);
-        if (multiBtn) {
-            const multiMode = side === 'left' ? state.leftMultiSelect : state.rightMultiSelect;
-            const selected = side === 'left' ? state.leftSelected : state.rightSelected;
-            multiBtn.textContent = multiMode
-                ? (selected.size > 0 ? `已选 ${selected.size} 条` : '退出多选')
-                : '多选';
-            multiBtn.classList.toggle('is-active', multiMode);
+        syncMultiToggleButton();
+    }
+
+    /**
+     * One single multi-select switch for BOTH panes (R27). Each side keeps its own draft bottom bar,
+     * its own selection set and its own cross-pane drag behavior — only the entry/exit is merged.
+     */
+    function renderMultiToggleBtnHtml() {
+        const bothOn = state.leftMultiSelect && state.rightMultiSelect;
+        const mixed = state.leftMultiSelect !== state.rightMultiSelect;
+        const total = state.leftSelected.size + state.rightSelected.size;
+        const label = bothOn
+            ? (total > 0 ? `已选 ${total} 条` : '退出多选')
+            : (mixed ? '多选 · 单栏' : '多选');
+        return `
+            <button type="button" class="wbo-stitch-chrome-btn wbo-stitch-multi-btn${bothOn ? ' is-multi-on' : ''}${mixed ? ' is-multi-mixed' : ''}" data-toggle-multi-all aria-pressed="${bothOn ? 'true' : 'false'}" title="${bothOn ? '退出多选（左右两栏同时退出）' : '左右两栏同时进入多选；两侧底栏操作与跨栏拖拽仍各自独立'}">
+                <span class="wbo-stitch-multi-glyph" aria-hidden="true">${wboIcon('list-check', 13)}</span>
+                <span class="wbo-stitch-multi-label">${label}</span>
+            </button>
+        `;
+    }
+
+    function syncMultiToggleButton() {
+        const btn = root?.querySelector('[data-toggle-multi-all]');
+        if (!btn) return;
+        const bothOn = state.leftMultiSelect && state.rightMultiSelect;
+        const mixed = state.leftMultiSelect !== state.rightMultiSelect;
+        const total = state.leftSelected.size + state.rightSelected.size;
+        btn.classList.toggle('is-multi-on', bothOn);
+        btn.classList.toggle('is-multi-mixed', mixed);
+        btn.setAttribute('aria-pressed', bothOn ? 'true' : 'false');
+        const label = btn.querySelector('.wbo-stitch-multi-label');
+        if (label) {
+            label.textContent = bothOn
+                ? (total > 0 ? `已选 ${total} 条` : '退出多选')
+                : (mixed ? '多选 · 单栏' : '多选');
         }
+        btn.title = bothOn ? '退出多选（左右两栏同时退出）' : '左右两栏同时进入多选；两侧底栏操作与跨栏拖拽仍各自独立';
+    }
+
+    function setBothMultiSelect(next) {
+        state.leftMultiSelect = next;
+        state.rightMultiSelect = next;
+        if (!next) {
+            state.leftSelected.clear();
+            state.rightSelected.clear();
+        }
+        for (const side of ['left', 'right']) {
+            const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+            if (!listEl) continue;
+            const savedTop = listEl.scrollTop;
+            listEl.innerHTML = renderPaneListHtml(side);
+            bindPaneListRowEvents(listEl);
+            listEl.scrollTop = savedTop;
+        }
+        updatePaneSelectionSlot('left');
+        updatePaneSelectionSlot('right');
+        syncMultiToggleButton();
     }
 
     function bindPaneSelectionBarEvents(container) {
@@ -5283,6 +5338,18 @@ export function openWorldbookStitchModal({
                 openEntryInFullDiff(diffBtn.getAttribute('data-open-diff'), diffBtn.getAttribute('data-uid'));
                 return;
             }
+            const rowCopyBtn = target.closest('[data-row-copy]');
+            if (rowCopyBtn) {
+                ev.stopPropagation();
+                void duplicateEntryInPane(rowCopyBtn.getAttribute('data-row-copy'), rowCopyBtn.getAttribute('data-uid'));
+                return;
+            }
+            const rowDeleteBtn = target.closest('[data-row-delete]');
+            if (rowDeleteBtn) {
+                ev.stopPropagation();
+                void handleDeleteEntries(rowDeleteBtn.getAttribute('data-row-delete'), [rowDeleteBtn.getAttribute('data-uid')]);
+                return;
+            }
             const favJumpBtn = target.closest('[data-fav-jump]');
             if (favJumpBtn) {
                 ev.stopPropagation();
@@ -5538,27 +5605,9 @@ export function openWorldbookStitchModal({
             btn.addEventListener('click', togglePaneSyntax);
         });
 
-        // On-demand multi-select toggle (preserves scrollTop)
-        root.querySelectorAll('[data-toggle-multi]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const side = btn.getAttribute('data-toggle-multi');
-                if (side === 'left') {
-                    state.leftMultiSelect = !state.leftMultiSelect;
-                    if (!state.leftMultiSelect) state.leftSelected.clear();
-                } else {
-                    state.rightMultiSelect = !state.rightMultiSelect;
-                    if (!state.rightMultiSelect) state.rightSelected.clear();
-                }
-                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
-                const savedTop = listEl ? listEl.scrollTop : 0;
-                btn.classList.toggle('is-active', side === 'left' ? state.leftMultiSelect : state.rightMultiSelect);
-                if (listEl) {
-                    listEl.innerHTML = renderPaneListHtml(side);
-                    bindPaneListRowEvents(listEl);
-                    listEl.scrollTop = savedTop;
-                }
-                updatePaneSelectionSlot(side);
-            });
+        // Single top-bar multi-select switch (R27): both panes enter/exit together
+        root.querySelector('[data-toggle-multi-all]')?.addEventListener('click', () => {
+            setBothMultiSelect(!(state.leftMultiSelect && state.rightMultiSelect));
         });
 
         // Restore to initial session snapshot
@@ -6643,6 +6692,7 @@ export function openWorldbookStitchModal({
             <div class="wbo-stitch-win-chrome" data-wbo-drag-handle>
                 <div class="wbo-stitch-chrome-tools">
                     <button type="button" class="wbo-stitch-chrome-btn is-ai" data-stitch-ai-open title="AI 辅助定位、思维链适配与条目撰写">AI 辅助</button>
+                    ${renderMultiToggleBtnHtml()}
                     <button type="button" class="wbo-stitch-chrome-btn${state.replacePicker ? ' is-active' : ''}" data-replace-toggle="all" title="在单栏或双栏中批量查找替换（支持多组与正则）">批量替换</button>
                     <button type="button" class="wbo-stitch-chrome-btn" data-stitch-audit-open title="本地检查变量引用、闭合标签与结构问题">体检${auditCount > 0 ? '<span class="wbo-stitch-chrome-dot" aria-hidden="true"></span>' : ''}</button>
                     <button type="button" class="wbo-stitch-chrome-btn is-policy" data-stitch-dup-policy title="${esc(dupInfo.tip)}">遇重:${esc(dupInfo.short)}</button>

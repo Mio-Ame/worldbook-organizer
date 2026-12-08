@@ -449,14 +449,14 @@ test('stitch preserves the other pane and drives reorder, undo, compare and synt
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await waitForCondition(cdp, () => document.querySelector('[data-entry-wrap="left"]')?.dataset.entryUid === '2');
         const nextTap = await cdp.evalFn(() => {
-            const button = document.querySelector('[data-toggle-multi="left"]');
+            const button = document.querySelector('[data-toggle-multi-all]');
             const r = button.getBoundingClientRect();
             return { x: r.x + r.width / 2, y: r.y + r.height / 2, id: 2 };
         });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [nextTap] });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        assert.equal(await cdp.evalFn(() => document.querySelector('[data-toggle-multi="left"]').classList.contains('is-active')), true,
-            'the physical tap after reordering must reach the workbench toolbar');
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-toggle-multi-all]').getAttribute('aria-pressed')), 'true',
+            'the physical tap after reordering must reach the workbench chrome switch');
         assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     } finally {

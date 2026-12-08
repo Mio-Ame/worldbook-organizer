@@ -1,29 +1,32 @@
 # NEXT · Worldbook Organizer
 
-## 当前已推 dev 状态（2026-12-09 v2.35.419）
+## 当前已推 dev 状态（2026-12-09 v2.35.420）
 - 工作树：`F:\MyAiProject\01-酒馆-ST\插件与工具\worldbook-organizer\.codex-release-235389`（分支 `codex/mobile-group-sticky-2.35.393`，已推 `origin/dev`，严禁私推 `main` 或触碰用户本地 ST/TT 目录）。
-- `v2.35.419` 已完成并过测（446 项单测 + `stitch-feedback` 5/5 + `batch-c-workbench` 3/3 + `workbench-contrast` + `release-audit`）——本轮为「AI 辅助缝合」五项改造，全部只动 `src/panel-stitch-ai.js`、`src/core/stitch-ai.js`、`styles/90-stitch-dedup.css`、`tests/*`，未改任何冻结契约（`AGENTS.md` §0 R1~R43、`docs/用户需求-冻结-v1.md` 保持原样）：
-  1. **桌面弹窗收窄 + 配置框高度根因修复**：移除 `createSubModal` 的 `wide: true`，`.wbo-stitch-ai-modal` 桌面宽度 `820px → min(640px, 92vw)`；根因是 `.wbo-stai-select { flex: 1 1 140px }` 落在 `flex-direction: column` 的 `.wbo-stai-cfg-form` 里、把 `flex-basis` 变成了 select 的高度——现在 `flex: 1 1 140px` 只作用于横向 `.wbo-stai-api-row`，表单内 select 高度锁 `32px`，桌面（≥560px）改紧凑双列（名称 | 模型，Base URL / API Key 整行）。回归断言：`cfgInputHeights ∈ [28,40]`。
-  2. **API 选择与配置移入顶栏抽屉**：删除 body 顶部「应用目标」大卡片；顶栏第二行 = 目标栏切换 + `API · 当前模型 ▾` + `JSON`；配置抽屉 `[data-stai-api-drawer]` 默认收起，展开时含「AI 接口」下拉 + 自定义配置卡（仍只有 4 个 input，`spellcheck="false"`）。
-  3. **「AI 写条目」升级为「写 / 改」**：新增「新建条目 / 优化旧条目」两档；优化档复用分组折叠清单（搜索 + 组级全选/取消 + 清空 + 计数），加 5 个方向胶囊（精简字数 / 去绝对化禁令 / 防人设误伤 / 查重合并 / 贴合目标语体）与「关旧开新」开关；条目类型从 4 类扩到 7 类通用类别（核心规则 / 思维链节点 / 文风与语体 / 剧情与互动 / 功能组件 / 世界书设定 / 自由·自定义），全部只描述通用结构、不含个人文风偏好。
-  4. **体检排错新增「AI 查重与冲突审查」**：本地语法/变量 0 报错也能触发；只把「实际生效条目」（预设分组总闸 + `prompt_order` + 条目开关）送审，走 `E1/G1` 短码 + 防注入边界，排查跨条指令冲突、重复冗余、功能重叠，返回可勾选写入草稿的建议；AI 判定无冲突时 `allowEmpty` 解析为空 actions，状态条显示 summary 而不是报错。
-  5. **「适配要求 / 补充说明」改为紧凑多行框**：`[data-stai-note]` 由单行 `input` 变 `rows="2"` 的 `<textarea>`（`min-height: 54px` / `max-height: 112px` / `font-size: 11.5px`，placeholder 11px），上方按 Tab 变 3~4 个示例胶囊（点击追加，不抢焦点）。
-- 真实手机 / TauriTavern 实机验收待用户在 `dev` 上自测。
+- `v2.35.420` 是**用户已书面拍板的冻结契约修订**（R27 + R43 方案 A）。两份契约（`AGENTS.md` §0、`docs/用户需求-冻结-v1.md`）已同步修改并各自在「变更记录」留痕，`tests/agents-contract.test.mjs` 2/2 绿——「改需求先取得用户同意、禁止先改测试」这条没破。
+  1. **R27 多选合并到顶栏**：两栏搜索行内各一个「多选」全部删除，改为顶栏唯一一个 `[data-toggle-multi-all]`（顺序：AI 辅助 → 多选 → 批量替换 → 体检 → 遇重）。点一次两栏同时进入多选、再点一次同时退出；两侧选择集、底栏「选仅本侧 / 迁移到对侧」与跨栏拖拽仍各自独立。按钮用「list-check 图标 + 文字」与相邻纯图标按钮区分：常态低对比描边，开启后只用淡主题色底与描边（`color-mix` 11%/38%），文字变「已选 N 条 / 退出多选」，`aria-pressed` 同步；`min-width:76px` 避免开关时抖动。
+  2. **R43 方案 A（行内徽章改图标）**：条目行右侧不再渲染「仅本侧 / 相同」文字微标签（可见数 0）；只有「有差异」行保留琥珀色微标签，其后紧跟复制、删除图标；其余行的对比入口改为**图标形式**（`columns-2`，保住 R46「卡片顶部对比入口」，没有丢对比功能）+ 复制、删除图标。三个图标都是 `22×22` 透明底幽灵按钮：常态 `color-mix(fg 62%, muted)`、`strokeWidth 2`、透明边框，只有 hover 才出现描边与语义色（删除仅 hover 转危险色）；复制走 `duplicateEntryInPane`、删除走 `handleDeleteEntries`，都只进草稿、可「撤回」，保存前原生写入 0 次。收藏库行保持原样（星标 + 对比），不新增复制/删除。
+  3. 新增图标 `copy` / `list-check` / `columns-2`（`src/icons.js`，仍是内联 SVG，无 CDN）。
+- 真实手机 / TauriTavern 实机验收待用户在 `dev` 上自测（重点：手机顶栏 5 个按钮是否需要横向滑、行内 4 个图标在窄栏里的触摸命中）。
+
+## 验证数字（本轮）
+- 单测 **446/446**；`agents-contract` 2/2；`stitch-dedup` 22/22（改 4 处断言：搜索行多选→顶栏多选、有差异/相同/仅本侧状态取样、收藏库回退）。
+- 浏览器：`stitch-feedback` **5/5**（物理触摸点改打顶栏多选并核 `aria-pressed`）、`action-layout` **3/3**（新增「200px 栏 + 多选勾选态下行内 4 个图标不越界」）、`batch-c-workbench` **3/3**、`workbench-contrast` **1/1**（状态取样改为：有差异微标签 + 三个行内图标为幽灵态且对比度 ≥4.5，语义色差异改由顶部筛选图例圆点承担）、`release-audit` version 2.35.420 / 122 files / unresolved 0。
+- 真机视觉核查（脚本仅存 `.main-optimize/shot-r27-r43.mjs`，私有）：桌面顶栏多选 76×24 常态 / 80×24 开启，chrome 无溢出；行控件 134px（普通行）/ 171px（有差异行），行右边缘留 9px；手机 390 下 chrome 溢出仅 1px。
 
 ## 下一步待做（接手重点）
+### A. 等用户实机反馈后的微调（不改判据，只调数值/文案）
+1. 若手机顶栏需要横滑才能看到「遇重」，可考虑把「遇重」收进 `···` 菜单或缩成图标；先等用户真机结论，不要提前动。
+2. 行内三个图标若在窄栏里触摸误触，可考虑复制/删除改长按浮出（属交互变更，要先问用户）。
 
-### B. 需先等用户拍板冻结契约（`AGENTS.md` §0 + `docs/用户需求-冻结-v1.md`）后再动笔
-1. **R27（缝合页「多选」位置）**：用户建议左右两栏「多选」合并为顶栏 1 个按钮，点一次两侧同时进出多选（左右底栏操作与跨栏拖拽仍各自独立）。若确认，须先同步改 `AGENTS.md` §0 R27、`docs/用户需求-冻结-v1.md` 及 `tests/stitch-dedup.test.mjs:820` 等断言。
-2. **R43（「仅本侧」徽章替换为复制/删除图标）**：用户反馈列表行上的「仅本侧」徽章无意义，要求改为复制与删除图标按钮。动手前先确认方案（推荐方案 A：仅 `有差异` 行保留对比微标签并附复制/删除图标，其余行直接放快捷复制/删除图标；顶部 `仅本侧 N / 有差异 N / 相同 N` 筛选胶囊保留）。
-
-### C. AI 辅助缝合后续可选优化（不改冻结契约，可直接做）
-1. 优化档目前把勾选条目正文截到 2600 字/条、最多 8 条；若用户遇到长条目被截断，可改成「先发摘要骨架 + 按需分批」。
-2. 手机顶栏目标栏名称过长时只省略（已带 `title` 全文）；若用户希望手机上隐藏目标栏只留 API/JSON，可加一个窄屏折叠开关。
-3. 冲突审查一次最多 14 条 × 1800 字；条目极多时可加「按分组分批审查」入口。
+### B. AI 辅助缝合后续可选优化（沿用上一版 C 段，不改冻结契约）
+1. 优化档把勾选条目正文截到 2600 字/条、最多 8 条；长条目被截断时改为「摘要骨架 + 按需分批」。
+2. 冲突审查一次最多 14 条 × 1800 字；条目极多时加「按分组分批审查」入口。
+3. 手机若希望隐藏目标栏只留 API/JSON，可加窄屏折叠开关。
 
 ## 工程红线与测试命令（在 `.codex-release-235389` 执行）
-- R41 懒加载集合不可新增首开文件（`tests/stitch-feedback.browser.mjs:62`）；`styles/90-stitch-dedup.css` 禁写 `monospace`（`tests/stitch-dedup.test.mjs:834`）；所有输入/多行框必须带 `spellcheck="false"`（`tests/core-organize.test.mjs:1449`）；面板源码里 `.focus()` 必须带 `isDesktopAutoFocusAllowed()` 或 `vw > 680 && !coarse` 守卫（同文件的静态守卫用例，不要给手机弹键盘）；`NEXT.md` 与源码均须保持零第三方脚本/预设/作者真名。
-- `.main-optimize/` 绝不 `git add`；发版同步 4 处版本号（下一版 `2.35.420`）。
+- R41 懒加载集合不可新增首开文件（`tests/stitch-feedback.browser.mjs:62`）；`styles/90-stitch-dedup.css` 禁写 `monospace`（`tests/stitch-dedup.test.mjs:834`）；所有输入/多行框必须带 `spellcheck="false"`（`tests/core-organize.test.mjs:1449`）；面板源码里 `.focus()` 必须带 `isDesktopAutoFocusAllowed()` 或 `vw > 680 && !coarse` 守卫；`NEXT.md` 与源码均须保持零第三方脚本/预设/作者真名。
+- 改冻结契约的唯一合法流程：用户明确同意 → 同时改 `AGENTS.md` §0 与 `docs/用户需求-冻结-v1.md`（并写「变更记录」）→ 再改测试断言 → `tests/agents-contract.test.mjs` 必须绿。
+- `.main-optimize/` 绝不 `git add`；发版同步 4 处版本号（下一版 `2.35.421`）。
 - 回归命令（串行执行）：
   - `node --test --test-concurrency=1 tests/*.test.mjs`
-  - `$env:WBO_TEST_PLUGIN_ROOT="$PWD"; $env:WBO_E2E_SUITE="$PWD\.main-optimize"` 下串行运行 `node --test --test-concurrency=1 tests/stitch-feedback.browser.mjs`、`tests/batch-c-workbench.browser.mjs`、`$env:WBO_CONTRAST_QUICK="1"; node --test --test-concurrency=1 tests/workbench-contrast.browser.mjs`、`node .main-optimize/release-audit.mjs`。
+  - `$env:WBO_TEST_PLUGIN_ROOT="$PWD"; $env:WBO_E2E_SUITE="$PWD\.main-optimize"` 下串行运行 `node --test --test-concurrency=1 tests/stitch-feedback.browser.mjs`、`tests/action-layout.browser.mjs`、`tests/batch-c-workbench.browser.mjs`、`$env:WBO_CONTRAST_QUICK="1"; node --test --test-concurrency=1 tests/workbench-contrast.browser.mjs`、`node .main-optimize/release-audit.mjs`。
