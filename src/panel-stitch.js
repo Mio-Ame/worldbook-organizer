@@ -80,6 +80,7 @@ import {
     stitchDraftKey,
 } from './stitch-draft.js';
 import {
+    classifyWorldbooks,
     compareZhCn,
     deepClone,
 } from './core.js';
@@ -2366,10 +2367,27 @@ export function openWorldbookStitchModal({
             activeAiModal = openStitchAiModal({
                 initialTab: tabName,
                 getSidesState: () => ({
-                    catalog: {
-                        worldbooks: allWorldNames(),
-                        presets: Array.isArray(state.presetNames) ? state.presetNames : [],
-                    },
+                    catalog: (() => {
+                        const worlds = allWorldNames();
+                        const settings = getSettings();
+                        // 世界书分组：复用整理页的分组结构（自定义分组 + 未分组），供 AI 面板分组下拉使用。
+                        const cls = classifyWorldbooks({ worldNames: worlds, settings });
+                        const groups = (Array.isArray(cls?.orderedSections) ? cls.orderedSections : [])
+                            .map((sec) => ({
+                                id: String(sec?.id ?? ''),
+                                name: String(sec?.name ?? ''),
+                                color: String(sec?.color ?? ''),
+                                books: (Array.isArray(sec?.books) ? sec.books : [])
+                                    .map((b) => String(b?.realName ?? b?.primaryTitle ?? '').trim())
+                                    .filter(Boolean),
+                            }))
+                            .filter((g) => g.books.length > 0);
+                        return {
+                            worldbooks: worlds,
+                            presets: Array.isArray(state.presetNames) ? state.presetNames : [],
+                            worldGroups: groups,
+                        };
+                    })(),
                     left: {
                         kind: state.leftKind,
                         name: state.leftTarget,

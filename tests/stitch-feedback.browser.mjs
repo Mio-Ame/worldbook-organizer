@@ -872,14 +872,18 @@ test('R48-R51: phone compact pane toolbox, in-panel book pick and the unsaved-cl
         const picked = await cdp.evalFn((name) => {
             const rows = [...document.querySelectorAll('.wbo-stai-book-row')];
             const source = rows.find((r) => r.querySelector('.wbo-stai-field-label')?.textContent === '来源书目');
-            const sel = source.querySelector('select');
-            const opt = [...sel.options].find((o) => o.value.endsWith('::' + name));
-            if (!opt) return { ok: false, options: [...sel.options].map((o) => o.textContent) };
-            sel.value = opt.value;
-            sel.dispatchEvent(new Event('change', { bubbles: true }));
-            return { ok: true, side: sel.getAttribute('data-stai-book-pick') };
+            if (!source) return { ok: false, reason: 'no source row' };
+            // 展开来源书目的选书下拉（click 后 root 重建，需重新查 DOM）
+            const trigger = source.querySelector('[data-stai-book-trigger]');
+            if (!trigger) return { ok: false, reason: 'no trigger' };
+            const side = trigger.getAttribute('data-stai-book-trigger');
+            trigger.click();
+            const opt = document.querySelector(`[data-stai-book-pick="${side}"] [data-stai-book-opt][data-kind="worldbook"][data-name="${name}"]`);
+            if (!opt) return { ok: false, options: [...document.querySelectorAll('[data-stai-book-opt]')].map((o) => o.getAttribute('data-name')) };
+            opt.click();
+            return { ok: true, side };
         }, bookC);
-        assert.equal(picked.ok, true, 'source picker must list the third book');
+        assert.equal(picked.ok, true, 'source picker must list the third book: ' + JSON.stringify(picked));
         assert.ok(['left', 'right'].includes(picked.side), 'source picker must name its pane: ' + picked.side);
         await waitForCondition(cdp, () => document.querySelectorAll('[data-stai-cand-check]').length === 2);
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('.wbo-stai-cand-title')].map((e) => e.textContent)), ['丙一', '丙二']);
@@ -1104,38 +1108,94 @@ test('R55: the desktop API dialog rides above the optical centre and keeps its o
     }
 });
 
-test('R55: the desktop API dialog rides above the optical centre and keeps its own buttons', async () => {
+test('R53/R49: the book picker splits 世界书/预设 into two panes and groups worldbooks', async () => {
     const server = createMockStServer();
     const url = await server.start();
     let cdp;
     try {
         cdp = await launchEdgeCdp();
-        const book = '桌面配置书';
+        const bookPlot = '分组剧情书';
+        const bookStyle = '分组文风书';
+        const bookLoose = '分组未归类书';
         await resetAndBoot(cdp, url, {
             viewport: VIEWPORTS.desktop,
-            seed: createDefaultSeed({ characters: [], worldbooks: { [book]: makeBook([makeEntry(0, { comment: '唯一', content: 'x' })]) } }),
+            seed: createDefaultSeed({
+                characters: [],
+                worldbooks: {
+                    [bookPlot]: makeBook([makeEntry(0, { comment: '剧情条目', content: '剧情' })]),
+                    [bookStyle]: makeBook([makeEntry(0, { comment: '文风条目', content: '文风' })]),
+                    [bookLoose]: makeBook([makeEntry(0, { comment: '散条目', content: '散' })]),
+                },
+                pluginSettings: {
+                    autoScanNewCharacters: false,
+                    groups: [
+                        { id: 'g_plot', name: '剧情', color: '#4c6ef5', collapsed: false },
+                        { id: 'g_style', name: '文风', color: '#e06c75', collapsed: false },
+                    ],
+                    assignments: {
+                        [bookPlot]: 'g_plot',
+                        [bookStyle]: 'g_style',
+                    },
+                },
+            }),
         });
         await cdp.evalFn(async ({ path, name }) => {
             const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
             window.stitch = openWorldbookStitchModal({ leftBook: name });
-        }, { path: plugin, name: book });
+        }, { path: plugin, name: bookPlot });
         await waitForCondition(cdp, () => document.querySelectorAll('[data-entry-switch="left"]').length === 1);
         await cdp.clickSelector('[data-stitch-ai-open]');
         await waitForCondition(cdp, () => !!document.querySelector('[data-stai-root]'));
-        await cdp.clickSelector('[data-stai-api-cfg-toggle]');
-        await waitForCondition(cdp, () => !!document.querySelector('.wbo-stitch-api-cfg-modal [data-stai-cfg-save]'));
-        const box = await cdp.evalFn(() => {
-            const modal = document.querySelector('.wbo-stitch-api-cfg-modal');
-            const r = modal.getBoundingClientRect();
+
+        // 应用目标卡的书目选择：世界书 / 预设分栏 + 世界书分组
+        const pick = await cdp.evalFn(() => {
+            const rows = [...document.querySelectorAll('.wbo-stai-book-row')];
+            const target = rows.find((r) => r.querySelector('.wbo-stai-field-label')?.textContent === '目标书目');
+            const segs = [...target.querySelectorAll('[data-stai-book-kind]')].map((b) => b.textContent.trim());
+            const side = target.querySelector('[data-stai-book-trigger]').getAttribute('data-stai-book-trigger');
+            // 打开世界书下拉（click 后 root 重建，需重新查 DOM）
+            target.querySelector('[data-stai-book-trigger]').click();
+            const popover = document.querySelector(`[data-stai-book-pick="${side}"] .wbo-stai-book-popover`);
+            const groups = [...popover.querySelectorAll('[data-stai-book-group]')].map((g) => ({
+                name: g.querySelector('.wbo-stai-book-group-name')?.textContent,
+                count: g.querySelector('.wbo-stai-book-group-count')?.textContent,
+                hasChevronSvg: Boolean(g.querySelector('.wbo-stai-book-group-head svg')),
+                glyph: g.querySelector('.wbo-stai-book-group-head')?.textContent.trim(),
+                books: [...g.querySelectorAll('[data-stai-book-opt]')].map((o) => o.getAttribute('data-name')),
+            }));
+            return { segs, groups };
+        });
+        assert.deepEqual(pick.segs, ['世界书', '预设'], 'book picker must split 世界书/预设: ' + JSON.stringify(pick.segs));
+        const groupNames = pick.groups.map((g) => g.name);
+        assert.ok(groupNames.includes('剧情') && groupNames.includes('文风'), 'grouped worldbooks must show our groups: ' + JSON.stringify(groupNames));
+        const plotGroup = pick.groups.find((g) => g.name === '剧情');
+        assert.ok(plotGroup && plotGroup.hasChevronSvg, 'group head must use a chevron SVG icon');
+        assert.ok(!/[▸▾▶◀▲▼]/.test(plotGroup.glyph || ''), 'group head must not use ▸/▾ text glyphs: ' + JSON.stringify(plotGroup.glyph));
+        assert.ok(plotGroup.books.includes('分组剧情书'), '剧情 group must contain its book: ' + JSON.stringify(plotGroup.books));
+
+        // 未归类书应出现在「未分组」组
+        const ungrouped = pick.groups.find((g) => g.name === '未分组');
+        assert.ok(ungrouped && ungrouped.books.includes('分组未归类书'), 'unassigned book must fall into 未分组: ' + JSON.stringify(pick.groups));
+
+        // 折叠分组：点标题后该组书行隐藏
+        await cdp.clickSelector('[data-stai-book-group-toggle="g_plot"]', { scroll: false });
+        await waitForCondition(cdp, () => document.querySelector('[data-stai-book-group-toggle="g_plot"]')?.getAttribute('aria-expanded') === 'false');
+        assert.equal(await cdp.evalFn(() => document.querySelectorAll('[data-stai-book-group] [data-stai-book-opt][data-name="分组剧情书"]').length), 0);
+
+        // 切到预设分栏：应显示预设列表而非世界书分组
+        await cdp.clickSelector('[data-stai-book-kind="left"][data-kind="preset"]', { scroll: false });
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-stai-book-pick] .wbo-stai-book-list')));
+        const presetView = await cdp.evalFn(() => {
+            const rows = [...document.querySelectorAll('.wbo-stai-book-row')];
+            const target = rows.find((r) => r.querySelector('.wbo-stai-field-label')?.textContent === '目标书目');
             return {
-                top: Math.round(r.top),
-                gapTop: Math.round(r.top),
-                gapBottom: Math.round(innerHeight - r.bottom),
-                centredWouldBe: Math.round((innerHeight - r.height) / 2),
+                groups: target.querySelectorAll('[data-stai-book-group]').length,
+                opts: [...target.querySelectorAll('[data-stai-book-opt]')].map((o) => o.getAttribute('data-kind')),
             };
         });
-        assert.ok(box.gapBottom > box.gapTop + 20, `desktop dialog sits above centre: ${JSON.stringify(box)}`);
-        assert.ok(box.top < box.centredWouldBe, `desktop dialog is higher than plain centring: ${JSON.stringify(box)}`);
+        assert.equal(presetView.groups, 0, 'preset pane must not show worldbook groups');
+        assert.ok(presetView.opts.every((k) => k === 'preset'), 'preset pane must list presets only: ' + JSON.stringify(presetView.opts));
+
         assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
     } finally {
         await cdp.close();

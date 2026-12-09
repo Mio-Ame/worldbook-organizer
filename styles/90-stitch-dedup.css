@@ -6062,6 +6062,155 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-size: 12px !important;
 }
 
+/* 书目选择：世界书 / 预设分栏 + 世界书分组下拉（内联展开，与缝合页一致） */
+.wbo-stai-book-pick {
+    position: relative;
+    flex: 1 1 180px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.wbo-stai-book-pick .wbo-stitch-kind-seg {
+    align-self: flex-start;
+}
+
+.wbo-stai-book-pick .wbo-stitch-preset-trigger {
+    width: 100% !important;
+}
+
+/* 内联展开的分组下拉面板 */
+.wbo-stai-book-popover {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 240px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    box-shadow: 0 6px 18px rgba(24, 26, 31, 0.14);
+    box-sizing: border-box;
+}
+
+.wbo-stai-book-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+}
+
+.wbo-stai-book-opt {
+    display: flex !important;
+    align-items: center !important;
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    min-height: 30px !important;
+    height: 30px !important;
+    padding: 0 9px 0 22px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+    line-height: 1 !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stai-book-opt:hover {
+    background: var(--wbo-st-tray) !important;
+}
+
+.wbo-stai-book-opt.is-selected {
+    background: color-mix(in srgb, var(--wbo-st-active) 14%, transparent) !important;
+    color: var(--wbo-st-active-fg, var(--wbo-st-fg)) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-stai-book-empty {
+    padding: 10px 8px;
+    font-size: 11.5px;
+    color: var(--wbo-st-fg-muted);
+    text-align: center;
+}
+
+/* 世界书分组（可折叠标题） */
+.wbo-stai-book-group {
+    display: flex;
+    flex-direction: column;
+}
+
+.wbo-stai-book-group-head {
+    display: flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    width: 100% !important;
+    min-height: 30px !important;
+    padding: 0 8px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    text-align: left !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stai-book-group-head:hover {
+    background: var(--wbo-st-tray) !important;
+}
+
+.wbo-stai-book-group-head svg {
+    flex: 0 0 auto;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-stai-book-group-dot {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.wbo-stai-book-group-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stai-book-group-count {
+    flex: 0 0 auto;
+    font-size: 10.5px;
+    font-weight: 400;
+    color: var(--wbo-st-fg-muted);
+    background: var(--wbo-st-tray);
+    border-radius: 8px;
+    padding: 1px 6px;
+    line-height: 1.4;
+}
+
+.wbo-stai-book-group-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 1px 0 3px;
+}
+
 /* --------------------------------------------------------------------------
    AI 辅助缝合：顶栏接口选择 + API 方案弹窗
    -------------------------------------------------------------------------- */
