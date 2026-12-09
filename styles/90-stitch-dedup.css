@@ -6040,238 +6040,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     }
 }
 
-/* AI 面板内直接换书（不要求先回缝合页） */
-.wbo-stai-book-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-}
-
-.wbo-stai-book-row > .wbo-stai-select {
-    flex: 1 1 150px;
-    min-width: 0;
-    height: 28px !important;
-    min-height: 28px !important;
-    font-size: 12px !important;
-}
-
-.wbo-modal .wbo-stai-root .wbo-stai-select,
-.wbo-modal .wbo-stai-root .wbo-stai-book-row > .wbo-stai-select {
-    font-size: 12px !important;
-}
-
-/* 书目选择：世界书 / 预设分栏 + 世界书分组下拉（内联展开，与缝合页一致） */
-.wbo-stai-book-pick {
-    position: relative;
-    flex: 1 1 180px;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.wbo-stai-book-pick .wbo-stitch-kind-seg {
-    align-self: flex-start;
-}
-
-.wbo-stai-book-pick .wbo-stitch-preset-trigger {
-    width: 100% !important;
-}
-
-/* 下拉面板浮在卡片之上，不撑开「应用目标」等卡片的高度/宽度 */
-.wbo-stai-book-popover {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: calc(100% + 4px);
-    z-index: 30;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    max-height: 240px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 4px;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-st-border);
-    background: var(--wbo-st-card-on);
-    box-shadow: 0 6px 18px rgba(24, 26, 31, 0.18);
-    box-sizing: border-box;
-}
-
-/* 世界书分组胶囊切换条（[全部] | [分组…]），与主面板下拉一致 */
-.wbo-stai-book-pillbar {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 4px;
-    padding: 0 0 4px;
-    margin: 0 0 4px;
-    border-bottom: 1px solid color-mix(in srgb, var(--wbo-st-border) 72%, transparent);
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-}
-.wbo-stai-book-pillbar::-webkit-scrollbar {
-    display: none;
-}
-
-.wbo-stai-book-pill {
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 4px !important;
-    flex: 0 0 auto !important;
-    height: 22px !important;
-    min-height: 22px !important;
-    padding: 0 8px !important;
-    margin: 0 !important;
-    border: 1px solid var(--wbo-st-border) !important;
-    border-radius: 11px !important;
-    background: transparent !important;
-    color: var(--wbo-st-fg) !important;
-    font-size: 11.5px !important;
-    line-height: 1 !important;
-    white-space: nowrap !important;
-    box-shadow: none !important;
-    cursor: pointer;
-}
-
-.wbo-stai-book-pill:hover {
-    background: var(--wbo-st-tray) !important;
-}
-
-.wbo-stai-book-pill.is-active {
-    background: var(--wbo-st-active) !important;
-    border-color: var(--wbo-st-active) !important;
-    color: var(--wbo-st-active-fg, var(--wbo-st-fg)) !important;
-    font-weight: 500 !important;
-}
-
-.wbo-stai-book-pill-count {
-    flex: 0 0 auto;
-    font-size: 10px;
-    font-weight: 400;
-    opacity: 0.82;
-    line-height: 1;
-}
-
-.wbo-stai-book-list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-height: 0;
-}
-
-.wbo-stai-book-opt {
-    display: flex !important;
-    align-items: center !important;
-    flex: 0 0 auto !important;
-    width: 100% !important;
-    min-height: 30px !important;
-    height: 30px !important;
-    padding: 0 9px 0 22px !important;
-    margin: 0 !important;
-    border: 0 !important;
-    border-radius: 6px !important;
-    background: transparent !important;
-    color: var(--wbo-st-fg) !important;
-    font-size: 12px !important;
-    font-weight: 400 !important;
-    line-height: 1 !important;
-    text-align: left !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    box-shadow: none !important;
-    cursor: pointer;
-}
-
-.wbo-stai-book-opt:hover {
-    background: var(--wbo-st-tray) !important;
-}
-
-.wbo-stai-book-opt.is-selected {
-    background: color-mix(in srgb, var(--wbo-st-active) 14%, transparent) !important;
-    color: var(--wbo-st-active-fg, var(--wbo-st-fg)) !important;
-    font-weight: 500 !important;
-}
-
-.wbo-stai-book-empty {
-    padding: 10px 8px;
-    font-size: 11.5px;
-    color: var(--wbo-st-fg-muted);
-    text-align: center;
-}
-
-/* 世界书分组（可折叠标题） */
-.wbo-stai-book-group {
-    display: flex;
-    flex-direction: column;
-}
-
-.wbo-stai-book-group-head {
-    display: flex !important;
-    align-items: center !important;
-    gap: 5px !important;
-    width: 100% !important;
-    min-height: 30px !important;
-    padding: 0 8px !important;
-    margin: 0 !important;
-    border: 0 !important;
-    border-radius: 6px !important;
-    background: transparent !important;
-    color: var(--wbo-st-fg) !important;
-    font-size: 12px !important;
-    font-weight: 500 !important;
-    text-align: left !important;
-    box-shadow: none !important;
-    cursor: pointer;
-}
-
-.wbo-stai-book-group-head:hover {
-    background: var(--wbo-st-tray) !important;
-}
-
-.wbo-stai-book-group-head svg {
-    flex: 0 0 auto;
-    color: var(--wbo-st-fg-muted);
-}
-
-.wbo-stai-book-group-dot {
-    flex: 0 0 auto;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-}
-
-.wbo-stai-book-group-name {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.wbo-stai-book-group-count {
-    flex: 0 0 auto;
-    font-size: 10.5px;
-    font-weight: 400;
-    color: var(--wbo-st-fg-muted);
-    background: var(--wbo-st-tray);
-    border-radius: 8px;
-    padding: 1px 6px;
-    line-height: 1.4;
-}
-
-.wbo-stai-book-group-body {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 1px 0 3px;
-}
-
 /* --------------------------------------------------------------------------
    AI 辅助缝合：顶栏接口选择 + API 方案弹窗
    -------------------------------------------------------------------------- */
@@ -6280,21 +6048,28 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stai-header-select {
     order: 2;
     flex: 0 0 auto;
-    width: 128px !important;
-    max-width: 38vw;
+    width: 148px !important;
+    max-width: 40vw;
     height: 24px !important;
     min-height: 24px !important;
-    padding: 0 4px !important;
+    padding: 0 22px 0 8px !important;
     font-size: 11.5px !important;
     border-radius: 6px !important;
     box-sizing: border-box;
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2381888f' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 7px center !important;
+    background-size: 10px 10px !important;
+    cursor: pointer;
 }
 
 @media (max-width: 767px) {
     .wbo-stai-header-select {
         order: 0;
-        width: 106px !important;
-        max-width: 34vw;
+        width: 124px !important;
+        max-width: 36vw;
     }
 }
 
