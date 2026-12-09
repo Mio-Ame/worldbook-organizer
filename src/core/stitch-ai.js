@@ -17,6 +17,8 @@ const COT_BOUNDARY_OPEN_RE = /(?:^|\n)\s*<\s*(ThinkingProtocols|thinking|think|c
 const COT_BOUNDARY_CLOSE_RE = /(?:^|\n)\s*<\/\s*(ThinkingProtocols|thinking|think|cot)\s*>|<!--\s*END:\s*(?:COT|THINKING?)\s*-->|(?:cot|思维链|思考)\s*[^\w\u4e00-\u9fff\n]{0,4}\s*(?:结束|闭合|收尾|终)|(?:结束)\s*(?:思维链|思考)|直接呈递/i;
 const COT_LOCK_TITLE_RE = /卡\s*(?:思维链|cot)|思维链锁|截断|尾部\s*[①②③\d]*|预填充/i;
 const COT_KEYWORD_RE = /(?:^|[^a-z])e?cot(?![a-z])|思维链|思路|思考|thinking|<think|thought|phase\s*[【:\d]/i;
+const COT_GROUP_NAME_RE = /思维链|思考链|思路|思考|\bcot\b|thinking|thought/i;
+const COT_TITLE_HINT_RE = /思维链|思考链/i;
 const BANLIST_TITLE_RE = /禁词|违禁|禁用词|黑名单|词汇黑名单|去坏点|去欧化|语体净化/;
 const QUOTED_TOKEN_RE = /[“「`《]([^”」`》\n]{1,12})[”」`》]/g;
 
@@ -44,6 +46,29 @@ function summarizeContent(content, maxLen = 72) {
     const line = String(content ?? '').replace(/\s+/g, ' ').trim();
     if (!line) return '（空正文）';
     return line.length > maxLen ? `${line.slice(0, maxLen)}…` : line;
+}
+
+/**
+ * Pick the entry's real wrapper block. A prompt often *mentions* its tags in the instruction sentence
+ * ("用 <nihilpop> 开头，用 </nihilpop> 结束") before the block itself, so the first regex hit is the
+ * inline mention and its "inner text" is nonsense. The largest span is the actual block.
+ */
+function extractWrapperBlock(text) {
+    const src = String(text ?? '');
+    const re = /<([A-Za-z][\w-]{1,31})>([\s\S]*?)<\/\1>/g;
+    let best = null;
+    let m = re.exec(src);
+    while (m) {
+        if (!best || m[2].length > best.inner.length) best = { tag: m[1], inner: m[2] };
+        m = re.exec(src);
+    }
+    if (!best) return { tag: '', openLine: '', closeLine: '' };
+    const lines = best.inner.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    return {
+        tag: best.tag,
+        openLine: lines[0] || '',
+        closeLine: lines.length > 1 ? lines[lines.length - 1] : '',
+    };
 }
 
 function detectWrapperBounds(entries) {
@@ -306,6 +331,34 @@ function detectCotStructure(entries, kind, groupById, assignments) {
     const boundary = findBestCotBoundary(entries);
     const varCot = detectVarAssembledCot(entries, kind, groupById, assignments, boundary);
 
+    // WHY: a preset group literally named 「思维链」 is the strongest signal a user gives. Detecting by
+    // content alone picked whichever entry happened to look numbered (and missed the group entirely).
+    const cotGroups = new Map();
+    if (groupById) {
+        for (const g of groupById.values()) {
+            if (COT_GROUP_NAME_RE.test(String(g?.name || ''))) {
+                cotGroups.set(String(g.id), { id: String(g.id), name: String(g.name || ''), total: 0, active: 0, members: [] });
+            }
+        }
+    }
+    if (cotGroups.size > 0) {
+        for (const e of entries) {
+            if (!e || e.marker) continue;
+            const gid = String(assignments?.[String(e.uid)] ?? '').trim();
+            const rec = gid ? cotGroups.get(gid) : null;
+            if (!rec) continue;
+            const active = isEntryEffectivelyActive(e, kind, groupById, assignments);
+            rec.total += 1;
+            if (active) rec.active += 1;
+            rec.members.push({
+                uid: String(e.uid),
+                title: String(e.title || ''),
+                enabled: active,
+                summary: summarizeContent(e.content, 56),
+            });
+        }
+    }
+
     // 1) Modular Step / XML <step> / Phase / Stage entries
     const phaseEntries = [];
     for (let i = 0; i < entries.length; i += 1) {
@@ -464,22 +517,28 @@ function detectCotStructure(entries, kind, groupById, assignments) {
             const title = String(e?.title ?? '');
             const gid = String(assignments?.[String(e.uid)] ?? '').trim();
             const grp = gid ? groupById?.get(gid) : null;
-            const looksCot = COT_KEYWORD_RE.test(title)
+            const cotGroup = gid ? cotGroups.get(gid) : null;
+            const looksCot = Boolean(cotGroup)
+                || COT_KEYWORD_RE.test(title)
                 || COT_KEYWORD_RE.test(grp?.name || '')
                 || COT_KEYWORD_RE.test(text.slice(0, 200));
             if (!looksCot || text.length < 40) return null;
             const numberedSteps = (text.match(/^\s*\d+[.)、]\s+/gm) || []).length;
             const bulletSteps = (text.match(/^\s*[-•*]\s+/gm) || []).length;
             if (numberedSteps < 3 && bulletSteps < 3) return null;
-            const wrapperMatch = text.match(/<([A-Za-z0-9_-]{2,32})>[\s\S]*<\/\1>/);
+            const wrapperBlock = extractWrapperBlock(text);
             const active = isEntryEffectivelyActive(e, kind, groupById, assignments);
             return {
-                score: (active ? 1000 : 0) + numberedSteps * 10 + bulletSteps * 4,
+                score: (active ? 1000 : 0) + (cotGroup ? 600 : 0) + (COT_TITLE_HINT_RE.test(title) ? 120 : 0)
+                    + numberedSteps * 10 + bulletSteps * 4,
                 uid: String(e.uid),
                 title,
                 groupId: gid,
                 groupName: grp?.name || '',
-                wrapperTag: wrapperMatch ? wrapperMatch[1] : '',
+                inCotGroup: Boolean(cotGroup),
+                wrapperTag: wrapperBlock.tag,
+                openLine: wrapperBlock.openLine,
+                closeLine: wrapperBlock.closeLine,
                 stepFormat: numberedSteps >= bulletSteps ? 'numbered' : 'bullet',
                 stepsCount: Math.max(numberedSteps, bulletSteps),
                 enabled: active,
@@ -491,17 +550,50 @@ function detectCotStructure(entries, kind, groupById, assignments) {
 
     if (scoredMonolithic.length > 0) {
         const best = scoredMonolithic[0];
+        const groupRec = best.groupId ? cotGroups.get(best.groupId) : null;
         return {
             type: 'monolithic_numbered',
             groupId: best.groupId,
             groupName: best.groupName,
+            cotGroup: best.inCotGroup,
+            groupTotal: groupRec?.total || 0,
+            groupActive: groupRec?.active || 0,
             mainUid: best.uid,
             mainTitle: best.title,
             wrapperTag: best.wrapperTag,
+            openLine: best.openLine,
+            closeLine: best.closeLine,
             stepFormat: best.stepFormat,
             stepsCount: best.stepsCount,
             enabled: best.enabled,
+            confidence: best.inCotGroup && best.enabled ? 'high' : (best.wrapperTag || best.enabled ? 'medium' : 'low'),
             summary: best.summary,
+        };
+    }
+
+    // 6) A group named 「思维链」 exists but no format was recognised — hand the list to the AI instead
+    //    of claiming there is no chain at all.
+    const topGroup = [...cotGroups.values()]
+        .filter((g) => g.total > 0)
+        .sort((a, b) => (b.active - a.active) || (b.total - a.total))[0];
+    if (topGroup) {
+        return {
+            type: 'cot_group',
+            groupId: topGroup.id,
+            groupName: topGroup.name,
+            activeCount: topGroup.active,
+            totalCount: topGroup.total,
+            confidence: 'low',
+            nodes: topGroup.members.slice(0, 24).map((m) => ({
+                uid: m.uid,
+                title: m.title,
+                phaseName: m.title,
+                headingSample: '',
+                groupId: topGroup.id,
+                groupName: topGroup.name,
+                enabled: m.enabled,
+                summary: m.summary,
+            })),
         };
     }
 
@@ -1048,7 +1140,18 @@ export function describeCotStructure(cot) {
         return `识别到思维链：${where}，已生效 ${cot.activeCount} 个节点${styleBit}${tail}`;
     }
     if (cot.type === 'monolithic_numbered') {
-        return `识别到思维链：单条编号式「${cot.mainTitle}」，共 ${cot.stepsCount} 步；缝合时优先并入对应编号步骤，必要时才新增一步。`;
+        const where = cot.groupName
+            ? `分组「${cot.groupName}」里的单条模板「${cot.mainTitle}」${cot.groupActive ? `（该组已生效 ${cot.groupActive}/${cot.groupTotal} 条）` : ''}`
+            : `单条模板「${cot.mainTitle}」`;
+        const wrap = cot.wrapperTag
+            ? `，用 <${cot.wrapperTag}>…</${cot.wrapperTag}> 包住`
+            : '';
+        const tail = cot.closeLine ? `，收尾句「${cot.closeLine}」` : '';
+        const anchor = cot.closeLine ? '（收尾句之前）' : '';
+        return `识别到思维链：${where}${wrap}，内含 ${cot.stepsCount} 条编号项${tail}；缝合时把新维度作为编号项加进这个区块${anchor}，不要另建独立条目。`;
+    }
+    if (cot.type === 'cot_group') {
+        return `分组「${cot.groupName}」看起来是思维链所在（已生效 ${cot.activeCount}/${cot.totalCount} 条），但没认出固定格式；AI 会逐条判断哪一条是主模板、按什么格式插入。`;
     }
     return '未识别到固定思维链。会先看已生效条目放在哪儿，再决定并进现有条目还是新建一条。';
 }
@@ -1108,9 +1211,20 @@ ${nodesText}
 1. 将来源条目核心要求改写为符合目标格式风格（如 \`${cot.phaseStyle}\`）的精简思考节点（\`type: "create"\`${gCode ? ` 且 \`groupId: "${gCode}"\`` : ''}，\`insertAfterUid\` 放在开始边界之后、且绝对不能越过思考结束节点 ${cot.endUid ? fE(cot.endUid) : '结束边界'}）；
 2. 若该维度更适合并入某个现有节点，请输出对该现有节点 \`type: "patch"\`（传入其 E 编号），并严防跨节点职责重复或摊薄单节点核心火力。`;
     } else if (cot.type === 'monolithic_numbered') {
-        cotGuide = `目标采用「单条完整编号/要点式」思维链（主条目 ${fE(cot.mainUid)}「${cot.mainTitle}」${cot.wrapperTag ? `，标签 <${cot.wrapperTag}>` : ''}，现有 ${cot.stepsCount} 条步骤）。
+        const gCode = cot.groupId ? fG(cot.groupId) : '';
+        const wrapNote = cot.wrapperTag
+            ? `，正文用 <${cot.wrapperTag}>…</${cot.wrapperTag}> 包住${cot.openLine ? `，开头示例「${cot.openLine}」` : ''}${cot.closeLine ? `，收尾句「${cot.closeLine}」` : ''}`
+            : '';
+        cotGuide = `目标采用「单条整块式」思维链：${cot.groupName ? `位于分组「${cot.groupName}」${gCode || ''}` : '按顺序排列'}，主模板 ${fE(cot.mainUid)}「${cot.mainTitle}」${wrapNote}，区块内是 ${cot.stepsCount} 条编号思考项。
 适配要求：
-- 优先把来源思考要求自然融入现有思维链步骤（输出对该 \`uid: "${fE(cot.mainUid)}"\` 的完整改写 \`type: "patch"\`，或在必要时补充为独立步骤条目插在其附近），保留原有外壳标签与格式。`;
+- 这是**一条条目内的一个整块**，不是多个节点条目：把来源思考要求写成一条新的编号项，插到主模板区块内、收尾句之前；
+- 优先输出对该 \`uid: "${fE(cot.mainUid)}"\` 的**完整正文改写** \`type: "patch"\`（保留原有编号顺序与外壳标签），${cot.closeLine ? `收尾句「${cot.closeLine}」必须留在最后；` : '保持原有收尾写法；'}只有在内容明显不属于该模板时才新建条目并放进同一分组${gCode ? ` \`groupId: "${gCode}"\`` : ''}；
+- 如果下方「目标思维链识别」与正文实际不符，以正文为准，并在 \`summary\` 里说明你实际依据的区块。`;
+    } else if (cot.type === 'cot_group') {
+        const gCode = fG(cot.groupId);
+        cotGuide = `目标有一个名为「${cot.groupName}」的分组${gCode ? `（${gCode}）` : ''}，自动识别没能确定哪一条是主模板。请先在下方生效条目里判断真正的思维链条目与格式：
+- 若找到主模板：输出对该条目的 \`type: "patch"\`，把来源要求并入其原有区块；
+- 若该组里没有固定模板：新建一条思维链条目并用 \`groupId: "${gCode}"\` 放进该组，同时在 \`summary\` 说明你的判断依据。`;
     } else {
         cotGuide = `目标暂未检测到固定思维链区块，请分析其已有规则位置与风格，决定是生成独立规则条目还是新建轻量思维链条目并给出合适 \`insertAfterUid\`。`;
     }

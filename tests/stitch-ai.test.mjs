@@ -10,6 +10,7 @@ import {
     buildStitchPlacementPrompt,
     TRANSLATE_LANGUAGES,
     buildWriteEntryPrompt,
+    describeCotStructure,
     extractActiveTargetContext,
     isStyleDirection,
     optimizeStyleDirection,
@@ -495,4 +496,63 @@ test('reference chat logs and pasted cot sources ride along as inert background 
     assert.match(both.userPrompt, /待适配的来源条目/);
     assert.match(both.userPrompt, /额外粘贴内容/);
     assert.ok(!both.userPrompt.includes('没有勾选来源条目'));
+});
+
+test('R56: a group named 思维链 decides where the chain lives, and the block tags beat inline mentions', () => {
+    // Mirrors a real preset: the instruction sentence mentions <nihilpop>…</nihilpop> before the block,
+    // so a naive first-match regex would read「开头，用」as the opening line.
+    const cotText = '每一轮先写思路，用 <nihilpop> 开头，用 </nihilpop> 结束。\n\n<nihilpop>\n妈妈，我先看看。\n\n1. 门里现在是什么样？\n2. 谁知道什么？\n3. 落笔停在哪？\n\n好了，我进门了。门里没有妈妈。\n</nihilpop>';
+    const items = [
+        { uid: 'rule', title: '核心规则', content: '- 保持人设。', disabled: false, role: 'system' },
+        { uid: 'written', title: '妈妈这一轮写的（必开）', content: '<user_input>{{lastUserMessage}}</user_input>', disabled: false, role: 'system' },
+        { uid: 'old', title: '思路（偏冷）2.0', content: '<nihilpop>\n1. a\n2. b\n3. c\n</nihilpop>', disabled: true, role: 'system' },
+        { uid: 'live', title: '思路 3.0', content: cotText, disabled: false, role: 'system' },
+    ];
+    const groupConfig = {
+        groups: [
+            { id: 'g_style', name: '文风与写作', enabled: true },
+            { id: 'g_cot', name: '思维链', enabled: true },
+        ],
+        assignments: { rule: 'g_style', written: 'g_cot', old: 'g_cot', live: 'g_cot' },
+    };
+    const ctx = extractActiveTargetContext({ kind: 'preset', name: 'nihilpop', items, groupConfig });
+    const cot = ctx.cotStructure;
+    assert.equal(cot.type, 'monolithic_numbered');
+    assert.equal(cot.mainUid, 'live');
+    assert.equal(cot.groupName, '思维链');
+    assert.equal(cot.cotGroup, true);
+    assert.equal(cot.confidence, 'high');
+    assert.equal(cot.wrapperTag, 'nihilpop');
+    assert.equal(cot.openLine, '妈妈，我先看看。');
+    assert.equal(cot.closeLine, '好了，我进门了。门里没有妈妈。');
+    assert.equal(cot.stepsCount, 3);
+    assert.equal(cot.groupActive, 2);
+    assert.equal(cot.groupTotal, 3);
+
+    const desc = describeCotStructure(cot);
+    assert.match(desc, /分组「思维链」里的单条模板「思路 3.0」/);
+    assert.match(desc, /<nihilpop>…<\/nihilpop>/);
+    assert.match(desc, /收尾句「好了，我进门了。门里没有妈妈。」/);
+
+    const prompt = buildCotAdaptPrompt({ targetContext: ctx, sourceEntries: [{ uid: 'src', title: '来源', content: '要求' }] });
+    assert.match(prompt.userPrompt, /一条条目内的一个整块/);
+    assert.match(prompt.userPrompt, /收尾句「好了，我进门了。门里没有妈妈。」必须留在最后/);
+    assert.match(prompt.userPrompt, /groupId: "G2"/);
+});
+
+test('R56: a 思维链 group without a recognisable format is handed to the AI instead of reporting none', () => {
+    const items = [
+        { uid: 'a', title: '妈妈这一轮写的', content: '<user_input>{{lastUserMessage}}</user_input>', disabled: false, role: 'system' },
+        { uid: 'b', title: '思路（偏冷）', content: '门里现在是什么样？谁知道什么？', disabled: true, role: 'system' },
+    ];
+    const groupConfig = {
+        groups: [{ id: 'g_cot', name: '思维链', enabled: true }],
+        assignments: { a: 'g_cot', b: 'g_cot' },
+    };
+    const ctx = extractActiveTargetContext({ kind: 'preset', name: '示例', items, groupConfig });
+    assert.equal(ctx.cotStructure.type, 'cot_group');
+    assert.equal(ctx.cotStructure.groupName, '思维链');
+    assert.equal(ctx.cotStructure.confidence, 'low');
+    assert.match(describeCotStructure(ctx.cotStructure), /看起来是思维链所在/);
+    assert.match(describeCotStructure(ctx.cotStructure), /没认出固定格式/);
 });

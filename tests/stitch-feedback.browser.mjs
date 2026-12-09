@@ -8,7 +8,7 @@ if (!suite) throw new Error('Set WBO_E2E_SUITE to the retained browser regressio
 const load = (file) => import(pathToFileURL(resolve(suite, 'lib', file)).href);
 const { createMockStServer } = await load('mock-server.mjs');
 const { launchEdgeCdp, VIEWPORTS } = await load('cdp.mjs');
-const { createDefaultSeed } = await load('fixtures.mjs');
+const { createDefaultSeed, makeBook, makeEntry } = await load('fixtures.mjs');
 const { openManager, resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 const plugin = '/scripts/extensions/third-party/worldbook-organizer/';
 
@@ -639,7 +639,17 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
             const cfgModal = document.querySelector('.wbo-stitch-api-cfg-modal');
             const cfgInputs = [...(cfgModal?.querySelectorAll('[data-stai-cfg-form] input, .wbo-stai-cfg-form input') || [])];
             const cfgSelects = [...(cfgModal?.querySelectorAll('.wbo-stai-cfg-form select') || [])];
+            const saveBtn = cfgModal?.querySelector('[data-stai-cfg-save]');
+            const saveCs = saveBtn ? getComputedStyle(saveBtn) : null;
+            const channelRow = cfgModal?.querySelector('.wbo-stai-cfg-channel-row');
+            const foot = cfgModal?.querySelector('.wbo-stai-cfg-modal-foot');
             return {
+                cfgChannelRowButtons: channelRow
+                    ? [...channelRow.querySelectorAll('button')].map((b) => b.textContent.trim())
+                    : [],
+                cfgFootButtons: foot ? [...foot.querySelectorAll('button')].map((b) => b.textContent.trim()) : [],
+                cfgSaveLooksLikeButton: Boolean(saveCs) && parseFloat(saveCs.borderTopWidth) >= 1 && saveCs.backgroundColor !== 'rgba(0, 0, 0, 0)',
+                cfgSaveBelowForm: Boolean(foot && cfgModal.querySelector('.wbo-stai-cfg-form')) ? foot.getBoundingClientRect().top >= cfgModal.querySelector('.wbo-stai-cfg-form').getBoundingClientRect().bottom - 1 : null,
                 tabOrder,
                 defaultsToCustomApi: chVal.startsWith('custom:'),
                 cfgInputsCount: cfgInputs.length,
@@ -661,13 +671,25 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
             cfgInputHeights.length === 4 && cfgInputHeights.every((h) => h >= 28 && h <= 40),
             `cfg inputs must stay one-line tall (root cause: flex-basis leaking into a column form), got ${JSON.stringify(cfgInputHeights)}`,
         );
+        const cfgCenter = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-stitch-api-cfg-modal');
+            const r = modal.getBoundingClientRect();
+            return { top: Math.round(r.top), bottomGap: Math.round(innerHeight - r.bottom) };
+        });
+        // R52: a content-sized dialog must stay optically centred on phones (it used to latch the
+        // pre-content min-height and sit ~56px low).
+        assert.ok(Math.abs(cfgCenter.top - cfgCenter.bottomGap) <= 2, 'cfg dialog centred: ' + JSON.stringify(cfgCenter));
         assert.deepEqual(aiCfgRest, {
             tabOrder: ['write', 'cot', 'placement', 'audit'],
             defaultsToCustomApi: true,
             cfgInputsCount: 4,
             allSpellcheckFalse: true,
             noHorizOverflow: true,
-            cfgSelectHeights: [],
+            cfgSelectHeights: [32],
+            cfgChannelRowButtons: ['新建', '删除'],
+            cfgFootButtons: ['保存'],
+            cfgSaveLooksLikeButton: true,
+            cfgSaveBelowForm: true,
             cfgModalOpen: true,
             cfgModalSeparate: true,
             categories: 7,
@@ -889,6 +911,232 @@ test('R48-R51: phone compact pane toolbox, in-panel book pick and the unsaved-cl
 
         await cdp.clickSelector('[data-wbo-close-keep]');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-modal'));
+    } finally {
+        await cdp.close();
+        await server.stop();
+    }
+});
+
+test('R52-R56: single interface picker, API scheme row, synced empty state and a no-jump +翻译', async () => {
+    const server = createMockStServer();
+    const url = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        const book = '回归分组书';
+        await resetAndBoot(cdp, url, {
+            viewport: VIEWPORTS.mobile,
+            seed: createDefaultSeed({
+                characters: [],
+                worldbooks: {
+                    [book]: makeBook(Array.from({ length: 6 }, (_, i) => makeEntry(i, {
+                        comment: `回归条目${i + 1}`,
+                        content: `回归正文 ${i + 1}`,
+                        displayIndex: i,
+                    }))),
+                },
+                pluginSettings: { autoScanNewCharacters: false, entryGroupsEnabled: true },
+                extraPluginSettingsKey: {
+                    worldbook_entry_groups: {
+                        books: {
+                            [book]: {
+                                groups: [
+                                    { id: 'rg1', name: '甲组', color: '#4c6ef5', collapsed: false, enabled: true },
+                                    { id: 'rg2', name: '乙组', color: '#f08c00', collapsed: false, enabled: true },
+                                ],
+                                assignments: { 0: 'rg1', 1: 'rg1', 2: 'rg1', 3: 'rg2', 4: 'rg2' },
+                            },
+                        },
+                    },
+                },
+            }),
+        });
+        await cdp.evalFn(async ({ path }) => {
+            const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
+            window.stitch = openWorldbookStitchModal({});
+        }, { path: plugin });
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-pane="left"] .wbo-empty-state'));
+
+        // R52: the empty state follows the browsed type, not the last loaded one.
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-stitch-pane="left"] .wbo-empty-state')?.textContent.trim()), '请选择世界书');
+        await cdp.clickSelector('[data-kind-switch="left"][data-kind="preset"]', { scroll: false });
+        await waitForCondition(cdp, () => document.querySelector('[data-stitch-pane="left"] .wbo-empty-state')?.textContent.includes('预设'));
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-stitch-pane="left"] .wbo-empty-state')?.textContent.trim()), '请选择预设');
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-preset-picker="left"] .wbo-stitch-preset-trigger-text')?.textContent.trim()), '选择预设');
+
+        await cdp.clickSelector('[data-kind-switch="left"][data-kind="worldbook"]', { scroll: false });
+        await waitForCondition(cdp, () => !!document.querySelector('[data-target-select="left"]'));
+        await cdp.evalFn((name) => {
+            const sel = document.querySelector('[data-target-select="left"]');
+            sel.value = name;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }, book);
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-entry-switch="left"]').length === 6, 8000);
+
+        await cdp.clickSelector('[data-stitch-ai-open]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-root]'));
+
+        // R53: one interface picker on the title line, shared by every tab.
+        const headerApi = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-stitch-ai-modal');
+            const sel = modal.querySelector('[data-stai-channel]');
+            const title = modal.querySelector('.wbo-modal-title');
+            const r = sel.getBoundingClientRect();
+            return {
+                inHeader: Boolean(sel.closest('.wbo-modal-header')),
+                inCard: Boolean(sel.closest('.wbo-stai-card')),
+                sameRowAsTitle: Math.abs(r.top - title.getBoundingClientRect().top) < 30,
+                fits: r.right <= modal.getBoundingClientRect().right - 8,
+            };
+        });
+        assert.deepEqual(headerApi, { inHeader: true, inCard: false, sameRowAsTitle: true, fits: true });
+        for (const tab of ['cot', 'placement', 'audit', 'write']) {
+            await cdp.clickSelector(`[data-stai-tab="${tab}"]`, { scroll: false });
+            await new Promise((r) => setTimeout(r, 160));
+            assert.equal(await cdp.evalFn(() => document.querySelectorAll('.wbo-stai-card [data-stai-channel]').length), 0, 'tab ' + tab);
+            assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.wbo-stai-header-select [data-stai-channel], header .wbo-stai-header-select, .wbo-modal-header [data-stai-channel]'))), true);
+        }
+
+        // R54: new entries default to 自由/自定义 instead of a guessed 核心规则.
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-stai-cat].is-active')?.textContent.trim()), '自由/自定义');
+
+        // R55: the API editor is a scheme list (新建/删除 beside it) with a real save button.
+        await cdp.clickSelector('[data-stai-api-cfg-toggle]');
+        await waitForCondition(cdp, () => !!document.querySelector('.wbo-stitch-api-cfg-modal [data-stai-cfg-save]'));
+        const cfg = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-stitch-api-cfg-modal');
+            const row = modal.querySelector('.wbo-stai-cfg-channel-row');
+            const foot = modal.querySelector('.wbo-stai-cfg-modal-foot');
+            const save = modal.querySelector('[data-stai-cfg-save]');
+            const saveCs = getComputedStyle(save);
+            const r = modal.getBoundingClientRect();
+            return {
+                rowButtons: [...row.querySelectorAll('button')].map((b) => b.textContent.trim()),
+                footButtons: [...foot.querySelectorAll('button')].map((b) => b.textContent.trim()),
+                saveBorder: parseFloat(saveCs.borderTopWidth),
+                saveFilled: saveCs.backgroundColor !== 'rgba(0, 0, 0, 0)',
+                top: Math.round(r.top),
+                bottomGap: Math.round(innerHeight - r.bottom),
+                selectFont: getComputedStyle(row.querySelector('select')).fontSize,
+            };
+        });
+        assert.deepEqual(cfg.rowButtons, ['新建', '删除']);
+        assert.deepEqual(cfg.footButtons, ['保存']);
+        assert.ok(cfg.saveBorder >= 1 && cfg.saveFilled, 'save must look like a button: ' + JSON.stringify(cfg));
+        assert.ok(Math.abs(cfg.top - cfg.bottomGap) <= 2, 'cfg dialog centred: ' + JSON.stringify(cfg));
+        assert.equal(cfg.selectFont, '12px');
+        await cdp.clickSelector('.wbo-stitch-api-cfg-modal .wbo-modal-close');
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-api-cfg-modal'));
+
+        // R56: group folds use the shared chevron icon (no ▸/▾ text glyphs).
+        await cdp.clickSelector('[data-stai-tab="placement"]', { scroll: false });
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-cand-side="left"]'));
+        await cdp.clickSelector('[data-stai-cand-side="left"]', { scroll: false });
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-stai-cand-group]').length >= 2, 6000);
+        const groups = await cdp.evalFn(() => [...document.querySelectorAll('[data-stai-cand-group]')].map((g) => ({
+            title: g.querySelector('.wbo-stai-cand-gtitle')?.textContent,
+            hasIcon: Boolean(g.querySelector('.wbo-stai-cand-chev svg')),
+            glyph: g.querySelector('.wbo-stai-cand-chev')?.textContent.trim(),
+        })));
+        assert.ok(groups.length >= 2 && groups.every((g) => g.hasIcon && g.glyph === ''), JSON.stringify(groups));
+        await cdp.clickSelector('[data-stai-cand-gtoggle="rg1"]', { scroll: false });
+        await waitForCondition(cdp, () => document.querySelector('[data-stai-cand-group="rg1"]')?.classList.contains('is-collapsed'));
+        assert.equal(await cdp.evalFn(() => document.querySelectorAll('[data-stai-cand-group="rg1"] [data-stai-cand-check]').length), 0);
+
+        // R57: opening +翻译 must not scroll the panel back to the top.
+        await cdp.clickSelector('[data-stai-tab="write"]', { scroll: false });
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-wmode="optimize"]'));
+        await cdp.clickSelector('[data-stai-wmode="optimize"]', { scroll: false });
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-direction-translate]'));
+        const before = await cdp.evalFn(() => {
+            const box = document.querySelector('.wbo-stai-scroll');
+            box.scrollTop = box.scrollHeight;
+            return box.scrollTop;
+        });
+        await cdp.clickSelector('[data-stai-direction-translate]', { scroll: false });
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-translate-lang]'));
+        const after = await cdp.evalFn(() => document.querySelector('.wbo-stai-scroll').scrollTop);
+        assert.ok(before > 40, 'the panel must be scrollable for this check: ' + before);
+        assert.ok(Math.abs(before - after) <= 80, `+翻译 kept the scroll position: ${before} -> ${after}`);
+        assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
+    } finally {
+        await cdp.close();
+        await server.stop();
+    }
+});
+
+test('R55: the desktop API dialog rides above the optical centre and keeps its own buttons', async () => {
+    const server = createMockStServer();
+    const url = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        const book = '桌面配置书';
+        await resetAndBoot(cdp, url, {
+            viewport: VIEWPORTS.desktop,
+            seed: createDefaultSeed({ characters: [], worldbooks: { [book]: makeBook([makeEntry(0, { comment: '唯一', content: 'x' })]) } }),
+        });
+        await cdp.evalFn(async ({ path, name }) => {
+            const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
+            window.stitch = openWorldbookStitchModal({ leftBook: name });
+        }, { path: plugin, name: book });
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-entry-switch="left"]').length === 1);
+        await cdp.clickSelector('[data-stitch-ai-open]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-root]'));
+        await cdp.clickSelector('[data-stai-api-cfg-toggle]');
+        await waitForCondition(cdp, () => !!document.querySelector('.wbo-stitch-api-cfg-modal [data-stai-cfg-save]'));
+        const box = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-stitch-api-cfg-modal');
+            const r = modal.getBoundingClientRect();
+            return {
+                top: Math.round(r.top),
+                gapTop: Math.round(r.top),
+                gapBottom: Math.round(innerHeight - r.bottom),
+                centredWouldBe: Math.round((innerHeight - r.height) / 2),
+            };
+        });
+        assert.ok(box.gapBottom > box.gapTop + 20, `desktop dialog sits above centre: ${JSON.stringify(box)}`);
+        assert.ok(box.top < box.centredWouldBe, `desktop dialog is higher than plain centring: ${JSON.stringify(box)}`);
+        assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
+    } finally {
+        await cdp.close();
+        await server.stop();
+    }
+});
+
+test('R55: the desktop API dialog rides above the optical centre and keeps its own buttons', async () => {
+    const server = createMockStServer();
+    const url = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        const book = '桌面配置书';
+        await resetAndBoot(cdp, url, {
+            viewport: VIEWPORTS.desktop,
+            seed: createDefaultSeed({ characters: [], worldbooks: { [book]: makeBook([makeEntry(0, { comment: '唯一', content: 'x' })]) } }),
+        });
+        await cdp.evalFn(async ({ path, name }) => {
+            const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
+            window.stitch = openWorldbookStitchModal({ leftBook: name });
+        }, { path: plugin, name: book });
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-entry-switch="left"]').length === 1);
+        await cdp.clickSelector('[data-stitch-ai-open]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stai-root]'));
+        await cdp.clickSelector('[data-stai-api-cfg-toggle]');
+        await waitForCondition(cdp, () => !!document.querySelector('.wbo-stitch-api-cfg-modal [data-stai-cfg-save]'));
+        const box = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-stitch-api-cfg-modal');
+            const r = modal.getBoundingClientRect();
+            return {
+                top: Math.round(r.top),
+                gapTop: Math.round(r.top),
+                gapBottom: Math.round(innerHeight - r.bottom),
+                centredWouldBe: Math.round((innerHeight - r.height) / 2),
+            };
+        });
+        assert.ok(box.gapBottom > box.gapTop + 20, `desktop dialog sits above centre: ${JSON.stringify(box)}`);
+        assert.ok(box.top < box.centredWouldBe, `desktop dialog is higher than plain centring: ${JSON.stringify(box)}`);
+        assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
     } finally {
         await cdp.close();
         await server.stop();

@@ -29,6 +29,7 @@ import {
     fetchCustomApiModels,
     showToast,
 } from './host.js';
+import { wboIcon } from './icons.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
 
 const ENTRY_CATEGORIES = [
@@ -79,7 +80,7 @@ export function openStitchAiModal({
         selectedOptimizeUids: new Set(),
         selectedAuditIssueIds: new Set(),
         userNote: '',
-        category: 'rule',
+        category: 'free',
         requirement: '',
         preferDisableOriginal: true,
         writeMode: 'create',
@@ -163,6 +164,41 @@ export function openStitchAiModal({
         ev.stopPropagation();
         openApiCfgModal();
     });
+
+    // WHY: the interface picker belongs to the window, not to each tab — one select on the title line
+    // replaces the same 「AI 接口」 row repeated inside all four tab bodies.
+    const headerApiSel = document.createElement('select');
+    headerApiSel.className = 'wbo-select wbo-stitch-policy-select wbo-stai-header-select';
+    headerApiSel.setAttribute('data-stai-channel', '');
+    headerApiSel.setAttribute('aria-label', 'AI 接口');
+    headerCfgBtn.insertAdjacentElement('afterend', headerApiSel);
+
+    const syncHeaderApiSelect = () => {
+        const settings = getSettings?.() || {};
+        const chs = Array.isArray(settings.apiChannels) ? settings.apiChannels : [];
+        const items = [];
+        if (chs.length === 0) {
+            items.push({ value: 'custom:__none__', label: '自定义 API', tip: '自定义 API（未配置，点「API 配置」填写）' });
+        } else {
+            for (const c of chs) {
+                items.push({
+                    value: `custom:${c.id}`,
+                    label: c.name || '自定义通道',
+                    tip: `${c.name || '自定义通道'}${c.model ? ` · ${c.model}` : ''}`,
+                });
+            }
+        }
+        items.push({ value: 'host', label: '酒馆当前 API', tip: '酒馆当前 API（备用）' });
+        const known = items.some((i) => i.value === state.selectedChannelVal)
+            ? state.selectedChannelVal
+            : items[0].value;
+        state.selectedChannelVal = known;
+        headerApiSel.innerHTML = items
+            .map((i) => `<option value="${esc(i.value)}"${i.value === known ? ' selected' : ''}>${esc(i.label)}</option>`)
+            .join('');
+        const hit = items.find((i) => i.value === known);
+        headerApiSel.title = `AI 接口：${hit?.tip || hit?.label || ''}`;
+    };
 
     const syncHeaderCfgBtn = () => {
         const isOpen = Boolean(apiCfgModalRef?.bodyEl?.isConnected);
@@ -771,7 +807,7 @@ export function openStitchAiModal({
                 <div class="wbo-stai-cand-group${isCollapsed ? ' is-collapsed' : ''}" ${profile.attr.group}="${esc(sec.id)}">
                     <div class="wbo-stai-cand-ghead">
                         <button type="button" class="wbo-stai-cand-gtoggle" ${profile.attr.toggle}="${esc(sec.id)}" aria-expanded="${isCollapsed ? 'false' : 'true'}">
-                            <span class="wbo-stai-cand-chev">${isCollapsed ? '▸' : '▾'}</span>
+                            <span class="wbo-stai-cand-chev" aria-hidden="true">${wboIcon(isCollapsed ? 'chevron-right' : 'chevron-down', 12, { strokeWidth: 2 })}</span>
                             <span class="wbo-stai-cand-gtitle">${esc(sec.name)}</span>
                             ${sec.enabled === false ? '<span class="wbo-stai-badge">已关</span>' : ''}
                             <span class="wbo-stai-cand-gmeta" ${profile.attr.meta}="${esc(sec.id)}">${checkedCount}/${sec.visibleEntries.length}</span>
@@ -808,8 +844,10 @@ export function openStitchAiModal({
                 <div class="wbo-stai-card is-hint">
                     <div class="wbo-stai-card-head">
                         <span class="wbo-stai-card-title">目标思维链识别</span>
+                        <span class="wbo-stai-card-meta">${cot?.confidence === 'low' ? '识别存疑 · 交给 AI 判断' : '自动识别'}</span>
                     </div>
                     <div class="wbo-stai-hint-text">${cotBadge}</div>
+                    <div class="wbo-stai-muted-note">自动识别只看分组名、条目标题和编号/标签格式，读错位置或格式是可能的；生成时 AI 会按目标正文再核对一次，也可以在下方说明真正的思维链在哪。</div>
                 </div>
             ` : ''}
             <div class="wbo-stai-card is-list-card">
@@ -954,15 +992,17 @@ export function openStitchAiModal({
         const channels = Array.isArray(settings.apiChannels) ? settings.apiChannels : [];
         return `
             <div class="wbo-stai-cfg-form">
-                ${channels.length > 0 ? `
-                    <div class="wbo-stai-cfg-field is-span-2">
-                        <span class="wbo-stai-field-label">已保存通道</span>
-                        <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-cfg-select aria-label="选择已保存自定义通道">
-                            <option value=""${!state.apiCfgEditId ? ' selected' : ''}>+ 新建配置</option>
+                <div class="wbo-stai-cfg-field is-span-2">
+                    <span class="wbo-stai-field-label">API 方案</span>
+                    <div class="wbo-stai-cfg-channel-row">
+                        <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-cfg-select aria-label="选择已保存的 API 方案">
+                            <option value=""${!state.apiCfgEditId ? ' selected' : ''}>+ 新建方案</option>
                             ${channels.map((c) => `<option value="${esc(c.id)}"${state.apiCfgEditId === c.id ? ' selected' : ''}>${esc(c.name || '自定义')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
                         </select>
+                        <button type="button" class="wbo-stitch-chip-btn wbo-stai-cfg-mini" data-stai-cfg-new>新建</button>
+                        <button type="button" class="wbo-stitch-chip-btn wbo-stai-cfg-mini" data-stai-cfg-del ${!state.apiCfgEditId ? 'disabled' : ''}>删除</button>
                     </div>
-                ` : ''}
+                </div>
                 <div class="wbo-stai-cfg-field">
                     <span class="wbo-stai-field-label">名称</span>
                     <input type="text" class="wbo-input wbo-stai-input" data-stai-cfg-name value="${esc(state.apiCfgName)}" placeholder="例如：常用通道 1" spellcheck="false" autocomplete="off">
@@ -989,10 +1029,9 @@ export function openStitchAiModal({
                 ${state.apiCfgStatus ? `<div class="wbo-stai-cfg-status is-span-2${state.apiCfgError ? ' is-error' : ''}">${esc(state.apiCfgStatus)}</div>` : ''}
             </div>
             <div class="wbo-stai-cfg-modal-foot">
-                <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-new>新建</button>
-                <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-del ${!state.apiCfgEditId ? 'disabled' : ''}>删除</button>
+                <span class="wbo-stai-cfg-foot-note">${state.apiCfgEditId ? '正在编辑已保存方案' : '新方案，保存后加入列表'}</span>
                 <span class="wbo-stai-cfg-foot-gap"></span>
-                <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-cfg-save>保存</button>
+                <button type="button" class="wbo-stitch-chip-btn is-primary wbo-stai-cfg-save" data-stai-cfg-save>保存</button>
             </div>
         `;
     };
@@ -1007,6 +1046,7 @@ export function openStitchAiModal({
     /** Refresh both the dialog and the parent panel (channel select / API chip). */
     const refreshCfgUi = () => {
         renderCfgModal();
+        syncHeaderApiSelect();
         render();
     };
 
@@ -1054,7 +1094,7 @@ export function openStitchAiModal({
             state.apiCfgUrl = 'https://api.openai.com/v1';
             state.apiCfgKey = '';
             state.apiCfgModel = '';
-            state.apiCfgStatus = '已切换为新建配置，填写后点击「保存」';
+            state.apiCfgStatus = '已切换为新建方案，填写后点击「保存」';
             state.apiCfgError = false;
             renderCfgModal();
         });
@@ -1141,7 +1181,7 @@ export function openStitchAiModal({
         });
     };
 
-    const renderTargetCardHtml = ({ channels, sides, leftTag, rightTag, targetKindLabel }) => `
+    const renderTargetCardHtml = ({ sides, leftTag, rightTag, targetKindLabel }) => `
         <div class="wbo-stai-card is-config">
             <div class="wbo-stai-card-head">
                 <span class="wbo-stai-card-title">应用目标</span>
@@ -1152,23 +1192,13 @@ export function openStitchAiModal({
                 ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'right', tag: rightTag, name: sides.right?.name, active: state.targetSide === 'right', disabled: !isWritableTarget(sides.right) })}
             </div>
             ${renderBookPickHtml(state.targetSide, '目标书目')}
-            <div class="wbo-stai-api-row">
-                <span class="wbo-stai-field-label">AI 接口</span>
-                <select class="wbo-select wbo-stitch-policy-select wbo-stai-select" data-stai-channel aria-label="AI 接口">
-                    ${channels.length === 0
-                        ? `<option value="custom:__none__"${state.selectedChannelVal !== 'host' ? ' selected' : ''}>自定义 API（未配置）</option>`
-                        : channels.map((c) => `<option value="custom:${esc(c.id)}"${state.selectedChannelVal === `custom:${c.id}` ? ' selected' : ''}>自定义 · ${esc(c.name || '通道')}${c.model ? ` · ${esc(c.model)}` : ''}</option>`).join('')}
-                    <option value="host"${state.selectedChannelVal === 'host' ? ' selected' : ''}>酒馆当前 API（备用）</option>
-                </select>
-            </div>
         </div>
     `;
 
-    const render = () => {
+    const render = ({ preserveScroll = true } = {}) => {
         if (disposed || !root) return;
+        const prevScroll = preserveScroll ? (root.querySelector('.wbo-stai-scroll')?.scrollTop || 0) : 0;
         const { sides, target } = getTargetInfo();
-        const settings = getSettings?.() || {};
-        const channels = Array.isArray(settings.apiChannels) ? settings.apiChannels : [];
         const targetContext = target?.name
             ? extractActiveTargetContext({ kind: target.kind, name: target.name, items: target.items || [], groupConfig: target.groupConfig || null })
             : null;
@@ -1211,7 +1241,7 @@ export function openStitchAiModal({
                 </div>
             </div>
             <div class="wbo-stai-scroll">
-                ${renderTargetCardHtml({ channels, sides, leftTag, rightTag, targetKindLabel })}
+                ${renderTargetCardHtml({ sides, leftTag, rightTag, targetKindLabel })}
                 ${state.statusMsg ? `<div class="wbo-stai-status${state.statusError ? ' is-error' : ''}">${esc(state.statusMsg)}</div>` : ''}
                 ${state.showManualBox ? `
                     <div class="wbo-stai-card is-manual">
@@ -1232,7 +1262,10 @@ export function openStitchAiModal({
             </div>
         `;
 
+        const scrollBox = root.querySelector('.wbo-stai-scroll');
+        if (scrollBox && prevScroll > 0) scrollBox.scrollTop = prevScroll;
         syncHeaderCfgBtn();
+        syncHeaderApiSelect();
         bindEvents();
     };
 
@@ -1336,7 +1369,7 @@ export function openStitchAiModal({
                     state.auditIntent = 'repair';
                     state.lastCodeMap = null;
                     state.result = null;
-                    render();
+                    render({ preserveScroll: false });
                 }
             });
         });
@@ -1348,36 +1381,39 @@ export function openStitchAiModal({
                     state.auditIntent = 'repair';
                     state.result = null;
                     state.statusMsg = '';
-                    render();
+                    render({ preserveScroll: false });
                 }
             });
         });
-        root.querySelector('[data-stai-channel]')?.addEventListener('change', (ev) => {
-            const val = ev.currentTarget.value;
-            state.selectedChannelVal = val;
-            const s = getSettings?.();
-            if (s && typeof s === 'object') {
-                if (val === 'host') {
-                    s.apiProvider = 'host';
-                } else {
-                    s.apiProvider = 'custom';
-                    if (val.startsWith('custom:') && val !== 'custom:__none__') {
-                        const id = val.slice(7);
-                        s.activeApiChannelId = id;
-                        const ch = (s.apiChannels || []).find((c) => c.id === id);
-                        if (ch) {
-                            state.apiCfgEditId = ch.id;
-                            state.apiCfgName = ch.name || '';
-                            state.apiCfgUrl = ch.baseUrl || 'https://api.openai.com/v1';
-                            state.apiCfgKey = ch.apiKey || '';
-                            state.apiCfgModel = ch.model || '';
+        if (!headerApiSel.dataset.bound) {
+            headerApiSel.dataset.bound = '1';
+            headerApiSel.addEventListener('change', (ev) => {
+                const val = ev.currentTarget.value;
+                state.selectedChannelVal = val;
+                const s = getSettings?.();
+                if (s && typeof s === 'object') {
+                    if (val === 'host') {
+                        s.apiProvider = 'host';
+                    } else {
+                        s.apiProvider = 'custom';
+                        if (val.startsWith('custom:') && val !== 'custom:__none__') {
+                            const id = val.slice(7);
+                            s.activeApiChannelId = id;
+                            const ch = (s.apiChannels || []).find((c) => c.id === id);
+                            if (ch) {
+                                state.apiCfgEditId = ch.id;
+                                state.apiCfgName = ch.name || '';
+                                state.apiCfgUrl = ch.baseUrl || 'https://api.openai.com/v1';
+                                state.apiCfgKey = ch.apiKey || '';
+                                state.apiCfgModel = ch.model || '';
+                            }
                         }
                     }
+                    saveSettings?.();
                 }
-                saveSettings?.();
-            }
-            if (val === 'custom:__none__') openApiCfgModal();
-        });
+                if (val === 'custom:__none__') openApiCfgModal();
+            });
+        }
         root.querySelector('[data-stai-manual-toggle]')?.addEventListener('click', () => {
             state.showManualBox = !state.showManualBox;
             render();

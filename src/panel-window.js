@@ -798,6 +798,10 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     const pinToFixedPosition = (rectOverride = null) => {
         const { vw, vh, isMobile, isNarrow } = getBounds();
         if (hasFixedPos || isMobile || isNarrow) return;
+        // WHY: content-sized dialogs are centered by the overlay's flexbox. Latching a fixed box here
+        // freezes the *pre-content* height (min-height 180), so a 292px dialog ended up bottom-heavy.
+        // Leaving them in flow lets the box stay centered while it grows.
+        if (modal.classList.contains('is-auto-height')) return;
         // 打开路径会把**已经量好的** rect 传进来，避免"写完 style 再量一次"（AGENTS §23）。
         const rect = rectOverride || modal.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
@@ -873,6 +877,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             return;
         }
         if (isNarrow) return;
+        if (modal.classList.contains('is-auto-height')) return;
 
         if (modal.classList.contains('is-resized') && !rectOverride) {
             const curRect = modal.getBoundingClientRect();

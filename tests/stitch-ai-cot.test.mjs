@@ -35,7 +35,30 @@ test('cot structure summary names the group, the example format and the marker t
     assert.match(assembled, /已装配 5 个槽位/);
 
     const mono = describeCotStructure({ type: 'monolithic_numbered', mainTitle: '思考流程', stepsCount: 6 });
-    assert.match(mono, /单条编号式「思考流程」，共 6 步/);
+    assert.match(mono, /单条模板「思考流程」/);
+    assert.match(mono, /内含 6 条编号项/);
+    assert.match(mono, /不要另建独立条目/);
+
+    // A single block inside a 思维链 group: name the group, the wrapper and the closing anchor.
+    const block = describeCotStructure({
+        type: 'monolithic_numbered',
+        groupName: '思维链',
+        groupActive: 2,
+        groupTotal: 8,
+        mainTitle: '思路 3.0',
+        wrapperTag: 'nihilpop',
+        closeLine: '好了，我进门了。',
+        stepsCount: 9,
+    });
+    assert.match(block, /分组「思维链」里的单条模板「思路 3.0」/);
+    assert.match(block, /该组已生效 2\/8 条/);
+    assert.match(block, /用 <nihilpop>…<\/nihilpop> 包住/);
+    assert.match(block, /收尾句「好了，我进门了。」/);
+    assert.match(block, /收尾句之前/);
+
+    const groupOnly = describeCotStructure({ type: 'cot_group', groupName: '思维链', activeCount: 3, totalCount: 6 });
+    assert.match(groupOnly, /看起来是思维链所在/);
+    assert.match(groupOnly, /没认出固定格式/);
 
     assert.equal(
         describeCotStructure(null),

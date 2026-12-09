@@ -20,6 +20,7 @@
 .wbo-stitch-fs-modal,
 .wbo-stitch-rename-modal,
 .wbo-stitch-ai-modal,
+.wbo-stitch-api-cfg-modal,
 .wbo-stitch-conflict-modal,
 .wbo-stitch-portal-popover,
 .wbo-acc-fav-popover,
@@ -75,7 +76,7 @@
     --wbo-st-shadow: 0 1px 2px rgba(24, 26, 31, 0.05);
 }
 
-:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-conflict-modal):not([data-wbo-palette="host"]) {
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-conflict-modal):not([data-wbo-palette="host"]) {
     background: var(--wbo-st-canvas) !important;
     color: var(--wbo-st-fg) !important;
 }
@@ -86,6 +87,7 @@
 .wbo-theme-dark .wbo-stitch-fs-modal,
 .wbo-theme-dark .wbo-stitch-rename-modal,
 .wbo-theme-dark .wbo-stitch-ai-modal,
+.wbo-theme-dark .wbo-stitch-api-cfg-modal,
 .wbo-theme-dark .wbo-stitch-conflict-modal,
 .wbo-stitch-modal.wbo-theme-dark,
 .wbo-diffview-modal.wbo-theme-dark,
@@ -93,6 +95,7 @@
 .wbo-stitch-fs-modal.wbo-theme-dark,
 .wbo-stitch-rename-modal.wbo-theme-dark,
 .wbo-stitch-ai-modal.wbo-theme-dark,
+.wbo-stitch-api-cfg-modal.wbo-theme-dark,
 .wbo-stitch-conflict-modal.wbo-theme-dark,
 .wbo-stitch-portal-popover.wbo-theme-dark,
 .wbo-acc-fav-popover.wbo-theme-dark,
@@ -148,14 +151,14 @@
     --wbo-st-shadow: 0 1px 4px rgba(0, 0, 0, 0.26);
 }
 
-:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-conflict-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="ink"],
-:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-conflict-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="warm"],
-:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-conflict-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="sakura"] {
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-conflict-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="ink"],
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-conflict-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="warm"],
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-conflict-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="sakura"] {
     --wbo-st-pill-active-border: var(--wbo-accent);
     --wbo-st-check-tick: var(--wbo-accent-fg, #FFFFFF);
 }
 
-:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-conflict-modal)[data-wbo-palette="host"] {
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-conflict-modal)[data-wbo-palette="host"] {
     --wbo-st-canvas: var(--wbo-modal-host-bg, var(--wbo-bg));
     --wbo-st-pane-bg: color-mix(in srgb, var(--wbo-surface) 72%, transparent);
     --wbo-st-head-bg: color-mix(in srgb, var(--wbo-bg-elevated) 78%, transparent);
@@ -4906,14 +4909,14 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     height: 100%;
     min-height: 0;
     overflow: hidden;
-    background: var(--wbo-st-tray);
+    background: var(--wbo-st-canvas);
     color: var(--wbo-st-fg);
 }
 
 .wbo-stai-nav-bar {
     flex-shrink: 0;
     padding: 10px 12px 8px;
-    background: var(--wbo-st-card-on);
+    background: transparent;
     border-bottom: 1px solid var(--wbo-st-border);
 }
 
@@ -5061,17 +5064,42 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 10px;
 }
 
+/* WHY: every card used to be a white tile on a grey tray, which read as one loud box per row.
+   Only content areas that need their own surface (lists, previews, conflict review) keep a fill;
+   plain sections are separated by a hairline, like the manager page. */
 .wbo-stai-card {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    padding: 0;
+    border-radius: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.wbo-stai-card + .wbo-stai-card {
+    padding-top: 12px;
+    border-top: 1px solid color-mix(in srgb, var(--wbo-st-border) 72%, transparent);
+}
+
+.wbo-stai-card.is-config,
+.wbo-stai-card.is-list-card,
+.wbo-stai-card.is-results,
+.wbo-stai-card.is-manual,
+.wbo-stai-card.is-conflict {
     padding: 10px 12px;
     border-radius: 8px;
     border: 1px solid var(--wbo-st-border);
     background: var(--wbo-st-card-on);
-    box-shadow: var(--wbo-st-shadow);
-    min-width: 0;
-    box-sizing: border-box;
+}
+
+.wbo-stai-card.is-hint {
+    padding: 0 0 2px;
+    border: 0;
+    background: transparent;
 }
 
 .wbo-stai-card-head {
@@ -5708,7 +5736,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 8px;
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--wbo-st-border);
-    background: var(--wbo-st-card-on);
+    background: transparent;
 }
 
 .wbo-stai-footer-sec {
@@ -6032,4 +6060,84 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-modal .wbo-stai-root .wbo-stai-select,
 .wbo-modal .wbo-stai-root .wbo-stai-book-row > .wbo-stai-select {
     font-size: 12px !important;
+}
+
+/* --------------------------------------------------------------------------
+   AI 辅助缝合：顶栏接口选择 + API 方案弹窗
+   -------------------------------------------------------------------------- */
+
+/* One interface picker on the title line, shared by all four tabs. */
+.wbo-stai-header-select {
+    order: 2;
+    flex: 0 0 auto;
+    width: 128px !important;
+    max-width: 38vw;
+    height: 24px !important;
+    min-height: 24px !important;
+    padding: 0 4px !important;
+    font-size: 11.5px !important;
+    border-radius: 6px !important;
+    box-sizing: border-box;
+}
+
+@media (max-width: 767px) {
+    .wbo-stai-header-select {
+        order: 0;
+        width: 106px !important;
+        max-width: 34vw;
+    }
+}
+
+/* Section titles: the accent bar is a highlight, so it must not repeat on every plain section. */
+.wbo-stai-card:not(.is-config):not(.is-list-card):not(.is-results):not(.is-conflict) .wbo-stai-card-title::before {
+    background: color-mix(in srgb, var(--wbo-st-fg-muted) 46%, transparent);
+}
+
+/* 「API 方案」 行：方案列表与它自己的新建/删除放在一起，而不是散在页脚。 */
+.wbo-stai-cfg-channel-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.wbo-stai-cfg-channel-row .wbo-stai-select {
+    flex: 1 1 140px;
+    width: auto;
+    min-width: 0;
+}
+
+.wbo-stai-cfg-mini {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+}
+
+.wbo-stai-cfg-modal-foot {
+    justify-content: flex-end;
+}
+
+.wbo-stai-cfg-foot-note {
+    font-size: 11.5px;
+    color: var(--wbo-st-fg-muted);
+    line-height: 1.35;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stai-cfg-save {
+    min-width: 84px;
+    height: 32px !important;
+    min-height: 32px !important;
+    font-size: 12.5px !important;
+}
+
+/* Desktop: keep the small editor above the optical centre so it doesn't sit in the bottom half. */
+@media (min-width: 768px) {
+    .wbo-modal.wbo-stitch-api-cfg-modal:not([data-wbo-desktop-window]) {
+        margin-bottom: clamp(32px, 12vh, 150px);
+    }
 }

@@ -4423,7 +4423,11 @@ export function openWorldbookStitchModal({
 
         if (loading) return '<div class="wbo-empty-state">正在读取条目...</div>';
         if (kind !== 'favorites' && !targetName) {
-            return `<div class="wbo-empty-state">请选择${kind === 'preset' ? '预设' : '世界书'}</div>`;
+            // WHY: the empty state belongs to the *browsed* type. Switching 世界书 → 预设 before picking
+            // a book left `leftKind` on worldbook, so the pane still read 「请选择世界书」.
+            const browseKind = isLeft ? state.leftBrowseKind : state.rightBrowseKind;
+            const what = browseKind === 'preset' ? '预设' : (browseKind === 'favorites' ? '收藏库' : '世界书');
+            return `<div class="wbo-empty-state">请选择${what}</div>`;
         }
         if (visible.length === 0) {
             if (kind === 'favorites') {
