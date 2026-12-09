@@ -1464,6 +1464,27 @@
     flex-shrink: 0;
 }
 
+/* 工具栏按钮内的计数徽章（如「扫描 N」）：紧凑放在按钮内部，不把按钮撑宽、文字不出框 */
+.wbo-tool-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 4px;
+    border-radius: 7px;
+    background: var(--wbo-accent);
+    color: var(--wbo-accent-fg, #fff);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    box-sizing: border-box;
+}
+.wbo-tool-badge[hidden] {
+    display: none;
+}
+
 .wbo-tool-select {
     padding: 0 22px 0 8px !important;
     max-width: 160px !important;

@@ -1155,7 +1155,13 @@ test('R53/R49: the book picker splits 世界书/预设 into two panes and groups
             const side = target.querySelector('[data-stai-book-trigger]').getAttribute('data-stai-book-trigger');
             // 打开世界书下拉（click 后 root 重建，需重新查 DOM）
             target.querySelector('[data-stai-book-trigger]').click();
-            const popover = document.querySelector(`[data-stai-book-pick="${side}"] .wbo-stai-book-popover`);
+            const pickEl = document.querySelector(`[data-stai-book-pick="${side}"]`);
+            const popover = pickEl.querySelector('.wbo-stai-book-popover');
+            const pills = [...popover.querySelectorAll('[data-stai-book-pill]')].map((p) => ({
+                label: p.childNodes[0]?.textContent?.trim(),
+                group: p.getAttribute('data-group'),
+                active: p.classList.contains('is-active'),
+            }));
             const groups = [...popover.querySelectorAll('[data-stai-book-group]')].map((g) => ({
                 name: g.querySelector('.wbo-stai-book-group-name')?.textContent,
                 count: g.querySelector('.wbo-stai-book-group-count')?.textContent,
@@ -1163,9 +1169,13 @@ test('R53/R49: the book picker splits 世界书/预设 into two panes and groups
                 glyph: g.querySelector('.wbo-stai-book-group-head')?.textContent.trim(),
                 books: [...g.querySelectorAll('[data-stai-book-opt]')].map((o) => o.getAttribute('data-name')),
             }));
-            return { segs, groups };
+            return { segs, pills, groups };
         });
         assert.deepEqual(pick.segs, ['世界书', '预设'], 'book picker must split 世界书/预设: ' + JSON.stringify(pick.segs));
+        const pillLabels = pick.pills.map((p) => p.label);
+        assert.ok(pillLabels[0] === '全部', 'pill bar must lead with 全部: ' + JSON.stringify(pillLabels));
+        assert.ok(pillLabels.includes('剧情') && pillLabels.includes('文风') && pillLabels.includes('未分组'), 'pill bar must list each group: ' + JSON.stringify(pillLabels));
+        assert.ok(pick.pills[0].active, '全部 pill must be active by default');
         const groupNames = pick.groups.map((g) => g.name);
         assert.ok(groupNames.includes('剧情') && groupNames.includes('文风'), 'grouped worldbooks must show our groups: ' + JSON.stringify(groupNames));
         const plotGroup = pick.groups.find((g) => g.name === '剧情');
@@ -1176,6 +1186,19 @@ test('R53/R49: the book picker splits 世界书/预设 into two panes and groups
         // 未归类书应出现在「未分组」组
         const ungrouped = pick.groups.find((g) => g.name === '未分组');
         assert.ok(ungrouped && ungrouped.books.includes('分组未归类书'), 'unassigned book must fall into 未分组: ' + JSON.stringify(pick.groups));
+
+        // 点「剧情」胶囊：只显示该组
+        await cdp.clickSelector('[data-stai-book-pill][data-group="g_plot"]', { scroll: false });
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-stai-book-pill][data-group="g_plot"].is-active').length === 1);
+        const filteredGroups = await cdp.evalFn(() => {
+            const popover = document.querySelector('.wbo-stai-book-popover');
+            return [...popover.querySelectorAll('[data-stai-book-group]')].map((g) => g.querySelector('.wbo-stai-book-group-name')?.textContent);
+        });
+        assert.deepEqual(filteredGroups, ['剧情'], 'picking a group pill must show only that group: ' + JSON.stringify(filteredGroups));
+
+        // 点回「全部」：所有组恢复
+        await cdp.clickSelector('[data-stai-book-pill][data-group="__all__"]', { scroll: false });
+        await waitForCondition(cdp, () => document.querySelectorAll('[data-stai-book-group]').length === 3);
 
         // 折叠分组：点标题后该组书行隐藏
         await cdp.clickSelector('[data-stai-book-group-toggle="g_plot"]', { scroll: false });

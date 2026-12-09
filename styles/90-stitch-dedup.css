@@ -6080,8 +6080,13 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     width: 100% !important;
 }
 
-/* 内联展开的分组下拉面板 */
+/* 下拉面板浮在卡片之上，不撑开「应用目标」等卡片的高度/宽度 */
 .wbo-stai-book-popover {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 30;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -6092,8 +6097,64 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border-radius: 8px;
     border: 1px solid var(--wbo-st-border);
     background: var(--wbo-st-card-on);
-    box-shadow: 0 6px 18px rgba(24, 26, 31, 0.14);
+    box-shadow: 0 6px 18px rgba(24, 26, 31, 0.18);
     box-sizing: border-box;
+}
+
+/* 世界书分组胶囊切换条（[全部] | [分组…]），与主面板下拉一致 */
+.wbo-stai-book-pillbar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    padding: 0 0 4px;
+    margin: 0 0 4px;
+    border-bottom: 1px solid color-mix(in srgb, var(--wbo-st-border) 72%, transparent);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+.wbo-stai-book-pillbar::-webkit-scrollbar {
+    display: none;
+}
+
+.wbo-stai-book-pill {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    flex: 0 0 auto !important;
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 8px !important;
+    margin: 0 !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    border-radius: 11px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 11.5px !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stai-book-pill:hover {
+    background: var(--wbo-st-tray) !important;
+}
+
+.wbo-stai-book-pill.is-active {
+    background: var(--wbo-st-active) !important;
+    border-color: var(--wbo-st-active) !important;
+    color: var(--wbo-st-active-fg, var(--wbo-st-fg)) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-stai-book-pill-count {
+    flex: 0 0 auto;
+    font-size: 10px;
+    font-weight: 400;
+    opacity: 0.82;
+    line-height: 1;
 }
 
 .wbo-stai-book-list {

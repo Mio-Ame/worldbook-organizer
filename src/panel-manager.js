@@ -1796,6 +1796,7 @@ function openManagerModal() {
                 <button type="button" class="wbo-tool-btn" id="wbo-mgr-scan-btn" data-header-tool="scan" data-action="open-scan-modal" title="扫描角色世界书">
                     <i class="fa-solid fa-arrows-rotate"></i>
                     <span id="wbo-mgr-scan-label">扫描</span>
+                    <span id="wbo-mgr-scan-badge" class="wbo-tool-badge" hidden></span>
                 </button>
                 <button type="button" class="wbo-tool-btn" id="wbo-mgr-dedup-btn" data-header-tool="dedup" data-action="open-dedup-modal" title="重复世界书检测与安全清理">
                     <i class="fa-solid fa-copy"></i>
@@ -3016,8 +3017,19 @@ function refreshManagerModalContent({ backgroundCatchUp = false } = {}) {
 
     const scanBtn = overlay.querySelector('#wbo-mgr-scan-btn');
     const scanLbl = overlay.querySelector('#wbo-mgr-scan-label');
+    const scanBadge = overlay.querySelector('#wbo-mgr-scan-badge');
     if (scanBtn) scanBtn.classList.remove('is-active');
-    if (scanLbl) scanLbl.textContent = scanPrompt.badgeCount > 0 ? `扫描 ${scanPrompt.badgeCount}` : '扫描';
+    if (scanLbl) scanLbl.textContent = '扫描';
+    if (scanBadge) {
+        if (scanPrompt.badgeCount > 0) {
+            scanBadge.textContent = String(scanPrompt.badgeCount);
+            scanBadge.hidden = false;
+            scanBtn?.setAttribute('aria-label', `扫描（${scanPrompt.badgeCount} 项待处理）`);
+        } else {
+            scanBadge.hidden = true;
+            scanBtn?.removeAttribute('aria-label');
+        }
+    }
 
     const promptEl = overlay.querySelector('#wbo-mgr-scan-prompt');
     if (promptEl instanceof HTMLElement) {

@@ -109,6 +109,7 @@ export function openStitchAiModal({
         candCollapsed: new Map(),
         bookPickKind: {}, // side -> 'worldbook' | 'preset'（每栏各自记住当前浏览类型）
         bookPickOpen: null, // 当前展开选书下拉的 side（'left' | 'right' | null）
+        bookPickGroup: {}, // side -> 世界书分组 id（'__all__' 为全部）
         bookGroupCollapsed: new Map(), // 世界书分组 id -> true（折叠）
         lastCodeMap: null,
         busy: false,
@@ -551,31 +552,41 @@ export function openStitchAiModal({
             return `<button type="button" class="wbo-stai-book-opt${selected ? ' is-selected' : ''}" data-stai-book-opt="${esc(side)}" data-kind="preset" data-name="${esc(name)}" title="${esc(name)}">${esc(name)}</button>`;
         };
 
-        // 世界书分组列表（可折叠）。
-        const renderWorldGroups = () => {
-            const section = (g, collapsedDefault) => {
-                const collapsed = state.bookGroupCollapsed.has(g.id) ? state.bookGroupCollapsed.get(g.id) : Boolean(collapsedDefault);
-                return `
-                    <div class="wbo-stai-book-group${collapsed ? ' is-collapsed' : ''}" data-stai-book-group>
-                        <button type="button" class="wbo-stai-book-group-head" data-stai-book-group-toggle="${esc(g.id)}" aria-expanded="${collapsed ? 'false' : 'true'}">
-                            ${wboIcon(collapsed ? 'chevron-right' : 'chevron-down', 12, { strokeWidth: 2 })}
-                            ${g.color ? `<span class="wbo-stai-book-group-dot" style="background:${esc(g.color)}"></span>` : ''}
-                            <span class="wbo-stai-book-group-name">${esc(g.name)}</span>
-                            <span class="wbo-stai-book-group-count">${g.books.length}</span>
-                        </button>
-                        ${collapsed ? '' : `<div class="wbo-stai-book-group-body">${g.books.map(worldBookOption).join('')}</div>`}
-                    </div>
-                `;
-            };
-            const parts = groupedBooks.map((g) => section(g, false));
-            if (ungroupedBooks.length > 0) {
-                parts.push(section({ id: '__ungrouped__', name: '未分组', color: '', books: ungroupedBooks }, false));
-            }
-            return parts.join('');
+        // 世界书分组列表（可折叠），顶部是「全部 | 分组胶囊」切换条，与主面板一致。
+        const allGroups = [
+            ...groupedBooks,
+            ...(ungroupedBooks.length > 0 ? [{ id: '__ungrouped__', name: '未分组', color: '', books: ungroupedBooks }] : []),
+        ];
+        const activeGroup = state.bookPickGroup[side] || '__all__';
+        const visibleGroups = activeGroup === '__all__'
+            ? allGroups
+            : allGroups.filter((g) => g.id === activeGroup);
+
+        const pillBtn = (g) => {
+            const isAll = g.id === '__all__';
+            const label = isAll ? '全部' : g.name;
+            const count = isAll ? allGroups.reduce((n, x) => n + x.books.length, 0) : g.books.length;
+            const active = activeGroup === g.id;
+            return `<button type="button" class="wbo-stai-book-pill${active ? ' is-active' : ''}" data-stai-book-pill="${esc(side)}" data-group="${esc(g.id)}" aria-pressed="${active ? 'true' : 'false'}">${esc(label)}<span class="wbo-stai-book-pill-count">${count}</span></button>`;
+        };
+
+        const section = (g) => {
+            const collapsed = state.bookGroupCollapsed.has(g.id) ? state.bookGroupCollapsed.get(g.id) : false;
+            return `
+                <div class="wbo-stai-book-group${collapsed ? ' is-collapsed' : ''}" data-stai-book-group>
+                    <button type="button" class="wbo-stai-book-group-head" data-stai-book-group-toggle="${esc(g.id)}" aria-expanded="${collapsed ? 'false' : 'true'}">
+                        ${wboIcon(collapsed ? 'chevron-right' : 'chevron-down', 12, { strokeWidth: 2 })}
+                        ${g.color ? `<span class="wbo-stai-book-group-dot" style="background:${esc(g.color)}"></span>` : ''}
+                        <span class="wbo-stai-book-group-name">${esc(g.name)}</span>
+                        <span class="wbo-stai-book-group-count">${g.books.length}</span>
+                    </button>
+                    ${collapsed ? '' : `<div class="wbo-stai-book-group-body">${g.books.map(worldBookOption).join('')}</div>`}
+                </div>
+            `;
         };
 
         const worldBody = hasGroups
-            ? `<div class="wbo-stai-book-list wbo-stai-book-groups">${renderWorldGroups()}</div>`
+            ? `<div class="wbo-stai-book-pillbar" data-stai-book-pillbar="${esc(side)}">${pillBtn({ id: '__all__' })}${allGroups.map(pillBtn).join('')}</div><div class="wbo-stai-book-list wbo-stai-book-groups">${visibleGroups.map(section).join('') || '<div class="wbo-stai-book-empty">暂无世界书</div>'}</div>`
             : `<div class="wbo-stai-book-list">${catalog.worldbooks.map(worldBookOption).join('') || '<div class="wbo-stai-book-empty">暂无世界书</div>'}</div>`;
 
         const presetBody = `<div class="wbo-stai-book-list">${catalog.presets.map(presetOption).join('') || '<div class="wbo-stai-book-empty">暂无预设</div>'}</div>`;
@@ -1542,6 +1553,15 @@ export function openStitchAiModal({
             btn.addEventListener('click', () => {
                 const pickSide = btn.getAttribute('data-stai-book-trigger');
                 state.bookPickOpen = state.bookPickOpen === pickSide ? null : pickSide;
+                render();
+            });
+        });
+        // 世界书分组胶囊切换（全部 / 具体分组）
+        root.querySelectorAll('[data-stai-book-pill]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const pickSide = btn.getAttribute('data-stai-book-pill');
+                const gid = btn.getAttribute('data-group') || '__all__';
+                state.bookPickGroup[pickSide] = gid;
                 render();
             });
         });
