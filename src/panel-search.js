@@ -35,7 +35,6 @@ import {
 import { openWorldInNativeEditor } from './native-filter.js';
 import { mountEntryAccordion } from './entry-accordion.js';
 import {
-    collapseEntrySearchBody,
     createEntrySearchPager,
     moveEntrySearchSummaryToTitle,
     renderEntrySearchBookCard,
@@ -474,7 +473,7 @@ function highlightTokensHtml(text, tokens) {
  * Never runs in background and bypasses `worldInfoCache` so TauriTavern iOS never OOM-crashes!
  * @param {string} [initialQuery='']
  */
-function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
+function openEntrySearchModal(initialQuery = '') {
     if (!_callbacks) return;
     const { settings, classification } = _callbacks.getState();
 
@@ -849,13 +848,6 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
     resultsEl?.addEventListener('click', (ev) => {
         const target = ev.target instanceof Element ? ev.target : null;
         if (!target) return;
-        const collapseButton = target.closest('.wbo-es-entry-collapse');
-        if (collapseButton) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            collapseEntrySearchBody(collapseButton, resultsEl);
-            return;
-        }
         const inPluginBtn = target.closest('[data-es-inplugin]');
         if (inPluginBtn) {
             ev.preventDefault();
@@ -913,13 +905,6 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
         closeManagerModal();
     });
 
-    if (autoRun && String(initialQuery).trim()) {
-        setTimeout(() => { void runSearch(); }, 30);
-    } else if (queryInput instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
-        setTimeout(() => {
-            if (queryInput.isConnected && isDesktopAutoFocusAllowed()) queryInput.focus({ preventScroll: true });
-        }, 20);
-    }
 }
 
 export {

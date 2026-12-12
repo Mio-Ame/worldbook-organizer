@@ -40,9 +40,12 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         const bodyWrap = details?.querySelector('.wbo-es-entry-body-wrap');
         const bodyScroll = details?.querySelector('.wbo-es-entry-body-scroll');
         const body = details?.querySelector('.wbo-es-entry-body');
-        const collapse = details?.querySelector('.wbo-es-entry-collapse');
+        const entryTitle = details?.querySelector('.wbo-es-entry-title');
         const titleStyle = title ? getComputedStyle(title) : null;
+        const entryTitleStyle = entryTitle ? getComputedStyle(entryTitle) : null;
         const headStyle = head ? getComputedStyle(head) : null;
+        const bodyScrollStyle = bodyScroll ? getComputedStyle(bodyScroll) : null;
+        const bodyStyle = body ? getComputedStyle(body) : null;
         const bookAction = card?.querySelector('.wbo-es-book-actions [data-es-inplugin]');
         const actionStyle = bookAction ? getComputedStyle(bookAction) : null;
         const bg = headStyle?.backgroundColor || '';
@@ -57,18 +60,27 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
             metaLabelCount: card?.querySelectorAll('.wbo-es-book-meta').length || 0,
             entryCount: card?.querySelectorAll('.wbo-es-entry').length || 0,
             previewVisible: Boolean(preview?.getClientRects().length),
+            previewText: preview?.textContent.trim() || '',
             bodyVisible: Boolean(bodyWrap?.getClientRects().length),
             detailsOpen: Boolean(details?.open),
             bodyDisplay: body ? getComputedStyle(body).display : 'missing',
             bodyWhiteSpace: body ? getComputedStyle(body).whiteSpace : '',
             bodyBorder: body ? getComputedStyle(body).borderTopWidth : '',
+            bodyColor: bodyStyle?.color || '',
+            bodyScrollMaxHeight: bodyScrollStyle ? parseFloat(bodyScrollStyle.maxHeight) : 0,
+            bodyScrollBackground: bodyScrollStyle?.backgroundColor || '',
+            bodyScrollRadius: bodyScrollStyle?.borderTopLeftRadius || '',
+            bodyScrollPadding: bodyScrollStyle?.paddingTop || '',
             bodyHighlights: body?.querySelectorAll('mark').length || 0,
             previewHighlights: preview?.querySelectorAll('mark').length || 0,
             keyLabel: details?.querySelector('.wbo-es-meta-label')?.textContent.trim() || '',
             matchBadges: card?.querySelectorAll('.wbo-es-tag-hit').length || 0,
             bodyScrollerExists: Boolean(bodyScroll),
-            collapseText: collapse?.textContent.trim() || '',
-            collapseOutsideScroller: Boolean(collapse && bodyScroll && !bodyScroll.contains(collapse)),
+            collapseButtonCount: details?.querySelectorAll('.wbo-es-entry-collapse').length || 0,
+            entryTitleWeight: entryTitleStyle ? Number(entryTitleStyle.fontWeight) : 0,
+            entryTitleSize: entryTitleStyle ? parseFloat(entryTitleStyle.fontSize) : 0,
+            entryTitleColor: entryTitleStyle?.color || '',
+            bookTitleSize: titleStyle ? parseFloat(titleStyle.fontSize) : 0,
             previewClamp: preview ? getComputedStyle(preview).webkitLineClamp : '',
             closeRadius: getComputedStyle(document.querySelector('.wbo-es-window .wbo-modal-close')).borderRadius,
             titleSize: titleStyle ? parseFloat(titleStyle.fontSize) : 0,
@@ -103,17 +115,25 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.equal(cardState.ungroupedMetaCount, 1);
     assert.equal(cardState.entryCount, 8, 'the per-book preview remains capped at eight');
     assert.equal(cardState.previewVisible, true, 'collapsed entries show a short preview');
+    assert.ok(cardState.previewText.includes('"我不这么觉得"'), 'encoded quote entities display as normal quotation marks');
+    assert.equal(cardState.previewText.includes('&quot;'), false, 'the summary does not expose escaped HTML entity text');
     assert.equal(cardState.bodyVisible, false, 'collapsed entries hide the full body: ' + JSON.stringify(cardState));
     assert.equal(cardState.previewClamp, '2');
     assert.equal(cardState.bodyWhiteSpace, 'pre-wrap');
     assert.equal(cardState.bodyBorder, '0px', 'expanded text has no second frame');
+    assert.notEqual(cardState.bodyScrollBackground, 'rgba(0, 0, 0, 0)', 'the body scroll region has a very light filled surface');
+    assert.ok(parseFloat(cardState.bodyScrollRadius) >= 6, 'the body surface has soft rounded corners');
+    assert.ok(parseFloat(cardState.bodyScrollPadding) >= 8, 'the body text has comfortable inner padding');
+    assert.ok(cardState.bodyScrollMaxHeight <= 260, 'the body region uses the 260px maximum');
+    assert.equal(cardState.entryTitleWeight, 600, 'entry titles use a clear medium-bold weight');
+    assert.ok(cardState.entryTitleSize < cardState.bookTitleSize, 'entry titles remain smaller than book titles');
+    assert.notEqual(cardState.entryTitleColor, cardState.bodyColor, 'entry titles are visually darker than body text');
     assert.ok(cardState.bodyHighlights > 0, 'the full body preserves keyword highlighting');
     assert.ok(cardState.previewHighlights > 0, 'keyword highlighting remains in the visible search preview');
     assert.equal(cardState.matchBadges, 0, 'redundant title/body match badges are removed');
     assert.equal(cardState.keyLabel, '触发词：');
     assert.equal(cardState.bodyScrollerExists, true);
-    assert.equal(cardState.collapseText, '收起 ▲');
-    assert.equal(cardState.collapseOutsideScroller, true);
+    assert.equal(cardState.collapseButtonCount, 0, 'the redundant bottom collapse button is removed');
     assert.equal(cardState.closeRadius, '50%', 'the close control keeps its circular treatment');
     assert.equal(cardState.titleSize, 15);
     assert.equal(cardState.titleWeight, 700);
@@ -316,16 +336,23 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.notEqual(hostStickyScroll.downBackground, hostStickyScroll.upBackground,
         'host surface changes reach the sticky header while the results stay open');
 
-    await cdp.evalFn(() => {
+    await cdp.evalFn(async () => {
         document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry > summary').click();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
     });
     const expanded = await cdp.evalFn(() => {
         const entry = document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry');
+        const summary = entry.querySelector(':scope > summary');
         const scroll = entry.querySelector('.wbo-es-entry-body-scroll');
-        const collapse = entry.querySelector('.wbo-es-entry-collapse');
+        const list = document.querySelector('#wbo-es-results');
+        const head = entry.closest('.wbo-es-book-card').querySelector('.wbo-es-book-head');
         scroll.scrollTop = scroll.scrollHeight;
         const endReached = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2;
         const maxHeight = parseFloat(getComputedStyle(scroll).maxHeight);
+        const summaryRect = summary.getBoundingClientRect();
+        const listRect = list.getBoundingClientRect();
+        const headRect = head.getBoundingClientRect();
         return {
             open: entry.open,
             previewVisible: Boolean(entry.querySelector('.wbo-es-entry-preview').getClientRects().length),
@@ -335,19 +362,33 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
             scrollHeight: scroll.scrollHeight,
             clientHeight: scroll.clientHeight,
             maxHeight,
-            collapseVisible: Boolean(collapse.getClientRects().length),
-            collapseOutsideScroller: !scroll.contains(collapse),
+            summaryTop: summaryRect.top,
+            summaryBottom: summaryRect.bottom,
+            summaryHeight: summaryRect.height,
+            summaryVisibleTop: Math.max(listRect.top, headRect.bottom),
+            summaryDisplay: getComputedStyle(summary).display,
+            entryTitle: summary.querySelector('.wbo-es-entry-title')?.textContent.trim() || '',
+            collapseButtonCount: entry.querySelectorAll('.wbo-es-entry-collapse').length,
+            scrollBackground: getComputedStyle(scroll).backgroundColor,
+            scrollRadius: getComputedStyle(scroll).borderTopLeftRadius,
+            scrollPadding: getComputedStyle(scroll).paddingTop,
         };
     });
     assert.equal(expanded.open, true);
     assert.equal(expanded.previewVisible, false, 'expanded entries replace rather than duplicate the summary');
     assert.equal(expanded.bodyVisible, true);
+    assert.ok(expanded.summaryTop >= expanded.summaryVisibleTop - 1,
+        'expanded title rows stay visible below the sticky book heading: ' + JSON.stringify(expanded));
     assert.match(expanded.text, /第二行保留换行/);
     assert.ok(expanded.scrollHeight > expanded.clientHeight, 'long bodies scroll within their own content region');
     assert.ok(expanded.endReached, 'the content scroller reaches its final line');
-    assert.ok(expanded.maxHeight <= 280, 'expanded content stays within the 280px maximum');
-    assert.equal(expanded.collapseVisible, true, 'the collapse control stays outside the scrolling text');
-    assert.equal(expanded.collapseOutsideScroller, true);
+    assert.ok(expanded.maxHeight <= 260, 'expanded content stays within the 260px maximum');
+    assert.equal(expanded.collapseButtonCount, 0, 'there is no extra control below the final body line');
+    assert.notEqual(expanded.scrollBackground, 'rgba(0, 0, 0, 0)');
+    assert.ok(parseFloat(expanded.scrollRadius) >= 6);
+    assert.ok(parseFloat(expanded.scrollPadding) >= 8);
+    const expandedScreenshot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(resolve(suite, 'screenshots', 'entry-search-expanded-body.png'), Buffer.from(expandedScreenshot.data, 'base64'));
     const collapsed = await cdp.evalFn(async () => {
         const list = document.querySelector('#wbo-es-results');
         const entry = list.querySelector('[data-worldbook="搜索书01"] .wbo-es-entry');
@@ -357,8 +398,9 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         list.scrollTop += summary.getBoundingClientRect().top - (listRect.top + 22);
         await new Promise(requestAnimationFrame);
         const overlapBefore = summary.getBoundingClientRect().top < head.getBoundingClientRect().bottom;
-        const button = entry.querySelector('.wbo-es-entry-collapse');
-        button.click();
+        summary.click();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
         const rect = entry.getBoundingClientRect();
         const summaryRect = summary.getBoundingClientRect();
         const headRect = head.getBoundingClientRect();
@@ -391,7 +433,7 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         entry.querySelector('summary').click();
         const scroller = entry.querySelector('.wbo-es-entry-body-scroll');
         const sizes = { scrollHeight: scroller.scrollHeight, clientHeight: scroller.clientHeight };
-        entry.querySelector('.wbo-es-entry-collapse').click();
+        entry.querySelector(':scope > summary').click();
         return sizes;
     });
     assert.ok(shortBody.scrollHeight <= shortBody.clientHeight + 1,
@@ -411,11 +453,15 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
             await new Promise(requestAnimationFrame);
             const list = document.querySelector('#wbo-es-results');
             const card = document.querySelector('#wbo-es-results [data-worldbook="搜索书01"]');
+            const pager = document.querySelector('.wbo-es-pager');
+            const modal = document.querySelector('.wbo-es-window');
             const head = card.querySelector('.wbo-es-book-head');
             list.scrollTop = 140;
             await new Promise(requestAnimationFrame);
             const listRect = list.getBoundingClientRect();
             const headRect = head.getBoundingClientRect();
+            const pagerRect = pager.getBoundingClientRect();
+            const modalRect = modal.getBoundingClientRect();
             const probe = document.createElement('span');
             probe.className = 'wbo-es-sticky-bleed-probe';
             Object.assign(probe.style, {
@@ -427,6 +473,11 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
             return {
                 viewport: innerWidth,
                 listWidth: Math.round(listRect.width),
+                pagerHeight: pagerRect.height,
+                pagerInViewport: pagerRect.top >= 0 && pagerRect.bottom <= innerHeight,
+                pagerInsideModal: pagerRect.top >= modalRect.top && pagerRect.bottom <= modalRect.bottom,
+                pagerBelowResults: pagerRect.top >= listRect.bottom - 1,
+                pagerWidth: pagerRect.width,
                 listClientHeight: list.clientHeight,
                 scrollHeight: list.scrollHeight,
                 headerTopDelta: Math.round(headRect.top - listRect.top),
@@ -454,6 +505,11 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         assert.equal(layout.listTopPadding, '0px', 'the sticky edge has no leading padding gap');
         assert.equal(layout.cornerRadius, '0px', 'the sticky surface covers rounded top corners');
         assert.equal(layout.hitAtTopLeft, true, 'the opaque sticky surface owns the scrolled top-left pixels');
+        assert.ok(layout.pagerHeight >= 38 && layout.pagerHeight <= 42,
+            `the fixed pager remains thin at ${viewport.width}px: ${layout.pagerHeight}`);
+        assert.equal(layout.pagerInViewport, true, `the pager remains visible at ${viewport.width}px`);
+        assert.equal(layout.pagerInsideModal, true, `the pager stays inside its modal at ${viewport.width}px`);
+        assert.equal(layout.pagerBelowResults, true, `the pager does not cover results at ${viewport.width}px`);
         assert.equal(await countMagentaPixels(cdp, layout.sample), 0,
             `the ${viewport.width}px screenshot has no content bleeding through the sticky corner`);
         assert.ok(layout.horizontalOverflow <= 0, `results stay within the ${viewport.width}px viewport: ${JSON.stringify(layout)}`);
@@ -464,6 +520,10 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         mobileLayouts.push({
             width: layout.viewport,
             listWidth: layout.listWidth,
+            pagerHeight: layout.pagerHeight,
+            pagerInViewport: layout.pagerInViewport,
+            pagerInsideModal: layout.pagerInsideModal,
+            pagerBelowResults: layout.pagerBelowResults,
             scrollHeight: layout.scrollHeight,
             clientHeight: layout.listClientHeight,
             stickyDelta: layout.headerTopDelta,
@@ -489,11 +549,11 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         await new Promise(requestAnimationFrame);
         const body = entry.querySelector('.wbo-es-entry-body-scroll');
         const result = { maxHeight: parseFloat(getComputedStyle(body).maxHeight), viewportHeight: innerHeight };
-        entry.querySelector('.wbo-es-entry-collapse').click();
+        entry.querySelector(':scope > summary').click();
         await new Promise(requestAnimationFrame);
         return { ...result, viewport: originalViewport };
     });
-    assert.ok(shortViewportBody.maxHeight <= Math.min(280, shortViewportBody.viewportHeight * 0.38) + 1,
+    assert.ok(shortViewportBody.maxHeight <= Math.min(260, shortViewportBody.viewportHeight * 0.38) + 1,
         'the body scroller shrinks with a short mobile viewport: ' + JSON.stringify(shortViewportBody));
 
 
@@ -517,21 +577,33 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
 
     const pagerVisibility = await cdp.evalFn(async () => {
         const list = document.querySelector('#wbo-es-results');
-        const pager = list.querySelector('.wbo-es-pager');
+        const pager = document.querySelector('.wbo-es-pager');
         list.scrollTop = 0;
         await new Promise(requestAnimationFrame);
-        const atTop = pager.getBoundingClientRect().top - list.getBoundingClientRect().bottom;
+        const topRect = pager.getBoundingClientRect();
+        const listRect = list.getBoundingClientRect();
         list.scrollTop = list.scrollHeight;
         await new Promise(requestAnimationFrame);
-        const pagerRect = pager.getBoundingClientRect();
-        const listRect = list.getBoundingClientRect();
+        const scrolledRect = pager.getBoundingClientRect();
         return {
-            hiddenAtTop: atTop >= 0,
-            visibleAtEnd: pagerRect.top < listRect.bottom && pagerRect.bottom <= listRect.bottom + 1,
+            visibleAtTop: topRect.top < innerHeight && topRect.bottom <= innerHeight,
+            visibleAfterResultsScroll: scrolledRect.top < innerHeight && scrolledRect.bottom <= innerHeight,
+            fixedTopDelta: Math.abs(scrolledRect.top - topRect.top),
+            listGap: topRect.top - listRect.bottom,
+            height: topRect.height,
+            borderTop: getComputedStyle(pager).borderTopWidth,
+            pagerBackground: getComputedStyle(pager).backgroundColor,
+            bodyBackground: getComputedStyle(document.querySelector('.wbo-es-window')).backgroundColor,
         };
     });
-    assert.equal(pagerVisibility.hiddenAtTop, true, 'the footer pager is below the first page viewport');
-    assert.equal(pagerVisibility.visibleAtEnd, true, 'the footer pager is reachable at the scroll end');
+    assert.equal(pagerVisibility.visibleAtTop, true, 'the fixed pager is available before scrolling results');
+    assert.equal(pagerVisibility.visibleAfterResultsScroll, true, 'scrolling results does not move the pager');
+    assert.ok(pagerVisibility.fixedTopDelta <= 1, 'the pager stays pinned while result cards scroll');
+    assert.ok(pagerVisibility.listGap >= -1, 'the pager does not cover the last visible result text');
+    assert.ok(pagerVisibility.height >= 38 && pagerVisibility.height <= 42);
+    assert.equal(pagerVisibility.borderTop, '1px');
+    assert.equal(pagerVisibility.pagerBackground, pagerVisibility.bodyBackground,
+        'pager and modal body share the same theme surface');
 
     await cdp.clickSelector('.wbo-es-pager button:last-of-type');
     await waitForCondition(cdp, () => document.querySelector('.wbo-es-results .wbo-es-book-card')

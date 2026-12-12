@@ -2564,8 +2564,7 @@ function openManagerModal() {
                 break;
             }
             case 'open-entry-search': {
-                const autoRun = target.getAttribute('data-auto-run') === '1';
-                openEntrySearchModal(_searchQuery.trim(), { autoRun });
+                openEntrySearchModal(_searchQuery.trim());
                 break;
             }
             case 'open-manage-groups': {

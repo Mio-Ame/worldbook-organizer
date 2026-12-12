@@ -3,6 +3,12 @@
 import { SPECIAL_GROUPS } from './core/settings.js';
 import { focusElementPreventScroll } from './scroll-guard.js';
 
+const searchSummaryLists = new WeakSet();
+
+function decodeQuoteEntities(value) {
+    return String(value ?? '').replace(/&(?:amp;)*(?:quot;|#0*34;|#x0*22;)/gi, '"');
+}
+
 export function moveEntrySearchSummaryToTitle(summaryEl, modal) {
     const titleRow = modal?.querySelector('.wbo-modal-header-top');
     const actions = titleRow?.querySelector('.wbo-modal-header-actions');
@@ -16,11 +22,28 @@ export function createEntrySearchPager({ document, resultsEl, pageSize, renderCa
     pager.className = 'wbo-es-pager';
     pager.setAttribute('aria-label', '搜索结果分页');
     pager.hidden = true;
-    resultsEl.appendChild(pager);
+    resultsEl.after(pager);
 
     const items = [];
     let currentPage = 0;
     const pageCount = () => Math.max(1, Math.ceil(items.length / pageSize));
+
+    if (!searchSummaryLists.has(resultsEl)) {
+        searchSummaryLists.add(resultsEl);
+        resultsEl.addEventListener('click', (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const summary = target?.closest('details.wbo-es-entry > summary');
+            const entry = summary?.parentElement;
+            if (!summary || !entry) return;
+            const wasOpen = entry.open;
+            // WHY: Native details toggles after click dispatch; keep its title reachable around the sticky book heading.
+            requestAnimationFrame(() => {
+                if (!summary.isConnected) return;
+                if (wasOpen && !entry.open) keepEntrySearchSummaryVisible(summary, resultsEl, true);
+                else if (!wasOpen && entry.open) keepEntrySearchSummaryVisible(summary, resultsEl, false);
+            });
+        });
+    }
 
     const updatePager = () => {
         const pages = pageCount();
@@ -58,7 +81,6 @@ export function createEntrySearchPager({ document, resultsEl, pageSize, renderCa
             if (card) resultsEl.appendChild(card);
         }
         updatePager();
-        resultsEl.appendChild(pager);
         resultsEl.scrollTop = 0;
     };
 
@@ -67,7 +89,7 @@ export function createEntrySearchPager({ document, resultsEl, pageSize, renderCa
         const itemPage = Math.floor((items.length - 1) / pageSize);
         if (itemPage === currentPage) {
             const card = renderCard(item);
-            if (card) resultsEl.insertBefore(card, pager);
+            if (card) resultsEl.appendChild(card);
         }
         updatePager();
     };
@@ -75,12 +97,9 @@ export function createEntrySearchPager({ document, resultsEl, pageSize, renderCa
     return { add, showPage, pager, items };
 }
 
-export function collapseEntrySearchBody(button, resultsEl) {
-    const entry = button?.closest('details.wbo-es-entry');
-    const summary = entry?.querySelector(':scope > summary');
-    if (!entry || !summary || !resultsEl) return false;
-
-    entry.open = false;
+function keepEntrySearchSummaryVisible(summary, resultsEl, restoreFocus) {
+    const entry = summary?.closest('details.wbo-es-entry');
+    if (!entry || !summary?.isConnected || !resultsEl) return false;
     const listRect = resultsEl.getBoundingClientRect();
     const bookHead = entry.closest('.wbo-es-book-card')?.querySelector('.wbo-es-book-head');
     // WHY: A sticky book heading covers the results edge, so list-top visibility alone can hide the summary.
@@ -88,7 +107,7 @@ export function collapseEntrySearchBody(button, resultsEl) {
     const summaryRect = summary.getBoundingClientRect();
     if (summaryRect.top < visibleTop) resultsEl.scrollTop += summaryRect.top - visibleTop;
     else if (summaryRect.bottom > listRect.bottom) resultsEl.scrollTop += summaryRect.bottom - listRect.bottom;
-    focusElementPreventScroll(summary);
+    if (restoreFocus) focusElementPreventScroll(summary);
     return true;
 }
 
@@ -106,7 +125,8 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
 
     const rows = hits.map((hit) => {
         const keys = Array.isArray(hit.keys) ? hit.keys : [];
-        const snippet = hit.snippet || hit.content || '(无正文)';
+        // WHY: Host content may already quote-encode text; normalize quotes before the highlighter escapes the text once.
+        const snippet = decodeQuoteEntities(hit.snippet || hit.content || '(无正文)');
         return [
             '<details class="wbo-es-entry">',
             '<summary class="wbo-es-entry-sum">',
@@ -130,7 +150,6 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
             '<div class="wbo-es-entry-body-wrap">',
             '<div class="wbo-es-entry-body-scroll"><div class="wbo-es-entry-body">'
                 + highlightTokensHtml(hit.content || '(无正文)', tokens) + '</div></div>',
-            '<button type="button" class="wbo-link-btn wbo-es-entry-collapse">收起 ▲</button>',
             '</div>',
             '</details>',
         ].join('');

@@ -20,7 +20,7 @@ function createSearchSeed() {
         const entries = Array.from({ length: count }, (_, index) => makeEntry(index + 1, {
             comment: `命中条目 ${book}-${index + 1}`,
             content: book === 1 && index === 0
-                ? Array.from({ length: 42 }, (_, paragraph) => `needle 正文段落 ${book}-${index + 1} 第${paragraph + 1}段\n第二行保留换行`).join('\n\n')
+                ? Array.from({ length: 42 }, (_, paragraph) => `${paragraph === 0 ? 'needle &quot;我不这么觉得&quot; ' : ''}needle 正文段落 ${book}-${index + 1} 第${paragraph + 1}段\n第二行保留换行`).join('\n\n')
                 : `needle 正文段落 ${book}-${index + 1}\n第二行保留换行`,
             key: `关键词${index + 1}`,
         }));
@@ -47,11 +47,50 @@ async function openEntrySearch(cdp) {
     await cdp.clickSelector('#extensionsMenuButton');
     await cdp.clickSelector('#wbo-wand-entry');
     await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-manager-overlay .wbo-modal')));
+    const callsBeforeOpen = await cdp.evalFn(async () => (await fetch('/__test/state')).json()
+        .then((state) => state.metrics.worldGetCalls.length));
     await cdp.evalFn(async () => {
         const { openEntrySearchModal } = await import('/scripts/extensions/third-party/worldbook-organizer/src/panel-search.js');
-        openEntrySearchModal('');
+        // Exercise the former opener hint: opening with a remembered term must not start a scan.
+        openEntrySearchModal('needle', { autoRun: true });
     });
     await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-es-query')));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const openingState = await cdp.evalFn(async () => {
+        const state = await (await fetch('/__test/state')).json();
+        const query = document.querySelector('#wbo-es-query');
+        const header = document.querySelector('.wbo-es-window .wbo-modal-header');
+        const close = document.querySelector('.wbo-es-window .wbo-modal-close');
+        return {
+            query: query.value,
+            queryFocused: document.activeElement === query,
+            progressVisible: !document.querySelector('#wbo-es-progress-wrap').hidden,
+            cardCount: document.querySelectorAll('#wbo-es-results .wbo-es-book-card').length,
+            worldGetCalls: state.metrics.worldGetCalls.length,
+            closeRightGap: header.getBoundingClientRect().right - close.getBoundingClientRect().right,
+        };
+    });
+    assert.equal(openingState.query, 'needle', 'an opener may prefill its existing query text');
+    assert.equal(openingState.queryFocused, false, 'opening the modal does not steal focus for the input');
+    assert.equal(openingState.progressVisible, false, 'opening the modal never starts a scan');
+    assert.equal(openingState.cardCount, 0);
+    assert.equal(openingState.worldGetCalls, callsBeforeOpen, 'opening the modal makes no worldbook scan requests');
+    assert.ok(openingState.closeRightGap <= 18, 'the close button stays at the top-right while its summary is hidden');
+    await cdp.evalFn(() => {
+        const query = document.querySelector('#wbo-es-query');
+        query.dispatchEvent(new Event('compositionstart', { bubbles: true }));
+        const enter = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true, bubbles: true });
+        query.dispatchEvent(enter);
+        query.dispatchEvent(new Event('compositionend', { bubbles: true }));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const composingState = await cdp.evalFn(async () => ({
+        progressVisible: !document.querySelector('#wbo-es-progress-wrap').hidden,
+        worldGetCalls: (await (await fetch('/__test/state')).json()).metrics.worldGetCalls.length,
+    }));
+    assert.equal(composingState.progressVisible, false, 'IME composition Enter does not run the scan');
+    assert.equal(composingState.worldGetCalls, callsBeforeOpen, 'IME composition does not request worldbook data');
+    return { opening: openingState, composing: composingState };
 }
 
 test('entry search keeps its streaming concurrency and hit bounds', async () => {
@@ -67,7 +106,7 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
     try {
         cdp = await launchEdgeCdp();
         await resetAndBoot(cdp, baseUrl, { viewport: VIEWPORTS.desktop, seed: createSearchSeed() });
-        await openEntrySearch(cdp);
+        const openingEvidence = await openEntrySearch(cdp);
 
         const searchButton = await cdp.evalFn(() => {
             const button = document.querySelector('#wbo-es-run-btn');
@@ -85,9 +124,12 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
         const activeProgress = await cdp.evalFn(() => ({
             visible: !document.querySelector('#wbo-es-progress-wrap').hidden,
             summaryHidden: document.querySelector('#wbo-es-summary').hidden,
+            closeRightGap: document.querySelector('.wbo-es-window .wbo-modal-header').getBoundingClientRect().right
+                - document.querySelector('.wbo-es-window .wbo-modal-close').getBoundingClientRect().right,
         }));
         assert.equal(activeProgress.visible, true, 'progress is visible while the stream is active');
         assert.equal(activeProgress.summaryHidden, true, 'the completed total stays hidden during an active run');
+        assert.ok(activeProgress.closeRightGap <= 18, 'the close button stays right-aligned while scanning');
 
         await waitForCondition(cdp, () => {
             const run = document.querySelector('#wbo-es-run-btn');
@@ -100,10 +142,19 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
             summary: document.querySelector('#wbo-es-summary')?.textContent.trim() || '',
             summaryInTitle: document.querySelector('.wbo-es-window .wbo-modal-header-top')?.contains(document.querySelector('#wbo-es-summary')) || false,
             count: document.querySelectorAll('#wbo-es-results .wbo-es-book-card').length,
-            pagerButtons: [...(document.querySelectorAll('#wbo-es-results .wbo-es-pager button') || [])].map((button) => button.textContent.trim()),
-            pagerLabel: document.querySelector('#wbo-es-results .wbo-es-pager .wbo-hint')?.textContent.trim() || '',
-            pagerGap: getComputedStyle(document.querySelector('#wbo-es-results .wbo-es-pager')).columnGap,
-            pagerLast: document.querySelector('#wbo-es-results')?.lastElementChild?.classList.contains('wbo-es-pager') || false,
+            pagerButtons: [...(document.querySelectorAll('.wbo-es-pager button') || [])].map((button) => button.textContent.trim()),
+            pagerLabel: document.querySelector('.wbo-es-pager .wbo-hint')?.textContent.trim() || '',
+            pagerGap: getComputedStyle(document.querySelector('.wbo-es-pager')).columnGap,
+            pagerHeight: document.querySelector('.wbo-es-pager').getBoundingClientRect().height,
+            pagerBorderTop: getComputedStyle(document.querySelector('.wbo-es-pager')).borderTopWidth,
+            pagerPinned: document.querySelector('#wbo-es-results').nextElementSibling === document.querySelector('.wbo-es-pager'),
+            pagerVisibleAtTop: (() => {
+                const pager = document.querySelector('.wbo-es-pager');
+                const results = document.querySelector('#wbo-es-results');
+                const pagerRect = pager.getBoundingClientRect();
+                return pagerRect.top < innerHeight && pagerRect.bottom <= innerHeight
+                    && pagerRect.top >= results.getBoundingClientRect().bottom - 1;
+            })(),
         }));
         assert.equal(progressState.progressHidden, true, 'the progress track collapses after completion');
         assert.equal(progressState.progressWidth, '0%', 'completion clears the visible progress fill');
@@ -111,7 +162,11 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
         assert.equal(progressState.summary, '命中 21 本 · 37 条', 'completion totals sit compactly beside the modal title');
         assert.equal(progressState.summaryInTitle, true);
         assert.equal(progressState.count, 20, 'only the first 20 books are mounted');
-        assert.equal(progressState.pagerLast, true, 'pagination follows the final card inside the shared results scroller');
+        assert.equal(progressState.pagerPinned, true, 'pagination is a fixed sibling after the shared results scroller');
+        assert.equal(progressState.pagerVisibleAtTop, true, 'pagination stays visible without scrolling to the list end');
+        assert.ok(progressState.pagerHeight >= 38 && progressState.pagerHeight <= 42,
+            'the fixed pagination footer stays within its 38–42px target');
+        assert.equal(progressState.pagerBorderTop, '1px', 'the pager has a clear top divider');
         assert.deepEqual(progressState.pagerButtons, ['‹ 上一页', '下一页 ›']);
         assert.equal(progressState.pagerLabel, '1 / 2');
         assert.equal(progressState.pagerGap, '10px', 'pagination has clear visual spacing between controls');
@@ -156,12 +211,29 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
             cards: document.querySelectorAll('#wbo-es-results .wbo-es-book-card').length,
             summary: document.querySelector('#wbo-es-summary').textContent,
             progressHidden: document.querySelector('#wbo-es-progress-wrap').hidden,
+            pagerHidden: document.querySelector('.wbo-es-pager').hidden,
         }));
         assert.equal(repeatedSearch.query, '无此词');
         assert.equal(repeatedSearch.cards, 0, 'the second search replaces the prior result set');
         assert.match(repeatedSearch.summary, /命中 0 本 · 0 条/);
         assert.equal(repeatedSearch.progressHidden, true);
+        assert.equal(repeatedSearch.pagerHidden, true, 'pagination is hidden when there is at most one page');
         assert.ok(repeatedSearch.progressHidden, 'a stale first-search callback cannot restore progress');
+
+        await cdp.clickSelector('#wbo-es-history-row [data-es-hist-pick="needle"]');
+        await waitForCondition(cdp, () => !document.querySelector('#wbo-es-progress-wrap').hidden
+            && !document.querySelector('#wbo-es-stop-btn').hidden);
+        await waitForCondition(cdp, () => {
+            const run = document.querySelector('#wbo-es-run-btn');
+            const summary = document.querySelector('#wbo-es-summary');
+            return run && !run.hidden && !summary.hidden && summary.textContent.includes('命中 21 本 · 37 条');
+        });
+        const recentPick = await cdp.evalFn(() => ({
+            query: document.querySelector('#wbo-es-query').value,
+            count: document.querySelectorAll('#wbo-es-results .wbo-es-book-card').length,
+        }));
+        assert.equal(recentPick.query, 'needle');
+        assert.equal(recentPick.count, 20, 'selecting a recent term intentionally starts a new paged search');
 
         await cdp.evalFn(() => { window.__wboEntrySearchDelay = 180; });
         await cdp.evalFn(() => {
@@ -227,6 +299,8 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
         assert.equal(historyCleared, true, 'clearing recent searches still removes the history row');
         await writeFile(resolve(suite, 'screenshots', 'entry-search-measurements.json'), JSON.stringify({
             completed: progressState.summary,
+            opening: openingEvidence.opening,
+            composing: openingEvidence.composing,
             firstBook: { title: cardState.titleText, metadata: cardState.countText, previewRows: cardState.previewClamp },
             titleRoute: { displayedTitle: cardState.titleText, pluginTarget: cardState.pluginTarget, nativeTarget: cardState.nativeTarget },
             desktop: { stickyDownDelta: desktopSticky.downDelta, stickyUpDelta: desktopScrollUp, cornerLeakPixels: desktopCornerLeak },
@@ -234,6 +308,12 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
                 scrollHeight: expanded.scrollHeight,
                 clientHeight: expanded.clientHeight,
                 maxHeight: expanded.maxHeight,
+                summaryTop: expanded.summaryTop,
+                summaryBottom: expanded.summaryBottom,
+                summaryHeight: expanded.summaryHeight,
+                summaryVisibleTop: expanded.summaryVisibleTop,
+                summaryDisplay: expanded.summaryDisplay,
+                entryTitle: expanded.entryTitle,
                 reachedEnd: expanded.endReached,
                 shortViewportMaxHeight: shortViewportBody.maxHeight,
                 shortViewportHeight: shortViewportBody.viewportHeight,
@@ -250,8 +330,10 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
             mobile: mobileLayouts,
             successorStickyDelta: successorSticky.delta,
             hostStickyScroll,
+            closeRightGapWhileScanning: activeProgress.closeRightGap,
             pagerVisibility,
             pagination: secondPage,
+            recentPick,
             actions: { focusVisible: actionFocus.focusVisible, hostChanges: themeReadings.hostActionsRespondWhileOpen },
         }, null, 2));
     } finally {
