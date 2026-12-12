@@ -170,6 +170,7 @@ export function normalizeBookConfig(raw) {
 
     return {
         groups,
+        databaseAutoGrouping: Boolean(src.databaseAutoGrouping),
         togglePresets: normalizeTogglePresets(src.togglePresets),
         toggleBackup: src.toggleBackup && Number.isFinite(src.toggleBackup.createdAt) && src.toggleBackup.createdAt > 0
             ? { createdAt: src.toggleBackup.createdAt, states: normalizeTogglePresets([{ id: 'backup', name: 'backup', states: src.toggleBackup.states }])[0].states } : null,
@@ -214,6 +215,7 @@ export function normalizeChatProfile(raw) {
 export function cloneBookConfig(bookConfig) {
     const norm = normalizeBookConfig(bookConfig);
     return {
+        databaseAutoGrouping: norm.databaseAutoGrouping,
         togglePresets: normalizeTogglePresets(norm.togglePresets),
         toggleBackup: norm.toggleBackup ? { createdAt: norm.toggleBackup.createdAt, states: { ...norm.toggleBackup.states } } : null,
         groups: norm.groups.map((g) => ({
@@ -233,6 +235,7 @@ export function isBookConfigEmpty(bookConfig) {
     const norm = normalizeBookConfig(bookConfig);
     return (
         norm.groups.length === 0
+        && !norm.databaseAutoGrouping
         && norm.togglePresets.length === 0
         && !norm.toggleBackup
         && Object.keys(norm.assignments).length === 0

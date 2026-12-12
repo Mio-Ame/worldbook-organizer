@@ -1904,6 +1904,58 @@ test('loadWorldbookEntryForEditUncached and saveWorldbookEntryEdit perform uncac
     }
 });
 
+test('stale editors cannot write fresh readonly database rows while ordinary and manually assigned rows remain editable', async () => {
+    const previousFetch = globalThis.fetch;
+    const previousST = globalThis.SillyTavern;
+    const worldbook = { entries: {
+        0: { uid: 0, comment: '普通记忆', key: ['ordinary'], keysecondary: [], content: 'ordinary old', disable: false },
+        7: { uid: 7, comment: '普通记忆', key: ['summary'], keysecondary: [], content: 'database old', disable: false },
+        8: { uid: 8, comment: 'ACU-[scope]-总结条目1', key: ['manual'], keysecondary: [], content: 'manual database old', disable: false },
+        9: { uid: 9, comment: 'TavernDB-ACU-AgentWorldbookConfig', key: [], keysecondary: [], content: 'control old', disable: false },
+    } };
+    let writeCount = 0;
+    globalThis.SillyTavern = { getContext: () => ({ extensionSettings: {
+        worldbook_entry_groups: { books: { DatabaseBook: {
+            databaseAutoGrouping: true,
+            groups: [{ id: 'manual-group', name: '手工组', mode: 'normal' }],
+            assignments: { 8: 'manual-group' },
+        } } },
+    } }) };
+    globalThis.fetch = async (url, init = {}) => {
+        if (String(url).includes('/api/worldinfo/get')) return { ok: true, status: 200, json: async () => structuredClone(worldbook) };
+        if (String(url).includes('/api/worldinfo/edit')) {
+            writeCount += 1;
+            Object.assign(worldbook, structuredClone(JSON.parse(init.body).data));
+            return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+    };
+    try {
+        const staleDerivedForm = await loadWorldbookEntryForEditUncached('DatabaseBook', '7');
+        assert.equal(staleDerivedForm.ok, true);
+        assert.equal(staleDerivedForm.entry.comment, '普通记忆', 'the form opened while this UID was still an ordinary entry');
+        worldbook.entries['7'].comment = 'ACU-[scope]-总结条目1';
+        const staleDerivedEdit = await saveWorldbookEntryEdit('DatabaseBook', '7', { content: 'stale editor overwrite' });
+        const staleControlEdit = await saveWorldbookEntryEdit('DatabaseBook', '9', { content: 'control overwrite' });
+        assert.equal(staleDerivedEdit.ok, false);
+        assert.equal(staleControlEdit.ok, false);
+        assert.equal(worldbook.entries['7'].content, 'database old');
+        assert.equal(worldbook.entries['9'].content, 'control old');
+        assert.equal(writeCount, 0, 'fresh readonly classification rejects stale forms before POST');
+
+        const manualEdit = await saveWorldbookEntryEdit('DatabaseBook', '8', { content: 'manual edit retained' });
+        const ordinaryEdit = await saveWorldbookEntryEdit('DatabaseBook', '0', { content: 'ordinary edit retained' });
+        assert.equal(manualEdit.ok, true, 'manual assignment keeps its established editable semantics');
+        assert.equal(ordinaryEdit.ok, true);
+        assert.equal(worldbook.entries['8'].content, 'manual edit retained');
+        assert.equal(worldbook.entries['0'].content, 'ordinary edit retained');
+        assert.equal(writeCount, 2);
+    } finally {
+        globalThis.fetch = previousFetch;
+        globalThis.SillyTavern = previousST;
+    }
+});
+
 test('estimateEntryTokens and applyTextareaTabIndent handle CJK/ASCII, multi-line selection, and Shift+Tab clamping', () => {
     assert.equal(estimateEntryTokens(''), 0);
     assert.equal(estimateEntryTokens('你好世界'), 6);

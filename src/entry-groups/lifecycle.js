@@ -31,6 +31,7 @@ import {
     bindPanelCallbacks,
     getCurrentModalWorldName,
     handleExternalEntriesUpdated,
+    handleEntryGroupsChatChanged,
     handleExternalWorldbookDeleted,
     handleExternalWorldbookRenamed,
     isEntryGroupsModalOpen,
@@ -409,6 +410,7 @@ export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } 
 
     // O(1) metadata restore when switching chat saves (`CHAT_CHANGED`)
     trackHostEvent(eventSource, et.CHAT_CHANGED, () => {
+        handleEntryGroupsChatChanged();
         // Suppress external floor-0 script echo during the first 900ms of a chat switch so our saved route wins!
         _suppressExternalFollowUntil = Date.now() + 900;
         clearTimeout(_externalFollowTimer);

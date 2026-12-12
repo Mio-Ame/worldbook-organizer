@@ -1,4 +1,5 @@
 import { detectAutoGroups } from './core.js';
+import { deriveDatabaseSections, filterDatabaseGroupProposals } from './database-auto-group.js';
 import { loadWorldbookSummariesUncached, resolveGreetingCoordinationForBook } from './host.js';
 
 function yieldScanTurn(signal) {
@@ -31,14 +32,25 @@ export async function scanWorldbooksForEntryGroups(worldNames, {
             const result = await loadWorldbookSummariesUncached(world, { signal });
             if (signal?.aborted) break;
             if (result.ok) {
+                const bookConfig = bookConfigs[world] || {};
+                const databaseView = bookConfig.databaseAutoGrouping
+                    ? deriveDatabaseSections(result.summaries, bookConfig.assignments)
+                    : null;
+                const detectionSummaries = databaseView
+                    ? result.summaries.filter((entry) => !databaseView.readOnlyUids.has(String(entry.uid)))
+                    : result.summaries;
                 const greeting = strategy === 'smart' || strategy === 'greeting'
                     ? await resolveGreetingCoordinationForBook(world)
                     : null;
                 if (signal?.aborted) break;
-                const proposals = detectAutoGroups(result.summaries, {
+                const detected = detectAutoGroups(detectionSummaries, {
                     strategy, customRules, onlyUngrouped,
-                    existingAssignments: bookConfigs[world]?.assignments,
+                    existingAssignments: bookConfig.assignments,
                     greetingIndex: greeting?.greetingIndex,
+                });
+                const proposals = filterDatabaseGroupProposals(detected, result.summaries, bookConfig.assignments, {
+                    enabled: Boolean(bookConfig.databaseAutoGrouping),
+                    onlyUngrouped,
                 });
                 if (proposals.length) {
                     const titles = new Map(result.summaries.map(({ uid, title }) => [uid, title]));

@@ -941,6 +941,45 @@
     min-width: 0;
 }
 
+.weg-database-auto-control {
+    min-height: 32px;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--weg-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    box-sizing: border-box;
+    font-size: 12px;
+}
+
+.weg-database-auto-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    color: var(--weg-fg);
+    cursor: pointer;
+}
+
+.weg-database-auto-label input {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 15px;
+    margin: 0;
+    accent-color: var(--weg-accent);
+}
+
+.weg-database-auto-label input:disabled {
+    cursor: not-allowed;
+}
+
+.weg-database-auto-status {
+    min-width: 0;
+    color: var(--weg-fg-muted);
+    text-align: right;
+}
+
 .weg-entry-drag {
     flex: 0 0 24px;
     align-self: stretch;
@@ -1565,6 +1604,96 @@
     overflow: clip;
     flex-shrink: 0;
     contain: layout style;
+}
+
+.weg-db-derived-card {
+    border: 1px solid var(--weg-border);
+    border-radius: 8px;
+    background-color: var(--weg-surface-base, var(--weg-surface));
+    background-image: linear-gradient(var(--weg-surface), var(--weg-surface));
+    overflow: clip;
+    flex-shrink: 0;
+}
+
+.weg-db-derived-header {
+    width: 100%;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 0;
+    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
+    background-image: linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
+    color: var(--weg-fg);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.weg-db-derived-header:hover {
+    background-color: var(--weg-surface-hover);
+    background-image: linear-gradient(var(--weg-surface-hover), var(--weg-surface-hover));
+}
+
+.weg-db-derived-name {
+    min-width: 0;
+    flex: 1;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.weg-db-derived-count,
+.weg-db-derived-lock {
+    flex: 0 0 auto;
+    color: var(--weg-fg-muted);
+    font-size: 11px;
+}
+
+.weg-db-derived-list {
+    border-top: 1px solid var(--weg-border);
+    display: flex;
+    flex-direction: column;
+}
+
+.weg-db-derived-row {
+    min-height: 38px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--weg-border);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 2px;
+    box-sizing: border-box;
+}
+
+.weg-db-derived-row:last-child {
+    border-bottom: 0;
+}
+
+.weg-db-derived-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--weg-fg);
+    font-size: 12.5px;
+}
+
+.weg-db-derived-keys {
+    min-width: 0;
+    color: var(--weg-fg-muted);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
+.weg-db-derived-readonly {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    padding: 2px 5px;
+    border: 1px solid var(--weg-border);
+    border-radius: 4px;
+    color: var(--weg-fg-muted);
+    font-size: 10px;
+    white-space: nowrap;
 }
 
 .weg-group-card.is-active-if {

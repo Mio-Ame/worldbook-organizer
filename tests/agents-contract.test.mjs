@@ -33,9 +33,9 @@ test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同
     );
 });
 
-test('§0 必须覆盖 R1~R61 且保留验收判据', () => {
+test('§0 必须覆盖 R1~R62 且保留验收判据', () => {
     const agents = read('../AGENTS.md');
-    for (let i = 1; i <= 61; i += 1) {
+    for (let i = 1; i <= 62; i += 1) {
         const head = `### R${i} `;
         assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
     }
@@ -106,10 +106,19 @@ test('§0 必须覆盖 R1~R61 且保留验收判据', () => {
         [44, ['关闭按钮数为 1', '标签与挡位间距 ≤8px', 'top 与 height 差均 ≤1px', '测试后推 dev']],
         [43, ['五套配色及浅／深色模式', '整卡 opacity=1', '几何变化 ≤1px', '手机真机在推 dev 后验收']],
     ]) {
-        const end = (id === 47 || id === 61) ? '### 变更记录' : '### R' + (id + 1) + ' ';
-        const requirement = block.slice(block.indexOf('### R' + id + ' '), block.indexOf(end));
+        const start = block.indexOf('### R' + id + ' ');
+        const next = block.indexOf('### R' + (id + 1) + ' ', start + 1);
+        const history = block.indexOf('### 变更记录', start + 1);
+        const end = next >= 0 && (history < 0 || next < history) ? next : history;
+        const requirement = block.slice(start, end);
         for (const term of terms) assert.ok(requirement.includes(term), 'R' + id + ' 缺少判据 ' + term);
     }
+    const r62 = block.slice(block.indexOf('### R62 '), block.indexOf('### 变更记录'));
+    for (const term of [
+        '默认关闭、按书保存', '手工分组优先', 'ACU_CUSTOM_TABLE_EXPORT_V1', '通用中文名称前缀不得单独用于全库识别',
+        '派生 UID 和虚拟组 ID 不进入', '未分组批量选择', '开关方案捕获／应用', '聊天代次重读', '不得全库轮询',
+        '请求期间临时生成项', '宿主写入 0 次', '真实 SillyTavern',
+    ]) assert.ok(r62.includes(term), `R62 缺少判据 ${term}`);
     for (const token of ['判据', '手机默认 6 行', '桌面默认 8 行', '严格', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
     }

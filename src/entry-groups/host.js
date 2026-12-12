@@ -12,6 +12,7 @@
  */
 
 import { withWorldbookWriteLock } from '../host.js';
+import { deriveDatabaseSections, filterDatabaseTogglePlan } from './database-auto-group.js';
 import {
     GROUP_MODES,
     MODULE_NAME,
@@ -666,11 +667,15 @@ async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNati
         return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: `无法读取世界书「${clean}」` };
     }
 
-    const before = typeof togglePlan === 'function' ? extractWorldbookEntrySummaries(payload) : null;
-    const plan = before ? togglePlan(before) : togglePlan;
+    const summaries = extractWorldbookEntrySummaries(payload);
+    const requestedPlan = typeof togglePlan === 'function' ? togglePlan(summaries) : togglePlan;
+    const currentBookConfig = getSettings().books?.[clean];
+    // WHY: Old undo/chat/route plans can outlive the setting change; recheck current markers under the shared write lock.
+    const plan = filterDatabaseTogglePlan(requestedPlan, summaries, currentBookConfig?.assignments, {
+        enabled: currentBookConfig?.databaseAutoGrouping === true,
+    });
     const { changedCount, appliedChanges } = applyTogglePlanToPayload(payload, plan);
     if (changedCount === 0) {
-        const summaries = before || extractWorldbookEntrySummaries(payload);
         payload = null;
         cacheLightDisabledSnapshot(clean, summaries);
         return { ok: true, changedCount: 0, appliedChanges: [], summaries };
@@ -700,12 +705,9 @@ async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNati
 
     await syncHostCacheAndOpenEditorIfPresent(clean, payload, appliedChanges, preserveNativePosition);
 
-    const summaries = before || extractWorldbookEntrySummaries(payload);
-    if (before) {
-        const changes = new Map(appliedChanges.map(({ uid, disabled }) => [uid, disabled]));
-        for (const entry of summaries) {
-            if (changes.has(entry.uid)) entry.disabled = changes.get(entry.uid);
-        }
+    const changes = new Map(appliedChanges.map(({ uid, disabled }) => [uid, disabled]));
+    for (const entry of summaries) {
+        if (changes.has(entry.uid)) entry.disabled = changes.get(entry.uid);
     }
     payload = null;
     cacheLightDisabledSnapshot(clean, summaries);
@@ -739,6 +741,17 @@ async function _saveWorldbookEntryEditUnlocked(clean, targetUid, editPatch = {})
     if (!payload || typeof payload !== 'object' || !('entries' in payload)) {
         payload = null;
         return { ok: false, error: `无法读取世界书「${clean}」` };
+    }
+
+    const currentBookConfig = normalizeBookConfig(getSettings().books?.[clean]);
+    if (currentBookConfig.databaseAutoGrouping) {
+        const currentSummaries = extractWorldbookEntrySummaries(payload);
+        const { readOnlyUids } = deriveDatabaseSections(currentSummaries, currentBookConfig.assignments);
+        // WHY: A still-open editor may hold an old writable snapshot after a saved entry becomes a database-derived row.
+        if (readOnlyUids.has(targetUid)) {
+            payload = null;
+            return { ok: false, error: '该数据库条目当前由只读整理视图管理，旧编辑草稿未保存' };
+        }
     }
 
     const editRes = applyEntryEditToPayload(payload, targetUid, editPatch);
