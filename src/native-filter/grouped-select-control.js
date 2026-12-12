@@ -7,6 +7,12 @@
 import { SPECIAL_GROUPS, allGroupsExpandLimit } from '../core.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
 import { middleNameHtml } from '../middle-name.js';
+import {
+    bookJumpStatusLabel,
+    buildBookJumpGroups,
+    excludeActiveGlobalFavorites,
+    renderPinnedFavoriteSection,
+} from './book-jump-priority.js';
 import { ensureDropdownSurface } from './bar-mount.js';
 import { liveDialogSelectFor } from './diagnostics.js';
 import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
@@ -216,12 +222,22 @@ export function attachGroupedSelectControl(
         }
         closeAllOpenWorldDropdowns({ except: role });
 
-        const { bareBooks, sections, optByRealName } = buildPopupGroupedSections(selectEl, {
+        const groupOptions = {
             currentAvatar,
             prioritizeCharGroup,
             pinSelectedSection: multiple && role !== 'global',
-            nameFromValue: Boolean(bookJump),
-        });
+        };
+        const grouped = bookJump
+            ? buildBookJumpGroups({
+                selectEl,
+                bookJump,
+                classification: _latestClassification,
+                buildGroupedSections: buildPopupGroupedSections,
+                options: groupOptions,
+            })
+            : buildPopupGroupedSections(selectEl, groupOptions);
+        const { bareBooks, sections, optByRealName } = grouped;
+        const activeGlobalNames = grouped.activeGlobalNames || new Set();
         const selection = lastSelection?.value === selectEl.value ? lastSelection : null;
         const selectionGroup = selection && sections.find((section) => section.books.some((book) => book.value === selection.value));
         let activePillId = SPECIAL_GROUPS.ALL;
@@ -600,7 +616,10 @@ export function attachGroupedSelectControl(
                     </div>
                 `;
             }
-            const status = bookJump?.status(optByRealName.get(b.realName));
+            const option = optByRealName.get(b.realName);
+            const status = bookJump
+                ? bookJumpStatusLabel(b, option, selectEl.value, activeGlobalNames, bookJump.status)
+                : '';
             return `
                 <div class="wbo-mp-row${isSel ? ' is-selected' : ''}">
                     <button type="button" class="wbo-mp-row-main" title="${escHtml(b.primaryTitle || b.realName)}" data-pop-val="${escHtml(b.value)}">
@@ -625,11 +644,22 @@ export function attachGroupedSelectControl(
             const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
             if (bookJump) pillsEl.closest('.wbo-mp-pills-row').hidden = Boolean(q);
             if (!q && activePillId === SPECIAL_GROUPS.PINNED) {
-                const pinned = getPinnedBooks();
+                const allPinned = getPinnedBooks();
+                const filtered = bookJump
+                    ? excludeActiveGlobalFavorites(allPinned, activeGlobalNames)
+                    : { books: allPinned, hiddenByGlobals: 0 };
+                const pinned = filtered.books;
                 const collapsed = Boolean(localCollapsed[SPECIAL_GROUPS.PINNED]);
-                listEl.innerHTML = pinned.length > 0
-                    ? `<div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}"><button type="button" class="wbo-mp-sec-head" data-pop-toggle="${SPECIAL_GROUPS.PINNED}" aria-expanded="${!collapsed}"><i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i><span class="wbo-group-name">★ 已收藏</span><span class="wbo-group-count">${pinned.length}</span></button>${collapsed ? '' : `<div class="wbo-mp-sec-body">${pinned.map((b) => renderPopRowHtml(b, selectedSet)).join('')}</div>`}</div>`
-                    : '<div class="wbo-empty-hint">暂无收藏世界书，点击行右侧 ☆ 可收藏</div>';
+                listEl.innerHTML = renderPinnedFavoriteSection({
+                    allPinnedBooks: allPinned,
+                    books: pinned,
+                    hiddenByGlobals: filtered.hiddenByGlobals,
+                    collapsed,
+                    renderBookRow: book => renderPopRowHtml(book, selectedSet),
+                });
+                listEl.dataset.wboActivePill = activePillId;
+                // WHY: This isolated branch returns before the shared cap; short favorites must not inherit the taller All-view height.
+                applyPickerListCap(listEl, { isolated: true, collapsed });
                 return;
             }
             const isIsolated = !q && activePillId !== SPECIAL_GROUPS.ALL;

@@ -4646,17 +4646,20 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
  * own books bare at the top (without a `当前角色` wrapper).
  *
  * @param {HTMLSelectElement} selectEl
- * @param {{ currentAvatar?: string | null, prioritizeCharGroup?: boolean, pinSelectedSection?: boolean }} [opts]
+ * @param {{ currentAvatar?: string | null, prioritizeCharGroup?: boolean, pinSelectedSection?: boolean, preserveNames?: Set<string> }} [opts]
  */
 function buildPopupGroupedSections(
     selectEl,
-    { currentAvatar = null, prioritizeCharGroup = false, pinSelectedSection = false, nameFromValue = false } = {},
+    { currentAvatar = null, prioritizeCharGroup = false, pinSelectedSection = false, nameFromValue = false, preserveNames = null } = {},
 ) {
     const optByRealName = new Map();
     selectEl.querySelectorAll('option').forEach((opt) => {
         if (opt.value === '') return;
-        if (nameFromValue && (opt.matches(':disabled') || (!opt.selected && !_latestSettings?.showCharBooks
-            && _latestClassification?.byName?.get(opt.value)?.isInCharGroup))) return;
+        // WHY: Current-role and active-global workbench books must survive this filter before promotion.
+        const hiddenOrdinaryChar = !opt.selected && !_latestSettings?.showCharBooks
+            && _latestClassification?.byName?.get(opt.value)?.isInCharGroup
+            && !preserveNames?.has(opt.value);
+        if (nameFromValue && (opt.matches(':disabled') || hiddenOrdinaryChar)) return;
         const realName = nameFromValue ? opt.value : (opt.dataset.wboRealName || opt.textContent || '').trim();
         if (!nameFromValue) opt.dataset.wboRealName = realName;
         if (realName && !optByRealName.has(realName)) {

@@ -1,5 +1,6 @@
 import { attachGroupedSelectControl, detachGroupedSelectControl, groupedSelectControls } from './grouped-select-control.js';
 import { createForeignComboShortcut } from './foreign-combo-shortcut.js';
+import { getActiveGlobalWorldSet, getCurrentCharacterAvatar } from '../host.js';
 
 const DOCK = '[role="dialog"][aria-label="角色档案与世界书一体页"]';
 const JUMP = 'select[class*="-book-jump-select"]';
@@ -9,6 +10,7 @@ let refreshDocks;
 let observedPicker;
 let observedCombo;
 let lastPress = 'none';
+let latestSettings = {};
 
 export function syncForeignBookJumpDocks(records) {
     updateDocks?.(records);
@@ -46,8 +48,10 @@ function isCurrentBookSelect(select) {
 }
 
 export function syncForeignBookJump(signal, settings) {
-    const pickerEnabled = settings?.foreignDropdownBar !== false;
-    const comboEnabled = settings?.showForeignComboShortcut !== false;
+    latestSettings = settings || latestSettings;
+    const currentSettings = settings || latestSettings;
+    const pickerEnabled = currentSettings?.foreignDropdownBar !== false;
+    const comboEnabled = currentSettings?.showForeignComboShortcut !== false;
     if (!signal || signal.aborted || (!pickerEnabled && !comboEnabled)) {
         disposeObserver?.();
         return;
@@ -81,7 +85,18 @@ export function syncForeignBookJump(signal, settings) {
                 if (groupedSelectControls.has(select)) continue;
                 // WHY: The first option is the host's current-book label and can have a real value.
                 // Resolve all names from option values so status suffixes never become book IDs.
-                attachGroupedSelectControl(select, { bookJump: { root: dock, status: bookStatus } });
+                attachGroupedSelectControl(select, {
+                    bookJump: {
+                        root: dock,
+                        status: bookStatus,
+                        getPriorityContext: () => ({
+                            currentAvatar: latestSettings?.pinCurrentChatCharBookInEditor !== false
+                                ? getCurrentCharacterAvatar()
+                                : null,
+                            activeGlobalNames: getActiveGlobalWorldSet(),
+                        }),
+                    },
+                });
                 const control = groupedSelectControls.get(select);
                 if (control) controls.set(select, control);
             }
