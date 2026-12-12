@@ -69,7 +69,8 @@ function makeNativeUndoButton(resolveGroup) {
     button.innerHTML = NATIVE_UNDO_SVG;
     button.addEventListener('click', (event) => {
         event.stopPropagation();
-        if (!visibleBook || button.disabled) return;
+        const groupId = resolveGroup();
+        if (!visibleBook || button.disabled || !hasGroupUndo(groupId)) return;
         nativeUndoState = null;
         void Promise.resolve(nativeActions?.undo?.(visibleBook)).finally(refreshNativeRows);
     });
@@ -78,22 +79,10 @@ function makeNativeUndoButton(resolveGroup) {
     return button;
 }
 
-function captureGroupEntryState(groupId) {
-    if (!decoratedList || !groupId) return '';
-    return JSON.stringify([...decoratedList.querySelectorAll('.world_entry[uid]')]
-        .filter((row) => rowGroupIds.get(row) === groupId)
-        .map((row) => [row.getAttribute('uid'), row.classList.contains('disabledWIEntry')]).sort(([a], [b]) => a.localeCompare(b)));
-}
-
-function captureGroupUndoConfig() {
-    return JSON.stringify(getNativeGroupingState(visibleBook).config || {});
-}
-
 function hasGroupUndo(groupId) {
     const label = nativeActions?.undoLabel?.(visibleBook) || '';
-    return Boolean(label && nativeUndoState?.groupId === groupId
-        && nativeUndoState.entryState === captureGroupEntryState(groupId)
-        && nativeUndoState.config === captureGroupUndoConfig());
+    const undoToken = nativeActions?.undoToken?.(visibleBook);
+    return Boolean(label && undoToken && nativeUndoState?.groupId === groupId && nativeUndoState.undoToken === undoToken);
 }
 
 function updateNativeUndoButton(button, groupId) {
@@ -165,7 +154,7 @@ function makeGroupControls(parent, resolveGroup, { withUndo = true, withPin = tr
 async function toggleNativeGroup(groupId) {
     const book = visibleBook;
     if (!book || !groupId || nativeActions?.busy) return;
-    const before = captureGroupEntryState(groupId);
+    const undoTokenBefore = nativeActions?.undoToken?.(book) || null;
     nativeUndoState = null;
     try {
         await nativeActions?.toggleGroup?.(book, groupId);
@@ -173,10 +162,10 @@ async function toggleNativeGroup(groupId) {
         showToast('error', `切换分组失败：${error?.message || ''}`);
     }
     if (visibleBook !== book || !decoratedList?.isConnected) return;
-    const after = captureGroupEntryState(groupId);
+    const undoToken = nativeActions?.undoToken?.(book) || null;
     const label = nativeActions?.undoLabel?.(book) || '';
-    nativeUndoState = before !== after && label
-        ? { groupId, entryState: after, config: captureGroupUndoConfig() }
+    nativeUndoState = undoToken && undoToken !== undoTokenBefore && label
+        ? { groupId, undoToken }
         : null;
     refreshNativeRows();
 }

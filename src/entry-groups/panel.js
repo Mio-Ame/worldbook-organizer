@@ -519,6 +519,7 @@ export function syncAllNativeEntryPoints() {
         toggleGroup: toggleWorldbookGroup,
         undo: undoWorldbookGroupChange,
         undoLabel: (worldName) => getUndoCount(worldName) ? getUndoLabel(worldName) : '',
+        undoToken: (worldName) => _undoStacks.get(worldName)?.at(-1) || null,
         busy: _writingToggle,
         getTheme: getEntryGroupsTheme,
         pinGroup: (worldName, groupId) => changeNativeGroupDisplay(worldName, (config) => setGroupPinned(config, groupId).changed),

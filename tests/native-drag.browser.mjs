@@ -353,15 +353,18 @@ test('native undo appears only after this group changes and disappears when undo
         await cdp.evalFn(async () => {
             const view = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/native-view.js');
             window.nativeUndoLabel = '';
+            window.nativeUndoToken = null;
             window.nativeGroupUndo = () => {};
-            window.nativeActions = { undoLabel: () => nativeUndoLabel, toggleGroup: async (_book, groupId) => {
+            window.nativeActions = { undoLabel: () => nativeUndoLabel, undoToken: () => nativeUndoToken, toggleGroup: async (_book, groupId) => {
                 for (const row of document.querySelectorAll('.world_entry[uid]')) {
                     if (row.getAttribute('uid') === '0' || row.getAttribute('uid') === '2' || row.getAttribute('uid') === '4') row.classList.add('disabledWIEntry');
                 }
                 nativeUndoLabel = `撤回「${groupId}」开关`;
+                nativeUndoToken = { groupId };
                 view.syncNativeEntryGroups(nativeActions);
             }, undo: async () => {
                 nativeUndoLabel = '';
+                nativeUndoToken = null;
                 for (const uid of ['0', '2', '4']) document.querySelector(`.world_entry[uid="${uid}"]`).classList.remove('disabledWIEntry');
                 view.syncNativeEntryGroups(nativeActions);
             } };
@@ -376,6 +379,71 @@ test('native undo appears only after this group changes and disappears when undo
         assert.equal(await cdp.evalFn((sel) => document.querySelector(sel).getAttribute('aria-label'), undo), '撤回「a」开关');
         await cdp.clickSelector(undo);
         await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo[hidden]'));
+    });
+});
+
+test('native group undo hides when a different group preset becomes the book stack top', async () => {
+    await withNative('desktop', async (cdp, baseUrl) => {
+        const initialBook = (await getServerState(baseUrl)).worldbooks[world];
+        await cdp.evalFn(() => {
+            const config = SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书'];
+            config.togglePresets = [{ id: 'preset-b', name: '仅关闭乙组', states: { 1: true, 3: true, 5: true } }];
+        });
+        await cdp.clickSelector('.weg-native-group-heading[data-group-id="a"] [data-weg-native-group-toggle]');
+        await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo:not([hidden])'));
+        const beforePreset = await cdp.evalFn(() => ({
+            groupA: [...document.querySelectorAll('.world_entry[uid]')].filter((row) => ['0', '2', '4'].includes(row.getAttribute('uid')))
+                .map((row) => row.classList.contains('disabledWIEntry')),
+            config: JSON.stringify(SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书']),
+        }));
+        assert.deepEqual(beforePreset.groupA, [true, true, true]);
+        await cdp.evalFn(async () => {
+            const list = document.getElementById('world_popup_entries_list');
+            list.style.height = '180px';
+            list.style.maxHeight = '180px';
+            list.scrollTop = 90;
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+        await waitForCondition(cdp, () => document.querySelector('.weg-native-sticky-group[data-group-id="a"]:not([hidden]) .weg-native-group-undo:not([hidden])'));
+        await cdp.evalFn(() => {
+            window.staleNativeUndoButtons = [
+                document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo'),
+                document.querySelector('.weg-native-sticky-group[data-group-id="a"] .weg-native-group-undo'),
+            ];
+        });
+        await cdp.clickSelector('#weg-native-group-manager');
+        await waitForCondition(cdp, () => document.querySelector('[data-weg-page="presets"]'));
+        await cdp.clickSelector('[data-weg-page="presets"]');
+        await cdp.clickSelector('[data-weg-preset-action="apply"][data-preset-id="preset-b"]');
+        await waitForCondition(cdp, () => document.querySelector('#weg-preset-result')
+            && !document.querySelector('[data-weg-preset-action="apply"]').disabled);
+        await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo[hidden]'));
+        const afterPreset = await cdp.evalFn(() => ({
+            groupA: [...document.querySelectorAll('.world_entry[uid]')].filter((row) => ['0', '2', '4'].includes(row.getAttribute('uid')))
+                .map((row) => row.classList.contains('disabledWIEntry')),
+            groupBUidStates: Object.fromEntries(['1', '3', '5'].map((uid) => [uid,
+                document.querySelector(`.world_entry[uid="${uid}"]`).classList.contains('disabledWIEntry')])),
+            config: JSON.stringify(SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书']),
+            groupAUndoHidden: document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo').hidden,
+            groupBUndoHidden: document.querySelector('.weg-native-group-heading[data-group-id="b"] .weg-native-group-undo').hidden,
+        }));
+        assert.deepEqual(afterPreset.groupA, beforePreset.groupA, 'the preset changes only B, leaving A snapshot-equivalent');
+        assert.deepEqual(afterPreset.groupBUidStates, { 1: true, 3: true, 5: true });
+        assert.equal(afterPreset.config, beforePreset.config, 'the existing backup keeps the book config byte-for-byte stable');
+        assert.deepEqual([afterPreset.groupAUndoHidden, afterPreset.groupBUndoHidden], [true, true],
+            'the previous A action is no longer the book stack top, so neither group can offer it');
+        await cdp.evalFn(() => {
+            for (const button of window.staleNativeUndoButtons) {
+                button.hidden = false;
+                button.disabled = false;
+                button.click();
+            }
+        });
+        await settle(cdp);
+        const savedBook = (await getServerState(baseUrl)).worldbooks[world];
+        for (const uid of ['0', '2', '4']) assert.equal(savedBook.entries[uid].disable, true, 'A remains disabled after the B-only preset');
+        for (const uid of ['1', '3', '5']) assert.equal(savedBook.entries[uid].disable, true, 'the B-only preset takes effect');
+        assert.equal(initialBook.entries['0'].content, savedBook.entries['0'].content, 'toggle actions preserve worldbook content');
     });
 });
 
@@ -403,14 +471,14 @@ test('native drag waits for success and ignores late results from a disabled gro
     });
 });
 
-test('native group controls and inline pin fit 320px and 390px without growing the heading', async () => {
+test('native group controls and inline pin fit 320px, 360px and 390px without growing the heading', async () => {
     await withNative('mobile', async (cdp) => {
         await cdp.evalFn(async () => {
             const view = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/native-view.js');
             SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书'].groups[0].name = '用于验证窄屏不挤占操作按钮的较长分组标题';
             view.syncNativeEntryGroups({ undoLabel: () => '' });
         });
-        for (const width of [320, 390]) {
+        for (const width of [320, 360, 390]) {
             await cdp.resizeViewport(width, 844);
             await settle(cdp);
             const measure = () => cdp.evalFn(() => {

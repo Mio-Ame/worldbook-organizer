@@ -11,14 +11,32 @@ let nativeLayout = null;
 let promotedTitleHeader = null;
 
 export function ensureNativeTitleHeader(list) {
-    const header = list?.querySelector('#WIEntryHeaderTitlesPC');
-    if (!header || header.parentElement === list) return header;
+    if (promotedTitleHeader && promotedTitleHeader.list !== list) restoreNativeTitleHeader();
+    if (!list) return null;
 
-    if (promotedTitleHeader?.header !== header) {
+    let headers = [...list.querySelectorAll('#WIEntryHeaderTitlesPC')];
+    let placement = promotedTitleHeader?.list === list ? promotedTitleHeader : null;
+    let tracked = placement?.header;
+    if (tracked && (!tracked.isConnected || !list.contains(tracked))) {
+        promotedTitleHeader = null;
+        placement = null;
+        tracked = null;
+    }
+    const freshNested = headers.find((candidate) => candidate !== tracked && candidate.parentElement !== list);
+    // WHY: A host row rebuild can leave our promoted node beside a fresh nested node; prefer the live host node if its old row was replaced.
+    const trackedParentStillRestorable = placement?.parent?.isConnected;
+    const header = tracked && !(freshNested && tracked.parentElement === list && !trackedParentStillRestorable)
+        ? tracked
+        : freshNested || headers.find((candidate) => candidate !== tracked) || tracked || null;
+    if (!header) return null;
+
+    if (header.parentElement !== list && placement?.header !== header) {
         promotedTitleHeader = { header, parent: header.parentNode, next: header.nextSibling, list };
     }
+    headers = [...list.querySelectorAll('#WIEntryHeaderTitlesPC')];
+    for (const duplicate of headers) if (duplicate !== header) duplicate.remove();
     // WHY: Keep the host's existing title node and listeners above sorted/collapsed rows so an entry's disabled style cannot dim or hide the whole column header.
-    list.prepend(header);
+    if (header.parentElement !== list) list.prepend(header);
     return header;
 }
 

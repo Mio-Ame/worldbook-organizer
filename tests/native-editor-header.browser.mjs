@@ -168,6 +168,42 @@ test('native column header is promoted once and holds first-frame geometry throu
     });
 });
 
+test('native title header deduplicates a rebuilt host row while a stale promoted header remains', async () => {
+    await withNative(async (cdp) => {
+        await mountTitleFixture(cdp, true);
+        const rebuild = await cdp.evalFn(() => {
+            const list = document.getElementById('world_popup_entries_list');
+            const oldRow = window.expectedNativeHeaderParent;
+            const freshRow = oldRow.cloneNode(true);
+            const freshHeader = window.expectedNativeTitleHeader.cloneNode(true);
+            freshRow.prepend(freshHeader);
+            oldRow.replaceWith(freshRow);
+            window.expectedNativeTitleHeader = freshHeader;
+            window.expectedNativeHeaderParent = freshRow;
+            window.expectedNativeHeaderNext = freshHeader.nextSibling;
+            nativeView.syncNativeEntryGroups(nativeActions);
+            return { count: list.querySelectorAll('#WIEntryHeaderTitlesPC').length,
+                freshConnected: freshHeader.isConnected, oldConnected: list.querySelectorAll('#WIEntryHeaderTitlesPC')[0] === freshHeader };
+        });
+        const metrics = await titleMetrics(cdp);
+        assert.deepEqual(rebuild, { count: 1, freshConnected: true, oldConnected: true },
+            `a host row rebuild replaces the stale title header without leaving duplicates: ${JSON.stringify({ rebuild, metrics })}`);
+        assert.equal(metrics.unique, 1);
+        assert.equal(metrics.sameNode, true);
+        assert.equal(metrics.direct, true);
+        assert.equal(metrics.visibleLabels, 6);
+        const restored = await cdp.evalFn(() => {
+            nativeView.removeNativeEntryGroups();
+            const header = document.getElementById('WIEntryHeaderTitlesPC');
+            return { sameNode: header === window.expectedNativeTitleHeader,
+                parent: header?.parentNode === window.expectedNativeHeaderParent,
+                next: header?.nextSibling === window.expectedNativeHeaderNext };
+        });
+        assert.deepEqual(restored, { sameNode: true, parent: true, next: true },
+            'disabling after rebuild restores the currently rendered host header to its current host row');
+    });
+});
+
 test('native group title remains opaque and hierarchical when a host entry is disabled', async () => {
     await withNative(async (cdp) => {
         await cdp.evalFn(async () => {
