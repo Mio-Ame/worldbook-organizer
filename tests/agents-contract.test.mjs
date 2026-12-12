@@ -33,9 +33,9 @@ test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同
     );
 });
 
-test('§0 必须覆盖 R1~R62 且保留验收判据', () => {
+test('§0 必须覆盖 R1~R66 且保留验收判据', () => {
     const agents = read('../AGENTS.md');
-    for (let i = 1; i <= 62; i += 1) {
+    for (let i = 1; i <= 66; i += 1) {
         const head = `### R${i} `;
         assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
     }
@@ -113,7 +113,7 @@ test('§0 必须覆盖 R1~R62 且保留验收判据', () => {
         const requirement = block.slice(start, end);
         for (const term of terms) assert.ok(requirement.includes(term), 'R' + id + ' 缺少判据 ' + term);
     }
-    const r62 = block.slice(block.indexOf('### R62 '), block.indexOf('### 变更记录'));
+    const r62 = block.slice(block.indexOf('### R62 '), block.indexOf('### R63 '));
     for (const term of [
         '默认关闭、按书保存', '手工分组优先', 'ACU_CUSTOM_TABLE_EXPORT_V1', '通用中文名称前缀不得单独用于全库识别',
         '派生 UID 和虚拟组 ID 不进入', '未分组批量选择', '开关方案捕获／应用', '聊天代次重读', '不得全库轮询',
@@ -121,5 +121,39 @@ test('§0 必须覆盖 R1~R62 且保留验收判据', () => {
     ]) assert.ok(r62.includes(term), `R62 缺少判据 ${term}`);
     for (const token of ['判据', '手机默认 6 行', '桌面默认 8 行', '严格', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
+    }
+});
+
+test('R63 保留原生世界书入口、吸顶与列标题验收判据', () => {
+    const block = sectionZero(read('../AGENTS.md'));
+    const requirement = block.split('### R63 ')[1]?.split('\n### ')[0] ?? '';
+    for (const token of ['4–6px', '150–175px', '紧跟分页栏每页条数右侧', '保持原生第二行单行', '不增加行数或挤压顶部工具', '3px 状态色条', '未分组', '当前组可撤销', '折叠首组、全部折叠',
+        '高度变化 ≤1px', '下缘可见条目标题和开关无压切', '移除最小化', '列表托盘', '360／390px']) {
+        assert.ok(requirement.includes(token), 'R63 缺少验收判据：' + token);
+    }
+});
+
+test('R64 固定原生混排、拖拽落位和写入边界', () => {
+    const block = sectionZero(read('../AGENTS.md'));
+    const requirement = block.split('### R64 ')[1]?.split('\n### ')[0] ?? '';
+    for (const token of ['合成「未分组」行数为 0', '条目 UID 与组 ID', '保留未归组筛选',
+        '缩进插入线', '全宽插入线', '整表重渲染次数为 0', '25／页', '原生世界书写入次数为 0']) {
+        assert.ok(requirement.includes(token), 'R64 缺少验收判据：' + token);
+    }
+});
+
+test('R65 固定搜索书卡层次、展开态与定位验收', () => {
+    const requirement = sectionZero(read('../AGENTS.md')).split('### R65 ')[1]?.split('\n### ')[0] ?? '';
+    for (const token of ['扫描中可见', '无孤立数字标签', '当前书卡片边界内吸顶', '编辑', '原生定位',
+        '1–2 行摘要', '展开摘要可见数 0', '每卡命中胶囊数 1', '五套主题']) {
+        assert.ok(requirement.includes(token), 'R65 缺少验收判据：' + token);
+    }
+});
+
+test('R66 固定排除分组弹窗的跟随与主题验收', () => {
+    const requirement = sectionZero(read('../AGENTS.md')).split('### R66 ')[1]?.split('\n### ')[0] ?? '';
+    for (const token of ['不透明主题实底', '当前跟随全局设置', '保留已存编辑框的独立列表',
+        '无边框文字', '勾号和「已排除」后缀数量为 0', '五套主题', '恢复旧独立列表']) {
+        assert.ok(requirement.includes(token), 'R66 缺少验收判据：' + token);
     }
 });
