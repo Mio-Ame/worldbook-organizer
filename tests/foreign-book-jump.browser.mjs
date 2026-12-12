@@ -13,7 +13,7 @@ const { createDefaultSeed } = await load('fixtures.mjs');
 const { resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 
 test('third-party current book picker groups exact option values and keeps a single host change', async (t) => {
-    const assignments = { 甲书: 'first', '乙书（未启用）': 'first', 丙书: 'second', 丁书: 'second' };
+    const assignments = { 甲书: 'first', '乙书  （未启用）': 'first', 丙书: 'second', 丁书: 'second' };
     const server = createMockStServer();
     const baseUrl = await server.start();
     t.after(() => server.stop());
@@ -65,9 +65,12 @@ test('third-party current book picker groups exact option values and keeps a sin
             const select = document.createElement('select');
             select.className = 'fixture-book-jump-select';
             select.add(new Option('当前查看：' + current, current));
+            const hostGroup = document.createElement('optgroup');
+            hostGroup.label = '宿主分组';
             for (const name of names.filter(name => name !== current)) {
-                select.add(new Option(name + (name === '丙书' ? '（生效中）' : '（未启用）'), name));
+                hostGroup.append(new Option(name + (name === '丙书' ? '（生效中）' : '（未启用）'), name));
             }
+            select.append(hostGroup);
             select.addEventListener('change', () => {
                 window.selectChanges++;
                 if (!select.value || select.value === current) return;
@@ -118,14 +121,14 @@ test('third-party current book picker groups exact option values and keeps a sin
         return [button.dataset.popVal, badge?.textContent || '', Boolean(badge?.getClientRects().length)];
     }));
     assert.ok(statuses.some(([value, status, visible]) => value === '丙书' && status === '生效中' && visible));
-    assert.ok(statuses.some(([value, status, visible]) => value === '乙书（未启用）' && status === '未启用' && visible));
+    assert.ok(statuses.some(([value, status, visible]) => value === '乙书  （未启用）' && status === '未启用' && visible));
     assert.deepEqual(statuses.find(([value]) => value === '甲书'), ['甲书', '', false]);
     await cdp.clickSelector(picker + ' [data-pop-pill="first"]');
     const isolated = await cdp.evalFn(() => ({
         heads: document.querySelectorAll('#book-fixture [data-pop-toggle]').length,
         count: Number(document.querySelector('#book-fixture .wbo-group-count').textContent),
         rows: document.querySelectorAll('#book-fixture [data-pop-val]').length,
-        pin: !!document.querySelector('#book-fixture [data-pop-pin="乙书（未启用）"]'),
+        pin: !!document.querySelector('#book-fixture [data-pop-pin="乙书  （未启用）"]'),
     }));
     assert.deepEqual(isolated, { heads: 1, count: 2, rows: 2, pin: true });
     await cdp.clickSelector(picker + ' [data-pop-toggle="first"]');
@@ -134,7 +137,7 @@ test('third-party current book picker groups exact option values and keeps a sin
         document.querySelectorAll('#book-fixture [data-pop-val]').length,
     ]), ['false', 0]);
     await cdp.clickSelector(picker + ' [data-pop-toggle="first"]');
-    await cdp.clickSelector(picker + ' [data-pop-pin="乙书（未启用）"]');
+    await cdp.clickSelector(picker + ' [data-pop-pin="乙书  （未启用）"]');
     assert.deepEqual(await cdp.evalFn(() => [window.bookChanges, window.selectChanges]), [[], 0]);
     await cdp.evalFn(() => {
         const search = document.querySelector('#book-fixture #wbo-pop-search');
@@ -144,10 +147,10 @@ test('third-party current book picker groups exact option values and keeps a sin
     await waitForCondition(cdp, () => document.querySelectorAll('#book-fixture [data-pop-val]').length === 1);
     assert.equal(await cdp.evalFn(() => document.querySelectorAll('#book-fixture [data-pop-toggle]').length), 0);
     assert.equal(await cdp.evalFn(() => document.querySelector('#book-fixture .wbo-mp-pills-row').getClientRects().length), 0);
-    await cdp.clickSelector(picker + ' [data-pop-val="乙书（未启用）"]');
+    await cdp.clickSelector(picker + ' [data-pop-val="乙书  （未启用）"]');
     await waitForCondition(cdp, () => document.querySelectorAll('#book-fixture .wbo-popup-select-trigger').length === 1
         && !document.querySelector('.wbo-mp-backdrop'));
-    assert.deepEqual(await cdp.evalFn(() => [window.bookChanges, window.selectChanges]), [['乙书（未启用）'], 1]);
+    assert.deepEqual(await cdp.evalFn(() => [window.bookChanges, window.selectChanges]), [['乙书  （未启用）'], 1]);
     await cdp.clickSelector(trigger);
     const settingToggle = await cdp.evalFn(async () => {
         const native = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');

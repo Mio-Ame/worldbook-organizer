@@ -10,8 +10,10 @@ export function syncForeignBookJumpDocks(records) {
 }
 
 function bookStatus(option) {
-    if (!option?.value || !option.text.startsWith(option.value)) return '';
-    return /^（(生效中|未启用)）$/.exec(option.text.slice(option.value.length))?.[1] || '';
+    // WHY: option.text collapses whitespace that the host preserves in the option value.
+    const label = option?.textContent || '';
+    if (!option?.value || !label.startsWith(option.value)) return '';
+    return /^（(生效中|未启用)）$/.exec(label.slice(option.value.length))?.[1] || '';
 }
 
 function isCurrentBookSelect(select) {
@@ -20,7 +22,7 @@ function isCurrentBookSelect(select) {
         || ![...select.parentElement.classList].some(name => name.endsWith('-active-books-row'))) return false;
     const [current, ...books] = select.options;
     if (current?.parentElement !== select || books.length === 0) return false;
-    return current.text === (current.value ? `当前查看：${current.value}` : '从全部世界书中选择查看…')
+    return current.textContent === (current.value ? `当前查看：${current.value}` : '从全部世界书中选择查看…')
         && books.every(bookStatus);
 }
 
