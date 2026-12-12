@@ -165,3 +165,35 @@ test('closing a scan ignores a late response even when the host transport does n
         assert.equal(await cdp.evalFn(() => window.__batchReads.length), 1);
     });
 });
+
+test('mobile: the scan distinguishes a suggestion, no suggestions, and a read failure', { timeout: 45000 }, async () => {
+    await withScan(VIEWPORTS.mobile, async ({ cdp, worlds }) => {
+        await configure(cdp, false);
+        await cdp.evalFn(([noSuggestion, failed]) => {
+            const original = window.fetch;
+            window.fetch = (resource, options) => {
+                if (resource === '/api/worldinfo/get' && options?.signal) {
+                    const { name } = JSON.parse(options.body);
+                    if (name === noSuggestion || name === failed) {
+                        window.__batchReads.push(name);
+                        return Promise.resolve(Response.json(name === noSuggestion ? { entries: {} } : {}));
+                    }
+                }
+                return original(resource, options);
+            };
+        }, [worlds[1], worlds[2]]);
+        await cdp.clickSelector('#weg-detect-scan-all');
+        await waitForCondition(cdp, () => !!document.querySelector('#weg-detect-continue:enabled'));
+        const results = await cdp.evalFn(() => ({
+            status: document.querySelector('.weg-detect-results [role="status"]').textContent,
+            failed: [...document.querySelectorAll('.weg-detect-results details li')].map(row => row.textContent),
+            scope: document.querySelector('#weg-detect-scan-scope')?.textContent,
+        }));
+        assert.match(results.status, /已处理 5 \/ 12 本/);
+        assert.match(results.status, /有分组建议 3 本/);
+        assert.match(results.status, /已读取但无建议 1 本/);
+        assert.match(results.status, /1 本读取失败/);
+        assert.deepEqual(results.failed, [worlds[2]]);
+        assert.match(results.scope, /仅内嵌在角色卡/);
+    });
+});

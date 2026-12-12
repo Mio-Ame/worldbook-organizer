@@ -4670,10 +4670,20 @@ function renderSubmodalHost() {
             custom: '标题关键词',
         };
 
+        // WHY: A missing suggestion does not mean the book could not be read.
+        const readCount = scanReady ? bulk.done - bulk.failed.length : 0;
+        let emptyTitle = scanReady ? '已读取的世界书没有分组建议' : '当前世界书没有分组建议';
+        let emptyHint = active.onlyUngrouped
+            ? '这次只检查了未分组条目。取消勾选「仅识别未分组条目」可检查全部条目。'
+            : '可以换一种识别方案再试。';
+        if (scanReady && readCount === 0) {
+            emptyTitle = bulk.total ? '本次还没有成功读取世界书' : '书库中没有可扫描的世界书';
+            emptyHint = bulk.failed.length ? '展开上方的失败清单查看书名。' : '请确认要扫描的书已保存到书库。';
+        }
         const listHtml = proposals.length === 0
             ? `<div class="weg-empty-state weg-empty-compact">
-                <p class="weg-empty-title">未识别到可自动归类的分组</p>
-                <p class="weg-empty-desc">可尝试切换上方识别方式，或取消勾选「仅识别未分组条目」。</p>
+                <p class="weg-empty-title">${emptyTitle}</p>
+                <p class="weg-empty-desc">${emptyHint}</p>
                </div>`
             : proposals.map((p, idx) => {
                 const examples = p.examples || p.uids.slice(0, 3).map((uid) => ({ uid, title: titles.get(uid) || `条目 #${uid}` }));
@@ -4703,7 +4713,7 @@ function renderSubmodalHost() {
         }).join('');
         const proposalCount = bulk ? [...bulk.plans.values()].reduce((count, items) => count + items.length, 0) : proposals.length;
         const resultsHeader = scanReady ? `<section class="weg-detect-results">
-            <p role="status" class="weg-detect-status">已扫描 ${bulk.done} / ${bulk.total} 本 · ${bulk.plans.size} 本有建议 · ${proposalCount} 个分组${bulk.failed.length ? ` · ${bulk.failed.length} 本读取失败。` : ''}</p>
+            <p role="status" class="weg-detect-status">已处理 ${bulk.done} / ${bulk.total} 本 · 有分组建议 ${bulk.plans.size} 本（${proposalCount} 组） · 已读取但无建议 ${readCount - bulk.plans.size} 本 · ${bulk.failed.length} 本读取失败</p>
             ${bulk.failed.length ? `<details class="weg-detect-status"><summary>查看读取失败的世界书</summary><ul>${bulk.failed.map((name) => `<li>${esc(name)}</li>`).join('')}</ul></details>` : ''}
             ${bulk.plans.size ? `<label class="weg-detect-book-result">
                 <span>查看哪本书的分组建议${bulk.plans.size > 1 ? `（共 ${bulk.plans.size} 本，点击切换）` : ''}</span>
@@ -4747,11 +4757,12 @@ function renderSubmodalHost() {
                     </div>
                     ${scanReady ? '</details>' : ''}
                     <div class="weg-detect-actions">
-                        <button type="button" class="weg-btn" id="weg-detect-scan-all" ${scanning || applying ? 'disabled' : ''}><i class="fa-solid fa-layer-group" aria-hidden="true"></i>${bulk?.phase === 'ready' ? '重新扫描所有世界书' : '扫描所有世界书'}</button>
+                        <button type="button" class="weg-btn" id="weg-detect-scan-all" aria-describedby="weg-detect-scan-scope" ${scanning || applying ? 'disabled' : ''}><i class="fa-solid fa-layer-group" aria-hidden="true"></i>${bulk?.phase === 'ready' ? '重新扫描书库' : '扫描书库'}</button>
                         ${scanReady && bulk.done < bulk.total ? '<button type="button" class="weg-btn weg-btn-primary" id="weg-detect-continue">继续扫描下一批</button>' : ''}
                         ${scanning ? '<button type="button" class="weg-btn" id="weg-detect-stop">停止扫描</button>' : ''}
                         <button type="button" class="weg-btn" id="weg-detect-manage-schemes" ${scanning || applying ? 'disabled' : ''}><i class="fa-solid fa-sliders" aria-hidden="true"></i> 管理自定义方案</button>
                     </div>
+                    <p class="weg-detect-status" id="weg-detect-scan-scope">只扫描书库中已保存的世界书。仅内嵌在角色卡里的书需先导入书库。</p>
                     ${scanning ? `<p id="weg-detect-progress" class="weg-detect-status" role="status">正在扫描 ${bulk.done} / ${bulk.total} 本世界书</p>`
                         : applying ? '<p class="weg-detect-status" role="status">正在重新读取所选书目并移除已变化的条目…</p>' : resultsHeader}
                     ${bulk?.phase === 'idle' ? '<p class="weg-detect-status">方案已更新，点击扫描取得新建议。</p>' : ''}
