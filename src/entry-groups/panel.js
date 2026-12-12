@@ -81,6 +81,7 @@ import {
     setDatabaseAutoGroupingDiagnostic,
 } from './database-auto-group-runtime.js';
 import { isDatabaseAutoGroupingEnabled, isDatabaseAutoGroupingBookPreferenceEnabled } from './database-auto-group-settings.js';
+import { loadDatabaseAutoGroupBeforeFreshRead } from './database-auto-group-fresh-read.js';
 
 const MODAL_BACKDROP_ID = 'weg-modal-backdrop';
 const MINIMIZE_PILL_ID = 'weg-minimized-pill';
@@ -4329,6 +4330,7 @@ async function runAutoGroupScan(state, host, { continuing = false } = {}) {
     state.bulk = bulk;
     const { signal } = bulk.controller;
     const { scanWorldbooksForEntryGroups } = await import('./bulk-auto-group.js');
+    if (_submodal !== state || state.bulk !== bulk || signal.aborted) return;
     do {
         renderSubmodalHost();
         const result = await scanWorldbooksForEntryGroups(worldNames, {
@@ -4386,28 +4388,37 @@ async function applyBulkAutoGroups(state) {
     };
     try {
         const available = new Set(getWorldNames());
-        const settings = getSettings();
         for (const [worldName, proposals] of bulk.plans) {
             if (_submodal !== state || state.bulk !== bulk || bulk.controller.signal.aborted) {
                 finishInterruptedApply();
                 return;
             }
             if (!available.has(worldName)) continue;
-            // WHY: Preview UIDs and markers can change while the scan remains open; apply only a fresh read.
-            const fresh = await loadWorldbookSummariesUncached(worldName, { signal: bulk.controller.signal });
-            if (_submodal !== state || state.bulk !== bulk || bulk.controller.signal.aborted) {
+            const prepared = await loadDatabaseAutoGroupBeforeFreshRead({
+                worldName,
+                getSettings,
+                normalizeBookConfig,
+                isCurrent: () => _submodal === state && state.bulk === bulk && !bulk.controller.signal.aborted,
+                peekModule: peekDatabaseAutoGroupModule,
+                loadModule: loadDatabaseAutoGroupModule,
+                // WHY: Preview UIDs can stale during lazy import; read each book only after protection is ready.
+                readFresh: () => loadWorldbookSummariesUncached(worldName, { signal: bulk.controller.signal }),
+            });
+            if (_submodal !== state || state.bulk !== bulk || bulk.controller.signal.aborted || prepared.status === 'stale') {
                 finishInterruptedApply();
                 return;
             }
-            if (!fresh.ok) {
+            if (prepared.status === 'error' || prepared.status === 'unavailable' || !prepared.fresh?.ok) {
                 skippedBooks += 1;
                 continue;
             }
+            const fresh = prepared.fresh;
 
-            // WHY: Commit each book immediately after its fresh read so a slower later book cannot stale this proposal.
+            // WHY: Re-read settings after the last await so a closed window or changed readonly set cannot apply stale proposals.
+            const settings = getSettings();
             const oldCfg = normalizeBookConfig(settings.books?.[worldName]);
             const dbEnabled = isDatabaseAutoGroupingEnabled(settings, worldName, oldCfg);
-            const dbModule = dbEnabled ? await loadDatabaseAutoGroupForBook(worldName, oldCfg, { requireCurrent: false }) : null;
+            const dbModule = dbEnabled ? prepared.module || peekDatabaseAutoGroupModule() : null;
             if (dbEnabled && !dbModule) {
                 skippedBooks += 1;
                 continue;
@@ -4425,6 +4436,10 @@ async function applyBulkAutoGroups(state) {
             if (!chosen.length) continue;
             const nextCfg = applyAutoGroupProposals(oldCfg, chosen);
             if (JSON.stringify(oldCfg) === JSON.stringify(nextCfg)) continue;
+            if (_submodal !== state || state.bulk !== bulk || bulk.controller.signal.aborted) {
+                finishInterruptedApply();
+                return;
+            }
             pushUndoSnapshot(worldName, oldCfg);
             saveBookConfigWithCleanEmpty(settings, worldName, nextCfg);
             booksChanged++;
@@ -5199,20 +5214,37 @@ function wireBatchMoveSubmodal(host) {
         const chatGeneration = _chatGeneration;
         moveInFlight = true;
         try {
-            // WHY: Batch selections can become generated database rows after the modal opens.
-            const fresh = await loadWorldbookSummariesUncached(worldName);
-            if (!_isOpen || _currentBook !== worldName || _submodal !== submodal
-                || bookLoadGeneration !== _bookLoadGeneration || chatGeneration !== _chatGeneration) return null;
-            if (!fresh.ok) {
+            const isCurrent = () => _isOpen && _currentBook === worldName && _submodal === submodal
+                && bookLoadGeneration === _bookLoadGeneration && chatGeneration === _chatGeneration;
+            const prepared = await loadDatabaseAutoGroupBeforeFreshRead({
+                worldName,
+                getSettings,
+                normalizeBookConfig,
+                isCurrent,
+                peekModule: peekDatabaseAutoGroupModule,
+                loadModule: loadDatabaseAutoGroupModule,
+                // WHY: Recheck selected UIDs only after any first-time classifier load has completed.
+                readFresh: () => loadWorldbookSummariesUncached(worldName),
+            });
+            if (!isCurrent() || prepared.status === 'stale') return null;
+            if (prepared.status === 'error' || !prepared.fresh?.ok) {
                 showToast('error', '无法重新读取所选条目，未移动分组。');
                 return null;
             }
+            if (prepared.status === 'unavailable') {
+                showToast('error', '数据库条目保护尚未准备好，未移动分组。');
+                return null;
+            }
+            const fresh = prepared.fresh;
             const settings = getSettings();
             const bookConfig = getBookConfigMutable(settings, worldName);
             const databaseEnabled = isDatabaseAutoGroupingEnabled(settings, worldName, bookConfig);
-            const dbModule = databaseEnabled ? await ensureDatabaseAutoGroupModule(worldName, bookConfig) : null;
-            const eligible = databaseEnabled && !dbModule ? []
-                : filterDatabaseMovableForCurrentRuntime(uids, fresh.summaries, bookConfig.assignments, databaseEnabled);
+            const dbModule = databaseEnabled ? prepared.module || peekDatabaseAutoGroupModule() : null;
+            if (databaseEnabled && !dbModule) {
+                showToast('error', '数据库条目保护尚未准备好，未移动分组。');
+                return null;
+            }
+            const eligible = filterDatabaseMovableForCurrentRuntime(uids, fresh.summaries, bookConfig.assignments, databaseEnabled);
             return { worldName, submodal, settings, bookConfig, eligible, skipped: uids.length - eligible.length };
         } catch {
             if (_isOpen && _currentBook === worldName && _submodal === submodal) {

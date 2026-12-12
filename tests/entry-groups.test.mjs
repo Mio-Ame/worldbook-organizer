@@ -1904,11 +1904,12 @@ test('loadWorldbookEntryForEditUncached and saveWorldbookEntryEdit perform uncac
     }
 });
 
-test('entry edits recheck current group assignments after the lazy database classifier loads', async () => {
+test('ordinary edit waits for lazy classification before the final read and keeps database writes', async () => {
     const previousFetch = globalThis.fetch;
     const previousST = globalThis.SillyTavern;
     const previousDatabaseApi = globalThis.AutoCardUpdaterAPI;
     const worldbook = { entries: {
+        0: { uid: 0, comment: '普通记忆', key: ['ordinary'], keysecondary: [], content: 'ordinary old', disable: false },
         7: { uid: 7, comment: 'ACU-[scope]-总结条目1', key: ['summary'], keysecondary: [], content: 'saved database row', disable: false },
     } };
     const extensionSettings = { worldbook_entry_groups: {
@@ -1919,13 +1920,19 @@ test('entry edits recheck current group assignments after the lazy database clas
             assignments: { 7: 'manual-group' },
         } },
     } };
-    let assignmentRemovedDuringProbe = false;
+    let databaseChangedDuringImport = false;
     let writeCount = 0;
     const api = {
         get exportTableAsJson() {
-            if (!assignmentRemovedDuringProbe) {
+            if (!databaseChangedDuringImport) {
                 delete extensionSettings.worldbook_entry_groups.books.DatabaseBook.assignments[7];
-                assignmentRemovedDuringProbe = true;
+                queueMicrotask(() => {
+                    worldbook.entries[9] = {
+                        uid: 9, comment: 'ACU-[scope]-总结条目1', key: ['new'], keysecondary: [],
+                        content: 'added while classifier imports', disable: false,
+                    };
+                    databaseChangedDuringImport = true;
+                });
             }
             return () => ({});
         },
@@ -1945,11 +1952,17 @@ test('entry edits recheck current group assignments after the lazy database clas
         throw new Error(`Unexpected URL: ${url}`);
     };
     try {
-        const result = await saveWorldbookEntryEdit('DatabaseBook', '7', { content: 'stale form overwrite' });
-        assert.equal(assignmentRemovedDuringProbe, true, 'the assignment changed after the editor guard took its initial snapshot');
-        assert.equal(result.ok, false, 'the fresh config makes the current row read-only after the lazy import');
+        const result = await saveWorldbookEntryEdit('DatabaseBook', '0', { content: 'ordinary edit saved' });
+        assert.equal(databaseChangedDuringImport, true, 'the test inserted a database row while the classifier import was pending');
+        assert.equal(result.ok, true, 'ordinary rows remain editable after the lazy import');
+        assert.equal(worldbook.entries['9']?.content, 'added while classifier imports', 'the post-import read includes the third-party row');
+        assert.equal(worldbook.entries['0'].content, 'ordinary edit saved');
+        assert.equal(writeCount, 1);
+
+        const staleDatabaseEdit = await saveWorldbookEntryEdit('DatabaseBook', '7', { content: 'stale form overwrite' });
+        assert.equal(staleDatabaseEdit.ok, false, 'the latest config makes the former manual row read-only');
         assert.equal(worldbook.entries['7'].content, 'saved database row');
-        assert.equal(writeCount, 0, 'the stale edit is rejected before the host POST');
+        assert.equal(writeCount, 1, 'the stale database edit is rejected without another POST');
     } finally {
         globalThis.fetch = previousFetch;
         globalThis.SillyTavern = previousST;
