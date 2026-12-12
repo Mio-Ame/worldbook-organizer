@@ -1,0 +1,107 @@
+.wbo-replace-picker {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 12px;
+}
+
+.wbo-modal .wbo-replace-file {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    cursor: pointer;
+}
+
+/* WHY: A pale host accent can make the generic primary button's white text disappear. */
+.wbo-modal .wbo-replace-file-face {
+    display: inline-flex;
+    min-height: 44px;
+    padding: 0 14px;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    border: 1px solid var(--wbo-border-strong);
+    border-radius: 8px;
+    background: var(--wbo-surface);
+    color: var(--wbo-fg);
+    -webkit-text-fill-color: currentColor;
+    font: inherit;
+    font-weight: 600;
+    box-sizing: border-box;
+}
+
+.wbo-modal .wbo-replace-file > input[type="file"] {
+    position: absolute;
+    inset: 0;
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0;
+    padding: 0;
+    opacity: 0 !important;
+    cursor: pointer;
+}
+
+.wbo-replace-file:focus-within > .wbo-replace-file-face {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.wbo-replace-file:has(input:disabled) > .wbo-replace-file-face {
+    opacity: 0.55;
+}
+
+.wbo-replace-comparison .wbo-modal-header-top {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: flex-start;
+    min-width: 0;
+    gap: 8px;
+}
+
+.wbo-replace-comparison .wbo-modal-title {
+    order: 0;
+    margin: 0;
+}
+
+.wbo-replace-comparison .wbo-replace-file {
+    flex-shrink: 0;
+}
+
+.wbo-replace-comparison .wbo-replace-file-face {
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 12px;
+}
+
+.wbo-replace-comparison .wbo-modal-header-actions {
+    order: 2;
+    margin-inline-start: auto;
+}
+
+.wbo-replace-status {
+    flex: 0 0 auto;
+    margin: 4px 12px;
+    font-size: 12px;
+    text-align: left;
+}
+
+.wbo-replace-status:empty {
+    position: absolute;
+    margin: 0;
+}
+
+/* WHY: The native replace dialog centers descendants, including both layers of the compare editor. */
+.wbo-replace-comparison [data-wbo-replace-diff] :is(.wbo-diffview-textarea, .wbo-diffview-backdrop, .wbo-diffview-text) {
+    text-align: left !important;
+}
+
+.wbo-replace-comparison .wbo-modal-footer button[data-wbo-replace-confirm] {
+    border-color: var(--wbo-fg) !important;
+    background: var(--wbo-fg) !important;
+    color: var(--wbo-bg) !important;
+    -webkit-text-fill-color: currentColor !important;
+    font-weight: 600;
+}

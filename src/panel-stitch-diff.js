@@ -182,6 +182,7 @@ export function mountEntryCompareDiffView(root, {
     rightReadOnly = false,
     skipIdentical = undefined,
     defaultFilter = undefined,
+    saveLabel = '保存',
     preserveExplicitSameEntry = false,
     onSaveDraftPatch = null,
     onCreateDraftEntry = null,
@@ -1181,7 +1182,7 @@ export function mountEntryCompareDiffView(root, {
                         <button type="button" class="wbo-stitch-chip-btn wbo-diffview-nav-arrow" data-diff-next title="下一条" aria-label="下一条" ${!hasNext ? 'disabled' : ''}>${wboIcon('chevron-right', 14)}</button>
                     </div>
                     <div class="wbo-diffview-top-right">
-                        <button type="button" class="wbo-diffview-save-btn" data-diff-save ${!hasDirty || state.saving ? 'disabled' : ''}>${state.saving ? '保存中...' : '保存'}</button>
+                        <button type="button" class="wbo-diffview-save-btn" data-diff-save ${!hasDirty || state.saving ? 'disabled' : ''}>${state.saving ? '保存中...' : esc(saveLabel)}</button>
                     </div>
                 </div>
                 <div class="wbo-diffview-topbar-sub">

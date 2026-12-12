@@ -5,11 +5,10 @@ import { commitReplacementCard, commitReplacementOldBook, currentReplacementAvat
 
 const triggerId = 'replace_update';
 
-function replacementPickerMarkup(text, { primary = false } = {}) {
-    return `<label class="wbo-btn${primary ? ' wbo-btn-primary' : ''}" style="position:relative; display:inline-flex; min-height:44px !important; justify-content:center; cursor:pointer;" data-wbo-replace-choose>
-        ${text}
-        <input aria-label="${text}" type="file" accept=".png,.json,image/png,application/json" data-wbo-replace-file
-            style="position:absolute; inset:0; display:block !important; width:100%; height:100%; margin:0; opacity:0; cursor:pointer;">
+function replacementPickerMarkup(text) {
+    return `<label class="wbo-replace-file" data-wbo-replace-choose>
+        <span class="wbo-replace-file-face">${text}</span>
+        <input aria-label="${text}" type="file" accept=".png,.json,image/png,application/json" data-wbo-replace-file>
     </label>`;
 }
 
@@ -23,12 +22,9 @@ async function preparePreview(avatar, file) {
 function openReplacementPicker(nativeDialog, avatar, signal) {
     const lifecycle = new AbortController();
     const { overlay, modal } = createSubModal('选择新版角色卡', `
-        <div class="wbo-ai-step" style="display:grid; justify-items:center; gap:12px; padding:12px 16px;">
-            ${replacementPickerMarkup('选择角色卡 PNG／JSON', { primary: true })}
-            <p class="wbo-subtle-tip" data-wbo-replace-picker-status role="status">读取卡内世界书后进入缝合对比。</p>
-        </div>
-        <div class="wbo-modal-footer">
-            <button type="button" class="wbo-btn wbo-btn-subtle" data-wbo-replace-picker-back>返回替换页面</button>
+        <div class="wbo-replace-picker">
+            ${replacementPickerMarkup('选择角色卡 PNG／JSON')}
+            <p class="wbo-replace-status" data-wbo-replace-picker-status role="status"></p>
         </div>`, {
         stack: true, prompt: true, autoHeight: true, mountRoot: nativeDialog,
         onCleanup: () => lifecycle.abort(),
@@ -42,7 +38,6 @@ function openReplacementPicker(nativeDialog, avatar, signal) {
     }, { signal: lifecycle.signal });
     nativeDialog.addEventListener('close', close, { once: true, signal: lifecycle.signal });
     signal.addEventListener('abort', close, { once: true, signal: lifecycle.signal });
-    modal.querySelector('[data-wbo-replace-picker-back]').addEventListener('click', close);
     input.addEventListener('change', async () => {
         const file = input.files?.[0];
         input.value = '';
@@ -68,24 +63,21 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     let closed = false;
     const lifecycle = new AbortController();
     const { overlay, modal } = createSubModal('替换前对比世界书', `
-        <section>
-            ${replacementPickerMarkup('重选角色卡')}
-            <p data-wbo-replace-status role="status"></p>
-        </section>
+        <p class="wbo-replace-status" data-wbo-replace-status role="status"></p>
         <div class="wbo-diffview-root" data-wbo-replace-diff></div>
-        <div class="wbo-modal-footer">
-            <button type="button" class="wbo-btn wbo-btn-subtle" data-wbo-replace-back>返回替换页面</button>
-            <button type="button" class="wbo-btn" data-wbo-replace-merge disabled>只保存到旧世界书</button>
-            <button type="button" class="wbo-btn wbo-btn-primary" data-wbo-replace-confirm disabled>合并后替换角色</button>
+        <div class="wbo-modal-footer wbo-footer-pair">
+            <button type="button" class="wbo-btn" data-wbo-replace-merge disabled>保存到旧世界书</button>
+            <button type="button" class="wbo-btn" data-wbo-replace-confirm disabled>用新卡替换角色</button>
         </div>
     `, {
-        stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-diffview-modal', mountRoot: nativeDialog,
+        stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-diffview-modal wbo-replace-comparison', mountRoot: nativeDialog,
         onCleanup: () => { closed = true; view?.destroy(); lifecycle.abort(); },
         closeProtection: {
             isProtected: () => busy || (!finished && Boolean(left?.changes || right?.changes || view?.isCloseProtected())),
             requestClose: () => close(),
         },
     });
+    modal.querySelector('.wbo-modal-title').insertAdjacentHTML('afterend', replacementPickerMarkup('重选角色卡'));
     const input = modal.querySelector('[data-wbo-replace-file]');
     const status = modal.querySelector('[data-wbo-replace-status]');
     const diffRoot = modal.querySelector('[data-wbo-replace-diff]');
@@ -116,16 +108,21 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     };
     const guard = fn => view ? view.guardDirty(fn) : fn();
     const mountPreview = ({ incoming: card, source: bookSource, mountEntryCompareDiffView }) => {
+        if (closed || !nativeDialog.open) return;
+        const extract = extractWorldbookEntriesForStitchFromPayload;
+        const nextLeft = createReplacementDraft(bookSource.oldBook, extract);
+        const nextRight = createReplacementDraft(bookSource.newBook, extract);
+        view?.destroy();
+        diffRoot.replaceChildren();
         incoming = card;
         source = bookSource;
-        const extract = extractWorldbookEntriesForStitchFromPayload;
-        left = createReplacementDraft(source.oldBook, extract);
-        right = createReplacementDraft(source.newBook, extract);
-        if (closed || !nativeDialog.open) return;
+        left = nextLeft;
+        right = nextRight;
         view = mountEntryCompareDiffView(diffRoot, {
             pairs: pairReplacementEntries([...left.entries.values()], [...right.entries.values()]),
             leftLabel: '旧卡世界书', rightLabel: '新卡世界书',
             defaultFilter: 'all',
+            saveLabel: '保存草稿',
             leftName: '旧卡草稿', rightName: '新卡草稿',
             onSaveDraftPatch: (side, uid, patch) => {
                 const result = (side === 'left' ? left : right).patch(uid, patch);
@@ -142,8 +139,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             beforeClose: mayDiscardDraft,
             onClose: () => closeSubModal({ overlay }),
         });
-        status.textContent = source.boundName ? '正在对比旧卡已绑定世界书和新卡内嵌世界书。对比里的保存只存草稿。'
-            : '旧卡没有绑定独立世界书。保存到旧卡时会建立一本新书并绑定。';
+        status.textContent = '';
         updateActions();
     };
     input.addEventListener('change', () => {
@@ -152,10 +148,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         if (!file || busy || finished) return;
         guard(async () => {
             if (!mayDiscardDraft()) return;
-            view?.destroy();
-            view = null;
-            diffRoot.replaceChildren();
-            source = incoming = left = right = null;
+            // WHY: Keep the current comparison available if the newly chosen file cannot be read.
             busy = true;
             updateActions();
             status.textContent = '正在读取新旧世界书…';
@@ -172,8 +165,9 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     const confirmWrite = (mode) => guard(async () => {
         if (busy || finished || !source || !right) return;
         const replacing = mode === 'replace';
+        const cardName = incoming.card.data.name || incoming.file.name;
         if (!globalThis.confirm(replacing
-            ? '保存合并世界书并替换当前角色卡？酒馆会保留原聊天，角色数据会换为新卡。'
+            ? `用「${cardName}」替换当前角色，并绑定对比中的新卡世界书？原聊天会保留，原角色卡上的本地修改会被覆盖。`
             : source.boundName
                 ? '将草稿写回旧世界书？使用这本书的其他角色也会看到更新。'
                 : '为当前旧角色创建并绑定一本新的世界书？')) return;
@@ -202,7 +196,6 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     });
     saveOld.addEventListener('click', () => confirmWrite('save'));
     replace.addEventListener('click', () => confirmWrite('replace'));
-    modal.querySelector('[data-wbo-replace-back]').addEventListener('click', close);
     mountPreview(preview);
 }
 

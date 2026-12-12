@@ -27,4 +27,5 @@ export const STYLE_SHEETS = [
     'styles/60-responsive-media.css',
     'styles/70-accordion-editor.css',
     'styles/80-quick-hub-picker.css',
+    'styles/81-character-replace.css',
 ];

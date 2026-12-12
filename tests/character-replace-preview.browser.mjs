@@ -36,7 +36,11 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
             menu.dispatchEvent(new Event('change', { bubbles: true }));
             const dialog = document.createElement('dialog');
             dialog.className = 'wbo-replace-fixture';
+            dialog.style.textAlign = 'center';
+            const theme = document.createElement('style');
+            theme.textContent = '.wbo-replace-fixture .wbo-btn-primary { --wbo-accent:#f5f5f5; --wbo-accent-fg:#fff; }';
             dialog.innerHTML = '<h3>替换角色</h3><div class="popup-controls"><div class="menu_button">替换为 URL</div><div class="menu_button">替换为文件</div><div class="menu_button popup-button-cancel">否</div></div>';
+            dialog.append(theme);
             dialog.style.width = 'min(340px, 90vw)';
             const controls = dialog.querySelector('.popup-controls');
             controls.style.cssText = 'display:flex; align-items:stretch; gap:12px;';
@@ -57,7 +61,7 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
             const card = {
                 spec: 'chara_card_v2', spec_version: '2.0',
                 data: { name: '新版角色', extensions: {}, character_book: { name: '新书', entries: [
-                    { id: 0, keys: ['新触发'], comment: '新稿', content: '新正文', enabled: true, insertion_order: 100 },
+                    { id: 0, keys: ['新触发'], comment: format === 'matched' ? '旧稿' : '新稿', content: '新正文', enabled: true, insertion_order: 100 },
                 ] } },
             };
             const transfer = new DataTransfer();
@@ -83,7 +87,10 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
             input.files = transfer.files;
             input.dispatchEvent(new Event('change', { bubbles: true }));
         };
-        window.confirm = () => true;
+        window.confirm = (message) => {
+            window.fixtureConfirmation = message;
+            return true;
+        };
         window.openFixtureReplace();
     });
     await waitForCondition(cdp, () => !!document.querySelector('[data-wbo-replace-compare]'));
@@ -115,7 +122,27 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
         const label = document.querySelector('[data-wbo-replace-choose]');
         const input = label.querySelector('input[type=file]');
         const { left, top, width, height } = label.getBoundingClientRect();
+        const face = label.querySelector('.wbo-replace-file-face') || label;
+        const { backgroundColor, borderTopWidth, webkitTextFillColor } = getComputedStyle(face);
+        const canvas = document.createElement('canvas').getContext('2d');
+        const luminance = (cssColor) => {
+            canvas.clearRect(0, 0, 1, 1);
+            canvas.fillStyle = cssColor;
+            canvas.fillRect(0, 0, 1, 1);
+            const rgba = canvas.getImageData(0, 0, 1, 1).data;
+            if (rgba[3] < 255) return null;
+            const linear = [...rgba].slice(0, 3).map(value => {
+                const channel = value / 255;
+                return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+            });
+            return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+        };
+        const bg = luminance(backgroundColor);
+        const fg = luminance(webkitTextFillColor);
         return {
+            buttonContrast: bg !== null && fg !== null ? (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05) : 0,
+            border: Number.parseFloat(borderTopWidth),
+            hasIdleStatus: Boolean(label.closest('.wbo-modal').querySelector('[data-wbo-replace-picker-status]').textContent.trim()),
             geometry: { left, top, width, height, input: input.getBoundingClientRect().toJSON(),
                 hit: document.elementFromPoint(left + width / 2, top + height / 2)?.outerHTML.slice(0, 250),
                 pointerEvents: getComputedStyle(input).pointerEvents },
@@ -125,7 +152,11 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
             comparisonMounted: Boolean(document.querySelector('[data-wbo-replace-confirm], [data-diff-save]')),
         };
     });
-    const { geometry, ...pickerState } = picker;
+    const { geometry, buttonContrast, border, hasIdleStatus, ...pickerState } = picker;
+    assert.ok(buttonContrast >= 4.5, 'File button contrast: ' + buttonContrast);
+    t.diagnostic('File button contrast: ' + buttonContrast.toFixed(2) + ':1');
+    assert.ok(border > 0, 'File button has a visible outline');
+    assert.equal(hasIdleStatus, false);
     assert.deepEqual(pickerState, { text: '选择角色卡 PNG／JSON', touchable: true, compact: true, comparisonMounted: false }, JSON.stringify(geometry));
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
     await cdp.evalFn(() => {
@@ -145,12 +176,59 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
     await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-picker-status]')?.textContent.includes('请选择带角色数据'));
     assert.equal(await cdp.evalFn(() => !document.querySelector('[data-wbo-replace-file]').disabled
         && !document.querySelector('[data-diff-save]')), true);
-    await cdp.evalFn(() => window.pickFixtureCard());
+    await cdp.evalFn(() => window.pickFixtureCard('matched'));
     await waitForCondition(cdp, () => !!document.querySelector('[data-diff-save]'));
+    assert.deepEqual(await cdp.evalFn(() => {
+        const label = document.querySelector('[data-wbo-replace-choose]');
+        const modal = label.closest('.wbo-modal');
+        const title = modal.querySelector('.wbo-modal-title');
+        const chooserBox = label.getBoundingClientRect();
+        const titleBox = title.getBoundingClientRect();
+        const status = modal.querySelector('[data-wbo-replace-status]');
+        return {
+            header: label.parentElement === title.parentElement && title.nextElementSibling === label
+                && titleBox.top >= chooserBox.top && titleBox.bottom <= chooserBox.bottom,
+            clearBody: status.textContent === '' && status.getBoundingClientRect().height === 0,
+            footer: [...modal.querySelectorAll('.wbo-modal-footer button')].map(button => button.textContent.trim()),
+            draft: modal.querySelector('[data-diff-save]').textContent.trim(),
+            align: [...modal.querySelectorAll('[data-diff-backdrop]:not([hidden])')].map(el => getComputedStyle(el).textAlign),
+        };
+    }), { header: true, clearBody: true, footer: ['保存到旧世界书', '用新卡替换角色'], draft: '保存草稿', align: ['left', 'left'] });
+    await cdp.clickSelector('[data-diff-highlight-toggle]');
+    assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('[data-wbo-replace-diff] textarea')].map(el => getComputedStyle(el).textAlign)), ['left', 'left']);
+    await cdp.clickSelector('[data-diff-mode="line-diff"]');
+    const lineAlignments = await cdp.evalFn(() => [...document.querySelectorAll('[data-wbo-replace-diff] .wbo-diffview-text')].map(el => getComputedStyle(el).textAlign));
+    assert.ok(lineAlignments.length > 0 && lineAlignments.every(alignment => alignment === 'left'));
+    await cdp.resizeViewport(360, VIEWPORTS.mobile.height);
+    assert.deepEqual(await cdp.evalFn(() => {
+        const modal = document.querySelector('.wbo-replace-comparison');
+        const title = modal.querySelector('.wbo-modal-title');
+        const chooser = modal.querySelector('[data-wbo-replace-choose]');
+        const close = modal.querySelector('.wbo-modal-close');
+        const onOneLine = nodes => {
+            const rects = nodes.map(node => node.getBoundingClientRect());
+            const centers = rects.map(rect => rect.top + rect.height / 2);
+            return Math.max(...centers) - Math.min(...centers) <= 1;
+        };
+        const actions = [...modal.querySelectorAll('.wbo-modal-footer button')];
+        const box = chooser.getBoundingClientRect();
+        return {
+            fullTitle: title.scrollWidth <= title.clientWidth + 1,
+            headerRow: onOneLine([title, chooser, close]),
+            pickerTap: document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === chooser.querySelector('input'),
+            footerRow: onOneLine(actions) && actions.every(button => button.scrollWidth <= button.clientWidth + 1),
+        };
+    }), { fullTitle: true, headerRow: true, pickerTap: true, footerRow: true });
+    await cdp.resizeViewport(VIEWPORTS.mobile.width, VIEWPORTS.mobile.height);
+    await cdp.evalFn(() => window.pickFixtureCard('invalid'));
+    await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-status]')?.textContent.includes('请选择带角色数据'));
+    assert.ok(await cdp.evalFn(() => !!document.querySelector('[data-diff-mode="side-by-side"]')));
+    await cdp.evalFn(() => window.pickFixtureCard());
+    await waitForCondition(cdp, () => !!document.querySelector('[data-diff-mode="line-diff"]'));
     await cdp.clickSelector('[data-diff-ov="left-to-right"]');
     await waitForCondition(cdp, () => document.querySelector('[data-diff-field="right:content"]')?.value === '旧正文');
     assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 0);
-    await cdp.clickSelector('[data-wbo-replace-back]');
+    await cdp.clickSelector('[data-diff-close]');
     assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-replace-fixture').open
         && !document.querySelector('[data-wbo-replace-file]')), true);
 
@@ -167,7 +245,7 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
     assert.equal(state.metrics.worldEditCalls.length, 1);
     assert.deepEqual(Object.values(state.worldbooks['旧书'].entries).map(entry => entry.content), ['旧正文', '新正文']);
     assert.equal(state.characters[0].name, '旧卡');
-    await cdp.clickSelector('[data-wbo-replace-back]');
+    await cdp.clickSelector('[data-diff-close]');
     await cdp.evalFn(() => {
         const originalContext = window.SillyTavern.getContext;
         window.SillyTavern.getContext = () => ({
@@ -202,6 +280,7 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
     await cdp.clickSelector('[data-wbo-replace-confirm]:enabled');
     await waitForCondition(cdp, () => Boolean(window.replacement));
     await waitForCondition(cdp, () => !document.querySelector('.wbo-replace-fixture').open);
+    assert.match(await cdp.evalFn(() => window.fixtureConfirmation), /新版角色.*新卡世界书.*原聊天/);
     const replacement = await cdp.evalFn(() => window.replacement);
     assert.equal(replacement.target, 'old.png');
     assert.equal(replacement.format, 'json');
