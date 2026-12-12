@@ -40,6 +40,11 @@ export async function readReplacementCard(file) {
     const format = file.name.split('.').at(-1)?.toLowerCase();
     if (format === 'json') return { file, format, card: parseCard(await file.text()) };
     if (format !== 'png') throw new Error('请选择本地 PNG 或 JSON 角色卡。');
+    return readReplacementImage(file);
+}
+
+export async function readReplacementImage(file) {
+    const format = 'png';
     const chunks = readPngChunks(new Uint8Array(await file.arrayBuffer()));
     for (const key of ['ccv3', 'chara']) {
         for (const chunk of chunks.filter(item => item.key === key)) {

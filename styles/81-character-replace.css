@@ -1,3 +1,12 @@
+.wbo-replace-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0;
+}
+
 .wbo-replace-picker {
     display: grid;
     justify-items: center;
@@ -5,7 +14,7 @@
     padding: 12px;
 }
 
-.wbo-modal .wbo-replace-file {
+.wbo-replace-file {
     position: relative;
     display: inline-flex;
     min-width: 0;
@@ -14,24 +23,24 @@
 }
 
 /* WHY: A pale host accent can make the generic primary button's white text disappear. */
-.wbo-modal .wbo-replace-file-face {
+.wbo-replace-file > .wbo-replace-file-face {
     display: inline-flex;
     min-height: 44px;
     padding: 0 14px;
     align-items: center;
     justify-content: center;
     white-space: nowrap;
-    border: 1px solid var(--wbo-border-strong);
+    border: 1px solid var(--wbo-border-strong, var(--SmartThemeBorderColor, #888));
     border-radius: 8px;
-    background: var(--wbo-surface);
-    color: var(--wbo-fg);
+    background: var(--wbo-surface, var(--SmartThemeBlurTintColor, #fcfcfb));
+    color: var(--wbo-fg, var(--SmartThemeBodyColor, #242424));
     -webkit-text-fill-color: currentColor;
     font: inherit;
     font-weight: 600;
     box-sizing: border-box;
 }
 
-.wbo-modal .wbo-replace-file > input[type="file"] {
+.wbo-replace-file > input[type="file"] {
     position: absolute;
     inset: 0;
     display: block !important;
@@ -41,6 +50,10 @@
     padding: 0;
     opacity: 0 !important;
     cursor: pointer;
+}
+
+.wbo-replace-dialog-actions .wbo-replace-file-face {
+    min-height: 36px;
 }
 
 .wbo-replace-file:focus-within > .wbo-replace-file-face {

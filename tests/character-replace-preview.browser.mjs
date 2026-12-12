@@ -12,7 +12,7 @@ const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed } = await load('fixtures.mjs');
 const { resetAndBoot, waitForCondition, getServerState } = await load('assert-helpers.mjs');
 
-test('mobile replacement preview uses stitch diff and keeps writes behind explicit confirmation', { timeout: 45000 }, async t => {
+test('mobile and desktop character replacement keeps native actions, PNG photos and stitch drafts independent', { timeout: 45000 }, async t => {
     const server = createMockStServer();
     const base = await server.start();
     t.after(() => server.stop());
@@ -29,25 +29,45 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
         const menu = document.createElement('select');
         document.getElementById('char-management-dropdown')?.remove();
         menu.id = 'char-management-dropdown';
-        menu.append(new Option('替换角色'));
-        menu.options[0].id = 'replace_update';
+        menu.append(new Option('更多', 'default'), new Option('替换角色'));
+        menu.options[0].disabled = true;
+        menu.options[1].id = 'replace_update';
+        let nativeChanges = 0;
+        menu.addEventListener('change', () => { nativeChanges++; });
+        window.readReplaceMenu = () => [menu.selectedIndex, menu.options[0].disabled, nativeChanges];
         document.body.append(menu);
-        window.openFixtureReplace = () => {
-            menu.dispatchEvent(new Event('change', { bubbles: true }));
+        window.openFixtureReplace = ({ desktop = false } = {}) => {
+            menu.selectedIndex = 1;
+            if (!desktop) menu.dispatchEvent(new Event('change', { bubbles: true }));
             const dialog = document.createElement('dialog');
             dialog.className = 'wbo-replace-fixture';
             dialog.style.textAlign = 'center';
             const theme = document.createElement('style');
             theme.textContent = '.wbo-replace-fixture .wbo-btn-primary { --wbo-accent:#f5f5f5; --wbo-accent-fg:#fff; }';
             dialog.innerHTML = '<h3>替换角色</h3><div class="popup-controls"><div class="menu_button">替换为 URL</div><div class="menu_button">替换为文件</div><div class="menu_button popup-button-cancel">否</div></div>';
+            if (desktop) {
+                const [url, file] = dialog.querySelector('.popup-controls').children;
+                url.textContent = '从 URL 替换';
+                file.textContent = '从文件替换';
+                for (const [index, action] of [url, file].entries()) {
+                    action.classList.add('popup-button-custom', 'result-control');
+                    action.dataset.result = String(1001 + index);
+                    action.dataset.i18n = action.textContent;
+                }
+                dialog.classList.add('popup');
+            }
             dialog.append(theme);
-            dialog.style.width = 'min(340px, 90vw)';
+            dialog.style.width = desktop ? '520px' : 'min(340px, 90vw)';
             const controls = dialog.querySelector('.popup-controls');
             controls.style.cssText = 'display:flex; align-items:stretch; gap:12px;';
             for (const button of controls.children) {
                 button.style.cssText = 'flex:1 1 auto; min-width:0;';
             }
             dialog.querySelector('.popup-button-cancel').addEventListener('click', () => dialog.close());
+            dialog.addEventListener('cancel', ev => {
+                ev.preventDefault();
+                dialog.close();
+            });
             document.body.append(dialog);
             dialog.showModal();
             window.nativeReplaceButtons = [...controls.children];
@@ -57,7 +77,7 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
             });
             window.nativeControlsBefore = window.readNativeControls();
         };
-        window.pickFixtureCard = (format = 'png') => {
+        window.pickFixtureCard = (format = 'png', selector = '[data-wbo-replace-file]') => {
             const card = {
                 spec: 'chara_card_v2', spec_version: '2.0',
                 data: { name: '新版角色', extensions: {}, character_book: { name: '新书', entries: [
@@ -67,7 +87,7 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
             const transfer = new DataTransfer();
             const json = JSON.stringify(card);
             let file;
-            if (format === 'png') {
+            if (format === 'png' || format === 'photo') {
                 const signature = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
                 const makeChunk = (type, bytes) => {
                     const chunk = new Uint8Array(12 + bytes.length);
@@ -78,12 +98,12 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
                 };
                 const base64 = btoa(String.fromCharCode(...new TextEncoder().encode(json)));
                 const metadata = new TextEncoder().encode('chara\0' + base64);
-                file = new File([signature, makeChunk('tEXt', metadata), makeChunk('IEND', [])], '新版.png', { type: 'image/png' });
+                file = new File([signature, makeChunk('tEXt', metadata), makeChunk('IEND', [])], format === 'photo' ? 'IMG_001' : '新版.png', { type: 'image/png' });
             } else {
                 file = new File([format === 'invalid' ? '{}' : json], '新版.json', { type: 'application/json' });
             }
             transfer.items.add(file);
-            const input = document.querySelector('[data-wbo-replace-file]');
+            const input = document.querySelector(selector);
             input.files = transfer.files;
             input.dispatchEvent(new Event('change', { bubbles: true }));
         };
@@ -107,6 +127,7 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
             after: window.readNativeControls(),
         };
     });
+    assert.deepEqual(await cdp.evalFn(() => window.readReplaceMenu()), [0, true, 1]);
     assert.equal(layout.separateRow, true);
     assert.equal(layout.sameButtons, true);
     assert.deepEqual(layout.text, ['替换为 URL', '替换为文件', '否']);
@@ -116,6 +137,18 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
         }
         assert.ok(Math.abs((after.top - layout.after[0].top) - (layout.before[index].top - layout.before[0].top)) <= 1);
     }
+    await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
+    const photoTouch = await cdp.evalFn(() => {
+        const input = document.querySelector('dialog[open] [data-wbo-replace-image]');
+        input.addEventListener('click', event => { window.fixturePhotoTouch = event.isTrusted; }, { once: true });
+        const { x, y, width, height } = input.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2, accept: input.accept };
+    });
+    assert.equal(photoTouch.accept, 'image/*');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: photoTouch.x, y: photoTouch.y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await waitForCondition(cdp, () => window.fixturePhotoTouch === true);
+    await cdp.send('Page.setInterceptFileChooserDialog', { enabled: false });
     await cdp.clickSelector('[data-wbo-replace-compare]');
     await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-replace-file]')));
     const picker = await cdp.evalFn(() => {
@@ -157,6 +190,9 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
     t.diagnostic('File button contrast: ' + buttonContrast.toFixed(2) + ':1');
     assert.ok(border > 0, 'File button has a visible outline');
     assert.equal(hasIdleStatus, false);
+    await cdp.evalFn(() => document.querySelector('dialog[open]').dispatchEvent(new Event('cancel', { cancelable: true })));
+    assert.ok(await cdp.evalFn(() => Boolean(document.querySelector('dialog[open]')) && !document.querySelector('[data-wbo-replace-file]')));
+    await cdp.clickSelector('[data-wbo-replace-compare]');
     assert.deepEqual(pickerState, { text: '选择角色卡 PNG／JSON', touchable: true, compact: true, comparisonMounted: false }, JSON.stringify(geometry));
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
     await cdp.evalFn(() => {
@@ -289,5 +325,50 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
     const mergedBook = merged.worldbooks[replacement.card.data.extensions.world];
     assert.deepEqual(Object.values(mergedBook.entries).map(entry => entry.content), ['新正文', '旧正文']);
     assert.equal(merged.metrics.worldEditCalls.length, 2);
+    await cdp.setViewport(VIEWPORTS.desktop);
+    await cdp.evalFn(() => {
+        window.openFixtureReplace({ desktop: true });
+        const comparisonFetch = window.fetch;
+        window.imageRequests = [];
+        window.confirm = () => {
+            window.imageConfirmAttempts = (window.imageConfirmAttempts ?? 0) + 1;
+            return window.allowImageReplacement === true;
+        };
+        window.fetch = async (resource, options) => {
+            if (resource === '/api/characters/import') {
+                const input = options.body.get('avatar');
+                window.imageRequests.push({
+                    target: options.body.get('preserved_name'), format: options.body.get('file_type'),
+                    filename: input.name, mime: input.type,
+                });
+                return Response.json({ file_name: 'old' });
+            }
+            return comparisonFetch(resource, options);
+        };
+    });
+    await waitForCondition(cdp, () => !!document.querySelector('dialog[open] [data-wbo-replace-compare]'));
+    assert.deepEqual(await cdp.evalFn(() => ({
+        menu: window.readReplaceMenu(),
+        photo: document.querySelector('dialog[open] [data-wbo-replace-image]').accept,
+        rows: document.querySelectorAll('dialog[open] [data-wbo-replace-compare-row]').length,
+    })), { menu: [0, true, 1], photo: 'image/*', rows: 1 });
+    const imageInput = 'dialog[open] [data-wbo-replace-image]';
+    await cdp.evalFn(selector => window.pickFixtureCard('invalid', selector), imageInput);
+    await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-image]').disabled);
+    assert.equal(await cdp.evalFn(() => window.imageRequests.length), 0);
+    await cdp.evalFn(selector => window.pickFixtureCard('photo', selector), imageInput);
+    await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-image]').disabled && !!window.imageConfirmAttempts);
+    assert.equal(await cdp.evalFn(() => window.imageRequests.length), 0);
+    await cdp.evalFn(selector => {
+        window.allowImageReplacement = true;
+        window.pickFixtureCard('photo', selector);
+    }, imageInput);
+    await waitForCondition(cdp, () => !document.querySelector('dialog[open]') && window.imageRequests.length === 1);
+    assert.deepEqual(await cdp.evalFn(() => window.imageRequests), [{ target: 'old.png', format: 'png', filename: 'IMG_001', mime: 'image/png' }]);
+    assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 2);
+    await cdp.evalFn(() => window.openFixtureReplace({ desktop: true }));
+    await waitForCondition(cdp, () => !!document.querySelector('dialog[open] [data-wbo-replace-compare]'));
+    await cdp.clickSelector('dialog[open] .popup-button-cancel');
+    await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-compare-row]'));
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
 });

@@ -1,14 +1,17 @@
 import { extractWorldbookEntriesForStitchFromPayload, showToast } from './host.js';
 import { closeSubModal, createSubModal } from './panel-window.js';
-import { createReplacementDraft, pairReplacementEntries, readReplacementCard } from './character-replace-card.js';
-import { commitReplacementCard, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
+import { createReplacementDraft, pairReplacementEntries, readReplacementCard, readReplacementImage } from './character-replace-card.js';
+import { commitReplacementCard, commitReplacementImage, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
 
-const triggerId = 'replace_update';
+import { bindReplacementChild, watchCharacterReplaceDialogs } from './character-replace-dialog.js';
 
-function replacementPickerMarkup(text) {
-    return `<label class="wbo-replace-file" data-wbo-replace-choose>
+function replacementPickerMarkup(text, image = false) {
+    const inputAttrs = image
+        ? 'accept="image/*" data-wbo-replace-image'
+        : 'accept=".png,.json,image/png,application/json" data-wbo-replace-file';
+    return `<label class="wbo-replace-file"${image ? '' : ' data-wbo-replace-choose'}>
         <span class="wbo-replace-file-face">${text}</span>
-        <input aria-label="${text}" type="file" accept=".png,.json,image/png,application/json" data-wbo-replace-file>
+        <input aria-label="${text}" type="file" ${inputAttrs}>
     </label>`;
 }
 
@@ -32,12 +35,7 @@ function openReplacementPicker(nativeDialog, avatar, signal) {
     const close = () => closeSubModal({ overlay });
     const input = modal.querySelector('[data-wbo-replace-file]');
     const status = modal.querySelector('[data-wbo-replace-picker-status]');
-    nativeDialog.addEventListener('cancel', event => {
-        event.preventDefault();
-        close();
-    }, { signal: lifecycle.signal });
-    nativeDialog.addEventListener('close', close, { once: true, signal: lifecycle.signal });
-    signal.addEventListener('abort', close, { once: true, signal: lifecycle.signal });
+    bindReplacementChild(nativeDialog, signal, lifecycle.signal, close);
     input.addEventListener('change', async () => {
         const file = input.files?.[0];
         input.value = '';
@@ -95,12 +93,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         if (view) view.close();
         else leaveDraft();
     };
-    nativeDialog.addEventListener('cancel', event => {
-        event.preventDefault();
-        close();
-    }, { signal: lifecycle.signal });
-    nativeDialog.addEventListener('close', () => closeSubModal({ overlay }), { once: true, signal: lifecycle.signal });
-    signal.addEventListener('abort', () => closeSubModal({ overlay }), { once: true, signal: lifecycle.signal });
+    bindReplacementChild(nativeDialog, signal, lifecycle.signal, () => closeSubModal({ overlay }), close);
     const updateActions = () => {
         input.disabled = busy || finished;
         saveOld.disabled = busy || finished || !left?.changes;
@@ -199,56 +192,52 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     mountPreview(preview);
 }
 
+async function replaceFromImage(file, nativeDialog, avatar, signal) {
+    let incoming;
+    try {
+        incoming = await readReplacementImage(file);
+    } catch {
+        if (!signal.aborted) showToast('warning', '请选择保留角色卡数据的原始 PNG。若相册里的图片已被转换，请从「文件」选原图。');
+        return;
+    }
+    if (signal.aborted || !nativeDialog.open) return;
+    const name = incoming.card.data.name || file.name;
+    if (!globalThis.confirm(`用「${name}」替换当前角色？原聊天会保留，原角色卡上的本地修改会被覆盖。`)) return;
+    try {
+        const { chatRestored } = await commitReplacementImage(avatar, incoming);
+        if (!signal.aborted) nativeDialog.querySelector('.popup-button-cancel')?.click();
+        showToast('success', chatRestored ? '已从图片替换角色。' : '已从图片替换角色。请重新打开原聊天。');
+    } catch (err) {
+        showToast('error', err?.message || '无法确认角色已替换。');
+    }
+}
+
 export function installReplaceCharacterComparison(signal) {
-    let waiting;
-    let timeout;
-    const mounted = new Set();
-    const stop = () => {
-        waiting?.disconnect();
-        waiting = null;
-        clearTimeout(timeout);
-    };
-    signal.addEventListener('abort', () => {
-        stop();
-        for (const button of mounted) button.remove();
-        mounted.clear();
-    }, { once: true });
-    document.addEventListener('change', event => {
-        const select = event.target;
-        if (select?.id !== 'char-management-dropdown' || select.selectedOptions?.[0]?.id !== triggerId) return;
+    watchCharacterReplaceDialogs(signal, (dialog, controls, dialogSignal) => {
         const avatar = currentReplacementAvatar();
-        if (!avatar) return;
-        stop();
-        function attach() {
-            for (const dialog of document.querySelectorAll('dialog[open]')) {
-                const buttons = [...dialog.querySelectorAll('.popup-controls .menu_button, button')];
-                const fileButton = buttons.find(button => /^(替换为\s*文件|Replace with File)$/i.test(button.textContent.trim()));
-                const urlButton = buttons.find(button => /^(替换为\s*URL|Replace with URL)$/i.test(button.textContent.trim()));
-                if (!fileButton || !urlButton || fileButton.parentElement !== urlButton.parentElement) continue;
-                stop();
-                if (dialog.querySelector('[data-wbo-replace-compare]')) return;
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.className = 'menu_button';
-                button.dataset.wboReplaceCompare = '';
-                button.textContent = '替换前对比世界书';
-                button.addEventListener('click', () => openReplacementPicker(dialog, avatar, signal), { signal });
-                // WHY: The host sizes its native controls as siblings; adding a fourth shrinks them on phones.
-                const row = document.createElement('div');
-                row.dataset.wboReplaceCompareRow = '';
-                row.style.cssText = 'display:flex; justify-content:center; margin:6px 0;';
-                row.append(button);
-                fileButton.parentElement.before(row);
-                mounted.add(row);
-                dialog.addEventListener('close', () => {
-                    row.remove();
-                    mounted.delete(row);
-                }, { once: true, signal });
-                return;
+        if (!avatar) return null;
+        const row = document.createElement('div');
+        row.className = 'wbo-replace-dialog-actions';
+        row.dataset.wboReplaceCompareRow = '';
+        row.innerHTML = `
+            ${replacementPickerMarkup('替换为图片', true)}
+            <button type="button" class="menu_button" data-wbo-replace-compare>替换前对比世界书</button>`;
+        const imageInput = row.querySelector('[data-wbo-replace-image]');
+        const compare = row.querySelector('[data-wbo-replace-compare]');
+        compare.addEventListener('click', () => openReplacementPicker(dialog, avatar, dialogSignal), { signal: dialogSignal });
+        imageInput.addEventListener('change', async () => {
+            const file = imageInput.files?.[0];
+            imageInput.value = '';
+            if (!file || imageInput.disabled) return;
+            imageInput.disabled = compare.disabled = true;
+            try {
+                await replaceFromImage(file, dialog, avatar, dialogSignal);
+            } finally {
+                imageInput.disabled = compare.disabled = false;
             }
-        }
-        waiting = new MutationObserver(attach);
-        waiting.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
-        timeout = setTimeout(stop, 2500);
-    }, { capture: true, signal });
+        }, { signal: dialogSignal });
+        // WHY: Sharing the host flex row shrinks and wraps its original three buttons on phones.
+        controls.before(row);
+        return row;
+    });
 }

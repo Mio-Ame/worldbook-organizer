@@ -89,8 +89,8 @@ function reserveReplacementBookName(base) {
     return name;
 }
 
-export async function commitReplacementCard(source, incoming, newDraft) {
-    const ctx = ensureSameTarget(source.avatar);
+async function replacementHost(avatar) {
+    const ctx = ensureSameTarget(avatar);
     const host = typeof ctx?.getCharacters === 'function'
         ? ctx
         : await import(new URL('/script.js', globalThis.location.href).href);
@@ -98,7 +98,45 @@ export async function commitReplacementCard(source, incoming, newDraft) {
     if (typeof ctx?.getRequestHeaders !== 'function' || typeof host.getCharacters !== 'function') {
         throw new Error('当前酒馆无法确认替换及刷新流程。');
     }
-    const before = contextCard(ctx);
+    return { ctx, host, chat: contextCard(ctx)?.chat };
+}
+
+async function importReplacementFile(ctx, avatar, file, format) {
+    ensureSameTarget(avatar);
+    const form = new FormData();
+    form.append('avatar', file);
+    form.append('file_type', format);
+    form.append('user_name', ctx.name1 || '');
+    form.append('preserved_name', avatar);
+    const headers = new Headers(ctx.getRequestHeaders({ omitContentType: true }));
+    headers.delete('Content-Type');
+    const response = await fetch('/api/characters/import', { method: 'POST', headers, body: form, cache: 'no-cache' });
+    const result = await response.json();
+    if (!response.ok || result.error || typeof result.file_name !== 'string'
+        || result.file_name.replace(/\.png$/i, '') !== avatar.replace(/\.png$/i, '')) {
+        throw new Error('酒馆没有确认替换到原角色。');
+    }
+}
+
+async function refreshReplacement(ctx, host) {
+    const world = await ensureWorldInfoModule();
+    await (ctx.updateWorldInfoList || world?.updateWorldInfoList)?.();
+    await host.getCharacters();
+}
+
+export async function commitReplacementImage(avatar, incoming) {
+    const { ctx, host, chat } = await replacementHost(avatar);
+    await importReplacementFile(ctx, avatar, incoming.file, incoming.format);
+    try {
+        await refreshReplacement(ctx, host);
+        return { chatRestored: await openCharacterChatFile(avatar, chat) };
+    } catch {
+        return { chatRestored: false };
+    }
+}
+
+export async function commitReplacementCard(source, incoming, newDraft) {
+    const { ctx, host, chat } = await replacementHost(source.avatar);
     const name = reserveReplacementBookName(source.bookName);
     const prepared = prepareReplacementFile(incoming, name);
     return withWorldbookWriteLock(name, async () => {
@@ -113,26 +151,11 @@ export async function commitReplacementCard(source, incoming, newDraft) {
         }
         await writeBook(name, newDraft);
         try {
-            ensureSameTarget(source.avatar);
-            const form = new FormData();
-            form.append('avatar', prepared);
-            form.append('file_type', incoming.format);
-            form.append('user_name', ctx.name1 || '');
-            form.append('preserved_name', source.avatar);
-            const headers = new Headers(ctx.getRequestHeaders({ omitContentType: true }));
-            headers.delete('Content-Type');
-            const response = await fetch('/api/characters/import', { method: 'POST', headers, body: form, cache: 'no-cache' });
-            const result = await response.json();
-            if (!response.ok || result.error || typeof result.file_name !== 'string'
-                || result.file_name.replace(/\.png$/i, '') !== source.avatar.replace(/\.png$/i, '')) {
-                throw new Error('酒馆没有确认替换到原角色。');
-            }
-            const module = await ensureWorldInfoModule();
-            await (ctx.updateWorldInfoList || module?.updateWorldInfoList)?.();
-            await host.getCharacters();
+            await importReplacementFile(ctx, source.avatar, prepared, incoming.format);
+            await refreshReplacement(ctx, host);
             const updated = await fetchFullCharacterOnDemand(source.avatar, { fresh: true });
             if (worldNameOf(updated) !== name) throw new Error('已收到替换回执，但无法确认新世界书绑定。');
-            const chatRestored = await openCharacterChatFile(source.avatar, before.chat);
+            const chatRestored = await openCharacterChatFile(source.avatar, chat);
             return { name, chatRestored };
         } catch (err) {
             throw new Error('合并世界书「' + name + '」已保存。' + (err?.message || '替换结果未确认。') + ' 请核对当前角色后再操作。');
