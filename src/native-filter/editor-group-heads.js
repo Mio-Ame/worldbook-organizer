@@ -34,3 +34,16 @@ export function decorateEditorGroupHeads(resultsList, { searching, activePill, g
         });
     }
 }
+
+export function syncDesktopEditorSectionDividers(resultsList, { currentRow, isBareGlobal, searching }) {
+    const rows = [...resultsList.children];
+    const visible = rows.filter(row => !row.matches('[hidden], .wbo-dd-group-hidden, .wbo-dd-pin-hidden, .wbo-dd-dupe-hidden'));
+    const boundaries = new Set();
+    if (!searching) {
+        const lastGlobal = visible.findLast(row => row !== currentRow && isBareGlobal(row));
+        for (const row of [currentRow, lastGlobal]) {
+            if (row && visible.includes(row) && row !== visible.at(-1)) boundaries.add(row);
+        }
+    }
+    for (const row of rows) row.toggleAttribute('data-wbo-editor-divider', boundaries.has(row));
+}

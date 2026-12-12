@@ -1,4 +1,4 @@
-/* Worldbook Organizer styles v2.35.436 */
+/* Worldbook Organizer styles v2.35.437 */
 /*
  * Worldbook Organizer — stylesheet index.
  *
@@ -22,6 +22,7 @@
 @import url('./styles/10-base-window.css');
 @import url('./styles/20-manager-lists.css');
 @import url('./styles/30-dropdown-select2.css');
+@import url('./styles/31-editor-dropdown.css');
 @import url('./styles/40-organize-ai.css');
 @import url('./styles/50-entry-browser.css');
 @import url('./styles/60-responsive-media.css');

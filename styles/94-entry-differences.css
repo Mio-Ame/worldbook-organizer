@@ -1,0 +1,97 @@
+/* Shared detail and replacement overview badges. Text uses the active palette for contrast. */
+.wbo-entry-difference-badge {
+    --wbo-entry-diff-tone: var(--wbo-st-fg-muted);
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 4px;
+    padding: 2px 7px;
+    border: 1px solid var(--wbo-st-card-on-border);
+    border-color: color-mix(in srgb, var(--wbo-entry-diff-tone) 30%, var(--wbo-st-card-on-border));
+    border-radius: 999px;
+    background: var(--wbo-st-card-off);
+    background: color-mix(in srgb, var(--wbo-entry-diff-tone) 12%, var(--wbo-st-card-on));
+    color: var(--wbo-st-fg);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+
+.wbo-entry-difference-badge::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--wbo-entry-diff-tone);
+}
+
+.wbo-entry-difference-badge[data-entry-status="modified"] { --wbo-entry-diff-tone: var(--wbo-st-amber); }
+.wbo-entry-difference-badge[data-entry-status="oldOnly"] { --wbo-entry-diff-tone: var(--wbo-st-accent-tone); }
+.wbo-entry-difference-badge[data-entry-status="newOnly"] { --wbo-entry-diff-tone: var(--wbo-st-teal); }
+
+.wbo-diffview-dimensions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 7px;
+    margin-block: 5px 2px;
+    font-size: 11px;
+    line-height: 1.4;
+    text-align: left;
+}
+
+.wbo-diffview-dimension {
+    color: var(--wbo-st-fg);
+    overflow-wrap: anywhere;
+}
+
+.wbo-diffview-dimension-hint {
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-diffview-meta-toggle [data-diff-meta-count] {
+    color: var(--wbo-st-amber-fg, var(--wbo-st-fg));
+}
+
+.wbo-diffview-col .wbo-diffview-field.is-meta-diff > span {
+    color: var(--wbo-st-amber-fg, var(--wbo-st-fg));
+    font-weight: 600;
+}
+
+.wbo-diffview-extra-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    text-align: left;
+    font-size: 11px;
+}
+
+.wbo-diffview-extra-fields > div {
+    display: flex;
+    gap: 5px;
+    max-width: 100%;
+    padding: 3px 6px;
+    border: 1px solid var(--wbo-st-amber-border);
+    border-radius: 6px;
+    background: var(--wbo-st-amber-bg);
+    color: var(--wbo-st-fg);
+}
+
+.wbo-diffview-extra-fields dt { flex-shrink: 0; font-weight: 600; }
+.wbo-diffview-extra-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 767px) {
+    .wbo-diffview-dimensions { margin-block: 3px 1px; gap: 2px 5px; }
+
+    .wbo-diffview-root .wbo-diffview-meta-editor {
+        /* WHY: Expanded attributes must leave usable space for both stacked text editors. */
+        max-height: 110px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    .wbo-diffview-root :is(.wbo-diffview-editor-stage, .wbo-diffview-textarea) { min-height: 0; }
+    .wbo-diffview-dimension-hint { min-width: 0; }
+}

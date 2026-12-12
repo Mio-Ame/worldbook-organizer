@@ -38,6 +38,7 @@ import {
 } from './core.js';
 import { getActiveGlobalWorldSet, getCharLoreEntries, getCurrentCharacterAvatar, getCurrentEditorWorldName, getHostContext, getPowerUserSettings, getWorldNames, isTauriTavern, saveSettings } from './host.js';
 import { isPhoneLike } from './core/env.js';
+import { installDesktopEditorOpenFocus } from './native-filter/desktop-editor-focus.js';
 import { schedulePickerOpenFocus } from './native-filter/picker-focus-diagnostics.js';
 import { restoreContentAnchor, scrollContentToItem, scrollNativeWorldEntry } from './content-scroll.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
@@ -1459,7 +1460,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.436';
+export const PLUGIN_VERSION = '2.35.437';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -5777,6 +5778,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     _lifecycle = new AbortController();
     const signal = _lifecycle.signal;
     installReplaceCharacterComparison(signal);
+    installDesktopEditorOpenFocus(signal);
     if (_latestClassification && _latestSettings) syncForeignBookJump(signal, _latestSettings);
     // Blind adaptation for third-party worldbook dropdowns: scheduled from the press handler below.
     // A script disabled without a reload leaves its <style>/dropdown shells behind, and those

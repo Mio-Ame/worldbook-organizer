@@ -23,7 +23,7 @@ import {
     resolveDropdownNode,
 } from './bar-mount.js';
 import { captureSelect2Fold } from './fold-control.js';
-import { decorateEditorGroupHeads } from './editor-group-heads.js';
+import { decorateEditorGroupHeads, syncDesktopEditorSectionDividers } from './editor-group-heads.js';
 import {
     EDITOR_GLOBALS_GROUP_ID,
     SEARCH_MATCHES_GROUP_ID,
@@ -705,6 +705,11 @@ export function enhanceOpenEditorDropdown() {
         // Every mirror block owns its books: park the duplicated real rows (U1).
         syncEditorDupeRows(currentRow);
         hoistBareGlobalsAboveFavorites(currentRow);
+        syncDesktopEditorSectionDividers(resultsList, {
+            currentRow, searching,
+            isBareGlobal: row => !hasEditorGlobalBlock && row.matches('li.select2-results__option:not(.select2-results__option--group)')
+                && editorGlobalNameSet.has(getDropdownOptionWorldName(row)),
+        });
         syncGlobalBadges();
         layoutEditorSearchMatches();
         // Mirror rows never carry the 当前编辑 badge.
@@ -746,7 +751,7 @@ export function enhanceOpenEditorDropdown() {
         resultsList.dataset.wboHeightAction = collapsed ? 'collapse' : 'expand';
         decorateGroupItems();
         delete resultsList.dataset.wboHeightAction;
-    }, isSearching);
+    }, isSearching, { protectRelease: true });
 
     // Mirrored rows in the globals block select the real option.
     resultsList.addEventListener('mousedown', (ev) => {

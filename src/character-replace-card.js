@@ -1,6 +1,6 @@
 import { createNewRawWorldEntry, deepClone, mergeEntryPatchOntoRaw } from './core.js';
 import { alignWorldbookEntriesForStitch } from './core/stitch.js';
-import { normalizeEntryText } from './core/stitch-text.js';
+import { compareEntryDrafts, createDraftFromEntry } from './stitch-entry-differences.js';
 
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 const decoder = new TextDecoder();
@@ -128,23 +128,12 @@ export function createReplacementDraft(payload) {
     };
 }
 
-const compareFields = ['content', 'keys', 'secondaryKeys', 'selective', 'disabled', 'constant', 'position', 'depth', 'order', 'role'];
-
-function replacementEntrySignature(entry) {
-    return JSON.stringify([
-        String(entry.rawComment ?? entry.title).trim(),
-        ...compareFields.map(field => field === 'content' ? normalizeEntryText(entry[field]) : entry[field]),
-    ]);
-}
-
 export function pairReplacementEntries(left, right) {
     const { leftItems, rightItems } = alignWorldbookEntriesForStitch(left, right);
     const rightByUid = new Map(rightItems.map(entry => [entry.uid, entry]));
     const pairs = leftItems.map(entry => {
         const counterpart = rightByUid.get(entry.counterpartUid) ?? null;
-        // WHY: Stitch can pair renamed entries by their exact body; the replacement summary must still count the rename.
-        const status = !counterpart ? 'oldOnly'
-            : replacementEntrySignature(entry) === replacementEntrySignature(counterpart) ? 'same' : 'modified';
+        const { status } = compareEntryDrafts(createDraftFromEntry(entry), createDraftFromEntry(counterpart));
         return { left: entry, right: counterpart, status };
     });
     for (const entry of rightItems) {

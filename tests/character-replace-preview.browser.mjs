@@ -316,8 +316,7 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     assert.ok(await cdp.evalFn(() => Boolean(document.querySelector('dialog[open]')) && !document.querySelector('[data-wbo-replace-file]')));
     await cdp.evalFn(() => window.pickFixtureCard('matched'));
     await waitForCondition(cdp, () => !!document.querySelector('[data-replace-filter="modified"]'));
-    await cdp.clickSelector('[data-replace-filter="modified"]');
-    assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="modified"]').textContent.trim()), '有改动 1');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="modified"][aria-pressed="true"]')?.textContent.trim()), '有差异 1');
     await cdp.clickSelector('[data-replace-pane="left"] [data-replace-entry]');
     await waitForCondition(cdp, () => !!document.querySelector('[data-diff-save]'));
     assert.deepEqual(await cdp.evalFn(() => {
@@ -466,9 +465,14 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     await waitForCondition(cdp, () => !!document.querySelector('dialog[open] [data-wbo-replace-compare]'));
     assert.deepEqual(await cdp.evalFn(() => ({
         menu: window.readReplaceMenu(),
-        photo: document.querySelector('dialog[open] [data-wbo-replace-image]').accept,
+        photo: Boolean(document.querySelector('dialog[open] [data-wbo-replace-image]')),
         rows: document.querySelectorAll('dialog[open] [data-wbo-replace-compare-row]').length,
-    })), { menu: [0, true, 1], photo: 'image/*', rows: 1 });
+    })), { menu: [0, true, 1], photo: false, rows: 1 });
+    await cdp.clickSelector('dialog[open] .popup-button-cancel');
+    await waitForCondition(cdp, () => !document.querySelector('dialog[open]'));
+    await cdp.setViewport(VIEWPORTS.mobile);
+    await cdp.evalFn(() => window.openFixtureReplace());
+    await waitForCondition(cdp, () => !!document.querySelector('dialog[open] [data-wbo-replace-image]'));
     const imageInput = 'dialog[open] [data-wbo-replace-image]';
     await cdp.evalFn(selector => window.pickFixtureCard('invalid', selector), imageInput);
     await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-image]').disabled);

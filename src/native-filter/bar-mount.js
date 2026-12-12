@@ -771,8 +771,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             root.style.setProperty('--wbo-dropdown-row-image-position', rowImage.position);
             root.style.setProperty('--wbo-dropdown-row-image-attachment', rowImage.attachment);
             root.style.setProperty('--wbo-dropdown-head-base', headLayer[3] < 1 ? cssRgba(headLayer) : cssRgb(headLayer));
-            if (list.id === 'wbo-pop-list' || root.dataset?.wboInstanceRole === 'character-extra-desktop') {
-                // WHY: Sticky group headers in extra-worldbook & shared pickers must always paint an
+            if (list.id === 'wbo-pop-list' || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole)) {
+                // WHY: Sticky group headers in ordinary, extra-worldbook and shared pickers must paint an
                 // opaque cover so scrolling row titles never bleed through behind the group title bar.
                 root.style.setProperty('--wbo-shared-head-cover', cssRgb(composite(headLayer, shellEffectivePaint)));
             } else root.style.removeProperty('--wbo-shared-head-cover');

@@ -44,37 +44,12 @@ import { middleNameHtml } from './middle-name.js';
 import { wboIcon } from './icons.js';
 import { renderDiffEntryPicker, selectedTextWithin } from './diff-editor-controls.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
+import { compareEntryDrafts, createDraftFromEntry } from './stitch-entry-differences.js';
+import { renderAdditionalEntryDifferences, renderEntryDifferenceSummary } from './stitch-difference-view.js';
 
 await loadWorkbenchStyles();
 
 const LIVE_DIFF_DELAY_MS = 140;
-
-function createDraftFromEntry(entry, kind) {
-    if (!entry) return null;
-    const isPreset = kind === 'preset' || entry.sourceKind === 'preset';
-    const disabled = entry.disabled !== undefined
-        ? Boolean(entry.disabled)
-        : (entry.disable !== undefined ? Boolean(entry.disable) : false);
-    const title = entry.rawComment !== undefined
-        ? String(entry.rawComment)
-        : String(entry.title ?? entry.comment ?? entry.name ?? '');
-    return {
-        uid: String(entry.uid ?? entry.identifier ?? ''),
-        isPreset,
-        title,
-        content: String(entry.content ?? ''),
-        enabled: !disabled,
-        constant: entry.constant !== undefined ? Boolean(entry.constant) : true,
-        keysText: Array.isArray(entry.keys) ? entry.keys.join(', ') : '',
-        secondaryKeys: Array.isArray(entry.secondaryKeys) ? [...entry.secondaryKeys] : [],
-        role: isPreset
-            ? normalizePresetRole(entry.role)
-            : (Number.isFinite(Number(entry.role)) ? Number(entry.role) : 0),
-        position: Number.isFinite(Number(entry.position)) ? Number(entry.position) : 0,
-        depth: Number.isFinite(Number(entry.depth)) ? Number(entry.depth) : 4,
-        order: Number.isFinite(Number(entry.order)) ? Number(entry.order) : 100,
-    };
-}
 
 function buildNativePatchFromDraft(draft, { baseline = null, forCreate = false } = {}) {
     if (draft.isPreset) {
@@ -184,6 +159,7 @@ export function mountEntryCompareDiffView(root, {
     defaultFilter = undefined,
     saveLabel = '保存',
     preserveExplicitSameEntry = false,
+    fixedNavigationSet = false,
     onSaveDraftPatch = null,
     onCreateDraftEntry = null,
     onSaved = null,
@@ -221,6 +197,7 @@ export function mountEntryCompareDiffView(root, {
         editingSide: null, // 'left' | 'right' | null — null keeps pixel-accurate single-layer diff text
         metaOpenLeft: false,
         metaOpenRight: false,
+        metaPreference: { left: false, right: false },
         jumpOpen: false,
         jumpQuery: '',
         jumpFilter: 'all', // 'all' | 'modified' | 'only-left' | 'only-right'
@@ -247,19 +224,21 @@ export function mountEntryCompareDiffView(root, {
         .map((p, idx) => ({ entry: p.right, pairIdx: idx }))
         .filter((x) => x.entry);
 
+    const pairStatuses = new WeakMap();
     const classifyPairStatus = (pair) => {
         if (!pair.left || !pair.right) return 'only';
-        if (pair.left.stitchStatus === 'modified' || pair.right.stitchStatus === 'modified') return 'modified';
-        if (String(pair.left.content ?? '').trim() !== String(pair.right.content ?? '').trim()) return 'modified';
-        return 'same';
+        if (pairStatuses.has(pair)) return pairStatuses.get(pair);
+        const { status } = compareEntryDrafts(createDraftFromEntry(pair.left, leftKind), createDraftFromEntry(pair.right, rightKind));
+        pairStatuses.set(pair, status);
+        return status;
     };
 
     const syncPairStatus = (pair) => {
+        pairStatuses.delete(pair);
         if (!pair?.left || !pair?.right) return;
-        const same = String(pair.left.content ?? '').trim() === String(pair.right.content ?? '').trim();
-        const nextStatus = same ? 'same' : 'modified';
-        pair.left.stitchStatus = nextStatus;
-        pair.right.stitchStatus = nextStatus;
+        const status = classifyPairStatus(pair);
+        pair.left.stitchStatus = status;
+        pair.right.stitchStatus = status;
     };
 
     // Per-entry original drafts so 恢复 still works after independently switching one column.
@@ -321,12 +300,20 @@ export function mountEntryCompareDiffView(root, {
         return list[list.length - 1];
     };
 
+    const currentDifferences = () => compareEntryDrafts(state.leftDraft, state.rightDraft);
+    const syncMetadataFoldForEntry = () => {
+        const changed = Object.keys(currentDifferences().fields).length > 0;
+        state.metaOpenLeft = changed || state.metaPreference.left;
+        state.metaOpenRight = changed || state.metaPreference.right;
+    };
+
     const syncDraftsFromPair = () => {
         const pair = currentPair();
         state.leftEntry = pair.left || null;
         state.rightEntry = pair.right || null;
         state.leftDraft = createDraftFromEntry(pair.left, leftKind);
         state.rightDraft = createDraftFromEntry(pair.right, rightKind);
+        syncMetadataFoldForEntry();
         state.editingSide = null;
         state.dirtyLeft = false;
         state.dirtyRight = false;
@@ -530,6 +517,7 @@ export function mountEntryCompareDiffView(root, {
         liveDiffTimer = 0;
         if (!root.isConnected) return;
         refreshInlineDiffBackdrops();
+        refreshDifferenceIndicators();
         const slot = root.querySelector('[data-diff-syntax-slot]');
         if (slot) {
             slot.innerHTML = renderSyntaxWarnHtml();
@@ -823,7 +811,25 @@ export function mountEntryCompareDiffView(root, {
             : null
     );
 
-    function renderSideEditorColHtml(side, label, draft, otherDraft, canPersist, diff) {
+    function refreshDifferenceIndicators() {
+        const differences = currentDifferences();
+        const summary = root.querySelector('[data-diff-dimensions]');
+        if (summary) {
+            const next = renderEntryDifferenceSummary(differences, fixedNavigationSet, state.viewMode === 'line-diff');
+            if (summary.innerHTML !== next) summary.innerHTML = next;
+        }
+        const count = Object.keys(differences.fields).length;
+        root.querySelectorAll('[data-diff-meta-count]').forEach(el => {
+            el.textContent = count ? ' · ' + count + '处差异' : '';
+        });
+        root.querySelectorAll('[data-diff-field]').forEach(el => {
+            const field = el.getAttribute('data-diff-field').split(':')[1];
+            if (field === 'content') return;
+            el.closest('label')?.classList.toggle('is-meta-diff', Boolean(differences.fields[field]));
+        });
+    }
+
+    function renderSideEditorColHtml(side, label, draft, canPersist, diff, differences) {
         const sideEntries = side === 'left' ? leftEntries : rightEntries;
         const curUid = String((side === 'left' ? state.leftEntry : state.rightEntry)?.uid ?? '');
         const pickHtml = renderDiffEntryPicker({ side, entries: sideEntries, currentUid: curUid, label }, esc);
@@ -852,13 +858,9 @@ export function mountEntryCompareDiffView(root, {
             `;
         }
         const readOnlyAttr = canPersist ? '' : 'disabled';
-        const diffTrigger = otherDraft && (
-            (draft.isPreset ? draft.role : (draft.constant ? 'constant' : 'selective')) !==
-            (otherDraft.isPreset ? otherDraft.role : (otherDraft.constant ? 'constant' : 'selective'))
-        );
-        const diffDepth = otherDraft && draft.depth !== otherDraft.depth;
-        const diffOrder = otherDraft && draft.order !== otherDraft.order;
-        const diffEnabled = otherDraft && draft.enabled !== otherDraft.enabled;
+        const { fields } = differences;
+        const propertyCount = Object.keys(fields).length;
+        const highlight = (field) => fields[field] ? ' is-meta-diff' : '';
 
         const wbPosOptions = Array.isArray(WORLD_ENTRY_POSITIONS) && WORLD_ENTRY_POSITIONS.length > 0
             ? WORLD_ENTRY_POSITIONS
@@ -883,22 +885,22 @@ export function mountEntryCompareDiffView(root, {
                     <div class="wbo-diffview-col-head-right">
                         ${pickHtml}
                         <button type="button" class="wbo-diffview-meta-toggle${metaOpen ? ' is-open' : ''}" data-diff-meta-toggle="${side}" aria-expanded="${metaOpen ? 'true' : 'false'}">
-                            <span>属性设置</span>
+                            <span>属性设置<span data-diff-meta-count>${propertyCount ? ' · ' + propertyCount + '处差异' : ''}</span></span>
                             <i class="fa-solid ${metaOpen ? 'fa-chevron-up' : 'fa-chevron-down'} wbo-chevron" aria-hidden="true"></i>
                         </button>
-                        <label class="wbo-diffview-inline-switch${diffEnabled ? ' is-meta-diff' : ''}">
+                        <label class="wbo-diffview-inline-switch${highlight('enabled')}">
                             <button type="button" class="wbo-stitch-switch" role="switch" aria-label="启用条目" title="启用条目" aria-checked="${draft.enabled ? 'true' : 'false'}" data-diff-field="${side}:enabled" ${readOnlyAttr}></button>
                         </label>
                     </div>
                 </div>
                 <div class="wbo-diffview-meta-editor" data-diff-meta-body="${side}"${metaOpen ? '' : ' hidden'}>
                     <div class="wbo-diffview-field-row">
-                        <label class="wbo-diffview-field is-grow">
+                        <label class="wbo-diffview-field is-grow${highlight('title')}">
                             <span>标题</span>
                             <input type="text" class="wbo-input wbo-stitch-filter-input" data-diff-field="${side}:title" value="${esc(draft.title)}" spellcheck="false" ${readOnlyAttr}>
                         </label>
                         ${draft.isPreset ? `
-                            <label class="wbo-diffview-field${diffTrigger ? ' is-meta-diff' : ''}">
+                            <label class="wbo-diffview-field${highlight('role')}">
                                 <span>Role</span>
                                 <select class="wbo-select wbo-stitch-policy-select" data-diff-field="${side}:role" ${readOnlyAttr}>
                                     <option value="system"${draft.role === 'system' ? ' selected' : ''}>System</option>
@@ -907,7 +909,7 @@ export function mountEntryCompareDiffView(root, {
                                 </select>
                             </label>
                         ` : `
-                            <label class="wbo-diffview-field${diffTrigger ? ' is-meta-diff' : ''}">
+                            <label class="wbo-diffview-field${highlight('constant')}">
                                 <span>触发</span>
                                 <select class="wbo-select wbo-stitch-policy-select" data-diff-field="${side}:constant" ${readOnlyAttr}>
                                     <option value="1"${draft.constant ? ' selected' : ''}>常驻</option>
@@ -918,12 +920,12 @@ export function mountEntryCompareDiffView(root, {
                     </div>
                     <div class="wbo-diffview-field-row">
                         ${!draft.isPreset ? `
-                            <label class="wbo-diffview-field is-grow">
+                            <label class="wbo-diffview-field is-grow${highlight('keysText')}">
                                 <span>关键词</span>
                                 <input type="text" class="wbo-input wbo-stitch-filter-input" data-diff-field="${side}:keysText" value="${esc(draft.keysText)}" placeholder="逗号分隔..." spellcheck="false" ${readOnlyAttr}>
                             </label>
                         ` : ''}
-                        <label class="wbo-diffview-field">
+                        <label class="wbo-diffview-field${highlight('position')}">
                             <span>位置</span>
                             <select class="wbo-select wbo-stitch-policy-select" data-diff-field="${side}:position" ${readOnlyAttr}>
                                 ${draft.isPreset ? `
@@ -932,15 +934,16 @@ export function mountEntryCompareDiffView(root, {
                                 ` : wbPosOptions.map((p) => `<option value="${p.value}"${Number(draft.position) === Number(p.value) ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}
                             </select>
                         </label>
-                        <label class="wbo-diffview-field is-num${diffDepth ? ' is-meta-diff' : ''}">
+                        <label class="wbo-diffview-field is-num${highlight('depth')}">
                             <span>深度</span>
                             <input type="number" class="wbo-input wbo-stitch-num-input" data-diff-field="${side}:depth" value="${draft.depth}" ${readOnlyAttr}>
                         </label>
-                        <label class="wbo-diffview-field is-num${diffOrder ? ' is-meta-diff' : ''}">
+                        <label class="wbo-diffview-field is-num${highlight('order')}">
                             <span>顺序</span>
                             <input type="number" class="wbo-input wbo-stitch-num-input" data-diff-field="${side}:order" value="${draft.order}" ${readOnlyAttr}>
                         </label>
                     </div>
+                    ${renderAdditionalEntryDifferences(draft, fields)}
                 </div>
                 <div class="wbo-diffview-editor-stage${isSingleLayerHl ? ' is-single-layer-hl' : ''}">
                     <div class="wbo-diffview-backdrop" data-diff-backdrop="${side}" aria-hidden="${isSingleLayerHl ? 'false' : 'true'}"${hasBackdropHighlight ? '' : ' hidden'} title="${isSingleLayerHl ? '点击正文进入编辑' : ''}">${highlightHtml}</div>
@@ -950,7 +953,7 @@ export function mountEntryCompareDiffView(root, {
         `;
     }
 
-    function renderStageHtml(diff) {
+    function renderStageHtml(diff, differences) {
         if (state.viewMode === 'line-diff') return renderLineDiff(diff, leftLabel, rightLabel);
 
         // Single-body side-by-side inline editor with direct overlay diff highlight (zero duplicate bottom pane)
@@ -958,11 +961,11 @@ export function mountEntryCompareDiffView(root, {
         return `
             <div class="wbo-diffview-sbs" data-diffview-sbs>
                 <div class="wbo-diffview-edit-grid${emptyClass}" data-diff-grid style="--wbo-diff-top:${state.diffSplit}%">
-                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, state.rightDraft, canPersistLeft, diff)}
+                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, canPersistLeft, diff, differences)}
                     <div class="wbo-diffview-mobile-divider" data-diff-split title="拖动调整上下比例" aria-label="调整上下比例">
                         <span class="wbo-diffview-split-bar"></span>
                     </div>
-                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, state.leftDraft, canPersistRight, diff)}
+                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, canPersistRight, diff, differences)}
                 </div>
             </div>
         `;
@@ -1013,12 +1016,13 @@ export function mountEntryCompareDiffView(root, {
             <div class="wbo-diffview-jump-popover" data-diff-jump-popover>
                 <div class="wbo-diffview-jump-head">
                     <input type="search" class="wbo-input wbo-stitch-filter-input" data-diff-jump-search value="${esc(state.jumpQuery)}" placeholder="搜索条目标题快速跳转..." autocomplete="off" spellcheck="false">
-                    <div class="wbo-diffview-seg" role="tablist">
+                    ${fixedNavigationSet ? '' : `<div class="wbo-diffview-seg" role="tablist">
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'all' ? ' is-active' : ''}" data-diff-jump-filter="all">全部</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'modified' ? ' is-active' : ''}" data-diff-jump-filter="modified">有差异</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only-left' ? ' is-active' : ''}" data-diff-jump-filter="only-left" title="${esc(leftLabel)}">仅左侧</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only-right' ? ' is-active' : ''}" data-diff-jump-filter="only-right" title="${esc(rightLabel)}">仅右侧</button>
                     </div>
+                    `}
                 </div>
                 <div class="wbo-diffview-jump-list" data-diff-jump-list>
                     ${total === 0
@@ -1163,6 +1167,7 @@ export function mountEntryCompareDiffView(root, {
         const hasPrev = findNextIndex(state.index, -1) >= 0;
         const hasNext = findNextIndex(state.index, 1) >= 0;
         const hasDirty = isDirty();
+        const differences = currentDifferences();
         const showSideHighlights = state.highlightDiff && Boolean(state.leftDraft) && Boolean(state.rightDraft);
         const stageDiff = state.viewMode === 'line-diff' || showSideHighlights ? currentDiff() : null;
 
@@ -1185,6 +1190,7 @@ export function mountEntryCompareDiffView(root, {
                         <button type="button" class="wbo-diffview-save-btn" data-diff-save ${!hasDirty || state.saving ? 'disabled' : ''}>${state.saving ? '保存中...' : esc(saveLabel)}</button>
                     </div>
                 </div>
+                <div class="wbo-diffview-dimensions" data-diff-dimensions role="status">${renderEntryDifferenceSummary(differences, fixedNavigationSet, state.viewMode === 'line-diff')}</div>
                 <div class="wbo-diffview-topbar-sub">
                     <label class="wbo-stitch-check-label wbo-diffview-hl-toggle">
                         <input type="checkbox" class="wbo-stitch-checkbox" data-diff-highlight-toggle ${state.highlightDiff ? 'checked' : ''}>
@@ -1201,7 +1207,7 @@ export function mountEntryCompareDiffView(root, {
             </div>
             ${renderJumpPopoverHtml()}
             <div class="wbo-diffview-stage">
-                ${renderStageHtml(stageDiff)}
+                ${renderStageHtml(stageDiff, differences)}
             </div>
             ${renderConfirmHtml()}
         `;
@@ -1345,6 +1351,7 @@ export function mountEntryCompareDiffView(root, {
                         state.rightDraft = createDraftFromEntry(hit.entry, rightKind);
                         state.dirtyRight = false;
                     }
+                    syncMetadataFoldForEntry();
                     state.needAutoScroll = true;
                     render();
                 });
@@ -1400,6 +1407,7 @@ export function mountEntryCompareDiffView(root, {
                 if (side === 'left') state.metaOpenLeft = !state.metaOpenLeft;
                 else state.metaOpenRight = !state.metaOpenRight;
                 const open = side === 'left' ? state.metaOpenLeft : state.metaOpenRight;
+                state.metaPreference[side] = open;
                 const body = root.querySelector(`[data-diff-meta-body="${side}"]`);
                 if (body) body.hidden = !open;
                 btn.classList.toggle('is-open', open);
@@ -1456,6 +1464,7 @@ export function mountEntryCompareDiffView(root, {
                     if (side === 'left') state.dirtyLeft = true;
                     else state.dirtyRight = true;
                     syncSaveButtonState();
+                    refreshDifferenceIndicators();
                 });
                 return;
             }
@@ -1521,6 +1530,8 @@ export function mountEntryCompareDiffView(root, {
                     // WHY: Typing a burst should update the preview once without stalling each keystroke.
                     clearTimeout(liveDiffTimer);
                     liveDiffTimer = setTimeout(refreshAfterContentEdit, LIVE_DIFF_DELAY_MS);
+                } else {
+                    refreshDifferenceIndicators();
                 }
             });
         });

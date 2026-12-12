@@ -1,5 +1,6 @@
 import { extractWorldbookEntriesForStitchFromPayload, showToast } from './host.js';
 import { closeSubModal, createSubModal } from './panel-window.js';
+import { isPhoneLike } from './core/env.js';
 import { createReplacementDraft, pairReplacementEntries, readReplacementCard, readReplacementImage } from './character-replace-card.js';
 import { commitReplacementCard, commitReplacementImage, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
 
@@ -94,7 +95,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         view = mountEntryCompareDiffView(diffRoot, {
             pairs, initialIndex, preserveExplicitSameEntry: true,
             leftLabel: '旧卡世界书', rightLabel: '新卡世界书',
-            defaultFilter: 'all',
+            defaultFilter: 'all', fixedNavigationSet: true,
             saveLabel: '保存草稿',
             leftName: '旧卡草稿', rightName: '新卡草稿',
             onSaveDraftPatch: (side, uid, patch) => {
@@ -214,19 +215,23 @@ export function installReplaceCharacterComparison(signal) {
         row.className = 'wbo-replace-dialog-actions';
         row.dataset.wboReplaceCompareRow = '';
         row.innerHTML = `
-            ${replacementPickerMarkup('替换为图片', 'image')}
+            ${isPhoneLike() ? replacementPickerMarkup('替换为图片', 'image') : ''}
             ${replacementPickerMarkup('导入并对比新旧差异', 'import')}
             <p class="wbo-replace-status" data-wbo-replace-import-status role="status"></p>`;
         const imageInput = row.querySelector('[data-wbo-replace-image]');
         const importInput = row.querySelector('[data-wbo-replace-import]');
         const status = row.querySelector('[data-wbo-replace-import-status]');
-        keepReplaceDialogOpenOnFileCancel(imageInput, dialogSignal);
+        const setPickerBusy = (busy) => {
+            importInput.disabled = busy;
+            if (imageInput) imageInput.disabled = busy;
+        };
+        if (imageInput) keepReplaceDialogOpenOnFileCancel(imageInput, dialogSignal);
         keepReplaceDialogOpenOnFileCancel(importInput, dialogSignal);
         importInput.addEventListener('change', async () => {
             const file = importInput.files?.[0];
             importInput.value = '';
             if (!file || importInput.disabled) return;
-            importInput.disabled = imageInput.disabled = true;
+            setPickerBusy(true);
             status.textContent = '正在读取新旧世界书…';
             try {
                 const preview = await preparePreview(avatar, file);
@@ -237,18 +242,18 @@ export function installReplaceCharacterComparison(signal) {
             } catch (err) {
                 status.textContent = err?.message || '无法读取角色卡。';
             } finally {
-                importInput.disabled = imageInput.disabled = false;
+                setPickerBusy(false);
             }
         }, { signal: dialogSignal });
-        imageInput.addEventListener('change', async () => {
+        imageInput?.addEventListener('change', async () => {
             const file = imageInput.files?.[0];
             imageInput.value = '';
             if (!file || imageInput.disabled) return;
-            imageInput.disabled = importInput.disabled = true;
+            setPickerBusy(true);
             try {
                 await replaceFromImage(file, dialog, avatar, dialogSignal);
             } finally {
-                imageInput.disabled = importInput.disabled = false;
+                setPickerBusy(false);
             }
         }, { signal: dialogSignal });
         // WHY: Sharing the host flex row shrinks and wraps its original three buttons on phones.

@@ -132,7 +132,7 @@ test('R6.1 grouped popup picker (#wbo-pop-search) clamps to visualViewport witho
         nativeMod.applyAllNativeWorldFilters(cls, settings, { force: true });
         nativeMod.startNativeObservers(() => {});
 
-        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList);
+        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList && o.options.subtree === false);
         assert.ok(bodyObserver, 'body MutationObserver should be registered');
         bodyObserver.cb([{ addedNodes: [dialog] }]);
 
@@ -224,7 +224,7 @@ test('R6.2 .gr-container-enhanced & #world_popup .gr-select2-display isolation +
         dom.doc.body.appendChild(editorEnhanced);
         dom.doc.body.appendChild(globalEnhanced);
 
-        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList);
+        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList && o.options.subtree === false);
         assert.ok(bodyObserver, 'body MutationObserver should be registered');
         bodyObserver.cb([{ addedNodes: [editorEnhanced, globalEnhanced] }]);
 
@@ -320,7 +320,7 @@ test('R6.2 grouped enhanceCustomDropdownPopover works for global (★ 已置顶 
         nativeMod.applyAllNativeWorldFilters(cls, settings, { force: true });
         nativeMod.startNativeObservers(() => {});
 
-        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList);
+        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList && o.options.subtree === false);
         assert.ok(bodyObserver, 'body MutationObserver should be registered');
 
         // 1) Grouped #gr-global-dropdown-container (exercises isGlobalPopover === true, orderedSections >= 2, initialPopPinned > 0)
@@ -554,7 +554,7 @@ test('R6.2 .wbo-mp-backdrop pointerdown over trigger rect suppresses trailing cl
         nativeMod.applyAllNativeWorldFilters(cls, settings, { force: true });
         nativeMod.startNativeObservers(() => {});
 
-        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList);
+        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList && o.options.subtree === false);
         assert.ok(bodyObserver);
         bodyObserver.cb([{ addedNodes: [dialog] }]);
 
