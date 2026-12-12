@@ -1,6 +1,7 @@
 /** Local book-card renderer for the streaming entry-search modal. */
 
 import { SPECIAL_GROUPS } from './core/settings.js';
+import { focusElementPreventScroll } from './scroll-guard.js';
 
 export function moveEntrySearchSummaryToTitle(summaryEl, modal) {
     const titleRow = modal?.querySelector('.wbo-modal-header-top');
@@ -87,7 +88,7 @@ export function collapseEntrySearchBody(button, resultsEl) {
     const summaryRect = summary.getBoundingClientRect();
     if (summaryRect.top < visibleTop) resultsEl.scrollTop += summaryRect.top - visibleTop;
     else if (summaryRect.bottom > listRect.bottom) resultsEl.scrollTop += summaryRect.bottom - listRect.bottom;
-    summary.focus({ preventScroll: true });
+    focusElementPreventScroll(summary);
     return true;
 }
 
