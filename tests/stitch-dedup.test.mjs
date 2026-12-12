@@ -499,9 +499,9 @@ test('independent Stitch, Dedup, and Compare/Diff modals mount cleanly and honor
         assert.ok(diffHandle.modal.querySelector('textarea[data-diff-field="left:content"]'), 'side-by-side supports direct inline editing');
         assert.equal(diffHandle.modal.querySelector('[data-diffview-live-rows]'), null, 'duplicate bottom diff preview box must be removed');
         assert.ok(diffHandle.modal.querySelector('[data-diff-backdrop="left"]'), 'inline diff highlight backdrop renders behind editable textarea');
-        assert.equal(diffHandle.modal.querySelector('[data-diff-meta-body="left"]')?.hidden, true, 'compare/diff metadata properties collapsed by default');
+        assert.equal(diffHandle.modal.querySelector('[data-diff-meta-body="left"]')?.hidden, false, 'compare/diff metadata expands on an attribute change');
         diffHandle.modal.querySelector('[data-diff-meta-toggle="left"]').click();
-        assert.equal(diffHandle.modal.querySelector('[data-diff-meta-body="left"]')?.hidden, false, 'clicking 属性设置 expands metadata');
+        assert.equal(diffHandle.modal.querySelector('[data-diff-meta-body="left"]')?.hidden, true, 'clicking 属性设置 can collapse the automatically expanded metadata');
         const hlToggle = diffHandle.modal.querySelector('[data-diff-highlight-toggle]');
         assert.ok(hlToggle && hlToggle.checked === true, '高亮差异 toggle defaults to ON');
         assert.equal(diffHandle.modal.querySelectorAll('.fa-grip-vertical').length, 0, 'compare/diff modal must have zero grip icons');

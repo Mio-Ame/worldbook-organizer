@@ -106,3 +106,14 @@ test('§0 必须覆盖 R1~R46 且保留验收判据', () => {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
     }
 });
+
+test('R61 covers character replacement, draft protection, and focused mobile editing', () => {
+    const block = sectionZero(read('../AGENTS.md'));
+    const from = block.indexOf('### R61 ');
+    const to = block.indexOf('### 变更记录', from);
+    assert.ok(from >= 0 && to > from, 'R61 must remain in the authoritative section');
+    const replacement = block.slice(from, to);
+    for (const criterion of ['本地 PNG／JSON', '确认前宿主写入次数为 0', '详情的关闭键返回列表', '视口变化保留光标与滚动']) {
+        assert.ok(replacement.includes(criterion), 'R61 缺少判据 ' + criterion);
+    }
+});

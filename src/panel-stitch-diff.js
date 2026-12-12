@@ -44,37 +44,13 @@ import { middleNameHtml } from './middle-name.js';
 import { wboIcon } from './icons.js';
 import { renderDiffEntryPicker, selectedTextWithin } from './diff-editor-controls.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
+import { compareEntryDrafts, createDraftFromEntry } from './stitch-entry-differences.js';
+import { renderAdditionalEntryDifferences, renderEntryDifferenceSummary } from './stitch-difference-view.js';
+import { createStitchDiffMobileEditor } from './stitch-diff-mobile-editor.js';
 
 await loadWorkbenchStyles();
 
 const LIVE_DIFF_DELAY_MS = 140;
-
-function createDraftFromEntry(entry, kind) {
-    if (!entry) return null;
-    const isPreset = kind === 'preset' || entry.sourceKind === 'preset';
-    const disabled = entry.disabled !== undefined
-        ? Boolean(entry.disabled)
-        : (entry.disable !== undefined ? Boolean(entry.disable) : false);
-    const title = entry.rawComment !== undefined
-        ? String(entry.rawComment)
-        : String(entry.title ?? entry.comment ?? entry.name ?? '');
-    return {
-        uid: String(entry.uid ?? entry.identifier ?? ''),
-        isPreset,
-        title,
-        content: String(entry.content ?? ''),
-        enabled: !disabled,
-        constant: entry.constant !== undefined ? Boolean(entry.constant) : true,
-        keysText: Array.isArray(entry.keys) ? entry.keys.join(', ') : '',
-        secondaryKeys: Array.isArray(entry.secondaryKeys) ? [...entry.secondaryKeys] : [],
-        role: isPreset
-            ? normalizePresetRole(entry.role)
-            : (Number.isFinite(Number(entry.role)) ? Number(entry.role) : 0),
-        position: Number.isFinite(Number(entry.position)) ? Number(entry.position) : 0,
-        depth: Number.isFinite(Number(entry.depth)) ? Number(entry.depth) : 4,
-        order: Number.isFinite(Number(entry.order)) ? Number(entry.order) : 100,
-    };
-}
 
 function buildNativePatchFromDraft(draft, { baseline = null, forCreate = false } = {}) {
     if (draft.isPreset) {
@@ -182,11 +158,17 @@ export function mountEntryCompareDiffView(root, {
     rightReadOnly = false,
     skipIdentical = undefined,
     defaultFilter = undefined,
+    saveLabel = '保存',
     preserveExplicitSameEntry = false,
+    fixedNavigationSet = false,
+    emptySideActionLabels = null,
+    returnToListLabel = '',
+    mobileFocusMode = false,
     onSaveDraftPatch = null,
     onCreateDraftEntry = null,
     onSaved = null,
     onCreated = null,
+    beforeClose = null,
     onClose = null,
 } = {}) {
     if (!root) return null;
@@ -217,8 +199,14 @@ export function mountEntryCompareDiffView(root, {
         viewMode: 'side-by-side', // 'side-by-side' | 'line-diff'
         highlightDiff: true,
         editingSide: null, // 'left' | 'right' | null — null keeps pixel-accurate single-layer diff text
+        mobileFocusActive: false,
+        mobileFocusViewportBaseline: 0,
+        mobileKeyboardObserved: false,
+        mobileFocusSelection: null,
+        mobileFocusRestoring: false,
         metaOpenLeft: false,
         metaOpenRight: false,
+        metaPreference: { left: false, right: false },
         jumpOpen: false,
         jumpQuery: '',
         jumpFilter: 'all', // 'all' | 'modified' | 'only-left' | 'only-right'
@@ -245,19 +233,21 @@ export function mountEntryCompareDiffView(root, {
         .map((p, idx) => ({ entry: p.right, pairIdx: idx }))
         .filter((x) => x.entry);
 
+    const pairStatuses = new WeakMap();
     const classifyPairStatus = (pair) => {
         if (!pair.left || !pair.right) return 'only';
-        if (pair.left.stitchStatus === 'modified' || pair.right.stitchStatus === 'modified') return 'modified';
-        if (String(pair.left.content ?? '').trim() !== String(pair.right.content ?? '').trim()) return 'modified';
-        return 'same';
+        if (pairStatuses.has(pair)) return pairStatuses.get(pair);
+        const { status } = compareEntryDrafts(createDraftFromEntry(pair.left, leftKind), createDraftFromEntry(pair.right, rightKind));
+        pairStatuses.set(pair, status);
+        return status;
     };
 
     const syncPairStatus = (pair) => {
+        pairStatuses.delete(pair);
         if (!pair?.left || !pair?.right) return;
-        const same = String(pair.left.content ?? '').trim() === String(pair.right.content ?? '').trim();
-        const nextStatus = same ? 'same' : 'modified';
-        pair.left.stitchStatus = nextStatus;
-        pair.right.stitchStatus = nextStatus;
+        const status = classifyPairStatus(pair);
+        pair.left.stitchStatus = status;
+        pair.right.stitchStatus = status;
     };
 
     // Per-entry original drafts so 恢复 still works after independently switching one column.
@@ -319,12 +309,20 @@ export function mountEntryCompareDiffView(root, {
         return list[list.length - 1];
     };
 
+    const currentDifferences = () => compareEntryDrafts(state.leftDraft, state.rightDraft);
+    const syncMetadataFoldForEntry = () => {
+        const changed = Object.keys(currentDifferences().fields).length > 0;
+        state.metaOpenLeft = changed || state.metaPreference.left;
+        state.metaOpenRight = changed || state.metaPreference.right;
+    };
+
     const syncDraftsFromPair = () => {
         const pair = currentPair();
         state.leftEntry = pair.left || null;
         state.rightEntry = pair.right || null;
         state.leftDraft = createDraftFromEntry(pair.left, leftKind);
         state.rightDraft = createDraftFromEntry(pair.right, rightKind);
+        syncMetadataFoldForEntry();
         state.editingSide = null;
         state.dirtyLeft = false;
         state.dirtyRight = false;
@@ -345,6 +343,10 @@ export function mountEntryCompareDiffView(root, {
     let liveDiffTimer = 0;
     let autoScrollTimer = 0;
     let blurExitTimer = 0;
+    const clearBlurExitTimer = () => {
+        if (blurExitTimer) clearTimeout(blurExitTimer);
+        blurExitTimer = 0;
+    };
     let suppressSelectionClearUntil = 0;
     let stopSplitDrag = null;
     let diffCache = null;
@@ -360,7 +362,7 @@ export function mountEntryCompareDiffView(root, {
         diffCache = null;
         syntaxCache.clear();
         document.removeEventListener('selectionchange', syncActiveSelections);
-        globalThis.removeEventListener?.('resize', handleViewportResize);
+        mobileEditor.destroy();
         if (typeof unregisterJumpPopover === 'function') {
             try { unregisterJumpPopover(); } catch { /* ignore */ }
             unregisterJumpPopover = null;
@@ -377,6 +379,10 @@ export function mountEntryCompareDiffView(root, {
                 const ta = /** @type {HTMLTextAreaElement} */ (activeEl);
                 const start = Number(ta.selectionStart) || 0;
                 const end = Number(ta.selectionEnd) || 0;
+                // WHY: Share this existing document listener with mobile caret tracking instead of adding another global subscription.
+                if (state.mobileFocusActive && state.editingSide === side && !state.mobileFocusRestoring) {
+                    state.mobileFocusSelection = { side, start, end };
+                }
                 const text = end > start ? String(ta.value || '').slice(start, end) : '';
                 if (text.trim()) {
                     state.leftSel = side === 'left' ? text : '';
@@ -412,12 +418,8 @@ export function mountEntryCompareDiffView(root, {
     }
     document.addEventListener('selectionchange', syncActiveSelections);
 
-    function handleViewportResize() {
-        if (root.isConnected) updateActionButtons();
-    }
-    globalThis.addEventListener?.('resize', handleViewportResize);
-
     const closeModal = () => {
+        if (beforeClose?.() === false) return;
         cleanupView();
         if (typeof onClose === 'function') onClose();
     };
@@ -435,10 +437,10 @@ export function mountEntryCompareDiffView(root, {
     }
 
     function syncSaveButtonState() {
-        const saveBtn = root.querySelector('[data-diff-save]');
-        if (saveBtn) {
+        // WHY: The focused mobile editor replaces the desktop toolbar's save button with its own control.
+        root.querySelectorAll('[data-diff-save], [data-diff-mobile-save]').forEach((saveBtn) => {
             saveBtn.disabled = !isDirty() || state.saving;
-        }
+        });
     }
 
     function currentDiff() {
@@ -527,6 +529,7 @@ export function mountEntryCompareDiffView(root, {
         liveDiffTimer = 0;
         if (!root.isConnected) return;
         refreshInlineDiffBackdrops();
+        refreshDifferenceIndicators();
         const slot = root.querySelector('[data-diff-syntax-slot]');
         if (slot) {
             slot.innerHTML = renderSyntaxWarnHtml();
@@ -563,7 +566,8 @@ export function mountEntryCompareDiffView(root, {
             return false;
         }
         state.saving = true;
-        state.editingSide = null;
+        // WHY: Keep the focused mobile column mounted and selectable while save rerenders its textarea.
+        if (!state.mobileFocusActive) state.editingSide = null;
         render();
         let savedCount = 0;
         const isDraftBacked = typeof onSaveDraftPatch === 'function';
@@ -686,7 +690,7 @@ export function mountEntryCompareDiffView(root, {
             } : {}),
         };
         const res = typeof onCreateDraftEntry === 'function'
-            ? await onCreateDraftEntry(toRight ? 'right' : 'left', buildNativePatchFromDraft(draftSnap, { forCreate: true }))
+            ? await onCreateDraftEntry(toRight ? 'right' : 'left', buildNativePatchFromDraft(draftSnap, { forCreate: true }), sourceDraft.uid)
             : await createEntryFromDraft(tgtKind, tgtName, draftSnap);
         if (!res?.ok || !res.uid) {
             showToast('error', res?.error || '在对面新建条目失败');
@@ -803,9 +807,12 @@ export function mountEntryCompareDiffView(root, {
                 btn.disabled = Boolean(state.saving);
                 btn.title = vert ? '用本侧正文覆盖对面正文' : '用本侧正文覆盖对面正文';
             } else {
-                btn.textContent = vert
+                const emptySideLabel = side === 'left'
+                    ? emptySideActionLabels?.leftToRight
+                    : emptySideActionLabels?.rightToLeft;
+                btn.textContent = emptySideLabel || (vert
                     ? (side === 'left' ? '复制到下方' : '复制到上方')
-                    : (side === 'left' ? '复制到右侧' : '复制到左侧');
+                    : (side === 'left' ? '复制到右侧' : '复制到左侧'));
                 btn.disabled = Boolean(state.saving);
                 btn.title = '对面没有对应条目：点击新建并写入本侧内容';
             }
@@ -814,13 +821,42 @@ export function mountEntryCompareDiffView(root, {
         apply(rBtn, 'right');
     }
 
+    const mobileEditor = createStitchDiffMobileEditor(root, state, {
+        mobileFocusMode,
+        leftLabel,
+        rightLabel,
+        syncActions: updateActionButtons,
+        cancelPendingBlur: clearBlurExitTimer,
+        setEditorSurface,
+        refreshInlineDiffBackdrops,
+        saveDraft: handleSave,
+    });
+
     const resolvePendingCreateDraft = (side) => (
         state.pendingCreate && ((side === 'right') === Boolean(state.pendingCreate.toRight))
             ? state.pendingCreate.draft
             : null
     );
 
-    function renderSideEditorColHtml(side, label, draft, otherDraft, canPersist, diff) {
+    function refreshDifferenceIndicators() {
+        const differences = currentDifferences();
+        const summary = root.querySelector('[data-diff-dimensions]');
+        if (summary) {
+            const next = renderEntryDifferenceSummary(differences, fixedNavigationSet, state.viewMode === 'line-diff');
+            if (summary.innerHTML !== next) summary.innerHTML = next;
+        }
+        const count = Object.keys(differences.fields).length;
+        root.querySelectorAll('[data-diff-meta-count]').forEach(el => {
+            el.textContent = count ? ' · ' + count + '处差异' : '';
+        });
+        root.querySelectorAll('[data-diff-field]').forEach(el => {
+            const field = el.getAttribute('data-diff-field').split(':')[1];
+            if (field === 'content') return;
+            el.closest('label')?.classList.toggle('is-meta-diff', Boolean(differences.fields[field]));
+        });
+    }
+
+    function renderSideEditorColHtml(side, label, draft, canPersist, diff, differences) {
         const sideEntries = side === 'left' ? leftEntries : rightEntries;
         const curUid = String((side === 'left' ? state.leftEntry : state.rightEntry)?.uid ?? '');
         const pickHtml = renderDiffEntryPicker({ side, entries: sideEntries, currentUid: curUid, label }, esc);
@@ -849,13 +885,9 @@ export function mountEntryCompareDiffView(root, {
             `;
         }
         const readOnlyAttr = canPersist ? '' : 'disabled';
-        const diffTrigger = otherDraft && (
-            (draft.isPreset ? draft.role : (draft.constant ? 'constant' : 'selective')) !==
-            (otherDraft.isPreset ? otherDraft.role : (otherDraft.constant ? 'constant' : 'selective'))
-        );
-        const diffDepth = otherDraft && draft.depth !== otherDraft.depth;
-        const diffOrder = otherDraft && draft.order !== otherDraft.order;
-        const diffEnabled = otherDraft && draft.enabled !== otherDraft.enabled;
+        const { fields } = differences;
+        const propertyCount = Object.keys(fields).length;
+        const highlight = (field) => fields[field] ? ' is-meta-diff' : '';
 
         const wbPosOptions = Array.isArray(WORLD_ENTRY_POSITIONS) && WORLD_ENTRY_POSITIONS.length > 0
             ? WORLD_ENTRY_POSITIONS
@@ -880,22 +912,22 @@ export function mountEntryCompareDiffView(root, {
                     <div class="wbo-diffview-col-head-right">
                         ${pickHtml}
                         <button type="button" class="wbo-diffview-meta-toggle${metaOpen ? ' is-open' : ''}" data-diff-meta-toggle="${side}" aria-expanded="${metaOpen ? 'true' : 'false'}">
-                            <span>属性设置</span>
+                            <span>属性设置<span data-diff-meta-count>${propertyCount ? ' · ' + propertyCount + '处差异' : ''}</span></span>
                             <i class="fa-solid ${metaOpen ? 'fa-chevron-up' : 'fa-chevron-down'} wbo-chevron" aria-hidden="true"></i>
                         </button>
-                        <label class="wbo-diffview-inline-switch${diffEnabled ? ' is-meta-diff' : ''}">
+                        <label class="wbo-diffview-inline-switch${highlight('enabled')}">
                             <button type="button" class="wbo-stitch-switch" role="switch" aria-label="启用条目" title="启用条目" aria-checked="${draft.enabled ? 'true' : 'false'}" data-diff-field="${side}:enabled" ${readOnlyAttr}></button>
                         </label>
                     </div>
                 </div>
                 <div class="wbo-diffview-meta-editor" data-diff-meta-body="${side}"${metaOpen ? '' : ' hidden'}>
                     <div class="wbo-diffview-field-row">
-                        <label class="wbo-diffview-field is-grow">
+                        <label class="wbo-diffview-field is-grow${highlight('title')}">
                             <span>标题</span>
                             <input type="text" class="wbo-input wbo-stitch-filter-input" data-diff-field="${side}:title" value="${esc(draft.title)}" spellcheck="false" ${readOnlyAttr}>
                         </label>
                         ${draft.isPreset ? `
-                            <label class="wbo-diffview-field${diffTrigger ? ' is-meta-diff' : ''}">
+                            <label class="wbo-diffview-field${highlight('role')}">
                                 <span>Role</span>
                                 <select class="wbo-select wbo-stitch-policy-select" data-diff-field="${side}:role" ${readOnlyAttr}>
                                     <option value="system"${draft.role === 'system' ? ' selected' : ''}>System</option>
@@ -904,7 +936,7 @@ export function mountEntryCompareDiffView(root, {
                                 </select>
                             </label>
                         ` : `
-                            <label class="wbo-diffview-field${diffTrigger ? ' is-meta-diff' : ''}">
+                            <label class="wbo-diffview-field${highlight('constant')}">
                                 <span>触发</span>
                                 <select class="wbo-select wbo-stitch-policy-select" data-diff-field="${side}:constant" ${readOnlyAttr}>
                                     <option value="1"${draft.constant ? ' selected' : ''}>常驻</option>
@@ -915,12 +947,12 @@ export function mountEntryCompareDiffView(root, {
                     </div>
                     <div class="wbo-diffview-field-row">
                         ${!draft.isPreset ? `
-                            <label class="wbo-diffview-field is-grow">
+                            <label class="wbo-diffview-field is-grow${highlight('keysText')}">
                                 <span>关键词</span>
                                 <input type="text" class="wbo-input wbo-stitch-filter-input" data-diff-field="${side}:keysText" value="${esc(draft.keysText)}" placeholder="逗号分隔..." spellcheck="false" ${readOnlyAttr}>
                             </label>
                         ` : ''}
-                        <label class="wbo-diffview-field">
+                        <label class="wbo-diffview-field${highlight('position')}">
                             <span>位置</span>
                             <select class="wbo-select wbo-stitch-policy-select" data-diff-field="${side}:position" ${readOnlyAttr}>
                                 ${draft.isPreset ? `
@@ -929,15 +961,16 @@ export function mountEntryCompareDiffView(root, {
                                 ` : wbPosOptions.map((p) => `<option value="${p.value}"${Number(draft.position) === Number(p.value) ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}
                             </select>
                         </label>
-                        <label class="wbo-diffview-field is-num${diffDepth ? ' is-meta-diff' : ''}">
+                        <label class="wbo-diffview-field is-num${highlight('depth')}">
                             <span>深度</span>
                             <input type="number" class="wbo-input wbo-stitch-num-input" data-diff-field="${side}:depth" value="${draft.depth}" ${readOnlyAttr}>
                         </label>
-                        <label class="wbo-diffview-field is-num${diffOrder ? ' is-meta-diff' : ''}">
+                        <label class="wbo-diffview-field is-num${highlight('order')}">
                             <span>顺序</span>
                             <input type="number" class="wbo-input wbo-stitch-num-input" data-diff-field="${side}:order" value="${draft.order}" ${readOnlyAttr}>
                         </label>
                     </div>
+                    ${renderAdditionalEntryDifferences(draft, fields)}
                 </div>
                 <div class="wbo-diffview-editor-stage${isSingleLayerHl ? ' is-single-layer-hl' : ''}">
                     <div class="wbo-diffview-backdrop" data-diff-backdrop="${side}" aria-hidden="${isSingleLayerHl ? 'false' : 'true'}"${hasBackdropHighlight ? '' : ' hidden'} title="${isSingleLayerHl ? '点击正文进入编辑' : ''}">${highlightHtml}</div>
@@ -947,7 +980,7 @@ export function mountEntryCompareDiffView(root, {
         `;
     }
 
-    function renderStageHtml(diff) {
+    function renderStageHtml(diff, differences) {
         if (state.viewMode === 'line-diff') return renderLineDiff(diff, leftLabel, rightLabel);
 
         // Single-body side-by-side inline editor with direct overlay diff highlight (zero duplicate bottom pane)
@@ -955,11 +988,11 @@ export function mountEntryCompareDiffView(root, {
         return `
             <div class="wbo-diffview-sbs" data-diffview-sbs>
                 <div class="wbo-diffview-edit-grid${emptyClass}" data-diff-grid style="--wbo-diff-top:${state.diffSplit}%">
-                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, state.rightDraft, canPersistLeft, diff)}
+                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, canPersistLeft, diff, differences)}
                     <div class="wbo-diffview-mobile-divider" data-diff-split title="拖动调整上下比例" aria-label="调整上下比例">
                         <span class="wbo-diffview-split-bar"></span>
                     </div>
-                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, state.leftDraft, canPersistRight, diff)}
+                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, canPersistRight, diff, differences)}
                 </div>
             </div>
         `;
@@ -1010,12 +1043,13 @@ export function mountEntryCompareDiffView(root, {
             <div class="wbo-diffview-jump-popover" data-diff-jump-popover>
                 <div class="wbo-diffview-jump-head">
                     <input type="search" class="wbo-input wbo-stitch-filter-input" data-diff-jump-search value="${esc(state.jumpQuery)}" placeholder="搜索条目标题快速跳转..." autocomplete="off" spellcheck="false">
-                    <div class="wbo-diffview-seg" role="tablist">
+                    ${fixedNavigationSet ? '' : `<div class="wbo-diffview-seg" role="tablist">
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'all' ? ' is-active' : ''}" data-diff-jump-filter="all">全部</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'modified' ? ' is-active' : ''}" data-diff-jump-filter="modified">有差异</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only-left' ? ' is-active' : ''}" data-diff-jump-filter="only-left" title="${esc(leftLabel)}">仅左侧</button>
                         <button type="button" class="wbo-stitch-seg-btn${state.jumpFilter === 'only-right' ? ' is-active' : ''}" data-diff-jump-filter="only-right" title="${esc(rightLabel)}">仅右侧</button>
                     </div>
+                    `}
                 </div>
                 <div class="wbo-diffview-jump-list" data-diff-jump-list>
                     ${total === 0
@@ -1131,7 +1165,7 @@ export function mountEntryCompareDiffView(root, {
             const el = root.querySelector(sel);
             return el ? { top: el.scrollTop, left: el.scrollLeft } : null;
         };
-        const savedScrolls = preserveScroll ? {
+        const savedScrolls = (preserveScroll || state.mobileFocusActive) ? {
             stage: captureScroll('.wbo-diffview-stage'),
             leftBackdrop: captureScroll('[data-diff-backdrop="left"]'),
             rightBackdrop: captureScroll('[data-diff-backdrop="right"]'),
@@ -1160,6 +1194,7 @@ export function mountEntryCompareDiffView(root, {
         const hasPrev = findNextIndex(state.index, -1) >= 0;
         const hasNext = findNextIndex(state.index, 1) >= 0;
         const hasDirty = isDirty();
+        const differences = currentDifferences();
         const showSideHighlights = state.highlightDiff && Boolean(state.leftDraft) && Boolean(state.rightDraft);
         const stageDiff = state.viewMode === 'line-diff' || showSideHighlights ? currentDiff() : null;
 
@@ -1167,7 +1202,7 @@ export function mountEntryCompareDiffView(root, {
             <div class="wbo-diffview-topbar" data-wbo-drag-handle title="按住顶栏空白处可拖动窗口">
                 <div class="wbo-diffview-topbar-main">
                     <div class="wbo-diffview-top-left">
-                        <button type="button" class="wbo-diffview-back-btn" data-diff-close>返回</button>
+                        <button type="button" class="wbo-diffview-back-btn" data-diff-close>${esc(returnToListLabel || '返回')}</button>
                     </div>
                     <div class="wbo-diffview-top-mid">
                         <button type="button" class="wbo-stitch-chip-btn wbo-diffview-nav-arrow" data-diff-prev title="上一条" aria-label="上一条" ${!hasPrev ? 'disabled' : ''}>${wboIcon('chevron-left', 14)}</button>
@@ -1179,9 +1214,10 @@ export function mountEntryCompareDiffView(root, {
                         <button type="button" class="wbo-stitch-chip-btn wbo-diffview-nav-arrow" data-diff-next title="下一条" aria-label="下一条" ${!hasNext ? 'disabled' : ''}>${wboIcon('chevron-right', 14)}</button>
                     </div>
                     <div class="wbo-diffview-top-right">
-                        <button type="button" class="wbo-diffview-save-btn" data-diff-save ${!hasDirty || state.saving ? 'disabled' : ''}>${state.saving ? '保存中...' : '保存'}</button>
+                        <button type="button" class="wbo-diffview-save-btn" data-diff-save ${!hasDirty || state.saving ? 'disabled' : ''}>${state.saving ? '保存中...' : esc(saveLabel)}</button>
                     </div>
                 </div>
+                <div class="wbo-diffview-dimensions" data-diff-dimensions role="status">${renderEntryDifferenceSummary(differences, fixedNavigationSet, state.viewMode === 'line-diff')}</div>
                 <div class="wbo-diffview-topbar-sub">
                     <label class="wbo-stitch-check-label wbo-diffview-hl-toggle">
                         <input type="checkbox" class="wbo-stitch-checkbox" data-diff-highlight-toggle ${state.highlightDiff ? 'checked' : ''}>
@@ -1189,19 +1225,26 @@ export function mountEntryCompareDiffView(root, {
                     </label>
                     <div class="wbo-diffview-syntax-slot" data-diff-syntax-slot>${renderSyntaxWarnHtml()}</div>
                     <div class="wbo-diffview-sub-actions">
-                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="left-to-right" ${state.saving ? 'disabled' : ''}>左覆盖右</button>
-                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="right-to-left" ${state.saving ? 'disabled' : ''}>右覆盖左</button>
+                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="left-to-right" ${state.saving ? 'disabled' : ''}>${!state.rightEntry && emptySideActionLabels?.leftToRight ? esc(emptySideActionLabels.leftToRight) : '左覆盖右'}</button>
+                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="right-to-left" ${state.saving ? 'disabled' : ''}>${!state.leftEntry && emptySideActionLabels?.rightToLeft ? esc(emptySideActionLabels.rightToLeft) : '右覆盖左'}</button>
                         <button type="button" class="wbo-stitch-status-pill" data-diff-restore-initial title="恢复当前条目到打开对比时的最初内容">恢复</button>
                         <button type="button" class="wbo-stitch-status-pill${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="${state.viewMode === 'line-diff' ? 'side-by-side' : 'line-diff'}">${state.viewMode === 'line-diff' ? '并排编辑' : '行级 Diff'}</button>
                     </div>
                 </div>
+                <div class="wbo-diffview-mobile-focusbar" data-diff-mobile-focusbar>
+                    <span class="wbo-diffview-mobile-focus-title" data-diff-mobile-focus-title></span>
+                    <button type="button" class="wbo-diffview-mobile-focus-save" data-diff-mobile-save ${!hasDirty || state.saving ? 'disabled' : ''}>保存草稿</button>
+                    <button type="button" class="wbo-diffview-mobile-focus-done" data-diff-mobile-done>完成</button>
+                </div>
             </div>
             ${renderJumpPopoverHtml()}
             <div class="wbo-diffview-stage">
-                ${renderStageHtml(stageDiff)}
+                ${renderStageHtml(stageDiff, differences)}
             </div>
             ${renderConfirmHtml()}
         `;
+        mobileEditor.syncClasses();
+        mobileEditor.bindRenderedControls();
 
         root.querySelectorAll('[data-diff-backdrop]').forEach((back) => paintedBackdrops.set(back, stageDiff));
         updateActionButtons();
@@ -1342,6 +1385,7 @@ export function mountEntryCompareDiffView(root, {
                         state.rightDraft = createDraftFromEntry(hit.entry, rightKind);
                         state.dirtyRight = false;
                     }
+                    syncMetadataFoldForEntry();
                     state.needAutoScroll = true;
                     render();
                 });
@@ -1397,6 +1441,7 @@ export function mountEntryCompareDiffView(root, {
                 if (side === 'left') state.metaOpenLeft = !state.metaOpenLeft;
                 else state.metaOpenRight = !state.metaOpenRight;
                 const open = side === 'left' ? state.metaOpenLeft : state.metaOpenRight;
+                state.metaPreference[side] = open;
                 const body = root.querySelector(`[data-diff-meta-body="${side}"]`);
                 if (body) body.hidden = !open;
                 btn.classList.toggle('is-open', open);
@@ -1453,12 +1498,24 @@ export function mountEntryCompareDiffView(root, {
                     if (side === 'left') state.dirtyLeft = true;
                     else state.dirtyRight = true;
                     syncSaveButtonState();
+                    refreshDifferenceIndicators();
                 });
                 return;
             }
 
             if (field === 'content') {
                 el.value = normalizeTextareaNewlines(draft.content);
+                el.addEventListener('focus', () => {
+                    const keepMobileSelection = state.mobileFocusActive
+                        && state.editingSide === side
+                        && state.mobileFocusSelection?.side === side;
+                    state.editingSide = side;
+                    mobileEditor.enter(side);
+                    if (!keepMobileSelection && !state.mobileFocusRestoring) {
+                        state.mobileFocusSelection = { side, start: el.selectionStart, end: el.selectionEnd };
+                    }
+                    refreshInlineDiffBackdrops();
+                });
                 el.addEventListener('scroll', () => {
                     const back = root.querySelector(`[data-diff-backdrop="${side}"]`);
                     if (back) {
@@ -1493,6 +1550,7 @@ export function mountEntryCompareDiffView(root, {
                         blurExitTimer = 0;
                         if (!root.isConnected || state.editingSide !== side) return;
                         if (document.activeElement === el) return;
+                        if (state.mobileFocusActive) mobileEditor.exit();
                         state.editingSide = null;
                         if (liveDiffTimer) refreshAfterContentEdit();
                         else refreshInlineDiffBackdrops();
@@ -1518,38 +1576,9 @@ export function mountEntryCompareDiffView(root, {
                     // WHY: Typing a burst should update the preview once without stalling each keystroke.
                     clearTimeout(liveDiffTimer);
                     liveDiffTimer = setTimeout(refreshAfterContentEdit, LIVE_DIFF_DELAY_MS);
+                } else {
+                    refreshDifferenceIndicators();
                 }
-            });
-        });
-
-        // Single-layer diff highlight: click enters direct textarea editing; dragging text keeps selection for 选区追加
-        root.querySelectorAll('[data-diff-backdrop]').forEach((backEl) => {
-            const side = backEl.getAttribute('data-diff-backdrop');
-            if (!side) return;
-            backEl.addEventListener('click', () => {
-                if (!state.highlightDiff || state.editingSide === side) return;
-                const selText = selectedTextWithin(backEl, globalThis.getSelection?.());
-                if (selText.trim()) {
-                    if (side === 'left') state.leftSel = selText;
-                    else state.rightSel = selText;
-                    updateActionButtons();
-                    return;
-                }
-                if (side === 'left') state.leftSel = '';
-                else state.rightSel = '';
-                updateActionButtons();
-                const ta = root.querySelector(`[data-diff-field="${side}:content"]`);
-                if (!ta || ta.disabled || ta.readOnly) return;
-                if (blurExitTimer) {
-                    clearTimeout(blurExitTimer);
-                    blurExitTimer = 0;
-                }
-                state.editingSide = side;
-                const { scrollTop, scrollLeft } = backEl;
-                setEditorSurface(backEl, false);
-                ta.scrollTop = scrollTop;
-                ta.scrollLeft = scrollLeft;
-                focusElementPreventScroll(ta);
             });
         });
 

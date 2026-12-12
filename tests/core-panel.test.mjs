@@ -1054,7 +1054,7 @@ test('M2 F4.2: #world_info_sort_order & non-worldbook .gr-container-enhanced (fr
         sortPopover.appendChild(sortOptsHost);
         dom.doc.body.appendChild(sortPopover);
 
-        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList);
+        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList && o.options.subtree === false);
         assert.ok(bodyObserver);
         bodyObserver.cb([{ addedNodes: [sortPopover] }]);
 
@@ -1366,7 +1366,7 @@ test('M2 F2.2, F2.4, F2.5 & v2.35.1: UNGROUPED last across 5 surfaces, zero 当�
         dom.doc.body.appendChild(dialog);
 
         nativeMod.startNativeObservers(() => {});
-        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList);
+        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList && o.options.subtree === false);
         bodyObserver.cb([{ addedNodes: [dialog] }]);
         const popTrigger = charWorldPopup.querySelector('.wbo-popup-select-trigger');
         assert.ok(popTrigger);
@@ -1696,7 +1696,7 @@ test('M2 R2 regression F4.2: container innerHTML reset cleanup (1C), 150ms slow-
         const cls = classifyWorldbooks({ worldNames: ['书A', '书B', '书C'], bindingMap: new Map(), settings });
         nativeMod.applyAllNativeWorldFilters(cls, settings, { force: true });
         nativeMod.startNativeObservers(() => {});
-        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList);
+        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList && o.options.subtree === false);
         assert.ok(bodyObserver);
 
         // Probe 4B: shared parent with intermediate .select2-container recognizes editorDisp while excluding sortDisp
@@ -2035,7 +2035,7 @@ test('M2 R3 regression F4.2 & F1.1/F2.5: persistent container re-observes across
         const cls = classifyWorldbooks({ worldNames: ['当前角色书', '隐藏他角书', '普通书'], bindingMap, settings });
         nativeMod.applyAllNativeWorldFilters(cls, settings, { force: true });
         nativeMod.startNativeObservers(() => {});
-        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList);
+        const bodyObserver = dom.observerInstances.find((o) => o.target === dom.doc.body && o.options?.childList && o.options.subtree === false);
         assert.ok(bodyObserver);
 
         // R2_5: Mount & enhance persistent editor container with active = '隐藏他角书'
