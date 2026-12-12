@@ -55,6 +55,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         const detail = modal.querySelector('[data-wbo-replace-diff]');
         const source = { oldBookName: '旧书', oldBookOrigin: '已绑定', bookName: '新书' };
         let view;
+        window.mobileDraftSaves = [];
         function showOverview() {
             detail.replaceChildren();
             detail.hidden = true;
@@ -69,6 +70,10 @@ test('replacement overview and shared entry detail preserve filtered navigation 
                 leftLabel: '旧卡世界书', rightLabel: '新卡世界书',
                 leftName: '旧卡草稿', rightName: '新卡草稿', saveLabel: '保存草稿', onClose: showOverview,
                 returnToListLabel: '‹ 返回列表', mobileFocusMode: true,
+                onSaveDraftPatch: async (side, uid, patch) => {
+                    window.mobileDraftSaves.push({ side, uid: String(uid), patch });
+                    return { ok: true };
+                },
             });
         });
         refresh(pairs, source, { resetFilter: true });
@@ -463,8 +468,71 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal(await cdp.evalFn(() => document.activeElement?.dataset?.diffField === 'left:content'), true);
     await cdp.clickSelector('[data-diff-backdrop="right"]');
     await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-diff]')?.classList.contains('is-mobile-editor-focus'));
+    await cdp.send('Input.insertText', { text: '移动草稿' });
+    const dirtySaveButton = await cdp.evalFn(() => ({
+        enabled: !document.querySelector('[data-diff-mobile-save]').disabled,
+        selection: document.querySelector('[data-diff-field="right:content"]').selectionStart,
+        content: document.querySelector('[data-diff-field="right:content"]').value,
+    }));
+    assert.equal(dirtySaveButton.enabled, true, 'editing in focus mode enables its visible save action');
+    const latestSelection = await cdp.evalFn(() => {
+        const textarea = document.querySelector('[data-diff-field="right:content"]');
+        const start = Math.min(textarea.value.length - 2, Math.max(1, textarea.selectionStart + 7));
+        textarea.setSelectionRange(start, start + 2);
+        textarea.dispatchEvent(new Event('select', { bubbles: true }));
+        return { start, end: start + 2, text: textarea.value.slice(start, start + 2) };
+    });
+    await cdp.evalFn(() => {
+        const vv = window.mobileFocusTestViewport;
+        vv.dispatchEvent(new Event('scroll'));
+        vv.height = 430;
+        vv.dispatchEvent(new Event('resize'));
+    });
+    await cdp.evalFn(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    assert.deepEqual(await cdp.evalFn(() => {
+        const textarea = document.querySelector('[data-diff-field="right:content"]');
+        return { start: textarea.selectionStart, end: textarea.selectionEnd };
+    }), { start: latestSelection.start, end: latestSelection.end }, 'viewport changes retain the latest manual selection');
+    await cdp.evalFn(() => { window.mobileSavedTextareaBefore = document.querySelector('[data-diff-field="right:content"]'); });
+    await cdp.clickSelector('[data-diff-mobile-save]:enabled');
+    await waitForCondition(cdp, () => window.mobileDraftSaves.length === 1);
+    await waitForCondition(cdp, () => {
+        const textarea = document.querySelector('[data-diff-field="right:content"]');
+        return Boolean(textarea && textarea !== window.mobileSavedTextareaBefore
+            && document.querySelector('[data-diff-mobile-save]')?.disabled
+            && document.activeElement === textarea);
+    });
+    const afterMobileSave = await cdp.evalFn(() => {
+        const root = document.querySelector('[data-wbo-replace-diff]');
+        const textarea = root.querySelector('[data-diff-field="right:content"]');
+        return {
+            focusMode: root.classList.contains('is-mobile-editor-focus'),
+            focused: document.activeElement === textarea,
+            sideClass: root.className,
+            editorDisabled: textarea.disabled,
+            start: textarea.selectionStart,
+            end: textarea.selectionEnd,
+            saveDisabled: root.querySelector('[data-diff-mobile-save]').disabled,
+            content: textarea.value,
+        };
+    });
+    assert.equal(afterMobileSave.focusMode, true, JSON.stringify(afterMobileSave));
+    assert.equal(afterMobileSave.focused, true, JSON.stringify(afterMobileSave));
+    assert.equal(afterMobileSave.sideClass.includes('is-mobile-editor-focus-right'), true, JSON.stringify(afterMobileSave));
+    assert.equal(afterMobileSave.start, latestSelection.start, JSON.stringify(afterMobileSave));
+    assert.equal(afterMobileSave.end, latestSelection.end, JSON.stringify(afterMobileSave));
+    assert.equal(afterMobileSave.saveDisabled, true, JSON.stringify(afterMobileSave));
+    assert.ok(afterMobileSave.content.includes('移动草稿'));
+    assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 0);
+    assert.equal((await cdp.evalFn(() => window.mobileDraftSaves[0].patch.content)).includes('移动草稿'), true);
     await cdp.clickSelector('[data-diff-mobile-done]');
     assert.equal(await cdp.evalFn(() => !document.querySelector('.wbo-replace-comparison')?.classList.contains('is-mobile-editor-focus')), true);
+    await cdp.clickSelector('[data-diff-close]');
+    await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-overview]')?.hidden);
+    await cdp.clickSelector('.wbo-replace-mobile-entry[data-entry-uid="attrs"]');
+    await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-diff]')?.hidden);
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-field="right:content"]').value.includes('移动草稿')), true,
+        'saved draft remains when leaving and reopening the same comparison');
     await cdp.clickSelector('[data-diff-close]');
     const afterDetailBack = await cdp.evalFn(() => ({
         overviewHidden: document.querySelector('.wbo-replace-overview')?.hidden,

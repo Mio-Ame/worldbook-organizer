@@ -70,11 +70,14 @@ export function createStitchDiffMobileEditor(root, state, {
 
     function enter(side) {
         if (!isMobileFocusViewport()) return;
+        const alreadyEditingSide = state.mobileFocusActive && state.editingSide === side;
         state.editingSide = side;
         state.mobileFocusActive = true;
-        state.mobileKeyboardObserved = false;
-        state.mobileFocusViewportBaseline = Number(globalThis.visualViewport?.height)
-            || Number(globalThis.innerHeight) || 0;
+        if (!alreadyEditingSide) {
+            state.mobileKeyboardObserved = false;
+            state.mobileFocusViewportBaseline = Number(globalThis.visualViewport?.height)
+                || Number(globalThis.innerHeight) || 0;
+        }
         syncClasses();
     }
 
@@ -96,9 +99,29 @@ export function createStitchDiffMobileEditor(root, state, {
         syncActions();
     }
 
+    function recordEditorSelection(textarea) {
+        if (!state.mobileFocusActive || state.mobileFocusRestoring || document.activeElement !== textarea) return;
+        const side = String(textarea.dataset.diffField || '').split(':')[0];
+        if (!side || state.editingSide !== side) return;
+        state.mobileFocusSelection = {
+            side,
+            start: textarea.selectionStart,
+            end: textarea.selectionEnd,
+        };
+    }
+
+    function handleSelectionChange() {
+        const textarea = document.activeElement;
+        if (textarea instanceof HTMLTextAreaElement && root.contains(textarea)
+            && String(textarea.dataset.diffField || '').endsWith(':content')) {
+            recordEditorSelection(textarea);
+        }
+    }
+
     globalThis.addEventListener?.('resize', handleViewportChange);
     visualViewportTarget?.addEventListener?.('resize', handleViewportChange, { passive: true });
     visualViewportTarget?.addEventListener?.('scroll', handleViewportChange, { passive: true });
+    document.addEventListener('selectionchange', handleSelectionChange);
 
     function mapBackdropPointToOffset(backdrop, x, y, valueLength) {
         let range = null;
@@ -124,6 +147,11 @@ export function createStitchDiffMobileEditor(root, state, {
 
     function bindRenderedControls() {
         const caretOffsets = new WeakMap();
+        root.querySelectorAll('[data-diff-field$=":content"]').forEach(textarea => {
+            ['input', 'select', 'keyup', 'mouseup', 'touchend'].forEach(type => {
+                textarea.addEventListener(type, () => recordEditorSelection(textarea), { passive: true });
+            });
+        });
         root.querySelectorAll('[data-diff-backdrop]').forEach(backdrop => {
             const side = backdrop.getAttribute('data-diff-backdrop');
             if (!side) return;
@@ -184,8 +212,13 @@ export function createStitchDiffMobileEditor(root, state, {
             if (!saved || !root.isConnected || !state.mobileFocusActive) return;
             const next = root.querySelector(`[data-diff-field="${side}:content"]`);
             if (!next) return;
-            focusElementPreventScroll(next);
-            restoreSelection();
+            state.mobileFocusRestoring = true;
+            try {
+                focusElementPreventScroll(next);
+                restoreSelection();
+            } finally {
+                state.mobileFocusRestoring = false;
+            }
         });
     }
 
@@ -193,6 +226,7 @@ export function createStitchDiffMobileEditor(root, state, {
         globalThis.removeEventListener?.('resize', handleViewportChange);
         visualViewportTarget?.removeEventListener?.('resize', handleViewportChange);
         visualViewportTarget?.removeEventListener?.('scroll', handleViewportChange);
+        document.removeEventListener('selectionchange', handleSelectionChange);
         const modal = root.closest('.wbo-modal');
         modal?.classList.remove('is-mobile-editor-focus');
         modal?.style.removeProperty('--wbo-mobile-editor-vvh');

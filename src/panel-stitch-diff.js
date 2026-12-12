@@ -203,6 +203,7 @@ export function mountEntryCompareDiffView(root, {
         mobileFocusViewportBaseline: 0,
         mobileKeyboardObserved: false,
         mobileFocusSelection: null,
+        mobileFocusRestoring: false,
         metaOpenLeft: false,
         metaOpenRight: false,
         metaPreference: { left: false, right: false },
@@ -432,10 +433,10 @@ export function mountEntryCompareDiffView(root, {
     }
 
     function syncSaveButtonState() {
-        const saveBtn = root.querySelector('[data-diff-save]');
-        if (saveBtn) {
+        // WHY: The focused mobile editor replaces the desktop toolbar's save button with its own control.
+        root.querySelectorAll('[data-diff-save], [data-diff-mobile-save]').forEach((saveBtn) => {
             saveBtn.disabled = !isDirty() || state.saving;
-        }
+        });
     }
 
     function currentDiff() {
@@ -561,7 +562,8 @@ export function mountEntryCompareDiffView(root, {
             return false;
         }
         state.saving = true;
-        state.editingSide = null;
+        // WHY: Keep the focused mobile column mounted and selectable while save rerenders its textarea.
+        if (!state.mobileFocusActive) state.editingSide = null;
         render();
         let savedCount = 0;
         const isDraftBacked = typeof onSaveDraftPatch === 'function';
@@ -1500,9 +1502,14 @@ export function mountEntryCompareDiffView(root, {
             if (field === 'content') {
                 el.value = normalizeTextareaNewlines(draft.content);
                 el.addEventListener('focus', () => {
+                    const keepMobileSelection = state.mobileFocusActive
+                        && state.editingSide === side
+                        && state.mobileFocusSelection?.side === side;
                     state.editingSide = side;
                     mobileEditor.enter(side);
-                    state.mobileFocusSelection = { side, start: el.selectionStart, end: el.selectionEnd };
+                    if (!keepMobileSelection && !state.mobileFocusRestoring) {
+                        state.mobileFocusSelection = { side, start: el.selectionStart, end: el.selectionEnd };
+                    }
                     refreshInlineDiffBackdrops();
                 });
                 el.addEventListener('scroll', () => {
