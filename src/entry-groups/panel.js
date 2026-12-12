@@ -84,7 +84,6 @@ import { isDatabaseAutoGroupingEnabled, isDatabaseAutoGroupingBookPreferenceEnab
 import { loadDatabaseAutoGroupBeforeFreshRead } from './database-auto-group-fresh-read.js';
 
 const MODAL_BACKDROP_ID = 'weg-modal-backdrop';
-const MINIMIZE_PILL_ID = 'weg-minimized-pill';
 const FLOATING_MENU_ID = 'weg-floating-menu';
 const MAX_UNDO_STEPS = 15;
 const INCREMENTAL_RENDER_STEP = 60;
@@ -95,8 +94,6 @@ let _nativeViewJob = null;
 let _nativeEntryChoiceOverlay = null;
 
 let _isOpen = false;
-let _isMinimized = false;
-let _minimizedScrollTop = 0;
 let _currentBook = '';
 let _loadingBook = false;
 let _writingToggle = false;
@@ -631,7 +628,7 @@ function applyModalThemeAttributes(modalEl) {
 }
 
 export function syncEntryGroupsTheme() {
-    document.querySelectorAll('.weg-modal, .weg-floating-menu, .weg-minimized-pill').forEach(applyModalThemeAttributes);
+    document.querySelectorAll('.weg-modal, .weg-floating-menu').forEach(applyModalThemeAttributes);
     if (getNativeGroupingPreferences().active) _nativeView?.syncNativeEntryGroupsTheme();
 }
 
@@ -1084,29 +1081,24 @@ function ensureModalShell() {
         <div class="weg-view weg-list-view" id="weg-list-view">
             <header class="weg-header" data-weg-drag-handle="1">
                 <div class="weg-header-title-wrap">
-                    <span class="weg-header-title">世界书条目分组</span>
+                    <nav class="weg-page-tabs" role="tablist" aria-label="条目管理页面">
+                        <button type="button" class="weg-filter-pill is-active" data-weg-page="entries" id="weg-page-entries" role="tab" aria-selected="true" aria-controls="weg-body">条目分组</button>
+                        <button type="button" class="weg-filter-pill" data-weg-page="presets" id="weg-page-presets" role="tab" aria-selected="false" aria-controls="weg-save-bar">开关方案</button>
+                    </nav>
                     <span class="weg-header-stats" id="weg-header-stats"></span>
                 </div>
                 <div class="weg-header-actions">
-                    <button type="button" class="weg-icon-btn" id="weg-btn-settings" title="外观与联动设置" aria-label="设置">
+                    <button type="button" class="weg-icon-btn wbo-icon-btn" id="weg-btn-settings" title="外观与联动设置" aria-label="设置">
                         <i class="fa-solid fa-sliders" aria-hidden="true"></i>
                     </button>
                     <button type="button" class="weg-icon-btn" data-wbo-fullscreen-btn="entry-groups" title="还原窗口后可移动和调整大小">
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>
                     </button>
-                    <button type="button" class="weg-icon-btn" id="weg-btn-minimize" title="暂收窗口（保留状态与草稿）" aria-label="最小化">
-                        <i class="fa-solid fa-minus" aria-hidden="true"></i>
-                    </button>
-                    <button type="button" class="weg-icon-btn weg-close-btn" id="weg-btn-close" title="关闭窗口" aria-label="关闭">
+                    <button type="button" class="weg-icon-btn wbo-icon-btn weg-close-btn" id="weg-btn-close" title="关闭窗口" aria-label="关闭">
                         <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                     </button>
                 </div>
             </header>
-
-            <nav class="weg-page-tabs" role="tablist" aria-label="条目管理页面">
-                <button type="button" class="weg-filter-pill is-active" data-weg-page="entries" id="weg-page-entries" role="tab" aria-selected="true" aria-controls="weg-body">条目分组</button>
-                <button type="button" class="weg-filter-pill" data-weg-page="presets" id="weg-page-presets" role="tab" aria-selected="false" aria-controls="weg-save-bar">开关方案</button>
-            </nav>
 
             <div class="weg-toolbar">
                 <div class="weg-book-bar">
@@ -1204,68 +1196,6 @@ function syncDatabaseAutoGroupingControl(backdrop) {
     <span class="weg-database-auto-status" id="weg-database-auto-status" role="status" hidden></span>`;
     backdrop.querySelector('.weg-toolbar')?.insertAdjacentElement('afterend', control);
 }
-
-function removeMinimizedPill() {
-    if (typeof document !== 'undefined') {
-        document.getElementById(MINIMIZE_PILL_ID)?.remove();
-    }
-}
-
-function minimizeEntryGroupsModal() {
-    if (typeof document === 'undefined' || !_isOpen || _isMinimized) return;
-    closeFloatingMenu();
-    const backdrop = document.getElementById(MODAL_BACKDROP_ID);
-    closeGroupedSelectControl(backdrop?.querySelector('#weg-book-select'));
-    const bodyEl = backdrop?.querySelector('#weg-body');
-    _minimizedScrollTop = bodyEl instanceof HTMLElement ? bodyEl.scrollTop : 0;
-    _isMinimized = true;
-    if (backdrop instanceof HTMLElement) {
-        backdrop.hidden = true;
-    }
-
-    removeMinimizedPill();
-    const pill = document.createElement('button');
-    pill.type = 'button';
-    pill.id = MINIMIZE_PILL_ID;
-    pill.className = 'weg-minimized-pill';
-    pill.setAttribute('aria-label', '恢复条目分组面板');
-    applyModalThemeAttributes(pill);
-    const dirtyCount = getDirtyEditorUids().length;
-    pill.innerHTML = `
-        <i class="fa-solid fa-folder-tree" aria-hidden="true"></i>
-        <span>条目分组 · 点击恢复${dirtyCount > 0 ? ` (${dirtyCount}条未保存)` : ''}</span>
-    `;
-    stopStDrawerCollapsePropagation(pill);
-    pill.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        restoreMinimizedModal();
-    });
-    document.body.appendChild(pill);
-}
-
-function restoreMinimizedModal() {
-    if (typeof document === 'undefined' || !_isOpen) return;
-    _isMinimized = false;
-    removeMinimizedPill();
-
-    const backdrop = document.getElementById(MODAL_BACKDROP_ID);
-    if (backdrop instanceof HTMLElement) {
-        backdrop.hidden = false;
-        bringOverlayToFront(backdrop);
-        const modal = backdrop.querySelector('.weg-modal');
-        if (modal instanceof HTMLElement) {
-            applyModalThemeAttributes(modal);
-        }
-        const bodyEl = backdrop.querySelector('#weg-body');
-        if (bodyEl instanceof HTMLElement) {
-            bodyEl.scrollTop = _minimizedScrollTop;
-            requestAnimationFrame(() => {
-                if (bodyEl.isConnected) bodyEl.scrollTop = _minimizedScrollTop;
-            });
-        }
-    }
-}
-
 function requestCloseEntryGroupsModal() {
     const dirtyUids = getDirtyEditorUids();
     if (dirtyUids.length > 0) {
@@ -1292,7 +1222,6 @@ function wireShellEvents(modal) {
         syncEntryPage(modal);
     });
     const closeBtn = modal.querySelector('#weg-btn-close');
-    const minimizeBtn = modal.querySelector('#weg-btn-minimize');
     const newGroupBtn = modal.querySelector('#weg-btn-new-group');
     const autoDetectBtn = modal.querySelector('#weg-btn-auto-detect');
     const settingsBtn = modal.querySelector('#weg-btn-settings');
@@ -1343,7 +1272,6 @@ function wireShellEvents(modal) {
     modal.querySelector('.weg-batch-toggle')?.addEventListener('click', () => setBatchMode(!_batchMode));
 
     closeBtn?.addEventListener('click', () => requestCloseEntryGroupsModal());
-    minimizeBtn?.addEventListener('click', () => minimizeEntryGroupsModal());
 
     newGroupBtn?.addEventListener('click', () => {
         if (!_currentBook) {
@@ -1748,35 +1676,10 @@ export async function openEntryGroupsModal(opts = {}) {
     if (typeof document === 'undefined') return;
     const requestedBook = String(opts?.worldName ?? '').trim();
 
-    if (_isOpen && _isMinimized) {
-        restoreMinimizedModal();
-        if (requestedBook && requestedBook !== _currentBook && getWorldNames().includes(requestedBook)) {
-            const dirtyUids = getDirtyEditorUids();
-            if (dirtyUids.length > 0) {
-                _submodal = {
-                    type: 'confirm-discard',
-                    scope: 'modal',
-                    nextAction: 'switch-book',
-                    targetBook: requestedBook,
-                    dirtyCount: dirtyUids.length,
-                };
-                renderSubmodalHost();
-            } else {
-                _batchMode = false;
-                _selectedUids.clear();
-                await loadBookIntoModal(requestedBook, { silent: false, preserveSelection: false });
-            }
-        }
-        return;
-    }
-
     const settings = getSettings();
     _activePage = settings.lastEntryPage === 'presets' ? 'presets' : 'entries';
     const backdrop = ensureModalShell();
     const modal = backdrop.querySelector('.weg-modal');
-    _isMinimized = false;
-    _minimizedScrollTop = 0;
-    removeMinimizedPill();
     if (modal instanceof HTMLElement) {
         applyModalThemeAttributes(modal);
     }
@@ -1847,12 +1750,9 @@ export function closeEntryGroupsModal() {
     _databaseRefreshMode = 'off';
     setDatabaseAutoGroupingDiagnostic({ enabled: false, recognizedCount: 0, refreshState: 'off' });
     _databaseCollapsedSections.clear();
-    removeMinimizedPill();
     _submodal?.bulk?.controller.abort();
     _submodal = null;
     _isOpen = false;
-    _isMinimized = false;
-    _minimizedScrollTop = 0;
     _loadingBook = false;
     _loadError = '';
     _loadedSummaries = [];
@@ -1919,7 +1819,7 @@ export function teardownPanels() {
 }
 
 function measureGroupNavigation() {
-    if (!_isOpen || _isMinimized) return;
+    if (!_isOpen) return;
     const nav = document.getElementById('weg-group-navigation');
     if (!nav || nav.hidden || nav.clientWidth === 0) return;
     const list = nav.querySelector('#weg-group-nav-list');

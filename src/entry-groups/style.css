@@ -413,7 +413,7 @@
 
 .weg-native-group-switch:disabled {
     cursor: default;
-    opacity: 0.45;
+    opacity: 1;
 }
 
 .weg-native-group-undo {
@@ -588,7 +588,6 @@
    ========================================================================== */
 .weg-modal,
 .weg-floating-menu,
-.weg-minimized-pill,
 .weg-native-themed {
     --weg-bg: #191a1d;
     --weg-bg-elevated: #212226;
@@ -616,8 +615,7 @@
 }
 
 .weg-modal,
-.weg-floating-menu,
-.weg-minimized-pill {
+.weg-floating-menu {
     box-sizing: border-box;
     color: var(--weg-fg);
     font-family: inherit;
@@ -625,7 +623,6 @@
 
 .weg-modal.weg-theme-light,
 .weg-floating-menu.weg-theme-light,
-.weg-minimized-pill.weg-theme-light,
 .weg-native-themed.weg-theme-light {
     --weg-bg: #f6f6f3;
     --weg-bg-elevated: #eeeeea;
@@ -655,7 +652,6 @@
 /* Palette 2: 素纸青岚 */
 .weg-modal[data-weg-palette="ink"].weg-theme-light,
 .weg-floating-menu[data-weg-palette="ink"].weg-theme-light,
-.weg-minimized-pill[data-weg-palette="ink"].weg-theme-light,
 .weg-native-themed[data-weg-palette="ink"].weg-theme-light {
     --weg-bg: #f1f4f6;
     --weg-bg-elevated: #e7ecef;
@@ -681,7 +677,6 @@
 
 .weg-modal[data-weg-palette="ink"].weg-theme-dark,
 .weg-floating-menu[data-weg-palette="ink"].weg-theme-dark,
-.weg-minimized-pill[data-weg-palette="ink"].weg-theme-dark,
 .weg-native-themed[data-weg-palette="ink"].weg-theme-dark {
     --weg-bg: #20252d;
     --weg-bg-elevated: #272d37;
@@ -708,7 +703,6 @@
 /* Palette 3: 暖笺琥珀 */
 .weg-modal[data-weg-palette="warm"].weg-theme-light,
 .weg-floating-menu[data-weg-palette="warm"].weg-theme-light,
-.weg-minimized-pill[data-weg-palette="warm"].weg-theme-light,
 .weg-native-themed[data-weg-palette="warm"].weg-theme-light {
     --weg-bg: #f6f2ea;
     --weg-bg-elevated: #ede7dc;
@@ -734,7 +728,6 @@
 
 .weg-modal[data-weg-palette="warm"].weg-theme-dark,
 .weg-floating-menu[data-weg-palette="warm"].weg-theme-dark,
-.weg-minimized-pill[data-weg-palette="warm"].weg-theme-dark,
 .weg-native-themed[data-weg-palette="warm"].weg-theme-dark {
     --weg-bg: #221e1b;
     --weg-bg-elevated: #2a2521;
@@ -761,7 +754,6 @@
 /* Palette 4: 雾粉紫烟 */
 .weg-modal[data-weg-palette="sakura"].weg-theme-light,
 .weg-floating-menu[data-weg-palette="sakura"].weg-theme-light,
-.weg-minimized-pill[data-weg-palette="sakura"].weg-theme-light,
 .weg-native-themed[data-weg-palette="sakura"].weg-theme-light {
     --weg-bg: #f8f4f7;
     --weg-bg-elevated: #f0e8ee;
@@ -787,7 +779,6 @@
 
 .weg-modal[data-weg-palette="sakura"].weg-theme-dark,
 .weg-floating-menu[data-weg-palette="sakura"].weg-theme-dark,
-.weg-minimized-pill[data-weg-palette="sakura"].weg-theme-dark,
 .weg-native-themed[data-weg-palette="sakura"].weg-theme-dark {
     --weg-bg: #211d24;
     --weg-bg-elevated: #29242d;
@@ -814,7 +805,6 @@
 /* Palette 5: 跟随酒馆 (Opaque solid fallback mixed from SmartTheme tokens so glass themes never bleed text) */
 .weg-modal[data-weg-palette="host"].weg-theme-light,
 .weg-floating-menu[data-weg-palette="host"].weg-theme-light,
-.weg-minimized-pill[data-weg-palette="host"].weg-theme-light,
 .weg-native-themed[data-weg-palette="host"].weg-theme-light {
     --weg-bg-base: #f5f5f5;
     --weg-bg-elevated-base: #f4f4f4;
@@ -840,7 +830,6 @@
 
 .weg-modal[data-weg-palette="host"].weg-theme-dark,
 .weg-floating-menu[data-weg-palette="host"].weg-theme-dark,
-.weg-minimized-pill[data-weg-palette="host"].weg-theme-dark,
 .weg-native-themed[data-weg-palette="host"].weg-theme-dark {
     --weg-bg-base: #181a20;
     --weg-bg-elevated-base: #1f222a;
@@ -890,8 +879,8 @@
     height: 620px;
     max-height: 100dvh;
     min-height: 280px;
-    background-color: var(--weg-bg-base, var(--weg-bg));
-    background-image: linear-gradient(var(--weg-bg), var(--weg-bg));
+    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
+    background-image: linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
     border: 1px solid var(--weg-border-strong);
     border-radius: 10px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.26);
@@ -910,33 +899,6 @@
     margin: 0;
     max-width: none;
     max-height: 100dvh;
-}
-
-.weg-minimized-pill {
-    position: fixed;
-    right: 16px;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-    z-index: 31000;
-    height: 36px;
-    padding: 0 14px;
-    border-radius: 999px;
-    border: 1px solid var(--weg-border-strong);
-    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
-    background-image: linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
-    color: var(--weg-fg);
-    font-size: 13px;
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
-    cursor: pointer;
-    pointer-events: auto;
-    white-space: nowrap;
-}
-
-.weg-minimized-pill:hover {
-    background: var(--weg-surface-hover);
 }
 
 .weg-modal *,
@@ -958,6 +920,22 @@
     gap: 6px;
     padding: 6px 14px;
     border-bottom: 1px solid var(--weg-border);
+}
+
+.weg-header .weg-page-tabs {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+}
+
+.weg-header .weg-page-tabs .weg-filter-pill {
+    flex: 0 0 auto;
+    min-width: 0;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
 }
 
 .weg-modal #weg-save-bar {
@@ -1037,7 +1015,8 @@
 .weg-header-title-wrap {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
 }
@@ -1052,6 +1031,8 @@
 }
 
 .weg-header-stats {
+    min-width: 0;
+    flex: 0 1 auto;
     font-size: 12px;
     color: var(--weg-fg-muted);
     white-space: nowrap;
@@ -1064,6 +1045,30 @@
     align-items: center;
     gap: 6px;
     flex-shrink: 0;
+}
+
+.weg-header-actions .wbo-icon-btn {
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--weg-border);
+    border-radius: 6px;
+    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
+    background-image: linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
+    color: var(--weg-fg-muted);
+    cursor: pointer;
+    transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.weg-header-actions .wbo-icon-btn:hover {
+    border-color: var(--weg-border-strong);
+    background-color: var(--weg-surface-base, var(--weg-surface));
+    background-image: linear-gradient(var(--weg-surface-hover), var(--weg-surface-hover));
+    color: var(--weg-fg);
+}
+
+.weg-header-actions .wbo-icon-btn:focus-visible {
+    outline: 2px solid var(--weg-accent);
+    outline-offset: 2px;
 }
 
 /* Constant Second-Row Toolbar (Uniform height = 34px, radius = 6px) */
@@ -1416,6 +1421,27 @@
     border-color: var(--weg-accent-hover);
 }
 
+.weg-btn-primary#weg-btn-new-group {
+    border-color: color-mix(in srgb, var(--weg-accent) 38%, var(--weg-border));
+    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
+    background-image: linear-gradient(var(--weg-accent-soft), var(--weg-accent-soft)),
+                      linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
+    color: var(--weg-fg);
+    box-shadow: none;
+}
+
+.weg-btn-primary#weg-btn-new-group:hover:not(:disabled) {
+    border-color: var(--weg-border-strong);
+    background-color: var(--weg-surface-base, var(--weg-surface));
+    background-image: linear-gradient(var(--weg-surface-hover), var(--weg-surface-hover));
+    color: var(--weg-fg);
+}
+
+.weg-btn-primary#weg-btn-new-group:focus-visible {
+    outline: 2px solid var(--weg-accent);
+    outline-offset: 2px;
+}
+
 .weg-group-tools .weg-btn,
 .weg-btn.weg-batch-toggle {
     height: 34px;
@@ -1677,11 +1703,15 @@
 }
 
 .weg-body {
+    --weg-sticky-header-inset: -10px;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior-y: contain;
     padding: 10px 14px;
+    background-color: var(--weg-bg-base, var(--weg-bg));
+    background-image: linear-gradient(var(--weg-bg), var(--weg-bg));
+    scroll-padding-block-start: 0;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -1755,7 +1785,7 @@
     border-radius: 8px;
     background-color: var(--weg-surface-base, var(--weg-surface));
     background-image: linear-gradient(var(--weg-surface), var(--weg-surface));
-    overflow: clip;
+    overflow: visible;
     flex-shrink: 0;
     contain: layout style;
 }
@@ -1765,15 +1795,21 @@
     border-radius: 8px;
     background-color: var(--weg-surface-base, var(--weg-surface));
     background-image: linear-gradient(var(--weg-surface), var(--weg-surface));
-    overflow: clip;
+    overflow: visible;
     flex-shrink: 0;
 }
 
 .weg-db-derived-header {
+    position: sticky;
+    top: var(--weg-sticky-header-inset, -10px);
+    z-index: 4;
+    isolation: isolate;
+    opacity: 1;
     width: 100%;
     min-height: 40px;
     padding: 0 12px;
     border: 0;
+    border-radius: 7px 7px 0 0;
     background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
     background-image: linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
     color: var(--weg-fg);
@@ -1784,9 +1820,14 @@
     cursor: pointer;
 }
 
+.weg-db-derived-header[aria-expanded="false"] {
+    border-radius: 7px;
+}
+
 .weg-db-derived-header:hover {
-    background-color: var(--weg-surface-hover);
-    background-image: linear-gradient(var(--weg-surface-hover), var(--weg-surface-hover));
+    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
+    background-image: linear-gradient(var(--weg-surface-hover), var(--weg-surface-hover)),
+                      linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
 }
 
 .weg-db-derived-name {
@@ -1866,12 +1907,16 @@
 
 .weg-group-header {
     position: sticky;
-    top: 0;
-    z-index: 2;
-    height: 40px;
+    top: var(--weg-sticky-header-inset, -10px);
+    z-index: 4;
+    min-height: 40px;
     padding: 0 10px 0 12px;
     background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
     background-image: linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
+    color: var(--weg-fg);
+    opacity: 1;
+    isolation: isolate;
+    border-radius: 7px 7px 0 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1885,7 +1930,9 @@
 }
 
 .weg-group-header[data-weg-group-header]:hover {
-    background: var(--weg-surface-hover);
+    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
+    background-image: linear-gradient(var(--weg-surface-hover), var(--weg-surface-hover)),
+                      linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
 }
 
 .weg-group-header-main {
@@ -3284,6 +3331,7 @@
     }
 
     .weg-body {
+        --weg-sticky-header-inset: -8px;
         padding: 8px 10px;
     }
 
