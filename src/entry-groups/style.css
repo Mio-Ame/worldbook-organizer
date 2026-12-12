@@ -10,7 +10,8 @@
     display: inline-flex;
     flex: 0 0 auto;
     align-items: stretch;
-    gap: 0;
+    gap: 5px !important;
+    inline-size: 150px;
     max-inline-size: 100%;
     vertical-align: middle;
 }
@@ -18,35 +19,37 @@
 #world_info_pagination.weg-native-page-size,
 #world_info_pagination .weg-native-page-size {
     display: inline-flex;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     flex-wrap: nowrap;
     align-items: center;
     gap: 6px;
-    inline-size: max-content;
+    inline-size: max-content !important;
+    min-inline-size: 0;
     max-inline-size: 100%;
+    box-sizing: border-box;
 }
 
 #weg-native-entry-controls > .menu_button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex-shrink: 0;
-    inline-size: auto;
+    flex: 0 0 auto;
+    min-inline-size: 0;
     block-size: var(--weg-native-page-height, auto);
     min-block-size: var(--weg-native-page-height, 0px);
-    font-size: var(--weg-native-page-font, inherit);
-    padding-inline: 8px;
+    font-size: 12px;
+    padding-inline: 6px;
     white-space: nowrap;
     margin: 0;
-    gap: 5px;
+    gap: 4px;
 }
 
 #weg-native-group-manager {
     box-sizing: border-box;
     border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 24%, transparent);
     background-color: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 8%, transparent);
-    border-start-end-radius: 0;
-    border-end-end-radius: 0;
+    flex: 1 1 auto !important;
+    border-radius: 6px;
     cursor: pointer;
 }
 
@@ -61,22 +64,142 @@
 
 #weg-native-entry-controls > .weg-native-entry-switch {
     flex: 0 0 auto;
-    inline-size: auto;
-    padding-inline: 6px;
-    border-start-start-radius: 0;
-    border-end-start-radius: 0;
-    border-inline-start: 0;
+    border-radius: 6px;
+    gap: 5px;
+    padding-inline: 7px;
 }
 
-.weg-native-entry-switch[aria-checked="true"] > span {
+.weg-native-entry-switch[aria-checked="true"] > .weg-native-visibility-label {
     color: var(--SmartThemeQuoteColor, currentColor);
 }
 
+.weg-native-entry-track {
+    display: inline-flex;
+    flex: 0 0 25px;
+    align-items: center;
+    inline-size: 25px;
+    block-size: 14px;
+    padding: 2px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 22%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 16%, transparent);
+    transition: background-color 0.14s ease;
+}
+
+.weg-native-entry-track > span {
+    display: block;
+    flex: 0 0 10px;
+    inline-size: 10px;
+    block-size: 10px;
+    border-radius: 50%;
+    background: var(--SmartThemeBodyColor, #fff);
+    box-shadow: 0 1px 2px color-mix(in srgb, #000 35%, transparent);
+    transform: translateX(0);
+    transition: transform 0.14s ease;
+}
+
+.weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track {
+    background-color: var(--SmartThemeQuoteColor, currentColor);
+}
+
+.weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track > span {
+    transform: translateX(11px);
+}
+
+.weg-native-entry-switch:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+#weg-native-entry-controls > .menu_button:focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor, currentColor);
+    outline-offset: 2px;
+}
+
+/* Keep the pagination shrinkable only while the borrowed entry controls are mounted. */
+#world_info_pagination:has(#weg-native-entry-controls) {
+    flex: 0 1 max-content !important;
+    min-inline-size: 0 !important;
+    max-inline-size: 100%;
+}
+
+#world_info_pagination:has(#weg-native-entry-controls) > .paginationjs {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+}
+
+#world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages {
+    flex: 1 1 5em !important;
+    min-inline-size: 0 !important;
+}
+
+#world_info_pagination:has(#weg-native-entry-controls) .paginationjs-nav {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@media (min-width: 1024px) {
+    #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_search {
+        flex: 0 1 13em !important;
+        inline-size: 13em !important;
+        min-inline-size: 0 !important;
+        max-inline-size: 100%;
+    }
+
+    #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_sort_order {
+        flex: 0 1 12em !important;
+        inline-size: 12em !important;
+        min-inline-size: 0 !important;
+        max-inline-size: 100%;
+    }
+
+    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages {
+        inline-size: auto !important;
+        width: auto !important;
+    }
+
+    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-size-changer > select {
+        flex: 0 0 60px;
+        inline-size: 60px !important;
+        min-inline-size: 0 !important;
+        padding-inline: 3px !important;
+    }
+}
+
 @media (max-width: 680px) {
-    #weg-native-group-manager > svg { display: none; }
-    #weg-native-entry-controls > #weg-native-group-manager {
-        padding-inline: 6px;
-        min-block-size: var(--weg-native-page-height, 36px);
+    #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_search,
+    #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_sort_order {
+        flex: 1 1 6em !important;
+        inline-size: auto !important;
+        min-inline-size: 0 !important;
+        max-inline-size: 100%;
+    }
+
+    #weg-native-entry-controls { inline-size: 150px !important; }
+
+    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-size-changer select {
+        inline-size: 54px !important;
+        min-inline-size: 0 !important;
+        padding-inline: 2px !important;
+        font-size: 11px;
+    }
+
+    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages {
+        gap: 2px !important;
+    }
+
+    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages .paginationjs-prev,
+    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages .paginationjs-next {
+        flex: 0 0 22px;
+        inline-size: 22px;
+        min-inline-size: 22px;
+    }
+
+    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-nav {
+        flex: 0 1 auto;
+        font-size: 10px;
     }
 }
 
@@ -191,12 +314,43 @@
     min-block-size: 34px;
     box-sizing: border-box;
     border: 1px solid var(--weg-border);
-    border-inline-start: 2px solid color-mix(in srgb, var(--weg-accent) 40%, var(--weg-border));
+    border-inline-start: 3px solid var(--weg-accent);
     border-radius: 8px;
-    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
-    background-image: linear-gradient(var(--weg-bg), var(--weg-bg-elevated));
+    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated)) !important;
+    background-image: linear-gradient(var(--weg-accent-soft), var(--weg-accent-soft)),
+                      linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated)) !important;
     box-shadow: 0 3px 7px -5px rgba(0, 0, 0, 0.45);
     color: var(--weg-fg);
+    opacity: 1;
+    isolation: isolate;
+}
+
+.weg-native-group-heading {
+    margin-block-start: 7px;
+}
+
+.weg-native-group-heading[data-weg-group-state="off"],
+.weg-native-sticky-group[data-weg-group-state="off"] {
+    background-color: var(--weg-surface-active) !important;
+    border-inline-start-color: var(--weg-fg-muted);
+    background-image: linear-gradient(color-mix(in srgb, var(--weg-fg-muted) 7%, transparent), color-mix(in srgb, var(--weg-fg-muted) 7%, transparent)),
+                      linear-gradient(var(--weg-surface-active), var(--weg-surface-active)) !important;
+}
+
+.weg-native-group-heading[data-weg-group-state="on"] .weg-native-group-disclosure > span,
+.weg-native-sticky-group[data-weg-group-state="on"] .weg-native-group-disclosure > span {
+    color: var(--weg-fg);
+    font-weight: 600;
+}
+
+.weg-native-group-heading[data-weg-group-state="off"] .weg-native-group-disclosure > span,
+.weg-native-sticky-group[data-weg-group-state="off"] .weg-native-group-disclosure > span {
+    color: color-mix(in srgb, var(--weg-fg) 78%, var(--weg-fg-muted));
+    font-weight: 500;
+}
+
+.world_entry.weg-native-group-member {
+    box-shadow: inset 1px 0 color-mix(in srgb, var(--weg-border-strong) 76%, transparent);
 }
 
 .weg-native-group-disclosure,

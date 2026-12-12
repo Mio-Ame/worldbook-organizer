@@ -191,7 +191,7 @@
 }
 
 .weg-native-list-sticky {
-    inset-block-start: var(--weg-native-title-height, 38px);
+    inset-block-start: var(--weg-native-title-height, 0px);
     z-index: 7;
 }
 
