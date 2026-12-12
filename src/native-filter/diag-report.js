@@ -8,6 +8,7 @@ import { SPECIAL_GROUPS, allGroupsExpandLimit } from '../core.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings, isTauriTavern } from '../host.js';
 import { isPhoneLike } from '../core/env.js';
 import { collectNativeEntryDiagnostics, collectPickerBoxStats, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, detectDiagnosticEnv, diagConsistencyCheck, gestureSummary, readRenderTakeover, sanitizeDiagText } from './diagnostics.js';
+import { readForeignBookJumpDiagnostics } from './foreign-book-jump.js';
 import { readDropdownBackground, readDropdownToolbar } from './bar-mount.js';
 import { sampleFoldIcon } from './fold-control.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from '../core/diag-stats.js';
@@ -190,6 +191,7 @@ export function diagDomSnapshot() {
 export function buildDiagnosticReport(mode = 'env') {
     const env = detectDiagnosticEnv();
     const settings = _latestSettings || {};
+    const foreignBookJump = readForeignBookJumpDiagnostics(settings);
     const cls = _latestClassification;
     const mounted = getActiveGlobalWorldSet?.() || new Set();
     const enhancedSignals = detectEnhancedScriptSignals();
@@ -281,6 +283,7 @@ export function buildDiagnosticReport(mode = 'env') {
             : null;
         return JSON.stringify({
             env,
+            foreignBookJump,
             panelDrag: readPanelDragDiagnostics(),
             // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
             strays: collectStrayWboNodes(),
@@ -586,6 +589,7 @@ export function buildDiagnosticReport(mode = 'env') {
                 // Third-party worldbook dropdown compat: whether our blind grouper found a root,
                 // matched rows and inserted headings. This is the field that answers
                 // 「全局这里跟世界书优化冲突、不显示分组」 on a phone.
+                foreignBookJump,
                 foreignGrouping: native.foreignGrouping,
                 foreignWorldbook: native.foreignWorldbook,
                 caps: env.caps,
@@ -610,6 +614,8 @@ export function buildDiagnosticReport(mode = 'env') {
             const lines = [];
             lines.push(`WBO 精炼 v${env.pluginVersion} | ${env.host} ST ${env.stVersion}`
                 + ` | ${env.browser}/${env.os} | ${env.viewport} | ${env.mobileViewport ? 'mobile' : 'desktop'}`);
+            const jump = foreignBookJump;
+            lines.push(`工作台 r${jump.revision} ${jump.result} 根${jump.roots}/${jump.bodyRoots} 框${jump.candidates}/${jump.inDock}/${jump.valid} 原${jump.nativeVisible} 替${jump.triggers} 组合${jump.combos}/${Number(jump.comboEnabled)} 小人${jump.characters} ${jump.lastPress}`);
             // 设备专项：TT（TauriTavern）套壳 WebView 的滚动/焦点行为与普通浏览器不同；
             // 安卓与 iOS 的合成 click、滚动条、软键盘行为也不一样，必须一行看清。
             {

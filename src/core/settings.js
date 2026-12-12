@@ -250,6 +250,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // 248 / S12: the third-party listbox now shares the primary global model (titles, pills,
     // folds, empty states). Default ON; `false` = never touch the vendor DOM (zero side effects).
     foreignDropdownBar: true,
+    showForeignComboShortcut: true,
     // X4：旧存储里的 false 会压过新默认；用一次性迁移标记区分"旧关闭"与"用户真关"。
     foreignDropdownBarMigrated: false,
     activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
@@ -419,6 +420,7 @@ export function normalizeSettings(raw) {
     merged.syncEntryOrderOnDrag = Boolean(merged.syncEntryOrderOnDrag);
     merged.groupPanelExpanded = Boolean(merged.groupPanelExpanded);
     merged.showNativeComboBtn = merged.showNativeComboBtn !== false;
+    merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;
     merged.entrySearchInTitle = merged.entrySearchInTitle !== false;
     merged.entrySearchInContent = merged.entrySearchInContent !== false;
     merged.entrySearchIncludeDisabled = merged.entrySearchIncludeDisabled !== false;

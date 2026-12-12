@@ -1602,7 +1602,7 @@ function openInlineTextPrompt({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null, closeProtection = null } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot = document.body } = {}) {
     if (!stack) {
         closeSubModal({ all: true });
     }
@@ -1647,7 +1647,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     overlay.appendChild(modal);
     let idSuffix = stackIdx;
     while (document.getElementById(overlay.id)) overlay.id = SUBMODAL_OVERLAY_ID + '-' + (++idSuffix);
-    document.body.appendChild(overlay);
+    mountRoot.appendChild(overlay);
     placeOverlayAboveOpenPanels(overlay);
     _subModalStack.push(overlay);
     if (closeProtection) subModalCloseProtection.set(overlay, closeProtection);

@@ -55,7 +55,7 @@ import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprin
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
 import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
 import { attachGroupedSelectControl, closeGroupedSelectControl, detachGroupedSelectControl, groupedSelectControls } from './native-filter/grouped-select-control.js';
-import { syncForeignBookJump, syncForeignBookJumpDocks } from './native-filter/foreign-book-jump.js';
+import { noteForeignBookJumpPress, syncForeignBookJump, syncForeignBookJumpDocks } from './native-filter/foreign-book-jump.js';
 import { openMobileEditorPickerSheet } from './native-filter/mobile-editor-picker.js';
 import { enhanceOpenGlobalDropdown } from './native-filter/global-dropdown.js';
 import { cleanupOpenEditorDropdown, enhanceOpenEditorDropdown } from './native-filter/editor-dropdown.js';
@@ -4234,7 +4234,7 @@ function setPendingClearedEditingWorld(value) { _pendingClearedEditingWorld = va
 export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false } = {}) {
     _latestClassification = classification;
     _latestSettings = settings;
-    syncForeignBookJump(_lifecycle?.signal, settings?.foreignDropdownBar);
+    syncForeignBookJump(_lifecycle?.signal, settings);
     document.querySelectorAll('.gr-select2-display[data-gr-select-id="world_info"], .gr-select2-display[data-gr-select-id="world_editor_select"]')
         .forEach((element) => syncEnhancedHostTheme(element));
     document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style]').forEach((element) => {
@@ -4655,7 +4655,8 @@ function buildPopupGroupedSections(
     const optByRealName = new Map();
     selectEl.querySelectorAll('option').forEach((opt) => {
         if (opt.value === '') return;
-        if (nameFromValue && opt.matches(':disabled')) return;
+        if (nameFromValue && (opt.matches(':disabled') || (!opt.selected && !_latestSettings?.showCharBooks
+            && _latestClassification?.byName?.get(opt.value)?.isInCharGroup))) return;
         const realName = nameFromValue ? opt.value : (opt.dataset.wboRealName || opt.textContent || '').trim();
         if (!nameFromValue) opt.dataset.wboRealName = realName;
         if (realName && !optByRealName.has(realName)) {
@@ -5771,7 +5772,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // stopNativeObservers 里既拿不到引用也没法 remove，`onDisable` 之后它们还在收事件。
     _lifecycle = new AbortController();
     const signal = _lifecycle.signal;
-    if (_latestClassification && _latestSettings) syncForeignBookJump(signal, _latestSettings.foreignDropdownBar);
+    if (_latestClassification && _latestSettings) syncForeignBookJump(signal, _latestSettings);
     // Blind adaptation for third-party worldbook dropdowns: scheduled from the press handler below.
     // A script disabled without a reload leaves its <style>/dropdown shells behind, and those
     // rules keep overriding ours: drop them as soon as we boot.
@@ -5798,7 +5799,10 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             // 顺手记一份渲染接管样本：报告常常是在下拉关掉之后才生成的。
             noteRenderTakeoverSample();
             // Some host selectors open and replace their pressed node before a click can occur.
-            if (event.button === 0 && event.isPrimary !== false) watchForeignDropdownOpen(event);
+            if (event.button === 0 && event.isPrimary !== false) {
+                noteForeignBookJumpPress(event.target);
+                watchForeignDropdownOpen(event);
+            }
             scheduleForeignGrouping('press');
         };
         const logKey = (event) => {

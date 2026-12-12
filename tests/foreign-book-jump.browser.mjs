@@ -35,6 +35,7 @@ test('third-party current book picker groups exact option values and keeps a sin
         worldbooks: Object.fromEntries(Object.keys(assignments).map(name => [name, { entries: {} }])),
         pluginSettings: {
             autoScanNewCharacters: false, foreignDropdownBar: true, foreignDropdownBarMigrated: true,
+            globalPresets: [],
             assignments, groups: [{ id: 'first', name: '首组' }, { id: 'second', name: '次组' }],
         },
     }) });
@@ -46,6 +47,16 @@ test('third-party current book picker groups exact option values and keeps a sin
         dock.style.cssText = 'position:fixed;top:54px;left:0;right:0;width:100vw;max-height:calc(100dvh - 64px);z-index:3053;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box';
         const body = document.createElement('div');
         body.style.cssText = 'min-height:0;overflow:auto;padding:12px';
+        const toolbar = document.createElement('div');
+        const nativePanel = document.createElement('button');
+        nativePanel.id = 'fixture-native-panel';
+        nativePanel.textContent = '原生面板 ›';
+        nativePanel.title = '打开酒馆原生世界书高级管理面板';
+        toolbar.append(nativePanel);
+        dock.append(toolbar);
+        document.addEventListener('pointerdown', event => {
+            if (!dock.contains(event.target) && !dock.hidden) dock.hidden = true;
+        }, true);
         const row = document.createElement('div');
         row.className = 'fixture-active-books-row';
         const decoy = document.createElement('select');
@@ -64,11 +75,12 @@ test('third-party current book picker groups exact option values and keeps a sin
             row.querySelector('select.fixture-book-jump-select')?.remove();
             const select = document.createElement('select');
             select.className = 'fixture-book-jump-select';
-            select.add(new Option('当前查看：' + current, current));
+            select.add(new Option(`当前查看：当前别名 (${current})`, current));
             const hostGroup = document.createElement('optgroup');
             hostGroup.label = '宿主分组';
             for (const name of names.filter(name => name !== current)) {
-                hostGroup.append(new Option(name + (name === '丙书' ? '（生效中）' : '（未启用）'), name));
+                const label = name === '丁书' ? `备用别名 (${name})` : name;
+                hostGroup.append(new Option(label + (name === '丙书' ? '（生效中）' : '（未启用）'), name));
             }
             select.append(hostGroup);
             select.addEventListener('change', () => {
@@ -82,6 +94,63 @@ test('third-party current book picker groups exact option values and keeps a sin
         window.renderBookJump('甲书');
         document.body.append(dock);
     }, Object.keys(assignments));
+
+    const combo = '#book-fixture [data-wbo-foreign-combo]';
+    await waitForCondition(cdp, () => !!document.querySelector('#fixture-native-panel + [data-wbo-foreign-combo]'));
+    await cdp.clickSelector(combo);
+    await cdp.clickSelector('#book-fixture #wbo-cmb-free-new-btn');
+    await cdp.evalFn(() => {
+        const name = document.querySelector('#wbo-cmb-name-input');
+        name.value = '快捷测试组合';
+        document.querySelector('.wbo-cmb-book-check[value="丙书"]').click();
+    });
+    const savePoint = await cdp.clickSelector('#wbo-cmb-save-only-btn', { scroll: false });
+    try {
+        await waitForCondition(cdp, () => document.querySelector('.wbo-cmb-card-name')?.textContent === '快捷测试组合');
+    } catch (error) {
+        const state = await cdp.evalFn(() => ({
+            dockHidden: document.querySelector('#book-fixture').hidden,
+            name: document.querySelector('#wbo-cmb-name-input')?.value,
+            checked: [...document.querySelectorAll('.wbo-cmb-book-check:checked')].map(input => input.value),
+            editStatus: document.querySelector('#wbo-cmb-edit-status')?.textContent,
+        }));
+        throw new Error(JSON.stringify({ state, savePoint, errors: cdp.getErrors() }), { cause: error });
+    }
+    await cdp.clickSelector('[data-cmb-act="apply"]');
+    await waitForCondition(cdp, () => !!document.querySelector('#book-fixture .is-active-combo'));
+    assert.equal(await cdp.evalFn(() => document.querySelector('#book-fixture').hidden), false);
+    await cdp.clickSelector('#book-fixture .wbo-submodal-overlay .wbo-modal-close');
+    await cdp.evalFn(async () => {
+        const { openSettingsModal } = await import('/scripts/extensions/third-party/worldbook-organizer/src/panel-settings.js');
+        openSettingsModal();
+        document.querySelector('[data-setting="showForeignComboShortcut"]').click();
+    });
+    await waitForCondition(cdp, async () => {
+        const state = await fetch('/__test/state').then(response => response.json());
+        return state.extension_settings.worldbook_organizer.showForeignComboShortcut === false
+            && !document.querySelector('[data-wbo-foreign-combo]');
+    });
+    await cdp.evalFn(() => {
+        const dock = document.querySelector('#book-fixture');
+        dock.hidden = true;
+        requestAnimationFrame(() => { dock.hidden = false; });
+    });
+    await waitForCondition(cdp, () => !document.querySelector('#book-fixture').hidden
+        && !!document.querySelector('#book-fixture .wbo-popup-select-trigger'));
+    assert.deepEqual(await cdp.evalFn(() => [
+        document.querySelectorAll('[data-wbo-foreign-combo]').length,
+        document.querySelectorAll('#fixture-native-panel').length,
+    ]), [0, 1]);
+    await cdp.evalFn(() => {
+        const setting = document.querySelector('[data-setting="showForeignComboShortcut"]');
+        setting.click();
+        setting.closest('.wbo-modal').querySelector('.wbo-modal-close').click();
+    });
+    await waitForCondition(cdp, async () => {
+        const state = await fetch('/__test/state').then(response => response.json());
+        return state.extension_settings.worldbook_organizer.showForeignComboShortcut === true
+            && document.querySelectorAll('[data-wbo-foreign-combo]').length === 1;
+    });
 
     const trigger = '#book-fixture .wbo-popup-select-trigger';
     const picker = '#book-fixture .wbo-mp-popover';
@@ -104,6 +173,17 @@ test('third-party current book picker groups exact option values and keeps a sin
     });
     assert.ok([triggerBox, ...geometry].every(box => box.width > 0 && box.height > 0 && box.inViewport && box.hit),
         JSON.stringify({ triggerBox, geometry }));
+    const report = await cdp.evalFn(() => JSON.parse(window.wboBuildDiagnostic('dev')).foreignBookJump);
+    assert.equal(report.result, 'attached');
+    assert.equal(report.triggers, 1);
+    assert.equal(report.nativeVisible, 0, JSON.stringify(await cdp.evalFn(() => [...document.querySelectorAll('#book-fixture select')].map(select => ({
+        classes: select.className, style: select.getAttribute('style'), display: getComputedStyle(select).display,
+        width: select.getBoundingClientRect().width,
+    })))));
+    assert.equal(report.combos, 1);
+    assert.equal(report.characters, 1);
+    assert.equal(report.unrecognizedBookLabels, 0);
+    assert.equal(JSON.stringify(report).includes('备用别名'), false);
     const firstFrame = await cdp.evalFn(() => ({
         triggers: document.querySelectorAll('#book-fixture .wbo-popup-select-trigger').length,
         pills: document.querySelectorAll('#book-fixture [data-pop-pill]').length,
@@ -160,11 +240,12 @@ test('third-party current book picker groups exact option values and keeps a sin
             overlays: document.querySelectorAll('.wbo-mp-backdrop').length,
             triggers: document.querySelectorAll('#book-fixture .wbo-popup-select-trigger').length,
             selectVisible: document.querySelector('.fixture-book-jump-select').getClientRects().length === 1,
+            combos: document.querySelectorAll('[data-wbo-foreign-combo]').length,
         };
         native.applyAllNativeWorldFilters(native._latestClassification, settings);
         return { off, on: document.querySelectorAll('#book-fixture .wbo-popup-select-trigger').length };
     });
-    assert.deepEqual(settingToggle, { off: { overlays: 0, triggers: 0, selectVisible: true }, on: 1 });
+    assert.deepEqual(settingToggle, { off: { overlays: 0, triggers: 0, selectVisible: true, combos: 1 }, on: 1 });
     await cdp.clickSelector(trigger);
     await cdp.evalFn(() => { document.querySelector('.fixture-book-jump-select').disabled = true; });
     await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-backdrop')
@@ -175,6 +256,27 @@ test('third-party current book picker groups exact option values and keeps a sin
     await cdp.evalFn(() => { document.querySelector('#book-fixture').hidden = true; });
     await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-backdrop')
         && !document.querySelector('#book-fixture .wbo-popup-select-trigger'));
+    await cdp.evalFn(async () => {
+        const native = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+        native._latestClassification.byName.get('丁书').isInCharGroup = true;
+        document.querySelector('#book-fixture').hidden = false;
+    });
+    const charToggle = '#book-fixture [data-wbo-foreign-character]';
+    await waitForCondition(cdp, () => !!document.querySelector('[data-wbo-foreign-character]'));
+    if (await cdp.evalFn(() => document.querySelector('[data-wbo-foreign-character]').getAttribute('aria-pressed') === 'false')) {
+        await cdp.clickSelector(charToggle);
+    }
+    await cdp.clickSelector(trigger);
+    assert.equal(await cdp.evalFn(() => document.querySelectorAll('#book-fixture [data-pop-val="丁书"]').length), 1);
+    await cdp.evalFn(async () => {
+        const native = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+        native.closeAllOpenWorldDropdowns();
+    });
+    await cdp.clickSelector(charToggle);
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-wbo-foreign-character]').getAttribute('aria-pressed')), 'false');
+    await cdp.clickSelector(trigger);
+    assert.equal(await cdp.evalFn(() => document.querySelectorAll('#book-fixture [data-pop-val="丁书"]').length), 0);
+    assert.deepEqual(await cdp.evalFn(() => [window.bookChanges, window.selectChanges]), [['乙书  （未启用）'], 1]);
     t.diagnostic(JSON.stringify({ firstFrame, triggerBox, geometry, statuses, isolated, settingToggle, changeEvents: 1, closeResidue: 0 }));
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
 });

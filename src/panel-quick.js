@@ -247,34 +247,43 @@ function ensureHeaderBar() {
             suppressNextClick = false;
             return;
         }
-        if (!_callbacks) return;
-        const { settings } = _callbacks.getState();
-        const nextShown = !Boolean(settings.showCharBooks);
-        // 这颗按钮是"角色世界书总开关"：显隐标志和两个下拉的排除列表必须一起改，
-        // 否则只翻 showCharBooks 会出现"图标点亮了、下拉框里还是没角色书"的反向矛盾。
-        setCharBooksExcluded(settings, !nextShown);
-        if (!nextShown && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
-            settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
-        }
-        if (nextShown) {
-            settings.charGroupCollapsed = false;
-            promoteSectionToTop(settings, SPECIAL_GROUPS.CHARACTER);
-        }
-        // Paint the flipped icon FIRST (rAF + macrotask guarantees paint commits before iOS unhides native `<select>`)
-        btn.classList.toggle('fa-user', nextShown);
-        btn.classList.toggle('fa-user-slash', !nextShown);
-        btn.classList.toggle('is-active', nextShown);
-        btn.setAttribute('aria-pressed', String(nextShown));
-        // 排除胶囊若正开着（设置面板的子窗口），也让它们立刻跟着变。
-        try { document.querySelector('#wbo-submodal-overlay')?.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips')); } catch { /* ignore */ }
-        requestAnimationFrame(() => {
-            setTimeout(() => {
-                void _callbacks?.onMutation({ save: true, charToggleOnly: true });
-            }, 0);
-        });
+        toggleCharacterBooks(shown => paintCharacterBookToggle(btn, shown));
     });
 
     return btn;
+}
+
+export function paintCharacterBookToggle(button, shown) {
+    const icon = button.querySelector('i') || button;
+    icon.classList.toggle('fa-user', shown);
+    icon.classList.toggle('fa-user-slash', !shown);
+    button.classList.toggle('is-active', shown);
+    button.setAttribute('aria-pressed', String(shown));
+    button.setAttribute('aria-label', shown ? '隐藏角色世界书' : '显示角色世界书');
+}
+
+export function toggleCharacterBooks(onPaint) {
+    if (!_callbacks) return;
+    const { settings } = _callbacks.getState();
+    const nextShown = !Boolean(settings.showCharBooks);
+    // 这颗按钮是"角色世界书总开关"：显隐标志和两个下拉的排除列表必须一起改，
+    // 否则只翻 showCharBooks 会出现"图标点亮了、下拉框里还是没角色书"的反向矛盾。
+    setCharBooksExcluded(settings, !nextShown);
+    if (!nextShown && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
+        settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
+    }
+    if (nextShown) {
+        settings.charGroupCollapsed = false;
+        promoteSectionToTop(settings, SPECIAL_GROUPS.CHARACTER);
+    }
+    onPaint?.(nextShown);
+    // 排除胶囊若正开着（设置面板的子窗口），也让它们立刻跟着变。
+    try { document.querySelector('#wbo-submodal-overlay')?.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips')); } catch { /* ignore */ }
+    requestAnimationFrame(() => {
+        setTimeout(() => {
+            void _callbacks?.onMutation({ save: true, charToggleOnly: true });
+        }, 0);
+    });
 }
 
 /**
@@ -416,7 +425,7 @@ function executeGlobalBooksSwitch(targetBooks, { mode = 'replace', label = '切�
  * - View 2 (`edit`): freely combine ANY worldbooks across collapsible groups (or seed from current active globals),
  *   save, or save & immediately activate!
  */
-function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCurrentActive = false } = {}) {
+function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCurrentActive = false, mountRoot } = {}) {
     if (!_callbacks) return;
     let { settings, classification } = _callbacks.getState();
 
@@ -426,7 +435,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         seedCurrentActive,
     );
 
-    const { modal } = createSubModal(
+    const { overlay, modal } = createSubModal(
         '全局世界书组合',
         `
             <div class="wbo-ai-step wbo-cmb-step" id="wbo-cmb-step-list"${startInEdit ? ' hidden' : ''}>
@@ -498,7 +507,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                 </div>
             </div>
         `,
-        { wide: true, pinnedLayout: true, floating: true },
+        { wide: true, pinnedLayout: true, floating: true, mountRoot },
     );
 
     const stepList = modal.querySelector('#wbo-cmb-step-list');
@@ -1081,6 +1090,9 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     } else {
         renderListView();
     }
+    return () => {
+        if (overlay.parentElement) closeSubModal({ overlay });
+    };
 }
 
 /**

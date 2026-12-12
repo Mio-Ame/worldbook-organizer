@@ -579,7 +579,11 @@ function openSettingsModal() {
                 </div>
 
                 <div class="wbo-card" data-settings-section="third-party-compatibility">
-                    <div class="wbo-ai-section-head"><span>第三方下拉兼容</span></div>
+                    <div class="wbo-ai-section-head"><span>第三方世界书工作台</span></div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="showForeignComboShortcut">
+                        <span>在「原生面板」旁显示「组合」快捷按钮</span>
+                    </label>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="foreignDropdownBar">
                         <span>第三方自建全局下拉：同款分组（关闭 = 原生）</span>
