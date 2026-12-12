@@ -5,7 +5,8 @@ import * as manifest from '../src/style-manifest.js';
 
 const read = (name) => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 test('R43: contrast sheet is a small lazy workbench asset, never a startup stylesheet', () => {
-    assert.deepEqual(manifest.WORKBENCH_STYLE_SHEETS, [manifest.WORKBENCH_STYLE, 'styles/91-workbench-contrast.css', 'styles/92-dedup-layout.css', 'styles/93-compare-editor.css']);
+    assert.deepEqual(manifest.WORKBENCH_STYLE_SHEETS, [manifest.WORKBENCH_STYLE, 'styles/91-workbench-contrast.css', 'styles/92-dedup-layout.css', 'styles/93-compare-editor.css', 'styles/94-entry-differences.css']);
+    assert.ok(!manifest.STYLE_SHEETS.includes('styles/94-entry-differences.css'));
     assert.ok(!manifest.STYLE_SHEETS.includes('styles/91-workbench-contrast.css'));
     const loader = read('src/workbench-styles.js');
     assert.match(loader, /Promise\.all/);

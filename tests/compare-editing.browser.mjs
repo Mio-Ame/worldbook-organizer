@@ -34,12 +34,20 @@ async function boot(cdp, url, viewport = VIEWPORTS.desktop, palette = 'classic',
     await cdp.clickSelector('[data-open-diff="left"]');
     await waitForCondition(cdp, () => !!document.querySelector('[data-diff-col="left"]'));
 }
+async function openLeftProperties(cdp) {
+    // WHY: Entries with attribute differences open the property panel on entry.
+    const selector = '[data-diff-meta-toggle="left"]';
+    const isOpen = await cdp.evalFn(selector => document.querySelector(selector)?.getAttribute('aria-expanded') === 'true', selector);
+    if (!isOpen) await cdp.clickSelector(selector);
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-meta-body="left"]')?.hidden), false);
+}
 test('R47: real stitch compare accepts keyboard edits in both panes and keeps explicit draft-save semantics', async () => fixture(async (cdp, url, server) => {
     for (const viewport of [{...VIEWPORTS.mobile,width:360}, VIEWPORTS.mobile, VIEWPORTS.desktop]) {
         await boot(cdp, url, viewport);
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-meta-toggle="left"]').getAttribute('aria-expanded')), 'true');
         await cdp.clickSelector('[data-diff-backdrop="left"]');
         await cdp.typeInto('[data-diff-field="left:content"]', '键盘实际修改正文');
-        await cdp.clickSelector('[data-diff-meta-toggle="left"]');
+        await openLeftProperties(cdp);
         await cdp.typeInto('[data-diff-field="left:keysText"]', '甲, 乙');
         await cdp.typeInto('[data-diff-field="left:depth"]', '6');
         await cdp.typeInto('[data-diff-field="left:order"]', '208');
@@ -56,7 +64,7 @@ test('R47: real stitch compare accepts keyboard edits in both panes and keeps ex
         await cdp.clickSelector('[data-open-diff="left"]');
         await waitForCondition(cdp, () => !!document.querySelector('[data-diff-col="left"]'));
         assert.equal(await cdp.evalFn(()=>document.querySelector('[data-diff-field="left:content"]').value), '键盘实际修改正文');
-        await cdp.clickSelector('[data-diff-meta-toggle="left"]');
+        await openLeftProperties(cdp);
         assert.deepEqual(await cdp.evalFn(() => ['keysText','depth','order'].map(field=>document.querySelector('[data-diff-field="left:'+field+'"]').value)), ['甲, 乙','6','208']);
         assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
     }
@@ -109,7 +117,7 @@ test('R47: generic host input styles cannot paint compare fields gray', async ()
         style.textContent='body input[type="text"],body input[type="number"],body textarea { background: rgb(128,128,128) !important; color: rgb(10,10,10) !important; -webkit-text-fill-color: rgb(10,10,10) !important; }';
         document.head.append(style);
     });
-    await cdp.clickSelector('[data-diff-meta-toggle="left"]');
+    await openLeftProperties(cdp);
     const gray=await cdp.evalFn(()=>[...document.querySelectorAll('[data-diff-col="left"] input, [data-diff-col="left"] textarea')].filter(el=>getComputedStyle(el).backgroundColor==='rgb(128, 128, 128)').map(el=>el.getAttribute('data-diff-field')));
     assert.deepEqual(gray,[]);
 }));
@@ -119,7 +127,7 @@ test('R47: all five palettes in light/dark keep native editing surfaces and sema
     for(const viewport of [VIEWPORTS.mobile,VIEWPORTS.desktop]) for(const palette of ['classic','ink','warm','sakura','host']) for(const mode of ['light','dark']) {
         await boot(cdp,url,viewport,palette,mode);
         await cdp.evalFn(()=>{const style=document.createElement('style');style.textContent='body input[type="text"], body input[type="number"], body textarea {background:#808080!important;color:#101010!important;-webkit-text-fill-color:#101010!important;}';document.head.append(style);});
-        await cdp.clickSelector('[data-diff-meta-toggle="left"]');
+        await openLeftProperties(cdp);
         const errors=await cdp.evalFn(()=>{
             const col=document.querySelector('[data-diff-col="left"]'), errors=[];
             const probe=document.createElement('span');col.append(probe);
@@ -167,7 +175,7 @@ test('R47: explicit readonly sources and missing write targets remain disabled',
 test('R50: compare picker paints a single text layer and property fields follow one type scale', async () => fixture(async (cdp, url) => {
     for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
         await boot(cdp, url, viewport);
-        await cdp.clickSelector('[data-diff-meta-toggle="left"]');
+        await openLeftProperties(cdp);
         const metrics = await cdp.evalFn(() => {
             const pick = document.querySelector('[data-diff-pick="left"]');
             const pickCs = getComputedStyle(pick);
@@ -214,7 +222,7 @@ test('R50: compare picker paints a single text layer and property fields follow 
 test('R50: compare picker paints a single text layer and property fields follow one type scale', async () => fixture(async (cdp, url) => {
     for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
         await boot(cdp, url, viewport);
-        await cdp.clickSelector('[data-diff-meta-toggle="left"]');
+        await openLeftProperties(cdp);
         const metrics = await cdp.evalFn(() => {
             const pick = document.querySelector('[data-diff-pick="left"]');
             const pickCs = getComputedStyle(pick);
