@@ -59,8 +59,16 @@ test('containment presentation puts the larger book first and follows visible di
         kind: 'subset', containment: 0.9, jaccard: 0.75,
     }), {
         books: ['large', 'small'],
-        relationLabel: '前者基本包含后者 (90%)',
+        relationLabel: '上方基本包含下方 (90%)',
     });
+    assert.equal(presentationModule.presentSimilarPair({
+        bookA: 'small', bookB: 'large', countA: 45, countB: 50,
+        kind: 'contains-b', containment: 1, jaccard: 0.9,
+    }).relationLabel, '上方完全包含下方');
+    assert.equal(presentationModule.presentSimilarPair({
+        bookA: 'small', bookB: 'large', countA: 45, countB: 50,
+        kind: 'similar', containment: 0.8, jaccard: 0.72,
+    }).relationLabel, '相似度 72%');
 });
 
 test('replacement pairs sort body, attributes, title-only, uniques, then same stably', () => {

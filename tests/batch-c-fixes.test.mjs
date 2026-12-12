@@ -330,8 +330,12 @@ test('C1/C2/C3/C4 structural invariants & 4-file version parity hold across all 
     assert.match(dedupJs, /bringOverlayToFront/);
     assert.match(dedupJs, /scheduleRefreshBookFingerprint/);
     assert.match(dedupJs, /presentSimilarPair/);
-    assert.match(dedupPresentation, /前者完全包含后者/);
-    assert.match(dedupPresentation, /前者基本包含后者/);
+    assert.match(dedupPresentation, /上方完全包含下方/);
+    assert.match(dedupPresentation, /上方基本包含下方/);
+    assert.match(dedupJs, /共同 \$\{sharedEntries\} 条/);
+    assert.match(dedupJs, /data-dedup-compare="\$\{esc\(JSON\.stringify\(books\)\)\}"/);
+    assert.match(dedupJs, /data-dedup-stitch="\$\{esc\(JSON\.stringify\(books\)\)\}"/);
+    assert.match(dedupJs, /\$\{books\.map\(\(name\) => renderBookRowItemHtml/);
     assert.match(entryJs, /_openingDedupPromise/);
     assert.match(managerJs, /closeProtection:/);
     assert.match(managerJs, /lastNonMousePointerAt/);

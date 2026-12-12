@@ -9,7 +9,8 @@ function findReplaceControls(dialog) {
     const findByCaption = pattern => buttons.find(button =>
         pattern.test(button.dataset.i18n?.trim()) || pattern.test(button.textContent.trim()));
     const nativeFileButton = findByCaption(replaceFile);
-    return nativeFileButton && findByCaption(replaceUrl) ? { controls, nativeFileButton } : null;
+    const nativeUrlButton = findByCaption(replaceUrl);
+    return nativeFileButton && nativeUrlButton ? { controls, nativeFileButton, nativeUrlButton } : null;
 }
 
 function resetReplaceMenu() {
@@ -30,11 +31,11 @@ export function watchCharacterReplaceDialogs(signal, mount) {
         if (!dialog.isConnected || !dialog.open || mounted.has(dialog)) return;
         const match = findReplaceControls(dialog);
         if (!match) return;
-        const { controls, nativeFileButton } = match;
+        const { controls, nativeFileButton, nativeUrlButton } = match;
 
         resetReplaceMenu();
         const lifecycle = new AbortController();
-        const row = mount(dialog, controls, lifecycle.signal, nativeFileButton);
+        const row = mount(dialog, controls, lifecycle.signal, { nativeFileButton, nativeUrlButton });
         if (!row) return;
         mounted.set(dialog, { row, lifecycle });
     }
@@ -74,20 +75,17 @@ export function keepReplaceDialogOpenOnFileCancel(input, signal) {
     input.addEventListener('cancel', event => event.stopPropagation(), { signal });
 }
 
-export function matchReplacementButtonStyle(row, nativeButton) {
-    const style = getComputedStyle(nativeButton);
-    const height = nativeButton.getBoundingClientRect().height;
-    const appearance = [
-        'color', '-webkit-text-fill-color', 'background', 'border', 'border-radius', 'box-shadow',
-        'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'padding', 'text-shadow',
-    ];
+export function matchReplacementButtonStyle(row, nativeButtons, signal) {
+    const [nativeUrlButton, nativeFileButton] = nativeButtons;
+    for (const button of nativeButtons) button?.classList.add('wbo-replace-native-secondary');
+    const height = nativeFileButton?.getBoundingClientRect().height || 0;
     for (const face of row.querySelectorAll('.wbo-replace-file:not(.is-primary) .wbo-replace-file-face')) {
-        for (const property of appearance) {
-            const value = style.getPropertyValue(property);
-            if (value) face.style.setProperty(property, value);
-        }
         if (height > 0) face.style.minHeight = height + 'px';
     }
+    signal?.addEventListener('abort', () => {
+        nativeUrlButton?.classList.remove('wbo-replace-native-secondary');
+        nativeFileButton?.classList.remove('wbo-replace-native-secondary');
+    }, { once: true });
 }
 
 export function bindReplacementChild(nativeDialog, dialogSignal, childSignal, close, requestClose = close) {

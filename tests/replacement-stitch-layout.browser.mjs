@@ -131,7 +131,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
                     });
                 }, {
                     getMigrations: () => migrations.values(),
-                    getEntry: (side, uid) => drafts[side].raw(uid),
+                    getEntry: (side, uid) => entries(side).find(entry => String(entry.uid) === String(uid)) || null,
                     onMigrate(side, uid) { migrations.migrate(side, uid, drafts); redraw(); },
                     onMigrateMany(side, uids) { migrations.migrateMany(side, uids, drafts); redraw(); },
                     onUndo(side, uid) {
@@ -163,7 +163,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
 
     for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile, { ...VIEWPORTS.mobile, width: 360, height: 700 }]) {
         await cdp.setViewport(viewport);
-        const geometry = await cdp.evalFn(() => {
+        const geometry = await cdp.evalFn(viewportWidth => {
             const modal = document.querySelector('.wbo-replace-comparison');
             const root = modal.querySelector('.wbo-replace-overview');
             const list = root.querySelector('.wbo-stitch-list');
@@ -173,17 +173,26 @@ test('replacement overview and shared entry detail preserve filtered navigation 
                     modal.dataset.wboPalette = palette;
                     modal.classList.toggle('wbo-theme-light', mode === 'light');
                     modal.classList.toggle('wbo-theme-dark', mode === 'dark');
-            const row = list.querySelector('[data-entry-uid="attrs"]');
+            const row = viewportWidth <= 767
+                ? list.querySelector('.wbo-replace-mobile-entry[data-entry-uid="attrs"]')
+                : list.querySelector('[data-replace-pane="left"] [data-entry-uid="attrs"]');
                     const name = row.querySelector('.wbo-stitch-entry-name');
-                    const badge = row.querySelector('.wbo-entry-difference-badge');
+            const badge = row.querySelector('.wbo-replace-pair-diff-badge');
                     const rect = el => el.getBoundingClientRect();
                     const center = el => (rect(el).top + rect(el).bottom) / 2;
                     const color = el => getComputedStyle(el).backgroundColor;
             const [first, second] = list.querySelectorAll('.wbo-replace-pair-card');
-            const gridColumns = getComputedStyle(first.querySelector('.wbo-replace-pair-sides')).gridTemplateColumns.trim().split(/\s+/).length;
+            const desktopSides = first.querySelector('.wbo-replace-pair-sides');
+            const mobilePair = first.querySelector('.wbo-replace-mobile-pair');
+            const gridColumns = viewportWidth <= 767
+                ? (mobilePair.getClientRects().length > 0 && desktopSides.getClientRects().length === 0 ? 1 : 0)
+                : getComputedStyle(desktopSides).gridTemplateColumns.trim().split(/\s+/).length;
                     const footer = modal.querySelector('.wbo-modal-footer');
                     const [save, confirm] = footer.children;
-                    themeResults.push({
+            const bodyBadge = list.querySelector('[data-difference-kind="body"] .wbo-replace-pair-diff-badge');
+            const attributeBadge = list.querySelector('[data-difference-kind="attributes"] .wbo-replace-pair-diff-badge');
+            const titleBadge = list.querySelector('[data-difference-kind="title"] .wbo-replace-pair-diff-badge');
+            themeResults.push({
                         centered: Math.abs(center(name) - center(badge)) < 1,
                         truncated: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
                     gap: rect(second).top - rect(first).bottom,
@@ -192,7 +201,8 @@ test('replacement overview and shared entry detail preserve filtered navigation 
                     oldName: list.querySelector('.wbo-replace-old-name')?.textContent,
                         layers: new Set([root, list.closest('section'), row].map(color)).size,
                         footer: rect(confirm).left - rect(save).right >= 6 && rect(confirm).right <= rect(footer).right + 1,
-                        badge: getComputedStyle(badge).borderTopLeftRadius === '999px',
+                badge: getComputedStyle(badge).borderTopLeftRadius === '999px',
+                statusTones: [bodyBadge, attributeBadge, titleBadge].map(color),
                     });
                 }
             }
@@ -200,7 +210,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
             const canScroll = list.scrollTop > 0;
             list.scrollTop = 0;
             return { themeResults, canScroll, filter: root.querySelector('[aria-pressed=true]').dataset.replaceFilter };
-        });
+        }, viewport.width);
         assert.equal(geometry.filter, 'modified');
         assert.equal(geometry.canScroll, true);
         assert.equal(geometry.themeResults.length, 10);
@@ -210,11 +220,43 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         for (const result of geometry.themeResults) {
             const { gridColumns, firstUid, oldName, ...visual } = result;
             assert.deepEqual(visual,
-                { centered: true, truncated: true, gap: 6, layers: 3, footer: true, badge: true }, viewport.name);
+                { centered: true, truncated: true, gap: 6, layers: 3, footer: true, badge: true,
+                    statusTones: result.statusTones }, viewport.name);
+            assert.equal(new Set(result.statusTones).size, 3, viewport.name + ' difference badge tones');
         }
     }
+    const mobilePairCounts = await cdp.evalFn(() => {
+        const root = document.querySelector('.wbo-replace-comparison .wbo-replace-overview');
+        const visible = element => element.getClientRects().length > 0;
+        const cards = [...root.querySelectorAll('.wbo-replace-pair-card')];
+        const paired = cards.filter(card => !['oldOnly', 'newOnly'].includes(card.dataset.pairStatus));
+        const renamed = cards.find(card => card.dataset.differenceKind === 'title');
+        const unique = cards.find(card => card.dataset.pairStatus === 'oldOnly');
+        const body = cards.find(card => card.dataset.differenceKind === 'body');
+        const attributes = cards.find(card => card.dataset.differenceKind === 'attributes');
+        return {
+            pairedDetails: paired.map(card => [...card.querySelectorAll('[data-replace-entry]')].filter(visible).length),
+            pairedTitles: paired.map(card => [...card.querySelectorAll('.wbo-stitch-entry-name')].filter(visible).length),
+            renamedDetails: [...renamed.querySelectorAll('[data-replace-entry]')].filter(visible).length,
+            renamedTitles: [...renamed.querySelectorAll('.wbo-stitch-entry-name')].filter(visible).length,
+            renamedOldNames: [...renamed.querySelectorAll('.wbo-replace-old-name')].filter(visible).length,
+            uniqueSide: unique.querySelector('.wbo-replace-mobile-side')?.textContent.trim(),
+            uniqueTransfer: unique.querySelector('[data-replace-migrate]')?.textContent.trim(),
+            bodyBadge: body.querySelector('.wbo-replace-pair-diff-badge')?.textContent.trim(),
+            attributeBadge: attributes.querySelector('.wbo-replace-pair-diff-badge')?.textContent.trim(),
+        };
+    });
+    assert.equal(mobilePairCounts.pairedDetails.every(count => count === 1), true);
+    assert.equal(mobilePairCounts.pairedTitles.every(count => count === 1), true);
+    assert.equal(mobilePairCounts.renamedDetails, 1);
+    assert.equal(mobilePairCounts.renamedTitles, 1);
+    assert.equal(mobilePairCounts.renamedOldNames, 1);
+    assert.equal(mobilePairCounts.uniqueSide, '旧卡');
+    assert.equal(mobilePairCounts.uniqueTransfer, '迁入新卡');
+    assert.equal(mobilePairCounts.bodyBadge, '正文差异');
+    assert.equal(mobilePairCounts.attributeBadge, '属性差异');
 
-    await cdp.clickSelector('[data-replace-pane="left"] [data-entry-uid="attrs"]');
+    await cdp.clickSelector('.wbo-replace-mobile-entry[data-entry-uid="attrs"]');
     const readDetail = () => cdp.evalFn(() => {
         const root = document.querySelector('[data-wbo-replace-diff]');
         const bar = root.querySelector('.wbo-diffview-topbar');
@@ -247,7 +289,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal((await readDetail()).page, '29/31');
     await cdp.clickSelector('[data-diff-close]');
     await cdp.clickSelector('[data-replace-filter="newOnly"]');
-    await cdp.clickSelector('[data-replace-pane="right"] [data-replace-entry]');
+    await cdp.clickSelector('.wbo-replace-mobile-entry[data-entry-uid="new-a"]');
     assert.equal((await readDetail()).page, '1/2');
     await cdp.clickSelector('[data-diff-next]');
     assert.equal((await readDetail()).page, '2/2');
@@ -258,7 +300,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     await cdp.clickSelector('[data-diff-close]');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter][aria-pressed="true"]').dataset.replaceFilter), 'newOnly');
     await cdp.clickSelector('[data-replace-filter="same"]');
-    await cdp.clickSelector('[data-replace-pane="left"] [data-replace-entry]');
+    await cdp.clickSelector('.wbo-replace-mobile-entry[data-entry-uid="same"]');
     assert.equal((await readDetail()).summary, '完全相同 当前条目属性与正文完全一致');
     assert.equal((await readDetail()).page, '1/1');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-next]').disabled), true);
@@ -278,7 +320,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
 
     await cdp.evalFn(() => window.wboMigrationFixture.mount());
     await cdp.clickSelector('[data-migration-test] [data-replace-filter="newOnly"]');
-    await cdp.clickSelector('[data-migration-test] [data-entry-uid="20"]');
+    await cdp.clickSelector('[data-migration-test] [data-replace-pane="right"] [data-entry-uid="20"]');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test-detail] [data-diff-ov="right-to-left"]').textContent.trim()), '迁入旧卡');
     await cdp.clickSelector('[data-migration-test-detail] [data-diff-ov="right-to-left"]');
     await waitForCondition(cdp, () => document.querySelector('[data-migration-test-detail] [data-diff-field="left:content"]')?.value === '新草稿正文甲');
@@ -294,6 +336,12 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal(repeated.result.alreadyMigrated, true);
     assert.equal(repeated.before, repeated.after);
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-filter="newOnly"]').textContent.trim()), '仅新卡 2');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-filter="modified"]').textContent.trim()), '有差异 2');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] .wbo-replace-mobile-entry[data-entry-uid="20"] .wbo-stitch-entry-name')?.textContent.trim()), '新卡独有甲');
+    await cdp.clickSelector('[data-migration-test] [data-replace-pane="right"] [data-entry-uid="20"]');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test-detail] [data-diff-field="left:keysText"]')?.value), '新甲');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test-detail] [data-diff-field="right:keysText"]')?.value), '新甲');
+    await cdp.clickSelector('[data-migration-test-detail] [data-diff-close]');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-migrate-all="right"]').textContent.trim()), '全部迁入旧卡 (1)');
     await cdp.clickSelector('[data-migration-test] [data-replace-migrate-all="right"]');
     assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().leftChanges), 2);

@@ -1,6 +1,10 @@
 import { summarizeReplacementEntries } from './character-replace-card.js';
 import { esc } from './panel-window.js';
-import { entryDifferenceLabels as labels } from './stitch-entry-differences.js';
+import {
+    entryDifferenceLabels as labels,
+    replacementDifferenceKind,
+    replacementDifferenceLabel,
+} from './stitch-entry-differences.js';
 
 const filterLabels = { all: '全部', ...labels };
 const matchesFilter = (pair, filter) => filter === 'all'
@@ -37,6 +41,7 @@ function sideHtml(side, pair, index) {
     const isUniqueStatus = pair.status === 'oldOnly' || pair.status === 'newOnly';
     const isUniqueSource = !isUniqueStatus || sourceSide === side || !pair.migration;
     const badgeStatus = isUniqueStatus && !isUniqueSource ? '' : pair.status;
+    const differenceKind = replacementDifferenceKind(pair);
     const oldName = side === 'right' && pair.left && pair.right && pair.differences?.fields?.title
         ? `<span class="wbo-replace-old-name">旧名：${esc(pair.left.title || '(无标题)')}</span>` : '';
     return `<div class="wbo-replace-pair-side" data-replace-pane="${side}">
@@ -45,10 +50,31 @@ function sideHtml(side, pair, index) {
                 <span class="wbo-stitch-entry-name" title="${esc(title)}">${esc(title)}</span>
                 ${oldName}
             </span>
-            ${badgeStatus ? `<span class="wbo-entry-difference-badge" data-entry-status="${badgeStatus}">${labels[badgeStatus]}</span>`
+            ${badgeStatus ? `<span class="wbo-replace-pair-diff-badge" data-difference-kind="${differenceKind}">${replacementDifferenceLabel(pair)}</span>`
                 : pair.migration?.targetSide === side ? '<span class="wbo-replace-migration-side-label">已迁入</span>' : ''}
         </button>
     </div>`;
+}
+
+function mobileEntryHtml(pair, index) {
+    const isUnique = pair.status === 'oldOnly' || pair.status === 'newOnly';
+    const side = isUnique ? (pair.status === 'oldOnly' ? 'left' : 'right') : 'right';
+    const entry = pair[side];
+    if (!entry) return '';
+    const title = String(entry.title || entry.comment || '(无标题)');
+    const differenceKind = replacementDifferenceKind(pair);
+    const sideLabel = isUnique ? `<span class="wbo-replace-mobile-side">${side === 'left' ? '旧卡' : '新卡'}</span>` : '';
+    const oldName = differenceKind === 'title' && pair.left && pair.right
+        ? `<span class="wbo-replace-old-name">旧名：${esc(pair.left.title || pair.left.comment || '(无标题)')}</span>` : '';
+    return `<button type="button" class="wbo-replace-mobile-entry wbo-replace-stitch-entry"
+        data-replace-entry="${index}" data-entry-side="${side}" data-entry-uid="${esc(uidOf(entry))}">
+        ${sideLabel}
+        <span class="wbo-replace-entry-copy">
+            <span class="wbo-stitch-entry-name" title="${esc(title)}">${esc(title)}</span>
+            ${oldName}
+        </span>
+        <span class="wbo-replace-pair-diff-badge" data-difference-kind="${differenceKind}">${replacementDifferenceLabel(pair)}</span>
+    </button>`;
 }
 
 function pairHtml(pair, index) {
@@ -59,11 +85,13 @@ function pairHtml(pair, index) {
     const canMigrate = sourceSide && !migration;
     const targetLabel = sourceSide === 'left' ? '新卡' : '旧卡';
     const undoSide = migration?.sourceSide || sourceSide;
-    return `<article class="wbo-replace-pair-card" data-pair-status="${pair.status}">
+    const differenceKind = replacementDifferenceKind(pair);
+    return `<article class="wbo-replace-pair-card" data-pair-status="${pair.status}" data-difference-kind="${differenceKind}">
         <div class="wbo-replace-pair-sides">
             ${sideHtml('left', pair, index)}
             ${sideHtml('right', pair, index)}
         </div>
+        <div class="wbo-replace-mobile-pair">${mobileEntryHtml(pair, index)}</div>
         <div class="wbo-replace-pair-actions">
             ${migration ? `<span class="wbo-replace-migration-note">${migrationText}</span>
                 <button type="button" class="wbo-replace-migration-action" data-replace-undo="${undoSide}" data-source-uid="${esc(migration.sourceUid)}">撤销迁入</button>` : ''}
@@ -114,7 +142,8 @@ export function mountReplacementStitchOverview(root, openEntry, {
         const newUnique = new Set(pairs.filter(pair => pair.status === 'newOnly').map(pair => uidOf(pair.right)));
         for (const record of records) (record.sourceSide === 'left' ? oldUnique : newUnique).add(record.sourceUid);
         const totals = { ...baseTotals, oldOnly: oldUnique.size, newOnly: newUnique.size };
-        totals.modified += totals.oldOnly + totals.newOnly;
+        // WHY: Unique-filter history may retain migrated records, but the modified count must match visible non-same pairs.
+        totals.modified = pairs.filter(pair => pair.status !== 'same').length;
         const matchedRate = pairs.length ? Math.floor(100 * baseTotals.same / pairs.length) + '%' : '—';
         const displayed = visiblePairs();
         const migratableCount = filter === 'oldOnly' || filter === 'newOnly'

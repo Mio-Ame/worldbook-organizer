@@ -63,16 +63,28 @@ export function compareEntryDrafts(left, right) {
     return { status: body || Object.keys(different).length ? 'modified' : 'same', fields: different, body };
 }
 
+export function replacementDifferenceKind(pair) {
+    if (pair?.status === 'oldOnly' || pair?.status === 'newOnly') return pair.status;
+    if (!pair?.left || !pair?.right) return pair?.left ? 'oldOnly' : 'newOnly';
+    const difference = pair.differences || compareEntryDrafts(
+        createDraftFromEntry(pair.left), createDraftFromEntry(pair.right),
+    );
+    if (difference.status === 'same') return 'same';
+    if (difference.body) return 'body';
+    if (Object.keys(difference.fields || {}).some(field => field !== 'title')) return 'attributes';
+    return 'title';
+}
+
+export function replacementDifferenceLabel(pair) {
+    return ({
+        body: '正文差异', attributes: '属性差异', title: '仅改标题',
+        oldOnly: '仅旧卡', newOnly: '仅新卡', same: '相同',
+    })[replacementDifferenceKind(pair)];
+}
+
 export function sortReplacementPairs(pairs = []) {
-    const priority = (pair) => {
-        if (!pair.left || !pair.right) return 3;
-        const diff = pair.differences || compareEntryDrafts(createDraftFromEntry(pair.left), createDraftFromEntry(pair.right));
-        if (diff.status === 'same') return 4;
-        if (diff.body) return 0;
-        if (Object.keys(diff.fields).some(field => field !== 'title')) return 1;
-        return 2;
-    };
-    return pairs.map((pair, index) => ({ pair, index, rank: priority(pair) }))
+    const priorities = { body: 0, attributes: 1, title: 2, oldOnly: 3, newOnly: 3, same: 4 };
+    return pairs.map((pair, index) => ({ pair, index, rank: priorities[replacementDifferenceKind(pair)] ?? 3 }))
         .sort((a, b) => a.rank - b.rank || a.index - b.index)
         .map(({ pair }) => pair);
 }

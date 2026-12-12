@@ -82,7 +82,12 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     const getPairs = () => pairReplacementEntries(extract(left.draft), extract(right.draft));
     const refreshOverview = mountReplacementStitchOverview(overviewRoot, openEntry, {
         getMigrations: () => migrations.values(),
-        getEntry: (side, uid) => (side === 'left' ? left : right)?.raw(uid),
+        getEntry: (side, uid) => {
+            const draft = (side === 'left' ? left : right)?.draft;
+            return draft
+                ? extract(draft).find(entry => String(entry.uid) === String(uid)) || null
+                : null;
+        },
         onMigrate: (side, uid) => migrateEntry(side, uid),
         onMigrateMany: (side, uids) => migrateEntries(side, uids),
         onUndo: (side, uid) => undoMigration(side, uid),
@@ -229,7 +234,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
 }
 
 export function installReplaceCharacterComparison(signal) {
-    watchCharacterReplaceDialogs(signal, (dialog, controls, dialogSignal, nativeFileButton) => {
+    watchCharacterReplaceDialogs(signal, (dialog, controls, dialogSignal, nativeButtons) => {
         const avatar = currentReplacementAvatar();
         if (!avatar) return null;
         const row = document.createElement('div');
@@ -285,7 +290,7 @@ export function installReplaceCharacterComparison(signal) {
             }
         }, { signal: dialogSignal });
         // WHY: Sharing the host flex row shrinks and wraps its original three buttons on phones.
-        matchReplacementButtonStyle(row, nativeFileButton);
+        matchReplacementButtonStyle(row, [nativeButtons.nativeUrlButton, nativeButtons.nativeFileButton], dialogSignal);
         controls.before(row);
         return row;
     });
