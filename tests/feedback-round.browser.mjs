@@ -2529,6 +2529,123 @@ test('263 mobile editor: narrower anchored sheet, consistent character lines and
     },'mobile=1');
 });
 
+test('desktop ordinary editor: character book names have breathing room and row dividers', async t => {
+    const charBooks = [
+        '秋庭设定长篇（主）',
+        '同名角色设定长篇（1）',
+        '同名角色设定长篇（2）',
+        '第四位角色原书名称',
+    ];
+    const owners = ['第一位角色', '第二位角色', '第三位角色', '第四位角色'];
+    const seed = {
+        ...ordinaryToolbarSeed,
+        characters: charBooks.map((world, i) => ({
+            avatar: `spacing-${i}.png`, name: owners[i],
+            data: { name: owners[i], extensions: { world } },
+        })),
+        worldbooks: { ...ordinaryToolbarSeed.worldbooks, ...Object.fromEntries(charBooks.map(name => [name, { entries: {} }])) },
+        pluginSettings: {
+            ...ordinaryToolbarSeed.pluginSettings,
+            autoScanNewCharacters: false, hideCharBooksByDefault: false, showCharBooks: true,
+            charBookTitleMode: 'char_with_sub', showNativeOptgroups: true,
+            pinCurrentChatCharBookInEditor: true,
+            editorHiddenGroupIds: [], globalHiddenGroupIds: [], dropdownCollapsed: {}, dropdownCollapsedSingle: {},
+        },
+    };
+    await withHost(VIEWPORTS.desktop, seed, async cdp => {
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"] .wbo-s2-char-row')));
+        await cdp.evalFn(() => {
+            document.documentElement.style.setProperty('--SmartThemeBorderColor', 'transparent');
+        });
+        const metrics = await cdp.evalFn(names => {
+            const dropdown = document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"]');
+            const search = dropdown?.querySelector('.select2-search__field');
+            const roleGroup = [...(dropdown?.querySelectorAll('li.select2-results__option--group') || [])]
+                .find(group => group.textContent.includes('角色世界书'));
+            const rows = [...(roleGroup?.querySelectorAll('li.select2-results__option') || [])]
+                .filter(row => row.querySelector('.wbo-s2-item.wbo-s2-char-row'));
+            const pick = row => {
+                const item = row.querySelector('.wbo-s2-item.wbo-s2-char-row');
+                const title = item?.querySelector('.wbo-s2-title');
+                const sub = item?.querySelector('.wbo-s2-sub');
+                const rect = row.getBoundingClientRect();
+                const titleRect = title?.getBoundingClientRect();
+                const subRect = sub?.getBoundingClientRect();
+                const itemStyle = getComputedStyle(item);
+                return {
+                    world: item?.dataset.wboWorld || '', title: title?.textContent || '', sub: sub?.textContent || '',
+                    height: rect.height, top: rect.top, bottom: rect.bottom,
+                    titleSubGap: subRect && titleRect ? subRect.left - titleRect.right : null,
+                    itemShadow: itemStyle.boxShadow, itemBorderBottom: itemStyle.borderBottomWidth,
+                    itemBorderColor: itemStyle.borderBottomColor,
+                };
+            };
+            const regularRow = [...(dropdown?.querySelectorAll('.wbo-s2-item:not(.wbo-s2-char-row)') || [])]
+                .find(item => item.dataset.wboWorld === '普通回归书0')?.closest('li.select2-results__option');
+            const regularItem = regularRow?.querySelector('.wbo-s2-item');
+            const primaryItem = [...(dropdown?.querySelectorAll('.wbo-s2-item.wbo-s2-char-row') || [])]
+                .find(item => item.dataset.wboWorld === names[0]);
+            const primaryGroup = primaryItem?.closest('li[data-wbo-dd-group]');
+            const primaryRow = primaryItem?.closest('li.select2-results__option');
+            return {
+                role: dropdown?.dataset.wboInstanceRole || '',
+                searchValue: search?.value ?? null,
+                themeBorderToken: getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeBorderColor').trim(),
+                dropdownInkToken: getComputedStyle(dropdown).getPropertyValue('--wbo-dropdown-ink').trim(),
+                groupLabel: roleGroup?.querySelector(':scope > .select2-results__group')?.textContent.trim() || '',
+                groupId: roleGroup?.getAttribute('data-wbo-dd-group') || '',
+                rows: rows.map(pick),
+                primary: primaryItem && primaryRow ? {
+                    world: primaryItem.dataset.wboWorld,
+                    groupId: primaryGroup?.getAttribute('data-wbo-dd-group') || '',
+                    height: primaryRow.getBoundingClientRect().height,
+                    gap: primaryItem.querySelector('.wbo-s2-sub')?.getBoundingClientRect().left
+                        - primaryItem.querySelector('.wbo-s2-title')?.getBoundingClientRect().right,
+                    shadow: getComputedStyle(primaryItem).boxShadow,
+                } : null,
+                ordinary: regularItem ? {
+                    world: regularItem.dataset.wboWorld,
+                    shadow: getComputedStyle(regularItem).boxShadow,
+                    borderBottom: getComputedStyle(regularItem).borderBottomWidth,
+                    height: regularRow.getBoundingClientRect().height,
+                } : null,
+            };
+        }, charBooks);
+        t.diagnostic(JSON.stringify(metrics));
+        assert.equal(metrics.role, 'editor');
+        assert.equal(metrics.searchValue, '', 'ordinary desktop fixture must be opened without text search');
+        assert.equal(metrics.themeBorderToken, 'transparent');
+        assert.notEqual(metrics.dropdownInkToken, 'transparent');
+        assert.equal(metrics.groupId, '__char__', `role rows must be measured beneath the actual custom group parent: ${JSON.stringify(metrics)}`);
+        assert.match(metrics.groupLabel, /角色世界书\s*\(3\)/);
+        assert.ok(metrics.rows.length >= 3, `expected three or more actual character rows inside the role group: ${JSON.stringify(metrics)}`);
+        assert.deepEqual(metrics.rows.map(row => row.title).sort(), owners.slice(1).sort(),
+            `character names remain visible with their original book names: ${JSON.stringify(metrics.rows)}`);
+        assert.ok(metrics.rows.every(row => Math.abs(row.height - 46) <= 1), `role row outer heights must remain 46px: ${JSON.stringify(metrics.rows)}`);
+        assert.ok(metrics.rows.slice(1).every((row, i) => Math.abs(row.top - metrics.rows[i].bottom) <= 1), `role rows must keep their original adjacency without added margins: ${JSON.stringify(metrics.rows)}`);
+        assert.ok(metrics.rows.every(row => row.titleSubGap >= 8 && row.titleSubGap <= 10), `title/subtitle visual gap should be 8–10px: ${JSON.stringify(metrics.rows)}`);
+        assert.ok(metrics.rows.every(row => {
+            const shadowDivider = row.itemShadow.includes('inset') && row.itemShadow.includes('color(srgb')
+                && row.itemShadow.includes('/ 0.16');
+            const borderDivider = parseFloat(row.itemBorderBottom) >= 1 && !row.itemBorderColor.endsWith(', 0)');
+            return shadowDivider || borderDivider;
+        }),
+            `each character item needs a visible in-row theme divider: ${JSON.stringify(metrics.rows)}`);
+        assert.ok(metrics.primary && metrics.primary.groupId !== '__char__' && Math.abs(metrics.primary.height - 46) <= 1
+            && Math.abs(metrics.primary.gap - 6) <= 1 && metrics.primary.shadow === 'none',
+        `the top bare role book must retain its original geometry and styling: ${JSON.stringify(metrics.primary)}`);
+        assert.ok(metrics.rows.some(row => row.sub.includes('（1）')) && metrics.rows.some(row => row.sub.includes('（2）')),
+            `two same-title books must retain distinguishable suffixes: ${JSON.stringify(metrics.rows)}`);
+        assert.ok(metrics.ordinary && !metrics.ordinary.shadow.includes('inset') && metrics.ordinary.borderBottom === '0px',
+            `ordinary group rows must not inherit the character divider: ${JSON.stringify(metrics.ordinary)}`);
+        await cdp.clickSelector('.select2-dropdown[data-wbo-instance-role="editor"] .wbo-s2-item[data-wbo-world="同名角色设定长篇（1）"] .wbo-s2-title');
+        const selected = await cdp.evalFn(() => [...document.getElementById('world_editor_select').selectedOptions]
+            .map(option => option.textContent.trim()));
+        assert.ok(selected.includes('同名角色设定长篇（1）'), `character book row must remain selectable: ${JSON.stringify(selected)}`);
+    });
+});
+
 test('263 global pill expansion uses full later rows and keeps one button fixed', async t => {
     await withHost(VIEWPORTS.desktop,{},async cdp=>{
         const samples=[];
