@@ -37,11 +37,23 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
             const dialog = document.createElement('dialog');
             dialog.className = 'wbo-replace-fixture';
             dialog.innerHTML = '<h3>替换角色</h3><div class="popup-controls"><div class="menu_button">替换为 URL</div><div class="menu_button">替换为文件</div><div class="menu_button popup-button-cancel">否</div></div>';
+            dialog.style.width = 'min(340px, 90vw)';
+            const controls = dialog.querySelector('.popup-controls');
+            controls.style.cssText = 'display:flex; align-items:stretch; gap:12px;';
+            for (const button of controls.children) {
+                button.style.cssText = 'flex:1 1 auto; min-width:0;';
+            }
             dialog.querySelector('.popup-button-cancel').addEventListener('click', () => dialog.close());
             document.body.append(dialog);
             dialog.showModal();
+            window.nativeReplaceButtons = [...controls.children];
+            window.readNativeControls = () => [...controls.children].map(button => {
+                const { left, top, width, height } = button.getBoundingClientRect();
+                return { left, top, width, height };
+            });
+            window.nativeControlsBefore = window.readNativeControls();
         };
-        window.pickFixtureCard = () => {
+        window.pickFixtureCard = (format = 'png') => {
             const card = {
                 spec: 'chara_card_v2', spec_version: '2.0',
                 data: { name: '新版角色', extensions: {}, character_book: { name: '新书', entries: [
@@ -49,7 +61,24 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
                 ] } },
             };
             const transfer = new DataTransfer();
-            transfer.items.add(new File([JSON.stringify(card)], '新版.json', { type: 'application/json' }));
+            const json = JSON.stringify(card);
+            let file;
+            if (format === 'png') {
+                const signature = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+                const makeChunk = (type, bytes) => {
+                    const chunk = new Uint8Array(12 + bytes.length);
+                    new DataView(chunk.buffer).setUint32(0, bytes.length);
+                    chunk.set(new TextEncoder().encode(type), 4);
+                    chunk.set(bytes, 8);
+                    return chunk;
+                };
+                const base64 = btoa(String.fromCharCode(...new TextEncoder().encode(json)));
+                const metadata = new TextEncoder().encode('chara\0' + base64);
+                file = new File([signature, makeChunk('tEXt', metadata), makeChunk('IEND', [])], '新版.png', { type: 'image/png' });
+            } else {
+                file = new File([format === 'invalid' ? '{}' : json], '新版.json', { type: 'application/json' });
+            }
+            transfer.items.add(file);
             const input = document.querySelector('[data-wbo-replace-file]');
             input.files = transfer.files;
             input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -58,11 +87,64 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
         window.openFixtureReplace();
     });
     await waitForCondition(cdp, () => !!document.querySelector('[data-wbo-replace-compare]'));
-    assert.deepEqual(await cdp.evalFn(() => {
-        const button = document.querySelector('dialog[open] .popup-controls [data-wbo-replace-compare]');
-        return [button?.previousElementSibling.textContent, button?.textContent, button?.nextElementSibling.textContent];
-    }), ['替换为文件', '替换前对比世界书', '否']);
+    const layout = await cdp.evalFn(() => {
+        const dialog = document.querySelector('.wbo-replace-fixture');
+        const controls = dialog.querySelector('.popup-controls');
+        const row = dialog.querySelector('[data-wbo-replace-compare-row]');
+        return {
+            separateRow: row.nextElementSibling === controls
+                && row.getBoundingClientRect().bottom <= controls.getBoundingClientRect().top + 1,
+            sameButtons: [...controls.children].every((button, i) => button === window.nativeReplaceButtons[i]),
+            text: [...controls.children].map(button => button.textContent),
+            before: window.nativeControlsBefore,
+            after: window.readNativeControls(),
+        };
+    });
+    assert.equal(layout.separateRow, true);
+    assert.equal(layout.sameButtons, true);
+    assert.deepEqual(layout.text, ['替换为 URL', '替换为文件', '否']);
+    for (const [index, after] of layout.after.entries()) {
+        for (const prop of ['left', 'width', 'height']) {
+            assert.ok(Math.abs(after[prop] - layout.before[index][prop]) <= 1, JSON.stringify(layout));
+        }
+        assert.ok(Math.abs((after.top - layout.after[0].top) - (layout.before[index].top - layout.before[0].top)) <= 1);
+    }
     await cdp.clickSelector('[data-wbo-replace-compare]');
+    await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-replace-file]')));
+    const picker = await cdp.evalFn(() => {
+        const label = document.querySelector('[data-wbo-replace-choose]');
+        const input = label.querySelector('input[type=file]');
+        const { left, top, width, height } = label.getBoundingClientRect();
+        return {
+            geometry: { left, top, width, height, input: input.getBoundingClientRect().toJSON(),
+                hit: document.elementFromPoint(left + width / 2, top + height / 2)?.outerHTML.slice(0, 250),
+                pointerEvents: getComputedStyle(input).pointerEvents },
+            text: label.innerText.trim(),
+            touchable: height >= 44 && document.elementFromPoint(left + width / 2, top + height / 2) === input,
+            compact: label.closest('.wbo-modal').getBoundingClientRect().height <= innerHeight * 0.55,
+            comparisonMounted: Boolean(document.querySelector('[data-wbo-replace-confirm], [data-diff-save]')),
+        };
+    });
+    const { geometry, ...pickerState } = picker;
+    assert.deepEqual(pickerState, { text: '选择角色卡 PNG／JSON', touchable: true, compact: true, comparisonMounted: false }, JSON.stringify(geometry));
+    await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
+    await cdp.evalFn(() => {
+        document.querySelector('[data-wbo-replace-file]').addEventListener('click', event => {
+            window.fixturePickedByTouch = event.isTrusted;
+        }, { once: true });
+    });
+    const { left, top, width, height } = geometry;
+    for (const type of ['touchStart', 'touchEnd']) {
+        await cdp.send('Input.dispatchTouchEvent', {
+            type, touchPoints: type === 'touchStart' ? [{ x: left + width / 2, y: top + height / 2 }] : [],
+        });
+    }
+    await waitForCondition(cdp, () => window.fixturePickedByTouch === true);
+    await cdp.send('Page.setInterceptFileChooserDialog', { enabled: false });
+    await cdp.evalFn(() => window.pickFixtureCard('invalid'));
+    await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-picker-status]')?.textContent.includes('请选择带角色数据'));
+    assert.equal(await cdp.evalFn(() => !document.querySelector('[data-wbo-replace-file]').disabled
+        && !document.querySelector('[data-diff-save]')), true);
     await cdp.evalFn(() => window.pickFixtureCard());
     await waitForCondition(cdp, () => !!document.querySelector('[data-diff-save]'));
     await cdp.clickSelector('[data-diff-ov="left-to-right"]');
@@ -112,7 +194,7 @@ test('mobile replacement preview uses stitch diff and keeps writes behind explic
         };
     });
     await cdp.clickSelector('[data-wbo-replace-compare]');
-    await cdp.evalFn(() => window.pickFixtureCard());
+    await cdp.evalFn(() => window.pickFixtureCard('json'));
     await waitForCondition(cdp, () => !!document.querySelector('[data-diff-ov="left-to-right"]:enabled'));
     await cdp.clickSelector('[data-diff-ov="left-to-right"]');
     await waitForCondition(cdp, () => document.querySelector('[data-diff-field="right:content"]')?.value === '旧正文');
