@@ -28,21 +28,17 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         const same = { uid: 'same', title: '相同条目', content: '相同正文' };
         const attr = { uid: 'attrs', title: '标题很长'.repeat(40), content: '属性测试正文', keys: ['旧词'], position: 1 };
         const body = { uid: 'body', title: '正文变化', content: '旧版正文' };
-        const both = { uid: 'both', title: '两种变化', content: '旧文', disabled: true };
+        const both = { uid: 'both', title: '标题 ABC', content: '旧文', disabled: true };
         const renamed = { uid: 'renamed', title: '旧名称', content: '同一正文' };
         const oldOnly = { uid: 'old', title: '原卡附录', content: '仅旧正文' };
         const newOnly = [{ uid: 'new-a', title: '新增甲', content: '新增甲正文' }, { uid: 'new-b', title: '新增乙', content: '新增乙正文' }];
         const filler = Array.from({ length: 24 }, (_, n) => ({ uid: 'item' + n, title: '扩展条目 ' + n, content: '旧内容 ' + n }));
         const pairs = pairReplacementEntries(
             [same, attr, body, both, renamed, oldOnly, ...filler],
-            [same, { ...attr, keys: ['新词'], position: 0 }, { ...body, content: '新版正文' }, { ...both, content: '新文', disabled: false },
+            [same, { ...attr, keys: ['新词'], position: 0 }, { ...body, content: '新版正文' }, { ...both, title: '标题 abc', content: '新文', disabled: false },
                 { ...renamed, uid: 'renamed-new', title: '新名称' },
                 ...newOnly, ...filler.map(item => ({ ...item, content: '新' + item.content }))],
         );
-        const bodyAndRenamePair = pairs.find(pair => pair.left?.uid === 'both' && pair.right?.uid === 'both');
-        bodyAndRenamePair.right.title = '改名且改正文';
-        bodyAndRenamePair.differences.fields.title = '标题';
-
         const { modal } = createSubModal('新旧世界书缝合',
             '<div class="wbo-stitch-root wbo-replace-overview"></div><div class="wbo-diffview-root" data-wbo-replace-diff hidden></div>'
             + '<div class="wbo-modal-footer wbo-footer-pair"><button class="wbo-btn">保存到旧世界书</button><button class="wbo-btn" data-wbo-replace-confirm>用新卡替换角色</button></div>',
@@ -267,7 +263,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal(mobilePairCounts.bodyAndRenameDetails, 1);
     assert.equal(mobilePairCounts.bodyAndRenameTitles, 1);
     assert.equal(mobilePairCounts.bodyAndRenameOldNames, 1);
-    assert.equal(mobilePairCounts.bodyAndRenameOldNameText, '旧名：两种变化');
+    assert.equal(mobilePairCounts.bodyAndRenameOldNameText, '旧名：标题 ABC');
     assert.equal(mobilePairCounts.bodyAndRenameBadge, '正文差异');
     assert.equal(mobilePairCounts.attributeBadge, '属性差异');
 
