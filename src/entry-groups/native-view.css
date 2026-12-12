@@ -1,25 +1,39 @@
 /* Native drawer controls and group rows; loaded after the shared entry-groups theme tokens. */
 #weg-native-entry-controls {
-    gap: 7px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
 }
 
 #weg-native-entry-controls > #weg-native-group-manager,
 #weg-native-entry-controls > #weg-native-group-enabled {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    width: auto;
+    inline-size: auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    white-space: nowrap;
     box-sizing: border-box;
-    min-block-size: var(--weg-native-page-height, 32px);
+    block-size: var(--weg-native-page-height, 28px);
+    min-block-size: var(--weg-native-page-height, 28px);
+    max-block-size: var(--weg-native-page-height, 28px);
     margin: 0;
     border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 28%, transparent);
-    border-radius: 7px;
+    border-radius: 6px;
     background: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 6%, transparent);
     color: var(--SmartThemeBodyColor, currentColor);
-    font-size: var(--weg-native-page-font, inherit);
+    font-size: var(--weg-native-page-font, 12px);
+    font-weight: 600;
     line-height: 1;
 }
 
 #weg-native-entry-controls > #weg-native-group-manager {
-    gap: 5px;
-    padding-inline: 9px;
-    font-weight: 600;
+    gap: 4px;
+    padding-inline: 6px;
 }
 
 #weg-native-entry-controls > #weg-native-group-manager:hover {
@@ -33,15 +47,16 @@
 }
 
 .weg-native-entry-external {
-    font-size: 0.9em;
-    opacity: 0.8;
+    display: block;
+    flex: 0 0 12px;
+    inline-size: 12px;
+    block-size: 12px;
+    opacity: 0.82;
 }
 
 #weg-native-entry-controls > #weg-native-group-enabled {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding-inline: 8px;
+    gap: 5px;
+    padding-inline: 6px;
 }
 
 .weg-native-visibility-label {
@@ -87,12 +102,6 @@
 }
 
 @media (max-width: 680px) {
-    #weg-native-entry-controls > #weg-native-group-manager,
-    #weg-native-entry-controls > #weg-native-group-enabled {
-        gap: 5px;
-        padding-inline: 6px;
-        font-size: max(0.82em, var(--weg-native-page-font, 0.82em));
-    }
     .weg-native-entry-track {
         flex-basis: 25px;
         inline-size: 25px;
@@ -114,7 +123,7 @@
 }
 
 #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading {
-    order: var(--weg-native-group-rank, 0);
+    order: var(--weg-native-order, 0);
     position: relative;
     z-index: 1;
     /* WHY: The list is a column flex container; keep the heading's basis on its natural height. */

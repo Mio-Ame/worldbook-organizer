@@ -677,6 +677,12 @@
     color: var(--wbo-st-fg);
 }
 
+.wbo-replace-migration-action.is-batch.is-undo {
+    border-color: var(--wbo-st-accent-border, var(--wbo-st-card-on-border));
+    background: var(--wbo-st-accent-tint, var(--wbo-st-card-on));
+    font-weight: 600;
+}
+
 .wbo-replace-migration-action:disabled { opacity: .55; cursor: default; }
 
 @media (max-width: 767px) {
@@ -711,8 +717,10 @@
     .wbo-replace-mobile-row::before {
         content: "";
         position: absolute;
+        z-index: 1;
         inset-block: 4px;
-        inset-inline-start: 0;
+        /* WHY: the tone bar must sit on the white card's left border instead of floating in the gap. */
+        inset-inline-start: 5px;
         width: 2px;
         border-radius: 999px;
         background: var(--wbo-replace-source-tone, var(--wbo-st-border));

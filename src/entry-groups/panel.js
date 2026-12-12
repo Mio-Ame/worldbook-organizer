@@ -50,12 +50,14 @@ import {
     copyTextToClipboard,
     detectHostColorScheme,
     getActiveChatBoundProfile,
+    getCachedWorldInfoEntryUids,
     getCurrentChatSaveContext,
     getNativeGroupingPreferences,
     getNativeGroupingState,
     setNativeGroupingRequested,
     getPreferredDefaultBook,
     getSettings,
+    getVisibleNativeEditorEntryUids,
     getWorldNames,
     loadWorldbookEntryForEditUncached,
     locateEntryInNativeEditor,
@@ -69,7 +71,7 @@ import {
 import { removeNativeEntryPoint, syncNativeEntryPoint } from './native-entry-point.js';
 import { attachGroupedSelectControl, closeGroupedSelectControl } from '../native-filter.js';
 import { saveWorldbookEntriesOrderDirect } from '../host.js';
-import { bindEntryGroupReordering, planEntryGroupOrder, planNativeEntryMove, planNativeGroupMove } from './entry-reorder.js';
+import { bindEntryGroupReordering, nativeMixUidOrder, planEntryGroupOrder, planNativeGroupMove, planNativeMixMove } from './entry-reorder.js';
 import { captureTogglePreset, computeTogglePresetPlan, upsertTogglePreset } from './toggle-presets.js';
 import { renderTogglePresetResult, renderTogglePresetsPage } from './toggle-presets-view.js';
 import {
@@ -538,49 +540,38 @@ export function syncAllNativeEntryPoints() {
     });
 }
 
-async function moveNativeEntry(worldName, uid, targetGroupId, targetUid, after) {
-    if (!worldName || _writingToggle || _savingEntryOrder) return;
+function sortSummariesByNativeMix(worldName, summaries) {
+    if (!worldName || !Array.isArray(summaries) || summaries.length === 0) return summaries;
+    const config = getSettings().books?.[worldName];
+    if (!config) return summaries;
+    const order = nativeMixUidOrder(config, summaries.map(({ uid }) => uid));
+    const rank = new Map(order.map((uid, index) => [uid, index]));
+    return [...summaries].sort((a, b) => (rank.get(a.uid) ?? Infinity) - (rank.get(b.uid) ?? Infinity));
+}
+
+async function moveNativeEntry(worldName, uid, drop) {
+    if (!worldName || _writingToggle) return { ok: false };
     const callbacks = _callbacks;
-    let beforeConfig;
-    let previousOrder;
-    let readonlyUids = new Set();
-    let moved = false;
-    try {
-        _savingEntryOrder = true;
-        setGroupToggleBusy(true);
-        const result = await saveWorldbookEntriesOrderDirect(worldName, (entries) => {
-            if (_callbacks !== callbacks) return [];
-            beforeConfig = cloneBookConfig(getSettings().books?.[worldName]);
-            const summaries = extractWorldbookEntrySummaries({ entries });
-            previousOrder = summaries.map(({ uid }) => uid);
-            readonlyUids = getDatabaseGroupingView(summaries, beforeConfig).readOnlyUids;
-            if (readonlyUids.has(String(uid)) || readonlyUids.has(String(targetUid ?? ''))) return [];
-            const order = planNativeEntryMove(entries, beforeConfig, uid, targetGroupId, targetUid, after);
-            moved = order.length > 0;
-            return preserveDatabaseReadonlyOrder(previousOrder, order, readonlyUids);
-        }, { excludeUids: () => readonlyUids });
-        if (_callbacks !== callbacks) return;
-        if (!result.ok) { showToast('error', result.error || '移动条目失败'); return; }
-        if (!moved) return;
-        const settings = getSettings();
-        const config = getBookConfigMutable(settings, worldName);
-        if (targetGroupId === SPECIAL_GROUP_UNGROUPED) delete config.assignments[uid];
-        else config.assignments[uid] = targetGroupId;
-        pushUndoAction(worldName, { config: beforeConfig, orderUids: previousOrder, label: '撤回条目移动' });
-        saveBookConfigWithCleanEmpty(settings, worldName, config);
-        if (_isOpen && _currentBook === worldName && result.orderedUids) {
-            const rank = new Map(result.orderedUids.map((id, index) => [id, index]));
-            _loadedSummaries.sort((a, b) => (rank.get(a.uid) ?? Infinity) - (rank.get(b.uid) ?? Infinity));
-        }
-        showToast('success', '已保存条目分组和显示顺序');
-        return { orderedUids: result.orderedUids };
-    } catch (error) { showToast('error', `移动条目失败：${error?.message || ''}`); }
-    finally {
-        if (_callbacks === callbacks) {
-            _savingEntryOrder = false;
-            setGroupToggleBusy(false, worldName);
-        }
+    const settings = getSettings();
+    const config = getBookConfigMutable(settings, worldName);
+    const beforeConfig = cloneBookConfig(config);
+    // R64: read the cached worldbook rows only; dragging writes plugin settings, never host data.
+    const cachedUids = getCachedWorldInfoEntryUids(worldName);
+    const plan = planNativeMixMove(config, cachedUids.length ? cachedUids : getVisibleNativeEditorEntryUids(), uid, drop);
+    if (!plan?.changed || _callbacks !== callbacks) return { ok: false };
+    const uidKey = String(uid);
+    config.nativeMixOrder = plan.tokens;
+    if (plan.groupId === SPECIAL_GROUP_UNGROUPED) delete config.assignments[uidKey];
+    else config.assignments[uidKey] = plan.groupId;
+    pushUndoAction(worldName, { config: beforeConfig, label: '撤回条目移动' });
+    saveBookConfigWithCleanEmpty(settings, worldName, config);
+    syncAllNativeEntryPoints();
+    if (_isOpen && _currentBook === worldName) {
+        _loadedSummaries = sortSummariesByNativeMix(worldName, _loadedSummaries);
+        renderBodyAndFooterOnly();
     }
+    showToast('success', '已更新条目分组与显示顺序');
+    return { ok: true, groupId: plan.groupId, undoToken: _undoStacks.get(worldName)?.at(-1) || null };
 }
 
 function changeNativeGroupDisplay(worldName, change) {
@@ -807,7 +798,7 @@ async function loadBookIntoModal(worldName, { silent = false, preserveSelection 
     if (isDatabaseAutoGroupingEnabled(getSettings(), clean)) {
         _databaseRefreshState = _databaseRefreshMode === 'manual' ? 'manual' : 'ready';
     }
-    _loadedSummaries = bookRes.summaries;
+    _loadedSummaries = sortSummariesByNativeMix(clean, bookRes.summaries);
     _greetingCharName = greetRes.characterName || '';
     _greetingIndex = greetRes.greetingIndex || null;
     void _greetingCharName;
@@ -932,7 +923,7 @@ export async function handleExternalEntriesUpdated(worldName, { showToastOnCompl
     }
 
     _loadError = '';
-    _loadedSummaries = bookRes.summaries;
+    _loadedSummaries = sortSummariesByNativeMix(clean, bookRes.summaries);
     const curSettings = getSettings();
     if (curSettings.books?.[clean]) {
         const validSet = new Set(_loadedSummaries.map((e) => e.uid));
@@ -1238,24 +1229,37 @@ function wireShellEvents(modal) {
         onMove: async (draggedUid, targetUid, after) => {
             const worldName = _currentBook;
             let readonlyUids = new Set();
+            let previousUids = [];
             _savingEntryOrder = true;
             try {
                 const bookConfig = normalizeBookConfig(getSettings().books?.[worldName]);
-                const result = await saveWorldbookEntriesOrderDirect(worldName, (entries) =>
-                    {
-                        const summaries = extractWorldbookEntrySummaries({ entries });
-                        readonlyUids = getDatabaseGroupingView(summaries, bookConfig).readOnlyUids;
-                        if (readonlyUids.has(String(draggedUid)) || readonlyUids.has(String(targetUid))) return [];
-                        const currentUids = summaries.map(({ uid }) => uid);
-                        const proposed = planEntryGroupOrder(entries, bookConfig, draggedUid, targetUid, after);
-                        return preserveDatabaseReadonlyOrder(currentUids, proposed, readonlyUids);
-                    }, { excludeUids: () => readonlyUids });
-                if (!result.ok) showToast('error', result.error || '保存条目顺序失败');
-                else if (result.updatedCount > 0) {
+                const result = await saveWorldbookEntriesOrderDirect(worldName, (entries) => {
+                    const summaries = extractWorldbookEntrySummaries({ entries });
+                    readonlyUids = getDatabaseGroupingView(summaries, bookConfig).readOnlyUids;
+                    if (readonlyUids.has(String(draggedUid)) || readonlyUids.has(String(targetUid))) return [];
+                    previousUids = summaries.map(({ uid }) => uid);
+                    const proposed = planEntryGroupOrder(entries, bookConfig, draggedUid, targetUid, after);
+                    return preserveDatabaseReadonlyOrder(previousUids, proposed, readonlyUids);
+                }, { excludeUids: () => readonlyUids });
+                if (!result.ok) { showToast('error', result.error || '保存条目顺序失败'); return; }
+                if (result.updatedCount > 0) {
                     if (_isOpen && _currentBook === worldName) {
                         const rank = new Map(result.orderedUids.map((uid, index) => [uid, index]));
                         _loadedSummaries.sort((a, b) => (rank.get(a.uid) ?? Infinity) - (rank.get(b.uid) ?? Infinity));
                         renderBodyAndFooterOnly();
+                    }
+                    // Keep the native drawer's free-mix order in sync with the manager's row order.
+                    const settings = getSettings();
+                    const config = getBookConfigMutable(settings, worldName);
+                    const targetGroup = config.assignments[String(targetUid)] || SPECIAL_GROUP_UNGROUPED;
+                    const drop = targetGroup === SPECIAL_GROUP_UNGROUPED
+                        ? { kind: 'top', targetUid, after }
+                        : { kind: 'member', targetUid, after };
+                    const plan = planNativeMixMove(config, previousUids, draggedUid, drop);
+                    if (plan?.changed) {
+                        config.nativeMixOrder = plan.tokens;
+                        saveBookConfigWithCleanEmpty(settings, worldName, config);
+                        syncAllNativeEntryPoints();
                     }
                     showToast('success', '条目显示顺序已保存');
                 }

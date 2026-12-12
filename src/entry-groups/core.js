@@ -183,6 +183,12 @@ export function normalizeBookConfig(raw) {
         pinnedEntryUids,
         nativeGroupOrder: [...new Set(Array.isArray(src.nativeGroupOrder) ? src.nativeGroupOrder : [])]
             .filter((id) => seenIds.has(id) || id === SPECIAL_GROUP_UNGROUPED),
+        // R64: free mixing of top-level entries and group folders, stored as `g:<groupId>` / `e:<uid>`.
+        nativeMixOrder: [...new Set(Array.isArray(src.nativeMixOrder) ? src.nativeMixOrder : [])]
+            .filter((token) => typeof token === 'string' && (
+                (token.startsWith('g:') && seenIds.has(token.slice(2)))
+                || (token.startsWith('e:') && token.length > 2)
+            )),
     };
 }
 
@@ -230,6 +236,7 @@ export function cloneBookConfig(bookConfig) {
         pinnedGroupIds: [...norm.pinnedGroupIds],
         pinnedEntryUids: [...norm.pinnedEntryUids],
         nativeGroupOrder: [...norm.nativeGroupOrder],
+        nativeMixOrder: [...norm.nativeMixOrder],
     };
 }
 
@@ -244,6 +251,7 @@ export function isBookConfigEmpty(bookConfig) {
         && norm.pinnedGroupIds.length === 0
         && norm.pinnedEntryUids.length === 0
         && Object.keys(norm.pausedGroupStates).length === 0
+        && norm.nativeMixOrder.length === 0
     );
 }
 
@@ -664,6 +672,10 @@ export function removeGroupFromBookConfig(bookConfig, groupId) {
     }
     if (Array.isArray(bookConfig.nativeGroupOrder)) {
         bookConfig.nativeGroupOrder = bookConfig.nativeGroupOrder.filter((id) => id !== gid);
+    }
+    if (Array.isArray(bookConfig.nativeMixOrder)) {
+        // Drop the folder token; its former members stay listed as top-level entry tokens.
+        bookConfig.nativeMixOrder = bookConfig.nativeMixOrder.filter((token) => token !== `g:${gid}`);
     }
     return true;
 }

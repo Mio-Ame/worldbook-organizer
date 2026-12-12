@@ -1369,6 +1369,18 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     box-shadow: 0 1px 2px rgba(24, 26, 31, 0.08) !important;
 }
 
+/* R: an undoable overwrite/edit turns the toolbar undo into a clearly highlighted action. */
+.wbo-stitch-status-pill.is-accent {
+    background: var(--wbo-st-accent-tint, var(--wbo-st-hover)) !important;
+    border-color: var(--wbo-st-accent-border, var(--wbo-st-border)) !important;
+    color: var(--wbo-st-fg) !important;
+    font-weight: 600 !important;
+}
+
+.wbo-stitch-status-pill.is-accent:hover {
+    background: color-mix(in srgb, var(--wbo-st-accent-tone, var(--wbo-st-accent-border)) 18%, var(--wbo-st-seg-track, #EAECE8)) !important;
+}
+
 /* Favorites group pills: keep the group name and its count visually separated */
 .wbo-stitch-status-pill.is-fav-pill {
     gap: 0 !important;

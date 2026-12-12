@@ -1,5 +1,30 @@
 import { reorderEntryUids } from '../core.js';
-import { buildGroupedView, extractWorldbookEntrySummaries, SPECIAL_GROUP_UNGROUPED } from './core.js';
+import {
+    buildGroupedView,
+    extractWorldbookEntrySummaries,
+    normalizeBookConfig,
+    SPECIAL_GROUP_UNGROUPED,
+} from './core.js';
+
+const GROUP_TOKEN = 'g:';
+const ENTRY_TOKEN = 'e:';
+const groupToken = (id) => GROUP_TOKEN + id;
+const entryToken = (uid) => ENTRY_TOKEN + String(uid);
+
+function readToken(token) {
+    if (typeof token !== 'string') return null;
+    if (token.startsWith(GROUP_TOKEN) && token.length > GROUP_TOKEN.length) {
+        return { type: 'group', id: token.slice(GROUP_TOKEN.length) };
+    }
+    if (token.startsWith(ENTRY_TOKEN) && token.length > ENTRY_TOKEN.length) {
+        return { type: 'entry', uid: token.slice(ENTRY_TOKEN.length) };
+    }
+    return null;
+}
+
+function serializeTokens(tokens) {
+    return tokens.map((token) => (token.type === 'group' ? groupToken(token.id) : entryToken(token.uid)));
+}
 
 export function getNativeGroupOrder(config) {
     const available = new Set([...(config?.groups || []).map(({ id }) => id), SPECIAL_GROUP_UNGROUPED]);
@@ -28,6 +53,162 @@ export function planEntryGroupOrder(entries, config, draggedUid, targetUid, afte
     return summaries.map(({ uid }) => memberSet.has(uid) ? reordered.orderedUids[index++] : uid);
 }
 
+/**
+ * R64: the native drawer renders an ordered mix of top-level entries and custom group folders.
+ * `nativeMixOrder` stores `g:<groupId>` / `e:<uid>` tokens; entries assigned to a group are
+ * painted inside that folder while their token order defines the in-group order.
+ * Rendering never writes the worldbook: it only needs the current row uids.
+ */
+export function computeNativeMixLayout(rawConfig, uids = []) {
+    const config = normalizeBookConfig(rawConfig);
+    const groups = new Map(config.groups.map((group) => [group.id, group]));
+    const groupOrderIds = getNativeGroupOrder(config).filter((id) => id !== SPECIAL_GROUP_UNGROUPED && groups.has(id));
+    const groupOf = (uid) => (groups.has(config.assignments[uid]) ? config.assignments[uid] : SPECIAL_GROUP_UNGROUPED);
+
+    const seenGroups = new Set();
+    const seenEntries = new Set();
+    const tokens = [];
+    for (const raw of config.nativeMixOrder) {
+        const token = readToken(raw);
+        if (!token) continue;
+        if (token.type === 'group') {
+            if (!groups.has(token.id) || seenGroups.has(token.id)) continue;
+            seenGroups.add(token.id);
+            tokens.push(token);
+        } else {
+            if (seenEntries.has(token.uid)) continue;
+            seenEntries.add(token.uid);
+            tokens.push(token);
+        }
+    }
+    for (const id of groupOrderIds) {
+        if (seenGroups.has(id)) continue;
+        seenGroups.add(id);
+        tokens.push({ type: 'group', id });
+    }
+    for (const rawUid of uids) {
+        const uid = String(rawUid ?? '');
+        if (!uid || seenEntries.has(uid)) continue;
+        seenEntries.add(uid);
+        tokens.push({ type: 'entry', uid });
+    }
+
+    // Slots keep the free mixing between folders and top-level entries, while the folder sequence
+    // itself stays owned by the manager (native order + pinned first).
+    const groupSlots = [];
+    tokens.forEach((token, index) => { if (token.type === 'group') groupSlots.push(index); });
+    const orderedGroups = groupOrderIds.filter((id) => seenGroups.has(id));
+    groupSlots.forEach((slot, index) => {
+        if (orderedGroups[index]) tokens[slot] = { type: 'group', id: orderedGroups[index] };
+    });
+
+    const entryTokensByGroup = new Map();
+    for (const token of tokens) {
+        if (token.type !== 'entry') continue;
+        const groupId = groupOf(token.uid);
+        if (groupId === SPECIAL_GROUP_UNGROUPED) continue;
+        if (!entryTokensByGroup.has(groupId)) entryTokensByGroup.set(groupId, []);
+        entryTokensByGroup.get(groupId).push(token.uid);
+    }
+
+    let cursor = 0;
+    const groupOrder = new Map();
+    const rowOrder = new Map();
+    const groupMembers = new Map();
+    const orderedRowUids = [];
+    for (const token of tokens) {
+        if (token.type === 'group') {
+            if (groupOrder.has(token.id)) continue;
+            groupOrder.set(token.id, cursor++);
+            const members = entryTokensByGroup.get(token.id) || [];
+            groupMembers.set(token.id, members);
+            for (const uid of members) {
+                rowOrder.set(uid, cursor++);
+                orderedRowUids.push(uid);
+            }
+            continue;
+        }
+        if (rowOrder.has(token.uid) || groupOf(token.uid) !== SPECIAL_GROUP_UNGROUPED) continue;
+        rowOrder.set(token.uid, cursor++);
+        orderedRowUids.push(token.uid);
+    }
+
+    return {
+        tokens,
+        tokenStrings: serializeTokens(tokens),
+        groupOrder,
+        rowOrder,
+        groupMembers,
+        orderedRowUids,
+        groupIds: orderedGroups,
+    };
+}
+
+/** Flat visual uid order, used by the manager list so both views share one source of truth. */
+export function nativeMixUidOrder(rawConfig, uids = []) {
+    return computeNativeMixLayout(rawConfig, uids).orderedRowUids;
+}
+
+/**
+ * Pure move planner for the native drawer. Drops never touch host worldbook data:
+ * the returned token list + group assignment are written to plugin settings only.
+ */
+export function planNativeMixMove(rawConfig, uids, draggedUid, drop) {
+    const config = normalizeBookConfig(rawConfig);
+    const dragUid = String(draggedUid ?? '');
+    if (!dragUid || !drop) return null;
+    const groups = new Map(config.groups.map((group) => [group.id, group]));
+    const groupOf = (uid) => (groups.has(config.assignments[uid]) ? config.assignments[uid] : SPECIAL_GROUP_UNGROUPED);
+    const layout = computeNativeMixLayout(config, uids);
+    const tokens = layout.tokens.filter((token) => !(token.type === 'entry' && token.uid === dragUid));
+    const findEntryIndex = (uid) => tokens.findIndex((token) => token.type === 'entry' && token.uid === String(uid));
+    const findGroupIndex = (id) => tokens.findIndex((token) => token.type === 'group' && token.id === id);
+    let targetGroupId = SPECIAL_GROUP_UNGROUPED;
+    let insertAt = tokens.length;
+
+    if (drop.kind === 'group') {
+        if (!groups.has(drop.groupId)) return null;
+        targetGroupId = drop.groupId;
+        const groupIndex = findGroupIndex(drop.groupId);
+        if (groupIndex < 0) return null;
+        insertAt = groupIndex + 1;
+        for (let index = groupIndex + 1; index < tokens.length; index += 1) {
+            const token = tokens[index];
+            if (token.type === 'group') break;
+            if (token.type === 'entry' && groupOf(token.uid) === targetGroupId) insertAt = index + 1;
+        }
+    } else if (drop.kind === 'member') {
+        const memberGroup = groupOf(drop.targetUid);
+        if (memberGroup === SPECIAL_GROUP_UNGROUPED) return null;
+        targetGroupId = memberGroup;
+        const targetIndex = findEntryIndex(drop.targetUid);
+        if (targetIndex < 0) return null;
+        insertAt = drop.after ? targetIndex + 1 : targetIndex;
+    } else if (drop.kind === 'top') {
+        targetGroupId = SPECIAL_GROUP_UNGROUPED;
+        if (drop.targetUid !== undefined && drop.targetUid !== null) {
+            const targetIndex = findEntryIndex(drop.targetUid);
+            if (targetIndex < 0) return null;
+            insertAt = drop.after ? targetIndex + 1 : targetIndex;
+        } else if (drop.beforeGroupId) {
+            const groupIndex = findGroupIndex(drop.beforeGroupId);
+            if (groupIndex < 0) return null;
+            insertAt = groupIndex;
+        } else {
+            insertAt = tokens.length;
+        }
+    } else {
+        return null;
+    }
+
+    tokens.splice(insertAt, 0, { type: 'entry', uid: dragUid });
+    const tokenStrings = serializeTokens(tokens);
+    const changed = groupOf(dragUid) !== targetGroupId
+        || tokenStrings.join('|') !== layout.tokenStrings.join('|');
+    return { tokens: tokenStrings, groupId: targetGroupId, changed };
+}
+
+/** Legacy plan kept for the group manager's own list reorder checks. */
 export function planNativeEntryMove(entries, config, draggedUid, targetGroupId, targetUid, after) {
     if (targetGroupId !== SPECIAL_GROUP_UNGROUPED && !config.groups.some(({ id }) => id === targetGroupId)) return [];
     const summaries = extractWorldbookEntrySummaries({ entries });

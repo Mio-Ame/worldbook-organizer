@@ -166,6 +166,19 @@ test('C2: Compare modal renders standalone pending-create preview, preserves scr
         }, { p: plugin, longLines });
         await waitForCondition(cdp, () => !!document.querySelector('[data-diff-backdrop="left"]'));
 
+        const contentOf = (side) => cdp.evalFn((value) => document.querySelector(`[data-diff-field="${value}:content"]`)?.value || '', side);
+        assert.ok((await contentOf('right')).startsWith('右侧原内容'));
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-undo]')?.disabled), true, 'undo starts disabled with no pending change');
+        await cdp.clickSelector('[data-diff-ov="left-to-right"]');
+        await waitForCondition(cdp, () => (document.querySelector('[data-diff-field="right:content"]')?.value || '').startsWith('待追加选区片段'));
+        assert.deepEqual(await cdp.evalFn(() => {
+            const button = document.querySelector('[data-diff-undo]');
+            return { disabled: button.disabled, accent: button.classList.contains('is-accent'), text: button.textContent.trim() };
+        }), { disabled: false, accent: true, text: '↩ 撤销' }, 'an overwrite exposes a highlighted undo');
+        await cdp.clickSelector('[data-diff-undo]');
+        await waitForCondition(cdp, () => (document.querySelector('[data-diff-field="right:content"]')?.value || '').startsWith('右侧原内容'));
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-undo]')?.disabled), true, 'undo is consumed after restoring the pre-overwrite body');
+
         await cdp.evalFn(() => {
             const back = document.querySelector('[data-diff-backdrop="left"]');
             back.scrollTop = 180;

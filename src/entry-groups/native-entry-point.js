@@ -7,6 +7,30 @@ let entryTargets = new Set();
 let entryFrame = 0;
 let pageSizeShell = null;
 let pageSizeShellHadClass = false;
+let pageHeightOwner = null;
+let pageHeightOriginal = null;
+
+function restorePageHeight() {
+    if (!pageHeightOwner) return;
+    if (pageHeightOriginal?.value) pageHeightOwner.style.setProperty('--weg-native-page-height', pageHeightOriginal.value, pageHeightOriginal.priority);
+    else pageHeightOwner.style.removeProperty('--weg-native-page-height');
+    pageHeightOwner = null;
+    pageHeightOriginal = null;
+}
+
+function setPageHeight(pagination, value) {
+    if (pageHeightOwner !== pagination) {
+        restorePageHeight();
+        if (!pagination) return;
+        pageHeightOwner = pagination;
+        pageHeightOriginal = {
+            value: pagination.style.getPropertyValue('--weg-native-page-height'),
+            priority: pagination.style.getPropertyPriority('--weg-native-page-height'),
+        };
+    }
+    if (value) pagination.style.setProperty('--weg-native-page-height', value);
+    else restorePageHeight();
+}
 
 function setPageSizeShell(shell) {
     if (pageSizeShell === shell) return;
@@ -71,16 +95,20 @@ export function syncNativeEntryPoint(actions) {
     if (!showButton) {
         stopEntryObserver();
         setPageSizeShell(null);
+        setPageHeight(null);
         controls?.remove();
         return;
     }
     watchEntryShell(pagination, list);
     if (!anchor || !getCurrentEditorWorldName()) {
         setPageSizeShell(null);
+        setPageHeight(null);
         controls?.remove();
         return;
     }
     if (!controls?.querySelector('#weg-native-group-manager > .weg-native-entry-label')
+        || controls.querySelector('#weg-native-group-manager > .weg-native-entry-label')?.textContent !== '管理'
+        || !controls.querySelector('#weg-native-group-manager > .weg-native-entry-external')
         || !controls.querySelector('#weg-native-group-enabled > .weg-native-entry-track > span')) {
         controls?.remove();
         controls = document.createElement('div');
@@ -91,7 +119,7 @@ export function syncNativeEntryPoint(actions) {
         button.className = 'menu_button weg-native-entry-manager';
         button.title = '管理分组';
         button.setAttribute('aria-label', '打开分组管理窗口');
-        button.innerHTML = '<span class="weg-native-entry-label">管理分组</span><span class="weg-native-entry-external" aria-hidden="true">↗</span>';
+        button.innerHTML = '<span class="weg-native-entry-label">管理</span><svg class="weg-native-entry-external" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h8v8M13 3 6 10"/><path d="M11 13H3V5"/></svg>';
         button.addEventListener('click', () => void currentActions?.openPanel({ worldName: getCurrentEditorWorldName() }));
         const toggle = document.createElement('button');
         toggle.type = 'button';
@@ -113,8 +141,13 @@ export function syncNativeEntryPoint(actions) {
     toggle.title = !enabled ? '请先在条目分组设置中允许原生分组显示' : `分组视图：${active ? '开启' : '关闭'}`;
     const size = pagination?.querySelector('select');
     if (size?.offsetHeight) {
-        controls.style.setProperty('--weg-native-page-height', `${size.getBoundingClientRect().height}px`);
+        const height = `${size.getBoundingClientRect().height}px`;
+        setPageHeight(pagination, height);
+        controls.style.setProperty('--weg-native-page-height', height);
         controls.style.setProperty('--weg-native-page-font', getComputedStyle(size).fontSize);
+    } else {
+        setPageHeight(null);
+        controls.style.removeProperty('--weg-native-page-height');
     }
     const sizeShell = size?.closest('.paginationjs-size-changer') || (size?.parentElement === pagination ? pagination : null);
     setPageSizeShell(sizeShell);
@@ -133,5 +166,6 @@ export function removeNativeEntryPoint() {
     currentActions = null;
     stopEntryObserver();
     setPageSizeShell(null);
+    setPageHeight(null);
     document.getElementById(CONTROLS_ID)?.remove();
 }

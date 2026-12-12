@@ -178,13 +178,18 @@ for (const device of ['desktop', 'mobile']) {
             }), from, to);
             assert.deepEqual(hit, { source: '2', handle: true, target: '3' }, `drag coordinates must hit the visible source handle and target row: ${JSON.stringify({ from, to, hit })}`);
             await drag(cdp, device, from, to);
-            assert.deepEqual(await cdp.evalFn(() => window.nativeMoves), [[world, '2', 'b', '3', true]],
+            assert.deepEqual(await cdp.evalFn(() => window.nativeMoves), [[world, '2', { kind: 'member', groupId: 'b', targetUid: '3', after: true }]],
                 'a row drop must commit exactly once using the hit row as its insertion target');
             await drag(cdp, device, await point(cdp, '.world_entry[uid="2"] .drag-handle'), await point(cdp, '[data-group-id="b"] .weg-native-group-disclosure'));
-            assert.deepEqual(await cdp.evalFn(() => window.nativeMoves), [[world, '2', 'b', '3', true], [world, '2', 'b', null, true]]);
+            assert.deepEqual(await cdp.evalFn(() => window.nativeMoves), [
+                [world, '2', { kind: 'member', groupId: 'b', targetUid: '3', after: true }],
+                [world, '2', { kind: 'group', groupId: 'b' }],
+            ], 'hovering the folder body moves the entry into that folder');
             await drag(cdp, device, await point(cdp, '.world_entry[uid="4"] .drag-handle'), await point(cdp, '.world_entry[uid="2"]', 4));
             assert.deepEqual(await cdp.evalFn(() => window.nativeMoves), [
-                [world, '2', 'b', '3', true], [world, '2', 'b', null, true], [world, '4', 'a', '2', false],
+                [world, '2', { kind: 'member', groupId: 'b', targetUid: '3', after: true }],
+                [world, '2', { kind: 'group', groupId: 'b' }],
+                [world, '4', { kind: 'member', groupId: 'a', targetUid: '2', after: false }],
             ], 'same-group reorder uses the same row-target contract');
             assert.equal(await cdp.evalFn(() => window.__hostSortStarts), 0);
         });
@@ -211,15 +216,15 @@ for (const device of ['desktop', 'mobile']) {
             });
             const state = await cdp.evalFn(() => {
                 const heading = document.querySelector('.weg-native-group-heading[data-group-id="a"]');
-                const ungrouped = document.querySelector('.weg-native-group-heading[data-group-id="__ungrouped__"]');
                 return { drag: heading.querySelector('[data-weg-native-group-drag]'), menu: heading.querySelector('.weg-native-group-menu'),
-                    pin: heading.querySelector('.weg-native-group-pin'), ungroupedPin: ungrouped?.querySelector('.weg-native-group-pin'),
+                    pin: heading.querySelector('.weg-native-group-pin'),
+                    ungroupedHeading: document.querySelector('.weg-native-group-heading[data-group-id="__ungrouped__"]'),
                     expanded: heading.querySelector('.weg-native-group-disclosure').getAttribute('aria-expanded') };
             });
             assert.equal(state.drag, null);
             assert.equal(state.menu, null);
             assert.ok(state.pin, 'a real group gets a direct star button');
-            assert.equal(state.ungroupedPin, null, 'the ungrouped header has no star or empty slot');
+            assert.equal(state.ungroupedHeading, null, 'ungrouped entries stay flat without a synthetic folder header');
             await cdp.clickSelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-pin');
             assert.deepEqual(await cdp.evalFn(() => pinCalls), [[world, 'a']]);
             assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-pin').getAttribute('aria-pressed')), 'true');
@@ -246,23 +251,25 @@ for (const device of ['desktop', 'mobile']) {
         });
     });
 
-    test(`${device}: native entry can move across groups and preserve insertion order`, async () => {
+    test(`${device}: native entry moves across groups through settings only, never the worldbook`, async () => {
         await withNative(device, async (cdp, baseUrl) => {
             const before = await getServerState(baseUrl);
             const from = await point(cdp, '.world_entry[uid="2"] .drag-handle');
             const to = await point(cdp, '.world_entry[uid="3"]', 45);
             await drag(cdp, device, from, to);
             await waitForCondition(cdp, () => SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书'].assignments['2'] === 'b');
+            const config = await cdp.evalFn(() => SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书']);
+            assert.equal(config.assignments['2'], 'b', 'the drop updates the plugin group assignment');
+            assert.ok(config.nativeMixOrder.includes('e:2'), 'the mixed order stores the moved entry token');
             const state = await getServerState(baseUrl);
-            const entries = state.worldbooks[world].entries;
-            assert.ok(entries['3'].displayIndex < entries['2'].displayIndex && entries['2'].displayIndex < entries['5'].displayIndex,
-                'drop after a member preserves its position within the destination group');
+            assert.deepEqual(state.worldbooks[world], before.worldbooks[world], 'dragging writes no host worldbook data');
+            assert.deepEqual(state.extension_settings.worldbook_entry_groups.books[world].groups,
+                before.extension_settings.worldbook_entry_groups.books[world].groups);
             await settle(cdp);
             assert.deepEqual((await visualOrder(cdp)).filter((uid) => [1, 2, 3, 5].includes(uid)), [1, 3, 2, 5], 'successful save must immediately update visible destination order without a host rerender');
-            for (const uid of Object.keys(entries)) assert.equal(entries[uid].order, before.worldbooks[world].entries[uid].order);
             assert.equal(await cdp.evalFn(() => window.__hostSortStarts), 0, 'grouped pointer drag must not also run the host DOM-order writer');
-            assert.equal(await cdp.evalFn(() => document.querySelector('[data-group-id="b"] .weg-native-group-undo').hidden), true,
-                'entry movement does not expose the group-toggle undo control');
+            assert.equal(await cdp.evalFn(() => document.querySelector('[data-group-id="b"] .weg-native-group-undo').hidden), false,
+                'the destination group offers the undo for the entry move');
         });
     });
 
@@ -271,21 +278,19 @@ for (const device of ['desktop', 'mobile']) {
             const before = await getServerState(baseUrl);
             await drag(cdp, device, await point(cdp, '.world_entry[uid="4"] .drag-handle'), await point(cdp, '.world_entry[uid="2"]', 4));
             await waitForCondition(cdp, async () => {
-                const data = await fetch('/__test/state').then((response) => response.json());
-                const entries = data.worldbooks['原生拖动测试书'].entries;
-                return entries['4'].displayIndex < entries['2'].displayIndex;
+                const config = SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书'];
+                const tokens = config.nativeMixOrder || [];
+                return tokens.indexOf('e:4') !== -1 && tokens.indexOf('e:4') < tokens.indexOf('e:2');
             });
             const state = await getServerState(baseUrl);
             assert.deepEqual(state.extension_settings.worldbook_entry_groups.books[world].assignments,
                 before.extension_settings.worldbook_entry_groups.books[world].assignments);
-            const entries = Object.values(state.worldbooks[world].entries).sort((a, b) => a.displayIndex - b.displayIndex);
-            assert.deepEqual(entries.filter((entry) => [0, 2, 4].includes(entry.uid)).map((entry) => entry.uid), [0, 4, 2]);
-            assert.deepEqual(entries.filter((entry) => [1, 3, 5].includes(entry.uid)).map((entry) => entry.uid), [1, 3, 5]);
+            assert.deepEqual(state.worldbooks[world], before.worldbooks[world], 'same-group reorder also leaves the worldbook untouched');
             await settle(cdp);
             assert.deepEqual((await visualOrder(cdp)).filter((uid) => [0, 2, 4].includes(uid)), [0, 4, 2], 'same-group drag must visibly move the row after saving');
-            for (const entry of entries) assert.equal(entry.order, before.worldbooks[world].entries[entry.uid].order);
-            assert.equal(await cdp.evalFn(() => document.querySelector('[data-group-id="a"] .weg-native-group-undo').hidden), true,
-                'same-group reordering does not expose the group-toggle undo control');
+            assert.deepEqual((await visualOrder(cdp)).filter((uid) => [1, 3, 5].includes(uid)), [1, 3, 5]);
+            assert.equal(await cdp.evalFn(() => document.querySelector('[data-group-id="a"] .weg-native-group-undo').hidden), false,
+                'the source group offers the undo for the entry move');
         });
     });
 }
@@ -304,12 +309,12 @@ test('cancel and disable clear drag decoration; disabled native grouping leaves 
         await cdp.evalFn(() => document.querySelector('.world_entry[uid="4"]').dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 1 })));
         await mouseEnd(cdp, to);
         assert.deepEqual(await cdp.evalFn(() => nativeMoves), []);
-        assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-dragging, .weg-native-drop-before, .weg-native-drop-after').length), 0);
+        assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-dragging, .weg-native-drop-indicator, .weg-native-drop-into').length), 0);
         await mouseStart(cdp, from, to.x - from.x, to.y - from.y);
         await cdp.evalFn(() => nativeView.removeNativeEntryGroups());
         await mouseEnd(cdp, to);
         assert.deepEqual(await cdp.evalFn(() => nativeMoves), []);
-        assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-dragging, .weg-native-drop-before, .weg-native-drop-after, .weg-native-group-heading').length), 0);
+        assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-dragging, .weg-native-drop-indicator, .weg-native-drop-into, .weg-native-group-heading').length), 0);
         const nativeFrom = await point(cdp, '.world_entry[uid="1"] .drag-handle');
         await mouseStart(cdp, nativeFrom);
         const held = await snapshot(cdp);
@@ -464,7 +469,7 @@ test('native drag waits for success and ignores late results from a disabled gro
         await cdp.evalFn(() => {
             nativeView.removeNativeEntryGroups();
             nativeView.syncNativeEntryGroups(delayedActions);
-            finishMove({ orderedUids: ['0', '1', '4', '3', '2', '5'] });
+            finishMove({ ok: true, groupId: 'a', undoToken: null });
         });
         await settle(cdp);
         assert.deepEqual(await visualOrder(cdp), before, 'a result from the old disabled session must not reorder the newly enabled view');

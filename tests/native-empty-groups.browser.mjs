@@ -57,9 +57,12 @@ for (const device of ['desktop', 'mobile']) {
                 (await import(`${root}panel.js`)).syncAllNativeEntryPoints();
             }, { world, grouped });
             await setConfig(true);
-            await waitForCondition(cdp, () => document.querySelectorAll('.weg-native-group-heading').length === 2);
+            await waitForCondition(cdp, () => document.querySelectorAll('.weg-native-group-heading').length === 1);
             assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('.weg-native-group-heading .weg-native-group-disclosure > span')].map((el) => el.textContent)),
-                ['测试分组', '未分组'], 'a partially grouped book must still expose its unassigned entries');
+                ['测试分组'], 'a partially grouped book keeps unassigned entries flat instead of a synthetic 未分组 folder');
+            assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('.world_entry[uid]')]
+                .filter((row) => ['1', '2'].includes(row.getAttribute('uid')))
+                .map((row) => row.classList.contains('weg-native-group-member'))), [false, false]);
             await setConfig(false);
             assert.equal((await read()).headings, 0, 'dissolving the last group must clear both heading and sticky bar');
             assert.equal((await read()).collapsed, 0);

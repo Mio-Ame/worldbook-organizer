@@ -129,6 +129,44 @@ export function setNativeGroupingRequested(active) {
     _nativeGroupingRequested = Boolean(active) && getNativeGroupingPreferences().enabled;
 }
 
+/**
+ * Read-only view of the cached worldbook rows in native display order.
+ * WHY: R64 drag persistence must keep hidden pages' tokens without writing the host worldbook.
+ */
+export function getCachedWorldInfoEntryUids(worldName) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return [];
+    const cache = _worldInfoModule?.worldInfoCache;
+    const cached = cache instanceof Map ? cache.get(clean) : cache?.[clean];
+    const entries = cached?.entries;
+    if (!entries || typeof entries !== 'object') return [];
+    return Object.entries(entries)
+        .filter(([, entry]) => entry && typeof entry === 'object')
+        .map(([key, entry]) => ({
+            uid: String(entry.uid ?? key),
+            displayIndex: Number(entry.displayIndex),
+            insertion: Number(entry.insertion_order ?? entry.order),
+        }))
+        .sort((a, b) => {
+            const aIndex = Number.isFinite(a.displayIndex) ? a.displayIndex : Infinity;
+            const bIndex = Number.isFinite(b.displayIndex) ? b.displayIndex : Infinity;
+            if (aIndex !== bIndex) return aIndex - bIndex;
+            const aOrder = Number.isFinite(a.insertion) ? a.insertion : Infinity;
+            const bOrder = Number.isFinite(b.insertion) ? b.insertion : Infinity;
+            if (aOrder !== bOrder) return aOrder - bOrder;
+            return a.uid.localeCompare(b.uid, 'en', { numeric: true });
+        })
+        .map((item) => item.uid);
+}
+
+/** Visible native editor rows in DOM order; used only when the host cache is not populated yet. */
+export function getVisibleNativeEditorEntryUids() {
+    if (typeof document === 'undefined') return [];
+    const list = document.getElementById('world_popup_entries_list');
+    if (!list) return [];
+    return [...list.querySelectorAll(':scope > .world_entry[uid]')].map((row) => row.getAttribute('uid'));
+}
+
 export function getNativeGroupingState(worldName) {
     const settings = getSettingsContainer()?.[MODULE_NAME];
     const disabledByUid = _knownEntryDisabledByBook.get(worldName);

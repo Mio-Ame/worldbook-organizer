@@ -131,12 +131,16 @@ for (const device of ['desktop', 'mobile']) {
                 const a = manager.getBoundingClientRect();
                 const b = toggle.getBoundingClientRect();
                 return { prefs: getNativeGroupingPreferences(), manager: manager.textContent.trim(),
+                    managerArrowGlyph: manager.textContent.includes('↗'),
+                    managerHasExternalSvg: Boolean(manager.querySelector('.weg-native-entry-external')),
                     toggle: toggle.querySelector('.weg-native-visibility-label')?.textContent.trim(),
                     gap: b.left - a.right, checked: toggle.getAttribute('aria-checked'), disabled: toggle.disabled,
                     track: Boolean(track), knob: Boolean(knob), trackColor: track && getComputedStyle(track).backgroundColor,
                     knobLeft: knob?.getBoundingClientRect().left, managerBorder: getComputedStyle(manager).borderStyle };
             });
-            assert.match(state.manager, /管理分组\s*↗/);
+            assert.equal(state.manager, '管理');
+            assert.equal(state.managerArrowGlyph, false, 'iOS-safe external-link art must not use a Unicode emoji glyph');
+            assert.equal(state.managerHasExternalSvg, true, 'management retains its monochrome inline SVG');
             assert.equal(state.toggle, '分组');
             assert.ok(state.gap >= 4 && state.gap <= 6, JSON.stringify(state));
             assert.equal(state.checked, String(state.prefs.active));
@@ -499,9 +503,11 @@ test('native entry preserves the real host toolbar rows and page-size hit target
             pager.style.cssText = 'flex:0 1 auto;min-width:0;max-width:100%';
             pager.innerHTML = `<div class="paginationjs">
                 <div class="paginationjs-pages">
+                    <button type="button" class="paginationjs-first" aria-label="第一页">«</button>
                     <button type="button" class="paginationjs-prev" aria-label="上一页">‹</button>
                     <span class="paginationjs-nav">1-25 .. 52</span>
                     <button type="button" class="paginationjs-next" aria-label="下一页">›</button>
+                    <button type="button" class="paginationjs-last" aria-label="最后一页">»</button>
                 </div>
                 <div class="paginationjs-size-changer">
                     <select aria-label="每页条数"><option>25/page</option><option>50/page</option></select>
@@ -549,6 +555,7 @@ test('native entry preserves the real host toolbar rows and page-size hit target
             const page = pager.querySelector('.paginationjs-pages');
             const nav = pager.querySelector('.paginationjs-nav');
             const select = pager.querySelector('.paginationjs-size-changer > select');
+            const pageArrows = [...pager.querySelectorAll('.paginationjs-first, .paginationjs-prev, .paginationjs-next, .paginationjs-last')];
             const manager = controls?.querySelector('#weg-native-group-manager');
             const toggle = controls?.querySelector('#weg-native-group-enabled');
             const rect = (el) => {
@@ -558,12 +565,16 @@ test('native entry preserves the real host toolbar rows and page-size hit target
             const rowCount = (elements) => elements.map((el) => rect(el).centerY).reduce((rows, center) =>
                 rows.some((value) => Math.abs(value - center) <= 1) ? rows : [...rows, center], []).length;
             const children = [...toolbar.children];
-            const targetHits = [search, sort, refresh, select, pager.querySelector('.paginationjs-next'), manager, toggle]
+            const targetHits = [search, sort, refresh, select, ...pageArrows, manager, toggle]
                 .filter(Boolean).map((el) => {
                     const r = el.getBoundingClientRect();
                     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
                     return el === hit || el.contains(hit);
                 });
+            const hostControlStyle = (el) => {
+                const style = getComputedStyle(el);
+                return Object.fromEntries(["height", "paddingTop", "paddingBottom", "lineHeight", "fontSize"].map((property) => [property, style[property]]));
+            };
             return {
                 viewport: innerWidth,
                 toolbar: { width: toolbar.clientWidth, height: toolbar.getBoundingClientRect().height,
@@ -573,7 +584,21 @@ test('native entry preserves the real host toolbar rows and page-size hit target
                     searchFlex: getComputedStyle(search).flex, sortFlex: getComputedStyle(sort).flex,
                     searchMinWidth: getComputedStyle(search).minWidth, sortMinWidth: getComputedStyle(sort).minWidth },
                 page: rect(page), nav: rect(nav), select: rect(select), controls: controls ? rect(controls) : null,
+                paginationPageHeight: pager.style.getPropertyValue("--weg-native-page-height"),
                 manager: manager ? rect(manager) : null, toggle: toggle ? rect(toggle) : null,
+                prev: rect(pager.querySelector(".paginationjs-prev")),
+                pageArrowHeights: pageArrows.map((el) => rect(el).height),
+                managerLabel: manager?.querySelector(".weg-native-entry-label")?.textContent || "",
+                managerArrowGlyph: manager?.textContent.includes("↗") || false,
+                managerHasSvg: Boolean(manager?.querySelector("svg")),
+                managerFlexShrink: manager ? getComputedStyle(manager).flexShrink : null,
+                toggleFlexShrink: toggle ? getComputedStyle(toggle).flexShrink : null,
+                managerScrolls: Boolean(manager && manager.scrollWidth > manager.clientWidth + 1),
+                toggleScrolls: Boolean(toggle && toggle.scrollWidth > toggle.clientWidth + 1),
+                selectTooNarrow: select.getBoundingClientRect().width < 70,
+                hostStyles: { search: hostControlStyle(search), sort: hostControlStyle(sort), select: hostControlStyle(select) },
+                buttonStyles: { manager: manager ? [getComputedStyle(manager).fontSize, getComputedStyle(manager).fontWeight, getComputedStyle(manager).borderRadius] : null,
+                    toggle: toggle ? [getComputedStyle(toggle).fontSize, getComputedStyle(toggle).fontWeight, getComputedStyle(toggle).borderRadius] : null },
                 controlsParent: controls?.parentElement?.className || null,
                 gap: manager && toggle ? rect(toggle).x - rect(manager).right : null,
                 selectGap: controls ? rect(controls).x - rect(select).right : null,
@@ -594,15 +619,41 @@ test('native entry preserves the real host toolbar rows and page-size hit target
             layout.name = viewport.name;
             layout.before = before[viewport.width];
             results.push(layout);
-            assert.ok(layout.controls.width >= 150 && layout.controls.width <= 175, `${viewport.name}: control cluster width must stay near 150–175px: ${JSON.stringify(layout)}`);
+            assert.ok(Math.abs(layout.controls.width - (layout.manager.width + layout.toggle.width + layout.gap)) <= 1
+                && layout.controls.width <= 140,
+            `${viewport.name}: compact controls should not reserve blank toolbar width: ${JSON.stringify(layout)}`);
             assert.ok(layout.gap >= 4 && layout.gap <= 6, `${viewport.name}: native controls need a 4–6px gap: ${JSON.stringify(layout)}`);
             assert.ok(layout.selectGap >= 4 && layout.selectGap <= 8, `${viewport.name}: entry controls should sit after the page-size selector: ${JSON.stringify(layout)}`);
+            assert.ok(Math.abs(layout.selectGap - 6) <= 1, "page-size and grouping controls retain a 6px gap");
             assert.match(layout.controlsParent, /^paginationjs-size-changer\b/, `${viewport.name}: entry controls stay inside the host's page-size row`);
             assert.ok(layout.toolbar.rows <= layout.before.toolbar.rows, `${viewport.name}: grouping added a host toolbar row: ${JSON.stringify(layout)}`);
             assert.ok(layout.toolbar.height <= layout.before.toolbar.height + 1, `${viewport.name}: grouping increased the toolbar height: ${JSON.stringify(layout)}`);
             assert.equal(layout.toolbar.overflow, false, `${viewport.name}: host toolbar overflows horizontally: ${JSON.stringify(layout)}`);
             assert.ok(Math.abs(layout.manager.centerY - layout.select.centerY) <= 1 && Math.abs(layout.toggle.centerY - layout.select.centerY) <= 1,
                 `${viewport.name}: the two entry controls are off the page-size row: ${JSON.stringify(layout)}`);
+            assert.equal(layout.managerLabel, "管理", "use compact management label");
+            assert.equal(layout.managerArrowGlyph, false, "do not use iOS Emoji arrow glyph");
+            assert.equal(layout.managerHasSvg, true, "external-link mark is monochrome SVG");
+            assert.equal(layout.managerFlexShrink, "0");
+            assert.deepEqual(layout.buttonStyles.manager, layout.buttonStyles.toggle, "management and grouping controls share font size, weight and radius");
+            assert.equal(layout.toggleFlexShrink, "0");
+            assert.equal(layout.managerScrolls || layout.toggleScrolls, false, "plugin labels fit inside button borders");
+            assert.equal(layout.selectTooNarrow, false, "page-size label fits without clipping");
+            assert.ok(Math.abs(layout.manager.height - layout.toggle.height) <= 1
+                && Math.abs(layout.manager.height - layout.select.height) <= 1,
+            "page-size and plugin controls match the preserved native select: " + JSON.stringify(layout));
+            assert.ok(Math.abs(layout.select.height - layout.toolbar.search.height) <= 1
+                && Math.abs(layout.select.height - layout.toolbar.sort.height) <= 1
+                && Math.abs(layout.select.height - layout.toolbar.refresh.height) <= 1,
+            "native page-size, search, sort, and refresh retain one shared host height: " + JSON.stringify(layout));
+            const rowControlHeights = [layout.toolbar.search.height, layout.toolbar.sort.height, layout.toolbar.refresh.height,
+                layout.select.height, layout.manager.height, layout.toggle.height, ...layout.pageArrowHeights];
+            assert.ok(Math.max(...rowControlHeights) - Math.min(...rowControlHeights) <= 1,
+                "pagination arrows, page-size, and grouping controls share the host toolbar control height: " + JSON.stringify(layout));
+            assert.ok(Math.abs(layout.manager.centerY - layout.prev.centerY) <= 1,
+                "plugin controls stay vertically centered with the preserved native pager arrows");
+            assert.deepEqual(layout.hostStyles, layout.before.hostStyles,
+                "grouping preserves native search/sort/select height, padding, line-height and font-size");
             assert.ok(layout.hits.every(Boolean), `${viewport.name}: a host or plugin control missed its actual hit target: ${JSON.stringify(layout)}`);
             if (viewport.width >= 1024) {
                 assert.equal(layout.toolbar.rows, 1, `${viewport.name}: wide host search/sort/refresh/pagination must remain one row: ${JSON.stringify(layout)}`);
@@ -620,7 +671,8 @@ test('native entry preserves the real host toolbar rows and page-size hit target
             }
         }
 
-        for (const selector of ['#world_info_search', '#world_info_sort_order', '#world_refresh', '.paginationjs-next']) {
+        for (const selector of ['#world_info_search', '#world_info_sort_order', '#world_refresh',
+            '.paginationjs-first', '.paginationjs-prev', '.paginationjs-next', '.paginationjs-last']) {
             assert.equal((await cdp.clickSelector(selector)).hit, true, `native toolbar click missed ${selector}`);
         }
         assert.equal((await cdp.clickSelector('#weg-native-group-enabled')).hit, true);
@@ -639,7 +691,21 @@ test('native entry preserves the real host toolbar rows and page-size hit target
             `removing the entry must restore host search width: ${JSON.stringify({ before: before[widths[0].width].toolbar.search, restored: restored.toolbar.search })}`);
         assert.ok(Math.abs(restored.toolbar.sort.width - before[widths[0].width].toolbar.sort.width) <= 1,
             `removing the entry must restore host sort width: ${JSON.stringify({ before: before[widths[0].width].toolbar.sort, restored: restored.toolbar.sort })}`);
+        assert.equal(restored.paginationPageHeight, before[widths[0].width].paginationPageHeight,
+            "removing the entry restores the host pagination wrapper's original height variable");
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-        t.diagnostic(`native host toolbar measurements before/after, y-centers, widths, page-size and hit targets: ${JSON.stringify(results)}`);
+        const measurements = results.map((layout) => ({
+            viewport: layout.name,
+            rows: layout.toolbar.rows,
+            toolbarHeight: layout.toolbar.height,
+            widths: { pageSize: layout.select.width, controls: layout.controls.width, manager: layout.manager.width, toggle: layout.toggle.width },
+            heights: { search: layout.toolbar.search.height, sort: layout.toolbar.sort.height, refresh: layout.toolbar.refresh.height,
+                pageSize: layout.select.height, manager: layout.manager.height, toggle: layout.toggle.height, arrows: layout.pageArrowHeights },
+            centers: { pageSize: layout.select.centerY, manager: layout.manager.centerY, toggle: layout.toggle.centerY, arrows: layout.prev.centerY },
+            gaps: { pageSizeToControls: layout.selectGap, controls: layout.gap },
+            toolbarOverflow: layout.toolbar.overflow,
+            targetsHit: layout.hits.every(Boolean),
+        }));
+        t.diagnostic(`native host toolbar dimensions, alignment and hit targets: ${JSON.stringify(measurements)}`);
     });
 });

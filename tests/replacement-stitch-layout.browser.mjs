@@ -152,6 +152,10 @@ test('replacement overview and shared entry detail preserve filtered navigation 
                         const result = migrations.undo(side, uid, drafts, () => globalThis.confirm('确认撤销？'));
                         if (result.ok) redraw();
                     },
+                    onUndoMany(side, uids) {
+                        for (const uid of uids) migrations.undo(side, uid, drafts, () => globalThis.confirm('确认撤销？'));
+                        redraw();
+                    },
                 });
                 migrationRefresh(pairsNow(), migrationSource, { resetFilter: true });
                 window.wboMigrationFixture.read = () => ({
@@ -297,6 +301,10 @@ test('replacement overview and shared entry detail preserve filtered navigation 
             return rect.top + rect.height / 2;
         };
         const beforeColor = row => getComputedStyle(row, '::before').backgroundColor;
+        const stripeGap = (row, entry) => {
+            const inset = parseFloat(getComputedStyle(row, '::before').insetInlineStart) || 0;
+            return Math.abs(row.getBoundingClientRect().left + inset - entry.getBoundingClientRect().left);
+        };
         const cardStyle = getComputedStyle(oldCard);
         const headings = root.querySelector('.wbo-replace-pair-headings');
         return {
@@ -315,6 +323,8 @@ test('replacement overview and shared entry detail preserve filtered navigation 
             summaryHeight: headings.getBoundingClientRect().height,
             summaryRows: [...headings.children].length,
             summaryLineHeights: [...headings.querySelectorAll('.wbo-stitch-pane-head')].map(el => el.getBoundingClientRect().height),
+            oldStripeGap: stripeGap(oldRow, oldEntry),
+            newStripeGap: stripeGap(newRow, newEntry),
         };
     });
     assert.deepEqual({
@@ -330,6 +340,8 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         oldRedundantSide: false, oldRedundantBadge: false, summaryRows: 2,
     });
     assert.ok(mobileUniqueLayout.oldCenterDelta <= 1 && mobileUniqueLayout.newCenterDelta <= 1, JSON.stringify(mobileUniqueLayout));
+    assert.ok(mobileUniqueLayout.oldStripeGap <= 1 && mobileUniqueLayout.newStripeGap <= 1,
+        `the semantic tone bar must sit on the white card's left border: ${JSON.stringify(mobileUniqueLayout)}`);
     assert.notEqual(mobileUniqueLayout.oldSource, 'rgba(0, 0, 0, 0)');
     assert.notEqual(mobileUniqueLayout.newSource, 'rgba(0, 0, 0, 0)');
     assert.notEqual(mobileUniqueLayout.oldSource, mobileUniqueLayout.newSource);
@@ -633,6 +645,13 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     await cdp.clickSelector('[data-migration-test] [data-replace-migrate-all="right"]');
     assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().leftChanges), 2);
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-migrate-all="right"]').disabled), true);
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-undo-batch="right"]')?.textContent.trim()), '撤销批量迁入 (1)');
+    await cdp.clickSelector('[data-migration-test] [data-replace-undo-batch="right"]');
+    await waitForCondition(cdp, () => !document.querySelector('[data-migration-test] [data-replace-undo-batch]'));
+    assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().left.length), 2, 'one click undoes the whole batch migration');
+    assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().records.some(record => record.sourceUid === '21')), false);
+    await cdp.clickSelector('[data-migration-test] [data-replace-migrate-all="right"]');
+    await waitForCondition(cdp, () => document.querySelector('[data-migration-test] [data-replace-undo-batch="right"]'));
     await cdp.clickSelector('[data-migration-test] [data-replace-filter="oldOnly"]');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-migrate-all="left"]').textContent.trim()), '全部迁入新卡 (1)');
     await cdp.clickSelector('[data-migration-test] [data-replace-migrate-all="left"]');

@@ -132,11 +132,13 @@ export function mountReplacementStitchOverview(root, openEntry, {
     onMigrate = () => {},
     onMigrateMany = () => {},
     onUndo = () => {},
+    onUndoMany = () => {},
 } = {}) {
     let pairs = [];
     let source;
     let filter = 'all';
     let previousScroll = 0;
+    let batchUndo = null;
     const readScroll = () => root.querySelector('.wbo-stitch-list')?.scrollTop || 0;
 
     function visiblePairs() {
@@ -172,6 +174,11 @@ export function mountReplacementStitchOverview(root, openEntry, {
         totals.modified = pairs.filter(pair => pair.status !== 'same').length;
         const matchedRate = pairs.length ? Math.floor(100 * baseTotals.same / pairs.length) + '%' : '—';
         const displayed = visiblePairs();
+        const migratedKeys = new Set(records.map((record) => `${record.sourceSide}:${record.sourceUid}`));
+        if (batchUndo) {
+            batchUndo.uids = batchUndo.uids.filter((uid) => migratedKeys.has(`${batchUndo.side}:${uid}`));
+            if (batchUndo.uids.length === 0) batchUndo = null;
+        }
         const migratableCount = filter === 'oldOnly' || filter === 'newOnly'
             ? displayed.filter(pair => (pair.status === 'oldOnly' || pair.status === 'newOnly') && !pair.migration).length : 0;
         const batchSide = filter === 'oldOnly' ? 'left' : 'right';
@@ -186,6 +193,7 @@ export function mountReplacementStitchOverview(root, openEntry, {
                     `).join('')}
                 </div>
                 ${(filter === 'oldOnly' || filter === 'newOnly') ? `<button type="button" class="wbo-replace-migration-action is-batch" data-replace-migrate-all="${batchSide}" ${migratableCount ? '' : 'disabled'}>全部迁入${batchTarget}${migratableCount ? ` (${migratableCount})` : ''}</button>` : ''}
+                ${batchUndo ? `<button type="button" class="wbo-replace-migration-action is-batch is-undo" data-replace-undo-batch="${batchUndo.side}">撤销批量迁入 (${batchUndo.uids.length})</button>` : ''}
             </div>
             <div class="wbo-stitch-panes">
                 <section class="wbo-stitch-pane wbo-replace-pair-list" data-replace-pair-list aria-label="新旧世界书配对条目">
@@ -217,7 +225,21 @@ export function mountReplacementStitchOverview(root, openEntry, {
             const status = side === 'left' ? 'oldOnly' : 'newOnly';
             const uids = visiblePairs().filter(pair => pair.status === status && !pair.migration)
                 .map(pair => uidOf(pair[side])).filter(Boolean);
+            const before = new Set(getMigrations().filter(record => record.sourceSide === side).map(record => record.sourceUid));
             onMigrateMany(side, uids);
+            const migrated = getMigrations()
+                .filter(record => record.sourceSide === side && !before.has(record.sourceUid))
+                .map(record => record.sourceUid);
+            batchUndo = migrated.length ? { side, uids: migrated } : null;
+            render({ preserveScroll: true });
+            return;
+        }
+        const batchUndoButton = event.target.closest('[data-replace-undo-batch]');
+        if (batchUndoButton && batchUndo) {
+            const { side, uids } = batchUndo;
+            batchUndo = null;
+            onUndoMany(side, uids.slice());
+            render({ preserveScroll: true });
             return;
         }
         const migrationButton = event.target.closest('[data-replace-migrate]');
@@ -228,6 +250,10 @@ export function mountReplacementStitchOverview(root, openEntry, {
         const undoButton = event.target.closest('[data-replace-undo]');
         if (undoButton) {
             onUndo(undoButton.dataset.replaceUndo, undoButton.dataset.sourceUid);
+            if (batchUndo?.side === undoButton.dataset.replaceUndo) {
+                batchUndo.uids = batchUndo.uids.filter(uid => uid !== undoButton.dataset.sourceUid);
+                if (batchUndo.uids.length === 0) batchUndo = null;
+            }
             return;
         }
         const row = event.target.closest('[data-replace-entry]');

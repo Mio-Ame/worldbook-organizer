@@ -223,6 +223,7 @@ export function mountEntryCompareDiffView(root, {
         rightSel: '',
         pendingAction: null, // closure awaiting 保存并继续 / 放弃修改 / 取消
         pendingCreate: null,
+        undoByPair: new Map(),
         saving: false,
     };
 
@@ -250,14 +251,42 @@ export function mountEntryCompareDiffView(root, {
         pair.right.stitchStatus = status;
     };
 
-    // Per-entry original drafts so 恢复 still works after independently switching one column.
-    const initialDraftByKey = new Map();
-    cleanPairs.forEach((p) => {
-        const l = createDraftFromEntry(p.left, leftKind);
-        const r = createDraftFromEntry(p.right, rightKind);
-        if (l) initialDraftByKey.set(`left:${l.uid}`, l);
-        if (r) initialDraftByKey.set(`right:${r.uid}`, r);
-    });
+    // Per-pair undo snapshot: covers overwrites, append-selection and any inline field edit.
+    const undoPairKey = () => `${state.leftEntry?.uid ?? ''}|${state.rightEntry?.uid ?? ''}`;
+    const captureUndoSnapshot = () => {
+        if (!state.leftDraft && !state.rightDraft) return;
+        const key = undoPairKey();
+        if (state.undoByPair.has(key)) return;
+        state.undoByPair.set(key, {
+            left: state.leftDraft ? { ...state.leftDraft } : null,
+            right: state.rightDraft ? { ...state.rightDraft } : null,
+            pendingCreate: state.pendingCreate
+                ? { ...state.pendingCreate, draft: { ...state.pendingCreate.draft } }
+                : null,
+        });
+    };
+    const hasUndoSnapshot = () => state.undoByPair.has(undoPairKey());
+    const recomputeDirty = () => {
+        const curLeftBaseline = state.leftEntry ? createDraftFromEntry(state.leftEntry, leftKind) : null;
+        const curRightBaseline = state.rightEntry ? createDraftFromEntry(state.rightEntry, rightKind) : null;
+        state.dirtyLeft = Boolean(state.leftDraft && curLeftBaseline && !areDraftsEqual(state.leftDraft, curLeftBaseline));
+        state.dirtyRight = Boolean(state.rightDraft && curRightBaseline && !areDraftsEqual(state.rightDraft, curRightBaseline));
+    };
+    const applyUndoSnapshot = () => {
+        const key = undoPairKey();
+        const snapshot = state.undoByPair.get(key);
+        if (!snapshot) return false;
+        state.undoByPair.delete(key);
+        if (snapshot.left) state.leftDraft = { ...snapshot.left };
+        if (snapshot.right) state.rightDraft = { ...snapshot.right };
+        state.pendingCreate = snapshot.pendingCreate
+            ? { ...snapshot.pendingCreate, draft: { ...snapshot.pendingCreate.draft } }
+            : null;
+        state.editingSide = null;
+        recomputeDirty();
+        render({ preserveScroll: true });
+        return true;
+    };
 
     const currentPair = () => cleanPairs[state.index] || { left: null, right: null };
     const isDirty = () => Boolean(state.dirtyLeft || state.dirtyRight || state.pendingCreate);
@@ -614,6 +643,7 @@ export function mountEntryCompareDiffView(root, {
             state.saving = false;
         }
         if (savedCount > 0) {
+            state.undoByPair.clear();
             showToast('success', isDraftBacked
                 ? `已写入工作台内存草稿（${savedCount} 侧），点缝合页「保存」生效`
                 : `已同步保存 ${savedCount} 侧原生条目数据`);
@@ -641,6 +671,7 @@ export function mountEntryCompareDiffView(root, {
         }
 
         if (tgtEntry && tgtDraft) {
+            captureUndoSnapshot();
             tgtDraft.content = srcDraft.content;
             if (toRight) state.dirtyRight = true;
             else state.dirtyLeft = true;
@@ -712,7 +743,6 @@ export function mountEntryCompareDiffView(root, {
         if (toRight) {
             pair.right = entry;
             rightEntries.push({ entry, pairIdx: targetIdx });
-            if (createdDraft) initialDraftByKey.set(`right:${createdDraft.uid}`, { ...createdDraft });
             if (state.index === targetIdx) {
                 state.rightEntry = entry;
                 state.rightDraft = createdDraft;
@@ -721,7 +751,6 @@ export function mountEntryCompareDiffView(root, {
         } else {
             pair.left = entry;
             leftEntries.push({ entry, pairIdx: targetIdx });
-            if (createdDraft) initialDraftByKey.set(`left:${createdDraft.uid}`, { ...createdDraft });
             if (state.index === targetIdx) {
                 state.leftEntry = entry;
                 state.leftDraft = createdDraft;
@@ -749,6 +778,7 @@ export function mountEntryCompareDiffView(root, {
             return;
         }
         const base = String(tgtDraft.content ?? '');
+        captureUndoSnapshot();
         const sep = base.length === 0 ? '' : (base.endsWith('\n') ? '\n' : '\n\n');
         tgtDraft.content = `${base}${sep}${sel}`;
         if (side === 'left') state.dirtyRight = true;
@@ -1227,7 +1257,7 @@ export function mountEntryCompareDiffView(root, {
                     <div class="wbo-diffview-sub-actions">
                         <button type="button" class="wbo-stitch-status-pill" data-diff-ov="left-to-right" ${state.saving ? 'disabled' : ''}>${!state.rightEntry && emptySideActionLabels?.leftToRight ? esc(emptySideActionLabels.leftToRight) : '左覆盖右'}</button>
                         <button type="button" class="wbo-stitch-status-pill" data-diff-ov="right-to-left" ${state.saving ? 'disabled' : ''}>${!state.leftEntry && emptySideActionLabels?.rightToLeft ? esc(emptySideActionLabels.rightToLeft) : '右覆盖左'}</button>
-                        <button type="button" class="wbo-stitch-status-pill" data-diff-restore-initial title="恢复当前条目到打开对比时的最初内容">恢复</button>
+                        <button type="button" class="wbo-stitch-status-pill${hasUndoSnapshot() ? ' is-accent' : ''}" data-diff-undo title="撤销上一次覆盖或编辑，恢复正文与全部属性" ${hasUndoSnapshot() && !state.saving ? '' : 'disabled'}>↩ 撤销</button>
                         <button type="button" class="wbo-stitch-status-pill${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="${state.viewMode === 'line-diff' ? 'side-by-side' : 'line-diff'}">${state.viewMode === 'line-diff' ? '并排编辑' : '行级 Diff'}</button>
                     </div>
                 </div>
@@ -1414,17 +1444,8 @@ export function mountEntryCompareDiffView(root, {
             state.pendingCreate = null;
             render({ preserveScroll: true });
         });
-        root.querySelector('[data-diff-restore-initial]')?.addEventListener('click', () => {
-            state.pendingCreate = null;
-            const lSnap = state.leftEntry ? initialDraftByKey.get(`left:${state.leftEntry.uid}`) : null;
-            const rSnap = state.rightEntry ? initialDraftByKey.get(`right:${state.rightEntry.uid}`) : null;
-            if (lSnap) state.leftDraft = { ...lSnap };
-            if (rSnap) state.rightDraft = { ...rSnap };
-            const curLeftBaseline = state.leftEntry ? createDraftFromEntry(state.leftEntry, leftKind) : null;
-            const curRightBaseline = state.rightEntry ? createDraftFromEntry(state.rightEntry, rightKind) : null;
-            state.dirtyLeft = Boolean(state.leftDraft && curLeftBaseline && !areDraftsEqual(state.leftDraft, curLeftBaseline));
-            state.dirtyRight = Boolean(state.rightDraft && curRightBaseline && !areDraftsEqual(state.rightDraft, curRightBaseline));
-            render({ preserveScroll: true });
+        root.querySelector('[data-diff-undo]')?.addEventListener('click', () => {
+            applyUndoSnapshot();
         });
         const hlToggle = root.querySelector('[data-diff-highlight-toggle]');
         hlToggle?.closest('.wbo-diffview-hl-toggle')?.addEventListener('pointerdown', (e) => {
@@ -1493,6 +1514,7 @@ export function mountEntryCompareDiffView(root, {
 
             if (field === 'enabled') {
                 el.addEventListener('click', () => {
+                    captureUndoSnapshot();
                     draft.enabled = !draft.enabled;
                     el.setAttribute('aria-checked', draft.enabled ? 'true' : 'false');
                     if (side === 'left') state.dirtyLeft = true;
@@ -1560,6 +1582,7 @@ export function mountEntryCompareDiffView(root, {
 
             const evName = el.tagName === 'SELECT' ? 'change' : 'input';
             el.addEventListener(evName, () => {
+                captureUndoSnapshot();
                 if (field === 'constant') {
                     draft.constant = el.value === '1';
                 } else if (field === 'position' || field === 'depth' || field === 'order') {

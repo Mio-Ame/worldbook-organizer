@@ -1,7 +1,7 @@
 import { GROUP_MODES, SPECIAL_GROUP_UNGROUPED } from './core.js';
 import { detectHostColorScheme, getCurrentEditorWorldName, getNativeGroupingState, locateEntryInNativeEditor, showToast } from './host.js';
 import { findScrollableContent, restoreContentAnchor } from '../content-scroll.js';
-import { getNativeGroupOrder } from './entry-reorder.js';
+import { computeNativeMixLayout } from './entry-reorder.js';
 import { clearNativeLayout, ensureNativeTitleHeader, restoreNativeTitleHeader, syncNativeLayout, updateNativeLayout } from './native-view-layout.js';
 import { syncGroupPinIcon } from './pin-icon.js';
 
@@ -19,6 +19,7 @@ let groupMarkers = [];
 const groupHeadings = new Map();
 const collapsedGroups = new Set();
 let groupDrag = null;
+let dropIndicator = null;
 let rowGroupIds = new WeakMap();
 let nativeUndoState = null;
 let nativeSession = 0;
@@ -213,24 +214,25 @@ function updateGroupControls(parent, name, collapsed, canFold, total, enabled, r
 
 function finishGroupDrag(event) {
     if (!groupDrag || (event && event.pointerId !== groupDrag.pointerId)) return;
-    const { source, target, after, pointerId, book, entryUid, targetGroupId, targetUid } = groupDrag;
+    const { source, pointerId, book, entryUid, drop, frame } = groupDrag;
+    if (frame) cancelAnimationFrame(frame);
     groupDrag = null;
     source.classList.remove('weg-native-group-dragging');
-    target?.classList.remove('weg-native-drop-before', 'weg-native-drop-after');
-    if (source.hasPointerCapture(pointerId)) source.releasePointerCapture(pointerId);
-    if (event?.type === 'pointerup' && entryUid !== undefined && target?.isConnected && source.isConnected
-        && visibleBook === book && !nativeActions?.busy) {
-        void commitNativeEntryMove(decoratedList, book, entryUid, targetGroupId, targetUid, after);
+    clearDropIndicator();
+    if (source.hasPointerCapture?.(pointerId)) source.releasePointerCapture(pointerId);
+    if (event?.type === 'pointerup' && drop && source.isConnected && visibleBook === book && !nativeActions?.busy) {
+        void commitNativeEntryMove(book, entryUid, drop);
     }
 }
 
-async function commitNativeEntryMove(list, book, uid, groupId, targetUid, after) {
+async function commitNativeEntryMove(book, uid, drop) {
     const session = nativeSession;
     try {
-        const result = await nativeActions?.moveEntry?.(book, uid, groupId, targetUid, after);
-        if (session === nativeSession && list === decoratedList && list?.isConnected && visibleBook === book && Array.isArray(result?.orderedUids)) {
-            applyNativeEntryOrder(book, result.orderedUids);
-        }
+        const result = await nativeActions?.moveEntry?.(book, uid, drop);
+        if (session !== nativeSession || !decoratedList?.isConnected || visibleBook !== book) return;
+        if (!result?.ok) return;
+        if (result.undoToken) nativeUndoState = { groupId: result.groupId, undoToken: result.undoToken };
+        refreshNativeRows();
     } catch (error) {
         showToast('error', `移动条目失败：${error?.message || ''}`);
     }
@@ -260,6 +262,142 @@ export function applyNativeEntryOrder(worldName, orderedUids) {
     if (scroller) scroller.scrollTop = scrollTop;
 }
 
+function getDropIndicator() {
+    if (!decoratedList) return null;
+    if (dropIndicator?.isConnected && dropIndicator.parentElement === decoratedList) return dropIndicator;
+    dropIndicator?.remove();
+    dropIndicator = document.createElement('div');
+    dropIndicator.className = 'weg-native-drop-indicator';
+    dropIndicator.hidden = true;
+    decoratedList.append(dropIndicator);
+    return dropIndicator;
+}
+
+function clearDropIndicator() {
+    dropIndicator?.remove();
+    dropIndicator = null;
+    decoratedList?.querySelectorAll('.weg-native-drop-into').forEach((heading) => heading.classList.remove('weg-native-drop-into'));
+}
+
+/**
+ * R64: cache all visible block rects once per frame so dropping stays cheap and the page never
+ * re-renders while a drag is active. Blocks follow the visual (order-property) sequence.
+ */
+function buildDragGeometry() {
+    if (!groupDrag || !decoratedList?.isConnected) return;
+    const list = decoratedList;
+    const listRect = list.getBoundingClientRect();
+    const blocks = [];
+    for (const element of list.children) {
+        if (element === groupDrag.indicator || element.id === 'WIEntryHeaderTitlesPC'
+            || element.classList.contains('weg-native-list-sticky') || !element.getClientRects().length) continue;
+        const rect = element.getBoundingClientRect();
+        if (rect.height <= 0) continue;
+        if (element.classList.contains(HEADING_CLASS)) {
+            blocks.push({ type: 'group', groupId: element.dataset.groupId, top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right });
+        } else if (element.classList.contains('world_entry') && element.hasAttribute('uid')) {
+            const groupId = rowGroupIds.get(element) || SPECIAL_GROUP_UNGROUPED;
+            blocks.push({
+                type: groupId === SPECIAL_GROUP_UNGROUPED ? 'top' : 'member',
+                uid: element.getAttribute('uid'), groupId,
+                top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right,
+            });
+        }
+    }
+    blocks.sort((a, b) => a.top - b.top);
+    groupDrag.geometry = { blocks, listRect, scrollTop: list.scrollTop };
+}
+
+/** Hovering a folder body means "move into it"; hovering a real gap means "back to top level". */
+function computeDragDrop(y) {
+    const geometry = groupDrag?.geometry;
+    if (!geometry?.blocks.length) return null;
+    const blocks = geometry.blocks;
+    const inside = blocks.find((block) => y >= block.top && y <= block.bottom);
+    if (inside) {
+        const middle = inside.top + (inside.bottom - inside.top) / 2;
+        if (inside.type === 'group') {
+            // The thin strip on a folder's upper edge means "between folders", the body means "into it".
+            if (y < inside.top + 6) return { kind: 'top', beforeGroupId: inside.groupId };
+            return { kind: 'group', groupId: inside.groupId };
+        }
+        if (inside.type === 'member') return { kind: 'member', groupId: inside.groupId, targetUid: inside.uid, after: y > middle };
+        return { kind: 'top', targetUid: inside.uid, after: y > middle };
+    }
+    let above = null;
+    let below = null;
+    for (const block of blocks) {
+        if (block.bottom <= y) above = block;
+        else if (!below && block.top >= y) below = block;
+    }
+    if (above && below && below.type === 'member' && above.type !== 'top' && above.groupId === below.groupId) {
+        return { kind: 'member', groupId: below.groupId, targetUid: below.uid, after: false };
+    }
+    if (below?.type === 'group') return { kind: 'top', beforeGroupId: below.groupId };
+    if (below?.type === 'top') return { kind: 'top', targetUid: below.uid, after: false };
+    if (above?.type === 'member') return { kind: 'top', afterGroupId: above.groupId };
+    return { kind: 'top', after: true };
+}
+
+function sameDrop(a, b) {
+    if (!a || !b) return a === b;
+    return a.kind === b.kind && a.groupId === b.groupId && a.targetUid === b.targetUid
+        && a.beforeGroupId === b.beforeGroupId && a.afterGroupId === b.afterGroupId
+        && Boolean(a.after) === Boolean(b.after);
+}
+
+function dropLineRect(drop) {
+    const geometry = groupDrag?.geometry;
+    if (!geometry) return null;
+    const blocks = geometry.blocks;
+    if (drop.kind === 'member' || (drop.kind === 'top' && drop.targetUid)) {
+        const block = blocks.find((item) => item.uid === String(drop.targetUid));
+        return block ? { top: drop.after ? block.bottom : block.top, left: block.left, width: block.right - block.left } : null;
+    }
+    if (drop.beforeGroupId) {
+        const block = blocks.find((item) => item.type === 'group' && item.groupId === drop.beforeGroupId);
+        return block ? { top: block.top, left: block.left, width: block.right - block.left } : null;
+    }
+    if (drop.afterGroupId) {
+        const groupBlocks = blocks.filter((item) => item.groupId === drop.afterGroupId);
+        if (!groupBlocks.length) return null;
+        return { top: Math.max(...groupBlocks.map((item) => item.bottom)), left: blocks[0].left, width: blocks[0].right - blocks[0].left };
+    }
+    return { top: Math.max(...blocks.map((item) => item.bottom)), left: blocks[0].left, width: blocks[0].right - blocks[0].left };
+}
+
+function showDragDrop(drop) {
+    const geometry = groupDrag?.geometry;
+    const indicator = groupDrag?.indicator;
+    if (!geometry || !indicator) return;
+    decoratedList.querySelectorAll('.weg-native-drop-into').forEach((element) => element.classList.remove('weg-native-drop-into'));
+    indicator.hidden = true;
+    if (!drop) return;
+    if (drop.kind === 'group') {
+        groupHeadings.get(drop.groupId)?.classList.add('weg-native-drop-into');
+        return;
+    }
+    const line = dropLineRect(drop);
+    if (!line) return;
+    const { listRect, scrollTop } = geometry;
+    indicator.hidden = false;
+    indicator.classList.toggle('is-top', drop.kind === 'top');
+    indicator.classList.toggle('is-member', drop.kind === 'member');
+    indicator.style.top = `${Math.round(line.top - listRect.top + scrollTop)}px`;
+    indicator.style.left = `${Math.round(line.left - listRect.left + (drop.kind === 'member' ? 18 : 0))}px`;
+    indicator.style.width = `${Math.max(0, Math.round(line.width - (drop.kind === 'member' ? 18 : 0)))}px`;
+}
+
+function processGroupDrag() {
+    if (!groupDrag) return;
+    groupDrag.frame = 0;
+    if (!groupDrag.geometry) buildDragGeometry();
+    const drop = computeDragDrop(groupDrag.lastY);
+    if (sameDrop(drop, groupDrag.drop)) return;
+    groupDrag.drop = drop;
+    showDragDrop(drop);
+}
+
 function startGroupDrag(event) {
     const handle = event.target.closest?.('.drag-handle');
     if (!handle || handle.disabled || event.button !== 0 || !event.isPrimary) return;
@@ -269,10 +407,14 @@ function startGroupDrag(event) {
     event.preventDefault();
     event.stopPropagation();
     nativeUndoState = null;
-    groupDrag = { source, book: visibleBook, pointerId: event.pointerId,
-        entryUid: source.getAttribute('uid') };
+    groupDrag = {
+        source, book: visibleBook, pointerId: event.pointerId, entryUid: source.getAttribute('uid'),
+        drop: null, frame: 0, geometry: null, lastY: event.clientY, indicator: null,
+    };
+    groupDrag.indicator = getDropIndicator();
     source.classList.add('weg-native-group-dragging');
     source.setPointerCapture(event.pointerId);
+    buildDragGeometry();
 }
 
 function blockHostDrag(event) {
@@ -285,25 +427,16 @@ function blockHostDrag(event) {
 
 function moveGroupDrag(event) {
     if (groupDrag?.pointerId !== event.pointerId) return;
-    const { source } = groupDrag;
-    groupDrag.target?.classList.remove('weg-native-drop-before', 'weg-native-drop-after');
-    groupDrag.target = null;
-    const hit = document.elementFromPoint(event.clientX, event.clientY);
-    const heading = hit?.closest(`.${HEADING_CLASS}, .weg-native-sticky-group`);
-    const row = hit?.closest('.world_entry[uid]');
-    const id = heading?.dataset.groupId ?? rowGroupIds.get(row);
-    const target = heading || row;
-    if (!target || target === source || !decoratedList.contains(target) || !groupHeadings.has(id)) return;
-    if (row === source && !heading) return;
-    groupDrag.target = target;
-    groupDrag.targetGroupId = id;
-    groupDrag.targetUid = heading ? null : row.getAttribute('uid');
-    groupDrag.after = Boolean(heading) || event.clientY > row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2;
-    target.classList.add(groupDrag.after ? 'weg-native-drop-after' : 'weg-native-drop-before');
+    groupDrag.lastY = event.clientY;
+    if (!groupDrag.frame) groupDrag.frame = requestAnimationFrame(processGroupDrag);
 }
 
 function handleNativeScroll(event) {
     if (event.target === document || event.target.contains?.(decoratedList)) scheduleStickyUpdate();
+    if (groupDrag) {
+        groupDrag.geometry = null;
+        if (!groupDrag.frame) groupDrag.frame = requestAnimationFrame(processGroupDrag);
+    }
 }
 
 function scheduleStickyUpdate() {
@@ -444,17 +577,18 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         const assigned = config?.assignments?.[uid];
         return groups.has(assigned) ? assigned : SPECIAL_GROUP_UNGROUPED;
     };
-    const sortGroups = groups.size > 0 || Boolean(config?.nativeGroupOrder?.length || config?.pinnedGroupIds?.length);
-    const ranks = new Map(getNativeGroupOrder(config).map((id, index) => [id, index]));
+    const layout = computeNativeMixLayout(config, rows.map((row) => row.getAttribute('uid')));
     rowGroupIds = new WeakMap();
-    list.classList.toggle('weg-native-sorted-groups', sortGroups);
+    list.classList.toggle('weg-native-sorted-groups', true);
     for (const row of rows) {
-        rowGroupIds.set(row, getGroupId(row.getAttribute('uid')));
-        row.classList.add('weg-native-group-member');
-        if (sortGroups) row.style.setProperty('--weg-native-group-rank', ranks.get(getGroupId(row.getAttribute('uid'))));
-        else row.style.removeProperty('--weg-native-group-rank');
+        const uid = row.getAttribute('uid');
+        const groupId = getGroupId(uid);
+        rowGroupIds.set(row, groupId);
+        const isMember = groupId !== SPECIAL_GROUP_UNGROUPED;
+        // R64: ungrouped rows stay as plain top-level entries instead of a synthetic "未分组" block.
+        row.classList.toggle('weg-native-group-member', isMember);
+        row.style.setProperty('--weg-native-order', String(layout.rowOrder.get(uid) ?? 0));
     }
-    if (sortGroups) rows.sort((a, b) => ranks.get(getGroupId(a.getAttribute('uid'))) - ranks.get(getGroupId(b.getAttribute('uid'))));
     const knownStates = new Map(disabledByUid);
     for (const row of rows) {
         const uid = row.getAttribute('uid');
@@ -477,46 +611,53 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
     groupMarkers = [];
     groupHeadings.clear();
     ensureNativeTitleHeader(list);
+    const rowsByUid = new Map(rows.map((row) => [row.getAttribute('uid'), row]));
+    const firstVisibleByGroup = new Map();
+    for (const [groupId, members] of layout.groupMembers) {
+        const first = members.find((uid) => rowsByUid.has(uid));
+        if (first) firstVisibleByGroup.set(groupId, first);
+    }
     const existingHeadings = new Map([...list.querySelectorAll(`.${HEADING_CLASS}[data-group-id]`)]
         .map((heading) => [heading.dataset.groupId, heading]));
     const usedHeadings = new Set();
-    const seen = new Set();
     for (const row of rows) {
-        const groupId = getGroupId(row.getAttribute('uid'));
-        const collapsed = collapsedGroups.has(groupId);
-        const firstRun = !seen.has(groupId);
-        seen.add(groupId);
+        const uid = row.getAttribute('uid');
+        const groupId = getGroupId(uid);
+        const isMember = groupId !== SPECIAL_GROUP_UNGROUPED;
+        const collapsed = isMember && collapsedGroups.has(groupId);
+        const firstRun = isMember && firstVisibleByGroup.get(groupId) === uid;
         row.classList.toggle('weg-native-group-start', firstRun);
         row.classList.toggle(COLLAPSED_CLASS, collapsed);
+        if (!firstRun) continue;
 
         let heading = existingHeadings.get(groupId);
         const group = groups.get(groupId);
         const name = group?.name || '未分组';
-        if (!firstRun) continue;
         if (!heading) {
             heading = document.createElement('div');
             heading.className = HEADING_CLASS;
         }
         if (heading.dataset.groupId !== groupId) heading.dataset.groupId = groupId;
-        const hasPin = groupId !== SPECIAL_GROUP_UNGROUPED;
         if (!heading.querySelector(':scope > .weg-native-group-disclosure > span')
             || !heading.querySelector(':scope > [data-weg-native-group-toggle]')
             || !heading.querySelector(':scope > .weg-native-group-count')
             || !heading.querySelector(':scope > .weg-native-group-undo > svg')
-            || Boolean(heading.querySelector(':scope > .weg-native-group-pin > span')) !== hasPin) {
+            || !heading.querySelector(':scope > .weg-native-group-pin > span')) {
             heading.replaceChildren();
-            makeGroupControls(heading, () => heading.dataset.groupId, { withPin: hasPin });
+            makeGroupControls(heading, () => heading.dataset.groupId, { withPin: true });
         }
-        heading.style.setProperty('--weg-native-group-rank', String(ranks.get(groupId) ?? 0));
+        heading.style.setProperty('--weg-native-order', String(layout.groupOrder.get(groupId) ?? 0));
         if (row.previousElementSibling !== heading) row.before(heading);
         usedHeadings.add(heading);
         const { total, enabled } = groupCounts.get(groupId) || { total: 0, enabled: 0 };
         updateGroupControls(heading, name, collapsed, groups.size > 0, total, enabled, group?.mode === GROUP_MODES.RADIO, partial,
             config?.pinnedGroupIds?.includes(groupId), Boolean(config?.pausedGroupStates?.[groupId]));
         groupHeadings.set(groupId, heading);
-        groupMarkers.push(heading);
     }
     for (const heading of list.querySelectorAll(`.${HEADING_CLASS}`)) if (!usedHeadings.has(heading)) heading.remove();
+    groupMarkers = [...groupHeadings.entries()]
+        .sort((a, b) => (layout.groupOrder.get(a[0]) ?? 0) - (layout.groupOrder.get(b[0]) ?? 0))
+        .map(([, heading]) => heading);
     syncStickyBar(list);
 }
 
@@ -562,7 +703,8 @@ function clearNativeGroupRows() {
     decoratedList.removeEventListener('pointermove', moveGroupDrag);
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) decoratedList.removeEventListener(type, finishGroupDrag);
     decoratedList.classList.remove('weg-native-sorted-groups');
-    for (const row of decoratedList.querySelectorAll('.world_entry[uid]')) row.style.removeProperty('--weg-native-group-rank');
+    for (const row of decoratedList.querySelectorAll('.world_entry[uid]')) row.style.removeProperty('--weg-native-order');
+    clearDropIndicator();
     document.removeEventListener('scroll', handleNativeScroll, true);
     window.removeEventListener('resize', scheduleStickyUpdate);
     if (stickyFrame) cancelAnimationFrame(stickyFrame);

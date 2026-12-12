@@ -92,6 +92,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         onMigrate: (side, uid) => migrateEntry(side, uid),
         onMigrateMany: (side, uids) => migrateEntries(side, uids),
         onUndo: (side, uid) => undoMigration(side, uid),
+        onUndoMany: (side, uids) => undoMigrations(side, uids),
     });
 
     function refreshAfterDraftMigration() {
@@ -111,13 +112,28 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     }
 
     function undoMigration(side, uid) {
-        const result = migrations.undo(side, uid, { left, right }, record => {
-            const target = record.targetSide === 'left' ? left : right;
-            const title = target.raw(record.targetUid)?.comment || '无标题条目';
-            return globalThis.confirm(`目标卡中的「${title}」迁入后又被编辑。撤销会删除这条已编辑的草稿，确定继续吗？`);
-        });
+        const result = migrations.undo(side, uid, { left, right }, confirmEditedMigration);
         if (result.ok) refreshAfterDraftMigration();
         else if (!result.canceled) showToast('warning', result.error || '无法撤销迁入。');
+    }
+
+    function confirmEditedMigration(record) {
+        const target = record.targetSide === 'left' ? left : right;
+        const title = target.raw(record.targetUid)?.comment || '无标题条目';
+        return globalThis.confirm(`目标卡中的「${title}」迁入后又被编辑。撤销会删除这条已编辑的草稿，确定继续吗？`);
+    }
+
+    function undoMigrations(side, uids) {
+        let undone = 0;
+        let canceled = false;
+        for (const uid of uids || []) {
+            const result = migrations.undo(side, uid, { left, right }, confirmEditedMigration);
+            if (result.ok) undone += 1;
+            else if (result.canceled) canceled = true;
+        }
+        if (undone > 0) refreshAfterDraftMigration();
+        if (undone > 0) showToast('info', `已撤销 ${undone} 条迁入`);
+        else if (!canceled) showToast('warning', '这些条目已经不在迁入草稿里了。');
     }
 
     function showOverview({ resetFilter = false } = {}) {
