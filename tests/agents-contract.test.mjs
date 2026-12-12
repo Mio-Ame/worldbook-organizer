@@ -157,3 +157,16 @@ test('R66 固定排除分组弹窗的跟随与主题验收', () => {
         assert.ok(requirement.includes(token), 'R66 缺少验收判据：' + token);
     }
 });
+
+test('去重包含与新旧缝合保留新版排序、迁移和保存判据', () => {
+    const block = sectionZero(read('../AGENTS.md'));
+    const dedup = block.slice(block.indexOf('### R44 '), block.indexOf('### R45 '));
+    const stitch = block.slice(block.indexOf('### R61 '), block.indexOf('### R62 '));
+    for (const term of ['至少多 5 条', '小书条数的 10%', '覆盖率 ≥90%', '上方基本包含下方', '46／45 不判包含']) {
+        assert.ok(dedup.includes(term), 'R44 缺少判据 ' + term);
+    }
+    for (const term of ['「正文差异」「属性差异」「仅改标题」', '只有改名时增加「旧名」副行', '允许全部迁入对侧',
+        '「仅更新旧世界书」', '「用新卡替换角色」', '手机专用「从相册选卡」']) {
+        assert.ok(stitch.includes(term), 'R61 缺少判据 ' + term);
+    }
+});
