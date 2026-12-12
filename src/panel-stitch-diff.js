@@ -187,6 +187,7 @@ export function mountEntryCompareDiffView(root, {
     onCreateDraftEntry = null,
     onSaved = null,
     onCreated = null,
+    beforeClose = null,
     onClose = null,
 } = {}) {
     if (!root) return null;
@@ -418,6 +419,7 @@ export function mountEntryCompareDiffView(root, {
     globalThis.addEventListener?.('resize', handleViewportResize);
 
     const closeModal = () => {
+        if (beforeClose?.() === false) return;
         cleanupView();
         if (typeof onClose === 'function') onClose();
     };
@@ -686,7 +688,7 @@ export function mountEntryCompareDiffView(root, {
             } : {}),
         };
         const res = typeof onCreateDraftEntry === 'function'
-            ? await onCreateDraftEntry(toRight ? 'right' : 'left', buildNativePatchFromDraft(draftSnap, { forCreate: true }))
+            ? await onCreateDraftEntry(toRight ? 'right' : 'left', buildNativePatchFromDraft(draftSnap, { forCreate: true }), sourceDraft.uid)
             : await createEntryFromDraft(tgtKind, tgtName, draftSnap);
         if (!res?.ok || !res.uid) {
             showToast('error', res?.error || '在对面新建条目失败');

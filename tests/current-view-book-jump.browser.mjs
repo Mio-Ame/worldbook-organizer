@@ -80,6 +80,24 @@ test('mobile current-view priority and shared favorite height follow the picker 
     });
     assert.deepEqual(all.bare, ['AliceLore', '全局收藏'], JSON.stringify(all));
     assert.deepEqual(all.values.slice(0, 2), ['AliceLore', '全局收藏']);
+    const roleLine = await cdp.evalFn(() => {
+        const button = document.querySelector('#book-fixture [data-pop-val="AliceLore"]');
+        const row = button.closest('.wbo-mp-row').getBoundingClientRect();
+        const global = document.querySelector('#book-fixture [data-pop-val="全局收藏"]').closest('.wbo-mp-row').getBoundingClientRect();
+        const title = button.querySelector('.wbo-mp-row-title').getBoundingClientRect();
+        const sub = button.querySelector('.wbo-mp-row-sub');
+        const subtitle = sub.getBoundingClientRect();
+        const center = box => (box.top + box.bottom) / 2;
+        return { inline: sub.classList.contains('is-inline'), row: row.height, global: global.height,
+            centerDelta: Math.abs(center(title) - center(subtitle)), visible: subtitle.top >= row.top && subtitle.bottom <= row.bottom,
+            nextToTitle: subtitle.left >= title.right, fullLabel: button.title, subtitle: sub.textContent };
+    });
+    assert.equal(roleLine.inline, true);
+    assert.equal(roleLine.visible, true, JSON.stringify(roleLine));
+    assert.equal(roleLine.nextToTitle, true, JSON.stringify(roleLine));
+    assert.ok(roleLine.centerDelta <= 3 && Math.abs(roleLine.row - roleLine.global) <= 1, JSON.stringify(roleLine));
+    assert.ok(roleLine.fullLabel.includes(roleLine.subtitle));
+    t.diagnostic(JSON.stringify({ roleLine }));
     assert.ok(all.values.indexOf('普通甲') > all.values.indexOf('全局收藏'));
     assert.equal(new Set(all.values).size, all.values.length);
     assert.equal(all.globalPinned, true);

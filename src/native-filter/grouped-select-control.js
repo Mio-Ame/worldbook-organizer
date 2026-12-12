@@ -591,7 +591,7 @@ export function attachGroupedSelectControl(
             syncExpand();
         };
 
-        const renderPopRowHtml = (b, selectedSet) => {
+        const renderPopRowHtml = (b, selectedSet, { inlineSubtitle = false } = {}) => {
             const isSel = selectedSet.has(b.value);
             const meta = _latestClassification?.byName?.get(b.realName);
             const owner = String(meta?.charOwners?.[0]?.charName || meta?.charOwners?.[0]?.name || '').trim();
@@ -616,16 +616,20 @@ export function attachGroupedSelectControl(
                     </div>
                 `;
             }
+            // WHY: Workbench priority rows use the same fixed single-line box as the native editor.
+            const title = inlineSubtitle ? rowTitle : (b.primaryTitle || b.realName);
+            const subtitle = inlineSubtitle ? rowSub : b.subtitle;
+            const label = subtitle ? `${title} · ${subtitle}` : title;
             const option = optByRealName.get(b.realName);
             const status = bookJump
                 ? bookJumpStatusLabel(b, option, selectEl.value, activeGlobalNames, bookJump.status)
                 : '';
             return `
                 <div class="wbo-mp-row${isSel ? ' is-selected' : ''}">
-                    <button type="button" class="wbo-mp-row-main" title="${escHtml(b.primaryTitle || b.realName)}" data-pop-val="${escHtml(b.value)}">
+                    <button type="button" class="wbo-mp-row-main" title="${escHtml(label)}" data-pop-val="${escHtml(b.value)}">
                         <span class="wbo-mp-row-text">
-                            <span class="wbo-mp-row-title">${escHtml(b.primaryTitle)}</span>
-                            ${b.subtitle ? `<span class="wbo-mp-row-sub">${escHtml(b.subtitle)}</span>` : ''}
+                            <span class="wbo-mp-row-title">${escHtml(title)}</span>
+                            ${subtitle ? `<span class="wbo-mp-row-sub${inlineSubtitle ? ' is-inline' : ''}">${escHtml(subtitle)}</span>` : ''}
                         </span>
                     </button>
                     <div class="wbo-mp-row-actions">
@@ -670,7 +674,7 @@ export function attachGroupedSelectControl(
                     : bareBooks)
                 : [];
             const bareHtml = matchingBare.length > 0
-                ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${matchingBare.map((b) => renderPopRowHtml(b, selectedSet)).join('')}</div></div>`
+                ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${matchingBare.map((b) => renderPopRowHtml(b, selectedSet, { inlineSubtitle: Boolean(bookJump) })).join('')}</div></div>`
                 : '';
 
             // 与主选择器同一口径：全部视图只展开前 N 组，其余只留一行分组栏。

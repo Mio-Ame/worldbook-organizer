@@ -1,4 +1,5 @@
 import { createDrawerOpeningGesture } from './native-filter/drawer-opening-gesture.js';
+import { installReplaceCharacterComparison } from './panel-character-replace.js';
 import { syncIconClass } from './group-chevron-icon.js';
 /**
  * Worldbook Organizer — Native SillyTavern / TauriTavern selector filter & display layer.
@@ -5775,6 +5776,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // stopNativeObservers 里既拿不到引用也没法 remove，`onDisable` 之后它们还在收事件。
     _lifecycle = new AbortController();
     const signal = _lifecycle.signal;
+    installReplaceCharacterComparison(signal);
     if (_latestClassification && _latestSettings) syncForeignBookJump(signal, _latestSettings);
     // Blind adaptation for third-party worldbook dropdowns: scheduled from the press handler below.
     // A script disabled without a reload leaves its <style>/dropdown shells behind, and those
