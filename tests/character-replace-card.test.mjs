@@ -66,7 +66,7 @@ test('stitch overview separates only-old, only-new and changed entries from iden
     ];
     const pairs = pairReplacementEntries(left, right);
     assert.deepEqual(pairs.map(({ left, right, status }) => [left?.uid, right?.uid, status]), [
-        ['0', '5', 'same'], ['1', '6', 'modified'], ['2', '7', 'modified'], ['3', undefined, 'oldOnly'], [undefined, '8', 'newOnly'],
+        ['2', '7', 'modified'], ['1', '6', 'modified'], ['3', undefined, 'oldOnly'], [undefined, '8', 'newOnly'], ['0', '5', 'same'],
     ]);
     assert.deepEqual(summarizeReplacementEntries(pairs), { same: 1, modified: 2, oldOnly: 1, newOnly: 1 });
     assert.deepEqual(summarizeReplacementEntries([]), { same: 0, modified: 0, oldOnly: 0, newOnly: 0 });

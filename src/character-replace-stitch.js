@@ -3,57 +3,149 @@ import { esc } from './panel-window.js';
 import { entryDifferenceLabels as labels } from './stitch-entry-differences.js';
 
 const filterLabels = { all: '全部', ...labels };
-const matchesFilter = (pair, filter) => filter === 'all' || pair.status === filter;
+const matchesFilter = (pair, filter) => filter === 'all'
+    || (filter === 'modified' ? pair.status !== 'same' : pair.status === filter);
+const uidOf = entry => String(entry?.uid ?? '');
 
-function paneHtml(side, pairs, bookName, origin, filter) {
-    const items = pairs.flatMap((pair, index) =>
-        pair[side] ? [{ entry: pair[side], status: pair.status, index }] : []);
-    const rows = items.filter(item => matchesFilter(item, filter));
+function headerHtml(side, pairs, bookName, origin) {
     const heading = side === 'left' ? '旧卡世界书' : '新卡世界书';
+    const count = pairs.filter(pair => pair[side]).length;
     const source = bookName ? `${origin} · ${bookName}` : origin;
-    return `<section class="wbo-stitch-pane" data-stitch-pane="${side}" data-replace-pane="${side}" aria-label="${heading}">
+    return `<div class="wbo-replace-pair-book" data-replace-pane="${side}">
         <header class="wbo-stitch-pane-head">
-            <div class="wbo-replace-book-heading"><strong>${heading}</strong> <span>${items.length} 条</span></div>
+            <div class="wbo-replace-book-heading"><strong>${heading}</strong> <span>${count} 条</span></div>
             <div class="wbo-replace-book-source" title="${esc(source)}">${esc(source)}</div>
         </header>
-        <div class="wbo-stitch-list" role="region" aria-label="${heading}条目" tabindex="0">
-            ${rows.map(({ entry, status, index }) => `
-                <button type="button" class="wbo-replace-stitch-entry" data-entry-status="${status}" data-replace-entry="${index}">
-                    <span class="wbo-stitch-entry-name" title="${esc(entry.title)}">${esc(entry.title)}</span>
-                    <span class="wbo-entry-difference-badge" data-entry-status="${status}">${labels[status]}</span>
-                </button>`).join('') || `<p class="wbo-replace-empty">${items.length ? '此栏没有符合筛选的条目' : '0 条可对比条目'}</p>`}
-        </div>
-    </section>`;
+    </div>`;
 }
 
-export function mountReplacementStitchOverview(root, openEntry) {
+function migrationForPair(pair, records) {
+    return records.find(record => uidOf(pair[record.sourceSide]) === record.sourceUid) || null;
+}
+
+function withMigration(pair, records) {
+    return { ...pair, migration: migrationForPair(pair, records) };
+}
+
+function sideHtml(side, pair, index) {
+    const entry = pair[side];
+    if (!entry) return `<div class="wbo-replace-pair-side is-empty" data-replace-pane="${side}">
+        <span class="wbo-replace-pair-empty">无对应条目</span>
+    </div>`;
+    const title = String(entry.title || '(无标题)');
+    const sourceSide = pair.migration?.sourceSide;
+    const isUniqueStatus = pair.status === 'oldOnly' || pair.status === 'newOnly';
+    const isUniqueSource = !isUniqueStatus || sourceSide === side || !pair.migration;
+    const badgeStatus = isUniqueStatus && !isUniqueSource ? '' : pair.status;
+    const oldName = side === 'right' && pair.left && pair.right && pair.differences?.fields?.title
+        ? `<span class="wbo-replace-old-name">旧名：${esc(pair.left.title || '(无标题)')}</span>` : '';
+    return `<div class="wbo-replace-pair-side" data-replace-pane="${side}">
+        <button type="button" class="wbo-replace-stitch-entry" data-entry-status="${badgeStatus}" data-replace-entry="${index}" data-entry-side="${side}" data-entry-uid="${esc(uidOf(entry))}">
+            <span class="wbo-replace-entry-copy">
+                <span class="wbo-stitch-entry-name" title="${esc(title)}">${esc(title)}</span>
+                ${oldName}
+            </span>
+            ${badgeStatus ? `<span class="wbo-entry-difference-badge" data-entry-status="${badgeStatus}">${labels[badgeStatus]}</span>`
+                : pair.migration?.targetSide === side ? '<span class="wbo-replace-migration-side-label">已迁入</span>' : ''}
+        </button>
+    </div>`;
+}
+
+function pairHtml(pair, index) {
+    const migration = pair.migration || null;
+    const migrationText = migration
+        ? `已迁入${migration.targetSide === 'left' ? '旧卡' : '新卡'}` : '';
+    const sourceSide = pair.status === 'oldOnly' ? 'left' : pair.status === 'newOnly' ? 'right' : '';
+    const canMigrate = sourceSide && !migration;
+    const targetLabel = sourceSide === 'left' ? '新卡' : '旧卡';
+    const undoSide = migration?.sourceSide || sourceSide;
+    return `<article class="wbo-replace-pair-card" data-pair-status="${pair.status}">
+        <div class="wbo-replace-pair-sides">
+            ${sideHtml('left', pair, index)}
+            ${sideHtml('right', pair, index)}
+        </div>
+        <div class="wbo-replace-pair-actions">
+            ${migration ? `<span class="wbo-replace-migration-note">${migrationText}</span>
+                <button type="button" class="wbo-replace-migration-action" data-replace-undo="${undoSide}" data-source-uid="${esc(migration.sourceUid)}">撤销迁入</button>` : ''}
+            ${canMigrate ? `<button type="button" class="wbo-replace-migration-action" data-replace-migrate="${sourceSide}" data-source-uid="${esc(uidOf(pair[sourceSide]))}">迁入${targetLabel}</button>` : ''}
+        </div>
+    </article>`;
+}
+
+export function mountReplacementStitchOverview(root, openEntry, {
+    getMigrations = () => [],
+    getEntry = () => null,
+    onMigrate = () => {},
+    onMigrateMany = () => {},
+    onUndo = () => {},
+} = {}) {
     let pairs = [];
     let source;
     let filter = 'all';
-    let previousScroll = [];
-    const readScroll = () => [...root.querySelectorAll('.wbo-stitch-list')].map(list => list.scrollTop);
+    let previousScroll = 0;
+    const readScroll = () => root.querySelector('.wbo-stitch-list')?.scrollTop || 0;
+
+    function visiblePairs() {
+        const records = getMigrations();
+        const visible = pairs.filter(pair => matchesFilter(pair, filter)).map(pair => withMigration(pair, records));
+        if (filter !== 'oldOnly' && filter !== 'newOnly') return visible;
+        const side = filter === 'oldOnly' ? 'left' : 'right';
+        const existing = new Set(visible.map(pair => uidOf(pair[side])));
+        for (const record of records) {
+            if (record.sourceSide !== side || existing.has(record.sourceUid)) continue;
+            const sourceEntry = getEntry(side, record.sourceUid);
+            const targetEntry = getEntry(record.targetSide, record.targetUid);
+            if (!sourceEntry) continue;
+            const pair = side === 'left'
+                ? { left: sourceEntry, right: targetEntry, status: 'oldOnly', differences: { fields: {} } }
+                : { left: targetEntry, right: sourceEntry, status: 'newOnly', differences: { fields: {} } };
+            visible.push({ ...pair, migration: record, migratedRecord: true });
+            existing.add(record.sourceUid);
+        }
+        return visible;
+    }
 
     function render({ preserveScroll = true } = {}) {
-        const scroll = preserveScroll ? previousScroll : [];
-        previousScroll = [];
-        const totals = summarizeReplacementEntries(pairs);
-        // An unchanged entry contributes once; added and removed entries each contribute once.
-        const rate = pairs.length ? Math.floor(100 * totals.same / pairs.length) + '%' : '—';
+        const scroll = preserveScroll ? previousScroll || readScroll() : 0;
+        previousScroll = 0;
+        const records = getMigrations();
+        const baseTotals = summarizeReplacementEntries(pairs);
+        const oldUnique = new Set(pairs.filter(pair => pair.status === 'oldOnly').map(pair => uidOf(pair.left)));
+        const newUnique = new Set(pairs.filter(pair => pair.status === 'newOnly').map(pair => uidOf(pair.right)));
+        for (const record of records) (record.sourceSide === 'left' ? oldUnique : newUnique).add(record.sourceUid);
+        const totals = { ...baseTotals, oldOnly: oldUnique.size, newOnly: newUnique.size };
+        totals.modified += totals.oldOnly + totals.newOnly;
+        const matchedRate = pairs.length ? Math.floor(100 * baseTotals.same / pairs.length) + '%' : '—';
+        const displayed = visiblePairs();
+        const migratableCount = filter === 'oldOnly' || filter === 'newOnly'
+            ? displayed.filter(pair => (pair.status === 'oldOnly' || pair.status === 'newOnly') && !pair.migration).length : 0;
+        const batchSide = filter === 'oldOnly' ? 'left' : 'right';
+        const batchTarget = batchSide === 'left' ? '新卡' : '旧卡';
         root.innerHTML = `
             <div class="wbo-replace-stitch-summary">
-                <span data-replace-match-rate title="标题、正文和常用条目设置相同：${totals.same} / ${pairs.length} 个对比项">相同率 ${rate}</span>
+                <span data-replace-match-rate title="标题、正文和常用条目设置相同：${baseTotals.same} / ${pairs.length} 个对比项">相同率 ${matchedRate}</span>
                 <div class="wbo-replace-stitch-filters" role="group" aria-label="筛选对比条目">
                     ${Object.entries(filterLabels).map(([key, label]) => `
                         <button type="button" class="wbo-replace-filter"
                             data-replace-filter="${key}" aria-pressed="${filter === key}">${label}${key === 'all' ? '' : ' ' + totals[key]}</button>
                     `).join('')}
                 </div>
+                ${(filter === 'oldOnly' || filter === 'newOnly') ? `<button type="button" class="wbo-replace-migration-action is-batch" data-replace-migrate-all="${batchSide}" ${migratableCount ? '' : 'disabled'}>全部迁入${batchTarget}${migratableCount ? ` (${migratableCount})` : ''}</button>` : ''}
             </div>
             <div class="wbo-stitch-panes">
-                ${paneHtml('left', pairs, source.oldBookName, source.oldBookOrigin, filter)}
-                ${paneHtml('right', pairs, source.bookName, '卡内', filter)}
+                <section class="wbo-stitch-pane wbo-replace-pair-list" data-replace-pair-list aria-label="新旧世界书配对条目">
+                    <div class="wbo-replace-pair-headings">
+                        ${headerHtml('left', pairs, source.oldBookName, source.oldBookOrigin)}
+                        ${headerHtml('right', pairs, source.bookName, '卡内')}
+                    </div>
+                    <div class="wbo-stitch-list" role="region" aria-label="配对条目" tabindex="0">
+                        ${displayed.map((pair, index) => pairHtml(pair, index)).join('')
+                            || `<p class="wbo-replace-empty">没有符合筛选的条目</p>`}
+                    </div>
+                </section>
             </div>`;
-        root.querySelectorAll('.wbo-stitch-list').forEach((list, index) => { list.scrollTop = scroll[index] || 0; });
+        const list = root.querySelector('.wbo-stitch-list');
+        if (list) list.scrollTop = scroll;
     }
 
     root.addEventListener('click', event => {
@@ -64,19 +156,37 @@ export function mountReplacementStitchOverview(root, openEntry) {
             root.querySelector(`[data-replace-filter="${filter}"]`)?.focus({ preventScroll: true });
             return;
         }
+        const batch = event.target.closest('[data-replace-migrate-all]');
+        if (batch) {
+            const side = batch.dataset.replaceMigrateAll;
+            const status = side === 'left' ? 'oldOnly' : 'newOnly';
+            const uids = visiblePairs().filter(pair => pair.status === status && !pair.migration)
+                .map(pair => uidOf(pair[side])).filter(Boolean);
+            onMigrateMany(side, uids);
+            return;
+        }
+        const migrationButton = event.target.closest('[data-replace-migrate]');
+        if (migrationButton) {
+            onMigrate(migrationButton.dataset.replaceMigrate, migrationButton.dataset.sourceUid);
+            return;
+        }
+        const undoButton = event.target.closest('[data-replace-undo]');
+        if (undoButton) {
+            onUndo(undoButton.dataset.replaceUndo, undoButton.dataset.sourceUid);
+            return;
+        }
         const row = event.target.closest('[data-replace-entry]');
         if (!row) return;
         previousScroll = readScroll();
-        const selected = pairs[Number(row.dataset.replaceEntry)];
-        // WHY: The detail holds the exact ordered set the user opened, even after a draft edit changes a badge.
-        const visiblePairs = pairs.filter(pair => matchesFilter(pair, filter));
-        openEntry(visiblePairs, visiblePairs.indexOf(selected));
+        const displayed = visiblePairs();
+        const selectedIndex = Number(row.dataset.replaceEntry);
+        if (displayed[selectedIndex]) openEntry(displayed, selectedIndex);
     });
 
     return (nextPairs, nextSource, { resetFilter = false } = {}) => {
         pairs = nextPairs;
         source = nextSource;
-        if (resetFilter) filter = pairs.some(pair => pair.status === 'modified') ? 'modified' : 'all';
+        if (resetFilter) filter = pairs.some(pair => pair.status !== 'same') ? 'modified' : 'all';
         render({ preserveScroll: !resetFilter });
     };
 }

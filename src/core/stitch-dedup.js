@@ -63,6 +63,7 @@ export function buildWorldbookFingerprint(worldName, payload) {
     const entriesObj = payload?.entries && typeof payload.entries === 'object' ? payload.entries : {};
     const rawList = Object.values(entriesObj).filter((entry) => entry && typeof entry === 'object');
     const entryHashes = new Set();
+    const entryHashCounts = new Map();
     let nonEmptyCount = 0;
     let totalChars = 0;
 
@@ -75,6 +76,7 @@ export function buildWorldbookFingerprint(worldName, payload) {
         nonEmptyCount += 1;
         const contentHash = content ? hashText64(content) : hashText64('title:' + title + '|keys:' + keysSig);
         entryHashes.add(contentHash);
+        entryHashCounts.set(contentHash, (entryHashCounts.get(contentHash) || 0) + 1);
     }
 
     const canonical = nonEmptyCount > 0 ? canonicalWorldbook(payload) : null;
@@ -86,6 +88,7 @@ export function buildWorldbookFingerprint(worldName, payload) {
         totalChars,
         bookHash: canonical === null ? '' : hashText64(canonical),
         entryHashes,
+        entryHashCounts,
     };
 }
 
@@ -228,8 +231,13 @@ function* scanDuplicates(fingerprints, thresholds, containmentThreshold, maxSimi
             const sizeA = fpA.entryHashes.size;
             const sizeB = fpB.entryHashes.size;
             const jaccard = sharedCount / (sizeA + sizeB - sharedCount);
-            const containment = sharedCount / Math.min(sizeA, sizeB);
-            const qualifiesByContainment = containment >= containmentThreshold && sharedCount >= 2;
+            const matchedEntryCount = countOneToOneEntryMatches(fpA, fpB);
+            const smallEntryCount = Math.min(fpA.entryCount, fpB.entryCount);
+            const largeEntryCount = Math.max(fpA.entryCount, fpB.entryCount);
+            const containment = smallEntryCount > 0 ? matchedEntryCount / smallEntryCount : 0;
+            const entryCountGap = largeEntryCount - smallEntryCount;
+            const hasMaterialSizeGap = entryCountGap >= 5 || entryCountGap >= smallEntryCount * 0.1;
+            const qualifiesByContainment = hasMaterialSizeGap && containment >= Math.max(0.9, containmentThreshold);
             const passing = [];
             for (const [threshold, result] of results) {
                 if (jaccard >= threshold || qualifiesByContainment) passing.push(result);
@@ -239,8 +247,8 @@ function* scanDuplicates(fingerprints, thresholds, containmentThreshold, maxSimi
                     for (const mB of repB.members) {
                         const [first, second] = compareNames(mA.worldName, mB.worldName) <= 0 ? [mA, mB] : [mB, mA];
                         const pair = makeSimilarPair(
-                            first, second, first.entryHashes.size, second.entryHashes.size,
-                            sharedCount, jaccard, containment, containmentThreshold,
+                            first, second, first.entryCount, second.entryCount,
+                            sharedCount, matchedEntryCount, jaccard, containment, qualifiesByContainment,
                         );
                         for (const result of passing) {
                             addTopPair(result.similarPairs, pair, maxSimilarPairs);
@@ -255,10 +263,20 @@ function* scanDuplicates(fingerprints, thresholds, containmentThreshold, maxSimi
     return results;
 }
 
-function makeSimilarPair(fpA, fpB, sizeA, sizeB, sharedCount, jaccard, containment, containmentThreshold) {
-    const fullContainment = containment >= 0.99 && sizeA !== sizeB;
+function countOneToOneEntryMatches(fpA, fpB) {
+    const countsA = fpA.entryHashCounts || new Map([...(fpA.entryHashes || [])].map((hash) => [hash, 1]));
+    const countsB = fpB.entryHashCounts || new Map([...(fpB.entryHashes || [])].map((hash) => [hash, 1]));
+    let matched = 0;
+    const [smaller, larger] = countsA.size <= countsB.size ? [countsA, countsB] : [countsB, countsA];
+    for (const [hash, count] of smaller) matched += Math.min(count, larger.get(hash) || 0);
+    return matched;
+}
+
+function makeSimilarPair(fpA, fpB, sizeA, sizeB, sharedCount, matchedEntryCount, jaccard, containment, qualifiesByContainment) {
+    const fullContainment = qualifiesByContainment
+        && matchedEntryCount === Math.min(sizeA, sizeB) && sizeA !== sizeB;
     const kind = fullContainment ? (sizeA > sizeB ? 'contains-b' : 'contains-a')
-        : (containment >= containmentThreshold && sizeA !== sizeB ? 'subset' : 'similar');
+        : (qualifiesByContainment ? 'subset' : 'similar');
     const round = (value) => Math.round(value * 1000) / 1000;
     return {
         bookA: fpA.worldName,
@@ -266,6 +284,7 @@ function makeSimilarPair(fpA, fpB, sizeA, sizeB, sharedCount, jaccard, containme
         countA: fpA.entryCount,
         countB: fpB.entryCount,
         sharedCount,
+        matchedEntryCount,
         jaccard: round(jaccard),
         containment: round(containment),
         similarity: round(fullContainment ? containment : jaccard),

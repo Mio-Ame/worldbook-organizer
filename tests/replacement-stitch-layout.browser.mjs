@@ -8,7 +8,7 @@ if (!suite) throw new Error('Set WBO_E2E_SUITE to the retained browser regressio
 const load = name => import(pathToFileURL(resolve(suite, 'lib', name)).href);
 const { createMockStServer } = await load('mock-server.mjs');
 const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
-const { resetAndBoot, getServerState } = await load('assert-helpers.mjs');
+const { resetAndBoot, waitForCondition, getServerState } = await load('assert-helpers.mjs');
 
 test('replacement overview and shared entry detail preserve filtered navigation and theme geometry', { timeout: 30000 }, async t => {
     const server = createMockStServer();
@@ -21,19 +21,22 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     await cdp.evalFn(async () => {
         const rootPath = '/scripts/extensions/third-party/worldbook-organizer/src/';
         const { createSubModal } = await import(rootPath + 'panel-window.js');
-        const { pairReplacementEntries } = await import(rootPath + 'character-replace-card.js');
+        const { createReplacementDraft, pairReplacementEntries } = await import(rootPath + 'character-replace-card.js');
+        const { createReplacementMigrationManager } = await import(rootPath + 'character-replace-migrations.js');
         const { mountReplacementStitchOverview } = await import(rootPath + 'character-replace-stitch.js');
         const { mountEntryCompareDiffView } = await import(rootPath + 'panel-stitch-diff.js');
         const same = { uid: 'same', title: '相同条目', content: '相同正文' };
         const attr = { uid: 'attrs', title: '标题很长'.repeat(40), content: '属性测试正文', keys: ['旧词'], position: 1 };
         const body = { uid: 'body', title: '正文变化', content: '旧版正文' };
         const both = { uid: 'both', title: '两种变化', content: '旧文', disabled: true };
+        const renamed = { uid: 'renamed', title: '旧名称', content: '同一正文' };
         const oldOnly = { uid: 'old', title: '原卡附录', content: '仅旧正文' };
         const newOnly = [{ uid: 'new-a', title: '新增甲', content: '新增甲正文' }, { uid: 'new-b', title: '新增乙', content: '新增乙正文' }];
         const filler = Array.from({ length: 24 }, (_, n) => ({ uid: 'item' + n, title: '扩展条目 ' + n, content: '旧内容 ' + n }));
         const pairs = pairReplacementEntries(
-            [same, attr, body, both, oldOnly, ...filler],
+            [same, attr, body, both, renamed, oldOnly, ...filler],
             [same, { ...attr, keys: ['新词'], position: 0 }, { ...body, content: '新版正文' }, { ...both, content: '新文', disabled: false },
+                { ...renamed, uid: 'renamed-new', title: '新名称' },
                 ...newOnly, ...filler.map(item => ({ ...item, content: '新' + item.content }))],
         );
 
@@ -71,6 +74,91 @@ test('replacement overview and shared entry detail preserve filtered navigation 
                 });
             },
         };
+        window.wboMigrationFixture = {
+            mount() {
+                overview.hidden = true;
+                detail.hidden = true;
+                const migrationOverview = document.createElement('div');
+                migrationOverview.className = 'wbo-stitch-root wbo-replace-overview';
+                migrationOverview.dataset.migrationTest = '';
+                const migrationDetail = document.createElement('div');
+                migrationDetail.className = 'wbo-diffview-root';
+                migrationDetail.dataset.migrationTestDetail = '';
+                migrationDetail.hidden = true;
+                modal.append(migrationOverview, migrationDetail);
+                const drafts = {
+                    left: createReplacementDraft({ entries: {
+                        10: { uid: 10, comment: '旧卡独有', content: '旧草稿正文', key: ['旧'] },
+                    } }),
+                    right: createReplacementDraft({ entries: {
+                        20: { uid: 20, comment: '新卡独有甲', content: '新草稿正文甲', key: ['新甲'] },
+                        21: { uid: 21, comment: '新卡独有乙', content: '新草稿正文乙', key: ['新乙'] },
+                    } }),
+                };
+                const migrations = createReplacementMigrationManager();
+                const migrationSource = { oldBookName: '旧迁移书', oldBookOrigin: '已绑定', bookName: '新迁移书' };
+                const entries = side => Object.values(drafts[side].draft.entries).map(entry => ({
+                    uid: entry.uid, title: entry.comment, content: entry.content, keys: entry.key,
+                    disabled: Boolean(entry.disable), position: entry.position,
+                }));
+                const pairsNow = () => pairReplacementEntries(entries('left'), entries('right'));
+                let migrationRefresh;
+                let migrationView;
+                const showMigrationOverview = () => {
+                    migrationView?.destroy();
+                    migrationView = null;
+                    migrationDetail.replaceChildren();
+                    migrationDetail.hidden = true;
+                    migrationOverview.hidden = false;
+                    migrationRefresh(pairsNow(), migrationSource);
+                };
+                const redraw = () => migrationRefresh(pairsNow(), migrationSource);
+                migrationRefresh = mountReplacementStitchOverview(migrationOverview, (filtered, initialIndex) => {
+                    migrationOverview.hidden = true;
+                    migrationDetail.hidden = false;
+                    migrationView = mountEntryCompareDiffView(migrationDetail, {
+                        pairs: filtered, initialIndex, fixedNavigationSet: true, defaultFilter: 'all',
+                        leftName: '旧卡草稿', rightName: '新卡草稿',
+                        emptySideActionLabels: { leftToRight: '迁入新卡', rightToLeft: '迁入旧卡' },
+                        onCreateDraftEntry(side, patch, sourceUid) {
+                            const sourceSide = side === 'left' ? 'right' : 'left';
+                            if (migrations.get(sourceSide, sourceUid)) return { ok: false, error: '已迁入。' };
+                            const result = drafts[side].add(patch, drafts[sourceSide].raw(sourceUid));
+                            if (result.ok) migrations.track(sourceSide, sourceUid, side, result.uid, drafts);
+                            return result;
+                        },
+                        onClose: showMigrationOverview,
+                    });
+                }, {
+                    getMigrations: () => migrations.values(),
+                    getEntry: (side, uid) => drafts[side].raw(uid),
+                    onMigrate(side, uid) { migrations.migrate(side, uid, drafts); redraw(); },
+                    onMigrateMany(side, uids) { migrations.migrateMany(side, uids, drafts); redraw(); },
+                    onUndo(side, uid) {
+                        const result = migrations.undo(side, uid, drafts, () => globalThis.confirm('确认撤销？'));
+                        if (result.ok) redraw();
+                    },
+                });
+                migrationRefresh(pairsNow(), migrationSource, { resetFilter: true });
+                window.wboMigrationFixture.read = () => ({
+                    leftChanges: drafts.left.changes, rightChanges: drafts.right.changes,
+                    records: migrations.values().map(({ sourceSide, sourceUid, targetSide, targetUid }) => ({ sourceSide, sourceUid, targetSide, targetUid })),
+                    left: Object.values(drafts.left.draft.entries).map(entry => ({ uid: String(entry.uid), content: entry.content })),
+                    right: Object.values(drafts.right.draft.entries).map(entry => ({ uid: String(entry.uid), content: entry.content })),
+                });
+                window.wboMigrationFixture.repeat = (side, uid) => {
+                    const before = drafts[side === 'left' ? 'right' : 'left'].changes;
+                    const result = migrations.migrate(side, uid, drafts);
+                    return { result, before, after: drafts[side === 'left' ? 'right' : 'left'].changes };
+                };
+                window.wboMigrationFixture.editTarget = (side, uid) => {
+                    const record = migrations.get(side, uid);
+                    const result = drafts[record.targetSide].patch(record.targetUid, { content: '后续编辑内容' });
+                    redraw();
+                    return result;
+                };
+            },
+        };
     });
 
     for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile, { ...VIEWPORTS.mobile, width: 360, height: 700 }]) {
@@ -85,19 +173,23 @@ test('replacement overview and shared entry detail preserve filtered navigation 
                     modal.dataset.wboPalette = palette;
                     modal.classList.toggle('wbo-theme-light', mode === 'light');
                     modal.classList.toggle('wbo-theme-dark', mode === 'dark');
-                    const row = list.querySelector('[data-replace-entry]');
+            const row = list.querySelector('[data-entry-uid="attrs"]');
                     const name = row.querySelector('.wbo-stitch-entry-name');
                     const badge = row.querySelector('.wbo-entry-difference-badge');
                     const rect = el => el.getBoundingClientRect();
                     const center = el => (rect(el).top + rect(el).bottom) / 2;
                     const color = el => getComputedStyle(el).backgroundColor;
-                    const [first, second] = list.querySelectorAll('[data-replace-entry]');
+            const [first, second] = list.querySelectorAll('.wbo-replace-pair-card');
+            const gridColumns = getComputedStyle(first.querySelector('.wbo-replace-pair-sides')).gridTemplateColumns.trim().split(/\s+/).length;
                     const footer = modal.querySelector('.wbo-modal-footer');
                     const [save, confirm] = footer.children;
                     themeResults.push({
                         centered: Math.abs(center(name) - center(badge)) < 1,
                         truncated: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
-                        gap: rect(second).top - rect(first).bottom,
+                    gap: rect(second).top - rect(first).bottom,
+                    gridColumns,
+                    firstUid: first.querySelector('[data-replace-pane="left"] [data-entry-uid]')?.dataset.entryUid,
+                    oldName: list.querySelector('.wbo-replace-old-name')?.textContent,
                         layers: new Set([root, list.closest('section'), row].map(color)).size,
                         footer: rect(confirm).left - rect(save).right >= 6 && rect(confirm).right <= rect(footer).right + 1,
                         badge: getComputedStyle(badge).borderTopLeftRadius === '999px',
@@ -112,11 +204,17 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         assert.equal(geometry.filter, 'modified');
         assert.equal(geometry.canScroll, true);
         assert.equal(geometry.themeResults.length, 10);
-        for (const result of geometry.themeResults) assert.deepEqual(result,
-            { centered: true, truncated: true, gap: 5, layers: 3, footer: true, badge: true }, viewport.name);
+        assert.equal(geometry.themeResults.every(result => result.gridColumns === (viewport.width > 767 ? 2 : 1)), true);
+        assert.equal(geometry.themeResults.every(result => result.firstUid === 'body'), true);
+        assert.equal(geometry.themeResults.every(result => result.oldName === '旧名：旧名称'), true);
+        for (const result of geometry.themeResults) {
+            const { gridColumns, firstUid, oldName, ...visual } = result;
+            assert.deepEqual(visual,
+                { centered: true, truncated: true, gap: 6, layers: 3, footer: true, badge: true }, viewport.name);
+        }
     }
 
-    await cdp.clickSelector('[data-replace-pane="left"] [data-replace-entry]');
+    await cdp.clickSelector('[data-replace-pane="left"] [data-entry-uid="attrs"]');
     const readDetail = () => cdp.evalFn(() => {
         const root = document.querySelector('[data-wbo-replace-diff]');
         const bar = root.querySelector('.wbo-diffview-topbar');
@@ -138,16 +236,15 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     const attrs = await readDetail();
     assert.deepEqual(attrs, {
         summary: '有差异 仅属性差异（关键词、插入位置） 正文完全一致，差异见属性设置',
-        page: '1/27', fields: ['left:keysText', 'left:position', 'right:keysText', 'right:position'],
+        page: '27/31', fields: ['left:keysText', 'left:position', 'right:keysText', 'right:position'],
         count: '· 2处差异', open: [true, true], rightEdge: true, usableEditors: true,
     });
     await cdp.clickSelector('[data-diff-next]');
-    assert.equal((await readDetail()).summary, '有差异 正文有差异');
-    assert.equal((await readDetail()).page, '2/27');
+    assert.match((await readDetail()).summary, /正文完全一致/);
+    assert.equal((await readDetail()).page, '28/31');
     await cdp.clickSelector('[data-diff-next]');
-    const both = await readDetail();
-    assert.equal(both.summary, '有差异 属性与正文均有差异（启用状态）');
-    assert.deepEqual(both.fields, ['left:enabled', 'right:enabled']);
+    assert.equal((await readDetail()).summary, '仅旧卡');
+    assert.equal((await readDetail()).page, '29/31');
     await cdp.clickSelector('[data-diff-close]');
     await cdp.clickSelector('[data-replace-filter="newOnly"]');
     await cdp.clickSelector('[data-replace-pane="right"] [data-replace-entry]');
@@ -177,5 +274,48 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     });
     assert.equal(changed, false);
     assert.equal((await readDetail()).count, '· 1处差异');
+    assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 0);
+
+    await cdp.evalFn(() => window.wboMigrationFixture.mount());
+    await cdp.clickSelector('[data-migration-test] [data-replace-filter="newOnly"]');
+    await cdp.clickSelector('[data-migration-test] [data-entry-uid="20"]');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test-detail] [data-diff-ov="right-to-left"]').textContent.trim()), '迁入旧卡');
+    await cdp.clickSelector('[data-migration-test-detail] [data-diff-ov="right-to-left"]');
+    await waitForCondition(cdp, () => document.querySelector('[data-migration-test-detail] [data-diff-field="left:content"]')?.value === '新草稿正文甲');
+    await cdp.clickSelector('[data-migration-test-detail] [data-diff-close]');
+    await waitForCondition(cdp, () => document.querySelector('[data-migration-test] [data-replace-undo="right"][data-source-uid="20"]'));
+    assert.deepEqual(await cdp.evalFn(() => window.wboMigrationFixture.read()), {
+        leftChanges: 1, rightChanges: 0,
+        records: [{ sourceSide: 'right', sourceUid: '20', targetSide: 'left', targetUid: '0' }],
+        left: [{ uid: '0', content: '新草稿正文甲' }, { uid: '10', content: '旧草稿正文' }],
+        right: [{ uid: '20', content: '新草稿正文甲' }, { uid: '21', content: '新草稿正文乙' }],
+    });
+    const repeated = await cdp.evalFn(() => window.wboMigrationFixture.repeat('right', '20'));
+    assert.equal(repeated.result.alreadyMigrated, true);
+    assert.equal(repeated.before, repeated.after);
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-filter="newOnly"]').textContent.trim()), '仅新卡 2');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-migrate-all="right"]').textContent.trim()), '全部迁入旧卡 (1)');
+    await cdp.clickSelector('[data-migration-test] [data-replace-migrate-all="right"]');
+    assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().leftChanges), 2);
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-migrate-all="right"]').disabled), true);
+    await cdp.clickSelector('[data-migration-test] [data-replace-filter="oldOnly"]');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-migrate-all="left"]').textContent.trim()), '全部迁入新卡 (1)');
+    await cdp.clickSelector('[data-migration-test] [data-replace-migrate-all="left"]');
+    assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().rightChanges), 1);
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] .wbo-replace-migration-note')?.textContent.trim()), '已迁入新卡');
+    await cdp.clickSelector('[data-migration-test] [data-replace-filter="newOnly"]');
+    await cdp.evalFn(() => {
+        window.allowMigrationUndo = false;
+        window.confirm = message => { window.migrationUndoMessage = message; return window.allowMigrationUndo; };
+        window.wboMigrationFixture.editTarget('right', '20');
+    });
+    await cdp.clickSelector('[data-migration-test] [data-replace-undo="right"][data-source-uid="20"]');
+    assert.match(await cdp.evalFn(() => window.migrationUndoMessage), /确认撤销/);
+    assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().left.find(entry => entry.uid === '0').content), '后续编辑内容');
+    assert.ok(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-undo="right"][data-source-uid="20"]')));
+    await cdp.evalFn(() => { window.allowMigrationUndo = true; });
+    await cdp.clickSelector('[data-migration-test] [data-replace-undo="right"][data-source-uid="20"]');
+    assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().records.some(record => record.sourceUid === '20')), false);
+    assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().left.some(entry => entry.uid === '0')), false);
     assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 0);
 });

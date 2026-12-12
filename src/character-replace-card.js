@@ -1,6 +1,6 @@
 import { createNewRawWorldEntry, deepClone, mergeEntryPatchOntoRaw } from './core.js';
 import { alignWorldbookEntriesForStitch } from './core/stitch.js';
-import { compareEntryDrafts, createDraftFromEntry } from './stitch-entry-differences.js';
+import { compareEntryDrafts, createDraftFromEntry, sortReplacementPairs } from './stitch-entry-differences.js';
 
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 const decoder = new TextDecoder();
@@ -41,7 +41,7 @@ function decodeCardChunk(chunk) {
 export async function readReplacementCard(file) {
     const format = file.name.split('.').at(-1)?.toLowerCase();
     if (format === 'json') return { file, format, card: parseCard(await file.text()) };
-    if (format !== 'png') throw new Error('请选择本地 PNG 或 JSON 角色卡。');
+    if (format !== 'png' && file.type !== 'image/png') throw new Error('请选择本地 PNG 或 JSON 角色卡。');
     return readReplacementImage(file);
 }
 
@@ -125,6 +125,13 @@ export function createReplacementDraft(payload) {
             changes++;
             return { ok: true, uid: String(entry.uid) };
         },
+        remove(uid) {
+            const key = Object.keys(draft.entries).find(id => String(draft.entries[id]?.uid ?? id) === String(uid));
+            if (key === undefined) return { ok: false, error: '找不到这条草稿条目。' };
+            delete draft.entries[key];
+            changes++;
+            return { ok: true };
+        },
     };
 }
 
@@ -133,13 +140,13 @@ export function pairReplacementEntries(left, right) {
     const rightByUid = new Map(rightItems.map(entry => [entry.uid, entry]));
     const pairs = leftItems.map(entry => {
         const counterpart = rightByUid.get(entry.counterpartUid) ?? null;
-        const { status } = compareEntryDrafts(createDraftFromEntry(entry), createDraftFromEntry(counterpart));
-        return { left: entry, right: counterpart, status };
+        const differences = compareEntryDrafts(createDraftFromEntry(entry), createDraftFromEntry(counterpart));
+        return { left: entry, right: counterpart, status: differences.status, differences };
     });
     for (const entry of rightItems) {
-        if (entry.counterpartUid === null) pairs.push({ left: null, right: entry, status: 'newOnly' });
+        if (entry.counterpartUid === null) pairs.push({ left: null, right: entry, status: 'newOnly', differences: { status: 'newOnly', fields: {}, body: false } });
     }
-    return pairs;
+    return sortReplacementPairs(pairs);
 }
 
 export function summarizeReplacementEntries(pairs) {

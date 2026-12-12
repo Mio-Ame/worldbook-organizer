@@ -160,6 +160,7 @@ export function mountEntryCompareDiffView(root, {
     saveLabel = '保存',
     preserveExplicitSameEntry = false,
     fixedNavigationSet = false,
+    emptySideActionLabels = null,
     onSaveDraftPatch = null,
     onCreateDraftEntry = null,
     onSaved = null,
@@ -794,9 +795,12 @@ export function mountEntryCompareDiffView(root, {
                 btn.disabled = Boolean(state.saving);
                 btn.title = vert ? '用本侧正文覆盖对面正文' : '用本侧正文覆盖对面正文';
             } else {
-                btn.textContent = vert
+                const emptySideLabel = side === 'left'
+                    ? emptySideActionLabels?.leftToRight
+                    : emptySideActionLabels?.rightToLeft;
+                btn.textContent = emptySideLabel || (vert
                     ? (side === 'left' ? '复制到下方' : '复制到上方')
-                    : (side === 'left' ? '复制到右侧' : '复制到左侧');
+                    : (side === 'left' ? '复制到右侧' : '复制到左侧'));
                 btn.disabled = Boolean(state.saving);
                 btn.title = '对面没有对应条目：点击新建并写入本侧内容';
             }
@@ -1198,8 +1202,8 @@ export function mountEntryCompareDiffView(root, {
                     </label>
                     <div class="wbo-diffview-syntax-slot" data-diff-syntax-slot>${renderSyntaxWarnHtml()}</div>
                     <div class="wbo-diffview-sub-actions">
-                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="left-to-right" ${state.saving ? 'disabled' : ''}>左覆盖右</button>
-                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="right-to-left" ${state.saving ? 'disabled' : ''}>右覆盖左</button>
+                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="left-to-right" ${state.saving ? 'disabled' : ''}>${!state.rightEntry && emptySideActionLabels?.leftToRight ? esc(emptySideActionLabels.leftToRight) : '左覆盖右'}</button>
+                        <button type="button" class="wbo-stitch-status-pill" data-diff-ov="right-to-left" ${state.saving ? 'disabled' : ''}>${!state.leftEntry && emptySideActionLabels?.rightToLeft ? esc(emptySideActionLabels.rightToLeft) : '右覆盖左'}</button>
                         <button type="button" class="wbo-stitch-status-pill" data-diff-restore-initial title="恢复当前条目到打开对比时的最初内容">恢复</button>
                         <button type="button" class="wbo-stitch-status-pill${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="${state.viewMode === 'line-diff' ? 'side-by-side' : 'line-diff'}">${state.viewMode === 'line-diff' ? '并排编辑' : '行级 Diff'}</button>
                     </div>

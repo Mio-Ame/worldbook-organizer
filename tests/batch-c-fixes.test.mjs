@@ -170,8 +170,7 @@ test('C3: scoreDuplicateWorldbooks collapses exact copies, emits subset kind, an
     // Both exact copies expand cleanly against superset as containment pairs
     const containsCount = res50.similarPairs.filter((p) => p.kind === 'contains-a' || p.kind === 'contains-b').length;
     assert.equal(containsCount, 2);
-    // partialOverlap (3/5 = 0.6 containment inside superset < 0.8 threshold, jaccard = 3/(9+5-3)=0.27; wait against exact copies 3/4 = 0.75 < 0.8)
-    // Add an actual 80% subset (4/5 entries matching exact) to verify 'subset' kind
+    // The configured threshold cannot lower the product's 90% one-to-one containment floor.
     const subsetBook = buildWorldbookFingerprint('五条装', {
         entries: {
             ...baseEntries,
@@ -179,25 +178,19 @@ test('C3: scoreDuplicateWorldbooks collapses exact copies, emits subset kind, an
         },
     });
     const scoresSub = await scoreDuplicateWorldbooks([exactA, subsetBook], { thresholds: [0.6], containmentThreshold: 0.8 });
-    // Note: 4/5 jaccard is 0.8, containment is 4/4=1 (sizeA != sizeB) => test strict 80% < 99% subset (5 shared out of 6)
-    const fiveShared = {
-        0: { comment: '0', content: 'S0' },
-        1: { comment: '1', content: 'S1' },
-        2: { comment: '2', content: 'S2' },
-        3: { comment: '3', content: 'S3' },
-        4: { comment: '4', content: 'S4' },
-    };
-    const fpSub = buildWorldbookFingerprint('小书六条', { entries: { ...fiveShared, 5: { comment: '5', content: 'SubOnly' } } });
-    const fpSup = buildWorldbookFingerprint('大书十二条', {
+    // Exactly 90% coverage with a material actual-entry-count gap remains a basic subset.
+    const nineShared = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [
+        index, { comment: String(index), content: `S${index}` },
+    ]));
+    const fpSub = buildWorldbookFingerprint('小书十条', { entries: { ...nineShared, 9: { comment: '9', content: 'SubOnly' } } });
+    const fpSup = buildWorldbookFingerprint('大书十五条', {
         entries: {
-            ...fiveShared,
+            ...nineShared,
             10: { comment: '10', content: 'U10' },
             11: { comment: '11', content: 'U11' },
             12: { comment: '12', content: 'U12' },
             13: { comment: '13', content: 'U13' },
             14: { comment: '14', content: 'U14' },
-            15: { comment: '15', content: 'U15' },
-            16: { comment: '16', content: 'U16' },
         },
     });
     const subScores = await scoreDuplicateWorldbooks([fpSub, fpSup], { thresholds: [0.6], containmentThreshold: 0.8 });
@@ -295,6 +288,7 @@ test('C1/C2/C3/C4 structural invariants & 4-file version parity hold across all 
     const manifest = JSON.parse(read('manifest.json'));
     const styleCss = read('style.css');
     const styleManifest = read('src/style-manifest.js');
+    const dedupPresentation = read('src/core/stitch-dedup-presentation.js');
     const nativeFilter = read('src/native-filter.js');
     const stitchJs = read('src/panel-stitch.js');
     const popoverJs = read('src/stitch-replace-popover.js');
@@ -335,7 +329,9 @@ test('C1/C2/C3/C4 structural invariants & 4-file version parity hold across all 
     assert.match(dedupJs, /_activeDedupHandle/);
     assert.match(dedupJs, /bringOverlayToFront/);
     assert.match(dedupJs, /scheduleRefreshBookFingerprint/);
-    assert.match(dedupJs, /前者大部包含后者/);
+    assert.match(dedupJs, /presentSimilarPair/);
+    assert.match(dedupPresentation, /前者完全包含后者/);
+    assert.match(dedupPresentation, /前者基本包含后者/);
     assert.match(entryJs, /_openingDedupPromise/);
     assert.match(managerJs, /closeProtection:/);
     assert.match(managerJs, /lastNonMousePointerAt/);

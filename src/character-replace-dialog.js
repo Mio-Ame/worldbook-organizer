@@ -81,7 +81,7 @@ export function matchReplacementButtonStyle(row, nativeButton) {
         'color', '-webkit-text-fill-color', 'background', 'border', 'border-radius', 'box-shadow',
         'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'padding', 'text-shadow',
     ];
-    for (const face of row.querySelectorAll('.wbo-replace-file-face')) {
+    for (const face of row.querySelectorAll('.wbo-replace-file:not(.is-primary) .wbo-replace-file-face')) {
         for (const property of appearance) {
             const value = style.getPropertyValue(property);
             if (value) face.style.setProperty(property, value);

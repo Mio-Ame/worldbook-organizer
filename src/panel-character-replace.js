@@ -1,8 +1,9 @@
 import { extractWorldbookEntriesForStitchFromPayload, showToast } from './host.js';
 import { closeSubModal, createSubModal } from './panel-window.js';
 import { isPhoneLike } from './core/env.js';
-import { createReplacementDraft, pairReplacementEntries, readReplacementCard, readReplacementImage } from './character-replace-card.js';
-import { commitReplacementCard, commitReplacementImage, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
+import { createReplacementDraft, pairReplacementEntries, readReplacementCard } from './character-replace-card.js';
+import { commitReplacementCard, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
+import { createReplacementMigrationManager } from './character-replace-migrations.js';
 
 import { mountReplacementStitchOverview } from './character-replace-stitch.js';
 import {
@@ -14,7 +15,8 @@ function replacementPickerMarkup(text, mode = 'reselect') {
         ? 'accept="image/*" data-wbo-replace-image'
         : `accept=".png,.json,image/png,application/json" ${mode === 'import' ? 'data-wbo-replace-import' : 'data-wbo-replace-file'}`;
     const labelAttr = mode === 'import' ? 'data-wbo-replace-compare' : mode === 'reselect' ? 'data-wbo-replace-choose' : '';
-    return `<label class="wbo-replace-file" ${labelAttr}>
+    const styleClass = mode === 'import' ? ' is-primary' : ' is-secondary';
+    return `<label class="wbo-replace-file${styleClass}" ${labelAttr}>
         <span class="wbo-replace-file-face">${text}</span>
         <input aria-label="${text}" type="file" ${inputAttrs}>
     </label>`;
@@ -56,6 +58,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     const saveOld = modal.querySelector('[data-wbo-replace-merge]');
     const replace = modal.querySelector('[data-wbo-replace-confirm]');
     let source, incoming, left, right, mountEntryCompareDiffView;
+    let migrations = createReplacementMigrationManager();
 
     const mayDiscardDraft = () => finished || !(left?.changes || right?.changes)
         || globalThis.confirm('放弃此次迁移草稿？');
@@ -75,9 +78,41 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     };
     const guard = fn => view ? view.guardDirty(fn) : fn();
     const overviewRoot = modal.querySelector('[data-wbo-replace-overview]');
-    const refreshOverview = mountReplacementStitchOverview(overviewRoot, openEntry);
     const extract = extractWorldbookEntriesForStitchFromPayload;
     const getPairs = () => pairReplacementEntries(extract(left.draft), extract(right.draft));
+    const refreshOverview = mountReplacementStitchOverview(overviewRoot, openEntry, {
+        getMigrations: () => migrations.values(),
+        getEntry: (side, uid) => (side === 'left' ? left : right)?.raw(uid),
+        onMigrate: (side, uid) => migrateEntry(side, uid),
+        onMigrateMany: (side, uids) => migrateEntries(side, uids),
+        onUndo: (side, uid) => undoMigration(side, uid),
+    });
+
+    function refreshAfterDraftMigration() {
+        updateActions();
+        if (source) refreshOverview(getPairs(), source);
+    }
+
+    function migrateEntry(side, uid) {
+        const result = migrations.migrate(side, uid, { left, right });
+        if (result.ok) refreshAfterDraftMigration();
+        else showToast('warning', result.error || '无法迁入草稿。');
+    }
+
+    function migrateEntries(side, uids) {
+        const result = migrations.migrateMany(side, uids, { left, right });
+        if (result.migrated) refreshAfterDraftMigration();
+    }
+
+    function undoMigration(side, uid) {
+        const result = migrations.undo(side, uid, { left, right }, record => {
+            const target = record.targetSide === 'left' ? left : right;
+            const title = target.raw(record.targetUid)?.comment || '无标题条目';
+            return globalThis.confirm(`目标卡中的「${title}」迁入后又被编辑。撤销会删除这条已编辑的草稿，确定继续吗？`);
+        });
+        if (result.ok) refreshAfterDraftMigration();
+        else if (!result.canceled) showToast('warning', result.error || '无法撤销迁入。');
+    }
 
     function showOverview({ resetFilter = false } = {}) {
         view?.destroy();
@@ -97,6 +132,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             leftLabel: '旧卡世界书', rightLabel: '新卡世界书',
             defaultFilter: 'all', fixedNavigationSet: true,
             saveLabel: '保存草稿',
+            emptySideActionLabels: { leftToRight: '迁入新卡', rightToLeft: '迁入旧卡' },
             leftName: '旧卡草稿', rightName: '新卡草稿',
             onSaveDraftPatch: (side, uid, patch) => {
                 const result = (side === 'left' ? left : right).patch(uid, patch);
@@ -106,7 +142,10 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             onCreateDraftEntry: (side, patch, sourceUid) => {
                 const draft = side === 'left' ? left : right;
                 const from = side === 'left' ? right : left;
+                const sourceSide = side === 'left' ? 'right' : 'left';
+                if (migrations.get(sourceSide, sourceUid)) return { ok: false, error: '该条目已迁入对侧草稿。' };
                 const result = draft.add(patch, from.raw(sourceUid));
+                if (result.ok) migrations.track(sourceSide, sourceUid, side, result.uid, { left, right });
                 updateActions();
                 return result;
             },
@@ -125,7 +164,9 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         source = bookSource;
         left = nextLeft;
         right = nextRight;
+        migrations = createReplacementMigrationManager();
         mountEntryCompareDiffView = mountDiff;
+        saveOld.textContent = source.oldBookFromBinding ? '仅更新旧世界书' : '另存旧栏为新世界书';
         showOverview({ resetFilter: true });
         status.textContent = '';
         updateActions();
@@ -187,26 +228,6 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     mountPreview(preview);
 }
 
-async function replaceFromImage(file, nativeDialog, avatar, signal) {
-    let incoming;
-    try {
-        incoming = await readReplacementImage(file);
-    } catch {
-        if (!signal.aborted) showToast('warning', '请选择保留角色卡数据的原始 PNG。若相册里的图片已被转换，请从「文件」选原图。');
-        return;
-    }
-    if (signal.aborted || !nativeDialog.open) return;
-    const name = incoming.card.data.name || file.name;
-    if (!globalThis.confirm(`用「${name}」替换当前角色？原聊天会保留，原角色卡上的本地修改会被覆盖。`)) return;
-    try {
-        const { chatRestored } = await commitReplacementImage(avatar, incoming);
-        if (!signal.aborted) nativeDialog.querySelector('.popup-button-cancel')?.click();
-        showToast('success', chatRestored ? '已从图片替换角色。' : '已从图片替换角色。请重新打开原聊天。');
-    } catch (err) {
-        showToast('error', err?.message || '无法确认角色已替换。');
-    }
-}
-
 export function installReplaceCharacterComparison(signal) {
     watchCharacterReplaceDialogs(signal, (dialog, controls, dialogSignal, nativeFileButton) => {
         const avatar = currentReplacementAvatar();
@@ -215,8 +236,8 @@ export function installReplaceCharacterComparison(signal) {
         row.className = 'wbo-replace-dialog-actions';
         row.dataset.wboReplaceCompareRow = '';
         row.innerHTML = `
-            ${isPhoneLike() ? replacementPickerMarkup('替换为图片', 'image') : ''}
             ${replacementPickerMarkup('导入并对比新旧差异', 'import')}
+            ${isPhoneLike() ? replacementPickerMarkup('从相册选卡', 'image') : ''}
             <p class="wbo-replace-status" data-wbo-replace-import-status role="status"></p>`;
         const imageInput = row.querySelector('[data-wbo-replace-image]');
         const importInput = row.querySelector('[data-wbo-replace-import]');
@@ -250,8 +271,15 @@ export function installReplaceCharacterComparison(signal) {
             imageInput.value = '';
             if (!file || imageInput.disabled) return;
             setPickerBusy(true);
+            status.textContent = '正在读取相册角色卡…';
             try {
-                await replaceFromImage(file, dialog, avatar, dialogSignal);
+                const preview = await preparePreview(avatar, file);
+                if (!dialogSignal.aborted && dialog.open) {
+                    status.textContent = '';
+                    openReplacementComparison(dialog, avatar, dialogSignal, preview);
+                }
+            } catch (err) {
+                status.textContent = err?.message || '无法读取相册角色卡。请选择保留角色卡数据的原始 PNG。';
             } finally {
                 setPickerBusy(false);
             }

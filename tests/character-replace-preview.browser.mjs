@@ -156,12 +156,22 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
         const file = dialog.querySelector('.popup-controls').children[1];
         const fields = ['backgroundColor', 'color', 'borderTopColor', 'borderTopWidth', 'borderRadius', 'fontSize', 'fontFamily', 'fontWeight', 'paddingTop'];
         const native = getComputedStyle(file);
-        return [...dialog.querySelectorAll('[data-wbo-replace-compare-row] .wbo-replace-file-face')]
+        const row = dialog.querySelector('[data-wbo-replace-compare-row]');
+        const secondary = [...row.querySelectorAll('.wbo-replace-file.is-secondary .wbo-replace-file-face')]
             .map(face => ({
                 fields: fields.filter(field => getComputedStyle(face)[field] !== native[field]),
                 sameHeight: Math.abs(face.getBoundingClientRect().height - file.getBoundingClientRect().height) <= 1,
             }));
-    }), [{ fields: [], sameHeight: true }, { fields: [], sameHeight: true }]);
+        const main = row.querySelector('.wbo-replace-file.is-primary');
+        const mainFace = main.querySelector('.wbo-replace-file-face');
+        return {
+            secondary,
+            main: {
+                fullWidth: Math.abs(main.getBoundingClientRect().width - row.clientWidth) <= 1,
+                distinct: fields.some(field => getComputedStyle(mainFace)[field] !== native[field]),
+            },
+        };
+    }), { secondary: [{ fields: [], sameHeight: true }], main: { fullWidth: true, distinct: true } });
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
     const photoTouch = await cdp.evalFn(() => {
         const input = document.querySelector('dialog[open] [data-wbo-replace-image]');
@@ -334,7 +344,7 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
             draft: modal.querySelector('[data-diff-save]').textContent.trim(),
             align: [...modal.querySelectorAll('[data-diff-backdrop]:not([hidden])')].map(el => getComputedStyle(el).textAlign),
         };
-    }), { header: true, clearBody: true, footer: ['保存到旧世界书', '用新卡替换角色'], draft: '保存草稿', align: ['left', 'left'] });
+    }), { header: true, clearBody: true, footer: ['仅更新旧世界书', '用新卡替换角色'], draft: '保存草稿', align: ['left', 'left'] });
     await cdp.clickSelector('[data-diff-highlight-toggle]');
     assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('[data-wbo-replace-diff] textarea')].map(el => getComputedStyle(el).textAlign)), ['left', 'left']);
     await cdp.clickSelector('[data-diff-mode="line-diff"]');
@@ -375,8 +385,10 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     await waitForCondition(cdp, () => document.querySelector('[data-diff-field="right:content"]')?.value === '旧正文');
     assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 0);
     await cdp.clickSelector('[data-diff-close]');
-    await waitForCondition(cdp, () => document.querySelector('[data-replace-filter="oldOnly"]')?.textContent.trim() === '仅旧卡 0');
+    await waitForCondition(cdp, () => document.querySelector('[data-replace-filter="oldOnly"]')?.textContent.trim() === '仅旧卡 1');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="oldOnly"]').getAttribute('aria-pressed')), 'true');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="oldOnly"][aria-pressed="true"]')
+        .closest('.wbo-replace-overview').querySelector('.wbo-replace-migration-note')?.textContent.trim()), '已迁入新卡');
     await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
     assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-replace-fixture').open
         && !document.querySelector('[data-wbo-replace-file]')), true);
@@ -457,6 +469,28 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
                     target: options.body.get('preserved_name'), format: options.body.get('file_type'),
                     filename: input.name, mime: input.type,
                 });
+                const bytes = new Uint8Array(await input.arrayBuffer());
+                const view = new DataView(bytes.buffer);
+                let importedCard = null;
+                for (let offset = 8; offset + 12 <= bytes.length;) {
+                    const length = view.getUint32(offset);
+                    const end = offset + 12 + length;
+                    if (end > bytes.length) break;
+                    const type = new TextDecoder().decode(bytes.subarray(offset + 4, offset + 8));
+                    if (type === 'tEXt') {
+                        const data = bytes.subarray(offset + 8, end - 4);
+                        const separator = data.indexOf(0);
+                        const key = new TextDecoder().decode(data.subarray(0, separator));
+                        if (key === 'chara' || key === 'ccv3') {
+                            const base64 = new TextDecoder().decode(data.subarray(separator + 1));
+                            importedCard = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(base64), char => char.charCodeAt(0))));
+                            break;
+                        }
+                    }
+                    offset = end;
+                }
+                if (!importedCard) throw new Error('Imported PNG card metadata was not found in the browser fixture.');
+                window.replacement = { target: options.body.get('preserved_name'), format: 'png', card: importedCard };
                 return Response.json({ file_name: 'old' });
             }
             return comparisonFetch(resource, options);
@@ -478,15 +512,27 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-image]').disabled);
     assert.equal(await cdp.evalFn(() => window.imageRequests.length), 0);
     await cdp.evalFn(selector => window.pickFixtureCard('photo', selector), imageInput);
-    await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-image]').disabled && !!window.imageConfirmAttempts);
+    await waitForCondition(cdp, () => !!document.querySelector('.wbo-replace-comparison [data-wbo-replace-overview]'));
     assert.equal(await cdp.evalFn(() => window.imageRequests.length), 0);
-    await cdp.evalFn(selector => {
-        window.allowImageReplacement = true;
-        window.pickFixtureCard('photo', selector);
-    }, imageInput);
-    await waitForCondition(cdp, () => !document.querySelector('dialog[open]') && window.imageRequests.length === 1);
+    assert.equal(await cdp.evalFn(() => window.imageConfirmAttempts || 0), 0);
+    await cdp.evalFn(() => { window.allowImageReplacement = true; });
+    await cdp.clickSelector('[data-wbo-replace-confirm]:enabled');
+    await waitForCondition(cdp, () => {
+        const modal = document.querySelector('.wbo-replace-comparison');
+        const status = modal?.querySelector('[data-wbo-replace-status]')?.textContent.trim();
+        return !document.querySelector('dialog[open]') || Boolean(status && status !== '正在保存…');
+    });
+    const photoCommit = await cdp.evalFn(() => ({
+        dialogOpen: Boolean(document.querySelector('dialog[open]')),
+        status: document.querySelector('.wbo-replace-comparison [data-wbo-replace-status]')?.textContent.trim(),
+        requests: window.imageRequests,
+        confirmAttempts: window.imageConfirmAttempts,
+        confirmation: window.fixtureConfirmation,
+    }));
+    assert.equal(photoCommit.dialogOpen, false, JSON.stringify(photoCommit));
     assert.deepEqual(await cdp.evalFn(() => window.imageRequests), [{ target: 'old.png', format: 'png', filename: 'IMG_001', mime: 'image/png' }]);
-    assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 2);
+    assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 3);
+    assert.match(await cdp.evalFn(() => window.replacement.card.data.extensions.world), /新书 · 替换合并/);
     await cdp.evalFn(() => window.openFixtureReplace({ desktop: true }));
     await waitForCondition(cdp, () => !!document.querySelector('dialog[open] [data-wbo-replace-compare]'));
     await cdp.clickSelector('dialog[open] .popup-button-cancel');
@@ -502,10 +548,11 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     await waitForCondition(cdp, () => !!document.querySelector('dialog[open] [data-wbo-replace-import]'));
     await cdp.evalFn(() => window.pickFixtureCard());
     await waitForCondition(cdp, () => document.querySelector('[data-replace-pane="left"] header')?.innerText.includes('当前卡内嵌书'));
+    assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-replace-comparison [data-wbo-replace-merge]').textContent.trim()), '另存旧栏为新世界书');
     await cdp.clickSelector('[data-replace-pane="right"] [data-replace-entry]');
     await cdp.clickSelector('[data-diff-ov="right-to-left"]');
     await waitForCondition(cdp, () => document.querySelector('[data-diff-field="left:content"]')?.value === '新正文');
-    assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 2);
+    assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 3);
     await cdp.clickSelector('[data-wbo-replace-merge]:enabled');
     await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-status]')?.textContent === '旧世界书已保存，角色卡未替换。');
     const recovered = await getServerState(base);
@@ -516,6 +563,6 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     assert.equal(recovered.worldbooks[other].entries[0].content, '另一张卡的独立正文');
     assert.deepEqual(Object.values(recovered.worldbooks[rebound].entries).map(entry => entry.content), ['旧卡内嵌正文', '新正文']);
     assert.deepEqual(recovered.metrics.charMergeCalls.map(call => call.avatar), ['old.png']);
-    assert.equal(recovered.metrics.worldEditCalls.length, 3);
+    assert.equal(recovered.metrics.worldEditCalls.length, 4);
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
 });
