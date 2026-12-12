@@ -21,9 +21,15 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     const cdp = await launchEdgeCdp();
     t.after(() => cdp.close());
     await resetAndBoot(cdp, base, { viewport: VIEWPORTS.mobile, seed: createDefaultSeed({
-        characters: [{ avatar: 'old.png', name: '旧卡', chat: '原聊天', data: { name: '旧卡', extensions: { world: '旧书' } } }],
+        characters: [
+            { avatar: 'old.png', name: '旧卡', chat: '原聊天', data: { name: '旧卡', extensions: { world: '旧书' } } },
+            { avatar: 'same-display.png', name: '旧卡', data: { name: '旧卡', extensions: { world: '另一张同名书' } } },
+        ],
         characterId: 0, selected_world_info: [],
-        worldbooks: { 旧书: { entries: { 0: { uid: 0, comment: '旧稿', content: '旧正文', key: ['旧触发'] } } } },
+        worldbooks: {
+            旧书: { entries: { 0: { uid: 0, comment: '旧稿', content: '旧正文', key: ['旧触发'] } } },
+            另一张同名书: { entries: { 0: { uid: 0, comment: '另一张卡', content: '另一张卡的独立正文' } } },
+        },
     }) });
     await cdp.evalFn(() => {
         const menu = document.createElement('select');
@@ -63,6 +69,7 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
             for (const button of controls.children) {
                 button.style.cssText = 'flex:1 1 auto; min-width:0;';
             }
+            controls.children[1].style.cssText += 'min-height:38px;box-sizing:border-box;background:#765454;color:#fff;border:2px solid #4b3232;border-radius:5px;font:400 16px/19px serif;padding:4px 10px;';
             dialog.querySelector('.popup-button-cancel').addEventListener('click', () => dialog.close());
             dialog.addEventListener('cancel', ev => {
                 ev.preventDefault();
@@ -137,6 +144,24 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
         }
         assert.ok(Math.abs((after.top - layout.after[0].top) - (layout.before[index].top - layout.before[0].top)) <= 1);
     }
+    for (const selector of ['[data-wbo-replace-image]', '[data-wbo-replace-import]']) {
+        assert.ok(await cdp.evalFn(inputSelector => {
+            const dialog = document.querySelector('dialog[open]');
+            dialog.querySelector(inputSelector).dispatchEvent(new Event('cancel', { bubbles: true }));
+            return dialog.open && !dialog.querySelector('[data-wbo-replace-overview]');
+        }, selector), 'Cancelling ' + selector + ' must keep the replace dialog open');
+    }
+    assert.deepEqual(await cdp.evalFn(() => {
+        const dialog = document.querySelector('dialog[open]');
+        const file = dialog.querySelector('.popup-controls').children[1];
+        const fields = ['backgroundColor', 'color', 'borderTopColor', 'borderTopWidth', 'borderRadius', 'fontSize', 'fontFamily', 'fontWeight', 'paddingTop'];
+        const native = getComputedStyle(file);
+        return [...dialog.querySelectorAll('[data-wbo-replace-compare-row] .wbo-replace-file-face')]
+            .map(face => ({
+                fields: fields.filter(field => getComputedStyle(face)[field] !== native[field]),
+                sameHeight: Math.abs(face.getBoundingClientRect().height - file.getBoundingClientRect().height) <= 1,
+            }));
+    }), [{ fields: [], sameHeight: true }, { fields: [], sameHeight: true }]);
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
     const photoTouch = await cdp.evalFn(() => {
         const input = document.querySelector('dialog[open] [data-wbo-replace-image]');
@@ -213,7 +238,26 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
                 return Response.json({ entries: {} });
             }
             if (window.fixtureEmptyWorld && resource === '/api/worldinfo/list') {
-                return Response.json(window.fixtureEmptyWorld === 'exists' ? [{ file_id: '旧书', name: '旧书' }] : []);
+                if (window.fixtureEmptyWorld === 'legacy') return new Response(null, { status: 404 });
+                return Response.json(window.fixtureEmptyWorld === 'exists'
+                    ? [{ file_id: '旧书', name: '旧书' }]
+                    : [{ file_id: '另一张同名书', name: '旧书' }]);
+            }
+            if (window.fixtureEmbedded && resource === '/api/characters/get') {
+                const { avatar_url: avatar } = JSON.parse(options.body);
+                window.fixtureCharacterReads.push(avatar);
+                if (avatar === 'old.png') {
+                    return Response.json({ avatar, name: '旧卡', chat: '原聊天', data: {
+                        name: '旧卡', extensions: { world: '旧书' },
+                        character_book: { name: '当前卡内嵌书', entries: [
+                            { id: 0, keys: ['卡内'], comment: '本卡独有', content: '旧卡内嵌正文', enabled: true, insertion_order: 100 },
+                        ] },
+                    } });
+                }
+            }
+            if (window.fixtureNativeMissingGet && resource === '/api/worldinfo/get') {
+                const response = await originalFetch(resource, options);
+                return response.status === 404 ? Response.json({ entries: {} }) : response;
             }
             return originalFetch(resource, options);
         };
@@ -223,7 +267,20 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-import-status]')?.textContent.includes('无法读取旧卡绑定的世界书「旧书」'));
     assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-wbo-replace-overview]'))), false);
     await cdp.evalFn(() => {
-        window.fixtureEmptyWorld = 'exists';
+        window.fixtureEmbedded = true;
+        window.fixtureCharacterReads = [];
+        window.pickFixtureCard('same');
+    });
+    await waitForCondition(cdp, () => document.querySelector('[data-replace-pane="left"] header')?.innerText.includes('当前卡内嵌书'));
+    assert.deepEqual(await cdp.evalFn(() => ({
+        avatars: window.fixtureCharacterReads,
+        oldTitle: document.querySelector('[data-replace-pane="left"] [data-replace-entry] .wbo-stitch-entry-name').textContent.trim(),
+        bookOrigin: document.querySelector('[data-replace-pane="left"] .wbo-replace-book-source').textContent.trim(),
+    })), { avatars: ['old.png'], oldTitle: '本卡独有', bookOrigin: '卡内备份（原绑定失效） · 当前卡内嵌书' });
+    await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
+    await cdp.evalFn(() => {
+        window.fixtureEmbedded = false;
+        window.fixtureEmptyWorld = 'legacy';
         window.pickFixtureCard('same');
     });
     await waitForCondition(cdp, () => document.querySelector('[data-replace-pane="left"] header')?.innerText.includes('旧卡世界书 0 条'));
@@ -250,6 +307,11 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
         document.querySelector('[data-diff-field="' + side + ':content"]')?.value)), ['旧正文', '旧正文']);
     await cdp.clickSelector('[data-diff-close]');
     await waitForCondition(cdp, () => !document.querySelector('[data-diff-save]'));
+    assert.ok(await cdp.evalFn(() => {
+        const dialog = document.querySelector('dialog[open]');
+        dialog.querySelector('[data-wbo-replace-file]').dispatchEvent(new Event('cancel', { bubbles: true }));
+        return dialog.open && Boolean(dialog.querySelector('[data-wbo-replace-overview]'));
+    }), 'Cancelling reselect must keep the overview open');
     await cdp.evalFn(() => document.querySelector('dialog[open]').dispatchEvent(new Event('cancel', { cancelable: true })));
     assert.ok(await cdp.evalFn(() => Boolean(document.querySelector('dialog[open]')) && !document.querySelector('[data-wbo-replace-file]')));
     await cdp.evalFn(() => window.pickFixtureCard('matched'));
@@ -358,7 +420,10 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
             return originalFetch(resource, options);
         };
     });
-    await cdp.evalFn(() => window.pickFixtureCard('json'));
+    await cdp.evalFn(() => {
+        window.fixtureNativeMissingGet = true;
+        window.pickFixtureCard('json');
+    });
     await waitForCondition(cdp, () => !!document.querySelector('[data-replace-pane="left"] [data-replace-entry]'));
     await cdp.clickSelector('[data-replace-pane="left"] [data-replace-entry]');
     await waitForCondition(cdp, () => !!document.querySelector('[data-diff-ov="left-to-right"]:enabled'));
@@ -422,5 +487,31 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     await waitForCondition(cdp, () => !!document.querySelector('dialog[open] [data-wbo-replace-compare]'));
     await cdp.clickSelector('dialog[open] .popup-button-cancel');
     await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-compare-row]'));
+    await cdp.evalFn(() => {
+        window.openFixtureReplace({ desktop: true });
+        window.replacement = null;
+        window.fixtureEmbedded = true;
+        window.fixtureCharacterReads = [];
+        window.fixtureEmptyWorld = 'missing';
+        window.confirm = () => true;
+    });
+    await waitForCondition(cdp, () => !!document.querySelector('dialog[open] [data-wbo-replace-import]'));
+    await cdp.evalFn(() => window.pickFixtureCard());
+    await waitForCondition(cdp, () => document.querySelector('[data-replace-pane="left"] header')?.innerText.includes('当前卡内嵌书'));
+    await cdp.clickSelector('[data-replace-pane="right"] [data-replace-entry]');
+    await cdp.clickSelector('[data-diff-ov="right-to-left"]');
+    await waitForCondition(cdp, () => document.querySelector('[data-diff-field="left:content"]')?.value === '新正文');
+    assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 2);
+    await cdp.clickSelector('[data-wbo-replace-merge]:enabled');
+    await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-status]')?.textContent === '旧世界书已保存，角色卡未替换。');
+    const recovered = await getServerState(base);
+    const rebound = recovered.characters.find(card => card.avatar === 'old.png').data.extensions.world;
+    const other = recovered.characters.find(card => card.avatar === 'same-display.png').data.extensions.world;
+    assert.match(rebound, /旧卡世界书 · 替换合并/);
+    assert.equal(other, '另一张同名书');
+    assert.equal(recovered.worldbooks[other].entries[0].content, '另一张卡的独立正文');
+    assert.deepEqual(Object.values(recovered.worldbooks[rebound].entries).map(entry => entry.content), ['旧卡内嵌正文', '新正文']);
+    assert.deepEqual(recovered.metrics.charMergeCalls.map(call => call.avatar), ['old.png']);
+    assert.equal(recovered.metrics.worldEditCalls.length, 3);
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
 });

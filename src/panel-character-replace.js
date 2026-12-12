@@ -4,7 +4,9 @@ import { createReplacementDraft, pairReplacementEntries, readReplacementCard, re
 import { commitReplacementCard, commitReplacementImage, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
 
 import { mountReplacementStitchOverview } from './character-replace-stitch.js';
-import { bindReplacementChild, watchCharacterReplaceDialogs } from './character-replace-dialog.js';
+import {
+    bindReplacementChild, keepReplaceDialogOpenOnFileCancel, matchReplacementButtonStyle, watchCharacterReplaceDialogs,
+} from './character-replace-dialog.js';
 
 function replacementPickerMarkup(text, mode = 'reselect') {
     const inputAttrs = mode === 'image'
@@ -64,6 +66,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         guard(leaveDraft);
     };
     bindReplacementChild(nativeDialog, signal, lifecycle.signal, () => closeSubModal({ overlay }), close);
+    keepReplaceDialogOpenOnFileCancel(input, lifecycle.signal);
     const updateActions = () => {
         input.disabled = busy || finished;
         saveOld.disabled = busy || finished || !left?.changes;
@@ -152,7 +155,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         const cardName = incoming.card.data.name || incoming.file.name;
         if (!globalThis.confirm(replacing
             ? `用「${cardName}」替换当前角色，并绑定对比中的新卡世界书？原聊天会保留，原角色卡上的本地修改会被覆盖。`
-            : source.boundName
+            : source.oldBookFromBinding
                 ? '将草稿写回旧世界书？使用这本书的其他角色也会看到更新。'
                 : '为当前旧角色创建并绑定一本新的世界书？')) return;
         busy = true;
@@ -204,7 +207,7 @@ async function replaceFromImage(file, nativeDialog, avatar, signal) {
 }
 
 export function installReplaceCharacterComparison(signal) {
-    watchCharacterReplaceDialogs(signal, (dialog, controls, dialogSignal) => {
+    watchCharacterReplaceDialogs(signal, (dialog, controls, dialogSignal, nativeFileButton) => {
         const avatar = currentReplacementAvatar();
         if (!avatar) return null;
         const row = document.createElement('div');
@@ -217,6 +220,8 @@ export function installReplaceCharacterComparison(signal) {
         const imageInput = row.querySelector('[data-wbo-replace-image]');
         const importInput = row.querySelector('[data-wbo-replace-import]');
         const status = row.querySelector('[data-wbo-replace-import-status]');
+        keepReplaceDialogOpenOnFileCancel(imageInput, dialogSignal);
+        keepReplaceDialogOpenOnFileCancel(importInput, dialogSignal);
         importInput.addEventListener('change', async () => {
             const file = importInput.files?.[0];
             importInput.value = '';
@@ -247,6 +252,7 @@ export function installReplaceCharacterComparison(signal) {
             }
         }, { signal: dialogSignal });
         // WHY: Sharing the host flex row shrinks and wraps its original three buttons on phones.
+        matchReplacementButtonStyle(row, nativeFileButton);
         controls.before(row);
         return row;
     });

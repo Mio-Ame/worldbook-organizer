@@ -6,9 +6,10 @@ function findReplaceControls(dialog) {
     const controls = dialog.querySelector('.popup-controls');
     if (!controls) return null;
     const buttons = [...controls.children].filter(element => element.matches('button, .menu_button'));
-    const hasCaption = pattern => buttons.some(button =>
+    const findByCaption = pattern => buttons.find(button =>
         pattern.test(button.dataset.i18n?.trim()) || pattern.test(button.textContent.trim()));
-    return hasCaption(replaceUrl) && hasCaption(replaceFile) ? controls : null;
+    const nativeFileButton = findByCaption(replaceFile);
+    return nativeFileButton && findByCaption(replaceUrl) ? { controls, nativeFileButton } : null;
 }
 
 function resetReplaceMenu() {
@@ -27,12 +28,13 @@ export function watchCharacterReplaceDialogs(signal, mount) {
     const mounted = new Map();
     function attach(dialog) {
         if (!dialog.isConnected || !dialog.open || mounted.has(dialog)) return;
-        const controls = findReplaceControls(dialog);
-        if (!controls) return;
+        const match = findReplaceControls(dialog);
+        if (!match) return;
+        const { controls, nativeFileButton } = match;
 
         resetReplaceMenu();
         const lifecycle = new AbortController();
-        const row = mount(dialog, controls, lifecycle.signal);
+        const row = mount(dialog, controls, lifecycle.signal, nativeFileButton);
         if (!row) return;
         mounted.set(dialog, { row, lifecycle });
     }
@@ -67,9 +69,31 @@ export function watchCharacterReplaceDialogs(signal, mount) {
     }, { once: true });
 }
 
+export function keepReplaceDialogOpenOnFileCancel(input, signal) {
+    // WHY: The browser bubbles file-input cancel, and SillyTavern treats any cancel reaching its dialog as dismissal.
+    input.addEventListener('cancel', event => event.stopPropagation(), { signal });
+}
+
+export function matchReplacementButtonStyle(row, nativeButton) {
+    const style = getComputedStyle(nativeButton);
+    const height = nativeButton.getBoundingClientRect().height;
+    const appearance = [
+        'color', '-webkit-text-fill-color', 'background', 'border', 'border-radius', 'box-shadow',
+        'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'padding', 'text-shadow',
+    ];
+    for (const face of row.querySelectorAll('.wbo-replace-file-face')) {
+        for (const property of appearance) {
+            const value = style.getPropertyValue(property);
+            if (value) face.style.setProperty(property, value);
+        }
+        if (height > 0) face.style.minHeight = height + 'px';
+    }
+}
+
 export function bindReplacementChild(nativeDialog, dialogSignal, childSignal, close, requestClose = close) {
     // WHY: The host also listens for cancel on the dialog. Its handler must run only when our child is gone.
     nativeDialog.addEventListener('cancel', event => {
+        if (event.target !== nativeDialog) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         requestClose();
