@@ -13,7 +13,8 @@ import {
     setDatabaseAutoGroupingDiagnostic,
     renderDatabaseSectionHtml,
 } from '../src/entry-groups/database-auto-group.js';
-import { cloneBookConfig, computeGroupTogglePlan, isBookConfigEmpty, normalizeBookConfig } from '../src/entry-groups/core.js';
+import { cloneBookConfig, computeGroupTogglePlan, isBookConfigEmpty, normalizeBookConfig, normalizeSettings } from '../src/entry-groups/core.js';
+import { isDatabaseAutoGroupingEnabled } from '../src/entry-groups/database-auto-group-settings.js';
 
 const entry = (uid, rawComment) => ({ uid: String(uid), rawComment, title: rawComment, keys: [], disabled: false });
 const marker = (role, patch = {}) => `<!-- ACU_CUSTOM_TABLE_EXPORT_V1 ${JSON.stringify({
@@ -151,6 +152,44 @@ test('renders derived rows without writable group/entry controls and persists on
     assert.equal(normalizeBookConfig({ assignments: { virtualUid: 'db-summary' } }).assignments.virtualUid, undefined);
 });
 
+test('defaults database grouping on for new and legacy settings', () => {
+    assert.equal(normalizeSettings({}).databaseAutoGroupingEnabled, true);
+    assert.equal(normalizeSettings({ version: 2 }).databaseAutoGroupingEnabled, true);
+    assert.equal(normalizeSettings({ databaseAutoGroupingEnabled: false }).databaseAutoGroupingEnabled, false);
+});
+
+test('uses one effective setting rule for global disable and inherited or explicit per-book values', () => {
+    const settings = normalizeSettings({ books: {
+        inherited: {},
+        optedOut: { databaseAutoGrouping: false },
+        explicitOn: { databaseAutoGrouping: true },
+    } });
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, ''), false, 'no selected worldbook never enables derived grouping');
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, '  ', { databaseAutoGrouping: true }), false);
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'inherited'), true);
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'optedOut'), false);
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'explicitOn'), true);
+    settings.databaseAutoGroupingEnabled = false;
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'inherited'), false);
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'explicitOn'), false);
+    settings.databaseAutoGroupingEnabled = true;
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'optedOut'), false,
+        'turning the master switch back on preserves the explicit single-book opt-out');
+});
+test('keeps an absent per-book setting inherited instead of normalizing it to false', () => {
+    const normalized = normalizeBookConfig({});
+    assert.equal(Object.hasOwn(normalized, 'databaseAutoGrouping'), false);
+    assert.equal(isBookConfigEmpty(normalized), true);
+});
+
+test('preserves explicit per-book false through clone, settings normalization, and empty-config cleanup', () => {
+    const explicitOff = normalizeBookConfig({ databaseAutoGrouping: false });
+    assert.equal(explicitOff.databaseAutoGrouping, false);
+    assert.equal(isBookConfigEmpty(explicitOff), false);
+    assert.equal(cloneBookConfig(explicitOff).databaseAutoGrouping, false);
+    const saved = normalizeSettings({ books: { 'opt-out': { databaseAutoGrouping: false } } });
+    assert.equal(saved.books['opt-out']?.databaseAutoGrouping, false);
+});
 test('registers one public refresh callback, retargets it, and unregisters on disable/close', () => {
     const callbacks = new Set();
     const refreshed = [];
@@ -211,5 +250,7 @@ test('database auto grouping diagnostic exposes only enabled, count, and bounded
 
 test('undo snapshots keep the current per-book database auto grouping choice', () => {
     assert.equal(mergeDatabaseAutoGroupingUndoConfig({ databaseAutoGrouping: false }, { databaseAutoGrouping: true }).databaseAutoGrouping, true);
+    const inherited = mergeDatabaseAutoGroupingUndoConfig({ databaseAutoGrouping: false }, {});
+    assert.equal(Object.hasOwn(inherited, 'databaseAutoGrouping'), false, 'undo does not materialize inherited default as an explicit false');
     assert.equal(mergeDatabaseAutoGroupingUndoConfig({ databaseAutoGrouping: true }, { databaseAutoGrouping: false }).databaseAutoGrouping, false);
 });

@@ -33,6 +33,7 @@ async function waitForDatabaseCards(cdp, count) {
 test('database groups are per-book, readonly, refreshable, and safe across UID/chat/book changes', async () => {
     const target = '数据库目标书';
     const other = '普通目标书';
+    const savedOptOut = '已保存关闭书';
     const initialEntries = [
         makeEntry(0, { comment: '普通条目', key: ['普通触发'], content: 'ordinary body', disable: true }),
         makeEntry(1, { comment: 'ACU-[fixture]-总结条目: 周记', key: ['周记'], content: 'summary body' }),
@@ -45,7 +46,7 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
     ];
     const seed = createDefaultSeed({
         characters: [],
-        worldbooks: { [target]: makeBook(initialEntries), [other]: makeBook([makeEntry(0, { comment: '另一本普通书' })]) },
+        worldbooks: { [target]: makeBook(initialEntries), [other]: makeBook([makeEntry(0, { comment: '另一本普通书' })]), [savedOptOut]: makeBook([makeEntry(0, { comment: '保留关闭选项' })]) },
         selected_world_info: [],
         pluginSettings: { autoScanNewCharacters: false, syncGreetingTags: false },
         extraPluginSettingsKey: {
@@ -55,6 +56,12 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
                         groups: [{ id: 'manual-db-group', name: '手工组', mode: 'normal' }],
                         assignments: { 7: 'manual-db-group' },
                     },
+                [savedOptOut]: {
+                    databaseAutoGrouping: false,
+                    groups: [{ id: 'reset-me', name: '待重置组', mode: 'normal' }],
+                    assignments: { 0: 'reset-me' },
+                    pinnedEntryUids: ['0'],
+                },
                 },
             },
         },
@@ -75,8 +82,21 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
         }, target);
         await waitForCondition(cdp, () => document.querySelector('#weg-book-select')?.value === '数据库目标书'
             && document.querySelector('#weg-header-stats')?.textContent.includes('/ 8 条'));
-        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-auto-database-grouping').checked), false);
-        assert.equal(await cdp.evalFn(() => document.querySelectorAll('#weg-body [data-weg-db-group]').length), 0);
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-auto-database-grouping').checked), true,
+            'a book without a saved override inherits database auto grouping by default');
+        await waitForDatabaseCards(cdp, 5);
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-database-auto-control').dataset.refreshMode), 'manual',
+            'a host without public table callbacks keeps the manual refresh route');
+        const beforeLegacyRefresh = await getServerState(baseUrl);
+        await cdp.clickSelector('#weg-btn-refresh');
+        let legacyReadCount = (await getServerState(baseUrl)).metrics.worldGetCalls.length;
+        for (let attempt = 0; attempt < 40 && legacyReadCount === beforeLegacyRefresh.metrics.worldGetCalls.length; attempt += 1) {
+            await sleep(40);
+            legacyReadCount = (await getServerState(baseUrl)).metrics.worldGetCalls.length;
+        }
+        assert.equal(legacyReadCount, beforeLegacyRefresh.metrics.worldGetCalls.length + 1,
+            'manual refresh remains available when the public callback API is absent');
+        assert.equal((await getServerState(baseUrl)).metrics.worldEditCalls.length, beforeLegacyRefresh.metrics.worldEditCalls.length);
 
         await cdp.evalFn(() => {
             const callbacks = new Set();
@@ -88,6 +108,13 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
             };
         });
         const beforeEnable = await getServerState(baseUrl);
+        await cdp.clickSelector('#weg-auto-database-grouping');
+        await waitForDatabaseCards(cdp, 0);
+        assert.equal(await cdp.evalFn(() => window.__databaseTableCallbacks.size), 0,
+            'an explicit per-book opt-out unregisters the update callback');
+        const afterOptOut = await getServerState(baseUrl);
+        assert.equal(afterOptOut.metrics.worldGetCalls.length, beforeEnable.metrics.worldGetCalls.length,
+            'disabling the selected book does not trigger another read');
         await cdp.clickSelector('#weg-auto-database-grouping');
         await waitForDatabaseCards(cdp, 5);
         await waitForCondition(cdp, () => document.querySelector('#weg-database-auto-control')?.dataset.refreshState === 'ready');
@@ -122,6 +149,66 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
         assert.equal(persistedDisabled.get('0'), false, 'ordinary entry retains the existing explicit toggle behavior');
         const allowedUserWriteCount = guardedWriteState.metrics.worldEditCalls.length;
         assert.equal(allowedUserWriteCount, enabledState.metrics.worldEditCalls.length + 1);
+
+        await cdp.clickSelector('#weg-btn-settings');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-set-database-auto-global')));
+        await cdp.clickSelector('#weg-settings-tab-native');
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-set-database-auto-global')?.getAttribute('aria-checked')), 'true');
+        const savedOverrideBeforeMasterOff = await cdp.evalFn(async (bookName) => {
+            const { getSettings } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js');
+            return getSettings().books?.[bookName]?.databaseAutoGrouping;
+        }, savedOptOut);
+        assert.equal(savedOverrideBeforeMasterOff, false);
+        const beforeMasterOff = await getServerState(baseUrl);
+        await cdp.evalFn(() => { window.__staleMasterCallback = window.__databaseLastCallback; });
+        await cdp.clickSelector('#weg-set-database-auto-global');
+        await waitForCondition(cdp, () => document.querySelectorAll('#weg-body [data-weg-db-group]').length === 0
+            && window.__databaseTableCallbacks.size === 0);
+        assert.deepEqual(await cdp.evalFn(() => ({
+            enabled: document.querySelector('#weg-database-auto-control').dataset.enabled,
+            localChecked: document.querySelector('#weg-auto-database-grouping').checked,
+            localDisabled: document.querySelector('#weg-auto-database-grouping').disabled,
+        })), { enabled: 'false', localChecked: true, localDisabled: true },
+        'the master switch pauses an inherited-on book while preserving its single-book preference');
+        await sleep(240);
+        const savedOverrideWhileMasterOff = await cdp.evalFn(async (bookName) => {
+            const { getSettings } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js');
+            return getSettings().books?.[bookName]?.databaseAutoGrouping;
+        }, savedOptOut);
+        assert.equal(savedOverrideWhileMasterOff, false, 'the master switch leaves an existing single-book false untouched');
+        const afterMasterOff = await getServerState(baseUrl);
+        assert.equal(afterMasterOff.metrics.worldGetCalls.length, beforeMasterOff.metrics.worldGetCalls.length,
+            'turning the master switch off cancels pending refreshes without reading the worldbook');
+        assert.equal(afterMasterOff.metrics.worldEditCalls.length, beforeMasterOff.metrics.worldEditCalls.length,
+            'changing the master switch never writes worldbook entries');
+        await cdp.evalFn(() => window.__staleMasterCallback());
+        await sleep(240);
+        assert.equal((await getServerState(baseUrl)).metrics.worldGetCalls.length, beforeMasterOff.metrics.worldGetCalls.length,
+            'a callback retained before master disable stays inert');
+        await cdp.clickSelector('#weg-submodal-host .weg-submodal-header [data-weg-sub-close="1"]');
+        await waitForCondition(cdp, () => !document.querySelector('#weg-submodal-host [role="dialog"][aria-label="条目分组设置"]'));
+        await cdp.clickSelector('.weg-batch-toggle');
+        await cdp.clickSelector('#weg-body [data-weg-entry-row="1"]');
+        assert.match(await cdp.evalFn(() => document.querySelector('#weg-footer .weg-footer-status').textContent), /已选\s*1\s*条/);
+        await cdp.clickSelector('#weg-btn-settings');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-set-database-auto-global')));
+        await cdp.clickSelector('#weg-set-database-auto-global');
+        await waitForDatabaseCards(cdp, 5);
+        assert.match(await cdp.evalFn(() => document.querySelector('#weg-footer .weg-footer-status').textContent), /已选\s*0\s*条/,
+            'turning grouping back on removes newly derived UIDs from the batch selection count');
+        await waitForCondition(cdp, () => window.__databaseTableCallbacks.size === 1
+            && document.querySelector('#weg-database-auto-control').dataset.refreshState === 'ready');
+        const savedOverrideAfterMasterOn = await cdp.evalFn(async (bookName) => {
+            const { getSettings } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js');
+            return getSettings().books?.[bookName]?.databaseAutoGrouping;
+        }, savedOptOut);
+        assert.equal(savedOverrideAfterMasterOn, false, 're-enabling the master switch restores per-book overrides');
+        const afterMasterOn = await getServerState(baseUrl);
+        assert.equal(afterMasterOn.metrics.worldGetCalls.length, beforeMasterOff.metrics.worldGetCalls.length + 1,
+            're-enabling the master switch refreshes only the selected book once');
+        await cdp.clickSelector('#weg-submodal-host .weg-submodal-header [data-weg-sub-close="1"]');
+        await waitForCondition(cdp, () => !document.querySelector('#weg-submodal-host [role="dialog"][aria-label="条目分组设置"]'));
+        await cdp.clickSelector('#weg-footer [data-weg-footer-action="exit-batch"]');
 
         const firstView = await cdp.evalFn(() => {
             const body = document.querySelector('#weg-body');
@@ -635,7 +722,7 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
             enabled: document.querySelector('#weg-auto-database-grouping').checked,
             dbSections: document.querySelectorAll('#weg-body [data-weg-db-group]').length,
             callbacks: window.__databaseTableCallbacks.size,
-        })), { selected: other, enabled: false, dbSections: 0, callbacks: 0 }, 'late target-book response cannot leak after A→B switch');
+        })), { selected: other, enabled: true, dbSections: 0, callbacks: 1 }, 'ordinary books inherit the default without creating empty database sections, and late A responses do not leak');
 
         await cdp.evalFn((bookName) => {
             const select = document.querySelector('#weg-book-select');
@@ -656,7 +743,121 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
         await sleep(240);
         assert.equal((await getServerState(baseUrl)).metrics.worldGetCalls.length, getCountAtClose,
             'a retained callback cannot refresh after modal close');
+        await cdp.evalFn(async (bookName) => {
+            const panel = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/panel.js');
+            await panel.openEntryGroupsModal({ worldName: bookName });
+        }, other);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-book-select')));
+        const beforeBookOptOutSave = await getServerState(baseUrl);
+        await cdp.evalFn((bookName) => {
+            const select = document.querySelector('#weg-book-select');
+            select.value = bookName;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }, other);
+        await waitForCondition(cdp, () => document.querySelector('#weg-book-select')?.value === '普通目标书');
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-auto-database-grouping').checked), true);
+        await cdp.clickSelector('#weg-auto-database-grouping');
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-auto-database-grouping').checked), false);
+        assert.equal(await cdp.evalFn(async (bookName) => {
+            const { getSettings } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js');
+            return getSettings().books?.[bookName]?.databaseAutoGrouping;
+        }, other), false, 'the user choice is stored as an explicit false');
+        const afterBookOptOutSave = await getServerState(baseUrl);
+        assert.equal(afterBookOptOutSave.metrics.worldEditCalls.length, beforeBookOptOutSave.metrics.worldEditCalls.length,
+            'changing the per-book preference does not write entries');
+        let persistedSettingsSaveCalls = afterBookOptOutSave.metrics.settingsSaveCalls;
+        for (let attempt = 0; attempt < 40 && persistedSettingsSaveCalls <= beforeBookOptOutSave.metrics.settingsSaveCalls; attempt += 1) {
+            await sleep(50);
+            persistedSettingsSaveCalls = (await getServerState(baseUrl)).metrics.settingsSaveCalls;
+        }
+        assert.ok(persistedSettingsSaveCalls > beforeBookOptOutSave.metrics.settingsSaveCalls,
+            'the explicit opt-out is persisted to extension settings');
+        await cdp.clickSelector('#weg-btn-close');
+        await waitForCondition(cdp, () => window.__databaseTableCallbacks.size === 0);
+        await cdp.navigate(baseUrl);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-wand-entry')));
+        await cdp.evalFn(async (bookName) => {
+            const panel = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/panel.js');
+            await panel.openEntryGroupsModal({ worldName: bookName });
+        }, other);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-book-select')));
+        await cdp.evalFn((bookName) => {
+            const select = document.querySelector('#weg-book-select');
+            select.value = bookName;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }, other);
+        await waitForCondition(cdp, () => document.querySelector('#weg-book-select')?.value === '普通目标书');
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-auto-database-grouping').checked), false,
+            'the explicit opt-out survives closing the panel and refreshing SillyTavern');
+        assert.equal(await cdp.evalFn(() => document.querySelectorAll('#weg-body [data-weg-db-group]').length), 0);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    } finally {
+        await cdp?.close();
+        await server.stop();
+    }
+});
+
+test('resetting groups and pins preserves an explicit database opt-out through undo', async () => {
+    const bookName = '重置回归书';
+    const seed = createDefaultSeed({
+        characters: [],
+        worldbooks: { [bookName]: makeBook([makeEntry(0, { comment: '普通条目' })]) },
+        selected_world_info: [],
+        pluginSettings: { autoScanNewCharacters: false, syncGreetingTags: false },
+        extraPluginSettingsKey: {
+            worldbook_entry_groups: {
+                books: {
+                    [bookName]: {
+                        databaseAutoGrouping: false,
+                        groups: [{ id: 'reset-me', name: '待重置组', mode: 'normal' }],
+                        assignments: { 0: 'reset-me' },
+                        pinnedEntryUids: ['0'],
+                    },
+                },
+            },
+        },
+    });
+    const server = createMockStServer();
+    const baseUrl = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
+        await openManager(cdp);
+        await openEntryGrouping(cdp);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-book-select')));
+        await cdp.evalFn((name) => {
+            const select = document.querySelector('#weg-book-select');
+            select.value = name;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }, bookName);
+        await waitForCondition(cdp, () => document.querySelector('#weg-book-select')?.value === '重置回归书'
+            && document.querySelector('#weg-header-stats')?.textContent.includes('/ 1 条'));
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-auto-database-grouping').checked), false);
+        await cdp.clickSelector('#weg-btn-settings');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-set-clear-book')));
+        await cdp.clickSelector('#weg-settings-tab-reset');
+        await cdp.clickSelector('#weg-set-clear-book');
+        await waitForCondition(cdp, () => !document.querySelector('#weg-submodal-host [role="dialog"][aria-label="条目分组设置"]'));
+        const resetState = await cdp.evalFn(async (name) => {
+            const { getSettings } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js');
+            const config = getSettings().books?.[name];
+            return { enabled: config?.databaseAutoGrouping, groups: config?.groups?.length || 0, pins: config?.pinnedEntryUids?.length || 0 };
+        }, bookName);
+        assert.deepEqual(resetState, { enabled: false, groups: 0, pins: 0 },
+            'the existing reset action clears groups and pins but keeps the per-book false override');
+        await cdp.clickSelector('#weg-footer [data-weg-footer-action="undo"]');
+        await cdp.evalFn((name) => { window.__resetBookName = name; }, bookName);
+        await waitForCondition(cdp, async () => {
+            const { getSettings } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js');
+            return getSettings().books?.[window.__resetBookName]?.groups?.some((group) => group.id === 'reset-me') === true;
+        });
+        const undoPreference = await cdp.evalFn(async (name) => {
+            const { getSettings } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js');
+            return getSettings().books?.[name]?.databaseAutoGrouping;
+        }, bookName);
+        assert.equal(undoPreference, false, 'undo restores the group without re-enabling database auto grouping');
+        assert.deepEqual((await getServerState(baseUrl)).metrics.worldEditCalls, [], 'reset/undo only modify organizer settings');
     } finally {
         await cdp?.close();
         await server.stop();

@@ -7,6 +7,7 @@
  */
 
 import { normalizeTogglePresets } from './toggle-presets.js';
+import { DATABASE_AUTO_GROUPING_DEFAULT_ENABLED } from './database-auto-group-settings.js';
 
 export const MODULE_NAME = 'worldbook_entry_groups';
 
@@ -170,7 +171,8 @@ export function normalizeBookConfig(raw) {
 
     return {
         groups,
-        databaseAutoGrouping: Boolean(src.databaseAutoGrouping),
+        // WHY: Missing keeps legacy books inheriting the default; only an explicit boolean is a saved per-book choice.
+        ...(typeof src.databaseAutoGrouping === 'boolean' ? { databaseAutoGrouping: src.databaseAutoGrouping } : {}),
         togglePresets: normalizeTogglePresets(src.togglePresets),
         toggleBackup: src.toggleBackup && Number.isFinite(src.toggleBackup.createdAt) && src.toggleBackup.createdAt > 0
             ? { createdAt: src.toggleBackup.createdAt, states: normalizeTogglePresets([{ id: 'backup', name: 'backup', states: src.toggleBackup.states }])[0].states } : null,
@@ -215,7 +217,7 @@ export function normalizeChatProfile(raw) {
 export function cloneBookConfig(bookConfig) {
     const norm = normalizeBookConfig(bookConfig);
     return {
-        databaseAutoGrouping: norm.databaseAutoGrouping,
+        ...(typeof norm.databaseAutoGrouping === 'boolean' ? { databaseAutoGrouping: norm.databaseAutoGrouping } : {}),
         togglePresets: normalizeTogglePresets(norm.togglePresets),
         toggleBackup: norm.toggleBackup ? { createdAt: norm.toggleBackup.createdAt, states: { ...norm.toggleBackup.states } } : null,
         groups: norm.groups.map((g) => ({
@@ -235,7 +237,7 @@ export function isBookConfigEmpty(bookConfig) {
     const norm = normalizeBookConfig(bookConfig);
     return (
         norm.groups.length === 0
-        && !norm.databaseAutoGrouping
+        && typeof norm.databaseAutoGrouping !== 'boolean'
         && norm.togglePresets.length === 0
         && !norm.toggleBackup
         && Object.keys(norm.assignments).length === 0
@@ -290,6 +292,8 @@ export function normalizeSettings(raw) {
         followMainColorMode: typeof src.followMainColorMode === 'boolean' ? src.followMainColorMode : colorMode === 'auto',
         followNativeTheme: src.followNativeTheme !== false,
         enableNativeGrouping: src.enableNativeGrouping !== false,
+        databaseAutoGroupingEnabled: typeof src.databaseAutoGroupingEnabled === 'boolean'
+            ? src.databaseAutoGroupingEnabled : DATABASE_AUTO_GROUPING_DEFAULT_ENABLED,
         showNativeEntryBtn: src.showNativeEntryBtn !== false,
         nativeEntryHintSeen: src.nativeEntryHintSeen === true,
         nativeEntryChoiceSeen: src.nativeEntryChoiceSeen === true,

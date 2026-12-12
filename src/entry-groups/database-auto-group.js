@@ -49,8 +49,13 @@ export function readDatabaseAutoGroupingDiagnostic() {
 }
 
 export function mergeDatabaseAutoGroupingUndoConfig(undoConfig, currentConfig) {
-    return { ...(undoConfig && typeof undoConfig === 'object' ? undoConfig : {}),
-        databaseAutoGrouping: Boolean(currentConfig?.databaseAutoGrouping) };
+    const restored = { ...(undoConfig && typeof undoConfig === 'object' ? undoConfig : {}) };
+    if (typeof currentConfig?.databaseAutoGrouping === 'boolean') {
+        restored.databaseAutoGrouping = currentConfig.databaseAutoGrouping;
+    } else {
+        delete restored.databaseAutoGrouping;
+    }
+    return restored;
 }
 
 function startsKnownFamily(text, prefix) {

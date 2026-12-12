@@ -13,6 +13,7 @@
 
 import { withWorldbookWriteLock } from '../host.js';
 import { deriveDatabaseSections, filterDatabaseTogglePlan } from './database-auto-group.js';
+import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import {
     GROUP_MODES,
     MODULE_NAME,
@@ -669,10 +670,11 @@ async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNati
 
     const summaries = extractWorldbookEntrySummaries(payload);
     const requestedPlan = typeof togglePlan === 'function' ? togglePlan(summaries) : togglePlan;
-    const currentBookConfig = getSettings().books?.[clean];
+    const currentSettings = getSettings();
+    const currentBookConfig = currentSettings.books?.[clean];
     // WHY: Old undo/chat/route plans can outlive the setting change; recheck current markers under the shared write lock.
     const plan = filterDatabaseTogglePlan(requestedPlan, summaries, currentBookConfig?.assignments, {
-        enabled: currentBookConfig?.databaseAutoGrouping === true,
+        enabled: isDatabaseAutoGroupingEnabled(currentSettings, clean, currentBookConfig),
     });
     const { changedCount, appliedChanges } = applyTogglePlanToPayload(payload, plan);
     if (changedCount === 0) {
@@ -744,7 +746,7 @@ async function _saveWorldbookEntryEditUnlocked(clean, targetUid, editPatch = {})
     }
 
     const currentBookConfig = normalizeBookConfig(getSettings().books?.[clean]);
-    if (currentBookConfig.databaseAutoGrouping) {
+    if (isDatabaseAutoGroupingEnabled(getSettings(), clean, currentBookConfig)) {
         const currentSummaries = extractWorldbookEntrySummaries(payload);
         const { readOnlyUids } = deriveDatabaseSections(currentSummaries, currentBookConfig.assignments);
         // WHY: A still-open editor may hold an old writable snapshot after a saved entry becomes a database-derived row.

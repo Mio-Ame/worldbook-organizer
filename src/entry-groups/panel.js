@@ -84,6 +84,7 @@ import {
     renderDatabaseSectionHtml,
     setDatabaseAutoGroupingDiagnostic,
 } from './database-auto-group.js';
+import { isDatabaseAutoGroupingEnabled, isDatabaseAutoGroupingBookPreferenceEnabled } from './database-auto-group-settings.js';
 
 const MODAL_BACKDROP_ID = 'weg-modal-backdrop';
 const MINIMIZE_PILL_ID = 'weg-minimized-pill';
@@ -232,7 +233,7 @@ function getBookConfigMutable(settings, worldName) {
 }
 
 function getDatabaseGroupingView(summaries = _loadedSummaries, bookConfig = normalizeBookConfig(getSettings().books?.[_currentBook])) {
-    return bookConfig.databaseAutoGrouping
+    return isDatabaseAutoGroupingEnabled(getSettings(), _currentBook, bookConfig)
         ? deriveDatabaseSections(summaries, bookConfig.assignments)
         : { sections: [], readOnlyUids: new Set(), classifiedCount: 0, controlCount: 0 };
 }
@@ -244,10 +245,11 @@ function getDatabaseActionableSummaries(summaries = _loadedSummaries, bookConfig
 }
 
 function syncDatabaseTableUpdateBinding(bookConfig) {
-    const enabled = Boolean(_isOpen && _currentBook && bookConfig?.databaseAutoGrouping);
+    const enabled = Boolean(_isOpen && _currentBook && isDatabaseAutoGroupingEnabled(getSettings(), _currentBook, bookConfig));
     const mode = _databaseTableUpdateBinding.update({ enabled, bookName: _currentBook });
     _databaseRefreshMode = mode;
     if (!enabled) {
+        ++_databaseRefreshGeneration;
         clearTimeout(_databaseRefreshTimer);
         _databaseRefreshTimer = null;
         _databasePendingRefresh = null;
@@ -260,7 +262,7 @@ function syncDatabaseTableUpdateBinding(bookConfig) {
 
 function retainDatabaseRefreshRequest(bookName, chatGeneration = _chatGeneration) {
     if (!_isOpen || !bookName || _currentBook !== bookName || chatGeneration !== _chatGeneration
-        || !getSettings().books?.[bookName]?.databaseAutoGrouping) return false;
+        || !isDatabaseAutoGroupingEnabled(getSettings(), bookName)) return false;
     _databasePendingRefresh = { bookName, chatGeneration };
     return true;
 }
@@ -270,14 +272,14 @@ function flushPendingDatabaseRefresh() {
     const pending = _databasePendingRefresh;
     _databasePendingRefresh = null;
     if (_isOpen && _currentBook === pending.bookName && _chatGeneration === pending.chatGeneration
-        && getSettings().books?.[pending.bookName]?.databaseAutoGrouping) {
+        && isDatabaseAutoGroupingEnabled(getSettings(), pending.bookName)) {
         scheduleDatabaseTableRefresh(pending.bookName);
     }
 }
 
 function scheduleDatabaseTableRefresh(bookName) {
     if (!_isOpen || !bookName || _currentBook !== bookName
-        || !getSettings().books?.[bookName]?.databaseAutoGrouping) return;
+        || !isDatabaseAutoGroupingEnabled(getSettings(), bookName)) return;
     clearTimeout(_databaseRefreshTimer);
     const refreshGeneration = ++_databaseRefreshGeneration;
     const chatGeneration = _chatGeneration;
@@ -288,7 +290,7 @@ function scheduleDatabaseTableRefresh(bookName) {
         _databaseRefreshTimer = null;
         if (!_isOpen || _currentBook !== bookName || refreshGeneration !== _databaseRefreshGeneration
             || chatGeneration !== _chatGeneration || bookLoadGeneration !== _bookLoadGeneration
-            || !getSettings().books?.[bookName]?.databaseAutoGrouping) return;
+            || !isDatabaseAutoGroupingEnabled(getSettings(), bookName)) return;
         let outcome = null;
         try {
             outcome = await refreshOpenModalBook({ silent: true });
@@ -298,12 +300,42 @@ function scheduleDatabaseTableRefresh(bookName) {
         if (!_isOpen || _currentBook !== bookName || refreshGeneration !== _databaseRefreshGeneration
             || chatGeneration !== _chatGeneration || outcome?.bookName !== bookName
             || outcome?.chatGeneration !== chatGeneration || outcome?.loadGeneration !== _bookLoadGeneration
-            || !getSettings().books?.[bookName]?.databaseAutoGrouping) return;
+            || !isDatabaseAutoGroupingEnabled(getSettings(), bookName)) return;
         _databaseRefreshState = outcome.status === 'ready' ? 'ready' : outcome.status === 'error' ? 'error' : _databaseRefreshState;
         renderBodyAndFooterOnly();
     }, 180);
 }
 
+function refreshDatabaseAutoGroupingForPreference(bookName) {
+    if (!_isOpen || !bookName || _currentBook !== bookName) return;
+    const settings = getSettings();
+    const bookConfig = normalizeBookConfig(settings.books?.[bookName]);
+    const enabled = isDatabaseAutoGroupingEnabled(settings, bookName, bookConfig);
+    syncDatabaseTableUpdateBinding(bookConfig);
+    const refreshGeneration = ++_databaseRefreshGeneration;
+    const chatGeneration = _chatGeneration;
+    if (!enabled) {
+        _databaseRefreshState = 'off';
+        return;
+    }
+    _databaseRefreshState = 'refreshing';
+    void refreshOpenModalBook({ silent: true }).then((outcome) => {
+        if (_isOpen && _currentBook === bookName && _chatGeneration === chatGeneration
+            && _databaseRefreshGeneration === refreshGeneration && outcome?.bookName === bookName
+            && outcome?.chatGeneration === chatGeneration && outcome?.loadGeneration === _bookLoadGeneration
+            && isDatabaseAutoGroupingEnabled(getSettings(), bookName)) {
+            _databaseRefreshState = outcome.status === 'ready' ? 'ready' : outcome.status === 'error' ? 'error' : _databaseRefreshState;
+            renderBodyAndFooterOnly();
+        }
+    }).catch(() => {
+        if (_isOpen && _currentBook === bookName && _chatGeneration === chatGeneration
+            && _databaseRefreshGeneration === refreshGeneration
+            && isDatabaseAutoGroupingEnabled(getSettings(), bookName)) {
+            _databaseRefreshState = 'error';
+            renderBodyAndFooterOnly();
+        }
+    });
+}
 function saveBookConfigWithCleanEmpty(settings, worldName, bookConfig) {
     if (!worldName) return;
     const norm = normalizeBookConfig(bookConfig);
@@ -485,7 +517,7 @@ async function moveNativeEntry(worldName, uid, targetGroupId, targetUid, after) 
             beforeConfig = cloneBookConfig(getSettings().books?.[worldName]);
             const summaries = extractWorldbookEntrySummaries({ entries });
             previousOrder = summaries.map(({ uid }) => uid);
-            readonlyUids = beforeConfig.databaseAutoGrouping
+            readonlyUids = isDatabaseAutoGroupingEnabled(getSettings(), worldName, beforeConfig)
                 ? deriveDatabaseSections(summaries, beforeConfig.assignments).readOnlyUids
                 : new Set();
             if (readonlyUids.has(String(uid)) || readonlyUids.has(String(targetUid ?? ''))) return [];
@@ -712,7 +744,7 @@ async function loadBookIntoModal(worldName, { silent = false, preserveSelection 
     const greetRes = greetResult.status === 'fulfilled' ? greetResult.value : { characterName: '', greetingIndex: null };
     if (!bookRes?.ok) {
         _loadError = bookRes?.error || '读取世界书失败';
-        if (getSettings().books?.[clean]?.databaseAutoGrouping) _databaseRefreshState = 'error';
+        if (isDatabaseAutoGroupingEnabled(getSettings(), clean)) _databaseRefreshState = 'error';
         _loadedSummaries = [];
         _greetingCharName = '';
         _greetingIndex = null;
@@ -721,7 +753,7 @@ async function loadBookIntoModal(worldName, { silent = false, preserveSelection 
     }
 
     _loadError = '';
-    if (getSettings().books?.[clean]?.databaseAutoGrouping) {
+    if (isDatabaseAutoGroupingEnabled(getSettings(), clean)) {
         _databaseRefreshState = _databaseRefreshMode === 'manual' ? 'manual' : 'ready';
     }
     _loadedSummaries = bookRes.summaries;
@@ -771,7 +803,7 @@ export function handleEntryGroupsChatChanged() {
     const chatGeneration = ++_chatGeneration;
     const bookName = _currentBook;
     const refreshGeneration = ++_databaseRefreshGeneration;
-    if (_isOpen && bookName && getSettings().books?.[bookName]?.databaseAutoGrouping) {
+    if (_isOpen && bookName && isDatabaseAutoGroupingEnabled(getSettings(), bookName)) {
         _databaseRefreshState = 'refreshing';
         // WHY: Paint the new chat's pending state immediately; stale loads are intentionally ignored without a render.
         renderBodyAndFooterOnly();
@@ -779,7 +811,7 @@ export function handleEntryGroupsChatChanged() {
             if (_isOpen && _currentBook === bookName && _chatGeneration === chatGeneration
                 && _databaseRefreshGeneration === refreshGeneration && outcome?.bookName === bookName
                 && outcome?.chatGeneration === chatGeneration && outcome?.loadGeneration === _bookLoadGeneration
-                && getSettings().books?.[bookName]?.databaseAutoGrouping) {
+                && isDatabaseAutoGroupingEnabled(getSettings(), bookName)) {
                 _databaseRefreshState = outcome.status === 'ready' ? 'ready' : outcome.status === 'error' ? 'error' : _databaseRefreshState;
                 renderBodyAndFooterOnly();
             }
@@ -787,7 +819,7 @@ export function handleEntryGroupsChatChanged() {
             const failedOutcome = { status: 'error', bookName, loadGeneration: _bookLoadGeneration, chatGeneration };
             if (_isOpen && _currentBook === bookName && _chatGeneration === chatGeneration
                 && _databaseRefreshGeneration === refreshGeneration && failedOutcome.loadGeneration === _bookLoadGeneration
-                && getSettings().books?.[bookName]?.databaseAutoGrouping) {
+                && isDatabaseAutoGroupingEnabled(getSettings(), bookName)) {
                 _databaseRefreshState = failedOutcome.status;
                 renderBodyAndFooterOnly();
             }
@@ -813,7 +845,7 @@ export async function handleExternalEntriesUpdated(worldName, { showToastOnCompl
     }
     if (!bookRes.ok) {
         _loadError = bookRes.error || '刷新世界书失败';
-        if (getSettings().books?.[clean]?.databaseAutoGrouping) _databaseRefreshState = 'error';
+        if (isDatabaseAutoGroupingEnabled(getSettings(), clean)) _databaseRefreshState = 'error';
         renderBodyAndFooterOnly();
         if (showToastOnComplete) {
             showToast('error', bookRes.error || '刷新世界书失败');
@@ -1181,7 +1213,7 @@ function wireShellEvents(modal) {
                 const result = await saveWorldbookEntriesOrderDirect(worldName, (entries) =>
                     {
                         const summaries = extractWorldbookEntrySummaries({ entries });
-                        readonlyUids = bookConfig.databaseAutoGrouping
+                        readonlyUids = isDatabaseAutoGroupingEnabled(getSettings(), worldName, bookConfig)
                             ? deriveDatabaseSections(summaries, bookConfig.assignments).readOnlyUids
                             : new Set();
                         if (readonlyUids.has(String(draggedUid)) || readonlyUids.has(String(targetUid))) return [];
@@ -1269,39 +1301,14 @@ function wireShellEvents(modal) {
     databaseAutoToggle?.addEventListener('change', () => {
         if (!(databaseAutoToggle instanceof HTMLInputElement) || !_currentBook) return;
         const targetBook = _currentBook;
-        const enabled = databaseAutoToggle.checked;
         const settings = getSettings();
         const bookConfig = getBookConfigMutable(settings, targetBook);
-        bookConfig.databaseAutoGrouping = enabled;
+        bookConfig.databaseAutoGrouping = databaseAutoToggle.checked;
         const view = getDatabaseGroupingView(_loadedSummaries, bookConfig);
         for (const uid of view.readOnlyUids) _selectedUids.delete(uid);
         saveBookConfigWithCleanEmpty(settings, targetBook, bookConfig);
-        const refreshGeneration = ++_databaseRefreshGeneration;
-        const chatGeneration = _chatGeneration;
-        if (!enabled) {
-            clearTimeout(_databaseRefreshTimer);
-            _databaseRefreshTimer = null;
-            _databasePendingRefresh = null;
-        }
-        _databaseRefreshState = enabled ? 'refreshing' : 'off';
+        refreshDatabaseAutoGroupingForPreference(targetBook);
         renderBodyAndFooterOnly();
-        if (enabled) {
-            void refreshOpenModalBook({ silent: true }).then((outcome) => {
-                if (_isOpen && _currentBook === targetBook && _chatGeneration === chatGeneration
-                    && _databaseRefreshGeneration === refreshGeneration && outcome?.bookName === targetBook
-                    && outcome?.chatGeneration === chatGeneration && outcome?.loadGeneration === _bookLoadGeneration
-                    && getSettings().books?.[targetBook]?.databaseAutoGrouping) {
-                    _databaseRefreshState = outcome.status === 'ready' ? 'ready' : outcome.status === 'error' ? 'error' : _databaseRefreshState;
-                    renderBodyAndFooterOnly();
-                }
-            }).catch(() => {
-                if (_isOpen && _currentBook === targetBook && _chatGeneration === chatGeneration
-                    && _databaseRefreshGeneration === refreshGeneration) {
-                    _databaseRefreshState = 'error';
-                    renderBodyAndFooterOnly();
-                }
-            });
-        }
     });
 
     if (searchInput instanceof HTMLInputElement) {
@@ -1935,7 +1942,7 @@ async function undoWorldbookGroupChange(worldName) {
                     if (_callbacks !== callbacks) return [];
                     const config = normalizeBookConfig(getSettings().books?.[worldName]);
                     const summaries = extractWorldbookEntrySummaries({ entries });
-                    readonlyUids = config.databaseAutoGrouping
+                    readonlyUids = isDatabaseAutoGroupingEnabled(getSettings(), worldName, config)
                         ? deriveDatabaseSections(summaries, config.assignments).readOnlyUids
                         : new Set();
                     restoredOrder = preserveDatabaseReadonlySlots(
@@ -2669,7 +2676,7 @@ async function applyUserTogglePreset(worldName, preset) {
             if (_callbacks !== callbacks) return new Map();
             const config = normalizeBookConfig(getSettings().books?.[worldName]);
             const plan = computeTogglePresetPlan(summaries, preset);
-            return filterDatabaseTogglePlan(plan, summaries, config.assignments, { enabled: config.databaseAutoGrouping });
+            return filterDatabaseTogglePlan(plan, summaries, config.assignments, { enabled: isDatabaseAutoGroupingEnabled(getSettings(), worldName, config) });
         }, { preserveNativePosition: true });
         if (_callbacks !== callbacks) return;
         if (!result.ok) { showToast('error', result.error || '切换失败'); return; }
@@ -2709,11 +2716,13 @@ function renderBodyAndFooterOnly() {
     const bookCfg = _currentBook ? getBookConfigMutable(settings, _currentBook) : normalizeBookConfig(null);
     const databaseAutoToggle = backdrop.querySelector('#weg-auto-database-grouping');
     const databaseAutoStatus = backdrop.querySelector('#weg-database-auto-status');
-    const databaseEnabled = Boolean(_currentBook && bookCfg.databaseAutoGrouping);
+    const databaseEnabled = Boolean(_currentBook && isDatabaseAutoGroupingEnabled(settings, _currentBook, bookCfg));
     const databaseRefreshMode = syncDatabaseTableUpdateBinding(bookCfg);
     const databaseView = databaseEnabled && !_loadingBook
         ? getDatabaseGroupingView(_loadedSummaries, bookCfg)
         : { sections: [], readOnlyUids: new Set(), classifiedCount: 0, controlCount: 0 };
+    // WHY: Rows that become database-derived are no longer selectable; drop stale batch selections before rendering counts.
+    for (const uid of databaseView.readOnlyUids) _selectedUids.delete(uid);
     setDatabaseAutoGroupingDiagnostic({
         enabled: databaseEnabled,
         recognizedCount: databaseView.classifiedCount,
@@ -2727,15 +2736,15 @@ function renderBodyAndFooterOnly() {
         error: '刷新失败，请手动重试',
     }[_databaseRefreshState] || '可手动刷新';
     if (databaseAutoToggle instanceof HTMLInputElement) {
-        databaseAutoToggle.checked = Boolean(bookCfg.databaseAutoGrouping);
-        databaseAutoToggle.disabled = !_currentBook || _loadingBook;
+        databaseAutoToggle.checked = isDatabaseAutoGroupingBookPreferenceEnabled(bookCfg);
+        databaseAutoToggle.disabled = !_currentBook || _loadingBook || !settings.databaseAutoGroupingEnabled;
     }
     if (databaseAutoStatus instanceof HTMLElement) {
         databaseAutoStatus.textContent = !_currentBook
-            ? '选择世界书后可开启'
+            ? '选择世界书后继承默认设置'
             : databaseEnabled
                 ? `识别 ${databaseView.classifiedCount} 项 · ${databaseStatusLabel}`
-                : '已关闭';
+                : settings.databaseAutoGroupingEnabled === false ? '总开关已关闭；本书设置会保留' : '本书已关闭';
         const control = backdrop.querySelector('#weg-database-auto-control');
         if (control instanceof HTMLElement) {
             control.dataset.enabled = String(databaseEnabled);
@@ -4219,6 +4228,7 @@ async function runAutoGroupScan(state, host, { continuing = false } = {}) {
         renderSubmodalHost();
         const result = await scanWorldbooksForEntryGroups(worldNames, {
             bookConfigs: settings.books,
+            databaseAutoGroupingEnabled: settings.databaseAutoGroupingEnabled,
             strategy: bulk.strategy,
             customRules: getAutoGroupRules(settings, bulk.strategy),
             onlyUngrouped: bulk.onlyUngrouped,
@@ -4292,7 +4302,7 @@ async function applyBulkAutoGroups(state) {
             // WHY: Commit each book immediately after its fresh read so a slower later book cannot stale this proposal.
             const oldCfg = normalizeBookConfig(settings.books?.[worldName]);
             const safeProposals = filterDatabaseGroupProposals(proposals, fresh.summaries, oldCfg.assignments, {
-                enabled: oldCfg.databaseAutoGrouping,
+                enabled: isDatabaseAutoGroupingEnabled(settings, worldName, oldCfg),
                 onlyUngrouped: bulk.onlyUngrouped,
             });
             const chosen = selectedAutoGroups(safeProposals, oldCfg.assignments, bulk.onlyUngrouped);
@@ -4840,6 +4850,15 @@ function renderSubmodalHost() {
 
                     <div class="weg-setting-row">
                         <div class="weg-setting-text">
+                            <div class="weg-setting-name" id="weg-db-auto-global-label">自动整理数据库条目</div>
+                            <div class="weg-setting-desc">默认开启；关闭后暂停所有书的只读派生视图与更新监听，保留每本书的设置。</div>
+                        </div>
+                        <button type="button" class="weg-switch${settings.databaseAutoGroupingEnabled ? ' is-on' : ''}" id="weg-set-database-auto-global" role="switch" aria-labelledby="weg-db-auto-global-label" aria-checked="${settings.databaseAutoGroupingEnabled}">
+                            <span class="weg-switch-thumb"></span>
+                        </button>
+                    </div>
+                    <div class="weg-setting-row">
+                        <div class="weg-setting-text">
                             <div class="weg-setting-name" id="weg-native-theme-label">原生分组跟随酒馆主题</div>
                             <div class="weg-setting-desc">关闭后跟随本面板配色。</div>
                         </div>
@@ -5075,7 +5094,7 @@ function wireBatchMoveSubmodal(host) {
             const settings = getSettings();
             const bookConfig = getBookConfigMutable(settings, worldName);
             const eligible = filterDatabaseMovableUids(uids, fresh.summaries, bookConfig.assignments, {
-                enabled: bookConfig.databaseAutoGrouping,
+                enabled: isDatabaseAutoGroupingEnabled(settings, worldName, bookConfig),
             });
             return { worldName, submodal, settings, bookConfig, eligible, skipped: uids.length - eligible.length };
         } catch {
@@ -5317,6 +5336,7 @@ function wireSettingsSubmodal(host) {
     const modeSel = host.querySelector('#weg-set-colormode');
     const nativeBtnSwitch = host.querySelector('#weg-set-native-btn');
     const nativeThemeSwitch = host.querySelector('#weg-set-native-theme');
+    const databaseAutoGlobalSwitch = host.querySelector('#weg-set-database-auto-global');
     const closeLocateSwitch = host.querySelector('#weg-set-close-locate');
     const clearBookBtn = host.querySelector('#weg-set-clear-book');
     const dissolveAllBtn = host.querySelector('#weg-dissolve-all-books');
@@ -5352,6 +5372,9 @@ function wireSettingsSubmodal(host) {
     bindSwitch(autoChatSwitch, 'autoSwitchOnChatChange');
     bindSwitch(sceneAutoSwitch, 'enableSceneAutoToggle');
     nativeBtnSwitch?.addEventListener('click', () => setNativeEntryButtonVisible(!getNativeGroupingPreferences().showButton));
+    bindSwitch(databaseAutoGlobalSwitch, 'databaseAutoGroupingEnabled', () => {
+        if (_currentBook) refreshDatabaseAutoGroupingForPreference(_currentBook);
+    });
     bindSwitch(nativeThemeSwitch, 'followNativeTheme');
     bindSwitch(closeLocateSwitch, 'closeOnLocate');
 
@@ -5359,7 +5382,11 @@ function wireSettingsSubmodal(host) {
         if (!_currentBook || !settings.books?.[_currentBook]) return;
         pushUndoSnapshot(_currentBook, settings.books[_currentBook]);
         const current = settings.books[_currentBook];
-        saveBookConfigWithCleanEmpty(settings, _currentBook, { togglePresets: current.togglePresets, toggleBackup: current.toggleBackup });
+        const resetConfig = mergeDatabaseAutoGroupingUndoConfig({
+            togglePresets: current.togglePresets,
+            toggleBackup: current.toggleBackup,
+        }, current);
+        saveBookConfigWithCleanEmpty(settings, _currentBook, resetConfig);
         closeSubmodal();
         renderModalContents();
         showToast('info', `已重置「${_currentBook}」的分组和置顶，点底部撤销可恢复。`);

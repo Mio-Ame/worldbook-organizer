@@ -1,5 +1,6 @@
 import { detectAutoGroups } from './core.js';
 import { deriveDatabaseSections, filterDatabaseGroupProposals } from './database-auto-group.js';
+import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import { loadWorldbookSummariesUncached, resolveGreetingCoordinationForBook } from './host.js';
 
 function yieldScanTurn(signal) {
@@ -16,7 +17,7 @@ function yieldScanTurn(signal) {
 }
 
 export async function scanWorldbooksForEntryGroups(worldNames, {
-    bookConfigs, strategy, customRules, onlyUngrouped, signal, onProgress,
+    bookConfigs, databaseAutoGroupingEnabled = true, strategy, customRules, onlyUngrouped, signal, onProgress,
     startIndex = 0, batchSize = Infinity,
 }) {
     const plans = new Map();
@@ -33,7 +34,8 @@ export async function scanWorldbooksForEntryGroups(worldNames, {
             if (signal?.aborted) break;
             if (result.ok) {
                 const bookConfig = bookConfigs[world] || {};
-                const databaseView = bookConfig.databaseAutoGrouping
+                const databaseEnabled = isDatabaseAutoGroupingEnabled({ databaseAutoGroupingEnabled }, world, bookConfig);
+                const databaseView = databaseEnabled
                     ? deriveDatabaseSections(result.summaries, bookConfig.assignments)
                     : null;
                 const detectionSummaries = databaseView
@@ -49,7 +51,7 @@ export async function scanWorldbooksForEntryGroups(worldNames, {
                     greetingIndex: greeting?.greetingIndex,
                 });
                 const proposals = filterDatabaseGroupProposals(detected, result.summaries, bookConfig.assignments, {
-                    enabled: Boolean(bookConfig.databaseAutoGrouping),
+                    enabled: databaseEnabled,
                     onlyUngrouped,
                 });
                 if (proposals.length) {

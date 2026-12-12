@@ -11,12 +11,11 @@ const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed, makeBook, makeEntry } = await import('./entry-groups-fixtures.mjs');
 const { getServerState, resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 
-async function withScan(viewport, run) {
+async function withScan(viewport, run, { worlds = Array.from({ length: 12 }, (_, i) => `分批测试书${String(i).padStart(2, '0')}`), worldbooks: suppliedWorldbooks } = {}) {
     const server = createMockStServer();
     const baseUrl = await server.start();
     let cdp;
-    const worlds = Array.from({ length: 12 }, (_, i) => `分批测试书${String(i).padStart(2, '0')}`);
-    const worldbooks = Object.fromEntries(worlds.map((world) => [world, makeBook([0, 1, 2, 3].map((uid) =>
+    const worldbooks = suppliedWorldbooks || Object.fromEntries(worlds.map((world) => [world, makeBook([0, 1, 2, 3].map((uid) =>
         makeEntry(uid, { comment: `【背景】资料${uid}`, displayIndex: uid }))) ]));
     try {
         cdp = await launchEdgeCdp();
@@ -131,6 +130,28 @@ test('automatic batches need only one start; stopping an in-flight continuation 
         await waitForCondition(cdp, () => document.getElementById('weg-detect-preview-book')?.options.length === 12);
         assert.equal(await cdp.evalFn(() => !!document.getElementById('weg-detect-continue')), false);
     });
+});
+
+test('all-book scan respects a selected non-default built-in strategy', { timeout: 45000 }, async () => {
+    const world = '策略回归书';
+    const worldbooks = { [world]: makeBook([
+        makeEntry(0, { comment: '【银线】甲', displayIndex: 0 }),
+        makeEntry(1, { comment: '【银线】乙', displayIndex: 1 }),
+    ]) };
+    await withScan(VIEWPORTS.mobile, async ({ cdp }) => {
+        await cdp.evalFn(() => {
+            const select = document.querySelector('#weg-detect-strategy');
+            select.value = 'greeting';
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        await cdp.clickSelector('#weg-detect-scan-all');
+        await waitForCondition(cdp, () => document.querySelector('.weg-detect-results .weg-detect-status')
+            ?.textContent.includes('已扫描 1 / 1 本'));
+        assert.match(await cdp.evalFn(() => document.querySelector('.weg-detect-results .weg-detect-status').textContent),
+            /0 本有建议.*0 个分组/);
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-detect-preview-book')), null,
+            'the greeting-only strategy must not fall back to smart prefix grouping');
+    }, { worlds: [world], worldbooks });
 });
 
 test('closing a scan ignores a late response even when the host transport does not honor cancellation', { timeout: 45000 }, async () => {
