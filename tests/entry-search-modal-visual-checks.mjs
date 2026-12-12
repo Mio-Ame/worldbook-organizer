@@ -82,6 +82,8 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
             actionBackground: actionStyle?.backgroundColor || '',
             actionMinHeight: actionStyle?.minHeight || '',
             actionHeight: bookAction ? bookAction.getBoundingClientRect().height : 0,
+            pluginTarget: bookAction?.getAttribute('data-es-inplugin') || '',
+            nativeTarget: card?.querySelector('.wbo-es-book-actions [data-es-open]')?.getAttribute('data-es-open') || '',
             ungroupedTitle: ungroupedCard?.querySelector('.wbo-es-book-title')?.textContent.trim() || '',
             ungroupedMetaText: ungroupedCard?.querySelector('.wbo-es-book-meta')?.textContent.trim() || '',
             ungroupedMetaCount: ungroupedCard?.querySelectorAll('.wbo-es-book-meta').length || 0,
@@ -93,7 +95,9 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.equal(cardState.countPills, 1, 'each book has one hit-count capsule');
     assert.equal(cardState.countText, '搜索分组 2 · 命中 9 条 · 显示前 8 条');
     assert.equal(cardState.metaLabelCount, 1, 'book group and hit count share one metadata pill');
-    assert.equal(cardState.titleText, '搜索书01', 'the real worldbook name remains visible');
+    assert.equal(cardState.titleText, '自定义别名', 'the configured display alias remains visible');
+    assert.equal(cardState.pluginTarget, '搜索书01', 'plugin actions keep using the real worldbook name');
+    assert.equal(cardState.nativeTarget, '搜索书01', 'native actions keep using the real worldbook name');
     assert.equal(cardState.ungroupedTitle, '搜索书03');
     assert.equal(cardState.ungroupedMetaText, '命中 1 条', 'ungrouped books show only their hit count');
     assert.equal(cardState.ungroupedMetaCount, 1);
@@ -344,27 +348,41 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.ok(expanded.maxHeight <= 280, 'expanded content stays within the 280px maximum');
     assert.equal(expanded.collapseVisible, true, 'the collapse control stays outside the scrolling text');
     assert.equal(expanded.collapseOutsideScroller, true);
-    const collapsed = await cdp.evalFn(() => {
+    const collapsed = await cdp.evalFn(async () => {
         const list = document.querySelector('#wbo-es-results');
         const entry = list.querySelector('[data-worldbook="搜索书01"] .wbo-es-entry');
+        const summary = entry.querySelector(':scope > summary');
+        const head = entry.closest('.wbo-es-book-card').querySelector('.wbo-es-book-head');
+        const listRect = list.getBoundingClientRect();
+        list.scrollTop += summary.getBoundingClientRect().top - (listRect.top + 22);
+        await new Promise(requestAnimationFrame);
+        const overlapBefore = summary.getBoundingClientRect().top < head.getBoundingClientRect().bottom;
         const button = entry.querySelector('.wbo-es-entry-collapse');
         button.click();
         const rect = entry.getBoundingClientRect();
-        const listRect = list.getBoundingClientRect();
+        const summaryRect = summary.getBoundingClientRect();
+        const headRect = head.getBoundingClientRect();
+        const finalListRect = list.getBoundingClientRect();
         return {
+            overlapBefore,
             open: entry.open,
             previewVisible: Boolean(entry.querySelector('.wbo-es-entry-preview').getClientRects().length),
             bodyVisible: Boolean(entry.querySelector('.wbo-es-entry-body-wrap').getClientRects().length),
             focusRestored: document.activeElement === entry.querySelector('summary'),
-            entryInResultsView: rect.bottom > listRect.top && rect.top < listRect.bottom,
+            entryInResultsView: rect.bottom > finalListRect.top && rect.top < finalListRect.bottom,
+            summaryTop: summaryRect.top,
+            effectiveTop: Math.max(finalListRect.top, headRect.bottom),
             queryStillOpen: Boolean(document.querySelector('#wbo-es-query')),
         };
     });
+    assert.equal(collapsed.overlapBefore, true, 'fixture places the collapsed summary beneath its sticky book heading');
     assert.equal(collapsed.open, false);
     assert.equal(collapsed.previewVisible, true);
     assert.equal(collapsed.bodyVisible, false);
     assert.equal(collapsed.focusRestored, true);
     assert.equal(collapsed.entryInResultsView, true);
+    assert.ok(collapsed.summaryTop >= collapsed.effectiveTop - 1,
+        'collapse scrolls the summary below the sticky heading: ' + JSON.stringify(collapsed));
     assert.equal(collapsed.queryStillOpen, true, 'collapse does not route to the native editor');
 
     const shortBody = await cdp.evalFn(() => {

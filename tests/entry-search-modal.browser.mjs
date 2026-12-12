@@ -38,6 +38,7 @@ function createSearchSeed() {
             entrySearchScope: '__all__',
             groups: [{ id: 'search-group', name: '搜索分组 2' }],
             assignments: { '搜索书01': 'search-group', '搜索书02': 'search-group' },
+            aliases: { '搜索书01': '自定义别名' },
         },
     });
 }
@@ -227,6 +228,7 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
         await writeFile(resolve(suite, 'screenshots', 'entry-search-measurements.json'), JSON.stringify({
             completed: progressState.summary,
             firstBook: { title: cardState.titleText, metadata: cardState.countText, previewRows: cardState.previewClamp },
+            titleRoute: { displayedTitle: cardState.titleText, pluginTarget: cardState.pluginTarget, nativeTarget: cardState.nativeTarget },
             desktop: { stickyDownDelta: desktopSticky.downDelta, stickyUpDelta: desktopScrollUp, cornerLeakPixels: desktopCornerLeak },
             body: {
                 scrollHeight: expanded.scrollHeight,
@@ -236,6 +238,14 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
                 shortViewportMaxHeight: shortViewportBody.maxHeight,
                 shortViewportHeight: shortViewportBody.viewportHeight,
                 shortText: shortBody,
+            },
+            collapse: {
+                overlappedBefore: collapsed.overlapBefore,
+                summaryTop: collapsed.summaryTop,
+                effectiveTop: collapsed.effectiveTop,
+                clearance: collapsed.summaryTop - collapsed.effectiveTop,
+                focusRestored: collapsed.focusRestored,
+                entryInResultsView: collapsed.entryInResultsView,
             },
             mobile: mobileLayouts,
             successorStickyDelta: successorSticky.delta,
@@ -293,9 +303,11 @@ test('entry search actions reach the existing book browser and native UID routes
         const bookRoute = await cdp.evalFn(() => ({
             opened: Boolean(document.querySelector('#wbo-eb-acc-host')),
             backLabel: document.querySelector('#wbo-eb-back-btn')?.textContent.trim() || '',
+            entryCount: document.querySelectorAll('#wbo-eb-acc-host .wbo-eb-row-title').length,
         }));
         assert.equal(bookRoute.opened, true, 'book-level action opens the plugin entry browser');
         assert.match(bookRoute.backLabel, /返回/);
+        assert.ok(bookRoute.entryCount > 0, 'the real worldbook name still routes to its entries when its display title is aliased');
         await cdp.clickSelector('#wbo-eb-back-btn');
         await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-es-query')));
 

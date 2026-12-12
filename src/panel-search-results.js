@@ -81,9 +81,12 @@ export function collapseEntrySearchBody(button, resultsEl) {
 
     entry.open = false;
     const listRect = resultsEl.getBoundingClientRect();
-    const entryRect = entry.getBoundingClientRect();
-    if (entryRect.top < listRect.top) resultsEl.scrollTop += entryRect.top - listRect.top;
-    else if (entryRect.bottom > listRect.bottom) resultsEl.scrollTop += entryRect.bottom - listRect.bottom;
+    const bookHead = entry.closest('.wbo-es-book-card')?.querySelector('.wbo-es-book-head');
+    // WHY: A sticky book heading covers the results edge, so list-top visibility alone can hide the summary.
+    const visibleTop = Math.max(listRect.top, bookHead?.getBoundingClientRect().bottom ?? listRect.top);
+    const summaryRect = summary.getBoundingClientRect();
+    if (summaryRect.top < visibleTop) resultsEl.scrollTop += summaryRect.top - visibleTop;
+    else if (summaryRect.bottom > listRect.bottom) resultsEl.scrollTop += summaryRect.bottom - listRect.bottom;
     summary.focus({ preventScroll: true });
     return true;
 }
@@ -142,7 +145,8 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
         '<div class="wbo-es-book-head">',
         '<div class="wbo-es-book-info">',
         '<span class="wbo-es-book-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 6.4c-2.4-1.5-5.2-1.7-8.2-.7v12.7c3-.9 5.8-.7 8.2.8m0-12.8c2.4-1.5 5.2-1.7 8.2-.7v12.7c-3-.9-5.8-.7-8.2.8m0-12.8v12.8"/></svg></span>',
-        '<span class="wbo-es-book-title">' + esc(worldName) + '</span>',
+        // WHY: The display title can be an alias, while action data attributes must keep the real worldbook name.
+        '<span class="wbo-es-book-title">' + esc(meta?.primaryTitle || worldName) + '</span>',
         '<span class="wbo-es-book-meta">' + esc(countLabel) + '</span>',
         '</div>',
         '<span class="wbo-es-book-actions">',
