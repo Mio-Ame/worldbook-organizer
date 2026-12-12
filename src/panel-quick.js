@@ -1138,6 +1138,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         applyThemeClass(pop);
     }
 
+    // WHY: The split combo entry must not mount exclusions; the combined Quick Hub shows only its active pane.
     pop.innerHTML = `
         <div class="wbo-qe-head wbo-qhub-head">
             ${isSplitMode
@@ -1175,9 +1176,11 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                 </div>
             </div>
 
-            <div class="wbo-qhub-pane" data-qhub-pane="exclude">
+            ${forceTab === 'presets' ? '' : `
+            <div class="wbo-qhub-pane" data-qhub-pane="exclude"${activeHubTab === 'exclude' ? '' : ' hidden'}>
                 <div class="wbo-qe-editor-mount"></div>
             </div>
+            `}
         </div>
         ${isSplitMode ? '' : `
         <div class="wbo-qe-foot">
@@ -1306,11 +1309,14 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         }).join('');
     };
 
-    mountQuickExcludeEditor(pop.querySelector('.wbo-qe-editor-mount'), {
-        sectionOptions,
-        getSettings: () => _callbacks?.getState?.()?.settings || settings,
-        onMutation: async () => { await _callbacks?.onMutation({ save: true }); },
-    });
+    const excludeMount = pop.querySelector('.wbo-qe-editor-mount');
+    if (excludeMount) {
+        mountQuickExcludeEditor(excludeMount, {
+            sectionOptions,
+            getSettings: () => _callbacks?.getState?.()?.settings || settings,
+            onMutation: async () => { await _callbacks?.onMutation({ save: true }); },
+        });
+    }
 
     renderQhubCombos();
 

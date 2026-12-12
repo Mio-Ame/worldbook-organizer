@@ -5359,6 +5359,56 @@ const equalFollowSeed = {
     },
 };
 
+test('combo entry and Quick Hub preset page keep exclusion content separate', async () => {
+    const splitSeed = {
+        ...equalFollowSeed,
+        pluginSettings: { ...equalFollowSeed.pluginSettings, nativeQuickActionsMode: 'split' },
+    };
+    await withHost(VIEWPORTS.desktop, splitSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-wi-combo-btn');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-qhub-popover')));
+        const comboPage = await cdp.evalFn(() => {
+            const pop = document.querySelector('.wbo-qhub-popover');
+            return {
+                title: pop.querySelector('.wbo-qhub-single-title')?.textContent.trim(),
+                exclusionPane: Boolean(pop.querySelector('[data-qhub-pane="exclude"]')),
+                exclusionEditor: Boolean(pop.querySelector('.wbo-qe-editor')),
+                comboPaneVisible: !pop.querySelector('[data-qhub-pane="presets"]')?.hidden,
+            };
+        });
+        assert.equal(comboPage.title, '全局组合');
+        assert.equal(comboPage.exclusionPane, false, 'the standalone combo entry does not mount an exclusion pane');
+        assert.equal(comboPage.exclusionEditor, false, 'the standalone combo entry does not mount the exclusion editor');
+        assert.equal(comboPage.comboPaneVisible, true);
+    });
+
+    await withHost(VIEWPORTS.desktop, equalFollowSeed, async (cdp) => {
+        await cdp.clickSelector('#wbo-wi-merged-btn');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-qhub-popover')));
+        const presetPage = await cdp.evalFn(() => {
+            const pop = document.querySelector('.wbo-qhub-popover');
+            const pane = pop.querySelector('[data-qhub-pane="exclude"]');
+            return {
+                presetPaneHidden: pop.querySelector('[data-qhub-pane="presets"]')?.hidden,
+                excludePaneHidden: pane?.hidden,
+                excludeEditorVisible: Boolean(pane?.querySelector('.wbo-qe-editor')?.getClientRects().length),
+            };
+        });
+        assert.equal(presetPage.presetPaneHidden, false);
+        assert.equal(presetPage.excludePaneHidden, true, 'the global combo tab hides the exclusion pane');
+        assert.equal(presetPage.excludeEditorVisible, false);
+
+        await cdp.clickSelector('[data-qhub-tab="exclude"]');
+        await waitForCondition(cdp, () => !document.querySelector('[data-qhub-pane="exclude"]')?.hidden);
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-qhub-pane="exclude"] .wbo-qe-editor')?.getClientRects().length)), true,
+            'the explicit exclusion tab shows the exclusion editor');
+        await cdp.clickSelector('[data-qhub-tab="presets"]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-qhub-pane="exclude"]')?.hidden));
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-qhub-pane="exclude"] .wbo-qe-editor')?.getClientRects().length)), false,
+            'returning to global combos hides exclusion content again');
+    });
+});
+
 for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
     test(viewport.name + ': same-list follow toggles filter real selector rows and preserve priorities', async () => {
         await withHost(viewport, equalFollowSeed, async (cdp) => {
