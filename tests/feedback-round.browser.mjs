@@ -5336,6 +5336,192 @@ for (const viewport of [
     });
 }
 
+const equalFollowSeed = {
+    characters: [{ avatar: 'fixture.png', name: '当前角色', data: { extensions: { world: '当前角色书' } } }],
+    characterId: 0,
+    selected_world_info: ['已激活隐组书'],
+    worldbooks: Object.fromEntries(['未激活隐组书', '已激活隐组书', '当前编辑隐组书', '当前角色书', '正常组书'].map((name) => [name, { entries: {} }])),
+    pluginSettings: {
+        autoScanNewCharacters: false,
+        showCharBooks: true,
+        showNativeOptgroups: true,
+        foreignDropdownBar: true,
+        groups: [{ id: 'g-hidden', name: '隐藏普通组' }, { id: 'g-visible', name: '正常组' }],
+        assignments: {
+            '未激活隐组书': 'g-hidden',
+            '已激活隐组书': 'g-hidden',
+            '当前编辑隐组书': 'g-hidden',
+            '正常组书': 'g-visible',
+        },
+        globalHiddenGroupIds: ['g-hidden'],
+        editorHiddenGroupIds: ['g-hidden'],
+        pinnedBooks: [],
+    },
+};
+
+for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
+    test(viewport.name + ': same-list follow toggles filter real selector rows and preserve priorities', async () => {
+        await withHost(viewport, equalFollowSeed, async (cdp) => {
+            await cdp.evalFn(() => window.__ST_TEST_HELPERS__.setActiveCharacter(0));
+            await cdp.evalFn((modulePrefix) => import(modulePrefix + 'src/native-filter.js').then((native) => {
+                native.setCurrentlyEditingWorld('当前编辑隐组书');
+            }), prefix);
+            await pause(180);
+
+            const readOptions = () => cdp.evalFn(() => {
+                const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+                const names = (id) => [...document.getElementById(id).options]
+                    .filter((option) => option.value !== '')
+                    .map((option) => option.textContent.trim());
+                return {
+                    follow: Boolean(settings.editorHiddenGroupsFollowGlobal),
+                    showCharBooks: Boolean(settings.showCharBooks),
+                    globalHidden: [...settings.globalHiddenGroupIds],
+                    editorSnapshot: [...settings.editorHiddenGroupIds],
+                    global: names('world_info'),
+                    editor: names('world_editor_select'),
+                };
+            });
+            const before = await readOptions();
+            assert.equal(before.showCharBooks, true);
+            assert.deepEqual(before.globalHidden, ['g-hidden']);
+            assert.deepEqual(before.editorSnapshot, ['g-hidden']);
+            assert.ok(before.global.includes('未激活隐组书') && before.editor.includes('未激活隐组书'),
+                'independent mode retains its legacy reveal-all behavior: ' + JSON.stringify(before));
+
+            const openExclusionEditor = async () => {
+                await cdp.clickSelector('#wbo-wi-merged-btn');
+                await waitForCondition(cdp, () => Boolean(document.querySelector('[data-qhub-tab="exclude"]')));
+                await cdp.clickSelector('[data-qhub-tab="exclude"]');
+                await cdp.clickSelector('[data-qe-scope-tab="editorHiddenGroupIds"]');
+                await waitForCondition(cdp, () => Boolean(document.querySelector('[data-qe-follow-switch]')));
+            };
+            await openExclusionEditor();
+            if (!viewport.mobile) {
+                await cdp.evalFn(() => {
+                    const primary = document.getElementById('world_info');
+                    const clone = primary.cloneNode(true);
+                    clone.id = 'checkbox-second-global';
+                    clone.removeAttribute('data-select2-id');
+                    clone.removeAttribute('data-wbo-global-decorated');
+                    clone.removeAttribute('data-wbo-dd-instance');
+                    clone.removeAttribute('style');
+                    clone.classList.remove('select2-hidden-accessible');
+                    for (const option of clone.options) option.selected = false;
+                    const host = document.createElement('div');
+                    host.id = 'checkbox-second-global-host';
+                    host.style.cssText = 'position:fixed;left:8px;top:8px;width:270px;z-index:999999';
+                    host.append(clone);
+                    document.body.append(host);
+                    jQuery(clone).select2({ width: '100%', closeOnSelect: false });
+                });
+            }
+            await cdp.clickSelector('[data-qe-follow-switch]');
+            await waitForCondition(cdp, () => {
+                const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+                return settings.editorHiddenGroupsFollowGlobal === true
+                    && ![...document.getElementById('world_info').options].some((option) => option.textContent.trim() === '未激活隐组书')
+                    && ![...document.getElementById('world_editor_select').options].some((option) => option.textContent.trim() === '未激活隐组书');
+            });
+            const following = await readOptions();
+            assert.equal(following.follow, true);
+            assert.equal(following.showCharBooks, true, 'role-book visibility remains enabled');
+            assert.deepEqual(following.globalHidden, ['g-hidden']);
+            assert.deepEqual(following.editorSnapshot, ['g-hidden']);
+            assert.ok(!following.global.includes('未激活隐组书') && !following.editor.includes('未激活隐组书'),
+                'both actual native selects hide the same excluded ordinary group: ' + JSON.stringify(following));
+            assert.ok(following.global.includes('当前角色书') && following.editor.includes('当前角色书'),
+                'role books remain visible when only an ordinary group is excluded: ' + JSON.stringify(following));
+            assert.ok(following.global.includes('已激活隐组书') && following.editor.includes('已激活隐组书'),
+                'active global rows keep their priority exemption: ' + JSON.stringify(following));
+            assert.ok(following.editor.includes('当前编辑隐组书'),
+                'the currently edited row keeps its priority exemption: ' + JSON.stringify(following));
+
+            await cdp.clickSelector('.wbo-qe-close');
+            await pause(120);
+            const thirdParty = await cdp.evalFn(async (modulePrefix) => {
+                const root = document.createElement('div');
+                root.className = 'probe-wi-global-selector-dropdown';
+                root.style.cssText = 'position:fixed;left:18px;top:110px;width:340px;height:300px;overflow:hidden;display:flex;flex-direction:column;z-index:9001;background:#fff';
+                root.innerHTML = '<div class="probe-wi-global-selector-options" style="height:100%;overflow:auto"></div>';
+                const list = root.firstElementChild;
+                const names = ['未激活隐组书', '已激活隐组书', '当前编辑隐组书', '当前角色书', '正常组书'];
+                for (const name of names) {
+                    const row = document.createElement('div');
+                    row.className = 'probe-wi-global-selector-option';
+                    row.setAttribute('role', 'option');
+                    row.dataset.value = name;
+                    row.style.height = '38px';
+                    row.textContent = name;
+                    list.append(row);
+                }
+                document.body.append(root);
+                const foreign = await import(modulePrefix + 'src/native-filter/foreign-grouper.js');
+                foreign.refreshForeignGrouping();
+                list.querySelector('[data-wbo-dd-group="__active_globals__"]')?.click();
+                const row = (name) => [...list.querySelectorAll('[role="option"]')].find((item) => item.dataset.value === name);
+                const result = {
+                    hidden: row('未激活隐组书').getClientRects().length,
+                    active: row('已激活隐组书').getClientRects().length,
+                    role: row('当前角色书').getClientRects().length,
+                    pills: [...root.querySelectorAll('.wbo-foreign-dd-bar [data-wbo-pill]')].map((item) => item.getAttribute('data-wbo-pill')),
+                };
+                root.remove();
+                foreign.teardownForeignGrouping();
+                return result;
+            }, prefix);
+            assert.equal(thirdParty.hidden, 0, 'third-party global rows obey the followed list');
+            assert.ok(thirdParty.active > 0 && thirdParty.role > 0, 'third-party active and role rows remain visible: ' + JSON.stringify(thirdParty));
+            assert.ok(!thirdParty.pills.includes('g-hidden'), 'third-party pills omit excluded groups');
+
+            if (viewport.mobile) {
+                await cdp.clickSelector('#wbo-mobile-editor-trigger');
+                await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
+                const rows = await cdp.evalFn(() => [...document.querySelectorAll('#wbo-mp-list [data-mp-world]')]
+                    .map((row) => row.getAttribute('data-mp-world')));
+                assert.ok(!rows.includes('未激活隐组书'), 'mobile picker hides the excluded row: ' + JSON.stringify(rows));
+                assert.ok(rows.includes('当前角色书') && rows.includes('已激活隐组书') && rows.includes('当前编辑隐组书'),
+                    'mobile picker preserves role, active, and current-edit priorities: ' + JSON.stringify(rows));
+                await cdp.evalFn(() => document.querySelector('.wbo-mp-backdrop')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+            } else {
+                await cdp.evalFn(() => window.jQuery('#world_info').select2('open'));
+                await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-container--open .wbo-global-dd-bar')));
+                const globalRows = await cdp.evalFn(() => [...document.querySelectorAll('.select2-dropdown[data-wbo-instance-role="primaryGlobal"] .wbo-s2-item[data-wbo-world]')]
+                    .map((row) => row.getAttribute('data-wbo-world')));
+                assert.ok(!globalRows.includes('未激活隐组书'), 'desktop global Select2 has no excluded row: ' + JSON.stringify(globalRows));
+                assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.wbo-global-dd-bar [data-wbo-pill="g-hidden"]'))), false,
+                    'desktop global pills omit the excluded group');
+                await cdp.evalFn(() => window.jQuery('#world_info').select2('close'));
+                await cdp.evalFn(() => window.jQuery('#checkbox-second-global').select2('open'));
+                await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="select2Clone"] .wbo-global-dd-bar')));
+                const sharedRows = await cdp.evalFn(() => [...document.querySelectorAll('.select2-dropdown[data-wbo-instance-role="select2Clone"] .wbo-s2-item[data-wbo-world]')]
+                    .map((row) => row.getAttribute('data-wbo-world')));
+                assert.ok(!sharedRows.includes('未激活隐组书'), 'the shared global clone hides the excluded row: ' + JSON.stringify(sharedRows));
+                assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.select2-dropdown[data-wbo-instance-role="select2Clone"] .wbo-global-dd-bar [data-wbo-pill="g-hidden"]'))), false,
+                    'the shared global clone omits the excluded group pill');
+                await cdp.evalFn(() => window.jQuery('#checkbox-second-global').select2('close'));
+            }
+
+            await openExclusionEditor();
+            await cdp.clickSelector('[data-qe-follow-switch]');
+            await waitForCondition(cdp, () => {
+                const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+                return settings.editorHiddenGroupsFollowGlobal === false
+                    && [...document.getElementById('world_info').options].some((option) => option.textContent.trim() === '未激活隐组书')
+                    && [...document.getElementById('world_editor_select').options].some((option) => option.textContent.trim() === '未激活隐组书');
+            });
+            const restored = await readOptions();
+            assert.equal(restored.showCharBooks, true);
+            assert.deepEqual(restored.globalHidden, ['g-hidden']);
+            assert.deepEqual(restored.editorSnapshot, ['g-hidden']);
+            assert.ok(restored.global.includes('未激活隐组书') && restored.editor.includes('未激活隐组书'),
+                'turning follow off restores the pre-follow visibility immediately: ' + JSON.stringify(restored));
+            assert.ok(restored.global.includes('当前角色书') && restored.editor.includes('当前角色书'),
+                'role books remain visible after leaving follow mode');
+        }, viewport.mobile ? 'mobile=1' : '');
+    });
+}
+
 test('exclusion surface: five host palettes stay opaque across light and dark variants', async (t) => {
     const palettes = [
         { name: 'classic', light: ['rgb(246,246,246)', 'rgb(35,39,44)'], dark: ['rgb(31,34,41)', 'rgb(238,238,238)'] },

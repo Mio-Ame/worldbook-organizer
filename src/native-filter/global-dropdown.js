@@ -9,6 +9,7 @@ import {
     SPECIAL_GROUPS,
     allGroupsExpandLimit,
     getEffectiveHiddenGroupIds,
+    shouldRevealAllExcludedGroups,
     orderSectionsForExternalDropdown,
 } from '../core.js';
 import {
@@ -348,11 +349,9 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         pushDiagTrace('global-search:separate=1');
     }
     // 240-groupsource: groups and headings share one immutable classification snapshot.
-    // WHY: When showCharBooks is off, filterGlobalSelect detaches unselected books of hidden groups
-    // (including 角色世界书). Exclude those hidden groups here too so native global pills match the
-    // third-party global dropdown instead of showing hidden groups.
+    // WHY: Use the same effective visibility rule as filterGlobalSelect so follow mode cannot expose excluded sections through the pill bar.
     const globalHiddenSet = new Set(getEffectiveHiddenGroupIds(_latestSettings, 'global'));
-    const hideExcludedGroups = !Boolean(_latestSettings?.showCharBooks) && globalHiddenSet.size > 0;
+    const hideExcludedGroups = !shouldRevealAllExcludedGroups(_latestSettings, 'global') && globalHiddenSet.size > 0;
     const groupSections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || [])
         .filter((sec) => !hideExcludedGroups || !globalHiddenSet.has(sec.id));
     let groupsSource = 'classification';

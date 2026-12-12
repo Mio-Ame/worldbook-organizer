@@ -1950,8 +1950,12 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
         ? selectEl.querySelectorAll('optgroup[data-wbo-group]').length
         : 0;
 
-    const hiddenList = getEffectiveHiddenGroupIds(settings, mode === 'global' ? 'global' : 'editor');
+    const scope = mode === 'global' ? 'global' : 'editor';
+    const hiddenList = getEffectiveHiddenGroupIds(settings, scope);
     const hiddenSig = [...hiddenList].sort().join(',');
+    // WHY: Follow changes visibility even when both exclusion arrays and showCharBooks stay unchanged.
+    const followExclusions = settings?.editorHiddenGroupsFollowGlobal === true;
+    const revealAllExcludedGroups = shouldRevealAllExcludedGroups(settings, scope);
     const pinnedSig = [...(Array.isArray(settings.pinnedBooks) ? settings.pinnedBooks : [])].sort().join(',');
     const currentChatAvatarSig = mode === 'editor' && settings.pinCurrentChatCharBookInEditor !== false
         ? (getCurrentCharacterAvatar() || '')
@@ -1961,6 +1965,8 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
     return JSON.stringify([
         mode,
         Boolean(settings.showCharBooks),
+        followExclusions,
+        revealAllExcludedGroups,
         hiddenSig,
         pinnedSig,
         currentChatAvatarSig,
@@ -2219,7 +2225,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
         const visible = isBookVisibleInSelector({
             bookMeta: meta,
             activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
-            showCharBooks: Boolean(settings.showCharBooks),
+            showCharBooks: shouldRevealAllExcludedGroups(settings, 'global'),
             hiddenGroupIds: globalHiddenSet,
             isSelected: opt.selected,
             isCurrentlyEditing: false,
@@ -4507,7 +4513,7 @@ export function setGlobalWorldActive(realName, active) {
         const meta = _latestClassification.byName?.get(clean);
         const globalHiddenList = getEffectiveHiddenGroupIds(_latestSettings, 'global');
         const isGloballyHidden = Boolean(meta && globalHiddenList.includes(meta.groupId));
-        if (isGloballyHidden && !_latestSettings.showCharBooks) {
+        if (isGloballyHidden && !shouldRevealAllExcludedGroups(_latestSettings, 'global')) {
             setTimeout(() => {
                 if (_latestClassification && _latestSettings) {
                     applyAllNativeWorldFilters(_latestClassification, _latestSettings);

@@ -745,9 +745,10 @@ export function getEffectiveHiddenGroupIds(settings, scope = 'editor') {
 }
 
 export function shouldRevealAllExcludedGroups(settings, scope = 'editor') {
-    // WHY: In follow mode the editor's effective list is authoritative; the legacy reveal-all flag must not mask live global exclusions.
+    // WHY: Follow mode makes the global exclusion list authoritative for both selectors; the legacy reveal-all flag must not mask it.
+    void scope;
     return Boolean(settings?.showCharBooks)
-        && !(scope === 'editor' && settings?.editorHiddenGroupsFollowGlobal === true);
+        && settings?.editorHiddenGroupsFollowGlobal !== true;
 }
 
 export function isCharBooksExcluded(settings) {
