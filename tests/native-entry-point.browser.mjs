@@ -89,7 +89,7 @@ async function changeSelection(cdp, method, selected = true, bookName = '入口�
         if (method === 'jquery') window.jQuery(select).trigger('change');
         else select.dispatchEvent(new Event('change', { bubbles: true }));
     }, { method, selected, bookName });
-    if (selected) await waitForCondition(cdp, () => window.entryAudit.blockedLoads > 0 && window.entryAudit.list.querySelector('.world_entry'));
+    if (selected) await waitForCondition(cdp, () => window.entryAudit.blockedLoads > 0 && window.entryAudit.list.querySelector('.world_entry'), 10000);
     await cdp.evalFn(() => new Promise((resolve) => setTimeout(resolve, 120)));
 }
 
