@@ -11,12 +11,11 @@ const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed, makeBook, makeEntry } = await import('./entry-groups-fixtures.mjs');
 const { getServerState, resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 
-async function withScan(viewport, run) {
+async function withScan(viewport, run, { worlds = Array.from({ length: 12 }, (_, i) => `分批测试书${String(i).padStart(2, '0')}`), worldbooks: suppliedWorldbooks } = {}) {
     const server = createMockStServer();
     const baseUrl = await server.start();
     let cdp;
-    const worlds = Array.from({ length: 12 }, (_, i) => `分批测试书${String(i).padStart(2, '0')}`);
-    const worldbooks = Object.fromEntries(worlds.map((world) => [world, makeBook([0, 1, 2, 3].map((uid) =>
+    const worldbooks = suppliedWorldbooks || Object.fromEntries(worlds.map((world) => [world, makeBook([0, 1, 2, 3].map((uid) =>
         makeEntry(uid, { comment: `【背景】资料${uid}`, displayIndex: uid }))) ]));
     try {
         cdp = await launchEdgeCdp();
@@ -133,6 +132,28 @@ test('automatic batches need only one start; stopping an in-flight continuation 
     });
 });
 
+test('all-book scan respects a selected non-default built-in strategy', { timeout: 45000 }, async () => {
+    const world = '策略回归书';
+    const worldbooks = { [world]: makeBook([
+        makeEntry(0, { comment: '【银线】甲', displayIndex: 0 }),
+        makeEntry(1, { comment: '【银线】乙', displayIndex: 1 }),
+    ]) };
+    await withScan(VIEWPORTS.mobile, async ({ cdp }) => {
+        await cdp.evalFn(() => {
+            const select = document.querySelector('#weg-detect-strategy');
+            select.value = 'greeting';
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        await cdp.clickSelector('#weg-detect-scan-all');
+        await waitForCondition(cdp, () => document.querySelector('.weg-detect-results .weg-detect-status')
+            ?.textContent.includes('已处理 1 / 1 本'));
+        assert.match(await cdp.evalFn(() => document.querySelector('.weg-detect-results .weg-detect-status').textContent),
+            /有分组建议 0 本（0 组）.*已读取但无建议 1 本/);
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-detect-preview-book')), null,
+            'the greeting-only strategy must not fall back to smart prefix grouping');
+    }, { worlds: [world], worldbooks });
+});
+
 test('closing a scan ignores a late response even when the host transport does not honor cancellation', { timeout: 45000 }, async () => {
     await withScan(VIEWPORTS.mobile, async ({ cdp }) => {
         await configure(cdp, true);
@@ -163,5 +184,37 @@ test('closing a scan ignores a late response even when the host transport does n
         assert.equal(await cdp.evalFn(() => document.querySelectorAll('#weg-detect-preview-book').length), 0);
         assert.equal(await cdp.evalFn(() => Object.keys(SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books).length), 0);
         assert.equal(await cdp.evalFn(() => window.__batchReads.length), 1);
+    });
+});
+
+test('mobile: the scan distinguishes a suggestion, no suggestions, and a read failure', { timeout: 45000 }, async () => {
+    await withScan(VIEWPORTS.mobile, async ({ cdp, worlds }) => {
+        await configure(cdp, false);
+        await cdp.evalFn(([noSuggestion, failed]) => {
+            const original = window.fetch;
+            window.fetch = (resource, options) => {
+                if (resource === '/api/worldinfo/get' && options?.signal) {
+                    const { name } = JSON.parse(options.body);
+                    if (name === noSuggestion || name === failed) {
+                        window.__batchReads.push(name);
+                        return Promise.resolve(Response.json(name === noSuggestion ? { entries: {} } : {}));
+                    }
+                }
+                return original(resource, options);
+            };
+        }, [worlds[1], worlds[2]]);
+        await cdp.clickSelector('#weg-detect-scan-all');
+        await waitForCondition(cdp, () => !!document.querySelector('#weg-detect-continue:enabled'));
+        const results = await cdp.evalFn(() => ({
+            status: document.querySelector('.weg-detect-results [role="status"]').textContent,
+            failed: [...document.querySelectorAll('.weg-detect-results details li')].map(row => row.textContent),
+            scope: document.querySelector('#weg-detect-scan-scope')?.textContent,
+        }));
+        assert.match(results.status, /已处理 5 \/ 12 本/);
+        assert.match(results.status, /有分组建议 3 本/);
+        assert.match(results.status, /已读取但无建议 1 本/);
+        assert.match(results.status, /1 本读取失败/);
+        assert.deepEqual(results.failed, [worlds[2]]);
+        assert.match(results.scope, /仅内嵌在角色卡/);
     });
 });

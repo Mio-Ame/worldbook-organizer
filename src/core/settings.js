@@ -206,6 +206,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     settingsLastTab: 'appearance',    // 'appearance' | 'worldbook' | 'organize' | 'advanced'
     globalHiddenGroupIds: [SPECIAL_GROUPS.CHARACTER],
     editorHiddenGroupIds: [SPECIAL_GROUPS.CHARACTER],
+    editorHiddenGroupsFollowGlobal: false,
     localOrganizeCategories: ['user_persona', 'style', 'nsfw'],
     localOrganizeScope: 'ungrouped',  // 'ungrouped' | 'nonchar'
     localOrganizeUseAnyPrefix: false,
@@ -250,6 +251,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // 248 / S12: the third-party listbox now shares the primary global model (titles, pills,
     // folds, empty states). Default ON; `false` = never touch the vendor DOM (zero side effects).
     foreignDropdownBar: true,
+    showForeignComboShortcut: true,
     // X4：旧存储里的 false 会压过新默认；用一次性迁移标记区分"旧关闭"与"用户真关"。
     foreignDropdownBarMigrated: false,
     activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
@@ -419,6 +421,7 @@ export function normalizeSettings(raw) {
     merged.syncEntryOrderOnDrag = Boolean(merged.syncEntryOrderOnDrag);
     merged.groupPanelExpanded = Boolean(merged.groupPanelExpanded);
     merged.showNativeComboBtn = merged.showNativeComboBtn !== false;
+    merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;
     merged.entrySearchInTitle = merged.entrySearchInTitle !== false;
     merged.entrySearchInContent = merged.entrySearchInContent !== false;
     merged.entrySearchIncludeDisabled = merged.entrySearchIncludeDisabled !== false;
@@ -679,7 +682,9 @@ export function normalizeSettings(raw) {
     merged.sectionOrderVersion = SECTION_ORDER_VERSION;
     merged.sectionOrder = finalOrder;
 
-    // Normalize per-selector custom hidden group lists (defaulting smoothly from legacy `hideCharBooksByDefault`)
+    // Normalize per-selector custom hidden group lists (defaulting smoothly from legacy `hideCharBooksByDefault`).
+    // Follow is opt-in so every legacy profile remains independent until the user enables it.
+    merged.editorHiddenGroupsFollowGlobal = source.editorHiddenGroupsFollowGlobal === true;
     const defaultHiddenList = merged.hideCharBooksByDefault ? [SPECIAL_GROUPS.CHARACTER] : [];
     for (const key of ['globalHiddenGroupIds', 'editorHiddenGroupIds']) {
         const rawList = Object.hasOwn(source, key) ? source[key] : defaultHiddenList;
@@ -731,9 +736,24 @@ export function allGroupsExpandLimit(settings, { mobile = false, tablet = false 
     return Math.round(num);
 }
 
+export function getEffectiveHiddenGroupIds(settings, scope = 'editor') {
+    const fallback = settings?.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : [];
+    const global = Array.isArray(settings?.globalHiddenGroupIds) ? settings.globalHiddenGroupIds : fallback;
+    if (scope === 'global' || (scope === 'editor' && settings?.editorHiddenGroupsFollowGlobal === true)) return [...global];
+    const editor = Array.isArray(settings?.editorHiddenGroupIds) ? settings.editorHiddenGroupIds : fallback;
+    return [...editor];
+}
+
+export function shouldRevealAllExcludedGroups(settings, scope = 'editor') {
+    // WHY: Follow mode makes the global exclusion list authoritative for both selectors; the legacy reveal-all flag must not mask it.
+    void scope;
+    return Boolean(settings?.showCharBooks)
+        && settings?.editorHiddenGroupsFollowGlobal !== true;
+}
+
 export function isCharBooksExcluded(settings) {
-    const has = (list) => Array.isArray(list) && list.includes(SPECIAL_GROUPS.CHARACTER);
-    return has(settings?.globalHiddenGroupIds) || has(settings?.editorHiddenGroupIds);
+    return getEffectiveHiddenGroupIds(settings, 'global').includes(SPECIAL_GROUPS.CHARACTER)
+        || getEffectiveHiddenGroupIds(settings, 'editor').includes(SPECIAL_GROUPS.CHARACTER);
 }
 
 /**
@@ -761,7 +781,11 @@ export function syncCharBooksVisibilityFromExclusions(settings) {
  */
 export function setCharBooksExcluded(settings, excluded) {
     if (!settings || typeof settings !== 'object') return;
-    for (const key of ['globalHiddenGroupIds', 'editorHiddenGroupIds']) {
+    // WHY: Follow mode treats the editor list as a preserved recovery snapshot, so shared character visibility edits only the live global list.
+    const keys = settings.editorHiddenGroupsFollowGlobal === true
+        ? ['globalHiddenGroupIds']
+        : ['globalHiddenGroupIds', 'editorHiddenGroupIds'];
+    for (const key of keys) {
         const list = Array.isArray(settings[key]) ? [...settings[key]] : [];
         const at = list.indexOf(SPECIAL_GROUPS.CHARACTER);
         if (excluded) {

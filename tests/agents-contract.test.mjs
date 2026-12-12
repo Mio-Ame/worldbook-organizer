@@ -33,9 +33,9 @@ test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同
     );
 });
 
-test('§0 必须覆盖 R1~R46 且保留验收判据', () => {
+test('§0 必须覆盖 R1~R66 且保留验收判据', () => {
     const agents = read('../AGENTS.md');
-    for (let i = 1; i <= 46; i += 1) {
+    for (let i = 1; i <= 66; i += 1) {
         const head = `### R${i} `;
         assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
     }
@@ -48,6 +48,10 @@ test('§0 必须覆盖 R1~R46 且保留验收判据', () => {
     assert.ok(r3.includes('胶囊内可见的彩色圆点与计数元素均为零'), 'R3 全局胶囊不显示圆点和数量');
     assert.ok(r3.includes('每个列表分组标题显示该组数量') && r3.includes('点进具体分组后，当前组标题旁仍显示该组数量'), 'R3 全部视图和单组视图都在标题旁显示计数');
     assert.ok(r3.includes('普通编辑器和插件接管的共用选书下拉，分组胶囊**只显示名称**，含「全部」与「已收藏」') && r3.includes('胶囊计数节点数量和占位均为 0') && r3.includes('标题所示计数等于该标题归组的书行数'), 'R3 普通与共用入口只在列表标题显示实际计数');
+    assert.ok(r3.includes('搜索框需主动进入才聚焦') && r3.includes('该手势选书次数为 0'));
+    assert.ok(r3.includes('角色名与世界书名同一行并留可辨间距') && r3.includes('相邻角色书行有主题细分隔线'));
+    const r5 = block.slice(block.indexOf('### R5 '), block.indexOf('### R6 '));
+    assert.ok(r5.includes('与组标题一致的分隔线') && r5.includes('搜索结果不显示分区线'));
     const r6 = block.slice(block.indexOf('### R6 '), block.indexOf('### R7 '));
     assert.ok(r6.includes('一行最多 2 个文字徽章') && r6.includes('优先保留「当前编辑」「已全局」'), 'R6 必须限制文字徽章并保留状态优先级');
     assert.ok(r6.includes('`+N` 徽章可见数为 0'), 'R6 所有世界书下拉不得显示 +N');
@@ -55,6 +59,7 @@ test('§0 必须覆盖 R1~R46 且保留验收判据', () => {
     assert.ok(r10.includes('`{ pinBtn, checkbox, badges }`') && r10.includes('两个入口每行的 `+N` 徽章可见数均为 0'), 'R10 主框与对端保持控件一致并去掉 +N');
     const r12 = block.slice(block.indexOf('### R12 '), block.indexOf('### R13 '));
     assert.ok(r12.includes('本地修改与自动化测试 → 推送 GitHub `dev` → 手机实测') && r12.includes('不得把手机验收当作推送前置条件'), 'R12 手机测试在已授权推 dev 之后');
+    assert.ok(r12.includes('无需逐次提醒或另问') && r12.includes('直接提交并推送 GitHub dev'));
     const r17 = block.slice(block.indexOf('### R17 '), block.indexOf('### R18 '));
     assert.ok(r17.includes('所有由插件接管的选书下拉') && r17.includes('即使酒馆所选主题名没有改变'), 'R17 必须包括所有接管入口和脚本独立切色');
     const r18 = block.slice(block.indexOf('### R18 '), block.indexOf('### R19 '));
@@ -92,28 +97,77 @@ test('§0 必须覆盖 R1~R46 且保留验收判据', () => {
         [40, ['辅助窗沿用侧边或锚点布局', '44×44px', '两轴中心偏差 ≤1px', '垂直居中基准下移 16px', '已有手动几何优先']],
         [41, ['模块请求数、面板节点数', '中止进行中的书籍请求', '关闭后监听释放和草稿恢复']],
         [42, ['标题栏和收起按钮必须始终可见、可直接触摸操作', '普通窗口、最大化和手动缩小窗口', '分组中段及靠近组尾', '折叠按钮中心命中自身', '该组书行数变为 0']],
+        [61, ['本地 PNG／JSON', '回到原生替换窗口', '写入次数为 0', '独占原生按钮的上一行', '选卡控件中心可命中', '「重选角色卡」与对比标题同一行', '对比度 ≥4.5:1', '差异均左对齐', '重选失败保留当前对比', '系统图片选择器', '桌面简中', '连续关闭重开', '导入并对比新旧差异', '双栏缝合总览', '相同条目对除以全部对比项', '系统选择器取消时保留当前弹窗', '同名双卡只读取当前卡', '「替换为图片」仅在手机端显示', '「有差异」', '仅使用进入时的筛选集', '字段高亮与属性差异计数']],
+        [60, ['当前角色主书在前', '已全局书随后', 'option value', '差集提示数量等于被排除的全局收藏数', '两本短收藏的实际高度贴合内容', '至少一个非第三方共用入口']],
+        [59, ['小人按钮', '精炼与详细诊断', '未经接管']],
+        [58, ['原生面板 ›', '独立开关', '入口数量为 0']],
         [47, ['200px／240px', '真实点击和键盘输入', '显式保存前原生写入次数为 0', '只读侧保持不可写']],
         [46, ['删除／复制', '收起／确认', '360px／390px', '自动验证后直接推 dev']],
         [45, ['垂直中心差 ≤1px', '手机可见清选数为 0', '自动测试后推 dev']],
         [44, ['关闭按钮数为 1', '标签与挡位间距 ≤8px', 'top 与 height 差均 ≤1px', '测试后推 dev']],
         [43, ['五套配色及浅／深色模式', '整卡 opacity=1', '几何变化 ≤1px', '手机真机在推 dev 后验收']],
     ]) {
-        const end = id === 47 ? '### 变更记录' : '### R' + (id + 1) + ' ';
-        const requirement = block.slice(block.indexOf('### R' + id + ' '), block.indexOf(end));
+        const start = block.indexOf('### R' + id + ' ');
+        const next = block.indexOf('### R' + (id + 1) + ' ', start + 1);
+        const history = block.indexOf('### 变更记录', start + 1);
+        const end = next >= 0 && (history < 0 || next < history) ? next : history;
+        const requirement = block.slice(start, end);
         for (const term of terms) assert.ok(requirement.includes(term), 'R' + id + ' 缺少判据 ' + term);
     }
+    const r62 = block.slice(block.indexOf('### R62 '), block.indexOf('### R63 '));
+    for (const term of [
+        '仅在检测到数据库已安装并启用后，「自动整理数据库条目」才默认开启', '仅处理当前选中的世界书', '标准扩展和酒馆助手脚本安装', '不加载数据库专用模块', '更新回调及自动附加读取均为 0', '「条目分组 → 设置」全局关闭', '已有单书关闭设置继续生效', '总开关关闭后不再监听或自动读取', '手工分组优先', 'ACU_CUSTOM_TABLE_EXPORT_V1', '通用中文名称前缀不得单独用于全库识别',
+        '派生 UID 和虚拟组 ID 不进入', '未分组批量选择', '开关方案捕获／应用', '聊天代次重读', '不得全库轮询',
+        '请求期间临时生成项', '宿主写入 0 次', '真实 SillyTavern',
+    ]) assert.ok(r62.includes(term), `R62 缺少判据 ${term}`);
     for (const token of ['判据', '手机默认 6 行', '桌面默认 8 行', '严格', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
     }
 });
 
-test('R61 covers character replacement, draft protection, and focused mobile editing', () => {
+test('R63 保留原生世界书入口、吸顶与列标题验收判据', () => {
     const block = sectionZero(read('../AGENTS.md'));
-    const from = block.indexOf('### R61 ');
-    const to = block.indexOf('### 变更记录', from);
-    assert.ok(from >= 0 && to > from, 'R61 must remain in the authoritative section');
-    const replacement = block.slice(from, to);
-    for (const criterion of ['本地 PNG／JSON', '确认前宿主写入次数为 0', '详情的关闭键返回列表', '视口变化保留光标与滚动']) {
-        assert.ok(replacement.includes(criterion), 'R61 缺少判据 ' + criterion);
+    const requirement = block.split('### R63 ')[1]?.split('\n### ')[0] ?? '';
+    for (const token of ['4–6px', '150–175px', '紧跟分页栏每页条数右侧', '保持原生第二行单行', '不增加行数或挤压顶部工具', '3px 状态色条', '未分组', '当前组可撤销', '折叠首组、全部折叠',
+        '高度变化 ≤1px', '下缘可见条目标题和开关无压切', '移除最小化', '列表托盘', '360／390px']) {
+        assert.ok(requirement.includes(token), 'R63 缺少验收判据：' + token);
+    }
+});
+
+test('R64 固定原生混排、拖拽落位和写入边界', () => {
+    const block = sectionZero(read('../AGENTS.md'));
+    const requirement = block.split('### R64 ')[1]?.split('\n### ')[0] ?? '';
+    for (const token of ['合成「未分组」行数为 0', '条目 UID 与组 ID', '保留未归组筛选',
+        '缩进插入线', '全宽插入线', '整表重渲染次数为 0', '25／页', '原生世界书写入次数为 0']) {
+        assert.ok(requirement.includes(token), 'R64 缺少验收判据：' + token);
+    }
+});
+
+test('R65 固定搜索书卡层次、展开态与定位验收', () => {
+    const requirement = sectionZero(read('../AGENTS.md')).split('### R65 ')[1]?.split('\n### ')[0] ?? '';
+    for (const token of ['扫描中可见', '无孤立数字标签', '当前书卡片边界内吸顶', '编辑', '原生定位',
+        '1–2 行摘要', '展开摘要可见数 0', '每卡命中胶囊数 1', '五套主题', '圆角处不透出已滚动条目', '独立滚动', '固定薄底栏', '38–42px', '页数 ≤1 时隐藏', '双引号 HTML 实体', '高度上限 260px', '标题行展开或收起', '打开弹窗不自动扫描或聚焦输入', '柔和 1px 细边框', '10px 14px', '与「原生定位」按钮右边缘对齐', '弹窗标题右侧', '孤立数字框可见数为 0', '标题／正文命中徽章可见数为 0', '分组名与命中数合并为一个轻标签', '插件查看', '触屏端清晰常驻']) {
+        assert.ok(requirement.includes(token), 'R65 缺少验收判据：' + token);
+    }
+});
+
+test('R66 固定排除分组弹窗的跟随与主题验收', () => {
+    const requirement = sectionZero(read('../AGENTS.md')).split('### R66 ')[1]?.split('\n### ')[0] ?? '';
+    for (const token of ['不透明主题实底', '当前跟随全局设置', '保留已存编辑框的独立列表',
+        '无边框文字', '勾号和「已排除」后缀数量为 0', '五套主题', '恢复旧独立列表', '独立「组合」入口不挂载排除界面', '组合页须为 0']) {
+        assert.ok(requirement.includes(token), 'R66 缺少验收判据：' + token);
+    }
+});
+
+test('去重包含与新旧缝合保留新版排序、迁移和保存判据', () => {
+    const block = sectionZero(read('../AGENTS.md'));
+    const dedup = block.slice(block.indexOf('### R44 '), block.indexOf('### R45 '));
+    const stitch = block.slice(block.indexOf('### R61 '), block.indexOf('### R62 '));
+    for (const term of ['至少多 5 条', '小书条数的 10%', '覆盖率 ≥90%', '上方基本包含下方', '46／45 不判包含']) {
+        assert.ok(dedup.includes(term), 'R44 缺少判据 ' + term);
+    }
+    for (const term of ['「正文差异」「属性差异」「仅改标题」', '只有改名时增加「旧名」副行', '允许全部迁入对侧',
+        '「仅更新旧世界书」', '「用新卡替换角色」', '手机专用「从相册选卡」', '对侧空栏同一行显示迁入操作', '详情的关闭键返回列表', '移动端正文聚焦时进入专注编辑', '按触点映射到编辑框实际字符位置']) {
+        assert.ok(stitch.includes(term), 'R61 缺少判据 ' + term);
     }
 });

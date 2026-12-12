@@ -70,12 +70,20 @@ import { removeNativeEntryPoint, syncNativeEntryPoint } from './native-entry-poi
 import { attachGroupedSelectControl, closeGroupedSelectControl } from '../native-filter.js';
 import { saveWorldbookEntriesOrderDirect } from '../host.js';
 import { bindEntryGroupReordering, planEntryGroupOrder, planNativeEntryMove, planNativeGroupMove } from './entry-reorder.js';
-import { scanWorldbooksForEntryGroups } from './bulk-auto-group.js';
 import { captureTogglePreset, computeTogglePresetPlan, upsertTogglePreset } from './toggle-presets.js';
 import { renderTogglePresetResult, renderTogglePresetsPage } from './toggle-presets-view.js';
+import {
+    createDatabaseTableUpdateBinding,
+    getDatabaseRuntimeApi,
+    loadDatabaseAutoGroupModule,
+    mergeDatabaseAutoGroupingUndoConfig,
+    peekDatabaseAutoGroupModule,
+    setDatabaseAutoGroupingDiagnostic,
+} from './database-auto-group-runtime.js';
+import { isDatabaseAutoGroupingEnabled, isDatabaseAutoGroupingBookPreferenceEnabled } from './database-auto-group-settings.js';
+import { loadDatabaseAutoGroupBeforeFreshRead } from './database-auto-group-fresh-read.js';
 
 const MODAL_BACKDROP_ID = 'weg-modal-backdrop';
-const MINIMIZE_PILL_ID = 'weg-minimized-pill';
 const FLOATING_MENU_ID = 'weg-floating-menu';
 const MAX_UNDO_STEPS = 15;
 const INCREMENTAL_RENDER_STEP = 60;
@@ -86,13 +94,19 @@ let _nativeViewJob = null;
 let _nativeEntryChoiceOverlay = null;
 
 let _isOpen = false;
-let _isMinimized = false;
-let _minimizedScrollTop = 0;
 let _currentBook = '';
 let _loadingBook = false;
 let _writingToggle = false;
 let _savingEntryOrder = false;
 let _loadError = '';
+let _chatGeneration = 0;
+let _bookLoadGeneration = 0;
+let _databaseRefreshTimer = null;
+let _databaseRefreshGeneration = 0;
+let _databasePendingRefresh = null;
+let _databaseRefreshState = 'off';
+let _databaseRefreshMode = 'off';
+const _databaseCollapsedSections = new Set();
 /** @type {Array<any>} */
 let _loadedSummaries = [];
 let _greetingCharName = '';
@@ -134,6 +148,7 @@ let _freezePinnedOrder = false;
 let _sessionGroupOrder = [];
 
 const BOOK_SCOPED_SUBMODAL_TYPES = new Set(['confirm-discard', 'group-form', 'batch-move', 'auto-detect']);
+const _databaseTableUpdateBinding = createDatabaseTableUpdateBinding({ onUpdate: scheduleDatabaseTableRefresh });
 
 function cssEsc(val) {
     const str = String(val ?? '');
@@ -211,6 +226,151 @@ function getBookConfigMutable(settings, worldName) {
     return settings.books[worldName];
 }
 
+function getDatabaseGroupingView(summaries = _loadedSummaries, bookConfig = normalizeBookConfig(getSettings().books?.[_currentBook])) {
+    if (!isDatabaseAutoGroupingEnabled(getSettings(), _currentBook, bookConfig)) {
+        return { sections: [], readOnlyUids: new Set(), classifiedCount: 0, controlCount: 0 };
+    }
+    const module = peekDatabaseAutoGroupModule();
+    // WHY: Until the lazy classifier is ready, treat every row as non-actionable so a pending import cannot expose a write path.
+    return module
+        ? module.deriveDatabaseSections(summaries, bookConfig.assignments)
+        : { sections: [], readOnlyUids: new Set(summaries.map((entry) => String(entry?.uid ?? ''))), classifiedCount: 0, controlCount: 0 };
+}
+
+async function loadDatabaseAutoGroupForBook(bookName, bookConfigOverride, { requireCurrent = true } = {}) {
+    const settings = getSettings();
+    if (!isDatabaseAutoGroupingEnabled(settings, bookName, bookConfigOverride)) return null;
+    return loadDatabaseAutoGroupModule(() => (!requireCurrent || (_isOpen && _currentBook === bookName))
+        && isDatabaseAutoGroupingEnabled(getSettings(), bookName));
+}
+
+function ensureDatabaseAutoGroupModule(bookName, bookConfigOverride) {
+    return loadDatabaseAutoGroupForBook(bookName, bookConfigOverride);
+}
+
+function preserveDatabaseReadonlyOrder(currentUids, proposedUids, readOnlyUids) {
+    const module = peekDatabaseAutoGroupModule();
+    if (module) return module.preserveDatabaseReadonlySlots(currentUids, proposedUids, readOnlyUids);
+    return readOnlyUids?.size ? currentUids : proposedUids;
+}
+
+function filterDatabaseMovableForCurrentRuntime(uids, summaries, assignments, enabled) {
+    const module = peekDatabaseAutoGroupModule();
+    if (enabled) return module?.filterDatabaseMovableUids(uids, summaries, assignments, { enabled: true }) || [];
+    const live = new Set(summaries.map((entry) => String(entry?.uid ?? '')));
+    return [...new Set(uids.map((uid) => String(uid ?? '')))].filter((uid) => uid && live.has(uid));
+}
+
+function getDatabaseActionableSummaries(summaries = _loadedSummaries, bookConfig = normalizeBookConfig(getSettings().books?.[_currentBook])) {
+    const view = getDatabaseGroupingView(summaries, bookConfig);
+    if (!view.readOnlyUids.size) return summaries;
+    return summaries.filter((entry) => !view.readOnlyUids.has(String(entry.uid)));
+}
+
+function syncDatabaseTableUpdateBinding(bookConfig) {
+    const enabled = Boolean(_isOpen && _currentBook && isDatabaseAutoGroupingEnabled(getSettings(), _currentBook, bookConfig));
+    const mode = _databaseTableUpdateBinding.update({ enabled, bookName: _currentBook });
+    _databaseRefreshMode = mode;
+    if (!enabled) {
+        ++_databaseRefreshGeneration;
+        clearTimeout(_databaseRefreshTimer);
+        _databaseRefreshTimer = null;
+        _databasePendingRefresh = null;
+        _databaseRefreshState = 'off';
+    } else if (!['refreshing', 'error'].includes(_databaseRefreshState)) {
+        _databaseRefreshState = mode === 'callback' ? 'ready' : 'manual';
+    }
+    return mode;
+}
+
+function retainDatabaseRefreshRequest(bookName, chatGeneration = _chatGeneration) {
+    if (!_isOpen || !bookName || _currentBook !== bookName || chatGeneration !== _chatGeneration
+        || !isDatabaseAutoGroupingEnabled(getSettings(), bookName)) return false;
+    _databasePendingRefresh = { bookName, chatGeneration };
+    return true;
+}
+
+function flushPendingDatabaseRefresh() {
+    if (_writingToggle || !_databasePendingRefresh) return;
+    const pending = _databasePendingRefresh;
+    _databasePendingRefresh = null;
+    if (_isOpen && _currentBook === pending.bookName && _chatGeneration === pending.chatGeneration
+        && isDatabaseAutoGroupingEnabled(getSettings(), pending.bookName)) {
+        scheduleDatabaseTableRefresh(pending.bookName);
+    }
+}
+
+function scheduleDatabaseTableRefresh(bookName) {
+    if (!_isOpen || !bookName || _currentBook !== bookName
+        || !isDatabaseAutoGroupingEnabled(getSettings(), bookName)) return;
+    clearTimeout(_databaseRefreshTimer);
+    const refreshGeneration = ++_databaseRefreshGeneration;
+    const chatGeneration = _chatGeneration;
+    const bookLoadGeneration = _bookLoadGeneration;
+    _databaseRefreshState = 'refreshing';
+    renderBodyAndFooterOnly();
+    _databaseRefreshTimer = setTimeout(async () => {
+        _databaseRefreshTimer = null;
+        if (!_isOpen || _currentBook !== bookName || refreshGeneration !== _databaseRefreshGeneration
+            || chatGeneration !== _chatGeneration || bookLoadGeneration !== _bookLoadGeneration
+            || !isDatabaseAutoGroupingEnabled(getSettings(), bookName)) return;
+        let outcome = null;
+        try {
+            outcome = await refreshOpenModalBook({ silent: true });
+        } catch {
+            outcome = { status: 'error', bookName, loadGeneration: _bookLoadGeneration, chatGeneration };
+        }
+        if (!_isOpen || _currentBook !== bookName || refreshGeneration !== _databaseRefreshGeneration
+            || chatGeneration !== _chatGeneration || outcome?.bookName !== bookName
+            || outcome?.chatGeneration !== chatGeneration || outcome?.loadGeneration !== _bookLoadGeneration
+            || !isDatabaseAutoGroupingEnabled(getSettings(), bookName)) return;
+        _databaseRefreshState = outcome.status === 'ready' ? 'ready' : outcome.status === 'error' ? 'error' : _databaseRefreshState;
+        renderBodyAndFooterOnly();
+    }, 180);
+}
+
+async function refreshDatabaseAutoGroupingForPreference(bookName) {
+    if (!_isOpen || !bookName || _currentBook !== bookName) return;
+    const settings = getSettings();
+    const bookConfig = normalizeBookConfig(settings.books?.[bookName]);
+    const enabled = isDatabaseAutoGroupingEnabled(settings, bookName, bookConfig);
+    syncDatabaseTableUpdateBinding(bookConfig);
+    const refreshGeneration = ++_databaseRefreshGeneration;
+    const chatGeneration = _chatGeneration;
+    if (!enabled) {
+        _databaseRefreshState = 'off';
+        renderBodyAndFooterOnly();
+        return;
+    }
+    _databaseRefreshState = 'refreshing';
+    _loadingBook = true;
+    renderModalContents();
+    try {
+        const module = await ensureDatabaseAutoGroupModule(bookName, bookConfig);
+        if (!_isOpen || _currentBook !== bookName || _chatGeneration !== chatGeneration
+            || _databaseRefreshGeneration !== refreshGeneration) return;
+        if (isDatabaseAutoGroupingEnabled(getSettings(), bookName) && !module) {
+            _loadingBook = false;
+            _databaseRefreshState = 'error';
+            renderModalContents();
+            return;
+        }
+        if (!isDatabaseAutoGroupingEnabled(getSettings(), bookName)) {
+            _loadingBook = false;
+            _databaseRefreshState = 'off';
+            renderBodyAndFooterOnly();
+            return;
+        }
+        await loadBookIntoModal(bookName, { silent: true, preserveSelection: true });
+    } catch {
+        if (_isOpen && _currentBook === bookName && _chatGeneration === chatGeneration
+            && _databaseRefreshGeneration === refreshGeneration) {
+            _loadingBook = false;
+            _databaseRefreshState = 'error';
+            renderModalContents();
+        }
+    }
+}
 function saveBookConfigWithCleanEmpty(settings, worldName, bookConfig) {
     if (!worldName) return;
     const norm = normalizeBookConfig(bookConfig);
@@ -356,6 +516,7 @@ export function syncAllNativeEntryPoints() {
         toggleGroup: toggleWorldbookGroup,
         undo: undoWorldbookGroupChange,
         undoLabel: (worldName) => getUndoCount(worldName) ? getUndoLabel(worldName) : '',
+        undoToken: (worldName) => _undoStacks.get(worldName)?.at(-1) || null,
         busy: _writingToggle,
         getTheme: getEntryGroupsTheme,
         pinGroup: (worldName, groupId) => changeNativeGroupDisplay(worldName, (config) => setGroupPinned(config, groupId).changed),
@@ -382,6 +543,7 @@ async function moveNativeEntry(worldName, uid, targetGroupId, targetUid, after) 
     const callbacks = _callbacks;
     let beforeConfig;
     let previousOrder;
+    let readonlyUids = new Set();
     let moved = false;
     try {
         _savingEntryOrder = true;
@@ -389,11 +551,14 @@ async function moveNativeEntry(worldName, uid, targetGroupId, targetUid, after) 
         const result = await saveWorldbookEntriesOrderDirect(worldName, (entries) => {
             if (_callbacks !== callbacks) return [];
             beforeConfig = cloneBookConfig(getSettings().books?.[worldName]);
-            previousOrder = extractWorldbookEntrySummaries({ entries }).map(({ uid }) => uid);
+            const summaries = extractWorldbookEntrySummaries({ entries });
+            previousOrder = summaries.map(({ uid }) => uid);
+            readonlyUids = getDatabaseGroupingView(summaries, beforeConfig).readOnlyUids;
+            if (readonlyUids.has(String(uid)) || readonlyUids.has(String(targetUid ?? ''))) return [];
             const order = planNativeEntryMove(entries, beforeConfig, uid, targetGroupId, targetUid, after);
             moved = order.length > 0;
-            return order;
-        });
+            return preserveDatabaseReadonlyOrder(previousOrder, order, readonlyUids);
+        }, { excludeUids: () => readonlyUids });
         if (_callbacks !== callbacks) return;
         if (!result.ok) { showToast('error', result.error || '移动条目失败'); return; }
         if (!moved) return;
@@ -463,7 +628,7 @@ function applyModalThemeAttributes(modalEl) {
 }
 
 export function syncEntryGroupsTheme() {
-    document.querySelectorAll('.weg-modal, .weg-floating-menu, .weg-minimized-pill').forEach(applyModalThemeAttributes);
+    document.querySelectorAll('.weg-modal, .weg-floating-menu').forEach(applyModalThemeAttributes);
     if (getNativeGroupingPreferences().active) _nativeView?.syncNativeEntryGroupsTheme();
 }
 
@@ -551,8 +716,14 @@ function openFloatingMenu(anchorEl, items) {
 }
 
 async function loadBookIntoModal(worldName, { silent = false, preserveSelection = false } = {}) {
+    const loadGeneration = ++_bookLoadGeneration;
+    const chatGeneration = _chatGeneration;
     const clean = String(worldName ?? '').trim();
     const bookChanged = _currentBook !== clean;
+    if (bookChanged) {
+        _databaseRefreshGeneration += 1;
+        _databasePendingRefresh = null;
+    }
     _currentBook = clean;
     if (bookChanged) {
         _presetResult = null;
@@ -560,6 +731,7 @@ async function loadBookIntoModal(worldName, { silent = false, preserveSelection 
         const presetInput = document.getElementById('weg-preset-name');
         if (presetInput) presetInput.value = '';
         _filteredCollapsed.clear();
+        _databaseCollapsedSections.clear();
         _navigationGroupId = '';
     }
     _loadError = '';
@@ -577,7 +749,7 @@ async function loadBookIntoModal(worldName, { silent = false, preserveSelection 
         _greetingCharName = '';
         _greetingIndex = null;
         renderModalContents();
-        return;
+        return { status: 'empty', bookName: clean, loadGeneration, chatGeneration };
     }
 
     const settings = getSettings();
@@ -586,30 +758,55 @@ async function loadBookIntoModal(worldName, { silent = false, preserveSelection 
         notifySettingsChanged();
     }
 
-    if (!silent) {
-        _loadingBook = true;
+    _loadingBook = true;
+    syncDatabaseTableUpdateBinding(normalizeBookConfig(settings.books?.[clean]));
+    if (!silent || isDatabaseAutoGroupingEnabled(settings, clean)) {
         renderModalContents();
     }
 
-    const [bookRes, greetRes] = await Promise.all([
+    if (isDatabaseAutoGroupingEnabled(settings, clean)) {
+        try {
+            await ensureDatabaseAutoGroupModule(clean, normalizeBookConfig(settings.books?.[clean]));
+        } catch (error) {
+            if (!_isOpen || _currentBook !== clean || loadGeneration !== _bookLoadGeneration || chatGeneration !== _chatGeneration) {
+                return { status: 'stale', bookName: clean, loadGeneration, chatGeneration };
+            }
+            _loadingBook = false;
+            _loadError = '数据库条目分类器加载失败，请重试';
+            _databaseRefreshState = 'error';
+            _loadedSummaries = [];
+            renderModalContents();
+            return { status: 'error', bookName: clean, loadGeneration, chatGeneration, error: error?.message || String(error) };
+        }
+    }
+
+    const [bookResult, greetResult] = await Promise.allSettled([
         loadWorldbookSummariesUncached(clean),
         settings.syncGreetingTags !== false
             ? resolveGreetingCoordinationForBook(clean, { allowFetchShallow: false })
             : Promise.resolve({ characterName: '', greetingIndex: null }),
     ]);
-
-    if (!_isOpen || _currentBook !== clean) return;
+    if (!_isOpen || _currentBook !== clean || loadGeneration !== _bookLoadGeneration || chatGeneration !== _chatGeneration) {
+        return { status: 'stale', bookName: clean, loadGeneration, chatGeneration };
+    }
 
     _loadingBook = false;
-    if (!bookRes.ok) {
-        _loadError = bookRes.error || '读取世界书失败';
+    const bookRes = bookResult.status === 'fulfilled' ? bookResult.value : { ok: false, error: bookResult.reason?.message || '读取世界书失败' };
+    const greetRes = greetResult.status === 'fulfilled' ? greetResult.value : { characterName: '', greetingIndex: null };
+    if (!bookRes?.ok) {
+        _loadError = bookRes?.error || '读取世界书失败';
+        if (isDatabaseAutoGroupingEnabled(getSettings(), clean)) _databaseRefreshState = 'error';
         _loadedSummaries = [];
         _greetingCharName = '';
         _greetingIndex = null;
         renderModalContents();
-        return;
+        return { status: 'error', bookName: clean, loadGeneration, chatGeneration };
     }
 
+    _loadError = '';
+    if (isDatabaseAutoGroupingEnabled(getSettings(), clean)) {
+        _databaseRefreshState = _databaseRefreshMode === 'manual' ? 'manual' : 'ready';
+    }
     _loadedSummaries = bookRes.summaries;
     _greetingCharName = greetRes.characterName || '';
     _greetingIndex = greetRes.greetingIndex || null;
@@ -632,31 +829,109 @@ async function loadBookIntoModal(worldName, { silent = false, preserveSelection 
     }
 
     renderModalContents();
+    return { status: 'ready', bookName: clean, loadGeneration, chatGeneration };
 }
 
 export async function refreshOpenModalBook({ silent = false } = {}) {
-    if (!_isOpen || !_currentBook || _writingToggle) return;
-    if (_openEditors.size > 0) {
-        await handleExternalEntriesUpdated(_currentBook);
-        return;
+    if (!_isOpen || !_currentBook) return { status: 'stale', bookName: _currentBook, loadGeneration: _bookLoadGeneration, chatGeneration: _chatGeneration };
+    const bookName = _currentBook;
+    const chatGeneration = _chatGeneration;
+    if (_writingToggle) {
+        retainDatabaseRefreshRequest(bookName, chatGeneration);
+        return { status: 'busy', bookName, loadGeneration: _bookLoadGeneration, chatGeneration };
     }
     _freezePinnedOrder = false;
-    await loadBookIntoModal(_currentBook, { silent, preserveSelection: true });
+    const loadGeneration = _bookLoadGeneration + 1;
+    try {
+        if (_openEditors.size > 0) return await handleExternalEntriesUpdated(bookName);
+        return await loadBookIntoModal(bookName, { silent, preserveSelection: true });
+    } catch (error) {
+        return { status: 'error', bookName, loadGeneration, chatGeneration, error: error?.message || String(error) };
+    }
+}
+
+export function handleEntryGroupsChatChanged() {
+    const chatGeneration = ++_chatGeneration;
+    const bookName = _currentBook;
+    const refreshGeneration = ++_databaseRefreshGeneration;
+    if (_isOpen && (!bookName || !isDatabaseAutoGroupingEnabled(getSettings(), bookName))) {
+        syncDatabaseTableUpdateBinding(normalizeBookConfig(getSettings().books?.[bookName]));
+        renderBodyAndFooterOnly();
+        return;
+    }
+    if (_isOpen && bookName && isDatabaseAutoGroupingEnabled(getSettings(), bookName)) {
+        _databaseRefreshState = 'refreshing';
+        // WHY: Paint the new chat's pending state immediately; stale loads are intentionally ignored without a render.
+        renderBodyAndFooterOnly();
+        void refreshOpenModalBook({ silent: true }).then((outcome) => {
+            if (_isOpen && _currentBook === bookName && _chatGeneration === chatGeneration
+                && _databaseRefreshGeneration === refreshGeneration && outcome?.bookName === bookName
+                && outcome?.chatGeneration === chatGeneration && outcome?.loadGeneration === _bookLoadGeneration
+                && isDatabaseAutoGroupingEnabled(getSettings(), bookName)) {
+                _databaseRefreshState = outcome.status === 'ready' ? 'ready' : outcome.status === 'error' ? 'error' : _databaseRefreshState;
+                renderBodyAndFooterOnly();
+            }
+        }).catch(() => {
+            const failedOutcome = { status: 'error', bookName, loadGeneration: _bookLoadGeneration, chatGeneration };
+            if (_isOpen && _currentBook === bookName && _chatGeneration === chatGeneration
+                && _databaseRefreshGeneration === refreshGeneration && failedOutcome.loadGeneration === _bookLoadGeneration
+                && isDatabaseAutoGroupingEnabled(getSettings(), bookName)) {
+                _databaseRefreshState = failedOutcome.status;
+                renderBodyAndFooterOnly();
+            }
+        });
+    }
 }
 
 export async function handleExternalEntriesUpdated(worldName, { showToastOnComplete = false } = {}) {
     const clean = String(worldName ?? '').trim();
-    if (!_isOpen || !clean || _currentBook !== clean || _writingToggle) return;
+    if (!_isOpen || !clean || _currentBook !== clean) return { status: 'stale', bookName: clean, loadGeneration: _bookLoadGeneration, chatGeneration: _chatGeneration };
+    if (_writingToggle) {
+        retainDatabaseRefreshRequest(clean, _chatGeneration);
+        return { status: 'busy', bookName: clean, loadGeneration: _bookLoadGeneration, chatGeneration: _chatGeneration };
+    }
+    const loadGeneration = ++_bookLoadGeneration;
+    const chatGeneration = _chatGeneration;
 
-    const bookRes = await loadWorldbookSummariesUncached(clean);
-    if (!_isOpen || _currentBook !== clean) return;
+    if (isDatabaseAutoGroupingEnabled(getSettings(), clean)) {
+        try {
+            const module = await ensureDatabaseAutoGroupModule(clean);
+            if (!_isOpen || _currentBook !== clean || loadGeneration !== _bookLoadGeneration || chatGeneration !== _chatGeneration) {
+                return { status: 'stale', bookName: clean, loadGeneration, chatGeneration };
+            }
+            if (isDatabaseAutoGroupingEnabled(getSettings(), clean) && !module) {
+                _databaseRefreshState = 'error';
+                _loadError = '数据库条目分类器尚未就绪';
+                renderBodyAndFooterOnly();
+                return { status: 'error', bookName: clean, loadGeneration, chatGeneration };
+            }
+        } catch (error) {
+            if (_isOpen && _currentBook === clean && loadGeneration === _bookLoadGeneration && chatGeneration === _chatGeneration) {
+                _databaseRefreshState = 'error';
+                _loadError = '数据库条目分类器加载失败，请重试';
+                renderBodyAndFooterOnly();
+            }
+            return { status: 'error', bookName: clean, loadGeneration, chatGeneration, error: error?.message || String(error) };
+        }
+    }
+
+    let bookRes;
+    try { bookRes = await loadWorldbookSummariesUncached(clean); }
+    catch (error) { bookRes = { ok: false, error: error?.message || '刷新世界书失败' }; }
+    if (!_isOpen || _currentBook !== clean || loadGeneration !== _bookLoadGeneration || chatGeneration !== _chatGeneration) {
+        return { status: 'stale', bookName: clean, loadGeneration, chatGeneration };
+    }
     if (!bookRes.ok) {
+        _loadError = bookRes.error || '刷新世界书失败';
+        if (isDatabaseAutoGroupingEnabled(getSettings(), clean)) _databaseRefreshState = 'error';
+        renderBodyAndFooterOnly();
         if (showToastOnComplete) {
             showToast('error', bookRes.error || '刷新世界书失败');
         }
-        return;
+        return { status: 'error', bookName: clean, loadGeneration, chatGeneration };
     }
 
+    _loadError = '';
     _loadedSummaries = bookRes.summaries;
     const curSettings = getSettings();
     if (curSettings.books?.[clean]) {
@@ -673,7 +948,10 @@ export async function handleExternalEntriesUpdated(worldName, { showToastOnCompl
         if (!state || state.worldName !== clean || state.loading || state.saving) continue;
 
         const entryRes = await loadWorldbookEntryForEditUncached(clean, uid);
-        if (!_isOpen || _currentBook !== clean || _openEditors.get(uid) !== state) return;
+        if (!_isOpen || _currentBook !== clean || loadGeneration !== _bookLoadGeneration
+            || chatGeneration !== _chatGeneration || _openEditors.get(uid) !== state) {
+            return { status: 'stale', bookName: clean, loadGeneration, chatGeneration };
+        }
 
         const latestSnap = entryRes.ok ? entryRes.entry : null;
         const rec = reconcileAccordionDraftOnExternalRefresh(state, latestSnap);
@@ -718,6 +996,7 @@ export async function handleExternalEntriesUpdated(worldName, { showToastOnCompl
     }
 
     renderBodyAndFooterOnly();
+    return { status: 'ready', bookName: clean, loadGeneration, chatGeneration };
 }
 
 export function handleExternalWorldbookRenamed(oldName, newName) {
@@ -774,7 +1053,10 @@ export function handleExternalWorldbookDeleted(deletedNames) {
 
 function ensureModalShell() {
     let backdrop = document.getElementById(MODAL_BACKDROP_ID);
-    if (backdrop) return backdrop;
+    if (backdrop) {
+        syncDatabaseAutoGroupingControl(backdrop);
+        return backdrop;
+    }
 
     backdrop = document.createElement('div');
     backdrop.id = MODAL_BACKDROP_ID;
@@ -787,6 +1069,7 @@ function ensureModalShell() {
         }
     });
 
+    const databaseRuntimeAvailable = Boolean(getDatabaseRuntimeApi());
     const modal = document.createElement('div');
     modal.className = 'weg-modal';
     modal.setAttribute('role', 'dialog');
@@ -798,29 +1081,24 @@ function ensureModalShell() {
         <div class="weg-view weg-list-view" id="weg-list-view">
             <header class="weg-header" data-weg-drag-handle="1">
                 <div class="weg-header-title-wrap">
-                    <span class="weg-header-title">世界书条目分组</span>
+                    <nav class="weg-page-tabs" role="tablist" aria-label="条目管理页面">
+                        <button type="button" class="weg-filter-pill is-active" data-weg-page="entries" id="weg-page-entries" role="tab" aria-selected="true" aria-controls="weg-body">条目分组</button>
+                        <button type="button" class="weg-filter-pill" data-weg-page="presets" id="weg-page-presets" role="tab" aria-selected="false" aria-controls="weg-save-bar">开关方案</button>
+                    </nav>
                     <span class="weg-header-stats" id="weg-header-stats"></span>
                 </div>
                 <div class="weg-header-actions">
-                    <button type="button" class="weg-icon-btn" id="weg-btn-settings" title="外观与联动设置" aria-label="设置">
+                    <button type="button" class="weg-icon-btn wbo-icon-btn" id="weg-btn-settings" title="外观与联动设置" aria-label="设置">
                         <i class="fa-solid fa-sliders" aria-hidden="true"></i>
                     </button>
                     <button type="button" class="weg-icon-btn" data-wbo-fullscreen-btn="entry-groups" title="还原窗口后可移动和调整大小">
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>
                     </button>
-                    <button type="button" class="weg-icon-btn" id="weg-btn-minimize" title="暂收窗口（保留状态与草稿）" aria-label="最小化">
-                        <i class="fa-solid fa-minus" aria-hidden="true"></i>
-                    </button>
-                    <button type="button" class="weg-icon-btn weg-close-btn" id="weg-btn-close" title="关闭窗口" aria-label="关闭">
+                    <button type="button" class="weg-icon-btn wbo-icon-btn weg-close-btn" id="weg-btn-close" title="关闭窗口" aria-label="关闭">
                         <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                     </button>
                 </div>
             </header>
-
-            <nav class="weg-page-tabs" role="tablist" aria-label="条目管理页面">
-                <button type="button" class="weg-filter-pill is-active" data-weg-page="entries" id="weg-page-entries" role="tab" aria-selected="true" aria-controls="weg-body">条目分组</button>
-                <button type="button" class="weg-filter-pill" data-weg-page="presets" id="weg-page-presets" role="tab" aria-selected="false" aria-controls="weg-save-bar">开关方案</button>
-            </nav>
 
             <div class="weg-toolbar">
                 <div class="weg-book-bar">
@@ -837,6 +1115,14 @@ function ensureModalShell() {
                     </div>
                 </div>
             </div>
+
+            ${databaseRuntimeAvailable ? `<div class="weg-database-auto-control" id="weg-database-auto-control">
+                <label class="weg-database-auto-label">
+                    <input type="checkbox" id="weg-auto-database-grouping" />
+                    <span>自动整理数据库条目</span>
+                </label>
+                <span class="weg-database-auto-status" id="weg-database-auto-status" role="status">选择世界书后可开启</span>
+            </div>` : ''}
 
             <div class="weg-list-tools">
                 <div class="weg-group-tools">
@@ -893,67 +1179,23 @@ function ensureModalShell() {
     return backdrop;
 }
 
-function removeMinimizedPill() {
-    if (typeof document !== 'undefined') {
-        document.getElementById(MINIMIZE_PILL_ID)?.remove();
+function syncDatabaseAutoGroupingControl(backdrop) {
+    const existing = backdrop?.querySelector('#weg-database-auto-control');
+    if (!getDatabaseRuntimeApi()) {
+        existing?.remove();
+        return;
     }
+    if (existing) return;
+    const control = document.createElement('div');
+    control.className = 'weg-database-auto-control';
+    control.id = 'weg-database-auto-control';
+    control.innerHTML = `<label class="weg-database-auto-label">
+        <input type="checkbox" id="weg-auto-database-grouping" />
+        <span>自动整理数据库条目</span>
+    </label>
+    <span class="weg-database-auto-status" id="weg-database-auto-status" role="status" hidden></span>`;
+    backdrop.querySelector('.weg-toolbar')?.insertAdjacentElement('afterend', control);
 }
-
-function minimizeEntryGroupsModal() {
-    if (typeof document === 'undefined' || !_isOpen || _isMinimized) return;
-    closeFloatingMenu();
-    const backdrop = document.getElementById(MODAL_BACKDROP_ID);
-    closeGroupedSelectControl(backdrop?.querySelector('#weg-book-select'));
-    const bodyEl = backdrop?.querySelector('#weg-body');
-    _minimizedScrollTop = bodyEl instanceof HTMLElement ? bodyEl.scrollTop : 0;
-    _isMinimized = true;
-    if (backdrop instanceof HTMLElement) {
-        backdrop.hidden = true;
-    }
-
-    removeMinimizedPill();
-    const pill = document.createElement('button');
-    pill.type = 'button';
-    pill.id = MINIMIZE_PILL_ID;
-    pill.className = 'weg-minimized-pill';
-    pill.setAttribute('aria-label', '恢复条目分组面板');
-    applyModalThemeAttributes(pill);
-    const dirtyCount = getDirtyEditorUids().length;
-    pill.innerHTML = `
-        <i class="fa-solid fa-folder-tree" aria-hidden="true"></i>
-        <span>条目分组 · 点击恢复${dirtyCount > 0 ? ` (${dirtyCount}条未保存)` : ''}</span>
-    `;
-    stopStDrawerCollapsePropagation(pill);
-    pill.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        restoreMinimizedModal();
-    });
-    document.body.appendChild(pill);
-}
-
-function restoreMinimizedModal() {
-    if (typeof document === 'undefined' || !_isOpen) return;
-    _isMinimized = false;
-    removeMinimizedPill();
-
-    const backdrop = document.getElementById(MODAL_BACKDROP_ID);
-    if (backdrop instanceof HTMLElement) {
-        backdrop.hidden = false;
-        bringOverlayToFront(backdrop);
-        const modal = backdrop.querySelector('.weg-modal');
-        if (modal instanceof HTMLElement) {
-            applyModalThemeAttributes(modal);
-        }
-        const bodyEl = backdrop.querySelector('#weg-body');
-        if (bodyEl instanceof HTMLElement) {
-            bodyEl.scrollTop = _minimizedScrollTop;
-            requestAnimationFrame(() => {
-                if (bodyEl.isConnected) bodyEl.scrollTop = _minimizedScrollTop;
-            });
-        }
-    }
-}
-
 function requestCloseEntryGroupsModal() {
     const dirtyUids = getDirtyEditorUids();
     if (dirtyUids.length > 0) {
@@ -980,7 +1222,6 @@ function wireShellEvents(modal) {
         syncEntryPage(modal);
     });
     const closeBtn = modal.querySelector('#weg-btn-close');
-    const minimizeBtn = modal.querySelector('#weg-btn-minimize');
     const newGroupBtn = modal.querySelector('#weg-btn-new-group');
     const autoDetectBtn = modal.querySelector('#weg-btn-auto-detect');
     const settingsBtn = modal.querySelector('#weg-btn-settings');
@@ -996,10 +1237,19 @@ function wireShellEvents(modal) {
         isAllowed: () => !_writingToggle && !_savingEntryOrder && !_batchMode && !_searchQuery.trim() && _statusFilter === 'all',
         onMove: async (draggedUid, targetUid, after) => {
             const worldName = _currentBook;
+            let readonlyUids = new Set();
             _savingEntryOrder = true;
             try {
+                const bookConfig = normalizeBookConfig(getSettings().books?.[worldName]);
                 const result = await saveWorldbookEntriesOrderDirect(worldName, (entries) =>
-                    planEntryGroupOrder(entries, getSettings().books[worldName], draggedUid, targetUid, after));
+                    {
+                        const summaries = extractWorldbookEntrySummaries({ entries });
+                        readonlyUids = getDatabaseGroupingView(summaries, bookConfig).readOnlyUids;
+                        if (readonlyUids.has(String(draggedUid)) || readonlyUids.has(String(targetUid))) return [];
+                        const currentUids = summaries.map(({ uid }) => uid);
+                        const proposed = planEntryGroupOrder(entries, bookConfig, draggedUid, targetUid, after);
+                        return preserveDatabaseReadonlyOrder(currentUids, proposed, readonlyUids);
+                    }, { excludeUids: () => readonlyUids });
                 if (!result.ok) showToast('error', result.error || '保存条目顺序失败');
                 else if (result.updatedCount > 0) {
                     if (_isOpen && _currentBook === worldName) {
@@ -1022,7 +1272,6 @@ function wireShellEvents(modal) {
     modal.querySelector('.weg-batch-toggle')?.addEventListener('click', () => setBatchMode(!_batchMode));
 
     closeBtn?.addEventListener('click', () => requestCloseEntryGroupsModal());
-    minimizeBtn?.addEventListener('click', () => minimizeEntryGroupsModal());
 
     newGroupBtn?.addEventListener('click', () => {
         if (!_currentBook) {
@@ -1075,6 +1324,20 @@ function wireShellEvents(modal) {
         } else {
             void loadBookIntoModal(_currentBook, { silent: false, preserveSelection: true });
         }
+    });
+
+    modal.addEventListener('change', (event) => {
+        const databaseAutoToggle = event.target;
+        if (!(databaseAutoToggle instanceof HTMLInputElement) || databaseAutoToggle.id !== 'weg-auto-database-grouping' || !_currentBook) return;
+        const targetBook = _currentBook;
+        const settings = getSettings();
+        const bookConfig = getBookConfigMutable(settings, targetBook);
+        bookConfig.databaseAutoGrouping = databaseAutoToggle.checked;
+        const view = getDatabaseGroupingView(_loadedSummaries, bookConfig);
+        for (const uid of view.readOnlyUids) _selectedUids.delete(uid);
+        saveBookConfigWithCleanEmpty(settings, targetBook, bookConfig);
+        refreshDatabaseAutoGroupingForPreference(targetBook);
+        renderBodyAndFooterOnly();
     });
 
     if (searchInput instanceof HTMLInputElement) {
@@ -1210,6 +1473,16 @@ function wireShellEvents(modal) {
     bodyEl?.addEventListener('click', async (ev) => {
         const target = ev.target instanceof Element ? ev.target : null;
         if (!target) return;
+
+        const databaseCollapse = target.closest('[data-weg-db-collapse]');
+        if (databaseCollapse instanceof HTMLButtonElement) {
+            ev.stopPropagation();
+            const groupId = databaseCollapse.dataset.wegDbCollapse || '';
+            if (!_databaseCollapsedSections.has(groupId)) _databaseCollapsedSections.add(groupId);
+            else _databaseCollapsedSections.delete(groupId);
+            renderBodyAndFooterOnly();
+            return;
+        }
 
         const deletedActionBtn = target.closest('[data-weg-deleted-action]');
         if (deletedActionBtn instanceof HTMLElement) {
@@ -1403,35 +1676,10 @@ export async function openEntryGroupsModal(opts = {}) {
     if (typeof document === 'undefined') return;
     const requestedBook = String(opts?.worldName ?? '').trim();
 
-    if (_isOpen && _isMinimized) {
-        restoreMinimizedModal();
-        if (requestedBook && requestedBook !== _currentBook && getWorldNames().includes(requestedBook)) {
-            const dirtyUids = getDirtyEditorUids();
-            if (dirtyUids.length > 0) {
-                _submodal = {
-                    type: 'confirm-discard',
-                    scope: 'modal',
-                    nextAction: 'switch-book',
-                    targetBook: requestedBook,
-                    dirtyCount: dirtyUids.length,
-                };
-                renderSubmodalHost();
-            } else {
-                _batchMode = false;
-                _selectedUids.clear();
-                await loadBookIntoModal(requestedBook, { silent: false, preserveSelection: false });
-            }
-        }
-        return;
-    }
-
     const settings = getSettings();
     _activePage = settings.lastEntryPage === 'presets' ? 'presets' : 'entries';
     const backdrop = ensureModalShell();
     const modal = backdrop.querySelector('.weg-modal');
-    _isMinimized = false;
-    _minimizedScrollTop = 0;
-    removeMinimizedPill();
     if (modal instanceof HTMLElement) {
         applyModalThemeAttributes(modal);
     }
@@ -1492,12 +1740,19 @@ export async function openEntryGroupsModal(opts = {}) {
 
 export function closeEntryGroupsModal() {
     closeFloatingMenu();
-    removeMinimizedPill();
+    _bookLoadGeneration += 1;
+    _databaseRefreshGeneration += 1;
+    _databaseTableUpdateBinding.dispose();
+    clearTimeout(_databaseRefreshTimer);
+    _databaseRefreshTimer = null;
+    _databasePendingRefresh = null;
+    _databaseRefreshState = 'off';
+    _databaseRefreshMode = 'off';
+    setDatabaseAutoGroupingDiagnostic({ enabled: false, recognizedCount: 0, refreshState: 'off' });
+    _databaseCollapsedSections.clear();
     _submodal?.bulk?.controller.abort();
     _submodal = null;
     _isOpen = false;
-    _isMinimized = false;
-    _minimizedScrollTop = 0;
     _loadingBook = false;
     _loadError = '';
     _loadedSummaries = [];
@@ -1564,7 +1819,7 @@ export function teardownPanels() {
 }
 
 function measureGroupNavigation() {
-    if (!_isOpen || _isMinimized) return;
+    if (!_isOpen) return;
     const nav = document.getElementById('weg-group-navigation');
     if (!nav || nav.hidden || nav.clientWidth === 0) return;
     const list = nav.querySelector('#weg-group-nav-list');
@@ -1677,15 +1932,28 @@ async function undoWorldbookGroupChange(worldName) {
     const action = stack?.at(-1);
     if (!action || _writingToggle || (_loadingBook && _currentBook === worldName)) return;
     if (action.config) {
+        let restoredOrder = action.orderUids;
         if (action.orderUids) {
             const callbacks = _callbacks;
+            let readonlyUids = new Set();
+            // WHY: An order undo recorded before enabling database grouping cannot restore derived rows' slots or config.
             setGroupToggleBusy(true);
             try {
-                const result = await saveWorldbookEntriesOrderDirect(worldName, () => _callbacks === callbacks ? action.orderUids : []);
+                const result = await saveWorldbookEntriesOrderDirect(worldName, (entries) => {
+                    if (_callbacks !== callbacks) return [];
+                    const config = normalizeBookConfig(getSettings().books?.[worldName]);
+                    const summaries = extractWorldbookEntrySummaries({ entries });
+                    readonlyUids = getDatabaseGroupingView(summaries, config).readOnlyUids;
+                    restoredOrder = preserveDatabaseReadonlyOrder(
+                        summaries.map(({ uid }) => uid), action.orderUids, readonlyUids,
+                    );
+                    return restoredOrder;
+                }, { excludeUids: () => readonlyUids });
                 if (_callbacks !== callbacks) return;
                 if (!result.ok) { showToast('error', result.error || '撤回条目移动失败'); return; }
+                restoredOrder = result.orderedUids || restoredOrder;
                 if (_currentBook === worldName) {
-                    const rank = new Map(action.orderUids.map((uid, index) => [uid, index]));
+                    const rank = new Map(restoredOrder.map((uid, index) => [uid, index]));
                     _loadedSummaries.sort((a, b) => (rank.get(a.uid) ?? Infinity) - (rank.get(b.uid) ?? Infinity));
                 }
             } finally { if (_callbacks === callbacks) setGroupToggleBusy(false); }
@@ -1693,9 +1961,13 @@ async function undoWorldbookGroupChange(worldName) {
         stack.pop();
         if (_currentBook === worldName) _freezePinnedOrder = false;
         const current = normalizeBookConfig(getSettings().books?.[worldName]);
-        saveBookConfigWithCleanEmpty(getSettings(), worldName, { ...action.config, togglePresets: current.togglePresets, toggleBackup: current.toggleBackup });
+        saveBookConfigWithCleanEmpty(getSettings(), worldName, {
+            ...mergeDatabaseAutoGroupingUndoConfig(action.config, current),
+            togglePresets: current.togglePresets,
+            toggleBackup: current.toggleBackup,
+        });
         syncAllNativeEntryPoints();
-        if (action.orderUids) _nativeView?.applyNativeEntryOrder(worldName, action.orderUids);
+        if (action.orderUids) _nativeView?.applyNativeEntryOrder(worldName, restoredOrder || action.orderUids);
         if (_isOpen && _currentBook === worldName) renderModalContents();
         showToast('info', '已撤销上一步分组操作');
         return;
@@ -1741,9 +2013,11 @@ async function undoWorldbookGroupChange(worldName) {
 function setGroupToggleBusy(busy, updatedBook) {
     _writingToggle = busy;
     syncAllNativeEntryPoints();
-    if (!_isOpen) return;
-    if (_currentBook === updatedBook) renderModalContents();
-    else renderBodyAndFooterOnly();
+    if (_isOpen) {
+        if (_currentBook === updatedBook) renderModalContents();
+        else renderBodyAndFooterOnly();
+    }
+    if (!busy) flushPendingDatabaseRefresh();
 }
 
 function handleGroupToggle(groupId, targetEnabled, options) {
@@ -1767,7 +2041,8 @@ async function toggleWorldbookGroup(worldName, groupId, targetEnabled, { forceBi
             bookCfg = normalizeBookConfig(getSettings().books?.[worldName]);
             group = bookCfg.groups.find((item) => item.id === groupId);
             pausedBefore = cloneBookConfig(bookCfg).pausedGroupStates;
-            action = computeRememberedGroupToggle(summaries, bookCfg, groupId, targetEnabled, { allEnabled });
+            const actionableSummaries = getDatabaseActionableSummaries(summaries, bookCfg);
+            action = computeRememberedGroupToggle(actionableSummaries, bookCfg, groupId, targetEnabled, { allEnabled });
             targetEnabled = action.targetEnabled;
             return action.plan;
         }, { preserveNativePosition: true });
@@ -1828,8 +2103,15 @@ async function handleEntryToggle(uid, targetEnabled) {
     renderBodyAndFooterOnly();
 
     const targetBook = _currentBook;
-    const res = await applyWorldbookTogglePlan(targetBook, plan);
-    _writingToggle = false;
+    let res;
+    try {
+        res = await applyWorldbookTogglePlan(targetBook, plan);
+    } catch (error) {
+        res = { ok: false, error: error?.message || '切换条目状态失败' };
+    } finally {
+        _writingToggle = false;
+        flushPendingDatabaseRefresh();
+    }
 
     if (!_isOpen || _currentBook !== targetBook) {
         if (_isOpen) {
@@ -1870,7 +2152,8 @@ function adoptGroupToggleSummaries(worldName, summaries) {
 function toggleSelectAllVisibleEntries() {
     const settings = getSettings();
     const bookCfg = _currentBook ? getBookConfigMutable(settings, _currentBook) : normalizeBookConfig(null);
-    const matchedSet = matchEntries(_loadedSummaries, _searchQuery, {
+    const actionable = getDatabaseActionableSummaries(_loadedSummaries, bookCfg);
+    const matchedSet = matchEntries(actionable, _searchQuery, {
         multiTerm: Boolean(settings.searchMultiTerm),
         statusFilter: _statusFilter,
         greetingByUid: _greetingIndex?.byUid || null,
@@ -1882,7 +2165,7 @@ function toggleSelectAllVisibleEntries() {
 }
 
 function getGroupEntryUids(bookCfg, groupId) {
-    return _loadedSummaries
+    return getDatabaseActionableSummaries(_loadedSummaries, bookCfg)
         .filter((entry) => (bookCfg.assignments[entry.uid] || SPECIAL_GROUP_UNGROUPED) === groupId)
         .map((entry) => entry.uid);
 }
@@ -2309,7 +2592,8 @@ function ensureOperationBackup(worldName, result) {
     const config = getBookConfigMutable(settings, worldName);
     if (config.toggleBackup) return;
     const changes = new Map(result.appliedChanges.map(({ uid, disabled }) => [uid, !disabled]));
-    const snapshot = captureTogglePreset('backup', '操作前', result.summaries.map((entry) =>
+    const snapshot = captureTogglePreset('backup', '操作前', getDatabaseActionableSummaries(result.summaries,
+        normalizeBookConfig(getSettings().books?.[worldName])).map((entry) =>
         changes.has(entry.uid) ? { ...entry, disabled: changes.get(entry.uid) } : entry));
     config.toggleBackup = { createdAt: Date.now(), states: snapshot.states };
     saveBookConfigWithCleanEmpty(settings, worldName, config);
@@ -2332,7 +2616,8 @@ async function handlePresetAction(button) {
         if (!name) { showToast('warning', '请填写方案名称'); return; }
         if (!_editingPresetId && config.togglePresets.length >= 50) { showToast('warning', '本书最多保存 50 套方案，请先删除不需要的方案'); return; }
         const existing = config.togglePresets.find((item) => item.id === _editingPresetId);
-        const saved = existing ? { ...existing, name } : captureTogglePreset(createGroupId('preset'), name, _loadedSummaries);
+        const saved = existing ? { ...existing, name }
+            : captureTogglePreset(createGroupId('preset'), name, getDatabaseActionableSummaries(_loadedSummaries, config));
         config.togglePresets = upsertTogglePreset(config.togglePresets, saved);
         saveBookConfigWithCleanEmpty(settings, worldName, config);
         _editingPresetId = '';
@@ -2347,7 +2632,8 @@ async function handlePresetAction(button) {
     }
     if (action === 'replace-backup') {
         if (!globalThis.confirm('用当前条目开关替换操作前备份？旧备份会被覆盖。')) return;
-        config.toggleBackup = { createdAt: Date.now(), states: captureTogglePreset('backup', '操作前', _loadedSummaries).states };
+        config.toggleBackup = { createdAt: Date.now(), states: captureTogglePreset('backup', '操作前',
+            getDatabaseActionableSummaries(_loadedSummaries, config)).states };
         saveBookConfigWithCleanEmpty(settings, worldName, config); refresh(); return;
     }
     if (!preset) return;
@@ -2356,7 +2642,8 @@ async function handlePresetAction(button) {
             { label: '用当前开关更新方案', icon: 'fa-floppy-disk', onClick: () => {
                 if (!globalThis.confirm(`用当前条目开关更新「${preset.name}」？`)) return;
                 const current = getBookConfigMutable(getSettings(), worldName);
-                current.togglePresets = upsertTogglePreset(current.togglePresets, captureTogglePreset(preset.id, preset.name, _loadedSummaries));
+                current.togglePresets = upsertTogglePreset(current.togglePresets, captureTogglePreset(preset.id, preset.name,
+                    getDatabaseActionableSummaries(_loadedSummaries, current)));
                 saveBookConfigWithCleanEmpty(getSettings(), worldName, current); refresh();
                 showToast('success', '已更新方案');
             } },
@@ -2384,8 +2671,14 @@ async function applyUserTogglePreset(worldName, preset) {
     const callbacks = _callbacks;
     try {
         setGroupToggleBusy(true);
-        const result = await applyWorldbookTogglePlan(worldName, (summaries) =>
-            _callbacks === callbacks ? computeTogglePresetPlan(summaries, preset) : new Map(), { preserveNativePosition: true });
+        const result = await applyWorldbookTogglePlan(worldName, (summaries) => {
+            if (_callbacks !== callbacks) return new Map();
+            const config = normalizeBookConfig(getSettings().books?.[worldName]);
+            const plan = computeTogglePresetPlan(summaries, preset);
+            const module = peekDatabaseAutoGroupModule();
+            if (!isDatabaseAutoGroupingEnabled(getSettings(), worldName, config)) return plan;
+            return module?.filterDatabaseTogglePlan(plan, summaries, config.assignments, { enabled: true }) || new Map();
+        }, { preserveNativePosition: true });
         if (_callbacks !== callbacks) return;
         if (!result.ok) { showToast('error', result.error || '切换失败'); return; }
         rememberPresetSwitch(worldName, result, preset.name);
@@ -2422,6 +2715,50 @@ function renderBodyAndFooterOnly() {
     let navigationSections = [];
     const settings = getSettings();
     const bookCfg = _currentBook ? getBookConfigMutable(settings, _currentBook) : normalizeBookConfig(null);
+    const databaseAutoToggle = backdrop.querySelector('#weg-auto-database-grouping');
+    const databaseAutoStatus = backdrop.querySelector('#weg-database-auto-status');
+    if (!getDatabaseRuntimeApi()) {
+        backdrop.querySelector('#weg-database-auto-control')?.remove();
+        backdrop.querySelector('#weg-set-database-auto-global')?.closest('.weg-setting-row')?.remove();
+    }
+    const databaseEnabled = Boolean(_currentBook && isDatabaseAutoGroupingEnabled(settings, _currentBook, bookCfg));
+    const databaseRefreshMode = syncDatabaseTableUpdateBinding(bookCfg);
+    const databaseView = databaseEnabled && !_loadingBook
+        ? getDatabaseGroupingView(_loadedSummaries, bookCfg)
+        : { sections: [], readOnlyUids: new Set(), classifiedCount: 0, controlCount: 0 };
+    // WHY: Rows that become database-derived are no longer selectable; drop stale batch selections before rendering counts.
+    for (const uid of databaseView.readOnlyUids) _selectedUids.delete(uid);
+    setDatabaseAutoGroupingDiagnostic({
+        enabled: databaseEnabled,
+        recognizedCount: databaseView.classifiedCount,
+        refreshState: databaseEnabled ? _databaseRefreshState : 'off',
+    });
+    const databaseStatusLabel = {
+        off: '已关闭',
+        ready: databaseRefreshMode === 'callback' ? '表格更新回调已连接' : '可手动刷新',
+        manual: '当前版本可手动刷新',
+        refreshing: '正在刷新',
+        error: '刷新失败，请手动重试',
+    }[_databaseRefreshState] || '可手动刷新';
+    if (databaseAutoToggle instanceof HTMLInputElement) {
+        databaseAutoToggle.checked = isDatabaseAutoGroupingBookPreferenceEnabled(bookCfg);
+        databaseAutoToggle.disabled = !_currentBook || _loadingBook || !settings.databaseAutoGroupingEnabled;
+    }
+    if (databaseAutoStatus instanceof HTMLElement) {
+        databaseAutoStatus.hidden = !databaseEnabled;
+        databaseAutoStatus.textContent = !_currentBook
+            ? '选择世界书后继承默认设置'
+            : databaseEnabled
+                ? `识别 ${databaseView.classifiedCount} 项 · ${databaseStatusLabel}`
+                : settings.databaseAutoGroupingEnabled === false ? '总开关已关闭；本书设置会保留' : '本书已关闭';
+        const control = backdrop.querySelector('#weg-database-auto-control');
+        if (control instanceof HTMLElement) {
+            control.dataset.enabled = String(databaseEnabled);
+            control.dataset.classified = String(databaseView.classifiedCount);
+            control.dataset.refreshMode = databaseRefreshMode;
+            control.dataset.refreshState = _databaseRefreshState;
+        }
+    }
 
     // Detach live mounted accordion panels before rebuilding list HTML so cursor/undo/focus stay intact
     for (const [uid, panelEl] of [..._mountedEditorEls.entries()]) {
@@ -2431,7 +2768,11 @@ function renderBodyAndFooterOnly() {
         }
     }
 
-    let grouped = buildGroupedView(_loadedSummaries, bookCfg, { sortPinned: !_freezePinnedOrder, sortPinnedEntries: false });
+    const actionableSummaries = databaseView.readOnlyUids.size
+        ? _loadedSummaries.filter((entry) => !databaseView.readOnlyUids.has(String(entry.uid)))
+        : _loadedSummaries;
+    const statsGrouped = buildGroupedView(_loadedSummaries, bookCfg, { sortPinned: !_freezePinnedOrder, sortPinnedEntries: false });
+    let grouped = buildGroupedView(actionableSummaries, bookCfg, { sortPinned: !_freezePinnedOrder, sortPinnedEntries: false });
     if (_freezePinnedOrder) {
         grouped = applySessionOrderToGroupedView(grouped);
     } else {
@@ -2447,7 +2788,7 @@ function renderBodyAndFooterOnly() {
         } else if (_loadingBook) {
             statsEl.textContent = '正在读取…';
         } else {
-            statsEl.textContent = `已开 ${grouped.totalEnabled} / ${grouped.totalEntries} 条`;
+            statsEl.textContent = `已开 ${statsGrouped.totalEnabled} / ${statsGrouped.totalEntries} 条`;
         }
     }
 
@@ -2516,7 +2857,7 @@ function renderBodyAndFooterOnly() {
         } else {
             const pinnedEntrySet = new Set(grouped.pinnedEntryUids || []);
             const pinnedGroupSet = new Set(grouped.pinnedGroupIds || []);
-            const matchedUidSet = matchEntries(_loadedSummaries, _searchQuery, {
+            const allMatchedUidSet = matchEntries(_loadedSummaries, _searchQuery, {
                 multiTerm: Boolean(settings.searchMultiTerm),
                 statusFilter: _statusFilter,
                 greetingByUid: _greetingIndex?.byUid || null,
@@ -2524,6 +2865,7 @@ function renderBodyAndFooterOnly() {
                 pinnedGroupSet,
                 assignments: bookCfg.assignments,
             });
+            const matchedUidSet = new Set([...allMatchedUidSet].filter((uid) => !databaseView.readOnlyUids.has(uid)));
             const isFiltering = Boolean(_searchQuery.trim()) || _statusFilter !== 'all';
 
             const conflictNoticeHtml = grouped.ifLineSummary.hasConflict ? `
@@ -2534,7 +2876,8 @@ function renderBodyAndFooterOnly() {
 
             const candidateSections = [];
             for (const sec of grouped.sections) {
-                if (sec.isUngrouped && sec.totalCount === 0 && grouped.sections.length > 1) {
+                if (sec.isUngrouped && sec.totalCount === 0
+                    && (grouped.sections.length > 1 || databaseView.sections.length > 0)) {
                     continue;
                 }
                 const visibleEntries = isFiltering
@@ -2654,12 +2997,31 @@ function renderBodyAndFooterOnly() {
                 `);
             }
 
-            const loadMoreHtml = sliced.hiddenCount > 0 ? `
+            const databaseSections = databaseView.sections.map((section) => ({
+                ...section,
+                entries: isFiltering ? section.entries.filter((entry) => allMatchedUidSet.has(entry.uid)) : section.entries,
+            })).filter((section) => section.entries.length > 0);
+            let databaseShownCount = 0;
+            const databaseTotalCount = databaseSections.reduce((count, section) => count + section.entries.length, 0);
+            for (const section of databaseSections) {
+                const collapsed = _databaseCollapsedSections.has(section.id);
+                databaseShownCount += Math.min(section.entries.length, _visibleRenderLimit);
+                sectionsHtml.push(peekDatabaseAutoGroupModule()?.renderDatabaseSectionHtml(section, {
+                    collapsed,
+                    entries: section.entries,
+                    limit: _visibleRenderLimit,
+                }) || '');
+            }
+
+            const allHiddenCount = sliced.hiddenCount + Math.max(0, databaseTotalCount - databaseShownCount);
+            const allShownCount = sliced.shownCount + databaseShownCount;
+            const allTotalCount = sliced.totalCount + databaseTotalCount;
+            const loadMoreHtml = allHiddenCount > 0 ? `
                 <div class="weg-load-more-bar" id="weg-load-more-bar">
-                    <span class="weg-load-more-info">已显示 ${sliced.shownCount} / ${sliced.totalCount} 条（还有 ${sliced.hiddenCount} 条未展开）</span>
+                    <span class="weg-load-more-info">已显示 ${allShownCount} / ${allTotalCount} 条（还有 ${allHiddenCount} 条未展开）</span>
                     <div class="weg-load-more-actions">
-                        <button type="button" class="weg-btn weg-btn-subtle" id="weg-btn-load-more-60">继续加载 ${Math.min(INCREMENTAL_RENDER_STEP, sliced.hiddenCount)} 条</button>
-                        <button type="button" class="weg-btn weg-btn-subtle" id="weg-btn-load-all"${sliced.hiddenCount <= INCREMENTAL_RENDER_STEP ? ' hidden' : ''}>展开全部（剩余 ${sliced.hiddenCount} 条）</button>
+                        <button type="button" class="weg-btn weg-btn-subtle" id="weg-btn-load-more-60">继续加载 ${Math.min(INCREMENTAL_RENDER_STEP, allHiddenCount)} 条</button>
+                        <button type="button" class="weg-btn weg-btn-subtle" id="weg-btn-load-all"${allHiddenCount <= INCREMENTAL_RENDER_STEP ? ' hidden' : ''}>展开全部（剩余 ${allHiddenCount} 条）</button>
                     </div>
                 </div>
             ` : '';
@@ -3734,6 +4096,7 @@ async function handleSaveAccordionEntry(uid) {
         });
     } finally {
         _writingToggle = false;
+        flushPendingDatabaseRefresh();
     }
 
     if (!_isOpen || _openEditors.get(targetUid) !== state || state.worldName !== targetBook || _currentBook !== targetBook) {
@@ -3867,10 +4230,13 @@ async function runAutoGroupScan(state, host, { continuing = false } = {}) {
     const settings = getSettings();
     state.bulk = bulk;
     const { signal } = bulk.controller;
+    const { scanWorldbooksForEntryGroups } = await import('./bulk-auto-group.js');
+    if (_submodal !== state || state.bulk !== bulk || signal.aborted) return;
     do {
         renderSubmodalHost();
         const result = await scanWorldbooksForEntryGroups(worldNames, {
             bookConfigs: settings.books,
+            databaseAutoGroupingEnabled: settings.databaseAutoGroupingEnabled,
             strategy: bulk.strategy,
             customRules: getAutoGroupRules(settings, bulk.strategy),
             onlyUngrouped: bulk.onlyUngrouped,
@@ -3906,29 +4272,97 @@ function selectedAutoGroups(proposals, assignments, onlyUngrouped) {
     })).filter((proposal) => proposal.uids.length) : chosen;
 }
 
-function applyBulkAutoGroups(state) {
-    const settings = getSettings();
-    const available = new Set(getWorldNames());
+async function applyBulkAutoGroups(state) {
+    const bulk = state?.bulk;
+    if (!bulk || state.applying) return;
+    state.applying = true;
+    bulk.phase = 'applying';
+    renderSubmodalHost();
+
+    let skippedBooks = 0;
     let booksChanged = 0;
     let groupsApplied = 0;
-    for (const [worldName, proposals] of state.bulk.plans) {
-        if (!available.has(worldName)) continue;
-        const oldCfg = normalizeBookConfig(settings.books[worldName]);
-        const chosen = selectedAutoGroups(proposals, oldCfg.assignments, state.bulk.onlyUngrouped);
-        if (!chosen.length) continue;
-        const nextCfg = applyAutoGroupProposals(oldCfg, chosen);
-        if (JSON.stringify(oldCfg) === JSON.stringify(nextCfg)) continue;
-        pushUndoSnapshot(worldName, oldCfg);
-        settings.books[worldName] = nextCfg;
-        booksChanged++;
-        groupsApplied += chosen.length;
+    const finishInterruptedApply = () => {
+        if (!booksChanged) return;
+        showToast('info', `全库应用已中止，已提交 ${booksChanged} 本，可在各书撤销`);
+        if (_isOpen) renderModalContents();
+    };
+    try {
+        const available = new Set(getWorldNames());
+        for (const [worldName, proposals] of bulk.plans) {
+            if (_submodal !== state || state.bulk !== bulk || bulk.controller.signal.aborted) {
+                finishInterruptedApply();
+                return;
+            }
+            if (!available.has(worldName)) continue;
+            const prepared = await loadDatabaseAutoGroupBeforeFreshRead({
+                worldName,
+                getSettings,
+                normalizeBookConfig,
+                isCurrent: () => _submodal === state && state.bulk === bulk && !bulk.controller.signal.aborted,
+                peekModule: peekDatabaseAutoGroupModule,
+                loadModule: loadDatabaseAutoGroupModule,
+                // WHY: Preview UIDs can stale during lazy import; read each book only after protection is ready.
+                readFresh: () => loadWorldbookSummariesUncached(worldName, { signal: bulk.controller.signal }),
+            });
+            if (_submodal !== state || state.bulk !== bulk || bulk.controller.signal.aborted || prepared.status === 'stale') {
+                finishInterruptedApply();
+                return;
+            }
+            if (prepared.status === 'error' || prepared.status === 'unavailable' || !prepared.fresh?.ok) {
+                skippedBooks += 1;
+                continue;
+            }
+            const fresh = prepared.fresh;
+
+            // WHY: Re-read settings after the last await so a closed window or changed readonly set cannot apply stale proposals.
+            const settings = getSettings();
+            const oldCfg = normalizeBookConfig(settings.books?.[worldName]);
+            const dbEnabled = isDatabaseAutoGroupingEnabled(settings, worldName, oldCfg);
+            const dbModule = dbEnabled ? prepared.module || peekDatabaseAutoGroupModule() : null;
+            if (dbEnabled && !dbModule) {
+                skippedBooks += 1;
+                continue;
+            }
+            const safeProposals = dbEnabled
+                ? dbModule.filterDatabaseGroupProposals(proposals, fresh.summaries, oldCfg.assignments, {
+                    enabled: true,
+                    onlyUngrouped: bulk.onlyUngrouped,
+                })
+                : proposals.map((proposal) => ({
+                    ...proposal,
+                    uids: proposal.uids.filter((uid) => fresh.summaries.some((entry) => String(entry.uid) === String(uid))),
+                })).filter((proposal) => proposal.uids.length > 0);
+            const chosen = selectedAutoGroups(safeProposals, oldCfg.assignments, bulk.onlyUngrouped);
+            if (!chosen.length) continue;
+            const nextCfg = applyAutoGroupProposals(oldCfg, chosen);
+            if (JSON.stringify(oldCfg) === JSON.stringify(nextCfg)) continue;
+            if (_submodal !== state || state.bulk !== bulk || bulk.controller.signal.aborted) {
+                finishInterruptedApply();
+                return;
+            }
+            pushUndoSnapshot(worldName, oldCfg);
+            saveBookConfigWithCleanEmpty(settings, worldName, nextCfg);
+            booksChanged++;
+            groupsApplied += chosen.length;
+        }
+        closeSubmodal();
+        renderModalContents();
+        const skippedLabel = skippedBooks ? `；${skippedBooks} 本无法复核，已跳过` : '';
+        showToast(booksChanged ? 'success' : 'info', booksChanged
+            ? `已为 ${booksChanged} 本世界书应用 ${groupsApplied} 个分组${skippedLabel}，可在各书撤销分组操作。如需全部还原，可在条目分组设置中点击「解散全部」，将所有世界书的条目恢复为未分组。`
+            : skippedBooks ? `有 ${skippedBooks} 本世界书无法复核，未应用这些书的分组建议。` : '所选条目分组没有变化。');
+    } catch {
+        showToast('error', booksChanged
+            ? `全库复核中断，已提交 ${booksChanged} 本，可在各书撤销。`
+            : '复核全库分组建议失败，未应用未复核的书目。');
+    } finally {
+        state.applying = false;
+        if (_submodal === state && state.bulk === bulk) {
+            bulk.phase = 'ready';
+            renderSubmodalHost();
+        }
     }
-    if (booksChanged) notifySettingsChanged();
-    closeSubmodal();
-    renderModalContents();
-    showToast(booksChanged ? 'success' : 'info', booksChanged
-        ? `已为 ${booksChanged} 本世界书应用 ${groupsApplied} 个分组，可在各书撤销分组操作。如需全部还原，可在条目分组设置中点击「解散全部」，将所有世界书的条目恢复为未分组。`
-        : '所选条目分组没有变化。');
 }
 
 function invalidateBulkPreview(bulk, strategy, onlyUngrouped) {
@@ -3943,7 +4377,8 @@ function openSettingsSubmodal() {
 function refreshAutoGroupPreview(state) {
     const settings = getSettings();
     const rules = getAutoGroupRules(settings, state.strategy);
-    const proposals = detectAutoGroups(_loadedSummaries, {
+    const proposals = detectAutoGroups(getDatabaseActionableSummaries(_loadedSummaries,
+        normalizeBookConfig(settings.books?.[_currentBook])), {
         strategy: state.strategy,
         onlyUngrouped: state.onlyUngrouped,
         existingAssignments: settings.books[_currentBook]?.assignments,
@@ -4263,6 +4698,7 @@ function renderSubmodalHost() {
         const { bulk } = state;
         const active = bulk || state;
         const scanning = bulk?.phase === 'scanning';
+        const applying = Boolean(state.applying || bulk?.phase === 'applying');
         const scanReady = bulk?.phase === 'ready';
         const settings = getSettings();
         const proposals = bulk ? (bulk.plans.get(bulk.activeBook) || []) : state.proposals;
@@ -4276,10 +4712,20 @@ function renderSubmodalHost() {
             custom: '标题关键词',
         };
 
+        // WHY: A missing suggestion does not mean the book could not be read.
+        const readCount = scanReady ? bulk.done - bulk.failed.length : 0;
+        let emptyTitle = scanReady ? '已读取的世界书没有分组建议' : '当前世界书没有分组建议';
+        let emptyHint = active.onlyUngrouped
+            ? '这次只检查了未分组条目。取消勾选「仅识别未分组条目」可检查全部条目。'
+            : '可以换一种识别方案再试。';
+        if (scanReady && readCount === 0) {
+            emptyTitle = bulk.total ? '本次还没有成功读取世界书' : '书库中没有可扫描的世界书';
+            emptyHint = bulk.failed.length ? '展开上方的失败清单查看书名。' : '请确认要扫描的书已保存到书库。';
+        }
         const listHtml = proposals.length === 0
             ? `<div class="weg-empty-state weg-empty-compact">
-                <p class="weg-empty-title">未识别到可自动归类的分组</p>
-                <p class="weg-empty-desc">可尝试切换上方识别方式，或取消勾选「仅识别未分组条目」。</p>
+                <p class="weg-empty-title">${emptyTitle}</p>
+                <p class="weg-empty-desc">${emptyHint}</p>
                </div>`
             : proposals.map((p, idx) => {
                 const examples = p.examples || p.uids.slice(0, 3).map((uid) => ({ uid, title: titles.get(uid) || `条目 #${uid}` }));
@@ -4309,7 +4755,7 @@ function renderSubmodalHost() {
         }).join('');
         const proposalCount = bulk ? [...bulk.plans.values()].reduce((count, items) => count + items.length, 0) : proposals.length;
         const resultsHeader = scanReady ? `<section class="weg-detect-results">
-            <p role="status" class="weg-detect-status">已扫描 ${bulk.done} / ${bulk.total} 本 · ${bulk.plans.size} 本有建议 · ${proposalCount} 个分组${bulk.failed.length ? ` · ${bulk.failed.length} 本读取失败。` : ''}</p>
+            <p role="status" class="weg-detect-status">已处理 ${bulk.done} / ${bulk.total} 本 · 有分组建议 ${bulk.plans.size} 本（${proposalCount} 组） · 已读取但无建议 ${readCount - bulk.plans.size} 本 · ${bulk.failed.length} 本读取失败</p>
             ${bulk.failed.length ? `<details class="weg-detect-status"><summary>查看读取失败的世界书</summary><ul>${bulk.failed.map((name) => `<li>${esc(name)}</li>`).join('')}</ul></details>` : ''}
             ${bulk.plans.size ? `<label class="weg-detect-book-result">
                 <span>查看哪本书的分组建议${bulk.plans.size > 1 ? `（共 ${bulk.plans.size} 本，点击切换）` : ''}</span>
@@ -4333,7 +4779,7 @@ function renderSubmodalHost() {
                     <div class="weg-detect-controls">
                         <div class="weg-detect-strategy-field">
                             <div class="weg-detect-strategy-caption"><label for="weg-detect-strategy">识别方案</label><span aria-hidden="true">·</span><small id="weg-detect-strategy-hint">点击切换</small></div>
-                            <select class="weg-select" id="weg-detect-strategy" aria-describedby="weg-detect-strategy-hint" ${scanning ? 'disabled' : ''}>
+                            <select class="weg-select" id="weg-detect-strategy" aria-describedby="weg-detect-strategy-hint" ${scanning || applying ? 'disabled' : ''}>
                             <option value="smart" ${active.strategy === 'smart' ? 'selected' : ''}>智能综合识别（含 NSFW / 前缀 / 分隔条）</option>
                             <option value="scene" ${active.strategy === 'scene' ? 'selected' : ''}>仅识别亲密剧情 (NSFW) 条目</option>
                             <option value="prefix" ${active.strategy === 'prefix' ? 'selected' : ''}>仅按标题前缀（如【世界观】/ 18岁线-）</option>
@@ -4343,29 +4789,31 @@ function renderSubmodalHost() {
                             </select>
                         </div>
                         <label class="weg-inline-check">
-                            <input type="checkbox" id="weg-detect-only-ungrouped" ${active.onlyUngrouped ? 'checked' : ''} ${scanning ? 'disabled' : ''} />
+                            <input type="checkbox" id="weg-detect-only-ungrouped" ${active.onlyUngrouped ? 'checked' : ''} ${scanning || applying ? 'disabled' : ''} />
                             <span>仅识别未分组条目</span>
                         </label>
                     </div>
                     <div class="weg-detect-batch-controls">
-                        <label for="weg-detect-batch-size">每批扫描 <select class="weg-select" id="weg-detect-batch-size" ${scanning ? 'disabled' : ''}>${[5, 10, 20, 50].map((size) => `<option value="${size}" ${(settings.autoGroupBatchSize ?? 20) === size ? 'selected' : ''}>${size} 本</option>`).join('')}</select></label>
-                        <label class="weg-inline-check"><input type="checkbox" id="weg-detect-auto-continue" ${settings.autoGroupAutoContinue !== false ? 'checked' : ''} ${scanning ? 'disabled' : ''}>分批自动继续</label>
+                        <label for="weg-detect-batch-size">每批扫描 <select class="weg-select" id="weg-detect-batch-size" ${scanning || applying ? 'disabled' : ''}>${[5, 10, 20, 50].map((size) => `<option value="${size}" ${(settings.autoGroupBatchSize ?? 20) === size ? 'selected' : ''}>${size} 本</option>`).join('')}</select></label>
+                        <label class="weg-inline-check"><input type="checkbox" id="weg-detect-auto-continue" ${settings.autoGroupAutoContinue !== false ? 'checked' : ''} ${scanning || applying ? 'disabled' : ''}>分批自动继续</label>
                     </div>
                     ${scanReady ? '</details>' : ''}
                     <div class="weg-detect-actions">
-                        <button type="button" class="weg-btn" id="weg-detect-scan-all" ${scanning ? 'disabled' : ''}><i class="fa-solid fa-layer-group" aria-hidden="true"></i>${bulk?.phase === 'ready' ? '重新扫描所有世界书' : '扫描所有世界书'}</button>
+                        <button type="button" class="weg-btn" id="weg-detect-scan-all" aria-describedby="weg-detect-scan-scope" ${scanning || applying ? 'disabled' : ''}><i class="fa-solid fa-layer-group" aria-hidden="true"></i>${bulk?.phase === 'ready' ? '重新扫描书库' : '扫描书库'}</button>
                         ${scanReady && bulk.done < bulk.total ? '<button type="button" class="weg-btn weg-btn-primary" id="weg-detect-continue">继续扫描下一批</button>' : ''}
                         ${scanning ? '<button type="button" class="weg-btn" id="weg-detect-stop">停止扫描</button>' : ''}
-                        <button type="button" class="weg-btn" id="weg-detect-manage-schemes" ${scanning ? 'disabled' : ''}><i class="fa-solid fa-sliders" aria-hidden="true"></i> 管理自定义方案</button>
+                        <button type="button" class="weg-btn" id="weg-detect-manage-schemes" ${scanning || applying ? 'disabled' : ''}><i class="fa-solid fa-sliders" aria-hidden="true"></i> 管理自定义方案</button>
                     </div>
-                    ${scanning ? `<p id="weg-detect-progress" class="weg-detect-status" role="status">正在扫描 ${bulk.done} / ${bulk.total} 本世界书</p>` : resultsHeader}
+                    <p class="weg-detect-status" id="weg-detect-scan-scope">只扫描书库中已保存的世界书。仅内嵌在角色卡里的书需先导入书库。</p>
+                    ${scanning ? `<p id="weg-detect-progress" class="weg-detect-status" role="status">正在扫描 ${bulk.done} / ${bulk.total} 本世界书</p>`
+                        : applying ? '<p class="weg-detect-status" role="status">正在重新读取所选书目并移除已变化的条目…</p>' : resultsHeader}
                     ${bulk?.phase === 'idle' ? '<p class="weg-detect-status">方案已更新，点击扫描取得新建议。</p>' : ''}
                     ${!active.onlyUngrouped ? '<p class="weg-detect-status">应用时，选中的建议可移动已有分组里的条目。</p>' : ''}
                     ${!bulk || bulk.phase === 'ready' ? `<div class="weg-detect-list">${listHtml}</div>` : ''}
                 </div>
                 <div class="weg-submodal-footer">
-                    <button type="button" class="weg-btn weg-btn-primary" id="weg-detect-apply-btn" ${scanning || checkedCount === 0 ? 'disabled' : ''}>应用所选分组 (${checkedCount})</button>
-                    ${bulk ? `<button type="button" class="weg-btn" id="weg-detect-back">${scanning ? '取消扫描' : '返回当前书'}</button>`
+                    <button type="button" class="weg-btn weg-btn-primary" id="weg-detect-apply-btn" ${scanning || applying || checkedCount === 0 ? 'disabled' : ''}>${applying ? '正在复核…' : `应用所选分组 (${checkedCount})`}</button>
+                    ${bulk ? `<button type="button" class="weg-btn" id="weg-detect-back" ${applying ? 'disabled' : ''}>${scanning ? '取消扫描' : '返回当前书'}</button>`
                     : '<button type="button" class="weg-btn weg-btn-subtle" data-weg-sub-close="1">取消</button>'}
                 </div>
             </div>
@@ -4432,6 +4880,15 @@ function renderSubmodalHost() {
                         </button>
                     </div>
 
+                    ${getDatabaseRuntimeApi() ? `<div class="weg-setting-row">
+                        <div class="weg-setting-text">
+                            <div class="weg-setting-name" id="weg-db-auto-global-label">自动整理数据库条目</div>
+                            <div class="weg-setting-desc">默认开启；关闭后暂停所有书的只读派生视图与更新监听，保留每本书的设置。</div>
+                        </div>
+                        <button type="button" class="weg-switch${settings.databaseAutoGroupingEnabled ? ' is-on' : ''}" id="weg-set-database-auto-global" role="switch" aria-labelledby="weg-db-auto-global-label" aria-checked="${settings.databaseAutoGroupingEnabled}">
+                            <span class="weg-switch-thumb"></span>
+                        </button>
+                    </div>` : ''}
                     <div class="weg-setting-row">
                         <div class="weg-setting-text">
                             <div class="weg-setting-name" id="weg-native-theme-label">原生分组跟随酒馆主题</div>
@@ -4645,21 +5102,83 @@ function wireGroupFormSubmodal(host) {
 function wireBatchMoveSubmodal(host) {
     wireCommonSubmodalClose(host);
     const uids = _submodal?.uids || [];
+    let moveInFlight = false;
     const quickInput = host.querySelector('#weg-quick-new-group-input');
     const quickClear = host.querySelector('#weg-quick-new-clear');
     const quickMoveBtn = host.querySelector('#weg-quick-new-move-btn');
 
-    const applyMoveToGroupId = (targetGroupId, targetLabel) => {
-        if (!_currentBook || uids.length === 0) return;
-        const settings = getSettings();
-        const bookCfg = getBookConfigMutable(settings, _currentBook);
-        const changed = uids.filter((uid) => (bookCfg.assignments[uid] || SPECIAL_GROUP_UNGROUPED) !== targetGroupId);
+    const resolveMoveSelection = async () => {
+        if (!_currentBook || uids.length === 0 || moveInFlight) return null;
+        const worldName = _currentBook;
+        const submodal = _submodal;
+        const bookLoadGeneration = _bookLoadGeneration;
+        const chatGeneration = _chatGeneration;
+        moveInFlight = true;
+        try {
+            const isCurrent = () => _isOpen && _currentBook === worldName && _submodal === submodal
+                && bookLoadGeneration === _bookLoadGeneration && chatGeneration === _chatGeneration;
+            const prepared = await loadDatabaseAutoGroupBeforeFreshRead({
+                worldName,
+                getSettings,
+                normalizeBookConfig,
+                isCurrent,
+                peekModule: peekDatabaseAutoGroupModule,
+                loadModule: loadDatabaseAutoGroupModule,
+                // WHY: Recheck selected UIDs only after any first-time classifier load has completed.
+                readFresh: () => loadWorldbookSummariesUncached(worldName),
+            });
+            if (!isCurrent() || prepared.status === 'stale') return null;
+            if (prepared.status === 'error' || !prepared.fresh?.ok) {
+                showToast('error', '无法重新读取所选条目，未移动分组。');
+                return null;
+            }
+            if (prepared.status === 'unavailable') {
+                showToast('error', '数据库条目保护尚未准备好，未移动分组。');
+                return null;
+            }
+            const fresh = prepared.fresh;
+            const settings = getSettings();
+            const bookConfig = getBookConfigMutable(settings, worldName);
+            const databaseEnabled = isDatabaseAutoGroupingEnabled(settings, worldName, bookConfig);
+            const dbModule = databaseEnabled ? prepared.module || peekDatabaseAutoGroupModule() : null;
+            if (databaseEnabled && !dbModule) {
+                showToast('error', '数据库条目保护尚未准备好，未移动分组。');
+                return null;
+            }
+            const eligible = filterDatabaseMovableForCurrentRuntime(uids, fresh.summaries, bookConfig.assignments, databaseEnabled);
+            return { worldName, submodal, settings, bookConfig, eligible, skipped: uids.length - eligible.length };
+        } catch {
+            if (_isOpen && _currentBook === worldName && _submodal === submodal) {
+                showToast('error', '无法重新读取所选条目，未移动分组。');
+            }
+            return null;
+        } finally {
+            moveInFlight = false;
+        }
+    };
+
+    const commitMove = (resolved, targetGroupId, targetLabel, newGroupName = '') => {
+        const { worldName, bookConfig: bookCfg, settings, eligible, skipped } = resolved;
+        const changed = eligible.filter((uid) => (bookCfg.assignments[uid] || SPECIAL_GROUP_UNGROUPED) !== targetGroupId);
         if (!changed.length) {
             closeSubmodal();
-            showToast('info', `所选条目已在「${targetLabel}」`);
+            showToast('info', skipped
+                ? `所选条目已变化、只读或已在「${targetLabel}」，未移动。`
+                : `所选条目已在「${targetLabel}」`);
             return;
         }
-        pushUndoSnapshot(_currentBook, bookCfg);
+        pushUndoSnapshot(worldName, bookCfg);
+
+        if (newGroupName) {
+            bookCfg.groups.push({
+                id: targetGroupId,
+                name: newGroupName,
+                mode: GROUP_MODES.NORMAL,
+                collapsed: false,
+                sceneKeywords: [],
+                cooldownTurns: 2,
+            });
+        }
 
         for (const uid of changed) {
             if (targetGroupId === SPECIAL_GROUP_UNGROUPED) {
@@ -4669,11 +5188,17 @@ function wireBatchMoveSubmodal(host) {
             }
         }
 
-        saveBookConfigWithCleanEmpty(settings, _currentBook, bookCfg);
+        saveBookConfigWithCleanEmpty(settings, worldName, bookCfg);
         for (const uid of uids) _selectedUids.delete(uid);
         closeSubmodal();
         renderModalContents();
-        showToast('success', `已将 ${changed.length} 个条目移入「${targetLabel}」`);
+        showToast('success', `已将 ${changed.length} 个条目移入「${targetLabel}」${skipped ? `，跳过 ${skipped} 个已变化或只读条目` : ''}`);
+    };
+
+    const applyMoveToGroupId = async (targetGroupId, targetLabel) => {
+        const resolved = await resolveMoveSelection();
+        if (!resolved || _submodal !== resolved.submodal || _currentBook !== resolved.worldName) return;
+        commitMove(resolved, targetGroupId, targetLabel);
     };
 
     host.querySelectorAll('[data-weg-move-target]').forEach((btn) => {
@@ -4684,7 +5209,7 @@ function wireBatchMoveSubmodal(host) {
             const label = gid === SPECIAL_GROUP_UNGROUPED
                 ? '未分组'
                 : (bookCfg.groups.find((g) => g.id === gid)?.name || '目标分组');
-            applyMoveToGroupId(gid, label);
+            void applyMoveToGroupId(gid, label);
         });
     });
 
@@ -4695,37 +5220,20 @@ function wireBatchMoveSubmodal(host) {
         }
     });
 
-    const createAndMove = () => {
+    const createAndMove = async () => {
         const name = quickInput instanceof HTMLInputElement ? quickInput.value.trim() : '';
         if (!name) {
             showToast('warning', '请先输入新分组名称');
             return;
         }
-        const settings = getSettings();
-        const bookCfg = getBookConfigMutable(settings, _currentBook);
-        const existing = bookCfg.groups.find((g) => g.name === name);
+        const resolved = await resolveMoveSelection();
+        if (!resolved || _submodal !== resolved.submodal || _currentBook !== resolved.worldName) return;
+        const existing = resolved.bookConfig.groups.find((g) => g.name === name);
         if (existing) {
-            applyMoveToGroupId(existing.id, existing.name);
+            commitMove(resolved, existing.id, existing.name);
             return;
         }
-        pushUndoSnapshot(_currentBook, bookCfg);
-        const group = {
-            id: createGroupId('grp'),
-            name,
-            mode: GROUP_MODES.NORMAL,
-            collapsed: false,
-            sceneKeywords: [],
-            cooldownTurns: 2,
-        };
-        bookCfg.groups.push(group);
-        for (const uid of uids) {
-            bookCfg.assignments[uid] = group.id;
-        }
-        saveBookConfigWithCleanEmpty(settings, _currentBook, bookCfg);
-        for (const uid of uids) _selectedUids.delete(uid);
-        closeSubmodal();
-        renderModalContents();
-        showToast('success', `已新建分组「${name}」并移入 ${uids.length} 个条目`);
+        commitMove(resolved, createGroupId('grp'), name, name);
     };
 
     quickMoveBtn?.addEventListener('click', createAndMove);
@@ -4818,7 +5326,7 @@ function wireAutoDetectSubmodal(host) {
     applyBtn?.addEventListener('click', () => {
         if (_submodal !== state || !_currentBook) return;
         if (bulk) {
-            applyBulkAutoGroups(state);
+            void applyBulkAutoGroups(state);
             return;
         }
         const settings = getSettings();
@@ -4878,6 +5386,7 @@ function wireSettingsSubmodal(host) {
     const modeSel = host.querySelector('#weg-set-colormode');
     const nativeBtnSwitch = host.querySelector('#weg-set-native-btn');
     const nativeThemeSwitch = host.querySelector('#weg-set-native-theme');
+    const databaseAutoGlobalSwitch = host.querySelector('#weg-set-database-auto-global');
     const closeLocateSwitch = host.querySelector('#weg-set-close-locate');
     const clearBookBtn = host.querySelector('#weg-set-clear-book');
     const dissolveAllBtn = host.querySelector('#weg-dissolve-all-books');
@@ -4913,6 +5422,13 @@ function wireSettingsSubmodal(host) {
     bindSwitch(autoChatSwitch, 'autoSwitchOnChatChange');
     bindSwitch(sceneAutoSwitch, 'enableSceneAutoToggle');
     nativeBtnSwitch?.addEventListener('click', () => setNativeEntryButtonVisible(!getNativeGroupingPreferences().showButton));
+    databaseAutoGlobalSwitch?.addEventListener('click', () => {
+        settings.databaseAutoGroupingEnabled = settings.databaseAutoGroupingEnabled === false;
+        notifySettingsChanged();
+        if (_currentBook) void refreshDatabaseAutoGroupingForPreference(_currentBook);
+        renderSubmodalHost();
+        renderBodyAndFooterOnly();
+    });
     bindSwitch(nativeThemeSwitch, 'followNativeTheme');
     bindSwitch(closeLocateSwitch, 'closeOnLocate');
 
@@ -4920,7 +5436,11 @@ function wireSettingsSubmodal(host) {
         if (!_currentBook || !settings.books?.[_currentBook]) return;
         pushUndoSnapshot(_currentBook, settings.books[_currentBook]);
         const current = settings.books[_currentBook];
-        saveBookConfigWithCleanEmpty(settings, _currentBook, { togglePresets: current.togglePresets, toggleBackup: current.toggleBackup });
+        const resetConfig = mergeDatabaseAutoGroupingUndoConfig({
+            togglePresets: current.togglePresets,
+            toggleBackup: current.toggleBackup,
+        }, current);
+        saveBookConfigWithCleanEmpty(settings, _currentBook, resetConfig);
         closeSubmodal();
         renderModalContents();
         showToast('info', `已重置「${_currentBook}」的分组和置顶，点底部撤销可恢复。`);

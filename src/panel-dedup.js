@@ -42,6 +42,7 @@ import {
     scoreDuplicateWorldbooks,
     verifySuggestedDuplicateDelete,
 } from './core/stitch-dedup.js';
+import { presentSimilarPair } from './core/stitch-dedup-presentation.js';
 import { middleNameHtml } from './middle-name.js';
 import { confirmAndDeleteWorldbooks } from './panel-manager.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
@@ -539,26 +540,19 @@ export function openWorldbookDedupModal({
             return `
                 <div class="wbo-dedup-cards">
                     ${res.similarPairs.map((p) => {
-                        const simPct = Math.round(p.jaccard * 100);
-                        const containPct = Math.round(p.containment * 100);
-                        const relationLabel = p.kind === 'contains-b'
-                            ? `前者包含后者 (${containPct}%)`
-                            : (p.kind === 'contains-a'
-                                ? `后者包含前者 (${containPct}%)`
-                                : (p.kind === 'subset'
-                                    ? (p.countA >= p.countB ? `前者大部包含后者 (${containPct}%)` : `后者大部包含前者 (${containPct}%)`)
-                                    : `相似度 ${simPct}%`));
+                        const { books, relationLabel } = presentSimilarPair(p);
+                        const sharedEntries = p.matchedEntryCount ?? p.sharedCount;
                         return `
                             <div class="wbo-dedup-card">
                                 <div class="wbo-dedup-card-head">
-                                    <span><strong>${esc(relationLabel)}</strong> · 共同 ${p.sharedCount} 条</span>
+                                    <span><strong>${esc(relationLabel)}</strong> · 共同 ${sharedEntries} 条</span>
                                     <div class="wbo-dedup-card-btns">
-                                        <button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify([p.bookA, p.bookB]))}">对比</button>
-                                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-dedup-stitch="${esc(JSON.stringify([p.bookA, p.bookB]))}">去缝合</button>
+                                        <button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify(books))}">对比</button>
+                                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-dedup-stitch="${esc(JSON.stringify(books))}">去缝合</button>
                                     </div>
                                 </div>
                                 <div class="wbo-dedup-book-list">
-                                    ${[p.bookA, p.bookB].map((name) => renderBookRowItemHtml(name, false)).join('')}
+                                    ${books.map((name) => renderBookRowItemHtml(name, false)).join('')}
                                 </div>
                             </div>
                         `;

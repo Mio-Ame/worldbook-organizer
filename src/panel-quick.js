@@ -12,12 +12,8 @@ import {
     createSubModal,
     detectHostThemeClass,
     esc,
-    excludeChipAttrs,
-    excludeChipInnerHtml,
-    excludeCountText,
     isDesktopAutoFocusAllowed,
     MANAGER_OVERLAY_ID,
-    syncExcludeChip,
     UNDO_SVG,
     WAND_ENTRY_ID,
     WI_QUICK_ACTIONS_ID,
@@ -36,6 +32,7 @@ import { openEntrySearchModal } from './panel-search.js';
 import {
     deleteGlobalPreset,
     findMatchingGlobalPreset,
+    getEffectiveHiddenGroupIds,
     isCharBooksExcluded,
     moveGlobalPreset,
     promoteSectionToTop,
@@ -49,6 +46,7 @@ import {
     getActiveGlobalWorldSet,
     showToast,
 } from './host.js';
+import { mountQuickExcludeEditor } from './panel-quick-exclusions.js';
 
 /** @type {{ prevBooks: string[], label: string } | null} */
 let _lastGlobalSwitchUndo = null;
@@ -247,34 +245,43 @@ function ensureHeaderBar() {
             suppressNextClick = false;
             return;
         }
-        if (!_callbacks) return;
-        const { settings } = _callbacks.getState();
-        const nextShown = !Boolean(settings.showCharBooks);
-        // 这颗按钮是"角色世界书总开关"：显隐标志和两个下拉的排除列表必须一起改，
-        // 否则只翻 showCharBooks 会出现"图标点亮了、下拉框里还是没角色书"的反向矛盾。
-        setCharBooksExcluded(settings, !nextShown);
-        if (!nextShown && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
-            settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
-        }
-        if (nextShown) {
-            settings.charGroupCollapsed = false;
-            promoteSectionToTop(settings, SPECIAL_GROUPS.CHARACTER);
-        }
-        // Paint the flipped icon FIRST (rAF + macrotask guarantees paint commits before iOS unhides native `<select>`)
-        btn.classList.toggle('fa-user', nextShown);
-        btn.classList.toggle('fa-user-slash', !nextShown);
-        btn.classList.toggle('is-active', nextShown);
-        btn.setAttribute('aria-pressed', String(nextShown));
-        // 排除胶囊若正开着（设置面板的子窗口），也让它们立刻跟着变。
-        try { document.querySelector('#wbo-submodal-overlay')?.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips')); } catch { /* ignore */ }
-        requestAnimationFrame(() => {
-            setTimeout(() => {
-                void _callbacks?.onMutation({ save: true, charToggleOnly: true });
-            }, 0);
-        });
+        toggleCharacterBooks(shown => paintCharacterBookToggle(btn, shown));
     });
 
     return btn;
+}
+
+export function paintCharacterBookToggle(button, shown) {
+    const icon = button.querySelector('i') || button;
+    icon.classList.toggle('fa-user', shown);
+    icon.classList.toggle('fa-user-slash', !shown);
+    button.classList.toggle('is-active', shown);
+    button.setAttribute('aria-pressed', String(shown));
+    button.setAttribute('aria-label', shown ? '隐藏角色世界书' : '显示角色世界书');
+}
+
+export function toggleCharacterBooks(onPaint) {
+    if (!_callbacks) return;
+    const { settings } = _callbacks.getState();
+    const nextShown = !Boolean(settings.showCharBooks);
+    // 这颗按钮是"角色世界书总开关"：显隐标志和两个下拉的排除列表必须一起改，
+    // 否则只翻 showCharBooks 会出现"图标点亮了、下拉框里还是没角色书"的反向矛盾。
+    setCharBooksExcluded(settings, !nextShown);
+    if (!nextShown && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
+        settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
+    }
+    if (nextShown) {
+        settings.charGroupCollapsed = false;
+        promoteSectionToTop(settings, SPECIAL_GROUPS.CHARACTER);
+    }
+    onPaint?.(nextShown);
+    // 排除胶囊若正开着（设置面板的子窗口），也让它们立刻跟着变。
+    try { document.querySelector('#wbo-submodal-overlay')?.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips')); } catch { /* ignore */ }
+    requestAnimationFrame(() => {
+        setTimeout(() => {
+            void _callbacks?.onMutation({ save: true, charToggleOnly: true });
+        }, 0);
+    });
 }
 
 /**
@@ -326,7 +333,7 @@ function syncNativeQuickActionsUi() {
         showCharBtn.setAttribute('aria-pressed', String(shown));
 
         const gHidden = Array.isArray(settings.globalHiddenGroupIds) ? settings.globalHiddenGroupIds : [];
-        const eHidden = Array.isArray(settings.editorHiddenGroupIds) ? settings.editorHiddenGroupIds : [];
+        const eHidden = getEffectiveHiddenGroupIds(settings, 'editor');
         const allHiddenIds = [...new Set([...gHidden, ...eHidden])];
         const hasExtraExcluded = allHiddenIds.some((id) => id !== SPECIAL_GROUPS.CHARACTER);
         if (hasExtraExcluded) {
@@ -416,7 +423,7 @@ function executeGlobalBooksSwitch(targetBooks, { mode = 'replace', label = '切�
  * - View 2 (`edit`): freely combine ANY worldbooks across collapsible groups (or seed from current active globals),
  *   save, or save & immediately activate!
  */
-function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCurrentActive = false } = {}) {
+function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCurrentActive = false, mountRoot } = {}) {
     if (!_callbacks) return;
     let { settings, classification } = _callbacks.getState();
 
@@ -426,7 +433,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         seedCurrentActive,
     );
 
-    const { modal } = createSubModal(
+    const { overlay, modal } = createSubModal(
         '全局世界书组合',
         `
             <div class="wbo-ai-step wbo-cmb-step" id="wbo-cmb-step-list"${startInEdit ? ' hidden' : ''}>
@@ -498,7 +505,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                 </div>
             </div>
         `,
-        { wide: true, pinnedLayout: true, floating: true },
+        { wide: true, pinnedLayout: true, floating: true, mountRoot },
     );
 
     const stepList = modal.querySelector('#wbo-cmb-step-list');
@@ -1081,6 +1088,9 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     } else {
         renderListView();
     }
+    return () => {
+        if (overlay.parentElement) closeSubModal({ overlay });
+    };
 }
 
 /**
@@ -1113,17 +1123,6 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         ...(settings.groups || []).map((g) => ({ id: g.id, name: g.name, color: g.color || '#5b8def' })),
         { id: SPECIAL_GROUPS.UNGROUPED, name: '未分组', color: '#8c99a6' },
     ];
-    const renderChips = (targetKey, hiddenIds) => {
-        const set = new Set(Array.isArray(hiddenIds) ? hiddenIds : []);
-        return sectionOptions.map((sec) => `
-                <button type="button" ${excludeChipAttrs(sec, set.has(sec.id))}
-                    data-qe-target="${esc(targetKey)}"
-                    data-qe-gid="${esc(sec.id)}">
-                    ${excludeChipInnerHtml(sec, set.has(sec.id))}
-                </button>
-            `).join('');
-    };
-
     const backdrop = document.createElement('div');
     backdrop.id = 'wbo-quick-exclude-backdrop';
     backdrop.className = 'wbo-vis-backdrop';
@@ -1131,6 +1130,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
 
     const pop = document.createElement('div');
     pop.className = 'wbo-modal wbo-mp-popover wbo-qe-popover wbo-qhub-popover';
+    if (activeHubTab === 'exclude') pop.classList.add('is-exclusion-view');
     if (settings.outsideDropdownFollowHostTheme !== false) {
         pop.classList.add(detectHostThemeClass());
         pop.setAttribute('data-wbo-palette', 'host');
@@ -1138,6 +1138,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         applyThemeClass(pop);
     }
 
+    // WHY: The split combo entry must not mount exclusions; the combined Quick Hub shows only its active pane.
     pop.innerHTML = `
         <div class="wbo-qe-head wbo-qhub-head">
             ${isSplitMode
@@ -1175,37 +1176,11 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                 </div>
             </div>
 
+            ${forceTab === 'presets' ? '' : `
             <div class="wbo-qhub-pane" data-qhub-pane="exclude"${activeHubTab === 'exclude' ? '' : ' hidden'}>
-                <div class="wbo-exclude-tip">打勾的分组会显示，划掉的分组已排除。点击分组可切换。</div>
-                <div class="wbo-exclude-block">
-                    <div class="wbo-exclude-head">
-                        <span class="wbo-exclude-title">全局激活框</span>
-                        <span class="wbo-exclude-count" data-qe-count="globalHiddenGroupIds">${excludeCountText(sectionOptions.filter((s) => (settings.globalHiddenGroupIds || []).includes(s.id)).length, sectionOptions.length)}</span>
-                    </div>
-                    <div class="wbo-exclude-quick-row">
-                        <button type="button" class="wbo-link-btn" data-qe-preset="char-only" data-qe-scope="globalHiddenGroupIds" title="恢复默认：只排除角色世界书">默认(仅排除角色书)</button>
-                        <button type="button" class="wbo-link-btn" data-qe-preset="clear" data-qe-scope="globalHiddenGroupIds">全部显示</button>
-                        <button type="button" class="wbo-link-btn" data-qe-preset="invert" data-qe-scope="globalHiddenGroupIds">反选</button>
-                        <button type="button" class="wbo-link-btn" data-qe-preset="select-all" data-qe-scope="globalHiddenGroupIds">全部排除</button>
-                    </div>
-                    <div class="wbo-local-cats">${renderChips('globalHiddenGroupIds', settings.globalHiddenGroupIds)}</div>
-                </div>
-                <div class="wbo-local-divider"></div>
-                <div class="wbo-exclude-block">
-                    <div class="wbo-exclude-head">
-                        <span class="wbo-exclude-title">编辑下拉框</span>
-                        <span class="wbo-exclude-count" data-qe-count="editorHiddenGroupIds">${excludeCountText(sectionOptions.filter((s) => (settings.editorHiddenGroupIds || []).includes(s.id)).length, sectionOptions.length)}</span>
-                    </div>
-                    <div class="wbo-exclude-quick-row">
-                        <button type="button" class="wbo-link-btn" data-qe-preset="copy-global" data-qe-scope="editorHiddenGroupIds">同全局</button>
-                        <button type="button" class="wbo-link-btn" data-qe-preset="char-only" data-qe-scope="editorHiddenGroupIds">仅排除角色书</button>
-                        <button type="button" class="wbo-link-btn" data-qe-preset="clear" data-qe-scope="editorHiddenGroupIds">全部显示</button>
-                        <button type="button" class="wbo-link-btn" data-qe-preset="invert" data-qe-scope="editorHiddenGroupIds">反选</button>
-                        <button type="button" class="wbo-link-btn" data-qe-preset="select-all" data-qe-scope="editorHiddenGroupIds">全部排除</button>
-                    </div>
-                    <div class="wbo-local-cats">${renderChips('editorHiddenGroupIds', settings.editorHiddenGroupIds)}</div>
-                </div>
+                <div class="wbo-qe-editor-mount"></div>
             </div>
+            `}
         </div>
         ${isSplitMode ? '' : `
         <div class="wbo-qe-foot">
@@ -1231,6 +1206,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
             const qhubBodyEl = pop.querySelector('.wbo-qhub-body') || pop;
             ensureDropdownSurface(pop, qhubBodyEl, null, {
                 reference: () => createHostWorldbookSurfaceReference(anchorEl),
+                opaqueShellBase: true,
             });
         } catch { /* fallback to opaque CSS surface */ }
     }
@@ -1333,20 +1309,14 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         }).join('');
     };
 
-    const syncExcludeUi = () => {
-        const cur = _callbacks?.getState?.()?.settings || settings;
-        for (const key of ['globalHiddenGroupIds', 'editorHiddenGroupIds']) {
-            const set = new Set(Array.isArray(cur[key]) ? cur[key] : []);
-            pop.querySelectorAll(`[data-qe-target="${key}"]`).forEach((btn) => {
-                const gid = btn.getAttribute('data-qe-gid') || '';
-                const sec = sectionOptions.find((s) => s.id === gid);
-                if (sec) syncExcludeChip(btn, sec, set.has(gid));
-            });
-            const hiddenCnt = sectionOptions.filter((s) => set.has(s.id)).length;
-            const cntEl = pop.querySelector(`[data-qe-count="${key}"]`);
-            if (cntEl) cntEl.textContent = excludeCountText(hiddenCnt, sectionOptions.length);
-        }
-    };
+    const excludeMount = pop.querySelector('.wbo-qe-editor-mount');
+    if (excludeMount) {
+        mountQuickExcludeEditor(excludeMount, {
+            sectionOptions,
+            getSettings: () => _callbacks?.getState?.()?.settings || settings,
+            onMutation: async () => { await _callbacks?.onMutation({ save: true }); },
+        });
+    }
 
     renderQhubCombos();
 
@@ -1354,6 +1324,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         tabBtn.addEventListener('click', () => {
             const nextTab = tabBtn.getAttribute('data-qhub-tab') === 'exclude' ? 'exclude' : 'presets';
             activeHubTab = nextTab;
+            pop.classList.toggle('is-exclusion-view', nextTab === 'exclude');
             if (!forceTab && _callbacks) {
                 const cur = _callbacks.getState().settings;
                 cur.quickHubLastTab = nextTab;
@@ -1510,57 +1481,6 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         if (ev.target === backdrop) closeGroupVisibilityPopover();
     });
 
-    pop.querySelectorAll('[data-qe-target]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            if (!_callbacks) return;
-            const key = btn.getAttribute('data-qe-target');
-            const gid = btn.getAttribute('data-qe-gid');
-            if (!key || !gid) return;
-            const cur = _callbacks.getState().settings;
-            const set = new Set(Array.isArray(cur[key]) ? cur[key] : []);
-            if (set.has(gid)) set.delete(gid);
-            else set.add(gid);
-            cur[key] = [...set];
-            if (gid === SPECIAL_GROUPS.CHARACTER) {
-                // 「角色世界书」是**一个总开关**（小人图标）：在任一排除面板里放开/排除它，
-                // 两个下拉的排除列表要一起跟上，否则会留下"全局显示、编辑框还排除"的半开状态，
-                // 图标也就没法同时说真话。
-                setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
-            } else {
-                // 其它分组只改各自 scope 的列表，然后把角色书显隐按唯一口径推回来。
-                syncCharBooksVisibilityFromExclusions(cur);
-            }
-            syncExcludeUi();
-            await _callbacks.onMutation({ save: true });
-        });
-    });
-
-    pop.querySelectorAll('[data-qe-preset]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            if (!_callbacks) return;
-            const preset = btn.getAttribute('data-qe-preset');
-            const scopeKey = btn.getAttribute('data-qe-scope');
-            if (!preset || !scopeKey) return;
-            const cur = _callbacks.getState().settings;
-            if (preset === 'clear') {
-                cur[scopeKey] = [];
-            } else if (preset === 'select-all') {
-                cur[scopeKey] = sectionOptions.map((s) => s.id);
-            } else if (preset === 'invert') {
-                const prev = new Set(Array.isArray(cur[scopeKey]) ? cur[scopeKey] : []);
-                cur[scopeKey] = sectionOptions.map((s) => s.id).filter((id) => !prev.has(id));
-            } else if (preset === 'char-only') {
-                cur[scopeKey] = [SPECIAL_GROUPS.CHARACTER];
-            } else if (preset === 'copy-global') {
-                cur[scopeKey] = Array.isArray(cur.globalHiddenGroupIds) ? [...cur.globalHiddenGroupIds] : [];
-            }
-            // 同上：预设也只是改了列表，显隐开关由列表推出来（含"全部显示" → 小人恢复未划掉）。
-            syncCharBooksVisibilityFromExclusions(cur);
-            syncExcludeUi();
-            await _callbacks.onMutation({ save: true });
-        });
-    });
-
     pop.querySelector('#wbo-qe-open-mgr')?.addEventListener('click', () => {
         closeGroupVisibilityPopover();
         openManagerModal();
@@ -1598,7 +1518,8 @@ function openGroupVisibilityPopover(anchorBtn, groupId, groupName) {
     const { settings } = _callbacks.getState();
 
     const gHidden = Array.isArray(settings.globalHiddenGroupIds) && settings.globalHiddenGroupIds.includes(groupId);
-    const eHidden = Array.isArray(settings.editorHiddenGroupIds) && settings.editorHiddenGroupIds.includes(groupId);
+    const eHidden = getEffectiveHiddenGroupIds(settings, 'editor').includes(groupId);
+    const editorFollowsGlobal = settings.editorHiddenGroupsFollowGlobal === true;
 
     const backdrop = document.createElement('div');
     backdrop.id = 'wbo-vis-popover-backdrop';
@@ -1614,8 +1535,8 @@ function openGroupVisibilityPopover(anchorBtn, groupId, groupName) {
             <span>在全局激活框显示</span>
         </label>
         <label class="wbo-check-line">
-            <input type="checkbox" data-vis-scope="editorHiddenGroupIds"${eHidden ? '' : ' checked'}>
-            <span>在编辑下拉框显示</span>
+            <input type="checkbox" data-vis-scope="editorHiddenGroupIds"${eHidden ? '' : ' checked'}${editorFollowsGlobal ? ' disabled' : ''}>
+            <span>${editorFollowsGlobal ? '编辑下拉框跟随全局设置' : '在编辑下拉框显示'}</span>
         </label>
     `;
 
@@ -1665,6 +1586,7 @@ function openGroupVisibilityPopover(anchorBtn, groupId, groupName) {
             const scopeKey = cb.getAttribute('data-vis-scope');
             if (!scopeKey) return;
             const cur = _callbacks.getState().settings;
+            if (scopeKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
             const set = new Set(Array.isArray(cur[scopeKey]) ? cur[scopeKey] : []);
             if (!cb.checked) set.add(groupId);
             else set.delete(groupId);

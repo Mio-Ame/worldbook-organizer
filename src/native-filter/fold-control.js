@@ -92,17 +92,27 @@ export function trackFoldState(previous, view, gid, collapsed, sample) {
     return { ...history, [collapsed ? 'collapsed' : 'expanded']: sample };
 }
 
-export function captureSelect2Fold(list, readGroups, onFold, isSearching) {
+export function captureSelect2Fold(list, readGroups, onFold, isSearching, { protectRelease = false } = {}) {
     const controller = new AbortController();
     let down = null;
     function handle(event) {
+        if (event.type === 'mousedown') down = null;
         if (!(event.target instanceof Element) || !list.contains(event.target)) return;
+        // WHY: Collapse can move a new book under the pointer before Select2 handles mouseup.
+        if (protectRelease && down && event.button === 0 && event.timeStamp - down.at < 1000
+            && (event.type === 'mouseup' || (event.type === 'click' && event.detail > 0))) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (event.type === 'click') down = null;
+            return;
+        }
         if (!event.target.closest('[data-mp-toggle], .wbo-dd-group-head, .select2-results__group')) return;
         if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
         const hit = matchFoldControl(event.target, list, readGroups());
         if (!hit) return;
         if (isSearching() || hit.head.classList.contains('is-isolated')) return;
-        if (event.type === 'click' && event.detail > 0 && down?.gid === hit.gid && event.timeStamp - down.at < 1000) {
+        if (event.type === 'mouseup') return;
+        if (!protectRelease && event.type === 'click' && event.detail > 0 && down?.gid === hit.gid && event.timeStamp - down.at < 1000) {
             event.preventDefault();
             event.stopImmediatePropagation();
             down = null;
@@ -115,7 +125,9 @@ export function captureSelect2Fold(list, readGroups, onFold, isSearching) {
         }
         onFold(hit);
     }
-    for (const type of ['mousedown', 'click', 'keydown']) {
+    const events = ['mousedown', 'click', 'keydown'];
+    if (protectRelease) events.push('mouseup');
+    for (const type of events) {
         document.addEventListener(type, handle, { capture: true, signal: controller.signal });
     }
     return () => controller.abort();

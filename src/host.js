@@ -23,7 +23,9 @@ import {
     migrateSettingsOnWorldRename,
     normalizeSettings,
     parseOptionalFiniteNumber,
+    resolveEntryDisplayIndex,
     searchEntriesInPayload,
+    sortEntryListItems,
     updateCachedCharBindings,
 } from './core.js';
 import { pushCrumb } from './core/crumbs.js';
@@ -723,20 +725,21 @@ async function _deleteWorldbookEntryDirectUnlocked(clean, uid) {
  *
  * @param {string} worldName
  * @param {Array<string | number> | ((entries: object) => Array<string | number>)} orderedUids
- * @param {{ syncOrder?: boolean }} [options={}]
+ * @param {{ syncOrder?: boolean, excludeUids?: Iterable<string | number> | ((entries: object) => Iterable<string | number>) }} [options={}]
  * @returns {Promise<{ ok: boolean, updatedCount: number, orderedUids?: string[], updatesByUid?: Record<string, any>, error?: string }>}
  */
 export async function saveWorldbookEntriesOrderDirect(worldName, orderedUids, options = {}) {
     const syncOrder = Boolean(options?.syncOrder);
+    const excludeUids = options?.excludeUids ?? null;
     const clean = String(worldName ?? '').trim();
     if (!clean) return { ok: false, updatedCount: 0, error: '世界书名称为空' };
     if (typeof orderedUids !== 'function' && (!Array.isArray(orderedUids) || orderedUids.length === 0)) {
         return { ok: false, updatedCount: 0, error: '条目顺序列表为空' };
     }
-    return withWorldbookWriteLock(clean, () => _saveWorldbookEntriesOrderDirectUnlocked(clean, orderedUids, syncOrder));
+    return withWorldbookWriteLock(clean, () => _saveWorldbookEntriesOrderDirectUnlocked(clean, orderedUids, syncOrder, excludeUids));
 }
 
-async function _saveWorldbookEntriesOrderDirectUnlocked(clean, orderedUids, syncOrder) {
+async function _saveWorldbookEntriesOrderDirectUnlocked(clean, orderedUids, syncOrder, excludeUids = null) {
 
     let data = await fetchWorldInfoUncached(clean);
     if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
@@ -746,11 +749,85 @@ async function _saveWorldbookEntriesOrderDirectUnlocked(clean, orderedUids, sync
 
     const desiredOrder = typeof orderedUids === 'function' ? orderedUids(data.entries) : orderedUids;
     if (!desiredOrder.length) return { ok: true, updatedCount: 0 };
-    const plan = computeReorderedEntries(data.entries, desiredOrder, { syncOrder });
+    let plan = computeReorderedEntries(data.entries, desiredOrder, { syncOrder });
     if (plan.updates.length === 0) {
         data = null;
         return { ok: false, updatedCount: 0, error: '未找到可排序的条目' };
     }
+    let excludedSet = new Set();
+    try {
+        const excluded = typeof excludeUids === 'function' ? excludeUids(data.entries) : excludeUids;
+        if (excluded && typeof excluded[Symbol.iterator] === 'function') {
+            excludedSet = new Set([...excluded].map((uid) => String(uid ?? '').trim()).filter(Boolean));
+        }
+    } catch {
+        data = null;
+        return { ok: false, updatedCount: 0, error: '无法确认只读条目的排序保护' };
+    }
+    // WHY: Dropping protected rows after dense planning would move them out of their original sparse global slots.
+    if (excludedSet.size > 0) {
+        const currentRows = [];
+        const seen = new Set();
+        let fallbackIndex = 0;
+        for (const [key, entry] of Object.entries(data.entries)) {
+            const uid = String(entry?.uid ?? key ?? fallbackIndex).trim();
+            const index = fallbackIndex++;
+            if (!uid || seen.has(uid) || !entry || typeof entry !== 'object') continue;
+            seen.add(uid);
+            const order = parseOptionalFiniteNumber(entry.order) ?? 100;
+            currentRows.push({
+                uid,
+                displayIndex: resolveEntryDisplayIndex(entry, key, index),
+                order,
+            });
+        }
+        const sortedCurrentRows = sortEntryListItems(currentRows);
+        currentRows.splice(0, currentRows.length, ...sortedCurrentRows);
+        const writableSlots = currentRows.filter((row) => !excludedSet.has(row.uid));
+        const reorderedWritableUids = plan.orderedUids.filter((uid) => !excludedSet.has(String(uid)));
+        if (writableSlots.length !== reorderedWritableUids.length) {
+            data = null;
+            return { ok: false, updatedCount: 0, error: '无法为只读条目保留原排序位置' };
+        }
+        const slotsByUid = new Map(reorderedWritableUids.map((uid, index) => [uid, writableSlots[index]]));
+        plan = {
+            ...plan,
+            updates: plan.updates.map((update) => {
+                if (excludedSet.has(String(update.uid))) return update;
+                const slot = slotsByUid.get(update.uid);
+                if (!slot) return update;
+                return {
+                    ...update,
+                    displayIndex: slot.displayIndex,
+                    ...(syncOrder ? { order: slot.order } : {}),
+                };
+            }),
+        };
+        // WHY: Only updates that will be sent to the host may influence the projected reread order.
+        const actualUpdates = plan.updates.filter((update) => !excludedSet.has(String(update.uid)));
+        const plannedByUid = new Map(actualUpdates.map((update) => [String(update.uid), update]));
+        const projectedOrder = sortEntryListItems(currentRows.map((row) => {
+            const update = plannedByUid.get(String(row.uid));
+            if (!update) return row;
+            return {
+                ...row,
+                displayIndex: update.displayIndex,
+                ...(syncOrder && Number.isFinite(update.order) ? { order: update.order } : {}),
+            };
+        })).map((row) => String(row.uid));
+        // WHY: Tied legacy sort coordinates can make a seemingly safe sparse rewrite move a readonly anchor after host sorting.
+        if (projectedOrder.length !== plan.orderedUids.length
+            || projectedOrder.some((uid, index) => uid !== String(plan.orderedUids[index]))) {
+            data = null;
+            return { ok: false, updatedCount: 0, error: '无法在保持只读条目原排序位置时完成排序' };
+        }
+    }
+    const updatesToApply = plan.updates.filter((update) => !excludedSet.has(String(update.uid)));
+    if (updatesToApply.length === 0) {
+        data = null;
+        return { ok: true, updatedCount: 0, orderedUids: plan.orderedUids, updatesByUid: {} };
+    }
+    const updatesByUid = Object.fromEntries(updatesToApply.map((update) => [update.uid, update]));
 
     const origEntries = data.originalData && typeof data.originalData === 'object'
         ? data.originalData.entries
@@ -763,7 +840,7 @@ async function _saveWorldbookEntriesOrderDirectUnlocked(clean, orderedUids, sync
         )
         : null;
 
-    for (const upd of plan.updates) {
+    for (const upd of updatesToApply) {
         let entry = null;
         if (Array.isArray(data.entries)) {
             const idx = Number(upd.key);
@@ -860,9 +937,9 @@ async function _saveWorldbookEntriesOrderDirectUnlocked(clean, orderedUids, sync
     data = null;
     return {
         ok: true,
-        updatedCount: plan.updates.length,
+        updatedCount: updatesToApply.length,
         orderedUids: plan.orderedUids,
-        updatesByUid: plan.updatesByUid,
+        updatesByUid,
     };
 }
 

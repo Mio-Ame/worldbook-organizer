@@ -12,6 +12,9 @@
  */
 
 import { withWorldbookWriteLock } from '../host.js';
+import { loadDatabaseAutoGroupModule, peekDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
+import { prepareDatabaseAutoGroupWriteGuard } from './database-auto-group-write-guard.js';
+import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import {
     GROUP_MODES,
     MODULE_NAME,
@@ -660,17 +663,39 @@ export async function applyWorldbookTogglePlan(worldName, togglePlan, { preserve
 }
 
 async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNativePosition) {
-
+    let databaseGuard;
+    try {
+        // WHY: Load the classifier before the final full-book read so a third-party table write cannot be overwritten by an older payload.
+        const preparedGuard = prepareDatabaseAutoGroupWriteGuard({
+            worldName: clean,
+            getSettings,
+            peekModule: peekDatabaseAutoGroupModule,
+            loadModule: loadDatabaseAutoGroupModule,
+        });
+        databaseGuard = preparedGuard && typeof preparedGuard.then === 'function' ? await preparedGuard : preparedGuard;
+    } catch {
+        return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: '数据库条目保护暂不可用，未写入世界书' };
+    }
     let payload = await fetchWorldInfoUncached(clean);
     if (!payload || typeof payload !== 'object' || !('entries' in payload)) {
         return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: `无法读取世界书「${clean}」` };
     }
 
-    const before = typeof togglePlan === 'function' ? extractWorldbookEntrySummaries(payload) : null;
-    const plan = before ? togglePlan(before) : togglePlan;
+    const currentSettings = getSettings();
+    const currentBookConfig = currentSettings.books?.[clean];
+    const databaseEnabled = isDatabaseAutoGroupingEnabled(currentSettings, clean, currentBookConfig);
+    if (databaseEnabled && !databaseGuard?.module) {
+        payload = null;
+        return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: '数据库条目保护尚未就绪，未写入世界书' };
+    }
+    const summaries = extractWorldbookEntrySummaries(payload);
+    const requestedPlan = typeof togglePlan === 'function' ? togglePlan(summaries) : togglePlan;
+    // Recheck current settings and markers under the shared write lock after the last await.
+    const plan = databaseEnabled
+        ? databaseGuard.module.filterDatabaseTogglePlan(requestedPlan, summaries, currentBookConfig?.assignments, { enabled: true })
+        : requestedPlan;
     const { changedCount, appliedChanges } = applyTogglePlanToPayload(payload, plan);
     if (changedCount === 0) {
-        const summaries = before || extractWorldbookEntrySummaries(payload);
         payload = null;
         cacheLightDisabledSnapshot(clean, summaries);
         return { ok: true, changedCount: 0, appliedChanges: [], summaries };
@@ -700,12 +725,9 @@ async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNati
 
     await syncHostCacheAndOpenEditorIfPresent(clean, payload, appliedChanges, preserveNativePosition);
 
-    const summaries = before || extractWorldbookEntrySummaries(payload);
-    if (before) {
-        const changes = new Map(appliedChanges.map(({ uid, disabled }) => [uid, disabled]));
-        for (const entry of summaries) {
-            if (changes.has(entry.uid)) entry.disabled = changes.get(entry.uid);
-        }
+    const changes = new Map(appliedChanges.map(({ uid, disabled }) => [uid, disabled]));
+    for (const entry of summaries) {
+        if (changes.has(entry.uid)) entry.disabled = changes.get(entry.uid);
     }
     payload = null;
     cacheLightDisabledSnapshot(clean, summaries);
@@ -734,11 +756,40 @@ export async function saveWorldbookEntryEdit(worldName, uid, editPatch = {}) {
 }
 
 async function _saveWorldbookEntryEditUnlocked(clean, targetUid, editPatch = {}) {
-
+    let databaseGuard;
+    try {
+        // WHY: Resolve protection before reading the payload that will be written back whole.
+        const preparedGuard = prepareDatabaseAutoGroupWriteGuard({
+            worldName: clean,
+            getSettings,
+            peekModule: peekDatabaseAutoGroupModule,
+            loadModule: loadDatabaseAutoGroupModule,
+        });
+        databaseGuard = preparedGuard && typeof preparedGuard.then === 'function' ? await preparedGuard : preparedGuard;
+    } catch {
+        return { ok: false, error: '数据库条目保护暂不可用，旧编辑草稿未保存' };
+    }
     let payload = await fetchWorldInfoUncached(clean);
     if (!payload || typeof payload !== 'object' || !('entries' in payload)) {
         payload = null;
         return { ok: false, error: `无法读取世界书「${clean}」` };
+    }
+
+    const latestSettings = getSettings();
+    const latestBookConfig = normalizeBookConfig(latestSettings.books?.[clean]);
+    const databaseEnabled = isDatabaseAutoGroupingEnabled(latestSettings, clean, latestBookConfig);
+    if (databaseEnabled && !databaseGuard?.module) {
+        payload = null;
+        return { ok: false, error: '数据库条目保护尚未就绪，旧编辑草稿未保存' };
+    }
+    if (databaseEnabled) {
+        const currentSummaries = extractWorldbookEntrySummaries(payload);
+        const { readOnlyUids } = databaseGuard.module.deriveDatabaseSections(currentSummaries, latestBookConfig.assignments);
+        // WHY: Re-read assignments after lazy import so an in-flight settings change cannot make a derived row writable.
+        if (readOnlyUids.has(targetUid)) {
+            payload = null;
+            return { ok: false, error: '该数据库条目当前由只读整理视图管理，旧编辑草稿未保存' };
+        }
     }
 
     const editRes = applyEntryEditToPayload(payload, targetUid, editPatch);

@@ -9,6 +9,7 @@
 import { NATIVE_ACTION_HINT, NATIVE_ACTION_TEXT, NATIVE_WB_AREA_SELECTOR, PLUGIN_VERSION, _diag, _editorDetachedMap, _globalDetachedMap, _latestClassification, _latestSettings, describeDiagTarget, diagNow, elChainText, elTagClass, getDetachedWorldNames, getHostContext, getLiveWorldIndexMap, getPowerUserSettings, hasCompatibleDropdownScript, hashDiagLabel, isTauriTavern } from '../native-filter.js';
 import { _foreignGroupingStats } from './foreign-grouper.js';
 import { readCrumbs } from '../core/crumbs.js';
+import { getEffectiveHiddenGroupIds } from '../core.js';
 
 function diagPathLength(event) {
     try {
@@ -1862,8 +1863,8 @@ export function buildConsistencyAudit(input = {}) {
     const active = new Set(input.activeGlobals || []);
     const pinned = new Set(Array.isArray(settings.pinnedBooks) ? settings.pinnedBooks : []);
     const excludedGroups = new Set([
-        ...(Array.isArray(settings.editorHiddenGroupIds) ? settings.editorHiddenGroupIds : []),
-        ...(Array.isArray(settings.globalHiddenGroupIds) ? settings.globalHiddenGroupIds : []),
+        ...getEffectiveHiddenGroupIds(settings, 'editor'),
+        ...getEffectiveHiddenGroupIds(settings, 'global'),
     ]);
     let bookSeq = 0;
 

@@ -1,4 +1,6 @@
 import { detectAutoGroups } from './core.js';
+import { loadDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
+import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import { loadWorldbookSummariesUncached, resolveGreetingCoordinationForBook } from './host.js';
 
 function yieldScanTurn(signal) {
@@ -15,7 +17,7 @@ function yieldScanTurn(signal) {
 }
 
 export async function scanWorldbooksForEntryGroups(worldNames, {
-    bookConfigs, strategy, customRules, onlyUngrouped, signal, onProgress,
+    bookConfigs, databaseAutoGroupingEnabled = true, strategy, customRules, onlyUngrouped, signal, onProgress,
     startIndex = 0, batchSize = Infinity,
 }) {
     const plans = new Map();
@@ -31,15 +33,43 @@ export async function scanWorldbooksForEntryGroups(worldNames, {
             const result = await loadWorldbookSummariesUncached(world, { signal });
             if (signal?.aborted) break;
             if (result.ok) {
+                const bookConfig = bookConfigs[world] || {};
+                let databaseEnabled = isDatabaseAutoGroupingEnabled({ databaseAutoGroupingEnabled }, world, bookConfig);
+                let databaseModule = null;
+                if (databaseEnabled) {
+                    databaseModule = await loadDatabaseAutoGroupModule(() => isDatabaseAutoGroupingEnabled(
+                        { databaseAutoGroupingEnabled }, world, bookConfig,
+                    ));
+                    databaseEnabled = isDatabaseAutoGroupingEnabled({ databaseAutoGroupingEnabled }, world, bookConfig);
+                    if (databaseEnabled && !databaseModule) {
+                        failed.push(world);
+                        nextIndex++;
+                        onProgress?.(nextIndex);
+                        await yieldScanTurn(signal);
+                        continue;
+                    }
+                }
+                const databaseView = databaseEnabled
+                    ? databaseModule.deriveDatabaseSections(result.summaries, bookConfig.assignments)
+                    : null;
+                const detectionSummaries = databaseView
+                    ? result.summaries.filter((entry) => !databaseView.readOnlyUids.has(String(entry.uid)))
+                    : result.summaries;
                 const greeting = strategy === 'smart' || strategy === 'greeting'
                     ? await resolveGreetingCoordinationForBook(world)
                     : null;
                 if (signal?.aborted) break;
-                const proposals = detectAutoGroups(result.summaries, {
+                const detected = detectAutoGroups(detectionSummaries, {
                     strategy, customRules, onlyUngrouped,
-                    existingAssignments: bookConfigs[world]?.assignments,
+                    existingAssignments: bookConfig.assignments,
                     greetingIndex: greeting?.greetingIndex,
                 });
+                const proposals = databaseEnabled
+                    ? databaseModule.filterDatabaseGroupProposals(detected, result.summaries, bookConfig.assignments, {
+                        enabled: true,
+                        onlyUngrouped,
+                    })
+                    : detected;
                 if (proposals.length) {
                     const titles = new Map(result.summaries.map(({ uid, title }) => [uid, title]));
                     plans.set(world, proposals.map((proposal) => ({

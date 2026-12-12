@@ -15,7 +15,8 @@
 
 import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, setDropdownGroupCollapsed, syncPickerFontFollow, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
-import { allGroupsExpandLimit, orderSectionsForExternalDropdown } from '../core/settings.js';
+import { SPECIAL_GROUPS, allGroupsExpandLimit, getEffectiveHiddenGroupIds, orderSectionsForExternalDropdown, shouldRevealAllExcludedGroups } from '../core/settings.js';
+import { isBookVisibleInSelector } from '../core/classify.js';
 import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, readDropdownBackground, syncDropdownTypography } from './bar-mount.js';
 import { computeDropdownHeight } from './dropdown-height.js';
 import { matchFoldControl, measureFoldRows, sampleFoldIcon, syncFoldControl, trackFoldState } from './fold-control.js';
@@ -570,6 +571,9 @@ function applyForeignVisibility(state, action, foldedGid = '') {
         state.foldStates = trackFoldState(state.foldStates, state.active, foldedGid, action === 'collapse',
             { ..._foreignGroupingStats.foldResult, rowsFullyVisible, px, pxEffective });
     }
+    for (const row of state.hiddenRows || []) {
+        row.classList.add(FOREIGN_HIDDEN_CLASS, HIDDEN_CLASS);
+    }
     const favRows = blockRows.get(PINNED_BLOCK) || [];
     const body = [...favRows, empties.get(PINNED_BLOCK)].filter(isVisible);
     const pinHead = heads.get(PINNED_BLOCK);
@@ -704,9 +708,25 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     });
     const mounted = getActiveGlobalWorldSet() || new Set();
     const pinned = new Set(_latestSettings?.pinnedBooks || []);
-    const sections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || []);
-    const names = mapped.map(({ name }) => name);
-    const metaByName = new Map(mapped.map(({ name, meta }) => [name, meta]));
+    const globalHidden = new Set(getEffectiveHiddenGroupIds(_latestSettings, 'global'));
+    const followExclusions = _latestSettings?.editorHiddenGroupsFollowGlobal === true;
+    const revealExcluded = shouldRevealAllExcludedGroups(_latestSettings, 'global');
+    const applyFollowExclusions = followExclusions && !revealExcluded;
+    const hiddenRows = applyFollowExclusions
+        ? new Set(mapped.filter(({ name, meta }) => !isBookVisibleInSelector({
+            bookMeta: meta,
+            activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
+            showCharBooks: revealExcluded,
+            hiddenGroupIds: globalHidden,
+            isSelected: mounted.has(name),
+        })).map(({ row }) => row))
+        : new Set();
+    const visibleMapped = mapped.filter(({ row }) => !hiddenRows.has(row));
+    const sections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || [])
+        .filter((section) => !applyFollowExclusions || !globalHidden.has(section.id));
+    const names = visibleMapped.map(({ name }) => name);
+    const metaByName = new Map(visibleMapped.map(({ name, meta }) => [name, meta]));
+    state.hiddenRows = hiddenRows;
     const model = buildDropdownModel({ names, metaFor: (name) => metaByName.get(name), mounted, pinned, sections, pinnedTotal: pinned.size, activePill: state.active });
     if (!model.pills.some((pill) => pill.id === state.active)) state.active = ALL_PILL;
     const blocks = model.blocks.filter((block) => shouldRenderBlock(block, { activePill: state.active }));
@@ -1076,7 +1096,10 @@ export function teardownForeignGrouping() {
 export function foreignGroupingSignature() {
     try {
         const sections = _latestClassification?.orderedSections || [];
-        return `${_latestSettings?.showCharBooks ? 1 : 0}|${sections.length}|${_latestClassification?.byName?.size || 0}`;
+        const hidden = [...getEffectiveHiddenGroupIds(_latestSettings, 'global')].sort().join(',');
+        const reveal = shouldRevealAllExcludedGroups(_latestSettings, 'global') ? 1 : 0;
+        const follow = _latestSettings?.editorHiddenGroupsFollowGlobal === true ? 1 : 0;
+        return String(follow) + '|' + reveal + '|' + hidden + '|' + sections.length + '|' + (_latestClassification?.byName?.size || 0);
     } catch {
         return '';
     }

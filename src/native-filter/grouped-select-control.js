@@ -7,6 +7,12 @@
 import { SPECIAL_GROUPS, allGroupsExpandLimit } from '../core.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
 import { middleNameHtml } from '../middle-name.js';
+import {
+    bookJumpStatusLabel,
+    buildBookJumpGroups,
+    excludeActiveGlobalFavorites,
+    renderPinnedFavoriteSection,
+} from './book-jump-priority.js';
 import { ensureDropdownSurface } from './bar-mount.js';
 import { liveDialogSelectFor } from './diagnostics.js';
 import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
@@ -92,6 +98,7 @@ export function attachGroupedSelectControl(
         collapseCharByDefault = true,
         prioritizeCharGroup = false,
         placeholder = '--- 未选择 ---',
+        bookJump = null,
     } = {},
 ) {
     if (!selectEl) return;
@@ -119,6 +126,12 @@ export function attachGroupedSelectControl(
         trigger.disabled = selectEl.disabled;
         const textSpan = trigger.querySelector('.wbo-mobile-trigger-text');
         if (!textSpan) return;
+        if (bookJump) {
+            const label = selectEl.selectedOptions[0]?.text || placeholder;
+            textSpan.textContent = label;
+            trigger.title = label;
+            return;
+        }
         const selectedOpts = Array.from(selectEl.selectedOptions || []).filter((o) => o.value !== '');
         if (selectedOpts.length === 0) {
             const ph = multiple
@@ -209,11 +222,22 @@ export function attachGroupedSelectControl(
         }
         closeAllOpenWorldDropdowns({ except: role });
 
-        const { bareBooks, sections } = buildPopupGroupedSections(selectEl, {
+        const groupOptions = {
             currentAvatar,
             prioritizeCharGroup,
             pinSelectedSection: multiple && role !== 'global',
-        });
+        };
+        const grouped = bookJump
+            ? buildBookJumpGroups({
+                selectEl,
+                bookJump,
+                classification: _latestClassification,
+                buildGroupedSections: buildPopupGroupedSections,
+                options: groupOptions,
+            })
+            : buildPopupGroupedSections(selectEl, groupOptions);
+        const { bareBooks, sections, optByRealName } = grouped;
+        const activeGlobalNames = grouped.activeGlobalNames || new Set();
         const selection = lastSelection?.value === selectEl.value ? lastSelection : null;
         const selectionGroup = selection && sections.find((section) => section.books.some((book) => book.value === selection.value));
         let activePillId = SPECIAL_GROUPS.ALL;
@@ -228,7 +252,7 @@ export function attachGroupedSelectControl(
         // which is *below* a stacked stitch window (10020 + stackIdx) and gets painted behind the card —
         // that was the "选书下拉打不开" bug when entering the stitch workbench from the dedup page.
         const ownOverlay = selectEl.closest('.wbo-modal-overlay');
-        const mountRoot = panelRoot || ownOverlay || selectEl.closest('dialog') || document.body;
+        const mountRoot = bookJump?.root || panelRoot || ownOverlay || selectEl.closest('dialog') || document.body;
         const overlay = document.createElement('div');
         overlay.className = 'wbo-mp-backdrop';
         openOverlay = overlay;
@@ -244,7 +268,7 @@ export function attachGroupedSelectControl(
         popover.innerHTML = `
             <div class="wbo-mp-top">
                 ${pickerSearchHtml('wbo-pop-search', '搜索世界书 / 角色名...', '搜索世界书或角色名')}
-                ${panelRoot ? '' : `<button type="button" class="wbo-mp-clear-selection" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清空已选</button>`}
+                ${panelRoot || bookJump ? '' : `<button type="button" class="wbo-mp-clear-selection" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清空已选</button>`}
             </div>
             <div class="wbo-mp-pills-row">
                 <div class="wbo-pills-rail">
@@ -567,7 +591,7 @@ export function attachGroupedSelectControl(
             syncExpand();
         };
 
-        const renderPopRowHtml = (b, selectedSet) => {
+        const renderPopRowHtml = (b, selectedSet, { inlineSubtitle = false } = {}) => {
             const isSel = selectedSet.has(b.value);
             const meta = _latestClassification?.byName?.get(b.realName);
             const owner = String(meta?.charOwners?.[0]?.charName || meta?.charOwners?.[0]?.name || '').trim();
@@ -592,15 +616,24 @@ export function attachGroupedSelectControl(
                     </div>
                 `;
             }
+            // WHY: Workbench priority rows use the same fixed single-line box as the native editor.
+            const title = inlineSubtitle ? rowTitle : (b.primaryTitle || b.realName);
+            const subtitle = inlineSubtitle ? rowSub : b.subtitle;
+            const label = subtitle ? `${title} · ${subtitle}` : title;
+            const option = optByRealName.get(b.realName);
+            const status = bookJump
+                ? bookJumpStatusLabel(b, option, selectEl.value, activeGlobalNames, bookJump.status)
+                : '';
             return `
                 <div class="wbo-mp-row${isSel ? ' is-selected' : ''}">
-                    <button type="button" class="wbo-mp-row-main" title="${escHtml(b.primaryTitle || b.realName)}" data-pop-val="${escHtml(b.value)}">
+                    <button type="button" class="wbo-mp-row-main" title="${escHtml(label)}" data-pop-val="${escHtml(b.value)}">
                         <span class="wbo-mp-row-text">
-                            <span class="wbo-mp-row-title">${escHtml(b.primaryTitle)}</span>
-                            ${b.subtitle ? `<span class="wbo-mp-row-sub">${escHtml(b.subtitle)}</span>` : ''}
+                            <span class="wbo-mp-row-title">${escHtml(title)}</span>
+                            ${subtitle ? `<span class="wbo-mp-row-sub${inlineSubtitle ? ' is-inline' : ''}">${escHtml(subtitle)}</span>` : ''}
                         </span>
                     </button>
                     <div class="wbo-mp-row-actions">
+                        ${status ? `<span class="wbo-s2-badge" title="${escHtml(status)}">${escHtml(status)}</span>` : ''}
                         ${pinHtml}
                     </div>
                 </div>
@@ -613,12 +646,24 @@ export function attachGroupedSelectControl(
             if (clearBtn instanceof HTMLElement) clearBtn.hidden = selectedSet.size === 0;
             const q = searchQuery.trim().toLowerCase();
             const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+            if (bookJump) pillsEl.closest('.wbo-mp-pills-row').hidden = Boolean(q);
             if (!q && activePillId === SPECIAL_GROUPS.PINNED) {
-                const pinned = getPinnedBooks();
+                const allPinned = getPinnedBooks();
+                const filtered = bookJump
+                    ? excludeActiveGlobalFavorites(allPinned, activeGlobalNames)
+                    : { books: allPinned, hiddenByGlobals: 0 };
+                const pinned = filtered.books;
                 const collapsed = Boolean(localCollapsed[SPECIAL_GROUPS.PINNED]);
-                listEl.innerHTML = pinned.length > 0
-                    ? `<div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}"><button type="button" class="wbo-mp-sec-head" data-pop-toggle="${SPECIAL_GROUPS.PINNED}" aria-expanded="${!collapsed}"><i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i><span class="wbo-group-name">★ 已收藏</span><span class="wbo-group-count">${pinned.length}</span></button>${collapsed ? '' : `<div class="wbo-mp-sec-body">${pinned.map((b) => renderPopRowHtml(b, selectedSet)).join('')}</div>`}</div>`
-                    : '<div class="wbo-empty-hint">暂无收藏世界书，点击行右侧 ☆ 可收藏</div>';
+                listEl.innerHTML = renderPinnedFavoriteSection({
+                    allPinnedBooks: allPinned,
+                    books: pinned,
+                    hiddenByGlobals: filtered.hiddenByGlobals,
+                    collapsed,
+                    renderBookRow: book => renderPopRowHtml(book, selectedSet),
+                });
+                listEl.dataset.wboActivePill = activePillId;
+                // WHY: This isolated branch returns before the shared cap; short favorites must not inherit the taller All-view height.
+                applyPickerListCap(listEl, { isolated: true, collapsed });
                 return;
             }
             const isIsolated = !q && activePillId !== SPECIAL_GROUPS.ALL;
@@ -629,7 +674,7 @@ export function attachGroupedSelectControl(
                     : bareBooks)
                 : [];
             const bareHtml = matchingBare.length > 0
-                ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${matchingBare.map((b) => renderPopRowHtml(b, selectedSet)).join('')}</div></div>`
+                ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${matchingBare.map((b) => renderPopRowHtml(b, selectedSet, { inlineSubtitle: Boolean(bookJump) })).join('')}</div></div>`
                 : '';
 
             // 与主选择器同一口径：全部视图只展开前 N 组，其余只留一行分组栏。
@@ -642,6 +687,7 @@ export function attachGroupedSelectControl(
                     ? sec.books.filter((b) => tokens.every((tok) => b.searchableText.includes(tok)))
                     : sec.books;
                 if (books.length === 0) return '';
+                if (bookJump && q) return books.map((b) => renderPopRowHtml(b, selectedSet)).join('');
                 const beyondPopLimit = !isIsolated && popExpandLimit > 0 && popSectionIndex >= popExpandLimit;
                 popSectionIndex += 1;
                 popLimitStats.sections += 1;

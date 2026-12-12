@@ -1269,6 +1269,17 @@ li.wbo-dd-dupe-hidden {
     white-space: nowrap !important;
 }
 
+@media (min-width: 681px) {
+    /* WHY: separate owner and book titles, and mark neighboring role books without changing R15 row geometry. */
+    .select2-dropdown[data-wbo-instance-role="editor"] li[data-wbo-dd-group="__char__"] .wbo-s2-item.wbo-s2-char-row {
+        box-shadow: inset 0 -1px 0 rgba(128, 128, 128, 0.32) !important;
+        box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 16%, transparent) !important;
+    }
+    .select2-dropdown[data-wbo-instance-role="editor"] li[data-wbo-dd-group="__char__"] .wbo-s2-item.wbo-s2-char-row .wbo-s2-main {
+        gap: 9px !important;
+    }
+}
+
 [data-wbo-binding-instance] .is-multi-row {
     box-sizing: border-box;
     height: 40px !important;

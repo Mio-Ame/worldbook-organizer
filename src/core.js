@@ -11,7 +11,7 @@
  */
 
 // Re-exported from core/settings.js — same names, same order as before the split.
-export { DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS, DEFAULT_SETTINGS, GROUP_COLOR_PALETTE, LOCAL_ORGANIZE_CATEGORIES, MODULE_NAME, SECTION_ORDER_VERSION, SPECIAL_GROUPS, addCustomGroup, charaFileName, compareZhCn, deepClone, getVisibleSectionMoveBounds, allGroupsExpandLimit, isCharBooksExcluded, moveSectionOrder, setCharBooksExcluded, syncCharBooksVisibilityFromExclusions, normalizeImportOrganize, normalizeSettings, orderSectionsForExternalDropdown, promoteSectionToTop, reorderBookInGroup, reorderSection, suggestGlobalComboName } from './core/settings.js';
+export { DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS, DEFAULT_SETTINGS, GROUP_COLOR_PALETTE, LOCAL_ORGANIZE_CATEGORIES, MODULE_NAME, SECTION_ORDER_VERSION, SPECIAL_GROUPS, addCustomGroup, charaFileName, compareZhCn, deepClone, getVisibleSectionMoveBounds, allGroupsExpandLimit, getEffectiveHiddenGroupIds, shouldRevealAllExcludedGroups, isCharBooksExcluded, moveSectionOrder, setCharBooksExcluded, syncCharBooksVisibilityFromExclusions, normalizeImportOrganize, normalizeSettings, orderSectionsForExternalDropdown, promoteSectionToTop, reorderBookInGroup, reorderSection, suggestGlobalComboName } from './core/settings.js';
 
 // Re-exported from core/bindings.js — same names, same order as before the split.
 export { computeScanPromptState, createGroupId, extractEmbeddedCharacterBookPreview, findCardsWithUnimportedBooks, findUnboundCharacterNameMatches, findUnscannedShallowCharacters, normalizeMatchName, summarizeCharacterWorldCoverage, summarizePersonaWorldBindings, updateCachedCharBindings } from './core/bindings.js';

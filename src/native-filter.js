@@ -31,6 +31,8 @@ import {
     SPECIAL_GROUPS,
     allGroupsExpandLimit,
     compareZhCn,
+    getEffectiveHiddenGroupIds,
+    shouldRevealAllExcludedGroups,
     isBookVisibleInCharBindPopup,
     isBookVisibleInSelector,
     orderSectionsForExternalDropdown,
@@ -38,6 +40,7 @@ import {
 } from './core.js';
 import { getActiveGlobalWorldSet, getCharLoreEntries, getCurrentCharacterAvatar, getCurrentEditorWorldName, getHostContext, getPowerUserSettings, getWorldNames, isTauriTavern, saveSettings } from './host.js';
 import { isPhoneLike } from './core/env.js';
+import { installDesktopEditorOpenFocus } from './native-filter/desktop-editor-focus.js';
 import { schedulePickerOpenFocus } from './native-filter/picker-focus-diagnostics.js';
 import { restoreContentAnchor, scrollContentToItem, scrollNativeWorldEntry } from './content-scroll.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
@@ -56,6 +59,7 @@ import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprin
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
 import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
 import { attachGroupedSelectControl, closeGroupedSelectControl, detachGroupedSelectControl, groupedSelectControls } from './native-filter/grouped-select-control.js';
+import { noteForeignBookJumpPress, syncForeignBookJump, syncForeignBookJumpDocks } from './native-filter/foreign-book-jump.js';
 import { openMobileEditorPickerSheet } from './native-filter/mobile-editor-picker.js';
 import { enhanceOpenGlobalDropdown } from './native-filter/global-dropdown.js';
 import { cleanupOpenEditorDropdown, enhanceOpenEditorDropdown } from './native-filter/editor-dropdown.js';
@@ -1458,7 +1462,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.451';
+export const PLUGIN_VERSION = '2.35.452';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1946,10 +1950,12 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
         ? selectEl.querySelectorAll('optgroup[data-wbo-group]').length
         : 0;
 
-    const hiddenList = mode === 'global'
-        ? (Array.isArray(settings.globalHiddenGroupIds) ? settings.globalHiddenGroupIds : [SPECIAL_GROUPS.CHARACTER])
-        : (Array.isArray(settings.editorHiddenGroupIds) ? settings.editorHiddenGroupIds : [SPECIAL_GROUPS.CHARACTER]);
+    const scope = mode === 'global' ? 'global' : 'editor';
+    const hiddenList = getEffectiveHiddenGroupIds(settings, scope);
     const hiddenSig = [...hiddenList].sort().join(',');
+    // WHY: Follow changes visibility even when both exclusion arrays and showCharBooks stay unchanged.
+    const followExclusions = settings?.editorHiddenGroupsFollowGlobal === true;
+    const revealAllExcludedGroups = shouldRevealAllExcludedGroups(settings, scope);
     const pinnedSig = [...(Array.isArray(settings.pinnedBooks) ? settings.pinnedBooks : [])].sort().join(',');
     const currentChatAvatarSig = mode === 'editor' && settings.pinCurrentChatCharBookInEditor !== false
         ? (getCurrentCharacterAvatar() || '')
@@ -1959,6 +1965,8 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
     return JSON.stringify([
         mode,
         Boolean(settings.showCharBooks),
+        followExclusions,
+        revealAllExcludedGroups,
         hiddenSig,
         pinnedSig,
         currentChatAvatarSig,
@@ -2205,11 +2213,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     const placeholderOpts = [];
     const visibleOpts = [];
 
-    const globalHiddenSet = new Set(
-        Array.isArray(settings.globalHiddenGroupIds)
-            ? settings.globalHiddenGroupIds
-            : (settings.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : []),
-    );
+    const globalHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'global'));
 
     for (const opt of Array.from(selectEl.querySelectorAll('option'))) {
         if (opt.value === '') {
@@ -2221,7 +2225,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
         const visible = isBookVisibleInSelector({
             bookMeta: meta,
             activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
-            showCharBooks: Boolean(settings.showCharBooks),
+            showCharBooks: shouldRevealAllExcludedGroups(settings, 'global'),
             hiddenGroupIds: globalHiddenSet,
             isSelected: opt.selected,
             isCurrentlyEditing: false,
@@ -2403,11 +2407,8 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const bareTopOpts = [];
     const visibleByGroup = new Map();
 
-    const editorHiddenSet = new Set(
-        Array.isArray(settings.editorHiddenGroupIds)
-            ? settings.editorHiddenGroupIds
-            : (settings.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : []),
-    );
+    const editorHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'editor'));
+    const revealAllEditorExclusions = shouldRevealAllExcludedGroups(settings, 'editor');
     const currentChatAvatar = settings.pinCurrentChatCharBookInEditor !== false
         ? getCurrentCharacterAvatar()
         : null;
@@ -2435,7 +2436,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
         const visible = isActiveGlobal || isBookVisibleInSelector({
             bookMeta: meta,
             activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
-            showCharBooks: Boolean(settings.showCharBooks),
+            showCharBooks: revealAllEditorExclusions,
             hiddenGroupIds: editorHiddenSet,
             isSelected: opt.selected,
             isCurrentlyEditing: isEditing,
@@ -2446,7 +2447,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
             if (isActiveEditing) opt.dataset.wboEditing = '1';
             else delete opt.dataset.wboEditing;
             const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
-            const isFromHiddenGroup = Boolean(!settings.showCharBooks && editorHiddenSet.has(gid));
+            const isFromHiddenGroup = Boolean(!revealAllEditorExclusions && editorHiddenSet.has(gid));
             if (isCurrentChatCharBook || isActiveGlobal || (isEditing && isFromHiddenGroup)) {
                 bareMetaByOpt.set(opt, { isActiveEditing, isCurrentChatCharBook, isActiveGlobal });
                 bareTopOpts.push(opt);
@@ -4234,6 +4235,7 @@ function setPendingClearedEditingWorld(value) { _pendingClearedEditingWorld = va
 export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false } = {}) {
     _latestClassification = classification;
     _latestSettings = settings;
+    syncForeignBookJump(_lifecycle?.signal, settings);
     document.querySelectorAll('.gr-select2-display[data-gr-select-id="world_info"], .gr-select2-display[data-gr-select-id="world_editor_select"]')
         .forEach((element) => syncEnhancedHostTheme(element));
     document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style]').forEach((element) => {
@@ -4509,11 +4511,9 @@ export function setGlobalWorldActive(realName, active) {
     // Only re-hide a detached hidden book (char group or user-excluded global group) if it was deactivated
     if (!active && _latestClassification && _latestSettings) {
         const meta = _latestClassification.byName?.get(clean);
-        const globalHiddenList = Array.isArray(_latestSettings.globalHiddenGroupIds)
-            ? _latestSettings.globalHiddenGroupIds
-            : (_latestSettings.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : []);
+        const globalHiddenList = getEffectiveHiddenGroupIds(_latestSettings, 'global');
         const isGloballyHidden = Boolean(meta && globalHiddenList.includes(meta.groupId));
-        if (isGloballyHidden && !_latestSettings.showCharBooks) {
+        if (isGloballyHidden && !shouldRevealAllExcludedGroups(_latestSettings, 'global')) {
             setTimeout(() => {
                 if (_latestClassification && _latestSettings) {
                     applyAllNativeWorldFilters(_latestClassification, _latestSettings);
@@ -4645,17 +4645,22 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
  * own books bare at the top (without a `当前角色` wrapper).
  *
  * @param {HTMLSelectElement} selectEl
- * @param {{ currentAvatar?: string | null, prioritizeCharGroup?: boolean, pinSelectedSection?: boolean }} [opts]
+ * @param {{ currentAvatar?: string | null, prioritizeCharGroup?: boolean, pinSelectedSection?: boolean, preserveNames?: Set<string> }} [opts]
  */
 function buildPopupGroupedSections(
     selectEl,
-    { currentAvatar = null, prioritizeCharGroup = false, pinSelectedSection = false } = {},
+    { currentAvatar = null, prioritizeCharGroup = false, pinSelectedSection = false, nameFromValue = false, preserveNames = null } = {},
 ) {
     const optByRealName = new Map();
     selectEl.querySelectorAll('option').forEach((opt) => {
         if (opt.value === '') return;
-        const realName = (opt.dataset.wboRealName || opt.textContent || '').trim();
-        opt.dataset.wboRealName = realName;
+        // WHY: Current-role and active-global workbench books must survive this filter before promotion.
+        const hiddenOrdinaryChar = !opt.selected && !_latestSettings?.showCharBooks
+            && _latestClassification?.byName?.get(opt.value)?.isInCharGroup
+            && !preserveNames?.has(opt.value);
+        if (nameFromValue && (opt.matches(':disabled') || hiddenOrdinaryChar)) return;
+        const realName = nameFromValue ? opt.value : (opt.dataset.wboRealName || opt.textContent || '').trim();
+        if (!nameFromValue) opt.dataset.wboRealName = realName;
         if (realName && !optByRealName.has(realName)) {
             optByRealName.set(realName, opt);
         }
@@ -5770,6 +5775,8 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     _lifecycle = new AbortController();
     const signal = _lifecycle.signal;
     installReplaceCharacterComparison(signal);
+    installDesktopEditorOpenFocus(signal);
+    if (_latestClassification && _latestSettings) syncForeignBookJump(signal, _latestSettings);
     // Blind adaptation for third-party worldbook dropdowns: scheduled from the press handler below.
     // A script disabled without a reload leaves its <style>/dropdown shells behind, and those
     // rules keep overriding ours: drop them as soon as we boot.
@@ -5796,7 +5803,10 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             // 顺手记一份渲染接管样本：报告常常是在下拉关掉之后才生成的。
             noteRenderTakeoverSample();
             // Some host selectors open and replace their pressed node before a click can occur.
-            if (event.button === 0 && event.isPrimary !== false) watchForeignDropdownOpen(event);
+            if (event.button === 0 && event.isPrimary !== false) {
+                noteForeignBookJumpPress(event.target);
+                watchForeignDropdownOpen(event);
+            }
             scheduleForeignGrouping('press');
         };
         const logKey = (event) => {
@@ -6838,6 +6848,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
 
     // Lightweight popup observer: inspects only newly added top-level dialog/popup/custom-dropdown nodes
     _charPopupObserver = new MutationObserver((mutations) => {
+        syncForeignBookJumpDocks(mutations);
         for (const [select, cleanup] of _extrasCleanups) if (!select.isConnected) cleanup();
         for (const mutation of mutations) {
             for (const node of mutation.addedNodes) {

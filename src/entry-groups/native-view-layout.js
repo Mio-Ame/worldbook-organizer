@@ -1,0 +1,168 @@
+const NATIVE_COLUMNS = new Map([
+    ['Title/Memo', 'textarea[name="comment"]'],
+    ['Strategy', '[name="entryStateSelector"]'],
+    ['Position', 'select[name="position"]'],
+    ['Depth', 'input[name="depth"]'],
+    ['Order', 'input[name="order"]'],
+    ['Trigger %', 'input[name="probability"]'],
+]);
+
+let nativeLayout = null;
+let promotedTitleHeader = null;
+
+export function ensureNativeTitleHeader(list) {
+    if (promotedTitleHeader && promotedTitleHeader.list !== list) restoreNativeTitleHeader();
+    if (!list) return null;
+
+    let headers = [...list.querySelectorAll('#WIEntryHeaderTitlesPC')];
+    let placement = promotedTitleHeader?.list === list ? promotedTitleHeader : null;
+    let tracked = placement?.header;
+    if (tracked && (!tracked.isConnected || !list.contains(tracked))) {
+        promotedTitleHeader = null;
+        placement = null;
+        tracked = null;
+    }
+    const freshNested = headers.find((candidate) => candidate !== tracked && candidate.parentElement !== list);
+    // WHY: A host row rebuild can leave our promoted node beside a fresh nested node; prefer the live host node if its old row was replaced.
+    const trackedParentStillRestorable = placement?.parent?.isConnected;
+    const header = tracked && !(freshNested && tracked.parentElement === list && !trackedParentStillRestorable)
+        ? tracked
+        : freshNested || headers.find((candidate) => candidate !== tracked) || tracked || null;
+    if (!header) return null;
+
+    if (header.parentElement !== list && placement?.header !== header) {
+        promotedTitleHeader = { header, parent: header.parentNode, next: header.nextSibling, list };
+    }
+    headers = [...list.querySelectorAll('#WIEntryHeaderTitlesPC')];
+    for (const duplicate of headers) if (duplicate !== header) duplicate.remove();
+    // WHY: Keep the host's existing title node and listeners above sorted/collapsed rows so an entry's disabled style cannot dim or hide the whole column header.
+    if (header.parentElement !== list) list.prepend(header);
+    return header;
+}
+
+function findVisibleMeasureRow(list) {
+    return [...(list?.querySelectorAll('.world_entry[uid]:not(.weg-native-group-collapsed):not(.ui-sortable-helper):not(.ui-sortable-placeholder)') || [])]
+        .find((row) => {
+            const title = row.querySelector('textarea[name="comment"]');
+            return Boolean(title?.getClientRects().length && title.offsetWidth);
+        }) || null;
+}
+
+export function syncNativeLayout(list, pagination, button) {
+    const heading = ensureNativeTitleHeader(list);
+    const row = findVisibleMeasureRow(list);
+    const sizeControl = pagination?.querySelector('select');
+    if (nativeLayout?.list === list && nativeLayout?.heading === heading
+        && nativeLayout?.sizeControl === sizeControl && nativeLayout?.button === button) {
+        nativeLayout.update();
+        return;
+    }
+    clearNativeLayout();
+    if (!list && (!sizeControl || !button)) return;
+
+    const setVar = (element, property, value) => {
+        if (!element || element.style.getPropertyValue(property) === value) return;
+        element.style.setProperty(property, value);
+    };
+    let observer = null;
+    let observedSample = new Set();
+    const observeSample = (sample) => {
+        for (const element of observedSample) observer?.unobserve(element);
+        observedSample = new Set();
+        if (!sample) return;
+        observedSample.add(sample);
+        observer?.observe(sample);
+        for (const selector of NATIVE_COLUMNS.values()) {
+            const control = sample.querySelector(selector);
+            if (!control) continue;
+            observedSample.add(control);
+            observer?.observe(control);
+        }
+    };
+
+    let frame = 0;
+    const schedule = () => {
+        if (typeof requestAnimationFrame !== 'function') { update(); return; }
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+            frame = 0;
+            if (nativeLayout?.schedule === schedule) update();
+        });
+    };
+    const update = () => {
+        const current = nativeLayout;
+        if (!current || current.update !== update) return;
+        list?.classList.toggle('weg-native-scroll-boundary', list.clientHeight > 0
+            && list.scrollHeight > list.clientHeight
+            && /^(auto|scroll|overlay)$/.test(getComputedStyle(list).overflowY));
+
+        const sample = findVisibleMeasureRow(list);
+        if (sample && sample !== current.row) {
+            current.row = sample;
+            observeSample(sample);
+        }
+        // A fully folded list has no measurable entry controls. Keep the last real column geometry instead of hiding labels for the empty sample.
+        if (heading && current.row && findVisibleMeasureRow(list)) {
+            const headerLeft = heading.getBoundingClientRect().left;
+            const scale = heading.getBoundingClientRect().width / heading.offsetWidth || 1;
+            const geometry = [...(heading.children || [])].map((label) => {
+                const selector = NATIVE_COLUMNS.get(label.getAttribute('data-i18n')) || ':not(*)';
+                const control = current.row.querySelector(selector);
+                const replacement = control?.matches('select') ? control.nextElementSibling : null;
+                const visible = control?.offsetWidth ? control
+                    : replacement?.matches('.select2-container, .gr-select2-display') ? replacement : null;
+                return [label, visible?.getBoundingClientRect()];
+            });
+            for (const [label, rect] of geometry) {
+                label.toggleAttribute('data-weg-column-hidden', !rect?.width);
+                if (!rect?.width) continue;
+                const { left, width } = rect;
+                setVar(label, '--weg-native-column-center', `${(left + width / 2 - headerLeft) / scale - heading.clientLeft}px`);
+                setVar(label, '--weg-native-column-width', `${width / scale}px`);
+            }
+        }
+        heading?.classList.add('weg-native-aligned-columns');
+        if (heading?.offsetHeight) setVar(list, '--weg-native-title-height', `${heading.getBoundingClientRect().height}px`);
+        if (button && sizeControl?.offsetHeight) {
+            setVar(button, '--weg-native-page-height', `${sizeControl.getBoundingClientRect().height}px`);
+            setVar(button, '--weg-native-page-font', getComputedStyle(sizeControl).fontSize);
+        }
+    };
+
+    observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+    if (list) observer?.observe(list);
+    if (heading) observer?.observe(heading);
+    if (sizeControl) observer?.observe(sizeControl);
+    nativeLayout = { list, heading, row, sizeControl, button, observer, schedule, update,
+        cancel: () => { if (frame) cancelAnimationFrame(frame); frame = 0; } };
+    observeSample(row);
+    update();
+}
+
+export function updateNativeLayout() {
+    nativeLayout?.update();
+}
+
+export function clearNativeLayout() {
+    nativeLayout?.observer?.disconnect();
+    nativeLayout?.cancel?.();
+    nativeLayout?.list?.classList.remove('weg-native-scroll-boundary');
+    nativeLayout?.list?.style.removeProperty('--weg-native-title-height');
+    nativeLayout?.heading?.classList.remove('weg-native-aligned-columns');
+    for (const label of nativeLayout?.heading?.children || []) {
+        label.removeAttribute('data-weg-column-hidden');
+        label.style.removeProperty('--weg-native-column-center');
+        label.style.removeProperty('--weg-native-column-width');
+    }
+    nativeLayout?.button?.style.removeProperty('--weg-native-page-height');
+    nativeLayout?.button?.style.removeProperty('--weg-native-page-font');
+    nativeLayout = null;
+}
+
+export function restoreNativeTitleHeader() {
+    const placement = promotedTitleHeader;
+    promotedTitleHeader = null;
+    if (!placement?.header?.isConnected || placement.header.parentElement !== placement.list || !placement.parent?.isConnected) return;
+    const before = placement.next?.parentNode === placement.parent ? placement.next : null;
+    placement.parent.insertBefore(placement.header, before);
+}

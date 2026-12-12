@@ -4,6 +4,7 @@ import {
     getWorldNames,
     isWorldListAuthoritative,
     realRenameWorldbook,
+    saveWorldbookEntriesOrderDirect,
     withWorldbookWriteLock,
 } from '../src/host.js';
 
@@ -46,6 +47,109 @@ test('realRenameWorldbook rejects case-only renames and case-insensitive collisi
         assert.equal(fetchCalls, 0);
     } finally {
         globalThis.fetch = prevFetch;
+    }
+});
+
+test('database readonly UID exclusion skips protected order writes while reordering ordinary entries', async () => {
+    const previousFetch = globalThis.fetch;
+    const previousST = globalThis.SillyTavern;
+    let writeCount = 0;
+    const dbEntry = { uid: 7, comment: 'ACU-[scope]-总结条目', content: 'saved database text', displayIndex: 1,
+        extensions: { display_index: 1, preserve: 'kept' } };
+    const worldbook = { entries: {
+        0: { uid: 0, comment: 'ordinary A', content: 'A', displayIndex: 0, extensions: { display_index: 0 } },
+        7: structuredClone(dbEntry),
+        1: { uid: 1, comment: 'ordinary B', content: 'B', displayIndex: 2, extensions: { display_index: 2 } },
+    } };
+    globalThis.SillyTavern = { getContext: () => ({}) };
+    globalThis.fetch = async (url, init = {}) => {
+        if (String(url).includes('/api/worldinfo/get')) {
+            return { ok: true, json: async () => structuredClone(worldbook) };
+        }
+        if (String(url).includes('/api/worldinfo/edit')) {
+            writeCount += 1;
+            const body = JSON.parse(init.body);
+            Object.assign(worldbook, structuredClone(body.data));
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+    try {
+        const result = await saveWorldbookEntriesOrderDirect('DatabaseBook', ['1', '7', '0'], {
+            excludeUids: new Set(['7']),
+        });
+        assert.equal(result.ok, true);
+        assert.equal(writeCount, 1);
+        assert.equal(Object.hasOwn(result.updatesByUid, '7'), false);
+        assert.deepEqual(worldbook.entries['7'], dbEntry, 'excluded database row metadata and body stay byte-for-byte equivalent');
+        assert.deepEqual(result.orderedUids, ['1', '7', '0']);
+    } finally {
+        globalThis.fetch = previousFetch;
+        globalThis.SillyTavern = previousST;
+    }
+});
+
+test('database readonly rows keep their sparse absolute sort slot during ordinary row reorders', async () => {
+    const previousFetch = globalThis.fetch;
+    const previousST = globalThis.SillyTavern;
+    const worldbook = { entries: {
+        0: { uid: 'A', comment: 'ordinary A', displayIndex: 10, extensions: { display_index: 10 } },
+        1: { uid: 'DB', comment: 'readonly database row', displayIndex: 80, extensions: { display_index: 80 } },
+        2: { uid: 'B', comment: 'ordinary B', displayIndex: 100, extensions: { display_index: 100 } },
+    } };
+    globalThis.SillyTavern = { getContext: () => ({}) };
+    globalThis.fetch = async (url, init = {}) => {
+        if (String(url).includes('/api/worldinfo/get')) return { ok: true, json: async () => structuredClone(worldbook) };
+        if (String(url).includes('/api/worldinfo/edit')) {
+            Object.assign(worldbook, structuredClone(JSON.parse(init.body).data));
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+    try {
+        const result = await saveWorldbookEntriesOrderDirect('DatabaseBook', ['B', 'DB', 'A'], { excludeUids: new Set(['DB']) });
+        assert.equal(result.ok, true);
+        assert.deepEqual(result.orderedUids, ['B', 'DB', 'A']);
+        assert.equal(worldbook.entries['2'].displayIndex, 10);
+        assert.equal(worldbook.entries['1'].displayIndex, 80);
+        assert.equal(worldbook.entries['0'].displayIndex, 100);
+        const visibleOrder = Object.values(worldbook.entries)
+            .sort((a, b) => a.displayIndex - b.displayIndex).map(({ uid }) => uid);
+        assert.deepEqual(visibleOrder, ['B', 'DB', 'A']);
+    } finally {
+        globalThis.fetch = previousFetch;
+        globalThis.SillyTavern = previousST;
+    }
+});
+
+test('database readonly rows reject sparse reorders that cannot preserve tied host sort slots', async () => {
+    const previousFetch = globalThis.fetch;
+    const previousST = globalThis.SillyTavern;
+    const worldbook = { entries: {
+        0: { uid: '1', comment: 'ordinary A', displayIndex: 0, order: 100, extensions: { display_index: 0 } },
+        1: { uid: '7', comment: 'readonly database row', displayIndex: 0, order: 100, extensions: { display_index: 0 } },
+        2: { uid: '9', comment: 'ordinary B', displayIndex: 2, order: 100, extensions: { display_index: 2 } },
+    } };
+    let writeCount = 0;
+    const protectedBefore = structuredClone(worldbook.entries['1']);
+    globalThis.SillyTavern = { getContext: () => ({}) };
+    globalThis.fetch = async (url, init = {}) => {
+        if (String(url).includes('/api/worldinfo/get')) return { ok: true, json: async () => structuredClone(worldbook) };
+        if (String(url).includes('/api/worldinfo/edit')) {
+            writeCount += 1;
+            Object.assign(worldbook, structuredClone(JSON.parse(init.body).data));
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+    try {
+        const result = await saveWorldbookEntriesOrderDirect('DatabaseBook', ['9', '7', '1'], { excludeUids: new Set(['7']) });
+        assert.equal(result.ok, false);
+        assert.equal(writeCount, 0, 'an impossible readonly anchor must be refused before POST');
+        assert.deepEqual(worldbook.entries['1'], protectedBefore, 'the protected row remains unchanged');
+    } finally {
+        globalThis.fetch = previousFetch;
+        globalThis.SillyTavern = previousST;
     }
 });
 
