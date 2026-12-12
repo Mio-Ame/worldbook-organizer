@@ -181,7 +181,7 @@
 .wbo-es-overlay .wbo-es-entry:not([open]) > .wbo-es-entry-body-wrap { display: none !important; }
 .wbo-es-overlay .wbo-es-entry[open] > .wbo-es-entry-body-wrap { display: block; }
 .wbo-es-overlay .wbo-es-entry-body-wrap {
-    padding: 0 12px 12px 37px;
+    padding: 0 13px 12px 37px;
 }
 .wbo-es-overlay .wbo-es-entry-body-scroll {
     box-sizing: border-box;
@@ -189,9 +189,10 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
-    padding: 10px 12px;
+    padding: 10px 14px;
     border-radius: 8px;
-    background: color-mix(in srgb, var(--wbo-fg) 3%, var(--wbo-bg-elevated));
+    border: 1px solid color-mix(in srgb, var(--wbo-border) 54%, var(--wbo-surface));
+    background: color-mix(in srgb, var(--wbo-fg) 4%, var(--wbo-surface));
 }
 .wbo-es-overlay .wbo-es-entry-body {
     margin: 0;
@@ -199,7 +200,7 @@
     border: 0;
     border-radius: 0;
     background: transparent;
-    color: var(--wbo-fg-muted);
+    color: color-mix(in srgb, var(--wbo-fg) 90%, var(--wbo-fg-muted) 10%);
     font-size: 13px;
     line-height: 1.6;
     white-space: pre-wrap;

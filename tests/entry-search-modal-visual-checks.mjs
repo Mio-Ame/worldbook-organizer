@@ -228,10 +228,19 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         const modal = document.querySelector('.wbo-es-window');
         const head = document.querySelector('#wbo-es-results .wbo-es-book-head');
         const title = document.querySelector('#wbo-es-results .wbo-es-book-title');
+        const card = document.querySelector('#wbo-es-results .wbo-es-book-card');
+        const bodyScroll = document.querySelector('#wbo-es-results .wbo-es-entry-body-scroll');
+        const body = document.querySelector('#wbo-es-results .wbo-es-entry-body');
         const originalClass = modal.className;
         const originalPalette = modal.getAttribute('data-wbo-palette');
         const originalHostBg = modal.style.getPropertyValue('--wbo-modal-host-bg');
         const readings = [];
+        const colorChannels = (value) => {
+            const srgb = String(value).match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i);
+            if (srgb) return srgb.slice(1, 4).map((channel) => Number(channel) * 255);
+            const rgb = String(value).match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+            return rgb ? rgb.slice(1, 4).map(Number) : null;
+        };
         for (const palette of ['default', 'ink', 'warm', 'sakura', 'host']) {
             for (const mode of ['light', 'dark']) {
                 if (palette === 'default') modal.removeAttribute('data-wbo-palette');
@@ -245,12 +254,30 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
                 const bg = getComputedStyle(head).backgroundColor;
                 const modalStyle = getComputedStyle(modal);
                 const actionStyle = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]'));
+                const bodyScrollStyle = getComputedStyle(bodyScroll);
+                const bodyRgb = colorChannels(bodyScrollStyle.backgroundColor);
+                const cardRgb = colorChannels(getComputedStyle(card).backgroundColor);
+                const bodyColor = getComputedStyle(body).color;
+                const bodyTextRgb = colorChannels(bodyColor);
+                const titleTextRgb = colorChannels(getComputedStyle(title).color);
+                const bodyAlpha = Number(bodyColor.match(/\/\s*([\d.]+)\s*\)/)?.[1] || 1);
                 readings.push({
                     palette,
                     mode,
                     background: bg,
                     alpha: /^rgba\(/i.test(bg) ? Number(bg.match(/,\s*([\d.]+)\s*\)$/)?.[1]) : 1,
                     titleColor: getComputedStyle(title).color,
+                    bodyColor,
+                    bodyTextAlpha: bodyAlpha,
+                    bodyTextDelta: bodyTextRgb && titleTextRgb
+                        ? Math.max(...bodyTextRgb.map((channel, index) => Math.abs(channel - titleTextRgb[index])))
+                        : null,
+                    bodyBackground: bodyScrollStyle.backgroundColor,
+                    bodySurfaceDelta: bodyRgb && cardRgb
+                        ? Math.max(...bodyRgb.map((channel, index) => Math.abs(channel - cardRgb[index])))
+                        : null,
+                    bodyBorderWidth: bodyScrollStyle.borderTopWidth,
+                    bodyBorderColor: bodyScrollStyle.borderTopColor,
                     actionBackground: actionStyle.backgroundColor,
                     actionBgToken: actionStyle.getPropertyValue('--wbo-bg'),
                     actionElevatedToken: actionStyle.getPropertyValue('--wbo-bg-elevated'),
@@ -291,6 +318,14 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.equal(themeReadings.readings.length, 10, 'all five theme palettes are sampled in light and dark mode');
     assert.ok(themeReadings.readings.every((sample) => sample.alpha === 1 && sample.titleColor !== 'transparent'),
         'book headings stay opaque and readable across all palette modes: ' + JSON.stringify(themeReadings.readings));
+    assert.ok(themeReadings.readings.every((sample) => sample.bodyBorderWidth === '1px'
+        && sample.bodyBorderColor !== 'rgba(0, 0, 0, 0)'
+        && sample.bodyColor !== sample.titleColor
+        && sample.bodyTextAlpha >= 0.95
+        && sample.bodyTextDelta !== null && sample.bodyTextDelta <= 20
+        && sample.bodySurfaceDelta !== null && sample.bodySurfaceDelta <= 20),
+    'body panels stay lightly filled, softly edged, and use normal text contrast across themes: '
+        + JSON.stringify(themeReadings.readings));
     assert.ok(new Set(themeReadings.readings.map((sample) => sample.background)).size >= 5,
         'the five palettes resolve to their own theme surfaces');
     assert.ok(themeReadings.readings.every((sample) => sample.actionBackground !== 'rgba(0, 0, 0, 0)'
@@ -347,6 +382,7 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         const scroll = entry.querySelector('.wbo-es-entry-body-scroll');
         const list = document.querySelector('#wbo-es-results');
         const head = entry.closest('.wbo-es-book-card').querySelector('.wbo-es-book-head');
+        const nativeJump = summary.querySelector('.wbo-es-entry-actions [data-es-open]');
         scroll.scrollTop = scroll.scrollHeight;
         const endReached = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2;
         const maxHeight = parseFloat(getComputedStyle(scroll).maxHeight);
@@ -372,6 +408,13 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
             scrollBackground: getComputedStyle(scroll).backgroundColor,
             scrollRadius: getComputedStyle(scroll).borderTopLeftRadius,
             scrollPadding: getComputedStyle(scroll).paddingTop,
+            scrollPaddingLeft: getComputedStyle(scroll).paddingLeft,
+            scrollPaddingRight: getComputedStyle(scroll).paddingRight,
+            scrollBorderWidth: getComputedStyle(scroll).borderTopWidth,
+            scrollBorderColor: getComputedStyle(scroll).borderTopColor,
+            bodyColor: getComputedStyle(entry.querySelector('.wbo-es-entry-body')).color,
+            entryTitleColor: getComputedStyle(summary.querySelector('.wbo-es-entry-title')).color,
+            rightEdgeDelta: Math.abs(scroll.getBoundingClientRect().right - nativeJump.getBoundingClientRect().right),
         };
     });
     assert.equal(expanded.open, true);
@@ -386,9 +429,26 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.equal(expanded.collapseButtonCount, 0, 'there is no extra control below the final body line');
     assert.notEqual(expanded.scrollBackground, 'rgba(0, 0, 0, 0)');
     assert.ok(parseFloat(expanded.scrollRadius) >= 6);
-    assert.ok(parseFloat(expanded.scrollPadding) >= 8);
+    assert.equal(expanded.scrollPadding, '10px');
+    assert.equal(expanded.scrollPaddingLeft, '14px');
+    assert.equal(expanded.scrollPaddingRight, '14px');
+    assert.equal(expanded.scrollBorderWidth, '1px');
+    assert.notEqual(expanded.scrollBorderColor, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(expanded.bodyColor, expanded.entryTitleColor, 'the semibold entry title stays distinct from normal body text');
+    assert.ok(expanded.rightEdgeDelta <= 1.5,
+        'the body panel right edge aligns to the native locate action: ' + JSON.stringify(expanded));
     const expandedScreenshot = await cdp.send('Page.captureScreenshot', { format: 'png' });
     await writeFile(resolve(suite, 'screenshots', 'entry-search-expanded-body.png'), Buffer.from(expandedScreenshot.data, 'base64'));
+    const originalModalClass = await cdp.evalFn(() => document.querySelector('.wbo-es-window').className);
+    await cdp.evalFn(async () => {
+        const modal = document.querySelector('.wbo-es-window');
+        modal.classList.add('wbo-theme-light');
+        modal.classList.remove('wbo-theme-dark');
+        await new Promise(requestAnimationFrame);
+    });
+    const expandedLightScreenshot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(resolve(suite, 'screenshots', 'entry-search-expanded-body-light.png'), Buffer.from(expandedLightScreenshot.data, 'base64'));
+    await cdp.evalFn((className) => { document.querySelector('.wbo-es-window').className = className; }, originalModalClass);
     const collapsed = await cdp.evalFn(async () => {
         const list = document.querySelector('#wbo-es-results');
         const entry = list.querySelector('[data-worldbook="搜索书01"] .wbo-es-entry');
@@ -548,13 +608,20 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         entry.querySelector('summary').click();
         await new Promise(requestAnimationFrame);
         const body = entry.querySelector('.wbo-es-entry-body-scroll');
-        const result = { maxHeight: parseFloat(getComputedStyle(body).maxHeight), viewportHeight: innerHeight };
+        const nativeJump = entry.querySelector('.wbo-es-entry-actions [data-es-open]');
+        const result = {
+            maxHeight: parseFloat(getComputedStyle(body).maxHeight),
+            viewportHeight: innerHeight,
+            rightEdgeDelta: Math.abs(body.getBoundingClientRect().right - nativeJump.getBoundingClientRect().right),
+        };
         entry.querySelector(':scope > summary').click();
         await new Promise(requestAnimationFrame);
         return { ...result, viewport: originalViewport };
     });
     assert.ok(shortViewportBody.maxHeight <= Math.min(260, shortViewportBody.viewportHeight * 0.38) + 1,
         'the body scroller shrinks with a short mobile viewport: ' + JSON.stringify(shortViewportBody));
+    assert.ok(shortViewportBody.rightEdgeDelta <= 1.5,
+        'the body panel right edge also aligns to native locate on mobile: ' + JSON.stringify(shortViewportBody));
 
 
     const successorSticky = await cdp.evalFn(async () => {
