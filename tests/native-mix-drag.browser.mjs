@@ -97,6 +97,11 @@ for (const device of ['desktop', 'mobile']) {
         await withNative(device, async (cdp, baseUrl) => {
             assert.deepEqual(await visualOrder(cdp), [0, 2, 4, 1, 3, 5], 'folders render first without a synthetic 未分组 block');
             assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-heading[data-group-id="__ungrouped__"]').length), 0);
+            assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-pin, .weg-native-group-menu').length), 0,
+                'native headers no longer render a pin or menu');
+            assert.deepEqual(await cdp.evalFn(() => [...document.querySelector('.weg-native-group-heading').children].map((child) => child.className)),
+                ['weg-native-group-disclosure', 'weg-native-group-undo', 'weg-native-group-count', 'weg-native-group-switch'],
+                'undo sits left of the count and the switch closes the row');
             const before = await getServerState(baseUrl);
 
             await drag(cdp, device, await point(cdp, '.world_entry[uid="2"] .drag-handle'), await point(cdp, '.world_entry[uid="3"]', 45));

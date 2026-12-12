@@ -11,7 +11,7 @@ const { resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 const { createDefaultSeed, makeBook, makeEntry } = await import('./entry-groups-fixtures.mjs');
 const world = '图标转换回归书';
 for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
-    test(`${viewport.name}: native group pin survives SVG conversion and missing icon without interrupting controls`, async () => {
+    test(`${viewport.name}: native group header drops pin/menu and keeps its disclosure usable after SVG conversion`, async () => {
         const fixture = createDefaultSeed({ characters: [], selected_world_info: [],
             worldbooks: { [world]: makeBook([makeEntry(0), makeEntry(1)]) },
             extraPluginSettingsKey: { worldbook_entry_groups: { books: { [world]: {
@@ -37,27 +37,22 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
                 await cdp.clickSelector('[data-weg-native-entry-choice="use"]');
             }
             await waitForCondition(cdp, () => document.querySelectorAll('.weg-native-group-heading').length === 2);
-            const pin = '.weg-native-group-heading[data-group-id="b"] .weg-native-group-pin';
-            const menu = '.weg-native-group-heading[data-group-id="b"] .weg-native-group-menu';
+            assert.deepEqual(await cdp.evalFn(() => ({
+                pins: document.querySelectorAll('.weg-native-group-pin').length,
+                menus: document.querySelectorAll('.weg-native-group-menu').length,
+                children: [...document.querySelector('.weg-native-group-heading[data-group-id="b"]').children].map((child) => child.className),
+            })), {
+                pins: 0,
+                menus: 0,
+                children: ['weg-native-group-disclosure', 'weg-native-group-undo', 'weg-native-group-count', 'weg-native-group-switch'],
+            }, 'native group headers keep only disclosure, undo, count and switch');
+
+            const fold = '.weg-native-group-heading[data-group-id="b"] .weg-native-group-disclosure';
+            // WHY: Host SVG icon handling must not break our own disclosure control.
             await cdp.evalFn(selector => {
                 const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
                 document.querySelector(selector).querySelector('i').replaceWith(svg);
-            }, pin);
-            for (const pressed of [true, false]) {
-                assert.equal((await cdp.clickSelector(`${menu} > summary`)).hit, true);
-                assert.equal((await cdp.clickSelector(pin)).hit, true);
-                await cdp.evalFn(value => { window.__expectedPin = String(value); }, pressed);
-                await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="b"] .weg-native-group-pin')?.getAttribute('aria-pressed') === window.__expectedPin);
-                const state = await cdp.evalFn(selector => {
-                    const button = document.querySelector(selector);
-                    return { label: button.lastElementChild.textContent,
-                        fill: button.querySelector('svg[data-wbo-group-pin]')?.getAttribute('fill'),
-                        icons: button.querySelectorAll('svg, i').length };
-                }, pin);
-                assert.deepEqual(state, { label: pressed ? '取消收藏分组' : '收藏分组', fill: pressed ? 'currentColor' : 'none', icons: 1 });
-                if (pressed) await cdp.evalFn(selector => document.querySelector(selector).querySelector('svg').remove(), pin);
-            }
-            const fold = '.weg-native-group-heading[data-group-id="b"] .weg-native-group-disclosure';
+            }, fold);
             const before = await cdp.evalFn(selector => document.querySelector(selector).getAttribute('aria-expanded'), fold);
             assert.equal((await cdp.clickSelector(fold)).hit, true);
             assert.notEqual(await cdp.evalFn(selector => document.querySelector(selector).getAttribute('aria-expanded'), fold), before);

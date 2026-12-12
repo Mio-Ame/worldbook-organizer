@@ -14,30 +14,30 @@
     flex-shrink: 0;
     width: auto;
     inline-size: auto;
-    min-inline-size: 0;
+    min-inline-size: max-content;
     max-inline-size: none;
     white-space: nowrap;
     box-sizing: border-box;
-    block-size: var(--weg-native-page-height, 28px);
-    min-block-size: var(--weg-native-page-height, 28px);
-    max-block-size: var(--weg-native-page-height, 28px);
+    block-size: var(--weg-native-page-height, 32px);
+    min-block-size: var(--weg-native-page-height, 32px);
+    max-block-size: var(--weg-native-page-height, 32px);
     margin: 0;
-    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 28%, transparent);
+    padding-inline: 8px;
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 26%, transparent);
     border-radius: 6px;
-    background: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 6%, transparent);
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 8%, transparent);
     color: var(--SmartThemeBodyColor, currentColor);
-    font-size: var(--weg-native-page-font, 12px);
-    font-weight: 600;
+    font-size: clamp(12px, var(--weg-native-page-font, 12px), 13px);
+    font-weight: 500;
     line-height: 1;
 }
 
 #weg-native-entry-controls > #weg-native-group-manager {
-    gap: 4px;
-    padding-inline: 6px;
+    gap: 0;
 }
 
 #weg-native-entry-controls > #weg-native-group-manager:hover {
-    background: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 12%, transparent);
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 14%, transparent);
 }
 
 #weg-native-entry-controls > #weg-native-group-manager:focus-visible,
@@ -46,21 +46,16 @@
     outline-offset: 2px;
 }
 
-.weg-native-entry-external {
-    display: block;
-    flex: 0 0 12px;
-    inline-size: 12px;
-    block-size: 12px;
-    opacity: 0.82;
-}
-
 #weg-native-entry-controls > #weg-native-group-enabled {
-    gap: 5px;
-    padding-inline: 6px;
+    gap: 6px;
 }
 
 .weg-native-visibility-label {
     white-space: nowrap;
+}
+
+#weg-native-entry-controls > #weg-native-group-enabled[aria-checked="true"] > .weg-native-visibility-label {
+    color: var(--SmartThemeBodyColor, currentColor);
 }
 
 .weg-native-entry-track {
@@ -69,9 +64,11 @@
     flex: 0 0 28px;
     inline-size: 28px;
     block-size: 16px;
-    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 24%, transparent);
+    border: 1px solid rgba(0, 0, 0, 0.12);
     border-radius: 999px;
-    background: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 22%, transparent);
+    /* Neutral grey track when off; never inherits a muddy themed body color. */
+    background: rgba(128, 132, 138, 0.42);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.04);
     transition: background-color 140ms ease, border-color 140ms ease;
 }
 
@@ -82,8 +79,9 @@
     inline-size: 10px;
     block-size: 10px;
     border-radius: 50%;
-    background: var(--SmartThemeEmColor, #fff);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+    /* Pure white knob stays readable on both neutral and accent tracks. */
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.14);
     transition: transform 140ms ease;
 }
 
@@ -175,16 +173,14 @@
 }
 
 @media (max-width: 680px), (pointer: coarse) {
-    #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading .weg-native-group-pin {
-        flex-basis: 44px;
-        inline-size: 44px;
+    #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading .weg-native-group-switch,
+    #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading .weg-native-group-undo {
         min-block-size: 44px;
         block-size: 44px;
     }
 }
 
 .weg-native-group-switch:disabled,
-.weg-native-group-pin:disabled,
 .weg-native-group-undo:disabled {
     opacity: 1;
 }
@@ -194,7 +190,6 @@
     color: var(--weg-fg-muted, currentColor);
 }
 
-.weg-native-group-pin[hidden],
 .weg-native-group-undo[hidden] {
     display: none !important;
 }

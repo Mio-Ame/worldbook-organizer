@@ -1080,7 +1080,7 @@ test('native grouping can stay unloaded, toggles without row observers when off,
     }
 });
 
-test('native group pins are direct display-only controls', async () => {
+test('native group headers keep a clean control row without group pinning', async () => {
     const world = '显示排序测试书';
     const fixture = createDefaultSeed({ characters: [], selected_world_info: [],
         worldbooks: { [world]: makeBook(Array.from({ length: 5 }, (_, uid) => makeEntry(uid, { comment: `排序条目 ${uid}`, displayIndex: uid, order: 300 + uid }))) },
@@ -1108,19 +1108,17 @@ test('native group pins are direct display-only controls', async () => {
             await cdp.evalFn(() => { window.nativeOriginalRows = [...document.querySelectorAll('.world_entry[uid]')]; });
             const displayOrder = () => cdp.evalFn(() => [...document.querySelectorAll('.world_entry[uid]')]
                 .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((row) => row.getAttribute('uid')));
-            assert.deepEqual(await displayOrder(), ['0', '2', '1', '3', '4'], 'same-group entries stay together before any pin or drag');
+            assert.deepEqual(await displayOrder(), ['0', '2', '1', '3', '4'], 'same-group entries stay together before any drag');
             assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-continuation').length), 0);
-            const pin = '.weg-native-group-heading[data-group-id="b"] .weg-native-group-pin';
-            assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-menu, [data-weg-native-group-drag]').length), 0,
-                'native group headers do not render menus or drag handles');
-            assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-heading .weg-native-group-pin').length), 2);
+            assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-menu, [data-weg-native-group-drag], .weg-native-group-pin').length), 0,
+                'native group headers render no pin, menu or drag handle');
+            assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('.weg-native-group-heading')].map((heading) =>
+                [...heading.children].map((child) => child.className))),
+            [['weg-native-group-disclosure', 'weg-native-group-undo', 'weg-native-group-count', 'weg-native-group-switch'],
+                ['weg-native-group-disclosure', 'weg-native-group-undo', 'weg-native-group-count', 'weg-native-group-switch']],
+            'undo sits left of the count and the group switch closes every row');
             assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.weg-native-group-heading[data-group-id="__ungrouped__"]'))), false,
-                'ungrouped entries have no synthetic folder header or pin slot');
-            assert.ok((await cdp.clickSelector(pin)).hit);
-            await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="b"] .weg-native-group-pin')?.getAttribute('aria-pressed') === 'true');
-            assert.deepEqual(await displayOrder(), ['1', '3', '0', '2', '4']);
-            assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-heading[data-group-id="b"] .weg-native-group-undo').hidden), true,
-                'pinning does not expose a toggle undo that belongs to a different action');
+                'ungrouped entries have no synthetic folder header');
             assert.deepEqual(await cdp.evalFn(async (name) => {
                 const { buildInitialProfileFromFloorZero } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/core.js');
                 const config = SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books[name];
@@ -1243,8 +1241,7 @@ test('native group controls stay reachable while scrolling and undo restores mix
                 const group = document.querySelector('.weg-native-group-heading');
                 const undo = group.querySelector('.weg-native-group-undo');
                 return undo.hidden && undo.disabled
-                    && !group.querySelector('[data-weg-native-group-drag], .weg-native-group-menu')
-                    && Boolean(group.querySelector('.weg-native-group-pin'));
+                    && !group.querySelector('[data-weg-native-group-drag], .weg-native-group-menu, .weg-native-group-pin');
             }), true);
             const switchGeometry = await cdp.evalFn(() => [...document.querySelectorAll('[data-weg-native-group-toggle]')].map((node) => {
                 const box = node.getBoundingClientRect();
@@ -1298,7 +1295,9 @@ test('native group controls stay reachable while scrolling and undo restores mix
                 const list = document.querySelector('#world_popup_entries_list');
                 const button = document.querySelector('.weg-native-sticky-group .weg-native-group-undo');
                 return list.contains(button) && list.scrollTop > 1000 && button.getAttribute('aria-label') === '撤回上一步'
-                    && button.previousElementSibling.matches('.weg-native-group-switch') && Boolean(button.querySelector('svg'));
+                    && button.nextElementSibling.matches('.weg-native-group-count')
+                    && button.nextElementSibling.nextElementSibling.matches('.weg-native-group-switch')
+                    && Boolean(button.querySelector('svg'));
             }), true);
             const afterToggleTop = await measureTop();
             assert.equal(afterToggleTop.stickyHeight, initialTop.stickyHeight,
@@ -1580,7 +1579,10 @@ test('mobile native locate clears both panels and native group folding preserves
                 probabilityOffset: Math.round(offset('Trigger %', probability)),
                 orderFits: order.clientWidth > 42,
                 probabilityFits: probability.clientWidth > 42,
-                font: getComputedStyle(button).fontSize === getComputedStyle(size).fontSize,
+                font: (() => {
+                    const size = parseFloat(getComputedStyle(button).fontSize);
+                    return size >= 12 && size <= 13;
+                })(),
                 height: Math.abs(button.getBoundingClientRect().height - size.getBoundingClientRect().height) <= 1,
             };
         }), { titleOffset: 0, strategyOffset: 0, orderOffset: 0, probabilityOffset: 0, orderFits: true, probabilityFits: true, font: true, height: true });

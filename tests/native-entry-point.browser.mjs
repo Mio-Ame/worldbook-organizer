@@ -136,17 +136,19 @@ for (const device of ['desktop', 'mobile']) {
                     toggle: toggle.querySelector('.weg-native-visibility-label')?.textContent.trim(),
                     gap: b.left - a.right, checked: toggle.getAttribute('aria-checked'), disabled: toggle.disabled,
                     track: Boolean(track), knob: Boolean(knob), trackColor: track && getComputedStyle(track).backgroundColor,
+                    knobColor: knob && getComputedStyle(knob).backgroundColor,
                     knobLeft: knob?.getBoundingClientRect().left, managerBorder: getComputedStyle(manager).borderStyle };
             });
-            assert.equal(state.manager, '管理');
-            assert.equal(state.managerArrowGlyph, false, 'iOS-safe external-link art must not use a Unicode emoji glyph');
-            assert.equal(state.managerHasExternalSvg, true, 'management retains its monochrome inline SVG');
+            assert.equal(state.manager, '管理分组');
+            assert.equal(state.managerArrowGlyph, false, 'the manager label must not use a Unicode arrow glyph');
+            assert.equal(state.managerHasExternalSvg, false, 'the manager button is plain text without an external-link mark');
             assert.equal(state.toggle, '分组');
-            assert.ok(state.gap >= 4 && state.gap <= 6, JSON.stringify(state));
+            assert.ok(state.gap >= 6 && state.gap <= 8, JSON.stringify(state));
             assert.equal(state.checked, String(state.prefs.active));
             assert.equal(state.disabled, !state.prefs.enabled);
             assert.equal(state.track, true, 'the switch needs a visible track');
             assert.equal(state.knob, true, 'the switch needs a visible movable knob');
+            assert.equal(state.knobColor, 'rgb(255, 255, 255)', 'the switch knob stays pure white on every theme');
             assert.equal(state.prefs.enabled, true, 'the stored permission remains enabled');
             assert.notEqual(state.managerBorder, 'none', 'manager opens from its own outlined button');
             await cdp.clickSelector('#weg-native-group-enabled');
@@ -157,12 +159,14 @@ for (const device of ['desktop', 'mobile']) {
                 const toggle = document.getElementById('weg-native-group-enabled');
                 const track = toggle.querySelector('.weg-native-entry-track');
                 return { active: getNativeGroupingPreferences().active, checked: toggle.getAttribute('aria-checked'),
-                    trackColor: getComputedStyle(track).backgroundColor, knobLeft: track.firstElementChild.getBoundingClientRect().left,
+                    trackColor: getComputedStyle(track).backgroundColor, knobColor: getComputedStyle(track.firstElementChild).backgroundColor,
+                    knobLeft: track.firstElementChild.getBoundingClientRect().left,
                     groups: document.querySelectorAll('.weg-native-group-heading').length };
             });
             assert.equal(on.active, true);
             assert.equal(on.checked, 'true');
             assert.notEqual(on.trackColor, state.trackColor, 'on/off track colors must differ');
+            assert.equal(on.knobColor, 'rgb(255, 255, 255)', 'the on-state knob also stays pure white');
             assert.ok(on.knobLeft > state.knobLeft, `the knob moves to the on position: ${JSON.stringify({ state, on })}`);
             assert.equal(on.groups, 1, 'the real group header appears with the enabled native view');
             await cdp.clickSelector('#weg-native-group-enabled');
@@ -620,9 +624,9 @@ test('native entry preserves the real host toolbar rows and page-size hit target
             layout.before = before[viewport.width];
             results.push(layout);
             assert.ok(Math.abs(layout.controls.width - (layout.manager.width + layout.toggle.width + layout.gap)) <= 1
-                && layout.controls.width <= 140,
+                && layout.controls.width <= 170,
             `${viewport.name}: compact controls should not reserve blank toolbar width: ${JSON.stringify(layout)}`);
-            assert.ok(layout.gap >= 4 && layout.gap <= 6, `${viewport.name}: native controls need a 4–6px gap: ${JSON.stringify(layout)}`);
+            assert.ok(layout.gap >= 6 && layout.gap <= 8, `${viewport.name}: native controls need a 6–8px gap: ${JSON.stringify(layout)}`);
             assert.ok(layout.selectGap >= 4 && layout.selectGap <= 8, `${viewport.name}: entry controls should sit after the page-size selector: ${JSON.stringify(layout)}`);
             assert.ok(Math.abs(layout.selectGap - 6) <= 1, "page-size and grouping controls retain a 6px gap");
             assert.match(layout.controlsParent, /^paginationjs-size-changer\b/, `${viewport.name}: entry controls stay inside the host's page-size row`);
@@ -631,9 +635,9 @@ test('native entry preserves the real host toolbar rows and page-size hit target
             assert.equal(layout.toolbar.overflow, false, `${viewport.name}: host toolbar overflows horizontally: ${JSON.stringify(layout)}`);
             assert.ok(Math.abs(layout.manager.centerY - layout.select.centerY) <= 1 && Math.abs(layout.toggle.centerY - layout.select.centerY) <= 1,
                 `${viewport.name}: the two entry controls are off the page-size row: ${JSON.stringify(layout)}`);
-            assert.equal(layout.managerLabel, "管理", "use compact management label");
+            assert.equal(layout.managerLabel, "管理分组", "use the plain management label");
             assert.equal(layout.managerArrowGlyph, false, "do not use iOS Emoji arrow glyph");
-            assert.equal(layout.managerHasSvg, true, "external-link mark is monochrome SVG");
+            assert.equal(layout.managerHasSvg, false, "the manager button carries no decorative arrow");
             assert.equal(layout.managerFlexShrink, "0");
             assert.deepEqual(layout.buttonStyles.manager, layout.buttonStyles.toggle, "management and grouping controls share font size, weight and radius");
             assert.equal(layout.toggleFlexShrink, "0");

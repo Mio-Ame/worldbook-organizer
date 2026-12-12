@@ -195,41 +195,33 @@ for (const device of ['desktop', 'mobile']) {
         });
     });
 
-    test(`${device}: group headers have inline pin controls and cannot start group sorting`, async () => {
+    test(`${device}: group headers keep a clean control row and cannot start group sorting`, async () => {
         await withNative(device, async (cdp) => {
             await cdp.evalFn(async () => {
                 const view = window.nativeView = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/native-view.js');
-                window.pinCalls = [];
                 const config = SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书'];
                 delete config.assignments['5'];
-                view.syncNativeEntryGroups({ undoLabel: () => '', pinGroup: (...args) => {
-                    window.pinCalls.push(args);
-                    config.pinnedGroupIds = config.pinnedGroupIds?.includes(args[1]) ? [] : [args[1]];
-                    view.syncNativeEntryGroups(window.nativeActions);
-                }, moveGroup: () => { throw new Error('group sorting belongs to the manager'); } });
-                window.nativeActions = { undoLabel: () => '', pinGroup: (...args) => {
-                    window.pinCalls.push(args);
-                    config.pinnedGroupIds = config.pinnedGroupIds?.includes(args[1]) ? [] : [args[1]];
-                    view.syncNativeEntryGroups(window.nativeActions);
-                } };
+                window.nativeActions = { undoLabel: () => '' };
                 view.syncNativeEntryGroups(window.nativeActions);
             });
             const state = await cdp.evalFn(() => {
                 const heading = document.querySelector('.weg-native-group-heading[data-group-id="a"]');
                 return { drag: heading.querySelector('[data-weg-native-group-drag]'), menu: heading.querySelector('.weg-native-group-menu'),
                     pin: heading.querySelector('.weg-native-group-pin'),
+                    headerChildren: [...heading.children].map((child) => child.className),
                     ungroupedHeading: document.querySelector('.weg-native-group-heading[data-group-id="__ungrouped__"]'),
                     expanded: heading.querySelector('.weg-native-group-disclosure').getAttribute('aria-expanded') };
             });
             assert.equal(state.drag, null);
             assert.equal(state.menu, null);
-            assert.ok(state.pin, 'a real group gets a direct star button');
+            assert.equal(state.pin, null, 'the native drawer no longer renders a group pin button');
+            assert.deepEqual(state.headerChildren, ['weg-native-group-disclosure', 'weg-native-group-undo', 'weg-native-group-count', 'weg-native-group-switch'],
+                'undo sits left of the count so the switch always closes the row');
             assert.equal(state.ungroupedHeading, null, 'ungrouped entries stay flat without a synthetic folder header');
-            await cdp.clickSelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-pin');
-            assert.deepEqual(await cdp.evalFn(() => pinCalls), [[world, 'a']]);
-            assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-pin').getAttribute('aria-pressed')), 'true');
-            assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure').getAttribute('aria-expanded')), state.expanded,
-                'pin clicks do not also fold the group');
+            await cdp.clickSelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure');
+            await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure').getAttribute('aria-expanded') !== state.expanded);
+            await cdp.clickSelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure');
+            await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure').getAttribute('aria-expanded') === state.expanded);
             await cdp.evalFn(async () => {
                 const list = document.getElementById('world_popup_entries_list');
                 list.style.height = '180px';
@@ -237,16 +229,14 @@ for (const device of ['desktop', 'mobile']) {
                 list.scrollTop = 90;
                 await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             });
-            await waitForCondition(cdp, () => document.querySelector('.weg-native-sticky-group[data-group-id="a"]:not([hidden]) .weg-native-group-pin'));
-            await cdp.clickSelector('.weg-native-sticky-group[data-group-id="a"] .weg-native-group-pin');
-            const stickyPin = await cdp.evalFn(() => ({
-                normal: document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-pin').getAttribute('aria-pressed'),
-                sticky: document.querySelector('.weg-native-sticky-group[data-group-id="a"] .weg-native-group-pin').getAttribute('aria-pressed'),
+            await waitForCondition(cdp, () => document.querySelector('.weg-native-sticky-group[data-group-id="a"]:not([hidden]) .weg-native-group-switch'));
+            const stickySwitch = await cdp.evalFn(() => ({
+                sticky: document.querySelector('.weg-native-sticky-group[data-group-id="a"] .weg-native-group-switch')?.textContent,
+                normal: document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-switch')?.textContent,
                 expanded: document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure').getAttribute('aria-expanded'),
             }));
-            assert.deepEqual(stickyPin, { normal: 'false', sticky: 'false', expanded: state.expanded },
-                'the sticky clone shares the persisted pin state and its click does not toggle the source disclosure');
-            assert.deepEqual(await cdp.evalFn(() => pinCalls), [[world, 'a'], [world, 'a']]);
+            assert.deepEqual(stickySwitch, { sticky: stickySwitch.normal, normal: stickySwitch.normal, expanded: state.expanded },
+                'the sticky clone mirrors the group switch without folding the source heading');
             assert.equal(await cdp.evalFn(() => window.__hostSortStarts), 0, 'group headers no longer start host or plugin sorting');
         });
     });

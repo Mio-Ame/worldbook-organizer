@@ -3,7 +3,6 @@ import { detectHostColorScheme, getCurrentEditorWorldName, getNativeGroupingStat
 import { findScrollableContent, restoreContentAnchor } from '../content-scroll.js';
 import { computeNativeMixLayout } from './entry-reorder.js';
 import { clearNativeLayout, ensureNativeTitleHeader, restoreNativeTitleHeader, syncNativeLayout, updateNativeLayout } from './native-view-layout.js';
-import { syncGroupPinIcon } from './pin-icon.js';
 
 const BUTTON_ID = 'weg-native-group-manager';
 const HEADING_CLASS = 'weg-native-group-heading';
@@ -97,7 +96,7 @@ function updateNativeUndoButton(button, groupId) {
     return visible ? label : '';
 }
 
-function makeGroupControls(parent, resolveGroup, { withUndo = true, withPin = true } = {}) {
+function makeGroupControls(parent, resolveGroup, { withUndo = true } = {}) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'weg-native-group-disclosure';
@@ -134,22 +133,10 @@ function makeGroupControls(parent, resolveGroup, { withUndo = true, withPin = tr
         if (visibleBook && groupId && !toggle.disabled) void toggleNativeGroup(groupId);
     });
     parent.append(button);
-    if (withPin) {
-        const pin = document.createElement('button');
-        pin.type = 'button';
-        pin.className = 'weg-native-group-pin';
-        pin.innerHTML = '<i class="fa-regular fa-star" aria-hidden="true"></i><span class="weg-native-group-pin-label"></span>';
-        pin.addEventListener('click', (event) => {
-            event.stopPropagation();
-            const groupId = resolveGroup();
-            if (!visibleBook || groupId === SPECIAL_GROUP_UNGROUPED || nativeActions?.busy) return;
-            nativeUndoState = null;
-            void Promise.resolve(nativeActions?.pinGroup?.(visibleBook, groupId)).finally(refreshNativeRows);
-        });
-        parent.append(pin);
-    }
-    parent.append(count, toggle);
+    // R64: the native drawer has no group pinning; undo sits just left of the enabled count so the
+    // right edge only ever ends with the group switch and every row lines up.
     if (withUndo) parent.append(makeNativeUndoButton(resolveGroup));
+    parent.append(count, toggle);
 }
 
 async function toggleNativeGroup(groupId) {
@@ -175,7 +162,7 @@ function setAttributeIfChanged(element, name, value) {
     if (element.getAttribute(name) !== value) element.setAttribute(name, value);
 }
 
-function updateGroupControls(parent, name, collapsed, canFold, total, enabled, radio, partial, pinned, paused) {
+function updateGroupControls(parent, name, collapsed, canFold, total, enabled, radio, partial, paused) {
     const disclosure = parent.querySelector('.weg-native-group-disclosure');
     const toggle = parent.querySelector('.weg-native-group-switch');
     const groupId = parent.dataset.groupId;
@@ -199,17 +186,6 @@ function updateGroupControls(parent, name, collapsed, canFold, total, enabled, r
     const disabled = total === 0 || Boolean(nativeActions?.busy);
     if (toggle.disabled !== disabled) toggle.disabled = disabled;
     updateNativeUndoButton(parent.querySelector('.weg-native-group-undo'), groupId);
-    const pin = parent.querySelector('.weg-native-group-pin');
-    if (pin) {
-        pin.hidden = groupId === SPECIAL_GROUP_UNGROUPED;
-        pin.disabled = Boolean(nativeActions?.busy) || groupId === SPECIAL_GROUP_UNGROUPED;
-        setAttributeIfChanged(pin, 'aria-pressed', String(Boolean(pinned)));
-        setAttributeIfChanged(pin, 'aria-label', pinned ? '取消收藏分组' : '收藏分组');
-        setAttributeIfChanged(pin, 'title', pinned ? '取消收藏分组' : '收藏分组');
-        syncGroupPinIcon(pin, pinned);
-        const pinText = pinned ? '取消收藏分组' : '收藏分组';
-        if (pin.lastElementChild.textContent !== pinText) pin.lastElementChild.textContent = pinText;
-    }
 }
 
 function finishGroupDrag(event) {
@@ -449,7 +425,7 @@ function updateStickyGroup() {
     const controls = stickyBar.querySelector('.weg-native-sticky-group');
     if (!controls?.querySelector('.weg-native-group-disclosure > span')
         || !controls.querySelector('[data-weg-native-group-toggle]') || !controls.querySelector('.weg-native-group-count')
-        || !controls.querySelector('.weg-native-group-pin > span') || !controls.querySelector('.weg-native-group-undo > svg')) {
+        || !controls.querySelector('.weg-native-group-undo > svg')) {
         syncStickyBar(decoratedList);
         return;
     }
@@ -485,17 +461,6 @@ function updateStickyGroup() {
     const count = controls.querySelector('.weg-native-group-count');
     const sourceCount = heading.querySelector('.weg-native-group-count').textContent;
     if (count.textContent !== sourceCount) count.textContent = sourceCount;
-    const sourcePin = heading.querySelector('.weg-native-group-pin');
-    const pin = controls.querySelector('.weg-native-group-pin');
-    pin.hidden = !sourcePin || sourcePin.hidden;
-    if (sourcePin) {
-        pin.disabled = sourcePin.disabled;
-        for (const name of ['aria-pressed', 'aria-label', 'title']) setAttributeIfChanged(pin, name, sourcePin.getAttribute(name));
-        syncGroupPinIcon(pin, sourcePin.getAttribute('aria-pressed') === 'true');
-        if (pin.lastElementChild.textContent !== sourcePin.lastElementChild.textContent) {
-            pin.lastElementChild.textContent = sourcePin.lastElementChild.textContent;
-        }
-    }
     updateNativeUndoButton(controls.querySelector('.weg-native-group-undo'), id);
 }
 
@@ -505,8 +470,7 @@ function syncStickyBar(list) {
     if (!stickyBar?.isConnected || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-disclosure > span')
         || !stickyBar.querySelector('.weg-native-sticky-group > [data-weg-native-group-toggle]')
         || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-count')
-        || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-undo > svg')
-        || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-pin > span')) {
+        || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-undo > svg')) {
         stickyBar?.remove();
         stickyBar = document.createElement('div');
         stickyBar.className = 'weg-native-list-sticky';
@@ -641,17 +605,16 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         if (!heading.querySelector(':scope > .weg-native-group-disclosure > span')
             || !heading.querySelector(':scope > [data-weg-native-group-toggle]')
             || !heading.querySelector(':scope > .weg-native-group-count')
-            || !heading.querySelector(':scope > .weg-native-group-undo > svg')
-            || !heading.querySelector(':scope > .weg-native-group-pin > span')) {
+            || !heading.querySelector(':scope > .weg-native-group-undo > svg')) {
             heading.replaceChildren();
-            makeGroupControls(heading, () => heading.dataset.groupId, { withPin: true });
+            makeGroupControls(heading, () => heading.dataset.groupId);
         }
         heading.style.setProperty('--weg-native-order', String(layout.groupOrder.get(groupId) ?? 0));
         if (row.previousElementSibling !== heading) row.before(heading);
         usedHeadings.add(heading);
         const { total, enabled } = groupCounts.get(groupId) || { total: 0, enabled: 0 };
         updateGroupControls(heading, name, collapsed, groups.size > 0, total, enabled, group?.mode === GROUP_MODES.RADIO, partial,
-            config?.pinnedGroupIds?.includes(groupId), Boolean(config?.pausedGroupStates?.[groupId]));
+            Boolean(config?.pausedGroupStates?.[groupId]));
         groupHeadings.set(groupId, heading);
     }
     for (const heading of list.querySelectorAll(`.${HEADING_CLASS}`)) if (!usedHeadings.has(heading)) heading.remove();

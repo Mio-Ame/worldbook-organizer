@@ -572,6 +572,13 @@ test('replacement overview and shared entry detail preserve filtered navigation 
 
     await cdp.evalFn(() => window.wboThemeCompareFixture.useStandalone());
     await cdp.setViewport(VIEWPORTS.desktop);
+    assert.deepEqual(await cdp.evalFn(() => {
+        const root = document.querySelector('[data-wbo-replace-diff]') || document.querySelector('.wbo-diffview-root');
+        if (!root) return { display: 'missing-root', focusMode: false };
+        const bar = root.querySelector('[data-diff-mobile-focusbar]');
+        root.querySelector('[data-diff-field="left:content"]')?.focus({ preventScroll: true });
+        return { display: bar ? getComputedStyle(bar).display : 'missing', focusMode: root.classList.contains('is-mobile-editor-focus') };
+    }), { display: 'none', focusMode: false }, 'desktop never paints or enters the mobile focus editor');
     assert.equal((await readDetail()).count, '· 2处差异');
     const changed = await cdp.evalFn(() => {
         const key = document.querySelector('[data-diff-field="right:keysText"]');

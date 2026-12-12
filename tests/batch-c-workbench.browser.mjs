@@ -134,6 +134,20 @@ test('C2: Compare modal renders standalone pending-create preview, preserves scr
             });
         }, plugin);
         await waitForCondition(cdp, () => !!document.querySelector('[data-diff-ov="left-to-right"]'));
+        assert.deepEqual(await cdp.evalFn(() => {
+            const root = document.querySelector('.wbo-diffview-root');
+            const bar = root.querySelector('[data-diff-mobile-focusbar]');
+            root.querySelector('[data-diff-field="left:content"]')?.focus({ preventScroll: true });
+            return { display: bar ? getComputedStyle(bar).display : 'missing', focusMode: root.classList.contains('is-mobile-editor-focus') };
+        }), { display: 'none', focusMode: false }, 'desktop compare never shows the mobile focus editor bar');
+        await cdp.setViewport({ name: '760x860 narrow desktop', width: 760, height: 860, deviceScaleFactor: 1, mobile: false });
+        assert.deepEqual(await cdp.evalFn(() => {
+            const root = document.querySelector('.wbo-diffview-root');
+            const bar = root.querySelector('[data-diff-mobile-focusbar]');
+            root.querySelector('[data-diff-field="left:content"]')?.focus({ preventScroll: true });
+            return { display: bar ? getComputedStyle(bar).display : 'missing', focusMode: root.classList.contains('is-mobile-editor-focus') };
+        }), { display: 'none', focusMode: false }, 'a narrow but non-touch desktop window never enters the focus editor');
+        await cdp.setViewport(VIEWPORTS.desktop);
         await cdp.clickSelector('[data-diff-ov="left-to-right"]');
         await waitForCondition(cdp, () => !!document.querySelector('.wbo-diffview-pending-preview'));
         const previewText = await cdp.evalFn(() => ({

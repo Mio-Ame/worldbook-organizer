@@ -13,8 +13,21 @@ export function createStitchDiffMobileEditor(root, state, {
 } = {}) {
     const visualViewportTarget = globalThis.visualViewport;
 
+    // WHY: The focus editor only exists to dodge the mobile soft keyboard. A narrow desktop
+    // window must never enter it, so require both the compact breakpoint and a touch pointer.
+    const isCoarsePointer = () => {
+        try {
+            if (globalThis.matchMedia?.('(pointer: coarse)')?.matches) return true;
+            const touchPoints = Number(globalThis.navigator?.maxTouchPoints) || 0;
+            return touchPoints > 0 && !globalThis.matchMedia?.('(pointer: fine)')?.matches;
+        } catch {
+            return false;
+        }
+    };
+
     const isMobileFocusViewport = () => mobileFocusMode
-        && (globalThis.innerWidth || document.documentElement?.clientWidth || 1024) <= 767;
+        && (globalThis.innerWidth || document.documentElement?.clientWidth || 1024) <= 767
+        && isCoarsePointer();
 
     function syncClasses() {
         const active = Boolean(state.mobileFocusActive && isMobileFocusViewport());
@@ -60,12 +73,17 @@ export function createStitchDiffMobileEditor(root, state, {
         state.mobileFocusViewportBaseline = 0;
         if (finishEditing) state.editingSide = null;
         syncClasses();
-        if (blur && side) root.querySelector(`[data-diff-field="${side}:content"]`)?.blur();
+        if (blur) {
+            const target = (side && root.querySelector(`[data-diff-field="${side}:content"]`))
+                || (root.contains(globalThis.document?.activeElement) ? globalThis.document.activeElement : null);
+            target?.blur?.();
+        }
         if (finishEditing && side) {
             const backdrop = root.querySelector(`[data-diff-backdrop="${side}"]`);
             if (backdrop) setEditorSurface(backdrop, true);
             refreshInlineDiffBackdrops();
         }
+        syncActions();
     }
 
     function enter(side) {
@@ -189,6 +207,9 @@ export function createStitchDiffMobileEditor(root, state, {
 
         root.querySelector('[data-diff-mobile-done]')?.addEventListener('click', () => {
             exit({ finishEditing: true, blur: true });
+            // WHY: iOS occasionally keeps the keyboard up when the hidden textarea already lost focus.
+            const active = globalThis.document?.activeElement;
+            if (active && active !== globalThis.document?.body && root.contains(active)) active.blur?.();
             state.mobileFocusSelection = null;
         });
         root.querySelector('[data-diff-mobile-save]')?.addEventListener('click', async () => {

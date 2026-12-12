@@ -107,8 +107,7 @@ export function syncNativeEntryPoint(actions) {
         return;
     }
     if (!controls?.querySelector('#weg-native-group-manager > .weg-native-entry-label')
-        || controls.querySelector('#weg-native-group-manager > .weg-native-entry-label')?.textContent !== '管理'
-        || !controls.querySelector('#weg-native-group-manager > .weg-native-entry-external')
+        || controls.querySelector('#weg-native-group-manager > .weg-native-entry-label')?.textContent !== '管理分组'
         || !controls.querySelector('#weg-native-group-enabled > .weg-native-entry-track > span')) {
         controls?.remove();
         controls = document.createElement('div');
@@ -119,7 +118,7 @@ export function syncNativeEntryPoint(actions) {
         button.className = 'menu_button weg-native-entry-manager';
         button.title = '管理分组';
         button.setAttribute('aria-label', '打开分组管理窗口');
-        button.innerHTML = '<span class="weg-native-entry-label">管理</span><svg class="weg-native-entry-external" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h8v8M13 3 6 10"/><path d="M11 13H3V5"/></svg>';
+        button.innerHTML = '<span class="weg-native-entry-label">管理分组</span>';
         button.addEventListener('click', () => void currentActions?.openPanel({ worldName: getCurrentEditorWorldName() }));
         const toggle = document.createElement('button');
         toggle.type = 'button';

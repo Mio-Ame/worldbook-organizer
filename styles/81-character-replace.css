@@ -392,6 +392,9 @@
     white-space: normal;
 }
 
+/* Mobile-focus editor bar: hidden by default so a desktop window never paints it. */
+.wbo-diffview-mobile-focusbar { display: none; }
+
 @media (max-width: 480px) {
     .wbo-replace-stitch-summary { gap: 4px 8px; }
     .wbo-replace-stitch-filters button.wbo-replace-filter { padding-inline: 7px; }

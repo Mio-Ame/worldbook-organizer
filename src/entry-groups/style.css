@@ -91,14 +91,6 @@
     outline-offset: 2px;
 }
 
-.weg-native-entry-external {
-    display: block;
-    flex: 0 0 12px;
-    inline-size: 12px;
-    block-size: 12px;
-    opacity: 0.82;
-}
-
 .weg-native-entry-track {
     display: inline-flex;
     flex: 0 0 25px;
@@ -144,12 +136,18 @@
 }
 
 /* WHY: Scope width changes to the borrowed toolbar so host select height, padding and line-height stay untouched. */
+#world_info_pagination:has(#weg-native-entry-controls) .paginationjs-size-changer {
+    flex: 0 0 auto !important;
+    min-inline-size: max-content !important;
+}
+
 #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-size-changer > select {
     flex: 0 0 auto !important;
     width: max-content !important;
     inline-size: max-content !important;
     min-inline-size: max-content !important;
     max-inline-size: none !important;
+    padding-inline: 4px !important;
 }
 
 /* Keep the pagination shrinkable only while the borrowed entry controls are mounted. */
@@ -202,17 +200,17 @@
 
 @media (min-width: 1024px) {
     #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_search {
-        flex: 0 1 12em !important;
-        inline-size: 12em !important;
-        min-inline-size: 0 !important;
-        max-inline-size: 100%;
+        flex: 0 1 120px !important;
+        inline-size: 120px !important;
+        min-inline-size: 90px !important;
+        max-inline-size: 120px !important;
     }
 
     #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_sort_order {
-        flex: 0 1 10.5em !important;
-        inline-size: 10.5em !important;
+        flex: 0 0 auto !important;
+        inline-size: auto !important;
         min-inline-size: 0 !important;
-        max-inline-size: 100%;
+        max-inline-size: 105px !important;
     }
 
     #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages {
@@ -220,6 +218,21 @@
         width: auto !important;
     }
 
+}
+
+@media (max-width: 420px) {
+    /* WHY: the full "25 / page" label and the full 管理分组 label leave a short pager row on
+       small phones; narrow the arrow cells so all four keep hitting inside the pager. */
+    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages {
+        gap: 1px !important;
+    }
+
+    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages :is(.paginationjs-first, .paginationjs-prev, .paginationjs-next, .paginationjs-last) {
+        flex: 0 0 17px;
+        inline-size: 17px;
+        min-inline-size: 17px;
+        max-inline-size: 17px;
+    }
 }
 
 @media (max-width: 680px) {
@@ -277,8 +290,7 @@
 .weg-native-sorted-groups > #WIEntryHeaderTitlesPC { order: -2; }
 .weg-native-sorted-groups > .weg-native-list-sticky { order: -1; }
 
-.weg-native-group-drag,
-.weg-native-group-pin {
+.weg-native-group-drag {
     display: inline-flex;
     justify-content: center;
     align-items: center;
@@ -292,16 +304,11 @@
     color: inherit;
     font-size: 14px;
     border-radius: 5px;
-    cursor: pointer;
-}
-
-.weg-native-group-drag {
     cursor: grab;
     touch-action: none;
     color: var(--weg-fg-muted);
 }
 
-.weg-native-group-pin[aria-pressed="true"] { color: var(--weg-pin); }
 .weg-native-group-dragging { opacity: 0.55; }
 
 /* R64 single floating drop indicator: one absolute layer, no reflow while dragging. */
@@ -485,6 +492,7 @@
     inline-size: 30px;
     block-size: 30px;
     padding: 0;
+    /* Undo now sits left of the `已开 X/Y 条` count, not at the row's right edge. */
     margin: 0 2px 0 0;
     justify-content: center;
 }
