@@ -16,6 +16,7 @@ import {
     exportConfigData,
     importConfigData,
     pushUndoSnapshot,
+    getEffectiveHiddenGroupIds,
     isCharBooksExcluded,
     setCharBooksExcluded,
     SPECIAL_GROUPS,
@@ -178,8 +179,13 @@ function bindSettingControlListeners(container) {
                 await _callbacks?.onMutation({ save: true, uiOnly: true });
                 return;
             }
+            if (key === 'editorHiddenGroupsFollowGlobal') {
+                syncCharBooksVisibilityFromExclusions(settings);
+                container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips'));
+            }
             if (key === 'hideCharBooksByDefault') {
-                for (const listKey of ['globalHiddenGroupIds', 'editorHiddenGroupIds']) {
+                const hiddenListKeys = settings.editorHiddenGroupsFollowGlobal === true ? ['globalHiddenGroupIds'] : ['globalHiddenGroupIds', 'editorHiddenGroupIds'];
+                for (const listKey of hiddenListKeys) {
                     const curList = Array.isArray(settings[listKey]) ? [...settings[listKey]] : [];
                     if (el.checked) {
                         if (!curList.includes(SPECIAL_GROUPS.CHARACTER)) curList.unshift(SPECIAL_GROUPS.CHARACTER);
@@ -429,7 +435,7 @@ function openSettingsModal() {
                         <div class="wbo-exclude-head">
                             <span class="wbo-exclude-title-wrap">
                                 <span>全局激活框</span>
-                                <span class="wbo-exclude-count" data-exclude-count="globalHiddenGroupIds">${excludeCountText(sectionOptions.filter((s) => (settings.globalHiddenGroupIds || []).includes(s.id)).length, sectionOptions.length)}</span>
+                                <span class="wbo-exclude-count" data-exclude-count="globalHiddenGroupIds">${excludeCountText(sectionOptions.filter((s) => getEffectiveHiddenGroupIds(settings, 'global').includes(s.id)).length, sectionOptions.length)}</span>
                             </span>
                             <span class="wbo-ai-quick-picks">
                                 <button type="button" class="wbo-link-btn" data-exclude-preset="clear" data-exclude-scope="globalHiddenGroupIds">全部显示</button>
@@ -444,13 +450,14 @@ function openSettingsModal() {
                     </div>
                     <div class="wbo-local-divider wbo-settings-section-divider" data-settings-section-divider></div>
                     <div class="wbo-exclude-block" data-exclude-area="editor">
+                        <label class="wbo-check-line wbo-exclude-follow-setting"><input type="checkbox" data-setting="editorHiddenGroupsFollowGlobal"><span>与全局激活框保持一致</span></label>
+                        <div class="wbo-subtle-tip" data-exclude-follow-status hidden>当前跟随全局设置；编辑下拉框使用全局排除名单。</div>
                         <div class="wbo-exclude-head">
                             <span class="wbo-exclude-title-wrap">
                                 <span>编辑下拉框</span>
-                                <span class="wbo-exclude-count" data-exclude-count="editorHiddenGroupIds">${excludeCountText(sectionOptions.filter((s) => (settings.editorHiddenGroupIds || []).includes(s.id)).length, sectionOptions.length)}</span>
+                                <span class="wbo-exclude-count" data-exclude-count="editorHiddenGroupIds">${excludeCountText(sectionOptions.filter((s) => getEffectiveHiddenGroupIds(settings, 'editor').includes(s.id)).length, sectionOptions.length)}</span>
                             </span>
                             <span class="wbo-ai-quick-picks">
-                                <button type="button" class="wbo-link-btn" data-exclude-preset="copy-global" data-exclude-scope="editorHiddenGroupIds">同全局</button>
                                 <button type="button" class="wbo-link-btn" data-exclude-preset="clear" data-exclude-scope="editorHiddenGroupIds">全部显示</button>
                                 <button type="button" class="wbo-link-btn" data-exclude-preset="invert" data-exclude-scope="editorHiddenGroupIds">反选</button>
                                 <button type="button" class="wbo-link-btn" data-exclude-preset="char-only" data-exclude-scope="editorHiddenGroupIds">仅排除角色书</button>
@@ -458,7 +465,7 @@ function openSettingsModal() {
                             </span>
                         </div>
                         <div class="wbo-local-cats wbo-exclude-chips" data-exclude-list="editorHiddenGroupIds">
-                            ${renderExcludeChipsHtml('editorHiddenGroupIds', settings.editorHiddenGroupIds)}
+                            ${renderExcludeChipsHtml('editorHiddenGroupIds', getEffectiveHiddenGroupIds(settings, 'editor'))}
                         </div>
                     </div>
                     <div class="wbo-subtle-tip">打勾的分组会显示，划掉的分组已排除，点击切换。已全局激活或正在编辑的世界书不会被隐藏。</div>
@@ -748,7 +755,7 @@ function openSettingsModal() {
     const syncExcludeChips = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
         for (const targetKey of ['globalHiddenGroupIds', 'editorHiddenGroupIds']) {
-            const set = new Set(Array.isArray(cur[targetKey]) ? cur[targetKey] : []);
+            const set = new Set(getEffectiveHiddenGroupIds(cur, targetKey === 'globalHiddenGroupIds' ? 'global' : 'editor'));
             modal.querySelectorAll(`[data-exclude-target="${targetKey}"]`).forEach((btn) => {
                 const gid = btn.getAttribute('data-exclude-gid') || '';
                 const sec = sectionOptions.find((s) => s.id === gid);
@@ -758,6 +765,12 @@ function openSettingsModal() {
             const cntEl = modal.querySelector(`[data-exclude-count="${targetKey}"]`);
             if (cntEl) cntEl.textContent = excludeCountText(hiddenCnt, sectionOptions.length);
         }
+        const followsGlobal = cur.editorHiddenGroupsFollowGlobal === true;
+        modal.querySelectorAll('[data-exclude-area="editor"] [data-exclude-target], [data-exclude-area="editor"] [data-exclude-preset]').forEach((control) => { control.disabled = followsGlobal; });
+        const followStatus = modal.querySelector('[data-exclude-follow-status]');
+        if (followStatus) followStatus.hidden = !followsGlobal;
+        const followToggle = modal.querySelector('input[data-setting="editorHiddenGroupsFollowGlobal"]');
+        if (followToggle) followToggle.checked = followsGlobal;
         const hideCharCb = modal.querySelector('input[data-setting="hideCharBooksByDefault"]');
         if (hideCharCb instanceof HTMLInputElement) {
             // 只读推导：显示态由排除列表决定（口径与小人图标、两个下拉框共用）。
@@ -767,6 +780,7 @@ function openSettingsModal() {
         }
     };
     modal.addEventListener('wbo:sync-exclude-chips', syncExcludeChips);
+    syncExcludeChips();
 
     modal.querySelectorAll('[data-exclude-target]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -775,7 +789,8 @@ function openSettingsModal() {
             const gid = btn.getAttribute('data-exclude-gid');
             if (!targetKey || !gid) return;
             const cur = _callbacks.getState().settings;
-            const set = new Set(Array.isArray(cur[targetKey]) ? cur[targetKey] : []);
+            if (targetKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
+            const set = new Set(getEffectiveHiddenGroupIds(cur, targetKey === 'globalHiddenGroupIds' ? 'global' : 'editor'));
             if (set.has(gid)) set.delete(gid);
             else set.add(gid);
             cur[targetKey] = [...set];
@@ -800,17 +815,16 @@ function openSettingsModal() {
             const scopeKey = btn.getAttribute('data-exclude-scope');
             if (!preset || !scopeKey) return;
             const cur = _callbacks.getState().settings;
+            if (scopeKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
             if (preset === 'clear') {
                 cur[scopeKey] = [];
             } else if (preset === 'select-all') {
                 cur[scopeKey] = sectionOptions.map((s) => s.id);
             } else if (preset === 'invert') {
-                const prev = new Set(Array.isArray(cur[scopeKey]) ? cur[scopeKey] : []);
+                const prev = new Set(getEffectiveHiddenGroupIds(cur, scopeKey === 'globalHiddenGroupIds' ? 'global' : 'editor'));
                 cur[scopeKey] = sectionOptions.map((s) => s.id).filter((id) => !prev.has(id));
             } else if (preset === 'char-only') {
                 cur[scopeKey] = [SPECIAL_GROUPS.CHARACTER];
-            } else if (preset === 'copy-global') {
-                cur[scopeKey] = Array.isArray(cur.globalHiddenGroupIds) ? [...cur.globalHiddenGroupIds] : [];
             }
             // 预设也只改列表；"全部显示 / 反选到不含角色书"必须让小人恢复未划掉态。
             syncCharBooksVisibilityFromExclusions(cur);

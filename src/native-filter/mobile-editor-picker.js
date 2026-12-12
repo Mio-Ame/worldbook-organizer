@@ -8,6 +8,8 @@ import {
     SPECIAL_GROUPS,
     allGroupsExpandLimit,
     compareZhCn,
+    getEffectiveHiddenGroupIds,
+    shouldRevealAllExcludedGroups,
     orderSectionsForExternalDropdown,
 } from '../core.js';
 import {
@@ -127,11 +129,8 @@ export function openMobileEditorPickerSheet() {
         currentSelectedOpt && currentSelectedOpt.value !== '' ? (currentSelectedOpt.textContent || '').trim() : '';
     const activeEditName = currentSelectedName || _currentlyEditingWorld || '';
 
-    const editorHiddenSet = new Set(
-        Array.isArray(_latestSettings.editorHiddenGroupIds)
-            ? _latestSettings.editorHiddenGroupIds
-            : (_latestSettings.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : []),
-    );
+    const editorHiddenSet = new Set(getEffectiveHiddenGroupIds(_latestSettings, 'editor'));
+    const revealAllEditorExclusions = shouldRevealAllExcludedGroups(_latestSettings, 'editor');
     const currentChatAvatar = _latestSettings.pinCurrentChatCharBookInEditor !== false
         ? getCurrentCharacterAvatar()
         : null;
@@ -148,7 +147,7 @@ export function openMobileEditorPickerSheet() {
         const isActiveGlobal = activeGlobalSet.has(realName);
         const isEditing = Boolean(activeEditName && realName === activeEditName);
         const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
-        const isFromHiddenGroup = Boolean(!_latestSettings.showCharBooks && editorHiddenSet.has(gid));
+        const isFromHiddenGroup = Boolean(!revealAllEditorExclusions && editorHiddenSet.has(gid));
         if (isCurrentChatCharBook || isActiveGlobal || (isEditing && isFromHiddenGroup)) {
             bareNames.add(realName);
             bareTierByName.set(realName, bareTopTier({ isCurrentChatCharBook, isActiveGlobal }));

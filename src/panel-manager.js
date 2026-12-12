@@ -67,6 +67,7 @@ import {
     cleanupDeletedWorldSettings,
     computeScanPromptState,
     findUnscannedShallowCharacters,
+    getEffectiveHiddenGroupIds,
     getVisibleSectionMoveBounds,
     GROUP_COLOR_PALETTE,
     matchesSearch,
@@ -3157,8 +3158,8 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
     const orderedSections = classification.orderedSections || [];
     const liveGroupById = new Map((settings.groups || []).map((g) => [g.id, g]));
 
-    const globalHiddenSet = new Set(Array.isArray(settings.globalHiddenGroupIds) ? settings.globalHiddenGroupIds : []);
-    const editorHiddenSet = new Set(Array.isArray(settings.editorHiddenGroupIds) ? settings.editorHiddenGroupIds : []);
+    const globalHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'global'));
+    const editorHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'editor'));
     const searchOpts = {
         searchBookName: settings.mgrSearchInBookName !== false,
         searchCharName: settings.mgrSearchInCharName !== false,

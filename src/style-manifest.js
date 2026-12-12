@@ -31,4 +31,5 @@ export const STYLE_SHEETS = [
     'styles/80-quick-hub-picker.css',
     'styles/81-character-replace.css',
     'styles/82-entry-search-modal.css',
+    'styles/82-quick-exclusions.css',
 ];

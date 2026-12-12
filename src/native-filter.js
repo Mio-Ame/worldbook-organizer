@@ -31,6 +31,8 @@ import {
     SPECIAL_GROUPS,
     allGroupsExpandLimit,
     compareZhCn,
+    getEffectiveHiddenGroupIds,
+    shouldRevealAllExcludedGroups,
     isBookVisibleInCharBindPopup,
     isBookVisibleInSelector,
     orderSectionsForExternalDropdown,
@@ -1948,9 +1950,7 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
         ? selectEl.querySelectorAll('optgroup[data-wbo-group]').length
         : 0;
 
-    const hiddenList = mode === 'global'
-        ? (Array.isArray(settings.globalHiddenGroupIds) ? settings.globalHiddenGroupIds : [SPECIAL_GROUPS.CHARACTER])
-        : (Array.isArray(settings.editorHiddenGroupIds) ? settings.editorHiddenGroupIds : [SPECIAL_GROUPS.CHARACTER]);
+    const hiddenList = getEffectiveHiddenGroupIds(settings, mode === 'global' ? 'global' : 'editor');
     const hiddenSig = [...hiddenList].sort().join(',');
     const pinnedSig = [...(Array.isArray(settings.pinnedBooks) ? settings.pinnedBooks : [])].sort().join(',');
     const currentChatAvatarSig = mode === 'editor' && settings.pinCurrentChatCharBookInEditor !== false
@@ -2207,11 +2207,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     const placeholderOpts = [];
     const visibleOpts = [];
 
-    const globalHiddenSet = new Set(
-        Array.isArray(settings.globalHiddenGroupIds)
-            ? settings.globalHiddenGroupIds
-            : (settings.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : []),
-    );
+    const globalHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'global'));
 
     for (const opt of Array.from(selectEl.querySelectorAll('option'))) {
         if (opt.value === '') {
@@ -2405,11 +2401,8 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const bareTopOpts = [];
     const visibleByGroup = new Map();
 
-    const editorHiddenSet = new Set(
-        Array.isArray(settings.editorHiddenGroupIds)
-            ? settings.editorHiddenGroupIds
-            : (settings.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : []),
-    );
+    const editorHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'editor'));
+    const revealAllEditorExclusions = shouldRevealAllExcludedGroups(settings, 'editor');
     const currentChatAvatar = settings.pinCurrentChatCharBookInEditor !== false
         ? getCurrentCharacterAvatar()
         : null;
@@ -2437,7 +2430,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
         const visible = isActiveGlobal || isBookVisibleInSelector({
             bookMeta: meta,
             activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
-            showCharBooks: Boolean(settings.showCharBooks),
+            showCharBooks: revealAllEditorExclusions,
             hiddenGroupIds: editorHiddenSet,
             isSelected: opt.selected,
             isCurrentlyEditing: isEditing,
@@ -2448,7 +2441,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
             if (isActiveEditing) opt.dataset.wboEditing = '1';
             else delete opt.dataset.wboEditing;
             const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
-            const isFromHiddenGroup = Boolean(!settings.showCharBooks && editorHiddenSet.has(gid));
+            const isFromHiddenGroup = Boolean(!revealAllEditorExclusions && editorHiddenSet.has(gid));
             if (isCurrentChatCharBook || isActiveGlobal || (isEditing && isFromHiddenGroup)) {
                 bareMetaByOpt.set(opt, { isActiveEditing, isCurrentChatCharBook, isActiveGlobal });
                 bareTopOpts.push(opt);
@@ -4512,9 +4505,7 @@ export function setGlobalWorldActive(realName, active) {
     // Only re-hide a detached hidden book (char group or user-excluded global group) if it was deactivated
     if (!active && _latestClassification && _latestSettings) {
         const meta = _latestClassification.byName?.get(clean);
-        const globalHiddenList = Array.isArray(_latestSettings.globalHiddenGroupIds)
-            ? _latestSettings.globalHiddenGroupIds
-            : (_latestSettings.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : []);
+        const globalHiddenList = getEffectiveHiddenGroupIds(_latestSettings, 'global');
         const isGloballyHidden = Boolean(meta && globalHiddenList.includes(meta.groupId));
         if (isGloballyHidden && !_latestSettings.showCharBooks) {
             setTimeout(() => {

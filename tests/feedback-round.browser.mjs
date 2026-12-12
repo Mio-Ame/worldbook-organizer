@@ -5178,38 +5178,328 @@ const excludeSeed = {
 };
 
 for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
-    test(`${viewport.name}: exclusion chips read checked as shown and struck through as excluded`, async () => {
+    test(`${viewport.name}: exclusion chips show group names with accessible visible and excluded states`, async () => {
         await withHost(viewport, excludeSeed, async (cdp) => {
             await cdp.clickSelector('#wbo-wi-merged-btn');
             await cdp.clickSelector('[data-qhub-tab="exclude"]');
             const chip = (gid) => cdp.evalFn((id) => {
-                const btn = document.querySelector(`[data-qe-target="globalHiddenGroupIds"][data-qe-gid="${id}"]`);
-                const name = btn.querySelector('.wbo-exclude-chip-name');
-                return {
-                    checked: Boolean(btn.querySelector('.wbo-local-cat-mark i')),
-                    struck: getComputedStyle(name).textDecorationLine.includes('line-through'),
-                    state: btn.querySelector('.wbo-exclude-chip-state')?.textContent || '',
-                    pressed: btn.getAttribute('aria-pressed'),
-                    label: btn.getAttribute('aria-label'),
-                };
+                const btn = document.querySelector('[data-qe-target="globalHiddenGroupIds"][data-qe-gid="' + id + '"]');
+                return { shown: btn.getAttribute('aria-pressed') === 'true', excluded: btn.classList.contains('is-excluded'), text: btn.textContent.trim(), marks: btn.querySelectorAll('.wbo-local-cat-mark, .wbo-pill-dot, .wbo-exclude-chip-state').length, pressed: btn.getAttribute('aria-pressed'), label: btn.getAttribute('aria-label') };
             }, gid);
             const saved = () => cdp.evalFn(() => [...SillyTavern.getContext().extensionSettings.worldbook_organizer.globalHiddenGroupIds].sort());
-            assert.deepEqual(await chip('g-a'), { checked: true, struck: false, state: '', pressed: 'true', label: '测试分组甲：显示中，点击排除' });
-            assert.deepEqual(await chip('g-b'), { checked: false, struck: true, state: '已排除', pressed: 'false', label: '测试分组乙：已排除，点击恢复显示' });
+            assert.deepEqual(await chip('g-a'), { shown: true, excluded: false, text: '测试分组甲', marks: 0, pressed: 'true', label: '测试分组甲：显示中，点击排除' });
+            assert.deepEqual(await chip('g-b'), { shown: false, excluded: true, text: '测试分组乙', marks: 0, pressed: 'false', label: '测试分组乙：已排除，点击恢复显示' });
             assert.deepEqual(await saved(), ['g-b'], 'old saved setting loads unchanged');
             await cdp.clickSelector('[data-qe-target="globalHiddenGroupIds"][data-qe-gid="g-a"]');
             await pause(150);
-            assert.equal((await chip('g-a')).struck, true);
+            assert.equal((await chip('g-a')).excluded, true);
             assert.deepEqual(await saved(), ['g-a', 'g-b']);
             await cdp.clickSelector('[data-qe-preset="clear"][data-qe-scope="globalHiddenGroupIds"]');
             await pause(150);
             assert.deepEqual(await saved(), [], '全部显示 clears exclusions');
-            assert.equal((await chip('g-b')).checked, true);
+            assert.equal((await chip('g-b')).shown, true);
             const count = await cdp.evalFn(() => document.querySelector('[data-qe-count="globalHiddenGroupIds"]').textContent);
             assert.equal(count, '显示 4 组 · 排除 0 组');
         }, viewport.mobile ? 'mobile=1' : '');
     });
 }
+
+const followExcludeSeed = {
+    ...excludeSeed,
+    worldbooks: { ...excludeSeed.worldbooks, '丙组书一': { entries: {} }, '丁组书一': { entries: {} } },
+    pluginSettings: { ...excludeSeed.pluginSettings, groups: [...excludeSeed.pluginSettings.groups, { id: 'g-c', name: '测试分组丙' }, { id: 'g-d', name: '测试分组丁' }], assignments: { ...excludeSeed.pluginSettings.assignments, '丙组书一': 'g-c', '丁组书一': 'g-d' }, globalHiddenGroupIds: ['g-a'], editorHiddenGroupIds: ['g-b'], outsideDropdownFollowHostTheme: true },
+};
+for (const viewport of [
+    { name: '360x800', width: 360, height: 800, deviceScaleFactor: 2, mobile: true },
+    VIEWPORTS.mobile,
+    VIEWPORTS.desktop,
+]) {
+    test(viewport.name + ': exclusion editor follows live globals and preserves its snapshot', async () => {
+        await withHost(viewport, followExcludeSeed, async (cdp) => {
+            await cdp.clickSelector('#wbo-wi-merged-btn');
+            await cdp.clickSelector('[data-qhub-tab="exclude"]');
+            const editorTab = '[data-qe-scope-tab="editorHiddenGroupIds"]';
+            const globalTab = '[data-qe-scope-tab="globalHiddenGroupIds"]';
+            const state = () => cdp.evalFn(() => {
+                const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+                const pop = document.querySelector('.wbo-qhub-popover');
+                const visiblePanes = [...pop.querySelectorAll('[data-qe-scope-pane]')].filter((pane) => !pane.hidden && getComputedStyle(pane).display !== 'none');
+                const actions = pop.querySelector('[data-qe-actions="editorHiddenGroupIds"]');
+                const bg = getComputedStyle(pop).backgroundColor;
+                const colorParts = bg.match(/^rgba?\((.*)\)$/)?.[1] || '';
+                const alphaPart = colorParts.includes('/') ? colorParts.split('/')[1].trim() : colorParts.split(',')[3]?.trim();
+                const shellAlpha = alphaPart === undefined ? 1 : Number(alphaPart);
+                return {
+                    follow: pop.querySelector('[data-qe-follow-switch]').getAttribute('aria-checked'),
+                    independentHidden: pop.querySelector('[data-qe-independent]').hidden,
+                    status: pop.querySelector('[data-qe-follow-status]').textContent.trim(),
+                    editorSnapshot: [...settings.editorHiddenGroupIds],
+                    globalHidden: [...settings.globalHiddenGroupIds],
+                    editorChipA: pop.querySelector('[data-qe-target="editorHiddenGroupIds"][data-qe-gid="g-a"]')?.getAttribute('aria-pressed'),
+                    editorChipB: pop.querySelector('[data-qe-target="editorHiddenGroupIds"][data-qe-gid="g-b"]')?.getAttribute('aria-pressed'),
+                    visiblePanes: visiblePanes.length,
+                    shellImage: getComputedStyle(pop).backgroundImage,
+                    shellAlpha,
+                    actionWrap: getComputedStyle(actions).flexWrap,
+                    actionOverflow: actions.scrollWidth - actions.clientWidth,
+                    width: pop.getBoundingClientRect().width,
+                };
+            });
+            await cdp.clickSelector(editorTab);
+            const before = await state();
+            assert.equal(before.follow, 'false');
+            assert.equal(before.visiblePanes, 1);
+            assert.equal(before.editorChipA, 'true');
+            assert.equal(before.editorChipB, 'false');
+            assert.equal(before.shellImage, 'none', 'exclusion surface suppresses sampled host texture');
+            assert.equal(before.shellAlpha, 1, 'exclusion surface is opaque');
+            const probeRect = await cdp.evalFn(() => {
+                const pop = document.querySelector('.wbo-qhub-popover');
+                const rect = pop.getBoundingClientRect();
+                const underlay = document.createElement('div');
+                underlay.id = 'wbo-exclusion-underlay-probe';
+                underlay.textContent = '底层高对比文字探针 · 不应透出';
+                Object.assign(underlay.style, { position: 'fixed', left: (rect.left + 8) + 'px', top: (rect.top + 48) + 'px', width: (rect.width - 16) + 'px', height: '42px', color: 'rgb(255,0,255)', font: '700 22px sans-serif', whiteSpace: 'nowrap', zIndex: '0', pointerEvents: 'none' });
+                document.body.prepend(underlay);
+                const style = document.createElement('style');
+                style.id = 'wbo-exclusion-underlay-mask';
+                style.textContent = '.wbo-qhub-popover.is-exclusion-view > * { visibility: hidden !important; }';
+                document.head.append(style);
+                return { left: rect.left + 8, top: rect.top + 48, right: rect.right - 8, bottom: rect.top + 90 };
+            });
+            const withUnderlay = await cdp.send('Page.captureScreenshot', { format: 'png' });
+            await cdp.evalFn(() => { document.getElementById('wbo-exclusion-underlay-probe').style.visibility = 'hidden'; });
+            const withoutUnderlay = await cdp.send('Page.captureScreenshot', { format: 'png' });
+            const exposedPixels = await cdp.evalFn(async (visible, hidden, rect) => {
+                const read = async (data) => { const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode(); const canvas = document.createElement('canvas'); canvas.width = img.width; canvas.height = img.height; const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0); return { data: ctx.getImageData(0, 0, img.width, img.height).data, width: img.width }; };
+                const [a, b] = await Promise.all([read(visible), read(hidden)]); const scale = a.width / innerWidth; let changed = 0;
+                for (let y = Math.ceil(rect.top * scale); y < rect.bottom * scale; y++) for (let x = Math.ceil(rect.left * scale); x < rect.right * scale; x++) { const i = (y * a.width + x) * 4; if ([0,1,2].some((c) => Math.abs(a.data[i+c] - b.data[i+c]) > 8)) changed++; }
+                return changed;
+            }, withUnderlay.data, withoutUnderlay.data, probeRect);
+            await cdp.evalFn(() => { document.getElementById('wbo-exclusion-underlay-mask')?.remove(); document.getElementById('wbo-exclusion-underlay-probe')?.remove(); });
+            assert.equal(exposedPixels, 0, 'underlying high-contrast text contributes no pixels through the exclusion shell');
+            assert.equal(before.actionWrap, 'nowrap');
+            assert.ok(before.actionOverflow <= 1, 'single-line actions overflow by ' + before.actionOverflow + 'px at ' + before.width + 'px');
+            await cdp.clickSelector('[data-qe-follow-switch]');
+            let after = await state();
+            assert.equal(after.follow, 'true');
+            assert.equal(after.independentHidden, true);
+            assert.match(after.status, /当前跟随全局设置/);
+            assert.deepEqual(after.editorSnapshot, ['g-b'], 'enabling follow keeps the old editor snapshot');
+            await cdp.clickSelector(globalTab);
+            await cdp.clickSelector('[data-qe-target="globalHiddenGroupIds"][data-qe-gid="g-b"]');
+            await cdp.clickSelector(editorTab);
+            after = await state();
+            assert.deepEqual(after.globalHidden.sort(), ['g-a', 'g-b']);
+            assert.deepEqual(after.editorSnapshot, ['g-b']);
+            assert.equal(after.editorChipA, 'false');
+            assert.equal(after.editorChipB, 'false');
+            assert.equal(after.visiblePanes, 1, 'only the selected exclusion scope is visible after switching back from global');
+            await cdp.clickSelector('.wbo-qe-close');
+            const liveRows = await readEditorOrder(cdp, viewport.mobile);
+            assert.ok(!liveRows.all.includes('甲组书一') && !liveRows.all.includes('乙组书一'), 'live editor picker hides groups excluded by the followed global list: ' + JSON.stringify(liveRows));
+            assert.ok(liveRows.all.includes('丙组书一') && liveRows.all.includes('丁组书一'), 'independent groups remain selectable: ' + JSON.stringify(liveRows));
+            if (!viewport.mobile) {
+                await cdp.evalFn(() => window.jQuery('#world_editor_select').select2('open'));
+                await waitForCondition(cdp, () => document.querySelector('.select2-container--open .select2-results__option'));
+                const desktopRows = await cdp.evalFn(() => [...document.querySelectorAll('.select2-container--open .select2-results__option')].map((row) => row.textContent.trim()));
+                assert.ok(!desktopRows.some((name) => ['甲组书一', '乙组书一'].includes(name)), 'actual desktop Select2 excludes followed groups: ' + JSON.stringify(desktopRows));
+                await cdp.evalFn(() => window.jQuery('#world_editor_select').select2('close'));
+            }
+            const thirdPartyRows = await cdp.evalFn(async (modulePrefix) => {
+                const select = document.getElementById('world_editor_select');
+                const root = document.createElement('div'); root.id = 'gr-global-dropdown-container'; root.className = 'gr-container-enhanced'; root.dataset.wboSourceRole = 'editor';
+                root.innerHTML = '<div class="gr-options"><div class="gr-search-box"><input class="gr-search-input" type="search"></div><div class="gr-options-container"></div></div>';
+                const host = root.querySelector('.gr-options-container');
+                [...select.options].filter((option) => option.value !== '').forEach((option) => { const row = document.createElement('div'); row.className = 'gr-option'; row.dataset.value = option.value; row.textContent = option.textContent.trim(); host.append(row); });
+                document.body.append(root);
+                const native = await import(modulePrefix + 'src/native-filter.js'); native.enhanceCustomDropdownPopover(root);
+                return [...root.querySelectorAll('.gr-option')].map((row) => row.textContent.trim());
+            }, prefix);
+            await waitForCondition(cdp, () => Boolean(document.querySelector('#gr-global-dropdown-container[data-wbo-popover-role="editor"] .wbo-pop-filter-bar')));
+            assert.ok(!thirdPartyRows.some((name) => ['甲组书一', '乙组书一'].includes(name)), 'third-party editor source sees only the live selectable set: ' + JSON.stringify(thirdPartyRows));
+            await cdp.send('Page.reload', { ignoreCache: true });
+            await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-wi-merged-btn')));
+            await cdp.clickSelector('#wbo-wi-merged-btn');
+            await waitForCondition(cdp, () => Boolean(document.querySelector('[data-qe-scope-tab="editorHiddenGroupIds"]')));
+            await cdp.clickSelector(editorTab);
+            after = await state();
+            assert.equal(after.follow, 'true', 'follow state survives reload');
+            assert.deepEqual(after.editorSnapshot, ['g-b'], 'reload does not replace the saved editor snapshot');
+            await cdp.clickSelector('[data-qe-follow-switch]');
+            after = await state();
+            assert.equal(after.follow, 'false');
+            assert.deepEqual(after.editorSnapshot, ['g-b']);
+            assert.equal(after.editorChipA, 'true', 'turning follow off restores the prior editor list');
+            assert.equal(after.editorChipB, 'false');
+        }, viewport.mobile ? 'mobile=1' : '');
+    });
+}
+
+test('exclusion surface: five host palettes stay opaque across light and dark variants', async (t) => {
+    const palettes = [
+        { name: 'classic', light: ['rgb(246,246,246)', 'rgb(35,39,44)'], dark: ['rgb(31,34,41)', 'rgb(238,238,238)'] },
+        { name: 'paper', light: ['rgb(239,225,198)', 'rgb(62,49,31)', paperThemeImage], dark: ['rgb(53,45,36)', 'rgb(237,224,202)'] },
+        { name: 'slate', light: ['rgb(229,235,241)', 'rgb(36,49,61)'], dark: ['rgb(38,49,61)', 'rgb(230,236,242)'] },
+        { name: 'sea', light: ['rgb(222,239,235)', 'rgb(28,53,49)'], dark: ['rgb(28,48,52)', 'rgb(222,240,235)'] },
+        { name: 'rose', light: ['rgb(249,232,239)', 'rgb(60,39,49)'], dark: ['rgb(50,36,45)', 'rgb(248,230,238)'] },
+    ];
+    const fixtures = palettes.flatMap((palette) => ['light', 'dark'].map((mode) => {
+        const [panel, ink, image = 'none'] = palette[mode];
+        return { id: palette.name + '-' + mode, panel, ink, image };
+    }));
+    const themeCss = ':root { --wbo-exclusion-host-panel:rgb(246,246,246); --wbo-exclusion-host-ink:rgb(35,39,44); --wbo-exclusion-host-image:none; }'
+        + 'body { color:var(--wbo-exclusion-host-ink)!important; background:var(--wbo-exclusion-host-panel)!important; }'
+        + '#WorldInfo { color:var(--wbo-exclusion-host-ink)!important; background-color:var(--wbo-exclusion-host-panel)!important; }'
+        + 'body .select2-dropdown, body .select2-container--open .select2-dropdown { color:var(--wbo-exclusion-host-ink)!important; background-color:var(--wbo-exclusion-host-panel)!important; background-image:var(--wbo-exclusion-host-image)!important; background-size:16px 16px!important; background-repeat:repeat!important; backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }'
+        + 'body .select2-results__options, body .select2-results__option:not(.select2-results__option--group) { color:var(--wbo-exclusion-host-ink)!important; background-color:transparent!important; }';
+    const channels = (value) => (String(value).match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+    const sameRgb = (a, b) => {
+        const x = channels(a), y = channels(b);
+        return x.length === 3 && y.length === 3 && x.every((value, index) => Math.abs(value - y[index]) <= 1);
+    };
+    for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
+        await withHost(viewport, excludeSeed, async (cdp) => {
+            await cdp.evalFn((css, theme) => {
+                const style = document.createElement('style');
+                style.id = 'wbo-exclusion-theme-matrix';
+                style.textContent = css;
+                document.head.append(style);
+                document.documentElement.dataset.wboExclusionTheme = theme.id;
+                document.documentElement.style.setProperty('--wbo-exclusion-host-panel', theme.panel);
+                document.documentElement.style.setProperty('--wbo-exclusion-host-ink', theme.ink);
+                document.documentElement.style.setProperty('--wbo-exclusion-host-image', theme.image);
+            }, themeCss, fixtures[0]);
+            await cdp.clickSelector('#wbo-wi-merged-btn');
+            await cdp.clickSelector('[data-qhub-tab="exclude"]');
+            for (const theme of fixtures) {
+                await cdp.evalFn((value) => {
+                    document.documentElement.dataset.wboExclusionTheme = value.id;
+                    document.documentElement.style.setProperty('--wbo-exclusion-host-panel', value.panel);
+                    document.documentElement.style.setProperty('--wbo-exclusion-host-ink', value.ink);
+                    document.documentElement.style.setProperty('--wbo-exclusion-host-image', value.image);
+                }, theme);
+                await pause(260);
+                const surface = await cdp.evalFn(() => {
+                    const pop = document.querySelector('.wbo-qhub-popover.is-exclusion-view');
+                    const style = getComputedStyle(pop);
+                    const shell = style.backgroundColor;
+                    const parts = shell.match(/^rgba?\((.*)\)$/)?.[1] || '';
+                    const alpha = parts.includes('/') ? Number(parts.split('/')[1].trim()) : Number(parts.split(',')[3] ?? 1);
+                    return {
+                        shell,
+                        shellBase: style.getPropertyValue('--wbo-dropdown-shell-opaque-base').trim(),
+                        image: style.backgroundImage,
+                        alpha,
+                        hostPanel: getComputedStyle(document.getElementById('WorldInfo')).backgroundColor,
+                        referenceKind: pop?._wboDropdownMaterialReference?.kind,
+                    };
+                });
+                assert.equal(surface.alpha, 1, theme.id + ': exclusion shell is not opaque ' + JSON.stringify(surface));
+                assert.equal(surface.image, 'none', theme.id + ': host texture must not show through exclusion controls ' + JSON.stringify(surface));
+                assert.ok(sameRgb(surface.shell, theme.panel), theme.id + ': shell did not use sampled host surface ' + JSON.stringify(surface));
+                assert.ok(sameRgb(surface.shellBase, theme.panel), theme.id + ': opaque sample is stale ' + JSON.stringify(surface));
+                assert.ok(sameRgb(surface.hostPanel, theme.panel), theme.id + ': theme fixture did not reach the host panel ' + JSON.stringify(surface));
+                t.diagnostic(JSON.stringify({ viewport: viewport.name, theme: theme.id, surface }));
+            }
+            const paper = fixtures.find((theme) => theme.id === 'paper-light');
+            await cdp.evalFn((value) => {
+                document.documentElement.dataset.wboExclusionTheme = value.id;
+                document.documentElement.style.setProperty('--wbo-exclusion-host-panel', value.panel);
+                document.documentElement.style.setProperty('--wbo-exclusion-host-ink', value.ink);
+                document.documentElement.style.setProperty('--wbo-exclusion-host-image', value.image);
+            }, paper);
+            await pause(260);
+            await cdp.clickSelector('[data-qhub-tab="presets"]');
+            const comboSurface = await cdp.evalFn(() => {
+                const pop = document.querySelector('.wbo-qhub-popover');
+                const style = getComputedStyle(pop);
+                return { exclusionScope: pop.classList.contains('is-exclusion-view'), image: style.backgroundImage,
+                    shellBase: style.getPropertyValue('--wbo-dropdown-shell-base').trim() };
+            });
+            assert.equal(comboSurface.exclusionScope, false, 'Quick Hub combination page must leave the exclusion-only surface scope');
+            assert.match(comboSurface.image, /data:image\/svg\+xml/i, 'Quick Hub combination page retains the host paper texture');
+            await cdp.clickSelector('.wbo-qe-close');
+        }, viewport.mobile ? 'mobile=1' : '');
+    }
+});
+
+for (const viewport of [
+    { name: '360x800', width: 360, height: 800, deviceScaleFactor: 2, mobile: true },
+    VIEWPORTS.desktop,
+]) {
+    test(viewport.name + ': standalone exclusion action mounts the shared editor', async () => {
+        const seed = { ...excludeSeed, pluginSettings: { ...excludeSeed.pluginSettings, nativeQuickActionsMode: 'split' } };
+        await withHost(viewport, seed, async (cdp) => {
+            await cdp.clickSelector('#wbo-wi-exclude-btn');
+            await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-qhub-popover.is-exclusion-view .wbo-qe-editor')));
+            const state = await cdp.evalFn(() => {
+                const pop = document.querySelector('.wbo-qhub-popover');
+                return {
+                    title: pop.querySelector('.wbo-qhub-single-title')?.textContent.trim(),
+                    classScoped: pop.classList.contains('is-exclusion-view'),
+                    hasSharedTabs: pop.querySelectorAll('[data-qe-scope-tab]').length === 2,
+                    hasSwitch: Boolean(pop.querySelector('[data-qe-follow-switch]')),
+                    footerCount: pop.querySelectorAll('.wbo-qe-foot-btn').length,
+                    hasGlobalChip: Boolean(pop.querySelector('[data-qe-target="globalHiddenGroupIds"][data-qe-gid="g-a"]')),
+                };
+            });
+            assert.deepEqual(state, { title: '排除分组', classScoped: true, hasSharedTabs: true, hasSwitch: true, footerCount: 0, hasGlobalChip: true });
+            await cdp.clickSelector('[data-qe-scope-tab="editorHiddenGroupIds"]');
+            await cdp.clickSelector('[data-qe-follow-switch]');
+            assert.equal(await cdp.evalFn(() => document.querySelector('[data-qe-follow-switch]').getAttribute('aria-checked')), 'true');
+            await cdp.clickSelector('.wbo-qe-close');
+        }, viewport.mobile ? 'mobile=1' : '');
+    });
+}
+
+test('follow mode disables independent settings and group-eye writes', async () => {
+    const seed = { ...followExcludeSeed, pluginSettings: { ...followExcludeSeed.pluginSettings, editorHiddenGroupsFollowGlobal: true } };
+    await withHost(VIEWPORTS.desktop, seed, async (cdp) => {
+        await openManager(cdp);
+        await cdp.clickSelector('#wbo-manager-overlay [data-action="open-settings-modal"]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-settings-font-surface [data-settings-tab="worldbook"]')));
+        await cdp.clickSelector('.wbo-settings-font-surface [data-settings-tab="worldbook"]');
+        const mainSettings = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-settings-font-surface');
+            const editor = modal.querySelector('[data-exclude-area="editor"]');
+            const controls = [...editor.querySelectorAll('[data-exclude-target], [data-exclude-preset]')];
+            return {
+                follow: modal.querySelector('input[data-setting="editorHiddenGroupsFollowGlobal"]')?.checked,
+                status: modal.querySelector('[data-exclude-follow-status]')?.textContent.trim(),
+                statusVisible: !modal.querySelector('[data-exclude-follow-status]')?.hidden,
+                controlsDisabled: controls.length > 0 && controls.every((control) => control.disabled),
+                chipA: editor.querySelector('[data-exclude-gid="g-a"]')?.getAttribute('aria-pressed'),
+                chipB: editor.querySelector('[data-exclude-gid="g-b"]')?.getAttribute('aria-pressed'),
+            };
+        });
+        assert.deepEqual(mainSettings, { follow: true, status: '当前跟随全局设置；编辑下拉框使用全局排除名单。', statusVisible: true, controlsDisabled: true, chipA: 'false', chipB: 'true' });
+        await cdp.evalFn(() => document.querySelector('.wbo-settings-font-surface [data-exclude-target="editorHiddenGroupIds"][data-exclude-gid="g-b"]')?.click());
+        await cdp.evalFn(() => document.querySelector('.wbo-settings-font-surface [data-exclude-preset="clear"][data-exclude-scope="editorHiddenGroupIds"]')?.click());
+        let persisted = await cdp.evalFn(() => {
+            const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            return { global: [...settings.globalHiddenGroupIds], snapshot: [...settings.editorHiddenGroupIds] };
+        });
+        assert.deepEqual(persisted, { global: ['g-a'], snapshot: ['g-b'] }, 'disabled settings controls do not mutate the hidden editor snapshot');
+        await cdp.clickSelector('.wbo-settings-font-surface .wbo-modal-close');
+        await cdp.clickSelector('#wbo-manager-overlay [data-action="open-group-visibility"][data-group-id="g-a"]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-vis-popover-backdrop')));
+        const eyeState = await cdp.evalFn(() => {
+            const pop = document.querySelector('#wbo-vis-popover-backdrop');
+            const editor = pop.querySelector('input[data-vis-scope="editorHiddenGroupIds"]');
+            return { disabled: editor.disabled, checked: editor.checked, label: editor.parentElement.textContent.trim() };
+        });
+        assert.deepEqual(eyeState, { disabled: true, checked: false, label: '编辑下拉框跟随全局设置' });
+        await cdp.evalFn(() => document.querySelector('#wbo-vis-popover-backdrop input[data-vis-scope="editorHiddenGroupIds"]')?.click());
+        persisted = await cdp.evalFn(() => {
+            const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            return { global: [...settings.globalHiddenGroupIds], snapshot: [...settings.editorHiddenGroupIds] };
+        });
+        assert.deepEqual(persisted, { global: ['g-a'], snapshot: ['g-b'] }, 'group-eye editor control is disabled and cannot perform a hidden write');
+        await cdp.clickSelector('#wbo-manager-overlay [data-action="open-group-visibility"][data-group-id="g-a"]');
+        await cdp.clickSelector('#wbo-manager-overlay .wbo-modal-close');
+    });
+});
 
 for (const focused of [false, true]) {
     test(`390x844: outside tap closes the book picker but keeps the unpinned drawer open (search ${focused ? 'focused' : 'idle'})`, async () => {

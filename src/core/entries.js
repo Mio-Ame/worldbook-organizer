@@ -230,6 +230,7 @@ export function exportConfigData(settings) {
             mgrSearchSplitSpaces: cfg.mgrSearchSplitSpaces,
             globalHiddenGroupIds: cfg.globalHiddenGroupIds,
             editorHiddenGroupIds: cfg.editorHiddenGroupIds,
+            editorHiddenGroupsFollowGlobal: cfg.editorHiddenGroupsFollowGlobal === true,
             localOrganizeCategories: cfg.localOrganizeCategories,
             localOrganizeScope: cfg.localOrganizeScope,
             localOrganizeUseAnyPrefix: cfg.localOrganizeUseAnyPrefix,

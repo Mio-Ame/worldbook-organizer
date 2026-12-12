@@ -7,6 +7,8 @@
 import {
     SPECIAL_GROUPS,
     compareZhCn,
+    getEffectiveHiddenGroupIds,
+    shouldRevealAllExcludedGroups,
     orderSectionsForExternalDropdown,
 } from '../core.js';
 import {
@@ -267,11 +269,8 @@ export function enhanceCustomDropdownPopover(containerEl) {
         !isGlobalPopover && _latestSettings.pinCurrentChatCharBookInEditor !== false
             ? getCurrentCharacterAvatar()
             : null;
-    const editorHiddenSet = new Set(
-        Array.isArray(_latestSettings.editorHiddenGroupIds)
-            ? _latestSettings.editorHiddenGroupIds
-            : (_latestSettings.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : []),
-    );
+    const editorHiddenSet = new Set(getEffectiveHiddenGroupIds(_latestSettings, 'editor'));
+    const revealAllEditorExclusions = shouldRevealAllExcludedGroups(_latestSettings, 'editor');
 
     // Check if current `.gr-option` nodes are already enhanced with our pin buttons & current editing/chat state
     const realOptionNodes = optionNodes.filter((optEl) => {
@@ -460,7 +459,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
                 optEl.dataset.wboPreferredRoleBook === '1' ||
                 (currentChatAvatar && meta?.charOwners?.some((o) => o.avatar === currentChatAvatar)),
             );
-            const isFromHiddenGroup = Boolean(!_latestSettings.showCharBooks && editorHiddenSet.has(gid));
+            const isFromHiddenGroup = Boolean(!revealAllEditorExclusions && editorHiddenSet.has(gid));
             const isActiveGlobal = editorActiveGlobals.has(worldName);
             if (isCurrentChatCharBook || isActiveGlobal || (isEditingRow && isFromHiddenGroup)) {
                 bareEditorMeta.set(optEl, {

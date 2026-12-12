@@ -8,6 +8,7 @@
 import {
     SPECIAL_GROUPS,
     allGroupsExpandLimit,
+    getEffectiveHiddenGroupIds,
     orderSectionsForExternalDropdown,
 } from '../core.js';
 import {
@@ -350,11 +351,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     // WHY: When showCharBooks is off, filterGlobalSelect detaches unselected books of hidden groups
     // (including 角色世界书). Exclude those hidden groups here too so native global pills match the
     // third-party global dropdown instead of showing hidden groups.
-    const globalHiddenSet = new Set(
-        Array.isArray(_latestSettings?.globalHiddenGroupIds)
-            ? _latestSettings.globalHiddenGroupIds
-            : (_latestSettings?.hideCharBooksByDefault !== false ? [SPECIAL_GROUPS.CHARACTER] : []),
-    );
+    const globalHiddenSet = new Set(getEffectiveHiddenGroupIds(_latestSettings, 'global'));
     const hideExcludedGroups = !Boolean(_latestSettings?.showCharBooks) && globalHiddenSet.size > 0;
     const groupSections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || [])
         .filter((sec) => !hideExcludedGroups || !globalHiddenSet.has(sec.id));

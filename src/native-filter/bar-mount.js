@@ -557,7 +557,7 @@ export function disposeAllDropdownSurfaces() {
 }
 
 /** Preserve theme paint and put a backing color only behind uncovered results. */
-export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null, deferInitialRefresh = false } = {}) {
+export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null, deferInitialRefresh = false, opaqueShellBase = false } = {}) {
     let saved = null;
     let lastExternalPaintSignature = '';
     let lastCssomSignature = '';
@@ -758,6 +758,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             else root.style.removeProperty('--wbo-dropdown-control-outline');
             root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
             root.style.setProperty('--wbo-dropdown-shell-base', shellPaint[3] < 1 ? cssRgba(shellPaint) : cssRgb(shellPaint));
+            // Exclusion editors can request the sampled shell composited to an opaque RGB paint.
+            // The original sampled texture and alpha variables remain untouched for other popover modes.
+            if (opaqueShellBase) root.style.setProperty('--wbo-dropdown-shell-opaque-base', cssRgb(shellEffectivePaint));
+            else root.style.removeProperty('--wbo-dropdown-shell-opaque-base');
             root.style.setProperty('--wbo-dropdown-list-layer', listLayer[3] < 1 ? cssRgba(listLayer) : cssRgb(listLayer));
             root.style.setProperty('--wbo-dropdown-list-image', listImage.image);
             root.style.setProperty('--wbo-dropdown-list-image-size', listImage.size);
@@ -983,6 +987,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         root.removeAttribute('data-wbo-unchecked-after');
         root.removeAttribute('data-wbo-unchecked-control');
         root.style.removeProperty('--wbo-dropdown-shell-base');
+        root.style.removeProperty('--wbo-dropdown-shell-opaque-base');
         root.style.removeProperty('--wbo-dropdown-list-layer');
         root.style.removeProperty('--wbo-dropdown-list-image');
         root.style.removeProperty('--wbo-dropdown-list-image-size');
