@@ -64,7 +64,8 @@ function mobileEntryHtml(pair, index) {
     const title = String(entry.title || entry.comment || '(无标题)');
     const differenceKind = replacementDifferenceKind(pair);
     const sideLabel = isUnique ? `<span class="wbo-replace-mobile-side">${side === 'left' ? '旧卡' : '新卡'}</span>` : '';
-    const oldName = differenceKind === 'title' && pair.left && pair.right
+    // WHY: A body-first badge can still hide a simultaneous rename on narrow cards.
+    const oldName = pair.differences?.fields?.title && pair.left && pair.right
         ? `<span class="wbo-replace-old-name">旧名：${esc(pair.left.title || pair.left.comment || '(无标题)')}</span>` : '';
     return `<button type="button" class="wbo-replace-mobile-entry wbo-replace-stitch-entry"
         data-replace-entry="${index}" data-entry-side="${side}" data-entry-uid="${esc(uidOf(entry))}">

@@ -39,6 +39,9 @@ test('replacement overview and shared entry detail preserve filtered navigation 
                 { ...renamed, uid: 'renamed-new', title: '新名称' },
                 ...newOnly, ...filler.map(item => ({ ...item, content: '新' + item.content }))],
         );
+        const bodyAndRenamePair = pairs.find(pair => pair.left?.uid === 'both' && pair.right?.uid === 'both');
+        bodyAndRenamePair.right.title = '改名且改正文';
+        bodyAndRenamePair.differences.fields.title = '标题';
 
         const { modal } = createSubModal('新旧世界书缝合',
             '<div class="wbo-stitch-root wbo-replace-overview"></div><div class="wbo-diffview-root" data-wbo-replace-diff hidden></div>'
@@ -198,7 +201,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
                     gap: rect(second).top - rect(first).bottom,
                     gridColumns,
                     firstUid: first.querySelector('[data-replace-pane="left"] [data-entry-uid]')?.dataset.entryUid,
-                    oldName: list.querySelector('.wbo-replace-old-name')?.textContent,
+                    oldName: list.querySelector('[data-difference-kind="title"] .wbo-replace-old-name')?.textContent,
                         layers: new Set([root, list.closest('section'), row].map(color)).size,
                         footer: rect(confirm).left - rect(save).right >= 6 && rect(confirm).right <= rect(footer).right + 1,
                 badge: getComputedStyle(badge).borderTopLeftRadius === '999px',
@@ -225,6 +228,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
             assert.equal(new Set(result.statusTones).size, 3, viewport.name + ' difference badge tones');
         }
     }
+    await cdp.setViewport({ ...VIEWPORTS.mobile, width: 390 });
     const mobilePairCounts = await cdp.evalFn(() => {
         const root = document.querySelector('.wbo-replace-comparison .wbo-replace-overview');
         const visible = element => element.getClientRects().length > 0;
@@ -233,6 +237,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         const renamed = cards.find(card => card.dataset.differenceKind === 'title');
         const unique = cards.find(card => card.dataset.pairStatus === 'oldOnly');
         const body = cards.find(card => card.dataset.differenceKind === 'body');
+        const bodyAndRename = cards.find(card => card.querySelector('.wbo-replace-mobile-entry[data-entry-uid="both"]'));
         const attributes = cards.find(card => card.dataset.differenceKind === 'attributes');
         return {
             pairedDetails: paired.map(card => [...card.querySelectorAll('[data-replace-entry]')].filter(visible).length),
@@ -243,6 +248,11 @@ test('replacement overview and shared entry detail preserve filtered navigation 
             uniqueSide: unique.querySelector('.wbo-replace-mobile-side')?.textContent.trim(),
             uniqueTransfer: unique.querySelector('[data-replace-migrate]')?.textContent.trim(),
             bodyBadge: body.querySelector('.wbo-replace-pair-diff-badge')?.textContent.trim(),
+            bodyAndRenameDetails: [...bodyAndRename.querySelectorAll('[data-replace-entry]')].filter(visible).length,
+            bodyAndRenameTitles: [...bodyAndRename.querySelectorAll('.wbo-stitch-entry-name')].filter(visible).length,
+            bodyAndRenameOldNames: [...bodyAndRename.querySelectorAll('.wbo-replace-old-name')].filter(visible).length,
+            bodyAndRenameOldNameText: bodyAndRename.querySelector('.wbo-replace-mobile-entry .wbo-replace-old-name')?.textContent.trim(),
+            bodyAndRenameBadge: bodyAndRename.querySelector('.wbo-replace-pair-diff-badge')?.textContent.trim(),
             attributeBadge: attributes.querySelector('.wbo-replace-pair-diff-badge')?.textContent.trim(),
         };
     });
@@ -254,6 +264,11 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal(mobilePairCounts.uniqueSide, '旧卡');
     assert.equal(mobilePairCounts.uniqueTransfer, '迁入新卡');
     assert.equal(mobilePairCounts.bodyBadge, '正文差异');
+    assert.equal(mobilePairCounts.bodyAndRenameDetails, 1);
+    assert.equal(mobilePairCounts.bodyAndRenameTitles, 1);
+    assert.equal(mobilePairCounts.bodyAndRenameOldNames, 1);
+    assert.equal(mobilePairCounts.bodyAndRenameOldNameText, '旧名：两种变化');
+    assert.equal(mobilePairCounts.bodyAndRenameBadge, '正文差异');
     assert.equal(mobilePairCounts.attributeBadge, '属性差异');
 
     await cdp.clickSelector('.wbo-replace-mobile-entry[data-entry-uid="attrs"]');
