@@ -34,6 +34,7 @@ import {
 } from './core.js';
 import { openWorldInNativeEditor } from './native-filter.js';
 import { mountEntryAccordion } from './entry-accordion.js';
+import { renderEntrySearchBookCard } from './panel-search-results.js';
 
 let _lastEntrySearchQuery = '';
 
@@ -494,9 +495,7 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
                         <i class="fa-solid fa-magnifying-glass"></i>
                         <input type="search" class="wbo-search-input" id="wbo-es-query" value="${esc(effectiveQuery)}" placeholder="输入关键词，如：第二人称、防抢话" autocomplete="off" spellcheck="false">
                     </div>
-                    <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-es-run-btn">
-                        <i class="fa-solid fa-magnifying-glass"></i> 搜索
-                    </button>
+                    <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-es-run-btn">搜索</button>
                     <button type="button" class="wbo-btn" id="wbo-es-stop-btn" hidden>
                         <i class="fa-solid fa-stop"></i> 停止
                     </button>
@@ -532,6 +531,7 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
                     <div class="wbo-es-progress-bar"><div class="wbo-es-progress-fill" id="wbo-es-progress-fill"></div></div>
                     <div class="wbo-es-progress-text" id="wbo-es-progress-text"></div>
                 </div>
+                <div class="wbo-es-summary" id="wbo-es-summary" hidden></div>
             </div>
 
             <div class="wbo-es-results wbo-es-results-pinned" id="wbo-es-results">
@@ -585,6 +585,7 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
     const progWrap = modal.querySelector('#wbo-es-progress-wrap');
     const progFill = modal.querySelector('#wbo-es-progress-fill');
     const progText = modal.querySelector('#wbo-es-progress-text');
+    const summaryEl = modal.querySelector('#wbo-es-summary');
     const resultsEl = modal.querySelector('#wbo-es-results');
 
     // Persist search scope & option checkboxes permanently; remember typed query in session
@@ -727,6 +728,7 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
         const tokens = splitSpaces ? q.split(/\s+/).filter(Boolean) : [q];
 
         if (resultsEl) resultsEl.innerHTML = '';
+        if (summaryEl instanceof HTMLElement) { summaryEl.hidden = true; summaryEl.textContent = ''; }
         if (progWrap instanceof HTMLElement) progWrap.hidden = false;
         if (progFill instanceof HTMLElement) progFill.style.width = '0%';
         if (progText) progText.textContent = `准备扫描 0 / ${targetBooks.length} 本…`;
@@ -784,94 +786,74 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
         };
 
         // 懒渲染：只给"当前页"的每一本造 DOM，其余页只留数据。
-        const buildCard = ({ worldName, hits, totalMatchesInBook }) => {
-                const meta = bookMetaByName.get(worldName);
-                const card = document.createElement('div');                card.className = 'wbo-es-book-card';
-                const moreTag = totalMatchesInBook > hits.length
-                    ? `<span class="wbo-tag">共 ${totalMatchesInBook} 条，显示前 ${hits.length} 条</span>`
-                    : `<span class="wbo-tag">${hits.length} 条命中</span>`;
-                const itemsHtml = hits.map((h) => `
-                    <details class="wbo-es-entry">
-                        <summary class="wbo-es-entry-sum">
-                            <span class="wbo-es-entry-head">
-                                <span class="wbo-es-entry-title-group">
-                                    <i class="fa-solid fa-chevron-right wbo-es-entry-caret" aria-hidden="true"></i>
-                                    <span class="wbo-es-entry-title">${highlightTokensHtml(h.title, tokens)}</span>
-                                    ${h.disabled ? '<span class="wbo-tag wbo-es-tag-muted">已禁用</span>' : ''}
-                                    ${h.matchedIn.map((m) => `<span class="wbo-tag wbo-es-tag-hit">${esc(m)}</span>`).join('')}
-                                </span>
-                                <span class="wbo-es-entry-actions">
-                                    <button type="button" class="wbo-link-btn wbo-es-jump-uid" data-es-inplugin="${esc(worldName)}" data-es-uid="${esc(h.uid)}">插件内编辑</button>
-                                    <button type="button" class="wbo-link-btn" data-es-open="${esc(worldName)}" data-es-uid="${esc(h.uid)}" title="跳去酒馆原生编辑器定位此条目">原生定位</button>
-                                </span>
-                            </span>
-                            ${h.keys.length > 0 ? `<div class="wbo-es-entry-keys"><span class="wbo-es-meta-label">触发词</span>${highlightTokensHtml(h.keys.join('、'), tokens)}</div>` : ''}
-                            ${h.snippet ? `<div class="wbo-es-entry-snip">${highlightTokensHtml(h.snippet, tokens)}</div>` : ''}
-                        </summary>
-                        <div class="wbo-es-entry-body">${highlightTokensHtml(h.content || '(无正文)', tokens)}</div>
-                    </details>
-                `).join('');
-                card.innerHTML = `
-                    <div class="wbo-es-book-head">
-                        <div class="wbo-es-book-info">
-                            <span class="wbo-es-book-title">${esc(meta?.primaryTitle || worldName)}</span>
-                            ${meta?.groupName ? `<span class="wbo-tag">${esc(meta.groupName)}</span>` : ''}
-                            ${moreTag}
-                        </div>
-                        <span class="wbo-es-book-actions">
-                            ${Array.isArray(meta?.charOwners) && meta.charOwners.length > 0
-                                ? `<button type="button" class="wbo-btn" data-es-char-book="${esc(worldName)}" title="直接去绑定这本书的角色聊天">角色聊天${meta.charOwners.length > 1 ? ` (${meta.charOwners.length})` : ''}</button>`
-                                : ''}
-                            <button type="button" class="wbo-btn wbo-es-open-btn" data-es-inplugin="${esc(worldName)}">
-                                <i class="fa-regular fa-pen-to-square"></i> 浏览/编辑
-                            </button>
-                            <button type="button" class="wbo-icon-btn" data-es-open="${esc(worldName)}" title="在酒馆原生编辑器打开">
-                                <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                            </button>
-                        </span>
-                    </div>
-                    <div class="wbo-es-entries">${itemsHtml}</div>
-                `;
-            return card;
-        };
-        const res = await searchWorldbookEntriesStream({
-            worldNames: targetBooks.map((b) => b.realName),
-            concurrency: 2,
-            yieldMs: 12,
-            maxTotalHits: 20000,
-            signal,
-            matcher: (payload) => searchEntriesInPayload(payload, q, {
-                searchTitleAndKeys,
-                searchContent,
-                includeDisabled,
-                splitSpaces,
-                maxHitsPerBook: 8,
-            }),
-            onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
-                if (!resultsEl || signal.cancelled) return;
-                allCards.push({ worldName, hits, totalMatchesInBook });
-                const bookPage = Math.floor((allCards.length - 1) / PAGE_BOOKS);
-                if (bookPage === currentPage) {
-                    const card = buildCard({ worldName, hits, totalMatchesInBook });
-                    if (card) resultsEl.appendChild(card);
-                }
-                renderPager();
-            },
-            onProgress: ({ done, total, hitCount, matchedBooks }) => {
-                if (signal.cancelled) return;
-                const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
-                if (progFill instanceof HTMLElement) progFill.style.width = `${pct}%`;
-                if (progText) {
-                    progText.textContent = `已扫描 ${done} / ${total} 本 · 命中 ${matchedBooks} 本共 ${hitCount} 条`;
-                }
-            },
+        const buildCard = (item) => renderEntrySearchBookCard({
+            document,
+            item,
+            meta: bookMetaByName.get(item.worldName),
+            tokens,
+            esc,
+            highlightTokensHtml,
         });
+        let res;
+        try {
+            res = await searchWorldbookEntriesStream({
+                worldNames: targetBooks.map((b) => b.realName),
+                concurrency: 2,
+                yieldMs: 12,
+                maxTotalHits: 20000,
+                signal,
+                matcher: (payload) => searchEntriesInPayload(payload, q, {
+                    searchTitleAndKeys,
+                    searchContent,
+                    includeDisabled,
+                    splitSpaces,
+                    maxHitsPerBook: 8,
+                }),
+                onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
+                    // WHY: A prior fetch can finish after the user starts a newer search.
+                    if (!resultsEl || activeSignal !== signal || signal.cancelled) return;
+                    allCards.push({ worldName, hits, totalMatchesInBook });
+                    const bookPage = Math.floor((allCards.length - 1) / PAGE_BOOKS);
+                    if (bookPage === currentPage) {
+                        const card = buildCard({ worldName, hits, totalMatchesInBook });
+                        if (card) resultsEl.appendChild(card);
+                    }
+                    renderPager();
+                },
+                onProgress: ({ done, total, hitCount, matchedBooks }) => {
+                    // WHY: Stale progress must not repaint the active search state.
+                    if (activeSignal !== signal || signal.cancelled) return;
+                    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
+                    if (progFill instanceof HTMLElement) progFill.style.width = `${pct}%`;
+                    if (progText) {
+                        progText.textContent = `已扫描 ${done} / ${total} 本 · 命中 ${matchedBooks} 本共 ${hitCount} 条`;
+                    }
+                },
+            });
+        } catch (error) {
+            if (activeSignal === signal) {
+                activeSignal = null;
+                if (runBtn instanceof HTMLButtonElement) runBtn.hidden = false;
+                if (stopBtn instanceof HTMLButtonElement) stopBtn.hidden = true;
+                if (progWrap instanceof HTMLElement) progWrap.hidden = true;
+                if (progFill instanceof HTMLElement) progFill.style.width = '0%';
+                if (summaryEl instanceof HTMLElement) {
+                    summaryEl.hidden = false;
+                    summaryEl.textContent = signal.cancelled ? '已停止 · 保留已完成的结果' : '扫描失败 · 请重试';
+                }
+                if (!signal.cancelled) showToast('error', '扫描世界书失败：' + String(error?.message || error));
+                signal.cancelled = true;
+            }
+            return;
+        }
 
         if (activeSignal === signal) {
             activeSignal = null;
             if (runBtn instanceof HTMLButtonElement) runBtn.hidden = false;
             if (stopBtn instanceof HTMLButtonElement) stopBtn.hidden = true;
-            if (progFill instanceof HTMLElement && !res.cancelled) progFill.style.width = '100%';
+            if (progWrap instanceof HTMLElement) progWrap.hidden = true;
+            if (progFill instanceof HTMLElement) progFill.style.width = '0%';
+            if (progText) progText.textContent = '';
             noteDiagStat('search', {
                 queryLen: String(q || '').length,
                 scanned: Number(res.done) || 0,
@@ -881,13 +863,13 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
                 capped: Boolean(res.capped),
                 pages: Math.max(1, Math.ceil(allCards.length / PAGE_BOOKS)),
             });
-            if (progText) {
-                const statusSuffix = res.cancelled
-                    ? '（已停止）'
+            if (summaryEl instanceof HTMLElement) {
+                summaryEl.hidden = false;
+                summaryEl.textContent = res.cancelled
+                    ? '已停止 · 保留 ' + allCards.length + ' 本结果'
                     : res.capped
-                        ? '（已达 20000 条上限，可加词缩小范围）'
-                        : '（完成）';
-                progText.textContent = `扫描 ${res.done} / ${res.total} 本 · 命中 ${res.matchedBooks} 本共 ${res.hitCount} 条 ${statusSuffix}`;
+                        ? '达到 20,000 条上限 · 已收录 ' + res.hitCount + ' 条'
+                        : '完成 · 扫描 ' + res.done + '/' + res.total + ' 本 · 命中 ' + res.hitCount + ' 条';
             }
             if (resultsEl && res.hitCount === 0) {
                 resultsEl.innerHTML = '<div class="wbo-empty-hint">当前范围内未找到包含该关键词的条目，可切换搜索范围或换词重试。</div>';

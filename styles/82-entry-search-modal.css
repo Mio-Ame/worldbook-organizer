@@ -1,0 +1,213 @@
+/* Isolated visual layer for the streaming entry-search modal. */
+.wbo-es-overlay .wbo-es-pinned-top { gap: 8px; }
+
+.wbo-es-overlay .wbo-es-top > #wbo-es-run-btn {
+    border: 1px solid color-mix(in srgb, var(--wbo-accent) 36%, var(--wbo-border)) !important;
+    color: var(--wbo-accent) !important;
+    background: color-mix(in srgb, var(--wbo-accent) 9%, var(--wbo-bg)) !important;
+    font-weight: 600 !important;
+}
+.wbo-es-overlay .wbo-es-top > #wbo-es-run-btn:hover,
+.wbo-es-overlay .wbo-es-top > #wbo-es-run-btn:focus-visible {
+    background: color-mix(in srgb, var(--wbo-accent) 16%, var(--wbo-bg)) !important;
+    border-color: color-mix(in srgb, var(--wbo-accent) 58%, var(--wbo-border)) !important;
+}
+.wbo-es-overlay .wbo-es-top > #wbo-es-run-btn:focus-visible,
+.wbo-es-overlay .wbo-es-hist-clear:focus-visible { outline: 2px solid var(--wbo-accent); outline-offset: 2px; }
+
+.wbo-es-overlay .wbo-es-hist-clear {
+    padding: 3px 5px !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    text-decoration: none !important;
+}
+.wbo-es-overlay .wbo-es-hist-clear:hover {
+    color: var(--wbo-fg) !important;
+    background: color-mix(in srgb, var(--wbo-fg) 6%, transparent) !important;
+}
+.wbo-es-overlay #wbo-es-progress-wrap { gap: 5px; }
+.wbo-es-overlay #wbo-es-progress-wrap[hidden],
+.wbo-es-overlay #wbo-es-summary[hidden] { display: none !important; }
+.wbo-es-overlay .wbo-es-progress-bar {
+    height: 3px;
+    background: color-mix(in srgb, var(--wbo-fg) 14%, var(--wbo-bg));
+}
+.wbo-es-overlay .wbo-es-progress-fill { background: var(--wbo-fg); }
+.wbo-es-overlay #wbo-es-summary {
+    min-height: 16px;
+    color: var(--wbo-fg-muted);
+    font-size: 11.5px;
+    line-height: 1.4;
+}
+
+.wbo-es-overlay .wbo-es-results { gap: 10px; }
+.wbo-es-overlay .wbo-es-book-card { overflow: visible; border-radius: 10px; }
+.wbo-es-overlay .wbo-es-book-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    isolation: isolate;
+    flex-wrap: nowrap;
+    align-items: center;
+    padding: 9px 12px;
+    border-radius: 9px 9px 0 0;
+    background: var(--wbo-bg);
+    box-shadow: 0 1px 0 var(--wbo-border);
+}
+.wbo-es-overlay .wbo-es-book-info { flex: 1 1 auto; min-width: 0; gap: 7px; }
+.wbo-es-overlay .wbo-es-book-glyph {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    color: var(--wbo-accent);
+    font-size: 13px;
+}
+.wbo-es-overlay .wbo-es-book-glyph svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.wbo-es-overlay .wbo-es-book-title {
+    min-width: 0;
+    color: var(--wbo-fg);
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+.wbo-es-overlay .wbo-es-hit-count {
+    flex: 0 0 auto;
+    padding: 3px 8px;
+    border: 1px solid color-mix(in srgb, var(--wbo-accent) 28%, var(--wbo-border));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--wbo-accent) 9%, var(--wbo-bg));
+    color: var(--wbo-fg);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.wbo-es-overlay .wbo-es-group-tag { padding: 2px 6px; font-size: 10.5px; }
+.wbo-es-overlay .wbo-es-book-actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    flex: 0 0 auto;
+}
+.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn,
+.wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn {
+    min-height: 26px;
+    padding: 3px 7px !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    font-size: 11.5px !important;
+    line-height: 1.2 !important;
+    text-decoration: none !important;
+    box-shadow: none !important;
+}
+.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn:hover,
+.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn:focus-visible,
+.wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn:hover,
+.wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn:focus-visible {
+    background: color-mix(in srgb, var(--wbo-fg) 7%, transparent) !important;
+    color: var(--wbo-fg) !important;
+}
+.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn:focus-visible,
+.wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn:focus-visible {
+    outline: 2px solid var(--wbo-accent);
+    outline-offset: 1px;
+}
+
+.wbo-es-overlay .wbo-es-entry { border-bottom-color: color-mix(in srgb, var(--wbo-border) 80%, transparent); }
+.wbo-es-overlay .wbo-es-entry-sum { gap: 5px; padding: 9px 13px 10px 20px; }
+.wbo-es-overlay .wbo-es-entry-head { flex-wrap: nowrap; align-items: center; gap: 5px 8px; }
+.wbo-es-overlay .wbo-es-entry-title-group { flex-wrap: wrap; flex: 1 1 auto; gap: 5px; }
+.wbo-es-overlay .wbo-es-entry-title { font-size: 13.5px; font-weight: 550; line-height: 1.4; }
+.wbo-es-overlay .wbo-es-entry-actions { gap: 2px; }
+.wbo-es-overlay .wbo-es-entry-keys {
+    padding-left: 17px;
+    color: var(--wbo-fg-muted);
+    font-size: 11.5px;
+    line-height: 1.35;
+}
+.wbo-es-overlay .wbo-es-meta-label {
+    margin-right: 3px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--wbo-fg-muted);
+    font-size: 11.5px;
+}
+.wbo-es-overlay .wbo-es-entry-preview {
+    display: -webkit-box;
+    margin-left: 17px;
+    overflow: hidden;
+    color: var(--wbo-fg-muted);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.45;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+}
+.wbo-es-overlay .wbo-es-entry[open] .wbo-es-entry-preview { display: none; }
+/* WHY: The host author cascade can expose a closed details body's box. */
+.wbo-es-overlay .wbo-es-entry:not([open]) > .wbo-es-entry-body { display: none !important; }
+.wbo-es-overlay .wbo-es-entry[open] > .wbo-es-entry-body { display: block; }
+.wbo-es-overlay .wbo-es-entry-body {
+    margin: 0;
+    padding: 0 13px 12px 37px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--wbo-fg);
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: none;
+    overflow: visible;
+}
+.wbo-es-overlay .wbo-es-entry-body mark { color: inherit; }
+
+.wbo-es-overlay .wbo-modal-header .wbo-modal-close {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    border: 1px solid var(--wbo-border) !important;
+    border-radius: 50% !important;
+    background: color-mix(in srgb, var(--wbo-fg) 5%, var(--wbo-bg)) !important;
+    color: var(--wbo-fg-muted) !important;
+}
+.wbo-es-overlay .wbo-modal-header .wbo-modal-close:hover,
+.wbo-es-overlay .wbo-modal-header .wbo-modal-close:focus-visible {
+    background: color-mix(in srgb, var(--wbo-fg) 10%, var(--wbo-bg)) !important;
+    color: var(--wbo-fg) !important;
+}
+.wbo-es-overlay .wbo-es-pager {
+    justify-content: center;
+    gap: 10px;
+    padding: 13px 16px 16px;
+    border-top: 1px solid var(--wbo-border);
+    margin-top: 0;
+}
+.wbo-es-overlay .wbo-es-pager .wbo-btn { min-height: 30px; padding-inline: 11px; font-size: 12px; }
+
+@media (max-width: 600px) {
+    .wbo-es-overlay .wbo-es-pinned-top { padding: 10px 12px !important; gap: 7px; }
+    .wbo-es-overlay .wbo-es-controls { gap: 7px; }
+    .wbo-es-overlay .wbo-es-checks { gap: 6px 9px; }
+    .wbo-es-overlay .wbo-es-results-pinned { padding: 0 11px 10px; }
+    .wbo-es-overlay .wbo-es-book-head { flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px; }
+    .wbo-es-overlay .wbo-es-book-info { flex: 1 1 100%; gap: 6px; }
+    .wbo-es-overlay .wbo-es-book-actions { width: 100%; justify-content: flex-end; }
+    .wbo-es-overlay .wbo-es-book-actions .wbo-link-btn { min-height: 24px; padding: 3px 6px !important; font-size: 11px !important; }
+    .wbo-es-overlay .wbo-es-entry-sum { padding-left: 16px; padding-right: 10px; }
+    .wbo-es-overlay .wbo-es-entry-head { align-items: flex-start; flex-wrap: wrap; }
+    .wbo-es-overlay .wbo-es-entry-title-group { flex-basis: 100%; }
+    .wbo-es-overlay .wbo-es-entry-actions { margin-left: auto; }
+    .wbo-es-overlay .wbo-es-entry-body { padding-left: 33px; padding-right: 10px; }
+}

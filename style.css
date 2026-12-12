@@ -29,4 +29,5 @@
 @import url('./styles/70-accordion-editor.css');
 @import url('./styles/80-quick-hub-picker.css');
 @import url('./styles/81-character-replace.css');
+@import url('./styles/82-entry-search-modal.css');
 /* Workbench styles load when the workbench or its shared favorite picker opens. */
