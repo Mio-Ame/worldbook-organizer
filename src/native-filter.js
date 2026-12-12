@@ -55,6 +55,7 @@ import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprin
 import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
 import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
 import { attachGroupedSelectControl, closeGroupedSelectControl, detachGroupedSelectControl, groupedSelectControls } from './native-filter/grouped-select-control.js';
+import { syncForeignBookJump, syncForeignBookJumpDocks } from './native-filter/foreign-book-jump.js';
 import { openMobileEditorPickerSheet } from './native-filter/mobile-editor-picker.js';
 import { enhanceOpenGlobalDropdown } from './native-filter/global-dropdown.js';
 import { cleanupOpenEditorDropdown, enhanceOpenEditorDropdown } from './native-filter/editor-dropdown.js';
@@ -4233,6 +4234,7 @@ function setPendingClearedEditingWorld(value) { _pendingClearedEditingWorld = va
 export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false } = {}) {
     _latestClassification = classification;
     _latestSettings = settings;
+    syncForeignBookJump(_lifecycle?.signal, settings?.foreignDropdownBar);
     document.querySelectorAll('.gr-select2-display[data-gr-select-id="world_info"], .gr-select2-display[data-gr-select-id="world_editor_select"]')
         .forEach((element) => syncEnhancedHostTheme(element));
     document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style]').forEach((element) => {
@@ -4648,13 +4650,14 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
  */
 function buildPopupGroupedSections(
     selectEl,
-    { currentAvatar = null, prioritizeCharGroup = false, pinSelectedSection = false } = {},
+    { currentAvatar = null, prioritizeCharGroup = false, pinSelectedSection = false, nameFromValue = false } = {},
 ) {
     const optByRealName = new Map();
     selectEl.querySelectorAll('option').forEach((opt) => {
         if (opt.value === '') return;
-        const realName = (opt.dataset.wboRealName || opt.textContent || '').trim();
-        opt.dataset.wboRealName = realName;
+        if (nameFromValue && opt.matches(':disabled')) return;
+        const realName = nameFromValue ? opt.value : (opt.dataset.wboRealName || opt.textContent || '').trim();
+        if (!nameFromValue) opt.dataset.wboRealName = realName;
         if (realName && !optByRealName.has(realName)) {
             optByRealName.set(realName, opt);
         }
@@ -5768,6 +5771,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // stopNativeObservers 里既拿不到引用也没法 remove，`onDisable` 之后它们还在收事件。
     _lifecycle = new AbortController();
     const signal = _lifecycle.signal;
+    if (_latestClassification && _latestSettings) syncForeignBookJump(signal, _latestSettings.foreignDropdownBar);
     // Blind adaptation for third-party worldbook dropdowns: scheduled from the press handler below.
     // A script disabled without a reload leaves its <style>/dropdown shells behind, and those
     // rules keep overriding ours: drop them as soon as we boot.
@@ -6836,6 +6840,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
 
     // Lightweight popup observer: inspects only newly added top-level dialog/popup/custom-dropdown nodes
     _charPopupObserver = new MutationObserver((mutations) => {
+        syncForeignBookJumpDocks(mutations);
         for (const [select, cleanup] of _extrasCleanups) if (!select.isConnected) cleanup();
         for (const mutation of mutations) {
             for (const node of mutation.addedNodes) {

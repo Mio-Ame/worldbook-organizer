@@ -92,6 +92,7 @@ export function attachGroupedSelectControl(
         collapseCharByDefault = true,
         prioritizeCharGroup = false,
         placeholder = '--- 未选择 ---',
+        bookJump = null,
     } = {},
 ) {
     if (!selectEl) return;
@@ -119,6 +120,12 @@ export function attachGroupedSelectControl(
         trigger.disabled = selectEl.disabled;
         const textSpan = trigger.querySelector('.wbo-mobile-trigger-text');
         if (!textSpan) return;
+        if (bookJump) {
+            const label = selectEl.selectedOptions[0]?.text || placeholder;
+            textSpan.textContent = label;
+            trigger.title = label;
+            return;
+        }
         const selectedOpts = Array.from(selectEl.selectedOptions || []).filter((o) => o.value !== '');
         if (selectedOpts.length === 0) {
             const ph = multiple
@@ -209,10 +216,11 @@ export function attachGroupedSelectControl(
         }
         closeAllOpenWorldDropdowns({ except: role });
 
-        const { bareBooks, sections } = buildPopupGroupedSections(selectEl, {
+        const { bareBooks, sections, optByRealName } = buildPopupGroupedSections(selectEl, {
             currentAvatar,
             prioritizeCharGroup,
             pinSelectedSection: multiple && role !== 'global',
+            nameFromValue: Boolean(bookJump),
         });
         const selection = lastSelection?.value === selectEl.value ? lastSelection : null;
         const selectionGroup = selection && sections.find((section) => section.books.some((book) => book.value === selection.value));
@@ -228,7 +236,7 @@ export function attachGroupedSelectControl(
         // which is *below* a stacked stitch window (10020 + stackIdx) and gets painted behind the card —
         // that was the "选书下拉打不开" bug when entering the stitch workbench from the dedup page.
         const ownOverlay = selectEl.closest('.wbo-modal-overlay');
-        const mountRoot = panelRoot || ownOverlay || selectEl.closest('dialog') || document.body;
+        const mountRoot = bookJump?.root || panelRoot || ownOverlay || selectEl.closest('dialog') || document.body;
         const overlay = document.createElement('div');
         overlay.className = 'wbo-mp-backdrop';
         openOverlay = overlay;
@@ -244,7 +252,7 @@ export function attachGroupedSelectControl(
         popover.innerHTML = `
             <div class="wbo-mp-top">
                 ${pickerSearchHtml('wbo-pop-search', '搜索世界书 / 角色名...', '搜索世界书或角色名')}
-                ${panelRoot ? '' : `<button type="button" class="wbo-mp-clear-selection" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清空已选</button>`}
+                ${panelRoot || bookJump ? '' : `<button type="button" class="wbo-mp-clear-selection" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清空已选</button>`}
             </div>
             <div class="wbo-mp-pills-row">
                 <div class="wbo-pills-rail">
@@ -592,6 +600,7 @@ export function attachGroupedSelectControl(
                     </div>
                 `;
             }
+            const status = bookJump?.status(optByRealName.get(b.realName));
             return `
                 <div class="wbo-mp-row${isSel ? ' is-selected' : ''}">
                     <button type="button" class="wbo-mp-row-main" title="${escHtml(b.primaryTitle || b.realName)}" data-pop-val="${escHtml(b.value)}">
@@ -601,6 +610,7 @@ export function attachGroupedSelectControl(
                         </span>
                     </button>
                     <div class="wbo-mp-row-actions">
+                        ${status ? `<span class="wbo-s2-badge" title="${escHtml(status)}">${escHtml(status)}</span>` : ''}
                         ${pinHtml}
                     </div>
                 </div>
@@ -613,6 +623,7 @@ export function attachGroupedSelectControl(
             if (clearBtn instanceof HTMLElement) clearBtn.hidden = selectedSet.size === 0;
             const q = searchQuery.trim().toLowerCase();
             const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+            if (bookJump) pillsEl.closest('.wbo-mp-pills-row').hidden = Boolean(q);
             if (!q && activePillId === SPECIAL_GROUPS.PINNED) {
                 const pinned = getPinnedBooks();
                 const collapsed = Boolean(localCollapsed[SPECIAL_GROUPS.PINNED]);
@@ -642,6 +653,7 @@ export function attachGroupedSelectControl(
                     ? sec.books.filter((b) => tokens.every((tok) => b.searchableText.includes(tok)))
                     : sec.books;
                 if (books.length === 0) return '';
+                if (bookJump && q) return books.map((b) => renderPopRowHtml(b, selectedSet)).join('');
                 const beyondPopLimit = !isIsolated && popExpandLimit > 0 && popSectionIndex >= popExpandLimit;
                 popSectionIndex += 1;
                 popLimitStats.sections += 1;
