@@ -49,7 +49,7 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
             dialog.className = 'wbo-replace-fixture';
             dialog.style.textAlign = 'center';
             const theme = document.createElement('style');
-            theme.textContent = '.wbo-replace-fixture .wbo-btn-primary { --wbo-accent:#f5f5f5; --wbo-accent-fg:#fff; }';
+            theme.textContent = '.wbo-replace-fixture { --wbo-accent:#5b7f9f; --wbo-accent-soft:rgb(224,233,245); --wbo-border-strong:#557392; --wbo-fg:#242932; --wbo-surface:#f8fafc; }';
             dialog.innerHTML = '<h3>替换角色</h3><div class="popup-controls"><div class="menu_button">替换为 URL</div><div class="menu_button">替换为文件</div><div class="menu_button popup-button-cancel">否</div></div>';
             if (desktop) {
                 const [url, file] = dialog.querySelector('.popup-controls').children;
@@ -78,11 +78,11 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
             document.body.append(dialog);
             dialog.showModal();
             window.nativeReplaceButtons = [...controls.children];
-            window.readNativeControls = () => [...controls.children].map(button => {
+            window.readNativeControls = () => window.nativeReplaceButtons.map(button => {
                 const { left, top, width, height } = button.getBoundingClientRect();
                 return { left, top, width, height };
             });
-            window.readNativeColors = () => [...controls.children].map(button => {
+            window.readNativeColors = () => window.nativeReplaceButtons.map(button => {
                 const style = getComputedStyle(button);
                 return { background: style.backgroundColor, border: style.borderTopColor, color: style.color };
             });
@@ -129,26 +129,36 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     const layout = await cdp.evalFn(() => {
         const dialog = document.querySelector('.wbo-replace-fixture');
         const controls = dialog.querySelector('.popup-controls');
-        const row = dialog.querySelector('[data-wbo-replace-compare-row]');
+        const main = controls.querySelector('[data-wbo-replace-import]').closest('.wbo-replace-file');
+        const image = controls.querySelector('[data-wbo-replace-image]').closest('.wbo-replace-file');
+        const secondary = [image, ...window.nativeReplaceButtons];
+        const secondaryRects = secondary.map(button => button.getBoundingClientRect());
+        const controlRows = [...new Set(secondaryRects.map(rect => Math.round(rect.top)))];
         return {
-            separateRow: row.nextElementSibling === controls
-                && row.getBoundingClientRect().bottom <= controls.getBoundingClientRect().top + 1,
-            sameButtons: [...controls.children].every((button, i) => button === window.nativeReplaceButtons[i]),
-            text: [...controls.children].map(button => button.textContent),
-            before: window.nativeControlsBefore,
-            after: window.readNativeControls(),
+            mainInControlGroup: main.parentElement === controls,
+            nativeButtonsPreserved: window.nativeReplaceButtons.every(button => button.parentElement === controls),
+            mainCompact: main.getBoundingClientRect().width < controls.getBoundingClientRect().width * 0.75,
+            mainCentered: Math.abs((main.getBoundingClientRect().left + main.getBoundingClientRect().right)
+                - (controls.getBoundingClientRect().left + controls.getBoundingClientRect().right)) <= 1,
+            secondaryRows: controlRows.length,
+            secondaryPerRow: controlRows.map(top => secondaryRects.filter(rect => Math.round(rect.top) === top).length).sort(),
+            secondaryHeights: secondaryRects.map(rect => rect.height),
+            controlsDisplay: getComputedStyle(controls).display,
+            gridTemplate: getComputedStyle(controls).gridTemplateColumns,
+            viewport: { innerWidth, clientWidth: document.documentElement.clientWidth, mobileQuery: matchMedia('(max-width: 767px)').matches },
+            secondaryTops: secondaryRects.map(rect => rect.top),
+            text: window.nativeReplaceButtons.map(button => button.textContent),
         };
     });
     assert.deepEqual(await cdp.evalFn(() => window.readReplaceMenu()), [0, true, 1]);
-    assert.equal(layout.separateRow, true);
-    assert.equal(layout.sameButtons, true);
+    assert.equal(layout.mainInControlGroup, true);
+    assert.equal(layout.nativeButtonsPreserved, true);
+    assert.equal(layout.mainCompact, true);
+    assert.equal(layout.mainCentered, true);
+    assert.equal(layout.secondaryRows, 2, JSON.stringify(layout));
+    assert.deepEqual(layout.secondaryPerRow, [2, 2]);
+    assert.ok(Math.max(...layout.secondaryHeights) - Math.min(...layout.secondaryHeights) <= 1, JSON.stringify(layout));
     assert.deepEqual(layout.text, ['替换为 URL', '替换为文件', '否']);
-    for (const [index, after] of layout.after.entries()) {
-        for (const prop of ['left', 'width', 'height']) {
-            assert.ok(Math.abs(after[prop] - layout.before[index][prop]) <= 1, JSON.stringify(layout));
-        }
-        assert.ok(Math.abs((after.top - layout.after[0].top) - (layout.before[index].top - layout.before[0].top)) <= 1);
-    }
     for (const selector of ['[data-wbo-replace-image]', '[data-wbo-replace-import]']) {
         assert.ok(await cdp.evalFn(inputSelector => {
             const dialog = document.querySelector('dialog[open]');
@@ -158,30 +168,37 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     }
     const secondaryStyle = await cdp.evalFn(() => {
         const dialog = document.querySelector('dialog[open]');
-        const [url, file, cancel] = dialog.querySelector('.popup-controls').children;
+        const controls = dialog.querySelector('.popup-controls');
+        const [url, file, cancel] = window.nativeReplaceButtons;
+        const image = controls.querySelector('[data-wbo-replace-image]').closest('.wbo-replace-file');
+        const imageFace = image.querySelector('.wbo-replace-file-face');
         const fields = ['backgroundColor', 'color', 'borderTopColor'];
-        const native = [url, file].map(button => {
+        const native = [url, file, cancel].map(button => {
             const style = getComputedStyle(button);
             const { width, height } = button.getBoundingClientRect();
             return { marked: button.classList.contains('wbo-replace-native-secondary'), background: style.backgroundColor,
-                border: style.borderTopColor, color: style.color, width, height };
+                border: style.borderTopColor, color: style.color, width, height,
+                fontSize: style.fontSize, borderRadius: style.borderRadius };
         });
-        const row = dialog.querySelector('[data-wbo-replace-compare-row]');
-        const photoFace = row.querySelector('[data-wbo-replace-image]')?.parentElement.querySelector('.wbo-replace-file-face');
-        const photoStyle = getComputedStyle(photoFace);
-        const main = row.querySelector('.wbo-replace-file.is-primary');
+        const photoStyle = getComputedStyle(imageFace);
+        const main = controls.querySelector('[data-wbo-replace-import]').closest('.wbo-replace-file');
         const mainFace = main.querySelector('.wbo-replace-file-face');
-        const cancelStyle = getComputedStyle(cancel);
+        const mainStyle = getComputedStyle(mainFace);
+        const fileStyle = getComputedStyle(file);
         return {
             native,
             photo: { background: photoStyle.backgroundColor, border: photoStyle.borderTopColor, color: photoStyle.color,
-                height: photoFace.getBoundingClientRect().height,
-                matchesNativeHeight: Math.abs(photoFace.getBoundingClientRect().height - file.getBoundingClientRect().height) <= 1 },
-            cancel: { marked: cancel.classList.contains('wbo-replace-native-secondary'), before: window.nativeColorsBefore[2],
-                after: { background: cancelStyle.backgroundColor, border: cancelStyle.borderTopColor, color: cancelStyle.color } },
+                height: imageFace.getBoundingClientRect().height,
+                matchesNativeHeight: Math.abs(imageFace.getBoundingClientRect().height - file.getBoundingClientRect().height) <= 1 },
             main: {
-                fullWidth: Math.abs(main.getBoundingClientRect().width - row.clientWidth) <= 1,
-                distinct: fields.some(field => getComputedStyle(mainFace)[field] !== getComputedStyle(file)[field]),
+                width: main.getBoundingClientRect().width,
+                containerWidth: controls.clientWidth,
+                heightMatchesNative: Math.abs(mainFace.getBoundingClientRect().height - file.getBoundingClientRect().height) <= 1,
+                fontMatchesNative: mainStyle.fontSize === fileStyle.fontSize && mainStyle.fontFamily === fileStyle.fontFamily,
+                radiusMatchesNative: mainStyle.borderRadius === fileStyle.borderRadius,
+                themeAccent: getComputedStyle(controls).getPropertyValue('--wbo-accent-soft').trim(),
+                background: mainStyle.backgroundColor,
+                distinct: fields.some(field => mainStyle[field] !== fileStyle[field]),
             },
         };
     });
@@ -189,9 +206,14 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     assert.equal(secondaryStyle.native.every(button => button.background === secondaryStyle.photo.background
         && button.border === secondaryStyle.photo.border && button.color === secondaryStyle.photo.color), true, JSON.stringify(secondaryStyle));
     assert.equal(secondaryStyle.photo.matchesNativeHeight, true);
-    assert.equal(secondaryStyle.cancel.marked, false);
-    assert.deepEqual(secondaryStyle.cancel.after, secondaryStyle.cancel.before);
-    assert.deepEqual(secondaryStyle.main, { fullWidth: true, distinct: true });
+    assert.ok(Math.max(...secondaryStyle.native.map(button => button.height))
+        - Math.min(...secondaryStyle.native.map(button => button.height)) <= 1, JSON.stringify(secondaryStyle));
+    assert.ok(secondaryStyle.main.width < secondaryStyle.main.containerWidth * 0.75, JSON.stringify(secondaryStyle));
+    assert.equal(secondaryStyle.main.heightMatchesNative, true);
+    assert.equal(secondaryStyle.main.fontMatchesNative, true);
+    assert.equal(secondaryStyle.main.radiusMatchesNative, true);
+    assert.equal(secondaryStyle.main.background.replace(/\s/g, ''), secondaryStyle.main.themeAccent.replace(/\s/g, ''));
+    assert.equal(secondaryStyle.main.distinct, true);
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
     const photoTouch = await cdp.evalFn(() => {
         const input = document.querySelector('dialog[open] [data-wbo-replace-image]');
@@ -242,7 +264,7 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     t.diagnostic('File button contrast: ' + buttonContrast.toFixed(2) + ':1');
     assert.ok(border > 0, 'File button has a visible outline');
     assert.equal(hasIdleStatus, false);
-    assert.deepEqual(pickerState, { text: '导入并对比新旧差异', touchable: true, comparisonMounted: false }, JSON.stringify(geometry));
+    assert.deepEqual(pickerState, { text: '导入新卡并对比', touchable: true, comparisonMounted: false }, JSON.stringify(geometry));
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
     await cdp.evalFn(() => {
         document.querySelector('[data-wbo-replace-import]').addEventListener('click', event => {
@@ -305,15 +327,22 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     assert.deepEqual(await cdp.evalFn(() => ({
         avatars: window.fixtureCharacterReads,
         oldTitle: document.querySelector('[data-replace-pane="left"] [data-replace-entry] .wbo-stitch-entry-name').textContent.trim(),
-        bookOrigin: document.querySelector('[data-replace-pane="left"] .wbo-replace-book-source').textContent.trim(),
-    })), { avatars: ['old.png'], oldTitle: '本卡独有', bookOrigin: '卡内备份（原绑定失效） · 当前卡内嵌书' });
+        bookOrigin: document.querySelector('[data-replace-pane="left"] .wbo-replace-book-source-desktop').textContent.trim(),
+        mobileSummary: document.querySelector('[data-replace-pane="left"] .wbo-replace-book-source-mobile').textContent.trim(),
+    })), {
+        avatars: ['old.png'],
+        oldTitle: '本卡独有',
+        bookOrigin: '卡内备份（原绑定失效） · 当前卡内嵌书',
+        mobileSummary: '旧 · 当前卡内嵌书 (1条)',
+    });
     await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
     await cdp.evalFn(() => {
         window.fixtureEmbedded = false;
         window.fixtureEmptyWorld = 'legacy';
         window.pickFixtureCard('same');
     });
-    await waitForCondition(cdp, () => document.querySelector('[data-replace-pane="left"] header')?.innerText.includes('旧卡世界书 0 条'));
+    await waitForCondition(cdp, () => document.querySelector('[data-replace-pane="left"] .wbo-replace-book-source-mobile')
+        ?.textContent.trim() === '旧 · 旧书 (0条)');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="newOnly"]').textContent.trim()), '仅新卡 1');
     await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
     await cdp.evalFn(() => {
@@ -325,11 +354,11 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
         const root = document.querySelector('[data-wbo-replace-overview]');
         return {
             summary: root.querySelector('[data-replace-match-rate]').textContent.trim(),
-            old: root.querySelector('[data-replace-pane="left"] header').innerText,
-            incoming: root.querySelector('[data-replace-pane="right"] header').innerText,
+            old: root.querySelector('[data-replace-pane="left"] .wbo-replace-book-source-mobile').textContent.trim(),
+            incoming: root.querySelector('[data-replace-pane="right"] .wbo-replace-book-source-mobile').textContent.trim(),
             diff: Boolean(document.querySelector('[data-diff-save]')),
         };
-    }), { summary: '相同率 100%', old: '旧卡世界书 1 条\n已绑定 · 旧书', incoming: '新卡世界书 1 条\n卡内 · 新书', diff: false });
+    }), { summary: '相同率 100%', old: '旧 · 旧书 (1条)', incoming: '新 · 新书 (1条)', diff: false });
     await cdp.clickSelector('[data-replace-filter="same"]');
     await cdp.clickSelector('.wbo-replace-mobile-entry');
     await waitForCondition(cdp, () => !!document.querySelector('[data-diff-save]'));
@@ -352,13 +381,10 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     assert.deepEqual(await cdp.evalFn(() => {
         const label = document.querySelector('[data-wbo-replace-choose]');
         const modal = label.closest('.wbo-modal');
-        const title = modal.querySelector('.wbo-modal-title');
-        const chooserBox = label.getBoundingClientRect();
-        const titleBox = title.getBoundingClientRect();
+        const back = modal.querySelector('[data-diff-close]');
         const status = modal.querySelector('[data-wbo-replace-status]');
         return {
-            header: label.parentElement === title.parentElement && title.nextElementSibling === label
-                && titleBox.top >= chooserBox.top && titleBox.bottom <= chooserBox.bottom,
+            header: label.hidden && back?.textContent.trim() === '‹ 返回列表',
             clearBody: status.textContent === '' && status.getBoundingClientRect().height === 0,
             footer: [...modal.querySelectorAll('.wbo-modal-footer button')].map(button => button.textContent.trim()),
             draft: modal.querySelector('[data-diff-save]').textContent.trim(),
@@ -382,11 +408,10 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
             return Math.max(...centers) - Math.min(...centers) <= 1;
         };
         const actions = [...modal.querySelectorAll('.wbo-modal-footer button')];
-        const box = chooser.getBoundingClientRect();
         return {
             fullTitle: title.scrollWidth <= title.clientWidth + 1,
-            headerRow: onOneLine([title, chooser, close]),
-            pickerTap: document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === chooser.querySelector('input'),
+            headerRow: onOneLine([title, close]),
+            pickerTap: chooser.hidden,
             footerRow: onOneLine(actions) && actions.every(button => button.scrollWidth <= button.clientWidth + 1),
         };
     }), { fullTitle: true, headerRow: true, pickerTap: true, footerRow: true });
@@ -408,7 +433,7 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     await waitForCondition(cdp, () => document.querySelector('[data-replace-filter="oldOnly"]')?.textContent.trim() === '仅旧卡 1');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="oldOnly"]').getAttribute('aria-pressed')), 'true');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="oldOnly"][aria-pressed="true"]')
-        .closest('.wbo-replace-overview').querySelector('.wbo-replace-migration-note')?.textContent.trim()), '已迁入新卡');
+        .closest('.wbo-replace-overview').querySelector('.wbo-replace-migration-note')?.textContent.trim()), '已迁入');
     await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
     assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-replace-fixture').open
         && !document.querySelector('[data-wbo-replace-file]')), true);
@@ -427,6 +452,9 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     assert.deepEqual(Object.values(state.worldbooks['旧书'].entries).map(entry => entry.content), ['旧正文', '新正文']);
     assert.equal(state.characters[0].name, '旧卡');
     await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
+    await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-replace-overview]:not([hidden])')));
+    await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
+    await waitForCondition(cdp, () => !document.querySelector('.wbo-replace-comparison'));
     await cdp.evalFn(() => {
         const originalContext = window.SillyTavern.getContext;
         window.SillyTavern.getContext = () => ({
@@ -457,6 +485,8 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
         window.pickFixtureCard('json');
     });
     await waitForCondition(cdp, () => !!document.querySelector('[data-replace-pane="left"] [data-replace-entry]'));
+    await cdp.clickSelector('[data-replace-filter="oldOnly"]');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="oldOnly"]').textContent.trim()), '仅旧卡 1');
     await cdp.clickSelector('.wbo-replace-mobile-entry');
     await waitForCondition(cdp, () => !!document.querySelector('[data-diff-ov="left-to-right"]:enabled'));
     await cdp.clickSelector('[data-diff-ov="left-to-right"]');
@@ -518,6 +548,24 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
         };
     });
     await waitForCondition(cdp, () => !!document.querySelector('dialog[open] [data-wbo-replace-compare]'));
+    const desktopActions = await cdp.evalFn(() => {
+        const dialog = document.querySelector('dialog[open]');
+        const controls = dialog.querySelector('.popup-controls');
+        const primary = controls.querySelector('[data-wbo-replace-import]').closest('.wbo-replace-file');
+        const buttons = [primary, ...window.nativeReplaceButtons];
+        const rects = buttons.map(button => button.getBoundingClientRect());
+        const centers = rects.map(rect => rect.top + rect.height / 2);
+        return {
+            sameRow: Math.max(...centers) - Math.min(...centers) <= 1,
+            compact: rects[0].width < controls.clientWidth * 0.6,
+            heights: rects.map(rect => rect.height),
+            label: primary.textContent.trim(),
+        };
+    });
+    assert.equal(desktopActions.sameRow, true, JSON.stringify(desktopActions));
+    assert.equal(desktopActions.compact, true, JSON.stringify(desktopActions));
+    assert.equal(desktopActions.label, '导入新卡并对比');
+    assert.ok(Math.max(...desktopActions.heights) - Math.min(...desktopActions.heights) <= 1, JSON.stringify(desktopActions));
     assert.deepEqual(await cdp.evalFn(() => ({
         menu: window.readReplaceMenu(),
         photo: Boolean(document.querySelector('dialog[open] [data-wbo-replace-image]')),

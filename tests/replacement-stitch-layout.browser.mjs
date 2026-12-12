@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -11,6 +12,8 @@ const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { resetAndBoot, waitForCondition, getServerState } = await load('assert-helpers.mjs');
 
 test('replacement overview and shared entry detail preserve filtered navigation and theme geometry', { timeout: 30000 }, async t => {
+    const mobileEditorSource = await readFile(resolve('src/stitch-diff-mobile-editor.js'), 'utf8');
+    assert.doesNotMatch(mobileEditorSource, /\.scrollIntoView\s*\(/, 'mobile focus must not invoke native scrollIntoView');
     const server = createMockStServer();
     const base = await server.start();
     t.after(() => server.stop());
@@ -25,8 +28,12 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         const { createReplacementMigrationManager } = await import(rootPath + 'character-replace-migrations.js');
         const { mountReplacementStitchOverview } = await import(rootPath + 'character-replace-stitch.js');
         const { mountEntryCompareDiffView } = await import(rootPath + 'panel-stitch-diff.js');
+        const focusViewport = new EventTarget();
+        Object.assign(focusViewport, { width: 390, height: 844, offsetTop: 0, offsetLeft: 0 });
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: focusViewport });
+        window.mobileFocusTestViewport = focusViewport;
         const same = { uid: 'same', title: '相同条目', content: '相同正文' };
-        const attr = { uid: 'attrs', title: '标题很长'.repeat(40), content: '属性测试正文', keys: ['旧词'], position: 1 };
+        const attr = { uid: 'attrs', title: '标题很长'.repeat(40), content: '属性测试正文\n'.repeat(50), keys: ['旧词'], position: 1 };
         const body = { uid: 'body', title: '正文变化', content: '旧版正文' };
         const both = { uid: 'both', title: '标题 ABC', content: '旧文', disabled: true };
         const renamed = { uid: 'renamed', title: '旧名称', content: '同一正文' };
@@ -42,7 +49,8 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         const { modal } = createSubModal('新旧世界书缝合',
             '<div class="wbo-stitch-root wbo-replace-overview"></div><div class="wbo-diffview-root" data-wbo-replace-diff hidden></div>'
             + '<div class="wbo-modal-footer wbo-footer-pair"><button class="wbo-btn">保存到旧世界书</button><button class="wbo-btn" data-wbo-replace-confirm>用新卡替换角色</button></div>',
-            { pinnedLayout: true, wide: true, windowClass: 'wbo-diffview-modal wbo-replace-comparison' });
+            { pinnedLayout: true, wide: true, windowClass: 'wbo-diffview-modal wbo-replace-comparison',
+                closeProtection: { requestClose: () => detail.hidden ? modal.remove() : view?.close() } });
         const overview = modal.querySelector('.wbo-replace-overview');
         const detail = modal.querySelector('[data-wbo-replace-diff]');
         const source = { oldBookName: '旧书', oldBookOrigin: '已绑定', bookName: '新书' };
@@ -58,7 +66,9 @@ test('replacement overview and shared entry detail preserve filtered navigation 
             detail.hidden = false;
             view = mountEntryCompareDiffView(detail, {
                 pairs: filtered, initialIndex, fixedNavigationSet: true, defaultFilter: 'all',
+                leftLabel: '旧卡世界书', rightLabel: '新卡世界书',
                 leftName: '旧卡草稿', rightName: '新卡草稿', saveLabel: '保存草稿', onClose: showOverview,
+                returnToListLabel: '‹ 返回列表', mobileFocusMode: true,
             });
         });
         refresh(pairs, source, { resetFilter: true });
@@ -67,9 +77,9 @@ test('replacement overview and shared entry detail preserve filtered navigation 
                 view?.destroy();
                 overview.hidden = true;
                 detail.hidden = false;
-                view = mountEntryCompareDiffView(detail, {
+            view = mountEntryCompareDiffView(detail, {
                     pairs: [pairs.find(pair => pair.left?.uid === 'attrs')],
-                    leftName: '旧书', rightName: '新书',
+                leftName: '旧书', rightName: '新书', mobileFocusMode: true,
                 });
             },
         };
@@ -257,8 +267,8 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal(mobilePairCounts.renamedDetails, 1);
     assert.equal(mobilePairCounts.renamedTitles, 1);
     assert.equal(mobilePairCounts.renamedOldNames, 1);
-    assert.equal(mobilePairCounts.uniqueSide, '旧卡');
-    assert.equal(mobilePairCounts.uniqueTransfer, '迁入新卡');
+    assert.equal(mobilePairCounts.uniqueSide, undefined);
+    assert.equal(mobilePairCounts.uniqueTransfer, '→ 迁入新卡');
     assert.equal(mobilePairCounts.bodyBadge, '正文差异');
     assert.equal(mobilePairCounts.bodyAndRenameDetails, 1);
     assert.equal(mobilePairCounts.bodyAndRenameTitles, 1);
@@ -266,6 +276,62 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal(mobilePairCounts.bodyAndRenameOldNameText, '旧名：标题 ABC');
     assert.equal(mobilePairCounts.bodyAndRenameBadge, '正文差异');
     assert.equal(mobilePairCounts.attributeBadge, '属性差异');
+
+    const mobileUniqueLayout = await cdp.evalFn(() => {
+        const root = document.querySelector('.wbo-replace-comparison .wbo-replace-overview');
+        const oldCard = root.querySelector('.wbo-replace-pair-card[data-pair-status="oldOnly"]');
+        const newCard = root.querySelector('.wbo-replace-pair-card[data-pair-status="newOnly"]');
+        const oldRow = oldCard.querySelector('.wbo-replace-mobile-row');
+        const newRow = newCard.querySelector('.wbo-replace-mobile-row');
+        const oldEntry = oldRow.querySelector('.wbo-replace-mobile-entry');
+        const newEntry = newRow.querySelector('.wbo-replace-mobile-entry');
+        const oldAction = oldRow.querySelector('.wbo-replace-mobile-migrate');
+        const newAction = newRow.querySelector('.wbo-replace-mobile-migrate');
+        const center = element => {
+            const rect = element.getBoundingClientRect();
+            return rect.top + rect.height / 2;
+        };
+        const beforeColor = row => getComputedStyle(row, '::before').backgroundColor;
+        const cardStyle = getComputedStyle(oldCard);
+        const headings = root.querySelector('.wbo-replace-pair-headings');
+        return {
+            oldTitle: oldEntry.querySelector('.wbo-stitch-entry-name').textContent.trim(),
+            newTitle: newEntry.querySelector('.wbo-stitch-entry-name').textContent.trim(),
+            oldAction: oldAction.textContent.trim(),
+            newAction: newAction.textContent.trim(),
+            oldCenterDelta: Math.abs(center(oldEntry) - center(oldAction)),
+            newCenterDelta: Math.abs(center(newEntry) - center(newAction)),
+            oldSource: beforeColor(oldRow),
+            newSource: beforeColor(newRow),
+            oldRedundantSide: Boolean(oldRow.querySelector('.wbo-replace-mobile-side')),
+            oldRedundantBadge: Boolean(oldRow.querySelector('.wbo-replace-pair-diff-badge')),
+            cardBorderWidth: cardStyle.borderTopWidth,
+            cardBackground: cardStyle.backgroundColor,
+            summaryHeight: headings.getBoundingClientRect().height,
+            summaryRows: [...headings.children].length,
+            summaryLineHeights: [...headings.querySelectorAll('.wbo-stitch-pane-head')].map(el => el.getBoundingClientRect().height),
+        };
+    });
+    assert.deepEqual({
+        oldTitle: mobileUniqueLayout.oldTitle,
+        newTitle: mobileUniqueLayout.newTitle,
+        oldAction: mobileUniqueLayout.oldAction,
+        newAction: mobileUniqueLayout.newAction,
+        oldRedundantSide: mobileUniqueLayout.oldRedundantSide,
+        oldRedundantBadge: mobileUniqueLayout.oldRedundantBadge,
+        summaryRows: mobileUniqueLayout.summaryRows,
+    }, {
+        oldTitle: '原卡附录', newTitle: '新增甲', oldAction: '→ 迁入新卡', newAction: '← 迁入旧卡',
+        oldRedundantSide: false, oldRedundantBadge: false, summaryRows: 2,
+    });
+    assert.ok(mobileUniqueLayout.oldCenterDelta <= 1 && mobileUniqueLayout.newCenterDelta <= 1, JSON.stringify(mobileUniqueLayout));
+    assert.notEqual(mobileUniqueLayout.oldSource, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(mobileUniqueLayout.newSource, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(mobileUniqueLayout.oldSource, mobileUniqueLayout.newSource);
+    assert.equal(mobileUniqueLayout.cardBorderWidth, '0px');
+    assert.match(mobileUniqueLayout.cardBackground, /rgba\(0, 0, 0, 0\)|transparent/);
+    assert.ok(mobileUniqueLayout.summaryHeight <= 64, JSON.stringify(mobileUniqueLayout));
+    assert.ok(mobileUniqueLayout.summaryLineHeights.every(height => height <= 30), JSON.stringify(mobileUniqueLayout));
 
     await cdp.clickSelector('.wbo-replace-mobile-entry[data-entry-uid="attrs"]');
     const readDetail = () => cdp.evalFn(() => {
@@ -275,6 +341,8 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         return {
             summary: root.querySelector('[data-diff-dimensions]').textContent.replace(/\s+/g, ' ').trim(),
             page: root.querySelector('.wbo-diffview-counter').textContent,
+            returnLabel: root.querySelector('[data-diff-close]')?.textContent.trim(),
+            duplicateToolbarBack: Boolean(root.querySelector('.wbo-diffview-topbar-sub [data-diff-close]')),
             fields: [...root.querySelectorAll('.is-meta-diff [data-diff-field]')].map(el => el.dataset.diffField),
             count: root.querySelector('[data-diff-meta-count]')?.textContent.trim(),
             open: [...root.querySelectorAll('[data-diff-meta-body]')].map(el => !el.hidden),
@@ -289,6 +357,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     const attrs = await readDetail();
     assert.deepEqual(attrs, {
         summary: '有差异 仅属性差异（关键词、插入位置） 正文完全一致，差异见属性设置',
+        returnLabel: '‹ 返回列表', duplicateToolbarBack: false,
         page: '27/31', fields: ['left:keysText', 'left:position', 'right:keysText', 'right:position'],
         count: '· 2处差异', open: [true, true], rightEdge: true, usableEditors: true,
     });
@@ -298,7 +367,112 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     await cdp.clickSelector('[data-diff-next]');
     assert.equal((await readDetail()).summary, '仅旧卡');
     assert.equal((await readDetail()).page, '29/31');
+    await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
+    await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-diff]')?.hidden
+        ? false : !document.querySelector('[data-wbo-replace-overview]')?.hidden);
+    assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.wbo-replace-comparison'))), true);
+    await cdp.clickSelector('.wbo-replace-mobile-entry[data-entry-uid="attrs"]');
+    await waitForCondition(cdp, () => document.querySelector('[data-diff-close]')?.textContent.includes('返回列表'));
+    const focus = await cdp.evalFn(() => {
+        const root = document.querySelector('[data-wbo-replace-diff]');
+        const textarea = root.querySelector('[data-diff-field="left:content"]');
+        const stage = textarea.closest('.wbo-diffview-editor-stage');
+        const text = root.querySelector('[data-diff-backdrop="left"]');
+        text.scrollTop = 58;
+        const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+        let node;
+        let target = null;
+        let targetLine = 0;
+        while ((node = walker.nextNode())) {
+            const offset = node.textContent.indexOf('测试');
+            if (offset >= 0 && ++targetLine === 4) { target = { node, offset: offset + 1 }; break; }
+        }
+        if (!target) throw new Error('fixture text node was not rendered');
+        const range = document.createRange();
+        range.setStart(target.node, target.offset);
+        range.collapse(true);
+        const rect = range.getBoundingClientRect();
+        const x = rect.left + Math.max(1, rect.width / 2);
+        const y = rect.top + rect.height / 2;
+        const caret = document.caretRangeFromPoint?.(x, y);
+        const offsetAt = (container, point) => {
+            const walk = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+            let total = 0;
+            let current;
+            while ((current = walk.nextNode())) {
+                if (current === point.startContainer) return total + point.startOffset;
+                total += current.textContent.length;
+            }
+            return null;
+        };
+        const expected = caret ? offsetAt(text, caret) : null;
+        return { x, y, expected, initialScrollTop: text.scrollTop, side: 'left', stageHeight: stage.getBoundingClientRect().height };
+    });
+    assert.notEqual(focus.expected, null, 'fixture browser must expose a text caret range');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: focus.x, y: focus.y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await waitForCondition(cdp, () => document.activeElement?.dataset?.diffField === 'left:content');
+    const focusedEditor = await cdp.evalFn(() => {
+        const modal = document.querySelector('.wbo-replace-comparison');
+        const root = modal.querySelector('[data-wbo-replace-diff]');
+        const textarea = root.querySelector('[data-diff-field="left:content"]');
+        const focusbar = root.querySelector('[data-diff-mobile-focusbar]');
+        return {
+            offset: textarea.selectionStart,
+            active: root.classList.contains('is-mobile-editor-focus'),
+            modalActive: modal.classList.contains('is-mobile-editor-focus'),
+            focusbar: focusbar?.innerText.replace(/\s+/g, ' ').trim(),
+            toolbarHidden: getComputedStyle(root.querySelector('.wbo-diffview-topbar-sub')).display === 'none',
+            footerHidden: getComputedStyle(modal.querySelector('.wbo-modal-footer')).display === 'none',
+            headerHidden: getComputedStyle(modal.querySelector('.wbo-modal-header')).display === 'none',
+            oppositeHidden: getComputedStyle(root.querySelector('[data-diff-col="right"]')).display === 'none',
+            editorHeight: textarea.getBoundingClientRect().height,
+            editorStageHeight: textarea.closest('.wbo-diffview-editor-stage').getBoundingClientRect().height,
+            scrollTop: textarea.scrollTop,
+        };
+    });
+    assert.equal(focusedEditor.offset, focus.expected, JSON.stringify({ focus, focusedEditor }));
+    assert.ok(focusedEditor.scrollTop >= focus.initialScrollTop - 2
+        && focusedEditor.scrollTop <= focus.initialScrollTop + 16, JSON.stringify({ focus, focusedEditor }));
+    assert.equal(focusedEditor.active && focusedEditor.modalActive, true);
+    assert.match(focusedEditor.focusbar, /旧卡世界书.*标题.*保存草稿.*完成/);
+    assert.deepEqual({ toolbarHidden: focusedEditor.toolbarHidden, footerHidden: focusedEditor.footerHidden,
+        headerHidden: focusedEditor.headerHidden, oppositeHidden: focusedEditor.oppositeHidden },
+    { toolbarHidden: true, footerHidden: true, headerHidden: true, oppositeHidden: true });
+    assert.ok(focusedEditor.editorHeight >= focusedEditor.editorStageHeight - 2, JSON.stringify(focusedEditor));
+    await cdp.evalFn(() => {
+        const vv = window.mobileFocusTestViewport;
+        vv.height = 430;
+        vv.dispatchEvent(new Event('resize'));
+    });
+    await cdp.evalFn(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    const keyboardOpenState = await cdp.evalFn(() => ({
+        focus: document.querySelector('[data-wbo-replace-diff]').classList.contains('is-mobile-editor-focus'),
+        selection: document.querySelector('[data-diff-field="left:content"]').selectionStart,
+        scrollTop: document.querySelector('[data-diff-field="left:content"]').scrollTop,
+    }));
+    assert.equal(keyboardOpenState.focus, true);
+    assert.equal(keyboardOpenState.selection, focus.expected);
+    assert.equal(keyboardOpenState.scrollTop, focusedEditor.scrollTop);
+    await cdp.evalFn(() => {
+        const vv = window.mobileFocusTestViewport;
+        vv.height = 844;
+        vv.dispatchEvent(new Event('resize'));
+    });
+    await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-diff]')?.classList.contains('is-mobile-editor-focus'));
+    assert.equal(await cdp.evalFn(() => document.activeElement?.dataset?.diffField === 'left:content'), true);
+    await cdp.clickSelector('[data-diff-backdrop="right"]');
+    await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-diff]')?.classList.contains('is-mobile-editor-focus'));
+    await cdp.clickSelector('[data-diff-mobile-done]');
+    assert.equal(await cdp.evalFn(() => !document.querySelector('.wbo-replace-comparison')?.classList.contains('is-mobile-editor-focus')), true);
     await cdp.clickSelector('[data-diff-close]');
+    const afterDetailBack = await cdp.evalFn(() => ({
+        overviewHidden: document.querySelector('.wbo-replace-overview')?.hidden,
+        diffHidden: document.querySelector('[data-wbo-replace-diff]')?.hidden,
+        confirm: Boolean(document.querySelector('[data-diff-confirm]')),
+        closeText: document.querySelector('[data-diff-close]')?.textContent.trim(),
+    }));
+    assert.equal(afterDetailBack.overviewHidden, false, JSON.stringify(afterDetailBack));
     await cdp.clickSelector('[data-replace-filter="newOnly"]');
     await cdp.clickSelector('.wbo-replace-mobile-entry[data-entry-uid="new-a"]');
     assert.equal((await readDetail()).page, '1/2');
@@ -331,6 +505,29 @@ test('replacement overview and shared entry detail preserve filtered navigation 
 
     await cdp.evalFn(() => window.wboMigrationFixture.mount());
     await cdp.clickSelector('[data-migration-test] [data-replace-filter="newOnly"]');
+    const desktopUniqueTarget = await cdp.evalFn(() => {
+        const card = document.querySelector('[data-migration-test] .wbo-replace-pair-card[data-pair-status="newOnly"]');
+        const empty = card.querySelector('[data-replace-pane="left"].is-empty');
+        const action = empty.querySelector('[data-replace-migrate]');
+        const label = empty.querySelector('.wbo-replace-pair-empty');
+        const center = element => { const rect = element.getBoundingClientRect(); return rect.top + rect.height / 2; };
+        return {
+            label: label.textContent.trim(), action: action.textContent.trim(),
+            sameRow: Math.abs(center(label) - center(action)) <= 1,
+            actionSide: action.closest('[data-replace-pane]')?.dataset.replacePane,
+            extraActionRow: Boolean(card.querySelector('.wbo-replace-pair-actions')),
+        };
+    });
+    assert.deepEqual(desktopUniqueTarget, { label: '无对应条目', action: '← 迁入旧卡', sameRow: true, actionSide: 'left', extraActionRow: false });
+    await cdp.clickSelector('[data-migration-test] [data-replace-filter="oldOnly"]');
+    assert.deepEqual(await cdp.evalFn(() => {
+        const card = document.querySelector('[data-migration-test] .wbo-replace-pair-card[data-pair-status="oldOnly"]');
+        const empty = card.querySelector('[data-replace-pane="right"].is-empty');
+        return { label: empty.querySelector('.wbo-replace-pair-empty')?.textContent.trim(),
+            action: empty.querySelector('[data-replace-migrate]')?.textContent.trim(),
+            side: empty.querySelector('[data-replace-migrate]')?.closest('[data-replace-pane]')?.dataset.replacePane };
+    }), { label: '无对应条目', action: '→ 迁入新卡', side: 'right' });
+    await cdp.clickSelector('[data-migration-test] [data-replace-filter="newOnly"]');
     await cdp.clickSelector('[data-migration-test] [data-replace-pane="right"] [data-entry-uid="20"]');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test-detail] [data-diff-ov="right-to-left"]').textContent.trim()), '迁入旧卡');
     await cdp.clickSelector('[data-migration-test-detail] [data-diff-ov="right-to-left"]');
@@ -349,6 +546,17 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-filter="newOnly"]').textContent.trim()), '仅新卡 2');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-filter="modified"]').textContent.trim()), '有差异 2');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] .wbo-replace-mobile-entry[data-entry-uid="20"] .wbo-stitch-entry-name')?.textContent.trim()), '新卡独有甲');
+    assert.deepEqual(await cdp.evalFn(() => {
+        const card = [...document.querySelectorAll('[data-migration-test] .wbo-replace-pair-card[data-pair-status="newOnly"]')]
+            .find(item => item.querySelector('.wbo-replace-mobile-entry[data-entry-uid="20"]'));
+        const target = card.querySelector('[data-replace-pane="left"].has-migration-action');
+        return {
+            migrated: target?.querySelector('.wbo-replace-migration-note')?.textContent.trim(),
+            undoSide: target?.querySelector('[data-replace-undo]')?.dataset.replaceUndo,
+            undoUid: target?.querySelector('[data-replace-undo]')?.dataset.sourceUid,
+            extraActionRow: Boolean(card.querySelector('.wbo-replace-pair-actions')),
+        };
+    }), { migrated: '已迁入', undoSide: 'right', undoUid: '20', extraActionRow: false });
     await cdp.clickSelector('[data-migration-test] [data-replace-pane="right"] [data-entry-uid="20"]');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test-detail] [data-diff-field="left:keysText"]')?.value), '新甲');
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test-detail] [data-diff-field="right:keysText"]')?.value), '新甲');
@@ -361,7 +569,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] [data-replace-migrate-all="left"]').textContent.trim()), '全部迁入新卡 (1)');
     await cdp.clickSelector('[data-migration-test] [data-replace-migrate-all="left"]');
     assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().rightChanges), 1);
-    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] .wbo-replace-migration-note')?.textContent.trim()), '已迁入新卡');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-migration-test] .wbo-replace-migration-note')?.textContent.trim()), '已迁入');
     await cdp.clickSelector('[data-migration-test] [data-replace-filter="newOnly"]');
     await cdp.evalFn(() => {
         window.allowMigrationUndo = false;
@@ -377,4 +585,6 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().records.some(record => record.sourceUid === '20')), false);
     assert.equal(await cdp.evalFn(() => window.wboMigrationFixture.read().left.some(entry => entry.uid === '0')), false);
     assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 0);
+    await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
+    assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.wbo-replace-comparison'))), false);
 });

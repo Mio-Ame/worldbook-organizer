@@ -10,7 +10,10 @@ function findReplaceControls(dialog) {
         pattern.test(button.dataset.i18n?.trim()) || pattern.test(button.textContent.trim()));
     const nativeFileButton = findByCaption(replaceFile);
     const nativeUrlButton = findByCaption(replaceUrl);
-    return nativeFileButton && nativeUrlButton ? { controls, nativeFileButton, nativeUrlButton } : null;
+    const nativeCancelButton = buttons.find(button => button.classList.contains('popup-button-cancel')
+        || /^(?:no|否|取消|cancel)$/i.test(button.textContent.trim()));
+    return nativeFileButton && nativeUrlButton
+        ? { controls, nativeFileButton, nativeUrlButton, nativeCancelButton } : null;
 }
 
 function resetReplaceMenu() {
@@ -31,11 +34,11 @@ export function watchCharacterReplaceDialogs(signal, mount) {
         if (!dialog.isConnected || !dialog.open || mounted.has(dialog)) return;
         const match = findReplaceControls(dialog);
         if (!match) return;
-        const { controls, nativeFileButton, nativeUrlButton } = match;
+        const { controls, nativeFileButton, nativeUrlButton, nativeCancelButton } = match;
 
         resetReplaceMenu();
         const lifecycle = new AbortController();
-        const row = mount(dialog, controls, lifecycle.signal, { nativeFileButton, nativeUrlButton });
+        const row = mount(dialog, controls, lifecycle.signal, { nativeFileButton, nativeUrlButton, nativeCancelButton });
         if (!row) return;
         mounted.set(dialog, { row, lifecycle });
     }
@@ -75,16 +78,41 @@ export function keepReplaceDialogOpenOnFileCancel(input, signal) {
     input.addEventListener('cancel', event => event.stopPropagation(), { signal });
 }
 
-export function matchReplacementButtonStyle(row, nativeButtons, signal) {
-    const [nativeUrlButton, nativeFileButton] = nativeButtons;
-    for (const button of nativeButtons) button?.classList.add('wbo-replace-native-secondary');
+export function matchReplacementButtonStyle(row, nativeButtons, signal, { pickers = [], primary = null, controls = null } = {}) {
+    const nativeFileButton = nativeButtons[1];
+    const buttons = nativeButtons.filter(Boolean);
+    // WHY: Measure the host's untouched control before our grid reflow can narrow and wrap it.
+    const fileStyle = nativeFileButton ? getComputedStyle(nativeFileButton) : null;
     const height = nativeFileButton?.getBoundingClientRect().height || 0;
-    for (const face of row.querySelectorAll('.wbo-replace-file:not(.is-primary) .wbo-replace-file-face')) {
-        if (height > 0) face.style.minHeight = height + 'px';
+    for (const button of buttons) button.classList.add('wbo-replace-native-secondary');
+    controls?.classList.add('wbo-replace-host-controls');
+    if (height > 0 && controls) controls.style.setProperty('--wbo-replace-secondary-height', `${height}px`);
+    if (fileStyle && controls) {
+        controls.style.setProperty('--wbo-replace-secondary-font', fileStyle.font);
+        controls.style.setProperty('--wbo-replace-secondary-radius', fileStyle.borderRadius);
+    }
+    for (const picker of pickers) {
+        picker.classList.add('wbo-replace-native-picker');
+        if (height > 0) picker.style.setProperty('--wbo-replace-secondary-height', `${height}px`);
+    }
+    if (primary && fileStyle) {
+        primary.style.setProperty('--wbo-replace-primary-height', `${height || 36}px`);
+        primary.style.setProperty('--wbo-replace-primary-font', fileStyle.font);
+        primary.style.setProperty('--wbo-replace-primary-radius', fileStyle.borderRadius);
     }
     signal?.addEventListener('abort', () => {
-        nativeUrlButton?.classList.remove('wbo-replace-native-secondary');
-        nativeFileButton?.classList.remove('wbo-replace-native-secondary');
+        for (const button of buttons) button.classList.remove('wbo-replace-native-secondary');
+        controls?.classList.remove('wbo-replace-host-controls');
+        controls?.style.removeProperty('--wbo-replace-secondary-height');
+        controls?.style.removeProperty('--wbo-replace-secondary-font');
+        controls?.style.removeProperty('--wbo-replace-secondary-radius');
+        for (const picker of pickers) {
+            picker.classList.remove('wbo-replace-native-picker');
+            picker.style.removeProperty('--wbo-replace-secondary-height');
+        }
+        primary?.style.removeProperty('--wbo-replace-primary-height');
+        primary?.style.removeProperty('--wbo-replace-primary-font');
+        primary?.style.removeProperty('--wbo-replace-primary-radius');
     }, { once: true });
 }
 

@@ -15,7 +15,7 @@ function replacementPickerMarkup(text, mode = 'reselect') {
         ? 'accept="image/*" data-wbo-replace-image'
         : `accept=".png,.json,image/png,application/json" ${mode === 'import' ? 'data-wbo-replace-import' : 'data-wbo-replace-file'}`;
     const labelAttr = mode === 'import' ? 'data-wbo-replace-compare' : mode === 'reselect' ? 'data-wbo-replace-choose' : '';
-    const styleClass = mode === 'import' ? ' is-primary' : ' is-secondary';
+    const styleClass = mode === 'import' ? ' is-primary' : mode === 'reselect' ? ' is-reselect' : ' is-secondary';
     return `<label class="wbo-replace-file${styleClass}" ${labelAttr}>
         <span class="wbo-replace-file-face">${text}</span>
         <input aria-label="${text}" type="file" ${inputAttrs}>
@@ -48,10 +48,11 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         onCleanup: () => { closed = true; view?.destroy(); lifecycle.abort(); },
         closeProtection: {
             isProtected: () => busy || (!finished && Boolean(left?.changes || right?.changes || view?.isCloseProtected())),
-            requestClose: () => close(),
+            requestClose: () => diffRoot?.hidden === false && view ? view.close() : close(),
         },
     });
-    modal.querySelector('.wbo-modal-title').insertAdjacentHTML('afterend', replacementPickerMarkup('重选角色卡'));
+    modal.querySelector('.wbo-modal-title').insertAdjacentHTML('afterend', replacementPickerMarkup('⇄ 重选角色卡'));
+    const reselectControl = modal.querySelector('[data-wbo-replace-choose]');
     const input = modal.querySelector('[data-wbo-replace-file]');
     const status = modal.querySelector('[data-wbo-replace-status]');
     const diffRoot = modal.querySelector('[data-wbo-replace-diff]');
@@ -122,6 +123,8 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     function showOverview({ resetFilter = false } = {}) {
         view?.destroy();
         view = null;
+        modal.classList.remove('is-mobile-editor-focus');
+        reselectControl.hidden = false;
         diffRoot.replaceChildren();
         diffRoot.hidden = true;
         overviewRoot.hidden = false;
@@ -132,11 +135,14 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         if (busy || !pairs[initialIndex]) return;
         overviewRoot.hidden = true;
         diffRoot.hidden = false;
+        reselectControl.hidden = true;
         view = mountEntryCompareDiffView(diffRoot, {
             pairs, initialIndex, preserveExplicitSameEntry: true,
             leftLabel: '旧卡世界书', rightLabel: '新卡世界书',
             defaultFilter: 'all', fixedNavigationSet: true,
             saveLabel: '保存草稿',
+            returnToListLabel: '‹ 返回列表',
+            mobileFocusMode: true,
             emptySideActionLabels: { leftToRight: '迁入新卡', rightToLeft: '迁入旧卡' },
             leftName: '旧卡草稿', rightName: '新卡草稿',
             onSaveDraftPatch: (side, uid, patch) => {
@@ -240,18 +246,20 @@ export function installReplaceCharacterComparison(signal) {
         const row = document.createElement('div');
         row.className = 'wbo-replace-dialog-actions';
         row.dataset.wboReplaceCompareRow = '';
-        row.innerHTML = `
-            ${replacementPickerMarkup('导入并对比新旧差异', 'import')}
-            ${isPhoneLike() ? replacementPickerMarkup('从相册选卡', 'image') : ''}
-            <p class="wbo-replace-status" data-wbo-replace-import-status role="status"></p>`;
-        const imageInput = row.querySelector('[data-wbo-replace-image]');
-        const importInput = row.querySelector('[data-wbo-replace-import]');
+        row.innerHTML = '<p class="wbo-replace-status" data-wbo-replace-import-status role="status"></p>';
+        const pickerTemplate = document.createElement('template');
+        pickerTemplate.innerHTML = `${replacementPickerMarkup('导入新卡并对比', 'import')}${isPhoneLike() ? replacementPickerMarkup('从相册选卡', 'image') : ''}`;
+        const primaryLabel = pickerTemplate.content.querySelector('[data-wbo-replace-compare]');
+        const photoLabel = pickerTemplate.content.querySelector('.wbo-replace-file.is-secondary');
+        controls.prepend(primaryLabel, ...(photoLabel ? [photoLabel] : []));
+        const importInput = controls.querySelector('[data-wbo-replace-import]');
         const status = row.querySelector('[data-wbo-replace-import-status]');
+        const imageInputInControls = controls.querySelector('[data-wbo-replace-image]');
         const setPickerBusy = (busy) => {
             importInput.disabled = busy;
-            if (imageInput) imageInput.disabled = busy;
+            if (imageInputInControls) imageInputInControls.disabled = busy;
         };
-        if (imageInput) keepReplaceDialogOpenOnFileCancel(imageInput, dialogSignal);
+        if (imageInputInControls) keepReplaceDialogOpenOnFileCancel(imageInputInControls, dialogSignal);
         keepReplaceDialogOpenOnFileCancel(importInput, dialogSignal);
         importInput.addEventListener('change', async () => {
             const file = importInput.files?.[0];
@@ -271,10 +279,10 @@ export function installReplaceCharacterComparison(signal) {
                 setPickerBusy(false);
             }
         }, { signal: dialogSignal });
-        imageInput?.addEventListener('change', async () => {
-            const file = imageInput.files?.[0];
-            imageInput.value = '';
-            if (!file || imageInput.disabled) return;
+        imageInputInControls?.addEventListener('change', async () => {
+            const file = imageInputInControls.files?.[0];
+            imageInputInControls.value = '';
+            if (!file || imageInputInControls.disabled) return;
             setPickerBusy(true);
             status.textContent = '正在读取相册角色卡…';
             try {
@@ -290,8 +298,14 @@ export function installReplaceCharacterComparison(signal) {
             }
         }, { signal: dialogSignal });
         // WHY: Sharing the host flex row shrinks and wraps its original three buttons on phones.
-        matchReplacementButtonStyle(row, [nativeButtons.nativeUrlButton, nativeButtons.nativeFileButton], dialogSignal);
+        matchReplacementButtonStyle(row,
+            [nativeButtons.nativeUrlButton, nativeButtons.nativeFileButton, nativeButtons.nativeCancelButton],
+            dialogSignal, { pickers: [photoLabel].filter(Boolean), primary: primaryLabel, controls });
         controls.before(row);
+        dialogSignal.addEventListener('abort', () => {
+            primaryLabel?.remove();
+            photoLabel?.remove();
+        }, { once: true });
         return row;
     });
 }

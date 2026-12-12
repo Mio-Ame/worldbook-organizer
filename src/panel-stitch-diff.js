@@ -46,6 +46,7 @@ import { renderDiffEntryPicker, selectedTextWithin } from './diff-editor-control
 import { loadWorkbenchStyles } from './workbench-styles.js';
 import { compareEntryDrafts, createDraftFromEntry } from './stitch-entry-differences.js';
 import { renderAdditionalEntryDifferences, renderEntryDifferenceSummary } from './stitch-difference-view.js';
+import { createStitchDiffMobileEditor } from './stitch-diff-mobile-editor.js';
 
 await loadWorkbenchStyles();
 
@@ -161,6 +162,8 @@ export function mountEntryCompareDiffView(root, {
     preserveExplicitSameEntry = false,
     fixedNavigationSet = false,
     emptySideActionLabels = null,
+    returnToListLabel = '',
+    mobileFocusMode = false,
     onSaveDraftPatch = null,
     onCreateDraftEntry = null,
     onSaved = null,
@@ -196,6 +199,10 @@ export function mountEntryCompareDiffView(root, {
         viewMode: 'side-by-side', // 'side-by-side' | 'line-diff'
         highlightDiff: true,
         editingSide: null, // 'left' | 'right' | null — null keeps pixel-accurate single-layer diff text
+        mobileFocusActive: false,
+        mobileFocusViewportBaseline: 0,
+        mobileKeyboardObserved: false,
+        mobileFocusSelection: null,
         metaOpenLeft: false,
         metaOpenRight: false,
         metaPreference: { left: false, right: false },
@@ -335,6 +342,10 @@ export function mountEntryCompareDiffView(root, {
     let liveDiffTimer = 0;
     let autoScrollTimer = 0;
     let blurExitTimer = 0;
+    const clearBlurExitTimer = () => {
+        if (blurExitTimer) clearTimeout(blurExitTimer);
+        blurExitTimer = 0;
+    };
     let suppressSelectionClearUntil = 0;
     let stopSplitDrag = null;
     let diffCache = null;
@@ -350,7 +361,7 @@ export function mountEntryCompareDiffView(root, {
         diffCache = null;
         syntaxCache.clear();
         document.removeEventListener('selectionchange', syncActiveSelections);
-        globalThis.removeEventListener?.('resize', handleViewportResize);
+        mobileEditor.destroy();
         if (typeof unregisterJumpPopover === 'function') {
             try { unregisterJumpPopover(); } catch { /* ignore */ }
             unregisterJumpPopover = null;
@@ -401,11 +412,6 @@ export function mountEntryCompareDiffView(root, {
         }
     }
     document.addEventListener('selectionchange', syncActiveSelections);
-
-    function handleViewportResize() {
-        if (root.isConnected) updateActionButtons();
-    }
-    globalThis.addEventListener?.('resize', handleViewportResize);
 
     const closeModal = () => {
         if (beforeClose?.() === false) return;
@@ -809,6 +815,17 @@ export function mountEntryCompareDiffView(root, {
         apply(rBtn, 'right');
     }
 
+    const mobileEditor = createStitchDiffMobileEditor(root, state, {
+        mobileFocusMode,
+        leftLabel,
+        rightLabel,
+        syncActions: updateActionButtons,
+        cancelPendingBlur: clearBlurExitTimer,
+        setEditorSurface,
+        refreshInlineDiffBackdrops,
+        saveDraft: handleSave,
+    });
+
     const resolvePendingCreateDraft = (side) => (
         state.pendingCreate && ((side === 'right') === Boolean(state.pendingCreate.toRight))
             ? state.pendingCreate.draft
@@ -1142,7 +1159,7 @@ export function mountEntryCompareDiffView(root, {
             const el = root.querySelector(sel);
             return el ? { top: el.scrollTop, left: el.scrollLeft } : null;
         };
-        const savedScrolls = preserveScroll ? {
+        const savedScrolls = (preserveScroll || state.mobileFocusActive) ? {
             stage: captureScroll('.wbo-diffview-stage'),
             leftBackdrop: captureScroll('[data-diff-backdrop="left"]'),
             rightBackdrop: captureScroll('[data-diff-backdrop="right"]'),
@@ -1179,7 +1196,7 @@ export function mountEntryCompareDiffView(root, {
             <div class="wbo-diffview-topbar" data-wbo-drag-handle title="按住顶栏空白处可拖动窗口">
                 <div class="wbo-diffview-topbar-main">
                     <div class="wbo-diffview-top-left">
-                        <button type="button" class="wbo-diffview-back-btn" data-diff-close>返回</button>
+                        <button type="button" class="wbo-diffview-back-btn" data-diff-close>${esc(returnToListLabel || '返回')}</button>
                     </div>
                     <div class="wbo-diffview-top-mid">
                         <button type="button" class="wbo-stitch-chip-btn wbo-diffview-nav-arrow" data-diff-prev title="上一条" aria-label="上一条" ${!hasPrev ? 'disabled' : ''}>${wboIcon('chevron-left', 14)}</button>
@@ -1208,6 +1225,11 @@ export function mountEntryCompareDiffView(root, {
                         <button type="button" class="wbo-stitch-status-pill${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="${state.viewMode === 'line-diff' ? 'side-by-side' : 'line-diff'}">${state.viewMode === 'line-diff' ? '并排编辑' : '行级 Diff'}</button>
                     </div>
                 </div>
+                <div class="wbo-diffview-mobile-focusbar" data-diff-mobile-focusbar>
+                    <span class="wbo-diffview-mobile-focus-title" data-diff-mobile-focus-title></span>
+                    <button type="button" class="wbo-diffview-mobile-focus-save" data-diff-mobile-save ${!hasDirty || state.saving ? 'disabled' : ''}>保存草稿</button>
+                    <button type="button" class="wbo-diffview-mobile-focus-done" data-diff-mobile-done>完成</button>
+                </div>
             </div>
             ${renderJumpPopoverHtml()}
             <div class="wbo-diffview-stage">
@@ -1215,6 +1237,8 @@ export function mountEntryCompareDiffView(root, {
             </div>
             ${renderConfirmHtml()}
         `;
+        mobileEditor.syncClasses();
+        mobileEditor.bindRenderedControls();
 
         root.querySelectorAll('[data-diff-backdrop]').forEach((back) => paintedBackdrops.set(back, stageDiff));
         updateActionButtons();
@@ -1475,6 +1499,12 @@ export function mountEntryCompareDiffView(root, {
 
             if (field === 'content') {
                 el.value = normalizeTextareaNewlines(draft.content);
+                el.addEventListener('focus', () => {
+                    state.editingSide = side;
+                    mobileEditor.enter(side);
+                    state.mobileFocusSelection = { side, start: el.selectionStart, end: el.selectionEnd };
+                    refreshInlineDiffBackdrops();
+                });
                 el.addEventListener('scroll', () => {
                     const back = root.querySelector(`[data-diff-backdrop="${side}"]`);
                     if (back) {
@@ -1509,6 +1539,7 @@ export function mountEntryCompareDiffView(root, {
                         blurExitTimer = 0;
                         if (!root.isConnected || state.editingSide !== side) return;
                         if (document.activeElement === el) return;
+                        if (state.mobileFocusActive) mobileEditor.exit();
                         state.editingSide = null;
                         if (liveDiffTimer) refreshAfterContentEdit();
                         else refreshInlineDiffBackdrops();
@@ -1537,37 +1568,6 @@ export function mountEntryCompareDiffView(root, {
                 } else {
                     refreshDifferenceIndicators();
                 }
-            });
-        });
-
-        // Single-layer diff highlight: click enters direct textarea editing; dragging text keeps selection for 选区追加
-        root.querySelectorAll('[data-diff-backdrop]').forEach((backEl) => {
-            const side = backEl.getAttribute('data-diff-backdrop');
-            if (!side) return;
-            backEl.addEventListener('click', () => {
-                if (!state.highlightDiff || state.editingSide === side) return;
-                const selText = selectedTextWithin(backEl, globalThis.getSelection?.());
-                if (selText.trim()) {
-                    if (side === 'left') state.leftSel = selText;
-                    else state.rightSel = selText;
-                    updateActionButtons();
-                    return;
-                }
-                if (side === 'left') state.leftSel = '';
-                else state.rightSel = '';
-                updateActionButtons();
-                const ta = root.querySelector(`[data-diff-field="${side}:content"]`);
-                if (!ta || ta.disabled || ta.readOnly) return;
-                if (blurExitTimer) {
-                    clearTimeout(blurExitTimer);
-                    blurExitTimer = 0;
-                }
-                state.editingSide = side;
-                const { scrollTop, scrollLeft } = backEl;
-                setEditorSurface(backEl, false);
-                ta.scrollTop = scrollTop;
-                ta.scrollLeft = scrollLeft;
-                focusElementPreventScroll(ta);
             });
         });
 

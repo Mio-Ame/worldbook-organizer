@@ -13,12 +13,16 @@ const uidOf = entry => String(entry?.uid ?? '');
 
 function headerHtml(side, pairs, bookName, origin) {
     const heading = side === 'left' ? '旧卡世界书' : '新卡世界书';
+    const shortHeading = side === 'left' ? '旧' : '新';
     const count = pairs.filter(pair => pair[side]).length;
     const source = bookName ? `${origin} · ${bookName}` : origin;
     return `<div class="wbo-replace-pair-book" data-replace-pane="${side}">
         <header class="wbo-stitch-pane-head">
             <div class="wbo-replace-book-heading"><strong>${heading}</strong> <span>${count} 条</span></div>
-            <div class="wbo-replace-book-source" title="${esc(source)}">${esc(source)}</div>
+            <div class="wbo-replace-book-source" title="${esc(source)}">
+                <span class="wbo-replace-book-source-desktop">${esc(source)}</span>
+                <span class="wbo-replace-book-source-mobile">${shortHeading} · ${esc(bookName || origin)} (${count}条)</span>
+            </div>
         </header>
     </div>`;
 }
@@ -31,28 +35,45 @@ function withMigration(pair, records) {
     return { ...pair, migration: migrationForPair(pair, records) };
 }
 
+function migrationActionsHtml(pair, sourceSide, targetSide) {
+    const migration = pair.migration;
+    if (migration) {
+        if (migration.targetSide !== targetSide) return '';
+        return `<span class="wbo-replace-side-migration-actions">
+            <span class="wbo-replace-migration-note">已迁入</span>
+            <button type="button" class="wbo-replace-migration-action" data-replace-undo="${migration.sourceSide}" data-source-uid="${esc(migration.sourceUid)}">撤销迁入</button>
+        </span>`;
+    }
+    const targetLabel = targetSide === 'right' ? '新卡' : '旧卡';
+    const arrow = targetSide === 'right' ? '→' : '←';
+    return `<button type="button" class="wbo-replace-migration-action" data-replace-migrate="${sourceSide}" data-source-uid="${esc(uidOf(pair[sourceSide]))}">${arrow} 迁入${targetLabel}</button>`;
+}
+
 function sideHtml(side, pair, index) {
     const entry = pair[side];
+    const sourceSide = pair.status === 'oldOnly' ? 'left' : pair.status === 'newOnly' ? 'right' : pair.migration?.sourceSide;
+    const uniqueTarget = sourceSide && sourceSide !== side;
     if (!entry) return `<div class="wbo-replace-pair-side is-empty" data-replace-pane="${side}">
         <span class="wbo-replace-pair-empty">无对应条目</span>
+        ${uniqueTarget ? migrationActionsHtml(pair, sourceSide, side) : ''}
     </div>`;
     const title = String(entry.title || '(无标题)');
-    const sourceSide = pair.migration?.sourceSide;
+    const migrationTarget = pair.migration?.targetSide === side;
     const isUniqueStatus = pair.status === 'oldOnly' || pair.status === 'newOnly';
     const isUniqueSource = !isUniqueStatus || sourceSide === side || !pair.migration;
     const badgeStatus = isUniqueStatus && !isUniqueSource ? '' : pair.status;
     const differenceKind = replacementDifferenceKind(pair);
     const oldName = side === 'right' && pair.left && pair.right && pair.differences?.fields?.title
         ? `<span class="wbo-replace-old-name">旧名：${esc(pair.left.title || '(无标题)')}</span>` : '';
-    return `<div class="wbo-replace-pair-side" data-replace-pane="${side}">
+    return `<div class="wbo-replace-pair-side${migrationTarget ? ' has-migration-action' : ''}" data-replace-pane="${side}">
         <button type="button" class="wbo-replace-stitch-entry" data-entry-status="${badgeStatus}" data-replace-entry="${index}" data-entry-side="${side}" data-entry-uid="${esc(uidOf(entry))}">
             <span class="wbo-replace-entry-copy">
                 <span class="wbo-stitch-entry-name" title="${esc(title)}">${esc(title)}</span>
                 ${oldName}
             </span>
-            ${badgeStatus ? `<span class="wbo-replace-pair-diff-badge" data-difference-kind="${differenceKind}">${replacementDifferenceLabel(pair)}</span>`
-                : pair.migration?.targetSide === side ? '<span class="wbo-replace-migration-side-label">已迁入</span>' : ''}
+            ${badgeStatus ? `<span class="wbo-replace-pair-diff-badge" data-difference-kind="${differenceKind}">${replacementDifferenceLabel(pair)}</span>` : ''}
         </button>
+        ${migrationTarget ? migrationActionsHtml(pair, pair.migration.sourceSide, side) : ''}
     </div>`;
 }
 
@@ -63,29 +84,38 @@ function mobileEntryHtml(pair, index) {
     if (!entry) return '';
     const title = String(entry.title || entry.comment || '(无标题)');
     const differenceKind = replacementDifferenceKind(pair);
-    const sideLabel = isUnique ? `<span class="wbo-replace-mobile-side">${side === 'left' ? '旧卡' : '新卡'}</span>` : '';
     // WHY: A body-first badge can still hide a simultaneous rename on narrow cards.
     const oldName = pair.differences?.fields?.title && pair.left && pair.right
         ? `<span class="wbo-replace-old-name">旧名：${esc(pair.left.title || pair.left.comment || '(无标题)')}</span>` : '';
-    return `<button type="button" class="wbo-replace-mobile-entry wbo-replace-stitch-entry"
-        data-replace-entry="${index}" data-entry-side="${side}" data-entry-uid="${esc(uidOf(entry))}">
-        ${sideLabel}
-        <span class="wbo-replace-entry-copy">
-            <span class="wbo-stitch-entry-name" title="${esc(title)}">${esc(title)}</span>
-            ${oldName}
-        </span>
-        <span class="wbo-replace-pair-diff-badge" data-difference-kind="${differenceKind}">${replacementDifferenceLabel(pair)}</span>
-    </button>`;
+    const sourceTone = side === 'left' ? 'old' : 'new';
+    let action = '';
+    if (isUnique) {
+        if (pair.migration) {
+            action = `<span class="wbo-replace-mobile-migration-state">
+                <span class="wbo-replace-migration-note">已迁入</span>
+                <button type="button" class="wbo-replace-migration-action" data-replace-undo="${pair.migration.sourceSide}" data-source-uid="${esc(pair.migration.sourceUid)}">撤销</button>
+            </span>`;
+        } else {
+            const targetSide = side === 'left' ? 'right' : 'left';
+            action = `<button type="button" class="wbo-replace-migration-action wbo-replace-mobile-migrate" data-replace-migrate="${side}" data-source-uid="${esc(uidOf(entry))}">${targetSide === 'right' ? '→ 迁入新卡' : '← 迁入旧卡'}</button>`;
+        }
+    }
+    const badge = isUnique ? '' : `<span class="wbo-replace-pair-diff-badge" data-difference-kind="${differenceKind}">${replacementDifferenceLabel(pair)}</span>`;
+    return `<div class="wbo-replace-mobile-row${isUnique ? ` is-${sourceTone}-only` : ''}" data-entry-side="${side}">
+        <button type="button" class="wbo-replace-mobile-entry wbo-replace-stitch-entry"
+            data-replace-entry="${index}" data-entry-side="${side}" data-entry-uid="${esc(uidOf(entry))}">
+            <span class="wbo-replace-entry-copy">
+                <span class="wbo-stitch-entry-name" title="${esc(title)}">${esc(title)}</span>
+                ${oldName}
+            </span>
+            ${badge}
+        </button>
+        ${action}
+    </div>`;
 }
 
 function pairHtml(pair, index) {
     const migration = pair.migration || null;
-    const migrationText = migration
-        ? `已迁入${migration.targetSide === 'left' ? '旧卡' : '新卡'}` : '';
-    const sourceSide = pair.status === 'oldOnly' ? 'left' : pair.status === 'newOnly' ? 'right' : '';
-    const canMigrate = sourceSide && !migration;
-    const targetLabel = sourceSide === 'left' ? '新卡' : '旧卡';
-    const undoSide = migration?.sourceSide || sourceSide;
     const differenceKind = replacementDifferenceKind(pair);
     return `<article class="wbo-replace-pair-card" data-pair-status="${pair.status}" data-difference-kind="${differenceKind}">
         <div class="wbo-replace-pair-sides">
@@ -93,11 +123,6 @@ function pairHtml(pair, index) {
             ${sideHtml('right', pair, index)}
         </div>
         <div class="wbo-replace-mobile-pair">${mobileEntryHtml(pair, index)}</div>
-        <div class="wbo-replace-pair-actions">
-            ${migration ? `<span class="wbo-replace-migration-note">${migrationText}</span>
-                <button type="button" class="wbo-replace-migration-action" data-replace-undo="${undoSide}" data-source-uid="${esc(migration.sourceUid)}">撤销迁入</button>` : ''}
-            ${canMigrate ? `<button type="button" class="wbo-replace-migration-action" data-replace-migrate="${sourceSide}" data-source-uid="${esc(uidOf(pair[sourceSide]))}">迁入${targetLabel}</button>` : ''}
-        </div>
     </article>`;
 }
 
