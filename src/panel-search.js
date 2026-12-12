@@ -34,7 +34,12 @@ import {
 } from './core.js';
 import { openWorldInNativeEditor } from './native-filter.js';
 import { mountEntryAccordion } from './entry-accordion.js';
-import { renderEntrySearchBookCard } from './panel-search-results.js';
+import {
+    collapseEntrySearchBody,
+    createEntrySearchPager,
+    moveEntrySearchSummaryToTitle,
+    renderEntrySearchBookCard,
+} from './panel-search-results.js';
 
 let _lastEntrySearchQuery = '';
 
@@ -587,6 +592,7 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
     const progText = modal.querySelector('#wbo-es-progress-text');
     const summaryEl = modal.querySelector('#wbo-es-summary');
     const resultsEl = modal.querySelector('#wbo-es-results');
+    moveEntrySearchSummaryToTitle(summaryEl, modal);
 
     // Persist search scope & option checkboxes permanently; remember typed query in session
     queryInput?.addEventListener('input', () => {
@@ -727,6 +733,7 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
         const bookMetaByName = new Map(targetBooks.map((b) => [b.realName, b]));
         const tokens = splitSpaces ? q.split(/\s+/).filter(Boolean) : [q];
 
+        modal.querySelectorAll('.wbo-es-pager').forEach((el) => el.remove());
         if (resultsEl) resultsEl.innerHTML = '';
         if (summaryEl instanceof HTMLElement) { summaryEl.hidden = true; summaryEl.textContent = ''; }
         if (progWrap instanceof HTMLElement) progWrap.hidden = false;
@@ -738,54 +745,7 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
         // 结果按「书」分页渲染：命中可能有几千条，一次性塞进 DOM 会卡、甚至闪退。
         const PAGE_BOOKS = 20;
         const allCards = [];
-        let currentPage = 0;
-        resultsEl?.parentElement?.querySelectorAll('.wbo-es-pager').forEach((el) => el.remove());
-        const pagerEl = document.createElement('div');
-        pagerEl.className = 'wbo-es-pager';
-        pagerEl.hidden = true;
-        if (resultsEl?.parentElement) resultsEl.after(pagerEl);
-        let lastPagerSig = '';
-        const renderPager = () => {
-            const pagerSig = `${currentPage}/${Math.max(1, Math.ceil(allCards.length / PAGE_BOOKS))}/${allCards.length}`;
-            if (pagerSig === lastPagerSig) return;
-            lastPagerSig = pagerSig;
-            if (!pagerEl) return;
-            const pages = Math.max(1, Math.ceil(allCards.length / PAGE_BOOKS));
-            if (pages <= 1) { pagerEl.hidden = true; pagerEl.textContent = ''; return; }
-            pagerEl.hidden = false;
-            pagerEl.innerHTML = '';
-            const prev = document.createElement('button');
-            prev.type = 'button';
-            prev.className = 'wbo-btn';
-            prev.textContent = '上一页';
-            prev.disabled = currentPage <= 0;
-            prev.addEventListener('click', () => renderPage(currentPage - 1));
-            const label = document.createElement('span');
-            label.className = 'wbo-hint';
-            label.textContent = `第 ${currentPage + 1} / ${pages} 页 · 共 ${allCards.length} 本命中`;
-            const next = document.createElement('button');
-            next.type = 'button';
-            next.className = 'wbo-btn';
-            next.textContent = '下一页';
-            next.disabled = currentPage >= pages - 1;
-            next.addEventListener('click', () => renderPage(currentPage + 1));
-            pagerEl.append(prev, label, next);
-        };
-        const renderPage = (nextPage) => {
-            if (!resultsEl) return;
-            const pages = Math.max(1, Math.ceil(allCards.length / PAGE_BOOKS));
-            currentPage = Math.min(Math.max(0, nextPage), pages - 1);
-            resultsEl.textContent = '';
-            const slice = allCards.slice(currentPage * PAGE_BOOKS, (currentPage + 1) * PAGE_BOOKS);
-            for (const item of slice) {
-                const card = buildCard(item);
-                if (card) resultsEl.appendChild(card);
-            }
-            renderPager();
-            resultsEl.scrollTop = 0;
-        };
-
-        // 懒渲染：只给"当前页"的每一本造 DOM，其余页只留数据。
+        // 懒渲染：只给“当前页”的每一本造 DOM，其余页只留数据。
         const buildCard = (item) => renderEntrySearchBookCard({
             document,
             item,
@@ -794,6 +754,9 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
             esc,
             highlightTokensHtml,
         });
+        const pager = resultsEl instanceof HTMLElement
+            ? createEntrySearchPager({ document, resultsEl, pageSize: PAGE_BOOKS, renderCard: buildCard })
+            : null;
         let res;
         try {
             res = await searchWorldbookEntriesStream({
@@ -812,13 +775,9 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
                 onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
                     // WHY: A prior fetch can finish after the user starts a newer search.
                     if (!resultsEl || activeSignal !== signal || signal.cancelled) return;
-                    allCards.push({ worldName, hits, totalMatchesInBook });
-                    const bookPage = Math.floor((allCards.length - 1) / PAGE_BOOKS);
-                    if (bookPage === currentPage) {
-                        const card = buildCard({ worldName, hits, totalMatchesInBook });
-                        if (card) resultsEl.appendChild(card);
-                    }
-                    renderPager();
+                    const item = { worldName, hits, totalMatchesInBook };
+                    allCards.push(item);
+                    pager?.add(item);
                 },
                 onProgress: ({ done, total, hitCount, matchedBooks }) => {
                     // WHY: Stale progress must not repaint the active search state.
@@ -864,12 +823,13 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
                 pages: Math.max(1, Math.ceil(allCards.length / PAGE_BOOKS)),
             });
             if (summaryEl instanceof HTMLElement) {
+                const totalMatches = allCards.reduce((sum, item) => sum + (Number(item.totalMatchesInBook) || item.hits.length), 0);
                 summaryEl.hidden = false;
                 summaryEl.textContent = res.cancelled
                     ? '已停止 · 保留 ' + allCards.length + ' 本结果'
                     : res.capped
-                        ? '达到 20,000 条上限 · 已收录 ' + res.hitCount + ' 条'
-                        : '完成 · 扫描 ' + res.done + '/' + res.total + ' 本 · 命中 ' + res.hitCount + ' 条';
+                        ? '达到上限 · 命中 ' + allCards.length + ' 本 · ' + totalMatches + ' 条'
+                        : '命中 ' + allCards.length + ' 本 · ' + totalMatches + ' 条';
             }
             if (resultsEl && res.hitCount === 0) {
                 resultsEl.innerHTML = '<div class="wbo-empty-hint">当前范围内未找到包含该关键词的条目，可切换搜索范围或换词重试。</div>';
@@ -889,6 +849,13 @@ function openEntrySearchModal(initialQuery = '', { autoRun = false } = {}) {
     resultsEl?.addEventListener('click', (ev) => {
         const target = ev.target instanceof Element ? ev.target : null;
         if (!target) return;
+        const collapseButton = target.closest('.wbo-es-entry-collapse');
+        if (collapseButton) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            collapseEntrySearchBody(collapseButton, resultsEl);
+            return;
+        }
         const inPluginBtn = target.closest('[data-es-inplugin]');
         if (inPluginBtn) {
             ev.preventDefault();

@@ -1,0 +1,549 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+async function countMagentaPixels(cdp, area) {
+    const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    return cdp.evalFn(async (png, sample) => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + png;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const scaleX = image.width / innerWidth;
+        const scaleY = image.height / innerHeight;
+        const left = Math.max(0, Math.floor(sample.x * scaleX));
+        const top = Math.max(0, Math.floor(sample.y * scaleY));
+        const width = Math.max(1, Math.min(image.width - left, Math.ceil(sample.width * scaleX)));
+        const height = Math.max(1, Math.min(image.height - top, Math.ceil(sample.height * scaleY)));
+        const pixels = context.getImageData(left, top, width, height).data;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i] > 220 && pixels[i + 1] < 60 && pixels[i + 2] > 220) count++;
+        }
+        return count;
+    }, screenshot.data, area);
+}
+
+export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition }) {
+    const cardState = await cdp.evalFn(() => {
+        const card = document.querySelector('#wbo-es-results [data-worldbook="搜索书01"]');
+        const ungroupedCard = document.querySelector('#wbo-es-results [data-worldbook="搜索书03"]');
+        const head = card?.querySelector('.wbo-es-book-head');
+        const title = card?.querySelector('.wbo-es-book-title');
+        const counts = [...(card?.querySelectorAll('.wbo-es-book-meta') || [])];
+        const details = card?.querySelector('.wbo-es-entry');
+        const preview = details?.querySelector('.wbo-es-entry-preview');
+        const bodyWrap = details?.querySelector('.wbo-es-entry-body-wrap');
+        const bodyScroll = details?.querySelector('.wbo-es-entry-body-scroll');
+        const body = details?.querySelector('.wbo-es-entry-body');
+        const collapse = details?.querySelector('.wbo-es-entry-collapse');
+        const titleStyle = title ? getComputedStyle(title) : null;
+        const headStyle = head ? getComputedStyle(head) : null;
+        const bookAction = card?.querySelector('.wbo-es-book-actions [data-es-inplugin]');
+        const actionStyle = bookAction ? getComputedStyle(bookAction) : null;
+        const bg = headStyle?.backgroundColor || '';
+        const alpha = /^rgba\(/i.test(bg) ? Number(bg.match(/,\s*([\d.]+)\s*\)$/)?.[1]) : 1;
+        return {
+            cardExists: Boolean(card),
+            bookIconCount: card?.querySelectorAll('.wbo-es-book-glyph').length || 0,
+            bookSvgCount: card?.querySelectorAll('.wbo-es-book-glyph svg').length || 0,
+            countPills: counts.length,
+            countText: counts[0]?.textContent.trim() || '',
+            titleText: title?.textContent.trim() || '',
+            metaLabelCount: card?.querySelectorAll('.wbo-es-book-meta').length || 0,
+            entryCount: card?.querySelectorAll('.wbo-es-entry').length || 0,
+            previewVisible: Boolean(preview?.getClientRects().length),
+            bodyVisible: Boolean(bodyWrap?.getClientRects().length),
+            detailsOpen: Boolean(details?.open),
+            bodyDisplay: body ? getComputedStyle(body).display : 'missing',
+            bodyWhiteSpace: body ? getComputedStyle(body).whiteSpace : '',
+            bodyBorder: body ? getComputedStyle(body).borderTopWidth : '',
+            bodyHighlights: body?.querySelectorAll('mark').length || 0,
+            previewHighlights: preview?.querySelectorAll('mark').length || 0,
+            keyLabel: details?.querySelector('.wbo-es-meta-label')?.textContent.trim() || '',
+            matchBadges: card?.querySelectorAll('.wbo-es-tag-hit').length || 0,
+            bodyScrollerExists: Boolean(bodyScroll),
+            collapseText: collapse?.textContent.trim() || '',
+            collapseOutsideScroller: Boolean(collapse && bodyScroll && !bodyScroll.contains(collapse)),
+            previewClamp: preview ? getComputedStyle(preview).webkitLineClamp : '',
+            closeRadius: getComputedStyle(document.querySelector('.wbo-es-window .wbo-modal-close')).borderRadius,
+            titleSize: titleStyle ? parseFloat(titleStyle.fontSize) : 0,
+            titleWeight: titleStyle ? Number(titleStyle.fontWeight) : 0,
+            sticky: headStyle?.position || '',
+            headAlpha: alpha === undefined ? 1 : Number(alpha),
+            cardOverflowY: card ? getComputedStyle(card).overflowY : '',
+            actionText: [...(card?.querySelectorAll('.wbo-es-book-actions button') || [])].map(x => x.textContent.trim()),
+            actionBorderWidth: actionStyle?.borderTopWidth || '',
+            actionRadius: actionStyle?.borderTopLeftRadius || '',
+            actionBackground: actionStyle?.backgroundColor || '',
+            actionMinHeight: actionStyle?.minHeight || '',
+            actionHeight: bookAction ? bookAction.getBoundingClientRect().height : 0,
+            ungroupedTitle: ungroupedCard?.querySelector('.wbo-es-book-title')?.textContent.trim() || '',
+            ungroupedMetaText: ungroupedCard?.querySelector('.wbo-es-book-meta')?.textContent.trim() || '',
+            ungroupedMetaCount: ungroupedCard?.querySelectorAll('.wbo-es-book-meta').length || 0,
+        };
+    });
+    assert.equal(cardState.cardExists, true);
+    assert.equal(cardState.bookIconCount, 1, 'a book glyph anchors each book heading');
+    assert.equal(cardState.bookSvgCount, 1, 'the book glyph renders independently of host icon fonts');
+    assert.equal(cardState.countPills, 1, 'each book has one hit-count capsule');
+    assert.equal(cardState.countText, '搜索分组 2 · 命中 9 条 · 显示前 8 条');
+    assert.equal(cardState.metaLabelCount, 1, 'book group and hit count share one metadata pill');
+    assert.equal(cardState.titleText, '搜索书01', 'the real worldbook name remains visible');
+    assert.equal(cardState.ungroupedTitle, '搜索书03');
+    assert.equal(cardState.ungroupedMetaText, '命中 1 条', 'ungrouped books show only their hit count');
+    assert.equal(cardState.ungroupedMetaCount, 1);
+    assert.equal(cardState.entryCount, 8, 'the per-book preview remains capped at eight');
+    assert.equal(cardState.previewVisible, true, 'collapsed entries show a short preview');
+    assert.equal(cardState.bodyVisible, false, 'collapsed entries hide the full body: ' + JSON.stringify(cardState));
+    assert.equal(cardState.previewClamp, '2');
+    assert.equal(cardState.bodyWhiteSpace, 'pre-wrap');
+    assert.equal(cardState.bodyBorder, '0px', 'expanded text has no second frame');
+    assert.ok(cardState.bodyHighlights > 0, 'the full body preserves keyword highlighting');
+    assert.ok(cardState.previewHighlights > 0, 'keyword highlighting remains in the visible search preview');
+    assert.equal(cardState.matchBadges, 0, 'redundant title/body match badges are removed');
+    assert.equal(cardState.keyLabel, '触发词：');
+    assert.equal(cardState.bodyScrollerExists, true);
+    assert.equal(cardState.collapseText, '收起 ▲');
+    assert.equal(cardState.collapseOutsideScroller, true);
+    assert.equal(cardState.closeRadius, '50%', 'the close control keeps its circular treatment');
+    assert.equal(cardState.titleSize, 15);
+    assert.equal(cardState.titleWeight, 700);
+    assert.equal(cardState.sticky, 'sticky');
+    assert.equal(cardState.headAlpha, 1, 'the sticky heading background is opaque');
+    assert.equal(cardState.cardOverflowY, 'visible', 'the card does not trap sticky scrolling');
+    assert.ok(cardState.actionText.includes('插件查看'));
+    assert.ok(cardState.actionText.includes('原生打开'));
+    assert.ok(cardState.actionText.includes('角色聊天 (2)'), 'role access retains the owner count');
+    assert.ok(parseFloat(cardState.actionBorderWidth) >= 1, 'action buttons have a visible fine border');
+    assert.ok(parseFloat(cardState.actionRadius) >= 4, 'action buttons keep a light rounded shape');
+    assert.notEqual(cardState.actionBackground, 'rgba(0, 0, 0, 0)', 'actions have a theme-following solid surface');
+    assert.ok(cardState.actionHeight >= 28, 'action hit areas remain usable: ' + JSON.stringify(cardState));
+
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    const actionFocus = await cdp.evalFn(() => {
+        const action = document.querySelector('#wbo-es-results .wbo-es-book-actions [data-es-inplugin]');
+        const rect = action.getBoundingClientRect();
+        const baseBackground = getComputedStyle(action).backgroundColor;
+        action.focus({ preventScroll: true });
+        const style = getComputedStyle(action);
+        const result = {
+            focused: document.activeElement === action,
+            focusVisible: action.matches(':focus-visible'),
+            outlineWidth: style.outlineWidth,
+            outlineStyle: style.outlineStyle,
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+            baseBackground,
+        };
+        action.blur();
+        return result;
+    });
+    assert.equal(actionFocus.focused, true, 'book actions remain keyboard focusable');
+    assert.equal(actionFocus.focusVisible, true, 'keyboard focus receives the visible focus treatment');
+    assert.equal(actionFocus.outlineWidth, '2px');
+    assert.equal(actionFocus.outlineStyle, 'solid');
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: actionFocus.x, y: actionFocus.y });
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    const actionHover = await cdp.evalFn(() => {
+        const action = document.querySelector('#wbo-es-results .wbo-es-book-actions [data-es-inplugin]');
+        return { hovered: action.matches(':hover'), background: getComputedStyle(action).backgroundColor };
+    });
+    assert.equal(actionHover.hovered, true, 'the desktop action responds to pointer hover');
+    assert.notEqual(actionHover.background, actionFocus.baseBackground, 'hover has a distinct light surface');
+
+    const desktopShot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(resolve(suite, 'screenshots', 'entry-search-desktop.png'), Buffer.from(desktopShot.data, 'base64'));
+
+    const desktopSticky = await cdp.evalFn(async () => {
+        const list = document.querySelector('#wbo-es-results');
+        const card = list.querySelector('.wbo-es-book-card');
+        list.scrollTop = 160;
+        await new Promise(requestAnimationFrame);
+        const head = card.querySelector('.wbo-es-book-head');
+        const listRect = list.getBoundingClientRect();
+        const headRect = head.getBoundingClientRect();
+        const probe = document.createElement('span');
+        probe.className = 'wbo-es-sticky-bleed-probe';
+        Object.assign(probe.style, {
+            position: 'absolute', left: '1px', top: `${list.scrollTop}px`, width: '22px', height: '22px',
+            background: '#ff00ff', zIndex: '1', pointerEvents: 'none',
+        });
+        card.style.position = 'relative';
+        card.appendChild(probe);
+        return {
+            sample: { x: headRect.left + 2, y: listRect.top + 2, width: 12, height: 12 },
+            downDelta: headRect.top - listRect.top,
+        };
+    });
+    assert.ok(Math.abs(desktopSticky.downDelta) <= 2, 'desktop sticky header reaches the shared scroll edge');
+    const desktopCornerLeak = await countMagentaPixels(cdp, desktopSticky.sample);
+    assert.equal(desktopCornerLeak, 0, 'desktop screenshot shows no bright content through the sticky corner');
+    const desktopStickyShot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(resolve(suite, 'screenshots', 'entry-search-sticky-desktop.png'),
+        Buffer.from(desktopStickyShot.data, 'base64'));
+    const desktopScrollUp = await cdp.evalFn(async () => {
+        const list = document.querySelector('#wbo-es-results');
+        list.scrollTop = 92;
+        await new Promise(requestAnimationFrame);
+        const head = list.querySelector('.wbo-es-book-head');
+        return Math.abs(head.getBoundingClientRect().top - list.getBoundingClientRect().top);
+    });
+    assert.ok(desktopScrollUp <= 2, 'desktop sticky stays sealed while scrolling upward');
+    await cdp.evalFn(() => {
+        document.querySelector('.wbo-es-sticky-bleed-probe')?.remove();
+        document.querySelector('#wbo-es-results').scrollTop = 0;
+    });
+
+    const themeReadings = await cdp.evalFn(async () => {
+        const modal = document.querySelector('.wbo-es-window');
+        const head = document.querySelector('#wbo-es-results .wbo-es-book-head');
+        const title = document.querySelector('#wbo-es-results .wbo-es-book-title');
+        const originalClass = modal.className;
+        const originalPalette = modal.getAttribute('data-wbo-palette');
+        const originalHostBg = modal.style.getPropertyValue('--wbo-modal-host-bg');
+        const readings = [];
+        for (const palette of ['default', 'ink', 'warm', 'sakura', 'host']) {
+            for (const mode of ['light', 'dark']) {
+                if (palette === 'default') modal.removeAttribute('data-wbo-palette');
+                else modal.setAttribute('data-wbo-palette', palette);
+                modal.classList.toggle('wbo-theme-light', mode === 'light');
+                modal.classList.toggle('wbo-theme-dark', mode === 'dark');
+                if (palette === 'host') {
+                    modal.style.setProperty('--wbo-modal-host-bg', mode === 'light' ? '#f4f0e8' : '#222832');
+                }
+                await new Promise((resolve) => setTimeout(resolve, 140));
+                const bg = getComputedStyle(head).backgroundColor;
+                const modalStyle = getComputedStyle(modal);
+                const actionStyle = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]'));
+                readings.push({
+                    palette,
+                    mode,
+                    background: bg,
+                    alpha: /^rgba\(/i.test(bg) ? Number(bg.match(/,\s*([\d.]+)\s*\)$/)?.[1]) : 1,
+                    titleColor: getComputedStyle(title).color,
+                    actionBackground: actionStyle.backgroundColor,
+                    actionBgToken: actionStyle.getPropertyValue('--wbo-bg'),
+                    actionElevatedToken: actionStyle.getPropertyValue('--wbo-bg-elevated'),
+                    modalElevatedToken: modalStyle.getPropertyValue('--wbo-bg-elevated'),
+                    actionBorderWidth: actionStyle.borderTopWidth,
+                    actionOpacity: actionStyle.opacity,
+                });
+            }
+        }
+        modal.setAttribute('data-wbo-palette', 'host');
+        modal.classList.add('wbo-theme-light');
+        modal.classList.remove('wbo-theme-dark');
+        modal.style.setProperty('--wbo-modal-host-bg', '#fff2e5');
+        await new Promise((resolve) => setTimeout(resolve, 140));
+        const hostBefore = getComputedStyle(head).backgroundColor;
+        const hostActionBefore = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]')).backgroundColor;
+        const hostElevatedBefore = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]')).getPropertyValue('--wbo-bg-elevated');
+        modal.style.setProperty('--wbo-modal-host-bg', '#233142');
+        await new Promise((resolve) => setTimeout(resolve, 140));
+        const hostAfter = getComputedStyle(head).backgroundColor;
+        const hostActionAfter = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]')).backgroundColor;
+        const hostElevatedAfter = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]')).getPropertyValue('--wbo-bg-elevated');
+        modal.className = originalClass;
+        if (originalPalette === null) modal.removeAttribute('data-wbo-palette');
+        else modal.setAttribute('data-wbo-palette', originalPalette);
+        if (originalHostBg) modal.style.setProperty('--wbo-modal-host-bg', originalHostBg);
+        else modal.style.removeProperty('--wbo-modal-host-bg');
+        return {
+            readings,
+            hostRespondsWhileOpen: hostBefore !== hostAfter,
+            hostActionsRespondWhileOpen: hostActionBefore !== hostActionAfter,
+            hostActionBefore,
+            hostActionAfter,
+            hostElevatedBefore,
+            hostElevatedAfter,
+        };
+    });
+    assert.equal(themeReadings.readings.length, 10, 'all five theme palettes are sampled in light and dark mode');
+    assert.ok(themeReadings.readings.every((sample) => sample.alpha === 1 && sample.titleColor !== 'transparent'),
+        'book headings stay opaque and readable across all palette modes: ' + JSON.stringify(themeReadings.readings));
+    assert.ok(new Set(themeReadings.readings.map((sample) => sample.background)).size >= 5,
+        'the five palettes resolve to their own theme surfaces');
+    assert.ok(themeReadings.readings.every((sample) => sample.actionBackground !== 'rgba(0, 0, 0, 0)'
+        && sample.actionBorderWidth === '1px' && sample.actionOpacity === '1'),
+    'buttons retain theme surfaces, borders, and touch-visible contrast across palettes: ' + JSON.stringify(themeReadings.readings));
+    assert.ok(new Set(themeReadings.readings.map((sample) => sample.actionBackground)).size >= 2,
+        'action button surfaces distinguish light and dark themes');
+    assert.equal(themeReadings.hostRespondsWhileOpen, true, 'host palette surface updates while the modal stays open');
+    assert.equal(themeReadings.hostActionsRespondWhileOpen, true,
+        'host palette changes reach action surfaces while open: ' + JSON.stringify(themeReadings));
+
+    const hostStickyScroll = await cdp.evalFn(async () => {
+        const modal = document.querySelector('.wbo-es-window');
+        const list = document.querySelector('#wbo-es-results');
+        const head = list.querySelector('.wbo-es-book-head');
+        const originalClass = modal.className;
+        const originalPalette = modal.getAttribute('data-wbo-palette');
+        const originalHostBg = modal.style.getPropertyValue('--wbo-modal-host-bg');
+        modal.setAttribute('data-wbo-palette', 'host');
+        modal.classList.add('wbo-theme-light');
+        modal.classList.remove('wbo-theme-dark');
+        modal.style.setProperty('--wbo-modal-host-bg', '#f4f0e8');
+        list.scrollTop = 150;
+        await new Promise(requestAnimationFrame);
+        const listRect = list.getBoundingClientRect();
+        const downDelta = head.getBoundingClientRect().top - listRect.top;
+        const downBackground = getComputedStyle(head).backgroundColor;
+        modal.style.setProperty('--wbo-modal-host-bg', '#263548');
+        list.scrollTop = 78;
+        await new Promise(requestAnimationFrame);
+        await new Promise((resolve) => setTimeout(resolve, 140));
+        const upDelta = head.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        const upBackground = getComputedStyle(head).backgroundColor;
+        modal.className = originalClass;
+        if (originalPalette === null) modal.removeAttribute('data-wbo-palette');
+        else modal.setAttribute('data-wbo-palette', originalPalette);
+        if (originalHostBg) modal.style.setProperty('--wbo-modal-host-bg', originalHostBg);
+        else modal.style.removeProperty('--wbo-modal-host-bg');
+        return { downDelta, upDelta, downBackground, upBackground };
+    });
+    assert.ok(Math.abs(hostStickyScroll.downDelta) <= 2 && Math.abs(hostStickyScroll.upDelta) <= 2,
+        'host-follow headers stay at the shared edge in both scroll directions: ' + JSON.stringify(hostStickyScroll));
+    assert.notEqual(hostStickyScroll.downBackground, hostStickyScroll.upBackground,
+        'host surface changes reach the sticky header while the results stay open');
+
+    await cdp.evalFn(() => {
+        document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry > summary').click();
+    });
+    const expanded = await cdp.evalFn(() => {
+        const entry = document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry');
+        const scroll = entry.querySelector('.wbo-es-entry-body-scroll');
+        const collapse = entry.querySelector('.wbo-es-entry-collapse');
+        scroll.scrollTop = scroll.scrollHeight;
+        const endReached = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2;
+        const maxHeight = parseFloat(getComputedStyle(scroll).maxHeight);
+        return {
+            open: entry.open,
+            previewVisible: Boolean(entry.querySelector('.wbo-es-entry-preview').getClientRects().length),
+            bodyVisible: Boolean(entry.querySelector('.wbo-es-entry-body-wrap').getClientRects().length),
+            text: entry.querySelector('.wbo-es-entry-body').textContent,
+            endReached,
+            scrollHeight: scroll.scrollHeight,
+            clientHeight: scroll.clientHeight,
+            maxHeight,
+            collapseVisible: Boolean(collapse.getClientRects().length),
+            collapseOutsideScroller: !scroll.contains(collapse),
+        };
+    });
+    assert.equal(expanded.open, true);
+    assert.equal(expanded.previewVisible, false, 'expanded entries replace rather than duplicate the summary');
+    assert.equal(expanded.bodyVisible, true);
+    assert.match(expanded.text, /第二行保留换行/);
+    assert.ok(expanded.scrollHeight > expanded.clientHeight, 'long bodies scroll within their own content region');
+    assert.ok(expanded.endReached, 'the content scroller reaches its final line');
+    assert.ok(expanded.maxHeight <= 280, 'expanded content stays within the 280px maximum');
+    assert.equal(expanded.collapseVisible, true, 'the collapse control stays outside the scrolling text');
+    assert.equal(expanded.collapseOutsideScroller, true);
+    const collapsed = await cdp.evalFn(() => {
+        const list = document.querySelector('#wbo-es-results');
+        const entry = list.querySelector('[data-worldbook="搜索书01"] .wbo-es-entry');
+        const button = entry.querySelector('.wbo-es-entry-collapse');
+        button.click();
+        const rect = entry.getBoundingClientRect();
+        const listRect = list.getBoundingClientRect();
+        return {
+            open: entry.open,
+            previewVisible: Boolean(entry.querySelector('.wbo-es-entry-preview').getClientRects().length),
+            bodyVisible: Boolean(entry.querySelector('.wbo-es-entry-body-wrap').getClientRects().length),
+            focusRestored: document.activeElement === entry.querySelector('summary'),
+            entryInResultsView: rect.bottom > listRect.top && rect.top < listRect.bottom,
+            queryStillOpen: Boolean(document.querySelector('#wbo-es-query')),
+        };
+    });
+    assert.equal(collapsed.open, false);
+    assert.equal(collapsed.previewVisible, true);
+    assert.equal(collapsed.bodyVisible, false);
+    assert.equal(collapsed.focusRestored, true);
+    assert.equal(collapsed.entryInResultsView, true);
+    assert.equal(collapsed.queryStillOpen, true, 'collapse does not route to the native editor');
+
+    const shortBody = await cdp.evalFn(() => {
+        const entries = document.querySelectorAll('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry');
+        const entry = entries[1];
+        entry.querySelector('summary').click();
+        const scroller = entry.querySelector('.wbo-es-entry-body-scroll');
+        const sizes = { scrollHeight: scroller.scrollHeight, clientHeight: scroller.clientHeight };
+        entry.querySelector('.wbo-es-entry-collapse').click();
+        return sizes;
+    });
+    assert.ok(shortBody.scrollHeight <= shortBody.clientHeight + 1,
+        'short expanded text keeps its natural height without an empty scroll area: ' + JSON.stringify(shortBody));
+
+    const dimensions = [
+        { width: 360, height: 800 },
+        { width: 390, height: 844 },
+        { width: 360, height: 520 },
+    ];
+    const mobileLayouts = [];
+    for (const viewport of dimensions) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: viewport.width, height: viewport.height, deviceScaleFactor: 2, mobile: true,
+        });
+        const layout = await cdp.evalFn(async () => {
+            await new Promise(requestAnimationFrame);
+            const list = document.querySelector('#wbo-es-results');
+            const card = document.querySelector('#wbo-es-results [data-worldbook="搜索书01"]');
+            const head = card.querySelector('.wbo-es-book-head');
+            list.scrollTop = 140;
+            await new Promise(requestAnimationFrame);
+            const listRect = list.getBoundingClientRect();
+            const headRect = head.getBoundingClientRect();
+            const probe = document.createElement('span');
+            probe.className = 'wbo-es-sticky-bleed-probe';
+            Object.assign(probe.style, {
+                position: 'absolute', left: '1px', top: `${list.scrollTop}px`, width: '22px', height: '22px',
+                background: '#ff00ff', zIndex: '1', pointerEvents: 'none',
+            });
+            card.style.position = 'relative';
+            card.appendChild(probe);
+            return {
+                viewport: innerWidth,
+                listWidth: Math.round(listRect.width),
+                listClientHeight: list.clientHeight,
+                scrollHeight: list.scrollHeight,
+                headerTopDelta: Math.round(headRect.top - listRect.top),
+                listTopPadding: getComputedStyle(list).paddingTop,
+                cornerRadius: getComputedStyle(head).borderTopLeftRadius,
+                hitAtTopLeft: head.contains(document.elementFromPoint(headRect.left + 5, listRect.top + 3)),
+                sample: { x: headRect.left + 2, y: listRect.top + 2, width: 12, height: 12 },
+                horizontalOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                touchActions: [...card.querySelectorAll('.wbo-es-book-actions button')].map((button) => {
+                    const rect = button.getBoundingClientRect();
+                    const style = getComputedStyle(button);
+                    return {
+                        height: rect.height,
+                        opacity: Number(style.opacity),
+                        background: style.backgroundColor,
+                        borderWidth: style.borderTopWidth,
+                        withinViewport: rect.left >= 0 && rect.right <= innerWidth,
+                    };
+                }),
+            };
+        });
+        assert.equal(layout.viewport, viewport.width);
+        assert.ok(layout.scrollHeight > layout.listClientHeight, 'the results list remains the single vertical scroll area');
+        assert.ok(Math.abs(layout.headerTopDelta) <= 2, `sticky header reaches the list edge: ${JSON.stringify(layout)}`);
+        assert.equal(layout.listTopPadding, '0px', 'the sticky edge has no leading padding gap');
+        assert.equal(layout.cornerRadius, '0px', 'the sticky surface covers rounded top corners');
+        assert.equal(layout.hitAtTopLeft, true, 'the opaque sticky surface owns the scrolled top-left pixels');
+        assert.equal(await countMagentaPixels(cdp, layout.sample), 0,
+            `the ${viewport.width}px screenshot has no content bleeding through the sticky corner`);
+        assert.ok(layout.horizontalOverflow <= 0, `results stay within the ${viewport.width}px viewport: ${JSON.stringify(layout)}`);
+        assert.ok(layout.touchActions.length >= 3 && layout.touchActions.every((action) => action.height >= 29
+            && action.opacity === 1 && action.background !== 'rgba(0, 0, 0, 0)'
+            && action.borderWidth === '1px' && action.withinViewport),
+        `touch actions stay visible and within ${viewport.width}px: ${JSON.stringify(layout.touchActions)}`);
+        mobileLayouts.push({
+            width: layout.viewport,
+            listWidth: layout.listWidth,
+            scrollHeight: layout.scrollHeight,
+            clientHeight: layout.listClientHeight,
+            stickyDelta: layout.headerTopDelta,
+            topPadding: layout.listTopPadding,
+            cornerRadius: layout.cornerRadius,
+            cornerLeakPixels: 0,
+            horizontalOverflow: layout.horizontalOverflow,
+            actionHeights: layout.touchActions.map((action) => action.height),
+        });
+        if (viewport.height > 600) {
+            const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+            const screenshotPath = resolve(suite, 'screenshots', `entry-search-${viewport.width}.png`);
+            await writeFile(screenshotPath, Buffer.from(screenshot.data, 'base64'));
+        }
+        await cdp.evalFn(() => document.querySelector('.wbo-es-sticky-bleed-probe')?.remove());
+    }
+
+    const shortViewportBody = await cdp.evalFn(async () => {
+        const modal = document.querySelector('.wbo-es-window');
+        const originalViewport = { width: innerWidth, height: innerHeight };
+        const entry = document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry');
+        entry.querySelector('summary').click();
+        await new Promise(requestAnimationFrame);
+        const body = entry.querySelector('.wbo-es-entry-body-scroll');
+        const result = { maxHeight: parseFloat(getComputedStyle(body).maxHeight), viewportHeight: innerHeight };
+        entry.querySelector('.wbo-es-entry-collapse').click();
+        await new Promise(requestAnimationFrame);
+        return { ...result, viewport: originalViewport };
+    });
+    assert.ok(shortViewportBody.maxHeight <= Math.min(280, shortViewportBody.viewportHeight * 0.38) + 1,
+        'the body scroller shrinks with a short mobile viewport: ' + JSON.stringify(shortViewportBody));
+
+
+    const successorSticky = await cdp.evalFn(async () => {
+        const list = document.querySelector('#wbo-es-results');
+        const cards = [...list.querySelectorAll('.wbo-es-book-card')];
+        list.scrollTop = 0;
+        await new Promise(requestAnimationFrame);
+        const listRect = list.getBoundingClientRect();
+        const secondTop = cards[1].getBoundingClientRect().top - listRect.top + list.scrollTop;
+        list.scrollTop = secondTop + 1;
+        await new Promise(requestAnimationFrame);
+        return {
+            title: cards[1].querySelector('.wbo-es-book-title').textContent,
+            delta: cards[1].querySelector('.wbo-es-book-head').getBoundingClientRect().top - list.getBoundingClientRect().top,
+        };
+    });
+    assert.equal(successorSticky.title, '搜索书02');
+    assert.ok(Math.abs(successorSticky.delta) <= 2,
+        'the next book takes over the shared sticky edge: ' + JSON.stringify(successorSticky));
+
+    const pagerVisibility = await cdp.evalFn(async () => {
+        const list = document.querySelector('#wbo-es-results');
+        const pager = list.querySelector('.wbo-es-pager');
+        list.scrollTop = 0;
+        await new Promise(requestAnimationFrame);
+        const atTop = pager.getBoundingClientRect().top - list.getBoundingClientRect().bottom;
+        list.scrollTop = list.scrollHeight;
+        await new Promise(requestAnimationFrame);
+        const pagerRect = pager.getBoundingClientRect();
+        const listRect = list.getBoundingClientRect();
+        return {
+            hiddenAtTop: atTop >= 0,
+            visibleAtEnd: pagerRect.top < listRect.bottom && pagerRect.bottom <= listRect.bottom + 1,
+        };
+    });
+    assert.equal(pagerVisibility.hiddenAtTop, true, 'the footer pager is below the first page viewport');
+    assert.equal(pagerVisibility.visibleAtEnd, true, 'the footer pager is reachable at the scroll end');
+
+    await cdp.clickSelector('.wbo-es-pager button:last-of-type');
+    await waitForCondition(cdp, () => document.querySelector('.wbo-es-results .wbo-es-book-card')
+        && document.querySelectorAll('.wbo-es-results .wbo-es-book-card').length === 1);
+    const secondPage = await cdp.evalFn(() => ({
+        cards: document.querySelectorAll('#wbo-es-results .wbo-es-book-card').length,
+        pagerLabel: document.querySelector('.wbo-es-pager .wbo-hint').textContent.trim(),
+        firstBook: document.querySelector('#wbo-es-results .wbo-es-book-card')?.dataset.worldbook || '',
+        scrollTop: document.querySelector('#wbo-es-results').scrollTop,
+    }));
+    assert.equal(secondPage.cards, 1);
+    assert.equal(secondPage.pagerLabel, '2 / 2');
+    assert.equal(secondPage.firstBook, '搜索书21');
+    assert.equal(secondPage.scrollTop, 0, 'changing page returns the result list to its top');
+
+    return {
+        cardState,
+        actionFocus,
+        desktopSticky,
+        desktopScrollUp,
+        desktopCornerLeak,
+        themeReadings,
+        expanded,
+        collapsed,
+        shortBody,
+        mobileLayouts,
+        shortViewportBody,
+        successorSticky,
+        hostStickyScroll,
+        pagerVisibility,
+        secondPage,
+    };
+}

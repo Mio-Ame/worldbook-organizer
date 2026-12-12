@@ -1,19 +1,106 @@
 /** Local book-card renderer for the streaming entry-search modal. */
 
+import { SPECIAL_GROUPS } from './core/settings.js';
+
+export function moveEntrySearchSummaryToTitle(summaryEl, modal) {
+    const titleRow = modal?.querySelector('.wbo-modal-header-top');
+    const actions = titleRow?.querySelector('.wbo-modal-header-actions');
+    if (summaryEl instanceof HTMLElement && titleRow && actions && summaryEl.parentElement !== titleRow) {
+        titleRow.insertBefore(summaryEl, actions);
+    }
+}
+
+export function createEntrySearchPager({ document, resultsEl, pageSize, renderCard }) {
+    const pager = document.createElement('nav');
+    pager.className = 'wbo-es-pager';
+    pager.setAttribute('aria-label', '搜索结果分页');
+    pager.hidden = true;
+    resultsEl.appendChild(pager);
+
+    const items = [];
+    let currentPage = 0;
+    const pageCount = () => Math.max(1, Math.ceil(items.length / pageSize));
+
+    const updatePager = () => {
+        const pages = pageCount();
+        pager.hidden = pages <= 1;
+        pager.replaceChildren();
+        if (pages <= 1) return;
+
+        const previous = document.createElement('button');
+        previous.type = 'button';
+        previous.className = 'wbo-btn';
+        previous.textContent = '‹ 上一页';
+        previous.disabled = currentPage <= 0;
+        previous.addEventListener('click', () => showPage(currentPage - 1));
+
+        const label = document.createElement('span');
+        label.className = 'wbo-hint';
+        label.textContent = `${currentPage + 1} / ${pages}`;
+        label.setAttribute('aria-live', 'polite');
+
+        const next = document.createElement('button');
+        next.type = 'button';
+        next.className = 'wbo-btn';
+        next.textContent = '下一页 ›';
+        next.disabled = currentPage >= pages - 1;
+        next.addEventListener('click', () => showPage(currentPage + 1));
+        pager.append(previous, label, next);
+    };
+
+    const showPage = (nextPage) => {
+        currentPage = Math.min(Math.max(0, nextPage), pageCount() - 1);
+        resultsEl.replaceChildren();
+        const visibleItems = items.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+        for (const item of visibleItems) {
+            const card = renderCard(item);
+            if (card) resultsEl.appendChild(card);
+        }
+        updatePager();
+        resultsEl.appendChild(pager);
+        resultsEl.scrollTop = 0;
+    };
+
+    const add = (item) => {
+        items.push(item);
+        const itemPage = Math.floor((items.length - 1) / pageSize);
+        if (itemPage === currentPage) {
+            const card = renderCard(item);
+            if (card) resultsEl.insertBefore(card, pager);
+        }
+        updatePager();
+    };
+
+    return { add, showPage, pager, items };
+}
+
+export function collapseEntrySearchBody(button, resultsEl) {
+    const entry = button?.closest('details.wbo-es-entry');
+    const summary = entry?.querySelector(':scope > summary');
+    if (!entry || !summary || !resultsEl) return false;
+
+    entry.open = false;
+    const listRect = resultsEl.getBoundingClientRect();
+    const entryRect = entry.getBoundingClientRect();
+    if (entryRect.top < listRect.top) resultsEl.scrollTop += entryRect.top - listRect.top;
+    else if (entryRect.bottom > listRect.bottom) resultsEl.scrollTop += entryRect.bottom - listRect.bottom;
+    summary.focus({ preventScroll: true });
+    return true;
+}
+
 export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, highlightTokensHtml }) {
     const { worldName, hits, totalMatchesInBook } = item;
     const card = document.createElement('article');
     card.className = 'wbo-es-book-card';
     card.dataset.worldbook = worldName;
 
-    const countLabel = totalMatchesInBook > hits.length
+    const hitCountLabel = totalMatchesInBook > hits.length
         ? '命中 ' + totalMatchesInBook + ' 条 · 显示前 ' + hits.length + ' 条'
         : '命中 ' + totalMatchesInBook + ' 条';
+    const hasNamedGroup = Boolean(meta?.groupName && meta?.groupId && !Object.values(SPECIAL_GROUPS).includes(meta.groupId));
+    const countLabel = hasNamedGroup ? meta.groupName + ' · ' + hitCountLabel : hitCountLabel;
 
     const rows = hits.map((hit) => {
-        const matchTags = (Array.isArray(hit.matchedIn) ? hit.matchedIn : [])
-            .map((match) => '<span class="wbo-tag wbo-es-tag-hit">' + esc(match) + '</span>')
-            .join('');
         const keys = Array.isArray(hit.keys) ? hit.keys : [];
         const snippet = hit.snippet || hit.content || '(无正文)';
         return [
@@ -24,7 +111,6 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
             '<i class="fa-solid fa-chevron-right wbo-es-entry-caret" aria-hidden="true"></i>',
             '<span class="wbo-es-entry-title">' + highlightTokensHtml(hit.title, tokens) + '</span>',
             hit.disabled ? '<span class="wbo-tag wbo-es-tag-muted">已禁用</span>' : '',
-            matchTags,
             '</span>',
             '<span class="wbo-es-entry-actions">',
             '<button type="button" class="wbo-link-btn wbo-es-jump-uid" data-es-inplugin="' + esc(worldName)
@@ -37,7 +123,11 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
                 + highlightTokensHtml(keys.join('、'), tokens) + '</span>' : '',
             '<span class="wbo-es-entry-preview">' + highlightTokensHtml(snippet, tokens) + '</span>',
             '</summary>',
-            '<div class="wbo-es-entry-body">' + highlightTokensHtml(hit.content || '(无正文)', tokens) + '</div>',
+            '<div class="wbo-es-entry-body-wrap">',
+            '<div class="wbo-es-entry-body-scroll"><div class="wbo-es-entry-body">'
+                + highlightTokensHtml(hit.content || '(无正文)', tokens) + '</div></div>',
+            '<button type="button" class="wbo-link-btn wbo-es-entry-collapse">收起 ▲</button>',
+            '</div>',
             '</details>',
         ].join('');
     }).join('');
@@ -52,14 +142,13 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
         '<div class="wbo-es-book-head">',
         '<div class="wbo-es-book-info">',
         '<span class="wbo-es-book-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 6.4c-2.4-1.5-5.2-1.7-8.2-.7v12.7c3-.9 5.8-.7 8.2.8m0-12.8c2.4-1.5 5.2-1.7 8.2-.7v12.7c-3-.9-5.8-.7-8.2.8m0-12.8v12.8"/></svg></span>',
-        '<span class="wbo-es-book-title">' + esc(meta?.primaryTitle || worldName) + '</span>',
-        '<span class="wbo-es-hit-count">' + countLabel + '</span>',
-        meta?.groupName ? '<span class="wbo-tag wbo-es-group-tag">' + esc(meta.groupName) + '</span>' : '',
+        '<span class="wbo-es-book-title">' + esc(worldName) + '</span>',
+        '<span class="wbo-es-book-meta">' + esc(countLabel) + '</span>',
         '</div>',
         '<span class="wbo-es-book-actions">',
         roleAction,
         '<button type="button" class="wbo-link-btn" data-es-inplugin="' + esc(worldName)
-            + '" title="在插件中浏览这本世界书">打开整本 ↗</button>',
+            + '" title="在插件中浏览这本世界书">插件查看</button>',
         '<button type="button" class="wbo-link-btn" data-es-open="' + esc(worldName)
             + '" title="在酒馆原生编辑器打开">原生打开</button>',
         '</span>',
