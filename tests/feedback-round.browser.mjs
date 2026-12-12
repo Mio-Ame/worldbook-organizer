@@ -5522,6 +5522,43 @@ for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
     });
 }
 
+test('desktop exclusion chips retain keyboard focus and accept repeated toggles', async () => {
+    await withHost(VIEWPORTS.desktop, equalFollowSeed, async (cdp) => {
+        const chipSelector = '.wbo-qe-chip[data-qe-target="globalHiddenGroupIds"][data-qe-gid="g-hidden"]';
+        await cdp.clickSelector('#wbo-wi-merged-btn');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-qhub-tab="exclude"]')));
+        await cdp.clickSelector('[data-qhub-tab="exclude"]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-qe-chip[data-qe-target="globalHiddenGroupIds"][data-qe-gid="g-hidden"]')));
+        await cdp.evalFn((selector) => {
+            const chip = document.querySelector(selector);
+            chip.focus();
+            window.__qeFocusedChip = chip;
+        }, chipSelector);
+
+        await cdp.pressKey('Enter', 'Enter', 13);
+        await waitForCondition(cdp, () => document.querySelector('.wbo-qe-chip[data-qe-target="globalHiddenGroupIds"][data-qe-gid="g-hidden"]')?.getAttribute('aria-pressed') === 'true');
+        const afterEnter = await cdp.evalFn((selector) => ({
+            pressed: document.querySelector(selector)?.getAttribute('aria-pressed'),
+            sameFocusedControl: document.activeElement === window.__qeFocusedChip,
+            focusedGroup: document.activeElement?.getAttribute('data-qe-gid') || null,
+        }), chipSelector);
+        assert.equal(afterEnter.pressed, 'true', 'Enter changes the group state');
+        assert.equal(afterEnter.sameFocusedControl, true, 'Enter keeps focus on the same group button: ' + JSON.stringify(afterEnter));
+        assert.equal(afterEnter.focusedGroup, 'g-hidden');
+
+        await cdp.pressKey(' ', 'Space', 32);
+        await waitForCondition(cdp, () => document.querySelector('.wbo-qe-chip[data-qe-target="globalHiddenGroupIds"][data-qe-gid="g-hidden"]')?.getAttribute('aria-pressed') === 'false');
+        const afterSpace = await cdp.evalFn((selector) => ({
+            pressed: document.querySelector(selector)?.getAttribute('aria-pressed'),
+            sameFocusedControl: document.activeElement === window.__qeFocusedChip,
+            focusedGroup: document.activeElement?.getAttribute('data-qe-gid') || null,
+        }), chipSelector);
+        assert.equal(afterSpace.pressed, 'false', 'Space remains usable after the first keyboard toggle');
+        assert.equal(afterSpace.sameFocusedControl, true, 'Space keeps focus on the same group button: ' + JSON.stringify(afterSpace));
+        assert.equal(afterSpace.focusedGroup, 'g-hidden');
+    });
+});
+
 test('exclusion surface: five host palettes stay opaque across light and dark variants', async (t) => {
     const palettes = [
         { name: 'classic', light: ['rgb(246,246,246)', 'rgb(35,39,44)'], dark: ['rgb(31,34,41)', 'rgb(238,238,238)'] },

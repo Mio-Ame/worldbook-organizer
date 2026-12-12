@@ -48,11 +48,31 @@ export function mountQuickExcludeEditor(root, { sectionOptions, getSettings, onM
             const countEl = root.querySelector('[data-qe-count="' + scope + '"]');
             if (countEl) countEl.textContent = countText(count, sections.length);
             const list = root.querySelector('[data-qe-list="' + scope + '"]');
-            if (list) list.innerHTML = sections.map((sec) => {
-                const excluded = hidden.has(sec.id);
-                const name = escapeHtml(sec.name);
-                return '<button type="button" class="wbo-qe-chip ' + (excluded ? 'is-excluded' : 'is-visible') + '" data-qe-target="' + scope + '" data-qe-gid="' + escapeHtml(sec.id) + '" aria-pressed="' + String(!excluded) + '" aria-label="' + name + '：' + (excluded ? '已排除，点击恢复显示' : '显示中，点击排除') + '" title="' + name + '">' + name + '</button>';
-            }).join('');
+            // WHY: Replacing a focused chip during Enter/Space drops keyboard focus to body.
+            if (list && list.dataset.qeRendered !== '1') {
+                list.innerHTML = sections.map((sec) => {
+                    const name = escapeHtml(sec.name);
+                    return '<button type="button" class="wbo-qe-chip" data-qe-target="' + scope + '" data-qe-gid="' + escapeHtml(sec.id) + '" aria-pressed="false" aria-label="' + name + '：显示中，点击排除" title="' + name + '">' + name + '</button>';
+                }).join('');
+                list.dataset.qeRendered = '1';
+            }
+            if (list) {
+                const chips = new Map([...list.querySelectorAll('[data-qe-gid]')].map((chip) => [chip.getAttribute('data-qe-gid'), chip]));
+                for (const sec of sections) {
+                    const chip = chips.get(sec.id);
+                    if (!chip) continue;
+                    const excluded = hidden.has(sec.id);
+                    chip.classList.toggle('is-excluded', excluded);
+                    chip.classList.toggle('is-visible', !excluded);
+                    const pressed = String(!excluded);
+                    if (chip.getAttribute('aria-pressed') !== pressed) chip.setAttribute('aria-pressed', pressed);
+                    const name = String(sec.name ?? '');
+                    const label = name + '：' + (excluded ? '已排除，点击恢复显示' : '显示中，点击排除');
+                    if (chip.getAttribute('aria-label') !== label) chip.setAttribute('aria-label', label);
+                    if (chip.title !== name) chip.title = name;
+                    if (chip.textContent !== name) chip.textContent = name;
+                }
+            }
         }
         const follows = settings.editorHiddenGroupsFollowGlobal === true;
         const switchEl = root.querySelector('[data-qe-follow-switch]');
