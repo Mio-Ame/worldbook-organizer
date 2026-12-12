@@ -80,25 +80,26 @@ export function syncNativeEntryPoint(actions) {
         controls?.remove();
         return;
     }
-    if (!controls?.querySelector('#weg-native-group-manager') || !controls.querySelector('#weg-native-group-enabled > span')) {
+    if (!controls?.querySelector('#weg-native-group-manager > .weg-native-entry-label')
+        || !controls.querySelector('#weg-native-group-enabled > .weg-native-entry-track > span')) {
         controls?.remove();
         controls = document.createElement('div');
         controls.id = CONTROLS_ID;
         const button = document.createElement('button');
         button.type = 'button';
         button.id = 'weg-native-group-manager';
-        button.className = 'menu_button';
-        button.title = '条目分组';
-        button.setAttribute('aria-label', '打开条目分组面板');
-        button.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></svg><span class="weg-native-entry-label">条目分组</span>';
+        button.className = 'menu_button weg-native-entry-manager';
+        button.title = '管理分组';
+        button.setAttribute('aria-label', '打开分组管理窗口');
+        button.innerHTML = '<span class="weg-native-entry-label">管理分组</span><span class="weg-native-entry-external" aria-hidden="true">↗</span>';
         button.addEventListener('click', () => void currentActions?.openPanel({ worldName: getCurrentEditorWorldName() }));
         const toggle = document.createElement('button');
         toggle.type = 'button';
         toggle.id = 'weg-native-group-enabled';
         toggle.className = 'menu_button weg-native-entry-switch';
         toggle.setAttribute('role', 'switch');
-        toggle.setAttribute('aria-label', '在原生编辑器显示条目分组');
-        toggle.innerHTML = '<span class="weg-native-visibility-label"></span>';
+        toggle.setAttribute('aria-label', '分组视图');
+        toggle.innerHTML = '<span class="weg-native-visibility-label">分组视图</span><span class="weg-native-entry-track" aria-hidden="true"><span></span></span>';
         toggle.addEventListener('click', () => currentActions?.setActive(!getNativeGroupingPreferences().active));
         controls.append(button, toggle);
         for (const type of ['mousedown', 'touchstart', 'click']) controls.addEventListener(type, (event) => event.stopPropagation());
@@ -107,9 +108,9 @@ export function syncNativeEntryPoint(actions) {
     toggle.disabled = !enabled;
     const checked = String(active);
     if (toggle.getAttribute('aria-checked') !== checked) toggle.setAttribute('aria-checked', checked);
-    const visibilityLabel = active ? '隐藏分组' : '显示分组';
-    if (toggle.firstElementChild.textContent !== visibilityLabel) toggle.firstElementChild.textContent = visibilityLabel;
-    toggle.title = !enabled ? '请先在条目分组设置中允许原生分组显示' : active ? '关闭原生条目分组显示' : '开启原生条目分组显示';
+    const label = toggle.querySelector('.weg-native-visibility-label');
+    if (label.textContent !== '分组视图') label.textContent = '分组视图';
+    toggle.title = !enabled ? '请先在条目分组设置中允许原生分组显示' : `分组视图：${active ? '开启' : '关闭'}`;
     const size = pagination?.querySelector('select');
     if (size?.offsetHeight) {
         controls.style.setProperty('--weg-native-page-height', `${size.getBoundingClientRect().height}px`);

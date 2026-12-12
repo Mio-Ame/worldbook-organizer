@@ -21,7 +21,9 @@ async function withHost(viewport, verify) {
             characters: [], selected_world_info: [],
             worldbooks: { '入口测试书': makeBook([makeEntry(0)]) },
             pluginSettings: { autoScanNewCharacters: false },
-            extraPluginSettingsKey: { worldbook_entry_groups: { nativeEntryChoiceSeen: true } },
+            extraPluginSettingsKey: { worldbook_entry_groups: { nativeEntryChoiceSeen: true, books: { '入口测试书': {
+                groups: [{ id: 'entry-test-group', name: '入口测试组' }], assignments: { 0: 'entry-test-group' },
+            } } } },
         }) });
         await cdp.evalFn(async () => {
             const root = '/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/';
@@ -117,6 +119,55 @@ async function assertDormant(cdp) {
 }
 
 for (const device of ['desktop', 'mobile']) {
+    test(`${device} drawer entry separates manager and stateful grouping switch`, async () => {
+        await withHost(VIEWPORTS[device], async (cdp) => {
+            await changeSelection(cdp, 'native');
+            const state = await cdp.evalFn(async () => {
+                const { getNativeGroupingPreferences } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js');
+                const manager = document.getElementById('weg-native-group-manager');
+                const toggle = document.getElementById('weg-native-group-enabled');
+                const track = toggle.querySelector('.weg-native-entry-track');
+                const knob = track?.firstElementChild;
+                const a = manager.getBoundingClientRect();
+                const b = toggle.getBoundingClientRect();
+                return { prefs: getNativeGroupingPreferences(), manager: manager.textContent.trim(),
+                    toggle: toggle.querySelector('.weg-native-visibility-label')?.textContent.trim(),
+                    gap: b.left - a.right, checked: toggle.getAttribute('aria-checked'), disabled: toggle.disabled,
+                    track: Boolean(track), knob: Boolean(knob), trackColor: track && getComputedStyle(track).backgroundColor,
+                    knobLeft: knob?.getBoundingClientRect().left, managerBorder: getComputedStyle(manager).borderStyle };
+            });
+            assert.match(state.manager, /管理分组\s*↗/);
+            assert.equal(state.toggle, '分组视图');
+            assert.ok(state.gap >= 6 && state.gap <= 8, JSON.stringify(state));
+            assert.equal(state.checked, String(state.prefs.active));
+            assert.equal(state.disabled, !state.prefs.enabled);
+            assert.equal(state.track, true, 'the switch needs a visible track');
+            assert.equal(state.knob, true, 'the switch needs a visible movable knob');
+            assert.equal(state.prefs.enabled, true, 'the stored permission remains enabled');
+            assert.notEqual(state.managerBorder, 'none', 'manager opens from its own outlined button');
+            await cdp.clickSelector('#weg-native-group-enabled');
+            await waitForCondition(cdp, () => document.getElementById('weg-native-group-enabled')?.getAttribute('aria-checked') === 'true'
+                && document.querySelector('.weg-native-group-heading[data-group-id="entry-test-group"]'));
+            const on = await cdp.evalFn(async () => {
+                const { getNativeGroupingPreferences } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js');
+                const toggle = document.getElementById('weg-native-group-enabled');
+                const track = toggle.querySelector('.weg-native-entry-track');
+                return { active: getNativeGroupingPreferences().active, checked: toggle.getAttribute('aria-checked'),
+                    trackColor: getComputedStyle(track).backgroundColor, knobLeft: track.firstElementChild.getBoundingClientRect().left,
+                    groups: document.querySelectorAll('.weg-native-group-heading').length };
+            });
+            assert.equal(on.active, true);
+            assert.equal(on.checked, 'true');
+            assert.notEqual(on.trackColor, state.trackColor, 'on/off track colors must differ');
+            assert.ok(on.knobLeft > state.knobLeft, `the knob moves to the on position: ${JSON.stringify({ state, on })}`);
+            assert.equal(on.groups, 1, 'the real group header appears with the enabled native view');
+            await cdp.clickSelector('#weg-native-group-enabled');
+            await waitForCondition(cdp, () => document.getElementById('weg-native-group-enabled')?.getAttribute('aria-checked') === 'false'
+                && !document.querySelector('.weg-native-group-heading'));
+            assert.equal(await cdp.evalFn(async () => (await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js')).getNativeGroupingPreferences().active), false);
+        });
+    });
+
     test(`${device} page size and grouping stay paired across pagination widths and rerenders`, async () => {
         await withHost(VIEWPORTS[device], async (cdp) => {
             await changeSelection(cdp, 'native');

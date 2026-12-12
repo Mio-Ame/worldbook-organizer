@@ -49,6 +49,7 @@ let _lifecycleEpoch = 0;
 let _mountJob = null;
 let _editorChangeCleanup = null;
 let _stylesheet = null;
+let _nativeStylesheet = null;
 const _registeredSlashParsers = new WeakSet();
 let _nativeMountObserver = null;
 let _nativeMountTarget = null;
@@ -250,6 +251,12 @@ export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } 
         link.href = new URL(`./style.css?v=${encodeURIComponent(styleVersion)}`, import.meta.url).href;
         document.head.appendChild(link);
         _stylesheet = link;
+
+        const nativeLink = document.createElement('link');
+        nativeLink.rel = 'stylesheet';
+        nativeLink.href = new URL(`./native-view.css?v=${encodeURIComponent(styleVersion)}`, import.meta.url).href;
+        document.head.appendChild(nativeLink);
+        _nativeStylesheet = nativeLink;
     }
 
     bindPanelCallbacks({
@@ -442,6 +449,8 @@ export function stopEntryGrouping() {
     _mountJob = null;
     _stylesheet?.remove();
     _stylesheet = null;
+    _nativeStylesheet?.remove();
+    _nativeStylesheet = null;
     clearTimeout(_greetingSyncTimer);
     _greetingSyncTimer = null;
     clearTimeout(_chatSwitchSyncTimer);
