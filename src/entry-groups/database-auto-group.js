@@ -31,32 +31,6 @@ const MEMORY_PREFIXES = Object.freeze([
 
 const ISOLATION_PREFIX = /^ACU-\[[^\]\r\n]{1,96}\]-\s*/u;
 const EXPORT_MARKER = /<!--\s*ACU_CUSTOM_TABLE_EXPORT_V1\s+([\s\S]*?)\s*-->/u;
-const DATABASE_REFRESH_STATES = new Set(['off', 'manual', 'refreshing', 'ready', 'error']);
-let databaseAutoGroupingDiagnostic = Object.freeze({ enabled: false, recognizedCount: 0, refreshState: 'off' });
-
-/** Store only the approved aggregate diagnostic fields; never retain book, marker, or entry data. */
-export function setDatabaseAutoGroupingDiagnostic({ enabled = false, recognizedCount = 0, refreshState = 'off' } = {}) {
-    const count = Number(recognizedCount);
-    databaseAutoGroupingDiagnostic = Object.freeze({
-        enabled: enabled === true,
-        recognizedCount: Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0,
-        refreshState: DATABASE_REFRESH_STATES.has(refreshState) ? refreshState : 'off',
-    });
-}
-
-export function readDatabaseAutoGroupingDiagnostic() {
-    return { ...databaseAutoGroupingDiagnostic };
-}
-
-export function mergeDatabaseAutoGroupingUndoConfig(undoConfig, currentConfig) {
-    const restored = { ...(undoConfig && typeof undoConfig === 'object' ? undoConfig : {}) };
-    if (typeof currentConfig?.databaseAutoGrouping === 'boolean') {
-        restored.databaseAutoGrouping = currentConfig.databaseAutoGrouping;
-    } else {
-        delete restored.databaseAutoGrouping;
-    }
-    return restored;
-}
 
 function startsKnownFamily(text, prefix) {
     if (!text.startsWith(prefix)) return false;
@@ -218,64 +192,4 @@ export function renderDatabaseSectionHtml(section, { collapsed = false, entries 
         </button>
         ${collapsed ? '' : `<div class="weg-db-derived-list">${rowsHtml}</div>`}
     </section>`;
-}
-
-/** Bind a single callback to the selected book; never inspect or forward callback payloads. */
-export function createDatabaseTableUpdateBinding({ getApi = () => globalThis.AutoCardUpdaterAPI, onUpdate = () => {} } = {}) {
-    let enabled = false;
-    let bookName = '';
-    let registeredApi = null;
-    let callback = null;
-    let registrationGeneration = 0;
-
-    const unregister = () => {
-        registrationGeneration += 1;
-        if (registeredApi && callback) {
-            try { registeredApi.unregisterTableUpdateCallback(callback); } catch { /* old hosts may tear down the API first */ }
-        }
-        registeredApi = null;
-        callback = null;
-    };
-
-    const update = ({ enabled: nextEnabled, bookName: nextBookName } = {}) => {
-        enabled = Boolean(nextEnabled);
-        bookName = enabled ? String(nextBookName ?? '').trim() : '';
-        if (!enabled || !bookName) {
-            unregister();
-            return 'off';
-        }
-
-        let api = null;
-        try { api = getApi?.() || null; } catch { api = null; }
-        if (typeof api?.registerTableUpdateCallback !== 'function'
-            || typeof api?.unregisterTableUpdateCallback !== 'function') {
-            unregister();
-            return 'manual';
-        }
-        if (registeredApi !== api) {
-            unregister();
-            const callbackGeneration = ++registrationGeneration;
-            const nextCallback = () => {
-                if (callbackGeneration === registrationGeneration && registeredApi === api && enabled && bookName) onUpdate(bookName);
-            };
-            try {
-                api.registerTableUpdateCallback(nextCallback);
-                registeredApi = api;
-                callback = nextCallback;
-            } catch {
-                try { api.unregisterTableUpdateCallback(nextCallback); } catch { /* best effort after partial registration */ }
-                unregister();
-                return 'manual';
-            }
-        }
-        return 'callback';
-    };
-
-    const dispose = () => {
-        enabled = false;
-        bookName = '';
-        unregister();
-    };
-
-    return { update, dispose };
 }

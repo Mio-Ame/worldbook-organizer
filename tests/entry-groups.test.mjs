@@ -1904,9 +1904,64 @@ test('loadWorldbookEntryForEditUncached and saveWorldbookEntryEdit perform uncac
     }
 });
 
+test('entry edits recheck current group assignments after the lazy database classifier loads', async () => {
+    const previousFetch = globalThis.fetch;
+    const previousST = globalThis.SillyTavern;
+    const previousDatabaseApi = globalThis.AutoCardUpdaterAPI;
+    const worldbook = { entries: {
+        7: { uid: 7, comment: 'ACU-[scope]-总结条目1', key: ['summary'], keysecondary: [], content: 'saved database row', disable: false },
+    } };
+    const extensionSettings = { worldbook_entry_groups: {
+        databaseAutoGroupingEnabled: true,
+        books: { DatabaseBook: {
+            databaseAutoGrouping: true,
+            groups: [{ id: 'manual-group', name: '手工组', mode: 'normal' }],
+            assignments: { 7: 'manual-group' },
+        } },
+    } };
+    let assignmentRemovedDuringProbe = false;
+    let writeCount = 0;
+    const api = {
+        get exportTableAsJson() {
+            if (!assignmentRemovedDuringProbe) {
+                delete extensionSettings.worldbook_entry_groups.books.DatabaseBook.assignments[7];
+                assignmentRemovedDuringProbe = true;
+            }
+            return () => ({});
+        },
+        importTableAsJson() {},
+        updateCell() {},
+        syncWorldbookEntries() {},
+    };
+    globalThis.SillyTavern = { getContext: () => ({ extensionSettings }) };
+    globalThis.AutoCardUpdaterAPI = api;
+    globalThis.fetch = async (url, init = {}) => {
+        if (String(url).includes('/api/worldinfo/get')) return { ok: true, status: 200, json: async () => structuredClone(worldbook) };
+        if (String(url).includes('/api/worldinfo/edit')) {
+            writeCount += 1;
+            Object.assign(worldbook, structuredClone(JSON.parse(init.body).data));
+            return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+    };
+    try {
+        const result = await saveWorldbookEntryEdit('DatabaseBook', '7', { content: 'stale form overwrite' });
+        assert.equal(assignmentRemovedDuringProbe, true, 'the assignment changed after the editor guard took its initial snapshot');
+        assert.equal(result.ok, false, 'the fresh config makes the current row read-only after the lazy import');
+        assert.equal(worldbook.entries['7'].content, 'saved database row');
+        assert.equal(writeCount, 0, 'the stale edit is rejected before the host POST');
+    } finally {
+        globalThis.fetch = previousFetch;
+        globalThis.SillyTavern = previousST;
+        if (previousDatabaseApi === undefined) delete globalThis.AutoCardUpdaterAPI;
+        else globalThis.AutoCardUpdaterAPI = previousDatabaseApi;
+    }
+});
+
 test('stale editors cannot write fresh readonly database rows while ordinary and manually assigned rows remain editable', async () => {
     const previousFetch = globalThis.fetch;
     const previousST = globalThis.SillyTavern;
+    const previousDatabaseApi = globalThis.AutoCardUpdaterAPI;
     const worldbook = { entries: {
         0: { uid: 0, comment: '普通记忆', key: ['ordinary'], keysecondary: [], content: 'ordinary old', disable: false },
         7: { uid: 7, comment: '普通记忆', key: ['summary'], keysecondary: [], content: 'database old', disable: false },
@@ -1921,6 +1976,9 @@ test('stale editors cannot write fresh readonly database rows while ordinary and
             assignments: { 8: 'manual-group' },
         } } },
     } }) };
+    globalThis.AutoCardUpdaterAPI = {
+        exportTableAsJson() {}, importTableAsJson() {}, updateCell() {}, syncWorldbookEntries() {},
+    };
     globalThis.fetch = async (url, init = {}) => {
         if (String(url).includes('/api/worldinfo/get')) return { ok: true, status: 200, json: async () => structuredClone(worldbook) };
         if (String(url).includes('/api/worldinfo/edit')) {
@@ -1953,6 +2011,8 @@ test('stale editors cannot write fresh readonly database rows while ordinary and
     } finally {
         globalThis.fetch = previousFetch;
         globalThis.SillyTavern = previousST;
+        if (previousDatabaseApi === undefined) delete globalThis.AutoCardUpdaterAPI;
+        else globalThis.AutoCardUpdaterAPI = previousDatabaseApi;
     }
 });
 

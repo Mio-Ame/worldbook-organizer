@@ -1,5 +1,5 @@
 import { detectAutoGroups } from './core.js';
-import { deriveDatabaseSections, filterDatabaseGroupProposals } from './database-auto-group.js';
+import { loadDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import { loadWorldbookSummariesUncached, resolveGreetingCoordinationForBook } from './host.js';
 
@@ -34,9 +34,23 @@ export async function scanWorldbooksForEntryGroups(worldNames, {
             if (signal?.aborted) break;
             if (result.ok) {
                 const bookConfig = bookConfigs[world] || {};
-                const databaseEnabled = isDatabaseAutoGroupingEnabled({ databaseAutoGroupingEnabled }, world, bookConfig);
+                let databaseEnabled = isDatabaseAutoGroupingEnabled({ databaseAutoGroupingEnabled }, world, bookConfig);
+                let databaseModule = null;
+                if (databaseEnabled) {
+                    databaseModule = await loadDatabaseAutoGroupModule(() => isDatabaseAutoGroupingEnabled(
+                        { databaseAutoGroupingEnabled }, world, bookConfig,
+                    ));
+                    databaseEnabled = isDatabaseAutoGroupingEnabled({ databaseAutoGroupingEnabled }, world, bookConfig);
+                    if (databaseEnabled && !databaseModule) {
+                        failed.push(world);
+                        nextIndex++;
+                        onProgress?.(nextIndex);
+                        await yieldScanTurn(signal);
+                        continue;
+                    }
+                }
                 const databaseView = databaseEnabled
-                    ? deriveDatabaseSections(result.summaries, bookConfig.assignments)
+                    ? databaseModule.deriveDatabaseSections(result.summaries, bookConfig.assignments)
                     : null;
                 const detectionSummaries = databaseView
                     ? result.summaries.filter((entry) => !databaseView.readOnlyUids.has(String(entry.uid)))
@@ -50,10 +64,12 @@ export async function scanWorldbooksForEntryGroups(worldNames, {
                     existingAssignments: bookConfig.assignments,
                     greetingIndex: greeting?.greetingIndex,
                 });
-                const proposals = filterDatabaseGroupProposals(detected, result.summaries, bookConfig.assignments, {
-                    enabled: databaseEnabled,
-                    onlyUngrouped,
-                });
+                const proposals = databaseEnabled
+                    ? databaseModule.filterDatabaseGroupProposals(detected, result.summaries, bookConfig.assignments, {
+                        enabled: true,
+                        onlyUngrouped,
+                    })
+                    : detected;
                 if (proposals.length) {
                     const titles = new Map(result.summaries.map(({ uid, title }) => [uid, title]));
                     plans.set(world, proposals.map((proposal) => ({

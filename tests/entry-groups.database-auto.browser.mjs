@@ -30,6 +30,147 @@ async function waitForDatabaseCards(cdp, count) {
     await waitForCondition(cdp, () => document.querySelectorAll('#weg-body [data-weg-db-group]').length === window.__expectedDatabaseCardCount);
 }
 
+async function installDatabaseRuntimeApi(cdp, { callbacks = false } = {}) {
+    await cdp.evalFn((withCallbacks) => {
+        const api = {
+            exportTableAsJson() { return {}; },
+            importTableAsJson() { return Promise.resolve(true); },
+            updateCell() { return Promise.resolve(true); },
+            syncWorldbookEntries() { return Promise.resolve(true); },
+        };
+        const callbackSet = new Set();
+        window.__databaseTableCallbacks = callbackSet;
+        if (withCallbacks) {
+            api.registerTableUpdateCallback = (callback) => { callbackSet.add(callback); window.__databaseLastCallback = callback; };
+            api.unregisterTableUpdateCallback = (callback) => callbackSet.delete(callback);
+            api.fire = (...args) => { for (const callback of [...callbackSet]) callback(...args); };
+        }
+        window.AutoCardUpdaterAPI = api;
+    }, callbacks);
+}
+
+test('no runtime or invalid API loads zero classifier modules or database UI; runtime discovery is lifecycle-bound', { timeout: 45000 }, async () => {
+    const bookName = '运行时探测书';
+    const seed = createDefaultSeed({
+        characters: [],
+        worldbooks: { [bookName]: makeBook([
+            makeEntry(0, { comment: 'ACU-[fixture]-总结条目1', content: 'saved database row' }),
+            makeEntry(1, { comment: '普通条目', content: 'ordinary row' }),
+        ]) },
+        selected_world_info: [],
+        pluginSettings: { autoScanNewCharacters: false, syncGreetingTags: false },
+        extraPluginSettingsKey: { worldbook_entry_groups: { books: {} } },
+    });
+    const server = createMockStServer();
+    const baseUrl = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
+        await openManager(cdp);
+        const beforeEntryGroupsOpen = await getServerState(baseUrl);
+        await openEntryGrouping(cdp);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-book-select')?.value));
+        const absentState = await cdp.evalFn(async () => {
+            const runtime = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/database-auto-group-runtime.js');
+            const diagnostic = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter/diag-report.js');
+            const report = JSON.parse(diagnostic.buildDiagnosticReport('dev'));
+            return {
+                moduleLoaded: Boolean(runtime.peekDatabaseAutoGroupModule()),
+                heavyRequests: performance.getEntriesByType('resource').filter((item) => item.name.includes('/database-auto-group.js')).length,
+                dbUiNodes: document.querySelectorAll('#weg-database-auto-control,#weg-set-database-auto-global,[data-weg-db-group]').length,
+                callbackSize: window.__databaseTableCallbacks?.size || 0,
+                diagnosticHasDatabase: Object.hasOwn(report, 'databaseAutoGrouping'),
+            };
+        });
+        const baselineHostReads = await getServerState(baseUrl);
+        assert.deepEqual(absentState, {
+            moduleLoaded: false, heavyRequests: 0, dbUiNodes: 0, callbackSize: 0,
+            diagnosticHasDatabase: false,
+        },
+            'no plugin API means no classifier request, startup, UI, callback, or plugin identity in diagnostics');
+        assert.equal(baselineHostReads.metrics.worldGetCalls.length - beforeEntryGroupsOpen.metrics.worldGetCalls.length, 2,
+            'the ordinary manager-to-entry-groups open path makes its two existing reads; detection adds no third read');
+
+        await cdp.evalFn(() => { window.AutoCardUpdaterAPI = { exportTableAsJson: 'invalid same-name object' }; });
+        await cdp.clickSelector('#weg-btn-refresh');
+        await waitForCondition(cdp, () => document.querySelector('#weg-header-stats')?.textContent.includes('/ 2 条'));
+        assert.deepEqual(await cdp.evalFn(async () => {
+            const runtime = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/database-auto-group-runtime.js');
+            return {
+                loaded: Boolean(runtime.peekDatabaseAutoGroupModule()),
+                requests: performance.getEntriesByType('resource').filter((item) => item.name.includes('/database-auto-group.js')).length,
+                controls: document.querySelectorAll('#weg-database-auto-control,#weg-set-database-auto-global').length,
+                derived: document.querySelectorAll('#weg-body [data-weg-db-group]').length,
+            };
+        }), { loaded: false, requests: 0, controls: 0, derived: 0 }, 'an invalid API shape stays inert after an ordinary refresh');
+        assert.equal((await getServerState(baseUrl)).metrics.worldGetCalls.length, baselineHostReads.metrics.worldGetCalls.length + 1,
+            'an invalid API adds no second database-specific read beyond the explicit manual refresh');
+
+        await cdp.clickSelector('#weg-btn-close');
+        await installDatabaseRuntimeApi(cdp);
+        await cdp.evalFn(() => {
+            const context = SillyTavern.getContext();
+            context.extensionSettings.worldbook_entry_groups.databaseAutoGroupingEnabled = false;
+        });
+        await cdp.evalFn(async (name) => {
+            const panel = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/panel.js');
+            await panel.openEntryGroupsModal({ worldName: name });
+        }, bookName);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-auto-database-grouping'))
+            && document.querySelector('#weg-header-stats')?.textContent.includes('/ 2 条'));
+        assert.deepEqual(await cdp.evalFn(async () => {
+            const runtime = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/database-auto-group-runtime.js');
+            return {
+                loaded: Boolean(runtime.peekDatabaseAutoGroupModule()),
+                requests: performance.getEntriesByType('resource').filter((item) => item.name.includes('/database-auto-group.js')).length,
+                derived: document.querySelectorAll('#weg-body [data-weg-db-group]').length,
+            };
+        }), { loaded: false, requests: 0, derived: 0 }, 'a valid API with the global preference off does not load or render the classifier');
+        await cdp.clickSelector('#weg-btn-settings');
+        await cdp.clickSelector('#weg-settings-tab-native');
+        await cdp.clickSelector('#weg-set-database-auto-global');
+        await waitForCondition(cdp, () => document.querySelector('#weg-body [data-weg-db-group="db-summary"]'));
+        await cdp.clickSelector('#weg-submodal-host .weg-submodal-header [data-weg-sub-close="1"]');
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-database-auto-control').dataset.refreshMode), 'manual',
+            'the shared valid API contract recognizes an older runtime without callback methods');
+        const beforeManualRefresh = await getServerState(baseUrl);
+        await cdp.evalFn((count) => { window.__expectedManualRefreshReads = count; }, beforeManualRefresh.metrics.worldGetCalls.length + 1);
+        await cdp.clickSelector('#weg-btn-refresh');
+        await waitForCondition(cdp, async () => {
+            const state = await fetch('/__test/state').then((response) => response.json());
+            return state.metrics.worldGetCalls.length === window.__expectedManualRefreshReads;
+        });
+        assert.equal((await getServerState(baseUrl)).metrics.worldEditCalls.length, 0);
+
+        await installDatabaseRuntimeApi(cdp, { callbacks: true });
+        await cdp.evalFn(async () => {
+            const panel = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/panel.js');
+            await panel.refreshOpenModalBook({ silent: true });
+        });
+        await waitForCondition(cdp, () => window.__databaseTableCallbacks.size === 1);
+        const retainedCallback = await cdp.evalFn(() => typeof window.__databaseLastCallback === 'function');
+        const beforeRemoval = await getServerState(baseUrl);
+        await cdp.evalFn(() => { window.AutoCardUpdaterAPI = undefined; });
+        await cdp.evalFn(() => window.__databaseLastCallback());
+        await cdp.evalFn(async () => {
+            const panel = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/panel.js');
+            panel.handleEntryGroupsChatChanged();
+        });
+        await waitForCondition(cdp, () => !document.querySelector('#weg-database-auto-control')
+            && !document.querySelector('#weg-body [data-weg-db-group]')
+            && window.__databaseTableCallbacks.size === 0);
+        const afterRemoval = await getServerState(baseUrl);
+        assert.equal(afterRemoval.metrics.worldGetCalls.length, beforeRemoval.metrics.worldGetCalls.length,
+            'removal cleanup clears the live view and listener without triggering a book reread');
+        assert.equal(retainedCallback, true, 'fixture retained the former host callback to exercise cleanup');
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    } finally {
+        await cdp?.close();
+        await server.stop();
+    }
+});
+
 test('database groups are per-book, readonly, refreshable, and safe across UID/chat/book changes', async () => {
     const target = '数据库目标书';
     const other = '普通目标书';
@@ -72,6 +213,7 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
     try {
         cdp = await launchEdgeCdp();
         await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
+        await installDatabaseRuntimeApi(cdp);
         await openManager(cdp);
         await openEntryGrouping(cdp);
         await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-auto-database-grouping:enabled')));
@@ -98,15 +240,7 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
             'manual refresh remains available when the public callback API is absent');
         assert.equal((await getServerState(baseUrl)).metrics.worldEditCalls.length, beforeLegacyRefresh.metrics.worldEditCalls.length);
 
-        await cdp.evalFn(() => {
-            const callbacks = new Set();
-            window.__databaseTableCallbacks = callbacks;
-            window.AutoCardUpdaterAPI = {
-                registerTableUpdateCallback(callback) { callbacks.add(callback); window.__databaseLastCallback = callback; },
-                unregisterTableUpdateCallback(callback) { callbacks.delete(callback); },
-                fire(...args) { for (const callback of [...callbacks]) callback(...args); },
-            };
-        });
+        await installDatabaseRuntimeApi(cdp, { callbacks: true });
         const beforeEnable = await getServerState(baseUrl);
         await cdp.clickSelector('#weg-auto-database-grouping');
         await waitForDatabaseCards(cdp, 0);
@@ -776,6 +910,7 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
         await waitForCondition(cdp, () => window.__databaseTableCallbacks.size === 0);
         await cdp.navigate(baseUrl);
         await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-wand-entry')));
+        await installDatabaseRuntimeApi(cdp);
         await cdp.evalFn(async (bookName) => {
             const panel = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/panel.js');
             await panel.openEntryGroupsModal({ worldName: bookName });
@@ -823,6 +958,7 @@ test('resetting groups and pins preserves an explicit database opt-out through u
     try {
         cdp = await launchEdgeCdp();
         await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
+        await installDatabaseRuntimeApi(cdp);
         await openManager(cdp);
         await openEntryGrouping(cdp);
         await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-book-select')));
@@ -834,6 +970,16 @@ test('resetting groups and pins preserves an explicit database opt-out through u
         await waitForCondition(cdp, () => document.querySelector('#weg-book-select')?.value === '重置回归书'
             && document.querySelector('#weg-header-stats')?.textContent.includes('/ 1 条'));
         assert.equal(await cdp.evalFn(() => document.querySelector('#weg-auto-database-grouping').checked), false);
+        assert.deepEqual(await cdp.evalFn(async () => {
+            const runtime = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/database-auto-group-runtime.js');
+            return {
+                loaded: Boolean(runtime.peekDatabaseAutoGroupModule()),
+                requests: performance.getEntriesByType('resource').filter((item) => item.name.includes('/database-auto-group.js')).length,
+                derived: document.querySelectorAll('#weg-body [data-weg-db-group]').length,
+                callbacks: window.__databaseTableCallbacks.size,
+            };
+        }), { loaded: false, requests: 0, derived: 0, callbacks: 0 },
+        'an explicit per-book opt-out suppresses classifier loading and callbacks even while the shared API is present');
         await cdp.clickSelector('#weg-btn-settings');
         await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-set-clear-book')));
         await cdp.clickSelector('#weg-settings-tab-reset');

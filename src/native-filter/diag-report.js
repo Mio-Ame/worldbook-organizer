@@ -9,7 +9,7 @@ import { getActiveGlobalWorldSet, getPowerUserSettings, isTauriTavern } from '..
 import { isPhoneLike } from '../core/env.js';
 import { collectNativeEntryDiagnostics, collectPickerBoxStats, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, detectDiagnosticEnv, diagConsistencyCheck, gestureSummary, readRenderTakeover, sanitizeDiagText } from './diagnostics.js';
 import { readForeignBookJumpDiagnostics } from './foreign-book-jump.js';
-import { readDatabaseAutoGroupingDiagnostic } from '../entry-groups/database-auto-group.js';
+import { readDatabaseAutoGroupingDiagnostic } from '../entry-groups/database-auto-group-runtime.js';
 import { readDropdownBackground, readDropdownToolbar } from './bar-mount.js';
 import { sampleFoldIcon } from './fold-control.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from '../core/diag-stats.js';
@@ -282,10 +282,11 @@ export function buildDiagnosticReport(mode = 'env') {
                 at: Date.now(),
             }
             : null;
+        const databaseAutoGrouping = readDatabaseAutoGroupingDiagnostic();
         return JSON.stringify({
             env,
             foreignBookJump,
-            databaseAutoGrouping: readDatabaseAutoGroupingDiagnostic(),
+            ...(databaseAutoGrouping ? { databaseAutoGrouping } : {}),
             panelDrag: readPanelDragDiagnostics(),
             // 我们的节点有没有挂在"只该出现在下拉里"的位置（一行结论，见 collectStrayWboNodes）。
             strays: collectStrayWboNodes(),

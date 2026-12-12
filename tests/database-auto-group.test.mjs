@@ -2,17 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
     classifyDatabaseEntry,
-    createDatabaseTableUpdateBinding,
     deriveDatabaseSections,
     filterDatabaseGroupProposals,
     filterDatabaseMovableUids,
     filterDatabaseTogglePlan,
-    mergeDatabaseAutoGroupingUndoConfig,
     preserveDatabaseReadonlySlots,
-    readDatabaseAutoGroupingDiagnostic,
-    setDatabaseAutoGroupingDiagnostic,
     renderDatabaseSectionHtml,
 } from '../src/entry-groups/database-auto-group.js';
+import {
+    createDatabaseTableUpdateBinding,
+    mergeDatabaseAutoGroupingUndoConfig,
+    readDatabaseAutoGroupingDiagnostic,
+    setDatabaseAutoGroupingDiagnostic,
+} from '../src/entry-groups/database-auto-group-runtime.js';
 import { cloneBookConfig, computeGroupTogglePlan, isBookConfigEmpty, normalizeBookConfig, normalizeSettings } from '../src/entry-groups/core.js';
 import { isDatabaseAutoGroupingEnabled } from '../src/entry-groups/database-auto-group-settings.js';
 
@@ -159,21 +161,24 @@ test('defaults database grouping on for new and legacy settings', () => {
 });
 
 test('uses one effective setting rule for global disable and inherited or explicit per-book values', () => {
+    const runtime = { AutoCardUpdaterAPI: {
+        exportTableAsJson() {}, importTableAsJson() {}, updateCell() {}, syncWorldbookEntries() {},
+    } };
     const settings = normalizeSettings({ books: {
         inherited: {},
         optedOut: { databaseAutoGrouping: false },
         explicitOn: { databaseAutoGrouping: true },
     } });
-    assert.equal(isDatabaseAutoGroupingEnabled(settings, ''), false, 'no selected worldbook never enables derived grouping');
-    assert.equal(isDatabaseAutoGroupingEnabled(settings, '  ', { databaseAutoGrouping: true }), false);
-    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'inherited'), true);
-    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'optedOut'), false);
-    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'explicitOn'), true);
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, '', undefined, runtime), false, 'no selected worldbook never enables derived grouping');
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, '  ', { databaseAutoGrouping: true }, runtime), false);
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'inherited', undefined, runtime), true);
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'optedOut', undefined, runtime), false);
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'explicitOn', undefined, runtime), true);
     settings.databaseAutoGroupingEnabled = false;
-    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'inherited'), false);
-    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'explicitOn'), false);
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'inherited', undefined, runtime), false);
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'explicitOn', undefined, runtime), false);
     settings.databaseAutoGroupingEnabled = true;
-    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'optedOut'), false,
+    assert.equal(isDatabaseAutoGroupingEnabled(settings, 'optedOut', undefined, runtime), false,
         'turning the master switch back on preserves the explicit single-book opt-out');
 });
 test('keeps an absent per-book setting inherited instead of normalizing it to false', () => {
@@ -242,10 +247,14 @@ test('a callback retained before dispose stays inert after the binding is enable
 });
 
 test('database auto grouping diagnostic exposes only enabled, count, and bounded refresh state', () => {
+    const runtime = { AutoCardUpdaterAPI: {
+        exportTableAsJson() {}, importTableAsJson() {}, updateCell() {}, syncWorldbookEntries() {},
+    } };
     setDatabaseAutoGroupingDiagnostic({ enabled: true, recognizedCount: 4, refreshState: 'ready', bookName: 'private-book' });
-    assert.deepEqual(readDatabaseAutoGroupingDiagnostic(), { enabled: true, recognizedCount: 4, refreshState: 'ready' });
+    assert.deepEqual(readDatabaseAutoGroupingDiagnostic(runtime), { enabled: true, recognizedCount: 4, refreshState: 'ready' });
     setDatabaseAutoGroupingDiagnostic({ enabled: 'yes', recognizedCount: -1, refreshState: 'secret-table' });
-    assert.deepEqual(readDatabaseAutoGroupingDiagnostic(), { enabled: false, recognizedCount: 0, refreshState: 'off' });
+    assert.deepEqual(readDatabaseAutoGroupingDiagnostic(runtime), { enabled: false, recognizedCount: 0, refreshState: 'off' });
+    assert.equal(readDatabaseAutoGroupingDiagnostic({}), null, 'without runtime no plugin-specific diagnostic is returned');
 });
 
 test('undo snapshots keep the current per-book database auto grouping choice', () => {

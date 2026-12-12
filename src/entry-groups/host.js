@@ -12,7 +12,7 @@
  */
 
 import { withWorldbookWriteLock } from '../host.js';
-import { deriveDatabaseSections, filterDatabaseTogglePlan } from './database-auto-group.js';
+import { loadDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import {
     GROUP_MODES,
@@ -670,12 +670,29 @@ async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNati
 
     const summaries = extractWorldbookEntrySummaries(payload);
     const requestedPlan = typeof togglePlan === 'function' ? togglePlan(summaries) : togglePlan;
-    const currentSettings = getSettings();
-    const currentBookConfig = currentSettings.books?.[clean];
+    let currentSettings = getSettings();
+    let currentBookConfig = currentSettings.books?.[clean];
+    let databaseModule = null;
+    if (isDatabaseAutoGroupingEnabled(currentSettings, clean, currentBookConfig)) {
+        try {
+            databaseModule = await loadDatabaseAutoGroupModule(() => isDatabaseAutoGroupingEnabled(
+                getSettings(), clean, getSettings().books?.[clean],
+            ));
+        } catch {
+            payload = null;
+            return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: '数据库条目保护暂不可用，未写入世界书' };
+        }
+        currentSettings = getSettings();
+        currentBookConfig = currentSettings.books?.[clean];
+        if (isDatabaseAutoGroupingEnabled(currentSettings, clean, currentBookConfig) && !databaseModule) {
+            payload = null;
+            return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: '数据库条目保护尚未就绪，未写入世界书' };
+        }
+    }
     // WHY: Old undo/chat/route plans can outlive the setting change; recheck current markers under the shared write lock.
-    const plan = filterDatabaseTogglePlan(requestedPlan, summaries, currentBookConfig?.assignments, {
-        enabled: isDatabaseAutoGroupingEnabled(currentSettings, clean, currentBookConfig),
-    });
+    const plan = isDatabaseAutoGroupingEnabled(currentSettings, clean, currentBookConfig)
+        ? databaseModule.filterDatabaseTogglePlan(requestedPlan, summaries, currentBookConfig?.assignments, { enabled: true })
+        : requestedPlan;
     const { changedCount, appliedChanges } = applyTogglePlanToPayload(payload, plan);
     if (changedCount === 0) {
         payload = null;
@@ -745,14 +762,32 @@ async function _saveWorldbookEntryEditUnlocked(clean, targetUid, editPatch = {})
         return { ok: false, error: `无法读取世界书「${clean}」` };
     }
 
-    const currentBookConfig = normalizeBookConfig(getSettings().books?.[clean]);
-    if (isDatabaseAutoGroupingEnabled(getSettings(), clean, currentBookConfig)) {
-        const currentSummaries = extractWorldbookEntrySummaries(payload);
-        const { readOnlyUids } = deriveDatabaseSections(currentSummaries, currentBookConfig.assignments);
-        // WHY: A still-open editor may hold an old writable snapshot after a saved entry becomes a database-derived row.
-        if (readOnlyUids.has(targetUid)) {
+    const initialBookConfig = normalizeBookConfig(getSettings().books?.[clean]);
+    if (isDatabaseAutoGroupingEnabled(getSettings(), clean, initialBookConfig)) {
+        let databaseModule;
+        try {
+            databaseModule = await loadDatabaseAutoGroupModule(() => isDatabaseAutoGroupingEnabled(
+                getSettings(), clean, getSettings().books?.[clean],
+            ));
+        } catch {
             payload = null;
-            return { ok: false, error: '该数据库条目当前由只读整理视图管理，旧编辑草稿未保存' };
+            return { ok: false, error: '数据库条目保护暂不可用，旧编辑草稿未保存' };
+        }
+        const latestSettings = getSettings();
+        const latestBookConfig = normalizeBookConfig(latestSettings.books?.[clean]);
+        const databaseEnabled = isDatabaseAutoGroupingEnabled(latestSettings, clean, latestBookConfig);
+        if (databaseEnabled && !databaseModule) {
+            payload = null;
+            return { ok: false, error: '数据库条目保护尚未就绪，旧编辑草稿未保存' };
+        }
+        if (databaseEnabled) {
+            const currentSummaries = extractWorldbookEntrySummaries(payload);
+            const { readOnlyUids } = databaseModule.deriveDatabaseSections(currentSummaries, latestBookConfig.assignments);
+            // WHY: Re-read assignments after lazy import so an in-flight settings change cannot make a derived row writable.
+            if (readOnlyUids.has(targetUid)) {
+                payload = null;
+                return { ok: false, error: '该数据库条目当前由只读整理视图管理，旧编辑草稿未保存' };
+            }
         }
     }
 
