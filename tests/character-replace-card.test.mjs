@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createReplacementDraft, pairReplacementEntries, prepareReplacementFile, readReplacementCard } from '../src/character-replace-card.js';
+import { createReplacementDraft, pairReplacementEntries, summarizeReplacementEntries, prepareReplacementFile, readReplacementCard } from '../src/character-replace-card.js';
 
 const card = {
     spec: 'chara_card_v2', spec_version: '2.0',
@@ -38,9 +38,9 @@ test('draft transfer preserves raw flags, allocates a new uid, and leaves the ba
     const extract = (data) => Object.values(data.entries).map(entry => ({ uid: entry.uid, title: entry.comment }));
     const old = { entries: { 0: { uid: 0, comment: '旧稿', content: '旧正文', cooldown: 4, displayIndex: 0 } } };
     const incoming = { entries: { 0: { uid: 0, comment: '新稿', content: '新正文', displayIndex: 0 } } };
-    const left = createReplacementDraft(old, extract);
-    const right = createReplacementDraft(incoming, extract);
-    assert.deepEqual(pairReplacementEntries([...left.entries.values()], [...right.entries.values()]).map(p => [p.left?.title, p.right?.title]),
+    const left = createReplacementDraft(old);
+    const right = createReplacementDraft(incoming);
+    assert.deepEqual(pairReplacementEntries(extract(left.draft), extract(right.draft)).map(p => [p.left?.title, p.right?.title]),
         [['旧稿', undefined], [undefined, '新稿']]);
     assert.deepEqual(right.add({ content: '旧稿迁移' }, left.raw(0)), { ok: true, uid: '1' });
     assert.equal(right.draft.entries[1].cooldown, 4);
@@ -49,4 +49,25 @@ test('draft transfer preserves raw flags, allocates a new uid, and leaves the ba
     assert.equal(left.draft.entries[1].content, '新稿迁移');
     assert.equal(old.entries[1], undefined);
     assert.equal(incoming.entries[1], undefined);
+});
+
+test('stitch overview separates only-old, only-new and changed entries from identical entries', () => {
+    const left = [
+        { uid: 0, title: '相同', content: '甲\r\n乙' },
+        { uid: 1, title: '旧名称', content: '正文保留' },
+        { uid: 2, title: '触发改变', content: '设置正文', keys: ['旧'] },
+        { uid: 3, title: '旧卡独有', content: '旧内容' },
+    ];
+    const right = [
+        { uid: 5, title: '相同', content: '甲\n乙' },
+        { uid: 6, title: '新名称', content: '正文保留' },
+        { uid: 7, title: '触发改变', content: '设置正文', keys: ['新'] },
+        { uid: 8, title: '新卡独有', content: '新内容' },
+    ];
+    const pairs = pairReplacementEntries(left, right);
+    assert.deepEqual(pairs.map(({ left, right, status }) => [left?.uid, right?.uid, status]), [
+        ['0', '5', 'same'], ['1', '6', 'modified'], ['2', '7', 'modified'], ['3', undefined, 'oldOnly'], [undefined, '8', 'newOnly'],
+    ]);
+    assert.deepEqual(summarizeReplacementEntries(pairs), { same: 1, modified: 2, oldOnly: 1, newOnly: 1 });
+    assert.deepEqual(summarizeReplacementEntries([]), { same: 0, modified: 0, oldOnly: 0, newOnly: 0 });
 });

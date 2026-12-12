@@ -7,13 +7,6 @@
     margin: 6px 0;
 }
 
-.wbo-replace-picker {
-    display: grid;
-    justify-items: center;
-    gap: 8px;
-    padding: 12px;
-}
-
 .wbo-replace-file {
     position: relative;
     display: inline-flex;
@@ -117,4 +110,96 @@
     color: var(--wbo-bg) !important;
     -webkit-text-fill-color: currentColor !important;
     font-weight: 600;
+}
+
+.wbo-replace-dialog-actions .wbo-replace-status {
+    flex-basis: 100%;
+    text-align: center;
+}
+
+.wbo-replace-comparison :is([data-wbo-replace-overview], [data-wbo-replace-diff])[hidden] {
+    display: none !important;
+}
+
+.wbo-replace-comparison .wbo-replace-overview {
+    text-align: left;
+}
+
+.wbo-replace-stitch-summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    flex: 0 0 auto;
+}
+
+.wbo-replace-stitch-summary > span {
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.wbo-replace-stitch-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.wbo-replace-overview .wbo-stitch-pane-head {
+    cursor: default;
+}
+
+.wbo-replace-book-source {
+    color: var(--wbo-fg-muted);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-replace-overview button.wbo-replace-stitch-entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 38px;
+    padding: 5px 8px;
+    border: 0;
+    border-bottom: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
+    color: var(--wbo-st-fg);
+    text-align: left;
+    cursor: pointer;
+}
+
+.wbo-replace-overview button.wbo-replace-stitch-entry:hover,
+.wbo-replace-overview button.wbo-replace-stitch-entry:focus-visible {
+    background: var(--wbo-surface-hover);
+}
+
+.wbo-replace-overview .wbo-replace-stitch-entry .wbo-stitch-entry-name {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-replace-entry-status {
+    flex: 0 0 auto;
+    border-radius: 5px;
+    padding: 2px 5px;
+    background: var(--wbo-surface-hover);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.wbo-replace-entry-status.is-modified {
+    background: var(--wbo-st-amber-bg);
+}
+
+.wbo-replace-empty {
+    margin: 10px 8px;
+    color: var(--wbo-fg-muted);
+    font-size: 12px;
 }

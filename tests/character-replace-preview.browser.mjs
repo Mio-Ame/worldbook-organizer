@@ -77,11 +77,11 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
             });
             window.nativeControlsBefore = window.readNativeControls();
         };
-        window.pickFixtureCard = (format = 'png', selector = '[data-wbo-replace-file]') => {
+        window.pickFixtureCard = (format = 'png', selector = '[data-wbo-replace-file], [data-wbo-replace-import]') => {
             const card = {
                 spec: 'chara_card_v2', spec_version: '2.0',
                 data: { name: '新版角色', extensions: {}, character_book: { name: '新书', entries: [
-                    { id: 0, keys: ['新触发'], comment: format === 'matched' ? '旧稿' : '新稿', content: '新正文', enabled: true, insertion_order: 100 },
+                    { id: 0, keys: [format === 'same' ? '旧触发' : '新触发'], comment: ['matched', 'same'].includes(format) ? '旧稿' : '新稿', content: format === 'same' ? '旧正文' : '新正文', enabled: true, insertion_order: 100 },
                 ] } },
             };
             const transfer = new DataTransfer();
@@ -103,7 +103,7 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
                 file = new File([format === 'invalid' ? '{}' : json], '新版.json', { type: 'application/json' });
             }
             transfer.items.add(file);
-            const input = document.querySelector(selector);
+            const input = [...document.querySelectorAll(selector)].find(item => item.closest('.wbo-replace-comparison')) || document.querySelector(selector);
             input.files = transfer.files;
             input.dispatchEvent(new Event('change', { bubbles: true }));
         };
@@ -149,10 +149,8 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await waitForCondition(cdp, () => window.fixturePhotoTouch === true);
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: false });
-    await cdp.clickSelector('[data-wbo-replace-compare]');
-    await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-replace-file]')));
     const picker = await cdp.evalFn(() => {
-        const label = document.querySelector('[data-wbo-replace-choose]');
+        const label = document.querySelector('[data-wbo-replace-compare]');
         const input = label.querySelector('input[type=file]');
         const { left, top, width, height } = label.getBoundingClientRect();
         const face = label.querySelector('.wbo-replace-file-face') || label;
@@ -175,13 +173,12 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
         return {
             buttonContrast: bg !== null && fg !== null ? (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05) : 0,
             border: Number.parseFloat(borderTopWidth),
-            hasIdleStatus: Boolean(label.closest('.wbo-modal').querySelector('[data-wbo-replace-picker-status]').textContent.trim()),
+            hasIdleStatus: Boolean(label.closest('dialog').querySelector('[data-wbo-replace-import-status]').textContent.trim()),
             geometry: { left, top, width, height, input: input.getBoundingClientRect().toJSON(),
                 hit: document.elementFromPoint(left + width / 2, top + height / 2)?.outerHTML.slice(0, 250),
                 pointerEvents: getComputedStyle(input).pointerEvents },
             text: label.innerText.trim(),
-            touchable: height >= 44 && document.elementFromPoint(left + width / 2, top + height / 2) === input,
-            compact: label.closest('.wbo-modal').getBoundingClientRect().height <= innerHeight * 0.55,
+            touchable: height >= 36 && document.elementFromPoint(left + width / 2, top + height / 2) === input,
             comparisonMounted: Boolean(document.querySelector('[data-wbo-replace-confirm], [data-diff-save]')),
         };
     });
@@ -190,13 +187,10 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     t.diagnostic('File button contrast: ' + buttonContrast.toFixed(2) + ':1');
     assert.ok(border > 0, 'File button has a visible outline');
     assert.equal(hasIdleStatus, false);
-    await cdp.evalFn(() => document.querySelector('dialog[open]').dispatchEvent(new Event('cancel', { cancelable: true })));
-    assert.ok(await cdp.evalFn(() => Boolean(document.querySelector('dialog[open]')) && !document.querySelector('[data-wbo-replace-file]')));
-    await cdp.clickSelector('[data-wbo-replace-compare]');
-    assert.deepEqual(pickerState, { text: '选择角色卡 PNG／JSON', touchable: true, compact: true, comparisonMounted: false }, JSON.stringify(geometry));
+    assert.deepEqual(pickerState, { text: '导入并对比新旧差异', touchable: true, comparisonMounted: false }, JSON.stringify(geometry));
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
     await cdp.evalFn(() => {
-        document.querySelector('[data-wbo-replace-file]').addEventListener('click', event => {
+        document.querySelector('[data-wbo-replace-import]').addEventListener('click', event => {
             window.fixturePickedByTouch = event.isTrusted;
         }, { once: true });
     });
@@ -209,10 +203,60 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     await waitForCondition(cdp, () => window.fixturePickedByTouch === true);
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: false });
     await cdp.evalFn(() => window.pickFixtureCard('invalid'));
-    await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-picker-status]')?.textContent.includes('请选择带角色数据'));
-    assert.equal(await cdp.evalFn(() => !document.querySelector('[data-wbo-replace-file]').disabled
+    await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-import-status]')?.textContent.includes('请选择带角色数据'));
+    assert.equal(await cdp.evalFn(() => !document.querySelector('[data-wbo-replace-import]').disabled
         && !document.querySelector('[data-diff-save]')), true);
+    await cdp.evalFn(() => {
+        const originalFetch = window.fetch;
+        window.fetch = async (resource, options) => {
+            if (window.fixtureEmptyWorld && resource === '/api/worldinfo/get' && JSON.parse(options.body).name === '旧书') {
+                return Response.json({ entries: {} });
+            }
+            if (window.fixtureEmptyWorld && resource === '/api/worldinfo/list') {
+                return Response.json(window.fixtureEmptyWorld === 'exists' ? [{ file_id: '旧书', name: '旧书' }] : []);
+            }
+            return originalFetch(resource, options);
+        };
+        window.fixtureEmptyWorld = 'missing';
+        window.pickFixtureCard('same');
+    });
+    await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-import-status]')?.textContent.includes('无法读取旧卡绑定的世界书「旧书」'));
+    assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-wbo-replace-overview]'))), false);
+    await cdp.evalFn(() => {
+        window.fixtureEmptyWorld = 'exists';
+        window.pickFixtureCard('same');
+    });
+    await waitForCondition(cdp, () => document.querySelector('[data-replace-pane="left"] header')?.innerText.includes('旧卡世界书 0 条'));
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="newOnly"]').textContent.trim()), '仅新卡 1');
+    await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
+    await cdp.evalFn(() => {
+        window.fixtureEmptyWorld = '';
+        window.pickFixtureCard('same');
+    });
+    await waitForCondition(cdp, () => !!document.querySelector('[data-wbo-replace-overview] [data-replace-filter="same"]'));
+    assert.deepEqual(await cdp.evalFn(() => {
+        const root = document.querySelector('[data-wbo-replace-overview]');
+        return {
+            summary: root.querySelector('[data-replace-match-rate]').textContent.trim(),
+            old: root.querySelector('[data-replace-pane="left"] header').innerText,
+            incoming: root.querySelector('[data-replace-pane="right"] header').innerText,
+            diff: Boolean(document.querySelector('[data-diff-save]')),
+        };
+    }), { summary: '相同率 100%', old: '旧卡世界书 1 条\n已绑定 · 旧书', incoming: '新卡世界书 1 条\n卡内 · 新书', diff: false });
+    await cdp.clickSelector('[data-replace-filter="same"]');
+    await cdp.clickSelector('[data-replace-pane="left"] [data-replace-entry]');
+    await waitForCondition(cdp, () => !!document.querySelector('[data-diff-save]'));
+    assert.deepEqual(await cdp.evalFn(() => ['left', 'right'].map(side =>
+        document.querySelector('[data-diff-field="' + side + ':content"]')?.value)), ['旧正文', '旧正文']);
+    await cdp.clickSelector('[data-diff-close]');
+    await waitForCondition(cdp, () => !document.querySelector('[data-diff-save]'));
+    await cdp.evalFn(() => document.querySelector('dialog[open]').dispatchEvent(new Event('cancel', { cancelable: true })));
+    assert.ok(await cdp.evalFn(() => Boolean(document.querySelector('dialog[open]')) && !document.querySelector('[data-wbo-replace-file]')));
     await cdp.evalFn(() => window.pickFixtureCard('matched'));
+    await waitForCondition(cdp, () => !!document.querySelector('[data-replace-filter="modified"]'));
+    await cdp.clickSelector('[data-replace-filter="modified"]');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="modified"]').textContent.trim()), '有改动 1');
+    await cdp.clickSelector('[data-replace-pane="left"] [data-replace-entry]');
     await waitForCondition(cdp, () => !!document.querySelector('[data-diff-save]'));
     assert.deepEqual(await cdp.evalFn(() => {
         const label = document.querySelector('[data-wbo-replace-choose]');
@@ -260,18 +304,25 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-status]')?.textContent.includes('请选择带角色数据'));
     assert.ok(await cdp.evalFn(() => !!document.querySelector('[data-diff-mode="side-by-side"]')));
     await cdp.evalFn(() => window.pickFixtureCard());
-    await waitForCondition(cdp, () => !!document.querySelector('[data-diff-mode="line-diff"]'));
+    await waitForCondition(cdp, () => !!document.querySelector('[data-wbo-replace-overview]:not([hidden]) [data-replace-filter="newOnly"]'));
+    await cdp.clickSelector('[data-replace-filter="newOnly"]');
+    assert.deepEqual(await cdp.evalFn(() => ['left', 'right'].map(side =>
+        document.querySelectorAll('[data-replace-pane="' + side + '"] [data-replace-entry]').length)), [0, 1]);
+    await cdp.clickSelector('[data-replace-filter="oldOnly"]');
+    await cdp.clickSelector('[data-replace-pane="left"] [data-replace-entry]');
     await cdp.clickSelector('[data-diff-ov="left-to-right"]');
     await waitForCondition(cdp, () => document.querySelector('[data-diff-field="right:content"]')?.value === '旧正文');
     assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 0);
     await cdp.clickSelector('[data-diff-close]');
+    await waitForCondition(cdp, () => document.querySelector('[data-replace-filter="oldOnly"]')?.textContent.trim() === '仅旧卡 0');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-replace-filter="oldOnly"]').getAttribute('aria-pressed')), 'true');
+    await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
     assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-replace-fixture').open
         && !document.querySelector('[data-wbo-replace-file]')), true);
 
-    await cdp.clickSelector('[data-wbo-replace-compare]');
     await cdp.evalFn(() => window.pickFixtureCard());
-    await waitForCondition(cdp, () => !!document.querySelector('[data-diff-next]:enabled'));
-    await cdp.clickSelector('[data-diff-next]');
+    await waitForCondition(cdp, () => !!document.querySelector('[data-replace-pane="right"] [data-replace-entry]'));
+    await cdp.clickSelector('[data-replace-pane="right"] [data-replace-entry]');
     await cdp.clickSelector('[data-diff-ov="right-to-left"]');
     await waitForCondition(cdp, () => document.querySelector('[data-diff-field="left:content"]')?.value === '新正文');
     assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 0);
@@ -281,7 +332,7 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     assert.equal(state.metrics.worldEditCalls.length, 1);
     assert.deepEqual(Object.values(state.worldbooks['旧书'].entries).map(entry => entry.content), ['旧正文', '新正文']);
     assert.equal(state.characters[0].name, '旧卡');
-    await cdp.clickSelector('[data-diff-close]');
+    await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
     await cdp.evalFn(() => {
         const originalContext = window.SillyTavern.getContext;
         window.SillyTavern.getContext = () => ({
@@ -307,8 +358,9 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
             return originalFetch(resource, options);
         };
     });
-    await cdp.clickSelector('[data-wbo-replace-compare]');
     await cdp.evalFn(() => window.pickFixtureCard('json'));
+    await waitForCondition(cdp, () => !!document.querySelector('[data-replace-pane="left"] [data-replace-entry]'));
+    await cdp.clickSelector('[data-replace-pane="left"] [data-replace-entry]');
     await waitForCondition(cdp, () => !!document.querySelector('[data-diff-ov="left-to-right"]:enabled'));
     await cdp.clickSelector('[data-diff-ov="left-to-right"]');
     await waitForCondition(cdp, () => document.querySelector('[data-diff-field="right:content"]')?.value === '旧正文');

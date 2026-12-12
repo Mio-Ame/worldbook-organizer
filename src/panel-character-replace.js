@@ -3,13 +3,15 @@ import { closeSubModal, createSubModal } from './panel-window.js';
 import { createReplacementDraft, pairReplacementEntries, readReplacementCard, readReplacementImage } from './character-replace-card.js';
 import { commitReplacementCard, commitReplacementImage, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
 
+import { mountReplacementStitchOverview } from './character-replace-stitch.js';
 import { bindReplacementChild, watchCharacterReplaceDialogs } from './character-replace-dialog.js';
 
-function replacementPickerMarkup(text, image = false) {
-    const inputAttrs = image
+function replacementPickerMarkup(text, mode = 'reselect') {
+    const inputAttrs = mode === 'image'
         ? 'accept="image/*" data-wbo-replace-image'
-        : 'accept=".png,.json,image/png,application/json" data-wbo-replace-file';
-    return `<label class="wbo-replace-file"${image ? '' : ' data-wbo-replace-choose'}>
+        : `accept=".png,.json,image/png,application/json" ${mode === 'import' ? 'data-wbo-replace-import' : 'data-wbo-replace-file'}`;
+    const labelAttr = mode === 'import' ? 'data-wbo-replace-compare' : mode === 'reselect' ? 'data-wbo-replace-choose' : '';
+    return `<label class="wbo-replace-file" ${labelAttr}>
         <span class="wbo-replace-file-face">${text}</span>
         <input aria-label="${text}" type="file" ${inputAttrs}>
     </label>`;
@@ -22,47 +24,16 @@ async function preparePreview(avatar, file) {
     return { incoming, source, mountEntryCompareDiffView };
 }
 
-function openReplacementPicker(nativeDialog, avatar, signal) {
-    const lifecycle = new AbortController();
-    const { overlay, modal } = createSubModal('选择新版角色卡', `
-        <div class="wbo-replace-picker">
-            ${replacementPickerMarkup('选择角色卡 PNG／JSON')}
-            <p class="wbo-replace-status" data-wbo-replace-picker-status role="status"></p>
-        </div>`, {
-        stack: true, prompt: true, autoHeight: true, mountRoot: nativeDialog,
-        onCleanup: () => lifecycle.abort(),
-    });
-    const close = () => closeSubModal({ overlay });
-    const input = modal.querySelector('[data-wbo-replace-file]');
-    const status = modal.querySelector('[data-wbo-replace-picker-status]');
-    bindReplacementChild(nativeDialog, signal, lifecycle.signal, close);
-    input.addEventListener('change', async () => {
-        const file = input.files?.[0];
-        input.value = '';
-        if (!file || input.disabled) return;
-        input.disabled = true;
-        status.textContent = '正在读取新旧世界书…';
-        try {
-            const preview = await preparePreview(avatar, file);
-            if (lifecycle.signal.aborted || !nativeDialog.open) return;
-            close();
-            openReplacementComparison(nativeDialog, avatar, signal, preview);
-        } catch (err) {
-            status.textContent = err?.message || '无法读取角色卡。';
-            input.disabled = false;
-        }
-    });
-}
-
 function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     let view;
     let busy = false;
     let finished = false;
     let closed = false;
     const lifecycle = new AbortController();
-    const { overlay, modal } = createSubModal('替换前对比世界书', `
+    const { overlay, modal } = createSubModal('新旧世界书缝合', `
         <p class="wbo-replace-status" data-wbo-replace-status role="status"></p>
-        <div class="wbo-diffview-root" data-wbo-replace-diff></div>
+        <div class="wbo-stitch-root wbo-replace-overview" data-wbo-replace-overview></div>
+        <div class="wbo-diffview-root" data-wbo-replace-diff hidden></div>
         <div class="wbo-modal-footer wbo-footer-pair">
             <button type="button" class="wbo-btn" data-wbo-replace-merge disabled>保存到旧世界书</button>
             <button type="button" class="wbo-btn" data-wbo-replace-confirm disabled>用新卡替换角色</button>
@@ -81,7 +52,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     const diffRoot = modal.querySelector('[data-wbo-replace-diff]');
     const saveOld = modal.querySelector('[data-wbo-replace-merge]');
     const replace = modal.querySelector('[data-wbo-replace-confirm]');
-    let source, incoming, left, right;
+    let source, incoming, left, right, mountEntryCompareDiffView;
 
     const mayDiscardDraft = () => finished || !(left?.changes || right?.changes)
         || globalThis.confirm('放弃此次迁移草稿？');
@@ -90,8 +61,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     };
     const close = () => {
         if (busy) return;
-        if (view) view.close();
-        else leaveDraft();
+        guard(leaveDraft);
     };
     bindReplacementChild(nativeDialog, signal, lifecycle.signal, () => closeSubModal({ overlay }), close);
     const updateActions = () => {
@@ -100,19 +70,26 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         replace.disabled = busy || finished || !right;
     };
     const guard = fn => view ? view.guardDirty(fn) : fn();
-    const mountPreview = ({ incoming: card, source: bookSource, mountEntryCompareDiffView }) => {
-        if (closed || !nativeDialog.open) return;
-        const extract = extractWorldbookEntriesForStitchFromPayload;
-        const nextLeft = createReplacementDraft(bookSource.oldBook, extract);
-        const nextRight = createReplacementDraft(bookSource.newBook, extract);
+    const overviewRoot = modal.querySelector('[data-wbo-replace-overview]');
+    const refreshOverview = mountReplacementStitchOverview(overviewRoot, openEntry);
+    const extract = extractWorldbookEntriesForStitchFromPayload;
+    const getPairs = () => pairReplacementEntries(extract(left.draft), extract(right.draft));
+
+    function showOverview({ resetFilter = false } = {}) {
         view?.destroy();
+        view = null;
         diffRoot.replaceChildren();
-        incoming = card;
-        source = bookSource;
-        left = nextLeft;
-        right = nextRight;
+        diffRoot.hidden = true;
+        overviewRoot.hidden = false;
+        refreshOverview(getPairs(), source, { resetFilter });
+    }
+
+    function openEntry(pairs, initialIndex) {
+        if (busy || !pairs[initialIndex]) return;
+        overviewRoot.hidden = true;
+        diffRoot.hidden = false;
         view = mountEntryCompareDiffView(diffRoot, {
-            pairs: pairReplacementEntries([...left.entries.values()], [...right.entries.values()]),
+            pairs, initialIndex, preserveExplicitSameEntry: true,
             leftLabel: '旧卡世界书', rightLabel: '新卡世界书',
             defaultFilter: 'all',
             saveLabel: '保存草稿',
@@ -129,9 +106,23 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                 updateActions();
                 return result;
             },
-            beforeClose: mayDiscardDraft,
-            onClose: () => closeSubModal({ overlay }),
+            onClose: () => {
+                view = null;
+                showOverview();
+            },
         });
+    }
+
+    const mountPreview = ({ incoming: card, source: bookSource, mountEntryCompareDiffView: mountDiff }) => {
+        if (closed || !nativeDialog.open) return;
+        const nextLeft = createReplacementDraft(bookSource.oldBook);
+        const nextRight = createReplacementDraft(bookSource.newBook);
+        incoming = card;
+        source = bookSource;
+        left = nextLeft;
+        right = nextRight;
+        mountEntryCompareDiffView = mountDiff;
+        showOverview({ resetFilter: true });
         status.textContent = '';
         updateActions();
     };
@@ -220,20 +211,39 @@ export function installReplaceCharacterComparison(signal) {
         row.className = 'wbo-replace-dialog-actions';
         row.dataset.wboReplaceCompareRow = '';
         row.innerHTML = `
-            ${replacementPickerMarkup('替换为图片', true)}
-            <button type="button" class="menu_button" data-wbo-replace-compare>替换前对比世界书</button>`;
+            ${replacementPickerMarkup('替换为图片', 'image')}
+            ${replacementPickerMarkup('导入并对比新旧差异', 'import')}
+            <p class="wbo-replace-status" data-wbo-replace-import-status role="status"></p>`;
         const imageInput = row.querySelector('[data-wbo-replace-image]');
-        const compare = row.querySelector('[data-wbo-replace-compare]');
-        compare.addEventListener('click', () => openReplacementPicker(dialog, avatar, dialogSignal), { signal: dialogSignal });
+        const importInput = row.querySelector('[data-wbo-replace-import]');
+        const status = row.querySelector('[data-wbo-replace-import-status]');
+        importInput.addEventListener('change', async () => {
+            const file = importInput.files?.[0];
+            importInput.value = '';
+            if (!file || importInput.disabled) return;
+            importInput.disabled = imageInput.disabled = true;
+            status.textContent = '正在读取新旧世界书…';
+            try {
+                const preview = await preparePreview(avatar, file);
+                if (!dialogSignal.aborted && dialog.open) {
+                    status.textContent = '';
+                    openReplacementComparison(dialog, avatar, dialogSignal, preview);
+                }
+            } catch (err) {
+                status.textContent = err?.message || '无法读取角色卡。';
+            } finally {
+                importInput.disabled = imageInput.disabled = false;
+            }
+        }, { signal: dialogSignal });
         imageInput.addEventListener('change', async () => {
             const file = imageInput.files?.[0];
             imageInput.value = '';
             if (!file || imageInput.disabled) return;
-            imageInput.disabled = compare.disabled = true;
+            imageInput.disabled = importInput.disabled = true;
             try {
                 await replaceFromImage(file, dialog, avatar, dialogSignal);
             } finally {
-                imageInput.disabled = compare.disabled = false;
+                imageInput.disabled = importInput.disabled = false;
             }
         }, { signal: dialogSignal });
         // WHY: Sharing the host flex row shrinks and wraps its original three buttons on phones.

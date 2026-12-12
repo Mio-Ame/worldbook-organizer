@@ -17,6 +17,22 @@ function worldNameOf(card) {
     return String(card?.data?.extensions?.world || '').trim();
 }
 
+async function readBoundWorldbook(name) {
+    const payload = await fetchWorldInfoUncached(name);
+    if (payload?.entries && typeof payload.entries === 'object') {
+        if (Object.keys(payload.entries).length > 0) return payload;
+        // WHY: Native /get also returns { entries: {} } when the file is missing.
+        const headers = getHostContext()?.getRequestHeaders?.();
+        let listing;
+        try {
+            const response = await fetch('/api/worldinfo/list', { method: 'POST', headers, body: '{}' });
+            if (response.ok) listing = await response.json();
+        } catch { /* The directory could not confirm that the empty book exists. */ }
+        if (Array.isArray(listing) && listing.some(book => book.file_id === name)) return payload;
+    }
+    throw new Error(`无法读取旧卡绑定的世界书「${name}」。`);
+}
+
 export async function readReplacementWorldbook(avatar, incoming) {
     const ctx = getHostContext();
     const world = await ensureWorldInfoModule();
@@ -26,13 +42,21 @@ export async function readReplacementWorldbook(avatar, incoming) {
     if (!originalCard || originalCard.avatar !== avatar) throw new Error('无法读取旧角色卡。');
     const boundName = worldNameOf(originalCard);
     const embedded = originalCard.data?.character_book;
-    const oldBook = boundName ? await fetchWorldInfoUncached(boundName)
+    const oldBook = boundName ? await readBoundWorldbook(boundName)
         : embedded ? convert(structuredClone(embedded)) : { entries: {} };
+    if (!oldBook?.entries || typeof oldBook.entries !== 'object') {
+        throw new Error('无法读取旧卡内嵌世界书。');
+    }
     const newEmbedded = incoming.card.data?.character_book;
     if (!newEmbedded) throw new Error('新角色卡没有内嵌世界书。');
     const newBook = convert(structuredClone(newEmbedded));
-    if (!oldBook?.entries || !newBook?.entries) throw new Error('新旧世界书中有一侧无法读取。');
-    return { avatar, boundName, oldBook, newBook, bookName: newEmbedded.name || incoming.card.data.name || '角色世界书' };
+    if (!newBook?.entries || typeof newBook.entries !== 'object') throw new Error('无法读取新卡内嵌世界书。');
+    return {
+        avatar, boundName, oldBook, newBook,
+        oldBookName: boundName || embedded?.name || '',
+        oldBookOrigin: boundName ? '已绑定' : embedded ? '卡内' : '旧卡没有世界书',
+        bookName: newEmbedded.name || incoming.card.data.name || '角色世界书',
+    };
 }
 
 function ensureSameTarget(avatar) {
@@ -75,7 +99,7 @@ export async function commitReplacementOldBook(source, oldDraft) {
         ensureSameTarget(source.avatar);
         const latestCard = await fetchFullCharacterOnDemand(source.avatar, { fresh: true });
         if (worldNameOf(latestCard) !== source.boundName) throw new Error('旧卡绑定已变化，请重新对比。');
-        const latest = await fetchWorldInfoUncached(source.boundName);
+        const latest = await readBoundWorldbook(source.boundName);
         if (JSON.stringify(latest) !== JSON.stringify(source.oldBook)) throw new Error('旧书已被修改，请重新对比。');
         await writeBook(source.boundName, oldDraft);
     });
@@ -146,7 +170,7 @@ export async function commitReplacementCard(source, incoming, newDraft) {
         ensureSameTarget(source.avatar);
         const current = await fetchFullCharacterOnDemand(source.avatar, { fresh: true });
         if (worldNameOf(current) !== source.boundName) throw new Error('旧卡绑定已变化，请重新对比。');
-        if (source.boundName && JSON.stringify(await fetchWorldInfoUncached(source.boundName)) !== JSON.stringify(source.oldBook)) {
+        if (source.boundName && JSON.stringify(await readBoundWorldbook(source.boundName)) !== JSON.stringify(source.oldBook)) {
             throw new Error('旧书已被修改，请重新对比。');
         }
         await writeBook(name, newDraft);
