@@ -146,9 +146,9 @@ test('all-book scan respects a selected non-default built-in strategy', { timeou
         });
         await cdp.clickSelector('#weg-detect-scan-all');
         await waitForCondition(cdp, () => document.querySelector('.weg-detect-results .weg-detect-status')
-            ?.textContent.includes('已扫描 1 / 1 本'));
+            ?.textContent.includes('已处理 1 / 1 本'));
         assert.match(await cdp.evalFn(() => document.querySelector('.weg-detect-results .weg-detect-status').textContent),
-            /0 本有建议.*0 个分组/);
+            /有分组建议 0 本（0 组）.*已读取但无建议 1 本/);
         assert.equal(await cdp.evalFn(() => document.querySelector('#weg-detect-preview-book')), null,
             'the greeting-only strategy must not fall back to smart prefix grouping');
     }, { worlds: [world], worldbooks });
