@@ -110,18 +110,9 @@ export function createStitchDiffMobileEditor(root, state, {
         };
     }
 
-    function handleSelectionChange() {
-        const textarea = document.activeElement;
-        if (textarea instanceof HTMLTextAreaElement && root.contains(textarea)
-            && String(textarea.dataset.diffField || '').endsWith(':content')) {
-            recordEditorSelection(textarea);
-        }
-    }
-
     globalThis.addEventListener?.('resize', handleViewportChange);
     visualViewportTarget?.addEventListener?.('resize', handleViewportChange, { passive: true });
     visualViewportTarget?.addEventListener?.('scroll', handleViewportChange, { passive: true });
-    document.addEventListener('selectionchange', handleSelectionChange);
 
     function mapBackdropPointToOffset(backdrop, x, y, valueLength) {
         let range = null;
@@ -226,7 +217,6 @@ export function createStitchDiffMobileEditor(root, state, {
         globalThis.removeEventListener?.('resize', handleViewportChange);
         visualViewportTarget?.removeEventListener?.('resize', handleViewportChange);
         visualViewportTarget?.removeEventListener?.('scroll', handleViewportChange);
-        document.removeEventListener('selectionchange', handleSelectionChange);
         const modal = root.closest('.wbo-modal');
         modal?.classList.remove('is-mobile-editor-focus');
         modal?.style.removeProperty('--wbo-mobile-editor-vvh');

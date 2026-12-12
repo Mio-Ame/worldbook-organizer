@@ -379,6 +379,10 @@ export function mountEntryCompareDiffView(root, {
                 const ta = /** @type {HTMLTextAreaElement} */ (activeEl);
                 const start = Number(ta.selectionStart) || 0;
                 const end = Number(ta.selectionEnd) || 0;
+                // WHY: Share this existing document listener with mobile caret tracking instead of adding another global subscription.
+                if (state.mobileFocusActive && state.editingSide === side && !state.mobileFocusRestoring) {
+                    state.mobileFocusSelection = { side, start, end };
+                }
                 const text = end > start ? String(ta.value || '').slice(start, end) : '';
                 if (text.trim()) {
                     state.leftSel = side === 'left' ? text : '';
