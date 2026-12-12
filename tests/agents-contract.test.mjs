@@ -49,6 +49,7 @@ test('§0 必须覆盖 R1~R66 且保留验收判据', () => {
     assert.ok(r3.includes('每个列表分组标题显示该组数量') && r3.includes('点进具体分组后，当前组标题旁仍显示该组数量'), 'R3 全部视图和单组视图都在标题旁显示计数');
     assert.ok(r3.includes('普通编辑器和插件接管的共用选书下拉，分组胶囊**只显示名称**，含「全部」与「已收藏」') && r3.includes('胶囊计数节点数量和占位均为 0') && r3.includes('标题所示计数等于该标题归组的书行数'), 'R3 普通与共用入口只在列表标题显示实际计数');
     assert.ok(r3.includes('搜索框需主动进入才聚焦') && r3.includes('该手势选书次数为 0'));
+    assert.ok(r3.includes('角色名与世界书名同一行并留可辨间距') && r3.includes('相邻角色书行有主题细分隔线'));
     const r5 = block.slice(block.indexOf('### R5 '), block.indexOf('### R6 '));
     assert.ok(r5.includes('与组标题一致的分隔线') && r5.includes('搜索结果不显示分区线'));
     const r6 = block.slice(block.indexOf('### R6 '), block.indexOf('### R7 '));
