@@ -632,6 +632,13 @@
     .wbo-modal .wbo-input:not([type="search"]) {
         min-height: 34px !important;
     }
+    .wbo-modal .wbo-import-rename-editor .wbo-input.wbo-import-rename-input,
+    .wbo-modal .wbo-import-protect-suffix-box .wbo-input.wbo-import-suffix-input {
+        font-size: 12.5px !important;
+        height: 30px !important;
+        min-height: 30px !important;
+        padding: 3px 8px !important;
+    }
 }
 
 .wbo-mp-row-actions {

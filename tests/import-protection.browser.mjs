@@ -826,6 +826,7 @@ test('Scenario E: first-time onboarding preview, dont-ask-again auto mode, one-c
                 collisionHint,
                 validDisabled: modal.querySelector('[data-char-file-choice="rename"]').disabled,
                 validBtnText: modal.querySelector('[data-char-file-choice="rename"]')?.textContent?.trim() || '',
+                renameInputFontSize: parseFloat(getComputedStyle(input).fontSize),
             };
         });
         assert.equal(inlineState.editorVisible, true);
@@ -833,6 +834,7 @@ test('Scenario E: first-time onboarding preview, dont-ask-again auto mode, one-c
         assert.equal(inlineState.afterChipBtn, '顺延为「共时测试书-新版」并导入');
         assert.equal(inlineState.collisionDisabled, true);
         assert.match(inlineState.collisionHint, /共时测试书/);
+        assert.ok(inlineState.renameInputFontSize <= 13, `inline rename input must stay compact (<=13px), got ${inlineState.renameInputFontSize}`);
         assert.equal(inlineState.validDisabled, false);
         assert.equal(inlineState.validBtnText, '顺延为「自定义测试书名」并导入');
 
@@ -979,9 +981,11 @@ test('Scenario E: first-time onboarding preview, dont-ask-again auto mode, one-c
         const suffixUi = await cdp.evalFn(() => ({
             preview: document.querySelector('[data-import-suffix-preview]')?.textContent || '',
             customRowVisible: !document.querySelector('#wbo-import-custom-suffix-row')?.hidden,
+            suffixInputFontSize: parseFloat(getComputedStyle(document.querySelector('[data-import-custom-suffix]')).fontSize),
         }));
         assert.equal(suffixUi.customRowVisible, true);
         assert.equal(suffixUi.preview, '示例：世界书A → 世界书A-新版');
+        assert.ok(suffixUi.suffixInputFontSize <= 13, `settings custom suffix input must stay compact (<=13px), got ${suffixUi.suffixInputFontSize}`);
         await waitForCondition(cdp, async () => {
             const st = await (await fetch('/__test/state')).json();
             return st.extension_settings?.worldbook_organizer?.protectWorldbookImportSuffixMode === 'custom'
