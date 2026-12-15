@@ -6,7 +6,12 @@
 
 import { readReplacementCard, rewriteCharacterCardWorldbookFile } from './character-replace-card.js';
 import { charaFileName } from './core/settings.js';
-import { extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core/worldbook-name.js';
+import {
+    extractWorldbookJsonBaseName,
+    formatCharacterImportTime,
+    parseCharacterImportTimestamp,
+    resolveUniqueWorldbookName,
+} from './core/worldbook-name.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
 
 export function isValidWorldbookJson(data) {
@@ -78,22 +83,113 @@ export function planWorldbookFileImport(files, existingWorldNames) {
     return { clean, conflicts, passthrough };
 }
 
-function renderComparisonPreviewHtml({ originalName, suggestedName, oldLabel, newLabel }) {
+/**
+ * Collect character cards currently bound to `worldName` (primary or extra lorebook),
+ * sorted from oldest to newest import time for clear conflict attribution.
+ */
+export function collectExistingBookOwners(worldName, {
+    characters = [],
+    cachedCharBindings = {},
+    charLore = [],
+    excludeAvatar = '',
+    now = Date.now(),
+} = {}) {
+    const target = String(worldName ?? '').trim();
+    if (!target) return [];
+
+    const extraAvatars = new Set();
+    const extraStems = new Set();
+    for (const entry of Array.isArray(charLore) ? charLore : []) {
+        if (!Array.isArray(entry?.extraBooks) || !entry.extraBooks.includes(target)) continue;
+        const file = String(entry?.file_name || entry?.avatar || '').trim();
+        if (!file) continue;
+        extraAvatars.add(file);
+        const stem = charaFileName(file);
+        if (stem) extraStems.add(stem);
+    }
+
+    const seen = new Set();
+    const owners = [];
+    for (const ch of Array.isArray(characters) ? characters : []) {
+        const avatar = String(ch?.avatar ?? '').trim();
+        if (!avatar || avatar === excludeAvatar || seen.has(avatar)) continue;
+        const stem = charaFileName(avatar);
+        const isPrimary = !ch?.shallow
+            ? String(ch?.data?.extensions?.world || '').trim() === target
+            : String(cachedCharBindings?.[avatar]?.primary || '').trim() === target;
+        const isExtra = extraAvatars.has(avatar) || (Boolean(stem) && extraStems.has(stem));
+        if (!isPrimary && !isExtra) continue;
+
+        seen.add(avatar);
+        const name = String(ch?.name || ch?.data?.name || cachedCharBindings?.[avatar]?.name || stem || avatar).trim() || avatar;
+        const importTs = parseCharacterImportTimestamp(ch) || 0;
+        const importTime = formatCharacterImportTime(ch, now);
+        owners.push({
+            avatar,
+            name,
+            role: isPrimary ? '主绑定' : '附加绑定',
+            importTs,
+            importTime,
+        });
+    }
+
+    owners.sort((a, b) => {
+        if (a.importTs && b.importTs) {
+            if (a.importTs !== b.importTs) return a.importTs - b.importTs;
+        } else if (a.importTs || b.importTs) {
+            return a.importTs ? -1 : 1;
+        }
+        return a.name.localeCompare(b.name, 'zh-CN');
+    });
+
+    return owners;
+}
+
+function formatOwnersSummary(owners) {
+    const list = [];
+    for (const item of Array.isArray(owners) ? owners : []) {
+        if (typeof item === 'string') {
+            const clean = item.trim();
+            if (clean) list.push(clean);
+            continue;
+        }
+        const name = String(item?.name || '').trim();
+        if (!name) continue;
+        const time = String(item?.importTime || '').trim();
+        const roleTag = item?.role === '附加绑定' ? '·附加' : '';
+        list.push(time ? `${name}（${time}${roleTag}）` : (roleTag ? `${name}（${roleTag.slice(1)}）` : name));
+    }
+    if (list.length === 0) return '';
+    if (list.length <= 2) return list.join('、');
+    return `${list.slice(0, 2).join('、')} 等 ${list.length} 张卡`;
+}
+
+function renderComparisonPreviewHtml({ originalName, suggestedName, existingOwners = [], newMeta = '' }) {
+    const ownerSummary = formatOwnersSummary(existingOwners);
+    const oldMetaText = ownerSummary
+        ? `绑定角色：${ownerSummary} · 原样保留`
+        : '当前未绑定角色卡 · 原文件保留不动';
     return `
         <div class="wbo-import-preview-card" data-wbo-import-preview>
             <div class="wbo-import-preview-row is-keep">
-                <span class="wbo-import-preview-badge">保留旧书</span>
-                <span class="wbo-import-preview-text">${esc(oldLabel)} → <b>《${esc(originalName)}》</b>（原样不动）</span>
+                <span class="wbo-import-preview-badge">已有旧书</span>
+                <div class="wbo-import-preview-content">
+                    <div class="wbo-import-preview-book">《${esc(originalName)}》</div>
+                    <div class="wbo-import-preview-meta">${esc(oldMetaText)}</div>
+                </div>
             </div>
             <div class="wbo-import-preview-row is-new">
-                <span class="wbo-import-preview-badge">独立新书</span>
-                <span class="wbo-import-preview-text">${esc(newLabel)} → <b>《${esc(suggestedName)}》</b>（顺延共存）</span>
+                <span class="wbo-import-preview-badge">顺延新书</span>
+                <div class="wbo-import-preview-content">
+                    <div class="wbo-import-preview-book">《${esc(suggestedName)}》</div>
+                    <div class="wbo-import-preview-meta">${esc(newMeta || '本次导入独立保存 · 不覆盖旧书')}</div>
+                </div>
             </div>
         </div>
     `;
 }
 
-function renderOnboardingExtrasHtml({ disableAttr, isFirstTime }) {
+function renderOnboardingExtrasHtml({ disableAttr, disableText = '不需要此保护，关闭并按原生导入', isFirstTime }) {
     const dontAsk = `
         <label class="wbo-check-line wbo-import-dont-ask">
             <input type="checkbox" data-import-dont-ask-again>
@@ -101,7 +197,7 @@ function renderOnboardingExtrasHtml({ disableAttr, isFirstTime }) {
         </label>
     `;
     const disableBtn = isFirstTime
-        ? `<button type="button" class="wbo-btn wbo-import-disable-btn" ${disableAttr}>不需要此功能，关闭并原样导入</button>`
+        ? `<button type="button" class="wbo-btn wbo-import-disable-btn" ${disableAttr}>${esc(disableText)}</button>`
         : '';
     const footnote = isFirstTime
         ? '<p class="wbo-import-conflict-footnote">可随时在「世界书管理器 → 设置 → 高级」修改或重新开启。</p>'
@@ -120,29 +216,31 @@ export function showWorldbookImportConflictModal({ plan, totalFiles, isFirstTime
     const nonConflictCount = clean.length + passthrough.length;
     const { dontAsk, disableBtn, footnote } = renderOnboardingExtrasHtml({
         disableAttr: 'data-import-choice="disable"',
+        disableText: '不需要此保护，关闭并直接覆盖',
         isFirstTime,
     });
-    const singleLead = isFirstTime
-        ? `书库中已存在「<b>${esc(single.originalName)}</b>」。为避免部分宿主或版本直接覆盖旧书，或导入后难区分新旧版本，可顺延保存为「<b>${esc(single.suggestedName)}</b>」，原有旧书保持不变：`
-        : `书库中已存在「<b>${esc(single.originalName)}</b>」，是否顺延另存为「<b>${esc(single.suggestedName)}</b>」以保留旧书？`;
-    const singlePreview = isFirstTime
-        ? renderComparisonPreviewHtml({
-            originalName: single.originalName,
-            suggestedName: single.suggestedName,
-            oldLabel: '原有文件',
-            newLabel: '本次导入',
-        })
-        : '';
+    const singleLeadGroup = `
+        <div class="wbo-import-conflict-lead-group">
+            <p class="wbo-import-conflict-lead">书库中已存在同名世界书「<b>${esc(single.originalName)}</b>」。</p>
+            <p class="wbo-import-conflict-lead is-note">酒馆原生直接导入会覆盖原世界书文件；顺延另存为「<b>${esc(single.suggestedName)}</b>」可完整保留旧书：</p>
+        </div>
+    `;
+    const singlePreview = renderComparisonPreviewHtml({
+        originalName: single.originalName,
+        suggestedName: single.suggestedName,
+        existingOwners: single.existingOwners || [],
+        newMeta: '本次导入的文件将另存为独立新书',
+    });
 
     const bodyHtml = isSingleConflict
         ? `
             <div class="wbo-import-conflict-dialog" data-wbo-import-conflict>
-                <p class="wbo-import-conflict-lead">${singleLead}</p>
+                ${singleLeadGroup}
                 ${singlePreview}
                 ${dontAsk}
                 <div class="wbo-import-conflict-actions">
                     <button type="button" class="wbo-btn wbo-btn-primary" data-import-choice="rename">另存为「${esc(single.suggestedName)}」并保留旧书</button>
-                    <button type="button" class="wbo-btn" data-import-choice="overwrite">覆盖原有「${esc(single.originalName)}」</button>
+                    <button type="button" class="wbo-btn" data-import-choice="overwrite">按酒馆原生直接覆盖「${esc(single.originalName)}」</button>
                     ${disableBtn}
                     <button type="button" class="wbo-btn wbo-btn-subtle" data-import-choice="cancel">取消</button>
                 </div>
@@ -151,26 +249,33 @@ export function showWorldbookImportConflictModal({ plan, totalFiles, isFirstTime
         `
         : `
             <div class="wbo-import-conflict-dialog" data-wbo-import-conflict>
-                <p class="wbo-import-conflict-lead">以下 <b>${conflicts.length}</b> 个世界书文件与书库重名${nonConflictCount > 0 ? `（另有 ${nonConflictCount} 个不重名文件将正常导入）` : ''}：</p>
+                <div class="wbo-import-conflict-lead-group">
+                    <p class="wbo-import-conflict-lead">以下 <b>${conflicts.length}</b> 个世界书文件与书库重名${nonConflictCount > 0 ? `（另有 ${nonConflictCount} 个不重名文件将正常导入）` : ''}。</p>
+                    <p class="wbo-import-conflict-lead is-note">酒馆原生直接导入会覆盖原世界书文件，建议一键顺延保留：</p>
+                </div>
                 <div class="wbo-import-conflict-list">
-                    ${conflicts.map((item, index) => `
+                    ${conflicts.map((item, index) => {
+                        const ownerSummary = formatOwnersSummary(item.existingOwners);
+                        return `
                         <div class="wbo-import-conflict-row" data-import-conflict-row="${index}">
                             <div class="wbo-import-conflict-meta">
                                 <b>${esc(item.originalName)}</b>
                                 <small>→ 保留旧书并另存为「${esc(item.suggestedName)}」</small>
+                                ${ownerSummary ? `<small>现有绑定：${esc(ownerSummary)}</small>` : ''}
                             </div>
                             <select class="wbo-select wbo-import-conflict-select" data-import-item-policy="${index}" aria-label="处理 ${esc(item.originalName)}">
                                 <option value="rename" selected>另存为「${esc(item.suggestedName)}」</option>
-                                <option value="overwrite">覆盖原有「${esc(item.originalName)}」</option>
+                                <option value="overwrite">按原生覆盖「${esc(item.originalName)}」</option>
                                 <option value="skip">跳过</option>
                             </select>
                         </div>
-                    `).join('')}
+                    `;
+                    }).join('')}
                 </div>
                 ${dontAsk}
                 <div class="wbo-import-conflict-actions">
                     <button type="button" class="wbo-btn wbo-btn-primary" data-import-batch="apply">一键全部加后缀保留</button>
-                    <button type="button" class="wbo-btn" data-import-batch="overwrite-all">全部覆盖原有</button>
+                    <button type="button" class="wbo-btn" data-import-batch="overwrite-all">全部按酒馆原生覆盖原有</button>
                     ${disableBtn}
                     <button type="button" class="wbo-btn wbo-btn-subtle" data-import-choice="cancel">取消</button>
                 </div>
@@ -194,6 +299,7 @@ export function showWorldbookImportConflictModal({ plan, totalFiles, isFirstTime
         const { overlay, modal } = createSubModal(title, bodyHtml, {
             small: true,
             autoHeight: true,
+            prompt: true,
             stack: true,
             windowClass: 'wbo-import-conflict-modal',
             onCleanup: () => finish({ canceled: true }, false),
@@ -262,6 +368,7 @@ function defaultForwardNativeFiles(input, files) {
 export function createWorldbookImportProtector({
     getSettings,
     getWorldNames,
+    getBookOwners = () => [],
     trackImports = () => {},
     saveWorldbook,
     refreshWorldList = async () => {},
@@ -298,6 +405,11 @@ export function createWorldbookImportProtector({
         try { input.value = ''; } catch { /* ignore */ }
 
         const autoMode = settings.protectWorldbookImportMode === 'auto';
+        if (!autoMode) {
+            for (const item of plan.conflicts) {
+                item.existingOwners = getBookOwners?.(item.originalName) || [];
+            }
+        }
         const decision = autoMode
             ? { canceled: false, policies: plan.conflicts.map(() => 'rename'), autoApplied: true }
             : await promptConflict({ plan, totalFiles: files.length, isFirstTime: !settings.protectWorldbookImportIntroSeen });
@@ -450,35 +562,39 @@ export function showCharacterBookConflictModal({
     conflictName,
     suggestedName,
     sharedCharNames = [],
+    sharedOwners = [],
     entryCount = 0,
     isFirstTime = false,
 }) {
-    const leadHtml = sharedCharNames.length > 0
-        ? `新导入的角色卡「<b>${esc(charName)}</b>」包含内嵌世界书「<b>${esc(conflictName)}</b>」（${entryCount} 条），目前与「<b>${esc(sharedCharNames.join('、'))}</b>」共用同一本世界书。为避免新旧版本混用或互相覆盖，可将新卡独立拆分为「<b>${esc(suggestedName)}</b>」，老卡与旧书保持不变：`
-        : `新导入的角色卡「<b>${esc(charName)}</b>」包含内嵌世界书「<b>${esc(conflictName)}</b>」（${entryCount} 条），书库中已有同名世界书。可将新卡独立保存为「<b>${esc(suggestedName)}</b>」，老卡与旧书保持不变：`;
+    const ownersForPreview = Array.isArray(sharedOwners) && sharedOwners.length > 0 ? sharedOwners : sharedCharNames;
+    const leadGroupHtml = `
+        <div class="wbo-import-conflict-lead-group">
+            <p class="wbo-import-conflict-lead">新导入的角色卡「<b>${esc(charName)}</b>」自带世界书「<b>${esc(conflictName)}</b>」（${entryCount} 条），与已有世界书重名。</p>
+            <p class="wbo-import-conflict-lead is-note">酒馆原生导入不会自动为同名书改名，容易导致新旧角色卡共用或互相覆盖；可将新卡拆分为「<b>${esc(suggestedName)}</b>」独立使用：</p>
+        </div>
+    `;
 
     const { dontAsk, disableBtn, footnote } = renderOnboardingExtrasHtml({
         disableAttr: 'data-char-import-choice="disable"',
+        disableText: '不需要此保护，关闭并保持现状',
         isFirstTime,
     });
-    const previewHtml = isFirstTime
-        ? renderComparisonPreviewHtml({
-            originalName: conflictName,
-            suggestedName,
-            oldLabel: sharedCharNames.length > 0 ? `原有角色（${sharedCharNames.join('、')}）` : '已有世界书',
-            newLabel: `新卡（${charName}）`,
-        })
-        : '';
+    const previewHtml = renderComparisonPreviewHtml({
+        originalName: conflictName,
+        suggestedName,
+        existingOwners: ownersForPreview,
+        newMeta: `仅绑定到新卡「${charName}」· 独立共存`,
+    });
 
     const bodyHtml = `
         <div class="wbo-import-conflict-dialog" data-wbo-char-import-conflict>
-            <p class="wbo-import-conflict-lead">${leadHtml}</p>
+            ${leadGroupHtml}
             ${previewHtml}
             ${dontAsk}
             <div class="wbo-import-conflict-actions">
                 <button type="button" class="wbo-btn wbo-btn-primary" data-char-import-choice="rename">另存为「${esc(suggestedName)}」并仅绑定此新卡</button>
                 ${disableBtn}
-                <button type="button" class="wbo-btn wbo-btn-subtle" data-char-import-choice="keep">暂不拆分（保持现状）</button>
+                <button type="button" class="wbo-btn wbo-btn-subtle" data-char-import-choice="keep">暂不拆分（保持共用）</button>
             </div>
             ${footnote}
         </div>
@@ -500,6 +616,7 @@ export function showCharacterBookConflictModal({
         const { overlay, modal } = createSubModal('同名角色卡世界书保护', bodyHtml, {
             small: true,
             autoHeight: true,
+            prompt: true,
             stack: true,
             windowClass: 'wbo-import-conflict-modal',
             onCleanup: () => finish({ choice: 'keep', canceled: true }, false),
@@ -534,6 +651,7 @@ export function createCharacterImportBookProtector({
     getSettings,
     getCharacters,
     getWorldNames,
+    getBookOwners = null,
     fetchFullCharacter,
     importEmbeddedBook,
     refreshAfterSplit = async () => {},
@@ -547,7 +665,7 @@ export function createCharacterImportBookProtector({
     const queuedAvatars = new Set();
     const pendingTimers = new Map();
     const suppressedCharNames = new Map();
-    /** @type {Array<{ avatar: string, charName: string, primary: string, baseName: string, conflictName: string, sharedCharNames: string[], entryCount: number }>} */
+    /** @type {Array<{ avatar: string, charName: string, primary: string, baseName: string, conflictName: string, sharedCharNames: string[], sharedOwners: Array<{ avatar: string, name: string, importTs: number, importTime: string }>, entryCount: number }>} */
     const queue = [];
     let baselineReady = false;
     let draining = false;
@@ -616,11 +734,19 @@ export function createCharacterImportBookProtector({
     async function findSharedPrimaryOwners(targetAvatar, targetCharName, primary, settings) {
         const characters = getCharacters?.() || [];
         const cachedBindings = settings?.cachedCharBindings || {};
-        const shared = [];
+        const sharedOwners = [];
         const shallowCandidates = [];
         const targetStem = stripCopySuffix(charaFileName(targetAvatar));
         const targetCharStem = stripCopySuffix(targetCharName);
         const primaryStem = stripCopySuffix(primary);
+
+        const pushOwner = (ch, fallbackName) => {
+            const avatar = String(ch?.avatar ?? '').trim();
+            const name = String(ch?.name || ch?.data?.name || fallbackName).trim() || avatar;
+            const importTs = parseCharacterImportTimestamp(ch) || 0;
+            const importTime = formatCharacterImportTime(ch);
+            sharedOwners.push({ avatar, name, role: '主绑定', importTs, importTime });
+        };
 
         for (const other of characters) {
             const otherAvatar = String(other?.avatar ?? '').trim();
@@ -628,12 +754,12 @@ export function createCharacterImportBookProtector({
             const otherName = String(other?.name || other?.data?.name || charaFileName(otherAvatar)).trim() || otherAvatar;
             if (!other.shallow) {
                 const otherPrimary = String(other?.data?.extensions?.world || '').trim();
-                if (otherPrimary === primary) shared.push(otherName);
+                if (otherPrimary === primary) pushOwner(other, otherName);
                 continue;
             }
             const cached = cachedBindings[otherAvatar];
             if (cached) {
-                if (String(cached.primary || '').trim() === primary) shared.push(cached.name || otherName);
+                if (String(cached.primary || '').trim() === primary) pushOwner(other, cached.name || otherName);
                 continue;
             }
             const otherStem = stripCopySuffix(charaFileName(otherAvatar));
@@ -644,24 +770,36 @@ export function createCharacterImportBookProtector({
                 || (primaryStem && (otherCharStem === primaryStem || otherStem === primaryStem))
             );
             if (looksRelated && shallowCandidates.length < 3) {
-                shallowCandidates.push({ avatar: otherAvatar, charName: otherName });
+                shallowCandidates.push({ avatar: otherAvatar, charName: otherName, shallowRef: other });
             }
         }
 
-        if (shared.length === 0 && shallowCandidates.length > 0 && typeof fetchFullCharacter === 'function') {
+        if (sharedOwners.length === 0 && shallowCandidates.length > 0 && typeof fetchFullCharacter === 'function') {
             for (const cand of shallowCandidates) {
                 if (disposed) break;
                 try {
                     const fullOther = await fetchFullCharacter(cand.avatar);
                     const otherPrimary = String(fullOther?.data?.extensions?.world || '').trim();
                     if (otherPrimary === primary) {
-                        shared.push(String(fullOther?.name || fullOther?.data?.name || cand.charName).trim() || cand.charName);
+                        pushOwner(
+                            { ...cand.shallowRef, ...fullOther, avatar: cand.avatar },
+                            cand.charName,
+                        );
                     }
                 } catch { /* ignore individual fetch failures */ }
             }
         }
 
-        return shared;
+        sharedOwners.sort((a, b) => {
+            if (a.importTs && b.importTs) return a.importTs - b.importTs;
+            if (a.importTs || b.importTs) return a.importTs ? -1 : 1;
+            return a.name.localeCompare(b.name, 'zh-CN');
+        });
+
+        return {
+            sharedCharNames: sharedOwners.map((owner) => owner.name),
+            sharedOwners,
+        };
     }
 
     async function inspectAvatar(avatar) {
@@ -692,9 +830,12 @@ export function createCharacterImportBookProtector({
 
         let conflictName = '';
         let sharedCharNames = [];
+        let sharedOwners = [];
 
         if (hasValidPrimary) {
-            sharedCharNames = await findSharedPrimaryOwners(avatar, charName, primary, settings);
+            const found = await findSharedPrimaryOwners(avatar, charName, primary, settings);
+            sharedCharNames = found.sharedCharNames;
+            sharedOwners = found.sharedOwners;
             if (disposed || sharedCharNames.length === 0) return;
             conflictName = primary;
         } else {
@@ -704,6 +845,15 @@ export function createCharacterImportBookProtector({
                 conflictName = baseName;
             } else {
                 return;
+            }
+            if (typeof getBookOwners === 'function') {
+                sharedOwners = getBookOwners(conflictName, avatar) || [];
+            } else {
+                sharedOwners = collectExistingBookOwners(conflictName, {
+                    characters: getCharacters?.() || [],
+                    cachedCharBindings: settings?.cachedCharBindings || {},
+                    excludeAvatar: avatar,
+                });
             }
         }
 
@@ -716,6 +866,7 @@ export function createCharacterImportBookProtector({
             baseName: rawBookName || conflictName || baseName,
             conflictName,
             sharedCharNames,
+            sharedOwners,
             entryCount,
         });
     }
@@ -741,6 +892,7 @@ export function createCharacterImportBookProtector({
                             conflictName: item.conflictName,
                             suggestedName,
                             sharedCharNames: item.sharedCharNames,
+                            sharedOwners: item.sharedOwners || [],
                             entryCount: item.entryCount,
                             isFirstTime: !curSettings.protectWorldbookImportIntroSeen,
                         });
@@ -978,29 +1130,32 @@ export function showCharacterFileImportConflictModal({ plan, totalFiles, isFirst
     const nonConflictCount = clean.length + passthrough.length;
     const { dontAsk, disableBtn, footnote } = renderOnboardingExtrasHtml({
         disableAttr: 'data-char-file-choice="disable"',
+        disableText: '不需要此保护，关闭并按原生导入',
         isFirstTime,
     });
-    const singleLead = isFirstTime
-        ? `检测到新角色卡「<b>${esc(single.charName)}</b>」自带的世界书与已有「<b>${esc(single.originalName)}</b>」重名。为避免新旧角色卡共用同一本世界书或覆盖旧书，可将新书顺延为「<b>${esc(single.suggestedName)}</b>」独立保存，旧卡与旧书保持不变：`
-        : `角色卡「<b>${esc(single.charName)}</b>」内嵌的世界书（${single.entryCount} 条）与已有世界书「<b>${esc(single.originalName)}</b>」重名，请选择处理方式：`;
-    const singlePreview = isFirstTime
-        ? renderComparisonPreviewHtml({
-            originalName: single.originalName,
-            suggestedName: single.suggestedName,
-            oldLabel: '已有旧卡 / 原书',
-            newLabel: `新卡（${single.charName}）`,
-        })
-        : '';
+    const singleLeadGroup = `
+        <div class="wbo-import-conflict-lead-group">
+            <p class="wbo-import-conflict-lead">新角色卡「<b>${esc(single.charName)}</b>」自带的世界书，与已有「<b>${esc(single.originalName)}</b>」重名。</p>
+            <p class="wbo-import-conflict-lead is-note">酒馆原生导入同名角色卡时，会直接用新世界书覆盖旧卡的原世界书（或让两张卡共用同一本）。</p>
+            ${isFirstTime ? `<p class="wbo-import-conflict-lead is-note">本插件可在导入前把新书自动顺延为「<b>${esc(single.suggestedName)}</b>」独立保存，旧卡与旧书原样保留：</p>` : ''}
+        </div>
+    `;
+    const singlePreview = renderComparisonPreviewHtml({
+        originalName: single.originalName,
+        suggestedName: single.suggestedName,
+        existingOwners: single.existingOwners || [],
+        newMeta: `新导入角色「${single.charName}」独立绑定 · 顺延共存`,
+    });
 
     const bodyHtml = isSingleConflict
         ? `
             <div class="wbo-import-conflict-dialog" data-wbo-char-file-conflict>
-                <p class="wbo-import-conflict-lead">${singleLead}</p>
+                ${singleLeadGroup}
                 ${singlePreview}
                 ${dontAsk}
                 <div class="wbo-import-conflict-actions">
-                    <button type="button" class="wbo-btn wbo-btn-primary" data-char-file-choice="rename">内嵌世界书顺延为「${esc(single.suggestedName)}」并导入此卡</button>
-                    <button type="button" class="wbo-btn" data-char-file-choice="keep">保持原名「${esc(single.originalName)}」直接导入</button>
+                    <button type="button" class="wbo-btn wbo-btn-primary" data-char-file-choice="rename">顺延为「${esc(single.suggestedName)}」并导入（推荐）</button>
+                    <button type="button" class="wbo-btn" data-char-file-choice="keep">按酒馆原生直接导入（会覆盖旧书）</button>
                     ${disableBtn}
                     <button type="button" class="wbo-btn wbo-btn-subtle" data-char-file-choice="cancel">取消</button>
                 </div>
@@ -1009,26 +1164,33 @@ export function showCharacterFileImportConflictModal({ plan, totalFiles, isFirst
         `
         : `
             <div class="wbo-import-conflict-dialog" data-wbo-char-file-conflict>
-                <p class="wbo-import-conflict-lead">以下 <b>${conflicts.length}</b> 张角色卡的内嵌世界书与现有书库或同批卡片重名${nonConflictCount > 0 ? `（另有 ${nonConflictCount} 个不重名文件将按原样导入）` : ''}：</p>
+                <div class="wbo-import-conflict-lead-group">
+                    <p class="wbo-import-conflict-lead">以下 <b>${conflicts.length}</b> 张角色卡的内嵌世界书与书库或同批卡片重名${nonConflictCount > 0 ? `（另有 ${nonConflictCount} 个不重名文件将按原样导入）` : ''}。</p>
+                    <p class="wbo-import-conflict-lead is-note">酒馆原生直接导入会覆盖旧书或让多张卡共用同一本，建议一键顺延保留：</p>
+                </div>
                 <div class="wbo-import-conflict-list">
-                    ${conflicts.map((item, index) => `
+                    ${conflicts.map((item, index) => {
+                        const ownerSummary = formatOwnersSummary(item.existingOwners);
+                        return `
                         <div class="wbo-import-conflict-row" data-char-file-row="${index}">
                             <div class="wbo-import-conflict-meta">
                                 <b>${esc(item.charName)}</b>
                                 <small>「${esc(item.originalName)}」(${item.entryCount} 条) → 顺延为「${esc(item.suggestedName)}」</small>
+                                ${ownerSummary ? `<small class="wbo-import-owner-hint">现有绑定：${esc(ownerSummary)}</small>` : ''}
                             </div>
                             <select class="wbo-select wbo-import-conflict-select" data-char-file-policy="${index}" aria-label="处理 ${esc(item.charName)}">
                                 <option value="rename" selected>顺延为「${esc(item.suggestedName)}」</option>
-                                <option value="keep">保持原名「${esc(item.originalName)}」</option>
+                                <option value="keep">按酒馆原生导入（会覆盖）</option>
                                 <option value="skip">跳过</option>
                             </select>
                         </div>
-                    `).join('')}
+                    `;
+                    }).join('')}
                 </div>
                 ${dontAsk}
                 <div class="wbo-import-conflict-actions">
                     <button type="button" class="wbo-btn wbo-btn-primary" data-char-file-batch="apply">一键全部加后缀导入</button>
-                    <button type="button" class="wbo-btn" data-char-file-batch="keep-all">全部保持原名导入</button>
+                    <button type="button" class="wbo-btn" data-char-file-batch="keep-all">全部按酒馆原生导入（会覆盖旧书）</button>
                     ${disableBtn}
                     <button type="button" class="wbo-btn wbo-btn-subtle" data-char-file-choice="cancel">取消</button>
                 </div>
@@ -1052,6 +1214,7 @@ export function showCharacterFileImportConflictModal({ plan, totalFiles, isFirst
         const { overlay, modal } = createSubModal(title, bodyHtml, {
             small: true,
             autoHeight: true,
+            prompt: true,
             stack: true,
             windowClass: 'wbo-import-conflict-modal',
             onCleanup: () => finish({ canceled: true }, false),
@@ -1151,6 +1314,7 @@ function checkSyntheticDropSupport() {
 export function createCharacterFileImportProtector({
     getSettings,
     getWorldNames,
+    getBookOwners = () => [],
     readCard = readReplacementCard,
     rewriteCardFile = rewriteCharacterCardWorldbookFile,
     ensureWorldbookSaved = async () => ({ status: 'exists' }),
@@ -1238,6 +1402,11 @@ export function createCharacterFileImportProtector({
 
         const settings = getSettings?.() || {};
         const autoMode = settings.protectWorldbookImportMode === 'auto';
+        if (!autoMode) {
+            for (const item of plan.conflicts) {
+                item.existingOwners = getBookOwners?.(item.originalName) || [];
+            }
+        }
         const decision = autoMode
             ? { canceled: false, policies: plan.conflicts.map(() => 'rename'), autoApplied: true }
             : await promptConflict({ plan, totalFiles: files.length, isFirstTime: !settings.protectWorldbookImportIntroSeen });

@@ -13,6 +13,7 @@ import {
 } from '../src/core.js';
 import { importEmbeddedWorldbookForCharacter } from '../src/host.js';
 import {
+    collectExistingBookOwners,
     createCharacterFileImportProtector,
     createCharacterImportBookProtector,
     createWorldbookImportProtector,
@@ -1047,4 +1048,99 @@ test('onboarding mode settings round-trip and protectors honor auto mode and pre
     assert.deepEqual(res3.renamed, []);
     assert.equal(settings.protectWorldbookImportOverwrite, false);
     assert.equal(settings.protectWorldbookImportIntroSeen, true);
+});
+
+test('collectExistingBookOwners finds primary/shallow/extra bindings sorted chronologically and passes them to promptConflict', async () => {
+    const nowSameYear = new Date(2026, 11, 15, 15, 0, 0).getTime();
+    const olderMs = new Date(2026, 11, 8, 9, 5, 0).getTime();
+    const newerMs = new Date(2026, 11, 12, 20, 30, 0).getTime();
+
+    const characters = [
+        {
+            avatar: 'newer.png',
+            name: '新版周之逸',
+            date_added: newerMs,
+            shallow: true,
+        },
+        {
+            avatar: 'older.png',
+            name: '旧版周之逸',
+            date_added: olderMs,
+            shallow: false,
+            data: { name: '旧版周之逸', extensions: { world: '故事开始书' } },
+        },
+        {
+            avatar: 'extra.png',
+            name: '附加绑定卡',
+            shallow: false,
+            data: { name: '附加绑定卡', create_date: '2026-12-10 @21h 15m 00s', extensions: { world: '别的书' } },
+        },
+    ];
+    const cachedCharBindings = {
+        'newer.png': { name: '新版周之逸', primary: '故事开始书' },
+    };
+    const charLore = [
+        { file_name: 'extra.png', extraBooks: ['故事开始书'] },
+    ];
+
+    const owners = collectExistingBookOwners('故事开始书', {
+        characters,
+        cachedCharBindings,
+        charLore,
+        now: nowSameYear,
+    });
+    assert.deepEqual(
+        owners.map((o) => ({ avatar: o.avatar, name: o.name, role: o.role, importTime: o.importTime })),
+        [
+            { avatar: 'older.png', name: '旧版周之逸', role: '主绑定', importTime: '12-08 09:05 导入' },
+            { avatar: 'extra.png', name: '附加绑定卡', role: '附加绑定', importTime: '12-10 21:15 导入' },
+            { avatar: 'newer.png', name: '新版周之逸', role: '主绑定', importTime: '12-12 20:30 导入' },
+        ],
+    );
+
+    const excluded = collectExistingBookOwners('故事开始书', {
+        characters,
+        cachedCharBindings,
+        charLore,
+        excludeAvatar: 'newer.png',
+        now: nowSameYear,
+    });
+    assert.deepEqual(excluded.map((o) => o.avatar), ['older.png', 'extra.png']);
+
+    // Propagation into character-file protector & worldbook JSON protector promptConflict plans
+    let capturedFileConflict = null;
+    const fileProtector = createCharacterFileImportProtector({
+        getSettings: () => ({ protectWorldbookImportOverwrite: true, protectWorldbookImportMode: 'ask' }),
+        getWorldNames: () => ['故事开始书'],
+        getBookOwners: (name) => collectExistingBookOwners(name, { characters, cachedCharBindings, charLore, now: nowSameYear }),
+        promptConflict: async ({ plan }) => {
+            capturedFileConflict = plan.conflicts[0];
+            return { canceled: true };
+        },
+    });
+    const png = makePngCardFile('DK.png', {
+        data: { name: 'DK周之逸', extensions: { world: '故事开始书' }, character_book: { name: '故事开始书', entries: [{ id: 0, content: 'x' }] } },
+    });
+    await fileProtector.handleInputChange(makeChangeEvent({ id: 'character_import_file', type: 'file', value: 'dk', files: [png] }));
+    assert.equal(capturedFileConflict.existingOwners.length, 3);
+    assert.equal(capturedFileConflict.existingOwners[0].importTime, '12-08 09:05 导入');
+
+    let capturedBookConflict = null;
+    const bookProtector = createWorldbookImportProtector({
+        getSettings: () => ({ protectWorldbookImportOverwrite: true, protectWorldbookImportMode: 'ask' }),
+        getWorldNames: () => ['故事开始书'],
+        getBookOwners: (name) => collectExistingBookOwners(name, { characters, cachedCharBindings, charLore, now: nowSameYear }),
+        promptConflict: async ({ plan }) => {
+            capturedBookConflict = plan.conflicts[0];
+            return { canceled: true };
+        },
+    });
+    await bookProtector.handleChange(makeChangeEvent({
+        id: 'world_import_file',
+        type: 'file',
+        value: 'wb',
+        files: [makeJsonFile('故事开始书.json', { entries: { 0: { uid: 0, content: 'wb' } } })],
+    }));
+    assert.equal(capturedBookConflict.existingOwners.length, 3);
+    assert.equal(capturedBookConflict.existingOwners[1].name, '附加绑定卡');
 });

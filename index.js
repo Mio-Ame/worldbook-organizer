@@ -73,6 +73,7 @@ import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
 import {
+    collectExistingBookOwners,
     createCharacterFileImportProtector,
     createCharacterImportBookProtector,
     createWorldbookImportProtector,
@@ -123,9 +124,20 @@ function updateImportProtectionPreference({ introSeen, mode, enabled } = {}) {
     if (dirty) saveSettings();
 }
 
+function getExistingBookOwnersForImport(worldName, excludeAvatar = '') {
+    const cfg = getSettings();
+    return collectExistingBookOwners(worldName, {
+        characters: getCharactersInMemory(),
+        cachedCharBindings: cfg?.cachedCharBindings || {},
+        charLore: getCharLoreEntries(),
+        excludeAvatar,
+    });
+}
+
 const worldbookImportProtector = createWorldbookImportProtector({
     getSettings,
     getWorldNames,
+    getBookOwners: (worldName) => getExistingBookOwnersForImport(worldName),
     trackImports: (fileNames, knownNames) => worldbookImports.capture(fileNames, knownNames),
     saveWorldbook: (worldName, payload, opts) => saveWorldbookFromImport(worldName, payload, opts),
     refreshWorldList: () => flushWorldInfoListRefresh(),
@@ -139,6 +151,7 @@ const characterImportBookProtector = createCharacterImportBookProtector({
     getSettings,
     getCharacters: getCharactersInMemory,
     getWorldNames,
+    getBookOwners: (worldName, excludeAvatar) => getExistingBookOwnersForImport(worldName, excludeAvatar),
     fetchFullCharacter: (avatar) => fetchFullCharacterOnDemand(avatar, { allowUnshallow: false }),
     importEmbeddedBook: importEmbeddedWorldbookForCharacter,
     refreshAfterSplit: async () => {
@@ -152,6 +165,7 @@ const characterImportBookProtector = createCharacterImportBookProtector({
 const characterFileImportProtector = createCharacterFileImportProtector({
     getSettings,
     getWorldNames,
+    getBookOwners: (worldName) => getExistingBookOwnersForImport(worldName),
     ensureWorldbookSaved: ensureEmbeddedWorldbookSaved,
     refreshAfterImport: async () => {
         if (_disabled) return;

@@ -106,7 +106,7 @@ test('Scenario B: worldbook import protection covers passthrough, rename with im
             };
         });
         assert.equal(singleModal.renameText, '另存为「特征旧书 (1)」并保留旧书');
-        assert.equal(singleModal.overwriteText, '覆盖原有「特征旧书」');
+        assert.equal(singleModal.overwriteText, '按酒馆原生直接覆盖「特征旧书」');
         assert.equal(singleModal.fitsViewport, true);
         assert.equal(singleModal.palette, 'ink');
         assert.equal(singleModal.isLight, true);
@@ -545,7 +545,11 @@ test('Scenario D: native #character_import_file PNG upload rewrites conflicting 
         assert.equal(await cdp.evalFn(() => window.__WBO_CHAR_IMPORT_CALLS__.length), 0, 'native importer must not run while modal is open');
         assert.equal(
             await cdp.evalFn(() => document.querySelector('[data-char-file-choice="rename"]')?.textContent?.trim()),
-            '内嵌世界书顺延为「同卡原书 (1)」并导入此卡',
+            '顺延为「同卡原书 (1)」并导入（推荐）',
+        );
+        assert.equal(
+            await cdp.evalFn(() => document.querySelector('[data-char-file-choice="keep"]')?.textContent?.trim()),
+            '按酒馆原生直接导入（会覆盖旧书）',
         );
 
         await cdp.clickSelector('[data-char-file-choice="rename"]');
@@ -741,17 +745,124 @@ test('Scenario E: first-time onboarding preview, dont-ask-again auto mode, one-c
 
         await cdp.evalFn((b) => window.__WBO_SEND_CARD__('第一张导入卡.png', b), bookName);
         await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-char-file-conflict]')));
-        const introState = await cdp.evalFn(() => ({
-            hasPreview: Boolean(document.querySelector('[data-wbo-import-preview]')),
-            hasDontAsk: Boolean(document.querySelector('[data-import-dont-ask-again]')),
-            hasDisable: Boolean(document.querySelector('[data-char-file-choice="disable"]')),
-            hasFootnote: Boolean(document.querySelector('.wbo-import-conflict-footnote')),
-        }));
-        assert.deepEqual(introState, { hasPreview: true, hasDontAsk: true, hasDisable: true, hasFootnote: true });
+        const introState = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-import-conflict-modal');
+            const mRect = modal.getBoundingClientRect();
+            const btns = [...modal.querySelectorAll('.wbo-import-conflict-actions .wbo-btn')];
+            const leadParagraphs = [...modal.querySelectorAll('.wbo-import-conflict-lead')];
+            return {
+                hasPreview: Boolean(document.querySelector('[data-wbo-import-preview]')),
+                hasDontAsk: Boolean(document.querySelector('[data-import-dont-ask-again]')),
+                hasDisable: Boolean(document.querySelector('[data-char-file-choice="disable"]')),
+                hasFootnote: Boolean(document.querySelector('.wbo-import-conflict-footnote')),
+                previewText: modal.querySelector('[data-wbo-import-preview]')?.textContent || '',
+                leadCount: leadParagraphs.length,
+                leadCombined: leadParagraphs.map((p) => p.textContent).join('\n'),
+                keepText: modal.querySelector('[data-char-file-choice="keep"]')?.textContent?.trim() || '',
+                centeredXDiff: Math.abs((mRect.left + mRect.right) / 2 - window.innerWidth / 2),
+                centeredYDiff: Math.abs((mRect.top + mRect.bottom) / 2 - window.innerHeight / 2),
+                insideViewport: mRect.left >= 4 && mRect.right <= window.innerWidth - 4 && mRect.top >= 4 && mRect.bottom <= window.innerHeight - 4,
+                allButtonsInside: btns.every((btn) => {
+                    const bRect = btn.getBoundingClientRect();
+                    return bRect.left >= mRect.left + 4
+                        && bRect.right <= mRect.right - 4
+                        && btn.scrollWidth <= btn.clientWidth + 2;
+                }),
+            };
+        });
+        assert.equal(introState.hasPreview, true);
+        assert.equal(introState.hasDontAsk, true);
+        assert.equal(introState.hasDisable, true);
+        assert.equal(introState.hasFootnote, true);
+        assert.ok(introState.leadCount >= 2, `expected multi-line lead explanation, got ${introState.leadCount}`);
+        assert.match(introState.leadCombined, /酒馆原生/);
+        assert.match(introState.previewText, /周之逸/);
+        assert.match(introState.previewText, /12-10 21:15 导入/);
+        assert.equal(introState.keepText, '按酒馆原生直接导入（会覆盖旧书）');
+        assert.equal(introState.insideViewport, true);
+        assert.ok(introState.centeredXDiff <= 4, `modal must be horizontally centered, diff=${introState.centeredXDiff}`);
+        assert.ok(introState.centeredYDiff <= 24, `modal must be vertically centered, diff=${introState.centeredYDiff}`);
+        assert.equal(introState.allButtonsInside, true, 'all modal buttons must fit inside modal borders');
 
-        // Check "以后自动顺延不再弹窗" and accept rename -> updates setting to mode='auto'
-        await cdp.clickSelector('[data-import-dont-ask-again]');
-        await cdp.clickSelector('[data-char-file-choice="rename"]');
+        // Also test a very long worldbook name on mobile to guarantee multi-line wrapping without horizontal overflow
+        await cdp.clickSelector('[data-char-file-choice="cancel"]');
+        await waitForCondition(cdp, () => !document.querySelector('[data-wbo-char-file-conflict]'));
+        const longBook = '在故事的开始心跳比我更先认出你这是一个超长世界书名字测试用于验证手机弹窗绝不溢出';
+        await cdp.evalFn(async (lb) => {
+            const rt = window.__ST_HOST_RUNTIME__;
+            await rt.saveWorldInfo(lb, { entries: { 0: { uid: 0, content: 'long book old' } } });
+            await rt.updateWorldInfoList();
+            window.SillyTavern.getContext().characters.push({
+                avatar: '长书卡.png',
+                name: 'DK周之逸',
+                shallow: false,
+                date_added: new Date(2026, 11, 10, 21, 15, 0).getTime(),
+                data: { name: 'DK周之逸', extensions: { world: lb } },
+            });
+            window.__WBO_SEND_CARD__('长书新卡.png', lb);
+        }, longBook);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-char-file-conflict]')));
+        const longBookLayout = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-import-conflict-modal');
+            const mRect = modal.getBoundingClientRect();
+            const renameBtn = modal.querySelector('[data-char-file-choice="rename"]');
+            const cancelBtn = modal.querySelector('[data-char-file-choice="cancel"]');
+            const rRect = renameBtn.getBoundingClientRect();
+            const cRect = cancelBtn.getBoundingClientRect();
+            const cTopEl = document.elementFromPoint(Math.round(cRect.left + cRect.width / 2), Math.round(cRect.top + cRect.height / 2));
+            const btns = [...modal.querySelectorAll('.wbo-import-conflict-actions .wbo-btn')];
+            return {
+                previewText: modal.querySelector('[data-wbo-import-preview]')?.textContent || '',
+                centeredXDiff: Math.abs((mRect.left + mRect.right) / 2 - window.innerWidth / 2),
+                modalLeft: mRect.left,
+                modalRight: mRect.right,
+                modalBottom: mRect.bottom,
+                cancelBottom: cRect.bottom,
+                cancelHit: Boolean(cTopEl && (cTopEl === cancelBtn || cancelBtn.contains(cTopEl))),
+                viewportW: window.innerWidth,
+                renameBtnHeight: rRect.height,
+                allButtonsInside: btns.every((btn) => {
+                    const bRect = btn.getBoundingClientRect();
+                    return bRect.left >= mRect.left + 4
+                        && bRect.right <= mRect.right - 4
+                        && btn.scrollWidth <= btn.clientWidth + 2;
+                }),
+            };
+        });
+        assert.match(longBookLayout.previewText, /DK周之逸/);
+        assert.match(longBookLayout.previewText, /12-10 21:15 导入/);
+        assert.ok(longBookLayout.centeredXDiff <= 4, `long-book modal centeredXDiff=${longBookLayout.centeredXDiff}`);
+        assert.ok(longBookLayout.modalLeft >= 8 && longBookLayout.modalRight <= longBookLayout.viewportW - 8);
+        assert.ok(longBookLayout.cancelBottom <= longBookLayout.modalBottom + 1, 'cancel button must fit inside mobile modal without scrolling');
+        assert.equal(longBookLayout.cancelHit, true, 'cancel button must be unobstructed for pointer hits');
+        assert.ok(longBookLayout.renameBtnHeight > 40, `expected long button to wrap cleanly onto multiple lines, got ${longBookLayout.renameBtnHeight}px`);
+        assert.equal(longBookLayout.allButtonsInside, true, 'long-book primary button must wrap inside modal bounds');
+        // After proving elementFromPoint hits the cancel button unobstructed inside the modal box,
+        // use DOM click here because Edge mobile emulation without <meta viewport> scales CDP mouse coordinates.
+        await cdp.evalFn(() => document.querySelector('[data-char-file-choice="cancel"]')?.click());
+        await waitForCondition(cdp, () => !document.querySelector('[data-wbo-char-file-conflict]'));
+
+        // Re-open original conflict card for auto-mode & disable checks
+        await cdp.evalFn((b) => window.__WBO_SEND_CARD__('第一张导入卡.png', b), bookName);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-char-file-conflict]')));
+
+        // Verify checkbox/rename controls are unobstructed via elementFromPoint, then click via DOM
+        // (mock-server lacks <meta viewport>, causing Edge mobile emulation to scale CDP pointer coords).
+        const hitAction = await cdp.evalFn(() => {
+            const cb = document.querySelector('[data-import-dont-ask-again]');
+            const renameBtn = document.querySelector('[data-char-file-choice="rename"]');
+            const hitCheck = (el) => {
+                const r = el.getBoundingClientRect();
+                const top = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+                return Boolean(top && (top === el || el.contains(top) || top.contains(el)));
+            };
+            const cbOk = hitCheck(cb);
+            const btnOk = hitCheck(renameBtn);
+            cb.click();
+            renameBtn.click();
+            return { cbOk, btnOk };
+        });
+        assert.deepEqual(hitAction, { cbOk: true, btnOk: true });
         await waitForCondition(cdp, () => !document.querySelector('[data-wbo-char-file-conflict]'));
         await waitForCondition(cdp, async () => {
             const st = await (await fetch('/__test/state')).json();
@@ -776,7 +887,15 @@ test('Scenario E: first-time onboarding preview, dont-ask-again auto mode, one-c
             window.__WBO_SEND_CARD__('第三张关闭保护卡.png', b);
         }, bookName);
         await waitForCondition(cdp, () => Boolean(document.querySelector('[data-char-file-choice="disable"]')));
-        await cdp.clickSelector('[data-char-file-choice="disable"]');
+        const disableHit = await cdp.evalFn(() => {
+            const btn = document.querySelector('[data-char-file-choice="disable"]');
+            const r = btn.getBoundingClientRect();
+            const top = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+            const ok = Boolean(top && (top === btn || btn.contains(top) || top.contains(btn)));
+            btn.click();
+            return ok;
+        });
+        assert.equal(disableHit, true);
         await waitForCondition(cdp, () => !document.querySelector('[data-wbo-char-file-conflict]'));
         await waitForCondition(cdp, async () => {
             const st = await (await fetch('/__test/state')).json();

@@ -806,8 +806,9 @@ body.dark-mode [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
 }
 
 @media (max-width: 767px) {
-    /* WHY: Entry search sizes its overlay to the visual viewport when the keyboard opens. */
-    .wbo-modal-overlay:not(.wbo-floating-overlay, .wbo-es-overlay) {
+    /* WHY: Entry search sizes its overlay to the visual viewport when the keyboard opens,
+       and centered prompt overlays preserve safe-area centering padding on mobile. */
+    .wbo-modal-overlay:not(.wbo-floating-overlay, .wbo-es-overlay, .wbo-prompt-overlay) {
         position: fixed !important;
         inset: 0 !important;
         width: 100% !important;
@@ -815,6 +816,24 @@ body.dark-mode [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
         height: 100dvh !important;
         padding: 0 !important;
         margin: 0 !important;
+    }
+
+    .wbo-modal-overlay.wbo-prompt-overlay {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100% !important;
+        height: 100vh !important;
+        height: 100dvh !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding:
+            max(12px, var(--tt-inset-top, env(safe-area-inset-top, 0px)))
+            max(12px, var(--tt-inset-right, env(safe-area-inset-right, 0px)))
+            max(12px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)))
+            max(12px, var(--tt-inset-left, env(safe-area-inset-left, 0px))) !important;
+        margin: 0 !important;
+        box-sizing: border-box !important;
     }
 
     /* WHY: kept as its own rule — an engine without :has() then drops only this one instead of the
@@ -874,5 +893,17 @@ body.dark-mode [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
         max-width: calc(100vw - 24px) !important;
         height: auto !important;
         max-height: 70dvh !important;
+    }
+
+    .wbo-modal.is-auto-height.wbo-prompt-modal.wbo-import-conflict-modal {
+        width: min(400px, calc(100vw - 24px)) !important;
+        max-width: calc(100vw - 24px) !important;
+        min-width: 0 !important;
+        max-height: min(88dvh, calc(100dvh - 24px)) !important;
+        overflow-x: hidden !important;
+    }
+
+    .wbo-modal.is-auto-height.wbo-prompt-modal.wbo-import-conflict-modal > .wbo-modal-body {
+        padding: 12px 14px;
     }
 }
