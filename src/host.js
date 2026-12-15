@@ -22,6 +22,7 @@ import {
     mergeEntryPatchOntoRaw,
     migrateSettingsOnWorldRename,
     normalizeSettings,
+    normalizeSuffixOptionsFromSettings,
     parseOptionalFiniteNumber,
     resolveEntryDisplayIndex,
     resolveUniqueWorldbookName,
@@ -1318,6 +1319,7 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
     worldNamesSet,
     deferRefresh = false,
     renameOnConflict = false,
+    customTargetName = '',
     settings = null,
 } = {}) {
     const ctx = getHostContext();
@@ -1352,8 +1354,12 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
     if (!renameOnConflict && existingNames.has(baseName)) {
         return { status: 'exists', name: baseName };
     }
+    const cleanCustomName = String(customTargetName ?? '').trim();
+    const suffixOpts = normalizeSuffixOptionsFromSettings(settings || getSettings());
     const targetName = renameOnConflict
-        ? resolveUniqueWorldbookName(baseName, existingNames)
+        ? (cleanCustomName
+            ? resolveUniqueWorldbookName(cleanCustomName, existingNames)
+            : resolveUniqueWorldbookName(baseName, existingNames, suffixOpts))
         : baseName;
 
     const convertFn = _worldInfoModule?.convertCharacterBook || ctx?.convertCharacterBook;

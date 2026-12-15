@@ -3,30 +3,50 @@
  */
 
 const SUFFIX_RE = /^(.*?)\s*\((\d+)\)$/;
+const IMPORT_SUFFIX_MODES = new Set(['number', 'date', 'custom']);
 
 /**
- * Resolve a unique worldbook name against `existingNames`.
- * Appends ` (1)` or increments an existing trailing ` (N)` suffix when conflicted.
+ * Strip filesystem-unsafe characters and bound custom import suffix length.
  *
- * @param {string} baseName
- * @param {Iterable<string> | null | undefined} existingNames
+ * @param {any} raw
  * @returns {string}
  */
-export function resolveUniqueWorldbookName(baseName, existingNames) {
-    const clean = String(baseName ?? '').trim();
-    if (!clean) return '';
+export function sanitizeWorldbookSuffix(raw) {
+    return String(raw ?? '')
+        .replace(/[\\/:*?"<>|\r\n\t]+/g, '')
+        .trim()
+        .slice(0, 24);
+}
 
-    const existing = new Set();
-    if (existingNames && typeof existingNames[Symbol.iterator] === 'function') {
-        for (const item of existingNames) {
-            const name = String(item ?? '').trim();
-            if (name) existing.add(name);
-        }
-    }
-    if (!existing.has(clean)) return clean;
+/**
+ * Compact `MM-DD` local date suffix used when `suffixMode === 'date'`.
+ *
+ * @param {number} [now=Date.now()]
+ * @returns {string}
+ */
+export function formatImportDateSuffix(now = Date.now()) {
+    const ms = Number.isFinite(now) ? now : Date.now();
+    const d = new Date(ms);
+    const pad2 = (n) => String(n).padStart(2, '0');
+    return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
 
-    const match = SUFFIX_RE.exec(clean);
-    let stem = clean;
+/**
+ * Extract normalized suffix options from settings objects.
+ *
+ * @param {Record<string, any> | null | undefined} settings
+ * @returns {{ suffixMode: 'number' | 'date' | 'custom', customSuffix: string }}
+ */
+export function normalizeSuffixOptionsFromSettings(settings) {
+    const rawMode = settings?.protectWorldbookImportSuffixMode;
+    const suffixMode = IMPORT_SUFFIX_MODES.has(rawMode) ? rawMode : 'number';
+    const customSuffix = sanitizeWorldbookSuffix(settings?.protectWorldbookImportCustomSuffix);
+    return { suffixMode, customSuffix };
+}
+
+function resolveNumericSuffix(base, existing) {
+    const match = SUFFIX_RE.exec(base);
+    let stem = base;
     let nextNum = 1;
     if (match) {
         const parsedStem = match[1].trim();
@@ -43,6 +63,48 @@ export function resolveUniqueWorldbookName(baseName, existingNames) {
         candidate = `${stem} (${nextNum})`;
     }
     return candidate;
+}
+
+/**
+ * Resolve a unique worldbook name against `existingNames`.
+ * Supports numeric `(1)` (default), local import date (`MM-DD`), or user-defined suffix,
+ * automatically falling back to numeric increment when the suffixed name already collides.
+ *
+ * @param {string} baseName
+ * @param {Iterable<string> | null | undefined} existingNames
+ * @param {{ suffixMode?: 'number' | 'date' | 'custom', customSuffix?: string, now?: number } | null} [options]
+ * @returns {string}
+ */
+export function resolveUniqueWorldbookName(baseName, existingNames, options = null) {
+    const clean = String(baseName ?? '').trim();
+    if (!clean) return '';
+
+    const existing = new Set();
+    if (existingNames && typeof existingNames[Symbol.iterator] === 'function') {
+        for (const item of existingNames) {
+            const name = String(item ?? '').trim();
+            if (name) existing.add(name);
+        }
+    }
+    if (!existing.has(clean)) return clean;
+
+    const suffixMode = options?.suffixMode;
+    if (suffixMode === 'date') {
+        const dateCandidate = `${clean} ${formatImportDateSuffix(options.now)}`;
+        return existing.has(dateCandidate) ? resolveNumericSuffix(dateCandidate, existing) : dateCandidate;
+    }
+
+    if (suffixMode === 'custom') {
+        const suffix = sanitizeWorldbookSuffix(options.customSuffix);
+        if (suffix) {
+            const customCandidate = /^[\s\-_([（【·.]/.test(suffix)
+                ? `${clean}${suffix}`
+                : `${clean} ${suffix}`;
+            return existing.has(customCandidate) ? resolveNumericSuffix(customCandidate, existing) : customCandidate;
+        }
+    }
+
+    return resolveNumericSuffix(clean, existing);
 }
 
 /**

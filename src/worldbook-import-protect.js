@@ -9,8 +9,11 @@ import { charaFileName } from './core/settings.js';
 import {
     extractWorldbookJsonBaseName,
     formatCharacterImportTime,
+    formatImportDateSuffix,
+    normalizeSuffixOptionsFromSettings,
     parseCharacterImportTimestamp,
     resolveUniqueWorldbookName,
+    sanitizeWorldbookSuffix,
 } from './core/worldbook-name.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
 
@@ -32,7 +35,7 @@ export function isValidWorldbookJson(data) {
  * @param {Array<{ name: string }>} files
  * @param {Iterable<string>} existingWorldNames
  */
-export function planWorldbookFileImport(files, existingWorldNames) {
+export function planWorldbookFileImport(files, existingWorldNames, options = null) {
     const existingSet = new Set();
     if (existingWorldNames && typeof existingWorldNames[Symbol.iterator] === 'function') {
         for (const item of existingWorldNames) {
@@ -41,6 +44,7 @@ export function planWorldbookFileImport(files, existingWorldNames) {
         }
     }
 
+    const suffixOptions = options?.suffixOptions || (options?.suffixMode ? options : null);
     const reservedNames = new Set(existingSet);
     const seenClean = new Set();
     const preliminary = [];
@@ -70,7 +74,7 @@ export function planWorldbookFileImport(files, existingWorldNames) {
         } else if (item.kind === 'clean') {
             clean.push({ file: item.file, targetName: item.targetName });
         } else {
-            const suggestedName = resolveUniqueWorldbookName(item.originalName, reservedNames);
+            const suggestedName = resolveUniqueWorldbookName(item.originalName, reservedNames, suffixOptions);
             reservedNames.add(suggestedName);
             conflicts.push({
                 file: item.file,
@@ -164,7 +168,144 @@ function formatOwnersSummary(owners) {
     return `${list.slice(0, 2).join('、')} 等 ${list.length} 张卡`;
 }
 
-function renderComparisonPreviewHtml({ originalName, suggestedName, existingOwners = [], newMeta = '' }) {
+function renderInlineRenameEditorHtml({ suggestedName, savedCustomSuffix = '' }) {
+    const cleanSaved = sanitizeWorldbookSuffix(savedCustomSuffix);
+    const dateLabel = formatImportDateSuffix();
+    const chips = [
+        { preset: 'number', label: '(1)' },
+        { preset: 'date', label: dateLabel },
+        { preset: 'custom:-新版', label: '-新版' },
+        { preset: 'custom:-备份', label: '-备份' },
+    ];
+    if (cleanSaved && cleanSaved !== '-新版' && cleanSaved !== '-备份') {
+        chips.push({ preset: 'saved', label: cleanSaved });
+    }
+    return `
+        <div class="wbo-import-rename-editor" data-import-rename-editor hidden>
+            <div class="wbo-import-suffix-chips" role="group" aria-label="快捷后缀">
+                ${chips.map((chip) => `<button type="button" class="wbo-import-suffix-chip" data-import-suffix-preset="${esc(chip.preset)}">${esc(chip.label)}</button>`).join('')}
+            </div>
+            <input type="text" class="wbo-input wbo-import-rename-input" data-import-rename-input value="${esc(suggestedName)}" maxlength="120" autocomplete="off" spellcheck="false" aria-label="自定义新世界书名称">
+            <div class="wbo-import-rename-hint" data-import-rename-hint hidden></div>
+        </div>
+    `;
+}
+
+function bindInlineRenameController({
+    modal,
+    originalName,
+    initialSuggestedName,
+    existingNames = [],
+    savedCustomSuffix = '',
+    primaryBtn,
+    formatPrimaryLabel,
+}) {
+    const existingSet = new Set();
+    for (const name of Array.isArray(existingNames) ? existingNames : []) {
+        const clean = String(name ?? '').trim();
+        if (clean) existingSet.add(clean);
+    }
+    if (originalName) existingSet.add(String(originalName).trim());
+
+    const toggleBtn = modal.querySelector('[data-import-rename-toggle]');
+    const editorEl = modal.querySelector('[data-import-rename-editor]');
+    const inputEl = modal.querySelector('[data-import-rename-input]');
+    const hintEl = modal.querySelector('[data-import-rename-hint]');
+    const displayEl = modal.querySelector('[data-import-target-display]');
+    const chipEls = [...modal.querySelectorAll('[data-import-suffix-preset]')];
+    const cleanSaved = sanitizeWorldbookSuffix(savedCustomSuffix);
+
+    let chosenName = initialSuggestedName;
+
+    const resolvePresetName = (preset) => {
+        if (preset === 'number') {
+            return resolveUniqueWorldbookName(originalName, existingSet, { suffixMode: 'number' });
+        }
+        if (preset === 'date') {
+            return resolveUniqueWorldbookName(originalName, existingSet, { suffixMode: 'date' });
+        }
+        if (preset === 'saved' && cleanSaved) {
+            return resolveUniqueWorldbookName(originalName, existingSet, { suffixMode: 'custom', customSuffix: cleanSaved });
+        }
+        if (preset.startsWith('custom:')) {
+            return resolveUniqueWorldbookName(originalName, existingSet, { suffixMode: 'custom', customSuffix: preset.slice(7) });
+        }
+        return initialSuggestedName;
+    };
+
+    const syncChipStates = (activeValue) => {
+        for (const chip of chipEls) {
+            const preset = chip.getAttribute('data-import-suffix-preset') || '';
+            const matches = resolvePresetName(preset) === activeValue;
+            chip.classList.toggle('is-active', matches);
+            chip.setAttribute('aria-pressed', matches ? 'true' : 'false');
+        }
+    };
+
+    const applyCandidate = (rawValue) => {
+        const trimmed = String(rawValue ?? '').trim();
+        if (!trimmed) {
+            if (hintEl) {
+                hintEl.textContent = '新世界书名称不能为空';
+                hintEl.hidden = false;
+            }
+            if (primaryBtn) primaryBtn.disabled = true;
+            syncChipStates('');
+            return;
+        }
+        if (existingSet.has(trimmed)) {
+            if (hintEl) {
+                hintEl.textContent = `书库中已有「${trimmed}」，请换个名字以免覆盖`;
+                hintEl.hidden = false;
+            }
+            if (primaryBtn) primaryBtn.disabled = true;
+            syncChipStates('');
+            return;
+        }
+        chosenName = trimmed;
+        if (hintEl) hintEl.hidden = true;
+        if (primaryBtn) {
+            primaryBtn.disabled = false;
+            primaryBtn.textContent = formatPrimaryLabel(trimmed);
+        }
+        if (displayEl) displayEl.textContent = `《${trimmed}》`;
+        syncChipStates(trimmed);
+    };
+
+    syncChipStates(chosenName);
+
+    toggleBtn?.addEventListener('click', () => {
+        if (!(editorEl instanceof HTMLElement)) return;
+        const willShow = editorEl.hidden;
+        editorEl.hidden = !willShow;
+        toggleBtn.setAttribute('aria-expanded', willShow ? 'true' : 'false');
+        toggleBtn.textContent = willShow ? '收起' : '改名';
+    });
+
+    for (const chip of chipEls) {
+        chip.addEventListener('click', () => {
+            const preset = chip.getAttribute('data-import-suffix-preset') || '';
+            const nextName = resolvePresetName(preset);
+            if (inputEl instanceof HTMLInputElement) inputEl.value = nextName;
+            applyCandidate(nextName);
+        });
+    }
+
+    inputEl?.addEventListener('input', () => {
+        applyCandidate(inputEl.value);
+    });
+
+    return () => chosenName;
+}
+
+function renderComparisonPreviewHtml({
+    originalName,
+    suggestedName,
+    existingOwners = [],
+    newMeta = '',
+    allowInlineRename = false,
+    savedCustomSuffix = '',
+}) {
     const ownerSummary = formatOwnersSummary(existingOwners);
     const oldMetaText = ownerSummary
         ? `绑定角色：${ownerSummary} · 原样保留`
@@ -181,31 +322,36 @@ function renderComparisonPreviewHtml({ originalName, suggestedName, existingOwne
             <div class="wbo-import-preview-row is-new">
                 <span class="wbo-import-preview-badge">顺延新书</span>
                 <div class="wbo-import-preview-content">
-                    <div class="wbo-import-preview-book">《${esc(suggestedName)}》</div>
+                    <div class="wbo-import-preview-book-line">
+                        <span class="wbo-import-preview-book" data-import-target-display>《${esc(suggestedName)}》</span>
+                        ${allowInlineRename ? '<button type="button" class="wbo-import-rename-toggle" data-import-rename-toggle aria-expanded="false">改名</button>' : ''}
+                    </div>
                     <div class="wbo-import-preview-meta">${esc(newMeta || '本次导入独立保存 · 不覆盖旧书')}</div>
+                    ${allowInlineRename ? renderInlineRenameEditorHtml({ suggestedName, savedCustomSuffix }) : ''}
                 </div>
             </div>
         </div>
     `;
 }
 
-function renderOnboardingExtrasHtml({ disableAttr, disableText = '不需要此保护，关闭并按原生导入', isFirstTime }) {
+function renderOnboardingExtrasHtml({ disableAttr, disableText = '不需要此保护，关闭并按原生导入' }) {
     const dontAsk = `
         <label class="wbo-check-line wbo-import-dont-ask">
             <input type="checkbox" data-import-dont-ask-again>
-            <span>以后遇到同名自动顺延 (1) 共存，不再每次弹窗</span>
+            <span>以后遇到同名自动顺延共存，不再每次弹窗</span>
         </label>
     `;
-    const disableBtn = isFirstTime
-        ? `<button type="button" class="wbo-btn wbo-import-disable-btn" ${disableAttr}>${esc(disableText)}</button>`
-        : '';
-    const footnote = isFirstTime
-        ? '<p class="wbo-import-conflict-footnote">可随时在「世界书管理器 → 设置 → 高级」修改或重新开启。</p>'
-        : '';
+    const disableBtn = `<button type="button" class="wbo-btn wbo-import-disable-btn" ${disableAttr}>${esc(disableText)}</button>`;
+    const footnote = '<p class="wbo-import-conflict-footnote">可随时在「世界书管理器 → 设置 → 高级」修改或重新开启。</p>';
     return { dontAsk, disableBtn, footnote };
 }
 
-export function showWorldbookImportConflictModal({ plan, totalFiles, isFirstTime = false }) {
+export function showWorldbookImportConflictModal({
+    plan,
+    totalFiles,
+    existingNames = [],
+    savedCustomSuffix = '',
+}) {
     const { clean, conflicts, passthrough } = plan;
     const isSingleConflict = totalFiles === 1 && conflicts.length === 1;
     const single = conflicts[0];
@@ -217,12 +363,11 @@ export function showWorldbookImportConflictModal({ plan, totalFiles, isFirstTime
     const { dontAsk, disableBtn, footnote } = renderOnboardingExtrasHtml({
         disableAttr: 'data-import-choice="disable"',
         disableText: '不需要此保护，关闭并直接覆盖',
-        isFirstTime,
     });
     const singleLeadGroup = `
         <div class="wbo-import-conflict-lead-group">
             <p class="wbo-import-conflict-lead">书库中已存在同名世界书「<b>${esc(single.originalName)}</b>」。</p>
-            <p class="wbo-import-conflict-lead is-note">酒馆原生直接导入会覆盖原世界书文件；顺延另存为「<b>${esc(single.suggestedName)}</b>」可完整保留旧书：</p>
+            <p class="wbo-import-conflict-lead is-note">酒馆原生直接导入会覆盖原世界书文件；顺延另存为新书可完整保留旧书：</p>
         </div>
     `;
     const singlePreview = renderComparisonPreviewHtml({
@@ -230,7 +375,10 @@ export function showWorldbookImportConflictModal({ plan, totalFiles, isFirstTime
         suggestedName: single.suggestedName,
         existingOwners: single.existingOwners || [],
         newMeta: '本次导入的文件将另存为独立新书',
+        allowInlineRename: true,
+        savedCustomSuffix,
     });
+    const formatPrimaryLabel = (name) => `另存为「${name}」并保留旧书`;
 
     const bodyHtml = isSingleConflict
         ? `
@@ -239,10 +387,10 @@ export function showWorldbookImportConflictModal({ plan, totalFiles, isFirstTime
                 ${singlePreview}
                 ${dontAsk}
                 <div class="wbo-import-conflict-actions">
-                    <button type="button" class="wbo-btn wbo-btn-primary" data-import-choice="rename">另存为「${esc(single.suggestedName)}」并保留旧书</button>
-                    <button type="button" class="wbo-btn" data-import-choice="overwrite">按酒馆原生直接覆盖「${esc(single.originalName)}」</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-safe" data-import-choice="rename">${esc(formatPrimaryLabel(single.suggestedName))}</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-native" data-import-choice="overwrite">按酒馆原生直接覆盖「${esc(single.originalName)}」</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-cancel" data-import-choice="cancel">取消导入世界书</button>
                     ${disableBtn}
-                    <button type="button" class="wbo-btn wbo-btn-subtle" data-import-choice="cancel">取消</button>
                 </div>
                 ${footnote}
             </div>
@@ -274,10 +422,10 @@ export function showWorldbookImportConflictModal({ plan, totalFiles, isFirstTime
                 </div>
                 ${dontAsk}
                 <div class="wbo-import-conflict-actions">
-                    <button type="button" class="wbo-btn wbo-btn-primary" data-import-batch="apply">一键全部加后缀保留</button>
-                    <button type="button" class="wbo-btn" data-import-batch="overwrite-all">全部按酒馆原生覆盖原有</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-safe" data-import-batch="apply">一键全部顺延保留</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-native" data-import-batch="overwrite-all">全部按酒馆原生覆盖原有</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-cancel" data-import-choice="cancel">取消导入世界书</button>
                     ${disableBtn}
-                    <button type="button" class="wbo-btn wbo-btn-subtle" data-import-choice="cancel">取消</button>
                 </div>
                 ${footnote}
             </div>
@@ -315,13 +463,33 @@ export function showWorldbookImportConflictModal({ plan, totalFiles, isFirstTime
         }, { capture: true, signal: lifecycle.signal });
 
         if (isSingleConflict) {
+            const renameBtn = modal.querySelector('[data-import-choice="rename"]');
+            const getChosenName = bindInlineRenameController({
+                modal,
+                originalName: single.originalName,
+                initialSuggestedName: single.suggestedName,
+                existingNames,
+                savedCustomSuffix,
+                primaryBtn: renameBtn,
+                formatPrimaryLabel,
+            });
             modal.querySelectorAll('[data-import-choice]').forEach((btn) => {
                 btn.addEventListener('click', () => {
                     const choice = btn.getAttribute('data-import-choice');
-                    if (choice === 'rename') finish({ canceled: false, policies: ['rename'], dontAskAgain: readDontAsk() });
-                    else if (choice === 'overwrite') finish({ canceled: false, policies: ['overwrite'], dontAskAgain: false });
-                    else if (choice === 'disable') finish({ canceled: false, policies: ['overwrite'], disableProtection: true });
-                    else finish({ canceled: true });
+                    if (choice === 'rename') {
+                        finish({
+                            canceled: false,
+                            policies: ['rename'],
+                            customNames: [getChosenName()],
+                            dontAskAgain: readDontAsk(),
+                        });
+                    } else if (choice === 'overwrite') {
+                        finish({ canceled: false, policies: ['overwrite'], dontAskAgain: false });
+                    } else if (choice === 'disable') {
+                        finish({ canceled: false, policies: ['overwrite'], disableProtection: true });
+                    } else {
+                        finish({ canceled: true });
+                    }
                 });
             });
             return;
@@ -394,7 +562,8 @@ export function createWorldbookImportProtector({
             return { action: 'passthrough', intercepted: false };
         }
 
-        const plan = planWorldbookFileImport(files, existingNames);
+        const suffixOptions = normalizeSuffixOptionsFromSettings(settings);
+        const plan = planWorldbookFileImport(files, existingNames, { suffixOptions });
         if (plan.conflicts.length === 0) {
             trackImports(files.map((file) => file.name), existingNames);
             return { action: 'passthrough', intercepted: false };
@@ -412,7 +581,13 @@ export function createWorldbookImportProtector({
         }
         const decision = autoMode
             ? { canceled: false, policies: plan.conflicts.map(() => 'rename'), autoApplied: true }
-            : await promptConflict({ plan, totalFiles: files.length, isFirstTime: !settings.protectWorldbookImportIntroSeen });
+            : await promptConflict({
+                plan,
+                totalFiles: files.length,
+                existingNames,
+                savedCustomSuffix: suffixOptions.customSuffix,
+                isFirstTime: !settings.protectWorldbookImportIntroSeen,
+            });
         if (!decision || decision.canceled) {
             return { action: 'canceled', intercepted: true, saved: [], forwarded: 0 };
         }
@@ -424,6 +599,7 @@ export function createWorldbookImportProtector({
         }
 
         const policies = Array.isArray(decision.policies) ? decision.policies : [];
+        const customNames = Array.isArray(decision.customNames) ? decision.customNames : [];
         const toRename = [];
         const toForward = [
             ...plan.clean.map((item) => item.file),
@@ -433,12 +609,12 @@ export function createWorldbookImportProtector({
         plan.conflicts.forEach((conflict, index) => {
             const policy = policies[index] || 'rename';
             if (policy === 'overwrite') toForward.push(conflict.file);
-            else if (policy === 'rename') toRename.push(conflict);
+            else if (policy === 'rename') toRename.push({ item: conflict, customName: customNames[index] || '' });
         });
 
         const saved = [];
         const errors = [];
-        for (const item of toRename) {
+        for (const { item, customName } of toRename) {
             let parsed;
             try {
                 parsed = JSON.parse(await item.file.text());
@@ -451,7 +627,10 @@ export function createWorldbookImportProtector({
                 continue;
             }
             const knownBefore = getWorldNames?.() || [];
-            const uniqueName = resolveUniqueWorldbookName(item.originalName, [...knownBefore, ...saved]);
+            const cleanCustom = String(customName ?? '').trim();
+            const uniqueName = cleanCustom
+                ? resolveUniqueWorldbookName(cleanCustom, [...knownBefore, ...saved])
+                : resolveUniqueWorldbookName(item.originalName, [...knownBefore, ...saved], suffixOptions);
             trackImports([`${uniqueName}.json`], knownBefore);
             const res = await saveWorldbook(uniqueName, parsed, { deferRefresh: true });
             if (res?.ok) {
@@ -563,28 +742,31 @@ export function showCharacterBookConflictModal({
     suggestedName,
     sharedCharNames = [],
     sharedOwners = [],
+    existingNames = [],
+    savedCustomSuffix = '',
     entryCount = 0,
-    isFirstTime = false,
 }) {
     const ownersForPreview = Array.isArray(sharedOwners) && sharedOwners.length > 0 ? sharedOwners : sharedCharNames;
     const leadGroupHtml = `
         <div class="wbo-import-conflict-lead-group">
             <p class="wbo-import-conflict-lead">新导入的角色卡「<b>${esc(charName)}</b>」自带世界书「<b>${esc(conflictName)}</b>」（${entryCount} 条），与已有世界书重名。</p>
-            <p class="wbo-import-conflict-lead is-note">酒馆原生导入不会自动为同名书改名，容易导致新旧角色卡共用或互相覆盖；可将新卡拆分为「<b>${esc(suggestedName)}</b>」独立使用：</p>
+            <p class="wbo-import-conflict-lead is-note">酒馆原生导入不会自动为同名书改名，容易导致新旧角色卡共用或互相覆盖；可将新卡拆分为独立新书使用：</p>
         </div>
     `;
 
     const { dontAsk, disableBtn, footnote } = renderOnboardingExtrasHtml({
         disableAttr: 'data-char-import-choice="disable"',
         disableText: '不需要此保护，关闭并保持现状',
-        isFirstTime,
     });
     const previewHtml = renderComparisonPreviewHtml({
         originalName: conflictName,
         suggestedName,
         existingOwners: ownersForPreview,
         newMeta: `仅绑定到新卡「${charName}」· 独立共存`,
+        allowInlineRename: true,
+        savedCustomSuffix,
     });
+    const formatPrimaryLabel = (name) => `另存为「${name}」并仅绑定此新卡`;
 
     const bodyHtml = `
         <div class="wbo-import-conflict-dialog" data-wbo-char-import-conflict>
@@ -592,9 +774,9 @@ export function showCharacterBookConflictModal({
             ${previewHtml}
             ${dontAsk}
             <div class="wbo-import-conflict-actions">
-                <button type="button" class="wbo-btn wbo-btn-primary" data-char-import-choice="rename">另存为「${esc(suggestedName)}」并仅绑定此新卡</button>
+                <button type="button" class="wbo-btn wbo-import-btn-safe" data-char-import-choice="rename">${esc(formatPrimaryLabel(suggestedName))}</button>
+                <button type="button" class="wbo-btn wbo-import-btn-cancel" data-char-import-choice="keep">暂不拆分（保持共用）</button>
                 ${disableBtn}
-                <button type="button" class="wbo-btn wbo-btn-subtle" data-char-import-choice="keep">暂不拆分（保持共用）</button>
             </div>
             ${footnote}
         </div>
@@ -623,6 +805,16 @@ export function showCharacterBookConflictModal({
         });
 
         const readDontAsk = () => Boolean(modal.querySelector('[data-import-dont-ask-again]')?.checked);
+        const renameBtn = modal.querySelector('[data-char-import-choice="rename"]');
+        const getChosenName = bindInlineRenameController({
+            modal,
+            originalName: conflictName,
+            initialSuggestedName: suggestedName,
+            existingNames,
+            savedCustomSuffix,
+            primaryBtn: renameBtn,
+            formatPrimaryLabel,
+        });
 
         document.addEventListener('keydown', (ev) => {
             if (ev.key === 'Escape' && !ev.isComposing && overlay.isConnected) {
@@ -634,9 +826,17 @@ export function showCharacterBookConflictModal({
         modal.querySelectorAll('[data-char-import-choice]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const raw = btn.getAttribute('data-char-import-choice');
-                if (raw === 'rename') finish({ choice: 'rename', dontAskAgain: readDontAsk() });
-                else if (raw === 'disable') finish({ choice: 'disable', disableProtection: true });
-                else finish({ choice: 'keep', dontAskAgain: false });
+                if (raw === 'rename') {
+                    finish({
+                        choice: 'rename',
+                        customTargetName: getChosenName(),
+                        dontAskAgain: readDontAsk(),
+                    });
+                } else if (raw === 'disable') {
+                    finish({ choice: 'disable', disableProtection: true });
+                } else {
+                    finish({ choice: 'keep', dontAskAgain: false });
+                }
             });
         });
     });
@@ -883,7 +1083,8 @@ export function createCharacterImportBookProtector({
                     if (curSettings.protectWorldbookImportOverwrite === false) continue;
 
                     const worldNamesSet = new Set(getWorldNames?.() || []);
-                    const suggestedName = resolveUniqueWorldbookName(item.baseName, worldNamesSet);
+                    const suffixOptions = normalizeSuffixOptionsFromSettings(curSettings);
+                    const suggestedName = resolveUniqueWorldbookName(item.baseName, worldNamesSet, suffixOptions);
                     const autoMode = curSettings.protectWorldbookImportMode === 'auto';
                     const rawPromptResult = autoMode
                         ? { choice: 'rename', autoApplied: true }
@@ -893,6 +1094,8 @@ export function createCharacterImportBookProtector({
                             suggestedName,
                             sharedCharNames: item.sharedCharNames,
                             sharedOwners: item.sharedOwners || [],
+                            existingNames: [...worldNamesSet],
+                            savedCustomSuffix: suffixOptions.customSuffix,
                             entryCount: item.entryCount,
                             isFirstTime: !curSettings.protectWorldbookImportIntroSeen,
                         });
@@ -911,6 +1114,7 @@ export function createCharacterImportBookProtector({
 
                     const res = await importEmbeddedBook?.(item.avatar, {
                         renameOnConflict: true,
+                        customTargetName: normalized.customTargetName || '',
                         settings: getSettings?.(),
                     });
                     if (disposed) continue;
@@ -1073,7 +1277,7 @@ export function resolveCardEmbeddedConflict(card, existingNamesSet) {
  * Parse candidate `.png`/`.json` character cards before SillyTavern's native import runs,
  * partitioning clean vs conflicting embedded worldbooks while leaving non-cards untouched.
  */
-export async function planCharacterCardFileImport(files, existingWorldNames, { readCard = readReplacementCard } = {}) {
+export async function planCharacterCardFileImport(files, existingWorldNames, { readCard = readReplacementCard, suffixOptions = null } = {}) {
     const reservedNames = buildReservedWorldNames(existingWorldNames);
     const clean = [];
     const conflicts = [];
@@ -1104,7 +1308,7 @@ export async function planCharacterCardFileImport(files, existingWorldNames, { r
             continue;
         }
 
-        const suggestedName = resolveUniqueWorldbookName(info.conflictName, reservedNames);
+        const suggestedName = resolveUniqueWorldbookName(info.conflictName, reservedNames, suffixOptions);
         reservedNames.add(suggestedName);
         conflicts.push({
             file,
@@ -1120,7 +1324,13 @@ export async function planCharacterCardFileImport(files, existingWorldNames, { r
     return { clean, conflicts, passthrough };
 }
 
-export function showCharacterFileImportConflictModal({ plan, totalFiles, isFirstTime = false }) {
+export function showCharacterFileImportConflictModal({
+    plan,
+    totalFiles,
+    existingNames = [],
+    savedCustomSuffix = '',
+    isFirstTime = false,
+}) {
     const { clean, conflicts, passthrough } = plan;
     const isSingleConflict = totalFiles === 1 && conflicts.length === 1;
     const single = conflicts[0];
@@ -1131,13 +1341,12 @@ export function showCharacterFileImportConflictModal({ plan, totalFiles, isFirst
     const { dontAsk, disableBtn, footnote } = renderOnboardingExtrasHtml({
         disableAttr: 'data-char-file-choice="disable"',
         disableText: '不需要此保护，关闭并按原生导入',
-        isFirstTime,
     });
     const singleLeadGroup = `
         <div class="wbo-import-conflict-lead-group">
             <p class="wbo-import-conflict-lead">新角色卡「<b>${esc(single.charName)}</b>」自带的世界书，与已有「<b>${esc(single.originalName)}</b>」重名。</p>
             <p class="wbo-import-conflict-lead is-note">酒馆原生导入同名角色卡时，会直接用新世界书覆盖旧卡的原世界书（或让两张卡共用同一本）。</p>
-            ${isFirstTime ? `<p class="wbo-import-conflict-lead is-note">本插件可在导入前把新书自动顺延为「<b>${esc(single.suggestedName)}</b>」独立保存，旧卡与旧书原样保留：</p>` : ''}
+            ${isFirstTime ? `<p class="wbo-import-conflict-lead is-note">本插件可在导入前把新书自动顺延保存为独立新书，旧卡与旧书原样保留：</p>` : ''}
         </div>
     `;
     const singlePreview = renderComparisonPreviewHtml({
@@ -1145,7 +1354,10 @@ export function showCharacterFileImportConflictModal({ plan, totalFiles, isFirst
         suggestedName: single.suggestedName,
         existingOwners: single.existingOwners || [],
         newMeta: `新导入角色「${single.charName}」独立绑定 · 顺延共存`,
+        allowInlineRename: true,
+        savedCustomSuffix,
     });
+    const formatPrimaryLabel = (name) => `顺延为「${name}」并导入`;
 
     const bodyHtml = isSingleConflict
         ? `
@@ -1154,10 +1366,10 @@ export function showCharacterFileImportConflictModal({ plan, totalFiles, isFirst
                 ${singlePreview}
                 ${dontAsk}
                 <div class="wbo-import-conflict-actions">
-                    <button type="button" class="wbo-btn wbo-btn-primary" data-char-file-choice="rename">顺延为「${esc(single.suggestedName)}」并导入（推荐）</button>
-                    <button type="button" class="wbo-btn" data-char-file-choice="keep">按酒馆原生直接导入（会覆盖旧书）</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-safe" data-char-file-choice="rename">${esc(formatPrimaryLabel(single.suggestedName))}</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-native" data-char-file-choice="keep">按酒馆原生直接导入（会覆盖旧书）</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-cancel" data-char-file-choice="cancel">取消导入角色卡</button>
                     ${disableBtn}
-                    <button type="button" class="wbo-btn wbo-btn-subtle" data-char-file-choice="cancel">取消</button>
                 </div>
                 ${footnote}
             </div>
@@ -1189,10 +1401,10 @@ export function showCharacterFileImportConflictModal({ plan, totalFiles, isFirst
                 </div>
                 ${dontAsk}
                 <div class="wbo-import-conflict-actions">
-                    <button type="button" class="wbo-btn wbo-btn-primary" data-char-file-batch="apply">一键全部加后缀导入</button>
-                    <button type="button" class="wbo-btn" data-char-file-batch="keep-all">全部按酒馆原生导入（会覆盖旧书）</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-safe" data-char-file-batch="apply">一键全部加后缀导入</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-native" data-char-file-batch="keep-all">全部按酒馆原生导入（会覆盖旧书）</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-cancel" data-char-file-choice="cancel">取消导入角色卡</button>
                     ${disableBtn}
-                    <button type="button" class="wbo-btn wbo-btn-subtle" data-char-file-choice="cancel">取消</button>
                 </div>
                 ${footnote}
             </div>
@@ -1230,13 +1442,33 @@ export function showCharacterFileImportConflictModal({ plan, totalFiles, isFirst
         }, { capture: true, signal: lifecycle.signal });
 
         if (isSingleConflict) {
+            const renameBtn = modal.querySelector('[data-char-file-choice="rename"]');
+            const getChosenName = bindInlineRenameController({
+                modal,
+                originalName: single.originalName,
+                initialSuggestedName: single.suggestedName,
+                existingNames,
+                savedCustomSuffix,
+                primaryBtn: renameBtn,
+                formatPrimaryLabel,
+            });
             modal.querySelectorAll('[data-char-file-choice]').forEach((btn) => {
                 btn.addEventListener('click', () => {
                     const choice = btn.getAttribute('data-char-file-choice');
-                    if (choice === 'rename') finish({ canceled: false, policies: ['rename'], dontAskAgain: readDontAsk() });
-                    else if (choice === 'keep') finish({ canceled: false, policies: ['keep'], dontAskAgain: false });
-                    else if (choice === 'disable') finish({ canceled: false, policies: ['keep'], disableProtection: true });
-                    else finish({ canceled: true });
+                    if (choice === 'rename') {
+                        finish({
+                            canceled: false,
+                            policies: ['rename'],
+                            customNames: [getChosenName()],
+                            dontAskAgain: readDontAsk(),
+                        });
+                    } else if (choice === 'keep') {
+                        finish({ canceled: false, policies: ['keep'], dontAskAgain: false });
+                    } else if (choice === 'disable') {
+                        finish({ canceled: false, policies: ['keep'], disableProtection: true });
+                    } else {
+                        finish({ canceled: true });
+                    }
                 });
             });
             return;
@@ -1387,7 +1619,9 @@ export function createCharacterFileImportProtector({
 
     async function processFiles(files, forwardFn) {
         const existingNames = getWorldNames?.() || [];
-        const plan = await planCharacterCardFileImport(files, existingNames, { readCard });
+        const settings = getSettings?.() || {};
+        const suffixOptions = normalizeSuffixOptionsFromSettings(settings);
+        const plan = await planCharacterCardFileImport(files, existingNames, { readCard, suffixOptions });
         if (_disposed) return { action: 'disposed', intercepted: true, forwarded: 0, renamed: [] };
 
         if (plan.conflicts.length === 0) {
@@ -1400,7 +1634,6 @@ export function createCharacterFileImportProtector({
             return { action: 'passthrough', intercepted: true, forwarded: files.length, renamed: [] };
         }
 
-        const settings = getSettings?.() || {};
         const autoMode = settings.protectWorldbookImportMode === 'auto';
         if (!autoMode) {
             for (const item of plan.conflicts) {
@@ -1409,7 +1642,13 @@ export function createCharacterFileImportProtector({
         }
         const decision = autoMode
             ? { canceled: false, policies: plan.conflicts.map(() => 'rename'), autoApplied: true }
-            : await promptConflict({ plan, totalFiles: files.length, isFirstTime: !settings.protectWorldbookImportIntroSeen });
+            : await promptConflict({
+                plan,
+                totalFiles: files.length,
+                existingNames,
+                savedCustomSuffix: suffixOptions.customSuffix,
+                isFirstTime: !settings.protectWorldbookImportIntroSeen,
+            });
         if (_disposed || !decision || decision.canceled) {
             return { action: 'canceled', intercepted: true, forwarded: 0, renamed: [] };
         }
@@ -1421,6 +1660,7 @@ export function createCharacterFileImportProtector({
         }
 
         const policies = Array.isArray(decision.policies) ? decision.policies : [];
+        const customNames = Array.isArray(decision.customNames) ? decision.customNames : [];
         const outFiles = [
             ...plan.clean.map((item) => item.file),
             ...plan.passthrough.map((item) => item.file),
@@ -1437,7 +1677,10 @@ export function createCharacterFileImportProtector({
             }
             const knownBefore = getWorldNames?.() || [];
             const alreadyReserved = renamedEntries.map((entry) => entry.name);
-            const targetName = resolveUniqueWorldbookName(conflict.originalName, [...knownBefore, ...alreadyReserved]);
+            const cleanCustom = String(customNames[index] ?? '').trim();
+            const targetName = cleanCustom
+                ? resolveUniqueWorldbookName(cleanCustom, [...knownBefore, ...alreadyReserved])
+                : resolveUniqueWorldbookName(conflict.originalName, [...knownBefore, ...alreadyReserved], suffixOptions);
             const rewrittenFile = rewriteCardFile(conflict.parsed, targetName);
             outFiles.push(rewrittenFile);
             renamedEntries.push({ name: targetName, book: conflict.characterBook });

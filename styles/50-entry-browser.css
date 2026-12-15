@@ -2257,6 +2257,23 @@
     text-align: center !important;
 }
 
+/* 方案 A：用柔和主题浅底替代刺眼黑底白字，兼顾 5 套主题明暗与跟随酒馆 */
+.wbo-import-conflict-actions .wbo-btn.wbo-import-btn-safe {
+    background: var(--wbo-accent-soft) !important;
+    border-color: var(--wbo-accent) !important;
+    color: var(--wbo-fg) !important;
+    font-weight: 600 !important;
+}
+
+.wbo-import-conflict-actions .wbo-btn.wbo-import-btn-safe:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--wbo-accent) 18%, var(--wbo-surface)) !important;
+    border-color: var(--wbo-accent) !important;
+}
+
+.wbo-import-conflict-actions .wbo-btn.wbo-import-btn-cancel {
+    color: var(--wbo-fg-muted) !important;
+}
+
 .wbo-import-preview-card {
     display: flex;
     flex-direction: column;
@@ -2302,11 +2319,41 @@
     flex: 1 1 auto;
 }
 
+.wbo-import-preview-book-line {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+}
+
 .wbo-import-preview-book {
+    min-width: 0;
+    flex: 1 1 auto;
     font-size: 12.5px;
     font-weight: 600;
     color: var(--wbo-fg);
     overflow-wrap: anywhere;
+}
+
+.wbo-import-rename-toggle {
+    flex: 0 0 auto;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-bg-elevated);
+    color: var(--wbo-fg-muted);
+    font-size: 11px;
+    line-height: 1.5;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.wbo-import-rename-toggle:hover,
+.wbo-import-rename-toggle[aria-expanded="true"] {
+    border-color: var(--wbo-accent);
+    background: var(--wbo-accent-soft);
+    color: var(--wbo-fg);
 }
 
 .wbo-import-preview-meta {
@@ -2316,18 +2363,86 @@
     overflow-wrap: anywhere;
 }
 
+.wbo-setting-inline-row[hidden],
+.wbo-import-protect-suffix-box[hidden],
+.wbo-import-rename-editor[hidden],
+.wbo-import-rename-hint[hidden] {
+    display: none !important;
+}
+
+.wbo-import-rename-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--wbo-border);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.wbo-import-suffix-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-width: 0;
+}
+
+.wbo-import-suffix-chip {
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-bg-elevated);
+    color: var(--wbo-fg);
+    font-size: 11.5px;
+    line-height: 1.4;
+    cursor: pointer;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.wbo-import-suffix-chip:hover {
+    border-color: var(--wbo-border-strong);
+}
+
+.wbo-import-suffix-chip.is-active {
+    border-color: var(--wbo-accent);
+    background: var(--wbo-accent-soft);
+    font-weight: 600;
+}
+
+.wbo-import-rename-input {
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+    box-sizing: border-box;
+}
+
+.wbo-import-rename-hint {
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: var(--wbo-danger, #c53030);
+    overflow-wrap: anywhere;
+}
+
 .wbo-import-dont-ask {
     font-size: 12.5px;
     color: var(--wbo-fg);
 }
 
-.wbo-import-disable-btn {
+.wbo-import-conflict-actions .wbo-btn.wbo-import-disable-btn {
+    border-style: dashed !important;
     border-color: var(--wbo-border) !important;
     background: transparent !important;
     color: var(--wbo-fg-muted) !important;
+    font-size: 12px !important;
+    min-height: 30px !important;
+    padding: 5px 10px !important;
 }
 
-.wbo-import-disable-btn:hover {
+.wbo-import-conflict-actions .wbo-btn.wbo-import-disable-btn:hover {
     border-color: var(--wbo-accent) !important;
     color: var(--wbo-fg) !important;
 }
@@ -2337,6 +2452,46 @@
     font-size: 11.5px;
     line-height: 1.4;
     color: var(--wbo-fg-muted);
+}
+
+.wbo-import-protect-suffix-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.wbo-import-suffix-mode-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+    justify-content: flex-end;
+}
+
+.wbo-import-suffix-mode-btn {
+    height: 28px !important;
+    min-height: 28px !important;
+    max-height: 28px !important;
+    padding: 0 9px !important;
+    font-size: 12px !important;
+}
+
+.wbo-import-suffix-input {
+    width: 184px;
+    min-width: 140px;
+    max-width: 100%;
+    height: 30px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+    box-sizing: border-box;
+}
+
+.wbo-import-suffix-preview {
+    margin: 0;
+    padding-left: 2px;
+    font-size: 11.5px;
+    overflow-wrap: anywhere;
 }
 
 .wbo-cov-shared-card {
@@ -2419,6 +2574,19 @@
     }
 
     .wbo-import-conflict-actions .wbo-btn {
+        width: 100%;
+    }
+
+    .wbo-import-protect-suffix-box .wbo-setting-inline-row {
+        flex-wrap: wrap;
+        align-items: flex-start;
+    }
+
+    .wbo-import-suffix-mode-group {
+        justify-content: flex-start;
+    }
+
+    .wbo-import-suffix-input {
         width: 100%;
     }
 }

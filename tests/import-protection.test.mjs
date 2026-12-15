@@ -6,10 +6,13 @@ import {
     extractWorldbookJsonBaseName,
     findCardsWithConflictingEmbeddedBooks,
     formatCharacterImportTime,
+    formatImportDateSuffix,
     importConfigData,
     normalizeSettings,
+    normalizeSuffixOptionsFromSettings,
     parseCharacterImportTimestamp,
     resolveUniqueWorldbookName,
+    sanitizeWorldbookSuffix,
 } from '../src/core.js';
 import { importEmbeddedWorldbookForCharacter } from '../src/host.js';
 import {
@@ -1143,4 +1146,110 @@ test('collectExistingBookOwners finds primary/shallow/extra bindings sorted chro
     }));
     assert.equal(capturedBookConflict.existingOwners.length, 3);
     assert.equal(capturedBookConflict.existingOwners[1].name, '附加绑定卡');
+});
+
+test('custom/date import suffix options, settings round-trip, and per-import customNames work end to end', async () => {
+    const fixedNow = new Date(2026, 11, 15, 16, 0, 0).getTime();
+    assert.equal(formatImportDateSuffix(fixedNow), '12-15');
+    assert.equal(sanitizeWorldbookSuffix('  -新版/v2?:*  '), '-新版v2');
+
+    // Date suffix + fallback numeric collision
+    assert.equal(
+        resolveUniqueWorldbookName('故事书', ['故事书'], { suffixMode: 'date', now: fixedNow }),
+        '故事书 12-15',
+    );
+    assert.equal(
+        resolveUniqueWorldbookName('故事书', ['故事书', '故事书 12-15'], { suffixMode: 'date', now: fixedNow }),
+        '故事书 12-15 (1)',
+    );
+
+    // Custom suffix: punctuation-prefixed vs plain word + collision fallback
+    assert.equal(
+        resolveUniqueWorldbookName('故事书', ['故事书'], { suffixMode: 'custom', customSuffix: '-新版' }),
+        '故事书-新版',
+    );
+    assert.equal(
+        resolveUniqueWorldbookName('故事书', ['故事书', '故事书-新版'], { suffixMode: 'custom', customSuffix: '-新版' }),
+        '故事书-新版 (1)',
+    );
+    assert.equal(
+        resolveUniqueWorldbookName('故事书', ['故事书'], { suffixMode: 'custom', customSuffix: '备份' }),
+        '故事书 备份',
+    );
+
+    // Settings normalize + backup export/import round-trip
+    assert.equal(DEFAULT_SETTINGS.protectWorldbookImportSuffixMode, 'number');
+    assert.equal(DEFAULT_SETTINGS.protectWorldbookImportCustomSuffix, '');
+    assert.deepEqual(
+        normalizeSuffixOptionsFromSettings({ protectWorldbookImportSuffixMode: 'bad', protectWorldbookImportCustomSuffix: 'a/b' }),
+        { suffixMode: 'number', customSuffix: 'ab' },
+    );
+    const exported = exportConfigData({
+        protectWorldbookImportOverwrite: true,
+        protectWorldbookImportSuffixMode: 'custom',
+        protectWorldbookImportCustomSuffix: '-新版',
+        groups: [],
+    });
+    const importedTarget = normalizeSettings({});
+    importConfigData(importedTarget, exported);
+    assert.equal(importedTarget.protectWorldbookImportSuffixMode, 'custom');
+    assert.equal(importedTarget.protectWorldbookImportCustomSuffix, '-新版');
+
+    // Worldbook JSON protector uses settings default suffix AND honors customNames override
+    const worldNames = ['书Z'];
+    const saved = [];
+    const bookProtector = createWorldbookImportProtector({
+        getSettings: () => ({
+            protectWorldbookImportOverwrite: true,
+            protectWorldbookImportMode: 'ask',
+            protectWorldbookImportSuffixMode: 'custom',
+            protectWorldbookImportCustomSuffix: '-备份',
+        }),
+        getWorldNames: () => [...worldNames],
+        saveWorldbook: async (name) => {
+            worldNames.push(name);
+            saved.push(name);
+            return { ok: true, name };
+        },
+        promptConflict: async ({ plan }) => {
+            assert.equal(plan.conflicts[0].suggestedName, '书Z-备份');
+            return { canceled: false, policies: ['rename'], customNames: ['手写新书名'] };
+        },
+    });
+    await bookProtector.handleChange(makeChangeEvent({
+        id: 'world_import_file',
+        type: 'file',
+        value: 'z',
+        files: [makeJsonFile('书Z.json', { entries: { 0: { uid: 0, content: 'x' } } })],
+    }));
+    assert.deepEqual(saved, ['手写新书名']);
+
+    // Character file protector passes default suffix + honors customNames override
+    const charWorldNames = ['卡书'];
+    let forwardedCard = null;
+    const fileProtector = createCharacterFileImportProtector({
+        fallbackDelayMs: 0,
+        getSettings: () => ({
+            protectWorldbookImportOverwrite: true,
+            protectWorldbookImportMode: 'ask',
+            protectWorldbookImportSuffixMode: 'custom',
+            protectWorldbookImportCustomSuffix: '-新版',
+        }),
+        getWorldNames: () => [...charWorldNames],
+        promptConflict: async ({ plan }) => {
+            assert.equal(plan.conflicts[0].suggestedName, '卡书-新版');
+            return { canceled: false, policies: ['rename'], customNames: ['临时改名卡书'] };
+        },
+        forwardInputFiles: async (_in, files) => {
+            forwardedCard = await readReplacementCard(files[0]);
+            return true;
+        },
+        ensureWorldbookSaved: async (name) => ({ status: 'created', name }),
+    });
+    const png = makePngCardFile('卡.png', {
+        data: { name: '卡', extensions: { world: '卡书' }, character_book: { name: '卡书', entries: [{ id: 0, content: 'x' }] } },
+    });
+    const charRes = await fileProtector.handleInputChange(makeChangeEvent({ id: 'character_import_file', type: 'file', value: 'c', files: [png] }));
+    assert.deepEqual(charRes.renamed, ['临时改名卡书']);
+    assert.equal(forwardedCard.card.data.character_book.name, '临时改名卡书');
 });

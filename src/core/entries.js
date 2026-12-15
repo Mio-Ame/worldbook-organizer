@@ -205,6 +205,10 @@ export function exportConfigData(settings) {
             protectWorldbookImportOverwrite: cfg.protectWorldbookImportOverwrite !== false,
             protectWorldbookImportMode: cfg.protectWorldbookImportMode === 'auto' ? 'auto' : 'ask',
             protectWorldbookImportIntroSeen: Boolean(cfg.protectWorldbookImportIntroSeen),
+            protectWorldbookImportSuffixMode: ['number', 'date', 'custom'].includes(cfg.protectWorldbookImportSuffixMode)
+                ? cfg.protectWorldbookImportSuffixMode
+                : 'number',
+            protectWorldbookImportCustomSuffix: String(cfg.protectWorldbookImportCustomSuffix ?? '').trim().slice(0, 24),
             importOrganize: cfg.importOrganize,
             autoHideInCharBindPopup: cfg.autoHideInCharBindPopup,
             adaptCharBindPopup: cfg.adaptCharBindPopup,

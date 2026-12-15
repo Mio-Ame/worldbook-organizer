@@ -15,7 +15,10 @@ import {
 import {
     exportConfigData,
     importConfigData,
+    normalizeSuffixOptionsFromSettings,
     pushUndoSnapshot,
+    resolveUniqueWorldbookName,
+    sanitizeWorldbookSuffix,
     getEffectiveHiddenGroupIds,
     isCharBooksExcluded,
     setCharBooksExcluded,
@@ -576,14 +579,29 @@ function openSettingsModal() {
                     </label>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="protectWorldbookImportOverwrite">
-                        <span>世界书与角色卡导入重名保护（同名世界书自动提示顺延 (1) 共存）</span>
+                        <span>世界书与角色卡导入重名保护（同名世界书自动提示顺延共存）</span>
                     </label>
                     <div class="wbo-setting-inline-row" id="wbo-import-protect-mode-row">
                         <span>重名处理方式</span>
                         <select class="wbo-select" data-setting-select="protectWorldbookImportMode">
                             <option value="ask">每次弹窗确认</option>
-                            <option value="auto">自动顺延 (1) 不再弹窗</option>
+                            <option value="auto">自动顺延后缀，不再弹窗</option>
                         </select>
+                    </div>
+                    <div class="wbo-import-protect-suffix-box" id="wbo-import-protect-suffix-box">
+                        <div class="wbo-setting-inline-row">
+                            <span>默认顺延后缀</span>
+                            <div class="wbo-import-suffix-mode-group" role="group" aria-label="默认顺延后缀">
+                                <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="number" aria-pressed="true">数字 (1)</button>
+                                <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="date" aria-pressed="false">日期</button>
+                                <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="custom" aria-pressed="false">自定义</button>
+                            </div>
+                        </div>
+                        <div class="wbo-setting-inline-row" id="wbo-import-custom-suffix-row" hidden>
+                            <span>自定义后缀</span>
+                            <input type="text" class="wbo-input wbo-import-suffix-input" data-import-custom-suffix maxlength="24" autocomplete="off" spellcheck="false" placeholder="如：-新版、-备份">
+                        </div>
+                        <div class="wbo-subtle-tip wbo-import-suffix-preview" data-import-suffix-preview></div>
                     </div>
                     <div class="wbo-setting-inline-row">
                         <span>按世界书标题自动归类</span>
@@ -754,15 +772,77 @@ function openSettingsModal() {
 
     syncSettingControlsInPlace(modal, settings);
     bindSettingControlListeners(modal);
-    const syncImportProtectModeRow = () => {
+    const customSuffixInput = modal.querySelector('[data-import-custom-suffix]');
+    const suffixPreviewEl = modal.querySelector('[data-import-suffix-preview]');
+    const syncImportProtectControls = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
-        const row = modal.querySelector('#wbo-import-protect-mode-row');
-        if (row instanceof HTMLElement) {
-            row.hidden = cur.protectWorldbookImportOverwrite === false;
+        const hidden = cur.protectWorldbookImportOverwrite === false;
+        const modeRow = modal.querySelector('#wbo-import-protect-mode-row');
+        const suffixBox = modal.querySelector('#wbo-import-protect-suffix-box');
+        if (modeRow instanceof HTMLElement) modeRow.hidden = hidden;
+        if (suffixBox instanceof HTMLElement) suffixBox.hidden = hidden;
+
+        const opts = normalizeSuffixOptionsFromSettings(cur);
+        modal.querySelectorAll('[data-import-suffix-mode]').forEach((btn) => {
+            const active = btn.getAttribute('data-import-suffix-mode') === opts.suffixMode;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        const customRow = modal.querySelector('#wbo-import-custom-suffix-row');
+        if (customRow instanceof HTMLElement) {
+            customRow.hidden = opts.suffixMode !== 'custom';
+        }
+        if (customSuffixInput instanceof HTMLInputElement && document.activeElement !== customSuffixInput) {
+            customSuffixInput.value = cur.protectWorldbookImportCustomSuffix || '';
+        }
+        if (suffixPreviewEl) {
+            const sample = resolveUniqueWorldbookName('世界书A', ['世界书A'], opts);
+            suffixPreviewEl.textContent = `示例：世界书A → ${sample}`;
         }
     };
-    syncImportProtectModeRow();
-    modal.querySelector('input[data-setting="protectWorldbookImportOverwrite"]')?.addEventListener('change', syncImportProtectModeRow);
+    syncImportProtectControls();
+    modal.querySelector('input[data-setting="protectWorldbookImportOverwrite"]')?.addEventListener('change', syncImportProtectControls);
+    modal.querySelectorAll('[data-import-suffix-mode]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            if (!_callbacks) return;
+            const mode = btn.getAttribute('data-import-suffix-mode');
+            if (!['number', 'date', 'custom'].includes(mode)) return;
+            const cur = _callbacks.getState().settings;
+            cur.protectWorldbookImportSuffixMode = mode;
+            syncImportProtectControls();
+            await _callbacks.onMutation({ save: true, uiOnly: true });
+        });
+    });
+    if (customSuffixInput instanceof HTMLInputElement) {
+        let saveTimer = null;
+        const persistCustomSuffix = async (rawValue) => {
+            if (!_callbacks) return;
+            const cur = _callbacks.getState().settings;
+            cur.protectWorldbookImportCustomSuffix = sanitizeWorldbookSuffix(rawValue);
+            syncImportProtectControls();
+            await _callbacks.onMutation({ save: true, uiOnly: true });
+        };
+        customSuffixInput.addEventListener('input', () => {
+            const cur = _callbacks?.getState?.()?.settings || settings;
+            cur.protectWorldbookImportCustomSuffix = sanitizeWorldbookSuffix(customSuffixInput.value);
+            if (suffixPreviewEl) {
+                const sample = resolveUniqueWorldbookName('世界书A', ['世界书A'], normalizeSuffixOptionsFromSettings(cur));
+                suffixPreviewEl.textContent = `示例：世界书A → ${sample}`;
+            }
+            if (saveTimer) clearTimeout(saveTimer);
+            saveTimer = setTimeout(() => {
+                saveTimer = null;
+                void persistCustomSuffix(customSuffixInput.value);
+            }, 180);
+        });
+        customSuffixInput.addEventListener('change', () => {
+            if (saveTimer) {
+                clearTimeout(saveTimer);
+                saveTimer = null;
+            }
+            void persistCustomSuffix(customSuffixInput.value);
+        });
+    }
     modal.querySelector('[data-setting-select="mainPanelFont"]')?.addEventListener('change', (event) => {
         const nextFont = event.currentTarget instanceof HTMLSelectElement ? event.currentTarget.value : 'follow';
         syncMainPanelFont(nextFont);

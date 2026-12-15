@@ -7,6 +7,7 @@
 
 import { createGroupId } from './bindings.js';
 import { isPotentiallySensitiveTitle } from './classify.js';
+import { normalizeSuffixOptionsFromSettings } from './worldbook-name.js';
 
 export const MODULE_NAME = 'worldbook_organizer';
 
@@ -187,6 +188,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     protectWorldbookImportOverwrite: true,
     protectWorldbookImportMode: 'ask', // 'ask' | 'auto'
     protectWorldbookImportIntroSeen: false,
+    protectWorldbookImportSuffixMode: 'number', // 'number' | 'date' | 'custom'
+    protectWorldbookImportCustomSuffix: '',
     importOrganize: { sensitivePromptSeen: false, sensitiveGroupId: '', rules: [] },
     autoHideInCharBindPopup: true,
     adaptCharBindPopup: true,
@@ -425,6 +428,9 @@ export function normalizeSettings(raw) {
     merged.protectWorldbookImportOverwrite = merged.protectWorldbookImportOverwrite !== false;
     merged.protectWorldbookImportMode = merged.protectWorldbookImportMode === 'auto' ? 'auto' : 'ask';
     merged.protectWorldbookImportIntroSeen = Boolean(merged.protectWorldbookImportIntroSeen);
+    const normalizedSuffixOpts = normalizeSuffixOptionsFromSettings(merged);
+    merged.protectWorldbookImportSuffixMode = normalizedSuffixOpts.suffixMode;
+    merged.protectWorldbookImportCustomSuffix = normalizedSuffixOpts.customSuffix;
     merged.groupPanelExpanded = Boolean(merged.groupPanelExpanded);
     merged.showNativeComboBtn = merged.showNativeComboBtn !== false;
     merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;
