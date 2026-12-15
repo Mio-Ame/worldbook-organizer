@@ -2011,14 +2011,23 @@
     font-size: 12px;
     font-weight: 600;
 }
+.wbo-settings-font-surface #wbo-settings-tabs .wbo-tab {
+    flex: 1 1 auto;
+    padding: 0 8px !important;
+}
 @media (max-width: 680px) {
+    .wbo-settings-font-surface #wbo-settings-tabs {
+        padding: 8px 10px;
+    }
     .wbo-settings-font-surface #wbo-settings-tabs .wbo-tabs {
-        gap: 3px;
+        gap: 2px;
         padding: 3px;
     }
     .wbo-settings-font-surface #wbo-settings-tabs .wbo-tab {
+        flex: 1 1 auto;
         min-width: 0;
-        padding: 0 6px !important;
+        padding: 0 5px !important;
+        font-size: 11.5px !important;
     }
 }
 .wbo-modal.is-resized,

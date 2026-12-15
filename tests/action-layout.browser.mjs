@@ -172,7 +172,7 @@ test('R46: actual manager, settings, organize, scan, grouping, dedup, compare an
         await audit('归入新分组', '.wbo-modal-footer, .wbo-gp-toolbar', viewport);
 
         await boot(viewport); await open('panel-settings', 'openSettingsModal');
-        for (const tab of ['appearance', 'worldbook', 'organize', 'advanced']) {
+        for (const tab of ['appearance', 'worldbook', 'organize', 'imports', 'advanced']) {
             await cdp.clickSelector('[data-settings-tab="' + tab + '"]');
             await audit('设置/' + tab, '.wbo-modal-footer', viewport);
         }

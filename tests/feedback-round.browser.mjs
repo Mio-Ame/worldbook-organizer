@@ -6398,13 +6398,14 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
             ['appearance', '外观'],
             ['worldbook', '世界书下拉'],
             ['organize', '整理与入口'],
-            ['advanced', '高级'],
+            ['imports', '角色与导入'],
+            ['advanced', '兼容与脚本'],
         ]);
         assert.equal(sections.active, 'worldbook', 'the old display tab keeps a deliberate landing in the worldbook dropdown section');
         assert.equal(sections.font, 'appearance');
         assert.equal(sections.palette, 'appearance');
         assert.equal(sections.hostDropdownTheme, 'appearance');
-        assert.equal(sections.tabsFit, true, `all four tabs fit and remain reachable in the 360px layout ${JSON.stringify(sections.tabGeometry)}`);
+        assert.equal(sections.tabsFit, true, `all five tabs fit and remain reachable in the 360px layout ${JSON.stringify(sections.tabGeometry)}`);
         assert.equal(sections.dropdownRows, 'worldbook');
         assert.equal(sections.exclusions, 'worldbook');
         assert.equal(sections.exclusionSection, 'exclusions');
@@ -6415,7 +6416,7 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
         assert.equal(sections.title, 'organize');
         assert.equal(sections.entryGroups, 'organize');
         assert.equal(sections.entrySort, 'organize');
-        assert.equal(sections.importRules, 'organize');
+        assert.equal(sections.importRules, 'imports');
         assert.equal(sections.optgroups, 'worldbook');
         assert.equal(sections.compatibility, 'advanced');
         assert.equal(sections.exportImport, true);
@@ -6445,7 +6446,7 @@ test('270 settings: four task sections preserve legacy navigation and apply the 
             return { family: getComputedStyle(root).fontFamily, size: style.fontSize, lineHeight: style.lineHeight,
                 iconShape: { paths: icon.innerHTML, width: icon.getBoundingClientRect().width, height: icon.getBoundingClientRect().height } };
         });
-        for (const tab of ['appearance', 'worldbook', 'organize', 'advanced']) {
+        for (const tab of ['appearance', 'worldbook', 'organize', 'imports', 'advanced']) {
             await cdp.clickSelector(`[data-settings-tab="${tab}"]`);
             assert.equal(await cdp.evalFn((id) => document.querySelector(`[data-settings-tab="${id}"]`)?.classList.contains('is-active'), tab), true);
         }
@@ -6882,15 +6883,18 @@ test('273 settings: dropdown behavior, scoped exclusions, recognition, and compa
                 await cdp.clickSelector('[data-settings-tab="appearance"]');
                 await cdp.clickSelector(`[data-theme-palette="${theme.palette}"]`);
                 await cdp.clickSelector(`[data-theme-mode="${theme.mode}"]`);
-                await cdp.clickSelector('[data-settings-tab="advanced"]');
-                const advancedZones = await cdp.evalFn(() => {
+                await cdp.clickSelector('[data-settings-tab="imports"]');
+                const roleRect = await cdp.evalFn(() => {
                     const modal = document.querySelector('.wbo-settings-font-surface .wbo-modal-close')?.closest('.wbo-modal');
-                    const role = modal.querySelector('[data-setting="hideCharBooksByDefault"]')?.closest('[data-settings-section]')?.getBoundingClientRect();
-                    const third = modal.querySelector('[data-setting="foreignDropdownBar"]')?.closest('[data-settings-section]')?.getBoundingClientRect();
-                    return { role: role?.toJSON() || null, third: third?.toJSON() || null };
+                    return modal.querySelector('[data-setting="hideCharBooksByDefault"]')?.closest('[data-settings-section]')?.getBoundingClientRect().toJSON() || null;
                 });
-                assert.ok(advancedZones.role?.height > 0 && advancedZones.third?.height > 0 && advancedZones.third.top >= advancedZones.role.bottom,
-                    `recognition/automation and third-party compatibility are distinct cards: ${JSON.stringify(advancedZones)}`);
+                await cdp.clickSelector('[data-settings-tab="advanced"]');
+                const thirdRect = await cdp.evalFn(() => {
+                    const modal = document.querySelector('.wbo-settings-font-surface .wbo-modal-close')?.closest('.wbo-modal');
+                    return modal.querySelector('[data-setting="foreignDropdownBar"]')?.closest('[data-settings-section]')?.getBoundingClientRect().toJSON() || null;
+                });
+                assert.ok(roleRect?.height > 0 && thirdRect?.height > 0,
+                    `role-automation (imports tab) and third-party-compatibility (advanced tab) render cleanly: ${JSON.stringify({ roleRect, thirdRect })}`);
                 await cdp.clickSelector('[data-settings-tab="worldbook"]');
                 const layout = await cdp.evalFn(() => {
                     const modal = document.querySelector('.wbo-settings-font-surface .wbo-modal-close')?.closest('.wbo-modal');

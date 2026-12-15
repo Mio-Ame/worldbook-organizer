@@ -209,7 +209,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeExcludeBtn: true,
     showNativeEntrySearchBtn: true,
     quickHubLastTab: 'presets',       // 'presets' | 'exclude'
-    settingsLastTab: 'appearance',    // 'appearance' | 'worldbook' | 'organize' | 'advanced'
+    settingsLastTab: 'appearance',    // 'appearance' | 'worldbook' | 'organize' | 'imports' | 'advanced'
     globalHiddenGroupIds: [SPECIAL_GROUPS.CHARACTER],
     editorHiddenGroupIds: [SPECIAL_GROUPS.CHARACTER],
     editorHiddenGroupsFollowGlobal: false,
@@ -456,7 +456,7 @@ export function normalizeSettings(raw) {
     }
     if (merged.settingsLastTab === 'display') merged.settingsLastTab = 'worldbook';
     else if (merged.settingsLastTab === 'behavior') merged.settingsLastTab = 'advanced';
-    if (!['appearance', 'worldbook', 'organize', 'advanced'].includes(merged.settingsLastTab)) {
+    if (!['appearance', 'worldbook', 'organize', 'imports', 'advanced'].includes(merged.settingsLastTab)) {
         merged.settingsLastTab = DEFAULT_SETTINGS.settingsLastTab;
     }
     if (!['local', 'organize'].includes(merged.organizeLastTab)) {

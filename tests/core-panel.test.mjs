@@ -20,6 +20,7 @@ test('270 settings: font preference defaults safely and legacy tabs map to the n
     assert.equal(normalizeSettings({ settingsLastTab: 'behavior' }).settingsLastTab, 'advanced');
     assert.equal(normalizeSettings({ settingsLastTab: 'worldbook' }).settingsLastTab, 'worldbook');
     assert.equal(normalizeSettings({ settingsLastTab: 'organize' }).settingsLastTab, 'organize');
+    assert.equal(normalizeSettings({ settingsLastTab: 'imports' }).settingsLastTab, 'imports');
     assert.equal(normalizeSettings({ settingsLastTab: 'advanced' }).settingsLastTab, 'advanced');
     assert.equal(normalizeSettings({ settingsLastTab: 'unknown' }).settingsLastTab, 'appearance');
 

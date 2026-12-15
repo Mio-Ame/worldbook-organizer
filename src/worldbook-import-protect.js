@@ -342,7 +342,7 @@ function renderOnboardingExtrasHtml({ disableAttr, disableText = '不需要此�
         </label>
     `;
     const disableBtn = `<button type="button" class="wbo-btn wbo-import-disable-btn" ${disableAttr}>${esc(disableText)}</button>`;
-    const footnote = '<p class="wbo-import-conflict-footnote">可随时在「世界书管理器 → 设置 → 高级」修改或重新开启。</p>';
+    const footnote = '<p class="wbo-import-conflict-footnote">可随时在「世界书管理器 → 设置 → 角色与导入」修改或重新开启。</p>';
     return { dontAsk, disableBtn, footnote };
 }
 

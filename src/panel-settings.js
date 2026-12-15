@@ -300,7 +300,7 @@ function openSettingsModal() {
             data-theme-mode="${esc(m.id)}">${esc(m.label)}</button>
     `).join('');
 
-    const initialSettingsTab = ['appearance', 'worldbook', 'organize', 'advanced'].includes(settings.settingsLastTab)
+    const initialSettingsTab = ['appearance', 'worldbook', 'organize', 'imports', 'advanced'].includes(settings.settingsLastTab)
         ? settings.settingsLastTab
         : 'appearance';
     const quickModeButtonsHtml = [
@@ -322,7 +322,8 @@ function openSettingsModal() {
                     <button type="button" class="wbo-tab${initialSettingsTab === 'appearance' ? ' is-active' : ''}" data-settings-tab="appearance">外观</button>
                     <button type="button" class="wbo-tab${initialSettingsTab === 'worldbook' ? ' is-active' : ''}" data-settings-tab="worldbook">世界书下拉</button>
                     <button type="button" class="wbo-tab${initialSettingsTab === 'organize' ? ' is-active' : ''}" data-settings-tab="organize">整理与入口</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'advanced' ? ' is-active' : ''}" data-settings-tab="advanced">高级</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'imports' ? ' is-active' : ''}" data-settings-tab="imports">角色与导入</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'advanced' ? ' is-active' : ''}" data-settings-tab="advanced">兼容与脚本</button>
                 </div>
             </div>
 
@@ -549,9 +550,9 @@ function openSettingsModal() {
                 </div>
             </div>
 
-            <div class="wbo-settings-tab-pane" data-settings-pane="advanced"${initialSettingsTab === 'advanced' ? '' : ' hidden'}>
+            <div class="wbo-settings-tab-pane" data-settings-pane="imports"${initialSettingsTab === 'imports' ? '' : ' hidden'}>
                 <div class="wbo-card" data-settings-section="role-automation">
-                    <div class="wbo-ai-section-head"><span>角色识别与自动化</span></div>
+                    <div class="wbo-ai-section-head"><span>角色识别与自动扫描</span></div>
                     <div class="wbo-settings-subsection">
                     <div class="wbo-settings-subsection-title">角色识别</div>
                     <label class="wbo-check-line">
@@ -577,6 +578,11 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="autoImportMissingCharBook">
                         <span>打开角色卡时自动导入缺失的卡内世界书</span>
                     </label>
+                    </div>
+                </div>
+
+                <div class="wbo-card" data-settings-section="import-protection">
+                    <div class="wbo-ai-section-head"><span>导入保护与归类</span></div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="protectWorldbookImportOverwrite">
                         <span>世界书与角色卡导入重名保护（同名世界书自动提示顺延共存）</span>
@@ -607,12 +613,14 @@ function openSettingsModal() {
                         <span>按世界书标题自动归类</span>
                         <button type="button" class="wbo-btn" data-open-import-rules>导入归类</button>
                     </div>
-                    </div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="syncEntryOrderOnDrag">
-                        <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
-                    </label>
                 </div>
+            </div>
+
+            <div class="wbo-settings-tab-pane" data-settings-pane="advanced"${initialSettingsTab === 'advanced' ? '' : ' hidden'}>
+                <label class="wbo-check-line" data-wbo-entry-order-move-source>
+                    <input type="checkbox" data-setting="syncEntryOrderOnDrag">
+                    <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
+                </label>
 
                 <div class="wbo-card" data-settings-section="third-party-compatibility">
                     <div class="wbo-ai-section-head"><span>第三方世界书工作台</span></div>
@@ -717,15 +725,13 @@ function openSettingsModal() {
     const quickActionsCard = modal.querySelector('[data-quick-actions-mode]')?.closest('.wbo-card');
     moveTo(quickActionsCard, organizePane);
 
-    const roleAutomationCard = advancedPane?.querySelector('[data-settings-section="role-automation"]');
-    const importRuleRow = roleAutomationCard?.querySelector('[data-open-import-rules]')?.closest('.wbo-setting-inline-row');
-    const entryOrderLabel = roleAutomationCard?.querySelector('[data-setting="syncEntryOrderOnDrag"]')?.closest('label');
-    if (importRuleRow || entryOrderLabel) {
+    const entryOrderLabel = advancedPane?.querySelector('[data-wbo-entry-order-move-source]')
+        || advancedPane?.querySelector('[data-setting="syncEntryOrderOnDrag"]')?.closest('label');
+    if (entryOrderLabel) {
         const organizeCard = document.createElement('div');
         organizeCard.className = 'wbo-card';
         organizeCard.innerHTML = '<div class="wbo-ai-section-head"><span>条目整理</span></div>';
-        if (importRuleRow) organizeCard.append(importRuleRow);
-        if (entryOrderLabel) organizeCard.append(entryOrderLabel);
+        organizeCard.append(entryOrderLabel);
         organizePane?.append(organizeCard);
     }
 

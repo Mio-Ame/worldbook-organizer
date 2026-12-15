@@ -188,7 +188,7 @@ test('Scenario B: worldbook import protection covers passthrough, rename with im
         // 6. Toggle OFF "世界书导入重名保护" in Settings UI -> conflicting file bypasses completely
         await openManager(cdp);
         await cdp.clickSelector('[data-action="open-settings-modal"]');
-        await cdp.clickSelector('[data-settings-tab="advanced"]');
+        await cdp.clickSelector('[data-settings-tab="imports"]');
         await waitForCondition(cdp, () => Boolean(document.querySelector('[data-setting="protectWorldbookImportOverwrite"]')));
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-setting="protectWorldbookImportOverwrite"]').checked), true);
         await cdp.clickSelector('[data-setting="protectWorldbookImportOverwrite"]');
@@ -964,10 +964,10 @@ test('Scenario E: first-time onboarding preview, dont-ask-again auto mode, one-c
         });
         assert.equal(await cdp.evalFn(() => window.__WBO_E_IMPORTS__.at(-1)), '第三张关闭保护卡.png');
 
-        // 4. Settings -> 高级: re-enable protection, pick custom suffix, verify live preview & persistence
+        // 4. Settings -> 角色与导入: re-enable protection, pick custom suffix, verify 5 tabs fit on mobile, live preview & persistence
         await openManager(cdp);
         await cdp.clickSelector('[data-action="open-settings-modal"]');
-        await cdp.clickSelector('[data-settings-tab="advanced"]');
+        await cdp.clickSelector('[data-settings-tab="imports"]');
         await waitForCondition(cdp, () => Boolean(document.querySelector('[data-import-suffix-mode="custom"]')));
         await cdp.evalFn(() => {
             const toggle = document.querySelector('[data-setting="protectWorldbookImportOverwrite"]');
@@ -978,11 +978,23 @@ test('Scenario E: first-time onboarding preview, dont-ask-again auto mode, one-c
             input.dispatchEvent(new Event('input', { bubbles: true }));
             input.dispatchEvent(new Event('change', { bubbles: true }));
         });
-        const suffixUi = await cdp.evalFn(() => ({
-            preview: document.querySelector('[data-import-suffix-preview]')?.textContent || '',
-            customRowVisible: !document.querySelector('#wbo-import-custom-suffix-row')?.hidden,
-            suffixInputFontSize: parseFloat(getComputedStyle(document.querySelector('[data-import-custom-suffix]')).fontSize),
-        }));
+        const suffixUi = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-settings-font-surface');
+            const mRect = modal.getBoundingClientRect();
+            const tabs = [...modal.querySelectorAll('[data-settings-tab]')];
+            return {
+                tabIds: tabs.map((el) => el.getAttribute('data-settings-tab')),
+                tabsFit: tabs.every((el) => {
+                    const b = el.getBoundingClientRect();
+                    return b.width > 0 && b.left >= mRect.left && b.right <= mRect.right && el.scrollWidth <= el.clientWidth + 1;
+                }),
+                preview: document.querySelector('[data-import-suffix-preview]')?.textContent || '',
+                customRowVisible: !document.querySelector('#wbo-import-custom-suffix-row')?.hidden,
+                suffixInputFontSize: parseFloat(getComputedStyle(document.querySelector('[data-import-custom-suffix]')).fontSize),
+            };
+        });
+        assert.deepEqual(suffixUi.tabIds, ['appearance', 'worldbook', 'organize', 'imports', 'advanced']);
+        assert.equal(suffixUi.tabsFit, true, 'all 5 settings tabs must fit without clipping or overflow on mobile');
         assert.equal(suffixUi.customRowVisible, true);
         assert.equal(suffixUi.preview, '示例：世界书A → 世界书A-新版');
         assert.ok(suffixUi.suffixInputFontSize <= 13, `settings custom suffix input must stay compact (<=13px), got ${suffixUi.suffixInputFontSize}`);
