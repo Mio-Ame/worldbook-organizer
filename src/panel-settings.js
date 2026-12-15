@@ -574,6 +574,10 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="autoImportMissingCharBook">
                         <span>打开角色卡时自动导入缺失的卡内世界书</span>
                     </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="protectWorldbookImportOverwrite">
+                        <span>世界书导入重名保护（同名 JSON 默认提示另存为 (1) 共存）</span>
+                    </label>
                     <div class="wbo-setting-inline-row">
                         <span>按世界书标题自动归类</span>
                         <button type="button" class="wbo-btn" data-open-import-rules>导入归类</button>

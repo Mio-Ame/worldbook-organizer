@@ -26,6 +26,7 @@ import {
 import {
     ensurePowerUserModule,
     ensureWorldInfoModule,
+    flushWorldInfoListRefresh,
     getCharLoreEntries,
     getCharactersInMemory,
     getCurrentCharacterAvatar,
@@ -37,6 +38,7 @@ import {
     isWorldListAuthoritative,
     migrateLegacyLocalApiConfig,
     saveSettings,
+    saveWorldbookFromImport,
     scanShallowCharactersInBatches,
     showToast,
     syncFallbackSettingsData,
@@ -48,6 +50,7 @@ import {
     invalidateScriptTreesCache,
     pruneDetachedWorldNames,
     refreshEditorWorldSelect,
+    scheduleMobileEditorTriggerPlacement,
     setCurrentlyEditingWorld,
     startNativeObservers,
     syncMobileEditorTriggerLabel,
@@ -67,6 +70,7 @@ import { getEntryGroupingApi, isEntryGroupingEnabledSetting, loadEntryGroupingAp
 import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
+import { createWorldbookImportProtector } from './src/worldbook-import-protect.js';
 import { STYLE_ASSET_VERSION, STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
@@ -95,11 +99,20 @@ let _openPanelBridgeHandler = null;
 let _wegEntriesToggledHandler = null;
 const worldbookImports = createWorldbookImportTracker();
 const importsAwaitingCharacterScan = new Map();
+const worldbookImportProtector = createWorldbookImportProtector({
+    getSettings,
+    getWorldNames,
+    trackImports: (fileNames, knownNames) => worldbookImports.capture(fileNames, knownNames),
+    saveWorldbook: (worldName, payload, opts) => saveWorldbookFromImport(worldName, payload, opts),
+    refreshWorldList: () => flushWorldInfoListRefresh(),
+    onAfterImport: async () => {
+        if (!_disabled) await recomputeAndRender({ save: true });
+    },
+    showToast,
+});
 
 function captureWorldbookImport(event) {
-    const input = event.target;
-    if (input?.id !== 'world_import_file' || input.type !== 'file') return;
-    worldbookImports.capture(Array.from(input.files || [], (file) => file.name), getWorldNames());
+    void worldbookImportProtector.handleChange(event);
 }
 
 function applyNewBookImportRules(settings, worldNames, characters, charLore) {
@@ -773,6 +786,7 @@ async function init() {
             syncEmbeddedPanelIndicators();
             // Active globals sit at the top of the editor picker, so re-sort it on toggle.
             refreshEditorWorldSelect();
+            scheduleMobileEditorTriggerPlacement();
         };
         _domEditorChangeHandler = () => {
             const sel = document.getElementById('world_editor_select');

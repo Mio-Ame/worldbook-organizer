@@ -2632,7 +2632,10 @@ const MOBILE_TRIGGER_ID = 'wbo-mobile-editor-trigger';
 const MOBILE_PICKER_OVERLAY_ID = 'wbo-mobile-picker-overlay';
 let _mobileEditorTrigger = null;
 let _mobileEditorAnchorSelect = null;
+let _mobileEditorAnchorRow = null;
 let _mobileEditorAnchorObserver = null;
+let _mobileEditorAnchorTargets = new Set();
+let _mobileEditorPlaceRaf = 0;
 
 /**
  * Sync the text shown inside the mobile grouped editor trigger button to match `#world_editor_select`.
@@ -3891,6 +3894,81 @@ function consumeRecentDismissedTap(triggerEl, windowMs = 600) {
     return ts > 0 && Date.now() - ts < windowMs;
 }
 
+function clearMobileEditorAnchorRow() {
+    if (_mobileEditorPlaceRaf) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(_mobileEditorPlaceRaf);
+        else clearTimeout(_mobileEditorPlaceRaf);
+        _mobileEditorPlaceRaf = 0;
+    }
+    _mobileEditorAnchorRow?.classList.remove('wbo-editor-trigger-row');
+    _mobileEditorAnchorRow = null;
+    _mobileEditorAnchorTargets.clear();
+}
+
+function syncMobileEditorAnchorRow(selectEl) {
+    const nextRow = selectEl?.parentElement || null;
+    if (_mobileEditorAnchorRow && _mobileEditorAnchorRow !== nextRow) {
+        _mobileEditorAnchorRow.classList.remove('wbo-editor-trigger-row');
+    }
+    _mobileEditorAnchorRow = nextRow;
+    nextRow?.classList.add('wbo-editor-trigger-row');
+}
+
+function collectMobileEditorObserveTargets(selectEl) {
+    const wiScope = selectEl?.closest('#WorldInfo, #world_popup');
+    const multiSelector = document.getElementById('WIMultiSelector');
+    const globalSelect = document.getElementById('world_info');
+    const globalS2 = globalSelect?.nextElementSibling?.classList?.contains('select2-container')
+        ? globalSelect.nextElementSibling
+        : null;
+    return new Set([
+        selectEl,
+        selectEl?.parentElement,
+        selectEl?.closest('#world_popup'),
+        multiSelector,
+        ...(multiSelector ? multiSelector.querySelectorAll('.select2-container') : []),
+        globalS2,
+        document.getElementById('wiActivationSettings'),
+        ...(wiScope ? wiScope.querySelectorAll('.inline-drawer-content') : []),
+    ].filter(Boolean));
+}
+
+function syncMobileEditorAnchorObserver(selectEl, trigger) {
+    if (typeof ResizeObserver !== 'function' || !selectEl || !trigger) return;
+    const targets = collectMobileEditorObserveTargets(selectEl);
+    const sameTargets = _mobileEditorAnchorObserver
+        && targets.size === _mobileEditorAnchorTargets.size
+        && [...targets].every((target) => _mobileEditorAnchorTargets.has(target));
+    if (sameTargets) return;
+    _mobileEditorAnchorObserver?.disconnect();
+    _mobileEditorAnchorTargets = targets;
+    _mobileEditorAnchorObserver = new ResizeObserver(() => {
+        if (_mobileEditorTrigger === trigger && _mobileEditorAnchorSelect === selectEl) {
+            placeMobileEditorTrigger(selectEl, trigger);
+        }
+    });
+    for (const target of targets) _mobileEditorAnchorObserver.observe(target);
+}
+
+export function scheduleMobileEditorTriggerPlacement() {
+    if (!_mobileEditorTrigger || !_mobileEditorAnchorSelect) return;
+    if (_mobileEditorPlaceRaf) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(_mobileEditorPlaceRaf);
+        else clearTimeout(_mobileEditorPlaceRaf);
+    }
+    const run = () => {
+        _mobileEditorPlaceRaf = 0;
+        const trigger = _mobileEditorTrigger;
+        const selectEl = _mobileEditorAnchorSelect;
+        if (!trigger?.isConnected || !selectEl?.isConnected) return;
+        syncMobileEditorAnchorObserver(selectEl, trigger);
+        placeMobileEditorTrigger(selectEl, trigger);
+    };
+    _mobileEditorPlaceRaf = typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame(run)
+        : setTimeout(run, 0);
+}
+
 /**
  * Mount or remove the iOS/mobile grouped worldbook trigger button in place of the native `<select>`.
  * @param {HTMLSelectElement} selectEl
@@ -3901,9 +3979,11 @@ function syncMobileEditorTrigger(selectEl, enabled) {
         _closeMobileEditorPicker?.();
         _mobileEditorAnchorObserver?.disconnect();
         _mobileEditorAnchorObserver = null;
+        clearMobileEditorAnchorRow();
         _mobileEditorAnchorSelect?.classList.remove('wbo-editor-trigger-anchor');
         _mobileEditorAnchorSelect = null;
         selectEl?.classList.remove('wbo-editor-trigger-anchor');
+        selectEl?.parentElement?.classList.remove('wbo-editor-trigger-row');
         _mobileEditorTrigger?.remove();
         _mobileEditorTrigger = null;
         document.getElementById(MOBILE_PICKER_OVERLAY_ID)?.remove();
@@ -3946,27 +4026,15 @@ function syncMobileEditorTrigger(selectEl, enabled) {
         mirrorNativeSelectAppearance(selectEl, trigger);
     }
     trigger._wboSourceSelect = selectEl;
+    syncMobileEditorAnchorRow(selectEl);
     if (_mobileEditorAnchorSelect !== selectEl) {
         _mobileEditorAnchorObserver?.disconnect();
+        _mobileEditorAnchorObserver = null;
+        _mobileEditorAnchorTargets.clear();
         _mobileEditorAnchorSelect?.classList.remove('wbo-editor-trigger-anchor');
         _mobileEditorAnchorSelect = selectEl;
-        if (typeof ResizeObserver === 'function') {
-            _mobileEditorAnchorObserver = new ResizeObserver(() => placeMobileEditorTrigger(selectEl, trigger));
-            // WHY: #wbo-mobile-editor-trigger is position:absolute relative to the WorldInfo drawer.
-            // Expanding #wiActivationSettings above #world_editor_select shifts selectEl downward without
-            // changing selectEl's own size, so observing only selectEl left the trigger stranded inside
-            // the expanded activation settings panel. Observe sibling/ancestor collapsible blocks too.
-            const wiScope = selectEl.closest('#WorldInfo, #world_popup');
-            const targets = new Set([
-                selectEl,
-                selectEl.parentElement,
-                selectEl.closest('#world_popup'),
-                document.getElementById('wiActivationSettings'),
-                ...(wiScope ? wiScope.querySelectorAll('.inline-drawer-content') : []),
-            ].filter(Boolean));
-            for (const target of targets) _mobileEditorAnchorObserver.observe(target);
-        }
     }
+    syncMobileEditorAnchorObserver(selectEl, trigger);
 
     selectEl.classList.add('wbo-editor-trigger-anchor');
     placeMobileEditorTrigger(selectEl, trigger);
@@ -3975,6 +4043,7 @@ function syncMobileEditorTrigger(selectEl, enabled) {
 
 function placeMobileEditorTrigger(selectEl, trigger) {
     if (!selectEl.isConnected) return;
+    syncMobileEditorAnchorRow(selectEl);
     if (selectEl.nextElementSibling !== trigger) selectEl.insertAdjacentElement('afterend', trigger);
     // The native select stays in the host's layout, including when the host moves it to a new row.
     const rect = selectEl.getBoundingClientRect();
@@ -3983,12 +4052,20 @@ function placeMobileEditorTrigger(selectEl, trigger) {
         trigger.style.visibility = 'hidden';
         return;
     }
-    const initial = !trigger.style.left;
-    const painted = trigger.getBoundingClientRect();
-    const left = (parseFloat(trigger.style.left) || 0) + rect.left - painted.left;
-    const top = (parseFloat(trigger.style.top) || 0) + rect.top - painted.top;
-    if (initial || Math.abs(rect.left - painted.left) > 0.05) trigger.style.left = left + 'px';
-    if (initial || Math.abs(rect.top - painted.top) > 0.05) trigger.style.top = top + 'px';
+    if (container === selectEl.offsetParent) {
+        // Direct offset alignment avoids iOS WKWebView frame-delta drift when ancestor blocks resize.
+        const left = selectEl.offsetLeft + 'px';
+        const top = selectEl.offsetTop + 'px';
+        if (trigger.style.left !== left) trigger.style.left = left;
+        if (trigger.style.top !== top) trigger.style.top = top;
+    } else {
+        const initial = !trigger.style.left;
+        const painted = trigger.getBoundingClientRect();
+        const left = (parseFloat(trigger.style.left) || 0) + rect.left - painted.left;
+        const top = (parseFloat(trigger.style.top) || 0) + rect.top - painted.top;
+        if (initial || Math.abs(rect.left - painted.left) > 0.05) trigger.style.left = left + 'px';
+        if (initial || Math.abs(rect.top - painted.top) > 0.05) trigger.style.top = top + 'px';
+    }
     const width = rect.width + 'px';
     if (trigger.style.width !== width) trigger.style.width = width;
     const height = rect.height + 'px';
@@ -5824,7 +5901,10 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         // Two global boxes (a third-party clone) must stay in lockstep. Capture runs before the
         // host's own change handlers; the guard inside avoids feedback when we dispatch on clones.
         document.addEventListener('change', (event) => {
-            if (isGlobalSelectElement(event.target)) syncGlobalSelectSelection(event.target);
+            if (isGlobalSelectElement(event.target)) {
+                syncGlobalSelectSelection(event.target);
+                scheduleMobileEditorTriggerPlacement();
+            }
         }, { capture: true, signal });
         // Native entry actions (移动 / 复制) build their target list from the <select>s. Restore hidden
         // options as soon as the native entry panel opens, and again right before any click inside it,

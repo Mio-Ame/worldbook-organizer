@@ -6,6 +6,7 @@
  */
 
 import { charaFileName, compareZhCn } from './settings.js';
+import { resolveUniqueWorldbookName } from './worldbook-name.js';
 
 export function createGroupId(existingGroups = []) {
     const taken = new Set(existingGroups.map((g) => g.id));
@@ -209,6 +210,100 @@ export function findCardsWithUnimportedBooks({
             reason: primary ? 'missing' : 'unbound',
         });
     });
+
+    return out;
+}
+
+/**
+ * Find characters whose embedded `character_book` conflicts with an existing
+ * worldbook name (unbound/missing cards skipped by `findCardsWithUnimportedBooks`,
+ * or cards sharing one worldbook across multiple character cards).
+ *
+ * @param {object} params
+ * @param {Array<any>} params.characters
+ * @param {Set<string>} params.worldNamesSet
+ * @param {Record<string, any>} [params.cachedCharBindings={}]
+ * @returns {Array<{ chid: number, avatar: string, charName: string, primary: string, embeddedName: string, importName: string, suggestedName: string, entryCount: number, reason: 'conflict_missing' | 'conflict_unbound' | 'shared' }>}
+ */
+export function findCardsWithConflictingEmbeddedBooks({
+    characters = [],
+    worldNamesSet = new Set(),
+    cachedCharBindings = {},
+} = {}) {
+    const out = [];
+    if (!Array.isArray(characters)) return out;
+
+    const primaryCounts = new Map();
+    const candidates = [];
+
+    characters.forEach((ch, chid) => {
+        const avatar = String(ch?.avatar ?? '').trim();
+        if (!avatar) return;
+        const charName = String(ch?.name || ch?.data?.name || charaFileName(avatar)).trim() || avatar;
+        const isShallow = Boolean(ch?.shallow);
+        const cached = cachedCharBindings?.[avatar];
+
+        let primary = '';
+        let embeddedName = '';
+        let entryCount = 0;
+
+        if (isShallow) {
+            if (!cached) return;
+            primary = String(cached.primary || '').trim();
+            embeddedName = String(cached.embedded || '').trim();
+            entryCount = Number(cached.embeddedEntryCount || 0);
+        } else {
+            primary = String(ch?.data?.extensions?.world || '').trim();
+            const book = ch?.data?.character_book;
+            if (book && typeof book === 'object') {
+                const entries = book.entries;
+                entryCount = Array.isArray(entries)
+                    ? entries.length
+                    : (entries && typeof entries === 'object' ? Object.keys(entries).length : 0);
+                embeddedName = String(book.name || `${charName}'s Lorebook`).trim();
+            }
+        }
+
+        if (primary && worldNamesSet.has(primary)) {
+            primaryCounts.set(primary, (primaryCounts.get(primary) || 0) + 1);
+        }
+        if (!embeddedName || entryCount <= 0) return;
+        candidates.push({ chid, avatar, charName, primary, embeddedName, entryCount });
+    });
+
+    for (const item of candidates) {
+        const { chid, avatar, charName, primary, embeddedName, entryCount } = item;
+        const hasValidPrimary = Boolean(primary && worldNamesSet.has(primary));
+        if (!hasValidPrimary) {
+            const importName = primary || embeddedName;
+            if (!worldNamesSet.has(importName)) continue;
+            out.push({
+                chid,
+                avatar,
+                charName,
+                primary,
+                embeddedName,
+                importName,
+                suggestedName: resolveUniqueWorldbookName(importName, worldNamesSet),
+                entryCount,
+                reason: primary ? 'conflict_missing' : 'conflict_unbound',
+            });
+            continue;
+        }
+        if ((primaryCounts.get(primary) || 0) > 1 && worldNamesSet.has(embeddedName)) {
+            out.push({
+                chid,
+                avatar,
+                charName,
+                primary,
+                embeddedName,
+                importName: embeddedName,
+                suggestedName: resolveUniqueWorldbookName(embeddedName, worldNamesSet),
+                entryCount,
+                reason: 'shared',
+            });
+        }
+    }
 
     return out;
 }

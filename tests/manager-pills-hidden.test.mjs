@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 
-const source = readFileSync(new URL('../src/panel-manager.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src/panel-manager.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const binding = source.slice(source.indexOf('function syncManagerPillsExpansion('), source.indexOf('/**\n * Refresh the Group Manager', source.indexOf('function syncManagerPillsExpansion(')));
 
 test('a hidden compact pill rail preserves expansion until it has a measurable width', () => {

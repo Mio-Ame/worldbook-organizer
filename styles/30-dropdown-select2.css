@@ -248,6 +248,11 @@
     min-width: 0 !important;
 }
 
+/* Scope positioning to the editor row itself so height changes above never shift the absolute trigger. */
+.wbo-editor-trigger-row {
+    position: relative;
+}
+
 #wbo-mobile-editor-trigger {
     position: absolute;
     top: 0;

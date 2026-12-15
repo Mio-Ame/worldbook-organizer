@@ -14,7 +14,8 @@
 export { DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS, DEFAULT_SETTINGS, GROUP_COLOR_PALETTE, LOCAL_ORGANIZE_CATEGORIES, MODULE_NAME, SECTION_ORDER_VERSION, SPECIAL_GROUPS, addCustomGroup, charaFileName, compareZhCn, deepClone, getVisibleSectionMoveBounds, allGroupsExpandLimit, getEffectiveHiddenGroupIds, shouldRevealAllExcludedGroups, isCharBooksExcluded, moveSectionOrder, setCharBooksExcluded, syncCharBooksVisibilityFromExclusions, normalizeImportOrganize, normalizeSettings, orderSectionsForExternalDropdown, promoteSectionToTop, reorderBookInGroup, reorderSection, suggestGlobalComboName } from './core/settings.js';
 
 // Re-exported from core/bindings.js — same names, same order as before the split.
-export { computeScanPromptState, createGroupId, extractEmbeddedCharacterBookPreview, findCardsWithUnimportedBooks, findUnboundCharacterNameMatches, findUnscannedShallowCharacters, normalizeMatchName, summarizeCharacterWorldCoverage, summarizePersonaWorldBindings, updateCachedCharBindings } from './core/bindings.js';
+export { computeScanPromptState, createGroupId, extractEmbeddedCharacterBookPreview, findCardsWithConflictingEmbeddedBooks, findCardsWithUnimportedBooks, findUnboundCharacterNameMatches, findUnscannedShallowCharacters, normalizeMatchName, summarizeCharacterWorldCoverage, summarizePersonaWorldBindings, updateCachedCharBindings } from './core/bindings.js';
+export { extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core/worldbook-name.js';
 
 // Re-exported from core/classify.js — same names, same order as before the split.
 export { buildCharBooksCountMap, buildCharacterBindingIndex, buildPersonaBindingIndex, classifyWorldbooks, cleanupDeletedWorldSettings, createApiChannelId, detectAiRefusal, formatCharacterDisplayTitle, isBookVisibleInCharBindPopup, isBookVisibleInSelector, isPotentiallySensitiveTitle, matchesSearch, pruneStaleWorldbookSettings } from './core/classify.js';

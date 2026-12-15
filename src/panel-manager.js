@@ -47,6 +47,8 @@ import {
     getCurrentEditorWorldName,
     getHostContext,
     getPowerUserSettings,
+    getWorldNames,
+    importEmbeddedWorldbookForCharacter,
     realRenameWorldbook,
     showToast,
 } from './host.js';
@@ -78,6 +80,7 @@ import {
     pushUndoSnapshot,
     reorderBookInGroup,
     reorderSection,
+    resolveUniqueWorldbookName,
     SPECIAL_GROUPS,
     togglePinnedBook,
 } from './core.js';
@@ -4114,6 +4117,70 @@ function toggleManagerBookGlobal(bookName) {
     syncEmbeddedPanelIndicators();
 }
 
+function cardHasEmbeddedEntries(avatar) {
+    if (!avatar) return false;
+    const ch = getCharactersInMemory().find((item) => item?.avatar === avatar);
+    if (!ch) return false;
+    if (ch.shallow) {
+        const cached = _callbacks?.getState?.()?.settings?.cachedCharBindings?.[avatar];
+        return Boolean(cached?.embedded && Number(cached.embeddedEntryCount || 0) > 0);
+    }
+    const entries = ch.data?.character_book?.entries;
+    const count = Array.isArray(entries)
+        ? entries.length
+        : (entries && typeof entries === 'object' ? Object.keys(entries).length : 0);
+    return count > 0;
+}
+
+function getSplitEmbeddedOwners(bookMeta) {
+    const owners = (bookMeta?.charOwners || []).filter((o) => o && !o.orphan);
+    const isShared = owners.length > 1;
+    return owners.filter((o) => o.source === 'embedded' || (isShared && cardHasEmbeddedEntries(o.avatar)));
+}
+
+async function saveEmbeddedAsNewForOwner(owner) {
+    if (!owner?.avatar || !_callbacks) return;
+    const { settings } = _callbacks.getState();
+    const res = await importEmbeddedWorldbookForCharacter(owner.avatar, {
+        renameOnConflict: true,
+        settings,
+    });
+    if (res.status !== 'imported' || !res.name) {
+        showToast('error', res.error || '另存新世界书失败');
+        return;
+    }
+    await _callbacks.onRescan?.();
+    showToast('success', `已另存为「${res.name}」并绑定到当前角色`);
+}
+
+function openSplitEmbeddedCharacterPicker(bookMeta, owners) {
+    const suggested = resolveUniqueWorldbookName(bookMeta.realName, getWorldNames());
+    const { modal } = createSubModal(
+        '另存为新世界书并绑定此卡',
+        `
+            <p class="wbo-subtle-tip">选择要独立保存卡内世界书并重新绑定的角色卡（将自动顺延生成如「${esc(suggested)}」，不覆盖原有「${esc(bookMeta.realName)}」）：</p>
+            <div class="wbo-ai-book-list">
+                ${owners.map((o) => `
+                    <button type="button" class="wbo-btn wbo-cov-split-pick" data-split-avatar="${esc(o.avatar)}" style="justify-content:space-between;width:100%;">
+                        <span>${esc(o.charName)}</span>
+                        <small>${o.source === 'embedded' ? '卡内同名' : '共用此书'}</small>
+                    </button>
+                `).join('')}
+            </div>
+        `,
+        { small: true, autoHeight: true, stack: true },
+    );
+    modal.querySelectorAll('[data-split-avatar]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const avatar = btn.getAttribute('data-split-avatar') || '';
+            const owner = owners.find((o) => o.avatar === avatar);
+            if (!owner) return;
+            closeSubModal();
+            await saveEmbeddedAsNewForOwner(owner);
+        });
+    });
+}
+
 async function runBookMoreAction(action, book) {
     switch (action) {
         case 'edit-book':
@@ -4126,6 +4193,12 @@ async function runBookMoreAction(action, book) {
         case 'rename-alias': openAliasNoteModal(book); break;
         case 'move-group': openMoveGroupModal(book); break;
         case 'bind-book-to-character': openCharacterBindingModal(book.realName); break;
+        case 'split-embedded-book': {
+            const owners = getSplitEmbeddedOwners(book);
+            if (owners.length === 1) await saveEmbeddedAsNewForOwner(owners[0]);
+            else if (owners.length > 1) openSplitEmbeddedCharacterPicker(book, owners);
+            break;
+        }
         case 'toggle-global':
             if (!book.isInCharGroup) toggleManagerBookGlobal(book.realName);
             break;
@@ -4163,6 +4236,7 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         '.wbo-global-pill, [data-book-shortcut="toggle-global"]',
     ) || []).some((button) => button.offsetWidth > 0 && getComputedStyle(button).visibility !== 'hidden');
     const globalActive = globalInMenu && getActiveGlobalWorldSet().has(bookMeta.realName);
+    const splitEmbeddedOwners = getSplitEmbeddedOwners(bookMeta);
     pop.innerHTML = `
         <button type="button" class="wbo-book-more-item" data-more-act="edit-book">
             <i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span>
@@ -4174,6 +4248,10 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
             <i class="fa-solid fa-globe" aria-hidden="true"></i><span>绑定到角色</span>
         </button>
+        ${splitEmbeddedOwners.length > 0 ? `
+        <button type="button" class="wbo-book-more-item" data-more-act="split-embedded-book">
+            <i class="fa-solid fa-copy" aria-hidden="true"></i><span>另存为新世界书并绑定此卡</span>
+        </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="move-group">
             <i class="fa-solid fa-folder-open"></i><span>移动分组</span>
         </button>

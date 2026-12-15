@@ -202,6 +202,7 @@ export function exportConfigData(settings) {
             includeExtraCharBooks: cfg.includeExtraCharBooks,
             includeEmbeddedNameMatch: cfg.includeEmbeddedNameMatch,
             autoScanNewCharacters: cfg.autoScanNewCharacters,
+            protectWorldbookImportOverwrite: cfg.protectWorldbookImportOverwrite !== false,
             importOrganize: cfg.importOrganize,
             autoHideInCharBindPopup: cfg.autoHideInCharBindPopup,
             adaptCharBindPopup: cfg.adaptCharBindPopup,

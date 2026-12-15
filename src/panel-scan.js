@@ -32,8 +32,10 @@ import {
     buildCharacterBindingIndex,
     compareWorldbookEntries,
     extractEmbeddedCharacterBookPreview,
+    findCardsWithConflictingEmbeddedBooks,
     findCardsWithUnimportedBooks,
     findUnscannedShallowCharacters,
+    resolveUniqueWorldbookName,
     summarizeCharacterWorldCoverage,
     summarizePersonaWorldBindings,
     updateCachedCharBindings,
@@ -165,6 +167,40 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             worldNamesSet,
             cachedCharBindings: settings.cachedCharBindings,
         });
+        const conflictingEmbedded = findCardsWithConflictingEmbeddedBooks({
+            characters,
+            worldNamesSet,
+            cachedCharBindings: settings.cachedCharBindings,
+        });
+        const embeddedMetaByAvatar = new Map();
+        for (const ch of characters) {
+            const avatar = String(ch?.avatar ?? '').trim();
+            if (!avatar) continue;
+            const charName = String(ch?.name || ch?.data?.name || avatar).trim() || avatar;
+            const cached = settings.cachedCharBindings?.[avatar];
+            let embeddedName = '';
+            let entryCount = 0;
+            if (ch?.shallow) {
+                embeddedName = String(cached?.embedded || '').trim();
+                entryCount = Number(cached?.embeddedEntryCount || 0);
+            } else {
+                const book = ch?.data?.character_book;
+                if (book && typeof book === 'object') {
+                    const entries = book.entries;
+                    entryCount = Array.isArray(entries)
+                        ? entries.length
+                        : (entries && typeof entries === 'object' ? Object.keys(entries).length : 0);
+                    embeddedName = String(book.name || `${charName}'s Lorebook`).trim();
+                }
+            }
+            if (embeddedName && entryCount > 0) {
+                embeddedMetaByAvatar.set(avatar, {
+                    embeddedName,
+                    entryCount,
+                    suggestedName: resolveUniqueWorldbookName(embeddedName, worldNamesSet),
+                });
+            }
+        }
         const coverage = summarizeCharacterWorldCoverage({
             characters,
             bindingMap: bindingMap || new Map(),
@@ -251,6 +287,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         <button type="button" class="wbo-cov-action-pill is-primary" data-cov-assign-char="${esc(m.worldName)}" data-cov-match-kind="${m.kind}">归入角色世界书</button>
                         <button type="button" class="wbo-cov-action-pill" data-cov-bind-avatar="${esc(m.avatar)}" data-cov-bind-book="${esc(m.worldName)}">去绑定</button>
                         ${compareButton}
+                        ${embedded ? `<button type="button" class="wbo-cov-action-pill" data-cov-import-rename="${esc(m.avatar)}" data-cov-import-char="${esc(m.charName)}" title="自动生成「${esc(resolveUniqueWorldbookName(m.worldName, worldNamesSet))}」并仅绑定此卡，不覆盖旧书">另存为新世界书并绑定此卡</button>` : ''}
                         <button type="button" class="wbo-cov-action-pill is-danger" data-cov-delete-book="${esc(m.worldName)}">删除</button>
                     </div>
                     <div class="wbo-cov-drawer" hidden></div>
@@ -311,7 +348,20 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             });
         }
         if (coverage.sharedBooks.length > 0) {
-            const rowsHtml = coverage.sharedBooks.map((s) => `
+            const rowsHtml = coverage.sharedBooks.map((s) => {
+                const ownersWithEmbedded = (s.owners || []).filter((o) => embeddedMetaByAvatar.has(o.avatar));
+                const actionsHtml = ownersWithEmbedded.length > 0
+                    ? `<div class="wbo-cov-match-actions">
+                        ${ownersWithEmbedded.map((o) => {
+                            const emb = embeddedMetaByAvatar.get(o.avatar);
+                            const label = ownersWithEmbedded.length > 1
+                                ? `另存为新世界书并绑定「${esc(o.charName)}」`
+                                : '另存为新世界书并绑定此卡';
+                            return `<button type="button" class="wbo-cov-action-pill is-primary" data-cov-import-rename="${esc(o.avatar)}" data-cov-import-char="${esc(o.charName)}" title="将自动另存为「${esc(emb.suggestedName)}」并仅绑定此卡，不覆盖旧书">${label}</button>`;
+                        }).join('')}
+                    </div>`
+                    : '';
+                return `
                 <div class="wbo-cov-row-wrap">
                     <div class="wbo-cov-row">
                         <div class="wbo-cov-subject">
@@ -324,9 +374,11 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                             })}
                         </div>
                     </div>
+                    ${actionsHtml}
                     <div class="wbo-cov-drawer" hidden></div>
                 </div>
-            `).join('');
+            `;
+            }).join('');
             covTabs.push({
                 key: 'shared',
                 label: '多卡共用书',
@@ -511,6 +563,29 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             `
             : '';
 
+        const conflictUnimported = conflictingEmbedded.filter((item) => item.reason !== 'shared');
+        const conflictSection = conflictUnimported.length > 0
+            ? `
+                <div class="wbo-field" data-wbo-conflict-embedded-section>
+                    <div class="wbo-ai-section-head">
+                        <span>发现 ${conflictUnimported.length} 本与现有世界书同名的卡内书</span>
+                        <span class="wbo-subtle-tip">自动顺延 (1) 独立保存并绑定此卡，不覆盖旧书</span>
+                    </div>
+                    <div class="wbo-ai-book-list">
+                        ${conflictUnimported.map((item) => `
+                            <div class="wbo-ai-pick-row wbo-cov-conflict-row">
+                                <span class="wbo-ai-pick-name">
+                                    <b>${esc(item.charName)}</b>
+                                    <small>同名「${esc(item.importName)}」→ 另存为「${esc(item.suggestedName)}」 · ${item.entryCount} 条</small>
+                                </span>
+                                <button type="button" class="wbo-cov-action-pill is-primary" data-cov-import-rename="${esc(item.avatar)}" data-cov-import-char="${esc(item.charName)}" title="将自动生成「${esc(item.suggestedName)}」并仅绑定此卡，不覆盖旧书">另存为新世界书并绑定此卡</button>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `
+            : '';
+
         return `
             <div class="wbo-step-scroll">
             <div class="wbo-scan-summary">
@@ -529,6 +604,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
 
             ${coverageHtml}
             ${unimportedSection}
+            ${conflictSection}
             </div>
         `;
     };
@@ -876,6 +952,42 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 await _callbacks.onMutation({ save: true });
                 showToast('success', `已将「${worldName}」归入「角色世界书」`);
                 rerenderScanBody(tabKey, `已将「${worldName}」归入「角色世界书」`, 'success');
+            });
+        });
+
+        modal.querySelectorAll('[data-cov-import-rename]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const avatar = btn.getAttribute('data-cov-import-rename') || '';
+                const charName = btn.getAttribute('data-cov-import-char') || avatar;
+                if (!avatar || !_callbacks) return;
+                const tabKey = getActiveCovTabKey();
+                if (btn instanceof HTMLButtonElement) btn.disabled = true;
+                setStatus(`正在为「${charName}」另存卡内世界书...`);
+                try {
+                    const { settings: curSettings } = _callbacks.getState();
+                    const res = await importEmbeddedWorldbookForCharacter(avatar, {
+                        renameOnConflict: true,
+                        settings: curSettings,
+                    });
+                    if (res.status !== 'imported' || !res.name) {
+                        const errMsg = res.status === 'nobook'
+                            ? `角色「${charName}」没有可导入的卡内世界书`
+                            : (res.error || '另存世界书失败');
+                        setStatus(errMsg, 'error');
+                        showToast('error', errMsg);
+                        return;
+                    }
+                    await _callbacks.onRescan();
+                    const msg = `已另存为「${res.name}」并绑定到当前角色`;
+                    showToast('success', msg);
+                    rerenderScanBody(tabKey, `${msg}（${charName}）`, 'success');
+                } catch (err) {
+                    const errMsg = `另存失败：${err?.message || err}`;
+                    setStatus(errMsg, 'error');
+                    showToast('error', errMsg);
+                } finally {
+                    if (btn instanceof HTMLButtonElement && btn.isConnected) btn.disabled = false;
+                }
             });
         });
 

@@ -24,6 +24,7 @@ import {
     normalizeSettings,
     parseOptionalFiniteNumber,
     resolveEntryDisplayIndex,
+    resolveUniqueWorldbookName,
     searchEntriesInPayload,
     sortEntryListItems,
     updateCachedCharBindings,
@@ -1310,10 +1311,15 @@ export async function scanShallowCharactersInBatches(targets, { onProgress, sign
  * NEVER overwrites an existing worldbook with the same name!
  *
  * @param {string} avatar
- * @param {{ worldNamesSet?: Set<string>, deferRefresh?: boolean }} [opts]
- * @returns {Promise<{ status: 'imported' | 'exists' | 'nobook' | 'failed', name?: string, error?: string }>}
+ * @param {{ worldNamesSet?: Set<string>, deferRefresh?: boolean, renameOnConflict?: boolean, settings?: Record<string, any> | null }} [opts]
+ * @returns {Promise<{ status: 'imported' | 'exists' | 'nobook' | 'failed', name?: string, originalName?: string, renamed?: boolean, error?: string }>}
  */
-export async function importEmbeddedWorldbookForCharacter(avatar, { worldNamesSet, deferRefresh = false } = {}) {
+export async function importEmbeddedWorldbookForCharacter(avatar, {
+    worldNamesSet,
+    deferRefresh = false,
+    renameOnConflict = false,
+    settings = null,
+} = {}) {
     const ctx = getHostContext();
     await ensureWorldInfoModule();
 
@@ -1337,13 +1343,18 @@ export async function importEmbeddedWorldbookForCharacter(avatar, { worldNamesSe
 
     const charName = String(charObj.name || charObj.data?.name || avatar).trim();
     const boundName = String(charObj.data?.extensions?.world || '').trim();
-    const targetName = boundName || String(book.name || `${charName}'s Lorebook`).trim();
-    if (!targetName) return { status: 'nobook' };
+    const baseName = renameOnConflict
+        ? String(book.name || boundName || `${charName}'s Lorebook`).trim()
+        : (boundName || String(book.name || `${charName}'s Lorebook`).trim());
+    if (!baseName) return { status: 'nobook' };
 
     const existingNames = worldNamesSet || new Set(getWorldNames());
-    if (existingNames.has(targetName)) {
-        return { status: 'exists', name: targetName };
+    if (!renameOnConflict && existingNames.has(baseName)) {
+        return { status: 'exists', name: baseName };
     }
+    const targetName = renameOnConflict
+        ? resolveUniqueWorldbookName(baseName, existingNames)
+        : baseName;
 
     const convertFn = _worldInfoModule?.convertCharacterBook || ctx?.convertCharacterBook;
     const saveFn = ctx?.saveWorldInfo || _worldInfoModule?.saveWorldInfo;
@@ -1353,22 +1364,100 @@ export async function importEmbeddedWorldbookForCharacter(avatar, { worldNamesSe
         return { status: 'failed', name: targetName, error: '当前宿主缺少 convertCharacterBook 或 saveWorldInfo 接口' };
     }
 
-    try {
-        const clonedBook = typeof structuredClone === 'function'
-            ? structuredClone(book)
-            : JSON.parse(JSON.stringify(book));
-        const converted = convertFn(clonedBook);
-        await saveFn(targetName, converted, true);
-        if (!deferRefresh && typeof updateListFn === 'function') {
-            await updateListFn();
+    return withWorldbookWriteLock(targetName, async () => {
+        try {
+            const clonedBook = typeof structuredClone === 'function'
+                ? structuredClone(book)
+                : JSON.parse(JSON.stringify(book));
+            const converted = convertFn(clonedBook);
+            await saveFn(targetName, converted, true);
+            if (!deferRefresh && typeof updateListFn === 'function') {
+                await updateListFn();
+            }
+            if (boundName !== targetName) {
+                if (chid >= 0 && typeof ctx?.writeExtensionField === 'function') {
+                    await ctx.writeExtensionField(chid, 'world', targetName);
+                    if (list[chid]?.data && !list[chid].shallow) {
+                        (list[chid].data.extensions ||= {}).world = targetName;
+                    }
+                    const cfg = settings || getSettings();
+                    if (cfg) {
+                        const updatedCard = {
+                            ...charObj,
+                            data: { ...charObj.data, extensions: { ...charObj.data?.extensions, world: targetName } },
+                        };
+                        cfg.cachedCharBindings = updateCachedCharBindings(cfg.cachedCharBindings, [updatedCard], { pruneDeleted: false }).cached;
+                    }
+                    if (getCurrentCharacterAvatar() === avatar && ctx?.menuType !== 'create') {
+                        const field = globalThis.document?.getElementById('character_world');
+                        if (field && field.value === boundName) {
+                            field.value = targetName;
+                            try { _worldInfoModule?.setWorldInfoButtonClass?.(undefined, true); } catch { /* ignore */ }
+                        }
+                    }
+                } else if (typeof fetch === 'function') {
+                    if (deferRefresh && !hasWorldbookForBinding(targetName) && typeof updateListFn === 'function') {
+                        await updateListFn();
+                    }
+                    const bindRes = await bindWorldbookToCharacter(avatar, targetName, {
+                        kind: 'primary',
+                        expectedPrimary: boundName,
+                        settings: settings || getSettings(),
+                    });
+                    if (!bindRes.ok) {
+                        return { status: 'failed', name: targetName, error: bindRes.error || '世界书已保存，但绑定角色失败' };
+                    }
+                }
+            }
+            return {
+                status: 'imported',
+                name: targetName,
+                originalName: baseName,
+                renamed: targetName !== baseName,
+            };
+        } catch (err) {
+            return { status: 'failed', name: targetName, error: String(err?.message || err) };
         }
-        if (chid >= 0 && boundName !== targetName && typeof ctx?.writeExtensionField === 'function') {
-            await ctx.writeExtensionField(chid, 'world', targetName);
-        }
-        return { status: 'imported', name: targetName };
-    } catch (err) {
-        return { status: 'failed', name: targetName, error: String(err?.message || err) };
+    });
+}
+
+/**
+ * Save a validated worldbook JSON payload through the standard host saveWorldInfo +
+ * updateWorldInfoList APIs without touching any existing book under another name.
+ *
+ * @param {string} worldName
+ * @param {Record<string, any>} payload
+ * @param {{ deferRefresh?: boolean }} [opts]
+ * @returns {Promise<{ ok: boolean, name?: string, error?: string }>}
+ */
+export async function saveWorldbookFromImport(worldName, payload, { deferRefresh = false } = {}) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return { ok: false, error: '世界书名称为空' };
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)
+        || !payload.entries || typeof payload.entries !== 'object' || Array.isArray(payload.entries)) {
+        return { ok: false, error: '世界书 JSON 缺少有效的 entries 字段' };
     }
+
+    const ctx = getHostContext();
+    await ensureWorldInfoModule();
+    const saveFn = ctx?.saveWorldInfo || _worldInfoModule?.saveWorldInfo;
+    const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;
+    if (typeof saveFn !== 'function') {
+        return { ok: false, error: '当前宿主缺少 saveWorldInfo 接口' };
+    }
+
+    return withWorldbookWriteLock(clean, async () => {
+        try {
+            const copy = deepClone(payload);
+            await saveFn(clean, copy, true);
+            if (!deferRefresh && typeof updateListFn === 'function') {
+                await updateListFn();
+            }
+            return { ok: true, name: clean };
+        } catch (err) {
+            return { ok: false, name: clean, error: String(err?.message || err) };
+        }
+    });
 }
 
 /**
