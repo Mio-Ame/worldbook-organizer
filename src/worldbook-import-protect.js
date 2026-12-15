@@ -4,6 +4,7 @@
  * while giving users a safe "save as (1)" option when a matching worldbook already exists.
  */
 
+import { readReplacementCard, rewriteCharacterCardWorldbookFile } from './character-replace-card.js';
 import { charaFileName } from './core/settings.js';
 import { extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core/worldbook-name.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
@@ -452,6 +453,7 @@ export function createCharacterImportBookProtector({
     const handledAvatars = new Set();
     const queuedAvatars = new Set();
     const pendingTimers = new Map();
+    const suppressedCharNames = new Map();
     /** @type {Array<{ avatar: string, charName: string, primary: string, baseName: string, conflictName: string, sharedCharNames: string[], entryCount: number }>} */
     const queue = [];
     let baselineReady = false;
@@ -483,12 +485,31 @@ export function createCharacterImportBookProtector({
         }
     }
 
+    function suppressCharName(charName, durationMs = 15000) {
+        const clean = stripCopySuffix(charName);
+        if (!clean) return;
+        suppressedCharNames.set(clean, Date.now() + Math.max(1000, Number(durationMs) || 15000));
+    }
+
+    function isCharNameSuppressed(charName) {
+        const clean = stripCopySuffix(charName);
+        if (!clean) return false;
+        const expiry = suppressedCharNames.get(clean);
+        if (!expiry) return false;
+        if (Date.now() > expiry) {
+            suppressedCharNames.delete(clean);
+            return false;
+        }
+        return true;
+    }
+
     function reset() {
         clearPendingTimers();
         queue.length = 0;
         queuedAvatars.clear();
         handledAvatars.clear();
         knownAvatars.clear();
+        suppressedCharNames.clear();
         baselineReady = false;
         draining = false;
         disposed = false;
@@ -569,6 +590,7 @@ export function createCharacterImportBookProtector({
         if (entryCount <= 0) return;
 
         const charName = String(fullChar.name || fullChar.data?.name || charaFileName(avatar)).trim() || avatar;
+        if (isCharNameSuppressed(charName)) return;
         const primary = String(fullChar.data?.extensions?.world || '').trim();
         const rawBookName = String(book.name || '').trim();
         const baseName = rawBookName || primary || `${charName}'s Lorebook`;
@@ -715,8 +737,466 @@ export function createCharacterImportBookProtector({
     return {
         syncBaseline,
         seedBaselineIfEmpty,
+        suppressCharName,
         handleCharacterImported,
         handleCharacterListLoaded,
+        reset,
+        dispose,
+    };
+}
+
+function isCandidateCardFile(file) {
+    const rawName = String(file?.name ?? '').trim();
+    const ext = rawName.includes('.') ? rawName.split('.').pop().toLowerCase() : '';
+    const mime = String(file?.type ?? '').toLowerCase();
+    return ext === 'png' || ext === 'json' || mime === 'image/png' || mime === 'application/json';
+}
+
+function buildReservedWorldNames(existingWorldNames) {
+    const reserved = new Set();
+    if (existingWorldNames && typeof existingWorldNames[Symbol.iterator] === 'function') {
+        for (const item of existingWorldNames) {
+            const clean = String(item ?? '').trim();
+            if (clean) reserved.add(clean);
+        }
+    }
+    return reserved;
+}
+
+/**
+ * Resolve embedded character_book naming conflict against an existing worldbook set.
+ *
+ * @param {any} card
+ * @param {Set<string>} existingNamesSet
+ */
+export function resolveCardEmbeddedConflict(card, existingNamesSet) {
+    const charName = String(card?.data?.name || card?.name || '').trim();
+    const book = card?.data?.character_book;
+    const entryCount = countBookEntries(book);
+    if (!book || typeof book !== 'object' || entryCount <= 0) {
+        return { hasEmbedded: false, charName, rawBookName: '', boundName: '', targetName: '', conflictName: '', entryCount: 0 };
+    }
+
+    const rawBookName = String(book.name || '').trim();
+    const boundName = String(card?.data?.extensions?.world || '').trim();
+    const defaultLoreName = charName ? `${charName}'s Lorebook` : '';
+
+    let targetName = '';
+    let conflictName = '';
+    if (rawBookName) {
+        targetName = rawBookName;
+        conflictName = existingNamesSet.has(rawBookName)
+            ? rawBookName
+            : (boundName && existingNamesSet.has(boundName) ? boundName : '');
+    } else {
+        targetName = boundName || defaultLoreName || charName;
+        for (const cand of [boundName, defaultLoreName, charName]) {
+            if (cand && existingNamesSet.has(cand)) {
+                conflictName = cand;
+                break;
+            }
+        }
+    }
+
+    return {
+        hasEmbedded: true,
+        charName,
+        rawBookName,
+        boundName,
+        targetName,
+        conflictName,
+        entryCount,
+    };
+}
+
+/**
+ * Parse candidate `.png`/`.json` character cards before SillyTavern's native import runs,
+ * partitioning clean vs conflicting embedded worldbooks while leaving non-cards untouched.
+ */
+export async function planCharacterCardFileImport(files, existingWorldNames, { readCard = readReplacementCard } = {}) {
+    const reservedNames = buildReservedWorldNames(existingWorldNames);
+    const clean = [];
+    const conflicts = [];
+    const passthrough = [];
+
+    for (const file of Array.isArray(files) ? files : []) {
+        if (!isCandidateCardFile(file)) {
+            passthrough.push({ file });
+            continue;
+        }
+        let parsed;
+        try {
+            parsed = await readCard(file);
+        } catch {
+            passthrough.push({ file });
+            continue;
+        }
+
+        const info = resolveCardEmbeddedConflict(parsed?.card, reservedNames);
+        if (!info.hasEmbedded) {
+            passthrough.push({ file });
+            continue;
+        }
+
+        if (!info.conflictName) {
+            if (info.targetName) reservedNames.add(info.targetName);
+            clean.push({ file, parsed, targetName: info.targetName });
+            continue;
+        }
+
+        const suggestedName = resolveUniqueWorldbookName(info.conflictName, reservedNames);
+        reservedNames.add(suggestedName);
+        conflicts.push({
+            file,
+            parsed,
+            charName: info.charName || String(file?.name || '').trim(),
+            originalName: info.conflictName,
+            suggestedName,
+            entryCount: info.entryCount,
+            characterBook: parsed.card.data.character_book,
+        });
+    }
+
+    return { clean, conflicts, passthrough };
+}
+
+export function showCharacterFileImportConflictModal({ plan, totalFiles }) {
+    const { clean, conflicts, passthrough } = plan;
+    const isSingleConflict = totalFiles === 1 && conflicts.length === 1;
+    const single = conflicts[0];
+    const title = isSingleConflict
+        ? '角色卡导入重名保护'
+        : `角色卡导入重名保护（${totalFiles} 个文件）`;
+    const nonConflictCount = clean.length + passthrough.length;
+
+    const bodyHtml = isSingleConflict
+        ? `
+            <div class="wbo-import-conflict-dialog" data-wbo-char-file-conflict>
+                <p class="wbo-import-conflict-lead">角色卡「<b>${esc(single.charName)}</b>」内嵌的世界书（${single.entryCount} 条）与已有世界书「<b>${esc(single.originalName)}</b>」重名。直接导入可能覆盖旧书或与老卡共用，请选择处理方式：</p>
+                <div class="wbo-import-conflict-actions">
+                    <button type="button" class="wbo-btn wbo-btn-primary" data-char-file-choice="rename">内嵌世界书顺延为「${esc(single.suggestedName)}」并导入此卡</button>
+                    <button type="button" class="wbo-btn" data-char-file-choice="keep">保持原名「${esc(single.originalName)}」直接导入</button>
+                    <button type="button" class="wbo-btn wbo-btn-subtle" data-char-file-choice="cancel">取消</button>
+                </div>
+            </div>
+        `
+        : `
+            <div class="wbo-import-conflict-dialog" data-wbo-char-file-conflict>
+                <p class="wbo-import-conflict-lead">以下 <b>${conflicts.length}</b> 张角色卡的内嵌世界书与现有书库或同批卡片重名${nonConflictCount > 0 ? `（另有 ${nonConflictCount} 个不重名文件将按原样导入）` : ''}：</p>
+                <div class="wbo-import-conflict-list">
+                    ${conflicts.map((item, index) => `
+                        <div class="wbo-import-conflict-row" data-char-file-row="${index}">
+                            <div class="wbo-import-conflict-meta">
+                                <b>${esc(item.charName)}</b>
+                                <small>「${esc(item.originalName)}」(${item.entryCount} 条) → 顺延为「${esc(item.suggestedName)}」</small>
+                            </div>
+                            <select class="wbo-select wbo-import-conflict-select" data-char-file-policy="${index}" aria-label="处理 ${esc(item.charName)}">
+                                <option value="rename" selected>顺延为「${esc(item.suggestedName)}」</option>
+                                <option value="keep">保持原名「${esc(item.originalName)}」</option>
+                                <option value="skip">跳过</option>
+                            </select>
+                        </div>
+                    `).join('')}
+                </div>
+                <div class="wbo-import-conflict-actions">
+                    <button type="button" class="wbo-btn wbo-btn-primary" data-char-file-batch="apply">一键全部加后缀导入</button>
+                    <button type="button" class="wbo-btn" data-char-file-batch="keep-all">全部保持原名导入</button>
+                    <button type="button" class="wbo-btn wbo-btn-subtle" data-char-file-choice="cancel">取消</button>
+                </div>
+            </div>
+        `;
+
+    return new Promise((resolve) => {
+        let settled = false;
+        const lifecycle = new AbortController();
+        const finish = (result, closeModal = true) => {
+            if (settled) return;
+            settled = true;
+            lifecycle.abort();
+            if (closeModal && overlay.isConnected) {
+                closeSubModal({ overlay });
+            }
+            resolve(result);
+        };
+
+        const { overlay, modal } = createSubModal(title, bodyHtml, {
+            small: true,
+            autoHeight: true,
+            stack: true,
+            windowClass: 'wbo-import-conflict-modal',
+            onCleanup: () => finish({ canceled: true }, false),
+        });
+
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' && !ev.isComposing && overlay.isConnected) {
+                ev.stopPropagation();
+                finish({ canceled: true });
+            }
+        }, { capture: true, signal: lifecycle.signal });
+
+        if (isSingleConflict) {
+            modal.querySelectorAll('[data-char-file-choice]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const choice = btn.getAttribute('data-char-file-choice');
+                    if (choice === 'rename') finish({ canceled: false, policies: ['rename'] });
+                    else if (choice === 'keep') finish({ canceled: false, policies: ['keep'] });
+                    else finish({ canceled: true });
+                });
+            });
+            return;
+        }
+
+        const applyBtn = modal.querySelector('[data-char-file-batch="apply"]');
+        const selects = [...modal.querySelectorAll('[data-char-file-policy]')];
+        let customized = false;
+        for (const select of selects) {
+            select.addEventListener('change', () => {
+                customized = true;
+                if (applyBtn) applyBtn.textContent = '按所选方案导入';
+            });
+        }
+
+        applyBtn?.addEventListener('click', () => {
+            const policies = customized
+                ? selects.map((sel) => sel.value || 'rename')
+                : conflicts.map(() => 'rename');
+            finish({ canceled: false, policies });
+        });
+        modal.querySelector('[data-char-file-batch="keep-all"]')?.addEventListener('click', () => {
+            finish({ canceled: false, policies: conflicts.map(() => 'keep') });
+        });
+        modal.querySelector('[data-char-file-choice="cancel"]')?.addEventListener('click', () => {
+            finish({ canceled: true });
+        });
+    });
+}
+
+function defaultForwardDropFiles(target, files) {
+    if (!target || !files?.length) return false;
+    if (typeof DataTransfer !== 'function' || typeof DragEvent !== 'function') return false;
+    const transfer = new DataTransfer();
+    for (const file of files) transfer.items.add(file);
+    const dropEvent = new DragEvent('drop', {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer: transfer,
+    });
+    if (!dropEvent.dataTransfer || dropEvent.dataTransfer.files.length !== files.length) {
+        return false;
+    }
+    target.dispatchEvent(dropEvent);
+    return true;
+}
+
+let _cachedSyntheticDropSupport = null;
+function checkSyntheticDropSupport() {
+    if (_cachedSyntheticDropSupport !== null) return _cachedSyntheticDropSupport;
+    try {
+        if (typeof DataTransfer !== 'function' || typeof DragEvent !== 'function' || typeof File !== 'function') {
+            _cachedSyntheticDropSupport = false;
+            return false;
+        }
+        const dt = new DataTransfer();
+        dt.items.add(new File(['x'], 'probe.json', { type: 'application/json' }));
+        const ev = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt });
+        _cachedSyntheticDropSupport = Boolean(ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length === 1);
+    } catch {
+        _cachedSyntheticDropSupport = false;
+    }
+    return _cachedSyntheticDropSupport;
+}
+
+/**
+ * Pre-import protection for `#character_import_file` (and drop uploads when supported):
+ * only pauses native character card import when an embedded `character_book` collides
+ * with an existing worldbook, allowing the user to rename the card's embedded book to `(1)`
+ * before SillyTavern overwrites the existing book on disk.
+ */
+export function createCharacterFileImportProtector({
+    getSettings,
+    getWorldNames,
+    readCard = readReplacementCard,
+    rewriteCardFile = rewriteCharacterCardWorldbookFile,
+    ensureWorldbookSaved = async () => ({ status: 'exists' }),
+    refreshAfterImport = async () => {},
+    onExplicitKeep = () => {},
+    showToast = () => {},
+    promptConflict = showCharacterFileImportConflictModal,
+    forwardInputFiles = defaultForwardNativeFiles,
+    forwardDropFiles = defaultForwardDropFiles,
+    fallbackDelayMs = 900,
+    canInterceptDrop = checkSyntheticDropSupport,
+} = {}) {
+    let _bypass = false;
+    let _disposed = false;
+    const _fallbackTimers = new Map();
+
+    function clearFallbackTimers() {
+        const entries = [..._fallbackTimers.entries()];
+        _fallbackTimers.clear();
+        for (const [timer, resolve] of entries) {
+            clearTimeout(timer);
+            resolve?.();
+        }
+    }
+
+    function reset() {
+        clearFallbackTimers();
+        _bypass = false;
+        _disposed = false;
+    }
+
+    function dispose() {
+        clearFallbackTimers();
+        _bypass = false;
+        _disposed = true;
+    }
+
+    function scheduleFallbackSaves(renamedEntries) {
+        if (!renamedEntries.length || _disposed) return Promise.resolve();
+        const run = async () => {
+            if (_disposed) return;
+            let createdAny = false;
+            for (const entry of renamedEntries) {
+                if (_disposed) break;
+                const bookPayload = entry.book && typeof entry.book === 'object'
+                    ? { ...entry.book, name: entry.name }
+                    : null;
+                if (!bookPayload) continue;
+                try {
+                    const res = await ensureWorldbookSaved(entry.name, bookPayload);
+                    if (res?.status === 'created') createdAny = true;
+                } catch { /* ignore fallback errors */ }
+            }
+            if (createdAny && !_disposed) {
+                await refreshAfterImport();
+            }
+        };
+
+        const waitMs = Math.max(0, Number(fallbackDelayMs) || 0);
+        if (waitMs === 0) return run();
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                _fallbackTimers.delete(timer);
+                void run().then(resolve, resolve);
+            }, waitMs);
+            _fallbackTimers.set(timer, resolve);
+        });
+    }
+
+    async function processFiles(files, forwardFn) {
+        const existingNames = getWorldNames?.() || [];
+        const plan = await planCharacterCardFileImport(files, existingNames, { readCard });
+        if (_disposed) return { action: 'disposed', intercepted: true, forwarded: 0, renamed: [] };
+
+        if (plan.conflicts.length === 0) {
+            _bypass = true;
+            try {
+                await forwardFn(files);
+            } finally {
+                _bypass = false;
+            }
+            return { action: 'passthrough', intercepted: true, forwarded: files.length, renamed: [] };
+        }
+
+        const decision = await promptConflict({ plan, totalFiles: files.length });
+        if (_disposed || !decision || decision.canceled) {
+            return { action: 'canceled', intercepted: true, forwarded: 0, renamed: [] };
+        }
+
+        const policies = Array.isArray(decision.policies) ? decision.policies : [];
+        const outFiles = [
+            ...plan.clean.map((item) => item.file),
+            ...plan.passthrough.map((item) => item.file),
+        ];
+        const renamedEntries = [];
+
+        plan.conflicts.forEach((conflict, index) => {
+            const policy = policies[index] || 'rename';
+            if (policy === 'skip') return;
+            if (policy === 'keep') {
+                onExplicitKeep(conflict.charName);
+                outFiles.push(conflict.file);
+                return;
+            }
+            const knownBefore = getWorldNames?.() || [];
+            const alreadyReserved = renamedEntries.map((entry) => entry.name);
+            const targetName = resolveUniqueWorldbookName(conflict.originalName, [...knownBefore, ...alreadyReserved]);
+            const rewrittenFile = rewriteCardFile(conflict.parsed, targetName);
+            outFiles.push(rewrittenFile);
+            renamedEntries.push({ name: targetName, book: conflict.characterBook });
+        });
+
+        let forwarded = 0;
+        if (outFiles.length > 0) {
+            _bypass = true;
+            try {
+                const ok = await forwardFn(outFiles);
+                if (ok !== false) forwarded = outFiles.length;
+            } finally {
+                _bypass = false;
+            }
+        }
+
+        if (renamedEntries.length > 0) {
+            showToast(
+                'success',
+                renamedEntries.length === 1
+                    ? `已将新角色卡内嵌世界书顺延为「${renamedEntries[0].name}」导入（旧书与老卡保持不变）`
+                    : `已将 ${renamedEntries.length} 张角色卡的内嵌世界书顺延保留（${renamedEntries.map((e) => e.name).join('、')}）`,
+            );
+            void scheduleFallbackSaves(renamedEntries);
+        }
+
+        return {
+            action: 'applied',
+            intercepted: true,
+            forwarded,
+            renamed: renamedEntries.map((e) => e.name),
+        };
+    }
+
+    async function handleInputChange(event) {
+        const input = event?.target;
+        if (!input || input.id !== 'character_import_file' || input.type !== 'file') return null;
+        const files = Array.from(input.files || []);
+        if (files.length === 0) return null;
+
+        const settings = getSettings?.() || {};
+        if (_bypass || _disposed || settings.protectWorldbookImportOverwrite === false) {
+            return { action: 'passthrough', intercepted: false };
+        }
+        if (!files.some(isCandidateCardFile)) {
+            return { action: 'passthrough', intercepted: false };
+        }
+
+        event.preventDefault?.();
+        event.stopImmediatePropagation?.();
+        try { input.value = ''; } catch { /* ignore */ }
+
+        return processFiles(files, (outFiles) => forwardInputFiles(input, outFiles));
+    }
+
+    async function handleDrop(event) {
+        if (_bypass || _disposed || !canInterceptDrop()) return null;
+        const settings = getSettings?.() || {};
+        if (settings.protectWorldbookImportOverwrite === false) return null;
+
+        const targetEl = event?.target;
+        if (targetEl?.closest?.('.wbo-modal, [data-wbo-modal], input, textarea')) return null;
+
+        const files = Array.from(event?.dataTransfer?.files || []);
+        if (files.length === 0 || !files.some(isCandidateCardFile)) return null;
+
+        event.preventDefault?.();
+        event.stopImmediatePropagation?.();
+
+        return processFiles(files, (outFiles) => forwardDropFiles(targetEl, outFiles));
+    }
+
+    return {
+        handleInputChange,
+        handleDrop,
         reset,
         dispose,
     };

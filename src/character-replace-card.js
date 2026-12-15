@@ -16,7 +16,7 @@ function parseCard(json) {
 
 function readPngChunks(bytes) {
     if (!pngSignature.every((byte, i) => bytes[i] === byte)) throw new Error('PNG 文件格式不正确。');
-    const view = new DataView(bytes.buffer);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const chunks = [];
     for (let offset = 8; offset + 12 <= bytes.length;) {
         const length = view.getUint32(offset);
@@ -98,6 +98,38 @@ export function prepareReplacementFile(preview, bookName) {
         }
     });
     return new File([Uint8Array.from(pngSignature), ...blocks], preview.file.name, { type: 'image/png' });
+}
+
+function rewriteCardWorldbook(card, bookName) {
+    const copy = deepClone(card);
+    copy.data.extensions = { ...copy.data.extensions, world: bookName };
+    if (copy.data.character_book && typeof copy.data.character_book === 'object') {
+        copy.data.character_book = { ...copy.data.character_book, name: bookName };
+    }
+    return copy;
+}
+
+export function rewriteCharacterCardWorldbookFile(preview, bookName) {
+    if (preview.format === 'json') {
+        return new File(
+            [JSON.stringify(rewriteCardWorldbook(preview.card, bookName))],
+            preview.file.name,
+            { type: preview.file.type || 'application/json' },
+        );
+    }
+    const blocks = preview.chunks.map(chunk => {
+        if (chunk.key !== 'chara' && chunk.key !== 'ccv3') return chunk.raw;
+        try {
+            return encodeCardChunk(chunk.key, rewriteCardWorldbook(decodeCardChunk(chunk), bookName));
+        } catch {
+            return chunk.raw;
+        }
+    });
+    return new File(
+        [Uint8Array.from(pngSignature), ...blocks],
+        preview.file.name,
+        { type: preview.file.type || 'image/png' },
+    );
 }
 
 export function createReplacementDraft(payload) {

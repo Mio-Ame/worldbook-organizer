@@ -389,3 +389,226 @@ test('Scenario C: sequential character card imports with same embedded worldbook
         await server.stop();
     }
 });
+
+test('Scenario D: native #character_import_file PNG upload rewrites conflicting character_book to (1) BEFORE host overwrite', async () => {
+    const sharedBook = '同卡原书';
+    const seed = createDefaultSeed({
+        characters: [
+            {
+                avatar: '卡一.png',
+                name: '同名角色',
+                shallow: false,
+                data: {
+                    name: '同名角色',
+                    extensions: { world: sharedBook },
+                    character_book: {
+                        name: sharedBook,
+                        entries: [{ id: 0, comment: '卡一条目', content: '卡一内容' }],
+                    },
+                },
+            },
+        ],
+        worldbooks: {
+            [sharedBook]: makeBook([makeEntry(0, { comment: '老卡正式世界书', content: '老卡原始正文绝不可被覆盖' })]),
+        },
+        selected_world_info: [],
+        pluginSettings: {
+            autoScanNewCharacters: false,
+            protectWorldbookImportOverwrite: true,
+        },
+    });
+
+    const server = createMockStServer();
+    const baseUrl = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.desktop });
+
+        // Install realistic native #character_import_file handler that OVERWRITES worldbooks[bookName] from PNG metadata
+        await cdp.evalFn(() => {
+            document.getElementById('character_import_file')?.remove();
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.id = 'character_import_file';
+            input.multiple = true;
+            window.__WBO_CHAR_IMPORT_CALLS__ = [];
+            window.__WBO_SCROLL_CALLS_SCENARIO_D__ = [];
+            const origScroll = Element.prototype.scrollIntoView;
+            Element.prototype.scrollIntoView = function (...args) {
+                const stack = String(new Error().stack || '');
+                if (stack.includes('worldbook-organizer')) window.__WBO_SCROLL_CALLS_SCENARIO_D__.push(stack);
+                return origScroll?.apply(this, args);
+            };
+
+            const decoder = new TextDecoder();
+            const encoder = new TextEncoder();
+            const makeChunk = (type, dataBytes) => {
+                const raw = new Uint8Array(dataBytes.length + 12);
+                const view = new DataView(raw.buffer);
+                view.setUint32(0, dataBytes.length);
+                raw.set(encoder.encode(type), 4);
+                raw.set(dataBytes, 8);
+                let crc = 0xffffffff;
+                for (const b of raw.subarray(4, raw.length - 4)) {
+                    crc ^= b;
+                    for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+                }
+                view.setUint32(raw.length - 4, crc ^ 0xffffffff);
+                return raw;
+            };
+            window.__WBO_MAKE_PNG_CARD__ = (fileName, card) => {
+                const sig = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+                const ihdr = makeChunk('IHDR', Uint8Array.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]));
+                const jsonBytes = encoder.encode(JSON.stringify(card));
+                const b64 = btoa(String.fromCharCode(...jsonBytes));
+                const tEXt = makeChunk('tEXt', encoder.encode(`chara\0${b64}`));
+                const iend = makeChunk('IEND', new Uint8Array(0));
+                return new File([sig, ihdr, tEXt, iend], fileName, { type: 'image/png' });
+            };
+            const decodePngCard = async (file) => {
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                for (let offset = 8; offset + 12 <= bytes.length;) {
+                    const len = view.getUint32(offset);
+                    const end = offset + 12 + len;
+                    const type = decoder.decode(bytes.subarray(offset + 4, offset + 8));
+                    if (type === 'tEXt') {
+                        const data = bytes.subarray(offset + 8, end - 4);
+                        const sep = data.indexOf(0);
+                        const key = sep >= 0 ? decoder.decode(data.subarray(0, sep)) : '';
+                        if (key === 'chara' || key === 'ccv3') {
+                            const b64 = decoder.decode(data.subarray(sep + 1));
+                            const rawJson = decoder.decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+                            return JSON.parse(rawJson);
+                        }
+                    }
+                    offset = end;
+                }
+                return null;
+            };
+
+            input.addEventListener('change', async () => {
+                for (const file of Array.from(input.files || [])) {
+                    const card = await decodePngCard(file);
+                    if (!card) continue;
+                    window.__WBO_CHAR_IMPORT_CALLS__.push({
+                        fileName: file.name,
+                        bookName: card.data?.character_book?.name,
+                        world: card.data?.extensions?.world,
+                    });
+                    const ctx = window.SillyTavern.getContext();
+                    const rt = window.__ST_HOST_RUNTIME__;
+                    const book = card.data?.character_book;
+                    const targetBookName = book?.name || card.data?.extensions?.world || '';
+                    if (targetBookName && book) {
+                        const converted = rt.convertCharacterBook(structuredClone(book));
+                        // Host native import OVERWRITES whatever targetBookName points to
+                        await rt.saveWorldInfo(targetBookName, converted);
+                        await rt.updateWorldInfoList();
+                    }
+                    ctx.characters.push({
+                        avatar: file.name,
+                        name: card.data.name,
+                        shallow: false,
+                        data: structuredClone(card.data),
+                    });
+                }
+            });
+
+            document.body.append(input);
+            window.__WBO_SELECT_PNG_CARD__ = (fileName, card) => {
+                const dt = new DataTransfer();
+                dt.items.add(window.__WBO_MAKE_PNG_CARD__(fileName, card));
+                input.files = dt.files;
+                input.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+            };
+        });
+
+        // 1. Conflicting PNG card selected -> pre-import modal intercepts BEFORE host overwrites 同卡原书
+        await cdp.evalFn((bookName) => {
+            window.__WBO_SELECT_PNG_CARD__('卡二.png', {
+                spec: 'chara_card_v2',
+                spec_version: '2.0',
+                data: {
+                    name: '同名角色',
+                    extensions: { world: bookName },
+                    character_book: {
+                        name: bookName,
+                        entries: [{ id: 0, comment: '卡二条目', content: '新卡独立正文' }],
+                    },
+                },
+            });
+        }, sharedBook);
+
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-char-file-conflict]')));
+        assert.equal(await cdp.evalFn(() => window.__WBO_CHAR_IMPORT_CALLS__.length), 0, 'native importer must not run while modal is open');
+        assert.equal(
+            await cdp.evalFn(() => document.querySelector('[data-char-file-choice="rename"]')?.textContent?.trim()),
+            '内嵌世界书顺延为「同卡原书 (1)」并导入此卡',
+        );
+
+        await cdp.clickSelector('[data-char-file-choice="rename"]');
+        await waitForCondition(cdp, () => !document.querySelector('[data-wbo-char-file-conflict]'));
+        await waitForCondition(cdp, async () => {
+            const st = await (await fetch('/__test/state')).json();
+            return Boolean(st.worldbooks['同卡原书 (1)']);
+        });
+
+        const stateAfterRename = await getServerState(baseUrl);
+        assert.equal(stateAfterRename.worldbooks[sharedBook].entries['0'].content, '老卡原始正文绝不可被覆盖');
+        assert.equal(stateAfterRename.worldbooks['同卡原书 (1)'].entries['0'].content, '新卡独立正文');
+        const importReport = await cdp.evalFn(() => {
+            const chars = window.SillyTavern.getContext().characters;
+            return {
+                calls: window.__WBO_CHAR_IMPORT_CALLS__,
+                card1World: chars.find((c) => c.avatar === '卡一.png')?.data?.extensions?.world,
+                card2World: chars.find((c) => c.avatar === '卡二.png')?.data?.extensions?.world,
+            };
+        });
+        assert.deepEqual(importReport, {
+            calls: [{ fileName: '卡二.png', bookName: '同卡原书 (1)', world: '同卡原书 (1)' }],
+            card1World: sharedBook,
+            card2World: '同卡原书 (1)',
+        });
+
+        // 2. Cancel -> 0 native imports, input.value === ''
+        await cdp.evalFn((bookName) => {
+            window.__WBO_SELECT_PNG_CARD__('卡三.png', {
+                spec: 'chara_card_v2',
+                data: { name: '同名角色', extensions: { world: bookName }, character_book: { name: bookName, entries: [{ id: 0, content: 'canceled' }] } },
+            });
+        }, sharedBook);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-char-file-conflict]')));
+        await cdp.clickSelector('[data-char-file-choice="cancel"]');
+        await waitForCondition(cdp, () => !document.querySelector('[data-wbo-char-file-conflict]'));
+        assert.equal(await cdp.evalFn(() => document.getElementById('character_import_file').value), '');
+        assert.equal(await cdp.evalFn(() => window.__WBO_CHAR_IMPORT_CALLS__.length), 1);
+
+        // 3. Clean non-conflicting PNG while protection ON -> automatic passthrough, zero modals
+        await cdp.evalFn(() => {
+            window.__WBO_SELECT_PNG_CARD__('卡四.png', {
+                spec: 'chara_card_v2',
+                data: { name: '角色四', extensions: { world: '新独立书' }, character_book: { name: '新独立书', entries: [{ id: 0, content: 'clean' }] } },
+            });
+        });
+        await waitForCondition(cdp, () => window.__WBO_CHAR_IMPORT_CALLS__.length === 2);
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-wbo-char-file-conflict]'))), false);
+
+        // 4. Toggle OFF protection -> conflicting PNG bypasses directly
+        await cdp.evalFn((bookName) => {
+            window.SillyTavern.getContext().extensionSettings.worldbook_organizer.protectWorldbookImportOverwrite = false;
+            window.__WBO_SELECT_PNG_CARD__('卡五.png', {
+                spec: 'chara_card_v2',
+                data: { name: '角色五', extensions: { world: bookName }, character_book: { name: bookName, entries: [{ id: 0, content: 'direct-overwrite-when-off' }] } },
+            });
+        }, sharedBook);
+        await waitForCondition(cdp, () => window.__WBO_CHAR_IMPORT_CALLS__.length === 3);
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-wbo-char-file-conflict]'))), false);
+        assert.deepEqual(await cdp.evalFn(() => window.__WBO_SCROLL_CALLS_SCENARIO_D__), []);
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    } finally {
+        await cdp?.close();
+        await server.stop();
+    }
+});

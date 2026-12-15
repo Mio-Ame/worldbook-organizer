@@ -11,11 +11,17 @@ import {
 } from '../src/core.js';
 import { importEmbeddedWorldbookForCharacter } from '../src/host.js';
 import {
+    createCharacterFileImportProtector,
     createCharacterImportBookProtector,
     createWorldbookImportProtector,
     isValidWorldbookJson,
+    planCharacterCardFileImport,
     planWorldbookFileImport,
 } from '../src/worldbook-import-protect.js';
+import {
+    readReplacementCard,
+    rewriteCharacterCardWorldbookFile,
+} from '../src/character-replace-card.js';
 
 function makeJsonFile(name, payload) {
     const text = typeof payload === 'string' ? payload : JSON.stringify(payload);
@@ -727,5 +733,228 @@ test('createCharacterImportBookProtector detects post-import same-name/shared ch
         await pending;
         await new Promise((r) => setTimeout(r, 70));
         assert.equal(prompts.length, 0);
+    }
+});
+
+function buildTestPngChunk(type, dataBytes) {
+    const encoder = new TextEncoder();
+    const raw = new Uint8Array(dataBytes.length + 12);
+    const view = new DataView(raw.buffer);
+    view.setUint32(0, dataBytes.length);
+    raw.set(encoder.encode(type), 4);
+    raw.set(dataBytes, 8);
+    let crc = 0xffffffff;
+    for (const byte of raw.subarray(4, raw.length - 4)) {
+        crc ^= byte;
+        for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    view.setUint32(raw.length - 4, crc ^ 0xffffffff);
+    return raw;
+}
+
+function makePngCardFile(fileName, card, { keys = ['ccv3', 'chara'] } = {}) {
+    const encoder = new TextEncoder();
+    const sig = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const ihdr = buildTestPngChunk('IHDR', Uint8Array.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]));
+    const textChunks = keys.map((key) => {
+        const json = encoder.encode(JSON.stringify(card));
+        const b64 = Buffer.from(json).toString('base64');
+        return buildTestPngChunk('tEXt', encoder.encode(`${key}\0${b64}`));
+    });
+    const iend = buildTestPngChunk('IEND', new Uint8Array(0));
+    return new File([sig, ihdr, ...textChunks, iend], fileName, { type: 'image/png' });
+}
+
+test('rewriteCharacterCardWorldbookFile rewrites PNG (ccv3 + chara) and JSON cards cleanly while preserving other data', async () => {
+    const baseCard = {
+        spec: 'chara_card_v2',
+        spec_version: '2.0',
+        data: {
+            name: '角色甲',
+            description: '保持不变的角色描述',
+            extensions: { world: '角色甲原书', custom_flag: 42 },
+            character_book: {
+                name: '角色甲原书',
+                entries: [{ id: 0, comment: '条目一', content: '新卡内容' }],
+            },
+        },
+    };
+
+    const pngFile = makePngCardFile('角色甲.png', baseCard, { keys: ['ccv3', 'chara'] });
+    const pngPreview = await readReplacementCard(pngFile);
+    const rewrittenPng = rewriteCharacterCardWorldbookFile(pngPreview, '角色甲原书 (1)');
+    const reparsedPng = await readReplacementCard(rewrittenPng);
+    assert.equal(rewrittenPng.name, '角色甲.png');
+    assert.equal(reparsedPng.card.data.extensions.world, '角色甲原书 (1)');
+    assert.equal(reparsedPng.card.data.character_book.name, '角色甲原书 (1)');
+    assert.equal(reparsedPng.card.data.description, '保持不变的角色描述');
+    assert.equal(reparsedPng.card.data.extensions.custom_flag, 42);
+    // Verify BOTH ccv3 and chara chunks were updated inside the PNG
+    assert.equal(reparsedPng.chunks.filter((c) => c.key === 'ccv3' || c.key === 'chara').length, 2);
+    const withoutCcv3 = reparsedPng.chunks.filter((c) => c.key !== 'ccv3');
+    const charaChunk = withoutCcv3.find((c) => c.key === 'chara');
+    const charaJson = JSON.parse(Buffer.from(new TextDecoder().decode(charaChunk.data.subarray(charaChunk.separator + 1)), 'base64').toString('utf8'));
+    assert.equal(charaJson.data.character_book.name, '角色甲原书 (1)');
+    assert.equal(charaJson.data.extensions.world, '角色甲原书 (1)');
+
+    const jsonFile = new File([JSON.stringify(baseCard)], '角色甲.json', { type: 'application/json' });
+    const jsonPreview = await readReplacementCard(jsonFile);
+    const rewrittenJson = rewriteCharacterCardWorldbookFile(jsonPreview, '角色甲原书 (1)');
+    const reparsedJson = await readReplacementCard(rewrittenJson);
+    assert.equal(reparsedJson.card.data.extensions.world, '角色甲原书 (1)');
+    assert.equal(reparsedJson.card.data.character_book.name, '角色甲原书 (1)');
+});
+
+test('planCharacterCardFileImport partitions clean cards, conflicting PNG/JSON cards, multi-file duplicates and non-card passthroughs', async () => {
+    const pngClean = makePngCardFile('干净卡.png', {
+        data: { name: '干净角色', extensions: { world: '新书' }, character_book: { name: '新书', entries: [{ id: 0, content: 'x' }] } },
+    });
+    const pngConflict = makePngCardFile('冲突卡.png', {
+        data: { name: '旧角', extensions: { world: '既有世界书' }, character_book: { name: '既有世界书', entries: [{ id: 0, content: 'y' }] } },
+    });
+    const jsonEmptyBookName = new File([JSON.stringify({
+        data: { name: '空名卡', extensions: {}, character_book: { name: '', entries: [{ id: 0, content: 'z' }] } },
+    })], '空名卡.json', { type: 'application/json' });
+    const batchDup1 = makePngCardFile('同批一.png', {
+        data: { name: '同批', extensions: {}, character_book: { name: '同批独占书', entries: [{ id: 0, content: '1' }] } },
+    });
+    const batchDup2 = makePngCardFile('同批二.png', {
+        data: { name: '同批', extensions: {}, character_book: { name: '同批独占书', entries: [{ id: 0, content: '2' }] } },
+    });
+    const worldJson = new File([JSON.stringify({ entries: { 0: { uid: 0, content: 'wb' } } })], '普通世界书.json', { type: 'application/json' });
+    const charxFile = new File(['zip'], 'card.charx', { type: 'application/octet-stream' });
+
+    const plan = await planCharacterCardFileImport(
+        [pngClean, pngConflict, jsonEmptyBookName, batchDup1, batchDup2, worldJson, charxFile],
+        ['既有世界书', "空名卡's Lorebook"],
+    );
+
+    assert.deepEqual(plan.clean.map((x) => x.targetName), ['新书', '同批独占书']);
+    assert.deepEqual(plan.passthrough.map((x) => x.file.name), ['普通世界书.json', 'card.charx']);
+    assert.deepEqual(
+        plan.conflicts.map((c) => ({ file: c.file.name, originalName: c.originalName, suggestedName: c.suggestedName })),
+        [
+            { file: '冲突卡.png', originalName: '既有世界书', suggestedName: '既有世界书 (1)' },
+            { file: '空名卡.json', originalName: "空名卡's Lorebook", suggestedName: "空名卡's Lorebook (1)" },
+            { file: '同批二.png', originalName: '同批独占书', suggestedName: '同批独占书 (1)' },
+        ],
+    );
+});
+
+test('createCharacterFileImportProtector handles clean passthrough, conflict rename, keep, cancel, and toggle off', async () => {
+    const createFileHarness = (initialSettings = { protectWorldbookImportOverwrite: true }) => {
+        const worldNames = ['同卡书'];
+        const forwardedBatches = [];
+        const savedFallbacks = [];
+        const keepChars = [];
+        const toasts = [];
+        let refreshCalls = 0;
+        let promptCalls = 0;
+        let settings = { ...initialSettings };
+        let nextDecision = { canceled: true };
+
+        const protector = createCharacterFileImportProtector({
+            fallbackDelayMs: 0,
+            getSettings: () => settings,
+            getWorldNames: () => [...worldNames],
+            ensureWorldbookSaved: async (name, book) => {
+                savedFallbacks.push({ name, book });
+                if (!worldNames.includes(name)) worldNames.push(name);
+                return { status: 'created', name };
+            },
+            refreshAfterImport: async () => { refreshCalls += 1; },
+            onExplicitKeep: (charName) => keepChars.push(charName),
+            showToast: (level, msg) => toasts.push({ level, msg }),
+            promptConflict: async () => { promptCalls += 1; return nextDecision; },
+            forwardInputFiles: async (input, files) => {
+                forwardedBatches.push(files);
+                input.files = files;
+                await protector.handleInputChange(makeChangeEvent(input));
+                return true;
+            },
+        });
+
+        return {
+            protector,
+            forwardedBatches,
+            savedFallbacks,
+            keepChars,
+            toasts,
+            get refreshCalls() { return refreshCalls; },
+            get promptCalls() { return promptCalls; },
+            setSettings(next) { settings = next; },
+            setDecision(d) { nextDecision = d; },
+        };
+    };
+
+    const cleanCard = makePngCardFile('全新角色.png', {
+        data: { name: '全新角色', extensions: { world: '全新世界书' }, character_book: { name: '全新世界书', entries: [{ id: 0, content: 'clean' }] } },
+    });
+    const conflictCard = makePngCardFile('同名新卡.png', {
+        data: { name: '角色A', extensions: { world: '同卡书' }, character_book: { name: '同卡书', entries: [{ id: 0, content: 'new-v2' }] } },
+    });
+
+    // 1. Clean card -> zero prompts, original file re-forwarded once via bypass
+    {
+        const h = createFileHarness();
+        const input = { id: 'character_import_file', type: 'file', value: 'clean', files: [cleanCard] };
+        const ev = makeChangeEvent(input);
+        const res = await h.protector.handleInputChange(ev);
+        assert.equal(res.action, 'passthrough');
+        assert.equal(h.promptCalls, 0);
+        assert.equal(h.forwardedBatches.length, 1);
+        assert.equal(h.forwardedBatches[0][0], cleanCard);
+    }
+
+    // 2. Conflicting card + rename -> forwards rewritten PNG with '(1)' and triggers fallback save check
+    {
+        const h = createFileHarness();
+        h.setDecision({ canceled: false, policies: ['rename'] });
+        const input = { id: 'character_import_file', type: 'file', value: 'conflict', files: [conflictCard] };
+        const res = await h.protector.handleInputChange(makeChangeEvent(input));
+        assert.equal(input.value, '');
+        assert.deepEqual(res.renamed, ['同卡书 (1)']);
+        assert.equal(h.forwardedBatches.length, 1);
+        const forwardedCard = await readReplacementCard(h.forwardedBatches[0][0]);
+        assert.equal(forwardedCard.card.data.character_book.name, '同卡书 (1)');
+        assert.equal(forwardedCard.card.data.extensions.world, '同卡书 (1)');
+        assert.equal(h.savedFallbacks.length, 1);
+        assert.equal(h.savedFallbacks[0].name, '同卡书 (1)');
+        assert.equal(h.refreshCalls, 1);
+        assert.equal(h.toasts[0].level, 'success');
+    }
+
+    // 3. Conflicting card + keep -> forwards unmodified original file & calls onExplicitKeep
+    {
+        const h = createFileHarness();
+        h.setDecision({ canceled: false, policies: ['keep'] });
+        const input = { id: 'character_import_file', type: 'file', value: 'keep', files: [conflictCard] };
+        const res = await h.protector.handleInputChange(makeChangeEvent(input));
+        assert.deepEqual(res.renamed, []);
+        assert.equal(h.forwardedBatches[0][0], conflictCard);
+        assert.deepEqual(h.keepChars, ['角色A']);
+        assert.equal(h.savedFallbacks.length, 0);
+    }
+
+    // 4. Conflicting card + cancel -> clears input.value, 0 forwards
+    {
+        const h = createFileHarness();
+        h.setDecision({ canceled: true });
+        const input = { id: 'character_import_file', type: 'file', value: 'cancel', files: [conflictCard] };
+        const res = await h.protector.handleInputChange(makeChangeEvent(input));
+        assert.equal(res.action, 'canceled');
+        assert.equal(input.value, '');
+        assert.equal(h.forwardedBatches.length, 0);
+    }
+
+    // 5. Setting OFF -> zero interception
+    {
+        const h = createFileHarness({ protectWorldbookImportOverwrite: false });
+        const input = { id: 'character_import_file', type: 'file', value: 'off', files: [conflictCard] };
+        const ev = makeChangeEvent(input);
+        const res = await h.protector.handleInputChange(ev);
+        assert.deepEqual(res, { action: 'passthrough', intercepted: false });
+        assert.equal(ev.prevented, false);
+        assert.equal(input.value, 'off');
     }
 });

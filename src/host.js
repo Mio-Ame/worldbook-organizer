@@ -1461,6 +1461,58 @@ export async function saveWorldbookFromImport(worldName, payload, { deferRefresh
 }
 
 /**
+ * Fallback saver after rewriting a character card's embedded `character_book`:
+ * if the host imported the card without auto-creating the renamed worldbook,
+ * convert & save it under `worldName` without touching any existing books.
+ *
+ * @param {string} worldName
+ * @param {Record<string, any>} characterBook
+ * @returns {Promise<{ status: 'created' | 'exists' | 'invalid' | 'failed', name?: string, error?: string }>}
+ */
+export async function ensureEmbeddedWorldbookSaved(worldName, characterBook) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean || !characterBook || typeof characterBook !== 'object') {
+        return { status: 'invalid' };
+    }
+    const entries = characterBook.entries;
+    const count = Array.isArray(entries)
+        ? entries.length
+        : (entries && typeof entries === 'object' ? Object.keys(entries).length : 0);
+    if (count <= 0) {
+        return { status: 'invalid' };
+    }
+
+    const ctx = getHostContext();
+    await ensureWorldInfoModule();
+    if (new Set(getWorldNames()).has(clean)) {
+        return { status: 'exists', name: clean };
+    }
+
+    const convertFn = _worldInfoModule?.convertCharacterBook || ctx?.convertCharacterBook;
+    const saveFn = ctx?.saveWorldInfo || _worldInfoModule?.saveWorldInfo;
+    const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;
+    if (typeof convertFn !== 'function' || typeof saveFn !== 'function') {
+        return { status: 'failed', error: '当前宿主缺少 convertCharacterBook 或 saveWorldInfo 接口' };
+    }
+
+    return withWorldbookWriteLock(clean, async () => {
+        if (new Set(getWorldNames()).has(clean)) {
+            return { status: 'exists', name: clean };
+        }
+        try {
+            const converted = convertFn(deepClone(characterBook));
+            await saveFn(clean, converted, true);
+            if (typeof updateListFn === 'function') {
+                await updateListFn();
+            }
+            return { status: 'created', name: clean };
+        } catch (err) {
+            return { status: 'failed', error: String(err?.message || err) };
+        }
+    });
+}
+
+/**
  * One-time migration from legacy v1.4.0 localStorage custom API config into
  * cross-device `extensionSettings` channels.
  * @param {Record<string, any>} settings

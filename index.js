@@ -25,6 +25,7 @@ import {
 } from './src/core.js';
 import {
     ensurePowerUserModule,
+    ensureEmbeddedWorldbookSaved,
     ensureWorldInfoModule,
     fetchFullCharacterOnDemand,
     flushWorldInfoListRefresh,
@@ -71,7 +72,11 @@ import { getEntryGroupingApi, isEntryGroupingEnabledSetting, loadEntryGroupingAp
 import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
-import { createCharacterImportBookProtector, createWorldbookImportProtector } from './src/worldbook-import-protect.js';
+import {
+    createCharacterFileImportProtector,
+    createCharacterImportBookProtector,
+    createWorldbookImportProtector,
+} from './src/worldbook-import-protect.js';
 import { STYLE_ASSET_VERSION, STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
@@ -124,9 +129,30 @@ const characterImportBookProtector = createCharacterImportBookProtector({
     },
     showToast,
 });
+const characterFileImportProtector = createCharacterFileImportProtector({
+    getSettings,
+    getWorldNames,
+    ensureWorldbookSaved: ensureEmbeddedWorldbookSaved,
+    refreshAfterImport: async () => {
+        if (_disabled) return;
+        await flushWorldInfoListRefresh();
+        if (!_disabled) recomputeAndRender({ save: true });
+    },
+    onExplicitKeep: (charName) => characterImportBookProtector.suppressCharName(charName),
+    showToast,
+});
 
 function captureWorldbookImport(event) {
+    const id = event?.target?.id;
+    if (id === 'character_import_file') {
+        void characterFileImportProtector.handleInputChange(event);
+        return;
+    }
     void worldbookImportProtector.handleChange(event);
+}
+
+function captureCharacterFileDrop(event) {
+    void characterFileImportProtector.handleDrop(event);
 }
 
 function applyNewBookImportRules(settings, worldNames, characters, charLore) {
@@ -705,6 +731,7 @@ function registerSlashCommands(ctx) {
 async function init() {
     if (_initialized || _disabled) return;
     _initialized = true;
+    characterFileImportProtector.reset();
     characterImportBookProtector.reset();
     setNativeScrollEnabled(true);
     // 根治 iOS / TauriTavern 上「整页向上漂移」：聚焦前记位置，失焦后 50ms 复位宿主滚动
@@ -788,6 +815,7 @@ async function init() {
 
     recomputeAndRender({ save: false });
     document.addEventListener('change', captureWorldbookImport, true);
+    document.addEventListener('drop', captureCharacterFileDrop, true);
 
     // Watch only direct `<option>` changes in `#world_info` / `#world_editor_select` + bind popup
     startNativeObservers(() => {
@@ -942,6 +970,8 @@ export function onDisable() {
     _waitCharsTimer = null;
     setNativeScrollEnabled(false);
     globalThis.document?.removeEventListener?.('change', captureWorldbookImport, true);
+    globalThis.document?.removeEventListener?.('drop', captureCharacterFileDrop, true);
+    characterFileImportProtector.dispose();
     characterImportBookProtector.dispose();
     worldbookImports.clear();
     importsAwaitingCharacterScan.clear();

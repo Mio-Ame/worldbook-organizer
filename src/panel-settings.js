@@ -576,7 +576,7 @@ function openSettingsModal() {
                     </label>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="protectWorldbookImportOverwrite">
-                        <span>世界书导入重名保护（同名 JSON 默认提示另存为 (1) 共存）</span>
+                        <span>世界书与角色卡导入重名保护（同名世界书自动提示顺延 (1) 共存）</span>
                     </label>
                     <div class="wbo-setting-inline-row">
                         <span>按世界书标题自动归类</span>
