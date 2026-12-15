@@ -612,3 +612,180 @@ test('Scenario D: native #character_import_file PNG upload rewrites conflicting 
         await server.stop();
     }
 });
+
+test('Scenario E: first-time onboarding preview, dont-ask-again auto mode, one-click disable, and Scan shared card timestamps + soft diff pills', async () => {
+    const bookName = '共时测试书';
+    const time1 = new Date(2026, 11, 10, 21, 15, 0).getTime();
+    const time2 = new Date(2026, 11, 15, 13, 42, 0).getTime();
+    const seed = createDefaultSeed({
+        characters: [
+            {
+                avatar: '周之逸.png',
+                name: '周之逸',
+                shallow: false,
+                data: {
+                    name: '周之逸',
+                    create_date: '2026-12-10 @21h 15m 00s',
+                    extensions: { world: bookName },
+                    character_book: { name: bookName, entries: [{ id: 0, comment: '老卡设定', content: '老卡 18 条之一' }] },
+                },
+            },
+            {
+                avatar: '周之逸 (1).png',
+                name: '周之逸',
+                shallow: false,
+                data: {
+                    name: '周之逸',
+                    extensions: { world: bookName },
+                    character_book: { name: bookName, entries: [{ id: 0, comment: '新卡设定', content: '新卡独有正文' }] },
+                },
+            },
+        ],
+        worldbooks: {
+            [bookName]: makeBook([makeEntry(0, { comment: '共用原本', content: '老卡 18 条之一' })]),
+        },
+        selected_world_info: [],
+        pluginSettings: {
+            autoScanNewCharacters: false,
+            protectWorldbookImportOverwrite: true,
+            protectWorldbookImportMode: 'ask',
+            protectWorldbookImportIntroSeen: false,
+        },
+    });
+
+    const server = createMockStServer();
+    const baseUrl = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
+        // Populate top-level `date_added` just as real SillyTavern does for characters in memory
+        await cdp.evalFn((t2) => {
+            const c2 = window.SillyTavern.getContext().characters.find((c) => c.avatar === '周之逸 (1).png');
+            if (c2) c2.date_added = t2;
+        }, time2);
+
+        // 1. Scan modal -> 多卡共用书 displays sorted import timestamps, soft non-primary buttons, and 对比差异
+        await openManager(cdp);
+        await cdp.clickSelector('#wbo-mgr-scan-btn');
+        await cdp.clickSelector('[data-cov-tab="shared"]');
+        const sharedUi = await cdp.evalFn(() => {
+            const rows = [...document.querySelectorAll('[data-cov-pane="shared"] .wbo-cov-shared-owner-row')];
+            const splitBtns = [...document.querySelectorAll('[data-cov-pane="shared"] [data-cov-import-rename]')];
+            const diffBtns = [...document.querySelectorAll('[data-cov-pane="shared"] [data-cov-emb-diff]')];
+            return {
+                rowCount: rows.length,
+                metas: rows.map((r) => r.querySelector('.wbo-cov-owner-meta')?.textContent || ''),
+                anyPrimaryBlack: splitBtns.some((b) => b.classList.contains('is-primary')),
+                diffCount: diffBtns.length,
+            };
+        });
+        assert.equal(sharedUi.rowCount, 2);
+        assert.match(sharedUi.metas[0], /12-10 21:15 导入/);
+        assert.match(sharedUi.metas[1], /12-15 13:42 导入/);
+        assert.equal(sharedUi.anyPrimaryBlack, false, 'split buttons should use soft theme surface rather than harsh black fill');
+        assert.equal(sharedUi.diffCount, 2, 'each shared card with embedded entries offers 对比差异');
+
+        // Clicking 对比差异 compares this card's embedded worldbook against the shared book
+        await cdp.clickSelector('[data-cov-shared-owner="周之逸 (1).png"] [data-cov-emb-diff]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-diff-close]')));
+        await cdp.clickSelector('[data-diff-close]');
+        await waitForCondition(cdp, () => !document.querySelector('[data-diff-close]'));
+        await cdp.evalFn(() => document.querySelector('[data-cov-tab]')?.closest('.wbo-modal')?.querySelector('.wbo-modal-close')?.click());
+        await waitForCondition(cdp, () => !document.querySelector('[data-cov-tab]'));
+
+        // 2. First-time PNG card conflict -> renders comparison preview, "不再弹窗" checkbox & disable button
+        await installMockImportInput(cdp);
+        await cdp.evalFn(() => {
+            document.getElementById('character_import_file')?.remove();
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.id = 'character_import_file';
+            window.__WBO_E_IMPORTS__ = [];
+            const encoder = new TextEncoder();
+            const makeChunk = (type, dataBytes) => {
+                const raw = new Uint8Array(dataBytes.length + 12);
+                const view = new DataView(raw.buffer);
+                view.setUint32(0, dataBytes.length);
+                raw.set(encoder.encode(type), 4);
+                raw.set(dataBytes, 8);
+                let crc = 0xffffffff;
+                for (const b of raw.subarray(4, raw.length - 4)) {
+                    crc ^= b;
+                    for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+                }
+                view.setUint32(raw.length - 4, crc ^ 0xffffffff);
+                return raw;
+            };
+            input.addEventListener('change', async () => {
+                for (const f of Array.from(input.files || [])) {
+                    window.__WBO_E_IMPORTS__.push(f.name);
+                }
+            });
+            document.body.append(input);
+            window.__WBO_SEND_CARD__ = (fileName, book) => {
+                const sig = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+                const ihdr = makeChunk('IHDR', Uint8Array.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]));
+                const b64 = btoa(String.fromCharCode(...encoder.encode(JSON.stringify({
+                    spec: 'chara_card_v2',
+                    data: { name: '周之逸', extensions: { world: book }, character_book: { name: book, entries: [{ id: 0, content: 'e' }] } },
+                }))));
+                const tEXt = makeChunk('tEXt', encoder.encode(`chara\0${b64}`));
+                const iend = makeChunk('IEND', new Uint8Array(0));
+                const dt = new DataTransfer();
+                dt.items.add(new File([sig, ihdr, tEXt, iend], fileName, { type: 'image/png' }));
+                input.files = dt.files;
+                input.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+            };
+        });
+
+        await cdp.evalFn((b) => window.__WBO_SEND_CARD__('第一张导入卡.png', b), bookName);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-char-file-conflict]')));
+        const introState = await cdp.evalFn(() => ({
+            hasPreview: Boolean(document.querySelector('[data-wbo-import-preview]')),
+            hasDontAsk: Boolean(document.querySelector('[data-import-dont-ask-again]')),
+            hasDisable: Boolean(document.querySelector('[data-char-file-choice="disable"]')),
+            hasFootnote: Boolean(document.querySelector('.wbo-import-conflict-footnote')),
+        }));
+        assert.deepEqual(introState, { hasPreview: true, hasDontAsk: true, hasDisable: true, hasFootnote: true });
+
+        // Check "以后自动顺延不再弹窗" and accept rename -> updates setting to mode='auto'
+        await cdp.clickSelector('[data-import-dont-ask-again]');
+        await cdp.clickSelector('[data-char-file-choice="rename"]');
+        await waitForCondition(cdp, () => !document.querySelector('[data-wbo-char-file-conflict]'));
+        await waitForCondition(cdp, async () => {
+            const st = await (await fetch('/__test/state')).json();
+            return st.extension_settings?.worldbook_organizer?.protectWorldbookImportMode === 'auto'
+                && st.extension_settings?.worldbook_organizer?.protectWorldbookImportIntroSeen === true
+                && Boolean(st.worldbooks['共时测试书 (1)']);
+        });
+
+        // Next conflicting import runs straight through in auto mode with ZERO modal
+        await cdp.evalFn((b) => window.__WBO_SEND_CARD__('第二张自动顺延卡.png', b), bookName);
+        await waitForCondition(cdp, async () => {
+            const st = await (await fetch('/__test/state')).json();
+            return Boolean(st.worldbooks['共时测试书 (2)']);
+        });
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-wbo-char-file-conflict]'))), false);
+
+        // 3. Reset intro & mode to ask -> clicking one-click disable turns setting OFF and passes through
+        await cdp.evalFn((b) => {
+            const cfg = window.SillyTavern.getContext().extensionSettings.worldbook_organizer;
+            cfg.protectWorldbookImportMode = 'ask';
+            cfg.protectWorldbookImportIntroSeen = false;
+            window.__WBO_SEND_CARD__('第三张关闭保护卡.png', b);
+        }, bookName);
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-char-file-choice="disable"]')));
+        await cdp.clickSelector('[data-char-file-choice="disable"]');
+        await waitForCondition(cdp, () => !document.querySelector('[data-wbo-char-file-conflict]'));
+        await waitForCondition(cdp, async () => {
+            const st = await (await fetch('/__test/state')).json();
+            return st.extension_settings?.worldbook_organizer?.protectWorldbookImportOverwrite === false;
+        });
+        assert.equal(await cdp.evalFn(() => window.__WBO_E_IMPORTS__.at(-1)), '第三张关闭保护卡.png');
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    } finally {
+        await cdp?.close();
+        await server.stop();
+    }
+});

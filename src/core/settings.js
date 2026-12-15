@@ -185,6 +185,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     autoScanNewCharacters: true,
     autoImportMissingCharBook: false,
     protectWorldbookImportOverwrite: true,
+    protectWorldbookImportMode: 'ask', // 'ask' | 'auto'
+    protectWorldbookImportIntroSeen: false,
     importOrganize: { sensitivePromptSeen: false, sensitiveGroupId: '', rules: [] },
     autoHideInCharBindPopup: true,
     adaptCharBindPopup: true,
@@ -421,6 +423,8 @@ export function normalizeSettings(raw) {
     merged.entryEditorTall = Boolean(merged.entryEditorTall);
     merged.syncEntryOrderOnDrag = Boolean(merged.syncEntryOrderOnDrag);
     merged.protectWorldbookImportOverwrite = merged.protectWorldbookImportOverwrite !== false;
+    merged.protectWorldbookImportMode = merged.protectWorldbookImportMode === 'auto' ? 'auto' : 'ask';
+    merged.protectWorldbookImportIntroSeen = Boolean(merged.protectWorldbookImportIntroSeen);
     merged.groupPanelExpanded = Boolean(merged.groupPanelExpanded);
     merged.showNativeComboBtn = merged.showNativeComboBtn !== false;
     merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;

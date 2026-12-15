@@ -105,6 +105,24 @@ let _openPanelBridgeHandler = null;
 let _wegEntriesToggledHandler = null;
 const worldbookImports = createWorldbookImportTracker();
 const importsAwaitingCharacterScan = new Map();
+function updateImportProtectionPreference({ introSeen, mode, enabled } = {}) {
+    const cfg = getSettings();
+    let dirty = false;
+    if (introSeen === true && !cfg.protectWorldbookImportIntroSeen) {
+        cfg.protectWorldbookImportIntroSeen = true;
+        dirty = true;
+    }
+    if ((mode === 'ask' || mode === 'auto') && cfg.protectWorldbookImportMode !== mode) {
+        cfg.protectWorldbookImportMode = mode;
+        dirty = true;
+    }
+    if (typeof enabled === 'boolean' && cfg.protectWorldbookImportOverwrite !== enabled) {
+        cfg.protectWorldbookImportOverwrite = enabled;
+        dirty = true;
+    }
+    if (dirty) saveSettings();
+}
+
 const worldbookImportProtector = createWorldbookImportProtector({
     getSettings,
     getWorldNames,
@@ -114,6 +132,7 @@ const worldbookImportProtector = createWorldbookImportProtector({
     onAfterImport: async () => {
         if (!_disabled) await recomputeAndRender({ save: true });
     },
+    onPreferenceChange: updateImportProtectionPreference,
     showToast,
 });
 const characterImportBookProtector = createCharacterImportBookProtector({
@@ -127,6 +146,7 @@ const characterImportBookProtector = createCharacterImportBookProtector({
         await flushWorldInfoListRefresh();
         if (!_disabled) recomputeAndRender({ save: true });
     },
+    onPreferenceChange: updateImportProtectionPreference,
     showToast,
 });
 const characterFileImportProtector = createCharacterFileImportProtector({
@@ -139,6 +159,7 @@ const characterFileImportProtector = createCharacterFileImportProtector({
         if (!_disabled) recomputeAndRender({ save: true });
     },
     onExplicitKeep: (charName) => characterImportBookProtector.suppressCharName(charName),
+    onPreferenceChange: updateImportProtectionPreference,
     showToast,
 });
 

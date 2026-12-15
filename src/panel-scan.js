@@ -30,11 +30,14 @@ import {
 } from './host.js';
 import {
     buildCharacterBindingIndex,
+    charaFileName,
     compareWorldbookEntries,
     extractEmbeddedCharacterBookPreview,
     findCardsWithConflictingEmbeddedBooks,
     findCardsWithUnimportedBooks,
     findUnscannedShallowCharacters,
+    formatCharacterImportTime,
+    parseCharacterImportTimestamp,
     resolveUniqueWorldbookName,
     summarizeCharacterWorldCoverage,
     summarizePersonaWorldBindings,
@@ -172,10 +175,12 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             worldNamesSet,
             cachedCharBindings: settings.cachedCharBindings,
         });
+        const charByAvatar = new Map();
         const embeddedMetaByAvatar = new Map();
         for (const ch of characters) {
             const avatar = String(ch?.avatar ?? '').trim();
             if (!avatar) continue;
+            charByAvatar.set(avatar, ch);
             const charName = String(ch?.name || ch?.data?.name || avatar).trim() || avatar;
             const cached = settings.cachedCharBindings?.[avatar];
             let embeddedName = '';
@@ -349,32 +354,59 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         }
         if (coverage.sharedBooks.length > 0) {
             const rowsHtml = coverage.sharedBooks.map((s) => {
-                const ownersWithEmbedded = (s.owners || []).filter((o) => embeddedMetaByAvatar.has(o.avatar));
-                const actionsHtml = ownersWithEmbedded.length > 0
-                    ? `<div class="wbo-cov-match-actions">
-                        ${ownersWithEmbedded.map((o) => {
-                            const emb = embeddedMetaByAvatar.get(o.avatar);
-                            const label = ownersWithEmbedded.length > 1
-                                ? `另存为新世界书并绑定「${esc(o.charName)}」`
-                                : '另存为新世界书并绑定此卡';
-                            return `<button type="button" class="wbo-cov-action-pill is-primary" data-cov-import-rename="${esc(o.avatar)}" data-cov-import-char="${esc(o.charName)}" title="将自动另存为「${esc(emb.suggestedName)}」并仅绑定此卡，不覆盖旧书">${label}</button>`;
-                        }).join('')}
-                    </div>`
-                    : '';
+                const owners = [...(s.owners || [])].sort((a, b) => {
+                    const ta = parseCharacterImportTimestamp(charByAvatar.get(a.avatar)) ?? Number.MAX_SAFE_INTEGER;
+                    const tb = parseCharacterImportTimestamp(charByAvatar.get(b.avatar)) ?? Number.MAX_SAFE_INTEGER;
+                    return ta - tb || String(a.avatar).localeCompare(String(b.avatar));
+                });
+                const nameCounts = new Map();
+                for (const o of owners) {
+                    nameCounts.set(o.charName, (nameCounts.get(o.charName) || 0) + 1);
+                }
+                const ownerRowsHtml = owners.map((o, idx) => {
+                    const ch = charByAvatar.get(o.avatar);
+                    const emb = embeddedMetaByAvatar.get(o.avatar);
+                    const timeText = formatCharacterImportTime(ch);
+                    const fileStem = charaFileName(o.avatar);
+                    const isDupName = (nameCounts.get(o.charName) || 0) > 1;
+                    const metaParts = [];
+                    if (timeText) metaParts.push(timeText);
+                    if (isDupName && fileStem && (fileStem !== o.charName || !timeText)) {
+                        metaParts.push(`文件：${fileStem}`);
+                    } else if (isDupName && !timeText && !fileStem) {
+                        metaParts.push(`第 ${idx + 1} 张`);
+                    }
+                    if (emb) metaParts.push(`卡内 ${emb.entryCount} 条`);
+                    const metaHtml = metaParts.length > 0
+                        ? `<span class="wbo-cov-owner-meta">${metaParts.map((part) => `<span>${esc(part)}</span>`).join('')}</span>`
+                        : '';
+                    const actionsHtml = emb
+                        ? `<div class="wbo-cov-owner-actions">
+                            <button type="button" class="wbo-cov-action-pill" data-cov-emb-diff="${esc(o.avatar)}" data-cov-emb-world="${esc(s.worldName)}" title="对比这张卡内嵌世界书与当前共用世界书的条目差异">对比差异</button>
+                            <button type="button" class="wbo-cov-action-pill" data-cov-import-rename="${esc(o.avatar)}" data-cov-import-char="${esc(o.charName)}" title="将自动另存为「${esc(emb.suggestedName)}」并仅绑定此卡，不覆盖旧书">拆为独立书</button>
+                        </div>`
+                        : '';
+                    return `
+                        <div class="wbo-cov-shared-owner-row" data-cov-shared-owner="${esc(o.avatar)}">
+                            <div class="wbo-cov-owner-info">
+                                ${charJumpBtn(o.avatar, o.charName)}
+                                ${metaHtml}
+                            </div>
+                            ${actionsHtml}
+                        </div>
+                    `;
+                }).join('');
                 return `
-                <div class="wbo-cov-row-wrap">
-                    <div class="wbo-cov-row">
-                        <div class="wbo-cov-subject">
-                            ${(s.owners || []).map((o) => charJumpBtn(o.avatar, o.charName)).join('')}
-                        </div>
-                        <div class="wbo-cov-targets">
-                            ${worldChipHtml(s.worldName, {
-                                suffix: `${(s.owners || []).length}卡共用`,
-                                roleText: `此书被 ${(s.owners || []).map((o) => `「${o.charName}」`).join('、')} 共用`,
-                            })}
-                        </div>
+                <div class="wbo-cov-row-wrap wbo-cov-shared-card">
+                    <div class="wbo-cov-shared-book-head">
+                        ${worldChipHtml(s.worldName, {
+                            suffix: `${owners.length}卡共用`,
+                            roleText: `此书被 ${owners.map((o) => `「${o.charName}」`).join('、')} 共用`,
+                        })}
                     </div>
-                    ${actionsHtml}
+                    <div class="wbo-cov-shared-owners">
+                        ${ownerRowsHtml}
+                    </div>
                     <div class="wbo-cov-drawer" hidden></div>
                 </div>
             `;
@@ -388,7 +420,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         <p>多张角色卡共用了同一本世界书。</p>
                         <p class="wbo-cov-shared-reason">原因可能是多次存入同一张角色卡、角色卡新旧版本（但只更新了开场白）。</p>
                     </div>
-                    ${renderCovTable(rowsHtml, '角色名')}
+                    <div class="wbo-cov-list-card wbo-cov-shared-list">${rowsHtml}</div>
                 `,
             });
         }
@@ -572,15 +604,18 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         <span class="wbo-subtle-tip">自动顺延 (1) 独立保存并绑定此卡，不覆盖旧书</span>
                     </div>
                     <div class="wbo-ai-book-list">
-                        ${conflictUnimported.map((item) => `
+                        ${conflictUnimported.map((item) => {
+                            const importTime = formatCharacterImportTime(charByAvatar.get(item.avatar));
+                            return `
                             <div class="wbo-ai-pick-row wbo-cov-conflict-row">
                                 <span class="wbo-ai-pick-name">
                                     <b>${esc(item.charName)}</b>
-                                    <small>同名「${esc(item.importName)}」→ 另存为「${esc(item.suggestedName)}」 · ${item.entryCount} 条</small>
+                                    <small>${importTime ? `${esc(importTime)} · ` : ''}同名「${esc(item.importName)}」→ 另存为「${esc(item.suggestedName)}」 · ${item.entryCount} 条</small>
                                 </span>
-                                <button type="button" class="wbo-cov-action-pill is-primary" data-cov-import-rename="${esc(item.avatar)}" data-cov-import-char="${esc(item.charName)}" title="将自动生成「${esc(item.suggestedName)}」并仅绑定此卡，不覆盖旧书">另存为新世界书并绑定此卡</button>
+                                <button type="button" class="wbo-cov-action-pill" data-cov-import-rename="${esc(item.avatar)}" data-cov-import-char="${esc(item.charName)}" title="将自动生成「${esc(item.suggestedName)}」并仅绑定此卡，不覆盖旧书">另存为新世界书并绑定此卡</button>
                             </div>
-                        `).join('')}
+                        `;
+                        }).join('')}
                     </div>
                 </div>
             `

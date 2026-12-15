@@ -5,8 +5,10 @@ import {
     exportConfigData,
     extractWorldbookJsonBaseName,
     findCardsWithConflictingEmbeddedBooks,
+    formatCharacterImportTime,
     importConfigData,
     normalizeSettings,
+    parseCharacterImportTimestamp,
     resolveUniqueWorldbookName,
 } from '../src/core.js';
 import { importEmbeddedWorldbookForCharacter } from '../src/host.js';
@@ -957,4 +959,92 @@ test('createCharacterFileImportProtector handles clean passthrough, conflict ren
         assert.equal(ev.prevented, false);
         assert.equal(input.value, 'off');
     }
+});
+
+test('parseCharacterImportTimestamp and formatCharacterImportTime handle date_added and ST create_date', () => {
+    const nowSameYear = new Date(2026, 11, 15, 15, 0, 0).getTime();
+    const addedMs = new Date(2026, 11, 10, 21, 15, 0).getTime();
+    assert.equal(parseCharacterImportTimestamp({ date_added: addedMs }), addedMs);
+    assert.equal(formatCharacterImportTime({ date_added: addedMs }, nowSameYear), '12-10 21:15 导入');
+
+    // Prior year includes year
+    const prevYearMs = new Date(2025, 4, 3, 8, 5, 0).getTime();
+    assert.equal(formatCharacterImportTime({ date_added: prevYearMs }, nowSameYear), '2025-05-03 08:05 导入');
+
+    // ST create_date format fallback
+    const stCard = { create_date: '2026-12-12 @09h 07m 30s 123ms' };
+    assert.ok(parseCharacterImportTimestamp(stCard) > 0);
+    assert.equal(formatCharacterImportTime(stCard, nowSameYear), '12-12 09:07 导入');
+
+    // Missing / invalid returns ''
+    assert.equal(parseCharacterImportTimestamp({}), null);
+    assert.equal(formatCharacterImportTime({}), '');
+});
+
+test('onboarding mode settings round-trip and protectors honor auto mode and preference callbacks', async () => {
+    assert.equal(DEFAULT_SETTINGS.protectWorldbookImportMode, 'ask');
+    assert.equal(DEFAULT_SETTINGS.protectWorldbookImportIntroSeen, false);
+    assert.equal(normalizeSettings({ protectWorldbookImportMode: 'invalid' }).protectWorldbookImportMode, 'ask');
+
+    const exported = exportConfigData({
+        protectWorldbookImportOverwrite: true,
+        protectWorldbookImportMode: 'auto',
+        protectWorldbookImportIntroSeen: true,
+        groups: [],
+    });
+    assert.equal(exported.data.protectWorldbookImportMode, 'auto');
+    assert.equal(exported.data.protectWorldbookImportIntroSeen, true);
+
+    const target = normalizeSettings({});
+    importConfigData(target, exported);
+    assert.equal(target.protectWorldbookImportMode, 'auto');
+    assert.equal(target.protectWorldbookImportIntroSeen, true);
+
+    // Protector honors dontAskAgain, disableProtection, and auto mode
+    const prefUpdates = [];
+    let settings = normalizeSettings({});
+    const worldNames = ['书X'];
+    let promptCalls = 0;
+    let nextDecision = { canceled: false, policies: ['rename'], dontAskAgain: true };
+    const protector = createCharacterFileImportProtector({
+        fallbackDelayMs: 0,
+        getSettings: () => settings,
+        getWorldNames: () => [...worldNames],
+        onPreferenceChange: ({ introSeen, mode, enabled }) => {
+            prefUpdates.push({ introSeen, mode, enabled });
+            if (introSeen) settings.protectWorldbookImportIntroSeen = true;
+            if (mode) settings.protectWorldbookImportMode = mode;
+            if (typeof enabled === 'boolean') settings.protectWorldbookImportOverwrite = enabled;
+        },
+        ensureWorldbookSaved: async (name) => { worldNames.push(name); return { status: 'created', name }; },
+        promptConflict: async ({ isFirstTime }) => {
+            promptCalls += 1;
+            return { ...nextDecision, observedFirstTime: isFirstTime };
+        },
+        forwardInputFiles: async () => true,
+    });
+
+    const card = makePngCardFile('X.png', {
+        data: { name: '角色X', extensions: { world: '书X' }, character_book: { name: '书X', entries: [{ id: 0, content: 'x' }] } },
+    });
+
+    // 1. First trigger with dontAskAgain switches mode to 'auto'
+    const res1 = await protector.handleInputChange(makeChangeEvent({ id: 'character_import_file', type: 'file', value: 'x', files: [card] }));
+    assert.deepEqual(res1.renamed, ['书X (1)']);
+    assert.equal(promptCalls, 1);
+    assert.deepEqual(prefUpdates[0], { introSeen: true, mode: 'auto', enabled: undefined });
+
+    // 2. Subsequent trigger skips prompt completely (mode === 'auto')
+    const res2 = await protector.handleInputChange(makeChangeEvent({ id: 'character_import_file', type: 'file', value: 'x2', files: [card] }));
+    assert.deepEqual(res2.renamed, ['书X (2)']);
+    assert.equal(promptCalls, 1);
+
+    // 3. Explicit disable switches setting off
+    settings.protectWorldbookImportMode = 'ask';
+    settings.protectWorldbookImportIntroSeen = false;
+    nextDecision = { canceled: false, policies: ['keep'], disableProtection: true };
+    const res3 = await protector.handleInputChange(makeChangeEvent({ id: 'character_import_file', type: 'file', value: 'x3', files: [card] }));
+    assert.deepEqual(res3.renamed, []);
+    assert.equal(settings.protectWorldbookImportOverwrite, false);
+    assert.equal(settings.protectWorldbookImportIntroSeen, true);
 });

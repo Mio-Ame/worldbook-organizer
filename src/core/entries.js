@@ -203,6 +203,8 @@ export function exportConfigData(settings) {
             includeEmbeddedNameMatch: cfg.includeEmbeddedNameMatch,
             autoScanNewCharacters: cfg.autoScanNewCharacters,
             protectWorldbookImportOverwrite: cfg.protectWorldbookImportOverwrite !== false,
+            protectWorldbookImportMode: cfg.protectWorldbookImportMode === 'auto' ? 'auto' : 'ask',
+            protectWorldbookImportIntroSeen: Boolean(cfg.protectWorldbookImportIntroSeen),
             importOrganize: cfg.importOrganize,
             autoHideInCharBindPopup: cfg.autoHideInCharBindPopup,
             adaptCharBindPopup: cfg.adaptCharBindPopup,

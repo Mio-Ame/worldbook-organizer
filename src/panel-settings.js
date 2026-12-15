@@ -578,6 +578,13 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="protectWorldbookImportOverwrite">
                         <span>世界书与角色卡导入重名保护（同名世界书自动提示顺延 (1) 共存）</span>
                     </label>
+                    <div class="wbo-setting-inline-row" id="wbo-import-protect-mode-row">
+                        <span>重名处理方式</span>
+                        <select class="wbo-select" data-setting-select="protectWorldbookImportMode">
+                            <option value="ask">每次弹窗确认</option>
+                            <option value="auto">自动顺延 (1) 不再弹窗</option>
+                        </select>
+                    </div>
                     <div class="wbo-setting-inline-row">
                         <span>按世界书标题自动归类</span>
                         <button type="button" class="wbo-btn" data-open-import-rules>导入归类</button>
@@ -747,6 +754,15 @@ function openSettingsModal() {
 
     syncSettingControlsInPlace(modal, settings);
     bindSettingControlListeners(modal);
+    const syncImportProtectModeRow = () => {
+        const cur = _callbacks?.getState?.()?.settings || settings;
+        const row = modal.querySelector('#wbo-import-protect-mode-row');
+        if (row instanceof HTMLElement) {
+            row.hidden = cur.protectWorldbookImportOverwrite === false;
+        }
+    };
+    syncImportProtectModeRow();
+    modal.querySelector('input[data-setting="protectWorldbookImportOverwrite"]')?.addEventListener('change', syncImportProtectModeRow);
     modal.querySelector('[data-setting-select="mainPanelFont"]')?.addEventListener('change', (event) => {
         const nextFont = event.currentTarget instanceof HTMLSelectElement ? event.currentTarget.value : 'follow';
         syncMainPanelFont(nextFont);

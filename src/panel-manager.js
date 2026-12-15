@@ -66,14 +66,17 @@ import {
     addCustomGroup,
     buildCharacterBindingIndex,
     buildPersonaBindingIndex,
+    charaFileName,
     cleanupDeletedWorldSettings,
     computeScanPromptState,
     findUnscannedShallowCharacters,
+    formatCharacterImportTime,
     getEffectiveHiddenGroupIds,
     getVisibleSectionMoveBounds,
     GROUP_COLOR_PALETTE,
     matchesSearch,
     moveSectionOrder,
+    parseCharacterImportTimestamp,
     partitionGroupPickerBooks,
     setCharBooksExcluded,
     promoteSectionToTop,
@@ -4155,17 +4158,35 @@ async function saveEmbeddedAsNewForOwner(owner) {
 
 function openSplitEmbeddedCharacterPicker(bookMeta, owners) {
     const suggested = resolveUniqueWorldbookName(bookMeta.realName, getWorldNames());
+    const charByAvatar = new Map(
+        getCharactersInMemory().map((ch) => [String(ch?.avatar ?? '').trim(), ch]),
+    );
+    const sortedOwners = [...owners].sort((a, b) => {
+        const ta = parseCharacterImportTimestamp(charByAvatar.get(a.avatar)) ?? Number.MAX_SAFE_INTEGER;
+        const tb = parseCharacterImportTimestamp(charByAvatar.get(b.avatar)) ?? Number.MAX_SAFE_INTEGER;
+        return ta - tb || String(a.avatar).localeCompare(String(b.avatar));
+    });
     const { modal } = createSubModal(
         '另存为新世界书并绑定此卡',
         `
             <p class="wbo-subtle-tip">选择要独立保存卡内世界书并重新绑定的角色卡（将自动顺延生成如「${esc(suggested)}」，不覆盖原有「${esc(bookMeta.realName)}」）：</p>
             <div class="wbo-ai-book-list">
-                ${owners.map((o) => `
-                    <button type="button" class="wbo-btn wbo-cov-split-pick" data-split-avatar="${esc(o.avatar)}" style="justify-content:space-between;width:100%;">
-                        <span>${esc(o.charName)}</span>
-                        <small>${o.source === 'embedded' ? '卡内同名' : '共用此书'}</small>
-                    </button>
-                `).join('')}
+                ${sortedOwners.map((o) => {
+                    const ch = charByAvatar.get(o.avatar);
+                    const timeText = formatCharacterImportTime(ch);
+                    const fileStem = charaFileName(o.avatar);
+                    const parts = [
+                        o.source === 'embedded' ? '卡内同名' : '共用此书',
+                        timeText,
+                        fileStem && fileStem !== o.charName ? `文件：${fileStem}` : '',
+                    ].filter(Boolean);
+                    return `
+                        <button type="button" class="wbo-btn wbo-cov-split-pick" data-split-avatar="${esc(o.avatar)}" style="justify-content:space-between;width:100%;">
+                            <span>${esc(o.charName)}</span>
+                            <small>${esc(parts.join(' · '))}</small>
+                        </button>
+                    `;
+                }).join('')}
             </div>
         `,
         { small: true, autoHeight: true, stack: true },
