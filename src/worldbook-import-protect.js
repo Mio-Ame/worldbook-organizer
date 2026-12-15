@@ -4,6 +4,7 @@
  * while giving users a safe "save as (1)" option when a matching worldbook already exists.
  */
 
+import { charaFileName } from './core/settings.js';
 import { extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core/worldbook-name.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
 
@@ -336,4 +337,387 @@ export function createWorldbookImportProtector({
     }
 
     return { handleChange };
+}
+
+function stripCopySuffix(raw) {
+    return String(raw ?? '').trim().replace(/\s*\(\d+\)$/, '').trim().toLowerCase();
+}
+
+function countBookEntries(book) {
+    if (!book || typeof book !== 'object') return 0;
+    const entries = book.entries;
+    if (Array.isArray(entries)) return entries.length;
+    if (entries && typeof entries === 'object') return Object.keys(entries).length;
+    return 0;
+}
+
+function matchImportedAvatars(importedArg, characters) {
+    if (!importedArg || !Array.isArray(characters)) return [];
+    const rawCandidate = typeof importedArg === 'string'
+        ? importedArg
+        : (importedArg.avatar || importedArg.file_name || importedArg.fileName || '');
+    const clean = String(rawCandidate ?? '').trim();
+    if (!clean) return [];
+    const stem = charaFileName(clean);
+    const matched = [];
+    for (const ch of characters) {
+        const avatar = String(ch?.avatar ?? '').trim();
+        if (!avatar) continue;
+        if (avatar === clean || avatar === `${clean}.png` || (stem && charaFileName(avatar) === stem)) {
+            matched.push(avatar);
+        }
+    }
+    return matched;
+}
+
+/**
+ * Confirmation modal shown when a newly imported character card embeds a worldbook
+ * that collides with or shares an existing worldbook.
+ */
+export function showCharacterBookConflictModal({
+    charName,
+    conflictName,
+    suggestedName,
+    sharedCharNames = [],
+    entryCount = 0,
+}) {
+    const leadHtml = sharedCharNames.length > 0
+        ? `新导入的角色卡「<b>${esc(charName)}</b>」包含内嵌世界书「<b>${esc(conflictName)}</b>」（${entryCount} 条），目前与「<b>${esc(sharedCharNames.join('、'))}</b>」共用同一本世界书。是否另存为独立新世界书并仅绑定这张新卡？`
+        : `新导入的角色卡「<b>${esc(charName)}</b>」包含内嵌世界书「<b>${esc(conflictName)}</b>」（${entryCount} 条），但书库中已存在同名世界书。是否另存为独立新世界书并仅绑定这张新卡？`;
+
+    const bodyHtml = `
+        <div class="wbo-import-conflict-dialog" data-wbo-char-import-conflict>
+            <p class="wbo-import-conflict-lead">${leadHtml}</p>
+            <div class="wbo-import-conflict-actions">
+                <button type="button" class="wbo-btn wbo-btn-primary" data-char-import-choice="rename">另存为「${esc(suggestedName)}」并仅绑定此新卡</button>
+                <button type="button" class="wbo-btn wbo-btn-subtle" data-char-import-choice="keep">暂不拆分（保持现状）</button>
+            </div>
+        </div>
+    `;
+
+    return new Promise((resolve) => {
+        let settled = false;
+        const lifecycle = new AbortController();
+        const finish = (choice, closeModal = true) => {
+            if (settled) return;
+            settled = true;
+            lifecycle.abort();
+            if (closeModal && overlay.isConnected) {
+                closeSubModal({ overlay });
+            }
+            resolve(choice);
+        };
+
+        const { overlay, modal } = createSubModal('同名角色卡世界书保护', bodyHtml, {
+            small: true,
+            autoHeight: true,
+            stack: true,
+            windowClass: 'wbo-import-conflict-modal',
+            onCleanup: () => finish('keep', false),
+        });
+
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' && !ev.isComposing && overlay.isConnected) {
+                ev.stopPropagation();
+                finish('keep');
+            }
+        }, { capture: true, signal: lifecycle.signal });
+
+        modal.querySelectorAll('[data-char-import-choice]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const choice = btn.getAttribute('data-char-import-choice') === 'rename' ? 'rename' : 'keep';
+                finish(choice);
+            });
+        });
+    });
+}
+
+/**
+ * Post-import detector for newly imported character cards whose embedded `character_book`
+ * collides with an existing worldbook or shares a primary worldbook with another card.
+ * Runs purely AFTER SillyTavern's native character import completes (never hijacks native upload).
+ */
+export function createCharacterImportBookProtector({
+    getSettings,
+    getCharacters,
+    getWorldNames,
+    fetchFullCharacter,
+    importEmbeddedBook,
+    refreshAfterSplit = async () => {},
+    showToast = () => {},
+    promptConflict = showCharacterBookConflictModal,
+    delayMs = 300,
+} = {}) {
+    const knownAvatars = new Set();
+    const handledAvatars = new Set();
+    const queuedAvatars = new Set();
+    const pendingTimers = new Map();
+    /** @type {Array<{ avatar: string, charName: string, primary: string, baseName: string, conflictName: string, sharedCharNames: string[], entryCount: number }>} */
+    const queue = [];
+    let baselineReady = false;
+    let draining = false;
+    let disposed = false;
+
+    function syncBaseline(characters) {
+        knownAvatars.clear();
+        if (!Array.isArray(characters) || characters.length === 0) return;
+        for (const ch of characters) {
+            const avatar = String(ch?.avatar ?? '').trim();
+            if (avatar) knownAvatars.add(avatar);
+        }
+        baselineReady = true;
+    }
+
+    function seedBaselineIfEmpty(characters) {
+        if (disposed || baselineReady) return;
+        if (!Array.isArray(characters) || characters.length === 0) return;
+        syncBaseline(characters);
+    }
+
+    function clearPendingTimers() {
+        const entries = [...pendingTimers.entries()];
+        pendingTimers.clear();
+        for (const [timer, resolve] of entries) {
+            clearTimeout(timer);
+            resolve?.();
+        }
+    }
+
+    function reset() {
+        clearPendingTimers();
+        queue.length = 0;
+        queuedAvatars.clear();
+        handledAvatars.clear();
+        knownAvatars.clear();
+        baselineReady = false;
+        draining = false;
+        disposed = false;
+    }
+
+    function dispose() {
+        reset();
+        disposed = true;
+    }
+
+    async function findSharedPrimaryOwners(targetAvatar, targetCharName, primary, settings) {
+        const characters = getCharacters?.() || [];
+        const cachedBindings = settings?.cachedCharBindings || {};
+        const shared = [];
+        const shallowCandidates = [];
+        const targetStem = stripCopySuffix(charaFileName(targetAvatar));
+        const targetCharStem = stripCopySuffix(targetCharName);
+        const primaryStem = stripCopySuffix(primary);
+
+        for (const other of characters) {
+            const otherAvatar = String(other?.avatar ?? '').trim();
+            if (!otherAvatar || otherAvatar === targetAvatar) continue;
+            const otherName = String(other?.name || other?.data?.name || charaFileName(otherAvatar)).trim() || otherAvatar;
+            if (!other.shallow) {
+                const otherPrimary = String(other?.data?.extensions?.world || '').trim();
+                if (otherPrimary === primary) shared.push(otherName);
+                continue;
+            }
+            const cached = cachedBindings[otherAvatar];
+            if (cached) {
+                if (String(cached.primary || '').trim() === primary) shared.push(cached.name || otherName);
+                continue;
+            }
+            const otherStem = stripCopySuffix(charaFileName(otherAvatar));
+            const otherCharStem = stripCopySuffix(otherName);
+            const looksRelated = (
+                (targetCharStem && otherCharStem === targetCharStem)
+                || (targetStem && otherStem === targetStem)
+                || (primaryStem && (otherCharStem === primaryStem || otherStem === primaryStem))
+            );
+            if (looksRelated && shallowCandidates.length < 3) {
+                shallowCandidates.push({ avatar: otherAvatar, charName: otherName });
+            }
+        }
+
+        if (shared.length === 0 && shallowCandidates.length > 0 && typeof fetchFullCharacter === 'function') {
+            for (const cand of shallowCandidates) {
+                if (disposed) break;
+                try {
+                    const fullOther = await fetchFullCharacter(cand.avatar);
+                    const otherPrimary = String(fullOther?.data?.extensions?.world || '').trim();
+                    if (otherPrimary === primary) {
+                        shared.push(String(fullOther?.name || fullOther?.data?.name || cand.charName).trim() || cand.charName);
+                    }
+                } catch { /* ignore individual fetch failures */ }
+            }
+        }
+
+        return shared;
+    }
+
+    async function inspectAvatar(avatar) {
+        if (disposed || !avatar) return;
+        const settings = getSettings?.() || {};
+        if (settings.protectWorldbookImportOverwrite === false) return;
+        if (typeof fetchFullCharacter !== 'function') return;
+
+        let fullChar;
+        try {
+            fullChar = await fetchFullCharacter(avatar);
+        } catch {
+            return;
+        }
+        if (disposed || !fullChar) return;
+
+        const book = fullChar?.data?.character_book;
+        const entryCount = countBookEntries(book);
+        if (entryCount <= 0) return;
+
+        const charName = String(fullChar.name || fullChar.data?.name || charaFileName(avatar)).trim() || avatar;
+        const primary = String(fullChar.data?.extensions?.world || '').trim();
+        const rawBookName = String(book.name || '').trim();
+        const baseName = rawBookName || primary || `${charName}'s Lorebook`;
+        const worldNamesSet = new Set(getWorldNames?.() || []);
+        const hasValidPrimary = Boolean(primary && worldNamesSet.has(primary));
+
+        let conflictName = '';
+        let sharedCharNames = [];
+
+        if (hasValidPrimary) {
+            sharedCharNames = await findSharedPrimaryOwners(avatar, charName, primary, settings);
+            if (disposed || sharedCharNames.length === 0) return;
+            conflictName = primary;
+        } else {
+            if (primary && worldNamesSet.has(primary)) {
+                conflictName = primary;
+            } else if (baseName && worldNamesSet.has(baseName)) {
+                conflictName = baseName;
+            } else {
+                return;
+            }
+        }
+
+        if (queuedAvatars.has(avatar)) return;
+        queuedAvatars.add(avatar);
+        queue.push({
+            avatar,
+            charName,
+            primary,
+            baseName: rawBookName || conflictName || baseName,
+            conflictName,
+            sharedCharNames,
+            entryCount,
+        });
+    }
+
+    async function drainQueue() {
+        if (draining || disposed) return;
+        draining = true;
+        try {
+            while (queue.length > 0 && !disposed) {
+                const item = queue.shift();
+                if (!item) continue;
+                try {
+                    const curSettings = getSettings?.() || {};
+                    if (curSettings.protectWorldbookImportOverwrite === false) continue;
+
+                    const worldNamesSet = new Set(getWorldNames?.() || []);
+                    const suggestedName = resolveUniqueWorldbookName(item.baseName, worldNamesSet);
+                    const choice = await promptConflict({
+                        charName: item.charName,
+                        conflictName: item.conflictName,
+                        suggestedName,
+                        sharedCharNames: item.sharedCharNames,
+                        entryCount: item.entryCount,
+                    });
+                    if (disposed || choice !== 'rename') continue;
+
+                    const res = await importEmbeddedBook?.(item.avatar, {
+                        renameOnConflict: true,
+                        settings: getSettings?.(),
+                    });
+                    if (disposed) continue;
+                    if (res?.status === 'imported' && res.name) {
+                        await refreshAfterSplit?.();
+                        showToast?.(
+                            'success',
+                            `已另存为「${res.name}」并绑定到「${item.charName}」（旧书与老卡保持不变）`,
+                        );
+                    } else {
+                        showToast?.('error', res?.error || '另存新世界书失败');
+                    }
+                } finally {
+                    queuedAvatars.delete(item.avatar);
+                }
+            }
+        } finally {
+            draining = false;
+        }
+    }
+
+    async function checkAvatars(importedArg = null, { fromExplicitImport = false } = {}) {
+        if (disposed) return;
+        const characters = getCharacters?.() || [];
+        if (!Array.isArray(characters) || characters.length === 0) return;
+
+        const targets = new Set();
+        if (fromExplicitImport && importedArg) {
+            for (const av of matchImportedAvatars(importedArg, characters)) {
+                // Explicit CHARACTER_IMPORTED overrides handled guard (e.g. re-imported filename)
+                handledAvatars.delete(av);
+                targets.add(av);
+            }
+        }
+
+        if (baselineReady) {
+            for (const ch of characters) {
+                const avatar = String(ch?.avatar ?? '').trim();
+                if (avatar && !knownAvatars.has(avatar)) {
+                    targets.add(avatar);
+                }
+            }
+        }
+        syncBaseline(characters);
+
+        for (const avatar of targets) {
+            if (handledAvatars.has(avatar)) continue;
+            handledAvatars.add(avatar);
+            await inspectAvatar(avatar);
+        }
+        await drainQueue();
+    }
+
+    function scheduleCheck(importedArg = null, { fromExplicitImport = false } = {}) {
+        if (disposed) return Promise.resolve();
+        const waitMs = Math.max(0, Number(delayMs) || 0);
+        if (waitMs === 0) {
+            return checkAvatars(importedArg, { fromExplicitImport });
+        }
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                pendingTimers.delete(timer);
+                void checkAvatars(importedArg, { fromExplicitImport }).then(resolve, resolve);
+            }, waitMs);
+            pendingTimers.set(timer, resolve);
+        });
+    }
+
+    function handleCharacterImported(importedArg) {
+        return scheduleCheck(importedArg, { fromExplicitImport: true });
+    }
+
+    function handleCharacterListLoaded() {
+        if (disposed || !baselineReady) return Promise.resolve();
+        const characters = getCharacters?.() || [];
+        const hasNewAvatar = characters.some((ch) => {
+            const avatar = String(ch?.avatar ?? '').trim();
+            return avatar && !knownAvatars.has(avatar);
+        });
+        if (!hasNewAvatar) return Promise.resolve();
+        return scheduleCheck(null, { fromExplicitImport: false });
+    }
+
+    return {
+        syncBaseline,
+        seedBaselineIfEmpty,
+        handleCharacterImported,
+        handleCharacterListLoaded,
+        reset,
+        dispose,
+    };
 }

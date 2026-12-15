@@ -1390,7 +1390,7 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
                     }
                     if (getCurrentCharacterAvatar() === avatar && ctx?.menuType !== 'create') {
                         const field = globalThis.document?.getElementById('character_world');
-                        if (field && field.value === boundName) {
+                        if (field && (field.value === boundName || !field.value)) {
                             field.value = targetName;
                             try { _worldInfoModule?.setWorldInfoButtonClass?.(undefined, true); } catch { /* ignore */ }
                         }

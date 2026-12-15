@@ -11,6 +11,7 @@ import {
 } from '../src/core.js';
 import { importEmbeddedWorldbookForCharacter } from '../src/host.js';
 import {
+    createCharacterImportBookProtector,
     createWorldbookImportProtector,
     isValidWorldbookJson,
     planWorldbookFileImport,
@@ -85,7 +86,7 @@ test('findCardsWithConflictingEmbeddedBooks detects missing/unbound conflicts an
             avatar: 'new_shared.png',
             data: {
                 extensions: { world: '共有世界书' },
-                character_book: { name: '共有世界书', entries: [{ id: 1, content: 'new' }] },
+                character_book: { name: '', entries: [{ id: 1, content: 'new' }] },
             },
         },
         {
@@ -495,4 +496,236 @@ test('protectWorldbookImportOverwrite normalizes and round-trips through backup 
     const imported = importConfigData(target, exported);
     assert.equal(imported.ok, true);
     assert.equal(target.protectWorldbookImportOverwrite, false);
+});
+
+test('createCharacterImportBookProtector detects post-import same-name/shared character books cleanly', async () => {
+    const createCharHarness = ({ characters, worldNames, settings = { protectWorldbookImportOverwrite: true, cachedCharBindings: {} }, fullCards = {} } = {}) => {
+        const prompts = [];
+        const splitCalls = [];
+        const toasts = [];
+        let refreshCount = 0;
+        let nextChoice = 'rename';
+
+        const protector = createCharacterImportBookProtector({
+            delayMs: 0,
+            getSettings: () => settings,
+            getCharacters: () => characters,
+            getWorldNames: () => [...worldNames],
+            fetchFullCharacter: async (avatar) => {
+                if (fullCards[avatar]) return fullCards[avatar];
+                return characters.find((c) => c.avatar === avatar) || null;
+            },
+            importEmbeddedBook: async (avatar, opts) => {
+                splitCalls.push({ avatar, opts });
+                const card = fullCards[avatar] || characters.find((c) => c.avatar === avatar);
+                const base = card?.data?.character_book?.name || card?.data?.extensions?.world || '角色书';
+                const targetName = resolveUniqueWorldbookName(base, worldNames);
+                worldNames.push(targetName);
+                if (card?.data) {
+                    (card.data.extensions ||= {}).world = targetName;
+                }
+                return { status: 'imported', name: targetName, originalName: base, renamed: true };
+            },
+            refreshAfterSplit: async () => { refreshCount += 1; },
+            showToast: (level, message) => toasts.push({ level, message }),
+            promptConflict: async (info) => {
+                prompts.push(info);
+                return nextChoice;
+            },
+        });
+
+        return {
+            protector,
+            prompts,
+            splitCalls,
+            toasts,
+            get refreshCount() { return refreshCount; },
+            setChoice(c) { nextChoice = c; },
+            setSetting(patch) { Object.assign(settings, patch); },
+        };
+    };
+
+    // 1. First card owning '世界书A' solely -> 0 prompts
+    {
+        const characters = [
+            {
+                name: '角色甲',
+                avatar: '角色甲.png',
+                shallow: false,
+                data: {
+                    name: '角色甲',
+                    extensions: { world: '世界书A' },
+                    character_book: { name: '世界书A', entries: [{ id: 0, content: 'first' }] },
+                },
+            },
+        ];
+        const h = createCharHarness({ characters, worldNames: ['世界书A'] });
+        await h.protector.handleCharacterImported('角色甲.png');
+        assert.equal(h.prompts.length, 0);
+        assert.equal(h.splitCalls.length, 0);
+    }
+
+    // 2. Second same-name card sharing '世界书A' (even when Card #1 is shallow and unscanned!)
+    {
+        const characters = [
+            { name: '角色甲', avatar: '角色甲.png', shallow: true },
+        ];
+        const fullCards = {
+            '角色甲.png': {
+                name: '角色甲',
+                avatar: '角色甲.png',
+                shallow: false,
+                data: {
+                    name: '角色甲',
+                    extensions: { world: '世界书A' },
+                    character_book: { name: '世界书A', entries: [{ id: 0, content: 'card1' }] },
+                },
+            },
+        };
+        const worldNames = ['世界书A'];
+        const h = createCharHarness({ characters, worldNames, fullCards });
+        h.protector.seedBaselineIfEmpty(characters);
+
+        const card2 = {
+            name: '角色甲',
+            avatar: '角色甲 (1).png',
+            shallow: false,
+            data: {
+                name: '角色甲',
+                extensions: { world: '世界书A' },
+                character_book: { name: '世界书A', entries: [{ id: 0, content: 'card2' }] },
+            },
+        };
+        characters.push(card2);
+        await h.protector.handleCharacterImported('角色甲 (1).png');
+
+        assert.equal(h.prompts.length, 1);
+        assert.equal(h.prompts[0].suggestedName, '世界书A (1)');
+        assert.deepEqual(h.prompts[0].sharedCharNames, ['角色甲']);
+        assert.equal(h.splitCalls.length, 1);
+        assert.equal(h.splitCalls[0].avatar, '角色甲 (1).png');
+        assert.equal(h.splitCalls[0].opts.renameOnConflict, true);
+        assert.equal(card2.data.extensions.world, '世界书A (1)');
+        assert.equal(fullCards['角色甲.png'].data.extensions.world, '世界书A');
+        assert.equal(h.refreshCount, 1);
+        assert.equal(h.toasts[0].level, 'success');
+    }
+
+    // 3. Unbound second card with embedded book colliding with '世界书A' + payload without .png + list fallback
+    {
+        const characters = [
+            {
+                name: '角色甲',
+                avatar: '角色甲.png',
+                shallow: false,
+                data: { name: '角色甲', extensions: { world: '世界书A' } },
+            },
+        ];
+        const h = createCharHarness({ characters, worldNames: ['世界书A'] });
+        h.protector.seedBaselineIfEmpty(characters);
+
+        characters.push({
+            name: '角色甲新版',
+            avatar: '角色甲新版.png',
+            shallow: false,
+            data: {
+                name: '角色甲新版',
+                extensions: { world: '' },
+                character_book: { name: '世界书A', entries: [{ id: 0, content: 'unbound-v2' }] },
+            },
+        });
+        // Payload omits .png extension
+        await h.protector.handleCharacterImported('角色甲新版');
+        assert.equal(h.prompts.length, 1);
+        assert.equal(h.prompts[0].conflictName, '世界书A');
+        assert.equal(h.prompts[0].suggestedName, '世界书A (1)');
+
+        // Third card caught purely by handleCharacterListLoaded() fallback when CHARACTER_IMPORTED wasn't emitted
+        characters.push({
+            name: '角色甲第三版',
+            avatar: '角色甲第三版.png',
+            shallow: false,
+            data: {
+                name: '角色甲第三版',
+                extensions: { world: '' },
+                character_book: { name: '世界书A', entries: [{ id: 0, content: 'v3' }] },
+            },
+        });
+        await h.protector.handleCharacterListLoaded();
+        assert.equal(h.prompts.length, 2);
+        assert.equal(h.prompts[1].suggestedName, '世界书A (2)');
+
+        // Repeated CHARACTER_PAGE_LOADED does NOT re-prompt for already handled avatars
+        await h.protector.handleCharacterListLoaded();
+        assert.equal(h.prompts.length, 2);
+    }
+
+    // 4. protectWorldbookImportOverwrite: false and rename/duplicate baseline sync produce 0 prompts
+    {
+        const characters = [
+            { name: '角色A', avatar: 'A.png', shallow: false, data: { extensions: { world: '共用书' } } },
+        ];
+        const h = createCharHarness({ characters, worldNames: ['共用书'] });
+        h.protector.seedBaselineIfEmpty(characters);
+
+        // User duplicated card -> syncBaseline on CHARACTER_DUPLICATED ignores it
+        characters.push({
+            name: '角色A (Copy)',
+            avatar: 'A (Copy).png',
+            shallow: false,
+            data: {
+                extensions: { world: '共用书' },
+                character_book: { name: '共用书', entries: [{ id: 0, content: 'dup' }] },
+            },
+        });
+        h.protector.syncBaseline(characters);
+        await h.protector.handleCharacterListLoaded();
+        assert.equal(h.prompts.length, 0);
+
+        // Protection disabled
+        h.setSetting({ protectWorldbookImportOverwrite: false });
+        characters.push({
+            name: '角色B',
+            avatar: 'B.png',
+            shallow: false,
+            data: {
+                extensions: { world: '共用书' },
+                character_book: { name: '共用书', entries: [{ id: 0, content: 'off' }] },
+            },
+        });
+        await h.protector.handleCharacterImported('B.png');
+        assert.equal(h.prompts.length, 0);
+    }
+
+    // 5. dispose() cancels pending delayed inspection cleanly
+    {
+        const characters = [
+            { name: '老卡', avatar: 'old.png', shallow: false, data: { extensions: { world: '共享书' } } },
+        ];
+        const prompts = [];
+        const protector = createCharacterImportBookProtector({
+            delayMs: 50,
+            getSettings: () => ({ protectWorldbookImportOverwrite: true }),
+            getCharacters: () => characters,
+            getWorldNames: () => ['共享书'],
+            fetchFullCharacter: async (av) => characters.find((c) => c.avatar === av),
+            importEmbeddedBook: async () => ({ status: 'imported', name: '共享书 (1)' }),
+            promptConflict: async (info) => { prompts.push(info); return 'rename'; },
+        });
+        protector.seedBaselineIfEmpty(characters);
+        characters.push({
+            name: '新卡',
+            avatar: 'new.png',
+            shallow: false,
+            data: {
+                extensions: { world: '共享书' },
+                character_book: { name: '共享书', entries: [{ id: 0, content: 'new' }] },
+            },
+        });
+        const pending = protector.handleCharacterImported('new.png');
+        protector.dispose();
+        await pending;
+        await new Promise((r) => setTimeout(r, 70));
+        assert.equal(prompts.length, 0);
+    }
 });

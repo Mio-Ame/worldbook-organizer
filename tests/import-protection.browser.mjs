@@ -285,3 +285,107 @@ test('Scenario A: saving a conflicting embedded character_book as (1) updates ON
         await server.stop();
     }
 });
+
+test('Scenario C: sequential character card imports with same embedded worldbook prompt automatically on CHARACTER_IMPORTED and split without touching old card', async () => {
+    const sharedBook = '同卡世界书';
+    const seed = createDefaultSeed({
+        characters: [
+            {
+                avatar: '角色甲.png',
+                name: '角色甲',
+                shallow: false,
+                data: {
+                    name: '角色甲',
+                    extensions: { world: sharedBook },
+                    character_book: {
+                        name: sharedBook,
+                        entries: [{ id: 0, comment: '初版条目', keys: ['初版'], content: '初版角色卡正文' }],
+                    },
+                },
+            },
+        ],
+        worldbooks: {
+            [sharedBook]: makeBook([makeEntry(0, { comment: '初版世界书', content: '初版世界书不得被新卡覆盖' })]),
+        },
+        selected_world_info: [],
+        pluginSettings: {
+            autoScanNewCharacters: false,
+            protectWorldbookImportOverwrite: true,
+        },
+    });
+
+    const server = createMockStServer();
+    const baseUrl = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
+
+        // Simulate SillyTavern importing a second same-name character card and firing CHARACTER_IMPORTED
+        await cdp.evalFn(async (bookName) => {
+            window.__WBO_SCROLL_CALLS_SCENARIO_C__ = [];
+            const origScroll = Element.prototype.scrollIntoView;
+            Element.prototype.scrollIntoView = function (...args) {
+                const stack = String(new Error().stack || '');
+                if (stack.includes('worldbook-organizer')) window.__WBO_SCROLL_CALLS_SCENARIO_C__.push(stack);
+                return origScroll?.apply(this, args);
+            };
+            const ctx = window.SillyTavern.getContext();
+            ctx.characters.push({
+                avatar: '角色甲 (1).png',
+                name: '角色甲',
+                shallow: false,
+                data: {
+                    name: '角色甲',
+                    extensions: { world: bookName },
+                    character_book: {
+                        name: bookName,
+                        entries: [{ id: 0, comment: '二版条目', keys: ['二版'], content: '第二张同名卡独立世界书正文' }],
+                    },
+                },
+            });
+            await ctx.eventSource.emit(ctx.eventTypes.CHARACTER_IMPORTED, '角色甲 (1).png');
+        }, sharedBook);
+
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-wbo-char-import-conflict]')));
+        const modalInfo = await cdp.evalFn(() => {
+            const dlg = document.querySelector('[data-wbo-char-import-conflict]');
+            return {
+                lead: dlg.querySelector('.wbo-import-conflict-lead')?.textContent || '',
+                btnText: dlg.querySelector('[data-char-import-choice="rename"]')?.textContent?.trim() || '',
+            };
+        });
+        assert.match(modalInfo.lead, /角色甲/);
+        assert.match(modalInfo.lead, /同卡世界书/);
+        assert.equal(modalInfo.btnText, '另存为「同卡世界书 (1)」并仅绑定此新卡');
+
+        await cdp.clickSelector('[data-char-import-choice="rename"]');
+        await waitForCondition(cdp, () => !document.querySelector('[data-wbo-char-import-conflict]'));
+        await waitForCondition(cdp, async () => {
+            const st = await (await fetch('/__test/state')).json();
+            return Boolean(st.worldbooks['同卡世界书 (1)']);
+        });
+
+        const state = await getServerState(baseUrl);
+        assert.equal(state.worldbooks[sharedBook].entries['0'].content, '初版世界书不得被新卡覆盖');
+        assert.equal(state.worldbooks['同卡世界书 (1)'].entries['0'].content, '第二张同名卡独立世界书正文');
+
+        const bindings = await cdp.evalFn(() => {
+            const chars = window.SillyTavern.getContext().characters;
+            return {
+                card1: chars.find((c) => c.avatar === '角色甲.png')?.data?.extensions?.world,
+                card2: chars.find((c) => c.avatar === '角色甲 (1).png')?.data?.extensions?.world,
+                scrollCalls: window.__WBO_SCROLL_CALLS_SCENARIO_C__,
+            };
+        });
+        assert.deepEqual(bindings, {
+            card1: sharedBook,
+            card2: '同卡世界书 (1)',
+            scrollCalls: [],
+        });
+        assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    } finally {
+        await cdp?.close();
+        await server.stop();
+    }
+});

@@ -26,6 +26,7 @@ import {
 import {
     ensurePowerUserModule,
     ensureWorldInfoModule,
+    fetchFullCharacterOnDemand,
     flushWorldInfoListRefresh,
     getCharLoreEntries,
     getCharactersInMemory,
@@ -70,7 +71,7 @@ import { getEntryGroupingApi, isEntryGroupingEnabledSetting, loadEntryGroupingAp
 import { setNativeScrollEnabled } from './src/content-scroll.js';
 import { closeManagerModal } from './src/panel-manager.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
-import { createWorldbookImportProtector } from './src/worldbook-import-protect.js';
+import { createCharacterImportBookProtector, createWorldbookImportProtector } from './src/worldbook-import-protect.js';
 import { STYLE_ASSET_VERSION, STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
@@ -107,6 +108,19 @@ const worldbookImportProtector = createWorldbookImportProtector({
     refreshWorldList: () => flushWorldInfoListRefresh(),
     onAfterImport: async () => {
         if (!_disabled) await recomputeAndRender({ save: true });
+    },
+    showToast,
+});
+const characterImportBookProtector = createCharacterImportBookProtector({
+    getSettings,
+    getCharacters: getCharactersInMemory,
+    getWorldNames,
+    fetchFullCharacter: (avatar) => fetchFullCharacterOnDemand(avatar, { allowUnshallow: false }),
+    importEmbeddedBook: importEmbeddedWorldbookForCharacter,
+    refreshAfterSplit: async () => {
+        if (_disabled) return;
+        await flushWorldInfoListRefresh();
+        if (!_disabled) recomputeAndRender({ save: true });
     },
     showToast,
 });
@@ -404,6 +418,7 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
     if (_disabled) return;
     const settings = getSettings();
     const characters = getCharactersInMemory();
+    characterImportBookProtector.seedBaselineIfEmpty(characters);
 
     // Update lazy-load cache purely from already-loaded in-memory characters
     const { cached, changed } = updateCachedCharBindings(settings.cachedCharBindings, characters);
@@ -690,6 +705,7 @@ function registerSlashCommands(ctx) {
 async function init() {
     if (_initialized || _disabled) return;
     _initialized = true;
+    characterImportBookProtector.reset();
     setNativeScrollEnabled(true);
     // 根治 iOS / TauriTavern 上「整页向上漂移」：聚焦前记位置，失焦后 50ms 复位宿主滚动
     _disposeScrollGuard?.();
@@ -805,12 +821,22 @@ async function init() {
     const et = ctx.eventTypes || ctx.event_types || {};
 
     const onCharOrWorldChanged = () => scheduleRefresh(700);
+    const onCharStructureChanged = () => {
+        characterImportBookProtector.syncBaseline(getCharactersInMemory());
+        onCharOrWorldChanged();
+    };
     trackHostEvent(eventSource, et.CHARACTER_EDITED, onCharOrWorldChanged);
-    trackHostEvent(eventSource, et.CHARACTER_DELETED, onCharOrWorldChanged);
-    trackHostEvent(eventSource, et.CHARACTER_RENAMED, onCharOrWorldChanged);
-    trackHostEvent(eventSource, et.CHARACTER_DUPLICATED, onCharOrWorldChanged);
-    trackHostEvent(eventSource, et.CHARACTER_IMPORTED, onCharOrWorldChanged);
-    trackHostEvent(eventSource, et.CHARACTER_PAGE_LOADED, onCharOrWorldChanged);
+    trackHostEvent(eventSource, et.CHARACTER_DELETED, onCharStructureChanged);
+    trackHostEvent(eventSource, et.CHARACTER_RENAMED, onCharStructureChanged);
+    trackHostEvent(eventSource, et.CHARACTER_DUPLICATED, onCharStructureChanged);
+    trackHostEvent(eventSource, et.CHARACTER_IMPORTED, (importedArg) => {
+        onCharOrWorldChanged();
+        void characterImportBookProtector.handleCharacterImported(importedArg);
+    });
+    trackHostEvent(eventSource, et.CHARACTER_PAGE_LOADED, () => {
+        onCharOrWorldChanged();
+        void characterImportBookProtector.handleCharacterListLoaded();
+    });
     trackHostEvent(eventSource, et.WORLDINFO_SETTINGS_UPDATED, () => scheduleRefresh(80));
 
     // When user opens a character's hidden lorebook directly via the character card globe icon,
@@ -840,7 +866,10 @@ async function init() {
                 if (_disabled) return;
                 const avatar = getCurrentCharacterAvatar();
                 if (!avatar) return;
-                const res = await importEmbeddedWorldbookForCharacter(avatar);
+                const res = await importEmbeddedWorldbookForCharacter(avatar, {
+                    renameOnConflict: curSettings.protectWorldbookImportOverwrite !== false,
+                    settings: curSettings,
+                });
                 if (_disabled) return;
                 if (res.status === 'imported') {
                     showToast('info', `已自动导入角色内嵌世界书「${res.name}」并归入角色分组`);
@@ -913,6 +942,7 @@ export function onDisable() {
     _waitCharsTimer = null;
     setNativeScrollEnabled(false);
     globalThis.document?.removeEventListener?.('change', captureWorldbookImport, true);
+    characterImportBookProtector.dispose();
     worldbookImports.clear();
     importsAwaitingCharacterScan.clear();
     if (_openPanelBridgeHandler && typeof window !== 'undefined') {

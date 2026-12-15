@@ -244,13 +244,15 @@ export function findCardsWithConflictingEmbeddedBooks({
         const cached = cachedCharBindings?.[avatar];
 
         let primary = '';
+        let rawBookName = '';
         let embeddedName = '';
         let entryCount = 0;
 
         if (isShallow) {
             if (!cached) return;
             primary = String(cached.primary || '').trim();
-            embeddedName = String(cached.embedded || '').trim();
+            rawBookName = String(cached.embedded || '').trim();
+            embeddedName = rawBookName;
             entryCount = Number(cached.embeddedEntryCount || 0);
         } else {
             primary = String(ch?.data?.extensions?.world || '').trim();
@@ -260,29 +262,30 @@ export function findCardsWithConflictingEmbeddedBooks({
                 entryCount = Array.isArray(entries)
                     ? entries.length
                     : (entries && typeof entries === 'object' ? Object.keys(entries).length : 0);
-                embeddedName = String(book.name || `${charName}'s Lorebook`).trim();
+                rawBookName = String(book.name || '').trim();
+                embeddedName = rawBookName || `${charName}'s Lorebook`;
             }
         }
 
         if (primary && worldNamesSet.has(primary)) {
             primaryCounts.set(primary, (primaryCounts.get(primary) || 0) + 1);
         }
-        if (!embeddedName || entryCount <= 0) return;
-        candidates.push({ chid, avatar, charName, primary, embeddedName, entryCount });
+        if ((!embeddedName && !primary) || entryCount <= 0) return;
+        candidates.push({ chid, avatar, charName, primary, rawBookName, embeddedName, entryCount });
     });
 
     for (const item of candidates) {
-        const { chid, avatar, charName, primary, embeddedName, entryCount } = item;
+        const { chid, avatar, charName, primary, rawBookName, embeddedName, entryCount } = item;
         const hasValidPrimary = Boolean(primary && worldNamesSet.has(primary));
         if (!hasValidPrimary) {
-            const importName = primary || embeddedName;
+            const importName = primary || rawBookName || embeddedName;
             if (!worldNamesSet.has(importName)) continue;
             out.push({
                 chid,
                 avatar,
                 charName,
                 primary,
-                embeddedName,
+                embeddedName: rawBookName || embeddedName,
                 importName,
                 suggestedName: resolveUniqueWorldbookName(importName, worldNamesSet),
                 entryCount,
@@ -290,15 +293,16 @@ export function findCardsWithConflictingEmbeddedBooks({
             });
             continue;
         }
-        if ((primaryCounts.get(primary) || 0) > 1 && worldNamesSet.has(embeddedName)) {
+        if ((primaryCounts.get(primary) || 0) > 1) {
+            const importName = rawBookName || primary;
             out.push({
                 chid,
                 avatar,
                 charName,
                 primary,
-                embeddedName,
-                importName: embeddedName,
-                suggestedName: resolveUniqueWorldbookName(embeddedName, worldNamesSet),
+                embeddedName: rawBookName || embeddedName || primary,
+                importName,
+                suggestedName: resolveUniqueWorldbookName(importName, worldNamesSet),
                 entryCount,
                 reason: 'shared',
             });
