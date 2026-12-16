@@ -757,15 +757,21 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
         await waitForCondition(cdp, () => !!document.querySelector('[data-stai-cot-paste]'));
         const cotUi = await cdp.evalFn(() => {
             const modal = document.querySelector('.wbo-stitch-ai-modal');
-            const hint = (modal.querySelector('.wbo-stai-hint-text')?.textContent || '').trim();
+            const hintEl = modal.querySelector('.wbo-stai-hint-text');
+            const hint = (hintEl?.textContent || '').trim();
+            const hintStyle = getComputedStyle(hintEl);
             return {
                 hasPaste: !!modal.querySelector('[data-stai-cot-paste]'),
                 hintIsNewStyle: hint.startsWith('识别到思维链') || hint.startsWith('未识别到固定思维链'),
-                hintHasMarkerGuide: /作为思考节点的起始/.test(hint) || hint.startsWith('未识别到固定思维链'),
+                hintHasMarkerGuide: /作为思考条目的开头/.test(hint) || hint.startsWith('未识别到固定思维链'),
+                hintWhiteSpace: hintStyle.whiteSpace,
+                hintLineHeight: parseFloat(hintStyle.lineHeight),
+                noteText: (modal.querySelector('.wbo-stai-muted-note')?.textContent || '').trim(),
                 font: parseFloat(getComputedStyle(modal.querySelector('[data-stai-note]')).fontSize),
             };
         });
-        assert.deepEqual({ ...cotUi, font: undefined }, { hasPaste: true, hintIsNewStyle: true, hintHasMarkerGuide: true, font: undefined });
+        assert.deepEqual({ ...cotUi, font: undefined, hintLineHeight: undefined }, { hasPaste: true, hintIsNewStyle: true, hintHasMarkerGuide: true, hintWhiteSpace: 'pre-line', hintLineHeight: undefined, noteText: '自动识别仅基于标题与格式特征，生成时 AI 会按正文复核；如有偏差可在下方补充说明。', font: undefined });
+        assert.ok(cotUi.hintLineHeight >= 17 && cotUi.hintLineHeight <= 20, `CoT hint line-height should follow 1.55, got ${cotUi.hintLineHeight}`);
         assert.ok(cotUi.font >= 12 && cotUi.font <= 16, `note box must stay on the shared scale, got ${cotUi.font}`);
         await click('.wbo-stitch-ai-modal .wbo-modal-close');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-ai-modal'));
@@ -1112,4 +1118,3 @@ test('R55: the desktop API dialog rides above the optical centre and keeps its o
         await server.stop();
     }
 });
-

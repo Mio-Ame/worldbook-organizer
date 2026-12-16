@@ -1778,6 +1778,12 @@ test('R43: row status pills render right-aligned in dual compare, suppress in fa
         assert.ok(toolsMenu.querySelector('[data-replace-toggle]'), '批量替换 lives inside 工具 menu');
         assert.ok(toolsMenu.querySelector('[data-stitch-audit-open]'), '体检 lives inside 工具 menu');
         assert.ok(toolsMenu.querySelector('[data-stitch-projects-open]'), '项目 lives inside 工具 menu');
+        const toolsItems = [...toolsMenu.querySelectorAll('.wbo-stitch-tools-item')];
+        assert.equal(toolsItems.length, 3, '工具 menu exposes exactly three compact items');
+        assert.ok(toolsItems.every((item) => item.querySelector('.wbo-stitch-tools-item-icon svg')), 'every tool item has a left linear icon');
+        assert.ok(toolsItems.every((item) => item.querySelector('.wbo-stitch-tools-item-right > svg')), 'every tool item ends with a faint chevron');
+        assert.ok(toolsMenu.querySelector('.wbo-stitch-tools-policy > .wbo-stitch-tools-policy-desc[data-dup-policy-desc]'), 'duplicate-policy description sits below its heading');
+        assert.equal(toolsMenu.querySelector('.wbo-stitch-tools-policy-head [data-dup-policy-desc]'), null, 'policy heading no longer squeezes the description beside the title');
         assert.equal(toolsMenu.querySelectorAll('[data-dup-choice]').length, 4, '遇重时 segmented switcher exposes 4 choices');
         handle.modal.querySelector('[data-stitch-tools-toggle]').click();
         assert.equal(dom.doc.querySelector('[data-stitch-tools-menu]'), null, 'clicking 工具 toggle again closes the menu');
@@ -2638,9 +2644,18 @@ test('Phase 1 regressions: zero globalThis.confirm, safe search highlight/locato
         assert.equal(saveBtnBefore?.hidden, true, '确认 button starts hidden when untouched');
         const locateBtn = handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-ie-locate-hit="left"]');
         assert.ok(locateBtn, 'expanded entry with matching content shows 定位命中 button');
-        const ta = handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-ie-field="content"]');
+        const inlinePanel = locateBtn.closest('.wbo-stitch-inline-panel');
+        const preview = inlinePanel.querySelector('[data-ie-preview-content]');
+        assert.ok(preview, 'search-hit entry opens in the read-only highlight preview first');
+        assert.ok(preview.querySelector('mark.wbo-stitch-hit-mark.is-current'), 'the first hit is marked current in the preview');
+        assert.equal(inlinePanel.querySelector('[data-ie-field="content"]'), null, 'no textarea is mounted before the user clicks the preview');
         locateBtn.click();
-        assert.equal(ta.value.slice(ta.selectionStart, ta.selectionEnd).toLowerCase(), '[test]', '定位命中 selects exact match in textarea');
+        assert.equal(preview.querySelector('mark.is-current')?.textContent.toLowerCase(), '[test]', '定位命中 cycles the current highlight in the preview');
+        preview.click();
+        const ta = inlinePanel.querySelector('[data-ie-field="content"]');
+        assert.equal(ta?.tagName, 'TEXTAREA', 'clicking the preview switches to the native textarea');
+        locateBtn.click();
+        assert.equal(ta.value.slice(ta.selectionStart, ta.selectionEnd).toLowerCase(), '[test]', '定位命中 selects exact match in textarea after switching');
 
         // Typing into textarea reveals 确认 immediately with .is-dirty-confirm
         ta.value = '这里长长的前导文本里有第二处[test]标签已改。';
@@ -2656,6 +2671,11 @@ test('Phase 1 regressions: zero globalThis.confirm, safe search highlight/locato
         leftSearch.value = '';
         leftSearch.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 140));
+        assert.equal(
+            handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-ie-field="content"]')?.tagName,
+            'TEXTAREA',
+            'clearing the search term restores direct textarea editing without a highlight preview',
+        );
 
         // 3b. Restraint toasts: batch favorite & copy to empty side produce zero success toast
         toasts.length = 0;

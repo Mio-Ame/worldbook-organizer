@@ -13,10 +13,11 @@ test('cot structure summary names the group, the example format and the marker t
         activeCount: 4,
     };
     const phaseText = describeCotStructure(phase);
-    assert.match(phaseText, /^识别到思维链：分组「思维链」，已生效 4 个节点/);
-    assert.match(phaseText, /内容格式示例「##语言净化」/);
-    assert.match(phaseText, /沿用「##」作为思考节点的起始/);
+    assert.match(phaseText, /^识别到思维链：分组「思维链」 · 已生效 4 个条目/);
+    assert.match(phaseText, /格式示例：「##语言净化」/);
+    assert.match(phaseText, /沿用「##」作为思考条目的开头/);
     assert.match(phaseText, /「##要缝合条目的标题」/);
+    assert.equal(phaseText.split('\n').length, 3, 'phase structure hint is split into location, format and stitch method lines');
 
     assert.equal(resolveCotMarker(phase), '##');
     assert.equal(resolveCotMarker({ phaseStyle: '<step>' }), '<step>');
@@ -24,7 +25,7 @@ test('cot structure summary names the group, the example format and the marker t
 
     const xml = describeCotStructure({ type: 'phase_modular', phaseStyle: '<step>', activeCount: 3 });
     assert.match(xml, /按顺序排列/);
-    assert.match(xml, /沿用「<step>」作为思考节点的起始/);
+    assert.match(xml, /沿用「<step>」作为思考条目的开头/);
 
     const noMarker = describeCotStructure({ type: 'phase_modular', phaseStyle: '', activeCount: 2 });
     assert.match(noMarker, /沿用示例里的起始写法/);
@@ -33,11 +34,14 @@ test('cot structure summary names the group, the example format and the marker t
     assert.match(assembled, /变量装配式/);
     assert.match(assembled, /主模板「思维总纲」/);
     assert.match(assembled, /已装配 5 个槽位/);
+    assert.match(assembled, /\n缝合方式：/);
 
     const mono = describeCotStructure({ type: 'monolithic_numbered', mainTitle: '思考流程', stepsCount: 6 });
     assert.match(mono, /单条模板「思考流程」/);
     assert.match(mono, /内含 6 条编号项/);
     assert.match(mono, /不要另建独立条目/);
+    assert.match(mono, /\n格式：/);
+    assert.match(mono, /\n缝合方式：/);
 
     // A single block inside a 思维链 group: name the group, the wrapper and the closing anchor.
     const block = describeCotStructure({

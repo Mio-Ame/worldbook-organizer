@@ -300,8 +300,32 @@ test('R43+ & R27: 顶栏聚合「工具 ▾」收拢弹窗工具与遇重时四�
     await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-tools-menu]'));
     const menu = await cdp.evalFn(() => {
         const box = document.querySelector('[data-stitch-tools-menu]');
+        const policyDesc = box.querySelector('[data-dup-policy-desc]');
+        const descStyle = getComputedStyle(policyDesc);
         return {
             tools: [...box.querySelectorAll('.wbo-stitch-tools-item')].map((b) => b.querySelector('.wbo-stitch-tools-item-label')?.textContent?.trim()),
+            toolItems: [...box.querySelectorAll('.wbo-stitch-tools-item')].map((b) => {
+                const style = getComputedStyle(b);
+                const chev = b.querySelector('.wbo-stitch-tools-item-right > svg');
+                return {
+                    icon: !!b.querySelector('.wbo-stitch-tools-item-icon svg'),
+                    chevron: !!chev,
+                    chevronOpacity: chev ? getComputedStyle(chev).opacity : '',
+                    height: Math.round(b.getBoundingClientRect().height),
+                    gap: style.gap,
+                    padding: style.padding,
+                    radius: style.borderRadius,
+                };
+            }),
+            policyDesc: {
+                text: policyDesc?.textContent?.trim() || '',
+                insideHead: !!box.querySelector('.wbo-stitch-tools-policy-head [data-dup-policy-desc]'),
+                whiteSpace: descStyle.whiteSpace,
+                fontSize: descStyle.fontSize,
+                lineHeight: descStyle.lineHeight,
+                marginTop: descStyle.marginTop,
+                overflowWrap: descStyle.overflowWrap,
+            },
             policyTitle: box.querySelector('.wbo-stitch-tools-policy-title')?.textContent?.trim(),
             items: [...box.querySelectorAll('[data-dup-choice]')].map((b) => ({
                 choice: b.getAttribute('data-dup-choice'),
@@ -313,6 +337,20 @@ test('R43+ & R27: 顶栏聚合「工具 ▾」收拢弹窗工具与遇重时四�
         };
     });
     assert.deepEqual(menu.tools, ['批量替换', '体检', '项目']);
+    assert.deepEqual(menu.toolItems.map(({ icon, chevron }) => ({ icon, chevron })), [
+        { icon: true, chevron: true }, { icon: true, chevron: true }, { icon: true, chevron: true },
+    ], 'each tool row carries a left icon and a right chevron');
+    assert.ok(menu.toolItems.every((item) => item.height === 34), 'tool rows are 34px tall');
+    assert.ok(menu.toolItems.every((item) => item.gap === '8px'), 'tool rows use an 8px icon/text gap');
+    assert.ok(menu.toolItems.every((item) => item.radius === '7px'), 'tool rows use a 7px corner radius');
+    assert.ok(menu.toolItems.every((item) => item.padding === '0px 10px'), 'tool rows use 0 10px padding');
+    assert.ok(menu.toolItems.every((item) => item.chevronOpacity === '0.45'), 'guide chevrons stay faint at 0.45 opacity');
+    assert.equal(menu.policyDesc.insideHead, false, 'duplicate-policy description is not squeezed beside the heading');
+    assert.ok(menu.policyDesc.text.length > 0);
+    assert.equal(menu.policyDesc.whiteSpace, 'normal');
+    assert.equal(menu.policyDesc.fontSize, '11px');
+    assert.equal(menu.policyDesc.marginTop, '2px');
+    assert.ok(menu.policyDesc.lineHeight === 'normal' || Math.abs(parseFloat(menu.policyDesc.lineHeight) - 14.85) < 0.1);
     assert.equal(menu.policyTitle, '遇重时');
     assert.deepEqual(menu.items.map((i) => i.label), ['询问', '副本', '覆盖', '跳过']);
     assert.deepEqual(menu.items.map((i) => i.checked), ['true', 'false', 'false', 'false']);

@@ -816,7 +816,7 @@ export function openStitchAiModal({
                         <span class="wbo-stai-card-meta">${cot?.confidence === 'low' ? '识别存疑 · 交给 AI 判断' : '自动识别'}</span>
                     </div>
                     <div class="wbo-stai-hint-text">${cotBadge}</div>
-                    <div class="wbo-stai-muted-note">自动识别只看分组名、条目标题和编号/标签格式，读错位置或格式是可能的；生成时 AI 会按目标正文再核对一次，也可以在下方说明真正的思维链在哪。</div>
+                    <div class="wbo-stai-muted-note">自动识别仅基于标题与格式特征，生成时 AI 会按正文复核；如有偏差可在下方补充说明。</div>
                 </div>
             ` : ''}
             <div class="wbo-stai-card is-list-card">

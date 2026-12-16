@@ -760,11 +760,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     justify-content: space-between !important;
     gap: 8px !important;
     width: 100% !important;
-    min-height: 36px !important;
-    padding: 0 9px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 10px !important;
     margin: 0 !important;
     border: 0 !important;
-    border-radius: 6px !important;
+    border-radius: 7px !important;
     background: transparent !important;
     color: var(--wbo-st-fg) !important;
     font-size: 12.5px !important;
@@ -775,7 +776,11 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-tools-item:hover {
-    background: var(--wbo-st-hover, rgba(24, 26, 31, 0.06)) !important;
+    background: var(--wbo-st-tray) !important;
+}
+
+.wbo-stitch-tools-item:active {
+    background: var(--wbo-st-tray) !important;
 }
 
 .wbo-stitch-tools-item.is-active {
@@ -786,6 +791,47 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-tools-item-label {
     flex: 0 0 auto;
     white-space: nowrap;
+}
+
+.wbo-stitch-tools-item-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.wbo-stitch-tools-item-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-stitch-tools-item-icon svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+}
+
+.wbo-stitch-tools-item-right {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+    flex: 0 0 auto;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-stitch-tools-item-right > svg {
+    width: 12px;
+    height: 12px;
+    flex: 0 0 auto;
+    opacity: 0.45;
 }
 
 .wbo-stitch-tools-badge.is-warn {
@@ -829,6 +875,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
 }
 
@@ -840,11 +887,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-tools-policy-desc {
-    font-size: 10.5px;
+    font-size: 11px;
     color: var(--wbo-st-fg-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.35;
+    margin-top: 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .wbo-stitch-tools-policy-seg {
@@ -856,7 +904,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 @media (max-width: 767px) {
     .wbo-stitch-tools-item {
-        min-height: 42px !important;
+        height: 34px !important;
+        min-height: 34px !important;
     }
 }
 
@@ -6056,7 +6105,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stai-hint-text {
     font-size: 12px;
-    line-height: 1.45;
+    line-height: 1.55;
+    white-space: pre-line;
     color: var(--wbo-st-fg-muted);
 }
 
@@ -7345,5 +7395,36 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
     .wbo-stitch-proj-item-actions {
         justify-content: flex-end;
+    }
+}
+
+/* Inline body editor: read-only highlight preview shares the textarea's exact visual box. */
+.wbo-stitch-inline-textarea,
+.wbo-stitch-inline-preview {
+    font-family: inherit;
+    line-height: 1.55;
+}
+
+.wbo-stitch-inline-preview {
+    display: block;
+    position: relative;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    cursor: text;
+}
+
+.wbo-stitch-inline-preview .wbo-stitch-hit-mark.is-current {
+    background: color-mix(in srgb, var(--wbo-st-amber, #d97706) 82%, #4b2a00);
+    color: #fff;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+    :is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover):not(.wbo-mp-popover) :is(.wbo-stitch-inline-textarea, .wbo-stitch-inline-preview) {
+        font-size: 13.5px !important;
+        font-family: inherit !important;
+        line-height: 1.55 !important;
     }
 }

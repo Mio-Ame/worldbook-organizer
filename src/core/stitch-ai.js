@@ -1128,16 +1128,20 @@ export function describeCotStructure(cot) {
     }
     if (cot.type === 'var_assembled') {
         const wrap = cot.wrapperTag ? `（外壳 <${cot.wrapperTag}>）` : '';
-        return `识别到思维链：变量装配式。主模板「${cot.mainTitle}」${wrap}，已装配 ${cot.activeCount} 个槽位；缝合时会新增一个槽位并接进主模板，已有槽位不动。`;
+        return [
+            `识别到思维链：变量装配式 · 主模板「${cot.mainTitle}」${wrap} · 已装配 ${cot.activeCount} 个槽位`,
+            '缝合方式：新增一个槽位并接进主模板，已有槽位不动。',
+        ].join('\n');
     }
     if (cot.type === 'phase_modular') {
         const marker = resolveCotMarker(cot);
         const where = cot.groupName ? `分组「${cot.groupName}」` : '按顺序排列';
-        const styleBit = cot.phaseStyle ? `。内容格式示例「${cot.phaseStyle}」` : '';
-        const tail = marker
-            ? `；缝合时沿用「${marker}」作为思考节点的起始，把标题换成要缝合的内容，即「${marker}要缝合条目的标题」。`
-            : '；缝合时沿用示例里的起始写法，把标题换成要缝合的内容。';
-        return `识别到思维链：${where}，已生效 ${cot.activeCount} 个节点${styleBit}${tail}`;
+        const lines = [`识别到思维链：${where} · 已生效 ${cot.activeCount} 个条目`];
+        if (cot.phaseStyle) lines.push(`格式示例：「${cot.phaseStyle}」`);
+        lines.push(marker
+            ? `缝合方式：沿用「${marker}」作为思考条目的开头，把标题换成要缝合的内容，即「${marker}要缝合条目的标题」。`
+            : '缝合方式：沿用示例里的起始写法，把标题换成要缝合的内容。');
+        return lines.join('\n');
     }
     if (cot.type === 'monolithic_numbered') {
         const where = cot.groupName
@@ -1148,7 +1152,11 @@ export function describeCotStructure(cot) {
             : '';
         const tail = cot.closeLine ? `，收尾句「${cot.closeLine}」` : '';
         const anchor = cot.closeLine ? '（收尾句之前）' : '';
-        return `识别到思维链：${where}${wrap}，内含 ${cot.stepsCount} 条编号项${tail}；缝合时把新维度作为编号项加进这个区块${anchor}，不要另建独立条目。`;
+        return [
+            `识别到思维链：${where}`,
+            `格式：内含 ${cot.stepsCount} 条编号项${wrap}${tail}`,
+            `缝合方式：把新维度作为编号项加进这个区块${anchor}，不要另建独立条目。`,
+        ].join('\n');
     }
     if (cot.type === 'cot_group') {
         return `分组「${cot.groupName}」看起来是思维链所在（已生效 ${cot.activeCount}/${cot.totalCount} 条），但没认出固定格式；AI 会逐条判断哪一条是主模板、按什么格式插入。`;
