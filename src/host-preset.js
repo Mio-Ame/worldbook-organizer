@@ -172,7 +172,7 @@ export async function fetchPresetPayloadUncached(presetName, { preferFile = fals
     const clean = String(presetName ?? '').trim();
     if (!clean || signal?.aborted) return null;
     // WHY: The manager can lag behind file-only writes or external changes to a background preset.
-    if (backgroundPresetNames.has(clean)) return await readPresetPayloadFromDisk(clean, { signal });
+    if (hasBackgroundPresetName(clean)) return await readPresetPayloadFromDisk(clean, { signal });
     if (preferFile) {
         const payload = await readPresetPayloadFromDisk(clean, { signal });
         if (signal?.aborted) return null;
@@ -229,16 +229,145 @@ async function readPresetPayloadFromDisk(clean, { signal } = {}) {
     } catch { return null; }
 }
 
-async function persistPresetPayload(presetName, presetData, { background = false } = {}) {
+function normalizePresetNameKey(name) {
+    return String(name ?? '').trim().toLowerCase();
+}
+
+function hasBackgroundPresetName(name) {
+    const key = normalizePresetNameKey(name);
+    if (!key) return false;
+    for (const item of backgroundPresetNames) {
+        if (normalizePresetNameKey(item) === key) return true;
+    }
+    return false;
+}
+
+function removeFromBackgroundPresetNames(name) {
+    const key = normalizePresetNameKey(name);
+    if (!key) return;
+    for (const item of [...backgroundPresetNames]) {
+        if (normalizePresetNameKey(item) === key) backgroundPresetNames.delete(item);
+    }
+}
+
+function getActivePresetName(pm, ctx = getHostContext()) {
+    try {
+        if (typeof pm?.getSelectedPresetName === 'function') {
+            const v = String(pm.getSelectedPresetName() ?? '').trim();
+            if (v) return v;
+        }
+        const info = (typeof pm?.getPresetList === 'function' ? pm.getPresetList() : null)
+            || (pm?.presetList && typeof pm.presetList === 'object' ? pm.presetList : null);
+        if (info) {
+            const fromSettings = String(info?.settings?.preset_settings_openai ?? '').trim();
+            if (fromSettings) return fromSettings;
+            if (typeof pm?.getSelectedPreset === 'function') {
+                const sel = pm.getSelectedPreset();
+                if (sel !== undefined && sel !== null) {
+                    const pn = info.preset_names;
+                    if (Array.isArray(pn)) {
+                        if (typeof sel === 'number' || /^\d+$/.test(String(sel))) {
+                            const byIdx = String(pn[Number(sel)] ?? '').trim();
+                            if (byIdx) return byIdx;
+                        } else if (typeof sel === 'string') {
+                            const match = pn.find((n) => normalizePresetNameKey(n) === normalizePresetNameKey(sel));
+                            if (match) return String(match).trim();
+                        }
+                    } else if (pn && typeof pn === 'object') {
+                        const hit = Object.entries(pn).find(([, val]) => val === sel || String(val) === String(sel));
+                        if (hit) return String(hit[0]).trim();
+                        if (typeof sel === 'string' && Object.hasOwn(pn, sel)) {
+                            const direct = String(sel).trim();
+                            if (direct) return direct;
+                        }
+                    }
+                }
+            }
+        }
+    } catch { /* fall through */ }
+    const fromCtx = String(ctx?.chatCompletionSettings?.preset_settings_openai ?? '').trim();
+    if (fromCtx) return fromCtx;
+    const fromGlobal = String(globalThis.oai_settings?.preset_settings_openai ?? '').trim();
+    if (fromGlobal) return fromGlobal;
+    const fromDom = String(globalThis.document?.querySelector?.('#settings_preset_openai')?.selectedOptions?.[0]?.textContent ?? '').trim();
+    if (fromDom) return fromDom;
+    return '';
+}
+
+function syncPresetManagerCacheEntry(pm, presetName, presetData) {
+    try {
+        const info = (typeof pm?.getPresetList === 'function' ? pm.getPresetList() : null)
+            || (pm?.presetList && typeof pm.presetList === 'object' ? pm.presetList : null);
+        if (!info || !info.presets) return false;
+        const normClean = normalizePresetNameKey(presetName);
+        if (!normClean) return false;
+        if (Array.isArray(info.presets)) {
+            let idx = -1;
+            if (Array.isArray(info.preset_names)) {
+                idx = info.preset_names.findIndex((n) => normalizePresetNameKey(n) === normClean);
+            } else if (info.preset_names && typeof info.preset_names === 'object') {
+                const matchedKey = Object.keys(info.preset_names).find((k) => normalizePresetNameKey(k) === normClean);
+                if (matchedKey !== undefined) {
+                    const rawIdx = Number(info.preset_names[matchedKey]);
+                    if (Number.isInteger(rawIdx)) idx = rawIdx;
+                }
+            }
+            if (idx < 0 && typeof pm?.findPreset === 'function') {
+                const found = pm.findPreset(presetName);
+                if (typeof found === 'number' && Number.isInteger(found)) idx = found;
+            }
+            if (idx >= 0 && idx < info.presets.length) {
+                info.presets[idx] = typeof info.presets[idx] === 'string'
+                    ? JSON.stringify(presetData)
+                    : deepClone(presetData);
+                return true;
+            }
+            return false;
+        }
+        if (typeof info.presets === 'object') {
+            const matchedKey = Object.keys(info.presets).find((k) => normalizePresetNameKey(k) === normClean);
+            if (matchedKey !== undefined) {
+                info.presets[matchedKey] = typeof info.presets[matchedKey] === 'string'
+                    ? JSON.stringify(presetData)
+                    : deepClone(presetData);
+                return true;
+            }
+        }
+    } catch { /* non-fatal */ }
+    return false;
+}
+
+async function persistPresetPayload(presetName, presetData, { background = false, preferBackgroundWhenUnknown = false } = {}) {
     const clean = String(presetName ?? '').trim();
-    const pm = background ? null : await ensurePresetManager();
+    const normClean = normalizePresetNameKey(clean);
+    const pm = await ensurePresetManager();
+    const ctx = getHostContext();
+    const activeName = getActivePresetName(pm, ctx);
+    const normActive = normalizePresetNameKey(activeName);
+    const isActivePreset = Boolean(normActive && normActive === normClean);
+    const isKnownInactivePreset = Boolean(normActive && normActive !== normClean);
     const registeredNames = extractNamesFromPresetManager(pm);
-    // WHY: The native preset manager selects the saved preset, even when registered after a page reload.
-    const isolated = background || backgroundPresetNames.has(clean) || (registeredNames && !registeredNames.includes(clean));
-    if (!isolated && pm && typeof pm.savePreset === 'function') {
+    const isRegistered = !registeredNames || registeredNames.some((n) => normalizePresetNameKey(n) === normClean);
+
+    // WHY: pm.savePreset syncs live oai_settings & UI, but it also selects the saved preset.
+    // Use pm.savePreset when saving the currently active preset (so changes apply immediately),
+    // and keep disk-only writes for known inactive/new/guarded-unknown presets.
+    let usePresetManager = false;
+    if (!background && pm && typeof pm.savePreset === 'function') {
+        if (isActivePreset) {
+            usePresetManager = true;
+        } else if (isKnownInactivePreset || preferBackgroundWhenUnknown) {
+            usePresetManager = false;
+        } else {
+            usePresetManager = !hasBackgroundPresetName(clean) && isRegistered;
+        }
+    }
+
+    if (usePresetManager) {
         try {
-            await pm.savePreset(clean, presetData);
-            const ctx = getHostContext();
+            const targetSaveName = isActivePreset && activeName && activeName !== clean ? activeName : clean;
+            await pm.savePreset(targetSaveName, presetData);
+            removeFromBackgroundPresetNames(clean);
             if (typeof ctx?.saveSettingsDebounced === 'function') {
                 ctx.saveSettingsDebounced();
             }
@@ -248,6 +377,7 @@ async function persistPresetPayload(presetName, presetData, { background = false
         }
     }
 
+    const isolated = background || isKnownInactivePreset || preferBackgroundWhenUnknown || !isRegistered || hasBackgroundPresetName(clean);
     try {
         const res = await fetch('/api/presets/save', {
             method: 'POST',
@@ -255,6 +385,7 @@ async function persistPresetPayload(presetName, presetData, { background = false
             body: JSON.stringify({ apiId: 'openai', name: clean, preset: presetData }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        syncPresetManagerCacheEntry(pm, clean, presetData);
         if (isolated) backgroundPresetNames.add(clean);
         if (Array.isArray(_cachedPresetNames) && !_cachedPresetNames.includes(clean)) {
             _cachedPresetNames = [..._cachedPresetNames, clean].sort(compareZhCn);
@@ -1829,7 +1960,7 @@ export async function restoreTargetNativeSnapshotDirect(kind, targetName, snapsh
                 const verified = await verifyNativeDraftBase(kind, clean, options.expectedBase, current, buildHeaders);
                 if (!verified.ok) return verified;
             }
-            return persistPresetPayload(clean, cloned, { background: verifyBase });
+            return persistPresetPayload(clean, cloned, { preferBackgroundWhenUnknown: verifyBase });
         });
     }
     return withWorldbookWriteLock(clean, async () => {

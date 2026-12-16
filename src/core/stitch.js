@@ -1177,6 +1177,37 @@ function parseGroupCollectionShape(rawCollection, validIds) {
     return null;
 }
 
+function alignDiscoveredGroupsByPromptOrder(parsed, presetData) {
+    if (!parsed || !Array.isArray(parsed.groups) || parsed.groups.length < 2 || !presetData || typeof presetData !== 'object') {
+        return parsed;
+    }
+    const orderedIds = extractPresetEntriesForStitch(presetData).map((e) => String(e.uid));
+    if (orderedIds.length === 0) return parsed;
+    const posById = new Map();
+    for (let i = 0; i < orderedIds.length; i += 1) {
+        if (!posById.has(orderedIds[i])) posById.set(orderedIds[i], i);
+    }
+    const minPosByGroup = new Map();
+    const assignments = parsed.assignments && typeof parsed.assignments === 'object' ? parsed.assignments : {};
+    for (const [uid, rawGid] of Object.entries(assignments)) {
+        const gid = String(rawGid ?? '').trim();
+        const pos = posById.get(String(uid ?? '').trim());
+        if (!gid || pos === undefined) continue;
+        const prev = minPosByGroup.get(gid);
+        if (prev === undefined || pos < prev) minPosByGroup.set(gid, pos);
+    }
+    if (minPosByGroup.size === 0) return parsed;
+    const sortedGroups = parsed.groups
+        .map((g, origIdx) => ({
+            g,
+            origIdx,
+            minPos: minPosByGroup.has(String(g.id)) ? minPosByGroup.get(String(g.id)) : Number.POSITIVE_INFINITY,
+        }))
+        .sort((a, b) => (a.minPos !== b.minPos ? a.minPos - b.minPos : a.origIdx - b.origIdx))
+        .map((item) => item.g);
+    return { ...parsed, groups: sortedGroups };
+}
+
 /**
  * Structurally discover preset prompt groups from preset payload or host extensionSettings
  * without coupling to any third-party extension identifier.
@@ -1213,7 +1244,7 @@ export function discoverPresetPromptGroups(presetName, presetData = null, extens
         }
         for (const cand of candidates) {
             const parsed = parseGroupCollectionShape(cand, validIds);
-            if (parsed) return parsed;
+            if (parsed) return alignDiscoveredGroupsByPromptOrder(parsed, presetData);
         }
     }
 
@@ -1250,7 +1281,7 @@ export function discoverPresetPromptGroups(presetName, presetData = null, extens
                 if (!validIds || validIds.has(mid)) assignments[mid] = id;
             }
         }
-        if (groups.length > 0) return { groups, assignments };
+        if (groups.length > 0) return alignDiscoveredGroupsByPromptOrder({ groups, assignments }, presetData);
     }
 
     // 3. Check inline group/category fields on prompts themselves
@@ -1267,7 +1298,7 @@ export function discoverPresetPromptGroups(presetName, presetData = null, extens
         }
         if (hasInline) {
             const parsed = parseGroupCollectionShape(inlineMap, validIds);
-            if (parsed) return parsed;
+            if (parsed) return alignDiscoveredGroupsByPromptOrder(parsed, presetData);
         }
     }
 
@@ -1296,7 +1327,7 @@ export function discoverPresetPromptGroups(presetName, presetData = null, extens
                     if (matchedKey) presetBucket = container[matchedKey];
                 }
                 const parsed = parseGroupCollectionShape(presetBucket, validIds);
-                if (parsed) return parsed;
+                if (parsed) return alignDiscoveredGroupsByPromptOrder(parsed, presetData);
             }
         }
     }

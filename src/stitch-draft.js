@@ -66,6 +66,10 @@ function createInitialSessionStore() {
         newEntryForm: null,
         duplicateChoice: '', // '' | 'copy' | 'overwrite' | 'skip' (session remember)
         undoStack: [],     // { targetKey, label, prevPayload, prevDirty, prevPendingAssigns }
+        activeProjectId: '',
+        activeProjectName: '',
+        activeProjectSavedAt: 0,
+        activeProjectDirty: false,
     };
 }
 
@@ -1074,6 +1078,9 @@ export function applyDraftReorderPresetGroups(payload, orderedGroupIds = [], gro
         if (!seen.has(id)) nextGroups.push(g);
     }
     ppg.groups = nextGroups;
+    if (holders.own && ppg === holders.own) {
+        ppg.stitchLayout = true;
+    }
     return { ok: true, nextPayload: next };
 }
 

@@ -117,6 +117,17 @@ import { loadWorkbenchStyles } from './workbench-styles.js';
 import { anchorReplacePopover } from './stitch-replace-popover.js';
 import { prepareStitchEntryContent } from './stitch-entry-content-cache.js';
 import { readNewEntryFields, restoreNewEntryFields } from './stitch-entry-form.js';
+import {
+    captureStitchProjectSnapshot,
+    deleteStitchProject,
+    formatStitchProjectTime,
+    getStitchProject,
+    listStitchProjects,
+    planStitchProjectRestore,
+    renameStitchProject,
+    saveStitchProject,
+    summarizeStitchProjectTargets,
+} from './stitch-projects.js';
 
 await loadWorkbenchStyles();
 
@@ -260,6 +271,7 @@ export function openWorldbookStitchModal({
         syntaxPopoverSide: null, // 'left' | 'right' | null
         virtualTargets: new Map(), // `${kind}::${name}` -> { entries, groupConfig }（仅临时对比，不写盘）
         createEntrySide: null, // 'left' | 'right' | null
+        projectNotice: '', // dismissible warning banner shown after restoring a project with missing targets
         splitRatio: 50, // mobile top/bottom split percentage (25..75)
         undoStack: session.undoStack,
         draftEdits: new Map(),       // `${side}\u001f${kind}\u001f${target}\u001f${uid}` -> unsaved inline field edits
@@ -277,6 +289,7 @@ export function openWorldbookStitchModal({
     let unregisterPresetGroupMenu = null;
     let activeInlineDiffView = null;
     let activeAiModal = null;
+    let activeProjectsModal = null;
     const attachedSelects = new Set();
     const activeFullscreenDisposers = new Set();
     const pendingFileInputs = new Set();
@@ -446,6 +459,8 @@ export function openWorldbookStitchModal({
         pendingFileInputs.clear();
         try { activeAiModal?.close?.(); } catch { /* ignore */ }
         activeAiModal = null;
+        try { activeProjectsModal?.close?.(); } catch { /* ignore */ }
+        activeProjectsModal = null;
         try { activeInlineDiffView?.destroy?.(); } catch { /* ignore */ }
         activeInlineDiffView = null;
         cleanupActive();
@@ -762,6 +777,13 @@ export function openWorldbookStitchModal({
         }
     }
 
+    function markActiveProjectDirty() {
+        if (session.activeProjectId && !session.activeProjectDirty) {
+            session.activeProjectDirty = true;
+            syncProjectsChromeButton();
+        }
+    }
+
     async function saveSingleDraftToHost(kind, targetName) {
         const clean = String(targetName ?? '').trim();
         const key = stitchDraftKey(kind, clean);
@@ -788,6 +810,7 @@ export function openWorldbookStitchModal({
             if (session.undoStack[i].targetKey === key) session.undoStack.splice(i, 1);
         }
         invalidateSideCaches(kind, clean);
+        markActiveProjectDirty();
         return { ok: true };
     }
 
@@ -807,6 +830,7 @@ export function openWorldbookStitchModal({
         state.createEntrySide = null;
         session.newEntryForm = null;
         state.draftEdits.clear();
+        markActiveProjectDirty();
     }
 
     let closePending = false;
@@ -1016,7 +1040,13 @@ export function openWorldbookStitchModal({
         }
     }
 
-    async function loadSide(side, targetName, { explicitKind = null, skipDirtyCheck = false, restoring = false } = {}) {
+    async function loadSide(side, targetName, {
+        explicitKind = null,
+        skipDirtyCheck = false,
+        restoring = false,
+        preserveCollapsed = false,
+        skipSaveScroll = false,
+    } = {}) {
         const kind = explicitKind || (side === 'left' ? state.leftBrowseKind : state.rightBrowseKind);
         const clean = kind === 'favorites'
             ? (String(targetName ?? '').trim() || FAVORITE_GROUP_ALL)
@@ -1037,7 +1067,7 @@ export function openWorldbookStitchModal({
         paneRead[side] = controller;
         if (state.createEntrySide === side) state.createEntrySide = null;
         clearDraftsForSide(side);
-        savePaneScroll(side);
+        if (!skipSaveScroll) savePaneScroll(side);
 
         const prevTarget = side === 'left' ? state.leftTarget : state.rightTarget;
         const prevKind = side === 'left' ? state.leftKind : state.rightKind;
@@ -1051,7 +1081,7 @@ export function openWorldbookStitchModal({
             state.leftSelected.clear();
             state.leftExpanded.clear();
             if (!sameLoadedTarget) {
-                state.leftCollapsedGroups.clear();
+                if (!preserveCollapsed) state.leftCollapsedGroups.clear();
                 state.leftRawEntries = [];
             }
             state.leftGroupConfig = null;
@@ -1064,12 +1094,13 @@ export function openWorldbookStitchModal({
             state.rightSelected.clear();
             state.rightExpanded.clear();
             if (!sameLoadedTarget) {
-                state.rightCollapsedGroups.clear();
+                if (!preserveCollapsed) state.rightCollapsedGroups.clear();
                 state.rightRawEntries = [];
             }
             state.rightGroupConfig = null;
             state.loadingRight = kind !== 'favorites' && Boolean(clean);
         }
+        if (!restoring && !sameLoadedTarget) markActiveProjectDirty();
         if (!sameLoadedTarget) recomputeAlignment();
         syncStateToSession();
 
@@ -1640,6 +1671,7 @@ export function openWorldbookStitchModal({
         }
         invalidateSideCaches(kind, targetName);
         refreshPanesForTarget(kind, targetName);
+        markActiveProjectDirty();
         return res;
     }
 
@@ -1960,6 +1992,465 @@ export function openWorldbookStitchModal({
         } else {
             dot?.remove();
         }
+    }
+
+    function renderProjectsChromeButtonHtml() {
+        const projName = String(session.activeProjectName ?? '').trim();
+        const hasProject = Boolean(session.activeProjectId && projName);
+        const isDirty = Boolean(hasProject && session.activeProjectDirty);
+        const label = hasProject ? `项目 · ${projName}` : '项目';
+        const title = hasProject
+            ? `缝合项目：${projName}${isDirty ? '（有未更新改动）' : ''} · 点击管理/保存/载入`
+            : '保存、载入或删除永久缝合项目（跨刷新与重启保留）';
+        return `<button type="button" class="wbo-stitch-chrome-btn is-projects${hasProject ? ' has-project' : ''}" data-stitch-projects-open aria-haspopup="dialog" title="${esc(title)}"><span class="wbo-stitch-proj-btn-label">${esc(label)}</span>${isDirty ? '<span class="wbo-stitch-chrome-dot is-proj-dirty" aria-hidden="true"></span>' : ''}</button>`;
+    }
+
+    function syncProjectsChromeButton() {
+        const btn = root?.querySelector('[data-stitch-projects-open]');
+        if (!btn) return;
+        const projName = String(session.activeProjectName ?? '').trim();
+        const hasProject = Boolean(session.activeProjectId && projName);
+        const isDirty = Boolean(hasProject && session.activeProjectDirty);
+        btn.classList.toggle('has-project', hasProject);
+        btn.title = hasProject
+            ? `缝合项目：${projName}${isDirty ? '（有未更新改动）' : ''} · 点击管理/保存/载入`
+            : '保存、载入或删除永久缝合项目（跨刷新与重启保留）';
+        const labelEl = btn.querySelector('.wbo-stitch-proj-btn-label');
+        if (labelEl) labelEl.textContent = hasProject ? `项目 · ${projName}` : '项目';
+        let dot = btn.querySelector('.wbo-stitch-chrome-dot.is-proj-dirty');
+        if (isDirty) {
+            if (!dot) {
+                dot = document.createElement('span');
+                dot.className = 'wbo-stitch-chrome-dot is-proj-dirty';
+                dot.setAttribute('aria-hidden', 'true');
+                btn.appendChild(dot);
+            }
+        } else {
+            dot?.remove();
+        }
+    }
+
+    function countCurrentDirtyDrafts() {
+        const keys = new Set();
+        for (const [k, rec] of session.drafts.entries()) {
+            if (rec?.dirty) keys.add(k);
+        }
+        for (const d of state.draftEdits.values()) {
+            if (d?.dirty && d.kind && d.targetName) {
+                keys.add(stitchDraftKey(d.kind, d.targetName));
+            }
+        }
+        return keys.size;
+    }
+
+    async function applyRestoredStitchProject(targetProj) {
+        const availableWorlds = allWorldNames();
+        let availablePresets = [...state.presetNames];
+        if (
+            targetProj.leftKind === 'preset'
+            || targetProj.rightKind === 'preset'
+            || (Array.isArray(targetProj.drafts) && targetProj.drafts.some((d) => d?.kind === 'preset'))
+        ) {
+            const fetchedPresets = await fetchPresetNames({ signal: windowReads.signal });
+            if (disposed) return false;
+            availablePresets = fetchedPresets;
+            state.presetNames = [...new Set(fetchedPresets)].sort(compareZhCn);
+            state.presetListLoaded = true;
+        }
+        const ctxExt = globalThis.SillyTavern?.getContext?.()?.extensionSettings || globalThis.extension_settings || null;
+        const plan = planStitchProjectRestore(targetProj, {
+            availableWorldbooks: availableWorlds,
+            availablePresets,
+            extensionSettings: ctxExt,
+        });
+        if (!plan.ok) {
+            showToast('error', plan.error || '载入缝合项目失败');
+            return false;
+        }
+
+        clearOpenMenuStates();
+        state.createEntrySide = null;
+        session.newEntryForm = null;
+        state.draftEdits.clear();
+        paneRead.left?.abort();
+        paneRead.right?.abort();
+
+        session.drafts = new Map(plan.draftsMapEntries);
+        session.undoStack.length = 0;
+        session.undoStack.push(...plan.undoStack);
+        session.duplicateChoice = plan.workspace.duplicateChoice || '';
+        session.activeProjectId = plan.projectMeta.id;
+        session.activeProjectName = plan.projectMeta.name;
+        session.activeProjectSavedAt = plan.projectMeta.updatedAt;
+        session.activeProjectDirty = false;
+        session.hasUserSelection = Boolean(
+            plan.workspace.leftTarget
+            || plan.workspace.rightTarget
+            || plan.workspace.leftKind === 'favorites'
+            || plan.workspace.rightKind === 'favorites',
+        );
+
+        state.virtualTargets = new Map(plan.virtualTargetsEntries);
+        state.leftKind = plan.workspace.leftKind;
+        state.rightKind = plan.workspace.rightKind;
+        state.leftBrowseKind = plan.workspace.leftBrowseKind;
+        state.rightBrowseKind = plan.workspace.rightBrowseKind;
+        state.leftTarget = plan.workspace.leftTarget;
+        state.rightTarget = plan.workspace.rightTarget;
+        state.leftMemory = {
+            worldbook: plan.workspace.leftKind === 'worldbook' ? plan.workspace.leftTarget : '',
+            preset: plan.workspace.leftKind === 'preset' ? plan.workspace.leftTarget : '',
+            favorites: plan.workspace.leftKind === 'favorites' ? (plan.workspace.leftTarget || FAVORITE_GROUP_ALL) : FAVORITE_GROUP_ALL,
+        };
+        state.rightMemory = {
+            worldbook: plan.workspace.rightKind === 'worldbook' ? plan.workspace.rightTarget : '',
+            preset: plan.workspace.rightKind === 'preset' ? plan.workspace.rightTarget : '',
+            favorites: plan.workspace.rightKind === 'favorites' ? (plan.workspace.rightTarget || FAVORITE_GROUP_ALL) : FAVORITE_GROUP_ALL,
+        };
+        state.leftCache = { worldbook: null, preset: null };
+        state.rightCache = { worldbook: null, preset: null };
+        state.leftRawEntries = [];
+        state.rightRawEntries = [];
+        state.leftItems = [];
+        state.rightItems = [];
+        state.leftGroupConfig = null;
+        state.rightGroupConfig = null;
+        state.leftSelected.clear();
+        state.rightSelected.clear();
+        state.leftExpanded.clear();
+        state.rightExpanded.clear();
+        state.leftStatusFilter = plan.workspace.leftStatusFilter;
+        state.rightStatusFilter = plan.workspace.rightStatusFilter;
+        state.leftOnlyEnabled = plan.workspace.leftOnlyEnabled;
+        state.rightOnlyEnabled = plan.workspace.rightOnlyEnabled;
+        state.leftQuery = plan.workspace.leftQuery;
+        state.rightQuery = plan.workspace.rightQuery;
+        state.leftCollapsedGroups = new Set(plan.workspace.leftCollapsedGroups);
+        state.rightCollapsedGroups = new Set(plan.workspace.rightCollapsedGroups);
+        state.leftScrollMem = new Map(plan.workspace.leftScrollMem);
+        state.rightScrollMem = new Map(plan.workspace.rightScrollMem);
+        state.splitRatio = plan.workspace.splitRatio;
+        state.loadingLeft = Boolean(state.leftTarget && state.leftKind !== 'favorites');
+        state.loadingRight = Boolean(state.rightTarget && state.rightKind !== 'favorites');
+        state.projectNotice = plan.warnings.map((w) => w.message).join('；');
+
+        try { activeProjectsModal?.close?.(); } catch { /* ignore */ }
+        activeProjectsModal = null;
+
+        recomputeAlignment();
+        syncStateToSession();
+        render();
+
+        if ((state.leftTarget || state.leftKind === 'favorites') && !disposed) {
+            await loadSide('left', state.leftTarget, {
+                explicitKind: state.leftKind,
+                skipDirtyCheck: true,
+                restoring: true,
+                preserveCollapsed: true,
+                skipSaveScroll: true,
+            });
+        }
+        if ((state.rightTarget || state.rightKind === 'favorites') && !disposed) {
+            await loadSide('right', state.rightTarget, {
+                explicitKind: state.rightKind,
+                skipDirtyCheck: true,
+                restoring: true,
+                preserveCollapsed: true,
+                skipSaveScroll: true,
+            });
+        }
+        if (!disposed) {
+            state.leftBrowseKind = plan.workspace.leftBrowseKind;
+            state.rightBrowseKind = plan.workspace.rightBrowseKind;
+            syncStateToSession();
+            render({ preserveScroll: true });
+            restorePaneScroll('left');
+            restorePaneScroll('right');
+            if (plan.warnings.length > 0) {
+                showToast('warning', `已载入「${targetProj.name}」，其中 ${plan.warnings.length} 项目标已变更为快照或清空`);
+            } else {
+                showToast('success', `已载入缝合项目「${targetProj.name}」`);
+            }
+        }
+        return true;
+    }
+
+    function openStitchProjectsDialog() {
+        if (disposed) return;
+        if (activeProjectsModal) {
+            try { activeProjectsModal.close(); } catch { /* ignore */ }
+            activeProjectsModal = null;
+        }
+        let projDisposed = false;
+        let projOverlay = null;
+        let projModal = null;
+        let projects = [];
+        let loading = true;
+        let busy = false;
+        const suggestName = () => {
+            if (session.activeProjectId && session.activeProjectName) return session.activeProjectName;
+            if (state.leftTarget && state.rightTarget) return `${state.leftTarget} ↔ ${state.rightTarget}`.slice(0, 80);
+            if (state.leftTarget || state.rightTarget) return String(state.leftTarget || state.rightTarget).slice(0, 80);
+            return '缝合项目';
+        };
+        let draftName = suggestName();
+
+        const dlg = createSubModal('缝合项目', '<div class="wbo-stitch-projects-body" data-stitch-projects-body></div>', {
+            stack: true,
+            floating: true,
+            prompt: true,
+            autoHeight: true,
+            windowClass: 'wbo-stitch-projects-modal',
+            onCleanup: () => {
+                projDisposed = true;
+                activeProjectsModal = null;
+            },
+        });
+        projOverlay = dlg?.overlay || null;
+        projModal = dlg?.modal || null;
+        if (!projModal) return;
+        activeProjectsModal = {
+            close: () => {
+                if (!projDisposed && projOverlay) closeSubModal({ overlay: projOverlay });
+            },
+        };
+
+        const renderDialog = () => {
+            if (projDisposed || !projModal?.isConnected) return;
+            const body = projModal.querySelector('[data-stitch-projects-body]');
+            if (!body) return;
+            const dirtyCount = countCurrentDirtyDrafts();
+            const undoCount = session.undoStack.length;
+            const activeId = String(session.activeProjectId || '');
+            const activeName = String(session.activeProjectName || '').trim();
+            const currentSummary = summarizeStitchProjectTargets({
+                leftKind: state.leftKind,
+                leftTarget: state.leftTarget,
+                rightKind: state.rightKind,
+                rightTarget: state.rightTarget,
+            });
+            body.innerHTML = `
+                <div class="wbo-stitch-proj-save-card">
+                    <div class="wbo-stitch-proj-current-meta">
+                        <span class="wbo-stitch-proj-current-targets" title="${esc(currentSummary)}">当前工作区：${esc(currentSummary)}</span>
+                        <div class="wbo-stitch-proj-badges">
+                            ${activeId && activeName ? `<span class="wbo-stitch-proj-badge is-active">当前项目：${esc(activeName)}</span>` : ''}
+                            ${dirtyCount > 0 ? `<span class="wbo-stitch-proj-badge is-dirty">${dirtyCount} 本未保存修改</span>` : '<span class="wbo-stitch-proj-badge">暂无未保存修改</span>'}
+                            ${undoCount > 0 ? `<span class="wbo-stitch-proj-badge">${undoCount} 步撤回</span>` : ''}
+                        </div>
+                    </div>
+                    <div class="wbo-stitch-proj-save-row">
+                        <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stitch-proj-name-input" data-proj-name-input value="${esc(draftName)}" placeholder="输入缝合项目名称..." autocomplete="off" spellcheck="false" maxlength="80">
+                    </div>
+                    <div class="wbo-stitch-proj-save-actions">
+                        ${activeId ? `<button type="button" class="wbo-stitch-chip-btn is-primary" data-proj-save-overwrite${busy ? ' disabled' : ''}>更新覆盖当前项目</button>` : ''}
+                        <button type="button" class="wbo-stitch-chip-btn${activeId ? '' : ' is-primary'}" data-proj-save-new${busy ? ' disabled' : ''}>${activeId ? '另存为新项目' : '保存当前项目'}</button>
+                    </div>
+                </div>
+                <div class="wbo-stitch-proj-section-head">
+                    <span>已保存项目（${projects.length}）</span>
+                    <span class="wbo-stitch-proj-section-hint">本地独立存储，不修改酒馆文件</span>
+                </div>
+                <div class="wbo-stitch-proj-list" data-proj-list>
+                    ${loading
+                        ? '<div class="wbo-empty-state">正在读取已保存项目...</div>'
+                        : (projects.length === 0
+                            ? '<div class="wbo-empty-state">暂无已保存的缝合项目，可在上方随时保存当前进度</div>'
+                            : projects.map((p) => {
+                                const isCurrent = Boolean(activeId && p.id === activeId);
+                                const targets = summarizeStitchProjectTargets(p);
+                                return `
+                                    <div class="wbo-stitch-proj-item${isCurrent ? ' is-current' : ''}" data-proj-item="${esc(p.id)}">
+                                        <div class="wbo-stitch-proj-item-main">
+                                            <div class="wbo-stitch-proj-item-title-row">
+                                                <span class="wbo-stitch-proj-item-name" title="${esc(p.name)}">${esc(p.name)}</span>
+                                                ${isCurrent ? '<span class="wbo-stitch-proj-badge is-active">当前</span>' : ''}
+                                            </div>
+                                            <div class="wbo-stitch-proj-item-targets" title="${esc(targets)}">${esc(targets)}</div>
+                                            <div class="wbo-stitch-proj-item-meta">
+                                                <span>${esc(formatStitchProjectTime(p.updatedAt))}</span>
+                                                ${p.meta?.dirtyDraftCount > 0 ? `<span class="wbo-stitch-proj-badge is-dirty">${p.meta.dirtyDraftCount} 本未保存修改</span>` : ''}
+                                                ${p.meta?.virtualCount > 0 ? `<span class="wbo-stitch-proj-badge">${p.meta.virtualCount} 个临时快照</span>` : ''}
+                                            </div>
+                                        </div>
+                                        <div class="wbo-stitch-proj-item-actions">
+                                            <button type="button" class="wbo-stitch-chip-btn is-primary" data-proj-load="${esc(p.id)}"${busy ? ' disabled' : ''}>载入</button>
+                                            <button type="button" class="wbo-stitch-chip-btn" data-proj-rename="${esc(p.id)}"${busy ? ' disabled' : ''}>重命名</button>
+                                            <button type="button" class="wbo-stitch-chip-btn is-danger" data-proj-delete="${esc(p.id)}"${busy ? ' disabled' : ''}>删除</button>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join(''))}
+                </div>
+            `;
+
+            const nameInput = body.querySelector('[data-proj-name-input]');
+            nameInput?.addEventListener('input', () => {
+                draftName = String(nameInput.value ?? '');
+            });
+
+            const performSave = async (overwriteCurrent) => {
+                if (busy || projDisposed) return;
+                const cleanName = String(nameInput?.value ?? draftName ?? '').trim();
+                if (!cleanName) {
+                    showToast('warning', '请输入缝合项目名称');
+                    return;
+                }
+                busy = true;
+                renderDialog();
+                try {
+                    commitOpenInlineEditsToDrafts();
+                    savePaneScroll('left');
+                    savePaneScroll('right');
+                    const snapshot = captureStitchProjectSnapshot({
+                        name: cleanName,
+                        id: overwriteCurrent ? session.activeProjectId : '',
+                        state,
+                        session,
+                    });
+                    const saved = await saveStitchProject(snapshot, overwriteCurrent ? { overwriteId: session.activeProjectId } : {});
+                    if (projDisposed || disposed) return;
+                    if (!saved.ok) {
+                        showToast('error', saved.error || '保存缝合项目失败');
+                        return;
+                    }
+                    session.activeProjectId = saved.project.id;
+                    session.activeProjectName = saved.project.name;
+                    session.activeProjectSavedAt = saved.project.updatedAt;
+                    session.activeProjectDirty = false;
+                    draftName = saved.project.name;
+                    projects = await listStitchProjects();
+                    syncProjectsChromeButton();
+                    showToast('success', overwriteCurrent ? `已更新缝合项目「${saved.project.name}」` : `已保存缝合项目「${saved.project.name}」`);
+                } finally {
+                    busy = false;
+                    if (!projDisposed) renderDialog();
+                }
+            };
+
+            body.querySelector('[data-proj-save-overwrite]')?.addEventListener('click', () => { void performSave(true); });
+            body.querySelector('[data-proj-save-new]')?.addEventListener('click', () => { void performSave(false); });
+
+            body.querySelectorAll('[data-proj-load]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    if (busy || projDisposed) return;
+                    const id = btn.getAttribute('data-proj-load') || '';
+                    if (!id) return;
+                    busy = true;
+                    renderDialog();
+                    try {
+                        const targetProj = await getStitchProject(id);
+                        if (projDisposed || disposed) return;
+                        if (!targetProj) {
+                            showToast('error', '未找到该缝合项目');
+                            projects = await listStitchProjects();
+                            return;
+                        }
+                        if (hasAnyDirtyTargetDraft() || hasUnsavedDrafts()) {
+                            const ok = await openConfirmDialog({
+                                title: '载入缝合项目',
+                                message: `当前工作区有尚未保存到酒馆的修改，载入「${targetProj.name}」会替换当前双栏与草稿，确定继续吗？`,
+                                confirmText: '继续载入',
+                                cancelText: '取消',
+                            });
+                            if (!ok || projDisposed || disposed) return;
+                        }
+                        await applyRestoredStitchProject(targetProj);
+                    } finally {
+                        busy = false;
+                        if (!projDisposed) renderDialog();
+                    }
+                });
+            });
+
+            body.querySelectorAll('[data-proj-rename]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    if (busy || projDisposed) return;
+                    const id = btn.getAttribute('data-proj-rename') || '';
+                    const item = projects.find((x) => x.id === id);
+                    if (!item) return;
+                    const nextName = await openInlineTextPrompt({
+                        title: '重命名缝合项目',
+                        label: '项目名称',
+                        initialValue: item.name,
+                        placeholder: '输入新的项目名称',
+                        confirmText: '重命名',
+                    });
+                    if (projDisposed || disposed || !nextName) return;
+                    busy = true;
+                    renderDialog();
+                    try {
+                        const res = await renameStitchProject(id, nextName);
+                        if (projDisposed || disposed) return;
+                        if (!res.ok) {
+                            showToast('error', res.error || '重命名失败');
+                            return;
+                        }
+                        if (session.activeProjectId === id) {
+                            session.activeProjectName = res.project.name;
+                            draftName = res.project.name;
+                            syncProjectsChromeButton();
+                        }
+                        projects = await listStitchProjects();
+                        showToast('success', `已重命名为「${res.project.name}」`);
+                    } finally {
+                        busy = false;
+                        if (!projDisposed) renderDialog();
+                    }
+                });
+            });
+
+            body.querySelectorAll('[data-proj-delete]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    if (busy || projDisposed) return;
+                    const id = btn.getAttribute('data-proj-delete') || '';
+                    const item = projects.find((x) => x.id === id);
+                    if (!item) return;
+                    const ok = await openConfirmDialog({
+                        title: '删除缝合项目',
+                        message: `确定要永久删除缝合项目「${item.name}」吗？\n仅删除本项目记录，绝不影响酒馆里已写入的世界书或预设文件。`,
+                        confirmText: '删除项目',
+                        cancelText: '取消',
+                        danger: true,
+                    });
+                    if (!ok || projDisposed || disposed) return;
+                    busy = true;
+                    renderDialog();
+                    try {
+                        const res = await deleteStitchProject(id);
+                        if (projDisposed || disposed) return;
+                        if (!res.ok) {
+                            showToast('error', res.error || '删除项目失败');
+                            return;
+                        }
+                        if (session.activeProjectId === id) {
+                            session.activeProjectId = '';
+                            session.activeProjectName = '';
+                            session.activeProjectSavedAt = 0;
+                            session.activeProjectDirty = false;
+                            syncProjectsChromeButton();
+                        }
+                        projects = await listStitchProjects();
+                        showToast('success', `已删除缝合项目「${item.name}」`);
+                    } finally {
+                        busy = false;
+                        if (!projDisposed) renderDialog();
+                    }
+                });
+            });
+        };
+
+        renderDialog();
+        void listStitchProjects().then((list) => {
+            if (projDisposed || disposed) return;
+            projects = list;
+            loading = false;
+            renderDialog();
+        }).catch(() => {
+            if (projDisposed || disposed) return;
+            loading = false;
+            renderDialog();
+        });
     }
 
     function openStitchConflictDialog({ dstName, inspection }) {
@@ -2693,6 +3184,7 @@ export function openWorldbookStitchModal({
 
             const scrollSaved = captureScrollPositions();
             refreshPanesForTarget(rec.kind, rec.name);
+            markActiveProjectDirty();
             showToast('success', `已撤回：${record.label || '上次修改'}`);
             render({ preserveScroll: false });
             restoreScrollPositions(scrollSaved);
@@ -4453,31 +4945,25 @@ export function openWorldbookStitchModal({
                 : (entry.disable !== undefined ? Boolean(entry.disable) : false);
             const enabled = !isDisabled;
             const resolveRowDiffPill = (status) => {
-                if (isFavPane || !bothComparableBooks) {
+                if (isFavPane) {
                     return { cls: 'is-status-neutral', label: '对比', title: '点击打开对比视图' };
                 }
+                if (!bothComparableBooks) return null;
                 if (status === 'modified') {
                     return { cls: 'is-status-modified', label: '有差异', title: '与对侧有差异，点击查看详细对比' };
                 }
                 if (status === 'only') {
-                    return { cls: 'is-status-only', label: '仅本侧', title: '仅本侧存在，点击查看对比' };
+                    return { cls: 'is-status-only', label: '仅本侧', title: '仅本侧存在，点击查看条目内容' };
                 }
                 if (status === 'same') {
                     return { cls: 'is-status-same', label: '相同', title: '两侧内容一致，点击查看对比' };
                 }
-                return { cls: 'is-status-neutral', label: '对比', title: '点击打开对比视图' };
+                return null;
             };
             const diffPill = resolveRowDiffPill(entry.stitchStatus);
-            const dotHtml = (diffPill.cls === 'is-status-modified' || diffPill.cls === 'is-status-only')
-                ? '<span class="wbo-stitch-row-status-dot" aria-hidden="true"></span>'
+            const statusPillHtml = diffPill
+                ? `<button type="button" class="wbo-stitch-row-diff-btn ${diffPill.cls}" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}" title="${esc(diffPill.title)}">${diffPill.label}</button>`
                 : '';
-            const diffBtnHtml = `<button type="button" class="wbo-stitch-row-diff-btn ${diffPill.cls}" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}" title="${esc(diffPill.title)}">${dotHtml}${diffPill.label}</button>`;
-            // R43 修订（方案 A）：只有「有差异」行保留对比微标签，其余行把无意义的「仅本侧/相同」
-            // 文字换成图标形式的对比入口 + 快捷复制/删除，卡片顶部对比入口（R46）依然保留。
-            const keepDiffLabel = diffPill.cls === 'is-status-modified';
-            const compareBtnHtml = keepDiffLabel
-                ? diffBtnHtml
-                : `<button type="button" class="wbo-stitch-row-act is-compare" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}" title="${esc(diffPill.title)}" aria-label="打开对比">${wboIcon('columns-2', 14, { strokeWidth: 2 })}</button>`;
             const quickRowActionsHtml = `
                 <button type="button" class="wbo-stitch-row-act" data-row-copy="${esc(side)}" data-uid="${esc(entry.uid)}" title="复制此条目（写入草稿，可撤回）" aria-label="复制条目">${wboIcon('copy', 14, { strokeWidth: 2 })}</button>
                 <button type="button" class="wbo-stitch-row-act is-danger" data-row-delete="${esc(side)}" data-uid="${esc(entry.uid)}" title="删除此条目（写入草稿，可撤回）" aria-label="删除条目">${wboIcon('trash-2', 14, { strokeWidth: 2 })}</button>
@@ -4512,11 +4998,11 @@ export function openWorldbookStitchModal({
                             ${!isFavPane ? `
                                 <div class="wbo-stitch-entry-controls">
                                     ${compactRowActions ? '' : `<button type="button" class="wbo-stitch-star-btn${starred ? ' is-starred' : ''}" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${wboIcon('star', 14, { filled: starred })}</button>`}
-                                    ${compareBtnHtml}
                                     ${compactRowActions
-                                        ? `<button type="button" class="wbo-stitch-row-act is-more" data-row-menu-toggle="${esc(side)}" data-uid="${esc(entry.uid)}" aria-haspopup="menu" aria-expanded="${state.rowActionMenu?.side === side && String(state.rowActionMenu?.uid) === String(entry.uid) ? 'true' : 'false'}" title="收藏 / 复制 / 删除" aria-label="更多操作">${wboIcon('ellipsis', 15, { strokeWidth: 2.2 })}</button>`
+                                        ? `<button type="button" class="wbo-stitch-row-act is-more" data-row-menu-toggle="${esc(side)}" data-uid="${esc(entry.uid)}" aria-haspopup="menu" aria-expanded="${state.rowActionMenu?.side === side && String(state.rowActionMenu?.uid) === String(entry.uid) ? 'true' : 'false'}" title="更多操作" aria-label="更多操作">${wboIcon('ellipsis', 15, { strokeWidth: 2.2 })}</button>`
                                         : quickRowActionsHtml}
                                     <button type="button" class="wbo-stitch-switch" role="switch" aria-checked="${enabled ? 'true' : 'false'}" data-entry-switch="${side}" data-uid="${esc(entry.uid)}" title="${enabled ? '点击关闭此条目' : '点击开启此条目'}"></button>
+                                    ${statusPillHtml}
                                 </div>
                             ` : ''}
                         </div>
@@ -4525,7 +5011,7 @@ export function openWorldbookStitchModal({
                                 <div class="wbo-stitch-entry-meta-left">${sourceTagHtml}${favGroupTagHtml}</div>
                                 <div class="wbo-stitch-entry-controls">
                                     <button type="button" class="wbo-stitch-star-btn is-starred" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="true" title="移出收藏库（4 秒内可撤销）">${wboIcon('star', 14, { filled: true })}</button>
-                                    ${diffBtnHtml}
+                                    ${statusPillHtml}
                                 </div>
                             </div>
                         ` : ''}
@@ -4664,11 +5150,13 @@ export function openWorldbookStitchModal({
             selectorHtml = '';
         } else if (browseKind === 'preset') {
             const selectedVal = isShowingSameKind ? targetName : '';
+            const isVirtualPreset = Boolean(selectedVal && isVirtualSide(side));
             const pickerOpen = state.presetPickerSide === side;
+            const displayTitle = selectedVal ? `${isVirtualPreset ? '[临时] ' : ''}${presetLabel(selectedVal)}` : '选择预设';
             selectorHtml = `
                 <div class="wbo-stitch-preset-picker" data-preset-picker="${side}">
-                    <button type="button" class="wbo-stitch-preset-trigger${pickerOpen ? ' is-open' : ''}" data-preset-picker-trigger="${side}" aria-expanded="${pickerOpen ? 'true' : 'false'}" title="${esc(selectedVal || '选择预设')}">
-                        <span class="wbo-stitch-preset-trigger-text">${selectedVal ? middleNameHtml(presetLabel(selectedVal), esc) : '选择预设'}</span>
+                    <button type="button" class="wbo-stitch-preset-trigger${pickerOpen ? ' is-open' : ''}" data-preset-picker-trigger="${side}" aria-expanded="${pickerOpen ? 'true' : 'false'}" title="${esc(displayTitle)}">
+                        <span class="wbo-stitch-preset-trigger-text">${selectedVal ? middleNameHtml(displayTitle, esc) : '选择预设'}</span>
                         <i class="fa-solid ${pickerOpen ? 'fa-chevron-up' : 'fa-chevron-down'}" aria-hidden="true"></i>
                     </button>
                 </div>
@@ -5642,6 +6130,16 @@ export function openWorldbookStitchModal({
             clearOpenMenuStates();
             void openStitchAiModalForTab('audit');
         });
+        root.querySelector('[data-stitch-projects-open]')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            clearOpenMenuStates();
+            openStitchProjectsDialog();
+        });
+        root.querySelector('[data-stitch-proj-notice-close]')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.projectNotice = '';
+            render({ preserveScroll: true });
+        });
         root.querySelector('[data-stitch-dup-policy]')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             const willOpen = !state.dupPolicyMenu;
@@ -6330,7 +6828,7 @@ export function openWorldbookStitchModal({
             }
         }
 
-        // 0.5 Per-row ··· menu on phones (收藏 / 复制 / 删除), body-mounted so the list can't clip it
+        // 0.5 Per-row ··· menu on phones ([对比差异] / 收藏 / 复制 / 删除), body-mounted so the list can't clip it
         if (state.rowActionMenu) {
             const { side: menuSide, uid: menuUid } = state.rowActionMenu;
             const uidKey = String(menuUid);
@@ -6339,13 +6837,36 @@ export function openWorldbookStitchModal({
             if (!anchor || paneKind === 'favorites') {
                 state.rowActionMenu = null;
             } else {
+                const paneTarget = String(menuSide === 'left' ? state.leftTarget : state.rightTarget).trim();
+                const normKind = paneKind === 'preset' ? 'preset' : 'worldbook';
+                const paneItems = menuSide === 'left' ? state.leftItems : state.rightItems;
+                const menuEntry = paneItems.find((e) => String(e.uid) === uidKey) || null;
+                const bothComparableBooks = Boolean(
+                    state.leftTarget && state.rightTarget
+                    && state.leftKind !== 'favorites'
+                    && state.rightKind !== 'favorites',
+                );
+                const canCompareDiff = Boolean(
+                    bothComparableBooks
+                    && menuEntry
+                    && (menuEntry.stitchStatus === 'same' || menuEntry.stitchStatus === 'modified')
+                    && menuEntry.counterpartUid != null,
+                );
+                const settings = getSettings();
                 const starProbe = root.querySelector(`[data-entry-star="${cssAttrEscape(menuSide)}"][data-uid="${cssAttrEscape(uidKey)}"]`);
-                const starred = starProbe ? starProbe.getAttribute('aria-pressed') === 'true' : false;
+                const starred = starProbe
+                    ? starProbe.getAttribute('aria-pressed') === 'true'
+                    : (Array.isArray(settings.favoriteEntries) && settings.favoriteEntries.some((f) => (
+                        (f?.sourceKind === 'preset' ? 'preset' : 'worldbook') === normKind
+                        && String(f?.sourceName ?? '').trim() === paneTarget
+                        && String(f?.sourceUid ?? '').trim() === uidKey.trim()
+                    )));
                 const menu = document.createElement('div');
                 menu.className = 'wbo-stitch-row-menu wbo-stitch-portal-popover wbo-theme-scope';
                 menu.setAttribute('data-row-action-menu', menuSide);
                 applyThemeClass(menu);
                 menu.innerHTML = `
+                    ${canCompareDiff ? `<button type="button" class="wbo-stitch-menu-item" data-row-menu-diff="${esc(menuSide)}" data-uid="${esc(uidKey)}">对比差异</button>` : ''}
                     <button type="button" class="wbo-stitch-menu-item" data-row-menu-star="${esc(menuSide)}" data-uid="${esc(uidKey)}">${starred ? '取消收藏' : '收藏此条目'}</button>
                     <button type="button" class="wbo-stitch-menu-item" data-row-menu-copy="${esc(menuSide)}" data-uid="${esc(uidKey)}">复制条目</button>
                     <button type="button" class="wbo-stitch-menu-item is-danger-item" data-row-menu-delete="${esc(menuSide)}" data-uid="${esc(uidKey)}">删除条目</button>
@@ -6357,6 +6878,13 @@ export function openWorldbookStitchModal({
                     state.rowActionMenu = null;
                     cleanupBodyPortals();
                 };
+                menu.querySelectorAll('[data-row-menu-diff]').forEach((b) => b.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    const vSide = b.getAttribute('data-row-menu-diff');
+                    const vUid = b.getAttribute('data-uid');
+                    closeRowMenu();
+                    openEntryInFullDiff(vSide, vUid);
+                }));
                 menu.querySelectorAll('[data-row-menu-star]').forEach((b) => b.addEventListener('click', (ev) => {
                     ev.stopPropagation();
                     const vSide = b.getAttribute('data-row-menu-star');
@@ -7050,10 +7578,17 @@ export function openWorldbookStitchModal({
                     ${renderMultiToggleBtnHtml()}
                     <button type="button" class="wbo-stitch-chrome-btn${state.replacePicker ? ' is-active' : ''}" data-replace-toggle="all" title="在单栏或双栏中批量查找替换（支持多组与正则）">批量替换</button>
                     <button type="button" class="wbo-stitch-chrome-btn" data-stitch-audit-open title="本地检查变量引用、闭合标签与结构问题">体检${auditCount > 0 ? '<span class="wbo-stitch-chrome-dot" aria-hidden="true"></span>' : ''}</button>
+                    ${renderProjectsChromeButtonHtml()}
                     <button type="button" class="wbo-stitch-chrome-btn is-policy" data-stitch-dup-policy aria-haspopup="menu" aria-expanded="${state.dupPolicyMenu ? 'true' : 'false'}" title="${esc(dupInfo.tip)}"><span class="wbo-stitch-policy-label">${esc(dupInfo.short)}</span>${wboIcon('chevron-down', 11)}</button>
                 </div>
                 <button type="button" class="wbo-stitch-win-close" data-stitch-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
             </div>
+            ${state.projectNotice ? `
+                <div class="wbo-stitch-proj-notice" role="status" data-stitch-proj-notice>
+                    <span class="wbo-stitch-proj-notice-text">${esc(state.projectNotice)}</span>
+                    <button type="button" class="wbo-stitch-proj-notice-close" data-stitch-proj-notice-close aria-label="关闭提示">${CLOSE_SVG}</button>
+                </div>
+            ` : ''}
             ${renderFavPickerPopoverHtml()}
             <div class="wbo-stitch-panes" style="--wbo-split-top:${state.splitRatio}%;--wbo-split-bottom:${100 - state.splitRatio}%;">
                 ${renderPaneHtml('left', worldList)}

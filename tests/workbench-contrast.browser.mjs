@@ -62,8 +62,9 @@ function measureWorkbench({ scope, diff = false }) {
         seg: sample('.wbo-stitch-seg-btn.is-active'), pill: sample('.wbo-stitch-status-pill.is-active'),
         switchOn: sample('.wbo-stitch-entry-row.is-on .wbo-stitch-switch[aria-checked="true"]'),
         switchOff: sample('.wbo-stitch-entry-row.is-off .wbo-stitch-switch[aria-checked="false"]'),
+        pillSame: sample('.wbo-stitch-row-diff-btn.is-status-same'),
         pillMod: sample('.wbo-stitch-row-diff-btn.is-status-modified'),
-        rowCompare: sample('.wbo-stitch-row-act.is-compare'),
+        pillOnly: sample('.wbo-stitch-row-diff-btn.is-status-only'),
         // Phones fold 收藏/复制/删除 into one ··· (R43 mobile note); both forms share the ghost class.
         rowAction: sample('.wbo-stitch-entry-controls .wbo-stitch-row-act:not(.is-compare)'),
         dotOnly: sample('.wbo-stitch-status-pill[data-status-pill="only"] .wbo-stitch-legend-dot.is-only'),
@@ -118,13 +119,14 @@ function checkHierarchy(before, after, label, { diff = false } = {}) {
         check(rgbChroma(after.switchOn.rgb) >= 12, 'ON switch must carry theme accent color (including classic and host)');
         check(after.head.shadow !== 'none' && after.rightHead.shadow !== 'none', 'two panes need top accent markers');
         check(after.head.shadow !== after.rightHead.shadow, 'left/right pane top markers must be distinguishable');
-        // R43 revised (plan A): only 有差异 keeps a ghost text tag; other rows use quiet icon actions
-        check(after.pillMod.border === 'solid' && after.pillMod.edge >= 1.05, 'pillMod requires ghost tag border');
-        check(after.pillMod.textContrast >= 4.5, 'pillMod text contrast must reach AA');
-        for (const actKey of ['rowCompare', 'rowAction']) {
-            check(after[actKey].textContrast >= 4.5, actKey + ' icon must stay legible on the row');
-            check(rgbDistance(after[actKey].rgb, after.on.rgb) <= 16, actKey + ' must stay a ghost button, never a filled chip');
+        // Right-aligned status pills: 相同 stays ultra-light transparent; 有差异 / 仅本侧 keep soft low-saturation fills
+        check(after.pillSame.border === 'solid', 'pillSame requires a hairline border');
+        for (const pillKey of ['pillMod', 'pillOnly']) {
+            check(after[pillKey].border === 'solid' && after[pillKey].edge >= 1.05, pillKey + ' requires soft pill border');
+            check(after[pillKey].textContrast >= 4.5, pillKey + ' text contrast must reach AA');
         }
+        check(after.rowAction.textContrast >= 4.5, 'rowAction icon must stay legible on the row');
+        check(rgbDistance(after.rowAction.rgb, after.on.rgb) <= 16, 'rowAction must stay a ghost button, never a filled chip');
         check(rgbDistance(after.dotOnly.rgb, after.dotOnlyPill.rgb) >= 20, 'only legend dot must stay visible on its filter pill');
         check(rgbDistance(after.dotMod.rgb, after.dotModPill.rgb) >= 20, 'modified legend dot must stay visible on its filter pill');
         check(rgbDistance(after.dotMod.rgb, after.dotOnly.rgb) >= 16, 'modified legend hue must differ from only legend hue');
@@ -184,9 +186,10 @@ test('R43: five palettes in light/dark, mobile/desktop deliver soft hierarchy, s
             }, plugin, book, rightBook);
             await waitForCondition(cdp, () => !!document.querySelector('.wbo-stitch-entry-row.is-on')
                 && !!document.querySelector('.wbo-stitch-entry-row.is-off')
+                && !!document.querySelector('.wbo-stitch-row-diff-btn.is-status-same')
                 && !!document.querySelector('.wbo-stitch-row-diff-btn.is-status-modified')
-                && !!document.querySelector('.wbo-stitch-row-act.is-compare')
-                && !!document.querySelector('.wbo-stitch-entry-controls .wbo-stitch-row-act:not(.is-compare)'));
+                && !!document.querySelector('.wbo-stitch-row-diff-btn.is-status-only')
+                && !!document.querySelector('.wbo-stitch-entry-controls .wbo-stitch-row-act'));
             const stitchArgs = { scope: '.wbo-stitch-modal' };
             await toggleContrast(cdp, false);
             const before = await cdp.evalFn(measureWorkbench, stitchArgs);

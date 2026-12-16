@@ -913,6 +913,15 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(handle.modal.querySelector('[data-pane-list="left"]')?.scrollTop, 145, 'scrollTop must be restored when returning to remembered worldbook');
 
             // In-window Compare/Diff switch (no second stacked .wbo-diffview-modal) + seamless 返回
+            // Switch right pane back from favorites to worldbook and select a counterpart book so dual-compare status pills render on left rows.
+            handle.modal.querySelector('[data-kind-switch="right"][data-kind="worldbook"]').click();
+            await new Promise((r) => setTimeout(r, 15));
+            const rightCompareSel = handle.modal.querySelector('[data-target-select="right"]');
+            if (rightCompareSel && !rightCompareSel.value) {
+                rightCompareSel.value = '分组测试书';
+                rightCompareSel.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+                await new Promise((r) => setTimeout(r, 25));
+            }
             handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="0"] [data-open-diff="left"]').click();
             for (let attempt = 0; attempt < 50 && !handle.modal.querySelector('[data-diffview-root]'); attempt++) {
                 await new Promise((resolve) => setTimeout(resolve, 10));
@@ -1637,7 +1646,9 @@ test('Phase 6 regression: disabled entry syntax jump/fullscreen, compare filter 
         assert.match(baseCss, /\.wbo-modal\[data-wbo-palette="host"\]\.wbo-theme-light\s+\.wbo-modal-header/);
         assert.match(stitchCss, /100dvh/);
         assert.equal(stitchCss.includes('#E59838'), false, 'modified state must use theme CSS tokens, not hardcoded #E59838');
-        assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-modified\s*\{[^}]*background:\s*transparent\s*!important;[^}]*var\(--wbo-st-amber-fg\)/);
+        assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-same\s*\{[^}]*background:\s*transparent\s*!important;/);
+        assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-modified\s*\{[^}]*var\(--wbo-st-amber-pill-bg[^}]*var\(--wbo-st-amber-fg\)/);
+        assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-only\s*\{[^}]*var\(--wbo-st-teal-pill-bg[^}]*var\(--wbo-st-teal-fg/);
         assert.match(stitchCss, /\.wbo-stitch-entry-row\.is-off\s*\{[^}]*border-style:\s*solid;/);
         assert.match(stitchCss, /\.wbo-stitch-group-sec\.is-group-off\s*>\s*\.wbo-stitch-group-body/);
     } finally {
@@ -1650,7 +1661,7 @@ test('Phase 6 regression: disabled entry syntax jump/fullscreen, compare filter 
     }
 });
 
-test('R43: row diff buttons show semantic status pills in dual compare and fall back to 对比 with favorites', async () => {
+test('R43: row status pills render right-aligned in dual compare, suppress in favorites/single-side, and mobile menu exposes 对比差异', async () => {
     const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
     const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 768 });
     const pw = await import('../src/panel-window.js');
@@ -1702,20 +1713,22 @@ test('R43: row diff buttons show semantic status pills in dual compare and fall 
         handle = openWorldbookStitchModal({ stack: true, leftBook: '源书A', rightBook: '对照B' });
         await new Promise((r) => setTimeout(r, 40));
 
-        // R43 revised (plan A): only 有差异 keeps a text micro-label; 相同 / 仅本侧 become icon compare + quick copy/delete
+        // Dual comparable targets: ultra-light right-aligned status pills replace the standalone ◫ icon
         const rowOf = (uid) => handle.modal.querySelector(`[data-stitch-row="left"][data-entry-uid="${uid}"]`);
         const sameBtn = rowOf(1).querySelector('.wbo-stitch-row-diff-btn');
         const modBtn = rowOf(2).querySelector('.wbo-stitch-row-diff-btn');
         const onlyBtn = rowOf(3).querySelector('.wbo-stitch-row-diff-btn');
-        assert.equal(sameBtn, null, '相同 rows no longer render a text badge');
-        assert.equal(onlyBtn, null, '仅本侧 rows no longer render a text badge');
+        assert.equal(sameBtn?.textContent.trim(), '相同');
+        assert.ok(sameBtn?.classList.contains('is-status-same'));
         assert.equal(modBtn?.textContent.trim(), '有差异');
         assert.ok(modBtn?.classList.contains('is-status-modified'));
-        assert.equal(handle.modal.querySelector('[data-stitch-row="left"]').textContent.includes('仅本侧'), false, 'no visible 仅本侧 text inside the row list');
-        for (const uid of [1, 3]) {
-            assert.ok(rowOf(uid).querySelector('.wbo-stitch-row-act.is-compare'), `row ${uid} keeps a card-top compare entry as an icon`);
-        }
+        assert.equal(onlyBtn?.textContent.trim(), '仅本侧');
+        assert.ok(onlyBtn?.classList.contains('is-status-only'));
+        assert.equal(handle.modal.querySelectorAll('.wbo-stitch-row-act.is-compare').length, 0, 'standalone ◫ icon must be removed');
         for (const uid of [1, 2, 3]) {
+            const controls = rowOf(uid).querySelector('.wbo-stitch-entry-controls');
+            const diffBtn = controls?.querySelector('.wbo-stitch-row-diff-btn');
+            assert.ok(controls && diffBtn && controls.children.at(-1) === diffBtn, `row ${uid} status pill sits last in controls`);
             assert.ok(rowOf(uid).querySelector('[data-row-copy]'), `row ${uid} exposes quick duplicate`);
             assert.ok(rowOf(uid).querySelector('[data-row-delete]'), `row ${uid} exposes quick delete`);
         }
@@ -1726,6 +1739,7 @@ test('R43: row diff buttons show semantic status pills in dual compare and fall 
         assert.ok(chrome?.querySelector('[data-stitch-ai-open]'), 'AI assist button lives in top chrome');
         assert.ok(chrome?.querySelector('[data-replace-toggle]'), 'unified batch replace button lives in top chrome');
         assert.ok(chrome?.querySelector('[data-stitch-audit-open]'), 'local audit button lives in top chrome');
+        assert.ok(chrome?.querySelector('[data-stitch-projects-open]'), 'stitch projects button lives in top chrome');
         assert.ok(chrome?.querySelector('[data-stitch-dup-policy]'), 'duplicate conflict policy button lives in top chrome');
         // R44 revised (user: the corner maximize key kept getting tapped by accident on phones).
         assert.equal(chrome?.querySelector('[data-wbo-fullscreen-btn]'), null, 'chrome no longer hosts a maximize toggle');
@@ -1734,12 +1748,110 @@ test('R43: row diff buttons show semantic status pills in dual compare and fall 
         assert.equal(fsBtns.length, 1, 'the window-control anchor stays in the hidden header (display:none)');
         assert.ok(!fsBtns[0].closest('.wbo-stitch-win-chrome'), 'and it must not be reachable from the visible chrome');
 
+        // Switching right pane to 收藏库 suppresses status pills on left rows (zero pills, zero icons)
         handle.modal.querySelector('[data-kind-switch="right"][data-kind="favorites"]')?.click();
         await new Promise((r) => setTimeout(r, 20));
-        const fallbackBtns = [...handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-diff-btn')];
-        assert.equal(fallbackBtns.length, 0, 'favorites counterpart no longer paints 对比 text pills on worldbook rows');
-        const fallbackIcons = [...handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-act.is-compare')];
-        assert.equal(fallbackIcons.length, 3, 'every row still keeps an icon compare entry');
+        assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-diff-btn').length, 0, 'favorites counterpart suppresses status pills on worldbook rows');
+        assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-act.is-compare').length, 0, 'no standalone compare icon falls back on favorites counterpart');
+
+        // Also single-sided pane (no right target selected) suppresses status pills
+        const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
+        handle.close();
+        resetStitchSessionStore();
+        handle = openWorldbookStitchModal({ stack: true, leftBook: '源书A' });
+        await new Promise((r) => setTimeout(r, 30));
+        assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 3);
+        assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-diff-btn').length, 0, 'single-sided view suppresses status pills');
+        assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"] .wbo-stitch-row-act.is-compare').length, 0, 'single-sided view renders zero compare icons');
+    } finally {
+        handle?.close();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('R43 mobile ··· row menu includes 对比差异 for paired entries (same/modified) and omits it for 仅本侧', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const pw = await import('../src/panel-window.js');
+    const { normalizeSettings } = await import('../src/core/settings.js');
+    const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+    const prevCallbacks = pw._callbacks;
+    const prevFetch = globalThis.fetch;
+    const prevST = globalThis.SillyTavern;
+
+    const wbStore = {
+        源书A: {
+            entries: {
+                1: { uid: 1, comment: '相同条目', key: ['a'], content: '一致正文', disable: false },
+                2: { uid: 2, comment: '差异条目', key: ['b'], content: '左版正文', disable: false },
+                3: { uid: 3, comment: '仅左条目', key: ['c'], content: '独占正文', disable: false },
+            },
+        },
+        对照B: {
+            entries: {
+                1: { uid: 1, comment: '相同条目', key: ['a'], content: '一致正文', disable: false },
+                2: { uid: 2, comment: '差异条目', key: ['b'], content: '右版改动正文', disable: false },
+            },
+        },
+    };
+    const settings = normalizeSettings({});
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings, worldNames: ['源书A', '对照B'] }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => ['源书A', '对照B'],
+            world_names: ['源书A', '对照B'],
+            extensionSettings: { worldbook_organizer: settings },
+            saveSettingsDebounced: () => {},
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (u.includes('/api/worldinfo/get')) {
+            return { ok: true, json: async () => structuredClone(wbStore[body.name] || { entries: {} }) };
+        }
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+    let handle = null;
+    try {
+        handle = openWorldbookStitchModal({ stack: true, leftBook: '源书A', rightBook: '对照B' });
+        await new Promise((r) => setTimeout(r, 40));
+
+        const openMenuForUid = (uid) => {
+            const btn = handle.modal.querySelector(`[data-row-menu-toggle="left"][data-uid="${uid}"]`);
+            assert.ok(btn, `mobile row ${uid} renders ··· menu trigger`);
+            btn.click();
+            return dom.doc.querySelector('[data-row-action-menu="left"]');
+        };
+
+        // 仅本侧 (uid 3): no counterpart -> menu must omit 对比差异
+        const menuOnly = openMenuForUid('3');
+        assert.ok(menuOnly, 'mobile ··· menu opens for only row');
+        assert.equal(menuOnly.querySelector('[data-row-menu-diff]'), null, '仅本侧 row omits 对比差异 menu item');
+        // Toggle closed before opening next row
+        handle.modal.querySelector('[data-row-menu-toggle="left"][data-uid="3"]').click();
+
+        // 相同 (uid 1): has counterpart -> menu includes 对比差异
+        const menuSame = openMenuForUid('1');
+        assert.equal(menuSame?.querySelector('[data-row-menu-diff="left"]')?.textContent.trim(), '对比差异');
+        handle.modal.querySelector('[data-row-menu-toggle="left"][data-uid="1"]').click();
+
+        // 有差异 (uid 2): has counterpart -> clicking 对比差异 opens in-window diff view
+        const menuMod = openMenuForUid('2');
+        const diffMenuBtn = menuMod?.querySelector('[data-row-menu-diff="left"]');
+        assert.equal(diffMenuBtn?.textContent.trim(), '对比差异');
+        diffMenuBtn.click();
+        for (let attempt = 0; attempt < 50 && !handle.modal.querySelector('[data-diffview-root]'); attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.ok(handle.modal.querySelector('[data-diffview-root]'), 'clicking 对比差异 in mobile ··· menu opens inline diff view');
     } finally {
         handle?.close();
         pw.bindPanelCallbacks(prevCallbacks);

@@ -6,6 +6,7 @@ import {
     createEmptyPresetDirect,
     fetchPresetPayloadUncached,
     restoreTargetNativeSnapshotDirect,
+    savePresetEntryPatch,
 } from '../src/host-preset.js';
 
 const ok = (payload) => ({ ok: true, json: async () => structuredClone(payload) });
@@ -221,4 +222,141 @@ test('dedup delete guard sees writes ahead of it under the same worldbook lock',
 
     assert.deepEqual(result, { deleted: [], failed: [{ name: 'Story', error: 'changed since dedup scan' }] });
     assert.equal(deletes, 0);
+});
+
+test('guarded preset save syncs currently active preset via PresetManager even with case or whitespace variance', async (t) => {
+    const disk = preset('v1');
+    const saveCalls = [];
+    let diskWrites = 0;
+    let settingsWrites = 0;
+    setHost(t, {
+        getPresetManager: () => ({
+            getSelectedPresetName: () => 'LiveActive',
+            getAllPresets: () => ['LiveActive', 'Other'],
+            savePreset: async (name, data) => {
+                saveCalls.push({ name, data });
+            },
+        }),
+        saveSettingsDebounced: () => { settingsWrites += 1; },
+    }, (url, _body) => {
+        if (url === '/api/presets/get') return ok({ preset: disk });
+        if (url === '/api/settings/get') return ok({ openai_setting_names: [], openai_settings: [] });
+        assert.equal(url, '/api/presets/save');
+        diskWrites += 1;
+        return ok({});
+    });
+
+    const next = preset('v2');
+    const res = await restoreTargetNativeSnapshotDirect('preset', '  liveactive  ', next, {
+        expectedBase: preset('v1'),
+    });
+    assert.equal(res.ok, true);
+    assert.equal(saveCalls.length, 1);
+    assert.equal(saveCalls[0].name, 'LiveActive');
+    assert.deepEqual(saveCalls[0].data, next);
+    assert.equal(settingsWrites, 1);
+    assert.equal(diskWrites, 0);
+});
+
+test('guarded save of an inactive preset keeps the active preset selected and refreshes PresetManager cache', async (t) => {
+    const diskByName = new Map([
+        ['BgObj', preset('old-obj')],
+        ['BgStr', preset('old-str')],
+    ]);
+    const presetList = {
+        preset_names: { LiveActive: 0, BgObj: 1, BgStr: 2 },
+        presets: [preset('active-0'), preset('stale-obj'), JSON.stringify(preset('stale-str'))],
+    };
+    let activeName = 'LiveActive';
+    let settingsWrites = 0;
+    let diskWrites = 0;
+
+    setHost(t, {
+        getPresetManager: () => ({
+            getSelectedPresetName: () => activeName,
+            getAllPresets: () => ['LiveActive', 'BgObj', 'BgStr'],
+            getPresetList: () => presetList,
+            savePreset: () => assert.fail('must not switch to or overwrite via savePreset for inactive presets'),
+        }),
+        saveSettingsDebounced: () => { settingsWrites += 1; },
+    }, (url, body) => {
+        if (url === '/api/presets/get') {
+            const p = diskByName.get(body.name);
+            return p ? ok({ preset: p }) : missing;
+        }
+        if (url === '/api/settings/get') return ok({ openai_setting_names: [], openai_settings: [] });
+        assert.equal(url, '/api/presets/save');
+        diskWrites += 1;
+        diskByName.set(body.name, body.preset);
+        return ok({ name: body.name });
+    });
+
+    const nextObj = preset('new-obj');
+    const resObj = await restoreTargetNativeSnapshotDirect('preset', 'BgObj', nextObj, {
+        expectedBase: preset('old-obj'),
+    });
+    assert.equal(resObj.ok, true);
+
+    const nextStr = preset('new-str');
+    const resStr = await restoreTargetNativeSnapshotDirect('preset', 'BgStr', nextStr, {
+        expectedBase: preset('old-str'),
+    });
+    assert.equal(resStr.ok, true);
+
+    assert.equal(diskWrites, 2);
+    assert.equal(activeName, 'LiveActive');
+    assert.equal(settingsWrites, 0);
+    assert.deepEqual(presetList.presets[1], nextObj);
+    assert.equal(typeof presetList.presets[2], 'string');
+    assert.deepEqual(JSON.parse(presetList.presets[2]), nextStr);
+});
+
+test('a background-created preset later selected as active syncs via PresetManager on guarded restore and patch', async (t) => {
+    const diskByName = new Map();
+    let activeName = 'OtherPreset';
+    const saveCalls = [];
+    let settingsWrites = 0;
+
+    setHost(t, {
+        getPresetManager: () => ({
+            getSelectedPresetName: () => activeName,
+            getAllPresets: () => ['OtherPreset', ...diskByName.keys()],
+            getCompletionPresetByName: (name) => diskByName.get(name),
+            savePreset: async (name, data) => {
+                saveCalls.push({ name, data });
+                diskByName.set(name, data);
+            },
+        }),
+        saveSettingsDebounced: () => { settingsWrites += 1; },
+    }, (url, body) => {
+        if (url === '/api/presets/get') {
+            const p = diskByName.get(body.name);
+            return p ? ok({ preset: p }) : missing;
+        }
+        if (url === '/api/settings/get') return ok({ openai_setting_names: [], openai_settings: [] });
+        assert.equal(url, '/api/presets/save');
+        diskByName.set(body.name, body.preset);
+        return ok({ name: body.name });
+    });
+
+    assert.equal((await createEmptyPresetDirect('PromotedFresh')).ok, true);
+    assert.equal(saveCalls.length, 0);
+
+    // Simulate the user switching SillyTavern's active preset to PromotedFresh.
+    activeName = 'PromotedFresh';
+    const initial = diskByName.get('PromotedFresh');
+    const v1 = preset('promoted-v1');
+    const restoreRes = await restoreTargetNativeSnapshotDirect('preset', 'PromotedFresh', v1, {
+        expectedBase: initial,
+    });
+    assert.equal(restoreRes.ok, true);
+    assert.equal(saveCalls.length, 1);
+    assert.equal(saveCalls[0].name, 'PromotedFresh');
+    assert.equal(settingsWrites, 1);
+
+    const patchRes = await savePresetEntryPatch('PromotedFresh', 'draft', { content: 'promoted-v2' });
+    assert.equal(patchRes.ok, true);
+    assert.equal(saveCalls.length, 2);
+    assert.equal(saveCalls[1].data.prompts[0].content, 'promoted-v2');
+    assert.equal(settingsWrites, 2);
 });
