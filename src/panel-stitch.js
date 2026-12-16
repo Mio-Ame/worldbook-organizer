@@ -7069,8 +7069,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             });
         });
         root.querySelector('[data-create-entry-cancel]')?.addEventListener('click', () => {
+            const side = state.createEntrySide;
             state.createEntrySide = null;
-            render({ preserveScroll: true });
+            render({ preserveScroll: true, changedSide: side || undefined });
         });
         root.querySelectorAll('[data-create-entry-submit]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -7152,7 +7153,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 const side = btn.getAttribute('data-fav-strip-expand');
                 if (side === 'left') state.leftFavStripExpanded = !state.leftFavStripExpanded;
                 else state.rightFavStripExpanded = !state.rightFavStripExpanded;
-                render({ preserveScroll: true });
+                render({ preserveScroll: true, changedSide: side });
             });
         });
 
@@ -7324,7 +7325,8 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     for (const g of gcfg.groups) collapsed.add(g.id);
                     collapsed.add('__ungrouped__');
                 }
-                render({ preserveScroll: true });
+                btn.textContent = gcfg.groups.every((g) => collapsed.has(g.id)) ? '全部展开' : '全部折叠';
+                refreshPaneList(side);
             });
         });
 
