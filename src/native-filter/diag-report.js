@@ -340,9 +340,9 @@ export function buildDiagnosticReport(mode = 'env') {
                     if (seen.has(badge)) return;
                     seen.add(badge);
                     const cs = getComputedStyle(badge);
-                    const renderedText = String(badge.innerText || badge.textContent || '').trim();
+                    const renderedText = sanitizeDiagText(String(badge.innerText || badge.textContent || '').trim());
                     out.push({
-                        text: String(badge.getAttribute('title') || renderedText),
+                        text: sanitizeDiagText(String(badge.getAttribute('title') || badge.innerText || badge.textContent || '').trim()),
                         renderedText,
                         clientWidth: Math.round(badge.clientWidth),
                         scrollWidth: Math.round(badge.scrollWidth),
@@ -508,7 +508,7 @@ export function buildDiagnosticReport(mode = 'env') {
         lines.push(`下拉 ${_diag.lastRenderPath || '未打开过'} 分组头=${document.querySelectorAll('.wbo-dd-group-head').length} 外来分组=${document.querySelectorAll('[data-wbo-foreign-head=\"1\"]').length}`);
         const crumbs = (() => { try { return readCrumbs().slice(-8); } catch { return []; } })();
         lines.push(`崩溃面包屑 ${crumbs.length ? crumbs.join(' → ') : '（无）'}` + ` raw=${(() => { try { return String(globalThis.localStorage?.getItem('wbo:crumbs:v1') || '').length; } catch { return -1; } })()}`);
-        const jsErrors = (() => { try { return _errorLog.slice(-3).map((item) => `${item.kind}:${item.message}`); } catch { return []; } })();
+        const jsErrors = (() => { try { return _errorLog.slice(-3).map((item) => `${item.kind}:${sanitizeDiagText(item.message)}`); } catch { return []; } })();
         lines.push(`页面报错 ${jsErrors.length ? jsErrors.join(' | ') : '无'}`);
         const stats = readDiagStats();
         if (stats.search) {

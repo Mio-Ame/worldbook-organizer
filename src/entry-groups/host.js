@@ -420,37 +420,57 @@ export function getPreferredDefaultBook(settings) {
     return names[0];
 }
 
-async function fetchWorldInfoUncached(worldName, signal) {
+const _inFlightWorldReads = new Map();
+
+async function fetchWorldInfoUncached(worldName, signal, { bypassInFlight = false } = {}) {
     const clean = String(worldName ?? '').trim();
     if (!clean) return null;
 
-    try {
-        const res = await fetch('/api/worldinfo/get', {
-            method: 'POST',
-            headers: buildRequestHeaders(),
-            body: JSON.stringify({ name: clean }),
-            signal,
-        });
-        if (res.ok) {
-            return await res.json();
-        }
-    } catch {
-        // Fallback below
+    if (!bypassInFlight && !signal && _inFlightWorldReads.has(clean)) {
+        return _inFlightWorldReads.get(clean);
     }
 
-    if (signal?.aborted) return null;
-    try {
-        const ctx = getHostContext();
-        await ensureWorldInfoModule();
-        if (signal?.aborted) return null;
-        const loader = ctx?.loadWorldInfo || _worldInfoModule?.loadWorldInfo;
-        if (typeof loader === 'function') {
-            return await loader(clean);
+    const reqPromise = (async () => {
+        try {
+            const res = await fetch('/api/worldinfo/get', {
+                method: 'POST',
+                headers: buildRequestHeaders(),
+                body: JSON.stringify({ name: clean }),
+                signal,
+            });
+            if (res.ok) {
+                return await res.json();
+            }
+        } catch {
+            // Fallback below
         }
-    } catch {
-        // Ignore
+
+        if (signal?.aborted) return null;
+        try {
+            const ctx = getHostContext();
+            await ensureWorldInfoModule();
+            if (signal?.aborted) return null;
+            const loader = ctx?.loadWorldInfo || _worldInfoModule?.loadWorldInfo;
+            if (typeof loader === 'function') {
+                return await loader(clean);
+            }
+        } catch {
+            // Ignore
+        }
+        return null;
+    })();
+
+    if (!bypassInFlight && !signal) {
+        _inFlightWorldReads.set(clean, reqPromise);
+        try {
+            return await reqPromise;
+        } finally {
+            if (_inFlightWorldReads.get(clean) === reqPromise) {
+                _inFlightWorldReads.delete(clean);
+            }
+        }
     }
-    return null;
+    return reqPromise;
 }
 
 export async function loadWorldbookSummariesUncached(worldName, { signal } = {}) {
@@ -714,7 +734,7 @@ async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNati
     } catch {
         return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: '数据库条目保护暂不可用，未写入世界书' };
     }
-    let payload = await fetchWorldInfoUncached(clean);
+    let payload = await fetchWorldInfoUncached(clean, undefined, { bypassInFlight: true });
     if (!payload || typeof payload !== 'object' || !('entries' in payload)) {
         return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: `无法读取世界书「${clean}」` };
     }
@@ -807,7 +827,7 @@ async function _saveWorldbookEntryEditUnlocked(clean, targetUid, editPatch = {})
     } catch {
         return { ok: false, error: '数据库条目保护暂不可用，旧编辑草稿未保存' };
     }
-    let payload = await fetchWorldInfoUncached(clean);
+    let payload = await fetchWorldInfoUncached(clean, undefined, { bypassInFlight: true });
     if (!payload || typeof payload !== 'object' || !('entries' in payload)) {
         payload = null;
         return { ok: false, error: `无法读取世界书「${clean}」` };
@@ -1299,7 +1319,7 @@ export async function applyGreetingPresetToWorldbook(worldName, greetingIndex, s
         if (!isCurrent()) { cancelledBeforeWrite = true; return new Map(); }
         const freshPreset = computeGreetingPresetPlan(summaries, greetingIndex, swipeIndex);
         if (!isCurrent()) { cancelledBeforeWrite = true; return new Map(); }
-        return freshPreset.plan;
+        return freshPreset?.plan || new Map();
     });
     if (cancelledBeforeWrite) return stopped();
     if (!writeRes.ok) {
@@ -1588,9 +1608,12 @@ export async function copyTextToClipboard(text) {
         ta.value = content;
         ta.setAttribute('readonly', 'true');
         ta.style.position = 'fixed';
+        ta.style.top = '0';
+        ta.style.left = '0';
         ta.style.opacity = '0';
         ta.style.pointerEvents = 'none';
         document.body.appendChild(ta);
+        ta.focus?.({ preventScroll: true });
         ta.select();
         const ok = document.execCommand('copy');
         ta.remove();
@@ -1641,11 +1664,22 @@ export function detectHostColorScheme() {
     return 'dark';
 }
 
+function escapeToastHtml(text) {
+    return String(text ?? '').replace(/[&<>"']/g, (ch) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+    ));
+}
+
 export function showToast(type, message) {
     const toastr = globalThis.toastr;
     if (toastr && typeof toastr[type] === 'function') {
-        if (shouldSuppressDuplicateToast(toastr, type, message, '世界书条目分组')) return;
-        toastr[type](message, '世界书条目分组');
+        const raw = String(message ?? '');
+        if (shouldSuppressDuplicateToast(toastr, type, raw, '世界书条目分组')) return;
+        if (toastr.options?.escapeHtml === true) {
+            toastr[type](raw, '世界书条目分组', { escapeHtml: true });
+        } else {
+            toastr[type](escapeToastHtml(raw), '世界书条目分组', { escapeHtml: false });
+        }
     } else {
         console.log(`[WorldbookEntryGroups][${type}] ${message}`);
     }

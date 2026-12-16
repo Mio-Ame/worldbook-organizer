@@ -39,7 +39,7 @@ export function updateCachedCharBindings(cachedBindings, characters, { pruneDele
 
     for (const ch of characters) {
         const avatar = String(ch?.avatar ?? '').trim();
-        if (!avatar) continue;
+        if (!avatar || avatar === '__proto__' || avatar === 'constructor' || avatar === 'prototype') continue;
         liveAvatars.add(avatar);
 
         const charName = String(ch?.name || ch?.data?.name || charaFileName(avatar)).trim() || avatar;

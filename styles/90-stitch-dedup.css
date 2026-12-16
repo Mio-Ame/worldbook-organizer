@@ -5049,6 +5049,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
        editor, so keep it content-sized and let the inner form scroll instead. */
     height: auto !important;
     max-height: calc(100vh - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
     flex: 0 0 auto;
     align-self: center;
 }
@@ -5062,6 +5063,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex-direction: column;
     gap: 10px;
     max-height: calc(100vh - 220px);
+    max-height: calc(100dvh - 220px);
     overflow-y: auto;
     overscroll-behavior: contain;
 }

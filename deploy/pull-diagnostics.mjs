@@ -13,10 +13,15 @@
  * 只读 KV 列表与单条内容，不会删除任何东西。文件名带时间与 id，重复运行只下新条目。
  */
 import { mkdirSync, existsSync, writeFileSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 
+const ID_RE = /^[0-9]+-[0-9a-f-]+$/i;
 const ENDPOINT = process.env.WBO_DIAG_URL || 'https://wbo-feedback.16738231.workers.dev/feedback/9f3a7c1d';
-const TOKEN = process.env.WBO_DIAG_TOKEN || 'wbo-5cd7abe63c0b4e9d9d613a7630d4a94e';
+const TOKEN = String(process.env.WBO_ADMIN_TOKEN || process.env.WBO_DIAG_TOKEN || '').trim();
+if (!TOKEN) {
+    console.error('缺少管理员凭据：请先设置环境变量 WBO_ADMIN_TOKEN（或 WBO_DIAG_TOKEN）');
+    process.exit(1);
+}
 
 const argv = process.argv.slice(2);
 const argOf = (name, fallback) => {
@@ -40,15 +45,23 @@ console.log(`KV 里共 ${keys.length} 条，目标目录 ${outDir}`);
 let saved = 0;
 for (const key of keys) {
     const id = String(key).replace(/^diag:/, '');
+    if (!ID_RE.test(id)) {
+        console.warn(`跳过非法诊断 id：${id}`);
+        continue;
+    }
     const name = `diag-${id}.txt`;
     if (existing.has(name)) continue;
+    const file = resolve(join(outDir, name));
+    if (!file.startsWith(outDir + sep)) {
+        console.warn(`跳过越界路径：${name}`);
+        continue;
+    }
     const one = await fetch(`${ENDPOINT}?id=${encodeURIComponent(id)}`, { headers: { 'x-wbo-token': TOKEN } });
     if (!one.ok) {
         console.warn(`取不到 ${id}：HTTP ${one.status}`);
         continue;
     }
     const text = await one.text();
-    const file = join(outDir, name);
     if (existsSync(file)) continue;
     writeFileSync(file, text, 'utf8');
     saved += 1;

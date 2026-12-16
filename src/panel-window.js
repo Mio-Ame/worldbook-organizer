@@ -201,7 +201,10 @@ function stableWindowHeight(baseVh, ratio, cap) {
 function isDesktopAutoFocusAllowed() {
     const w = globalThis.innerWidth || (typeof document !== 'undefined' ? document.documentElement?.clientWidth : 0) || 0;
     const coarse = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: coarse)').matches;
-    return w > 680 && !coarse && !isPhoneLike();
+    const ua = String(globalThis.navigator?.userAgent || '');
+    const platform = String(globalThis.navigator?.platform || '');
+    const ipadTouch = /iPad/i.test(ua) || (/Macintosh|MacIntel/i.test(`${ua} ${platform}`) && (globalThis.navigator?.maxTouchPoints || 0) > 1);
+    return w > 680 && !coarse && !ipadTouch && !isPhoneLike();
 }
 
 function bindImeSafeEnter(inputEl, onEnter, { preventDefault = true } = {}) {

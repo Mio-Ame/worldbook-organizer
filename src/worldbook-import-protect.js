@@ -14,6 +14,7 @@ import {
     parseCharacterImportTimestamp,
     resolveUniqueWorldbookName,
     sanitizeWorldbookSuffix,
+    validateWorldbookFileName,
 } from './core/worldbook-name.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
 
@@ -36,17 +37,17 @@ export function isValidWorldbookJson(data) {
  * @param {Iterable<string>} existingWorldNames
  */
 export function planWorldbookFileImport(files, existingWorldNames, options = null) {
-    const existingSet = new Set();
+    const existingLower = new Set();
     if (existingWorldNames && typeof existingWorldNames[Symbol.iterator] === 'function') {
         for (const item of existingWorldNames) {
-            const clean = String(item ?? '').trim();
-            if (clean) existingSet.add(clean);
+            const clean = String(item ?? '').trim().toLowerCase();
+            if (clean) existingLower.add(clean);
         }
     }
 
     const suffixOptions = options?.suffixOptions || (options?.suffixMode ? options : null);
-    const reservedNames = new Set(existingSet);
-    const seenClean = new Set();
+    const reservedLower = new Set(existingLower);
+    const seenCleanLower = new Set();
     const preliminary = [];
 
     for (const file of Array.isArray(files) ? files : []) {
@@ -55,9 +56,10 @@ export function planWorldbookFileImport(files, existingWorldNames, options = nul
             preliminary.push({ kind: 'passthrough', file });
             continue;
         }
-        if (!existingSet.has(baseName) && !seenClean.has(baseName)) {
-            seenClean.add(baseName);
-            reservedNames.add(baseName);
+        const key = baseName.toLowerCase();
+        if (!existingLower.has(key) && !seenCleanLower.has(key)) {
+            seenCleanLower.add(key);
+            reservedLower.add(key);
             preliminary.push({ kind: 'clean', file, targetName: baseName });
             continue;
         }
@@ -74,8 +76,8 @@ export function planWorldbookFileImport(files, existingWorldNames, options = nul
         } else if (item.kind === 'clean') {
             clean.push({ file: item.file, targetName: item.targetName });
         } else {
-            const suggestedName = resolveUniqueWorldbookName(item.originalName, reservedNames, suffixOptions);
-            reservedNames.add(suggestedName);
+            const suggestedName = resolveUniqueWorldbookName(item.originalName, reservedLower, suffixOptions);
+            reservedLower.add(suggestedName.toLowerCase());
             conflicts.push({
                 file: item.file,
                 originalName: item.originalName,
@@ -105,7 +107,7 @@ export function collectExistingBookOwners(worldName, {
     const extraStems = new Set();
     for (const entry of Array.isArray(charLore) ? charLore : []) {
         if (!Array.isArray(entry?.extraBooks) || !entry.extraBooks.includes(target)) continue;
-        const file = String(entry?.file_name || entry?.avatar || '').trim();
+        const file = String(entry?.name || entry?.file_name || entry?.avatar || '').trim();
         if (!file) continue;
         extraAvatars.add(file);
         const stem = charaFileName(file);
@@ -200,12 +202,12 @@ function bindInlineRenameController({
     primaryBtn,
     formatPrimaryLabel,
 }) {
-    const existingSet = new Set();
+    const existingLower = new Set();
     for (const name of Array.isArray(existingNames) ? existingNames : []) {
-        const clean = String(name ?? '').trim();
-        if (clean) existingSet.add(clean);
+        const clean = String(name ?? '').trim().toLowerCase();
+        if (clean) existingLower.add(clean);
     }
-    if (originalName) existingSet.add(String(originalName).trim());
+    if (originalName) existingLower.add(String(originalName).trim().toLowerCase());
 
     const toggleBtn = modal.querySelector('[data-import-rename-toggle]');
     const editorEl = modal.querySelector('[data-import-rename-editor]');
@@ -219,16 +221,16 @@ function bindInlineRenameController({
 
     const resolvePresetName = (preset) => {
         if (preset === 'number') {
-            return resolveUniqueWorldbookName(originalName, existingSet, { suffixMode: 'number' });
+            return resolveUniqueWorldbookName(originalName, existingLower, { suffixMode: 'number' });
         }
         if (preset === 'date') {
-            return resolveUniqueWorldbookName(originalName, existingSet, { suffixMode: 'date' });
+            return resolveUniqueWorldbookName(originalName, existingLower, { suffixMode: 'date' });
         }
         if (preset === 'saved' && cleanSaved) {
-            return resolveUniqueWorldbookName(originalName, existingSet, { suffixMode: 'custom', customSuffix: cleanSaved });
+            return resolveUniqueWorldbookName(originalName, existingLower, { suffixMode: 'custom', customSuffix: cleanSaved });
         }
         if (preset.startsWith('custom:')) {
-            return resolveUniqueWorldbookName(originalName, existingSet, { suffixMode: 'custom', customSuffix: preset.slice(7) });
+            return resolveUniqueWorldbookName(originalName, existingLower, { suffixMode: 'custom', customSuffix: preset.slice(7) });
         }
         return initialSuggestedName;
     };
@@ -243,17 +245,18 @@ function bindInlineRenameController({
     };
 
     const applyCandidate = (rawValue) => {
-        const trimmed = String(rawValue ?? '').trim();
-        if (!trimmed) {
+        const check = validateWorldbookFileName(rawValue);
+        if (!check.ok) {
             if (hintEl) {
-                hintEl.textContent = '新世界书名称不能为空';
+                hintEl.textContent = check.error;
                 hintEl.hidden = false;
             }
             if (primaryBtn) primaryBtn.disabled = true;
             syncChipStates('');
             return;
         }
-        if (existingSet.has(trimmed)) {
+        const trimmed = check.clean;
+        if (existingLower.has(trimmed.toLowerCase())) {
             if (hintEl) {
                 hintEl.textContent = `书库中已有「${trimmed}」，请换个名字以免覆盖`;
                 hintEl.hidden = false;
@@ -614,6 +617,7 @@ export function createWorldbookImportProtector({
 
         const saved = [];
         const errors = [];
+        const cleanCleanTargetNames = plan.clean.map((i) => i.targetName);
         for (const { item, customName } of toRename) {
             let parsed;
             try {
@@ -628,9 +632,16 @@ export function createWorldbookImportProtector({
             }
             const knownBefore = getWorldNames?.() || [];
             const cleanCustom = String(customName ?? '').trim();
+            if (cleanCustom) {
+                const check = validateWorldbookFileName(cleanCustom);
+                if (!check.ok) {
+                    errors.push(check.error);
+                    continue;
+                }
+            }
             const uniqueName = cleanCustom
-                ? resolveUniqueWorldbookName(cleanCustom, [...knownBefore, ...saved])
-                : resolveUniqueWorldbookName(item.originalName, [...knownBefore, ...saved], suffixOptions);
+                ? resolveUniqueWorldbookName(cleanCustom, [...knownBefore, ...cleanCleanTargetNames, ...saved])
+                : resolveUniqueWorldbookName(item.originalName, [...knownBefore, ...cleanCleanTargetNames, ...saved], suffixOptions);
             trackImports([`${uniqueName}.json`], knownBefore);
             const res = await saveWorldbook(uniqueName, parsed, { deferRefresh: true });
             if (res?.ok) {
@@ -674,17 +685,28 @@ export function createWorldbookImportProtector({
                     if (!baseName) continue;
                     try {
                         const parsed = JSON.parse(await file.text());
-                        if (!isValidWorldbookJson(parsed)) continue;
+                        if (!isValidWorldbookJson(parsed)) {
+                            errors.push(`「${file.name}」缺少有效的 entries 字段`);
+                            continue;
+                        }
                         const res = await saveWorldbook(baseName, parsed, { deferRefresh: true });
                         if (res?.ok) {
                             fallbackSaved += 1;
                             forwardedCount += 1;
+                        } else {
+                            errors.push(res?.error || `导入「${baseName}」失败`);
                         }
-                    } catch { /* ignore */ }
+                    } catch (err) {
+                        console.warn('[WorldbookOrganizer] worldbook import fallback save failed:', baseName, err);
+                        errors.push(`导入「${baseName}」失败：${err?.message || err}`);
+                    }
                 }
                 if (fallbackSaved > 0) {
                     await refreshWorldList();
                     await onAfterImport();
+                }
+                if (errors.length > 0) {
+                    showToast('error', errors[0]);
                 }
             }
         }
@@ -1220,7 +1242,7 @@ function buildReservedWorldNames(existingWorldNames) {
     const reserved = new Set();
     if (existingWorldNames && typeof existingWorldNames[Symbol.iterator] === 'function') {
         for (const item of existingWorldNames) {
-            const clean = String(item ?? '').trim();
+            const clean = String(item ?? '').trim().toLowerCase();
             if (clean) reserved.add(clean);
         }
     }
@@ -1241,6 +1263,14 @@ export function resolveCardEmbeddedConflict(card, existingNamesSet) {
         return { hasEmbedded: false, charName, rawBookName: '', boundName: '', targetName: '', conflictName: '', entryCount: 0 };
     }
 
+    const existingLower = new Set();
+    if (existingNamesSet && typeof existingNamesSet[Symbol.iterator] === 'function') {
+        for (const item of existingNamesSet) {
+            const clean = String(item ?? '').trim().toLowerCase();
+            if (clean) existingLower.add(clean);
+        }
+    }
+
     const rawBookName = String(book.name || '').trim();
     const boundName = String(card?.data?.extensions?.world || '').trim();
     const defaultLoreName = charName ? `${charName}'s Lorebook` : '';
@@ -1249,13 +1279,13 @@ export function resolveCardEmbeddedConflict(card, existingNamesSet) {
     let conflictName = '';
     if (rawBookName) {
         targetName = rawBookName;
-        conflictName = existingNamesSet.has(rawBookName)
+        conflictName = existingLower.has(rawBookName.toLowerCase())
             ? rawBookName
-            : (boundName && existingNamesSet.has(boundName) ? boundName : '');
+            : (boundName && existingLower.has(boundName.toLowerCase()) ? boundName : '');
     } else {
         targetName = boundName || defaultLoreName || charName;
         for (const cand of [boundName, defaultLoreName, charName]) {
-            if (cand && existingNamesSet.has(cand)) {
+            if (cand && existingLower.has(cand.toLowerCase())) {
                 conflictName = cand;
                 break;
             }
@@ -1303,13 +1333,13 @@ export async function planCharacterCardFileImport(files, existingWorldNames, { r
         }
 
         if (!info.conflictName) {
-            if (info.targetName) reservedNames.add(info.targetName);
+            if (info.targetName) reservedNames.add(info.targetName.toLowerCase());
             clean.push({ file, parsed, targetName: info.targetName });
             continue;
         }
 
         const suggestedName = resolveUniqueWorldbookName(info.conflictName, reservedNames, suffixOptions);
-        reservedNames.add(suggestedName);
+        reservedNames.add(suggestedName.toLowerCase());
         conflicts.push({
             file,
             parsed,
@@ -1599,7 +1629,10 @@ export function createCharacterFileImportProtector({
                 try {
                     const res = await ensureWorldbookSaved(entry.name, bookPayload);
                     if (res?.status === 'created') createdAny = true;
-                } catch { /* ignore fallback errors */ }
+                } catch (err) {
+                    console.warn('[WorldbookOrganizer] character book fallback save failed:', entry.name, err);
+                    showToast('warning', `顺延世界书「${entry.name}」兜底保存失败：${err?.message || err}`);
+                }
             }
             if (createdAny && !_disposed) {
                 await refreshAfterImport();
@@ -1667,6 +1700,7 @@ export function createCharacterFileImportProtector({
         ];
         const renamedEntries = [];
 
+        const cleanBatchTargets = plan.clean.map((item) => item.targetName).filter(Boolean);
         plan.conflicts.forEach((conflict, index) => {
             const policy = policies[index] || 'rename';
             if (policy === 'skip') return;
@@ -1676,8 +1710,13 @@ export function createCharacterFileImportProtector({
                 return;
             }
             const knownBefore = getWorldNames?.() || [];
-            const alreadyReserved = renamedEntries.map((entry) => entry.name);
-            const cleanCustom = String(customNames[index] ?? '').trim();
+            const alreadyReserved = [...cleanBatchTargets, ...renamedEntries.map((entry) => entry.name)];
+            const rawCustom = String(customNames[index] ?? '').trim();
+            const customCheck = rawCustom ? validateWorldbookFileName(rawCustom) : { ok: false };
+            const cleanCustom = customCheck.ok ? customCheck.clean : '';
+            if (rawCustom && !customCheck.ok) {
+                showToast('warning', customCheck.error);
+            }
             const targetName = cleanCustom
                 ? resolveUniqueWorldbookName(cleanCustom, [...knownBefore, ...alreadyReserved])
                 : resolveUniqueWorldbookName(conflict.originalName, [...knownBefore, ...alreadyReserved], suffixOptions);

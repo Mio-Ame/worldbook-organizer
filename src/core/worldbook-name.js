@@ -44,7 +44,38 @@ export function normalizeSuffixOptionsFromSettings(settings) {
     return { suffixMode, customSuffix };
 }
 
+const INVALID_WORLDBOOK_NAME_RE = /[\\/:*?"<>|\x00-\x1f\x7f]/;
+
+/**
+ * Validate a user-entered worldbook filename against filesystem & traversal constraints.
+ *
+ * @param {any} rawName
+ * @returns {{ ok: boolean, clean: string, error: string }}
+ */
+export function validateWorldbookFileName(rawName) {
+    const clean = String(rawName ?? '').trim();
+    if (!clean) {
+        return { ok: false, clean: '', error: '世界书名称不能为空' };
+    }
+    if (clean.includes('..') || INVALID_WORLDBOOK_NAME_RE.test(clean) || clean.endsWith('.')) {
+        return { ok: false, clean, error: '世界书名称不能包含 / \\ .. 特殊符号或以句点结尾' };
+    }
+    return { ok: true, clean, error: '' };
+}
+
+function toLowerNameSet(existingNames) {
+    const out = new Set();
+    if (existingNames && typeof existingNames[Symbol.iterator] === 'function') {
+        for (const item of existingNames) {
+            const name = String(item ?? '').trim().toLowerCase();
+            if (name) out.add(name);
+        }
+    }
+    return out;
+}
+
 function resolveNumericSuffix(base, existing) {
+    const existingLower = toLowerNameSet(existing);
     const match = SUFFIX_RE.exec(base);
     let stem = base;
     let nextNum = 1;
@@ -58,7 +89,7 @@ function resolveNumericSuffix(base, existing) {
     }
 
     let candidate = `${stem} (${nextNum})`;
-    while (existing.has(candidate)) {
+    while (existingLower.has(candidate.toLowerCase())) {
         nextNum += 1;
         candidate = `${stem} (${nextNum})`;
     }
@@ -79,19 +110,13 @@ export function resolveUniqueWorldbookName(baseName, existingNames, options = nu
     const clean = String(baseName ?? '').trim();
     if (!clean) return '';
 
-    const existing = new Set();
-    if (existingNames && typeof existingNames[Symbol.iterator] === 'function') {
-        for (const item of existingNames) {
-            const name = String(item ?? '').trim();
-            if (name) existing.add(name);
-        }
-    }
-    if (!existing.has(clean)) return clean;
+    const existingLower = toLowerNameSet(existingNames);
+    if (!existingLower.has(clean.toLowerCase())) return clean;
 
     const suffixMode = options?.suffixMode;
     if (suffixMode === 'date') {
         const dateCandidate = `${clean} ${formatImportDateSuffix(options.now)}`;
-        return existing.has(dateCandidate) ? resolveNumericSuffix(dateCandidate, existing) : dateCandidate;
+        return existingLower.has(dateCandidate.toLowerCase()) ? resolveNumericSuffix(dateCandidate, existingLower) : dateCandidate;
     }
 
     if (suffixMode === 'custom') {
@@ -100,11 +125,11 @@ export function resolveUniqueWorldbookName(baseName, existingNames, options = nu
             const customCandidate = /^[\s\-_([（【·.]/.test(suffix)
                 ? `${clean}${suffix}`
                 : `${clean} ${suffix}`;
-            return existing.has(customCandidate) ? resolveNumericSuffix(customCandidate, existing) : customCandidate;
+            return existingLower.has(customCandidate.toLowerCase()) ? resolveNumericSuffix(customCandidate, existingLower) : customCandidate;
         }
     }
 
-    return resolveNumericSuffix(clean, existing);
+    return resolveNumericSuffix(clean, existingLower);
 }
 
 /**

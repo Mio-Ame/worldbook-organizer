@@ -60,7 +60,10 @@ export async function readReplacementImage(file) {
 
 function bindCard(card, name) {
     const copy = deepClone(card);
+    if (!copy.data || typeof copy.data !== 'object') copy.data = {};
     copy.data.extensions = { ...copy.data.extensions, world: name };
+    delete copy.data.character_book;
+    if ('character_book' in copy) delete copy.character_book;
     return copy;
 }
 
@@ -133,7 +136,11 @@ export function rewriteCharacterCardWorldbookFile(preview, bookName) {
 }
 
 export function createReplacementDraft(payload) {
+    if (!payload || typeof payload !== 'object' || !payload.entries || typeof payload.entries !== 'object') {
+        throw new Error('无效的世界书条目数据');
+    }
     const draft = deepClone(payload);
+    if (!draft.entries || typeof draft.entries !== 'object') draft.entries = {};
     let changes = 0;
     return {
         draft,

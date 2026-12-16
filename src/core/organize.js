@@ -593,7 +593,7 @@ export function applyAiOrganizeProposals(settings, proposals, optionsOrFn = {}, 
     let appliedCount = 0;
 
     for (const p of proposals) {
-        if (!p?.realName) continue;
+        if (!p?.realName || ['__proto__', 'constructor', 'prototype'].includes(p.realName)) continue;
         let touched = false;
 
         const shouldAlias = p.applyAlias !== false;
@@ -673,6 +673,7 @@ export function migrateSettingsOnWorldRename(settings, oldName, newName) {
     const cleanOld = String(oldName ?? '').trim();
     const cleanNew = String(newName ?? '').trim();
     if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
+    if (['__proto__', 'constructor', 'prototype'].includes(cleanOld) || ['__proto__', 'constructor', 'prototype'].includes(cleanNew)) return;
 
     for (const dictKey of ['assignments', 'notes', 'charBookOverrides']) {
         const dict = settings[dictKey];
@@ -900,7 +901,11 @@ export function moveBooksToNamedGroup(
     let targetGroup = (targetGroupId
         ? settings.groups.find((g) => g?.id === targetGroupId)
         : null) || settings.groups.find((g) => String(g?.name ?? '').trim().toLowerCase() === key) || null;
-    const toMove = cleanTargets.filter((name) => !targetGroup || settings.assignments[name] !== targetGroup.id);
+    const toMove = cleanTargets.filter((name) => (
+        name &&
+        !['__proto__', 'constructor', 'prototype'].includes(name) &&
+        (!targetGroup || settings.assignments[name] !== targetGroup.id)
+    ));
     if (toMove.length === 0) {
         return {
             movedCount: 0,

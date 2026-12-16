@@ -833,9 +833,11 @@ export function writePresetGroupMemberAssignment(
     const hasPromptsDict = Boolean(ppg.prompts && typeof ppg.prompts === 'object' && !Array.isArray(ppg.prompts));
     if (hasPromptsDict || (!hasAssignmentsDict && !Array.isArray(ppg))) {
         if (!hasPromptsDict) ppg.prompts = {};
-        ppg.prompts[pid] = typeof nextValue === 'object' ? { ...nextValue } : nextValue;
+        if (!['__proto__', 'constructor', 'prototype'].includes(pid)) {
+            ppg.prompts[pid] = typeof nextValue === 'object' ? { ...nextValue } : nextValue;
+        }
     }
-    if (hasAssignmentsDict) {
+    if (hasAssignmentsDict && !['__proto__', 'constructor', 'prototype'].includes(pid)) {
         ppg.assignments[pid] = typeof nextValue === 'object' ? { ...nextValue } : nextValue;
     }
 
@@ -1122,7 +1124,7 @@ function parseGroupCollectionShape(rawCollection, validIds) {
             if (Array.isArray(memberList)) {
                 for (const m of memberList) {
                     const uid = String(typeof m === 'object' ? (m?.identifier ?? m?.uid ?? m?.id ?? '') : (m ?? '')).trim();
-                    if (uid && (!validIds || validIds.has(uid))) assignments[uid] = id;
+                    if (uid && !['__proto__', 'constructor', 'prototype'].includes(uid) && (!validIds || validIds.has(uid))) assignments[uid] = id;
                 }
             }
         }
@@ -1133,6 +1135,7 @@ function parseGroupCollectionShape(rawCollection, validIds) {
                 : null);
         if (assignMap) {
             for (const [uid, rawVal] of Object.entries(assignMap)) {
+                if (uid === '__proto__' || uid === 'constructor' || uid === 'prototype') continue;
                 const cleanGid = String(typeof rawVal === 'object' ? (rawVal?.groupId ?? rawVal?.group ?? rawVal?.id ?? '') : (rawVal ?? '')).trim();
                 if (groupIdSet.has(cleanGid) && (!validIds || validIds.has(String(uid)))) {
                     assignments[String(uid)] = cleanGid;
@@ -1160,6 +1163,7 @@ function parseGroupCollectionShape(rawCollection, validIds) {
         const groups = [];
         const assignments = {};
         for (const [uid, gNameRaw] of entries) {
+            if (uid === '__proto__' || uid === 'constructor' || uid === 'prototype') continue;
             const gName = String(gNameRaw ?? '').trim();
             if (!gName || (validIds && !validIds.has(uid))) continue;
             let gid = groupByName.get(gName);

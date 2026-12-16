@@ -10,7 +10,8 @@ const card = {
 test('JSON preparation preserves card data and sets only the merged worldbook binding', async () => {
     const preview = await readReplacementCard(new File([JSON.stringify(card)], '角色.json'));
     const next = await prepareReplacementFile(preview, '合并书').text().then(JSON.parse);
-    assert.deepEqual(next, { ...card, data: { ...card.data, extensions: { other: true, world: '合并书' } } });
+    const { character_book: _removedEmbedded, ...restData } = card.data;
+    assert.deepEqual(next, { ...card, data: { ...restData, extensions: { other: true, world: '合并书' } } });
     assert.equal(preview.card.data.extensions.world, undefined);
     await assert.rejects(readReplacementCard(new File(['{}'], '非角色.json')), /请选择带角色数据/);
 });

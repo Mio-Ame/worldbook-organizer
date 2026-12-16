@@ -1126,7 +1126,7 @@ function openSettingsModal() {
         const body = '<div class="wbo-step-scroll" style="display:flex;flex-direction:column;gap:8px">'
             + '<textarea data-up-note rows="3" spellcheck="false" placeholder="现象描述（可选）：做了什么、看到什么、期望什么。"></textarea>'
             + pickTile('pick-image', 'fa-image', '添加截图', '最多 3 张，会自动压缩')
-            + pickTile('pick-video', 'fa-video', '添加录屏', '1 个，≤16 MB，建议 30 秒内')
+            + pickTile('pick-video', 'fa-video', '添加录屏', '1 个，≤1.2 MB，建议压缩短视频')
             + '<input data-up-files type="file" accept="image/*" multiple hidden>'
             + '<input data-up-video type="file" accept="video/*" hidden>'
             + '<div data-up-previews style="display:flex;flex-wrap:wrap;gap:6px"></div>'
@@ -1155,7 +1155,7 @@ function openSettingsModal() {
                     + 'padding:4px 8px;border-radius:8px;border:1px solid currentColor;font-size:0.85em">'
                     + '<i class="fa-solid fa-image" aria-hidden="true"></i>'
                     + '<span style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
-                    + escHtml(file.name || 'image') + '</span>'
+                    + esc(file.name || 'image') + '</span>'
                     + '<button type="button" data-up-remove-shot="' + index + '" title="移除" '
                     + 'style="border:0;background:transparent;color:inherit;cursor:pointer;opacity:0.7">✕</button></span>');
             });
@@ -1164,13 +1164,12 @@ function openSettingsModal() {
                     + 'padding:4px 8px;border-radius:8px;border:1px solid currentColor;font-size:0.85em">'
                     + '<i class="fa-solid fa-video" aria-hidden="true"></i>'
                     + '<span style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
-                    + escHtml(clip.name || 'clip') + ' · ' + Math.max(1, Math.round(clip.size / 1024)) + ' KB</span>'
+                    + esc(clip.name || 'clip') + ' · ' + Math.max(1, Math.round(clip.size / 1024)) + ' KB</span>'
                     + '<button type="button" data-up-remove-clip="1" title="移除" '
                     + 'style="border:0;background:transparent;color:inherit;cursor:pointer;opacity:0.7">✕</button></span>');
             }
             previewsEl.innerHTML = chips.join('');
         };
-        const escHtml = (text) => String(text).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
         upModal.addEventListener('click', async (event) => {
             const target = event.target instanceof Element ? event.target : null;
@@ -1201,8 +1200,8 @@ function openSettingsModal() {
                 }
                 let video = null;
                 if (clip) {
-                    if (clip.size > 16 * 1024 * 1024) {
-                        setStatus('录屏超过 16 MB（云端单条上限），请剪到 30 秒内或先压缩');
+                    if (clip.size > 1.2 * 1024 * 1024) {
+                        setStatus('录屏超过 1.2 MB（云端单条上限），请缩短或先压缩');
                         sendBtn.disabled = false;
                         return;
                     }
@@ -1216,12 +1215,13 @@ function openSettingsModal() {
                     images,
                     video,
                 });
-                if (payload.length > 23000000) {
-                    setStatus('内容过大（约 ' + Math.round(payload.length / 1024) + ' KB），请去掉录屏或减少截图');
+                const payloadBytes = new TextEncoder().encode(payload).byteLength;
+                if (payloadBytes > 1_850_000) {
+                    setStatus('内容过大（约 ' + Math.round(payloadBytes / 1024) + ' KB），请去掉录屏或减少截图');
                     sendBtn.disabled = false;
                     return;
                 }
-                setStatus('上传中…（' + Math.round(payload.length / 1024) + ' KB）');
+                setStatus('上传中…（' + Math.round(payloadBytes / 1024) + ' KB）');
                 const result = await uploadDiagnostic(payload);
                 if (result.ok) {
                     closeSubModal({ overlay: upOverlay });

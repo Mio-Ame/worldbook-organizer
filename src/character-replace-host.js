@@ -39,7 +39,8 @@ async function readReplacementBook(name) {
         ? catalog.map(book => book.file_id)
         : (await requestReplacementJson('/api/settings/get')).payload?.world_names;
     if (!Array.isArray(names)) return { state: 'unreadable' };
-    if (!names.includes(name)) return { state: 'missing' };
+    const targetLower = String(name ?? '').trim().toLowerCase();
+    if (!names.some((n) => String(n ?? '').trim().toLowerCase() === targetLower)) return { state: 'missing' };
     return hasEntries ? { state: 'loaded', payload } : { state: 'unreadable' };
 }
 
@@ -123,7 +124,7 @@ async function writeBook(name, payload) {
 
 export async function commitReplacementOldBook(source, oldDraft) {
     if (!source.oldBookFromBinding) {
-        const card = await verifyOldReplacementSource(source);
+        const card = await readOldReplacementCard(source.avatar);
         const name = reserveReplacementBookName((card.data?.name || card.name || '旧卡') + '世界书');
         return withWorldbookWriteLock(name, async () => {
             await ensureNewReplacementBook(name);
@@ -146,9 +147,9 @@ export async function commitReplacementOldBook(source, oldDraft) {
 
 function reserveReplacementBookName(base) {
     const root = String(base).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 80) || '角色世界书';
-    const used = new Set(getWorldNames());
+    const usedLower = new Set(getWorldNames().map((n) => String(n ?? '').trim().toLowerCase()).filter(Boolean));
     let name = root + ' · 替换合并';
-    for (let index = 2; used.has(name); index++) name = root + ' · 替换合并 (' + index + ')';
+    for (let index = 2; usedLower.has(name.toLowerCase()); index++) name = root + ' · 替换合并 (' + index + ')';
     return name;
 }
 

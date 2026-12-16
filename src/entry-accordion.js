@@ -919,10 +919,17 @@ export function mountEntryAccordion(
             } catch {
                 copied = false;
             }
-            if (!copied && contentArea instanceof HTMLTextAreaElement) {
+            if (!copied) {
                 try {
-                    contentArea.select();
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.setAttribute('readonly', 'true');
+                    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;';
+                    document.body.appendChild(ta);
+                    ta.focus?.({ preventScroll: true });
+                    ta.select();
                     copied = Boolean(document.execCommand?.('copy'));
+                    ta.remove();
                 } catch {
                     copied = false;
                 }

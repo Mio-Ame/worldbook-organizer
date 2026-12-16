@@ -62,7 +62,7 @@ export function scheduleHostScrollReset(expectedTop = null) {
 function isPluginField(el) {
     if (!(el instanceof Element)) return false;
     return Boolean(el.closest(
-        '.wbo-modal-overlay, .wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-mp-backdrop, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-qhub-popover, #wbo-manager-overlay',
+        '.wbo-modal-overlay, .wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-mp-backdrop, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-qhub-popover, #wbo-manager-overlay, .weg-modal-backdrop, .weg-modal, .wbo-enhanced-search-panel, .wbo-stitch-replace-popover',
     ));
 }
 

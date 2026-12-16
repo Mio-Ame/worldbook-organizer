@@ -796,8 +796,12 @@ export function openWorldbookDedupModal({
                     }
                     const deletedList = Array.isArray(res) ? res : (Array.isArray(res?.deleted) ? res.deleted : []);
                     const deletedSet = new Set(deletedList);
-                    for (const n of deletedSet) state.selectedDelete.delete(n);
-                    for (const n of deletedSet) state.autoDeleteKeeps.delete(n);
+                    for (const n of deletedSet) {
+                        state.selectedDelete.delete(n);
+                        state.autoDeleteKeeps.delete(n);
+                        state.metaMap.delete(n);
+                        pendingRefreshBooks.delete(n);
+                    }
                     for (const name of rejected.keys()) {
                         state.selectedDelete.delete(name);
                         state.autoDeleteKeeps.delete(name);

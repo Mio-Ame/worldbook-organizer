@@ -1,13 +1,43 @@
-export async function migratePrimaryWorldbookBindings(characters, cachedBindings, oldName, newName, buildHeaders) {
-    const targets = characters.filter((character) => {
-        if (!character?.avatar) return false;
-        const primary = character.shallow ? cachedBindings?.[character.avatar]?.primary : character.data?.extensions?.world;
-        return primary === oldName;
-    });
+export async function migratePrimaryWorldbookBindings(
+    characters,
+    cachedBindings,
+    oldName,
+    newName,
+    buildHeaders,
+    fetchFullCharacter = null,
+) {
+    const resolved = [];
     const failures = [];
 
-    for (const character of targets) {
-        const { avatar } = character;
+    for (const character of Array.isArray(characters) ? characters : []) {
+        if (!character?.avatar) continue;
+        const hasCachedEntry = Boolean(cachedBindings && Object.hasOwn(cachedBindings, character.avatar));
+        if (character.shallow && !hasCachedEntry && typeof fetchFullCharacter === 'function') {
+            try {
+                const full = await fetchFullCharacter(character.avatar);
+                if (!full || typeof full !== 'object') {
+                    failures.push({ avatar: character.avatar, error: '无法读取精简角色卡的绑定信息' });
+                    continue;
+                }
+                resolved.push({ orig: character, hydrated: full });
+            } catch (error) {
+                failures.push({ avatar: character.avatar, error: String(error?.message || error) });
+            }
+            continue;
+        }
+        resolved.push({ orig: character, hydrated: character });
+    }
+
+    const targets = resolved.filter(({ orig, hydrated }) => {
+        const primary = hydrated.shallow
+            ? cachedBindings?.[orig.avatar]?.primary
+            : hydrated.data?.extensions?.world;
+        return primary === oldName;
+    });
+
+    let migratedCount = 0;
+    for (const { orig, hydrated } of targets) {
+        const { avatar } = orig;
         try {
             // WHY: writeExtensionField changes local state before saving and can hide a rejected HTTP write.
             const response = await fetch('/api/characters/merge-attributes', {
@@ -16,13 +46,15 @@ export async function migratePrimaryWorldbookBindings(characters, cachedBindings
                 body: JSON.stringify({ avatar, data: { extensions: { world: newName } } }),
             });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            if (character.data?.extensions) character.data.extensions.world = newName;
+            if (orig.data?.extensions) orig.data.extensions.world = newName;
+            if (hydrated !== orig && hydrated.data?.extensions) hydrated.data.extensions.world = newName;
             const cached = cachedBindings?.[avatar];
             if (cached?.primary === oldName) cached.primary = newName;
+            migratedCount += 1;
         } catch (error) {
             failures.push({ avatar, error: String(error?.message || error) });
         }
     }
 
-    return { count: targets.length - failures.length, failures };
+    return { count: migratedCount, failures };
 }

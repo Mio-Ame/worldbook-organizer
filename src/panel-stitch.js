@@ -1570,29 +1570,44 @@ export function openWorldbookStitchModal({
         }
     }
 
+    const _inFlightSnapshots = new Map();
+
     async function ensureInitialSnapshot(kind, targetName) {
         if (kind !== 'worldbook' && kind !== 'preset') return null;
         const clean = String(targetName ?? '').trim();
         if (!clean) return null;
         const key = stitchDraftKey(kind, clean);
         if (state.virtualTargets.has(key)) return null;
-        let rec = session.drafts.get(key);
-        if (rec?.draftPayload) return rec;
-        const snap = await captureTargetNativeSnapshot(kind, clean, { signal: windowReads.signal });
-        if (disposed) return null;
-        if (snap && typeof snap === 'object') {
-            rec = {
-                kind,
-                name: clean,
-                basePayload: snap,
-                draftPayload: snap,
-                dirty: false,
-                pendingWbGroupAssigns: [],
-            };
-            session.drafts.set(key, rec);
-            return rec;
+        const existing = session.drafts.get(key);
+        if (existing?.draftPayload) return existing;
+        if (_inFlightSnapshots.has(key)) return await _inFlightSnapshots.get(key);
+        const promise = (async () => {
+            const snap = await captureTargetNativeSnapshot(kind, clean, { signal: windowReads.signal });
+            if (disposed) return null;
+            const latest = session.drafts.get(key);
+            if (latest?.draftPayload) return latest;
+            if (snap && typeof snap === 'object') {
+                const rec = {
+                    kind,
+                    name: clean,
+                    basePayload: snap,
+                    draftPayload: snap,
+                    dirty: false,
+                    pendingWbGroupAssigns: [],
+                };
+                session.drafts.set(key, rec);
+                return rec;
+            }
+            return null;
+        })();
+        _inFlightSnapshots.set(key, promise);
+        try {
+            return await promise;
+        } finally {
+            if (_inFlightSnapshots.get(key) === promise) {
+                _inFlightSnapshots.delete(key);
+            }
         }
-        return null;
     }
 
     function pushUndoRecord(record) {
@@ -2846,11 +2861,15 @@ export function openWorldbookStitchModal({
         return { ok: true, appliedCount: result.changedCount || actions.length, message: `已应用 ${result.changedCount || actions.length} 项到「${targetName}」草稿` };
     }
 
+    let _openingAiModal = false;
+
     async function openStitchAiModalForTab(tabName) {
         if (activeAiModal) {
             activeAiModal.setTab(tabName);
             return;
         }
+        if (_openingAiModal) return;
+        _openingAiModal = true;
         try {
             const { openStitchAiModal } = await import('./panel-stitch-ai.js');
             if (disposed || !modal.isConnected) return;
@@ -2889,11 +2908,17 @@ export function openWorldbookStitchModal({
             });
         } catch (err) {
             if (!disposed) showToast('error', `打开 AI 辅助失败：${err?.message || err}`);
+        } finally {
+            _openingAiModal = false;
         }
     }
 
+    let _stitchFlowBusy = false;
+
     async function performStitch(direction, uids, { insertBeforeUid = null, dropGroupId = '' } = {}) {
-        if (state.stitchBusy) return;
+        if (state.stitchBusy || _stitchFlowBusy) return;
+        _stitchFlowBusy = true;
+        try {
         if (state.loadingLeft || state.loadingRight) {
             showToast('info', '正在读取目标内容，请稍候');
             return;
@@ -3053,6 +3078,9 @@ export function openWorldbookStitchModal({
             render({ preserveScroll: false });
             restoreScrollPositions(scrollSaved);
         });
+        } finally {
+            _stitchFlowBusy = false;
+        }
     }
 
     /**
@@ -3274,6 +3302,8 @@ export function openWorldbookStitchModal({
         });
     }
 
+    let _favJumpSeq = 0;
+
     async function handleJumpToFavoriteSource(side, favUid) {
         const items = side === 'left' ? state.leftItems : state.rightItems;
         const entry = items.find((e) => String(e.uid) === String(favUid));
@@ -3281,6 +3311,7 @@ export function openWorldbookStitchModal({
             showToast('info', '该收藏条目未记录来源世界书或预设');
             return;
         }
+        const jumpSeq = ++_favJumpSeq;
         const targetKind = entry.sourceKind === 'preset' ? 'preset' : 'worldbook';
         const targetName = String(entry.sourceName).trim();
         const targetSourceUid = String(entry.sourceUid ?? '').trim();
@@ -3298,7 +3329,7 @@ export function openWorldbookStitchModal({
         }
 
         await loadSide(side, targetName, { explicitKind: targetKind });
-        if (disposed) return;
+        if (disposed || jumpSeq !== _favJumpSeq) return;
         const loadedItems = side === 'left' ? state.leftItems : state.rightItems;
         const matched = loadedItems.find((e) => targetSourceUid && String(e.uid) === targetSourceUid)
             || loadedItems.find((e) => targetTitle && String(e.title ?? '').trim() === targetTitle);
@@ -6530,11 +6561,19 @@ export function openWorldbookStitchModal({
         bindPaneSelectionBarEvents(root);
     }
 
+    const NESTED_QUANTIFIER_RE = /\((?:[^()\\]|\\.)*(?:[+*?]|\{\d+,?\})(?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d+,?\})/;
+
     function buildReplaceMatcher(pair, { caseSensitive = false, useRegex = false } = {}) {
         const find = String(pair?.find ?? '');
         if (!find) return { ok: true, re: null };
         const flags = caseSensitive ? 'g' : 'gi';
         if (useRegex) {
+            if (find.length > 200) {
+                return { ok: false, error: '正则表达式过长（最多 200 字符）' };
+            }
+            if (NESTED_QUANTIFIER_RE.test(find)) {
+                return { ok: false, error: '检测到高风险嵌套量词，请简化正则表达式' };
+            }
             try {
                 return { ok: true, re: new RegExp(find, flags) };
             } catch (err) {
@@ -6608,9 +6647,16 @@ export function openWorldbookStitchModal({
         if (sides.length === 0) return [];
         const multiSide = sides.length > 1;
         const hits = [];
+        const deadline = Date.now() + 120;
+        let timedOut = false;
         for (const side of sides) {
+            if (timedOut) break;
             const items = side === 'left' ? state.leftItems : state.rightItems;
             for (const entry of items || []) {
+                if (Date.now() > deadline) {
+                    timedOut = true;
+                    break;
+                }
                 let snippet = '';
                 if (rp.scope.content) {
                     const r = replaceHitWithPairs(entry.content, compiled);
@@ -6630,6 +6676,9 @@ export function openWorldbookStitchModal({
                     hits.push({ key, side, uid, title: String(entry.title || '\u672a\u547d\u540d'), snippet });
                 }
             }
+        }
+        if (timedOut) {
+            rp.regexError = '正则匹配耗时超过 120ms（已截断，请缩小查找范围或简化正则）';
         }
         return hits;
     }
@@ -7189,7 +7238,9 @@ export function openWorldbookStitchModal({
                 if (wrap) {
                     wrap.innerHTML = rp.pairs.map(renderPairRowHtml).join('');
                     bindPairInputs();
-                    wrap.querySelector(`[data-replace-pair-find="${rp.pairs.length - 1}"]`)?.focus?.();
+                    if (isDesktopAutoFocusAllowed()) {
+                        wrap.querySelector(`[data-replace-pair-find="${rp.pairs.length - 1}"]`)?.focus?.({ preventScroll: true });
+                    }
                 }
             });
             pop.querySelector('[data-replace-close]')?.addEventListener('click', () => {

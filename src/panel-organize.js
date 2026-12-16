@@ -582,7 +582,17 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 </div>
             </div>
         `,
-        { wide: true, pinnedLayout: true, desktopWindowId: 'organize' },
+        {
+            wide: true,
+            pinnedLayout: true,
+            desktopWindowId: 'organize',
+            onCleanup: () => {
+                if (ruleSaveTimer) {
+                    clearTimeout(ruleSaveTimer);
+                    ruleSaveTimer = null;
+                }
+            },
+        },
     );
 
     const statusEl = modal.querySelector('#wbo-ai-status');
@@ -609,6 +619,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     const keyInput = modal.querySelector('#wbo-api-key');
     const modelInput = modal.querySelector('#wbo-api-model');
 
+    let ruleSaveTimer = null;
     let editingChannelId = activeCh?.id || null;
     let lastOrganizeSourceTab = startTab === 'organize' ? 'organize' : 'local';
 
@@ -866,7 +877,6 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     const newPresetCatSelect = modal.querySelector('#wbo-ai-new-preset-cat');
     const presetsMgrListEl = modal.querySelector('#wbo-ai-presets-mgr-list');
     const presetsStatusEl = modal.querySelector('#wbo-ai-presets-status');
-    let ruleSaveTimer = null;
 
     const persistAiStyleSettings = () => {
         settings.aiOrganizePresetIds = Array.from(modal.querySelectorAll('.wbo-preset-chip.is-active'))
@@ -2226,15 +2236,37 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         }
     });
 
+    const copyPromptWithFallback = async (text) => {
+        try {
+            if (globalThis.navigator?.clipboard?.writeText) {
+                await globalThis.navigator.clipboard.writeText(text);
+                return true;
+            }
+        } catch { /* fallback below */ }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', 'true');
+            ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;';
+            document.body.appendChild(ta);
+            ta.focus?.({ preventScroll: true });
+            ta.select();
+            const ok = Boolean(document.execCommand?.('copy'));
+            ta.remove();
+            return ok;
+        } catch {
+            return false;
+        }
+    };
+
     redoCopyBtn?.addEventListener('click', async () => {
         const prompts = await prepareRedoPromptPayload();
         if (!prompts) return;
         const fullPrompt = `${prompts.systemPrompt}\n\n---\n\n${prompts.userPrompt}`;
         if (redoPasteBox instanceof HTMLElement) redoPasteBox.hidden = false;
-        try {
-            await navigator.clipboard.writeText(fullPrompt);
+        if (await copyPromptWithFallback(fullPrompt)) {
             setStatus('已复制重排提示词，请将外部 AI 返回的 JSON 粘贴到下方合并。', false, 'preview');
-        } catch {
+        } else {
             const ta = modal.querySelector('#wbo-ai-redo-json-input');
             if (ta instanceof HTMLTextAreaElement) {
                 ta.value = fullPrompt;
@@ -2306,10 +2338,9 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         const prompts = await preparePromptPayload({ statusTarget: 'external' });
         if (!prompts) return;
         const fullPrompt = `${prompts.systemPrompt}\n\n---\n\n${prompts.userPrompt}`;
-        try {
-            await navigator.clipboard.writeText(fullPrompt);
+        if (await copyPromptWithFallback(fullPrompt)) {
             setStatus('已复制提示词，可将外部 AI 返回的 JSON 粘贴到上方输入框后点「解析并预览」。', 'success', 'external');
-        } catch {
+        } else {
             const textarea = modal.querySelector('#wbo-ai-json-input');
             if (textarea instanceof HTMLTextAreaElement) {
                 textarea.value = fullPrompt;
@@ -2393,7 +2424,11 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         }
     };
 
+    let applyInFlight = false;
     modal.querySelector('#wbo-ai-apply-btn')?.addEventListener('click', async (ev) => {
+        if (applyInFlight) return;
+        applyInFlight = true;
+        try {
         const applyBtn = ev.currentTarget;
         const applyMode = modal.querySelector('input[name="wbo-ai-apply-mode"]:checked')?.value || 'alias';
         // Read directly from live `currentProposals` so items currently filtered out by a preview group pill are STILL applied!
@@ -2581,6 +2616,9 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         await _callbacks.onMutation({ save: true });
         const extra = createdGroups.length > 0 ? `，新建分组：${createdGroups.join('、')}` : '';
         showToast('success', `已应用 ${appliedCount} 本世界书的显示名与分组${extra}`);
+        } finally {
+            applyInFlight = false;
+        }
     });
 }
 

@@ -124,11 +124,16 @@ export function openStitchAiModal({
 
     let disposed = false;
     let activeAbort = null;
+    let aiRequestSeq = 0;
+    let cfgFetchSeq = 0;
+    let applyingActions = false;
     let overlayRef = null;
 
     const cleanup = () => {
         if (disposed) return;
         disposed = true;
+        aiRequestSeq += 1;
+        cfgFetchSeq += 1;
         if (activeAbort) {
             try { activeAbort.abort(); } catch { /* ignore */ }
             activeAbort = null;
@@ -386,13 +391,14 @@ export function openStitchAiModal({
             return;
         }
 
+        const reqSeq = ++aiRequestSeq;
         state.busy = true;
         state.statusMsg = '正在调用 AI 分析与生成建议...';
         state.statusError = false;
         render();
         try {
             const raw = await invokeAiWithCurrentChannel(prompts);
-            if (disposed) return;
+            if (disposed || reqSeq !== aiRequestSeq) return;
             const parsed = parseStitchAiResponse(raw, { codeMap: state.lastCodeMap, allowEmpty: intent === 'conflict' });
             if (!parsed.ok) {
                 state.statusMsg = parsed.error || '解析 AI 返回失败';
@@ -413,12 +419,14 @@ export function openStitchAiModal({
                 state.statusError = false;
             }
         } catch (err) {
-            if (disposed || err?.name === 'AbortError') return;
+            if (disposed || reqSeq !== aiRequestSeq || err?.name === 'AbortError') return;
             state.statusMsg = `AI 调用失败：${err?.message || err}`;
             state.statusError = true;
         } finally {
-            state.busy = false;
-            if (!disposed) render();
+            if (reqSeq === aiRequestSeq) {
+                state.busy = false;
+                if (!disposed) render();
+            }
         }
     };
 
@@ -460,25 +468,30 @@ export function openStitchAiModal({
     };
 
     const applyCheckedActions = async () => {
-        if (!state.result || state.busy || disposed) return;
+        if (applyingActions || !state.result || state.busy || disposed) return;
         const chosen = state.result.actions.filter((_, idx) => state.result.checked.has(idx));
         if (chosen.length === 0) {
             showToast('info', '请先勾选要应用到草稿的建议');
             return;
         }
-        const res = await onApplyActions?.(state.targetSide, chosen);
-        if (disposed) return;
-        if (!res?.ok) {
-            state.statusMsg = res?.error || '应用到草稿失败';
-            state.statusError = true;
+        applyingActions = true;
+        try {
+            const res = await onApplyActions?.(state.targetSide, chosen);
+            if (disposed) return;
+            if (!res?.ok) {
+                state.statusMsg = res?.error || '应用到草稿失败';
+                state.statusError = true;
+                render();
+                return;
+            }
+            showToast('success', res.message || `已将 ${chosen.length} 条 AI 建议写入草稿（可撤回）`);
+            state.result = null;
+            state.statusMsg = `已写入草稿（${res.appliedCount ?? chosen.length} 项），关闭缝合前请记得点「保存到酒馆」`;
+            state.statusError = false;
             render();
-            return;
+        } finally {
+            applyingActions = false;
         }
-        showToast('success', res.message || `已将 ${chosen.length} 条 AI 建议写入草稿（可撤回）`);
-        state.result = null;
-        state.statusMsg = `已写入草稿（${res.appliedCount ?? chosen.length} 项），关闭缝合前请记得点「保存到酒馆」`;
-        state.statusError = false;
-        render();
     };
 
     const getSideLabels = () => {
@@ -1063,13 +1076,14 @@ export function openStitchAiModal({
         });
         scope.querySelector('[data-stai-cfg-fetch]')?.addEventListener('click', async () => {
             if (state.apiCfgBusy) return;
+            const seq = ++cfgFetchSeq;
             state.apiCfgBusy = true;
             state.apiCfgStatus = '正在拉取模型列表...';
             state.apiCfgError = false;
             renderCfgModal();
             try {
                 const models = await fetchCustomApiModels({ baseUrl: state.apiCfgUrl, apiKey: state.apiCfgKey });
-                if (disposed) return;
+                if (disposed || seq !== cfgFetchSeq) return;
                 state.apiCfgModels = models;
                 if (!String(state.apiCfgModel || '').trim() && models.length > 0) {
                     state.apiCfgModel = models[0];
@@ -1077,12 +1091,14 @@ export function openStitchAiModal({
                 state.apiCfgStatus = models.length > 0 ? `已拉取 ${models.length} 个模型，可在输入框选择` : '接口未返回模型列表，请手动填写模型名';
                 state.apiCfgError = false;
             } catch (err) {
-                if (disposed) return;
+                if (disposed || seq !== cfgFetchSeq) return;
                 state.apiCfgStatus = String(err?.message || err);
                 state.apiCfgError = true;
             } finally {
-                state.apiCfgBusy = false;
-                if (!disposed) refreshCfgUi();
+                if (seq === cfgFetchSeq) {
+                    state.apiCfgBusy = false;
+                    if (!disposed) refreshCfgUi();
+                }
             }
         });
         scope.querySelector('[data-stai-cfg-save]')?.addEventListener('click', () => {
@@ -1314,6 +1330,12 @@ export function openStitchAiModal({
                         state.directions.delete(d);
                         state.directions.add(optimizeStyleDirection(nextKind));
                     }
+                    aiRequestSeq += 1;
+                    if (activeAbort) {
+                        try { activeAbort.abort(); } catch { /* ignore */ }
+                        activeAbort = null;
+                    }
+                    state.busy = false;
                     state.candidateSourceSide = side === 'left' ? 'right' : 'left';
                     state.selectedCandidateUids.clear();
                     state.selectedOptimizeUids.clear();
@@ -1331,6 +1353,12 @@ export function openStitchAiModal({
             btn.addEventListener('click', () => {
                 const next = btn.getAttribute('data-stai-tab');
                 if (next && next !== state.tab) {
+                    aiRequestSeq += 1;
+                    if (activeAbort) {
+                        try { activeAbort.abort(); } catch { /* ignore */ }
+                        activeAbort = null;
+                    }
+                    state.busy = false;
                     state.tab = next;
                     state.auditIntent = 'repair';
                     state.result = null;

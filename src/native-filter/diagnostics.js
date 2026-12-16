@@ -34,7 +34,7 @@ export function installErrorCapture({ signal = null } = {}) {
     if (typeof globalThis.addEventListener !== 'function' || _errorLog.__installed) return;
     _errorLog.__installed = true;
     const push = (kind, text) => {
-        const message = String(text == null ? '' : text).slice(0, 300);
+        const message = sanitizeDiagText(String(text == null ? '' : text).slice(0, 300));
         if (!message) return;
         _errorLog.push({ kind, message });
         if (_errorLog.length > 20) _errorLog.shift();
@@ -1613,6 +1613,11 @@ export function sanitizeDiagText(text) {
     for (const section of (_latestClassification?.orderedSections || [])) {
         if (section?.name) out = out.split(section.name).join('<group>');
     }
+    out = out
+        .replace(/https?:\/\/[^\s'")]+/gi, '<url>')
+        .replace(/file:\/\/[^\s'")]+/gi, '<path>')
+        .replace(/[A-Za-z]:\\[^\s'")]+/g, '<path>')
+        .replace(/\/(?:Users|home|var|tmp|private|etc|sdcard|storage)\/[^\s'")]+/g, '<path>');
     return out.length > 240 ? `${out.slice(0, 240)}…` : out;
 }
 
@@ -1686,12 +1691,12 @@ export function detectDiagnosticEnv() {
                 })(),
             };
         })(),
-        /** 页面级报错环形缓冲（不含正文与书名），老 WebView 里的脚本错误只能靠它浮出来。 */
-        jsErrors: _errorLog.slice(-6),
+        /** 页面级报错环形缓冲（不含正文、URL、本地路径与书名），老 WebView 里的脚本错误只能靠它浮出来。 */
+        jsErrors: _errorLog.slice(-6).map((item) => ({ ...item, message: sanitizeDiagText(item?.message || '') })),
         theme: (() => {
             const theme = String(getPowerUserSettings?.()?.theme || '');
             trackDiagEnvironment({ theme });
-            return theme;
+            return theme ? hashDiagLabel(theme) : '';
         })(),
         extensionSettingsKeys: Object.keys(ctx?.extensionSettings || {}).length,
     };

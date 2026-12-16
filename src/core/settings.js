@@ -312,10 +312,27 @@ export function charaFileName(avatar) {
  * @returns {Record<string, any>}
  */
 
+const DANGEROUS_PROP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+function sanitizePlainDict(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out = {};
+    for (const key of Object.keys(raw)) {
+        if (DANGEROUS_PROP_KEYS.has(key)) continue;
+        out[key] = raw[key];
+    }
+    return out;
+}
+
 export function normalizeSettings(raw) {
     const base = deepClone(DEFAULT_SETTINGS);
     const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-    const merged = { ...base, ...source };
+    const merged = { ...base };
+    for (const key of Object.keys(source)) {
+        if (DANGEROUS_PROP_KEYS.has(key)) continue;
+        merged[key] = source[key];
+    }
 
     // X4：一次性迁移旧存储的 `foreignDropdownBar:false`（新默认是 true）。
     // 迁移后写标记；用户之后再关就按用户的选择，不再翻回 true。
@@ -327,14 +344,18 @@ export function normalizeSettings(raw) {
     if (!Array.isArray(merged.groups)) merged.groups = [];
     merged.groups = merged.groups
         .filter((g) => g && typeof g === 'object' && typeof g.id === 'string' && g.id.trim())
-        .map((g, idx) => ({
-            id: g.id.trim(),
-            name: String(g.name ?? '未命名分组').trim() || '未命名分组',
-            color: typeof g.color === 'string' && g.color.trim()
-                ? g.color.trim()
-                : GROUP_COLOR_PALETTE[idx % GROUP_COLOR_PALETTE.length],
-            collapsed: Boolean(g.collapsed),
-        }));
+        .map((g, idx) => {
+            const rawColor = typeof g.color === 'string' ? g.color.trim() : '';
+            const color = HEX_COLOR_RE.test(rawColor)
+                ? rawColor
+                : GROUP_COLOR_PALETTE[idx % GROUP_COLOR_PALETTE.length];
+            return {
+                id: g.id.trim(),
+                name: String(g.name ?? '未命名分组').trim() || '未命名分组',
+                color,
+                collapsed: Boolean(g.collapsed),
+            };
+        });
 
     merged.importOrganize = normalizeImportOrganize(merged.importOrganize, merged.groups);
 
@@ -343,9 +364,7 @@ export function normalizeSettings(raw) {
     }
 
     for (const dictKey of ['assignments', 'aliases', 'presetAliases', 'notes', 'charBookOverrides', 'cachedCharBindings', 'dropdownCollapsed', 'dropdownCollapsedSingle', 'bookOrders']) {
-        if (!merged[dictKey] || typeof merged[dictKey] !== 'object' || Array.isArray(merged[dictKey])) {
-            merged[dictKey] = {};
-        }
+        merged[dictKey] = sanitizePlainDict(merged[dictKey]);
     }
 
     if (!Array.isArray(merged.undoSnapshots)) {

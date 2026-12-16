@@ -42,8 +42,15 @@ import {
 let _presetManagerModule = null;
 let _presetManagerModuleTried = false;
 let _cachedPresetNames = null;
+let _cachedPresetNamesAt = 0;
+let _inFlightPresetNamesFetch = null;
+const PRESET_NAMES_CACHE_TTL_MS = 15_000;
 const _presetWriteLocks = new Map();
 const backgroundPresetNames = new Set();
+
+function invalidatePresetNamesCache() {
+    _cachedPresetNamesAt = 0;
+}
 
 function buildHeaders() {
     const ctx = getHostContext();
@@ -157,15 +164,35 @@ async function readPresetFiles({ signal } = {}) {
 /**
  * The manager lists in-memory presets. The settings endpoint also lists newly written files.
  */
-export async function fetchPresetNames({ signal } = {}) {
+export async function fetchPresetNames({ signal, forceDisk = false } = {}) {
     if (signal?.aborted) return [];
-    const names = extractNamesFromPresetManager(await ensurePresetManager());
-    if (signal?.aborted) return [];
-    const files = await readPresetFiles({ signal });
-    if (signal?.aborted) return [];
-    const known = names || files ? [...(names || []), ...(files?.names || [])] : (_cachedPresetNames || []);
-    _cachedPresetNames = [...new Set([...known, ...(files ? [] : backgroundPresetNames)])].sort(compareZhCn);
-    return [..._cachedPresetNames];
+    if (!forceDisk && Array.isArray(_cachedPresetNames) && _cachedPresetNamesAt > 0 && (Date.now() - _cachedPresetNamesAt) < PRESET_NAMES_CACHE_TTL_MS) {
+        return [..._cachedPresetNames];
+    }
+    if (!forceDisk && !signal && _inFlightPresetNamesFetch) {
+        const list = await _inFlightPresetNamesFetch;
+        return [...list];
+    }
+    const run = async () => {
+        const names = extractNamesFromPresetManager(await ensurePresetManager());
+        if (signal?.aborted) return [];
+        const files = await readPresetFiles({ signal });
+        if (signal?.aborted) return [];
+        const known = names || files ? [...(names || []), ...(files?.names || [])] : (_cachedPresetNames || []);
+        _cachedPresetNames = [...new Set([...known, ...(files ? [] : backgroundPresetNames)])].sort(compareZhCn);
+        _cachedPresetNamesAt = Date.now();
+        return [..._cachedPresetNames];
+    };
+    if (!forceDisk && !signal) {
+        _inFlightPresetNamesFetch = run();
+        try {
+            const res = await _inFlightPresetNamesFetch;
+            return [...res];
+        } finally {
+            _inFlightPresetNamesFetch = null;
+        }
+    }
+    return run();
 }
 
 export async function fetchPresetPayloadUncached(presetName, { preferFile = false, signal } = {}) {
@@ -371,6 +398,7 @@ async function persistPresetPayload(presetName, presetData, { background = false
             if (typeof ctx?.saveSettingsDebounced === 'function') {
                 ctx.saveSettingsDebounced();
             }
+            invalidatePresetNamesCache();
             return { ok: true };
         } catch (err) {
             return { ok: false, error: `保存预设失败：${err?.message || err}` };
@@ -390,6 +418,7 @@ async function persistPresetPayload(presetName, presetData, { background = false
         if (Array.isArray(_cachedPresetNames) && !_cachedPresetNames.includes(clean)) {
             _cachedPresetNames = [..._cachedPresetNames, clean].sort(compareZhCn);
         }
+        invalidatePresetNamesCache();
         return { ok: true };
     } catch (err) {
         return { ok: false, error: `保存预设失败：${err?.message || err}` };
@@ -1662,7 +1691,7 @@ export async function batchReplaceEntriesDirect({ kind = 'worldbook', name = '',
 
     if (dstKind === 'worldbook') {
         return withWorldbookWriteLock(clean, async () => {
-            const data = await fetchWorldInfoUncached(clean);
+            const data = await fetchWorldInfoUncached(clean, { bypassInFlight: true });
             if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
                 return { ok: false, error: `无法读取世界书「${clean}」` };
             }
@@ -1932,12 +1961,12 @@ export async function captureTargetNativeSnapshot(kind, targetName, { signal } =
     if (!clean || signal?.aborted) return null;
     if (kind === 'preset') {
         const payload = await fetchPresetPayloadUncached(clean, { preferFile: true, signal });
-        return isValidPresetPayload(payload) ? deepClone(payload) : null;
+        return isValidPresetPayload(payload) ? payload : null;
     }
     if (kind === 'worldbook') {
-        const payload = await fetchWorldInfoUncached(clean, { signal });
+        const payload = await fetchWorldInfoUncached(clean, { signal, bypassInFlight: true });
         if (signal?.aborted) return null;
-        return payload && typeof payload === 'object' && payload.entries && typeof payload.entries === 'object' ? deepClone(payload) : null;
+        return payload && typeof payload === 'object' && payload.entries && typeof payload.entries === 'object' ? payload : null;
     }
     return null;
 }
@@ -1965,7 +1994,7 @@ export async function restoreTargetNativeSnapshotDirect(kind, targetName, snapsh
     }
     return withWorldbookWriteLock(clean, async () => {
         if (verifyBase) {
-            const current = await fetchWorldInfoUncached(clean);
+            const current = await fetchWorldInfoUncached(clean, { bypassInFlight: true });
             const verified = await verifyNativeDraftBase(kind, clean, options.expectedBase, current, buildHeaders);
             if (!verified.ok) return verified;
         }

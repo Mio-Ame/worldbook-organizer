@@ -280,28 +280,122 @@ export function exportConfigData(settings) {
  * @returns {{ ok: boolean, error?: string, stats?: { groups: number, assignments: number, aliases: number, globalPresets: number } }}
  */
 
+const DANGEROUS_PROP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const IMPORTABLE_CONFIG_KEYS = new Set([
+    'hideCharBooksByDefault',
+    'charBookTitleMode',
+    'aliasTitleMode',
+    'themePalette',
+    'themeMode',
+    'mainPanelFont',
+    'mainPanelGlass',
+    'managerBookShortcut',
+    'outsideDropdownFollowHostTheme',
+    'includeExtraCharBooks',
+    'includeEmbeddedNameMatch',
+    'autoScanNewCharacters',
+    'protectWorldbookImportOverwrite',
+    'protectWorldbookImportMode',
+    'protectWorldbookImportIntroSeen',
+    'protectWorldbookImportSuffixMode',
+    'protectWorldbookImportCustomSuffix',
+    'importOrganize',
+    'autoHideInCharBindPopup',
+    'adaptCharBindPopup',
+    'adaptPersonaBindPopup',
+    'adaptChatBindPopup',
+    'adaptMoveEntryPopup',
+    'adaptEnhancedPresetGroups',
+    'overrideEnhancedDropdownStyle',
+    'showNativeOptgroups',
+    'pinCurrentChatCharBookInEditor',
+    'showNativeCharToggleBtn',
+    'nativeQuickActionsMode',
+    'showNativeComboBtn',
+    'showNativeExcludeBtn',
+    'showNativeEntrySearchBtn',
+    'entryEditorMonoFont',
+    'entryEditorTall',
+    'syncEntryOrderOnDrag',
+    'entrySearchScope',
+    'entrySearchInTitle',
+    'entrySearchInContent',
+    'entrySearchIncludeDisabled',
+    'mgrSearchInBookName',
+    'mgrSearchInCharName',
+    'mgrSearchInEntries',
+    'mgrSearchSplitSpaces',
+    'globalHiddenGroupIds',
+    'editorHiddenGroupIds',
+    'editorHiddenGroupsFollowGlobal',
+    'localOrganizeCategories',
+    'localOrganizeScope',
+    'localOrganizeUseAnyPrefix',
+    'localOrganizeCleanTitles',
+    'localOrganizeCustomRules',
+    'organizeLastTab',
+    'aiOrganizeScope',
+    'aiOrganizePresets',
+    'aiOrganizePresetIds',
+    'aiOrganizeCustomRule',
+    'aiOrganizeIncludeClues',
+    'aiOrganizeClueCount',
+    'aiOrganizeSnippetLen',
+    'groupPanelExpanded',
+    'sectionOrderVersion',
+    'sectionOrder',
+    'groups',
+    'globalPresets',
+    'bookOrders',
+    'assignments',
+    'aliases',
+    'presetAliases',
+    'notes',
+    'charBookOverrides',
+    'pinnedBooks',
+    'favoriteEntryGroups',
+    'favoriteEntries',
+    'managerHeaderTools',
+    'stitchSkipIdentical',
+    'stitchConflictMode',
+    'stitchCompareDefaultFilter',
+]);
+
+function pickImportableConfigData(data) {
+    const out = {};
+    for (const key of Object.keys(data)) {
+        if (DANGEROUS_PROP_KEYS.has(key) || !IMPORTABLE_CONFIG_KEYS.has(key)) continue;
+        out[key] = data[key];
+    }
+    return out;
+}
+
 export function importConfigData(settings, rawPayload) {
     const payload = typeof rawPayload === 'string' ? (() => {
         try { return JSON.parse(rawPayload); } catch { return null; }
     })() : rawPayload;
 
-    if (!payload || typeof payload !== 'object') {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         return { ok: false, error: '无效的 JSON 文件' };
     }
-    const data = payload.data && typeof payload.data === 'object' ? payload.data : payload;
+    const rawData = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+        ? payload.data
+        : payload;
     if (
-        !Array.isArray(data.groups) &&
-        !Array.isArray(data.globalPresets) &&
-        typeof data.assignments !== 'object' &&
-        typeof data.aliases !== 'object'
+        !Array.isArray(rawData.groups) &&
+        !Array.isArray(rawData.globalPresets) &&
+        typeof rawData.assignments !== 'object' &&
+        typeof rawData.aliases !== 'object'
     ) {
         return { ok: false, error: '未在文件中找到分组、组合或别名配置' };
     }
 
-    const mergeInput = { ...settings, ...data };
+    const filteredData = pickImportableConfigData(rawData);
+    const mergeInput = { ...settings, ...filteredData };
     if (
-        Object.hasOwn(data, 'sectionOrder') &&
-        (!Object.hasOwn(data, 'sectionOrderVersion') || data.sectionOrderVersion == null)
+        Object.hasOwn(filteredData, 'sectionOrder') &&
+        (!Object.hasOwn(filteredData, 'sectionOrderVersion') || filteredData.sectionOrderVersion == null)
     ) {
         mergeInput.sectionOrderVersion = 1;
     }

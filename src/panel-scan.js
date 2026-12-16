@@ -644,8 +644,15 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         `;
     };
 
-    const { modal, overlay } = createSubModal('扫描角色世界书', renderModalBody(), { wide: true, pinnedLayout: true, desktopWindowId: 'scan' });
     const cancelSignal = { cancelled: false };
+    const { modal, overlay } = createSubModal('扫描角色世界书', renderModalBody(), {
+        wide: true,
+        pinnedLayout: true,
+        desktopWindowId: 'scan',
+        onCleanup: () => {
+            cancelSignal.cancelled = true;
+        },
+    });
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', () => {
         cancelSignal.cancelled = true;
     });
@@ -969,7 +976,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         modal.querySelectorAll('[data-cov-assign-char]').forEach((btn) => {
             btn.addEventListener('click', async () => {
                 const worldName = btn.getAttribute('data-cov-assign-char') || '';
-                if (!worldName || !_callbacks) return;
+                if (!worldName || ['__proto__', 'constructor', 'prototype'].includes(worldName) || !_callbacks) return;
                 const matchKind = btn.getAttribute('data-cov-match-kind') || '';
                 const tabKey = getActiveCovTabKey();
                 const { settings: curSettings, classification: curCls } = _callbacks.getState();
