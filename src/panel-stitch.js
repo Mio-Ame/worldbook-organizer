@@ -6961,7 +6961,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         root.querySelector('[data-stitch-proj-notice-close]')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             state.projectNotice = '';
-            render({ preserveScroll: true });
+            root.querySelector('[data-stitch-proj-notice]')?.remove();
         });
         root.querySelector('[data-stitch-tools-toggle]')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
