@@ -1014,7 +1014,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     padding: 0 !important;
     border-radius: 4px !important;
     border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
-    background: var(--wbo-st-card-on, #FFFFFF) !important;
+    background: transparent !important;
+    filter: none !important;
+    -webkit-filter: none !important;
     box-shadow: none !important;
     outline: none !important;
     cursor: pointer;
@@ -1026,19 +1028,18 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border-color: var(--wbo-st-active) !important;
 }
 
-/* The global `.wbo-modal input[type=checkbox]` rule is 5-token specific; match it so the
-   clearer mid-gray border actually wins (otherwise the box looks almost borderless).
-   Only the UNCHECKED state is forced white — forcing it unconditionally also killed the
-   checked fill, leaving an invisible white ✓ on a white box. */
+/* Keep unchecked checkboxes naturally transparent with zero host glow. */
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
 .wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
 .wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked) {
     border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
-    background: var(--wbo-st-card-on, #FFFFFF) !important;
+    background: transparent !important;
+    filter: none !important;
+    -webkit-filter: none !important;
 }
 
-/* Checked = soft graphite fill + crisp white ✓ (same specificity so it beats the rule above) */
+/* Checked = soft graphite fill + centered rounded SVG checkmark */
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
 .wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
@@ -1047,17 +1048,17 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border: 1.5px solid var(--wbo-st-check-on, #5E6470) !important;
 }
 
-/* 基础复选框的 ✓ 用 --wbo-accent-fg（深色主题下会变成近黑），在石墨灰底上几乎看不见；
-   这里用同等特异性 + !important 强制白勾，保证「一眼看出已勾选」。 */
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
 .wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
 .wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after {
-    border-right: 2px solid var(--wbo-st-check-tick, #FFFFFF) !important;
-    border-bottom: 2px solid var(--wbo-st-check-tick, #FFFFFF) !important;
-    width: 4px !important;
-    height: 8px !important;
-    transform: translate(-50%, -60%) rotate(42deg) scale(1) !important;
+    border: none !important;
+    width: 11px !important;
+    height: 11px !important;
+    background-color: var(--wbo-st-check-tick, #FFFFFF) !important;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.4 6.6 11.5 12.6 4.7' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat !important;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.4 6.6 11.5 12.6 4.7' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat !important;
+    transform: translate(-50%, -50%) scale(1) !important;
 }
 
 /* ==========================================================================
@@ -1199,8 +1200,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 4px;
     flex: 1 1 auto;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
     padding: 2px 0;
 }
 
@@ -1379,8 +1382,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex: 1 1 auto;
     min-height: 0;
     max-height: 150px;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
     padding: 8px;
     border-radius: 8px;
     border: 1px solid var(--wbo-st-border);
@@ -1610,9 +1615,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-fav-groups-wrap.is-expanded > .wbo-stitch-status-strip {
     flex-wrap: wrap;
-    overflow: visible;
-    max-height: 160px;
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
+    max-height: 160px;
     padding-bottom: 2px;
 }
 
@@ -2912,8 +2918,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     white-space: pre-wrap;
     word-break: break-word;
     max-height: 200px;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
 }
 
 .wbo-stitch-ie-content-head {
@@ -3570,8 +3578,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     flex-direction: column;
     gap: 3px;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
     max-height: 240px;
 }
 
@@ -3864,8 +3874,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-diffview-lines {
     flex: 1 1 auto;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
     font-family: inherit;
     font-size: 12px;
     line-height: 1.5;
@@ -4397,8 +4409,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 8px;
     min-height: 0;
     flex: 1 1 auto;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
     padding: 6px;
     border-radius: 10px;
     background: var(--wbo-st-tray);
@@ -4792,6 +4806,22 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         gap: 5px;
     }
 
+    .wbo-stitch-filter-input,
+    .wbo-stitch-policy-select,
+    .wbo-stitch-num-input,
+    .wbo-stitch-ie-grid > .wbo-diffview-field > :is(.wbo-input, .wbo-select),
+    .wbo-stitch-proj-name-input {
+        height: 32px !important;
+        min-height: 32px !important;
+        padding: 2px 7px !important;
+        line-height: 1.3 !important;
+    }
+
+    .wbo-modal .wbo-diffview-root .wbo-diffview-editor-stage :is(.wbo-diffview-textarea, .wbo-diffview-backdrop) {
+        font-size: 16px !important;
+        line-height: 1.55 !important;
+    }
+
     .wbo-diffview-stage {
         padding: 6px;
     }
@@ -5022,8 +5052,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 4px;
     flex: 1 1 auto;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
 }
 
 .wbo-stitch-syntax-pop-sec {
@@ -5249,10 +5281,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 @media (max-width: 767px) {
-    .wbo-stitch-ai-modal .wbo-resize-handle,
-    .wbo-stitch-ai-modal > .wbo-resize-edge,
-    .wbo-stitch-ai-modal.wbo-touch-window > .wbo-resize-se,
-    .wbo-stitch-ai-modal.wbo-touch-window > .wbo-resize-se::after {
+    :is(.wbo-stitch-ai-modal, .wbo-stitch-fs-modal, .wbo-stitch-projects-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-rename-modal, .wbo-stitch-conflict-modal) :is(.wbo-resize-handle, .wbo-resize-edge),
+    :is(.wbo-stitch-ai-modal, .wbo-stitch-fs-modal, .wbo-stitch-projects-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-rename-modal, .wbo-stitch-conflict-modal).wbo-touch-window > .wbo-resize-se,
+    :is(.wbo-stitch-ai-modal, .wbo-stitch-fs-modal, .wbo-stitch-projects-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-rename-modal, .wbo-stitch-conflict-modal).wbo-touch-window > .wbo-resize-se::after {
         display: none !important;
     }
 }
@@ -5357,8 +5388,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 10px;
     max-height: calc(100vh - 220px);
     max-height: calc(100dvh - 220px);
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
 }
 
 .wbo-stai-cfg-modal-foot {
@@ -5412,8 +5445,11 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stai-scroll {
     flex: 1 1 auto;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
+    touch-action: pan-y;
     padding: 10px 12px;
     display: flex;
     flex-direction: column;
@@ -5831,7 +5867,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     padding: 6px 9px;
     outline: none;
     box-sizing: border-box;
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
 }
 
 .wbo-stai-note-input::placeholder {
@@ -5848,7 +5886,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex-direction: column;
     gap: 5px;
     max-height: clamp(180px, 36vh, 300px);
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
+    touch-action: pan-y;
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -5883,8 +5924,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-modal.wbo-stitch-ai-modal .wbo-stai-root :is(.wbo-stai-cand-row, .wbo-stai-issue-check) input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after {
-    width: 4px !important;
-    height: 7.5px !important;
+    width: 10px !important;
+    height: 10px !important;
 }
 
 .wbo-stai-cand-row.is-off {
@@ -6248,7 +6289,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex-direction: column;
     gap: 4px;
     max-height: 168px;
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
 }
 
 .wbo-stitch-compat-item {
@@ -6763,8 +6806,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 6px;
     min-height: 80px;
     max-height: min(44dvh, 360px);
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
     padding: 4px;
     border-radius: 8px;
     border: 1px solid var(--wbo-st-border);

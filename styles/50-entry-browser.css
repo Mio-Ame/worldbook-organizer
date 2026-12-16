@@ -77,7 +77,9 @@
     white-space: pre-wrap;
     word-break: break-word;
     max-height: 160px;
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
 }
 
 .wbo-preview-entry-content.is-empty {
@@ -389,7 +391,9 @@
 .wbo-ai-book-list,
 .wbo-ai-preview-list {
     max-height: 210px;
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
     border: 1px solid var(--wbo-border);
     border-radius: 6px;
     padding: 4px;
@@ -847,7 +851,9 @@
     flex-direction: column;
     gap: 6px;
     max-height: 300px;
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
 }
 
 .wbo-undo-row {
@@ -1573,11 +1579,14 @@
 .wbo-es-results {
     flex: 1 1 auto;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 12px;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
+    touch-action: pan-y;
 }
 
 .wbo-es-results.wbo-es-results-pinned {
@@ -1755,7 +1764,9 @@
     white-space: pre-wrap;
     word-break: break-word;
     max-height: 340px;
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
 }
 
 .wbo-search-mark {
@@ -2163,6 +2174,7 @@
 .wbo-import-conflict-modal > .wbo-modal-body {
     overflow-y: auto;
     overflow-x: hidden;
+    overscroll-behavior-x: none;
     min-height: 0;
     max-width: 100%;
     box-sizing: border-box;
@@ -2201,7 +2213,9 @@
     flex-direction: column;
     gap: 8px;
     max-height: 260px;
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
     padding-right: 2px;
 }
 

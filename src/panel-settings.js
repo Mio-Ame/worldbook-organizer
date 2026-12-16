@@ -31,6 +31,7 @@ import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
+import { wboIcon } from './icons.js';
 
 // 条目分组是默认关闭的功能，这里**不能**静态 import 它那套模块（AGENTS §12）。
 // 渲染期只能读"已加载就有的" API；真正启用/停用由 index.js 通过 onEntryGroupingToggle 负责。
@@ -1151,22 +1152,19 @@ function openSettingsModal() {
             if (!previewsEl) return;
             const chips = [];
             shots.forEach((file, index) => {
-                chips.push('<span data-up-shot="' + index + '" style="display:inline-flex;align-items:center;gap:6px;'
-                    + 'padding:4px 8px;border-radius:8px;border:1px solid currentColor;font-size:0.85em">'
+                chips.push('<span class="wbo-up-chip" data-up-shot="' + index + '">'
                     + '<i class="fa-solid fa-image" aria-hidden="true"></i>'
-                    + '<span style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
-                    + esc(file.name || 'image') + '</span>'
-                    + '<button type="button" data-up-remove-shot="' + index + '" title="移除" '
-                    + 'style="border:0;background:transparent;color:inherit;cursor:pointer;opacity:0.7">✕</button></span>');
+                    + '<span class="wbo-up-chip-name">' + esc(file.name || 'image') + '</span>'
+                    + '<button type="button" class="wbo-up-chip-remove" data-up-remove-shot="' + index + '" aria-label="移除" title="移除">'
+                    + wboIcon('x', 12) + '</button></span>');
             });
             if (clip) {
-                chips.push('<span data-up-clip="1" style="display:inline-flex;align-items:center;gap:6px;'
-                    + 'padding:4px 8px;border-radius:8px;border:1px solid currentColor;font-size:0.85em">'
+                chips.push('<span class="wbo-up-chip" data-up-clip="1">'
                     + '<i class="fa-solid fa-video" aria-hidden="true"></i>'
-                    + '<span style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
+                    + '<span class="wbo-up-chip-name">'
                     + esc(clip.name || 'clip') + ' · ' + Math.max(1, Math.round(clip.size / 1024)) + ' KB</span>'
-                    + '<button type="button" data-up-remove-clip="1" title="移除" '
-                    + 'style="border:0;background:transparent;color:inherit;cursor:pointer;opacity:0.7">✕</button></span>');
+                    + '<button type="button" class="wbo-up-chip-remove" data-up-remove-clip="1" aria-label="移除" title="移除">'
+                    + wboIcon('x', 12) + '</button></span>');
             }
             previewsEl.innerHTML = chips.join('');
         };

@@ -190,7 +190,7 @@ test('C2: Compare modal renders standalone pending-create preview, preserves scr
         assert.deepEqual(await cdp.evalFn(() => {
             const button = document.querySelector('[data-diff-undo]');
             return { disabled: button.disabled, accent: button.classList.contains('is-accent'), text: button.textContent.trim() };
-        }), { disabled: false, accent: true, text: '↩ 撤销' }, 'an overwrite exposes a highlighted undo');
+        }), { disabled: false, accent: true, text: '撤销' }, 'an overwrite exposes a highlighted undo');
         await cdp.clickSelector('[data-diff-undo]');
         await waitForCondition(cdp, () => (document.querySelector('[data-diff-field="right:content"]')?.value || '').startsWith('右侧原内容'));
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-undo]')?.disabled), true, 'undo is consumed after restoring the pre-overwrite body');

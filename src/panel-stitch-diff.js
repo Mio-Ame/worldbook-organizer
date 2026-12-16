@@ -1258,7 +1258,7 @@ export function mountEntryCompareDiffView(root, {
                     <div class="wbo-diffview-sub-actions">
                         <button type="button" class="wbo-stitch-status-pill" data-diff-ov="left-to-right" ${state.saving ? 'disabled' : ''}>${!state.rightEntry && emptySideActionLabels?.leftToRight ? esc(emptySideActionLabels.leftToRight) : esc(overwriteActionLabels?.leftToRight || ((globalThis.innerWidth || document.documentElement?.clientWidth || 1024) <= 767 ? '上覆盖下' : '左覆盖右'))}</button>
                         <button type="button" class="wbo-stitch-status-pill" data-diff-ov="right-to-left" ${state.saving ? 'disabled' : ''}>${!state.leftEntry && emptySideActionLabels?.rightToLeft ? esc(emptySideActionLabels.rightToLeft) : esc(overwriteActionLabels?.rightToLeft || ((globalThis.innerWidth || document.documentElement?.clientWidth || 1024) <= 767 ? '下覆盖上' : '右覆盖左'))}</button>
-                        <button type="button" class="wbo-stitch-status-pill${hasUndoSnapshot() ? ' is-accent' : ''}" data-diff-undo title="撤销上一次覆盖或编辑，恢复正文与全部属性" ${hasUndoSnapshot() && !state.saving ? '' : 'disabled'}>↩ 撤销</button>
+                        <button type="button" class="wbo-stitch-status-pill${hasUndoSnapshot() ? ' is-accent' : ''}" data-diff-undo title="撤销上一次覆盖或编辑，恢复正文与全部属性" ${hasUndoSnapshot() && !state.saving ? '' : 'disabled'}>${wboIcon('undo-2', 13)}<span>撤销</span></button>
                         <button type="button" class="wbo-stitch-status-pill${state.viewMode === 'line-diff' ? ' is-active' : ''}" data-diff-mode="${state.viewMode === 'line-diff' ? 'side-by-side' : 'line-diff'}">${state.viewMode === 'line-diff' ? '并排编辑' : '行级 Diff'}</button>
                     </div>
                 </div>

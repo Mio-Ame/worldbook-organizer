@@ -89,6 +89,12 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
             headAlpha: alpha === undefined ? 1 : Number(alpha),
             cardOverflowY: card ? getComputedStyle(card).overflowY : '',
             actionText: [...(card?.querySelectorAll('.wbo-es-book-actions button') || [])].map(x => x.textContent.trim()),
+            actionLabels: [...(card?.querySelectorAll('.wbo-es-book-actions button') || [])].map(x => x.getAttribute('aria-label') || x.textContent.trim()),
+            actionIconsOk: Boolean(card?.querySelector('.wbo-es-book-actions [data-es-inplugin] svg'))
+                && Boolean(card?.querySelector('.wbo-es-book-actions [data-es-open] svg')),
+            entryIconCount: card?.querySelectorAll('.wbo-es-entry-actions .wbo-es-icon-act svg').length || 0,
+            groupSpanText: card?.querySelector('.wbo-es-book-meta-group')?.textContent.trim() || '',
+            countSpanText: card?.querySelector('.wbo-es-book-meta-count')?.textContent.trim() || '',
             actionBorderWidth: actionStyle?.borderTopWidth || '',
             actionRadius: actionStyle?.borderTopLeftRadius || '',
             actionBackground: actionStyle?.backgroundColor || '',
@@ -105,13 +111,14 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.equal(cardState.bookIconCount, 1, 'a book glyph anchors each book heading');
     assert.equal(cardState.bookSvgCount, 1, 'the book glyph renders independently of host icon fonts');
     assert.equal(cardState.countPills, 1, 'each book has one hit-count capsule');
-    assert.equal(cardState.countText, '搜索分组 2 · 命中 9 条 · 显示前 8 条');
+    assert.equal(cardState.groupSpanText, '搜索分组 2');
+    assert.equal(cardState.countSpanText, '· 9条(前8)');
     assert.equal(cardState.metaLabelCount, 1, 'book group and hit count share one metadata pill');
     assert.equal(cardState.titleText, '自定义别名', 'the configured display alias remains visible');
     assert.equal(cardState.pluginTarget, '搜索书01', 'plugin actions keep using the real worldbook name');
     assert.equal(cardState.nativeTarget, '搜索书01', 'native actions keep using the real worldbook name');
     assert.equal(cardState.ungroupedTitle, '搜索书03');
-    assert.equal(cardState.ungroupedMetaText, '命中 1 条', 'ungrouped books show only their hit count');
+    assert.equal(cardState.ungroupedMetaText, '1条', 'ungrouped books show concise hit count');
     assert.equal(cardState.ungroupedMetaCount, 1);
     assert.equal(cardState.entryCount, 8, 'the per-book preview remains capped at eight');
     assert.equal(cardState.previewVisible, true, 'collapsed entries show a short preview');
@@ -140,13 +147,14 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.equal(cardState.sticky, 'sticky');
     assert.equal(cardState.headAlpha, 1, 'the sticky heading background is opaque');
     assert.equal(cardState.cardOverflowY, 'visible', 'the card does not trap sticky scrolling');
-    assert.ok(cardState.actionText.includes('插件查看'));
-    assert.ok(cardState.actionText.includes('原生打开'));
+    assert.ok(cardState.actionLabels.includes('插件查看'));
+    assert.ok(cardState.actionLabels.includes('原生打开'));
     assert.ok(cardState.actionText.includes('角色聊天 (2)'), 'role access retains the owner count');
-    assert.ok(parseFloat(cardState.actionBorderWidth) >= 1, 'action buttons have a visible fine border');
-    assert.ok(parseFloat(cardState.actionRadius) >= 4, 'action buttons keep a light rounded shape');
-    assert.notEqual(cardState.actionBackground, 'rgba(0, 0, 0, 0)', 'actions have a theme-following solid surface');
-    assert.ok(cardState.actionHeight >= 20 && cardState.actionHeight <= 24, 'book action buttons stay compact at ~22px: ' + JSON.stringify(cardState));
+    assert.equal(cardState.actionIconsOk, true, 'book actions use inline SVG icon buttons');
+    assert.ok(cardState.entryIconCount >= 2, 'entry actions use inline SVG icon buttons');
+    assert.equal(cardState.actionBorderWidth, '0px', 'icon actions stay borderless at rest');
+    assert.equal(cardState.actionBackground, 'rgba(0, 0, 0, 0)', 'icon actions stay quiet and borderless until hovered');
+    assert.ok(cardState.actionHeight >= 24 && cardState.actionHeight <= 28, 'book icon buttons stay ~26px: ' + JSON.stringify(cardState));
 
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
@@ -253,7 +261,10 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
                 await new Promise((resolve) => setTimeout(resolve, 140));
                 const bg = getComputedStyle(head).backgroundColor;
                 const modalStyle = getComputedStyle(modal);
-                const actionStyle = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]'));
+                const roleBtn = modal.querySelector('.wbo-es-book-actions [data-es-char-book]');
+                const iconBtn = modal.querySelector('.wbo-es-book-actions [data-es-inplugin]');
+                const actionStyle = getComputedStyle(roleBtn || iconBtn);
+                const iconStyle = getComputedStyle(iconBtn);
                 const bodyScrollStyle = getComputedStyle(bodyScroll);
                 const bodyRgb = colorChannels(bodyScrollStyle.backgroundColor);
                 const cardRgb = colorChannels(getComputedStyle(card).backgroundColor);
@@ -284,6 +295,7 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
                     modalElevatedToken: modalStyle.getPropertyValue('--wbo-bg-elevated'),
                     actionBorderWidth: actionStyle.borderTopWidth,
                     actionOpacity: actionStyle.opacity,
+                    iconColor: iconStyle.color,
                 });
             }
         }
@@ -293,12 +305,13 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         modal.style.setProperty('--wbo-modal-host-bg', '#fff2e5');
         await new Promise((resolve) => setTimeout(resolve, 140));
         const hostBefore = getComputedStyle(head).backgroundColor;
-        const hostActionBefore = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]')).backgroundColor;
+        const hostRoleBtn = modal.querySelector('.wbo-es-book-actions [data-es-char-book]');
+        const hostActionBefore = getComputedStyle(hostRoleBtn || modal.querySelector('.wbo-es-book-actions [data-es-inplugin]')).backgroundColor;
         const hostElevatedBefore = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]')).getPropertyValue('--wbo-bg-elevated');
         modal.style.setProperty('--wbo-modal-host-bg', '#233142');
         await new Promise((resolve) => setTimeout(resolve, 140));
         const hostAfter = getComputedStyle(head).backgroundColor;
-        const hostActionAfter = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]')).backgroundColor;
+        const hostActionAfter = getComputedStyle(hostRoleBtn || modal.querySelector('.wbo-es-book-actions [data-es-inplugin]')).backgroundColor;
         const hostElevatedAfter = getComputedStyle(modal.querySelector('.wbo-es-book-actions [data-es-inplugin]')).getPropertyValue('--wbo-bg-elevated');
         modal.className = originalClass;
         if (originalPalette === null) modal.removeAttribute('data-wbo-palette');
@@ -329,8 +342,8 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.ok(new Set(themeReadings.readings.map((sample) => sample.background)).size >= 5,
         'the five palettes resolve to their own theme surfaces');
     assert.ok(themeReadings.readings.every((sample) => sample.actionBackground !== 'rgba(0, 0, 0, 0)'
-        && sample.actionBorderWidth === '1px' && sample.actionOpacity === '1'),
-    'buttons retain theme surfaces, borders, and touch-visible contrast across palettes: ' + JSON.stringify(themeReadings.readings));
+        && sample.actionBorderWidth === '1px' && sample.actionOpacity === '1' && sample.iconColor !== 'rgba(0, 0, 0, 0)'),
+    'buttons retain theme surfaces/borders and icon actions retain readable contrast across palettes: ' + JSON.stringify(themeReadings.readings));
     assert.ok(new Set(themeReadings.readings.map((sample) => sample.actionBackground)).size >= 2,
         'action button surfaces distinguish light and dark themes');
     assert.equal(themeReadings.hostRespondsWhileOpen, true, 'host palette surface updates while the modal stays open');
@@ -556,6 +569,9 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
                         opacity: Number(style.opacity),
                         background: style.backgroundColor,
                         borderWidth: style.borderTopWidth,
+                        isIcon: button.classList.contains('wbo-es-icon-act'),
+                        hasSvg: Boolean(button.querySelector('svg')),
+                        color: style.color,
                         withinViewport: rect.left >= 0 && rect.right <= innerWidth,
                     };
                 }),
@@ -580,9 +596,10 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         assert.equal(await countMagentaPixels(cdp, layout.sample), 0,
             `the ${viewport.width}px screenshot has no content bleeding through the sticky corner`);
         assert.ok(layout.horizontalOverflow <= 0, `results stay within the ${viewport.width}px viewport: ${JSON.stringify(layout)}`);
-        assert.ok(layout.touchActions.length >= 3 && layout.touchActions.every((action) => action.height >= 20 && action.height <= 24
-            && action.opacity === 1 && action.background !== 'rgba(0, 0, 0, 0)'
-            && action.borderWidth === '1px' && action.withinViewport
+        assert.ok(layout.touchActions.length >= 3 && layout.touchActions.every((action) => action.height >= 22 && action.height <= 26
+            && action.opacity === 1 && action.withinViewport
+            && (action.isIcon ? action.borderWidth === '0px' && action.hasSvg && action.color !== 'rgba(0, 0, 0, 0)'
+                : action.background !== 'rgba(0, 0, 0, 0)' && action.borderWidth === '1px')
             && action.top < layout.bookTitleRect.bottom && action.bottom > layout.bookTitleRect.top),
         `touch actions stay single-row, visible and within ${viewport.width}px: ${JSON.stringify(layout.touchActions)}`);
         assert.ok(layout.entryHeadRects.actions.top < layout.entryHeadRects.title.bottom

@@ -1,6 +1,7 @@
 /** Local book-card renderer for the streaming entry-search modal. */
 
 import { SPECIAL_GROUPS } from './core/settings.js';
+import { wboIcon } from './icons.js';
 import { focusElementPreventScroll } from './scroll-guard.js';
 
 const searchSummaryLists = new WeakSet();
@@ -111,17 +112,25 @@ function keepEntrySearchSummaryVisible(summary, resultsEl, restoreFocus) {
     return true;
 }
 
-export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, highlightTokensHtml }) {
+export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, highlightTokensHtml, activeScope = '' }) {
     const { worldName, hits, totalMatchesInBook } = item;
     const card = document.createElement('article');
     card.className = 'wbo-es-book-card';
     card.dataset.worldbook = worldName;
 
-    const hitCountLabel = totalMatchesInBook > hits.length
-        ? '命中 ' + totalMatchesInBook + ' 条 · 显示前 ' + hits.length + ' 条'
-        : '命中 ' + totalMatchesInBook + ' 条';
+    const shortHitLabel = totalMatchesInBook > hits.length
+        ? `${totalMatchesInBook}条(前${hits.length})`
+        : `${totalMatchesInBook}条`;
     const hasNamedGroup = Boolean(meta?.groupName && meta?.groupId && !Object.values(SPECIAL_GROUPS).includes(meta.groupId));
-    const countLabel = hasNamedGroup ? meta.groupName + ' · ' + hitCountLabel : hitCountLabel;
+    const isSingleGroupScope = Boolean(activeScope && activeScope !== '__all__' && activeScope !== '__nonchar__');
+    const showGroupName = hasNamedGroup && !isSingleGroupScope;
+    const fullMetaTitle = (hasNamedGroup ? meta.groupName + ' · ' : '')
+        + (totalMatchesInBook > hits.length
+            ? `命中 ${totalMatchesInBook} 条 · 显示前 ${hits.length} 条`
+            : `命中 ${totalMatchesInBook} 条`);
+    const metaInnerHtml = showGroupName
+        ? '<span class="wbo-es-book-meta-group">' + esc(meta.groupName) + '</span><span class="wbo-es-book-meta-count">· ' + esc(shortHitLabel) + '</span>'
+        : '<span class="wbo-es-book-meta-count">' + esc(shortHitLabel) + '</span>';
 
     const rows = hits.map((hit) => {
         const keys = Array.isArray(hit.keys) ? hit.keys : [];
@@ -137,10 +146,10 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
             hit.disabled ? '<span class="wbo-tag wbo-es-tag-muted">已禁用</span>' : '',
             '</span>',
             '<span class="wbo-es-entry-actions">',
-            '<button type="button" class="wbo-link-btn wbo-es-jump-uid" data-es-inplugin="' + esc(worldName)
-                + '" data-es-uid="' + esc(hit.uid) + '">编辑</button>',
-            '<button type="button" class="wbo-link-btn" data-es-open="' + esc(worldName)
-                + '" data-es-uid="' + esc(hit.uid) + '" title="跳去酒馆原生编辑器定位此条目">原生定位</button>',
+            '<button type="button" class="wbo-es-icon-act wbo-es-jump-uid" data-es-inplugin="' + esc(worldName)
+                + '" data-es-uid="' + esc(hit.uid) + '" aria-label="编辑" title="编辑：在插件中编辑此条目">' + wboIcon('pencil', 13.5) + '</button>',
+            '<button type="button" class="wbo-es-icon-act" data-es-open="' + esc(worldName)
+                + '" data-es-uid="' + esc(hit.uid) + '" aria-label="原生定位" title="原生定位：跳去酒馆原生编辑器定位此条目">' + wboIcon('external-link', 13.5) + '</button>',
             '</span>',
             '</span>',
             keys.length ? '<span class="wbo-es-entry-keys"><span class="wbo-es-meta-label">触发词：</span>'
@@ -167,14 +176,14 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
         '<span class="wbo-es-book-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 6.4c-2.4-1.5-5.2-1.7-8.2-.7v12.7c3-.9 5.8-.7 8.2.8m0-12.8c2.4-1.5 5.2-1.7 8.2-.7v12.7c-3-.9-5.8-.7-8.2.8m0-12.8v12.8"/></svg></span>',
         // WHY: The display title can be an alias, while action data attributes must keep the real worldbook name.
         '<span class="wbo-es-book-title" title="' + esc(meta?.primaryTitle || worldName) + '">' + esc(meta?.primaryTitle || worldName) + '</span>',
-        '<span class="wbo-es-book-meta" title="' + esc(countLabel) + '">' + esc(countLabel) + '</span>',
+        '<span class="wbo-es-book-meta" title="' + esc(fullMetaTitle) + '">' + metaInnerHtml + '</span>',
         '</div>',
         '<span class="wbo-es-book-actions">',
         roleAction,
-        '<button type="button" class="wbo-link-btn" data-es-inplugin="' + esc(worldName)
-            + '" title="在插件中浏览这本世界书">插件查看</button>',
-        '<button type="button" class="wbo-link-btn" data-es-open="' + esc(worldName)
-            + '" title="在酒馆原生编辑器打开">原生打开</button>',
+        '<button type="button" class="wbo-es-icon-act" data-es-inplugin="' + esc(worldName)
+            + '" aria-label="插件查看" title="插件查看：在插件中浏览这本世界书">' + wboIcon('eye', 14.5) + '</button>',
+        '<button type="button" class="wbo-es-icon-act" data-es-open="' + esc(worldName)
+            + '" aria-label="原生打开" title="原生打开：在酒馆原生编辑器打开">' + wboIcon('external-link', 14) + '</button>',
         '</span>',
         '</div>',
         '<div class="wbo-es-entries">' + rows + '</div>',

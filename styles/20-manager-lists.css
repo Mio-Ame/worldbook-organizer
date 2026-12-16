@@ -354,8 +354,10 @@
     flex: 1 1 auto;
     min-height: 0;
     padding: 14px 16px;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -379,7 +381,9 @@
     gap: 12px;
     min-height: 0;
     flex: 1 1 auto;
+    overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
     padding: 16px;
 }
 
@@ -397,8 +401,10 @@
     inset: 100% 0 auto;
     z-index: 5;
     max-height: min(240px, 35dvh);
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
     border: 1px solid var(--wbo-border-strong);
     border-radius: 8px;
     background-color: #202328;
@@ -632,6 +638,7 @@
     flex-wrap: wrap;
     overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
     max-height: 132px;
     padding-bottom: 0;
 }
@@ -808,6 +815,8 @@
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
+    touch-action: pan-y;
     scrollbar-gutter: stable;
     /* WHY: Rows recreated with intrinsic-size estimates must not override explicit scroll restoration. */
     overflow-anchor: none;
@@ -1253,6 +1262,7 @@
     padding-right: 0;
     overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior-x: none;
     /* CB1: inside a centred host dialog the inline-flex pills would inherit center. */
     text-align: start;
 }

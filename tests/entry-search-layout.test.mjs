@@ -22,13 +22,14 @@ test('82-entry-search-modal CSS keeps × close pinned right and single-row mobil
     assert.match(mobileCss, /\.wbo-es-overlay \.wbo-es-filter-toggle\s*\{[^}]*display:\s*inline-flex/);
     assert.match(mobileCss, /\.wbo-es-overlay \.wbo-es-controls\.is-filters-open \.wbo-es-checks\s*\{[^}]*display:\s*flex/);
 
-    // Hierarchy: 22px book-head actions > 20px entry-row actions; symmetric expanded body padding
-    assert.match(css, /\.wbo-es-overlay \.wbo-es-book-actions \.wbo-link-btn\s*\{[^}]*height:\s*22px\s*!important;[^}]*min-height:\s*22px\s*!important;[^}]*padding:\s*0 7px\s*!important;[^}]*font-size:\s*11\.5px\s*!important;/);
-    assert.match(css, /\.wbo-es-overlay \.wbo-es-entry-actions \.wbo-link-btn\s*\{[^}]*height:\s*20px\s*!important;[^}]*min-height:\s*20px\s*!important;[^}]*padding:\s*0 6px\s*!important;[^}]*font-size:\s*11px\s*!important;/);
+    // Borderless linear SVG icon buttons (26px book-head, 24px entry-row) + tiered hit capsule + symmetric expanded body padding
+    assert.match(css, /\.wbo-es-overlay \.wbo-es-icon-act\s*\{[^}]*width:\s*26px\s*!important;[^}]*height:\s*26px\s*!important;[^}]*border:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;/);
+    assert.match(css, /\.wbo-es-overlay \.wbo-es-entry-actions \.wbo-es-icon-act[^}]*\{[^}]*width:\s*24px\s*!important;[^}]*height:\s*24px\s*!important;/);
+    assert.match(css, /\.wbo-es-overlay \.wbo-es-book-meta-group\s*\{[^}]*max-width:\s*5\.5em;[^}]*text-overflow:\s*ellipsis;/);
+    assert.match(css, /\.wbo-es-overlay \.wbo-es-book-meta-count\s*\{[^}]*flex:\s*0 0 auto;[^}]*white-space:\s*nowrap;/);
     assert.match(css, /\.wbo-es-overlay \.wbo-es-entry-body-wrap\s*\{[^}]*padding:\s*0 14px 12px 14px;/);
     assert.match(mobileCss, /\.wbo-es-overlay \.wbo-es-entry-body-wrap\s*\{[^}]*padding:\s*0 12px 12px 12px;/);
     assert.equal(/padding(?:-left)?:\s*(?:37|33|30)px/.test(css), false, 'asymmetric oversized left body padding removed');
-    assert.equal(/\.wbo-link-btn\s*\{[^}]*min-height:\s*(?:28|29|30)px\s*!important/.test(css), false, 'oversized min-height overrides removed from entry search buttons');
 });
 
 test('entry search modal toggles mobile 筛选(N), auto-closes on 角色聊天 jump, and cleans up book browser listeners', async () => {
@@ -140,6 +141,61 @@ test('entry search modal toggles mobile 筛选(N), auto-closes on 角色聊天 j
         assert.equal(typeof pw._modalWindowCleanupMap.get(ebModal), 'function', 'onCleanup registers disposer');
         pw.closeSubModal({ overlay: ebOverlay });
         assert.equal(dom.doc.querySelector('.wbo-eb-acc-host'), null, 'book entry browser closes cleanly');
+
+        // 4. R65: borderless SVG icon actions, compact N条 capsule, and single-group deduplication
+        const { renderEntrySearchBookCard } = await import('../src/panel-search-results.js');
+        const escFn = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const hlFn = (s) => escFn(s);
+        const sampleItem = {
+            worldName: 'user人设',
+            totalMatchesInBook: 3,
+            hits: [
+                { uid: 1, title: '恋爱相关细化', keys: ['恋爱'], content: '正文', disabled: false },
+                { uid: 2, title: '相处日常', keys: [], content: '正文', disabled: false },
+                { uid: 3, title: '约定记录', keys: [], content: '正文', disabled: false },
+            ],
+        };
+        const sampleMeta = {
+            primaryTitle: 'user人设',
+            groupId: 'grp-user',
+            groupName: 'User 人设',
+            charOwners: [{ avatar: 'alice.png', charName: 'User 人设' }],
+        };
+        const allScopeCard = renderEntrySearchBookCard({
+            document: dom.doc,
+            item: sampleItem,
+            meta: sampleMeta,
+            tokens: ['正文'],
+            esc: escFn,
+            highlightTokensHtml: hlFn,
+            activeScope: '__all__',
+        });
+        assert.equal(allScopeCard.querySelector('.wbo-es-book-meta-group')?.textContent, 'User 人设');
+        assert.equal(allScopeCard.querySelector('.wbo-es-book-meta-count')?.textContent, '· 3条');
+        const bookIn = allScopeCard.querySelector('.wbo-es-book-actions [data-es-inplugin]');
+        const bookOut = allScopeCard.querySelector('.wbo-es-book-actions [data-es-open]');
+        const rowEdit = allScopeCard.querySelector('.wbo-es-entry-actions [data-es-inplugin]');
+        const rowLoc = allScopeCard.querySelector('.wbo-es-entry-actions [data-es-open]');
+        for (const [btn, label] of [[bookIn, '插件查看'], [bookOut, '原生打开'], [rowEdit, '编辑'], [rowLoc, '原生定位']]) {
+            assert.ok(btn?.classList.contains('wbo-es-icon-act'), `${label} uses wbo-es-icon-act`);
+            assert.equal(btn?.getAttribute('aria-label'), label);
+            assert.ok(btn?.getAttribute('title')?.includes(label));
+            assert.ok(btn?.querySelector('svg'), `${label} renders inline SVG`);
+            assert.equal(btn?.textContent.trim(), '', `${label} omits inline button text`);
+        }
+
+        const groupScopeCard = renderEntrySearchBookCard({
+            document: dom.doc,
+            item: sampleItem,
+            meta: sampleMeta,
+            tokens: ['正文'],
+            esc: escFn,
+            highlightTokensHtml: hlFn,
+            activeScope: 'grp-user',
+        });
+        assert.equal(groupScopeCard.querySelector('.wbo-es-book-meta-group'), null, 'single-group filter deduplicates group name');
+        assert.equal(groupScopeCard.querySelector('.wbo-es-book-meta-count')?.textContent, '3条');
+        assert.match(groupScopeCard.querySelector('.wbo-es-book-meta')?.getAttribute('title') || '', /User 人设 · 命中 3 条/);
     } finally {
         if (MockProto) {
             for (const name of Object.keys(prevProtoMethods)) delete MockProto[name];

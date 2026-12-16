@@ -2,6 +2,7 @@
 
 import { noteDiagStat } from './core/diag-stats.js';
 import { syncIconClass } from './group-chevron-icon.js';
+import { wboIcon } from './icons.js';
 import { syncWindowFullscreenIcon } from './window-controls-state.js';
 import {
     _callbacks,
@@ -301,8 +302,8 @@ async function runManagerInlineEntrySearch() {
                 const card = document.createElement('div');
                 card.className = 'wbo-es-book-card';
                 const moreTag = totalMatchesInBook > hits.length
-                    ? `<span class="wbo-tag">共 ${totalMatchesInBook} 条，显示前 ${hits.length} 条</span>`
-                    : `<span class="wbo-tag">${hits.length} 条命中</span>`;
+                    ? `<span class="wbo-tag">${totalMatchesInBook}条(前${hits.length})</span>`
+                    : `<span class="wbo-tag">${hits.length}条</span>`;
                 const itemsHtml = hits.map((h) => `
                     <details class="wbo-es-entry">
                         <summary class="wbo-es-entry-sum">
@@ -310,8 +311,8 @@ async function runManagerInlineEntrySearch() {
                                 <span class="wbo-es-entry-title">${highlightTokensHtml(h.title, tokens)}</span>
                                 ${h.disabled ? '<span class="wbo-tag">已禁用</span>' : ''}
                                 ${h.matchedIn.map((m) => `<span class="wbo-tag">${esc(m)}</span>`).join('')}
-                                <button type="button" class="wbo-link-btn wbo-es-jump-uid" data-es-inplugin="${esc(worldName)}" data-es-uid="${esc(h.uid)}">插件内编辑</button>
-                                <button type="button" class="wbo-link-btn" data-es-open="${esc(worldName)}" data-es-uid="${esc(h.uid)}" title="跳去酒馆原生编辑器定位此条目">原生定位</button>
+                                <button type="button" class="wbo-es-icon-act wbo-es-jump-uid" data-es-inplugin="${esc(worldName)}" data-es-uid="${esc(h.uid)}" aria-label="编辑" title="编辑：在插件中编辑此条目">${wboIcon('pencil', 13.5)}</button>
+                                <button type="button" class="wbo-es-icon-act" data-es-open="${esc(worldName)}" data-es-uid="${esc(h.uid)}" aria-label="原生定位" title="原生定位：跳去酒馆原生编辑器定位此条目">${wboIcon('external-link', 13.5)}</button>
                             </span>
                             ${h.keys.length > 0 ? `<div class="wbo-es-entry-keys">触发词：${highlightTokensHtml(h.keys.join('、'), tokens)}</div>` : ''}
                             ${h.snippet ? `<div class="wbo-es-entry-snip">${highlightTokensHtml(h.snippet, tokens)}</div>` : ''}
@@ -327,12 +328,8 @@ async function runManagerInlineEntrySearch() {
                             ${moreTag}
                         </div>
                         <span class="wbo-es-book-actions">
-                            <button type="button" class="wbo-btn wbo-es-open-btn" data-es-inplugin="${esc(worldName)}">
-                                <i class="fa-regular fa-pen-to-square"></i> 浏览/编辑
-                            </button>
-                            <button type="button" class="wbo-icon-btn" data-es-open="${esc(worldName)}" title="在酒馆原生编辑器打开">
-                                <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                            </button>
+                            <button type="button" class="wbo-es-icon-act" data-es-inplugin="${esc(worldName)}" aria-label="插件查看" title="插件查看：在插件中浏览这本世界书">${wboIcon('eye', 14.5)}</button>
+                            <button type="button" class="wbo-es-icon-act" data-es-open="${esc(worldName)}" aria-label="原生打开" title="原生打开：在酒馆原生编辑器打开">${wboIcon('external-link', 14)}</button>
                         </span>
                     </div>
                     <div class="wbo-es-entries">${itemsHtml}</div>
@@ -800,6 +797,7 @@ function openEntrySearchModal(initialQuery = '') {
         const PAGE_BOOKS = 20;
         const allCards = [];
         // 懒渲染：只给“当前页”的每一本造 DOM，其余页只留数据。
+        const activeScope = scopeSelect instanceof HTMLSelectElement ? scopeSelect.value : '__nonchar__';
         const buildCard = (item) => renderEntrySearchBookCard({
             document,
             item,
@@ -807,6 +805,7 @@ function openEntrySearchModal(initialQuery = '') {
             tokens,
             esc,
             highlightTokensHtml,
+            activeScope,
         });
         const pager = resultsEl instanceof HTMLElement
             ? createEntrySearchPager({ document, resultsEl, pageSize: PAGE_BOOKS, renderCard: buildCard })

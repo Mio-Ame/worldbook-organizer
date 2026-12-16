@@ -2140,25 +2140,43 @@ test('R27 & R48 2026-12-16: multi-select dual-state footer, 工具 ▾ audit/pol
     }
 });
 
-test('mobile UI polish: preset group ··· SVG order, AI create hides disable-orig, and global form font floor CSS guards', async () => {
+test('mobile UI polish: preset group ··· SVG order, AI create hides disable-orig, zero-IME-zoom 16px floor, SVG checkboxes & clean icons', async () => {
     const { readFileSync } = await import('node:fs');
     const baseCss = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
     const quickCss = readFileSync(new URL('../styles/80-quick-hub-picker.css', import.meta.url), 'utf8');
     const s2Css = readFileSync(new URL('../styles/30-dropdown-select2.css', import.meta.url), 'utf8');
     const replaceCss = readFileSync(new URL('../styles/81-character-replace.css', import.meta.url), 'utf8');
     const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
+    const settingsJs = readFileSync(new URL('../src/panel-settings.js', import.meta.url), 'utf8');
+    const diffJs = readFileSync(new URL('../src/panel-stitch-diff.js', import.meta.url), 'utf8');
 
-    assert.match(baseCss, /:is\(\.wbo-modal-overlay,\s*body\)\s*:is\(\.wbo-modal,\s*\.wbo-theme-scope,\s*\.wbo-stitch-portal-popover,\s*\.wbo-acc-fav-popover\):not\(\.wbo-mp-popover\)\s*:is\(input,\s*select\)[^{]*\{[^}]*font-size:\s*12\.5px\s*!important;/);
-    assert.match(baseCss, /:is\(\.wbo-modal-overlay,\s*body\)\s*:is\(\.wbo-modal,\s*\.wbo-theme-scope,\s*\.wbo-stitch-portal-popover,\s*\.wbo-acc-fav-popover\):not\(\.wbo-mp-popover\)\s*textarea\s*\{[^}]*font-size:\s*13px\s*!important;/);
-    assert.equal(/\.wbo-modal \.wbo-input:not\(\[type="search"\]\),\s*\.wbo-modal \.wbo-textarea/.test(quickCss), false, 'quick-hub CSS must not force 16px onto modal inputs/textareas');
-    assert.match(s2Css, /\.wbo-pop-search\s*\{[^}]*font-size:\s*12\.5px\s*!important;/);
-    assert.match(replaceCss, /\.wbo-modal \.wbo-diffview-root\.is-mobile-editor-focus :is\(\.wbo-diffview-textarea,\s*\.wbo-diffview-backdrop\)\s*\{[^}]*font-size:\s*13px\s*!important;/);
+    // Desktop 12.5/13px scale + Mobile >=16px zero-IME-zoom scale & compact height
+    assert.match(baseCss, /@media \(min-width:\s*768px\)\s*\{[\s\S]*?font-size:\s*12\.5px\s*!important;/);
+    assert.match(baseCss, /@media \(max-width:\s*767px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?font-size:\s*16px\s*!important;[\s\S]*?height:\s*32px\s*!important;/);
+    assert.match(quickCss, /\.wbo-modal \.wbo-input:not\(\[type="search"\]\),\s*\.wbo-modal \.wbo-textarea\s*\{\s*font-size:\s*16px\s*!important;/);
+    assert.match(s2Css, /\.wbo-pop-search\s*\{[^}]*font-size:\s*16px\s*!important;/);
+    assert.match(replaceCss, /\.wbo-modal \.wbo-diffview-root\.is-mobile-editor-focus :is\(\.wbo-diffview-textarea,\s*\.wbo-diffview-backdrop\)\s*\{[^}]*font-size:\s*16px\s*!important;/);
+
+    // Centered rounded SVG mask checkmarks + transparent/filter-none unchecked boxes
+    assert.equal(/rotate\(4[25]deg\)/.test(baseCss), false, 'base checkbox rotated border tick removed');
+    assert.equal(/rotate\(4[25]deg\)/.test(stitchCss), false, 'stitch checkbox rotated border tick removed');
+    assert.match(baseCss, /\.wbo-modal input\[type="checkbox"\][^{]*\{[^}]*background:\s*transparent\s*!important;[^}]*filter:\s*none\s*!important;/);
+    assert.match(baseCss, /stroke-linecap='round' stroke-linejoin='round'/);
+    assert.match(stitchCss, /stroke-linecap='round' stroke-linejoin='round'/);
+    assert.match(stitchCss, /\.wbo-stitch-checkbox\s*\{[^}]*background:\s*transparent\s*!important;[^}]*filter:\s*none\s*!important;/);
+
+    // Zero inline ✕ in panel-settings & zero ↩ emoji in panel-stitch-diff
+    assert.equal(settingsJs.includes('>✕<'), false, 'panel-settings removes literal ✕');
+    assert.match(settingsJs, /wboIcon\('x',\s*12\)/);
+    assert.equal(diffJs.includes('↩'), false, 'panel-stitch-diff removes literal ↩ emoji');
+    assert.match(diffJs, /wboIcon\('undo-2',\s*13\)/);
+
     assert.match(stitchCss, /\.wbo-stitch-list\s*\{[^}]*overflow-x:\s*hidden;[^}]*overscroll-behavior-x:\s*none;[^}]*touch-action:\s*pan-y;/s);
     assert.match(stitchCss, /\.wbo-stitch-group-more\s*\{[^}]*width:\s*24px\s*!important;[^}]*height:\s*24px\s*!important;/);
     assert.equal(/\.wbo-stitch-only-box::after/.test(stitchCss), false, 'rotating CSS border checkmark replaced with SVG');
     assert.match(stitchCss, /\.wbo-stitch-ie-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
     assert.match(stitchCss, /\.wbo-stai-cat-grid-7\s*>\s*\.wbo-stitch-chip-btn:last-child\s*\{\s*grid-column:\s*span 2;\s*\}/);
-    assert.match(stitchCss, /\.wbo-stitch-ai-modal\.wbo-touch-window\s*>\s*\.wbo-resize-se::after\s*\{\s*display:\s*none\s*!important;/s);
+    assert.match(stitchCss, /\.wbo-stitch-ai-modal[^}]*>\s*\.wbo-resize-se::after\s*\{\s*display:\s*none\s*!important;/s);
 
     const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
     const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });

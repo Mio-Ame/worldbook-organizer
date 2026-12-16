@@ -146,20 +146,33 @@
     text-overflow: ellipsis;
 }
 .wbo-es-overlay .wbo-es-book-meta {
-    flex: 0 2 auto;
-    min-width: 0;
-    max-width: min(100%, 25em);
-    padding: 3px 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex: 0 3 auto;
+    min-width: auto;
+    max-width: none;
+    padding: 2px 7px;
     border: 1px solid color-mix(in srgb, var(--wbo-accent) 28%, var(--wbo-border));
     border-radius: 999px;
     background: color-mix(in srgb, var(--wbo-accent) 9%, var(--wbo-bg));
     color: var(--wbo-fg);
-    font-size: 11.25px;
+    font-size: 11px;
     font-weight: 600;
-    line-height: 1.2;
+    line-height: 1.25;
     white-space: nowrap;
+}
+.wbo-es-overlay .wbo-es-book-meta-group {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 5.5em;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.wbo-es-overlay .wbo-es-book-meta-count {
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 .wbo-es-overlay .wbo-es-book-actions {
     display: inline-flex;
@@ -168,7 +181,55 @@
     gap: 4px;
     flex: 0 0 auto;
 }
-.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn {
+.wbo-modal .wbo-es-icon-act,
+.wbo-es-overlay .wbo-es-icon-act {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 26px !important;
+    height: 26px !important;
+    min-width: 26px !important;
+    min-height: 26px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: color-mix(in srgb, var(--wbo-fg-muted) 88%, var(--wbo-fg)) !important;
+    box-shadow: none !important;
+    text-decoration: none !important;
+    opacity: 1 !important;
+    flex: 0 0 auto !important;
+    cursor: pointer !important;
+    transition: background-color 0.12s ease, color 0.12s ease !important;
+}
+.wbo-modal .wbo-es-entry-actions .wbo-es-icon-act,
+.wbo-es-overlay .wbo-es-entry-actions .wbo-es-icon-act,
+.wbo-mgr-es-list .wbo-es-entry-head .wbo-es-icon-act {
+    width: 24px !important;
+    height: 24px !important;
+    min-width: 24px !important;
+    min-height: 24px !important;
+    border-radius: 5px !important;
+}
+.wbo-modal .wbo-es-icon-act svg,
+.wbo-es-overlay .wbo-es-icon-act svg {
+    display: block;
+    pointer-events: none;
+}
+.wbo-modal .wbo-es-icon-act:hover,
+.wbo-modal .wbo-es-icon-act:focus-visible,
+.wbo-es-overlay .wbo-es-icon-act:hover,
+.wbo-es-overlay .wbo-es-icon-act:focus-visible {
+    background: color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
+    color: var(--wbo-fg) !important;
+}
+.wbo-modal .wbo-es-icon-act:focus-visible,
+.wbo-es-overlay .wbo-es-icon-act:focus-visible {
+    outline: 2px solid var(--wbo-accent) !important;
+    outline-offset: 1px !important;
+}
+.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn[data-es-char-book] {
     height: 22px !important;
     min-height: 22px !important;
     padding: 0 7px !important;
@@ -184,32 +245,13 @@
     box-shadow: 0 1px 1px color-mix(in srgb, var(--wbo-fg) 5%, transparent) !important;
     opacity: 1 !important;
 }
-.wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn {
-    height: 20px !important;
-    min-height: 20px !important;
-    padding: 0 6px !important;
-    gap: 5px !important;
-    border: 1px solid color-mix(in srgb, var(--wbo-border) 88%, var(--wbo-fg) 12%) !important;
-    border-radius: 5px !important;
-    background: color-mix(in srgb, var(--wbo-bg-elevated) 76%, var(--wbo-surface)) !important;
-    color: color-mix(in srgb, var(--wbo-fg) 84%, var(--wbo-fg-muted)) !important;
-    font-size: 11px !important;
-    line-height: 1 !important;
-    white-space: nowrap !important;
-    text-decoration: none !important;
-    box-shadow: none !important;
-    opacity: 1 !important;
-}
-.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn:hover,
-.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn:focus-visible,
-.wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn:hover,
-.wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn:focus-visible {
+.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn[data-es-char-book]:hover,
+.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn[data-es-char-book]:focus-visible {
     background: color-mix(in srgb, var(--wbo-accent) 13%, var(--wbo-bg)) !important;
     color: var(--wbo-fg) !important;
     border-color: color-mix(in srgb, var(--wbo-accent) 44%, var(--wbo-border)) !important;
 }
-.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn:focus-visible,
-.wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn:focus-visible {
+.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn[data-es-char-book]:focus-visible {
     outline: 2px solid var(--wbo-accent);
     outline-offset: 1px;
 }
@@ -267,8 +309,10 @@
 .wbo-es-overlay .wbo-es-entry-body-scroll {
     box-sizing: border-box;
     max-height: max(96px, min(260px, 38vh, calc(var(--wbo-es-viewport-height, 100vh) - 160px)));
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
     scrollbar-gutter: stable;
     padding: 10px 14px;
     border-radius: 8px;
@@ -338,8 +382,9 @@
     .wbo-es-overlay .wbo-es-book-glyph { width: 18px; height: 18px; }
     .wbo-es-overlay .wbo-es-book-glyph svg { width: 15px; height: 15px; }
     .wbo-es-overlay .wbo-es-book-title { font-size: 13.5px; line-height: 1.25; }
-    .wbo-es-overlay .wbo-es-book-meta { max-width: 11.5em; padding: 2px 6px; font-size: 10.5px; }
-    .wbo-es-overlay .wbo-es-book-actions { width: auto; flex: 0 0 auto; justify-content: flex-end; flex-wrap: nowrap; gap: 4px; }
+    .wbo-es-overlay .wbo-es-book-meta { max-width: none; padding: 2px 6px; font-size: 10.5px; }
+    .wbo-es-overlay .wbo-es-book-meta-group { max-width: 5.5em; }
+    .wbo-es-overlay .wbo-es-book-actions { width: auto; flex: 0 0 auto; justify-content: flex-end; flex-wrap: nowrap; gap: 2px; }
     .wbo-es-overlay .wbo-es-entry-sum { padding: 9px 12px 10px 12px; }
     .wbo-es-overlay .wbo-es-entry-head { align-items: center; flex-wrap: nowrap; gap: 5px; }
     .wbo-es-overlay .wbo-es-entry-title-group { flex: 1 1 auto; flex-basis: auto; min-width: 0; }
