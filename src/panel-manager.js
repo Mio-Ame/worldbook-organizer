@@ -2885,7 +2885,6 @@ function openManagerModal() {
                     }
 
                     await _callbacks.onMutation({ save: true, pinInPlaceOnly: true });
-                    showToast('info', nextPinned ? `已收藏「${meta?.primaryTitle || bookName}」` : '已取消收藏');
                 }
                 break;
             }
