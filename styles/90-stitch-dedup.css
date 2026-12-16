@@ -3103,6 +3103,13 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex-wrap: wrap;
 }
 
+.wbo-stitch-inline-meta.is-count-only {
+    justify-content: flex-start;
+    font-size: 10.5px;
+    line-height: 1.35;
+    opacity: 0.85;
+}
+
 .wbo-stitch-inline-pre {
     margin: 0;
     padding: 7px 9px;

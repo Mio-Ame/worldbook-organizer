@@ -150,6 +150,38 @@ test('favorite pane opens a single copied favorite but preserves disabled state 
         }, plugin);
         await waitForCondition(cdp, () => document.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-entry-row.is-fav-row').length === 4
             && !!document.querySelector('[data-stitch-pane="right"]'));
+        await cdp.evalFn(() => {
+            const row = [...document.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-entry-row.is-fav-row')]
+                .find((item) => item.textContent.includes('单条已关'));
+            row.querySelector('[data-toggle-expand="left"]').click();
+        });
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-pane="left"] .wbo-stitch-inline-pre'));
+        const favoritePreview = await cdp.evalFn(() => {
+            const row = [...document.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-entry-row.is-fav-row')]
+                .find((item) => item.textContent.includes('单条已关'));
+            const panel = row.closest('.wbo-stitch-entry-wrap').querySelector('.wbo-stitch-inline-panel');
+            const meta = panel.querySelector('.wbo-stitch-inline-meta');
+            return {
+                headerHasCompare: !!row.querySelector('[data-open-diff]'),
+                panelCompareButtons: panel.querySelectorAll('[data-open-diff]').length,
+                metaText: meta?.textContent.trim() || '',
+                metaClass: meta?.className || '',
+                containsSourceLabel: panel.textContent.includes('来源：'),
+                previewText: panel.querySelector('.wbo-stitch-inline-pre')?.textContent || '',
+            };
+        });
+        assert.equal(favoritePreview.headerHasCompare, true, 'favorite card header keeps the compare button');
+        assert.equal(favoritePreview.panelCompareButtons, 0, 'expanded favorite preview removes the duplicate compare button');
+        assert.equal(favoritePreview.containsSourceLabel, false, 'expanded favorite preview removes duplicated source text');
+        assert.match(favoritePreview.metaClass, /is-count-only/);
+        assert.equal(favoritePreview.metaText, `正文 · ${favoritePreview.previewText.length} 字`);
+        assert.equal(favoritePreview.previewText, '收藏正文 单条已关');
+        await cdp.evalFn(() => {
+            const row = [...document.querySelectorAll('[data-stitch-pane="left"] .wbo-stitch-entry-row.is-fav-row')]
+                .find((item) => item.textContent.includes('单条已关'));
+            row.querySelector('[data-toggle-expand="left"]').click();
+        });
+        await waitForCondition(cdp, () => !document.querySelector('[data-stitch-pane="left"] .wbo-stitch-inline-pre'));
         await cdp.evalFn(() => document.querySelector('[data-toggle-multi-all]').click());
         await waitForCondition(cdp, () => document.querySelectorAll('[data-stitch-pane="left"] [data-entry-check]').length === 4);
         const checkLeft = async (ids) => {

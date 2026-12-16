@@ -4950,11 +4950,8 @@ export function openWorldbookStitchModal({
         if (kind === 'favorites') {
             return `
                 <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(side)}:${esc(entry.uid)}">
-                    <div class="wbo-stitch-inline-meta">
-                        <span>来源：${entry.sourceKind === 'preset' ? '预设' : '世界书'}${entry.sourceName ? ` · ${esc(entry.sourceName)}` : ''} · ${String(entry.content || '').length} 字</span>
-                        <div class="wbo-stitch-inline-tools">
-                            <button type="button" class="wbo-stitch-chip-btn" data-open-diff="${esc(side)}" data-uid="${esc(entry.uid)}">对比</button>
-                        </div>
+                    <div class="wbo-stitch-inline-meta is-count-only">
+                        <span>正文 · ${String(entry.content || '').length} 字</span>
                     </div>
                     <pre class="wbo-stitch-inline-pre">${esc(entry.content || '（空正文）')}</pre>
                 </div>
