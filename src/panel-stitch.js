@@ -1517,17 +1517,28 @@ function scheduleDeferredSyntaxScan() {
         render({ preserveScroll: true });
     }
 
-    /** Bottom-floating 4s undo bar for one-tap un-favorite. */
-    function showFavUndoToast(message, record, index) {
+/** Bottom-floating 4s undo bar for one-tap un-favorite. */
+function refreshFavUndoToastDom() {
+    root.querySelectorAll('.wbo-stitch-fav-undo').forEach((el) => el.remove());
+    if (!state.favUndo) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = renderFavUndoToastHtml();
+    const toast = tmp.firstElementChild;
+    if (!toast) return;
+    root.appendChild(toast);
+    toast.querySelector('[data-fav-undo]')?.addEventListener('click', handleUndoUnfavorite);
+}
+
+function showFavUndoToast(message, record, index) {
         if (state.favUndo?.timer) clearTimeout(state.favUndo.timer);
-        const timer = setTimeout(() => {
-            if (!state.favUndo) return;
-            state.favUndo = null;
-            render({ preserveScroll: true });
+    const timer = setTimeout(() => {
+        if (!state.favUndo) return;
+        state.favUndo = null;
+        refreshFavUndoToastDom();
         }, 4000);
         timer?.unref?.();
-        state.favUndo = { record, index, message, timer };
-        render({ preserveScroll: true });
+    state.favUndo = { record, index, message, timer };
+    refreshFavUndoToastDom();
     }
 
     function handleUndoUnfavorite() {
@@ -1543,10 +1554,12 @@ function scheduleDeferredSyntaxScan() {
             saveSettings();
             window.dispatchEvent(new Event('wbo:favorites-changed'));
         }
-        state.favUndo = null;
-        refreshFavoritePanes();
-        showToast('success', '已恢复收藏');
-        render({ preserveScroll: true });
+    state.favUndo = null;
+    refreshFavoritePanes();
+    if (state.leftKind === 'favorites') refreshPaneList('left');
+    if (state.rightKind === 'favorites') refreshPaneList('right');
+    refreshFavUndoToastDom();
+    showToast('success', '已恢复收藏');
     }
 
     function handleToggleEntryStar(side, uid, starBtn) {
@@ -1613,10 +1626,12 @@ function scheduleDeferredSyntaxScan() {
             // showFavUndoToast already renders; still refresh favorites pane below
         }
 
-        // If the opposite pane is displaying 收藏库, refresh it live
-        refreshFavoritePanes();
-        if (!state.favUndo) render({ preserveScroll: true });
-    }
+    // If the opposite pane is displaying 收藏库, refresh it live
+    refreshFavoritePanes();
+    if (state.leftKind === 'favorites') refreshPaneList('left');
+    if (state.rightKind === 'favorites') refreshPaneList('right');
+    if (state.favPicker) render({ preserveScroll: true });
+}
 
     /** 收藏库卡片内的分组标签：点击弹出分组选择器 */
     function openFavPickerForFavorite(side, favId, anchorEl) {
