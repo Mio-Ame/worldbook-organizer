@@ -662,12 +662,64 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             scanPreviewKeys.clear();
         },
     });
-    modal.querySelector('.wbo-modal-close')?.addEventListener('click', () => {
-        cancelSignal.cancelled = true;
-    });
+modal.querySelector('.wbo-modal-close')?.addEventListener('click', () => {
+    cancelSignal.cancelled = true;
+});
 
-    const bindHandlers = () => {
-        const statusEl = modal.querySelector('#wbo-scan-status');
+const getScanScroller = () => {
+    const body = modal.querySelector('.wbo-modal-body');
+    if (!body) return null;
+    const step = body.querySelector('.wbo-step-scroll');
+    if (!step) return body;
+    const style = globalThis.getComputedStyle?.(step);
+    const overflowY = style?.overflowY || '';
+    return step.scrollHeight > step.clientHeight + 1 || overflowY === 'auto' || overflowY === 'scroll' ? step : body;
+};
+const scanScrollAnchorSelector = '.wbo-cov-row-wrap, .wbo-ai-pick-row, .wbo-scan-summary, .wbo-cov-overview, .wbo-card';
+const scanScrollAnchorKey = (el) => {
+    const world = el.querySelector('[data-jump-world]')?.getAttribute('data-jump-world') || '';
+    const avatar = el.querySelector('[data-jump-char]')?.getAttribute('data-jump-char') || '';
+    const title = String(el.querySelector('.wbo-ai-section-head, .wbo-cov-subject, .wbo-ai-pick-name, strong')?.textContent || el.textContent || '')
+        .replace(/\s+/g, ' ').trim().slice(0, 160);
+    return `${el.className}|${world}|${avatar}|${title}`;
+};
+const captureScanScrollForRerender = () => {
+    const scroller = getScanScroller();
+    if (!scroller) return null;
+    const box = scroller.getBoundingClientRect();
+    let anchor = null;
+    for (const el of scroller.querySelectorAll(scanScrollAnchorSelector)) {
+        const rect = el.getBoundingClientRect();
+        if (!(rect.height > 0) || rect.bottom <= box.top + 0.5 || rect.top >= box.bottom - 0.5) continue;
+        if (!anchor || rect.top < anchor.top) {
+            anchor = { top: rect.top, key: scanScrollAnchorKey(el), offset: rect.top - box.top };
+        }
+    }
+    return {
+        top: scroller.scrollTop || 0,
+        anchor: anchor ? { key: anchor.key, offset: anchor.offset } : null,
+    };
+};
+const restoreScanScrollForRerender = (saved) => {
+    if (!saved) return;
+    const scroller = getScanScroller();
+    if (!scroller) return;
+    if (saved.anchor?.key) {
+        for (const el of scroller.querySelectorAll(scanScrollAnchorSelector)) {
+            if (scanScrollAnchorKey(el) !== saved.anchor.key) continue;
+            const box = scroller.getBoundingClientRect();
+            const currentOffset = el.getBoundingClientRect().top - box.top;
+            const maxScroll = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
+            scroller.scrollTop = Math.max(0, Math.min(maxScroll, scroller.scrollTop + currentOffset - saved.anchor.offset));
+            return;
+        }
+    }
+    const maxScroll = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
+    scroller.scrollTop = Math.min(saved.top || 0, maxScroll);
+};
+
+const bindHandlers = () => {
+    const statusEl = modal.querySelector('#wbo-scan-status');
         const setStatus = (msg, state = false) => {
             const kind = state === true ? 'error' : (state === 'error' || state === 'success' ? state : 'info');
             const cls = `wbo-ai-status wbo-scan-top-status${kind === 'error' ? ' is-error' : (kind === 'success' ? ' is-success' : '')}`;
@@ -675,15 +727,66 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 statusEl.textContent = msg;
                 statusEl.className = cls;
                 statusEl.hidden = !msg;
-            }
-        };
+        }
+    };
 
-        const rerenderScanBody = (activeTabKey = '', statusMsg = '', statusKind = 'success') => {
-            if (!modal.isConnected) return;
-            const body = modal.querySelector('.wbo-modal-body');
-            if (!body) return;
-            body.innerHTML = renderModalBody();
-            bindHandlers();
+    const getScanScrollEl = () => {
+        const body = modal.querySelector('.wbo-modal-body');
+        if (!body) return null;
+        const step = body.querySelector('.wbo-step-scroll');
+        if (!step) return body;
+        const style = globalThis.getComputedStyle?.(step);
+        const overflowY = style?.overflowY || '';
+        return step.scrollHeight > step.clientHeight + 1 || overflowY === 'auto' || overflowY === 'scroll' ? step : body;
+    };
+    const scanAnchorSelector = '.wbo-cov-row-wrap, .wbo-ai-pick-row, .wbo-scan-summary, .wbo-cov-overview, .wbo-card';
+    const scanAnchorKey = (el) => {
+        const world = el.querySelector('[data-jump-world]')?.getAttribute('data-jump-world') || '';
+        const avatar = el.querySelector('[data-jump-char]')?.getAttribute('data-jump-char') || '';
+        const title = String(el.querySelector('.wbo-ai-section-head, .wbo-cov-subject, .wbo-ai-pick-name, strong')?.textContent || el.textContent || '')
+            .replace(/\s+/g, ' ').trim().slice(0, 160);
+        return `${el.className}|${world}|${avatar}|${title}`;
+    };
+    const captureScanScroll = () => {
+        const scroller = getScanScrollEl();
+        if (!scroller) return null;
+        const top = scroller.scrollTop || 0;
+        const box = scroller.getBoundingClientRect();
+        let anchor = null;
+        for (const el of scroller.querySelectorAll(scanAnchorSelector)) {
+            const rect = el.getBoundingClientRect();
+            if (!(rect.height > 0) || rect.bottom <= box.top + 0.5 || rect.top >= box.bottom - 0.5) continue;
+            if (!anchor || rect.top < anchor.top) {
+                anchor = { top: rect.top, key: scanAnchorKey(el), offset: rect.top - box.top };
+            }
+        }
+        return { top, anchor: anchor ? { key: anchor.key, offset: anchor.offset } : null };
+    };
+    const restoreScanScroll = (saved) => {
+        if (!saved) return;
+        const scroller = getScanScrollEl();
+        if (!scroller) return;
+        if (saved.anchor?.key) {
+            for (const el of scroller.querySelectorAll(scanAnchorSelector)) {
+                if (scanAnchorKey(el) !== saved.anchor.key) continue;
+                const box = scroller.getBoundingClientRect();
+                const currentOffset = el.getBoundingClientRect().top - box.top;
+                const maxScroll = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
+                scroller.scrollTop = Math.max(0, Math.min(maxScroll, scroller.scrollTop + currentOffset - saved.anchor.offset));
+                return;
+            }
+        }
+        const maxScroll = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
+        scroller.scrollTop = Math.min(saved.top || 0, maxScroll);
+    };
+
+    const rerenderScanBody = (activeTabKey = '', statusMsg = '', statusKind = 'success') => {
+        if (!modal.isConnected) return;
+        const body = modal.querySelector('.wbo-modal-body');
+        if (!body) return;
+        const savedScroll = captureScanScroll();
+        body.innerHTML = renderModalBody();
+        bindHandlers();
             if (activeTabKey) {
                 const tabBtn = modal.querySelector(`[data-cov-tab="${CSS.escape(activeTabKey)}"]`);
                 if (tabBtn instanceof HTMLElement) tabBtn.click();
@@ -695,10 +798,11 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 if (nextStatus instanceof HTMLElement) {
                     nextStatus.textContent = statusMsg;
                     nextStatus.className = cls;
-                    nextStatus.hidden = false;
-                }
+                nextStatus.hidden = false;
             }
-        };
+        }
+        restoreScanScroll(savedScroll);
+    };
 
         const getActiveCovTabKey = () =>
             modal.querySelector('[data-cov-tab].is-active')?.getAttribute('data-cov-tab') || '';
@@ -1271,9 +1375,10 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             }
 
             await _callbacks.onRescan();
-            const body = modal.querySelector('.wbo-modal-body');
-            if (body && !cancelSignal.cancelled) {
-                body.innerHTML = renderModalBody();
+const body = modal.querySelector('.wbo-modal-body');
+if (body && !cancelSignal.cancelled) {
+    const savedScanScroll = captureScanScrollForRerender();
+    body.innerHTML = renderModalBody();
                 bindHandlers();
                 const latest = _callbacks.getState();
                 const latestChars = getCharactersInMemory();
@@ -1336,13 +1441,14 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         }
                     }, 2200);
                 }
-                showToast(
-                    'success',
+showToast(
+    'success',
                     hasChanges
                         ? `扫描完成：已更新 ${latestChars.length} 张角色卡绑定状态`
-                        : '✓ 已重新扫描，未发现新增变动',
-                );
-            }
+    : '✓ 已重新扫描，未发现新增变动',
+);
+    restoreScanScrollForRerender(savedScanScroll);
+}
         });
 
         modal.querySelector('#wbo-import-selected-books-btn')?.addEventListener('click', async (ev) => {
@@ -1381,15 +1487,17 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 await flushWorldInfoListRefresh();
             }
             await _callbacks.onRescan();
-            const body = modal.querySelector('.wbo-modal-body');
-            if (body) {
-                body.innerHTML = renderModalBody();
+const body = modal.querySelector('.wbo-modal-body');
+if (body) {
+    const savedScanScroll = captureScanScrollForRerender();
+    body.innerHTML = renderModalBody();
                 bindHandlers();
                 const nextStatus = modal.querySelector('#wbo-scan-status');
                 if (nextStatus) {
-                    nextStatus.textContent = `导入完成：成功 ${imported} 本，跳过 ${skipped} 本${failed > 0 ? `，失败 ${failed} 本` : ''}。`;
-                }
-            }
+        nextStatus.textContent = `导入完成：成功 ${imported} 本，跳过 ${skipped} 本${failed > 0 ? `，失败 ${failed} 本` : ''}。`;
+    }
+    restoreScanScrollForRerender(savedScanScroll);
+}
             if (imported > 0) {
                 showToast('success', `已导入 ${imported} 本角色世界书`);
             }

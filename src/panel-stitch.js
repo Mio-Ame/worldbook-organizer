@@ -230,6 +230,8 @@ export function openWorldbookStitchModal({
         rightCache: { worldbook: null, preset: null },
         leftScrollMem: restoreLeft ? new Map(session.leftScrollMem) : new Map(),
         rightScrollMem: restoreRight ? new Map(session.rightScrollMem) : new Map(),
+        leftScrollAnchors: new Map(),
+        rightScrollAnchors: new Map(),
         inlineDiff: null,          // active in-window compare/diff options | null
         leftGroupConfig: null,
         rightGroupConfig: null,
@@ -963,46 +965,113 @@ export function openWorldbookStitchModal({
         // WHY: The loading placeholder has scrollTop 0 before the stored list is restored.
         if (!listEl?.querySelector('[data-entry-wrap]')) return;
         const mem = side === 'left' ? state.leftScrollMem : state.rightScrollMem;
-        mem.set(getPaneScrollKey(side), listEl.scrollTop || 0);
+        const key = getPaneScrollKey(side);
+        mem.set(key, listEl.scrollTop || 0);
+        const anchors = side === 'left' ? state.leftScrollAnchors : state.rightScrollAnchors;
+        const anchor = capturePaneListAnchor(listEl);
+        if (anchor) anchors.set(key, anchor);
+        else anchors.delete(key);
+    }
+
+    function capturePaneListAnchor(listEl) {
+        if (!listEl) return null;
+        const listRect = listEl.getBoundingClientRect();
+        const candidates = listEl.querySelectorAll('[data-entry-uid], [data-group-id]');
+        let best = null;
+        for (const el of candidates) {
+            const rect = el.getBoundingClientRect();
+            if (!(rect.height > 0) || rect.bottom <= listRect.top + 0.5 || rect.top >= listRect.bottom - 0.5) continue;
+            if (!best || rect.top < best.top) {
+                const entryId = el.getAttribute('data-entry-uid');
+                const groupId = el.getAttribute('data-group-id');
+                best = {
+                    top: rect.top,
+                    kind: entryId !== null ? 'entry' : 'group',
+                    id: String(entryId !== null ? entryId : groupId),
+                    offset: rect.top - listRect.top,
+                };
+            }
+        }
+        if (!best) return null;
+        const { top, ...anchor } = best;
+        return anchor;
+    }
+
+    function restoreListScrollPosition(listEl, side, savedTop, savedAnchor) {
+        if (!listEl) return;
+        const key = getPaneScrollKey(side);
+        const anchors = side === 'left' ? state.leftScrollAnchors : state.rightScrollAnchors;
+        const anchor = savedAnchor || anchors.get(key) || null;
+        if (anchor && anchor.id) {
+            const attr = anchor.kind === 'entry' ? 'data-entry-uid' : 'data-group-id';
+            const el = listEl.querySelector(`[${attr}="${cssAttrEscape(String(anchor.id))}"]`);
+            if (el && el.getClientRects().length > 0) {
+                const listRect = listEl.getBoundingClientRect();
+                const currentOffset = el.getBoundingClientRect().top - listRect.top;
+                const maxScroll = Math.max(0, (listEl.scrollHeight || 0) - (listEl.clientHeight || 0));
+                const next = listEl.scrollTop + (currentOffset - Number(anchor.offset || 0));
+                // Test/legacy viewports without live geometry report the anchor at its saved offset even
+                // after a fresh DOM mount; in that case the numeric memory is the reliable fallback.
+                const geometryMoved = Math.abs(currentOffset - Number(anchor.offset || 0)) > 0.5;
+                if (geometryMoved || next > 0 || !(Number(savedTop) > 0)) {
+                    listEl.scrollTop = Math.max(0, Math.min(maxScroll, next));
+                    return;
+                }
+            }
+        }
+        const targetTop = Number.isFinite(savedTop) ? savedTop : (state[side + 'ScrollMem'].get(key) || 0);
+        if (targetTop > 0) {
+            const maxScroll = Math.max(0, (listEl.scrollHeight || 0) - (listEl.clientHeight || 0));
+            listEl.scrollTop = maxScroll > 0 ? Math.min(targetTop, maxScroll) : targetTop;
+        }
     }
 
     function restorePaneScroll(side) {
         const listEl = root.querySelector(`[data-pane-list="${side}"]`);
         if (!listEl) return;
-        const mem = side === 'left' ? state.leftScrollMem : state.rightScrollMem;
-        const saved = mem.get(getPaneScrollKey(side));
-        if (Number.isFinite(saved) && saved > 0) {
-            const maxScroll = Math.max(0, (listEl.scrollHeight || 0) - (listEl.clientHeight || 0));
-            listEl.scrollTop = maxScroll > 0 ? Math.min(saved, maxScroll) : saved;
-        }
+        const savedTop = state[side + 'ScrollMem'].get(getPaneScrollKey(side)) || 0;
+        restoreListScrollPosition(listEl, side, savedTop, null);
     }
 
     function captureScrollPositions(changedSide) {
-        if (changedSide !== 'left') savePaneScroll('left');
-        if (changedSide !== 'right') savePaneScroll('right');
         const leftList = root.querySelector('[data-pane-list="left"]');
         const rightList = root.querySelector('[data-pane-list="right"]');
+        const captureSide = (side, listEl) => {
+            const key = getPaneScrollKey(side);
+            const mem = state[side + 'ScrollMem'];
+            const anchors = state[side + 'ScrollAnchors'];
+            if (changedSide === side) {
+                return { top: mem.get(key) || 0, anchor: anchors.get(key) || null };
+            }
+            savePaneScroll(side);
+            return {
+                top: listEl ? (listEl.scrollTop || 0) : (mem.get(key) || 0),
+                anchor: anchors.get(key) || null,
+            };
+        };
+        const left = captureSide('left', leftList);
+        const right = captureSide('right', rightList);
         return {
-            leftTop: changedSide !== 'left' && leftList ? leftList.scrollTop : (state.leftScrollMem.get(getPaneScrollKey('left')) || 0),
-            rightTop: changedSide !== 'right' && rightList ? rightList.scrollTop : (state.rightScrollMem.get(getPaneScrollKey('right')) || 0),
+            leftTop: left.top,
+            rightTop: right.top,
+            leftAnchor: left.anchor,
+            rightAnchor: right.anchor,
         };
     }
 
     function restoreScrollPositions(saved) {
         const leftList = root.querySelector('[data-pane-list="left"]');
         const rightList = root.querySelector('[data-pane-list="right"]');
-        if (leftList) {
-            const targetTop = saved && Number.isFinite(saved.leftTop)
-                ? saved.leftTop
-                : (state.leftScrollMem.get(getPaneScrollKey('left')) || 0);
-            if (targetTop > 0) leftList.scrollTop = targetTop;
-        }
-        if (rightList) {
-            const targetTop = saved && Number.isFinite(saved.rightTop)
-                ? saved.rightTop
-                : (state.rightScrollMem.get(getPaneScrollKey('right')) || 0);
-            if (targetTop > 0) rightList.scrollTop = targetTop;
-        }
+        restoreListScrollPosition(
+            leftList, 'left',
+            saved && Number.isFinite(saved.leftTop) ? saved.leftTop : undefined,
+            saved?.leftAnchor || null,
+        );
+        restoreListScrollPosition(
+            rightList, 'right',
+            saved && Number.isFinite(saved.rightTop) ? saved.rightTop : undefined,
+            saved?.rightAnchor || null,
+        );
     }
 
     function buildEntryActiveChecker(kind, groupConfig) {
@@ -2343,6 +2412,8 @@ export function openWorldbookStitchModal({
         state.rightCollapsedGroups = new Set(plan.workspace.rightCollapsedGroups);
         state.leftScrollMem = new Map(plan.workspace.leftScrollMem);
         state.rightScrollMem = new Map(plan.workspace.rightScrollMem);
+        state.leftScrollAnchors = new Map();
+        state.rightScrollAnchors = new Map();
         state.splitRatio = plan.workspace.splitRatio;
         state.loadingLeft = Boolean(state.leftTarget && state.leftKind !== 'favorites');
         state.loadingRight = Boolean(state.rightTarget && state.rightKind !== 'favorites');
@@ -6587,6 +6658,56 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         }
     }
 
+    /** Update only the diff/status pills of an unchanged pane, keeping its DOM and scroll state. */
+    function syncPaneDiffBadges(side) {
+        const list = root?.querySelector(`[data-pane-list="${side}"]`);
+        if (!list) return;
+        const isLeft = side === 'left';
+        const kind = isLeft ? state.leftKind : state.rightKind;
+        const isFavPane = kind === 'favorites';
+        const bothComparable = Boolean(
+            state.leftTarget && state.rightTarget
+            && state.leftKind !== 'favorites' && state.rightKind !== 'favorites',
+        );
+        const items = isLeft ? state.leftItems : state.rightItems;
+        const byUid = new Map((items || []).map((entry) => [String(entry.uid), entry]));
+        const resolveSpec = (status) => {
+            if (isFavPane) return { cls: 'is-status-neutral', label: '对比', title: '点击打开对比视图' };
+            if (!bothComparable) return null;
+            if (status === 'modified') return { cls: 'is-status-modified', label: '有差异', title: '与对侧有差异，点击查看详细对比' };
+            if (status === 'only') return { cls: 'is-status-only', label: '仅本侧', title: '仅本侧存在，点击查看条目内容' };
+            if (status === 'same') return { cls: 'is-status-same', label: '相同', title: '两侧内容一致，点击查看对比' };
+            return null;
+        };
+        list.querySelectorAll('.wbo-stitch-entry-wrap[data-entry-uid]').forEach((wrap) => {
+            const uid = String(wrap.getAttribute('data-entry-uid') ?? '');
+            const entry = byUid.get(uid);
+            if (!entry) return;
+            const controls = isFavPane
+                ? wrap.querySelector('.wbo-stitch-entry-bottom .wbo-stitch-entry-controls')
+                : wrap.querySelector('.wbo-stitch-entry-top .wbo-stitch-entry-controls');
+            if (!controls) return;
+            const existing = controls.querySelector(':scope > [data-open-diff]');
+            const spec = resolveSpec(entry.stitchStatus);
+            if (!spec) {
+                existing?.remove();
+                return;
+            }
+            let btn = existing;
+            if (!btn) {
+                btn = document.createElement('button');
+                btn.type = 'button';
+                btn.setAttribute('data-open-diff', side);
+                btn.setAttribute('data-uid', uid);
+                const anchor = controls.querySelector('.wbo-stitch-switch, [data-entry-star], [data-row-menu-toggle]');
+                controls.insertBefore(btn, anchor || null);
+            }
+            btn.className = `wbo-stitch-row-diff-btn ${spec.cls}`;
+            btn.textContent = spec.label;
+            btn.title = spec.title;
+        });
+    }
+
     function toggleReplacePicker() {
         if (state.replacePicker) {
             clearOpenMenuStates('replacePicker');
@@ -8436,6 +8557,14 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         }
         activeInlineDiffView = null;
 
+        // Single-side browse renders keep the untouched pane's DOM (and its listeners/scroll).
+        let preservedPane = null;
+        if (!state.inlineDiff && (changedSide === 'left' || changedSide === 'right')) {
+            const otherSide = changedSide === 'left' ? 'right' : 'left';
+            const oldPane = root.querySelector(`[data-stitch-pane="${otherSide}"]`);
+            if (oldPane?.querySelector('[data-pane-list]')) preservedPane = { side: otherSide, node: oldPane };
+        }
+
         const worldList = allWorldNames();
         root.innerHTML = `
             <div class="wbo-stitch-win-chrome" data-wbo-drag-handle>
@@ -8468,13 +8597,25 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         const nextForm = previousForm && root.querySelector('[data-create-entry-form=' + formSide + ']');
         if (nextForm) restoreNewEntryFields(nextForm, readNewEntryFields(previousForm));
         bindAllEvents();
+        if (preservedPane) {
+            const freshPane = root.querySelector(`[data-stitch-pane="${preservedPane.side}"]`);
+            if (freshPane && preservedPane.node) {
+                freshPane.replaceWith(preservedPane.node);
+                syncPaneDiffBadges(preservedPane.side);
+            }
+        }
         // WHY: the head must be folded before the toolbox portal is measured/positioned.
         syncPaneCompactHeads();
         ensurePaneResizeObserver();
         mountActiveBodyPortals();
         positionFavPicker();
         syncStatusStripOverflowHints();
-        if (saved) restoreScrollPositions(saved);
+        if (saved) {
+            restoreScrollPositions(saved);
+            globalThis.requestAnimationFrame?.(() => {
+                if (!disposed && root?.isConnected) restoreScrollPositions(saved);
+            });
+        }
     }
 
     if (state.leftTarget && state.leftKind !== 'favorites') state.loadingLeft = true;

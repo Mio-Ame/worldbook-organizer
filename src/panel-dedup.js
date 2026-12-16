@@ -676,7 +676,7 @@ export function openWorldbookDedupModal({
                         const pairA = keep;
                         const pairB = g.books.find((n) => n !== keep) || g.books[1] || '';
                         return `
-                            <div class="wbo-dedup-card">
+                    <div class="wbo-dedup-card" data-dedup-card="exact:${esc(g.books.join('|'))}">
                                 <div class="wbo-dedup-card-head">
                                     <span class="wbo-dedup-card-title"><strong>${g.books.length} 本完全相同</strong> · ${g.entryCount} 条</span>
                                     <div class="wbo-dedup-card-btns">
@@ -704,7 +704,7 @@ export function openWorldbookDedupModal({
                         const { books, relationLabel } = presentSimilarPair(p);
                         const sharedEntries = p.matchedEntryCount ?? p.sharedCount;
                         return `
-                            <div class="wbo-dedup-card">
+                    <div class="wbo-dedup-card" data-dedup-card="similar:${esc(books.join('|'))}">
                                 <div class="wbo-dedup-card-head">
                                     <span class="wbo-dedup-card-title" title="${esc(relationLabel)} · 共同 ${sharedEntries} 条"><strong>${esc(relationLabel)}</strong> · 共同 ${sharedEntries} 条</span>
                                     <div class="wbo-dedup-card-btns">
@@ -734,7 +734,7 @@ export function openWorldbookDedupModal({
                     const pairB = names.find((n) => n !== keep) || names[1] || '';
                     const keepLabel = shouldUseNewerVariantBadge(g) ? '较新版' : '推荐保留';
                     return `
-                        <div class="wbo-dedup-card">
+                    <div class="wbo-dedup-card" data-dedup-card="variant:${esc(g.baseName)}">
                             <div class="wbo-dedup-card-head">
                                 <span class="wbo-dedup-card-title is-variant" title="基准名：${esc(g.baseName)}（${g.books.length} 本）"><span class="wbo-dedup-card-title-prefix">基准名：</span><strong class="wbo-dedup-card-title-main">${esc(g.baseName)}</strong><span class="wbo-dedup-card-title-suffix">（${g.books.length} 本）</span></span>
                                 <div class="wbo-dedup-card-btns">
@@ -764,9 +764,45 @@ export function openWorldbookDedupModal({
         `;
     }
 
+    function captureDedupCardAnchor(container) {
+        if (!container) return null;
+        const box = container.getBoundingClientRect();
+        let anchor = null;
+        for (const card of container.querySelectorAll('.wbo-dedup-card[data-dedup-card]')) {
+            const rect = card.getBoundingClientRect();
+            if (!(rect.height > 0) || rect.bottom <= box.top + 0.5 || rect.top >= box.bottom - 0.5) continue;
+            if (!anchor || rect.top < anchor.top) {
+                anchor = {
+                    top: rect.top,
+                    key: card.getAttribute('data-dedup-card'),
+                    offset: rect.top - box.top,
+                };
+            }
+        }
+        return anchor ? { key: anchor.key, offset: anchor.offset } : null;
+    }
+
+    function restoreDedupCardAnchor(container, savedAnchor, fallbackTop) {
+        if (!container) return;
+        if (savedAnchor?.key) {
+            const card = [...container.querySelectorAll('.wbo-dedup-card[data-dedup-card]')]
+                .find((el) => el.getAttribute('data-dedup-card') === savedAnchor.key);
+            if (card && card.getClientRects().length > 0) {
+                const box = container.getBoundingClientRect();
+                const currentOffset = card.getBoundingClientRect().top - box.top;
+                const maxScroll = Math.max(0, (container.scrollHeight || 0) - (container.clientHeight || 0));
+                container.scrollTop = Math.max(0, Math.min(maxScroll, container.scrollTop + currentOffset - Number(savedAnchor.offset || 0)));
+                return;
+            }
+        }
+        const maxScroll = Math.max(0, (container.scrollHeight || 0) - (container.clientHeight || 0));
+        container.scrollTop = Math.max(0, Math.min(maxScroll, Number(fallbackTop) || 0));
+    }
+
     function render({ preserveScroll = false } = {}) {
         const bodyEl = root.querySelector('.wbo-dedup-body');
         const savedScroll = preserveScroll && bodyEl ? bodyEl.scrollTop : 0;
+        const savedAnchor = preserveScroll && bodyEl ? captureDedupCardAnchor(bodyEl) : null;
 
         const res = state.result;
         const pct = state.progress.total > 0
@@ -788,16 +824,18 @@ export function openWorldbookDedupModal({
                 </div>
             ` : ''}
             <div class="wbo-dedup-body${!res && !state.scanning ? ' is-unscanned' : ''}">${renderActiveCategoryBody()}</div>
-            ${selectedArr.length > 0 ? `
-                <div class="wbo-dedup-footer">
-                    <span>已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}</span>
-                    <div class="wbo-dedup-footer-actions">
-                        <button type="button" class="wbo-stitch-chip-btn" data-dedup-clear-del>清空</button>
-                        <button type="button" class="wbo-stitch-chip-btn is-danger" data-dedup-exec-del>删除选中 (${selectedArr.length})</button>
-                    </div>
+            <div class="wbo-dedup-footer"${selectedArr.length === 0 ? ' hidden style="display:none"' : ''}>
+                <span>已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}</span>
+                <div class="wbo-dedup-footer-actions">
+                    <button type="button" class="wbo-stitch-chip-btn" data-dedup-clear-del>清空</button>
+                    <button type="button" class="wbo-stitch-chip-btn is-danger" data-dedup-exec-del>删除选中 (${selectedArr.length})</button>
                 </div>
-            ` : ''}
+            </div>
         `;
+        if (preserveScroll) {
+            const nextBody = root.querySelector('.wbo-dedup-body');
+            restoreDedupCardAnchor(nextBody, savedAnchor, savedScroll);
+        }
 
         // Bind events
         root.querySelectorAll('[data-dedup-cat]').forEach((btn) => {
@@ -906,16 +944,21 @@ export function openWorldbookDedupModal({
                 state.autoDeleteKeeps.delete(cb.value);
                 if (cb.checked) state.selectedDelete.add(cb.value);
                 else state.selectedDelete.delete(cb.value);
-                const footer = root.querySelector('.wbo-dedup-footer');
-                if (state.selectedDelete.size === 0) {
-                    footer?.remove();
-                    return;
+            const footer = root.querySelector('.wbo-dedup-footer');
+            if (state.selectedDelete.size === 0) {
+                if (footer) {
+                    footer.hidden = true;
+                    footer.style.display = 'none';
                 }
-                if (!footer) {
-                    render({ preserveScroll: true });
-                    return;
-                }
-                const selectedArr = [...state.selectedDelete];
+                return;
+            }
+            if (!footer) {
+                render({ preserveScroll: true });
+                return;
+            }
+            footer.hidden = false;
+            footer.style.display = '';
+            const selectedArr = [...state.selectedDelete];
                 const riskyCount = selectedArr.filter((name) => {
                     const m = state.metaMap.get(name) || {};
                     return m.isGlobal || m.boundCount > 0;
