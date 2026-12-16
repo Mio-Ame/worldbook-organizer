@@ -232,8 +232,6 @@ export function openWorldbookStitchModal({
         rightScrollMem: restoreRight ? new Map(session.rightScrollMem) : new Map(),
         leftScrollAnchors: new Map(),
         rightScrollAnchors: new Map(),
-        leftRenderLimit: 80,
-        rightRenderLimit: 80,
         inlineDiff: null,          // active in-window compare/diff options | null
         leftGroupConfig: null,
         rightGroupConfig: null,
@@ -1223,7 +1221,6 @@ function scheduleDeferredSyntaxScan() {
             }
             state.leftGroupConfig = null;
             state.loadingLeft = kind !== 'favorites' && Boolean(clean);
-            state.leftRenderLimit = 80;
         } else {
             state.rightKind = kind;
             state.rightBrowseKind = kind;
@@ -1237,7 +1234,6 @@ function scheduleDeferredSyntaxScan() {
             }
             state.rightGroupConfig = null;
             state.loadingRight = kind !== 'favorites' && Boolean(clean);
-            state.rightRenderLimit = 80;
         }
         if (!restoring && !sameLoadedTarget) markActiveProjectDirty();
         if (!sameLoadedTarget) recomputeAlignment();
@@ -5539,24 +5535,13 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             ? buildGroupedSectionsForEntries(visible, groupCfg, { hideEmpty: Boolean(query || paneStatusFilter !== 'all' || onlyEnabled) })
             : null;
 
-    const renderLimit = Math.max(20, Number(side === 'left' ? state.leftRenderLimit : state.rightRenderLimit) || 80);
-    const loadMoreHtml = (hidden) => hidden > 0
-        ? `<div class="wbo-stitch-load-more-wrap"><button type="button" class="wbo-stitch-chip-btn wbo-stitch-load-more" data-pane-load-more="${side}">显示更多（还有 ${hidden} 条）</button></div>`
-        : '';
     if (!sections) {
-        const shown = visible.slice(0, renderLimit);
-        return shown.map(renderEntryRowHtml).join('') + loadMoreHtml(visible.length - shown.length);
+        return visible.map(renderEntryRowHtml).join('');
     }
 
-    let remaining = renderLimit;
-    let consumed = 0;
     const parts = [];
     for (const sec of sections) {
-        if (remaining <= 0) break;
-        const totalEntries = sec.entries.length;
-        const shownEntries = sec.entries.slice(0, remaining);
-        consumed += shownEntries.length;
-        remaining -= totalEntries > remaining ? remaining : totalEntries;
+        const shownEntries = sec.entries;
         const isCollapsed = collapsedSet.has(sec.id);
         const isGroupOff = sec.enabled === false;
         const showPresetSwitch = kind === 'preset' && sec.id !== '__ungrouped__';
@@ -5583,7 +5568,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         </div>
         `);
     }
-    return parts.join('') + loadMoreHtml(visible.length - consumed);
+    return parts.join('');
 }
 
     function renderCreateEntryFormHtml(side) {
@@ -6797,15 +6782,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             const side = wrap.getAttribute('data-entry-wrap');
             const uidKey = String(wrap.getAttribute('data-entry-uid') ?? '');
             bindInlinePanelEvents(panel, wrap, side, uidKey);
-        });
-        container.querySelectorAll('[data-pane-load-more]').forEach((moreBtn) => {
-            moreBtn.addEventListener('click', () => {
-                const side = moreBtn.getAttribute('data-pane-load-more');
-                if (side !== 'left' && side !== 'right') return;
-                const limitKey = side === 'left' ? 'leftRenderLimit' : 'rightRenderLimit';
-                state[limitKey] = (Number(state[limitKey]) || 80) + 80;
-                refreshPaneList(side);
-            });
         });
     }
 

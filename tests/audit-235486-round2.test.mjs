@@ -34,6 +34,8 @@ test('audit 2.35.486 round 2: core algorithms and guards stay fixed', () => {
     assert.match(diff, /pushBoundedUnit/);
     assert.match(diff, /const chunkSize = 32/);
     const stitch = read('src/panel-stitch.js');
+    assert.doesNotMatch(stitch, /data-pane-load-more|显示更多（还有/);
+    assert.doesNotMatch(stitch, /leftRenderLimit|rightRenderLimit/);
     assert.match(stitch, /if \(originIsVirtual \|\| !isOriginActiveOnSide\(\)\) return;/);
     assert.match(stitch, /if \(kind === 'favorites' \|\| isVirtualSide\(side\)\) return;/);
     const scan = read('src/panel-scan.js');
