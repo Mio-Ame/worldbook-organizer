@@ -764,7 +764,7 @@ function syncRestorePill() {
     const pill = document.createElement('button');
     pill.id = RESTORE_PILL_ID;
     pill.type = 'button';
-    pill.className = 'wbo-restore-pill';
+    pill.className = 'wbo-restore-pill wbo-theme-scope';
     applyThemeClass(pill);
     pill.innerHTML = `<i class="fa-regular fa-window-restore"></i><span>世界书管理 · 点击恢复</span>`;
     bindDrawerSafeBubbleGuard(pill);

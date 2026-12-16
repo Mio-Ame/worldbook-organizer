@@ -230,7 +230,8 @@
 }
 
 /* Body portals sit outside .wbo-stitch-modal: mirror R19 font inheritance and R43 soft tint tokens. */
-.wbo-stitch-portal-popover {
+.wbo-stitch-portal-popover,
+.wbo-acc-fav-popover {
     font-family: var(--wbo-panel-font, inherit) !important;
     --wbo-st-accent-tone: var(--wbo-accent, #4A6578);
     --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 12%, var(--wbo-surface, #fcfcfb));
@@ -246,12 +247,14 @@
     --wbo-st-head-divider: color-mix(in srgb, var(--wbo-border-strong, #c8c8c0) 62%, var(--wbo-bg, #f6f6f3));
 }
 
-.wbo-stitch-portal-popover:is(:not([data-wbo-palette]), [data-wbo-palette="classic"]) {
+.wbo-stitch-portal-popover:is(:not([data-wbo-palette]), [data-wbo-palette="classic"]),
+.wbo-acc-fav-popover:is(:not([data-wbo-palette]), [data-wbo-palette="classic"]) {
     --wbo-st-accent-tone: #4A6578;
     --wbo-st-active-fg: #ffffff;
 }
 
-.wbo-stitch-portal-popover.wbo-theme-dark {
+.wbo-stitch-portal-popover.wbo-theme-dark,
+.wbo-acc-fav-popover.wbo-theme-dark {
     --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 18%, var(--wbo-surface, #232429));
     --wbo-st-accent-border: color-mix(in srgb, var(--wbo-st-accent-tone) 42%, var(--wbo-border-strong, #484a52));
     --wbo-st-accent-ink: color-mix(in srgb, var(--wbo-st-accent-tone) 38%, var(--wbo-fg, #e7e7e4));
@@ -264,12 +267,14 @@
     --wbo-st-head-divider: color-mix(in srgb, var(--wbo-border-strong, #484a52) 64%, var(--wbo-bg, #191a1d));
 }
 
-.wbo-stitch-portal-popover.wbo-theme-dark:is(:not([data-wbo-palette]), [data-wbo-palette="classic"]) {
+.wbo-stitch-portal-popover.wbo-theme-dark:is(:not([data-wbo-palette]), [data-wbo-palette="classic"]),
+.wbo-acc-fav-popover.wbo-theme-dark:is(:not([data-wbo-palette]), [data-wbo-palette="classic"]) {
     --wbo-st-accent-tone: #7DA2B8;
     --wbo-st-active-fg: #14191F;
 }
 
-.wbo-stitch-portal-popover.wbo-theme-dark[data-wbo-palette="host"] {
+.wbo-stitch-portal-popover.wbo-theme-dark[data-wbo-palette="host"],
+.wbo-acc-fav-popover.wbo-theme-dark[data-wbo-palette="host"] {
     --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 20%, var(--wbo-surface, #232429));
     --wbo-st-accent-ink: color-mix(in srgb, var(--wbo-st-accent-tone) 38%, var(--wbo-fg, #e7e7e4));
     --wbo-st-active-fg: var(--wbo-accent-fg, var(--wbo-bg, #191a1d));
@@ -279,7 +284,8 @@
     --wbo-st-pill-active-fg: var(--wbo-st-accent-ink);
 }
 
-.wbo-stitch-portal-popover :where(button, input, select, textarea) {
+.wbo-stitch-portal-popover :where(button, input, select, textarea),
+.wbo-acc-fav-popover :where(button, input, select, textarea) {
     font-family: inherit !important;
 }
 

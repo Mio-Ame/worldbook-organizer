@@ -735,13 +735,24 @@ function mountEnhancedDropdownBar(optionsHost, bar, searchInput) {
         const searchBox = searchInput?.closest('.gr-search-box') || searchInput;
         if (searchBox?.parentElement === scrollable) sticky.appendChild(searchBox);
         if (typeof ResizeObserver === 'function') {
-            const observer = new ResizeObserver(() => {
-                if (sticky.isConnected) {
-                    scrollable.style.setProperty('--wbo-enhanced-toolbar-height', `${sticky.offsetHeight}px`);
-                } else {
+            let lastToolbarHeight = -1;
+            let toolbarRaf = 0;
+            const writeToolbarHeight = () => {
+                toolbarRaf = 0;
+                if (!sticky.isConnected) {
                     observer.disconnect();
                     _activeEnhancedObservers.delete(observer);
+                    return;
                 }
+                const height = sticky.offsetHeight;
+                if (height === lastToolbarHeight) return;
+                lastToolbarHeight = height;
+                scrollable.style.setProperty('--wbo-enhanced-toolbar-height', `${height}px`);
+            };
+            const observer = new ResizeObserver(() => {
+                if (toolbarRaf) return;
+                if (typeof requestAnimationFrame === 'function') toolbarRaf = requestAnimationFrame(writeToolbarHeight);
+                else writeToolbarHeight();
             });
             observer.observe(sticky);
             _activeEnhancedObservers.add(observer);
@@ -1464,7 +1475,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.471';
+export const PLUGIN_VERSION = '2.35.472';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -3946,7 +3957,7 @@ function syncMobileEditorAnchorObserver(selectEl, trigger) {
     _mobileEditorAnchorTargets = targets;
     _mobileEditorAnchorObserver = new ResizeObserver(() => {
         if (_mobileEditorTrigger === trigger && _mobileEditorAnchorSelect === selectEl) {
-            placeMobileEditorTrigger(selectEl, trigger);
+            scheduleMobileEditorTriggerPlacement();
         }
     });
     for (const target of targets) _mobileEditorAnchorObserver.observe(target);
