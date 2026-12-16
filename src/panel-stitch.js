@@ -6910,11 +6910,26 @@ export function openWorldbookStitchModal({
                         && String(f?.sourceName ?? '').trim() === paneTarget
                         && String(f?.sourceUid ?? '').trim() === uidKey.trim()
                     )));
+                const oppositeSide = menuSide === 'left' ? 'right' : 'left';
+                const oppositeKind = oppositeSide === 'left' ? state.leftKind : state.rightKind;
+                const oppositeName = String(oppositeSide === 'left' ? state.leftTarget : state.rightTarget || '').trim();
+                const canCopyToOther = Boolean(
+                    menuEntry
+                    && oppositeName
+                    && oppositeKind !== 'favorites'
+                    && !isVirtualSide(oppositeSide)
+                    && !isVirtualSide(menuSide),
+                );
+                const isMobileMenu = (globalThis.innerWidth || document.documentElement?.clientWidth || 1024) <= 767;
+                const copyOtherLabel = menuSide === 'left'
+                    ? (isMobileMenu ? '复制到下栏' : '复制到右栏')
+                    : (isMobileMenu ? '复制到上栏' : '复制到左栏');
                 const menu = document.createElement('div');
                 menu.className = 'wbo-stitch-row-menu wbo-stitch-portal-popover wbo-theme-scope';
                 menu.setAttribute('data-row-action-menu', menuSide);
                 applyThemeClass(menu);
                 menu.innerHTML = `
+                    ${canCopyToOther ? `<button type="button" class="wbo-stitch-menu-item" data-row-menu-send="${esc(menuSide)}" data-uid="${esc(uidKey)}">${copyOtherLabel}</button>` : ''}
                     ${canCompareDiff ? `<button type="button" class="wbo-stitch-menu-item" data-row-menu-diff="${esc(menuSide)}" data-uid="${esc(uidKey)}">对比差异</button>` : ''}
                     <button type="button" class="wbo-stitch-menu-item" data-row-menu-star="${esc(menuSide)}" data-uid="${esc(uidKey)}">${starred ? '取消收藏' : '收藏此条目'}</button>
                     <button type="button" class="wbo-stitch-menu-item" data-row-menu-copy="${esc(menuSide)}" data-uid="${esc(uidKey)}">复制条目</button>
@@ -6927,6 +6942,14 @@ export function openWorldbookStitchModal({
                     state.rowActionMenu = null;
                     cleanupBodyPortals();
                 };
+                menu.querySelectorAll('[data-row-menu-send]').forEach((b) => b.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    const vSide = b.getAttribute('data-row-menu-send');
+                    const vUid = b.getAttribute('data-uid');
+                    closeRowMenu();
+                    const dir = vSide === 'left' ? 'left-to-right' : 'right-to-left';
+                    void performStitch(dir, [vUid]);
+                }));
                 menu.querySelectorAll('[data-row-menu-diff]').forEach((b) => b.addEventListener('click', (ev) => {
                     ev.stopPropagation();
                     const vSide = b.getAttribute('data-row-menu-diff');

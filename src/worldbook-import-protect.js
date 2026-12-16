@@ -344,7 +344,7 @@ function renderOnboardingExtrasHtml({ disableAttr, disableText = '不需要此�
             <span>以后遇到同名自动顺延共存，不再每次弹窗</span>
         </label>
     `;
-    const disableBtn = `<button type="button" class="wbo-btn wbo-import-disable-btn" ${disableAttr}>${esc(disableText)}</button>`;
+    const disableBtn = `<button type="button" class="wbo-link-btn wbo-import-disable-btn" ${disableAttr}>${esc(disableText)}</button>`;
     const footnote = '<p class="wbo-import-conflict-footnote">可随时在「世界书管理器 → 设置 → 角色与导入」修改或重新开启。</p>';
     return { dontAsk, disableBtn, footnote };
 }
@@ -393,9 +393,9 @@ export function showWorldbookImportConflictModal({
                     <button type="button" class="wbo-btn wbo-import-btn-safe" data-import-choice="rename">${esc(formatPrimaryLabel(single.suggestedName))}</button>
                     <button type="button" class="wbo-btn wbo-import-btn-native" data-import-choice="overwrite">按酒馆原生直接覆盖「${esc(single.originalName)}」</button>
                     <button type="button" class="wbo-btn wbo-import-btn-cancel" data-import-choice="cancel">取消导入世界书</button>
-                    ${disableBtn}
                 </div>
                 ${footnote}
+                <div class="wbo-import-disable-row">${disableBtn}</div>
             </div>
         `
         : `
@@ -1399,9 +1399,9 @@ export function showCharacterFileImportConflictModal({
                     <button type="button" class="wbo-btn wbo-import-btn-safe" data-char-file-choice="rename">${esc(formatPrimaryLabel(single.suggestedName))}</button>
                     <button type="button" class="wbo-btn wbo-import-btn-native" data-char-file-choice="keep">按酒馆原生直接导入（会覆盖旧书）</button>
                     <button type="button" class="wbo-btn wbo-import-btn-cancel" data-char-file-choice="cancel">取消导入角色卡</button>
-                    ${disableBtn}
                 </div>
                 ${footnote}
+                <div class="wbo-import-disable-row">${disableBtn}</div>
             </div>
         `
         : `

@@ -1,5 +1,5 @@
 import { extractWorldbookEntriesForStitchFromPayload, showToast } from './host.js';
-import { closeSubModal, createSubModal } from './panel-window.js';
+import { closeSubModal, createSubModal, esc } from './panel-window.js';
 import { isPhoneLike } from './core/env.js';
 import { createReplacementDraft, pairReplacementEntries, readReplacementCard } from './character-replace-card.js';
 import { commitReplacementCard, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
@@ -58,17 +58,45 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     const diffRoot = modal.querySelector('[data-wbo-replace-diff]');
     const saveOld = modal.querySelector('[data-wbo-replace-merge]');
     const replace = modal.querySelector('[data-wbo-replace-confirm]');
+    const outerFooter = modal.querySelector('.wbo-modal-footer');
     let source, incoming, left, right, mountEntryCompareDiffView;
     let migrations = createReplacementMigrationManager();
 
-    const mayDiscardDraft = () => finished || !(left?.changes || right?.changes)
-        || globalThis.confirm('放弃此次迁移草稿？');
-    const leaveDraft = () => {
-        if (mayDiscardDraft()) closeSubModal({ overlay });
+    const openInPluginConfirm = (message, { confirmText = '确定', danger = false } = {}) => new Promise((resolve) => {
+        let settled = false;
+        const finish = (accepted, overlayToClose = null) => {
+            if (settled) return;
+            settled = true;
+            if (overlayToClose?.isConnected) closeSubModal({ overlay: overlayToClose });
+            resolve(accepted);
+        };
+        const { overlay: cOverlay, modal: cModal } = createSubModal('请确认', `
+            <div class="wbo-step-scroll" style="padding:2px 0 8px;">
+                <p style="margin:0;line-height:1.5;white-space:pre-line;">${esc(message)}</p>
+            </div>
+            <div class="wbo-modal-footer wbo-footer-pair">
+                <button type="button" class="wbo-btn" data-replace-cf-cancel>取消</button>
+                <button type="button" class="wbo-btn ${danger ? 'wbo-btn-danger' : 'wbo-btn-primary'}" data-replace-cf-ok>${esc(confirmText)}</button>
+            </div>
+        `, {
+            stack: true,
+            prompt: true,
+            small: true,
+            autoHeight: true,
+            onCleanup: () => finish(false),
+        });
+        cModal?.querySelector('[data-replace-cf-cancel]')?.addEventListener('click', () => finish(false, cOverlay));
+        cModal?.querySelector('[data-replace-cf-ok]')?.addEventListener('click', () => finish(true, cOverlay));
+    });
+
+    const mayDiscardDraft = async () => finished || !(left?.changes || right?.changes)
+        || await openInPluginConfirm('放弃此次迁移草稿？', { confirmText: '放弃' });
+    const leaveDraft = async () => {
+        if (await mayDiscardDraft()) closeSubModal({ overlay });
     };
     const close = () => {
         if (busy) return;
-        guard(leaveDraft);
+        void guard(leaveDraft);
     };
     bindReplacementChild(nativeDialog, signal, lifecycle.signal, () => closeSubModal({ overlay }), close);
     keepReplaceDialogOpenOnFileCancel(input, lifecycle.signal);
@@ -111,23 +139,35 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         if (result.migrated) refreshAfterDraftMigration();
     }
 
-    function undoMigration(side, uid) {
-        const result = migrations.undo(side, uid, { left, right }, confirmEditedMigration);
+    async function undoMigration(side, uid) {
+        if (!(await confirmEditedMigrationIfNeeded(side, uid))) return;
+        const result = migrations.undo(side, uid, { left, right }, () => true);
         if (result.ok) refreshAfterDraftMigration();
         else if (!result.canceled) showToast('warning', result.error || '无法撤销迁入。');
     }
 
-    function confirmEditedMigration(record) {
+    async function confirmEditedMigrationIfNeeded(side, uid) {
+        const record = migrations.get(side, uid);
+        if (!record) return true;
         const target = record.targetSide === 'left' ? left : right;
-        const title = target.raw(record.targetUid)?.comment || '无标题条目';
-        return globalThis.confirm(`目标卡中的「${title}」迁入后又被编辑。撤销会删除这条已编辑的草稿，确定继续吗？`);
+        const raw = target?.raw(record.targetUid);
+        if (!raw || JSON.stringify(raw) === JSON.stringify(record.snapshot)) return true;
+        const title = raw.comment || '无标题条目';
+        return openInPluginConfirm(`目标卡中的「${title}」迁入后又被编辑。撤销会删除这条已编辑的草稿，确定继续吗？`, {
+            confirmText: '继续撤销',
+            danger: true,
+        });
     }
 
-    function undoMigrations(side, uids) {
+    async function undoMigrations(side, uids) {
         let undone = 0;
         let canceled = false;
         for (const uid of uids || []) {
-            const result = migrations.undo(side, uid, { left, right }, confirmEditedMigration);
+            if (!(await confirmEditedMigrationIfNeeded(side, uid))) {
+                canceled = true;
+                continue;
+            }
+            const result = migrations.undo(side, uid, { left, right }, () => true);
             if (result.ok) undone += 1;
             else if (result.canceled) canceled = true;
         }
@@ -141,6 +181,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         view = null;
         modal.classList.remove('is-mobile-editor-focus');
         reselectControl.hidden = false;
+        if (outerFooter) outerFooter.hidden = false;
         diffRoot.replaceChildren();
         diffRoot.hidden = true;
         overviewRoot.hidden = false;
@@ -152,6 +193,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         overviewRoot.hidden = true;
         diffRoot.hidden = false;
         reselectControl.hidden = true;
+        if (outerFooter) outerFooter.hidden = true;
         view = mountEntryCompareDiffView(diffRoot, {
             pairs, initialIndex, preserveExplicitSameEntry: true,
             leftLabel: '旧卡世界书', rightLabel: '新卡世界书',
@@ -160,6 +202,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             returnToListLabel: '‹ 返回列表',
             mobileFocusMode: true,
             emptySideActionLabels: { leftToRight: '迁入新卡', rightToLeft: '迁入旧卡' },
+            overwriteActionLabels: { leftToRight: '用旧版覆盖新版', rightToLeft: '用新版覆盖旧版' },
             leftName: '旧卡草稿', rightName: '新卡草稿',
             onSaveDraftPatch: (side, uid, patch) => {
                 const result = (side === 'left' ? left : right).patch(uid, patch);
@@ -203,7 +246,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         input.value = '';
         if (!file || busy || finished) return;
         guard(async () => {
-            if (!mayDiscardDraft()) return;
+            if (!(await mayDiscardDraft())) return;
             // WHY: Keep the current comparison available if the newly chosen file cannot be read.
             busy = true;
             updateActions();
@@ -222,11 +265,15 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         if (busy || finished || !source || !right) return;
         const replacing = mode === 'replace';
         const cardName = incoming.card.data.name || incoming.file.name;
-        if (!globalThis.confirm(replacing
-            ? `用「${cardName}」替换当前角色，并绑定对比中的新卡世界书？原聊天会保留，原角色卡上的本地修改会被覆盖。`
-            : source.oldBookFromBinding
-                ? '将草稿写回旧世界书？使用这本书的其他角色也会看到更新。'
-                : '为当前旧角色创建并绑定一本新的世界书？')) return;
+        const confirmed = await openInPluginConfirm(
+            replacing
+                ? `用「${cardName}」替换当前角色，并绑定对比中的新卡世界书？原聊天会保留，原角色卡上的本地修改会被覆盖。`
+                : source.oldBookFromBinding
+                    ? '将草稿写回旧世界书？使用这本书的其他角色也会看到更新。'
+                    : '为当前旧角色创建并绑定一本新的世界书？',
+            { confirmText: replacing ? '确认替换' : '确认保存' },
+        );
+        if (!confirmed) return;
         busy = true;
         updateActions();
         status.textContent = '正在保存…';
@@ -239,9 +286,16 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                 nativeDialog.querySelector('.popup-button-cancel')?.click();
             } else {
                 await commitReplacementOldBook(source, left.draft);
-                status.textContent = '旧世界书已保存，角色卡未替换。';
+                try {
+                    source = await readReplacementWorldbook(avatar, incoming);
+                } catch {
+                    source = { ...source, oldBook: structuredClone(left.draft) };
+                }
+                left = createReplacementDraft(source.oldBook);
+                saveOld.textContent = source.oldBookFromBinding ? '仅更新旧世界书' : '另存旧栏为新世界书';
+                showOverview();
+                status.textContent = '旧世界书已保存，可继续用新卡替换角色。';
             }
-            finished = true;
         } catch (err) {
             status.textContent = err?.message || '未能确认保存。';
             if (replacing) finished = true;

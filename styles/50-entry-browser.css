@@ -571,7 +571,7 @@
 .wbo-cov-chip-group {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: 5px;
     max-width: 100%;
     min-width: 0;
     overflow-wrap: anywhere;
@@ -605,6 +605,12 @@
     border-color: rgba(197, 48, 48, 0.5) !important;
     color: #c53030 !important;
     background: rgba(197, 48, 48, 0.12) !important;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-cov-mini-btn.is-danger:hover {
+    border-color: rgba(252, 165, 165, 0.55) !important;
+    color: #fca5a5 !important;
+    background: rgba(252, 165, 165, 0.14) !important;
 }
 
 .wbo-cov-action-pill {
@@ -670,6 +676,10 @@
 .wbo-cov-same-name-alert p {
     margin: 0;
     text-wrap: pretty;
+}
+
+.wbo-cov-same-name-batch {
+    margin-top: 6px;
 }
 
 .wbo-diff-table,
@@ -2428,23 +2438,32 @@
     overflow-wrap: anywhere;
 }
 
+.wbo-modal.wbo-theme-dark .wbo-import-rename-hint {
+    color: var(--wbo-danger, #fca5a5);
+}
+
 .wbo-import-dont-ask {
     font-size: 12.5px;
     color: var(--wbo-fg);
 }
 
-.wbo-import-conflict-actions .wbo-btn.wbo-import-disable-btn {
-    border-style: dashed !important;
-    border-color: var(--wbo-border) !important;
-    background: transparent !important;
-    color: var(--wbo-fg-muted) !important;
-    font-size: 12px !important;
-    min-height: 30px !important;
-    padding: 5px 10px !important;
+.wbo-import-disable-row {
+    margin-top: -2px;
 }
 
-.wbo-import-conflict-actions .wbo-btn.wbo-import-disable-btn:hover {
-    border-color: var(--wbo-accent) !important;
+.wbo-import-disable-link,
+.wbo-import-disable-btn {
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    font-size: 11.5px !important;
+    padding: 2px 0 !important;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.wbo-import-disable-btn:hover {
     color: var(--wbo-fg) !important;
 }
 

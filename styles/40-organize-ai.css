@@ -1044,6 +1044,10 @@ details[open] > summary .wbo-details-chev {
     color: #c53030;
 }
 
+.wbo-modal.wbo-theme-dark .wbo-sens-banner.is-danger > i {
+    color: #f38b8b;
+}
+
 .wbo-sens-banner > #wbo-sens-banner-text {
     flex: 1 1 200px;
     min-width: 0;

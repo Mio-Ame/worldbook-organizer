@@ -419,12 +419,58 @@ function syncModalHostSurface(el, palette) {
     } catch { /* fallback to CSS host tokens */ }
 }
 
+function parseCssColorLuminance(raw) {
+    const clean = String(raw ?? '').trim();
+    if (!clean) return null;
+    let r = 0, g = 0, b = 0;
+    const rgbMatch = clean.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+    if (rgbMatch) {
+        r = Number(rgbMatch[1]);
+        g = Number(rgbMatch[2]);
+        b = Number(rgbMatch[3]);
+    } else if (/^#[0-9a-f]{3,8}$/i.test(clean)) {
+        const hex = clean.slice(1);
+        if (hex.length === 3 || hex.length === 4) {
+            r = parseInt(hex[0] + hex[0], 16);
+            g = parseInt(hex[1] + hex[1], 16);
+            b = parseInt(hex[2] + hex[2], 16);
+        } else if (hex.length >= 6) {
+            r = parseInt(hex.slice(0, 2), 16);
+            g = parseInt(hex.slice(2, 4), 16);
+            b = parseInt(hex.slice(4, 6), 16);
+        }
+    } else {
+        return null;
+    }
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
+    const lin = (v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function resolveHostAccentFg(el, mode) {
+    try {
+        const readProp = (node, prop) => (node instanceof Element ? globalThis.getComputedStyle?.(node)?.getPropertyValue(prop)?.trim() : '');
+        const rawAccent = readProp(el, '--SmartThemeQuoteColor') || readProp(document?.documentElement, '--SmartThemeQuoteColor');
+        const lum = parseCssColorLuminance(rawAccent);
+        if (lum !== null) return lum >= 0.35 ? '#14181d' : '#ffffff';
+    } catch { /* fallback by mode */ }
+    return mode === 'dark' ? '#14181d' : '#ffffff';
+}
+
 function applyThemeClass(el) {
     if (!el) return;
     const { mode, palette } = getPanelTheme();
     el.classList.remove('wbo-theme-light', 'wbo-theme-dark');
     el.classList.add(`wbo-theme-${mode}`);
     el.setAttribute('data-wbo-palette', palette);
+    if (palette === 'host') {
+        el.style.setProperty('--wbo-accent-fg', resolveHostAccentFg(el, mode));
+    } else {
+        el.style.removeProperty('--wbo-accent-fg');
+    }
     if (el.classList.contains('wbo-manager-modal')) {
         if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');
         else el.removeAttribute('data-wbo-manager-glass');

@@ -1344,11 +1344,17 @@ li.wbo-dd-dupe-hidden {
 }
 
 .wbo-s2-badge.is-global {
-    background: rgba(107, 141, 133, 0.18);
-    border: 1px solid rgba(107, 141, 133, 0.4);
-    color: #6b8d85;
+    background: rgba(47, 111, 100, 0.13);
+    border: 1px solid rgba(47, 111, 100, 0.42);
+    color: #285d54;
     font-weight: 600;
     opacity: 1;
+}
+
+:is(.wbo-theme-dark, body.dark-mode) .wbo-s2-badge.is-global {
+    background: rgba(142, 201, 190, 0.16);
+    border-color: rgba(142, 201, 190, 0.42);
+    color: #9ed4ca;
 }
 
 .wbo-dd-group-note {
@@ -1364,11 +1370,17 @@ li.wbo-dd-dupe-hidden {
 }
 
 .wbo-s2-badge.is-search-match {
-    background: rgba(224, 159, 62, 0.18);
-    border: 1px solid rgba(224, 159, 62, 0.45);
-    color: #d9973a;
+    background: rgba(217, 151, 58, 0.16);
+    border: 1px solid rgba(176, 104, 14, 0.45);
+    color: #8f5306;
     font-weight: 600;
     opacity: 1;
+}
+
+:is(.wbo-theme-dark, body.dark-mode) .wbo-s2-badge.is-search-match {
+    background: rgba(246, 196, 109, 0.16);
+    border-color: rgba(246, 196, 109, 0.42);
+    color: #f6c46d;
 }
 
 .wbo-s2-badge.is-search-origin {

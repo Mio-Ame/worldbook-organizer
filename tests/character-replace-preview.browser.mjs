@@ -383,14 +383,16 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
         const modal = label.closest('.wbo-modal');
         const back = modal.querySelector('[data-diff-close]');
         const status = modal.querySelector('[data-wbo-replace-status]');
+        const outerFooter = modal.querySelector('.wbo-modal-footer');
         return {
             header: label.hidden && back?.textContent.trim() === '‹ 返回列表',
             clearBody: status.textContent === '' && status.getBoundingClientRect().height === 0,
+            footerHidden: Boolean(outerFooter?.hidden),
             footer: [...modal.querySelectorAll('.wbo-modal-footer button')].map(button => button.textContent.trim()),
             draft: modal.querySelector('[data-diff-save]').textContent.trim(),
             align: [...modal.querySelectorAll('[data-diff-backdrop]:not([hidden])')].map(el => getComputedStyle(el).textAlign),
         };
-    }), { header: true, clearBody: true, footer: ['仅更新旧世界书', '用新卡替换角色'], draft: '保存草稿', align: ['left', 'left'] });
+    }), { header: true, clearBody: true, footerHidden: true, footer: ['仅更新旧世界书', '用新卡替换角色'], draft: '保存草稿', align: ['left', 'left'] });
     await cdp.clickSelector('[data-diff-highlight-toggle]');
     assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('[data-wbo-replace-diff] textarea')].map(el => getComputedStyle(el).textAlign)), ['left', 'left']);
     await cdp.clickSelector('[data-diff-mode="line-diff"]');
@@ -402,19 +404,19 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
         const title = modal.querySelector('.wbo-modal-title');
         const chooser = modal.querySelector('[data-wbo-replace-choose]');
         const close = modal.querySelector('.wbo-modal-close');
+        const outerFooter = modal.querySelector('.wbo-modal-footer');
         const onOneLine = nodes => {
             const rects = nodes.map(node => node.getBoundingClientRect());
             const centers = rects.map(rect => rect.top + rect.height / 2);
             return Math.max(...centers) - Math.min(...centers) <= 1;
         };
-        const actions = [...modal.querySelectorAll('.wbo-modal-footer button')];
         return {
             fullTitle: title.scrollWidth <= title.clientWidth + 1,
             headerRow: onOneLine([title, close]),
             pickerTap: chooser.hidden,
-            footerRow: onOneLine(actions) && actions.every(button => button.scrollWidth <= button.clientWidth + 1),
+            footerHidden: Boolean(outerFooter?.hidden),
         };
-    }), { fullTitle: true, headerRow: true, pickerTap: true, footerRow: true });
+    }), { fullTitle: true, headerRow: true, pickerTap: true, footerHidden: true });
     await cdp.resizeViewport(VIEWPORTS.mobile.width, VIEWPORTS.mobile.height);
     await cdp.evalFn(() => window.pickFixtureCard('invalid'));
     await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-status]')?.textContent.includes('请选择带角色数据'));

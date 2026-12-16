@@ -61,9 +61,9 @@ export function openImportRulesModal({ intro = false, stack = false, onResolved 
                         <input type="checkbox" data-import-apply-existing${scanPending ? ' disabled' : ''}>
                         <span>同时归类已有的 ${existingBooks.length} 本未分组世界书</span>
                     </label>
-                    ${scanPending ? '<p class="wbo-subtle-tip">先扫描角色卡，再处理已有世界书。</p>' : ''}` : ''}
+                    ${scanPending ? '<p class="wbo-subtle-tip">先扫描角色卡，再处理已有世界书。<button type="button" class="wbo-link-btn" data-import-open-scan style="margin-left:6px;">去扫描</button></p>' : ''}` : ''}
             </section>
-            ${intro ? '<p class="wbo-subtle-tip">之后可在「设置 → 识别与适配 → 导入归类」修改。</p>' : `
+            ${intro ? '<p class="wbo-subtle-tip">之后可在「世界书管理器 → 设置 → 角色与导入」修改。</p>' : `
                 <section class="wbo-card">
                     <div class="wbo-ai-section-head">
                         <span>自定义标题规则</span>
@@ -206,6 +206,12 @@ export function openImportRulesModal({ intro = false, stack = false, onResolved 
         close();
         onResolved?.();
         showToast('success', moved ? `已保存规则，并归类 ${moved} 本世界书` : '已保存导入归类规则');
+    });
+
+    modal.querySelector('[data-import-open-scan]')?.addEventListener('click', async () => {
+        close();
+        const { openScanAndImportModal } = await import('./panel-scan.js');
+        openScanAndImportModal();
     });
 
     syncDestination();

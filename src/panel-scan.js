@@ -309,6 +309,9 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         <p>以下 <b>${totalSameNameCount}</b> 本世界书与角色卡绑定的世界书同名或相近，但没有绑定到角色卡。</p>
                         <p>原因可能是角色的旧版本世界书、角色卡未扫描，或需要手动绑定到对应角色。</p>
                         <p>目前暂未自动归入「角色世界书」，确认属于角色时可一键归类。</p>
+                        <div class="wbo-cov-same-name-batch">
+                            <button type="button" class="wbo-btn wbo-btn-primary" data-cov-assign-all-char>全部归入角色世界书（${totalSameNameCount} 本）</button>
+                        </div>
                     </div>
                     ${renderCovTable(rowsHtml, '角色名')}
                 `,
@@ -971,6 +974,36 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                     },
                 });
             });
+        });
+
+        modal.querySelector('[data-cov-assign-all-char]')?.addEventListener('click', async () => {
+            if (!_callbacks) return;
+            const tabKey = getActiveCovTabKey();
+            const { settings: curSettings, classification: curCls } = _callbacks.getState();
+            const seenBooks = new Set();
+            let moved = 0;
+            curSettings.charBookOverrides ||= {};
+            modal.querySelectorAll('[data-cov-assign-char]').forEach((itemBtn) => {
+                const worldName = itemBtn.getAttribute('data-cov-assign-char') || '';
+                if (!worldName || seenBooks.has(worldName) || ['__proto__', 'constructor', 'prototype'].includes(worldName)) return;
+                seenBooks.add(worldName);
+                const matchKind = itemBtn.getAttribute('data-cov-match-kind') || '';
+                const meta = curCls.byName.get(worldName);
+                const hasRealBinding = Boolean(
+                    (meta?.charOwners || []).some((o) => o && o.source !== 'embedded'),
+                );
+                if (matchKind !== 'embedded' && hasRealBinding) {
+                    delete curSettings.charBookOverrides[worldName];
+                } else {
+                    curSettings.charBookOverrides[worldName] = 'include_in_char';
+                }
+                delete curSettings.assignments[worldName];
+                moved += 1;
+            });
+            if (moved === 0) return;
+            await _callbacks.onMutation({ save: true });
+            showToast('success', `已将 ${moved} 本归入「角色世界书」`);
+            rerenderScanBody(tabKey, `已将 ${moved} 本归入「角色世界书」`, 'success');
         });
 
         modal.querySelectorAll('[data-cov-assign-char]').forEach((btn) => {

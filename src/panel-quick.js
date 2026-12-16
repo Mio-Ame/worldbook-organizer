@@ -245,7 +245,10 @@ function ensureHeaderBar() {
             suppressNextClick = false;
             return;
         }
-        toggleCharacterBooks(shown => paintCharacterBookToggle(btn, shown));
+        toggleCharacterBooks((shown) => {
+            paintCharacterBookToggle(btn, shown);
+            showToast('info', `${shown ? '已显示' : '已隐藏'}角色世界书（长按可配置）`);
+        });
     });
 
     return btn;
@@ -1301,8 +1304,11 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                     <div class="wbo-qhub-combo-acts">
                         <button type="button" class="wbo-btn wbo-btn-primary wbo-qhub-mini-btn" data-qhub-apply="${esc(p.id)}" title="将当前全局世界书切换为此组合" aria-label="应用 ${esc(p.name)}">应用</button>
                         <button type="button" class="wbo-btn wbo-qhub-mini-btn" data-qhub-add="${esc(p.id)}" title="保留已开并叠加开启">+叠加</button>
-                        <button type="button" class="wbo-icon-btn" data-qhub-edit="${esc(p.id)}" title="编辑此组合"><i class="fa-solid fa-pen"></i></button>
-                        <button type="button" class="wbo-icon-btn wbo-icon-danger" data-qhub-delete="${esc(p.id)}" title="删除此组合" aria-label="删除此组合"><i class="fa-regular fa-trash-can"></i></button>
+                        <button type="button" class="wbo-icon-btn wbo-qhub-more-btn" data-qhub-more="${esc(p.id)}" title="更多操作" aria-label="更多操作 ${esc(p.name)}" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
+                    </div>
+                    <div class="wbo-qhub-row-menu" data-qhub-row-menu="${esc(p.id)}" hidden>
+                        <button type="button" class="wbo-qhub-row-menu-item" data-qhub-edit="${esc(p.id)}" title="编辑此组合"><i class="fa-solid fa-pen" aria-hidden="true"></i><span>编辑此组合</span></button>
+                        <button type="button" class="wbo-qhub-row-menu-item is-danger" data-qhub-delete="${esc(p.id)}" title="删除此组合" aria-label="删除此组合"><i class="fa-regular fa-trash-can" aria-hidden="true"></i><span>删除此组合</span></button>
                     </div>
                 </div>
             `;
@@ -1450,6 +1456,22 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                     showToast('success', `已叠加开启「${preset.name}」（共 ${sw.nextActive.length} 本）`);
                 }
             }
+            return;
+        }
+        const moreBtn = target.closest('[data-qhub-more]');
+        if (moreBtn) {
+            const id = moreBtn.getAttribute('data-qhub-more') || '';
+            const row = moreBtn.closest('.wbo-qhub-combo-row');
+            const menu = row?.querySelector('[data-qhub-row-menu]');
+            const willOpen = Boolean(menu && menu.hidden);
+            qhubListEl.querySelectorAll('[data-qhub-row-menu]').forEach((el) => {
+                el.hidden = true;
+            });
+            qhubListEl.querySelectorAll('[data-qhub-more]').forEach((btn) => {
+                btn.setAttribute('aria-expanded', 'false');
+            });
+            if (menu) menu.hidden = !willOpen;
+            moreBtn.setAttribute('aria-expanded', String(willOpen));
             return;
         }
         const editBtn = target.closest('[data-qhub-edit]');

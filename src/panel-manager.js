@@ -4267,7 +4267,7 @@ function openBookMorePopover(anchorBtn, bookMeta) {
             <i class="fa-solid fa-globe" aria-hidden="true"></i><span>${globalActive ? '取消全局激活' : '设为全局激活'}</span>
         </button>` : ''}
         <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
-            <i class="fa-solid fa-globe" aria-hidden="true"></i><span>绑定到角色</span>
+            <i class="fa-solid fa-user-tag" aria-hidden="true"></i><span>绑定到角色</span>
         </button>
         ${splitEmbeddedOwners.length > 0 ? `
         <button type="button" class="wbo-book-more-item" data-more-act="split-embedded-book">

@@ -1831,15 +1831,17 @@ test('R43 mobile ··· row menu includes 对比差异 for paired entries (same/
             return dom.doc.querySelector('[data-row-action-menu="left"]');
         };
 
-        // 仅本侧 (uid 3): no counterpart -> menu must omit 对比差异
+        // 仅本侧 (uid 3): no counterpart -> menu must omit 对比差异, includes 复制到下栏
         const menuOnly = openMenuForUid('3');
         assert.ok(menuOnly, 'mobile ··· menu opens for only row');
+        assert.equal(menuOnly.querySelector('[data-row-menu-send="left"]')?.textContent.trim(), '复制到下栏');
         assert.equal(menuOnly.querySelector('[data-row-menu-diff]'), null, '仅本侧 row omits 对比差异 menu item');
         // Toggle closed before opening next row
         handle.modal.querySelector('[data-row-menu-toggle="left"][data-uid="3"]').click();
 
-        // 相同 (uid 1): has counterpart -> menu includes 对比差异
+        // 相同 (uid 1): has counterpart -> menu includes 复制到下栏 & 对比差异
         const menuSame = openMenuForUid('1');
+        assert.equal(menuSame?.querySelector('[data-row-menu-send="left"]')?.textContent.trim(), '复制到下栏');
         assert.equal(menuSame?.querySelector('[data-row-menu-diff="left"]')?.textContent.trim(), '对比差异');
         handle.modal.querySelector('[data-row-menu-toggle="left"][data-uid="1"]').click();
 
