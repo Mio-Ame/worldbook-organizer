@@ -3,7 +3,7 @@ export function pickerSearchHtml(id, placeholder, label) {
         <div class="wbo-search-wrap wbo-mp-search-wrap wbo-picker-search">
             <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
             <input type="search" class="wbo-search-input" id="${id}" aria-label="${label}" placeholder="${placeholder}" autocomplete="off" spellcheck="false">
-            <button type="button" class="wbo-mp-search-clear" aria-label="清空搜索词" hidden>×</button>
+    <button type="button" class="wbo-mp-search-clear" aria-label="清空搜索词" hidden><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>
     `;
 }

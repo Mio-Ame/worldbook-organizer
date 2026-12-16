@@ -1189,11 +1189,11 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         if (!(box instanceof HTMLElement)) return;
         const snippet = parsed.refusalSnippet ? `<div class="wbo-refusal-quote">AI 回复原文：${esc(parsed.refusalSnippet)}</div>` : '';
         const uncheckBtn = sensitiveSet.size > 0
-            ? `<div style="margin-top:6px;"><button type="button" class="wbo-btn" data-refusal-uncheck-sens="1">一键取消勾选疑似敏感书</button></div>`
+                            ? `<div class="wbo-mt-6"><button type="button" class="wbo-btn" data-refusal-uncheck-sens="1">一键取消勾选疑似敏感书</button></div>`
             : '';
         box.innerHTML = `
             <div><b>AI 拒绝了本次整理请求</b></div>
-            <div style="margin-top:4px;">${esc(parsed.error)}</div>
+                            <div class="wbo-mt-4">${esc(parsed.error)}</div>
             ${snippet}
             ${uncheckBtn}
         `;
@@ -2638,7 +2638,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                             ${failedItems.map((f) => `<li><b>${esc(f.oldName)}</b> → ${esc(f.newName)}：${esc(f.error)}</li>`).join('')}
                         </ul>
                         ${partialBindingFailures.length > 0 ? `<div class="wbo-subtle-tip">其中 ${partialBindingFailures.length} 项已部分迁移角色绑定，建议重新扫描角色卡并核对新旧书的绑定。</div>` : ''}
-                        <div class="wbo-ai-actions-row" style="margin-top:8px;">
+                                <div class="wbo-ai-actions-row wbo-mt-8">
                             ${completedRenames.length > 0 ? `<button type="button" class="wbo-btn wbo-btn-danger" id="wbo-apply-rollback-btn">撤回已改的 ${completedRenames.length} 本</button>` : ''}
                             <button type="button" class="wbo-btn" id="wbo-apply-keep-close-btn">保留成功项并关闭</button>
                         </div>

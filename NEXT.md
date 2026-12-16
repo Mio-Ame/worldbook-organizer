@@ -1,24 +1,17 @@
 # NEXT · Worldbook Organizer
 
-## 当前状态（2026-12-17 v2.35.468）
-- 分支：`Mio-Ame/fix-stitch-preset-save`；版本四处同步为 **2.35.468**。
-- 续修 2.35.459 审计剩余项，滚动锚定与单侧 DOM 保持基础来自 2.35.467。
+## 当前状态（2026-12-17 v2.35.469）
+- 分支：`Mio-Ame/fix-stitch-preset-save`；版本四处同步为 **2.35.469**。
+- 续修 P2-8/P2-9 静态清理，并降低 iOS 冷启动导入大 JSON 的内存峰值。
 
-## 2.35.468 已完成
-- P2-1：管理面板重命名弹窗与缝合重命名弹窗均加局部 `saveInFlight/renameSaving` 防重入；回车复用同一包装；保存按钮在 finally 复位；管理弹窗关闭改传 `{ overlay }`。
-- P2-7：
-  - 缝合拖拽命中：`WeakMap` 缓存 wraps 数组，改为按 `clientY` 二分查找，不再每帧线性遍历数百个 `getBoundingClientRect`。
-  - 角色绑定搜索：预归一化 `searchIndex`，`compositionstart/compositionend` 状态位，可见选择器 120ms 防抖；隐藏原生 select 同步刷新以保证键盘/辅助选择；选卡取消过期定时器。
-- P1-7：缝合列表默认每栏增量渲染 80 条（收藏平铺与分组累计预算统一）；底部「显示更多（还有 N 条）」每次追加 80 条并局部重绘当前列表；切目标重置 80。超长列表不再首次渲染全部 DOM。
-- P2-8（部分）：`native-view.css` 开关轨道/滑块硬编码色改 `SmartTheme*`/`color-mix` 主题派生；`.weg-body` 补 `overflow-x:hidden`；强调胶囊颜色改 `--wbo-danger` / `--wbo-accent-fg`。
-- P2-9（部分）：角色卡跳转的 `chid` 属性选择器使用 `CSS.escape`；移除 `entry-groups/style.css` 一处重复的 `#weg-native-entry-controls > .menu_button:focus-visible` 规则块。
-
-## 仍未逐项完成（保持透明）
-- P2-8 剩余：`10-base-window.css` 暗色关闭按钮漏 `:active`、`10-base-window.css:1595`、`90-stitch-dedup.css:3036/7456` 色值；16 处静态内联 style 抽 class；★/☆/× 文本符号按钮统一为图标按钮。
-- P2-9 剩余：零引用导出清理、`pin-icon.js`（仅测试引用）、全仓重复 CSS 死块收口。
+## 2.35.469 已完成
+- iOS 导入 JSON：点击文件输入前 `cleanupBodyPortals()` + `releaseCleanStitchSnapshots(session)`；清理隐藏 input 时重置 `value=''` 并移除节点；读取后释放 File 引用，校验后释放原始 JSON 字符串。
+- 大预设/世界书延迟语法检查：`prepareStitchEntryContent` 支持 `skipSyntax`；`recomputeAlignment({deferSyntax})` 先首屏对齐与渲染，100+ 条目时 160ms 后异步补做全量语法扫描并刷新，切换目标/关窗取消旧定时器。
+- 其他文件入口：设置页配置导入完成后清空 input value；角色替换既有路径继续在 change 后清空 value。
+- P2-8 部分：暗色关闭按钮 hover/active 主题化；开关/滑块、强调胶囊、`.weg-body` 溢出修复延续；静态 inline style 抽至 `wbo-mt-*`、`wbo-num-input-sm`、`wbo-replace-*`、`wbo-up-*`、`weg-field-label--spaced` 等 class；历史删除与替换删除按钮的 `×` 改为 SVG 图标。
+- P2-9 部分：继续使用 `CSS.escape`；保持去重规则清理。零引用导出、pin-icon.js 与其余重复 CSS 死块仍未清理。
 
 ## 验证
 - 全量单测：**578/578 通过**；`tests/agents-contract.test.mjs`：**7/7 通过**。
-- `character-binding.browser.mjs`：2/2 通过（含防抖后等待与键盘/选卡流程）。
-- `stitch-scroll-anchor.browser.mjs`：1/1；`stitch-portal-no-rerender.browser.mjs`：2/2。
-- 真机 iOS/TauriTavern 仍需设备复验。
+- 2.35.467/468 的锚点、portal、绑定搜索浏览器回归此前通过；本版只做 CSS/内存生命周期修改，真机 iOS 冷启动仍需设备复验。
+- 未完成清零项：★/☆ 文本星标按钮统一图标（native-filter/grouped-select/mobile-picker）、其余零引用导出与重复 CSS 块，以及 `panel-organize.js` 规则 chip 删除 `×` 的图标化。

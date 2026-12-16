@@ -72,8 +72,8 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             resolve(accepted);
         };
         const { overlay: cOverlay, modal: cModal } = createSubModal('请确认', `
-            <div class="wbo-step-scroll" style="padding:2px 0 8px;">
-                <p style="margin:0;line-height:1.5;white-space:pre-line;">${esc(message)}</p>
+                <div class="wbo-step-scroll wbo-replace-scroll-slim">
+                    <p class="wbo-replace-message">${esc(message)}</p>
             </div>
             <div class="wbo-modal-footer wbo-footer-pair">
                 <button type="button" class="wbo-btn" data-replace-cf-cancel>取消</button>

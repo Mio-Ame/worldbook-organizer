@@ -2301,8 +2301,14 @@
 .wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-fullscreen-btn,
 .wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-mgr-floating-tools-btn,
 .wbo-theme-dark .wbo-modal-header .wbo-modal-close {
-    background: rgba(255, 255, 255, 0.09) !important;
+    background: color-mix(in srgb, var(--wbo-fg, #E5E7EB) 9%, transparent) !important;
     color: var(--wbo-fg, #E5E7EB) !important;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close:hover,
+.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close:active {
+    background: color-mix(in srgb, var(--wbo-danger, #c53030) 16%, transparent) !important;
+    color: var(--wbo-danger, #c53030) !important;
 }
 
 .wbo-modal-header .wbo-modal-settings-btn:hover,
@@ -2326,9 +2332,28 @@
 .wbo-modal-header .wbo-modal-close:hover,
 .wbo-modal-header .wbo-modal-close:active {
     border: 0 !important;
-    background: rgba(220, 38, 38, 0.12) !important;
-    color: #C53030 !important;
+    background: color-mix(in srgb, var(--wbo-danger, #c53030) 12%, transparent) !important;
+    color: var(--wbo-danger, #c53030) !important;
 }
+
+/* Static inline-style utilities (kept theme-derived). */
+.wbo-mt-4 { margin-top: 4px; }
+.wbo-mt-2 { margin-top: 2px; }
+.wbo-mt-6 { margin-top: 6px; }
+.wbo-mt-8 { margin-top: 8px; }
+.wbo-num-input-sm { width: 72px; }
+.wbo-replace-scroll-slim { padding: 2px 0 8px; }
+.wbo-replace-message { margin: 0; line-height: 1.5; white-space: pre-line; }
+.wbo-up-tile {
+    display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+    min-height: 46px; padding: 10px 12px; border: 1px dashed currentColor; border-radius: 10px;
+    background: transparent; color: inherit; cursor: pointer; opacity: 0.9;
+}
+.wbo-up-tile-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.25; }
+.wbo-up-tile-title { font-weight: 600; }
+.wbo-up-tile-hint { opacity: 0.6; font-size: 0.82em; }
+.wbo-up-scroll { display: flex; flex-direction: column; gap: 8px; }
+.wbo-up-previews { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* Sub-modals (settings / organize / scan …) use the same borderless, centered line-icon × as the
    stitch / dedup / diff windows. The manager modal keeps its framed button (its own header layout). */

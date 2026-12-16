@@ -4648,7 +4648,7 @@ function renderSubmodalHost() {
                         <button type="button" class="weg-clear-input-btn" id="weg-group-name-clear">清空</button>
                     </div>
 
-                    <div class="weg-field-label" style="margin-top: 12px;">开关联动模式</div>
+                    <div class="weg-field-label weg-field-label--spaced">开关联动模式</div>
                     <div class="weg-mode-options" id="weg-group-mode-list">
                         ${renderModeOptionHtml(GROUP_MODES.NORMAL, _submodal.mode, '普通组', '整组一键全开或全关，与其他分组互不影响')}
                         ${renderModeOptionHtml(GROUP_MODES.IF_LINE, _submodal.mode, 'IF 线（组间互斥）', '同组条目可以一起开启。开启本组会关闭本书其他 IF 线组。')}
@@ -4657,7 +4657,7 @@ function renderSubmodalHost() {
                     </div>
 
                     <div class="weg-scene-extra" id="weg-scene-extra" ${showSceneOpts ? '' : 'hidden'}>
-                        <label class="weg-field-label" for="weg-scene-kw-input" style="margin-top: 12px;">自定义情境触发词（留空则使用内置亲密剧情词库）</label>
+                    <label class="weg-field-label weg-field-label--spaced" for="weg-scene-kw-input">自定义情境触发词（留空则使用内置亲密剧情词库）</label>
                         <div class="weg-input-with-clear">
                             <input type="text" class="weg-input" id="weg-scene-kw-input" value="${esc(_submodal.sceneKeywordsText)}" placeholder="多个词用逗号分隔" autocomplete="off" spellcheck="false" />
                             <button type="button" class="weg-clear-input-btn" id="weg-scene-kw-clear">清空</button>
@@ -4713,7 +4713,7 @@ function renderSubmodalHost() {
                         </button>
                     </div>
 
-                    <div class="weg-field-label" style="margin-top: 12px;">或直接新建分组并移入</div>
+                    <div class="weg-field-label weg-field-label--spaced">或直接新建分组并移入</div>
                     <div class="weg-inline-new-group">
                         <div class="weg-input-with-clear">
                             <input type="text" class="weg-input" id="weg-quick-new-group-input" placeholder="输入新分组名称…" maxlength="40" autocomplete="off" spellcheck="false" />

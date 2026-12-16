@@ -141,7 +141,7 @@ function syncManagerSearchBarUi() {
                 ${list.map((term) => `
                     <span class="wbo-es-hist-chip">
                         <button type="button" class="wbo-es-hist-term" data-mgr-hist-pick="${esc(term)}">${esc(term)}</button>
-                        <button type="button" class="wbo-es-hist-del" data-mgr-hist-del="${esc(term)}" aria-label="删除">×</button>
+                <button type="button" class="wbo-es-hist-del" data-mgr-hist-del="${esc(term)}" aria-label="删除">${wboIcon('x', 12)}</button>
                     </span>
                 `).join('')}
                 <button type="button" class="wbo-link-btn wbo-es-hist-clear" id="wbo-mgr-hist-clear">清空</button>
@@ -753,7 +753,7 @@ function openEntrySearchModal(initialQuery = '') {
             ${list.map((term) => `
                 <span class="wbo-es-hist-chip">
                     <button type="button" class="wbo-es-hist-term" data-es-hist-pick="${esc(term)}">${esc(term)}</button>
-                    <button type="button" class="wbo-es-hist-del" data-es-hist-del="${esc(term)}" aria-label="删除">×</button>
+                <button type="button" class="wbo-es-hist-del" data-es-hist-del="${esc(term)}" aria-label="删除">${wboIcon('x', 12)}</button>
                 </span>
             `).join('')}
             <button type="button" class="wbo-link-btn wbo-es-hist-clear" id="wbo-es-hist-clear">清空</button>

@@ -499,9 +499,9 @@ function openSettingsModal() {
                         </select>
                         <input type="number" class="wbo-input" data-limit-custom="allGroupsExpandLimit"
                             min="1" max="50" step="1" inputmode="numeric" hidden
-                            title="自定义展开分组数（1–50）" style="width:72px">
+                            title="自定义展开分组数（1–50）" class="wbo-num-input-sm">
                     </div>
-                    <div class="wbo-hint" style="margin-top:2px">「当前角色」「已全局」各占一行；超出部分靠滚动查看。</div>
+                        <div class="wbo-hint wbo-mt-2">「当前角色」「已全局」各占一行；超出部分靠滚动查看。</div>
                     <div class="wbo-settings-section-divider" data-settings-section-divider></div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="pinCurrentChatCharBookInEditor">
@@ -636,7 +636,7 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="foreignDropdownBar">
                         <span>第三方自建全局下拉：同款分组（关闭 = 原生）</span>
                     </label>
-                    <div class="wbo-hint" style="margin-top:2px">开启后与主全局框同一分组模型：已开启的全局世界书 / ★ 已收藏 / 普通分组（未分组最后），标题可折叠、胶囊可切换。关闭时完全不碰第三方 DOM。</div>
+                        <div class="wbo-hint wbo-mt-2">开启后与主全局框同一分组模型：已开启的全局世界书 / ★ 已收藏 / 普通分组（未分组最后），标题可折叠、胶囊可切换。关闭时完全不碰第三方 DOM。</div>
                 </div>
 
                 <div class="wbo-card">
@@ -1128,22 +1128,19 @@ function openSettingsModal() {
     });
 
     const openUploadDialog = () => {
-        const pickTile = (action, icon, title, hint) => '<button type="button" data-up-' + action + ' '
-            + 'style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:46px;'
-            + 'padding:10px 12px;border:1px dashed currentColor;border-radius:10px;background:transparent;'
-            + 'color:inherit;cursor:pointer;opacity:0.9">'
+        const pickTile = (action, icon, title, hint) => '<button type="button" class="wbo-up-tile" data-up-' + action + '>'
             + '<i class="fa-solid ' + icon + '" aria-hidden="true"></i>'
-            + '<span style="display:flex;flex-direction:column;align-items:flex-start;line-height:1.25">'
-            + '<span style="font-weight:600">' + title + '</span>'
-            + '<span style="opacity:0.6;font-size:0.82em">' + hint + '</span>'
+            + '<span class="wbo-up-tile-text">'
+            + '<span class="wbo-up-tile-title">' + title + '</span>'
+            + '<span class="wbo-up-tile-hint">' + hint + '</span>'
             + '</span></button>';
-        const body = '<div class="wbo-step-scroll" style="display:flex;flex-direction:column;gap:8px">'
+        const body = '<div class="wbo-step-scroll wbo-up-scroll">'
             + '<textarea data-up-note rows="3" spellcheck="false" placeholder="现象描述（可选）：做了什么、看到什么、期望什么。"></textarea>'
             + pickTile('pick-image', 'fa-image', '添加截图', '最多 3 张，会自动压缩')
             + pickTile('pick-video', 'fa-video', '添加录屏', '1 个，≤1.2 MB，建议压缩短视频')
             + '<input data-up-files type="file" accept="image/*" multiple hidden>'
             + '<input data-up-video type="file" accept="video/*" hidden>'
-            + '<div data-up-previews style="display:flex;flex-wrap:wrap;gap:6px"></div>'
+            + '<div data-up-previews class="wbo-up-previews"></div>'
             + '<div data-up-status class="wbo-hint"></div>'
             + '</div>'
             + '<div class="wbo-modal-footer wbo-pinned-footer">'
@@ -1338,7 +1335,11 @@ function openSettingsModal() {
     });
     importInput?.addEventListener('change', async () => {
         if (!(importInput instanceof HTMLInputElement) || !importInput.files?.[0]) return;
-        await handleConfigImportFile(importInput.files[0]);
+        try {
+            await handleConfigImportFile(importInput.files[0]);
+        } finally {
+            importInput.value = '';
+        }
         if (_callbacks) {
             syncSettingControlsInPlace(modal, _callbacks.getState().settings);
             syncExcludeChips();

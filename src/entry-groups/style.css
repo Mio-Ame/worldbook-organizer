@@ -1785,6 +1785,8 @@
     gap: 8px;
 }
 
+.weg-field-label--spaced { margin-top: 12px; }
+
 .weg-inline-notice {
     padding: 8px 12px;
     border-radius: 6px;
