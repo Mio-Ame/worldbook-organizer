@@ -1974,23 +1974,33 @@
     touch-action: none;
 }
 .wbo-modal.wbo-manager-modal,
-.wbo-modal.wbo-settings-font-surface {
+.wbo-modal.wbo-settings-font-surface,
+.wbo-modal.wbo-stitch-modal,
+.wbo-stitch-portal-popover {
     font-family: inherit;
 }
 .wbo-modal.wbo-manager-modal :where(button, input, select, textarea),
-.wbo-modal.wbo-settings-font-surface :where(button, input, select, textarea) {
+.wbo-modal.wbo-settings-font-surface :where(button, input, select, textarea),
+.wbo-modal.wbo-stitch-modal :where(button, input, select, textarea),
+.wbo-stitch-portal-popover :where(button, input, select, textarea) {
     font-family: inherit;
 }
 .wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="system"],
-.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="system"] {
+.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="system"],
+.wbo-modal.wbo-stitch-modal[data-wbo-main-panel-font="system"],
+.wbo-stitch-portal-popover[data-wbo-main-panel-font="system"] {
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 .wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="sans"],
-.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="sans"] {
+.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="sans"],
+.wbo-modal.wbo-stitch-modal[data-wbo-main-panel-font="sans"],
+.wbo-stitch-portal-popover[data-wbo-main-panel-font="sans"] {
     font-family: sans-serif;
 }
 .wbo-modal.wbo-manager-modal[data-wbo-main-panel-font="serif"],
-.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="serif"] {
+.wbo-modal.wbo-settings-font-surface[data-wbo-main-panel-font="serif"],
+.wbo-modal.wbo-stitch-modal[data-wbo-main-panel-font="serif"],
+.wbo-stitch-portal-popover[data-wbo-main-panel-font="serif"] {
     font-family: serif;
 }
 .wbo-settings-font-surface [data-settings-section] {

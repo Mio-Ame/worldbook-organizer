@@ -466,6 +466,10 @@ function applyThemeClass(el) {
     el.classList.remove('wbo-theme-light', 'wbo-theme-dark');
     el.classList.add(`wbo-theme-${mode}`);
     el.setAttribute('data-wbo-palette', palette);
+    const panelFont = _callbacks?.getState?.()?.settings?.mainPanelFont || 'follow';
+    if (el.classList.contains('wbo-modal') || el.classList.contains('wbo-stitch-portal-popover')) {
+        el.dataset.wboMainPanelFont = panelFont;
+    }
     if (palette === 'host') {
         el.style.setProperty('--wbo-accent-fg', resolveHostAccentFg(el, mode));
     } else {

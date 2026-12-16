@@ -212,14 +212,104 @@
     --wbo-st-canvas: var(--wbo-modal-host-bg, var(--wbo-bg));
     --wbo-st-card-on: var(--wbo-modal-host-bg, var(--wbo-surface, var(--wbo-bg)));
     --wbo-st-card-off: var(--wbo-bg-elevated);
-    --wbo-st-active: var(--wbo-on-bg);
-    --wbo-st-active-fg: var(--wbo-on-fg);
-    --wbo-st-switch-on: var(--wbo-on-bg);
-    --wbo-st-switch-thumb-on: var(--wbo-on-fg);
-    --wbo-st-check-on: var(--wbo-on-bg);
-    --wbo-st-check-tick: var(--wbo-on-fg);
-    --wbo-st-pill-active-bg: var(--wbo-on-bg);
-    --wbo-st-pill-active-fg: var(--wbo-on-fg);
+    --wbo-st-accent-tone: var(--SmartThemeQuoteColor, var(--wbo-accent, var(--wbo-fg)));
+    --wbo-st-active: var(--wbo-st-accent-tone);
+    --wbo-st-active-fg: var(--wbo-accent-fg, var(--wbo-surface, #ffffff));
+    --wbo-st-switch-on: var(--wbo-st-accent-tone);
+    --wbo-st-switch-thumb-on: var(--wbo-accent-fg, var(--wbo-surface, #ffffff));
+    --wbo-st-check-on: var(--wbo-st-accent-tone);
+    --wbo-st-check-tick: var(--wbo-accent-fg, var(--wbo-surface, #ffffff));
+    --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 14%, var(--wbo-surface, #fcfcfb));
+    --wbo-st-accent-border: color-mix(in srgb, var(--wbo-st-accent-tone) 34%, var(--wbo-border-strong));
+    --wbo-st-accent-ink: color-mix(in srgb, var(--wbo-st-accent-tone) 60%, var(--wbo-fg));
+    --wbo-st-pill-active-bg: var(--wbo-st-accent-tint);
+    --wbo-st-pill-active-border: var(--wbo-st-accent-border);
+    --wbo-st-pill-active-fg: var(--wbo-st-accent-ink);
+    --wbo-st-seg-active-bg: var(--wbo-st-accent-tint);
+    --wbo-st-seg-active-fg: var(--wbo-st-accent-ink);
+}
+
+/* Body portals sit outside .wbo-stitch-modal: mirror R19 font inheritance and R43 soft tint tokens. */
+.wbo-stitch-portal-popover {
+    font-family: var(--wbo-panel-font, inherit);
+    --wbo-st-accent-tone: var(--wbo-accent, #4A6578);
+    --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 12%, var(--wbo-surface, #fcfcfb));
+    --wbo-st-accent-border: color-mix(in srgb, var(--wbo-st-accent-tone) 34%, var(--wbo-border-strong, #c8c8c0));
+    --wbo-st-accent-ink: color-mix(in srgb, var(--wbo-st-accent-tone) 60%, var(--wbo-fg, #222224));
+    --wbo-st-active: var(--wbo-st-accent-tone);
+    --wbo-st-active-fg: var(--wbo-accent-fg, #ffffff);
+    --wbo-st-seg-active-bg: var(--wbo-st-accent-tint);
+    --wbo-st-seg-active-fg: var(--wbo-st-accent-ink);
+    --wbo-st-pill-active-bg: var(--wbo-st-accent-tint);
+    --wbo-st-pill-active-border: var(--wbo-st-accent-border);
+    --wbo-st-pill-active-fg: var(--wbo-st-accent-ink);
+    --wbo-st-head-divider: color-mix(in srgb, var(--wbo-border-strong, #c8c8c0) 62%, var(--wbo-bg, #f6f6f3));
+}
+
+.wbo-stitch-portal-popover:is(:not([data-wbo-palette]), [data-wbo-palette="classic"]) {
+    --wbo-st-accent-tone: #4A6578;
+    --wbo-st-active-fg: #ffffff;
+}
+
+.wbo-stitch-portal-popover.wbo-theme-dark {
+    --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 18%, var(--wbo-surface, #232429));
+    --wbo-st-accent-border: color-mix(in srgb, var(--wbo-st-accent-tone) 42%, var(--wbo-border-strong, #484a52));
+    --wbo-st-accent-ink: color-mix(in srgb, var(--wbo-st-accent-tone) 38%, var(--wbo-fg, #e7e7e4));
+    --wbo-st-seg-active-bg: var(--wbo-st-accent-tint);
+    --wbo-st-seg-active-fg: var(--wbo-st-accent-ink);
+    --wbo-st-pill-active-bg: var(--wbo-st-accent-tint);
+    --wbo-st-pill-active-border: var(--wbo-st-accent-border);
+    --wbo-st-pill-active-fg: var(--wbo-st-accent-ink);
+    --wbo-st-active-fg: var(--wbo-bg, #191a1d);
+    --wbo-st-head-divider: color-mix(in srgb, var(--wbo-border-strong, #484a52) 64%, var(--wbo-bg, #191a1d));
+}
+
+.wbo-stitch-portal-popover.wbo-theme-dark:is(:not([data-wbo-palette]), [data-wbo-palette="classic"]) {
+    --wbo-st-accent-tone: #7DA2B8;
+    --wbo-st-active-fg: #14191F;
+}
+
+.wbo-stitch-portal-popover.wbo-theme-dark[data-wbo-palette="host"] {
+    --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 20%, var(--wbo-surface, #232429));
+    --wbo-st-accent-ink: color-mix(in srgb, var(--wbo-st-accent-tone) 38%, var(--wbo-fg, #e7e7e4));
+    --wbo-st-active-fg: var(--wbo-accent-fg, var(--wbo-bg, #191a1d));
+    --wbo-st-seg-active-bg: var(--wbo-st-accent-tint);
+    --wbo-st-seg-active-fg: var(--wbo-st-accent-ink);
+    --wbo-st-pill-active-bg: var(--wbo-st-accent-tint);
+    --wbo-st-pill-active-fg: var(--wbo-st-accent-ink);
+}
+
+.wbo-stitch-portal-popover :where(button, input, select, textarea) {
+    font-family: inherit !important;
+}
+
+.wbo-stitch-portal-popover .wbo-stitch-seg-btn.is-active {
+    background: var(--wbo-st-seg-active-bg) !important;
+    color: var(--wbo-st-seg-active-fg) !important;
+    box-shadow: inset 0 0 0 1px var(--wbo-st-pill-active-border) !important;
+}
+
+.wbo-stitch-portal-popover .wbo-stitch-status-pill:not(.is-active):not(.is-only-enabled):not(.is-warn) {
+    background: var(--wbo-st-card-on) !important;
+}
+
+.wbo-stitch-portal-popover .wbo-stitch-status-pill.is-active:not(.is-only-enabled) {
+    background: var(--wbo-st-pill-active-bg) !important;
+    border-color: var(--wbo-st-pill-active-border) !important;
+    color: var(--wbo-st-pill-active-fg) !important;
+    box-shadow: none !important;
+}
+
+.wbo-stitch-portal-popover .wbo-stitch-status-pill[data-toolbox-filter="only"].is-active {
+    background: var(--wbo-st-teal-bg) !important;
+    border-color: var(--wbo-st-teal-border) !important;
+    color: var(--wbo-st-teal-fg) !important;
+}
+
+.wbo-stitch-portal-popover .wbo-stitch-status-pill[data-toolbox-filter="modified"].is-active {
+    background: var(--wbo-st-amber-bg) !important;
+    border-color: var(--wbo-st-amber-border) !important;
+    color: var(--wbo-st-amber-fg) !important;
 }
 
 .wbo-submodal-overlay.wbo-floating-overlay > .wbo-stitch-modal,
@@ -557,18 +647,18 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     cursor: grabbing;
 }
 
-.wbo-stitch-chrome-tools {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
+.wbo-stitch-chrome-left,
+.wbo-stitch-chrome-right {
+    display: inline-flex;
     align-items: center;
     gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex: 0 0 auto;
+    min-width: 0;
 }
 
-.wbo-stitch-chrome-tools::-webkit-scrollbar {
-    display: none;
+.wbo-stitch-chrome-spacer {
+    flex: 1 1 auto;
+    min-width: 6px;
 }
 
 .wbo-stitch-chrome-btn {
@@ -579,7 +669,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 4px !important;
     height: 24px !important;
     min-height: 24px !important;
-    padding: 0 7px !important;
+    padding: 0 8px !important;
     margin: 0 !important;
     border-radius: 5px !important;
     border: 1px solid var(--wbo-st-border) !important;
@@ -612,81 +702,146 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     color: var(--wbo-st-active-fg) !important;
 }
 
-.wbo-stitch-chrome-btn.is-policy {
-    color: var(--wbo-st-fg-muted) !important;
-    font-weight: 400 !important;
-}
-
-.wbo-stitch-chrome-btn.is-policy[aria-expanded="true"] {
-    background: var(--wbo-st-hover) !important;
-    border-color: var(--wbo-st-pill-active-border, var(--wbo-st-border)) !important;
-}
-
-.wbo-stitch-chrome-btn.is-policy svg {
+.wbo-stitch-chrome-btn.is-tools svg {
     width: 11px;
     height: 11px;
     opacity: 0.72;
 }
 
-/* 遇重策略改成选择框（点开一次选完），不再靠反复点击循环切换。 */
-.wbo-stitch-policy-menu {
+.wbo-stitch-chrome-btn.is-tools.is-tools-open,
+.wbo-stitch-chrome-btn.is-tools.is-active-soft {
+    background: var(--wbo-st-pill-active-bg, var(--wbo-st-hover)) !important;
+    border-color: var(--wbo-st-pill-active-border, var(--wbo-st-border)) !important;
+    color: var(--wbo-st-pill-active-fg, var(--wbo-st-fg)) !important;
+}
+
+/* 顶栏聚合「工具 ▾」浮层（挂载到 document.body，收纳低频弹窗工具与遇重策略） */
+.wbo-stitch-tools-menu {
     position: fixed;
     z-index: 60;
-    min-width: 212px;
-    max-width: min(280px, calc(100vw - 16px));
+    min-width: 236px;
+    max-width: min(304px, calc(100vw - 16px));
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-st-border, #D8DCD6);
+    background: var(--wbo-st-card-on, #FCFCFB);
+    box-shadow: 0 8px 22px rgba(24, 26, 31, 0.18);
+    box-sizing: border-box;
+}
+
+.wbo-stitch-tools-list {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 5px;
-    border-radius: 9px;
-    border: 1px solid var(--wbo-st-border, #D8DCD6);
-    background: var(--wbo-st-card-on, #FCFCFB);
-    box-shadow: 0 8px 20px rgba(28, 30, 34, 0.16);
 }
 
-.wbo-stitch-policy-menu-title {
-    padding: 3px 8px 6px;
-    font-size: 11px;
-    color: var(--wbo-st-fg-muted);
-}
-
-.wbo-stitch-policy-item {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
-    min-height: 44px;
-    padding: 6px 8px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--wbo-st-fg);
-    text-align: left;
+.wbo-stitch-tools-item {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    width: 100% !important;
+    min-height: 36px !important;
+    padding: 0 9px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg) !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    text-align: left !important;
+    box-shadow: none !important;
     cursor: pointer;
 }
 
-.wbo-stitch-policy-item:hover {
-    background: var(--wbo-st-hover, rgba(24, 26, 31, 0.06));
+.wbo-stitch-tools-item:hover {
+    background: var(--wbo-st-hover, rgba(24, 26, 31, 0.06)) !important;
 }
 
-.wbo-stitch-policy-item.is-active {
-    background: color-mix(in srgb, var(--wbo-st-active, #4A6578) 10%, transparent);
+.wbo-stitch-tools-item.is-active {
+    background: var(--wbo-st-pill-active-bg) !important;
+    color: var(--wbo-st-pill-active-fg) !important;
 }
 
-.wbo-stitch-policy-item-label {
-    font-size: 12.5px;
-    font-weight: 600;
+.wbo-stitch-tools-item-label {
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 
-.wbo-stitch-policy-item.is-active .wbo-stitch-policy-item-label::after {
-    content: ' ✓';
-    color: var(--wbo-st-active, #4A6578);
-}
-
-.wbo-stitch-policy-item-desc {
+.wbo-stitch-tools-badge.is-warn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--wbo-st-amber-bg);
+    color: var(--wbo-st-amber-fg);
     font-size: 11px;
-    line-height: 1.35;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.wbo-stitch-tools-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 165px;
+}
+
+.wbo-stitch-tools-proj-name {
+    font-size: 11px;
+    font-weight: 400;
     color: var(--wbo-st-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-tools-policy {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 2px 4px 2px;
+}
+
+.wbo-stitch-tools-policy-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.wbo-stitch-tools-policy-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--wbo-st-fg);
+    flex-shrink: 0;
+}
+
+.wbo-stitch-tools-policy-desc {
+    font-size: 10.5px;
+    color: var(--wbo-st-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-stitch-tools-policy-seg {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    box-sizing: border-box;
+}
+
+@media (max-width: 767px) {
+    .wbo-stitch-tools-item {
+        min-height: 42px !important;
+    }
 }
 
 .wbo-stitch-group-chev svg {
@@ -2946,33 +3101,29 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex: 0 0 auto;
 }
 
-/* 等高操作底栏：左右子组在窄栏内自然换行，不隐藏必要操作。 */
+/* 轻量多选底栏：紧贴列表底缘，零条已选只留全选/选仅本侧，有选再显批量操作。 */
 .wbo-stitch-sel-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    /* WHY: nested action groups must wrap too; hidden scrollbars concealed required batch actions. */
     flex-wrap: wrap;
-    gap: 8px;
-    padding: 4px 8px;
-    min-height: 40px;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-st-active);
-    background: var(--wbo-st-card-on);
+    gap: 4px 6px;
+    padding: 3px 8px;
+    min-height: 32px;
+    border-radius: 0;
+    border: 0;
+    border-top: 1px solid var(--wbo-st-head-divider);
+    background: var(--wbo-st-head-bg);
     font-size: 11.5px;
     color: var(--wbo-st-fg);
     overflow-x: visible;
-    scrollbar-width: none;
-}
-
-.wbo-stitch-sel-bar::-webkit-scrollbar {
-    display: none;
+    box-sizing: border-box;
 }
 
 .wbo-stitch-sel-bar .wbo-stitch-sel-links {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 3px;
     flex: 0 1 auto;
     max-width: 100%;
     flex-wrap: wrap;
@@ -2983,11 +3134,70 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     margin-left: auto;
 }
 
+.wbo-stitch-sel-count {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--wbo-st-fg);
+    white-space: nowrap;
+    margin-right: 2px;
+    flex-shrink: 0;
+}
+
+.wbo-stitch-sel-hint {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--wbo-st-fg-muted);
+    opacity: 0.8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.wbo-stitch-sel-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-shrink: 0;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 7px !important;
+    margin: 0 !important;
+    border-radius: 5px !important;
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+
+.wbo-stitch-sel-btn:hover {
+    background: var(--wbo-st-hover) !important;
+    color: var(--wbo-st-fg) !important;
+}
+
+.wbo-stitch-sel-btn.is-primary-soft {
+    background: var(--wbo-st-pill-active-bg) !important;
+    border-color: var(--wbo-st-pill-active-border) !important;
+    color: var(--wbo-st-pill-active-fg) !important;
+}
+
+.wbo-stitch-sel-btn.is-danger-soft {
+    background: var(--wbo-st-danger-bg) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-danger) 36%, transparent) !important;
+    color: var(--wbo-st-danger) !important;
+}
+
 .wbo-stitch-sel-bar .wbo-stitch-chip-btn {
     flex-shrink: 0;
-    height: 30px !important;
-    min-height: 30px !important;
-    padding: 0 10px !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 8px !important;
+    font-size: 11.5px !important;
     white-space: nowrap;
 }
 
@@ -6003,10 +6213,14 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 /* ==========================================================================
-   Phone short pane: fold the head's extra rows into one 「工具」 popover
-   (mirrors the manager's folded button rows; entries keep the remaining height)
+   Phone short pane: fold the head's extra rows into one single-row head + sliders popover
    ========================================================================== */
+.wbo-stitch-compact-fav-label {
+    display: none;
+}
+
 .wbo-stitch-toolbox-btn {
+    position: relative;
     display: none;
     flex: 0 0 auto;
     align-items: center;
@@ -6022,17 +6236,37 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     cursor: pointer;
 }
 
+.wbo-stitch-toolbox-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wbo-stitch-toolbox-dot {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--wbo-st-active);
+    box-shadow: 0 0 0 1.5px var(--wbo-st-card-on);
+    pointer-events: none;
+}
+
 .wbo-stitch-toolbox-btn.is-active,
 .wbo-stitch-toolbox-btn[aria-expanded="true"] {
-    border-color: var(--wbo-st-active);
-    color: var(--wbo-st-fg);
+    border-color: var(--wbo-st-pill-active-border, var(--wbo-st-active));
+    background: var(--wbo-st-pill-active-bg, var(--wbo-st-card-on));
+    color: var(--wbo-st-pill-active-fg, var(--wbo-st-fg));
 }
 
 .wbo-stitch-pane-toolbox {
     display: flex;
     flex-direction: column;
     gap: 7px;
-    padding: 8px 9px 9px;
+    width: min(304px, calc(100vw - 16px));
+    padding: 8px;
     border-radius: 10px;
     border: 1px solid var(--wbo-st-border, #D8DCD6);
     background: var(--wbo-st-card-on, #FCFCFB);
@@ -6040,42 +6274,75 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     box-sizing: border-box;
 }
 
-.wbo-stitch-toolbox-title {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--wbo-st-fg-muted);
-    letter-spacing: 0.02em;
+.wbo-stitch-toolbox-search-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+.wbo-stitch-toolbox-search-row .wbo-stitch-filter-input {
+    flex: 1 1 auto;
+    min-width: 0 !important;
+    height: 28px !important;
+    min-height: 28px !important;
+}
+
+.wbo-stitch-toolbox-create-btn {
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 8px !important;
+    gap: 3px !important;
+    font-size: 11.5px !important;
+    flex-shrink: 0;
 }
 
 .wbo-stitch-toolbox-sec {
     display: flex;
     flex-direction: column;
-    gap: 4px;
     min-width: 0;
 }
 
-.wbo-stitch-toolbox-label {
-    font-size: 11px;
-    color: var(--wbo-st-fg-muted);
+.wbo-stitch-toolbox-kind-seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    box-sizing: border-box;
 }
 
-.wbo-stitch-toolbox-chips {
+.wbo-stitch-toolbox-filters {
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
     min-width: 0;
 }
 
-.wbo-stitch-toolbox-chips .wbo-stitch-chip-btn {
-    height: 30px;
-    min-height: 30px;
-    padding: 0 10px;
-    font-size: 12px;
+.wbo-stitch-toolbox-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 6px;
+    padding-top: 5px;
+    border-top: 1px solid var(--wbo-st-head-divider);
 }
 
-.wbo-stitch-toolbox-chips .wbo-stitch-chip-btn.is-warn {
-    color: var(--wbo-st-amber, #B4690E);
-    border-color: var(--wbo-st-amber, #B4690E);
+.wbo-stitch-toolbox-foot .wbo-stitch-status-pill.is-only-enabled {
+    margin-left: 0 !important;
+}
+
+.wbo-stitch-toolbox-foot .wbo-stitch-status-pill.is-warn {
+    background: var(--wbo-st-amber-bg) !important;
+    border-color: var(--wbo-st-amber-border) !important;
+    color: var(--wbo-st-amber-fg) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-stitch-toolbox-foot .wbo-stitch-toolbox-save {
+    margin-left: auto;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 8px !important;
+    font-size: 11.5px !important;
 }
 
 @media (max-width: 767px) {
@@ -6085,13 +6352,14 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
     .wbo-stitch-pane.is-head-compact .wbo-stitch-kind-seg,
     .wbo-stitch-pane.is-head-compact .wbo-stitch-syntax-slot,
-    .wbo-stitch-pane.is-head-compact .wbo-stitch-list-bar {
+    .wbo-stitch-pane.is-head-compact .wbo-stitch-list-bar,
+    .wbo-stitch-pane.is-head-compact .wbo-stitch-head-row3 {
         display: none !important;
     }
 
     .wbo-stitch-pane.is-head-compact .wbo-stitch-pane-head {
-        padding: 5px 6px;
-        gap: 4px;
+        padding: 4px 6px;
+        gap: 0;
     }
 
     .wbo-stitch-pane.is-head-compact .wbo-stitch-head-row1 {
@@ -6100,6 +6368,24 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
     .wbo-stitch-pane.is-head-compact .wbo-stitch-book-wrap {
         min-width: 72px;
+    }
+
+    .wbo-stitch-pane.is-head-compact .wbo-stitch-compact-fav-label {
+        display: inline-flex;
+        align-items: center;
+        height: 28px;
+        max-width: 100%;
+        padding: 0 8px;
+        border-radius: 7px;
+        border: 1px solid var(--wbo-st-border);
+        background: var(--wbo-st-card-on);
+        color: var(--wbo-st-fg);
+        font-size: 12px;
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        box-sizing: border-box;
     }
 }
 
@@ -6191,20 +6477,11 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 /* --------------------------------------------------------------------------
-   永久缝合项目（IndexedDB 持久化）：顶栏入口 + 提示条 + 项目管理弹窗
+   永久缝合项目（IndexedDB 持久化）：工具菜单入口 + 提示条 + 项目管理弹窗
    -------------------------------------------------------------------------- */
-.wbo-stitch-chrome-btn.is-projects.has-project {
-    background: var(--wbo-st-pill-active-bg, var(--wbo-st-card-on)) !important;
-    border-color: var(--wbo-st-pill-active-border, var(--wbo-st-border)) !important;
-    color: var(--wbo-st-pill-active-fg, var(--wbo-st-fg)) !important;
-}
-
-.wbo-stitch-proj-btn-label {
-    display: inline-block;
-    max-width: 112px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.wbo-stitch-tools-item.has-project .wbo-stitch-tools-proj-name {
+    color: var(--wbo-st-pill-active-fg, var(--wbo-st-fg));
+    font-weight: 500;
 }
 
 .wbo-stitch-chrome-dot.is-proj-dirty {
@@ -6457,8 +6734,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 @media (max-width: 767px) {
-    .wbo-stitch-proj-btn-label {
-        max-width: 82px;
+    .wbo-stitch-tools-meta {
+        max-width: 120px;
     }
 
     .wbo-stitch-proj-item {

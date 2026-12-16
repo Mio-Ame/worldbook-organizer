@@ -66,7 +66,9 @@ test('C1/C2: Stitch workbench debounced search, blank numeric guard, replace pop
         await waitForCondition(cdp, () => !!document.querySelector('[data-save-draft="left"]'));
 
         // 3) Replace popover repositions within viewport as preview grows
-        await cdp.clickSelector('[data-replace-toggle]');
+        await cdp.clickSelector('[data-stitch-tools-toggle]');
+        await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-tools-menu] [data-replace-toggle]'));
+        await cdp.clickSelector('[data-stitch-tools-menu] [data-replace-toggle]');
         await waitForCondition(cdp, () => !!document.querySelector('[data-replace-popover]'));
         await cdp.evalFn(() => {
             const find = document.querySelector('[data-replace-popover] [data-replace-find]');

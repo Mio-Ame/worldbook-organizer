@@ -1736,14 +1736,30 @@ test('R43: row status pills render right-aligned in dual compare, suppress in fa
         const chrome = handle.modal.querySelector('.wbo-stitch-win-chrome');
         assert.equal(chrome?.querySelector('.wbo-stitch-win-title'), null, 'meaningless static title removed from top chrome');
         assert.equal(chrome?.querySelector('[data-stitch-chrome-summary]'), null, 'redundant top summary removed from chrome');
-        assert.ok(chrome?.querySelector('[data-stitch-ai-open]'), 'AI assist button lives in top chrome');
-        assert.ok(chrome?.querySelector('[data-replace-toggle]'), 'unified batch replace button lives in top chrome');
-        assert.ok(chrome?.querySelector('[data-stitch-audit-open]'), 'local audit button lives in top chrome');
-        assert.ok(chrome?.querySelector('[data-stitch-projects-open]'), 'stitch projects button lives in top chrome');
-        assert.ok(chrome?.querySelector('[data-stitch-dup-policy]'), 'duplicate conflict policy button lives in top chrome');
+        assert.ok(chrome?.querySelector('.wbo-stitch-chrome-left [data-toggle-multi-all]'), '多选 button lives exclusively on chrome left');
+        assert.ok(chrome?.querySelector('.wbo-stitch-chrome-right [data-stitch-ai-open]'), 'AI assist button lives on chrome right');
+        assert.ok(chrome?.querySelector('.wbo-stitch-chrome-right [data-stitch-tools-toggle]'), 'aggregated 工具 ▾ toggle lives on chrome right');
+        assert.ok(chrome?.querySelector('.wbo-stitch-chrome-right [data-stitch-close]'), 'close button lives on chrome right');
+        assert.equal(chrome?.querySelectorAll('.wbo-stitch-chrome-btn, [data-stitch-close]').length, 4, 'top chrome has exactly 4 top-level items');
+        assert.equal(chrome?.querySelector('[data-replace-toggle]'), null, 'batch replace folded into 工具 menu');
+        assert.equal(chrome?.querySelector('[data-stitch-audit-open]'), null, 'audit trigger folded into 工具 menu');
+        assert.equal(chrome?.querySelector('[data-stitch-projects-open]'), null, 'projects trigger folded into 工具 menu');
+        assert.equal(chrome?.querySelector('[data-stitch-dup-policy]'), null, 'standalone dup policy chip replaced by 工具 menu');
+
+        // Clicking 工具 ▾ mounts the body-portal menu containing 批量替换, 体检, 项目, and 遇重时 segmented choices
+        handle.modal.querySelector('[data-stitch-tools-toggle]').click();
+        const toolsMenu = dom.doc.querySelector('[data-stitch-tools-menu]');
+        assert.ok(toolsMenu && toolsMenu.parentElement === dom.doc.body, '工具 menu mounts directly on document.body');
+        assert.ok(toolsMenu.querySelector('[data-replace-toggle]'), '批量替换 lives inside 工具 menu');
+        assert.ok(toolsMenu.querySelector('[data-stitch-audit-open]'), '体检 lives inside 工具 menu');
+        assert.ok(toolsMenu.querySelector('[data-stitch-projects-open]'), '项目 lives inside 工具 menu');
+        assert.equal(toolsMenu.querySelectorAll('[data-dup-choice]').length, 4, '遇重时 segmented switcher exposes 4 choices');
+        handle.modal.querySelector('[data-stitch-tools-toggle]').click();
+        assert.equal(dom.doc.querySelector('[data-stitch-tools-menu]'), null, 'clicking 工具 toggle again closes the menu');
         // R44 revised (user: the corner maximize key kept getting tapped by accident on phones).
-        assert.equal(chrome?.querySelector('[data-wbo-fullscreen-btn]'), null, 'chrome no longer hosts a maximize toggle');
-        assert.equal(chrome?.querySelector('.wbo-stitch-win-max'), null, 'the old .wbo-stitch-win-max control is gone');
+        const liveChrome = handle.modal.querySelector('.wbo-stitch-win-chrome');
+        assert.equal(liveChrome?.querySelector('[data-wbo-fullscreen-btn]'), null, 'chrome no longer hosts a maximize toggle');
+        assert.equal(liveChrome?.querySelector('.wbo-stitch-win-max'), null, 'the old .wbo-stitch-win-max control is gone');
         const fsBtns = handle.modal.querySelectorAll('[data-wbo-fullscreen-btn]');
         assert.equal(fsBtns.length, 1, 'the window-control anchor stays in the hidden header (display:none)');
         assert.ok(!fsBtns[0].closest('.wbo-stitch-win-chrome'), 'and it must not be reachable from the visible chrome');
@@ -1954,4 +1970,152 @@ test('R37: duplicate conflict policy normalizes cleanly and inspectStitchConflic
     assert.equal(overwritten.summary.overwrittenCount, 2);
     assert.equal(overwritten.nextPayload.entries['10'].content, '保持人物一致。');
     assert.equal(overwritten.nextPayload.entries['11'].comment, '改名但同文');
+});
+
+test('R27 & R48 2026-12-16: multi-select dual-state footer, 工具 ▾ audit/policy sync, and compact pane toolbox', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const pw = await import('../src/panel-window.js');
+    const { normalizeSettings } = await import('../src/core/settings.js');
+    const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+    const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
+    const prevCallbacks = pw._callbacks;
+    const prevFetch = globalThis.fetch;
+    const prevST = globalThis.SillyTavern;
+
+    resetStitchSessionStore();
+    let hostWriteCount = 0;
+    const wbStore = {
+        左甲书: {
+            entries: {
+                1: { uid: 1, comment: '相同条目', key: ['a'], content: '一致正文', disable: false },
+                2: { uid: 2, comment: '差异条目', key: ['b'], content: '左版正文 {{unclosed', disable: false },
+                3: { uid: 3, comment: '仅左独有', key: ['c'], content: '独占正文', disable: true },
+            },
+        },
+        右乙书: {
+            entries: {
+                1: { uid: 1, comment: '相同条目', key: ['a'], content: '一致正文', disable: false },
+                2: { uid: 2, comment: '差异条目', key: ['b'], content: '右版改动正文', disable: false },
+            },
+        },
+    };
+    const settings = normalizeSettings({ mainPanelFont: 'system' });
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings, worldNames: ['左甲书', '右乙书'] }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => ['左甲书', '右乙书'],
+            world_names: ['左甲书', '右乙书'],
+            extensionSettings: { worldbook_organizer: settings },
+            saveSettingsDebounced: () => {},
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (u.includes('/api/worldinfo/get')) {
+            return { ok: true, json: async () => structuredClone(wbStore[body.name] || { entries: {} }) };
+        }
+        if (u.includes('/api/worldinfo/edit')) hostWriteCount += 1;
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+
+    let handle = null;
+    try {
+        handle = openWorldbookStitchModal({ stack: true, leftBook: '左甲书', rightBook: '右乙书' });
+        await new Promise((r) => setTimeout(r, 40));
+
+        // 1. 工具 button shows audit warning dot and opens body portal with 遇重时 segmented switch
+        assert.ok(handle.modal.querySelector('[data-stitch-tools-toggle] .wbo-stitch-chrome-dot.is-audit'), 'audit warning dot mirrors onto outer 工具 button');
+        handle.modal.querySelector('[data-stitch-tools-toggle]').click();
+        const toolsMenu = dom.doc.querySelector('[data-stitch-tools-menu]');
+        assert.ok(toolsMenu, '工具 popover opens');
+        assert.equal(toolsMenu.dataset.wboMainPanelFont, 'system', 'body portal inherits mainPanelFont dataset');
+        assert.match(toolsMenu.querySelector('[data-tools-audit-badge]')?.textContent || '', /异常\s*1/);
+        toolsMenu.querySelector('[data-dup-choice="overwrite"]').click();
+        assert.equal(toolsMenu.querySelector('[data-dup-choice="overwrite"]').getAttribute('aria-checked'), 'true');
+        assert.match(toolsMenu.querySelector('[data-dup-policy-desc]')?.textContent || '', /覆盖/);
+        handle.modal.querySelector('[data-stitch-tools-toggle]').click();
+        assert.equal(dom.doc.querySelector('[data-stitch-tools-menu]'), null);
+
+        // 2. Multi-select dual-state footer (0 selected vs >=1 selected vs select-all toggle vs batch copy)
+        handle.modal.querySelector('[data-toggle-multi-all]').click();
+        const emptyBar = handle.modal.querySelector('[data-pane-sel-bar="left"]');
+        assert.ok(emptyBar?.classList.contains('is-empty-sel'));
+        assert.equal(emptyBar.querySelector('[data-select-clear="left"]'), null, '0-selected footer hides 清空');
+        assert.ok(emptyBar.querySelector('[data-select-all="left"]'));
+        assert.ok(emptyBar.querySelector('[data-select-only="left"]'));
+        assert.match(emptyBar.querySelector('.wbo-stitch-sel-hint')?.textContent || '', /勾选条目/);
+
+        // Partial selection (1 of 3)
+        const cb1 = handle.modal.querySelector('[data-entry-check="left"][value="1"]');
+        cb1.checked = true;
+        cb1.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        const hasBar = handle.modal.querySelector('[data-pane-sel-bar="left"]');
+        assert.ok(hasBar?.classList.contains('is-has-sel'));
+        assert.equal(hasBar.querySelector('[data-sel-count="left"]')?.textContent.trim(), '已选 1 条');
+        assert.equal(hasBar.querySelector('[data-select-all="left"]')?.textContent.trim(), '全选');
+        assert.ok(hasBar.querySelector('[data-select-clear="left"]'));
+        assert.equal(hasBar.querySelector('[data-batch-copy-other="left"]')?.textContent.trim(), '复制到下栏');
+
+        // 全选 -> selects all 3 & flips button text to 取消全选; second click unselects all
+        hasBar.querySelector('[data-select-all="left"]').click();
+        assert.equal(handle.modal.querySelector('[data-sel-count="left"]')?.textContent.trim(), '已选 3 条');
+        assert.equal(handle.modal.querySelector('[data-select-all="left"]')?.textContent.trim(), '取消全选');
+        assert.match(handle.modal.querySelector('[data-toggle-multi-all]')?.textContent || '', /已选 3 条/);
+        handle.modal.querySelector('[data-select-all="left"]').click();
+        assert.ok(handle.modal.querySelector('[data-pane-sel-bar="left"].is-empty-sel'), 'second 全选 click deselects back to 0');
+
+        // 选仅本侧 -> batch copy to opposite pane draft (0 host writes)
+        handle.modal.querySelector('[data-select-only="left"]').click();
+        assert.equal(handle.modal.querySelector('[data-sel-count="left"]')?.textContent.trim(), '已选 1 条');
+        handle.modal.querySelector('[data-batch-copy-other="left"]').click();
+        await new Promise((r) => setTimeout(r, 30));
+        assert.equal(handle.modal.querySelectorAll('[data-stitch-row="right"]').length, 3, 'batch copy writes opposite pane draft');
+        assert.equal(hostWriteCount, 0, 'batch copy must not write host');
+
+        // Exit multi-select clean
+        handle.modal.querySelector('[data-toggle-multi-all]').click();
+
+        // 3. Compact pane toolbox button (sliders-horizontal + dot) & rebuilt popover
+        const tbBtn = handle.modal.querySelector('[data-pane-toolbox-toggle="left"]');
+        assert.ok((tbBtn?.querySelectorAll('svg line').length || 0) >= 6, 'toolbox icon uses sliders-horizontal <line> geometry');
+        assert.equal(handle.modal.querySelector('[data-pane-toolbox-dot="left"]')?.hidden, false, 'warning keeps indicator dot visible');
+
+        tbBtn.click();
+        const tbMenu = dom.doc.querySelector('[data-pane-toolbox-menu="left"]');
+        assert.ok(tbMenu, 'toolbox popover mounts on document.body');
+        assert.equal(tbMenu.dataset.wboMainPanelFont, 'system');
+        assert.equal(tbMenu.querySelector('.wbo-stitch-toolbox-title'), null, 'redundant 本栏工具 header removed');
+        assert.ok(tbMenu.querySelector('[data-toolbox-search="left"]'));
+        assert.ok(tbMenu.querySelector('[data-toolbox-create="left"]'));
+        assert.equal(tbMenu.querySelectorAll('.wbo-stitch-toolbox-kind-seg [data-toolbox-kind]').length, 3);
+        assert.ok(tbMenu.querySelector('.wbo-stitch-toolbox-filters .wbo-stitch-legend-dot.is-only'));
+        assert.ok(tbMenu.querySelector('.wbo-stitch-toolbox-filters .wbo-stitch-legend-dot.is-modified'));
+        assert.ok(tbMenu.querySelector('.wbo-stitch-toolbox-foot [data-toolbox-only-enabled]'));
+        assert.ok(tbMenu.querySelector('.wbo-stitch-toolbox-foot [data-toolbox-syntax]'));
+
+        // Live search inside toolbox filters rows immediately
+        const tbSearch = tbMenu.querySelector('[data-toolbox-search="left"]');
+        tbSearch.value = '仅左独有';
+        tbSearch.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        tbSearch.dispatchEvent(new dom.MockEvent('keydown', { key: 'Enter', bubbles: true }));
+        assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 1);
+
+        // Create button inside toolbox closes toolbox and opens create menu
+        tbMenu.querySelector('[data-toolbox-create="left"]').click();
+        assert.equal(dom.doc.querySelector('[data-pane-toolbox-menu]'), null);
+        assert.ok(dom.doc.querySelector('[data-create-menu="left"]'), '+ 新建 inside toolbox opens create menu');
+    } finally {
+        handle?.close();
+        resetStitchSessionStore();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
 });

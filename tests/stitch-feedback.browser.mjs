@@ -551,7 +551,9 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
         assert.deepEqual(created?.key, [fields.keys]);
         await openStitch();
         await waitForCondition(cdp, () => Boolean(document.querySelector('[data-entry-wrap="left"]')));
-        await click('[data-replace-toggle]');
+        await click('[data-stitch-tools-toggle]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-stitch-tools-menu] [data-replace-toggle]')));
+        await click('[data-stitch-tools-menu] [data-replace-toggle]');
         await cdp.typeInto('[data-replace-find]', '正文');
         await cdp.typeInto('[data-replace-with]', '新文本');
         await waitForCondition(cdp, () => document.querySelectorAll('[data-replace-hit]').length === 3);
@@ -566,7 +568,9 @@ test('release audit: compare close is guarded and stitch keeps a new entry form'
         assert.equal(entries[1].content, '新文本');
 
         // Verify unified modal title & framed 3-zone mobile layout for AI Stitch Assistant (both triggers)
-        await click('[data-stitch-audit-open]');
+        await click('[data-stitch-tools-toggle]');
+        await waitForCondition(cdp, () => Boolean(document.querySelector('[data-stitch-tools-menu] [data-stitch-audit-open]')));
+        await click('[data-stitch-tools-menu] [data-stitch-audit-open]');
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-stitch-ai-modal [data-stai-root] .wbo-stai-footer')));
         const auditLayout = await cdp.evalFn(() => {
             const modal = document.querySelector('.wbo-stitch-ai-modal');
@@ -808,7 +812,7 @@ test('R48-R51: phone compact pane toolbox, in-panel book pick and the unsaved-cl
         await waitForCondition(cdp, () => document.querySelectorAll('[data-entry-switch="left"]').length === 3);
         await waitForCondition(cdp, () => document.querySelectorAll('[data-entry-switch="right"]').length === 2);
 
-        // R48: drag the stacked splitter down to the floor -> the head folds into 书目 + 工具.
+        // R48: drag the stacked splitter down to the floor -> single-row head (书目 + 滑块工具).
         const grip = await cdp.evalFn(() => {
             const panes = document.querySelector('.wbo-stitch-panes');
             const handle = document.querySelector('[data-split-handle]');
@@ -828,22 +832,37 @@ test('R48-R51: phone compact pane toolbox, in-panel book pick and the unsaved-cl
                 kindVisible: pane.querySelector('.wbo-stitch-kind-seg').getClientRects().length,
                 stripVisible: pane.querySelector('.wbo-stitch-list-bar').getClientRects().length,
                 toolboxVisible: pane.querySelector('[data-pane-toolbox-toggle]').getClientRects().length,
+                sliderLines: pane.querySelectorAll('[data-pane-toolbox-toggle] svg line').length,
                 searchVisible: pane.querySelector('.wbo-stitch-search-row').getClientRects().length,
+                dotVisible: pane.querySelector('[data-pane-toolbox-dot]')?.getClientRects().length || 0,
             };
         });
-        assert.deepEqual(compact, { headH: compact.headH, trayH: compact.trayH, kindVisible: 0, stripVisible: 0, toolboxVisible: 1, searchVisible: 1 });
-        assert.ok(compact.headH <= 80, 'compact head must stay under 80px: ' + compact.headH);
-        assert.ok(compact.trayH >= 100, 'entries keep the remaining height: ' + compact.trayH);
+        assert.deepEqual(compact, { headH: compact.headH, trayH: compact.trayH, kindVisible: 0, stripVisible: 0, toolboxVisible: 1, sliderLines: compact.sliderLines, searchVisible: 0, dotVisible: 0 });
+        assert.ok(compact.sliderLines >= 6, 'toolbox icon uses sliders-horizontal lines');
+        assert.ok(compact.headH <= 48, 'single-row compact head must stay <= 48px: ' + compact.headH);
+        assert.ok(compact.trayH >= 120, 'entries keep maximized remaining height: ' + compact.trayH);
 
         await cdp.clickSelector('[data-stitch-pane="left"] [data-pane-toolbox-toggle]', { scroll: false });
         await waitForCondition(cdp, () => !!document.querySelector('[data-pane-toolbox-menu]'));
         const box = await cdp.evalFn(() => {
+            const modal = document.querySelector('.wbo-stitch-modal');
             const menu = document.querySelector('[data-pane-toolbox-menu]');
             const r = menu.getBoundingClientRect();
+            const segBg = getComputedStyle(menu.querySelector('.wbo-stitch-seg-btn.is-active')).backgroundColor;
+            const filterBg = getComputedStyle(menu.querySelector('[data-toolbox-filter].is-active')).backgroundColor;
             return {
                 offRight: Math.round(r.right - innerWidth),
                 offBottom: Math.round(r.bottom - innerHeight),
                 offLeft: Math.round(r.left),
+                hasTitle: menu.querySelectorAll('.wbo-stitch-toolbox-title').length,
+                hasSearch: Boolean(menu.querySelector('[data-toolbox-search]')),
+                hasCreate: Boolean(menu.querySelector('[data-toolbox-create]')),
+                hasOnlyDot: Boolean(menu.querySelector('.wbo-stitch-legend-dot.is-only')),
+                hasModDot: Boolean(menu.querySelector('.wbo-stitch-legend-dot.is-modified')),
+                menuFont: getComputedStyle(menu).fontFamily,
+                modalFont: getComputedStyle(modal).fontFamily,
+                segBg,
+                filterBg,
                 chips: [...menu.querySelectorAll('button')].map((b) => b.textContent.trim()),
                 hit: [...menu.querySelectorAll('button')].every((b) => {
                     const br = b.getBoundingClientRect();
@@ -853,15 +872,28 @@ test('R48-R51: phone compact pane toolbox, in-panel book pick and the unsaved-cl
             };
         });
         assert.ok(box.offRight <= 0 && box.offBottom <= 0 && box.offLeft >= 0, 'toolbox must stay inside the viewport: ' + JSON.stringify(box));
-        for (const label of ['世界书', '预设', '收藏库', '全部', '仅本侧 1', '只看已开']) assert.ok(box.chips.some((t) => t.includes(label)), 'toolbox missing ' + label);
+        assert.equal(box.hasTitle, 0, 'redundant 本栏工具 header removed');
+        assert.equal(box.hasSearch, true);
+        assert.equal(box.hasCreate, true);
+        assert.equal(box.hasOnlyDot, true);
+        assert.equal(box.hasModDot, true);
+        assert.equal(box.menuFont, box.modalFont, 'body portal inherits modal font');
+        assert.notEqual(box.segBg, 'rgb(44, 44, 46)', 'active kind seg must not be solid black');
+        assert.notEqual(box.filterBg, 'rgb(44, 44, 46)', 'active filter pill must not be solid black');
+        for (const label of ['+ 新建', '世界书', '预设', '收藏库', '全部', '仅本侧 1', '只看已开']) assert.ok(box.chips.some((t) => t.includes(label)), 'toolbox missing ' + label);
         assert.equal(box.hit, true);
 
         await cdp.clickSelector('[data-toolbox-filter="only"]', { scroll: false });
         await waitForCondition(cdp, () => document.querySelectorAll('[data-stitch-row="left"]').length === 1);
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-stitch-row="left"] .wbo-stitch-entry-name')?.textContent), '左独有');
+        assert.ok(await cdp.evalFn(() => document.querySelector('[data-stitch-pane="left"] [data-pane-toolbox-dot]')?.getClientRects().length > 0), 'active filter lights up corner indicator dot');
+
+        // Live search via toolbox input filters entries, then clear back to all
         await cdp.clickSelector('[data-stitch-pane="left"] [data-pane-toolbox-toggle]', { scroll: false });
+        await waitForCondition(cdp, () => !!document.querySelector('[data-toolbox-search]'));
         await cdp.clickSelector('[data-toolbox-filter="all"]', { scroll: false });
         await waitForCondition(cdp, () => document.querySelectorAll('[data-stitch-row="left"]').length === 3);
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-stitch-pane="left"] [data-pane-toolbox-dot]')?.getClientRects().length || 0), 0, 'clearing filters turns indicator dot off');
         assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-pane-toolbox-menu]'))), false);
 
         // R51: the close dialog names the actual draft and asks how to proceed.

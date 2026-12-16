@@ -418,11 +418,17 @@ test('Stitch Workbench top chrome manages saving, overwriting, renaming, loading
         handle = openWorldbookStitchModal({ stack: true, leftBook: '项目书A', rightBook: '项目书B' });
         await new Promise((r) => setTimeout(r, 40));
 
-        const projBtn = handle.modal.querySelector('[data-stitch-projects-open]');
-        assert.ok(projBtn, 'top chrome renders the 项目 button');
+        const openToolsMenu = () => {
+            const toggle = handle.modal.querySelector('[data-stitch-tools-toggle]');
+            assert.ok(toggle, 'top chrome renders 工具 toggle');
+            if (!dom.doc.querySelector('[data-stitch-tools-menu]')) toggle.click();
+            const menu = dom.doc.querySelector('[data-stitch-tools-menu]');
+            assert.ok(menu, 'clicking 工具 toggle mounts tools menu');
+            return { toggle, menu };
+        };
 
-        // 1. Open project dialog and verify spellcheck="false"
-        projBtn.click();
+        // 1. Open project dialog via 工具 menu and verify spellcheck="false"
+        openToolsMenu().menu.querySelector('[data-stitch-projects-open]').click();
         await new Promise((r) => setTimeout(r, 20));
         const projModal = dom.doc.querySelector('.wbo-stitch-projects-modal');
         assert.ok(projModal, 'clicking 项目 opens the project manager modal');
@@ -439,23 +445,26 @@ test('Stitch Workbench top chrome manages saving, overwriting, renaming, loading
         assert.equal(savedList.length, 1);
         const projId = savedList[0].id;
         createdProjectIds.push(projId);
-        assert.match(handle.modal.querySelector('[data-stitch-projects-open]').textContent, /工作流快照一/);
+        openToolsMenu();
+        assert.match(dom.doc.querySelector('[data-stitch-tools-menu] [data-stitch-projects-open]').textContent, /工作流快照一/);
 
-        // Close project modal, make an in-memory draft mutation on left entry -> dirty dot appears on chrome 项目 button
+        // Close project modal, make an in-memory draft mutation on left entry -> dirty dot appears on 工具 toggle and 项目 menu item
         projModal.querySelector('.wbo-modal-close')?.click();
         await new Promise((r) => setTimeout(r, 15));
         handle.modal.querySelector('[data-stitch-row="left"][data-entry-uid="1"] [data-row-copy="left"]').click();
         await new Promise((r) => setTimeout(r, 20));
         assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2);
-        assert.ok(handle.modal.querySelector('[data-stitch-projects-open] .wbo-stitch-chrome-dot.is-proj-dirty'));
+        assert.ok(handle.modal.querySelector('[data-stitch-tools-toggle] .wbo-stitch-chrome-dot.is-proj-dirty'));
 
         // 3. Reopen project dialog, overwrite current project, rename it, then discard/clear and load it back
-        handle.modal.querySelector('[data-stitch-projects-open]').click();
+        const { menu: tools2 } = openToolsMenu();
+        assert.ok(tools2.querySelector('[data-stitch-projects-open] .wbo-stitch-chrome-dot.is-proj-dirty'));
+        tools2.querySelector('[data-stitch-projects-open]').click();
         await new Promise((r) => setTimeout(r, 20));
         const projModal2 = dom.doc.querySelector('.wbo-stitch-projects-modal');
         projModal2.querySelector('[data-proj-save-overwrite]').click();
         await new Promise((r) => setTimeout(r, 30));
-        assert.equal(handle.modal.querySelector('[data-stitch-projects-open] .wbo-stitch-chrome-dot.is-proj-dirty'), null);
+        assert.equal(handle.modal.querySelector('[data-stitch-tools-toggle] .wbo-stitch-chrome-dot.is-proj-dirty'), null);
 
         projModal2.querySelector(`[data-proj-rename="${projId}"]`).click();
         await new Promise((r) => setTimeout(r, 15));
@@ -476,7 +485,7 @@ test('Stitch Workbench top chrome manages saving, overwriting, renaming, loading
         await new Promise((r) => setTimeout(r, 20));
         assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 1);
 
-        handle.modal.querySelector('[data-stitch-projects-open]').click();
+        openToolsMenu().menu.querySelector('[data-stitch-projects-open]').click();
         await new Promise((r) => setTimeout(r, 20));
         const projModal3 = dom.doc.querySelector('.wbo-stitch-projects-modal');
         projModal3.querySelector(`[data-proj-load="${projId}"]`).click();
@@ -486,7 +495,7 @@ test('Stitch Workbench top chrome manages saving, overwriting, renaming, loading
         assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'loading project restores draft copy');
 
         // 4. Delete project (with confirmation) and verify host store is completely untouched
-        handle.modal.querySelector('[data-stitch-projects-open]').click();
+        openToolsMenu().menu.querySelector('[data-stitch-projects-open]').click();
         await new Promise((r) => setTimeout(r, 20));
         const projModal4 = dom.doc.querySelector('.wbo-stitch-projects-modal');
         projModal4.querySelector(`[data-proj-delete="${projId}"]`).click();

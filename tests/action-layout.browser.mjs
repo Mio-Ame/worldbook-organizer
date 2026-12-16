@@ -273,7 +273,7 @@ test('R43 mobile: row 收藏/复制/删除 collapse into one ··· menu on phon
     }
 }));
 
-test('R43+: 遇重策略改为下拉选择器，一次点选即生效且不再循环切换', async () => fixture(async (cdp, url, server) => {
+test('R43+ & R27: 顶栏聚合「工具 ▾」收拢弹窗工具与遇重时四段开关', async () => fixture(async (cdp, url, server) => {
     const book = '遇重选择';
     await resetAndBoot(cdp, url, { viewport: VIEWPORTS.desktop, seed: createDefaultSeed({ worldbooks: { [book]: { entries: {
         0: { uid: 0, comment: '条目甲', content: '正文甲', displayIndex: 0 },
@@ -282,49 +282,50 @@ test('R43+: 遇重策略改为下拉选择器，一次点选即生效且不再�
         const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
         window.policyStitch = openWorldbookStitchModal({ leftBook: bookName });
     }, { path: plugin, bookName: book });
-    await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-dup-policy]'));
+    await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-tools-toggle]'));
 
     const trigger = await cdp.evalFn(() => {
-        const btn = document.querySelector('[data-stitch-dup-policy]');
+        const btn = document.querySelector('[data-stitch-tools-toggle]');
+        const chrome = document.querySelector('.wbo-stitch-win-chrome');
         return {
-            label: btn.querySelector('.wbo-stitch-policy-label')?.textContent?.trim(),
+            topCount: chrome?.querySelectorAll('.wbo-stitch-chrome-btn, [data-stitch-close]').length,
+            label: btn.querySelector('.wbo-stitch-tools-label')?.textContent?.trim(),
             hasCaret: !!btn.querySelector('svg'),
             expanded: btn.getAttribute('aria-expanded'),
-            text: btn.textContent.trim(),
         };
     });
-    assert.deepEqual(trigger, { label: '询问', hasCaret: true, expanded: 'false', text: '询问' }, 'trigger shows the current policy plus a caret, no 遇重: prefix');
+    assert.deepEqual(trigger, { topCount: 4, label: '工具', hasCaret: true, expanded: 'false' });
 
-    await cdp.evalFn(() => document.querySelector('[data-stitch-dup-policy]').click());
-    await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-dup-menu]'));
+    await cdp.evalFn(() => document.querySelector('[data-stitch-tools-toggle]').click());
+    await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-tools-menu]'));
     const menu = await cdp.evalFn(() => {
-        const box = document.querySelector('[data-stitch-dup-menu]');
+        const box = document.querySelector('[data-stitch-tools-menu]');
         return {
-            title: box.querySelector('.wbo-stitch-policy-menu-title')?.textContent?.trim(),
+            tools: [...box.querySelectorAll('.wbo-stitch-tools-item')].map((b) => b.querySelector('.wbo-stitch-tools-item-label')?.textContent?.trim()),
+            policyTitle: box.querySelector('.wbo-stitch-tools-policy-title')?.textContent?.trim(),
             items: [...box.querySelectorAll('[data-dup-choice]')].map((b) => ({
                 choice: b.getAttribute('data-dup-choice'),
-                label: b.querySelector('.wbo-stitch-policy-item-label')?.textContent?.trim(),
+                label: b.textContent?.trim(),
                 checked: b.getAttribute('aria-checked'),
                 height: Math.round(b.getBoundingClientRect().height),
             })),
-            expanded: document.querySelector('[data-stitch-dup-policy]').getAttribute('aria-expanded'),
+            expanded: document.querySelector('[data-stitch-tools-toggle]').getAttribute('aria-expanded'),
         };
     });
-    assert.equal(menu.title, '遇到重复条目时');
+    assert.deepEqual(menu.tools, ['批量替换', '体检', '项目']);
+    assert.equal(menu.policyTitle, '遇重时');
     assert.deepEqual(menu.items.map((i) => i.label), ['询问', '副本', '覆盖', '跳过']);
     assert.deepEqual(menu.items.map((i) => i.checked), ['true', 'false', 'false', 'false']);
-    assert.ok(menu.items.every((i) => i.height >= 44), `policy rows need 44px thumbs ${JSON.stringify(menu.items)}`);
     assert.equal(menu.expanded, 'true');
 
     await cdp.evalFn(() => document.querySelector('[data-dup-choice="overwrite"]').click());
-    await waitForCondition(cdp, () => !document.querySelector('[data-stitch-dup-menu]'));
-    assert.deepEqual(await cdp.evalFn(() => {
-        const btn = document.querySelector('[data-stitch-dup-policy]');
-        return { label: btn.querySelector('.wbo-stitch-policy-label')?.textContent?.trim(), expanded: btn.getAttribute('aria-expanded') };
-    }), { label: '覆盖', expanded: 'false' }, 'one pick applies the policy, no cycling');
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-dup-choice="overwrite"]').getAttribute('aria-checked')), 'true', 'one pick applies the policy');
 
-    await cdp.evalFn(() => document.querySelector('[data-stitch-dup-policy]').click());
-    await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-dup-menu]'));
+    // Close and reopen to confirm persistence and 0 host writes
+    await cdp.evalFn(() => document.querySelector('[data-stitch-tools-toggle]').click());
+    await waitForCondition(cdp, () => !document.querySelector('[data-stitch-tools-menu]'));
+    await cdp.evalFn(() => document.querySelector('[data-stitch-tools-toggle]').click());
+    await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-tools-menu]'));
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-dup-choice="overwrite"]').getAttribute('aria-checked')), 'true');
     assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0, 'choosing a policy never writes the host');
 }));
