@@ -876,7 +876,7 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /\.wbo-stitch-row-diff-btn\.is-status-only\s*\{/);
             assert.match(stitchCss, /\.wbo-stitch-fav-picker-new\s*>\s*input\s*\{[^}]*min-width:\s*0\s*!important;/);
             assert.match(stitchCss, /\.wbo-stitch-seg-btn\.is-pulse-changed\s*\{/);
-            assert.match(stitchCss, /\.wbo-stitch-preset-opt\s*\{[^}]*flex-shrink:\s*0\s*!important;[^}]*min-height:\s*32px\s*!important;/);
+            assert.match(stitchCss, /\.wbo-stitch-preset-opt\s*\{[^}]*flex-shrink:\s*0\s*!important;[^}]*min-height:\s*34px\s*!important;[^}]*height:\s*auto\s*!important;[^}]*white-space:\s*normal\s*!important;/);
             assert.match(stitchCss, /\.wbo-diffview-field\s*>\s*span\s*\{[^}]*white-space:\s*nowrap[^}]*flex-shrink:\s*0[^}]*writing-mode:\s*horizontal-tb/);
 
             // Non-destructive tab switch: peeking at 预设 tab preserves loaded 分组测试书 entries and mounts preset picker on document.body
@@ -2267,6 +2267,209 @@ test('mobile UI polish: preset group ··· SVG order, AI create hides disable-o
         aiModal.querySelector('[data-stai-wmode="create"]').click();
         assert.equal(aiModal.querySelector('[data-stai-disable-orig]'), null, '切回新建条目后隐藏「替换旧条目」复选框');
         aiModal.querySelector('.wbo-modal-close')?.click();
+    } finally {
+        handle?.close();
+        resetStitchSessionStore();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('Stitch Workbench: preset picker shows full wrapped names, fav footer isolates ↗ jump, and multi-select supports batch favorite', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const pw = await import('../src/panel-window.js');
+    const { normalizeSettings } = await import('../src/core/settings.js');
+    const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
+    const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+    const prevCallbacks = pw._callbacks;
+    resetStitchSessionStore();
+
+    const longPresetA = '超长第三方预设名称测试必须保留末尾版本号_v0.2.2_正式版';
+    const longPresetB = '超长第三方预设名称测试必须保留末尾版本号_v0.1.9_旧版';
+    const presetA = createEmptyPresetData();
+    presetA.prompts.push({ identifier: 'p1', name: '预设条目', role: 'system', content: '预设正文' });
+    presetA.prompt_order = [{ character_id: 100001, order: [{ identifier: 'p1', enabled: true }] }];
+    const wbA = {
+        entries: {
+            0: { uid: 0, comment: '书目甲', key: ['甲'], content: '内容甲', disable: false, order: 100, depth: 4, constant: true },
+            1: { uid: 1, comment: '书目乙', key: ['乙'], content: '内容乙', disable: false, order: 101, depth: 4, constant: true },
+        },
+    };
+    const wbB = {
+        entries: {
+            0: { uid: 0, comment: '对照甲', key: ['甲'], content: '对照内容', disable: false, order: 100, depth: 4, constant: true },
+        },
+    };
+    const settings = normalizeSettings({
+        mainPanelFont: 'system',
+        favoriteEntryGroups: [{ id: 'fg_style', name: '常用文风' }],
+        favoriteEntries: [
+            {
+                id: 'fav_seed_1',
+                groupId: 'fg_style',
+                sourceKind: 'worldbook',
+                sourceName: '来源世界书',
+                sourceUid: '99',
+                title: '已收藏示例条目',
+                content: '已收藏正文',
+                disabled: false,
+                constant: true,
+                keys: [],
+                secondaryKeys: [],
+                position: 0,
+                depth: 4,
+                order: 100,
+                role: 'system',
+            },
+        ],
+    });
+    let hostWriteCount = 0;
+
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => ['来源世界书', '对照世界书'],
+            world_names: ['来源世界书', '对照世界书'],
+            getPresetManager: (type) => (type === 'openai' ? { getAllPresets: () => [longPresetA, longPresetB] } : null),
+            extensionSettings: { worldbook_organizer: settings },
+            saveSettingsDebounced: () => {},
+            oai_settings: {},
+            chatCompletionSettings: {},
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        if (u.includes('/api/worldinfo/edit') || u.includes('/api/presets/save')) hostWriteCount += 1;
+        if (u.includes('/api/worldinfo/get')) {
+            const name = init.body ? JSON.parse(init.body).name : '';
+            return { ok: true, status: 200, json: async () => structuredClone(name === '对照世界书' ? wbB : wbA) };
+        }
+        if (u.includes('/api/presets/get')) {
+            return { ok: true, status: 200, json: async () => structuredClone(presetA) };
+        }
+        if (u.includes('/api/settings/get')) {
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    openai_setting_names: [longPresetA, longPresetB],
+                    openai_settings: [JSON.stringify(presetA), JSON.stringify(presetA)],
+                }),
+            };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    };
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings, worldNames: ['来源世界书', '对照世界书'] }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+
+    let handle;
+    try {
+        handle = openWorldbookStitchModal({
+            stack: true,
+            leftBook: '来源世界书',
+            rightBook: '对照世界书',
+        });
+        await new Promise((r) => setTimeout(r, 80));
+
+        // 1. Multi-select shows [收藏] when neither pane is 收藏库, batch-collects and opens group picker without changing right pane
+        handle.modal.querySelector('[data-toggle-multi-all]').click();
+        handle.modal.querySelector('[data-select-all="left"]').click();
+        const batchFavBtn = handle.modal.querySelector('[data-batch-favorite="left"]');
+        assert.ok(batchFavBtn, 'multi-select bar shows [收藏] when opposite pane is not 收藏库');
+        assert.ok(batchFavBtn.querySelector('svg'), '[收藏] button includes star SVG icon');
+        batchFavBtn.click();
+        assert.equal(handle.modal.getAttribute('data-right-kind') ?? 'worldbook', 'worldbook');
+        assert.equal(settings.favoriteEntries.length, 3, 'batch favorite upserts selected entries into favoriteEntries');
+        const batchPicker = handle.modal.querySelector('[data-stitch-fav-picker]');
+        assert.ok(batchPicker, 'batch favorite opens 归入分组 picker');
+        assert.match(batchPicker.querySelector('.wbo-stitch-fav-picker-title')?.textContent || '', /归入分组（2 条）/);
+        batchPicker.querySelector('[data-fav-picker-group="fg_style"]').click();
+        const batchMovedIds = settings.favoriteEntries
+            .filter((f) => f.sourceName === '来源世界书' && ['0', '1'].includes(String(f.sourceUid)) && f.groupId === 'fg_style');
+        assert.equal(batchMovedIds.length, 2, 'picking a group assigns all batch-favorited entries');
+        const activeBatchPill = handle.modal.querySelector('[data-stitch-fav-picker] [data-fav-picker-group="fg_style"].is-active');
+        assert.ok(activeBatchPill?.querySelector('.wbo-stitch-fav-picker-check svg'), 'active picker pill displays ✓ icon');
+        const batchNewInp = handle.modal.querySelector('[data-stitch-fav-picker] [data-fav-picker-new-input]');
+        batchNewInp.value = '批量新建分组';
+        handle.modal.querySelector('[data-stitch-fav-picker] [data-fav-picker-new-submit]').click();
+        const newGrp = settings.favoriteEntryGroups.find((g) => g.name === '批量新建分组');
+        assert.ok(newGrp, 'batch picker creates new favorite group');
+        const batchNewMoved = settings.favoriteEntries
+            .filter((f) => f.sourceName === '来源世界书' && ['0', '1'].includes(String(f.sourceUid)) && f.groupId === newGrp.id);
+        assert.equal(batchNewMoved.length, 2, 'new group submit assigns all batch-favorited entries');
+        handle.modal.querySelector('[data-fav-picker-done]').click();
+
+        // Exit multi-select and ensure CSS rules keep multi-active tint & danger-ghost class intact
+        handle.modal.querySelector('[data-toggle-multi-all]').click();
+
+        // 2. Switching right pane to 收藏库 hides left [收藏] button in multi-select, and tests fav card footer + picker remove button
+        handle.modal.querySelector('[data-kind-switch="right"][data-kind="favorites"]').click();
+        handle.modal.querySelector('[data-toggle-multi-all]').click();
+        handle.modal.querySelector('[data-select-all="left"]').click();
+        assert.equal(handle.modal.querySelector('[data-batch-favorite="left"]'), null, 'when opposite pane is 收藏库, separate [收藏] is omitted');
+        assert.equal(handle.modal.querySelector('[data-batch-copy-other="left"]')?.textContent.trim(), '收藏到下栏');
+        handle.modal.querySelector('[data-toggle-multi-all]').click();
+
+        const favRow = handle.modal.querySelector('.wbo-stitch-entry-row.is-fav-row');
+        const metaLeft = favRow?.querySelector('.wbo-stitch-entry-meta-left');
+        const metaChildren = [...(metaLeft?.children || [])];
+        assert.ok(metaChildren[0]?.classList.contains('wbo-stitch-fav-group-tag'), 'group pill leads left side of fav footer');
+        assert.ok(metaChildren[0]?.querySelector('.wbo-stitch-fav-group-chev svg'), 'group pill renders chevron-down SVG');
+        assert.ok(metaChildren[1]?.classList.contains('wbo-stitch-src-link'), 'source text sits right of group pill');
+        const srcText = metaChildren[1].querySelector('.wbo-stitch-src-link-text');
+        const jumpBtn = metaChildren[1].querySelector('.wbo-stitch-src-jump-btn[data-fav-jump]');
+        assert.ok(srcText && jumpBtn, 'source footer separates static text from independent ↗ button');
+        assert.equal(srcText.getAttribute('data-fav-jump'), null);
+
+        // Clicking group pill opens picker with lightweight danger-ghost remove button
+        metaChildren[0].click();
+        const favEditPicker = handle.modal.querySelector('[data-stitch-fav-picker]');
+        const removeBtn = favEditPicker?.querySelector('[data-fav-picker-remove]');
+        assert.ok(removeBtn?.classList.contains('is-danger-ghost'), 'remove action uses lightweight is-danger-ghost');
+        assert.equal(removeBtn?.classList.contains('is-danger'), false, 'remove action drops solid .is-danger block');
+        assert.ok(removeBtn?.querySelector('svg'), 'remove action includes trash icon');
+        handle.modal.querySelector('[data-fav-picker-done]').click();
+
+        // Clicking plain source text must NOT jump away from favorites; clicking ↗ DOES jump to source book
+        srcText.click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.ok(handle.modal.querySelector('[data-stitch-pane="right"] .wbo-stitch-entry-row.is-fav-row'), 'clicking source text keeps favorites loaded');
+        jumpBtn.click();
+        await new Promise((r) => setTimeout(r, 80));
+        assert.equal(handle.modal.querySelector('[data-stitch-pane="right"] [data-target-select="right"]')?.value, '来源世界书', 'clicking ↗ loads source book');
+
+        // 3. Preset picker widens and renders complete untruncated option names while keeping trigger middleNameHtml
+        handle.modal.querySelector('[data-kind-switch="left"][data-kind="preset"]').click();
+        handle.modal.querySelector('[data-preset-picker-trigger="left"]').click();
+        await new Promise((r) => setTimeout(r, 60));
+        const pop = dom.doc.querySelector('[data-preset-picker-popover="left"]');
+        assert.ok(pop, 'preset picker popover opens');
+        const popWidthPx = parseInt(pop.style.width || '0', 10);
+        assert.equal(popWidthPx, 300, 'preset popover widens to at least 300px within vw - 24 bounds');
+        assert.ok(parseInt(pop.style.left || '0', 10) >= 12, 'preset popover respects 12px horizontal margin');
+        const opts = [...pop.querySelectorAll('.wbo-stitch-preset-opt')];
+        assert.equal(opts.length, 2);
+        const optTexts = opts.map((o) => o.textContent);
+        assert.ok(optTexts.includes(longPresetA) && optTexts.includes(longPresetB), 'preset options render complete names without middle truncation');
+        assert.equal(opts.every((o) => o.querySelector('.wbo-middle-name-tail') === null), true, 'preset options omit middle-truncation span');
+        const searchInp = pop.querySelector('[data-preset-picker-search="left"]');
+        searchInp.value = '0.1.9';
+        searchInp.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        const filteredOpts = [...pop.querySelectorAll('.wbo-stitch-preset-opt')];
+        assert.equal(filteredOpts.length, 1);
+        assert.equal(filteredOpts[0].textContent, longPresetB, 'filtered preset option renders complete name');
+        assert.equal(filteredOpts[0].querySelector('.wbo-middle-name-tail'), null);
+        filteredOpts[0].click();
+        await new Promise((r) => setTimeout(r, 60));
+        assert.ok(handle.modal.querySelector('[data-preset-picker-trigger="left"] .wbo-middle-name-tail'), 'trigger retains middleNameHtml suffix preservation');
+        assert.equal(hostWriteCount, 0, 'UI inspection & batch favorites perform zero worldbook/preset host writes');
     } finally {
         handle?.close();
         resetStitchSessionStore();

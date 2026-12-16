@@ -1491,6 +1491,59 @@ export function openWorldbookStitchModal({
         render({ preserveScroll: true });
     }
 
+    /** 世界书 / 预设多选批量收藏并直接弹出分组选择器（不切走对侧栏） */
+    function handleBatchFavoriteEntries(side, uids, anchorEl) {
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = String(side === 'left' ? state.leftTarget : state.rightTarget || '').trim();
+        if (kind === 'favorites' || !targetName) return;
+        const cleanUids = [...new Set((uids || []).map((u) => String(u)))];
+        if (cleanUids.length === 0) return;
+
+        const items = side === 'left' ? state.leftItems : state.rightItems;
+        const byUid = new Map(items.map((e) => [String(e.uid), e]));
+        const settings = getSettings();
+        const favIds = [];
+        const groupIds = [];
+        let firstTitle = '';
+        for (const u of cleanUids) {
+            const entry = byUid.get(u);
+            if (!entry) continue;
+            const res = upsertFavoriteEntrySnapshot(settings, {
+                sourceKind: kind,
+                sourceName: targetName,
+                entry,
+            });
+            if (res.ok && res.favorite?.id) {
+                favIds.push(res.favorite.id);
+                groupIds.push(String(res.favorite.groupId || ''));
+                if (!firstTitle) firstTitle = res.favorite.title || entry.title || '(无标题)';
+            }
+        }
+        if (favIds.length === 0) return;
+
+        saveSettings();
+        window.dispatchEvent(new Event('wbo:favorites-changed'));
+        if (side === 'left') state.leftSelected.clear();
+        else state.rightSelected.clear();
+
+        const uniqueGroups = [...new Set(groupIds)];
+        const commonGroupId = uniqueGroups.length === 1 ? uniqueGroups[0] : null;
+        const r = anchorEl?.getBoundingClientRect?.() || null;
+        clearOpenMenuStates('favPicker');
+        state.favPicker = {
+            favId: favIds[0],
+            favIds,
+            entryTitle: favIds.length > 1 ? `已选 ${favIds.length} 条` : firstTitle,
+            groupId: commonGroupId,
+            side,
+            removable: false,
+            anchor: r ? { top: r.top, bottom: r.bottom, right: r.right, left: r.left } : null,
+        };
+        refreshFavoritePanes();
+        showToast('success', favIds.length > 1 ? `已收藏 ${favIds.length} 条，可选择归入分组` : '已加入收藏，可选择归入分组');
+        render({ preserveScroll: true });
+    }
+
     async function handleCreateFavoriteGroup(side) {
         const name = await openInlineTextPrompt({
             title: '新建收藏分组',
@@ -5043,17 +5096,18 @@ export function openWorldbookStitchModal({
             `;
             const starred = isFavPane || favKeySet.has(uidKey.trim());
             const sourceKindLabel = entry.sourceKind === 'preset' ? '预设' : '世界书';
-            // 来源标签本身就是「跳转原书」：点击载入原书并定位原条目（末尾 ↗ 提示可跳转）
+            const sourceText = entry.sourceName ? `${sourceKindLabel} · ${entry.sourceName}` : sourceKindLabel;
+            // 来源文字降级为静态次级信息，仅末尾独立 ↗ 图标触发跳回原书，防误触。
             const sourceTagHtml = isFavPane
-                ? (entry.sourceName
-                    ? `<button type="button" class="wbo-stitch-src-link" data-fav-jump="${esc(side)}" data-uid="${esc(entry.uid)}" title="载入原书并定位到此条目">
-                            <span class="wbo-stitch-src-link-text">${sourceKindLabel} · ${esc(entry.sourceName)}</span>
-                            <span class="wbo-stitch-src-link-arrow" aria-hidden="true">${wboIcon('arrow-up-right', 12)}</span>
-                       </button>`
-                    : `<span class="wbo-stitch-src-link is-static"><span class="wbo-stitch-src-link-text">${sourceKindLabel}</span></span>`)
+                ? `<span class="wbo-stitch-src-link${entry.sourceName ? '' : ' is-static'}">
+                        <span class="wbo-stitch-src-link-text" title="${esc(sourceText)}">${esc(sourceText)}</span>
+                        ${entry.sourceName
+                            ? `<button type="button" class="wbo-stitch-src-jump-btn" data-fav-jump="${esc(side)}" data-uid="${esc(entry.uid)}" aria-label="载入原书并定位到此条目" title="载入原书并定位到此条目">${wboIcon('arrow-up-right', 12)}</button>`
+                            : ''}
+                   </span>`
                 : '';
             const favGroupTagHtml = isFavPane
-                ? `<button type="button" class="wbo-stitch-fav-group-tag" data-fav-group-edit="${esc(side)}" data-fav-id="${esc(entry.uid)}" title="点击调整收藏分组">${esc(favGroupNameById.get(entry.groupId) || '未分组')}</button>`
+                ? `<button type="button" class="wbo-stitch-fav-group-tag" data-fav-group-edit="${esc(side)}" data-fav-id="${esc(entry.uid)}" title="点击调整收藏分组"><span class="wbo-stitch-fav-group-name">${esc(favGroupNameById.get(entry.groupId) || '未分组')}</span><span class="wbo-stitch-fav-group-chev" aria-hidden="true">${wboIcon('chevron-down', 11)}</span></button>`
                 : '';
 
             return `
@@ -5081,7 +5135,7 @@ export function openWorldbookStitchModal({
                         </div>
                         ${isFavPane ? `
                             <div class="wbo-stitch-entry-bottom">
-                                <div class="wbo-stitch-entry-meta-left">${sourceTagHtml}${favGroupTagHtml}</div>
+                                <div class="wbo-stitch-entry-meta-left">${favGroupTagHtml}${sourceTagHtml}</div>
                                 <div class="wbo-stitch-entry-controls">
                                     <button type="button" class="wbo-stitch-star-btn is-starred" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="true" title="移出收藏库（4 秒内可撤销）">${wboIcon('star', 14, { filled: true })}</button>
                                     ${statusPillHtml}
@@ -5217,6 +5271,7 @@ export function openWorldbookStitchModal({
         const allVisibleSelected = visibleUids.length > 0 && visibleUids.every((uid) => selected.has(uid));
         const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
         const isMobile = vw <= 767;
+        const targetName = String(side === 'left' ? state.leftTarget : state.rightTarget || '').trim();
         const otherSide = side === 'left' ? 'right' : 'left';
         const otherKind = otherSide === 'left' ? state.leftKind : state.rightKind;
         const otherTarget = String(otherSide === 'left' ? state.leftTarget : state.rightTarget || '').trim();
@@ -5238,6 +5293,11 @@ export function openWorldbookStitchModal({
             && !isVirtualSide(otherSide)
             && !state.loadingLeft
             && !state.loadingRight;
+        const canBatchFavorite = kind !== 'favorites'
+            && otherKind !== 'favorites'
+            && Boolean(targetName)
+            && !state.loadingLeft
+            && !state.loadingRight;
         return `
             <div class="wbo-stitch-sel-bar is-has-sel" data-pane-sel-bar="${side}">
                 <div class="wbo-stitch-sel-links">
@@ -5249,6 +5309,7 @@ export function openWorldbookStitchModal({
                     ${canCopyToOther ? `<button type="button" class="wbo-stitch-sel-btn is-primary-soft" data-batch-copy-other="${side}" title="按当前遇重策略把所选条目复制到对侧草稿">${copyOtherLabel}</button>` : ''}
                     ${canMigrate ? `<button type="button" class="wbo-stitch-sel-btn" data-migrate-counterpart="${side}" title="把所选差异写到对侧同名条目的原位置">原位迁移</button>` : ''}
                     ${kind === 'preset' ? `<button type="button" class="wbo-stitch-sel-btn" data-preset-group-selected="${side}">归入新分组</button>` : ''}
+                    ${canBatchFavorite ? `<button type="button" class="wbo-stitch-sel-btn is-fav-soft" data-batch-favorite="${side}" title="将所选条目批量加入收藏库并选择分组">${wboIcon('star', 12)}<span>收藏</span></button>` : ''}
                     <button type="button" class="wbo-stitch-sel-btn is-danger-soft" data-batch-delete="${side}">${kind === 'favorites' ? '移出' : '删除'}</button>
                 </div>
             </div>
@@ -5376,20 +5437,28 @@ export function openWorldbookStitchModal({
         if (!state.favPicker) return '';
         const settings = getSettings();
         const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
-        const curGroupId = state.favPicker.groupId || '';
+        const curGroupId = state.favPicker.groupId;
         const isRemovable = Boolean(state.favPicker.removable);
+        const batchCount = Array.isArray(state.favPicker.favIds) ? state.favPicker.favIds.length : 1;
+        const pickerTitle = batchCount > 1 ? `归入分组（${batchCount} 条）` : '归入分组';
+        const pickerSub = batchCount > 1
+            ? `已将 ${batchCount} 条加入收藏，点选分组即可批量归类`
+            : '已加入收藏，不选则默认保留在「未分组」';
+        const renderPickerGroupPill = (gid, label, active) => `
+            <button type="button" class="wbo-stitch-status-pill${active ? ' is-active' : ''}" data-fav-picker-group="${esc(gid)}">${active ? `<span class="wbo-stitch-fav-picker-check" aria-hidden="true">${wboIcon('check', 11, { strokeWidth: 2.4 })}</span>` : ''}<span>${esc(label)}</span></button>
+        `;
         // 三段 Flex：固定头 / 独立限高滚动分组区 / 固定底（新建 + 移出收藏库）
         return `
             <div class="wbo-stitch-fav-picker" data-stitch-fav-picker role="dialog" aria-label="选择收藏分组">
                 <span class="wbo-stitch-sheet-handle" aria-hidden="true"></span>
                 <div class="wbo-stitch-fav-picker-head">
-                    <span class="wbo-stitch-fav-picker-title">归入分组</span>
+                    <span class="wbo-stitch-fav-picker-title">${esc(pickerTitle)}</span>
                     <button type="button" class="wbo-stitch-chip-btn" data-fav-picker-done>完成</button>
                 </div>
-                <div class="wbo-stitch-fav-picker-sub">已加入收藏，不选则默认保留在「未分组」</div>
+                <div class="wbo-stitch-fav-picker-sub">${esc(pickerSub)}</div>
                 <div class="wbo-stitch-fav-picker-groups" data-fav-picker-groups>
-                    <button type="button" class="wbo-stitch-status-pill${!curGroupId ? ' is-active' : ''}" data-fav-picker-group="">未分组</button>
-                    ${favGroups.map((g) => `<button type="button" class="wbo-stitch-status-pill${curGroupId === g.id ? ' is-active' : ''}" data-fav-picker-group="${esc(g.id)}">${esc(g.name)}</button>`).join('')}
+                    ${renderPickerGroupPill('', '未分组', curGroupId === '')}
+                    ${favGroups.map((g) => renderPickerGroupPill(g.id, g.name, curGroupId === g.id)).join('')}
                 </div>
                 <div class="wbo-stitch-fav-picker-foot">
                     <div class="wbo-stitch-fav-picker-new">
@@ -5398,7 +5467,7 @@ export function openWorldbookStitchModal({
                     </div>
                     ${isRemovable ? `
                         <div class="wbo-stitch-fav-picker-actions">
-                            <button type="button" class="wbo-stitch-chip-btn is-danger" data-fav-picker-remove>移出收藏库</button>
+                            <button type="button" class="wbo-stitch-chip-btn is-danger-ghost" data-fav-picker-remove>${wboIcon('trash-2', 12)}<span>移出收藏库</span></button>
                         </div>
                     ` : ''}
                 </div>
@@ -5587,6 +5656,15 @@ export function openWorldbookStitchModal({
                 const sel = side === 'left' ? state.leftSelected : state.rightSelected;
                 if (sel.size === 0) return;
                 void performStitch(side === 'left' ? 'left-to-right' : 'right-to-left', [...sel]);
+            });
+        });
+        container.querySelectorAll('[data-batch-favorite]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-batch-favorite');
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                if (sel.size === 0) return;
+                handleBatchFavoriteEntries(side, [...sel], btn);
             });
         });
         container.querySelectorAll('[data-migrate-counterpart]').forEach((btn) => {
@@ -6599,13 +6677,24 @@ export function openWorldbookStitchModal({
                 if (!state.favPicker) return;
                 const nextGid = btn.getAttribute('data-fav-picker-group') || '';
                 const settings = getSettings();
-                const mv = moveFavoriteEntryToGroup(settings, state.favPicker.favId, nextGid);
-                if (mv.ok) {
+                const targetIds = Array.isArray(state.favPicker.favIds) && state.favPicker.favIds.length > 0
+                    ? state.favPicker.favIds
+                    : [state.favPicker.favId];
+                let moved = 0;
+                for (const fid of targetIds) {
+                    if (moveFavoriteEntryToGroup(settings, fid, nextGid).ok) moved += 1;
+                }
+                if (moved > 0) {
                     saveSettings();
+                    window.dispatchEvent(new Event('wbo:favorites-changed'));
                     state.favPicker.groupId = nextGid;
-                    if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
-                    if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
-                    recomputeAlignment();
+                    refreshFavoritePanes();
+                    if (targetIds.length > 1) {
+                        const grpLabel = nextGid
+                            ? ((settings.favoriteEntryGroups || []).find((g) => g.id === nextGid)?.name || '目标分组')
+                            : '未分组';
+                        showToast('success', `已将 ${moved} 条归入「${grpLabel}」`);
+                    }
                     render({ preserveScroll: true });
                 }
             });
@@ -6636,12 +6725,19 @@ export function openWorldbookStitchModal({
                 showToast('error', created.error || '新建收藏分组失败');
                 return;
             }
-            moveFavoriteEntryToGroup(settings, state.favPicker.favId, created.group.id);
+            const targetIds = Array.isArray(state.favPicker.favIds) && state.favPicker.favIds.length > 0
+                ? state.favPicker.favIds
+                : [state.favPicker.favId];
+            for (const fid of targetIds) {
+                moveFavoriteEntryToGroup(settings, fid, created.group.id);
+            }
             saveSettings();
+            window.dispatchEvent(new Event('wbo:favorites-changed'));
             state.favPicker.groupId = created.group.id;
-            if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
-            if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
-            recomputeAlignment();
+            refreshFavoritePanes();
+            if (targetIds.length > 1) {
+                showToast('success', `已将 ${targetIds.length} 条归入「${created.group.name}」`);
+            }
             render({ preserveScroll: true });
         });
 
@@ -7705,14 +7801,14 @@ export function openWorldbookStitchModal({
                     <div class="wbo-stitch-preset-list" data-preset-picker-list="${side}">
                         ${filteredPresets.length === 0
                             ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
-                            : filteredPresets.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${middleNameHtml(presetLabel(n), esc)}</button>`).join('')}
+                            : filteredPresets.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(presetLabel(n))}</button>`).join('')}
                     </div>
                 `;
                 document.body.appendChild(pop);
 
                 const rect = anchor.getBoundingClientRect();
-                const popW = Math.min(Math.max(210, rect.width || 220), vw - 16);
-                const left = Math.max(8, Math.min(rect.left, vw - popW - 8));
+                const popW = Math.min(Math.max(300, rect.width || 280), Math.max(200, vw - 24));
+                const left = Math.max(12, Math.min(rect.left, vw - popW - 12));
                 const top = Math.max(8, Math.min(rect.bottom + 4, vh - 290));
                 pop.style.width = `${Math.round(popW)}px`;
                 pop.style.left = `${Math.round(left)}px`;
@@ -7741,7 +7837,7 @@ export function openWorldbookStitchModal({
                         : state.presetNames;
                     listEl.innerHTML = nextList.length === 0
                         ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
-                        : nextList.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${middleNameHtml(presetLabel(n), esc)}</button>`).join('');
+                        : nextList.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(presetLabel(n))}</button>`).join('');
                     bindOpts(listEl);
                 });
 
