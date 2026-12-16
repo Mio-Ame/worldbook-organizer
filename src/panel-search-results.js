@@ -136,8 +136,10 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
         const keys = Array.isArray(hit.keys) ? hit.keys : [];
         // WHY: Host content may already quote-encode text; normalize quotes before the highlighter escapes the text once.
         const snippet = decodeQuoteEntities(hit.snippet || hit.content || '(无正文)');
+        const hasInlineContent = Object.hasOwn(hit, 'content') && typeof hit.content === 'string';
+        const bodyContent = hasInlineContent ? highlightTokensHtml(hit.content || '(无正文)', tokens) : '';
         return [
-            '<details class="wbo-es-entry">',
+            '<details class="wbo-es-entry" data-es-world="' + esc(worldName) + '" data-es-uid="' + esc(hit.uid) + '">',
             '<summary class="wbo-es-entry-sum">',
             '<span class="wbo-es-entry-head">',
             '<span class="wbo-es-entry-title-group">',
@@ -157,8 +159,9 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
             '<span class="wbo-es-entry-preview">' + highlightTokensHtml(snippet, tokens) + '</span>',
             '</summary>',
             '<div class="wbo-es-entry-body-wrap">',
-            '<div class="wbo-es-entry-body-scroll"><div class="wbo-es-entry-body">'
-                + highlightTokensHtml(hit.content || '(无正文)', tokens) + '</div></div>',
+            '<div class="wbo-es-entry-body-scroll"><div class="wbo-es-entry-body"'
+                + (hasInlineContent ? ' data-es-rendered="1"' : '') + '>'
+                + bodyContent + '</div></div>',
             '</div>',
             '</details>',
         ].join('');

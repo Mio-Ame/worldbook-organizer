@@ -161,7 +161,10 @@ test('M4 P2 regression (Bug 1): buildCharacterBindingIndex filters out bindings 
         includeExtraCharBooks: true,
         includeEmbeddedNameMatch: true,
     });
-    assert.equal(unfilteredNull.size, 3, 'null worldNamesSet remains unfiltered');
+    assert.equal(unfilteredNull.has('DeletedPrimaryBook'), true);
+    assert.equal(unfilteredNull.has('DeletedExtraBook'), true);
+    assert.equal(unfilteredNull.has('UnimportedEmbeddedBook'), false, 'effective primary still suppresses the embedded-name fallback without a world-name filter');
+    assert.equal(unfilteredNull.size, 2);
 });
 
 test('M4 P2 regression (Bug 2): saveWorldbookEntriesOrderDirect prefers explicit uid:0 over ID-less slot 0 in Object originalData.entries', async () => {

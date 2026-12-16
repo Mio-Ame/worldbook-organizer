@@ -2,6 +2,7 @@
 
 import {
     _callbacks,
+    applyThemeClass,
     closeSubModal,
     createSubModal,
     esc,
@@ -1301,7 +1302,7 @@ function openSettingsModal() {
         if (!(anchor instanceof HTMLElement)) return;
         const menu = document.createElement('div');
         menu.id = 'wbo-diag-menu';
-        menu.className = 'wbo-diag-menu';
+        menu.className = 'wbo-diag-menu wbo-theme-scope';
         menu.setAttribute('role', 'menu');
         menu.innerHTML = `
             <button type="button" role="menuitem" data-diag="upload" class="is-primary"><i class="fa-solid fa-cloud-arrow-up"></i> 上传详细诊断<span>可附现象描述与截图</span></button>
@@ -1309,15 +1310,9 @@ function openSettingsModal() {
             <button type="button" role="menuitem" data-diag="env"><i class="fa-solid fa-mobile-screen-button"></i> 复制精炼诊断<span>约 0.5 KB，只含环境与判定</span></button>
             <div class="wbo-diag-menu-note">反馈也可以发到 Discord 帖子或私聊 <b>niviskitten</b></div>
         `;
-        // The menu lives on <body>, outside the modal that defines the theme variables, so copy
-        // the modal's own colours or it renders dark-on-dark in a light theme.
-        const modalStyle = globalThis.getComputedStyle(modal);
-        const surface = modalStyle.getPropertyValue('--wbo-surface').trim();
-        const foreground = modalStyle.getPropertyValue('--wbo-fg').trim();
-        const borderStrong = modalStyle.getPropertyValue('--wbo-border-strong').trim();
-        if (surface) menu.style.background = surface;
-        if (foreground) menu.style.color = foreground;
-        if (borderStrong) menu.style.borderColor = borderStrong;
+        // Lives on <body> outside the modal; give it the same theme scope so CSS variables
+        // follow palette/mode hot switches instead of freezing copied colours.
+        applyThemeClass(menu);
         document.body.append(menu);
         positionDiagMenu(menu, anchor);
         diagMenuOpenedAt = Date.now();

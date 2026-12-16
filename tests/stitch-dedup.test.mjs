@@ -81,7 +81,7 @@ test('detectDuplicateWorldbooks groups exact duplicates, containment pairs, and 
     assert.equal(result.nameVariantGroups[0].books.length, 2);
 });
 
-test('chooseRecommendedKeepBook prioritizes global > bound > pinned > cleaner name', () => {
+test('chooseRecommendedKeepBook prioritizes global > bound > pinned > entry count > latest import > cleaner name', () => {
     const meta = new Map([
         ['书 (1)', { isGlobal: false, boundCount: 0, isPinned: false, entryCount: 5 }],
         ['书', { isGlobal: false, boundCount: 0, isPinned: false, entryCount: 5 }],
@@ -92,6 +92,19 @@ test('chooseRecommendedKeepBook prioritizes global > bound > pinned > cleaner na
     meta.get('书_副本').isGlobal = false;
     meta.get('书').boundCount = 2;
     assert.equal(chooseRecommendedKeepBook(['书 (1)', '书', '书_副本'], meta), '书');
+
+    const importMeta = new Map([
+        ['旧版 (1)', { boundCount: 1, entryCount: 5, latestImportMs: 1000 }],
+        ['新版', { boundCount: 1, entryCount: 5, latestImportMs: 3000 }],
+    ]);
+    assert.equal(chooseRecommendedKeepBook(['旧版 (1)', '新版'], importMeta), '新版');
+    importMeta.get('旧版 (1)').latestImportMs = 4000;
+    assert.equal(chooseRecommendedKeepBook(['旧版 (1)', '新版'], importMeta), '旧版 (1)');
+    const autoRenamedMeta = new Map([
+        ['书', { boundCount: 1, entryCount: 5, latestImportMs: 1000 }],
+        ['书 (1)', { boundCount: 1, entryCount: 5, latestImportMs: 2000 }],
+    ]);
+    assert.equal(chooseRecommendedKeepBook(['书', '书 (1)'], autoRenamedMeta), '书 (1)', 'a newer auto-renamed chapter copy wins over the older unsuffixed book');
 });
 
 test('alignWorldbookEntriesForStitch classifies same, modified, titleDiffers, and only', () => {
@@ -2769,6 +2782,8 @@ test('Dedup modal: card head suffix split, book row top count + badge sub-row, c
         assert.match(varHead?.querySelector('.wbo-dedup-card-title.is-variant')?.textContent || '', /相似 33%/, 'variant card exposes pairwise similarity');
         const stitchBtn = varHead?.querySelector('[data-dedup-stitch]');
         assert.equal(stitchBtn?.classList.contains('is-primary'), false, 'dedup card 去缝合 omits repeated solid is-primary');
+        assert.match(dedup.modal.querySelector('.wbo-dedup-card .wbo-dedup-book-badges')?.textContent || '', /推荐保留/);
+        assert.doesNotMatch(dedup.modal.querySelector('.wbo-dedup-card .wbo-dedup-book-badges')?.textContent || '', /较新版/, 'an unbound peer keeps the normal recommendation wording');
 
         // Row splits N 条 into .wbo-dedup-book-top and badges into .wbo-dedup-book-badges
         const firstRow = dedup.modal.querySelector('.wbo-dedup-book-row');
@@ -2795,6 +2810,91 @@ test('Dedup modal: card head suffix split, book row top count + badge sub-row, c
         assert.ok(charItems.some((t) => t.includes('角色甲') && t.includes('主绑定') && t.includes('导入')));
         assert.ok(charItems.some((t) => t.includes('角色乙') && t.includes('卡内自带（同名）') && t.includes('导入')));
         assert.ok(charItems.every((t) => !t.includes('导入 导入')), 'import label is never duplicated');
+    } finally {
+        dedup?.close();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('Dedup variant strategy: newest bound rewrite becomes 较新版, while high-similarity copies stay 推荐保留', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const pw = await import('../src/panel-window.js');
+    const prevCallbacks = pw._callbacks;
+    const settings = normalizeSettings({ autoScanNewCharacters: false });
+
+    const rewrittenOld = { entries: { 0: { uid: 0, comment: '设定', key: ['x'], content: '旧版正文' } } };
+    const rewrittenNew = { entries: { 0: { uid: 0, comment: '设定', key: ['x'], content: '新版完全重写后的正文' } } };
+    const nearOldEntries = {};
+    const nearNewEntries = {};
+    for (let i = 0; i < 20; i += 1) {
+        const entry = { uid: i, comment: `条目 ${i}`, key: [`k${i}`], content: `共同条目 ${i} 的正文` };
+        nearOldEntries[i] = entry;
+        nearNewEntries[i] = { ...entry };
+    }
+    nearNewEntries[19] = { ...nearNewEntries[19], content: '新版只改了这一条正文' };
+    const worldbooks = {
+        '翻新书 (1)': rewrittenOld,
+        '翻新书 (2)': rewrittenNew,
+        '近似书 (1)': { entries: nearOldEntries },
+        '近似书 (2)': { entries: nearNewEntries },
+    };
+    const characters = [
+        { name: '旧主角', avatar: 'old.png', date_added: '2026-12-10T09:00:00Z', data: { name: '旧主角', extensions: { world: '翻新书 (1)' } } },
+        { name: '新主角', avatar: 'new.png', date_added: '2026-12-12T09:00:00Z', data: { name: '新主角', extensions: { world: '翻新书 (2)' } } },
+        { name: '近似旧', avatar: 'near-old.png', date_added: '2026-12-10T09:00:00Z', data: { name: '近似旧', extensions: { world: '近似书 (1)' } } },
+        { name: '近似新', avatar: 'near-new.png', date_added: '2026-12-12T09:00:00Z', data: { name: '近似新', extensions: { world: '近似书 (2)' } } },
+    ];
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            characters,
+            getWorldInfoNames: () => Object.keys(worldbooks),
+            world_names: Object.keys(worldbooks),
+            extensionSettings: { worldbook_organizer: settings },
+            saveSettingsDebounced: () => {},
+            oai_settings: {},
+            chatCompletionSettings: {},
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (u.includes('/api/worldinfo/get')) return { ok: true, json: async () => structuredClone(worldbooks[body.name] || { entries: {} }) };
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings, worldNames: Object.keys(worldbooks) }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+
+    let dedup;
+    try {
+        const { openWorldbookDedupModal } = await import('../src/panel-dedup.js');
+        dedup = openWorldbookDedupModal({ stack: true });
+        dedup.modal.querySelector('[data-dedup-start]')?.click();
+        await new Promise((r) => setTimeout(r, 160));
+        dedup.modal.querySelector('[data-dedup-cat="variant"]').click();
+
+        const cards = [...dedup.modal.querySelectorAll('.wbo-dedup-card')];
+        const rewriteCard = cards.find((card) => card.querySelector('.wbo-dedup-card-title.is-variant')?.textContent.includes('翻新书'));
+        const nearCard = cards.find((card) => card.querySelector('.wbo-dedup-card-title.is-variant')?.textContent.includes('近似书'));
+        assert.ok(rewriteCard && nearCard, 'both same-name variant groups are rendered');
+
+        const rewriteRows = [...rewriteCard.querySelectorAll('.wbo-dedup-book-row')];
+        const newerRow = rewriteRows.find((row) => row.querySelector('.wbo-dedup-book-badges')?.textContent.includes('较新版'));
+        assert.ok(newerRow, 'independently bound low-similarity rewrite gets the neutral 较新版 badge');
+        assert.match(newerRow.querySelector('.wbo-dedup-book-name')?.textContent || '', /翻新书 \(2\)/, 'newer import timestamp wins the recommendation');
+        assert.doesNotMatch(rewriteCard.textContent, /推荐保留/);
+
+        const nearBadgeText = [...nearCard.querySelectorAll('.wbo-dedup-book-badges')].map((el) => el.textContent).join(' ');
+        assert.match(nearBadgeText, /推荐保留/);
+        assert.doesNotMatch(nearCard.textContent, /较新版/, 'similarity >= 85% keeps the normal safety wording');
     } finally {
         dedup?.close();
         pw.bindPanelCallbacks(prevCallbacks);

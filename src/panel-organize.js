@@ -163,6 +163,14 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         `;
     }).join('');
 
+    let activeAiAbort = null;
+    let aiRunSeq = 0;
+    const cancelAiRun = () => {
+        aiRunSeq += 1;
+        activeAiAbort?.abort();
+        activeAiAbort = null;
+    };
+
     const { modal } = createSubModal(
         '整理世界书',
         `
@@ -588,6 +596,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             pinnedLayout: true,
             desktopWindowId: 'organize',
             onCleanup: () => {
+                cancelAiRun();
                 if (ruleSaveTimer) {
                     clearTimeout(ruleSaveTimer);
                     ruleSaveTimer = null;
@@ -625,6 +634,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     let lastOrganizeSourceTab = startTab === 'organize' ? 'organize' : 'local';
 
     const switchAiTab = (tabName) => {
+        cancelAiRun();
         if (tabName === 'local' || tabName === 'organize') {
             lastOrganizeSourceTab = tabName;
             if (settings.organizeLastTab !== tabName) {
@@ -2321,9 +2331,15 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     modal.querySelector('#wbo-ai-run-btn')?.addEventListener('click', async (ev) => {
         const btn = ev.currentTarget;
         if (btn instanceof HTMLButtonElement) btn.disabled = true;
+        cancelAiRun();
+        const runId = ++aiRunSeq;
+        const runAbort = new AbortController();
+        activeAiAbort = runAbort;
+        const isStale = () => runId !== aiRunSeq || runAbort.signal.aborted || !modal.isConnected;
         try {
             const prompts = await preparePromptPayload();
             if (!prompts) return;
+            if (isStale()) return;
             if (settings.apiProvider === 'custom') {
                 const draft = readFormDraft();
                 setStatus('正在调用自定义 API...');
@@ -2333,18 +2349,23 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                     model: draft.model,
                     systemPrompt: prompts.systemPrompt,
                     userPrompt: prompts.userPrompt,
+                    signal: runAbort.signal,
                 });
+                if (isStale()) return;
                 parseAndOpenPreview(raw);
             } else {
                 setStatus('正在调用酒馆当前 API...');
                 const raw = await callHostAiForOrganize(prompts);
+                if (isStale()) return;
                 parseAndOpenPreview(raw);
             }
         } catch (err) {
+            if (isStale() || err?.name === 'AbortError') return;
             const msg = `调用失败：${err?.message || err}`;
             setStatus(msg, 'error');
             showToast('error', msg);
         } finally {
+            if (activeAiAbort === runAbort) activeAiAbort = null;
             if (btn instanceof HTMLButtonElement) btn.disabled = false;
         }
     });
@@ -2379,7 +2400,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     const applyProgressBox = modal.querySelector('#wbo-apply-progress-box');
     const applyCancelBtn = modal.querySelector('#wbo-ai-cancel-btn');
 
-    const rollbackRealRenames = async (completedRenames, preSnapshot, activeLiveNamesSet = null) => {
+    const rollbackRealRenames = async (completedRenames, preSnapshot, activeLiveNamesSet = null, { preserveCachedBindings = false } = {}) => {
         if (applyProgressBox instanceof HTMLElement) {
             applyProgressBox.hidden = false;
             applyProgressBox.innerHTML = `<div class="wbo-progress-head"><span>正在撤回已修改的 ${completedRenames.length} 本世界书，请稍候...</span></div>`;
@@ -2411,7 +2432,9 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             settings.aliases = deepClone(preSnapshot.aliases);
             settings.notes = deepClone(preSnapshot.notes);
             settings.charBookOverrides = deepClone(preSnapshot.charBookOverrides);
-            settings.cachedCharBindings = deepClone(preSnapshot.cachedCharBindings);
+            if (!preserveCachedBindings) {
+                settings.cachedCharBindings = deepClone(preSnapshot.cachedCharBindings);
+            }
             settings.sectionOrder = deepClone(preSnapshot.sectionOrder);
             settings.undoSnapshots = deepClone(preSnapshot.undoSnapshots);
             settings.pinnedBooks = deepClone(preSnapshot.pinnedBooks || []);
@@ -2516,6 +2539,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             };
 
             setStatus('', false, 'preview');
+            const partialBindingFailures = [];
 
             for (let i = 0; i < chosen.length; i += 1) {
                 if (cancelled) break;
@@ -2532,6 +2556,9 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                         completedRenames.push({ oldName: item.realName, newName: item.alias });
                     }
                     if (!res.ok) {
+                        if (res.bindingFailures?.length && res.migrated?.chars > 0) {
+                            partialBindingFailures.push({ oldName: item.realName, newName: item.alias });
+                        }
                         failedItems.push({
                             oldName: item.realName,
                             newName: item.alias,
@@ -2550,15 +2577,17 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             }
 
             if (cancelled) {
-                const { rolledBack, rollbackErrors } = await rollbackRealRenames(completedRenames, preSnapshot, liveNamesSet);
+                const { rolledBack, rollbackErrors } = await rollbackRealRenames(completedRenames, preSnapshot, liveNamesSet, {
+                    preserveCachedBindings: partialBindingFailures.length > 0,
+                });
                 if (applyBtn instanceof HTMLButtonElement) applyBtn.disabled = false;
                 if (applyCancelBtn instanceof HTMLButtonElement) applyCancelBtn.disabled = false;
                 if (applyProgressBox instanceof HTMLElement) {
                     applyProgressBox.innerHTML = rollbackErrors.length > 0
                         ? `<div class="wbo-refusal-box"><b>已取消，但有 ${rollbackErrors.length} 项撤回失败：</b><br>${rollbackErrors.map((e) => esc(e)).join('<br>')}</div>`
-                        : `<div class="wbo-progress-done">已取消并撤回全部 ${rolledBack} 本已修改的世界书，文件与绑定已恢复原状。</div>`;
+                        : `<div class="wbo-progress-done">已取消并撤回全部 ${rolledBack} 本已修改的世界书，文件与绑定已恢复原状。${partialBindingFailures.length > 0 ? `<br><b>${partialBindingFailures.length} 项改名曾部分迁移角色绑定，已保留当前绑定缓存，请重新扫描并核对。</b>` : ''}</div>`;
                 }
-                showToast('info', `已取消并撤回 ${rolledBack} 本世界书`);
+                showToast(partialBindingFailures.length > 0 ? 'warning' : 'info', `已取消并撤回 ${rolledBack} 本世界书${partialBindingFailures.length > 0 ? '；部分绑定请重新扫描核对' : ''}`);
                 return;
             }
 
@@ -2601,6 +2630,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                         <ul class="wbo-fail-list">
                             ${failedItems.map((f) => `<li><b>${esc(f.oldName)}</b> → ${esc(f.newName)}：${esc(f.error)}</li>`).join('')}
                         </ul>
+                        ${partialBindingFailures.length > 0 ? `<div class="wbo-subtle-tip">其中 ${partialBindingFailures.length} 项已部分迁移角色绑定，建议重新扫描角色卡并核对新旧书的绑定。</div>` : ''}
                         <div class="wbo-ai-actions-row" style="margin-top:8px;">
                             ${completedRenames.length > 0 ? `<button type="button" class="wbo-btn wbo-btn-danger" id="wbo-apply-rollback-btn">撤回已改的 ${completedRenames.length} 本</button>` : ''}
                             <button type="button" class="wbo-btn" id="wbo-apply-keep-close-btn">保留成功项并关闭</button>
@@ -2609,14 +2639,28 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 `;
                 applyProgressBox.querySelector('#wbo-apply-rollback-btn')?.addEventListener('click', async (e) => {
                     const rbBtn = e.currentTarget;
+                    if (applyInFlight) return;
+                    applyInFlight = true;
                     if (rbBtn instanceof HTMLButtonElement) rbBtn.disabled = true;
-                    const { rolledBack, rollbackErrors } = await rollbackRealRenames(completedRenames, preSnapshot, liveNamesSet);
-                    if (applyProgressBox instanceof HTMLElement) {
-                        applyProgressBox.innerHTML = rollbackErrors.length > 0
-                            ? `<div class="wbo-refusal-box"><b>撤回部分失败：</b><br>${rollbackErrors.map((err) => esc(err)).join('<br>')}</div>`
-                            : `<div class="wbo-progress-done">已撤回本次成功修改的 ${rolledBack} 本世界书，已全部恢复原状。</div>`;
+                    if (applyBtn instanceof HTMLButtonElement) applyBtn.disabled = true;
+                    if (applyCancelBtn instanceof HTMLButtonElement) applyCancelBtn.disabled = true;
+                    try {
+                        const { rolledBack, rollbackErrors } = await rollbackRealRenames(completedRenames, preSnapshot, liveNamesSet, {
+                            preserveCachedBindings: partialBindingFailures.length > 0,
+                        });
+                        if (applyProgressBox instanceof HTMLElement) {
+                            applyProgressBox.innerHTML = rollbackErrors.length > 0
+                                ? `<div class="wbo-refusal-box"><b>撤回部分失败：</b><br>${rollbackErrors.map((err) => esc(err)).join('<br>')}</div>`
+                                : `<div class="wbo-progress-done">已撤回本次成功修改的 ${rolledBack} 本世界书，已全部恢复原状。${partialBindingFailures.length > 0 ? `<br><b>${partialBindingFailures.length} 项改名曾部分迁移角色绑定，已保留当前绑定缓存，请重新扫描并核对。</b>` : ''}</div>`;
+                        }
+                        showToast(rollbackErrors.length > 0 || partialBindingFailures.length > 0 ? 'warning' : 'info', `已撤回 ${rolledBack} 本世界书${partialBindingFailures.length > 0 ? '；部分绑定请重新扫描核对' : ''}`);
+                        if (rollbackErrors.length > 0) {
+                            if (applyBtn instanceof HTMLButtonElement) applyBtn.disabled = false;
+                            if (applyCancelBtn instanceof HTMLButtonElement) applyCancelBtn.disabled = false;
+                        }
+                    } finally {
+                        applyInFlight = false;
                     }
-                    showToast('info', `已撤回 ${rolledBack} 本世界书`);
                 });
                 applyProgressBox.querySelector('#wbo-apply-keep-close-btn')?.addEventListener('click', closeSubModal);
             }

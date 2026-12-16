@@ -24,6 +24,10 @@ test('title rules honor first-match priority, preserve groups, and protect all c
         avatar: 'fixture.png',
         name: '规则同名角色',
         data: { extensions: { world: '规则角色主书' }, character_book: { name: '规则角色内嵌' } },
+    }, {
+        avatar: 'fixture-embedded.png',
+        name: '内嵌兜底角色',
+        data: { extensions: { world: '' }, character_book: { name: '规则角色内嵌' } },
     }];
     assert.deepEqual(organize.planImportedWorldbooks({
         settings, titles, characters, charLore: [{ name: 'fixture', extraBooks: ['规则角色附加'] }],

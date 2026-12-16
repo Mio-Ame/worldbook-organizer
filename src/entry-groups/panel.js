@@ -1220,6 +1220,7 @@ function wireShellEvents(modal) {
     const refreshBtn = modal.querySelector('#weg-btn-refresh');
     const searchInput = modal.querySelector('#weg-search-input');
     const searchClearBtn = modal.querySelector('#weg-search-clear');
+    let searchInputTimer = 0;
     const quickFiltersEl = modal.querySelector('#weg-quick-filters');
     const saveBarEl = modal.querySelector('#weg-save-bar');
     const bodyEl = modal.querySelector('#weg-body');
@@ -1345,28 +1346,42 @@ function wireShellEvents(modal) {
     });
 
     if (searchInput instanceof HTMLInputElement) {
+        const applySearchInput = () => {
+            if (_searchQuery !== searchInput.value) _filteredCollapsed.clear();
+            _searchQuery = searchInput.value;
+            _visibleRenderLimit = INCREMENTAL_RENDER_STEP;
+            if (searchClearBtn instanceof HTMLElement) {
+                searchClearBtn.hidden = !_searchQuery;
+            }
+            renderBodyAndFooterOnly();
+        };
         searchInput.addEventListener('compositionstart', () => {
             _isComposing = true;
+            if (searchInputTimer) {
+                clearTimeout(searchInputTimer);
+                searchInputTimer = 0;
+            }
         });
         searchInput.addEventListener('compositionend', () => {
             _isComposing = false;
-            if (_searchQuery !== searchInput.value) _filteredCollapsed.clear();
-            _searchQuery = searchInput.value;
-            _visibleRenderLimit = INCREMENTAL_RENDER_STEP;
-            if (searchClearBtn instanceof HTMLElement) {
-                searchClearBtn.hidden = !_searchQuery;
+            if (searchInputTimer) {
+                clearTimeout(searchInputTimer);
+                searchInputTimer = 0;
             }
-            renderBodyAndFooterOnly();
+            applySearchInput();
         });
-        searchInput.addEventListener('input', () => {
-            if (_isComposing) return;
-            if (_searchQuery !== searchInput.value) _filteredCollapsed.clear();
-            _searchQuery = searchInput.value;
-            _visibleRenderLimit = INCREMENTAL_RENDER_STEP;
-            if (searchClearBtn instanceof HTMLElement) {
-                searchClearBtn.hidden = !_searchQuery;
+        searchInput.addEventListener('input', (event) => {
+            if (_isComposing || event?.isComposing) return;
+            if (searchInputTimer) clearTimeout(searchInputTimer);
+            if (!searchInput.value) {
+                searchInputTimer = 0;
+                applySearchInput();
+                return;
             }
-            renderBodyAndFooterOnly();
+            searchInputTimer = setTimeout(() => {
+                searchInputTimer = 0;
+                applySearchInput();
+            }, 150);
         });
     }
 
@@ -1602,9 +1617,14 @@ function wireShellEvents(modal) {
             const uid = entryRow.getAttribute('data-weg-entry-row') || '';
             if (!uid) return;
             if (_batchMode) {
-                if (_selectedUids.has(uid)) _selectedUids.delete(uid);
-                else _selectedUids.add(uid);
-                renderBodyAndFooterOnly();
+                const selected = !_selectedUids.has(uid);
+                if (selected) _selectedUids.add(uid);
+                else _selectedUids.delete(uid);
+                entryRow.classList.toggle('is-selected', selected);
+                const countEl = footerEl?.querySelector('.weg-footer-status strong');
+                if (countEl) countEl.textContent = String(_selectedUids.size);
+                const moveBtn = footerEl?.querySelector('[data-weg-footer-action="batch-move"]');
+                if (moveBtn instanceof HTMLButtonElement) moveBtn.disabled = _selectedUids.size === 0;
                 return;
             }
             if (!target.closest('button, input, select, a, .weg-switch, .weg-more-btn, .weg-pin-btn')) {
@@ -1673,6 +1693,10 @@ function wireShellEvents(modal) {
     modal.addEventListener('keydown', onModalKeydown);
     _modalKeydownCleanup = () => {
         modal.removeEventListener('keydown', onModalKeydown);
+        if (searchInputTimer) {
+            clearTimeout(searchInputTimer);
+            searchInputTimer = 0;
+        }
     };
 }
 

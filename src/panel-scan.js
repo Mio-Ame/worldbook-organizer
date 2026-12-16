@@ -651,6 +651,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
 
     const cancelSignal = { cancelled: false };
     const scanPreviewKeys = new Set();
+    let covActionBusy = false;
     const { modal, overlay } = createSubModal('扫描角色世界书', renderModalBody(), {
         wide: true,
         pinnedLayout: true,
@@ -678,6 +679,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         };
 
         const rerenderScanBody = (activeTabKey = '', statusMsg = '', statusKind = 'success') => {
+            if (!modal.isConnected) return;
             const body = modal.querySelector('.wbo-modal-body');
             if (!body) return;
             body.innerHTML = renderModalBody();
@@ -930,6 +932,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
 
         // Batch clear all orphan extra bindings
         modal.querySelector('#wbo-cov-clear-all-orphans')?.addEventListener('click', async () => {
+            if (covActionBusy) return;
             const buttons = Array.from(modal.querySelectorAll('[data-cov-pane="orphan"] [data-cov-unbind-extra]'));
             if (buttons.length === 0) return;
             if (!(await openConfirmDialog({
@@ -938,19 +941,27 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 confirmText: '全部清理',
                 danger: true,
             }))) return;
-            let cleared = 0;
-            for (const b of buttons) {
-                const charKey = b.getAttribute('data-cov-unbind-extra') || '';
-                const worldName = b.getAttribute('data-cov-world') || '';
-                const res = await unbindExtraWorldbookFromChar(charKey, worldName, { deferSave: true });
-                if (res.ok) cleared += 1;
+            covActionBusy = true;
+            try {
+                let cleared = 0;
+                for (const b of buttons) {
+                    if (!modal.isConnected) return;
+                    const charKey = b.getAttribute('data-cov-unbind-extra') || '';
+                    const worldName = b.getAttribute('data-cov-world') || '';
+                    const res = await unbindExtraWorldbookFromChar(charKey, worldName, { deferSave: true });
+                    if (res.ok) cleared += 1;
+                }
+                if (!modal.isConnected) return;
+                if (cleared > 0) {
+                    saveSettings();
+                }
+                await _callbacks.onRescan();
+                if (!modal.isConnected) return;
+                showToast('success', `已清理 ${cleared} 条残留附加绑定`);
+                rerenderScanBody('orphan', `已清理 ${cleared} 条残留附加绑定`, 'success');
+            } finally {
+                covActionBusy = false;
             }
-            if (cleared > 0) {
-                saveSettings();
-            }
-            await _callbacks.onRescan();
-            showToast('success', `已清理 ${cleared} 条残留附加绑定`);
-            rerenderScanBody('orphan', `已清理 ${cleared} 条残留附加绑定`, 'success');
         });
 
         // Direct 1-click clear broken primary worldbook reference (missing file)
@@ -1006,33 +1017,39 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         });
 
         modal.querySelector('[data-cov-assign-all-char]')?.addEventListener('click', async () => {
-            if (!_callbacks) return;
-            const tabKey = getActiveCovTabKey();
-            const { settings: curSettings, classification: curCls } = _callbacks.getState();
-            const seenBooks = new Set();
-            let moved = 0;
-            curSettings.charBookOverrides ||= {};
-            modal.querySelectorAll('[data-cov-assign-char]').forEach((itemBtn) => {
-                const worldName = itemBtn.getAttribute('data-cov-assign-char') || '';
-                if (!worldName || seenBooks.has(worldName) || ['__proto__', 'constructor', 'prototype'].includes(worldName)) return;
-                seenBooks.add(worldName);
-                const matchKind = itemBtn.getAttribute('data-cov-match-kind') || '';
-                const meta = curCls.byName.get(worldName);
-                const hasRealBinding = Boolean(
-                    (meta?.charOwners || []).some((o) => o && o.source !== 'embedded'),
-                );
-                if (matchKind !== 'embedded' && hasRealBinding) {
-                    delete curSettings.charBookOverrides[worldName];
-                } else {
-                    curSettings.charBookOverrides[worldName] = 'include_in_char';
-                }
-                delete curSettings.assignments[worldName];
-                moved += 1;
-            });
-            if (moved === 0) return;
-            await _callbacks.onMutation({ save: true });
-            showToast('success', `已将 ${moved} 本归入「角色世界书」`);
-            rerenderScanBody(tabKey, `已将 ${moved} 本归入「角色世界书」`, 'success');
+            if (covActionBusy || !_callbacks) return;
+            covActionBusy = true;
+            try {
+                const tabKey = getActiveCovTabKey();
+                const { settings: curSettings, classification: curCls } = _callbacks.getState();
+                const seenBooks = new Set();
+                let moved = 0;
+                curSettings.charBookOverrides ||= {};
+                modal.querySelectorAll('[data-cov-assign-char]').forEach((itemBtn) => {
+                    const worldName = itemBtn.getAttribute('data-cov-assign-char') || '';
+                    if (!worldName || seenBooks.has(worldName) || ['__proto__', 'constructor', 'prototype'].includes(worldName)) return;
+                    seenBooks.add(worldName);
+                    const matchKind = itemBtn.getAttribute('data-cov-match-kind') || '';
+                    const meta = curCls.byName.get(worldName);
+                    const hasRealBinding = Boolean(
+                        (meta?.charOwners || []).some((o) => o && o.source !== 'embedded'),
+                    );
+                    if (matchKind !== 'embedded' && hasRealBinding) {
+                        delete curSettings.charBookOverrides[worldName];
+                    } else {
+                        curSettings.charBookOverrides[worldName] = 'include_in_char';
+                    }
+                    delete curSettings.assignments[worldName];
+                    moved += 1;
+                });
+                if (moved === 0) return;
+                await _callbacks.onMutation({ save: true });
+                if (!modal.isConnected) return;
+                showToast('success', `已将 ${moved} 本归入「角色世界书」`);
+                rerenderScanBody(tabKey, `已将 ${moved} 本归入「角色世界书」`, 'success');
+            } finally {
+                covActionBusy = false;
+            }
         });
 
         modal.querySelectorAll('[data-cov-assign-char]').forEach((btn) => {

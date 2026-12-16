@@ -434,9 +434,10 @@ export function resolvePresetPromptOrderBucket(presetData, { createIfMissing = f
         if (!createIfMissing) return null;
         presetData.prompt_order = [];
     }
+    const lastBucket = presetData.prompt_order.length > 0 ? presetData.prompt_order[presetData.prompt_order.length - 1] : null;
     let bucket = presetData.prompt_order.find((b) => b && Number(b.character_id) === PRESET_DEFAULT_CHAR_ID)
         || presetData.prompt_order.find((b) => b && Number(b.character_id) === 100000)
-        || (presetData.prompt_order.length > 0 ? presetData.prompt_order[presetData.prompt_order.length - 1] : null);
+        || (lastBucket && typeof lastBucket === 'object' && !Array.isArray(lastBucket) ? lastBucket : null);
     if (!bucket && createIfMissing) {
         bucket = { character_id: PRESET_DEFAULT_CHAR_ID, order: [] };
         presetData.prompt_order.push(bucket);

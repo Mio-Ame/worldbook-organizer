@@ -38,6 +38,7 @@ import {
     undoWorldbookStitchDirect,
     withWorldbookWriteLock,
 } from './host.js';
+import { isLowMemMobile } from './core/env.js';
 
 let _presetManagerModule = null;
 let _presetManagerModuleTried = false;
@@ -176,8 +177,15 @@ export async function fetchPresetNames({ signal, forceDisk = false } = {}) {
     const run = async () => {
         const names = extractNamesFromPresetManager(await ensurePresetManager());
         if (signal?.aborted) return [];
-        const files = await readPresetFiles({ signal });
-        if (signal?.aborted) return [];
+        const canUseManagerNames = Array.isArray(names) && names.length > 0;
+        // WHY: /api/settings/get returns every OpenAI preset body; on iOS that is a 20-80MB
+        // transient heap spike while a draft is already in memory. The manager's name list is
+        // enough for the picker unless the caller explicitly needs disk truth or manager is empty.
+        let files = null;
+        if (forceDisk || !canUseManagerNames || !isLowMemMobile()) {
+            files = await readPresetFiles({ signal });
+            if (signal?.aborted) return [];
+        }
         const known = names || files ? [...(names || []), ...(files?.names || [])] : (_cachedPresetNames || []);
         _cachedPresetNames = [...new Set([...known, ...(files ? [] : backgroundPresetNames)])].sort(compareZhCn);
         _cachedPresetNamesAt = Date.now();
@@ -1134,7 +1142,7 @@ export async function stitchEntriesCrossTypeDirect({
         }
 
         return withWorldbookWriteLock(dstName, async () => {
-            let dstData = await fetchWorldInfoUncached(dstName);
+            let dstData = await fetchWorldInfoUncached(dstName, { bypassInFlight: true });
             if (!dstData || typeof dstData !== 'object' || !dstData.entries || typeof dstData.entries !== 'object') {
                 return { ok: false, error: `无法读取目标世界书「${dstName}」` };
             }
@@ -1394,7 +1402,7 @@ export async function migrateEntriesToCounterpartDirect({
 
     if (dstKind === 'worldbook') {
         return withWorldbookWriteLock(dstName, async () => {
-            let dstData = await fetchWorldInfoUncached(dstName);
+        let dstData = await fetchWorldInfoUncached(dstName, { bypassInFlight: true });
             if (!dstData || typeof dstData !== 'object' || !dstData.entries || typeof dstData.entries !== 'object') {
                 return { ok: false, error: `无法读取目标世界书「${dstName}」` };
             }
@@ -1537,11 +1545,11 @@ export async function copyEntryGroupToTargetDirect({
 
     if (dstKind === 'worldbook') {
         return withWorldbookWriteLock(dst, async () => {
-            const data = await fetchWorldInfoUncached(dst);
+        const data = await fetchWorldInfoUncached(dst, { bypassInFlight: true });
             if (!data?.entries || typeof data.entries !== 'object') return { ok: false, error: `无法读取目标世界书「${dst}」` };
             const previousFullPayload = deepClone(data);
             const srcData = srcKind === 'worldbook'
-                ? await fetchWorldInfoUncached(src)
+            ? await fetchWorldInfoUncached(src, { bypassInFlight: true })
                 : await fetchPresetPayloadUncached(src);
             if (!srcData) return { ok: false, error: '读取源分组失败' };
             let sourceRaw = [];
@@ -2031,7 +2039,7 @@ export async function deleteWorldbookEntriesDirect(worldName, uids) {
     if (uidSet.size === 0) return { ok: false, error: '未选择要删除的条目' };
 
     return withWorldbookWriteLock(clean, async () => {
-        const data = await fetchWorldInfoUncached(clean);
+        const data = await fetchWorldInfoUncached(clean, { bypassInFlight: true });
         if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
             return { ok: false, error: `无法读取世界书「${clean}」` };
         }

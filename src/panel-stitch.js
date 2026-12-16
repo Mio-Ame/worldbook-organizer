@@ -516,6 +516,7 @@ export function openWorldbookStitchModal({
     const modal = created?.modal || null;
     if (!modal) {
         window.removeEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         return null;
     }
 
@@ -1272,6 +1273,17 @@ export function openWorldbookStitchModal({
         if (remembered) {
             const cached = cache[kind];
             if (cached && cached.target === remembered) {
+                // WHY: cached UI entries alone are not a draft record. Recreate the backing
+                // snapshot before showing the cached pane, otherwise an inline edit made after
+                // switching back has no draftPayload and is silently skipped on save/close.
+                releaseCleanStitchSnapshots(session);
+                const snapshotRec = await ensureInitialSnapshot(kind, remembered);
+                if (disposed) return;
+                if (!snapshotRec?.draftPayload) {
+                    await loadSide(side, remembered, { explicitKind: kind, skipDirtyCheck: true });
+                    if (kind === 'preset') await ensurePresetListLoaded();
+                    return;
+                }
                 if (side === 'left') {
                     state.leftKind = kind;
                     state.leftBrowseKind = kind;
@@ -1294,7 +1306,6 @@ export function openWorldbookStitchModal({
                 recomputeAlignment();
                 render({ preserveScroll: true, changedSide: side });
                 restorePaneScroll(side);
-                releaseCleanStitchSnapshots(session);
                 if (kind === 'preset') await ensurePresetListLoaded();
                 return;
             }
@@ -3934,7 +3945,8 @@ export function openWorldbookStitchModal({
             }
             const res = await realRenameWorldbook(realName, value, settings);
             if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
-            if (!res.ok) {
+            const migratedToNew = Boolean(res.migratedToNew);
+            if (!res.ok && !migratedToNew) {
                 setStatus(res.error || '改名失败', true);
                 showToast('error', res.error || '改名失败');
                 return;
@@ -3977,7 +3989,11 @@ export function openWorldbookStitchModal({
             if (disposed) return;
             const m = res.migrated || {};
             const summary = [m.chars ? `${m.chars} 张角色卡` : '', m.extras ? `${m.extras} 条附加绑定` : '', m.personas ? `${m.personas} 个人设` : ''].filter(Boolean).join('、');
-            showToast('success', `已改名为「${value}」${summary ? `，同步更新 ${summary}` : ''}`);
+            if (res.ok) {
+                showToast('success', `已改名为「${value}」${summary ? `，同步更新 ${summary}` : ''}`);
+            } else {
+                showToast('warning', res.error || `已改名为「${value}」，但旧文件清理失败，请稍后手动处理旧文件`);
+            }
             const otherSide = side === 'left' ? 'right' : 'left';
             const reloadOther = state[otherSide + 'Kind'] === 'worldbook' && state[otherSide + 'Target'] === realName;
             await loadSide(side, value, { explicitKind: kind, skipDirtyCheck: true });
@@ -4658,6 +4674,12 @@ export function openWorldbookStitchModal({
         let holdTimer = 0;
         let dropMarker = null;
         let targetGroupId = null;
+        let moveRaf = 0;
+        let pendingMove = null;
+        const raf = (fn) => (typeof globalThis.requestAnimationFrame === 'function'
+            ? globalThis.requestAnimationFrame(fn) : setTimeout(fn, 16));
+        const cancelRaf = (id) => (typeof globalThis.cancelAnimationFrame === 'function'
+            ? globalThis.cancelAnimationFrame(id) : clearTimeout(id));
         const otherSide = side === 'left' ? 'right' : 'left';
         const otherPane = root.querySelector(`[data-stitch-pane="${otherSide}"]`);
         const otherList = otherPane?.querySelector('[data-pane-list]');
@@ -4681,6 +4703,11 @@ export function openWorldbookStitchModal({
                 clearTimeout(holdTimer);
                 holdTimer = 0;
             }
+            if (moveRaf) {
+                cancelRaf(moveRaf);
+                moveRaf = 0;
+            }
+            pendingMove = null;
             if (activeDragAbort === cleanup) activeDragAbort = null;
             if (dropMarker) {
                 dropMarker.remove();
@@ -4719,18 +4746,8 @@ export function openWorldbookStitchModal({
             holdTimer = setTimeout(armDrag, 260);
         }
 
-        const onMove = (moveEv) => {
-            if (moveEv.pointerId !== pointerId) return;
-            if (!dragging) {
-                if (isTouch) {
-                    if (Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) > 8) cleanup();
-                    return;
-                }
-                if (Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) < 10) return;
-                armDrag();
-            }
-            if (!isTouch) moveEv.preventDefault();
-            const crossPaneDrop = canCopy && pointInElement(otherList, moveEv.clientX, moveEv.clientY);
+        const applyMove = (point) => {
+            const crossPaneDrop = canCopy && pointInElement(otherList, point.x, point.y);
             if (otherPane) otherPane.classList.toggle('is-drop-target', crossPaneDrop);
             if (crossPaneDrop) {
                 if (!targetPaneMarker) {
@@ -4744,8 +4761,8 @@ export function openWorldbookStitchModal({
             }
             if (targetPaneMarker) { targetPaneMarker.remove(); targetPaneMarker = null; }
             const listRect = listEl.getBoundingClientRect();
-            if (moveEv.clientX < listRect.left || moveEv.clientX > listRect.right
-                || moveEv.clientY < listRect.top || moveEv.clientY > listRect.bottom) {
+            if (point.x < listRect.left || point.x > listRect.right
+                || point.y < listRect.top || point.y > listRect.bottom) {
                 targetGroupId = sourceGroupId;
                 dropMarker?.remove();
                 dropMarker = null;
@@ -4758,7 +4775,7 @@ export function openWorldbookStitchModal({
             let matched = false;
             for (const sec of secs) {
                 const r = sec.getBoundingClientRect();
-                if (moveEv.clientY < r.top + r.height / 2) {
+                if (point.y < r.top + r.height / 2) {
                     targetGroupId = sec.getAttribute('data-group-section-id');
                     markerTop = Math.max(0, r.top - listRect.top + listEl.scrollTop - 2);
                     matched = true;
@@ -4776,9 +4793,35 @@ export function openWorldbookStitchModal({
             }
             dropMarker.style.top = `${markerTop}px`;
         };
+        const onMove = (moveEv) => {
+            if (moveEv.pointerId !== pointerId) return;
+            if (!dragging) {
+                if (isTouch) {
+                    if (Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) > 8) cleanup();
+                    return;
+                }
+                if (Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) < 10) return;
+                armDrag();
+            }
+            if (!isTouch) moveEv.preventDefault();
+            pendingMove = { x: moveEv.clientX, y: moveEv.clientY };
+            if (moveRaf) return;
+            moveRaf = raf(() => {
+                moveRaf = 0;
+                const point = pendingMove;
+                pendingMove = null;
+                if (point && dragging) applyMove(point);
+            });
+        };
 
         const onUp = (upEv) => {
             if (upEv.pointerId !== pointerId) return;
+            if (moveRaf) {
+                cancelRaf(moveRaf);
+                moveRaf = 0;
+            }
+            if (pendingMove && dragging) applyMove(pendingMove);
+            pendingMove = null;
             const didDrag = dragging;
             const dstGid = targetGroupId;
             const didCross = canCopy && pointInElement(otherList, upEv.clientX, upEv.clientY);
@@ -6899,7 +6942,15 @@ export function openWorldbookStitchModal({
         bindPaneSelectionBarEvents(root);
     }
 
-    const NESTED_QUANTIFIER_RE = /\((?:[^()\\]|\\.)*(?:[+*?]|\{\d+,?\})(?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d+,?\})/;
+    const REGEX_QUANTIFIER_SRC = String.raw`(?:\{\s*\d+(?:\s*,\s*\d*)?\s*\}|[+*?])`;
+    const NESTED_QUANTIFIER_RE = new RegExp(String.raw`\((?:[^()\\]|\\.)*${REGEX_QUANTIFIER_SRC}(?:[^()\\]|\\.)*\)\s*${REGEX_QUANTIFIER_SRC}`);
+    const ALTERNATION_GROUP_QUANTIFIER_RE = new RegExp(String.raw`\([^()]*\|[^()]*\)\s*${REGEX_QUANTIFIER_SRC}`);
+    const NESTED_GROUP_QUANTIFIER_RE = new RegExp(String.raw`\((?:[^()\\]|\\.)*\([^()]*${REGEX_QUANTIFIER_SRC}[^()]*\)(?:[^()\\]|\\.)*\)\s*${REGEX_QUANTIFIER_SRC}`);
+    const hasRiskyRegexShape = (source) => (
+        NESTED_QUANTIFIER_RE.test(source)
+        || ALTERNATION_GROUP_QUANTIFIER_RE.test(source)
+        || NESTED_GROUP_QUANTIFIER_RE.test(source)
+    );
 
     function buildReplaceMatcher(pair, { caseSensitive = false, useRegex = false } = {}) {
         const find = String(pair?.find ?? '');
@@ -6909,7 +6960,7 @@ export function openWorldbookStitchModal({
             if (find.length > 200) {
                 return { ok: false, error: '正则表达式过长（最多 200 字符）' };
             }
-            if (NESTED_QUANTIFIER_RE.test(find)) {
+            if (hasRiskyRegexShape(find)) {
                 return { ok: false, error: '检测到高风险嵌套量词，请简化正则表达式' };
             }
             try {
@@ -6985,7 +7036,7 @@ export function openWorldbookStitchModal({
         if (sides.length === 0) return [];
         const multiSide = sides.length > 1;
         const hits = [];
-        const deadline = Date.now() + 120;
+        const deadline = Date.now() + 32;
         let timedOut = false;
         for (const side of sides) {
             if (timedOut) break;
@@ -7016,7 +7067,7 @@ export function openWorldbookStitchModal({
             }
         }
         if (timedOut) {
-            rp.regexError = '正则匹配耗时超过 120ms（已截断，请缩小查找范围或简化正则）';
+            rp.regexError = '正则匹配耗时超过 32ms（已截断，请缩小查找范围或简化正则）';
         }
         return hits;
     }

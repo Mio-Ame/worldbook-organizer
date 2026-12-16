@@ -137,11 +137,13 @@ export async function commitReplacementOldBook(source, oldDraft) {
                 kind: 'primary', expectedPrimary: source.boundName, settings: getSettings(),
             });
             if (!result.ok) throw new Error('草稿已另存为「' + name + '」，绑定失败。' + (result.error || ''));
+            return { name };
         });
     }
     return withWorldbookWriteLock(source.boundName, async () => {
         await verifyOldReplacementSource(source);
         await writeBook(source.boundName, oldDraft);
+        return { name: source.boundName };
     });
 }
 
@@ -204,10 +206,14 @@ export async function commitReplacementCard(source, incoming, newDraft) {
     const name = reserveReplacementBookName(source.bookName);
     const prepared = prepareReplacementFile(incoming, name);
     return withWorldbookWriteLock(name, async () => {
+        let wroteBook = false;
+        let importAttempted = false;
         await ensureNewReplacementBook(name);
         await verifyOldReplacementSource(source);
         await writeBook(name, newDraft);
+        wroteBook = true;
         try {
+            importAttempted = true;
             await importReplacementFile(ctx, source.avatar, prepared, incoming.format);
             await refreshReplacement(ctx, host);
             const updated = await fetchFullCharacterOnDemand(source.avatar, { fresh: true });
@@ -215,7 +221,10 @@ export async function commitReplacementCard(source, incoming, newDraft) {
             const chatRestored = await openCharacterChatFile(source.avatar, chat);
             return { name, chatRestored };
         } catch (err) {
-            throw new Error('合并世界书「' + name + '」已保存。' + (err?.message || '替换结果未确认。') + ' 请核对当前角色后再操作。');
+            const wrapped = new Error('合并世界书「' + name + '」已保存。' + (err?.message || '替换结果未确认。') + ' 请核对当前角色后再操作。');
+            wrapped.wroteBook = wroteBook;
+            wrapped.importAttempted = importAttempted;
+            throw wrapped;
         }
     });
 }

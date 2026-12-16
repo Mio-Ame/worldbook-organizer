@@ -1,23 +1,20 @@
 # NEXT · Worldbook Organizer
 
-## 当前状态（2026-12-17 v2.35.456）
-- 工作分支：`Mio-Ame/fix-stitch-preset-save`；版本四处同步为 **2.35.456**。
-- 本轮 dev 包含：收藏库优化（批量收藏/多选移入分组、手机窄栏收藏分组下拉、静默反馈）+ 去重面板细节 + iOS 低内存/渲染加固。
-- `main` 与 `dev` 已同步推送至 `7f976ed`（版本 2.35.456）；未触碰本机酒馆安装目录。
+## 当前状态（2026-12-17 v2.35.457）
+- 工作分支：`Mio-Ame/fix-stitch-preset-save`；版本四处同步为 **2.35.457**。
+- 本轮在 2.35.456 基础上修复审计报告 P0 全部、P1 主体（P1-9 仅剩条目分组单条开关的双重建仍有优化空间）。
 
-## 本轮（v2.35.456）已完成
-1. **去重面板**：去掉绑定明细重复「导入」；可点徽章改用 `chevron-right` 线性图标 + `aria-expanded` 旋转；徽章统一 20px 等高；同名变体头显示相似度/范围，行内显示条目数 · 字数，非推荐项显示相对推荐项相似度，已绑定角色副行露出简短导入日期。
-2. **低内存与撤销栈**：统一 `isLowMemMobile()`（TauriTavern / iOS WebKit / 手机口径）；低内存撤销栈上限 5 步，关窗有草稿最多保留 3 步；无草稿清空撤销栈；切换/关闭时调用 `releaseCleanStitchSnapshots`；去重低内存只计算当前阈值，扫描后清理扫描预览缓存；去重关窗清空指纹/结果/元数据。
-3. **渲染与布局**：`.is-tall-pane` 仅按外层分栏比例并在 360/320px 迟滞切换；`paneResizeObserver` 只观察外层容器；搜索输入 150ms 防抖，IME 组合输入期间不重建列表；命中/摘要扫描限制数量与窗口；移除 `field-sizing: content`，正文框固定阶梯 112–220 / 180–300。
-4. **GPU / 弹窗叠加**：移动低内存下打开缝合/去重/扫描时隐藏管理器列表体，关闭后恢复；下层重型弹窗在更上层重型面板打开时临时挂起、关闭恢复；iOS WebKit 与粗指针环境禁用全部插件弹窗/浮层/下拉/分组头的 `backdrop-filter`。
+## 本轮已完成的审计修复
+- **P0-1** `switchSideKind` 缓存命中时先重建 `session.drafts` 快照，避免切回后内联编辑无草稿记录被静默跳过。
+- **P0-2/P0-3** 低内存 `fetchPresetNames` 复用预设管理器名称、跳过整份 `/api/settings/get`；项目快照/本地回退避免 2×–3× `deepClone`。
+- **P0-4** 正则防线补充 `{m,n}`、嵌套分组量词与重复分支量词；同步预算 32ms。
+- **P0-5/P1-10** 手风琴、条目分组拖拽、全局下拉滚动、缝合分组拖拽均改 rAF 合并；拖拽缓存几何、目标未变跳过 DOM 写入。
+- **P1-1..5** 写锁内读盘补 `bypassInFlight`；角色换卡写前失败不再置 `finished`、重读失败保留新绑定名；重命名 `saveMetadata` 失败保留旧书；`migratedToNew` 半成功继续迁移 UI；批量回滚保留磁盘部分绑定并加 `applyInFlight` 锁。
+- **P1-6..8** 跨书搜索按低内存降并发/限命中、列表仅存 snippet、展开时按需加载正文、取消时 AbortSignal 真实中断；缓存/删书改用 `isLowMemMobile()`；补齐提前返回的 `visibilitychange` 清理。
+- **P1-9/P1-11..14** 全局下拉、条目分组搜索、对比跳转搜索补 IME + 防抖；去重复选框与条目分组批量勾选改就地更新；AI 整理补 AbortController/runSeq；扫描批处理加互斥与 detached 防护；畸形预设 JSON 防护；AI 缝合搜索框改 `type="search"`；星标变量、诊断菜单主题作用域与硬编码色块改主题变量。
 
 ## 验证
-- `node --test --test-concurrency=1 tests/*.test.mjs`：**559/559 通过**。
-- `node tests/agents-contract.test.mjs`：通过。
-- 定向浏览器回归通过：`action-layout`、`compare-editing`、`stitch-p0-safety`、`dedup-layout`、`workbench-contrast`、`entry-search-modal`、`search-align`、`stitch-feedback`（7/8，仅既有 R41 懒加载断言失败）。
-- Edge 隔离探针通过：变体头 `相似 33%`、行内 `条 · 字数`、徽章高度 20/20、线性箭头 SVG；移动重层叠放时 manager/dedup 隐藏并按关闭顺序恢复。
-- 旧保留浏览器套件存在与本轮无关的既有失败（如 `batch-c-workbench` 的旧「大部包含」断言/旧阈值夹具、`entry-groups` 既有断言、`manager-favorites` 既有断言等）；真机 iOS 仍需用户在设备上复验。
-
-## 下一步
-- 真机 iOS 复验仍在用户设备上完成；如需历史整洁，可后续在 dev 追加独立文档/测试提交，不重写已推历史。
-- 关注 300+ 条预设反复搜索/切书、去重 200+ 本扫描后去缝合、切后台返回这三条 iOS 路径。
+- `node --test --test-concurrency=1 tests/*.test.mjs`：**563/563 通过**（含新增 `audit-v2-35-457-hardening.test.mjs`）。
+- 语法：运行时 JS 全部通过；`agents-contract.test.mjs` 通过。
+- 定向浏览器通过：`entry-search-modal`（含懒加载正文/高亮）、`action-layout`、`compare-editing`、`dedup-layout`、`stitch-p0-safety`、`search-align`。
+- 旧保留浏览器套件的既有断言失败（与 2.35.456 相同的批次问题）仍需后续更新夹具；真机 iOS 验收待用户设备。

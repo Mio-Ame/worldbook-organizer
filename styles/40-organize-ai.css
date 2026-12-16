@@ -539,12 +539,12 @@ details[open] > summary .wbo-details-chev {
 
 /* 未选中胶囊：极浅灰底 + 淡边 + 灰字（整页只有右下角主 CTA 是深色块） */
 #wbo-local-cats .wbo-local-cat-btn:not(.is-selected) {
-    background: #F3F4F2 !important;
-    border-color: #DFE2E6 !important;
-    color: #6C727A !important;
+    background: var(--wbo-bg-elevated) !important;
+    border-color: var(--wbo-border) !important;
+    color: var(--wbo-fg-muted) !important;
 }
 
-.wbo-modal.wbo-theme-dark #wbo-local-cats .wbo-local-cat-btn:not(.is-selected) {
+:is(.wbo-modal, .wbo-theme-scope).wbo-theme-dark #wbo-local-cats .wbo-local-cat-btn:not(.is-selected) {
     background: var(--wbo-bg-elevated) !important;
     border-color: var(--wbo-border) !important;
     color: var(--wbo-fg-muted) !important;
@@ -553,14 +553,14 @@ details[open] > summary .wbo-details-chev {
 /* 未选中复选框的边框加深到清晰可见（ID 选择器压过通用 input 规则，必须限定 :not(:checked) 避免遮住选中态） */
 .wbo-modal #wbo-local-any-prefix:not(:checked),
 .wbo-modal #wbo-local-clean-titles:not(:checked) {
-    border: 1.5px solid #AEB4BC !important;
-    background: #FFFFFF !important;
+    border: 1.5px solid var(--wbo-border-strong, var(--wbo-border)) !important;
+    background: var(--wbo-surface) !important;
 }
 
-.wbo-modal.wbo-theme-dark #wbo-local-any-prefix:not(:checked),
-.wbo-modal.wbo-theme-dark #wbo-local-clean-titles:not(:checked) {
-    border-color: #5A6478 !important;
-    background: #242934 !important;
+:is(.wbo-modal, .wbo-theme-scope).wbo-theme-dark #wbo-local-any-prefix:not(:checked),
+:is(.wbo-modal, .wbo-theme-scope).wbo-theme-dark #wbo-local-clean-titles:not(:checked) {
+    border-color: var(--wbo-border-strong, var(--wbo-border)) !important;
+    background: var(--wbo-bg-elevated) !important;
 }
 
 .wbo-scope-grid {
@@ -651,12 +651,12 @@ details[open] > summary .wbo-details-chev {
 
 /* 选中态去黑块：柔白底 + 石墨灰描边 + 深字，整页只保留右下角深色主 CTA */
 .wbo-local-cat-btn.is-selected {
-    border-color: #5E6470 !important;
+    border-color: var(--wbo-border-strong, var(--wbo-border)) !important;
     border-width: 1.5px !important;
-    background: #FFFFFF !important;
-    color: #1E2024 !important;
+    background: var(--wbo-surface) !important;
+    color: var(--wbo-fg) !important;
     font-weight: 500 !important;
-    box-shadow: 0 1px 2px rgba(30, 32, 36, 0.06) !important;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
 }
 
 .wbo-local-cat-mark {
@@ -671,17 +671,17 @@ details[open] > summary .wbo-details-chev {
 }
 
 .wbo-local-cat-btn.is-selected .wbo-local-cat-mark > i {
-    color: #5E6470 !important;
+    color: var(--wbo-fg-muted) !important;
 }
 
-.wbo-modal.wbo-theme-dark .wbo-local-cat-btn.is-selected {
-    border-color: #8b93a1 !important;
+:is(.wbo-modal, .wbo-theme-scope).wbo-theme-dark .wbo-local-cat-btn.is-selected {
+    border-color: var(--wbo-border-strong, var(--wbo-border)) !important;
     background: var(--wbo-surface) !important;
     color: var(--wbo-fg) !important;
 }
 
-.wbo-modal.wbo-theme-dark .wbo-local-cat-btn.is-selected .wbo-local-cat-mark > i {
-    color: #cfd5df !important;
+:is(.wbo-modal, .wbo-theme-scope).wbo-theme-dark .wbo-local-cat-btn.is-selected .wbo-local-cat-mark > i {
+    color: var(--wbo-fg-muted) !important;
 }
 
 .wbo-local-divider {
@@ -692,17 +692,17 @@ details[open] > summary .wbo-details-chev {
 .wbo-exclude-chip.is-excluded {
     border-style: dashed !important;
     border-width: 1px !important;
-    border-color: #D0D4DA !important;
+    border-color: var(--wbo-border) !important;
     background: transparent !important;
-    color: #9AA0A8 !important;
+    color: var(--wbo-fg-muted) !important;
 }
 
 /* 设置页的「已显示」比整理页更轻：1px 中灰细边，不与白卡抢视觉重量 */
 .wbo-exclude-chip.is-selected {
     border-width: 1px !important;
-    border-color: #C6CBD2 !important;
-    background: #FFFFFF !important;
-    color: #1E2024 !important;
+    border-color: var(--wbo-border-strong, var(--wbo-border)) !important;
+    background: var(--wbo-surface) !important;
+    color: var(--wbo-fg) !important;
     box-shadow: none !important;
 }
 
@@ -715,15 +715,15 @@ details[open] > summary .wbo-details-chev {
     opacity: 0.45;
 }
 
-.wbo-modal.wbo-theme-dark .wbo-exclude-chip.is-selected {
-    border-color: #4a5368 !important;
+:is(.wbo-modal, .wbo-theme-scope).wbo-theme-dark .wbo-exclude-chip.is-selected {
+    border-color: var(--wbo-border-strong, var(--wbo-border)) !important;
     background: var(--wbo-surface) !important;
     color: var(--wbo-fg) !important;
 }
 
-.wbo-modal.wbo-theme-dark .wbo-exclude-chip.is-excluded {
-    border-color: #3a4150 !important;
-    color: #7d8694 !important;
+:is(.wbo-modal, .wbo-theme-scope).wbo-theme-dark .wbo-exclude-chip.is-excluded {
+    border-color: var(--wbo-border) !important;
+    color: var(--wbo-fg-muted) !important;
 }
 
 .wbo-exclude-chip-state {

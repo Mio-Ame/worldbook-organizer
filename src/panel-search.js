@@ -1,6 +1,7 @@
 /** Cross-worldbook entry search and entry browser. */
 
 import { noteDiagStat } from './core/diag-stats.js';
+import { isLowMemMobile } from './core/env.js';
 import { syncIconClass } from './group-chevron-icon.js';
 import { wboIcon } from './icons.js';
 import { syncWindowFullscreenIcon } from './window-controls-state.js';
@@ -27,6 +28,7 @@ import {
 } from './panel-manager.js';
 import {
     openCharacterByAvatar,
+    fetchWorldInfoUncached,
     searchWorldbookEntriesStream,
     showToast,
 } from './host.js';
@@ -46,6 +48,36 @@ let _lastEntrySearchQuery = '';
 
 /** @type {{ cancelled: boolean } | null} */
 let _mgrInlineEntrySignal = null;
+
+function createCancelableSearchSignal() {
+    const controller = new AbortController();
+    let cancelled = false;
+    return {
+        get cancelled() { return cancelled || controller.signal.aborted; },
+        set cancelled(value) {
+            if (value) {
+                cancelled = true;
+                controller.abort();
+            } else {
+                cancelled = false;
+            }
+        },
+        abortSignal: controller.signal,
+    };
+}
+
+async function loadSearchHitContent(worldName, uid, abortSignal) {
+    if (!worldName || uid === null || uid === undefined) return '';
+    const payload = await fetchWorldInfoUncached(
+        worldName,
+        abortSignal ? { signal: abortSignal, bypassInFlight: true } : undefined,
+    );
+    if (!payload?.entries || typeof payload.entries !== 'object') return '';
+    for (const [key, entry] of Object.entries(payload.entries)) {
+        if (String(entry?.uid ?? key) === String(uid)) return String(entry?.content ?? '');
+    }
+    return '';
+}
 
 function cancelManagerInlineEntrySearch() {
     if (_mgrInlineEntrySignal) {
@@ -247,7 +279,7 @@ async function runManagerInlineEntrySearch() {
     void _callbacks.onMutation({ save: true, uiOnly: true });
 
     cancelManagerInlineEntrySearch();
-    const signal = { cancelled: false };
+    const signal = createCancelableSearchSignal();
     _mgrInlineEntrySignal = signal;
     syncManagerSearchBarUi();
 
@@ -270,25 +302,38 @@ async function runManagerInlineEntrySearch() {
     const listEl = box.querySelector('#wbo-mgr-es-list');
 
 
-    const rawContentMap = new WeakMap();
     listEl?.addEventListener('toggle', (ev) => {
         const details = ev.target instanceof Element ? ev.target.closest('details.wbo-es-entry') : null;
         if (!details || !details.open) return;
         const bodyEl = details.querySelector('.wbo-es-entry-body');
-        if (!bodyEl || bodyEl.dataset.esRendered === '1') return;
-        const rawText = rawContentMap.get(details);
-        if (rawText === undefined) return;
-        bodyEl.innerHTML = highlightTokensHtml(rawText || '(无正文)', tokens);
-        bodyEl.dataset.esRendered = '1';
+        if (!bodyEl || bodyEl.dataset.esRendered === '1' || bodyEl.dataset.esLoading === '1') return;
+        const worldName = details.getAttribute('data-es-world') || '';
+        const uid = details.getAttribute('data-es-uid');
+        if (!worldName || uid === null) return;
+        bodyEl.dataset.esLoading = '1';
+        bodyEl.innerHTML = '<div class="wbo-preview-loading">正在读取正文…</div>';
+        void loadSearchHitContent(worldName, uid, signal.abortSignal).then((rawText) => {
+            if (!details.isConnected) return;
+            bodyEl.innerHTML = highlightTokensHtml(rawText || '(无正文)', tokens);
+            bodyEl.dataset.esRendered = '1';
+        }).catch(() => {
+            if (details.isConnected && !signal.cancelled) {
+                bodyEl.innerHTML = '<div class="wbo-preview-loading">正文读取失败，收起后重试</div>';
+            }
+        }).finally(() => {
+            delete bodyEl.dataset.esLoading;
+        });
     }, true);
 
+    const lowMem = isLowMemMobile();
+    const inlineHitLimit = lowMem ? 50 : 120;
     let res = { done: 0, total: targetBooks.length, matchedBooks: 0, hitCount: 0, cancelled: false, capped: false };
     try {
         res = await searchWorldbookEntriesStream({
             worldNames: targetBooks.map((b) => b.realName),
-            concurrency: 2,
-            yieldMs: 12,
-            maxTotalHits: 120,
+            concurrency: lowMem ? 1 : 2,
+            yieldMs: lowMem ? 32 : 12,
+            maxTotalHits: inlineHitLimit,
             signal,
             matcher: (payload) => searchEntriesInPayload(payload, q, {
                 searchTitleAndKeys: true,
@@ -296,6 +341,7 @@ async function runManagerInlineEntrySearch() {
                 includeDisabled: true,
                 splitSpaces,
                 maxHitsPerBook: 6,
+                includeContent: false,
             }),
             onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
                 if (!box.isConnected || !listEl || signal.cancelled) return;
@@ -306,7 +352,7 @@ async function runManagerInlineEntrySearch() {
                     ? `<span class="wbo-tag">${totalMatchesInBook}条(前${hits.length})</span>`
                     : `<span class="wbo-tag">${hits.length}条</span>`;
                 const itemsHtml = hits.map((h) => `
-                    <details class="wbo-es-entry">
+                    <details class="wbo-es-entry" data-es-world="${esc(worldName)}" data-es-uid="${esc(h.uid)}">
                         <summary class="wbo-es-entry-sum">
                             <span class="wbo-es-entry-head">
                                 <span class="wbo-es-entry-title">${highlightTokensHtml(h.title, tokens)}</span>
@@ -335,9 +381,6 @@ async function runManagerInlineEntrySearch() {
                     </div>
                     <div class="wbo-es-entries">${itemsHtml}</div>
                 `;
-                card.querySelectorAll('details.wbo-es-entry').forEach((det, idx) => {
-                    rawContentMap.set(det, String(hits[idx]?.content ?? ''));
-                });
                 listEl.appendChild(card);
             },
             onProgress: ({ done, total, hitCount, matchedBooks }) => {
@@ -352,7 +395,7 @@ async function runManagerInlineEntrySearch() {
         if (box.isConnected && _mgrInlineEntrySignal === signal) {
             if (progFill instanceof HTMLElement && !res.cancelled) progFill.style.width = '100%';
             if (progText) {
-                const suffix = res.cancelled ? '（已停止）' : res.capped ? '（已达上限 120 条）' : '（完成）';
+                const suffix = res.cancelled ? '（已停止）' : res.capped ? `（已达上限 ${inlineHitLimit} 条）` : '（完成）';
                 progText.textContent = `条目搜索 ${res.done}/${res.total} 本 · 命中 ${res.matchedBooks} 本共 ${res.hitCount} 条 ${suffix}`;
             }
             if (listEl && res.hitCount === 0) {
@@ -754,11 +797,14 @@ function openEntrySearchModal(initialQuery = '') {
 
     /** @type {{ cancelled: boolean } | null} */
     let activeSignal = null;
+    let activeSearchTokens = [];
+    let lazyContentSignal = createCancelableSearchSignal();
 
     // Cancel any running stream immediately when sub-modal closes!
     const cleanupObs = new MutationObserver(() => {
         if (!overlay.isConnected) {
             if (activeSignal) activeSignal.cancelled = true;
+            lazyContentSignal.cancelled = true;
             cleanupObs.disconnect();
         }
     });
@@ -796,6 +842,9 @@ function openEntrySearchModal(initialQuery = '') {
         const targetBooks = resolveTargetBooks();
         const bookMetaByName = new Map(targetBooks.map((b) => [b.realName, b]));
         const tokens = splitSpaces ? q.split(/\s+/).filter(Boolean) : [q];
+        activeSearchTokens = tokens;
+        lazyContentSignal.cancelled = true;
+        lazyContentSignal = createCancelableSearchSignal();
 
         modal.querySelectorAll('.wbo-es-pager').forEach((el) => el.remove());
         if (resultsEl) resultsEl.innerHTML = '';
@@ -825,11 +874,12 @@ function openEntrySearchModal(initialQuery = '') {
             : null;
         let res;
         try {
+            const lowMem = isLowMemMobile();
             res = await searchWorldbookEntriesStream({
                 worldNames: targetBooks.map((b) => b.realName),
-                concurrency: 2,
-                yieldMs: 12,
-                maxTotalHits: 20000,
+                concurrency: lowMem ? 1 : 2,
+                yieldMs: lowMem ? 32 : 12,
+                maxTotalHits: lowMem ? 600 : 20000,
                 signal,
                 matcher: (payload) => searchEntriesInPayload(payload, q, {
                     searchTitleAndKeys,
@@ -837,6 +887,7 @@ function openEntrySearchModal(initialQuery = '') {
                     includeDisabled,
                     splitSpaces,
                     maxHitsPerBook: 8,
+                    includeContent: false,
                 }),
                 onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
                     // WHY: A prior fetch can finish after the user starts a newer search.
@@ -912,6 +963,29 @@ function openEntrySearchModal(initialQuery = '') {
         closeSubModal();
     });
     bindImeSafeEnter(queryInput, () => { void runSearch(); });
+    resultsEl?.addEventListener('toggle', (ev) => {
+        const details = ev.target instanceof Element ? ev.target.closest('details.wbo-es-entry') : null;
+        if (!details || !details.open) return;
+        const bodyEl = details.querySelector('.wbo-es-entry-body');
+        if (!bodyEl || bodyEl.dataset.esRendered === '1' || bodyEl.dataset.esLoading === '1') return;
+        const worldName = details.getAttribute('data-es-world') || '';
+        const uid = details.getAttribute('data-es-uid');
+        if (!worldName || uid === null) return;
+        bodyEl.dataset.esLoading = '1';
+        bodyEl.innerHTML = '<div class="wbo-preview-loading">正在读取正文…</div>';
+        const tokenSnapshot = activeSearchTokens;
+        void loadSearchHitContent(worldName, uid, lazyContentSignal.abortSignal).then((rawText) => {
+            if (!details.isConnected) return;
+            bodyEl.innerHTML = highlightTokensHtml(rawText || '(无正文)', tokenSnapshot);
+            bodyEl.dataset.esRendered = '1';
+        }).catch(() => {
+            if (details.isConnected && !lazyContentSignal.cancelled) {
+                bodyEl.innerHTML = '<div class="wbo-preview-loading">正文读取失败，收起后重试</div>';
+            }
+        }).finally(() => {
+            delete bodyEl.dataset.esLoading;
+        });
+    }, true);
     resultsEl?.addEventListener('click', (ev) => {
         const target = ev.target instanceof Element ? ev.target : null;
         if (!target) return;

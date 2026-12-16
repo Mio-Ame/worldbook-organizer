@@ -1457,6 +1457,15 @@ export function mountEntryAccordion(
         let dragActive = false;
         let targetUid = '';
         let insertAfter = false;
+        let pendingMoveY = startY;
+        let moveRaf = 0;
+        let dropRows = [];
+        let dropMidpoints = [];
+        let dropTargetEl = null;
+        const raf = (fn) => (typeof globalThis.requestAnimationFrame === 'function'
+            ? globalThis.requestAnimationFrame(fn) : setTimeout(fn, 16));
+        const cancelRaf = (id) => (typeof globalThis.cancelAnimationFrame === 'function'
+            ? globalThis.cancelAnimationFrame(id) : clearTimeout(id));
 
         try {
             if (typeof pointerId === 'number') handle.setPointerCapture?.(pointerId);
@@ -1468,44 +1477,66 @@ export function mountEntryAccordion(
             listEl.querySelectorAll('.wbo-drop-before, .wbo-drop-after').forEach((el) => {
                 el.classList.remove('wbo-drop-before', 'wbo-drop-after');
             });
+            dropTargetEl = null;
+        };
+
+        const captureDropGeometry = () => {
+            dropRows = Array.from(listEl.children).filter(
+                (el) => el instanceof HTMLElement && el.classList.contains('wbo-acc-item') && !el.hidden && el !== dragItemEl,
+            );
+            dropMidpoints = dropRows.map((el) => {
+                const rect = el.getBoundingClientRect();
+                return rect.top + rect.height / 2;
+            });
+        };
+
+        const onListScroll = () => {
+            if (dragActive) captureDropGeometry();
         };
 
         const updateDropTarget = (clientY) => {
-            const visibleItems = Array.from(listEl.children).filter(
-                (el) => el instanceof HTMLElement && el.classList.contains('wbo-acc-item') && !el.hidden && el !== dragItemEl,
-            );
-            listEl.querySelectorAll('.wbo-drop-before, .wbo-drop-after').forEach((el) => {
-                el.classList.remove('wbo-drop-before', 'wbo-drop-after');
-            });
-            if (visibleItems.length === 0) {
+            if (dropRows.length === 0) {
+                if (dropTargetEl) {
+                    dropTargetEl.classList.remove('wbo-drop-before', 'wbo-drop-after');
+                    dropTargetEl = null;
+                }
                 targetUid = '';
+                insertAfter = false;
                 return;
             }
-            let chosenEl = null;
+            let chosenIndex = -1;
             let chosenAfter = false;
-            for (const cand of visibleItems) {
-                const rect = cand.getBoundingClientRect();
-                const mid = rect.top + rect.height / 2;
-                if (clientY < mid) {
-                    chosenEl = cand;
+            for (let i = 0; i < dropMidpoints.length; i += 1) {
+                if (clientY < dropMidpoints[i]) {
+                    chosenIndex = i;
                     chosenAfter = false;
                     break;
                 }
             }
-            if (!chosenEl) {
-                chosenEl = visibleItems[visibleItems.length - 1];
+            if (chosenIndex < 0) {
+                chosenIndex = dropRows.length - 1;
                 chosenAfter = true;
             }
-            targetUid = chosenEl.getAttribute('data-acc-uid') || '';
+            const chosenEl = dropRows[chosenIndex];
+            const nextUid = chosenEl.getAttribute('data-acc-uid') || '';
+            if (chosenEl === dropTargetEl && chosenAfter === insertAfter && nextUid === targetUid) return;
+            if (dropTargetEl) dropTargetEl.classList.remove('wbo-drop-before', 'wbo-drop-after');
+            targetUid = nextUid;
             insertAfter = chosenAfter;
+            dropTargetEl = chosenEl;
             chosenEl.classList.toggle('wbo-drop-before', !chosenAfter);
             chosenEl.classList.toggle('wbo-drop-after', chosenAfter);
         };
 
         const cleanupListeners = () => {
+            if (moveRaf) {
+                cancelRaf(moveRaf);
+                moveRaf = 0;
+            }
             globalThis.removeEventListener?.('pointermove', onPointerMove);
             globalThis.removeEventListener?.('pointerup', onPointerUp);
             globalThis.removeEventListener?.('pointercancel', onPointerCancel);
+            listEl.removeEventListener?.('scroll', onListScroll);
             try {
                 if (typeof pointerId === 'number') handle.releasePointerCapture?.(pointerId);
             } catch { /* ignore */ }
@@ -1515,20 +1546,31 @@ export function mountEntryAccordion(
             }
         };
 
+        const processMove = () => {
+            moveRaf = 0;
+            if (destroyed) {
+                cleanupListeners();
+                return;
+            }
+            const curY = pendingMoveY;
+            if (!dragActive) {
+                if (Math.abs(curY - startY) < 4) return;
+                dragActive = true;
+                captureDropGeometry();
+                dragItemEl.classList.add('is-dragging');
+                listEl.classList.add('is-entry-dragging');
+            }
+            updateDropTarget(curY);
+        };
+
         const onPointerMove = (moveEv) => {
             if (destroyed) {
                 cleanupListeners();
                 return;
             }
             if (typeof pointerId === 'number' && typeof moveEv.pointerId === 'number' && moveEv.pointerId !== pointerId) return;
-            const curY = Number(moveEv.clientY) || 0;
-            if (!dragActive) {
-                if (Math.abs(curY - startY) < 4) return;
-                dragActive = true;
-                dragItemEl.classList.add('is-dragging');
-                listEl.classList.add('is-entry-dragging');
-            }
-            updateDropTarget(curY);
+            pendingMoveY = Number(moveEv.clientY) || 0;
+            if (!moveRaf) moveRaf = raf(processMove);
         };
 
         const finishDrag = async (cancelled) => {
@@ -1592,6 +1634,11 @@ export function mountEntryAccordion(
 
         const onPointerUp = (upEv) => {
             if (typeof pointerId === 'number' && typeof upEv.pointerId === 'number' && upEv.pointerId !== pointerId) return;
+            if (moveRaf) {
+                cancelRaf(moveRaf);
+                moveRaf = 0;
+                processMove();
+            }
             void finishDrag(false);
         };
         const onPointerCancel = (cancelEv) => {
@@ -1600,6 +1647,7 @@ export function mountEntryAccordion(
         };
 
         activeDragCleanup = cleanupListeners;
+        listEl.addEventListener?.('scroll', onListScroll, { passive: true });
         globalThis.addEventListener?.('pointermove', onPointerMove);
         globalThis.addEventListener?.('pointerup', onPointerUp);
         globalThis.addEventListener?.('pointercancel', onPointerCancel);

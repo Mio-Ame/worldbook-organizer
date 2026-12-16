@@ -831,7 +831,7 @@ export function openStitchAiModal({
                     ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'left', tag: leftTag, name: sides.left?.name, active: profile.side === 'left', disabled: false })}
                     ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'right', tag: rightTag, name: sides.right?.name, active: profile.side === 'right', disabled: false })}
                 </div>
-                <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-cand-search value="${esc(state.candSearch)}" placeholder="按标题或分组名筛选来源条目..." spellcheck="false" autocomplete="off">
+<input type="search" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-cand-search value="${esc(state.candSearch)}" placeholder="按标题或分组名筛选来源条目..." spellcheck="false" autocomplete="off">
                 <div class="wbo-stai-list" data-stai-cand-list>${renderPickInnerHtml(profile)}</div>
             </div>
             ${state.tab === 'cot' ? renderCotPasteCard() : ''}
@@ -853,7 +853,7 @@ export function openStitchAiModal({
                         <button type="button" class="wbo-stitch-chip-btn" data-stai-opt-clear>清空 (${profile.set.size})</button>
                     </div>
                 </div>
-                <input type="text" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-opt-search value="${esc(state.optSearch)}" placeholder="按标题或分组名筛选现有条目..." spellcheck="false" autocomplete="off">
+<input type="search" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-opt-search value="${esc(state.optSearch)}" placeholder="按标题或分组名筛选现有条目..." spellcheck="false" autocomplete="off">
                 <div class="wbo-stai-list" data-stai-opt-list>${renderPickInnerHtml(profile)}</div>
             </div>
         `;

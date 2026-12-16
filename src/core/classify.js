@@ -83,7 +83,11 @@ export function buildCharacterBindingIndex({
             addBinding(primary, avatar, charName, 'primary');
         }
 
-        if (includeEmbeddedNameMatch) {
+        // A real, active primary binding names the exact worldbook this card uses. Only fall
+        // back to the embedded book name when there is no effective primary; otherwise an old
+        // card whose PNG still carries the unsuffixed name would be counted under both books.
+        const hasEffectivePrimary = Boolean(primary) && (!worldNamesSet || worldNamesSet.has(primary));
+        if (includeEmbeddedNameMatch && !hasEffectivePrimary) {
             const embedded = isShallow
                 ? cached?.embedded
                 : (ch?.data?.character_book

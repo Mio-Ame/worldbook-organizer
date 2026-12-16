@@ -1058,17 +1058,36 @@ export function mountEntryCompareDiffView(root, {
         return sections.filter((sec) => sec.items.length > 0);
     }
 
-    function renderJumpPopoverHtml() {
-        if (!state.jumpOpen) return '';
-        const sections = buildJumpSections();
-        const total = sections.reduce((n, sec) => n + sec.items.length, 0);
-
+    function renderJumpListInnerHtml(sections = buildJumpSections()) {
         const badgeFor = (st, secId) => {
             if (st === 'modified') return '<span class="wbo-stitch-badge is-modified">有差异</span>';
             if (secId === 'only-left') return '<span class="wbo-stitch-badge is-only">仅左侧</span>';
             if (secId === 'only-right') return '<span class="wbo-stitch-badge is-only">仅右侧</span>';
             return '<span class="wbo-stitch-badge is-same">相同</span>';
         };
+        const total = sections.reduce((n, sec) => n + sec.items.length, 0);
+        return total === 0
+            ? '<div class="wbo-empty-state">没有匹配的条目</div>'
+            : sections.map((sec) => `
+                <div class="wbo-diffview-jump-group" data-diff-jump-group="${sec.id}">
+                    <div class="wbo-diffview-jump-group-head">
+                        <span class="wbo-diffview-jump-group-name">${esc(sec.label)}</span>
+                        <span class="wbo-diffview-jump-group-cnt">${sec.items.length}</span>
+                    </div>
+                    ${sec.items.map((item) => `
+                        <button type="button" class="wbo-diffview-jump-item${item.idx === state.index ? ' is-current' : ''}" data-diff-jump-idx="${item.idx}">
+                            <span class="wbo-diffview-jump-no">#${item.idx + 1}</span>
+                            <span class="wbo-diffview-jump-name">${esc(item.title)}</span>
+                            ${badgeFor(item.status, sec.id)}
+                        </button>
+                    `).join('')}
+                </div>
+            `).join('');
+    }
+
+    function renderJumpPopoverHtml() {
+        if (!state.jumpOpen) return '';
+        const sections = buildJumpSections();
 
         return `
             <div class="wbo-diffview-jump-popover" data-diff-jump-popover>
@@ -1083,23 +1102,7 @@ export function mountEntryCompareDiffView(root, {
                     `}
                 </div>
                 <div class="wbo-diffview-jump-list" data-diff-jump-list>
-                    ${total === 0
-                        ? '<div class="wbo-empty-state">没有匹配的条目</div>'
-                        : sections.map((sec) => `
-                            <div class="wbo-diffview-jump-group" data-diff-jump-group="${sec.id}">
-                                <div class="wbo-diffview-jump-group-head">
-                                    <span class="wbo-diffview-jump-group-name">${esc(sec.label)}</span>
-                                    <span class="wbo-diffview-jump-group-cnt">${sec.items.length}</span>
-                                </div>
-                                ${sec.items.map((item) => `
-                                    <button type="button" class="wbo-diffview-jump-item${item.idx === state.index ? ' is-current' : ''}" data-diff-jump-idx="${item.idx}">
-                                        <span class="wbo-diffview-jump-no">#${item.idx + 1}</span>
-                                        <span class="wbo-diffview-jump-name">${esc(item.title)}</span>
-                                        ${badgeFor(item.status, sec.id)}
-                                    </button>
-                                `).join('')}
-                            </div>
-                        `).join('')}
+                    ${renderJumpListInnerHtml(sections)}
                 </div>
             </div>
         `;
@@ -1320,22 +1323,49 @@ export function mountEntryCompareDiffView(root, {
                 render();
             });
         });
-        root.querySelector('[data-diff-jump-search]')?.addEventListener('input', (e) => {
-            state.jumpQuery = e.target.value;
-            const popEl = root.querySelector('[data-diff-jump-popover]');
-            if (popEl) {
-                const nextListHtml = (() => {
-                    const tmp = document.createElement('div');
-                    tmp.innerHTML = renderJumpPopoverHtml();
-                    return tmp.querySelector('[data-diff-jump-list]')?.innerHTML || '';
-                })();
-                const listEl = popEl.querySelector('[data-diff-jump-list]');
+        const jumpSearchInput = root.querySelector('[data-diff-jump-search]');
+        if (jumpSearchInput) {
+            let jumpSearchTimer = 0;
+            let jumpSearchComposing = false;
+            const applyJumpSearch = () => {
+                if (!jumpSearchInput.isConnected) return;
+                state.jumpQuery = jumpSearchInput.value;
+                const popEl = root.querySelector('[data-diff-jump-popover]');
+                const listEl = popEl?.querySelector('[data-diff-jump-list]');
                 if (listEl) {
-                    listEl.innerHTML = nextListHtml;
+                    listEl.innerHTML = renderJumpListInnerHtml();
                     bindJumpItemClicks(listEl);
                 }
-            }
-        });
+            };
+            jumpSearchInput.addEventListener('compositionstart', () => {
+                jumpSearchComposing = true;
+                if (jumpSearchTimer) {
+                    clearTimeout(jumpSearchTimer);
+                    jumpSearchTimer = 0;
+                }
+            });
+            jumpSearchInput.addEventListener('compositionend', () => {
+                jumpSearchComposing = false;
+                if (jumpSearchTimer) {
+                    clearTimeout(jumpSearchTimer);
+                    jumpSearchTimer = 0;
+                }
+                applyJumpSearch();
+            });
+            jumpSearchInput.addEventListener('input', (e) => {
+                if (jumpSearchComposing || e.isComposing) return;
+                if (jumpSearchTimer) clearTimeout(jumpSearchTimer);
+                if (!jumpSearchInput.value) {
+                    jumpSearchTimer = 0;
+                    applyJumpSearch();
+                    return;
+                }
+                jumpSearchTimer = setTimeout(() => {
+                    jumpSearchTimer = 0;
+                    applyJumpSearch();
+                }, 120);
+            });
+        }
         const jumpTo = (idx) => {
             if (!Number.isInteger(idx) || idx < 0 || idx >= cleanPairs.length) return;
             guardDirty(() => {

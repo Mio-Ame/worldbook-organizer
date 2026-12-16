@@ -85,23 +85,24 @@ function normalizeWorkspace(raw = {}, fallback = {}) {
     };
 }
 
-function normalizeDraftEntry(raw) {
+function normalizeDraftEntry(raw, { clone = true } = {}) {
     if (!raw || typeof raw !== 'object') return null;
+    const copy = (value) => (clone ? deepClone(value) : value);
     const kind = raw.kind === 'preset' ? 'preset' : 'worldbook';
     const name = String(raw.name ?? '').trim();
     if (!name) return null;
     const key = String(raw.key || stitchDraftKey(kind, name));
-    const basePayload = raw.basePayload && typeof raw.basePayload === 'object' ? deepClone(raw.basePayload) : null;
-    const draftPayload = raw.draftPayload && typeof raw.draftPayload === 'object' ? deepClone(raw.draftPayload) : basePayload;
+    const basePayload = raw.basePayload && typeof raw.basePayload === 'object' ? copy(raw.basePayload) : null;
+    const draftPayload = raw.draftPayload && typeof raw.draftPayload === 'object' ? copy(raw.draftPayload) : basePayload;
     if (!basePayload && !draftPayload) return null;
     return {
         key,
         kind,
         name,
-        basePayload: basePayload || deepClone(draftPayload),
-        draftPayload: draftPayload || deepClone(basePayload),
+        basePayload: basePayload || copy(draftPayload),
+        draftPayload: draftPayload || copy(basePayload),
         dirty: Boolean(raw.dirty),
-        pendingWbGroupAssigns: Array.isArray(raw.pendingWbGroupAssigns) ? deepClone(raw.pendingWbGroupAssigns) : [],
+        pendingWbGroupAssigns: Array.isArray(raw.pendingWbGroupAssigns) ? copy(raw.pendingWbGroupAssigns) : [],
     };
 }
 
@@ -115,27 +116,28 @@ function parseVirtualKey(key, rawKind, rawName) {
     return { key: cleanKey || stitchDraftKey(kind, name), kind, name };
 }
 
-function normalizeVirtualEntry(raw) {
+function normalizeVirtualEntry(raw, { clone = true } = {}) {
     if (!raw || typeof raw !== 'object') return null;
+    const copy = (value) => (clone ? deepClone(value) : value);
     const { key, kind, name } = parseVirtualKey(raw.key, raw.kind, raw.name);
     if (!name) return null;
     return {
         key,
         kind,
         name,
-        rawPayload: raw.rawPayload && typeof raw.rawPayload === 'object' ? deepClone(raw.rawPayload) : null,
-        entries: Array.isArray(raw.entries) ? deepClone(raw.entries) : [],
-        groupConfig: raw.groupConfig && typeof raw.groupConfig === 'object' ? deepClone(raw.groupConfig) : null,
+        rawPayload: raw.rawPayload && typeof raw.rawPayload === 'object' ? copy(raw.rawPayload) : null,
+        entries: Array.isArray(raw.entries) ? copy(raw.entries) : [],
+        groupConfig: raw.groupConfig && typeof raw.groupConfig === 'object' ? copy(raw.groupConfig) : null,
         missingFromHost: Boolean(raw.missingFromHost),
         hadUnsavedDraft: Boolean(raw.hadUnsavedDraft),
     };
 }
 
-function normalizeProjectRecord(raw = {}) {
+function normalizeProjectRecord(raw = {}, { clone = true } = {}) {
     const workspace = normalizeWorkspace(raw.workspace, raw);
-    const drafts = (Array.isArray(raw.drafts) ? raw.drafts : []).map(normalizeDraftEntry).filter(Boolean);
-    const undoStack = Array.isArray(raw.undoStack) ? deepClone(raw.undoStack) : [];
-    const virtualTargets = (Array.isArray(raw.virtualTargets) ? raw.virtualTargets : []).map(normalizeVirtualEntry).filter(Boolean);
+    const drafts = (Array.isArray(raw.drafts) ? raw.drafts : []).map((item) => normalizeDraftEntry(item, { clone })).filter(Boolean);
+    const undoStack = Array.isArray(raw.undoStack) ? (clone ? deepClone(raw.undoStack) : raw.undoStack) : [];
+    const virtualTargets = (Array.isArray(raw.virtualTargets) ? raw.virtualTargets : []).map((item) => normalizeVirtualEntry(item, { clone })).filter(Boolean);
     const now = Date.now();
     const createdAt = Number.isFinite(Number(raw.createdAt)) && Number(raw.createdAt) > 0 ? Number(raw.createdAt) : now;
     const updatedAt = Number.isFinite(Number(raw.updatedAt)) && Number(raw.updatedAt) > 0 ? Number(raw.updatedAt) : createdAt;
@@ -301,7 +303,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
     }
 
     function writeFallbackList(list) {
-        const normalized = sortProjectsNewestFirst(list.map(normalizeProjectRecord).filter((p) => p.id));
+        const normalized = sortProjectsNewestFirst(list.map((item) => normalizeProjectRecord(item, { clone: false })).filter((p) => p.id));
         if (lsStorage) {
             try {
                 lsStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(normalized));
@@ -571,7 +573,7 @@ export function captureStitchProjectSnapshot({ name = '', id = '', state = {}, s
         drafts,
         undoStack,
         virtualTargets,
-    });
+    }, { clone: false });
 }
 
 function buildMissingSnapshotVirtual(kind, targetName, draftRec, extensionSettings = null) {

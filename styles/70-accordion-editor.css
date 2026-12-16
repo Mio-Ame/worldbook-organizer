@@ -1158,7 +1158,7 @@
     border-radius: 5px !important;
     border: 1px solid transparent !important;
     background: transparent !important;
-    color: var(--wbo-st-fg-muted) !important;
+    color: var(--wbo-st-fg-muted, var(--wbo-fg-muted)) !important;
     font-size: 13px !important;
     line-height: 1 !important;
     box-shadow: none !important;
@@ -1167,7 +1167,7 @@
 }
 
 .wbo-stitch-star-btn.is-starred {
-    color: var(--wbo-st-amber) !important;
+    color: var(--wbo-st-amber, var(--wbo-amber, #d97706)) !important;
 }
 
 .wbo-acc-star-btn {

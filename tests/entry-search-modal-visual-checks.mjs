@@ -135,7 +135,7 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.equal(cardState.entryTitleWeight, 600, 'entry titles use a clear medium-bold weight');
     assert.ok(cardState.entryTitleSize < cardState.bookTitleSize, 'entry titles remain smaller than book titles');
     assert.notEqual(cardState.entryTitleColor, cardState.bodyColor, 'entry titles are visually darker than body text');
-    assert.ok(cardState.bodyHighlights > 0, 'the full body preserves keyword highlighting');
+    assert.equal(cardState.bodyHighlights, 0, 'the full body is loaded lazily only when expanded');
     assert.ok(cardState.previewHighlights > 0, 'keyword highlighting remains in the visible search preview');
     assert.equal(cardState.matchBadges, 0, 'redundant title/body match badges are removed');
     assert.equal(cardState.keyLabel, '触发词：');
@@ -386,9 +386,8 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
 
     await cdp.evalFn(async () => {
         document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry > summary').click();
-        await new Promise(requestAnimationFrame);
-        await new Promise(requestAnimationFrame);
     });
+    await waitForCondition(cdp, () => (document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry-body')?.textContent || '').includes('第二行保留换行'), 5000);
     const expanded = await cdp.evalFn(() => {
         const entry = document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry');
         const summary = entry.querySelector(':scope > summary');
@@ -426,6 +425,7 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
             scrollBorderWidth: getComputedStyle(scroll).borderTopWidth,
             scrollBorderColor: getComputedStyle(scroll).borderTopColor,
             bodyColor: getComputedStyle(entry.querySelector('.wbo-es-entry-body')).color,
+            bodyHighlights: entry.querySelector('.wbo-es-entry-body').querySelectorAll('mark').length,
             entryTitleColor: getComputedStyle(summary.querySelector('.wbo-es-entry-title')).color,
             rightEdgeDelta: Math.abs(scroll.getBoundingClientRect().right - nativeJump.getBoundingClientRect().right),
         };
@@ -433,6 +433,7 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.equal(expanded.open, true);
     assert.equal(expanded.previewVisible, false, 'expanded entries replace rather than duplicate the summary');
     assert.equal(expanded.bodyVisible, true);
+    assert.ok(expanded.bodyHighlights > 0, 'the lazily loaded full body preserves keyword highlighting');
     assert.ok(expanded.summaryTop >= expanded.summaryVisibleTop - 1,
         'expanded title rows stay visible below the sticky book heading: ' + JSON.stringify(expanded));
     assert.match(expanded.text, /第二行保留换行/);

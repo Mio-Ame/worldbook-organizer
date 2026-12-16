@@ -136,6 +136,10 @@ function buildBookSafetyMetaMap(worldNames) {
         });
         const personaBindings = personaIndex.get(name) || [];
         const isChatBound = Boolean(activeChatWorld && activeChatWorld === name);
+        const latestImportMs = charBindings.reduce((latest, item) => {
+            const ts = Number(item?.importTimestamp);
+            return Number.isFinite(ts) && ts > latest ? ts : latest;
+        }, 0);
         metaMap.set(name, {
             isGlobal: globalSet.has(name),
             isPinned: isBookPinned(settings, name),
@@ -145,6 +149,7 @@ function buildBookSafetyMetaMap(worldNames) {
             boundCount: charBindings.length + personaBindings.length + (isChatBound ? 1 : 0),
             charCount: charBindings.length,
             personaCount: personaBindings.length,
+            latestImportMs,
         });
     }
     return metaMap;
@@ -503,10 +508,12 @@ export function openWorldbookDedupModal({
         return lines.length > 0 ? `${lines.join('；')}（点击展开/收起明细）` : '';
     }
 
-    function renderSafetyBadges(bookName, isRecommendedKeep = false) {
+    function renderSafetyBadges(bookName, isRecommendedKeep = false, keepLabel = '推荐保留') {
         const meta = state.metaMap.get(bookName) || {};
         const badges = [];
-        if (isRecommendedKeep) badges.push('<span class="wbo-stitch-badge is-keep">推荐保留</span>');
+        if (isRecommendedKeep) {
+            badges.push(`<span class="wbo-stitch-badge ${keepLabel === '较新版' ? 'is-neutral' : 'is-keep'}">${esc(keepLabel)}</span>`);
+        }
         const hoverTitle = buildBindingHoverTitle(meta);
         const expanded = state.expandedBindingBooks.has(bookName);
         const chevHtml = `<span class="wbo-dedup-badge-chev" aria-hidden="true">${wboIcon('chevron-right', 11)}</span>`;
@@ -564,7 +571,7 @@ export function openWorldbookDedupModal({
         const countHtml = Number.isFinite(meta.entryCount)
             ? `<span class="wbo-dedup-count-tag">${meta.entryCount} 条${esc(wordCount)}</span>`
             : '';
-        const badgesHtml = renderSafetyBadges(bookName, isRecommendedKeep);
+        const badgesHtml = renderSafetyBadges(bookName, isRecommendedKeep, variantInfo?.keepLabel || '推荐保留');
         const variantSubParts = variantInfo?.showVariant
             ? [variantInfo.similarityText, variantInfo.importDate].filter(Boolean)
             : [];
@@ -622,6 +629,24 @@ export function openWorldbookDedupModal({
             }
         }
         return suggested;
+    }
+
+    function shouldUseNewerVariantBadge(group) {
+        const books = Array.isArray(group?.books) ? group.books : [];
+        if (books.length < 2) return false;
+        // Only independently bound character-card books are revision candidates. An unbound
+        // copy (or a global/persona-only book) keeps the normal safety wording.
+        const allBoundToCharacters = books.every((book) => {
+            const meta = state.metaMap.get(book.worldName) || {};
+            return Number(meta.charCount || 0) > 0;
+        });
+        if (!allBoundToCharacters) return false;
+        const similarities = Array.isArray(group.pairSimilarities) ? group.pairSimilarities : [];
+        if (similarities.length === 0) return false;
+        const maxSimilarity = Number.isFinite(group.similarityMax)
+            ? group.similarityMax
+            : Math.max(...similarities.map((pair) => Number(pair.similarity) || 0));
+        return maxSimilarity < 85;
     }
 
     function renderActiveCategoryBody() {
@@ -707,6 +732,7 @@ export function openWorldbookDedupModal({
                     const names = g.books.map((b) => b.worldName);
                     const keep = chooseRecommendedKeepBook(names, state.metaMap);
                     const pairB = names.find((n) => n !== keep) || names[1] || '';
+                    const keepLabel = shouldUseNewerVariantBadge(g) ? '较新版' : '推荐保留';
                     const simMin = Number.isFinite(g.similarityMin) ? g.similarityMin : 0;
                     const simMax = Number.isFinite(g.similarityMax) ? g.similarityMax : 0;
                     const simHint = g.books.length <= 2
@@ -732,6 +758,7 @@ export function openWorldbookDedupModal({
                                         showVariant: true,
                                         similarityText,
                                         importDate,
+                                        keepLabel,
                                     });
                                 }).join('')}
                             </div>
@@ -884,7 +911,26 @@ export function openWorldbookDedupModal({
                 state.autoDeleteKeeps.delete(cb.value);
                 if (cb.checked) state.selectedDelete.add(cb.value);
                 else state.selectedDelete.delete(cb.value);
-                render({ preserveScroll: true });
+                const footer = root.querySelector('.wbo-dedup-footer');
+                if (state.selectedDelete.size === 0) {
+                    footer?.remove();
+                    return;
+                }
+                if (!footer) {
+                    render({ preserveScroll: true });
+                    return;
+                }
+                const selectedArr = [...state.selectedDelete];
+                const riskyCount = selectedArr.filter((name) => {
+                    const m = state.metaMap.get(name) || {};
+                    return m.isGlobal || m.boundCount > 0;
+                }).length;
+                const summary = footer.querySelector('span');
+                if (summary) {
+                    summary.innerHTML = `已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class=\"wbo-dedup-risk-warn\">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}`;
+                }
+                const delBtn = footer.querySelector('[data-dedup-exec-del]');
+                if (delBtn) delBtn.textContent = `删除选中 (${selectedArr.length})`;
             });
         });
 

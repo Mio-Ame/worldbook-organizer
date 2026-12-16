@@ -4,7 +4,7 @@ import { syncChevronIcon, syncIconClass } from './group-chevron-icon.js';
 /** Worldbook group manager and inline previews. */
 
 import { scrollContentToItem } from './content-scroll.js';
-import { isPhoneLike } from './core/env.js';
+import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
 import { bindManagerTouchDrag } from './manager-touch-drag.js';
 import { positionBookMoreMenu } from './book-more-position.js';
@@ -184,7 +184,7 @@ function destroyAllPreviewControllers() {
 
 function getPreviewCacheLimit() {
     const w = globalThis.innerWidth || (typeof document !== 'undefined' ? document.documentElement?.clientWidth : 0) || 1200;
-    return w <= 680 ? MAX_PREVIEW_CACHE_BOOKS_MOBILE : MAX_PREVIEW_CACHE_BOOKS;
+    return (isLowMemMobile() || w <= 680) ? MAX_PREVIEW_CACHE_BOOKS_MOBILE : MAX_PREVIEW_CACHE_BOOKS;
 }
 
 function setPreviewCache(bookName, data) {
@@ -4002,7 +4002,8 @@ function openAliasNoteModal(bookMeta) {
             }
 
             const res = await realRenameWorldbook(bookMeta.realName, inputName, settings);
-            if (!res.ok) {
+            const migratedToNew = Boolean(res.migratedToNew);
+            if (!res.ok && !migratedToNew) {
                 if (statusEl) {
                     statusEl.textContent = res.error || '改名失败';
                     statusEl.className = 'wbo-ai-status is-error';
@@ -4024,7 +4025,11 @@ function openAliasNoteModal(bookMeta) {
                 m?.extras ? `${m.extras} 条附加绑定` : '',
                 m?.personas ? `${m.personas} 个人设` : '',
             ].filter(Boolean).join('、');
-            showToast('success', `已改名为「${inputName}」${summary ? `，同步更新 ${summary}` : ''}`);
+            if (res.ok) {
+                showToast('success', `已改名为「${inputName}」${summary ? `，同步更新 ${summary}` : ''}`);
+            } else {
+                showToast('warning', res.error || `已改名为「${inputName}」，但旧文件清理失败，请稍后手动处理旧文件`);
+            }
             return;
         }
 

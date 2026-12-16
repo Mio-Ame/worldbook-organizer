@@ -485,7 +485,7 @@ test('M3 R2 regression: 1-click 归入角色世界书 on embedded same-name book
             shallow: false,
             data: {
                 name: '角色F',
-                extensions: { world: '主书F' },
+                extensions: { world: '' },
                 character_book: { name: '旧内嵌F', entries: [] },
             },
         },
@@ -583,8 +583,17 @@ test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batc
             shallow: false,
             data: {
                 name: '角色F',
-                extensions: { world: '主书F' },
+                extensions: { world: '' },
                 character_book: { name: '旧内嵌F', entries: [] },
+            },
+        },
+        {
+            name: '角色F2',
+            avatar: 'charF2.png',
+            shallow: false,
+            data: {
+                name: '角色F2',
+                extensions: { world: '主书F' },
             },
         },
         {
@@ -903,8 +912,17 @@ test('M3 R4 regression: AI organize outbound moves to custom group or 未分组 
             shallow: false,
             data: {
                 name: '角色F',
-                extensions: { world: '主书F' },
+                extensions: { world: '' },
                 character_book: { name: '旧内嵌F', entries: [] },
+            },
+        },
+        {
+            name: '角色F2',
+            avatar: 'charF2.png',
+            shallow: false,
+            data: {
+                name: '角色F2',
+                extensions: { world: '主书F' },
             },
         },
         {

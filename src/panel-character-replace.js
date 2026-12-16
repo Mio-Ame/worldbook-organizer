@@ -285,11 +285,17 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                 closeSubModal({ overlay });
                 nativeDialog.querySelector('.popup-button-cancel')?.click();
             } else {
-                await commitReplacementOldBook(source, left.draft);
+                const committed = await commitReplacementOldBook(source, left.draft);
+                const savedName = committed?.name || source.boundName;
                 try {
                     source = await readReplacementWorldbook(avatar, incoming);
                 } catch {
-                    source = { ...source, oldBook: structuredClone(left.draft) };
+                    source = {
+                        ...source,
+                        boundName: savedName,
+                        oldBookFromBinding: true,
+                        oldBook: structuredClone(left.draft),
+                    };
                 }
                 left = createReplacementDraft(source.oldBook);
                 saveOld.textContent = source.oldBookFromBinding ? '仅更新旧世界书' : '另存旧栏为新世界书';
@@ -298,7 +304,9 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             }
         } catch (err) {
             status.textContent = err?.message || '未能确认保存。';
-            if (replacing) finished = true;
+            // Only lock the dialog after a real write/import attempt; validation or host-check
+            // failures before that point must leave the primary actions usable for correction.
+            if (replacing && (err?.wroteBook || err?.importAttempted)) finished = true;
         } finally {
             busy = false;
             updateActions();

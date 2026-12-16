@@ -225,6 +225,12 @@ export function planNativeEntryMove(entries, config, draggedUid, targetGroupId, 
 
 export function bindEntryGroupReordering(list, { isAllowed, onMove }) {
     let drag = null;
+    let moveRaf = 0;
+    let lastMoveEvent = null;
+    const raf = (fn) => (typeof globalThis.requestAnimationFrame === 'function'
+        ? globalThis.requestAnimationFrame(fn) : setTimeout(fn, 16));
+    const cancelRaf = (id) => (typeof globalThis.cancelAnimationFrame === 'function'
+        ? globalThis.cancelAnimationFrame(id) : clearTimeout(id));
 
     const clearTarget = () => {
         drag?.target?.classList.remove('weg-entry-drop-before', 'weg-entry-drop-after');
@@ -239,19 +245,38 @@ export function bindEntryGroupReordering(list, { isAllowed, onMove }) {
         row.classList.add('weg-entry-dragging');
         list.setPointerCapture(event.pointerId);
     });
+    const applyMove = () => {
+        moveRaf = 0;
+        const event = lastMoveEvent;
+        lastMoveEvent = null;
+        if (!drag || !event) return;
+        const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-weg-entry-row]');
+        const valid = row && row !== drag.row && row.closest('[data-weg-group-card]') === drag.group ? row : null;
+        if (!valid) {
+            if (drag.target) clearTarget();
+            drag.target = null;
+            return;
+        }
+        const bounds = valid.getBoundingClientRect();
+        const after = event.clientY > bounds.top + bounds.height / 2;
+        if (drag.target === valid && drag.after === after) return;
+        clearTarget();
+        drag.target = valid;
+        drag.after = after;
+        valid.classList.add(after ? 'weg-entry-drop-after' : 'weg-entry-drop-before');
+    };
     list.addEventListener('pointermove', (event) => {
         if (drag?.pointerId !== event.pointerId) return;
-        const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-weg-entry-row]');
-        clearTarget();
-        drag.target = null;
-        if (!row || row === drag.row || row.closest('[data-weg-group-card]') !== drag.group) return;
-        const bounds = row.getBoundingClientRect();
-        drag.after = event.clientY > bounds.top + bounds.height / 2;
-        drag.target = row;
-        row.classList.add(drag.after ? 'weg-entry-drop-after' : 'weg-entry-drop-before');
+        lastMoveEvent = event;
+        if (!moveRaf) moveRaf = raf(applyMove);
     });
     const finish = (event) => {
         if (drag?.pointerId !== event.pointerId) return;
+        if (moveRaf) {
+            cancelRaf(moveRaf);
+            moveRaf = 0;
+        }
+        if (lastMoveEvent) applyMove();
         const { row, target, after } = drag;
         clearTarget();
         row.classList.remove('weg-entry-dragging');

@@ -172,7 +172,19 @@ function installGlobalScrollOcclusion(list, instance) {
             updateDropdownInstance(instance, { titleOcclusion: list._wboGlobalTitleOcclusion });
         }
     };
-    list.addEventListener('scroll', sync, { passive: true });
+    let scrollRaf = 0;
+    const scheduleScrollSync = () => {
+        if (scrollRaf) return;
+        if (typeof globalThis.requestAnimationFrame !== 'function') {
+            sync();
+            return;
+        }
+        scrollRaf = globalThis.requestAnimationFrame(() => {
+            scrollRaf = 0;
+            sync();
+        });
+    };
+    list.addEventListener('scroll', scheduleScrollSync, { passive: true });
     return {
         refresh(visibleUnits) {
             headings = [...list.querySelectorAll(':scope > .wbo-global-group-head, :scope > .wbo-global-heading-slot > .wbo-global-group-heading:not([hidden])')];
@@ -181,7 +193,11 @@ function installGlobalScrollOcclusion(list, instance) {
             sync();
         },
         dispose() {
-            list.removeEventListener('scroll', sync);
+            list.removeEventListener('scroll', scheduleScrollSync);
+            if (scrollRaf) {
+                globalThis.cancelAnimationFrame?.(scrollRaf);
+                scrollRaf = 0;
+            }
             clear();
             delete list._wboGlobalTitleOcclusion;
         },
@@ -316,6 +332,10 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     };
     let separateSearch = null;
     let onSeparateSearch = null;
+    let separateSearchTimer = 0;
+    let separateSearchComposing = false;
+    let onSeparateCompositionStart = null;
+    let onSeparateCompositionEnd = null;
     let nativeSearchBox = null;
     let nativeSearchWasHidden = false;
     // 手机上必须用「我们自己的」搜索框：原生 select2 的搜索会把软键盘顶起来，
@@ -337,13 +357,39 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             nativeSearchBox.hidden = true;
         }
         separateSearch.value = nativeField?.value || '';
-        onSeparateSearch = () => {
+        const runSeparateSearch = () => {
+            if (separateSearchTimer) {
+                clearTimeout(separateSearchTimer);
+                separateSearchTimer = 0;
+            }
             if (nativeField) nativeField.value = separateSearch.value;
             if (nativeField) nativeField.dispatchEvent(new Event('input', { bubbles: true }));
             else inst.trigger('query', { term: separateSearch.value });
             pushDiagTrace('global-search:explicit=1');
         };
+        onSeparateSearch = (event) => {
+            if (separateSearchComposing || event?.isComposing) return;
+            if (!separateSearch.value) {
+                runSeparateSearch();
+                return;
+            }
+            if (separateSearchTimer) clearTimeout(separateSearchTimer);
+            separateSearchTimer = setTimeout(runSeparateSearch, 120);
+        };
+        onSeparateCompositionStart = () => {
+            separateSearchComposing = true;
+            if (separateSearchTimer) {
+                clearTimeout(separateSearchTimer);
+                separateSearchTimer = 0;
+            }
+        };
+        onSeparateCompositionEnd = () => {
+            separateSearchComposing = false;
+            onSeparateSearch();
+        };
         separateSearch.addEventListener('input', onSeparateSearch);
+        separateSearch.addEventListener('compositionstart', onSeparateCompositionStart);
+        separateSearch.addEventListener('compositionend', onSeparateCompositionEnd);
         separateSearch.addEventListener('mousedown', (event) => event.stopPropagation());
         resultsWrap.parentElement.insertBefore(separateSearch, resultsWrap);
         pushDiagTrace('global-search:separate=1');
@@ -1042,6 +1088,12 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         dropdownEl.style.removeProperty('--wbo-dropdown-book-size');
         disposeBar?.();
         separateSearch?.removeEventListener('input', onSeparateSearch);
+        separateSearch?.removeEventListener('compositionstart', onSeparateCompositionStart);
+        separateSearch?.removeEventListener('compositionend', onSeparateCompositionEnd);
+        if (separateSearchTimer) {
+            clearTimeout(separateSearchTimer);
+            separateSearchTimer = 0;
+        }
         separateSearch?.remove();
         if (nativeSearchBox) nativeSearchBox.hidden = nativeSearchWasHidden;
         // Before unwiring: a book that vanished without any explicit mount/unmount action is put

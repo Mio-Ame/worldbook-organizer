@@ -713,18 +713,18 @@
 
 /* 轻量高光选中态：白底深字 + 石墨灰描边，不再出现整排黑块 */
 .wbo-pill.is-active {
-    border-color: #5E6470 !important;
+    border-color: var(--wbo-border-strong, var(--wbo-border)) !important;
     border-width: 1.5px !important;
-    background: #FFFFFF !important;
-    color: #1E2024 !important;
+    background: var(--wbo-surface) !important;
+    color: var(--wbo-fg) !important;
     font-weight: 500 !important;
-    box-shadow: 0 1px 2px rgba(30, 32, 36, 0.06) !important;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
 }
 
-.wbo-modal.wbo-theme-dark .wbo-pill.is-active {
-    border-color: #5A6478 !important;
-    background: #2C3342 !important;
-    color: #F1F4F9 !important;
+:is(.wbo-modal, .wbo-theme-scope).wbo-theme-dark .wbo-pill.is-active {
+    border-color: var(--wbo-border-strong, var(--wbo-border)) !important;
+    background: var(--wbo-surface-active, var(--wbo-bg-elevated)) !important;
+    color: var(--wbo-fg) !important;
 }
 
 .wbo-pill.is-active .wbo-pill-count {

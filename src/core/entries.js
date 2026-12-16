@@ -101,6 +101,7 @@ export function searchEntriesInPayload(
         splitSpaces = false,
         maxHitsPerBook = 8,
         snippetRadius = 46,
+        includeContent = true,
     } = {},
 ) {
     const needle = String(query ?? '').trim().toLowerCase();
@@ -163,7 +164,7 @@ export function searchEntriesInPayload(
             }
         }
 
-        hits.push({
+        const hit = {
             uid: String(e.uid ?? idx),
             title: comment || keysPrimary.slice(0, 2).join(' / ') || `条目 #${idx + 1}`,
             keys: allKeys.slice(0, 8),
@@ -171,8 +172,9 @@ export function searchEntriesInPayload(
             constant: Boolean(e.constant),
             matchedIn,
             snippet,
-            content,
-        });
+        };
+        if (includeContent) hit.content = content;
+        hits.push(hit);
     }
 
     return { hits, totalMatchesInBook };
@@ -1312,4 +1314,3 @@ export function partitionGroupPickerBooks({ classification, groupId = null, init
         allCandidates,
     };
 }
-

@@ -130,6 +130,9 @@ export function chooseRecommendedKeepBook(bookNames = [], metaByName = new Map()
         const cntA = Number(ma.entryCount || 0);
         const cntB = Number(mb.entryCount || 0);
         if (cntA !== cntB) return cntB - cntA;
+        const importedA = Number.isFinite(Number(ma.latestImportMs)) ? Number(ma.latestImportMs) : 0;
+        const importedB = Number.isFinite(Number(mb.latestImportMs)) ? Number(mb.latestImportMs) : 0;
+        if (importedA !== importedB) return importedB - importedA;
         const suffixA = hasCopySuffix(a);
         const suffixB = hasCopySuffix(b);
         if (suffixA !== suffixB) return suffixA ? 1 : -1;

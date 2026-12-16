@@ -60,8 +60,57 @@ test('character binding detection covers primary, extra charLore, embedded, and 
 
     assert.equal(bindingMap.has('【v3.2作者原版】艾莉丝世界观'), true);
     assert.equal(bindingMap.has('艾莉丝附加剧情书'), true);
-    assert.equal(bindingMap.has('艾莉丝内嵌设定'), true);
+    assert.equal(bindingMap.has('艾莉丝内嵌设定'), false, 'effective primary binding suppresses the differently named embedded fallback');
     assert.equal(bindingMap.has('通用现代文风'), false);
+
+    // No effective primary (missing primary world or no primary at all) still falls back to the embedded name.
+    const embeddedFallbackMap = buildCharacterBindingIndex({
+        characters: [
+            {
+                avatar: 'Carol.png',
+                name: '卡罗尔',
+                shallow: false,
+                data: { extensions: { world: '' }, character_book: { name: '卡罗尔内嵌设定' } },
+            },
+            {
+                avatar: 'Diana.png',
+                name: '黛安娜',
+                shallow: false,
+                data: { extensions: { world: '已不存在的旧主书' }, character_book: { name: '黛安娜内嵌兜底' } },
+            },
+        ],
+        worldNamesSet: new Set(['卡罗尔内嵌设定', '黛安娜内嵌兜底']),
+        includeEmbeddedNameMatch: true,
+    });
+    assert.equal(embeddedFallbackMap.has('卡罗尔内嵌设定'), true);
+    assert.equal(embeddedFallbackMap.has('黛安娜内嵌兜底'), true, 'missing primary world falls back to embedded');
+
+    // With no world-name filter the primary is still considered real and keeps its exclusivity.
+    const unfilteredMap = buildCharacterBindingIndex({ characters: fullChars, worldNamesSet: null, includeEmbeddedNameMatch: true });
+    assert.equal(unfilteredMap.has('【v3.2作者原版】艾莉丝世界观'), true);
+    assert.equal(unfilteredMap.has('艾莉丝内嵌设定'), false);
+
+    // Exact reported case: card bound to suffixed "(1)" must not also claim the unsuffixed old book.
+    const renamedCharacters = [{
+        avatar: 'Renamed.png',
+        name: '旧版角色',
+        data: { extensions: { world: '书名 (1)' }, character_book: { name: '书名' } },
+    }];
+    const renamedWorldNames = new Set(['书名', '书名 (1)']);
+    const renamedMap = buildCharacterBindingIndex({
+        characters: renamedCharacters,
+        worldNamesSet: renamedWorldNames,
+        includeEmbeddedNameMatch: true,
+    });
+    assert.equal(renamedMap.has('书名 (1)'), true);
+    assert.equal(renamedMap.has('书名'), false, 'the stale embedded name is not double-counted');
+    const renamedCoverage = summarizeCharacterWorldCoverage({
+        characters: renamedCharacters,
+        bindingMap: renamedMap,
+        worldNamesSet: renamedWorldNames,
+        settings: normalizeSettings({ includeEmbeddedNameMatch: true }),
+    });
+    assert.equal(renamedCoverage.embeddedNameMatches.length, 0, 'scan coverage does not list the unsuffixed book as an embedded pending match');
 
     // Deleted character is cleaned from cache
     const afterDelete = updateCachedCharBindings(afterShallow.cached, [

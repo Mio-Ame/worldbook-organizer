@@ -31,7 +31,7 @@ import {
     updateCachedCharBindings,
 } from './core.js';
 import { pushCrumb } from './core/crumbs.js';
-import { isPhoneLike } from './core/env.js';
+import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
 import { shouldSuppressDuplicateToast } from './toast-dedup.js';
 
@@ -1108,7 +1108,7 @@ export async function deleteWorldbooksFromHost(worldNames, { beforeDelete } = {}
     const ctx = getHostContext();
     await ensureWorldInfoModule();
     // Tauri 后端要落盘并通知前端重渲染，给足间隔；网页版可以快一点。
-    const paceMs = isTauriTavern() ? 260 : 60;
+    const paceMs = isLowMemMobile() ? 260 : 60;
 
     try {
         for (const name of targets) {
@@ -1777,6 +1777,8 @@ export async function searchWorldbookEntriesStream({
     const list = Array.isArray(worldNames) ? worldNames : [];
     const total = list.length;
     const step = Math.max(1, Math.min(4, Number(concurrency) || 2));
+    const abortSignal = signal?.abortSignal
+        || (typeof AbortSignal !== 'undefined' && signal instanceof AbortSignal ? signal : undefined);
     let done = 0;
     let hitCount = 0;
     let matchedBooks = 0;
@@ -1795,7 +1797,10 @@ export async function searchWorldbookEntriesStream({
         await Promise.all(
             batch.map(async (worldName) => {
                 if (signal?.cancelled || hitCount >= maxTotalHits) return;
-                let payload = await fetchWorldInfoUncached(worldName);
+                let payload = await fetchWorldInfoUncached(
+                    worldName,
+                    abortSignal ? { signal: abortSignal, bypassInFlight: true } : undefined,
+                );
                 done += 1;
                 if (signal?.cancelled) {
                     payload = null;
@@ -2042,8 +2047,18 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
             try {
                 await ctx.saveMetadata();
             } catch (err) {
-                console.warn('[WorldbookOrganizer] saveMetadata failed after worldbook rename:', err);
-                showToast('warning', `聊天绑定已改为「${cleanNew}」，但元数据保存失败：${err?.message || err}`);
+                if (existingNamesSet) existingNamesSet.add(cleanNew);
+                const message = `已创建「${cleanNew}」，但聊天绑定元数据保存失败：${err?.message || err}。旧文件「${cleanOld}」已保留，请重新尝试重命名或扫描核对绑定。`;
+                showToast('warning', message);
+                if (pluginSettings) migrateSettingsOnWorldRename(pluginSettings, cleanOld, cleanNew);
+                if (!deferRefresh) saveSettings();
+                return {
+                    ok: false,
+                    migratedToNew: true,
+                    metadataSaveFailed: true,
+                    error: message,
+                    migrated,
+                };
             }
         }
     }

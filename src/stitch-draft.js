@@ -1104,7 +1104,10 @@ function editableStitchPresetGroups(payload, groupConfig) {
     if (holders.thirdParty.length > 0) return holders.thirdParty[0].ppg;
     if (holders.own) return holders.own;
     if (!payload.extensions || typeof payload.extensions !== 'object' || Array.isArray(payload.extensions)) payload.extensions = {};
-    const owner = payload.extensions.worldbook_organizer ??= {};
+    const rawOwner = payload.extensions.worldbook_organizer;
+    const owner = rawOwner && typeof rawOwner === 'object' && !Array.isArray(rawOwner)
+        ? rawOwner
+        : (payload.extensions.worldbook_organizer = {});
     owner.presetPromptGroups = {
         stitchLayout: true,
         groups: deepClone(groupConfig?.groups || []),
