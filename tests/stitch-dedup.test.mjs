@@ -2814,7 +2814,8 @@ test('Dedup modal: card head suffix split, book row top count + badge sub-row, c
         const varHead = dedup.modal.querySelector('.wbo-dedup-card-head');
         assert.ok(varHead?.querySelector('.wbo-dedup-card-title.is-variant'));
         assert.ok(varHead?.querySelector('.wbo-dedup-card-title-suffix')?.textContent.includes('2 本'));
-        assert.match(varHead?.querySelector('.wbo-dedup-card-title.is-variant')?.textContent || '', /相似 33%/, 'variant card exposes pairwise similarity');
+        assert.doesNotMatch(varHead?.querySelector('.wbo-dedup-card-title.is-variant')?.textContent || '', /相似\s*\d+%/, 'variant card header drops the truncated similarity suffix');
+        assert.doesNotMatch(varHead?.querySelector('.wbo-dedup-card-title.is-variant')?.getAttribute('title') || '', /相似\s*\d+%/, 'variant card title tooltip also stays clean');
         const stitchBtn = varHead?.querySelector('[data-dedup-stitch]');
         assert.equal(stitchBtn?.classList.contains('is-primary'), false, 'dedup card 去缝合 omits repeated solid is-primary');
         assert.match(dedup.modal.querySelector('.wbo-dedup-card .wbo-dedup-book-badges')?.textContent || '', /推荐保留/);
@@ -2925,8 +2926,28 @@ test('Dedup variant strategy: newest bound rewrite becomes 较新版, while high
         const newerRow = rewriteRows.find((row) => row.querySelector('.wbo-dedup-book-badges')?.textContent.includes('较新版'));
         assert.ok(newerRow, 'independently bound low-similarity rewrite gets the neutral 较新版 badge');
         assert.match(newerRow.querySelector('.wbo-dedup-book-name')?.textContent || '', /翻新书 \(2\)/, 'newer import timestamp wins the recommendation');
+        const newerBadgeLabels = [...(newerRow.querySelector('.wbo-dedup-book-badges')?.children || [])].map((el) => el.textContent.trim());
+        const newerBoundIndex = newerBadgeLabels.findIndex((label) => label.startsWith('已绑'));
+        const newerKeepIndex = newerBadgeLabels.findIndex((label) => label === '较新版');
+        assert.ok(newerBoundIndex >= 0 && newerKeepIndex > newerBoundIndex, `binding badge stays before the recommendation badge: ${JSON.stringify(newerBadgeLabels)}`);
+        const olderRow = rewriteRows.find((row) => row !== newerRow);
+        const olderSubline = olderRow?.querySelector('.wbo-dedup-variant-sub')?.textContent.trim() || '';
+        assert.match(olderSubline, /^(?:\d{4}-)?\d{2}-\d{2} 导入 · 与推荐项相似 \d+%$/, `time must lead the similarity subline: ${olderSubline}`);
         assert.doesNotMatch(rewriteCard.textContent, /推荐保留/);
+        assert.doesNotMatch(rewriteCard.querySelector('.wbo-dedup-card-title.is-variant')?.textContent || '', /相似\s*\d+%/, 'variant header drops similarity for the rewritten pair too');
 
+        const nearRows = [...nearCard.querySelectorAll('.wbo-dedup-book-row')];
+        let nearRecommendationRows = 0;
+        for (const row of nearRows) {
+            const labels = [...(row.querySelector('.wbo-dedup-book-badges')?.children || [])].map((el) => el.textContent.trim());
+            const boundIndex = labels.findIndex((label) => label.startsWith('已绑'));
+            const keepIndex = labels.findIndex((label) => label === '推荐保留');
+            if (keepIndex >= 0) {
+                nearRecommendationRows += 1;
+                assert.ok(boundIndex >= 0 && keepIndex > boundIndex, `near-duplicate binding badge stays before recommendation: ${JSON.stringify(labels)}`);
+            }
+        }
+        assert.ok(nearRecommendationRows >= 1, 'near-duplicate group renders its recommendation badge on the kept row');
         const nearBadgeText = [...nearCard.querySelectorAll('.wbo-dedup-book-badges')].map((el) => el.textContent).join(' ');
         assert.match(nearBadgeText, /推荐保留/);
         assert.doesNotMatch(nearCard.textContent, /较新版/, 'similarity >= 85% keeps the normal safety wording');

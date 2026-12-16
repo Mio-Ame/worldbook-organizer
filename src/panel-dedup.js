@@ -511,9 +511,6 @@ export function openWorldbookDedupModal({
     function renderSafetyBadges(bookName, isRecommendedKeep = false, keepLabel = '推荐保留') {
         const meta = state.metaMap.get(bookName) || {};
         const badges = [];
-        if (isRecommendedKeep) {
-            badges.push(`<span class="wbo-stitch-badge ${keepLabel === '较新版' ? 'is-neutral' : 'is-keep'}">${esc(keepLabel)}</span>`);
-        }
         const hoverTitle = buildBindingHoverTitle(meta);
         const expanded = state.expandedBindingBooks.has(bookName);
         const chevHtml = `<span class="wbo-dedup-badge-chev" aria-hidden="true">${wboIcon('chevron-right', 11)}</span>`;
@@ -525,6 +522,9 @@ export function openWorldbookDedupModal({
             badges.push(`<button type="button" class="wbo-stitch-badge is-warn is-clickable" data-dedup-bind-detail="${esc(bookName)}" aria-expanded="${expanded ? 'true' : 'false'}" title="${esc(hoverTitle)}"><span>${esc(boundLabel)}</span>${chevHtml}</button>`);
         }
         if (meta.isPinned) badges.push('<span class="wbo-stitch-badge is-neutral">已收藏</span>');
+        if (isRecommendedKeep) {
+            badges.push(`<span class="wbo-stitch-badge ${keepLabel === '较新版' ? 'is-neutral' : 'is-keep'}">${esc(keepLabel)}</span>`);
+        }
         return badges.join('');
     }
 
@@ -573,7 +573,7 @@ export function openWorldbookDedupModal({
             : '';
         const badgesHtml = renderSafetyBadges(bookName, isRecommendedKeep, variantInfo?.keepLabel || '推荐保留');
         const variantSubParts = variantInfo?.showVariant
-            ? [variantInfo.similarityText, variantInfo.importDate].filter(Boolean)
+            ? [variantInfo.importDate, variantInfo.similarityText].filter(Boolean)
             : [];
         const variantSubHtml = variantSubParts.length > 0
             ? `<div class="wbo-dedup-variant-sub">${variantSubParts.map((part) => `<span>${esc(part)}</span>`).join('<span class="wbo-dedup-variant-sep" aria-hidden="true"> · </span>')}</div>`
@@ -733,15 +733,10 @@ export function openWorldbookDedupModal({
                     const keep = chooseRecommendedKeepBook(names, state.metaMap);
                     const pairB = names.find((n) => n !== keep) || names[1] || '';
                     const keepLabel = shouldUseNewerVariantBadge(g) ? '较新版' : '推荐保留';
-                    const simMin = Number.isFinite(g.similarityMin) ? g.similarityMin : 0;
-                    const simMax = Number.isFinite(g.similarityMax) ? g.similarityMax : 0;
-                    const simHint = g.books.length <= 2
-                        ? `相似 ${simMax}%`
-                        : `相似 ${simMin}%–${simMax}%`;
                     return `
                         <div class="wbo-dedup-card">
                             <div class="wbo-dedup-card-head">
-                                <span class="wbo-dedup-card-title is-variant" title="基准名：${esc(g.baseName)}（${g.books.length} 本） · ${esc(simHint)}"><span class="wbo-dedup-card-title-prefix">基准名：</span><strong class="wbo-dedup-card-title-main">${esc(g.baseName)}</strong><span class="wbo-dedup-card-title-suffix">（${g.books.length} 本）</span><span class="wbo-dedup-card-title-suffix wbo-dedup-card-title-sim"> · ${esc(simHint)}</span></span>
+                                <span class="wbo-dedup-card-title is-variant" title="基准名：${esc(g.baseName)}（${g.books.length} 本）"><span class="wbo-dedup-card-title-prefix">基准名：</span><strong class="wbo-dedup-card-title-main">${esc(g.baseName)}</strong><span class="wbo-dedup-card-title-suffix">（${g.books.length} 本）</span></span>
                                 <div class="wbo-dedup-card-btns">
                                     ${keep && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify([keep, pairB]))}">对比</button>` : ''}
                                     ${keep && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify([keep, pairB]))}">去缝合</button>` : ''}
