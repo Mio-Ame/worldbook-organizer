@@ -903,10 +903,11 @@ export function openWorldbookStitchModal({
                         for (const rec of dirtyList) {
                             const r = await saveSingleDraftToHost(rec.kind, rec.name);
                             if (disposed) return;
-                            if (!r.ok) {
-                                showToast('error', r.error || `保存「${rec.name}」失败`);
-                                return;
-                            }
+                if (!r.ok) {
+                    showToast('error', r.error || `保存「${rec.name}」失败`);
+                    if (saved > 0 && modal.isConnected) render({ preserveScroll: true });
+                    return;
+                }
                             saved += 1;
                         }
                         syncStateToSession();

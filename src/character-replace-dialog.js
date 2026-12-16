@@ -50,11 +50,13 @@ export function watchCharacterReplaceDialogs(signal, mount) {
     }
 
     const observer = new MutationObserver(records => {
+        if (document.hidden) return;
         for (const [dialog, entry] of mounted) {
             if (!dialog.isConnected || !dialog.open || !entry.row.isConnected) detach(dialog, entry);
         }
         const candidates = new Set();
         for (const record of records) {
+            if (record.target instanceof Element && record.target.closest('#chat')) continue;
             if (record.target instanceof Element && record.target.closest('.wbo-modal, .wbo-modal-overlay')) continue;
             const enclosing = record.target.parentElement?.closest(openDialogSelector);
             if (enclosing) candidates.add(enclosing);

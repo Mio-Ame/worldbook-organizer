@@ -1,4 +1,5 @@
 import { createManagerPillsResizeSync } from './manager-pills-resize.js';
+import { resetStitchSessionStore } from './stitch-draft.js';
 import { createManagerRowQueue } from './manager-row-queue.js';
 import { syncChevronIcon, syncIconClass } from './group-chevron-icon.js';
 /** Worldbook group manager and inline previews. */
@@ -4452,6 +4453,7 @@ function teardownPanels() {
     document.getElementById('wbo-header-bar')?.remove();
     document.getElementById(WAND_ENTRY_ID)?.remove();
     document.getElementById(SETTINGS_ROOT_ID)?.remove();
+    resetStitchSessionStore();
     disposePopoverGlobalListeners();
 }
 

@@ -296,6 +296,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                 nativeDialog.querySelector('.popup-button-cancel')?.click();
             } else {
                 const committed = await commitReplacementOldBook(source, left.draft);
+                if (closed) return;
                 const savedName = committed?.name || source.boundName;
                 try {
                     source = await readReplacementWorldbook(avatar, incoming);
