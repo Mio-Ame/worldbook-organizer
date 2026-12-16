@@ -56,3 +56,15 @@ test('audit 2.35.486 round 2: font/theme/portal/scroll cleanup wiring', () => {
     assert.equal(JSON.parse(read('package.json')).type, 'module');
     assert.match(read('协作/VERIFY.md'), /v2\.35\.489/);
 });
+
+test('stitch multi-select active state and empty footer keep compact single-row hierarchy', () => {
+    const css = read('styles/90-stitch-dedup.css');
+    assert.match(css, /\.wbo-stitch-chrome-btn\.is-active\s*\{[^}]*color-mix\(in srgb, var\(--wbo-st-active\) 14%, var\(--wbo-st-card-on\)\)/);
+    assert.match(css, /\.wbo-stitch-chrome-btn\.is-active\s*\{[^}]*border-color:\s*color-mix\(in srgb, var\(--wbo-st-active\) 48%, var\(--wbo-st-border\)\)/);
+    assert.match(css, /\.wbo-stitch-chrome-btn\.is-active\s*\{[^}]*font-weight:\s*600/);
+    assert.match(css, /\.wbo-stitch-multi-btn\.is-multi-on,\s*\.wbo-stitch-multi-btn\.is-multi-mixed\s*\{[^}]*color-mix\(in srgb, var\(--wbo-st-active\) 14%, var\(--wbo-st-card-on\)\)/);
+    assert.match(css, /\.wbo-stitch-sel-bar:not\(\.is-has-sel\)\s*\{[^}]*flex-direction:\s*row;[^}]*flex-wrap:\s*nowrap;[^}]*align-items:\s*center;[^}]*justify-content:\s*space-between;[^}]*min-height:\s*32px/);
+    assert.match(css, /\.wbo-stitch-sel-bar\.is-has-sel \.wbo-stitch-sel-links:first-child/);
+    assert.match(css, /\.wbo-stitch-sel-bar\.is-has-sel \.wbo-stitch-sel-links\.is-right/);
+    assert.match(css, /@media \(max-width: 360px\)\s*\{\s*\.wbo-stitch-sel-bar:not\(\.is-has-sel\) \.wbo-stitch-sel-hint\s*\{\s*display:\s*none;/);
+});

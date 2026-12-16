@@ -734,9 +734,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-chrome-btn.is-active {
-    background: var(--wbo-st-active) !important;
-    border-color: var(--wbo-st-active) !important;
-    color: var(--wbo-st-active-fg) !important;
+    background: color-mix(in srgb, var(--wbo-st-active) 14%, var(--wbo-st-card-on)) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-active) 48%, var(--wbo-st-border)) !important;
+    color: var(--wbo-st-active) !important;
+    font-weight: 600 !important;
 }
 
 .wbo-stitch-chrome-btn.is-tools svg {
@@ -960,22 +961,23 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-multi-btn.is-multi-on,
 .wbo-stitch-multi-btn.is-multi-mixed {
-    background: color-mix(in srgb, var(--wbo-st-active, #4A6578) 20%, var(--wbo-st-card-on)) !important;
-    border-color: color-mix(in srgb, var(--wbo-st-active, #4A6578) 60%, var(--wbo-st-border)) !important;
-    color: var(--wbo-st-accent-ink, var(--wbo-st-active, #4A6578)) !important;
+    background: color-mix(in srgb, var(--wbo-st-active) 14%, var(--wbo-st-card-on)) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-active) 48%, var(--wbo-st-border)) !important;
+    color: var(--wbo-st-active) !important;
+    font-weight: 600 !important;
 }
 
 .wbo-stitch-multi-btn.is-multi-on:hover,
 .wbo-stitch-multi-btn.is-multi-mixed:hover {
-    background: color-mix(in srgb, var(--wbo-st-active, #4A6578) 26%, var(--wbo-st-card-on)) !important;
-    border-color: color-mix(in srgb, var(--wbo-st-active, #4A6578) 68%, var(--wbo-st-border)) !important;
+    background: color-mix(in srgb, var(--wbo-st-active) 22%, var(--wbo-st-card-on)) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-active) 60%, var(--wbo-st-border)) !important;
 }
 
 .wbo-stitch-multi-btn.is-multi-on .wbo-stitch-multi-glyph,
 .wbo-stitch-multi-btn.is-multi-on .wbo-stitch-multi-label,
 .wbo-stitch-multi-btn.is-multi-mixed .wbo-stitch-multi-glyph,
 .wbo-stitch-multi-btn.is-multi-mixed .wbo-stitch-multi-label {
-    color: var(--wbo-st-accent-ink, var(--wbo-st-active, #4A6578)) !important;
+    color: var(--wbo-st-active) !important;
     opacity: 1;
 }
 
@@ -3465,6 +3467,20 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     box-sizing: border-box;
 }
 
+/* 0 selected: keep selection shortcuts and the hint on one compact line. */
+.wbo-stitch-sel-bar:not(.is-has-sel) {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 32px;
+}
+
+.wbo-stitch-sel-bar:not(.is-has-sel) .wbo-stitch-sel-links {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+}
+
 .wbo-stitch-sel-bar .wbo-stitch-sel-links {
     display: inline-flex;
     align-items: center;
@@ -5264,18 +5280,24 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         align-items: flex-start;
     }
 
-    .wbo-stitch-sel-bar .wbo-stitch-sel-links:first-child {
+    .wbo-stitch-sel-bar.is-has-sel .wbo-stitch-sel-links:first-child {
         flex: 1 1 100%;
         width: 100%;
         justify-content: flex-start;
     }
 
-    .wbo-stitch-sel-bar .wbo-stitch-sel-links.is-right {
+    .wbo-stitch-sel-bar.is-has-sel .wbo-stitch-sel-links.is-right {
         flex: 1 1 100%;
         width: 100%;
         margin-left: 0;
         justify-content: flex-end;
         gap: 4px;
+    }
+
+    @media (max-width: 360px) {
+        .wbo-stitch-sel-bar:not(.is-has-sel) .wbo-stitch-sel-hint {
+            display: none;
+        }
     }
 
     .wbo-stitch-sel-btn {
