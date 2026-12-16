@@ -764,7 +764,7 @@ export function findAuthoritativePresetGroupHolders(presetData) {
     return { thirdParty, own, stitchLayout, topLevelCandidates, rangeGroups };
 }
 
-export function detectPresetGroupMapUsesObjectValues(ppg, { isThirdParty = false } = {}) {
+function detectPresetGroupMapUsesObjectValues(ppg, { isThirdParty = false } = {}) {
     for (const dictKey of ['prompts', 'assignments']) {
         const dict = ppg?.[dictKey];
         if (!dict || typeof dict !== 'object' || Array.isArray(dict)) continue;
@@ -1988,7 +1988,7 @@ export function inspectVariableShellCompatibility(sourceEntries = [], dstPayload
 /**
  * Structurally locate embedded preset regex script arrays (`extensions.regex_scripts` or similar).
  */
-export function extractPresetRegexScripts(payload) {
+function extractPresetRegexScripts(payload) {
     const ext = payload?.extensions;
     if (!ext || typeof ext !== 'object') return [];
     if (Array.isArray(ext.regex_scripts)) return ext.regex_scripts;

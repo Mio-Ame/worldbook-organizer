@@ -42,7 +42,7 @@ export function focusElementPreventScroll(el) {
 }
 
 /** 延迟复位：键盘收起 / 浮层关闭后 50ms 检查一次，避免和宿主自己的滚动动画打架。 */
-export function scheduleHostScrollReset(expectedTop = null) {
+function scheduleHostScrollReset(expectedTop = null) {
     if (typeof window === 'undefined') return;
     if (_resetTimer) clearTimeout(_resetTimer);
     _resetTimer = setTimeout(() => {
@@ -106,4 +106,4 @@ export function installHostScrollGuard() {
     };
 }
 
-export const __scrollGuardInternals = { readHostScroll, forceHostScrollTo };
+const __scrollGuardInternals = { readHostScroll, forceHostScrollTo };

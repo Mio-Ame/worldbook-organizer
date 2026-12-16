@@ -416,7 +416,7 @@ export function canConfigureNativeGrouping() {
     return Boolean(_callbacks);
 }
 
-export function setNativeGroupingEnabled(enabled) {
+function setNativeGroupingEnabled(enabled) {
     setNativeEntryButtonVisible(enabled);
 }
 
@@ -1766,7 +1766,7 @@ export async function openEntryGroupsModal(opts = {}) {
     }
 }
 
-export function closeEntryGroupsModal() {
+function closeEntryGroupsModal() {
     closeFloatingMenu();
     _bookLoadGeneration += 1;
     _databaseRefreshGeneration += 1;

@@ -190,7 +190,7 @@ async function refreshReplacement(ctx, host) {
     await host.getCharacters();
 }
 
-export async function commitReplacementImage(avatar, incoming) {
+async function commitReplacementImage(avatar, incoming) {
     const { ctx, host, chat } = await replacementHost(avatar);
     await importReplacementFile(ctx, avatar, incoming.file, incoming.format);
     try {

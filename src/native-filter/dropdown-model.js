@@ -21,9 +21,9 @@ export const GLOBALS_BLOCK = '__active_globals__';
 export const PINNED_BLOCK = '__pinned__';
 export const UNGROUPED_BLOCK = '__ungrouped__';
 
-export const GLOBALS_LABEL = '已开启的全局世界书';
-export const PINNED_LABEL = '已收藏';
-export const PINNED_NOTE_SUFFIX = '本已全局，位于全局分组';
+const GLOBALS_LABEL = '已开启的全局世界书';
+const PINNED_LABEL = '已收藏';
+const PINNED_NOTE_SUFFIX = '本已全局，位于全局分组';
 
 /**
  * @param {object} input

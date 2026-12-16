@@ -987,7 +987,8 @@ export function enhanceCustomDropdownPopover(containerEl) {
                 // Home by group id: a captured node reference could point at the flat host list,
                 // which left the 已收藏 section empty after expanding it.
                 const gid = _latestClassification?.byName?.get(getOptionText(optEl))?.groupId;
-                const target = (gid && optionsHost.querySelector(`.wbo-pop-section[data-wbo-dd-group="${gid}"] .wbo-pop-group-body`))
+    const escapedGid = CSS.escape(String(gid));
+    const target = (gid && optionsHost.querySelector(`.wbo-pop-section[data-wbo-dd-group="${escapedGid}"] .wbo-pop-group-body`))
                     || favoriteOptionHomes.get(optEl);
                 if (target && optEl.parentElement !== target) target.appendChild(optEl);
             }

@@ -349,7 +349,7 @@ function renderOnboardingExtrasHtml({ disableAttr, disableText = '不需要此�
     return { dontAsk, disableBtn, footnote };
 }
 
-export function showWorldbookImportConflictModal({
+function showWorldbookImportConflictModal({
     plan,
     totalFiles,
     existingNames = [],
@@ -758,7 +758,7 @@ function matchImportedAvatars(importedArg, characters) {
  * Confirmation modal shown when a newly imported character card embeds a worldbook
  * that collides with or shares an existing worldbook.
  */
-export function showCharacterBookConflictModal({
+function showCharacterBookConflictModal({
     charName,
     conflictName,
     suggestedName,
@@ -1255,7 +1255,7 @@ function buildReservedWorldNames(existingWorldNames) {
  * @param {any} card
  * @param {Set<string>} existingNamesSet
  */
-export function resolveCardEmbeddedConflict(card, existingNamesSet) {
+function resolveCardEmbeddedConflict(card, existingNamesSet) {
     const charName = String(card?.data?.name || card?.name || '').trim();
     const book = card?.data?.character_book;
     const entryCount = countBookEntries(book);
@@ -1354,7 +1354,7 @@ export async function planCharacterCardFileImport(files, existingWorldNames, { r
     return { clean, conflicts, passthrough };
 }
 
-export function showCharacterFileImportConflictModal({
+function showCharacterFileImportConflictModal({
     plan,
     totalFiles,
     existingNames = [],

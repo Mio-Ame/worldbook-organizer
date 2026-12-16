@@ -147,9 +147,9 @@ export const DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS = Object.freeze(
 
 export const SECTION_ORDER_VERSION = 3;
 
-export const MANAGER_HEADER_TOOL_KEYS = Object.freeze(['organize', 'combo', 'scan', 'dedup', 'stitch']);
+const MANAGER_HEADER_TOOL_KEYS = Object.freeze(['organize', 'combo', 'scan', 'dedup', 'stitch']);
 
-export const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
+const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
     organize: true,
     combo: true,
     scan: true,

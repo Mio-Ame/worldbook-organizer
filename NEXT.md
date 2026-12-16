@@ -1,17 +1,21 @@
 # NEXT · Worldbook Organizer
 
-## 当前状态（2026-12-17 v2.35.469）
-- 分支：`Mio-Ame/fix-stitch-preset-save`；版本四处同步为 **2.35.469**。
-- 续修 P2-8/P2-9 静态清理，并降低 iOS 冷启动导入大 JSON 的内存峰值。
+## 当前状态（2026-12-17 v2.35.470）
+- 分支：`Mio-Ame/fix-stitch-preset-save`；版本四处同步为 **2.35.470**。
+- 旧审计 2.35.459 的 P2-8/P2-9 待办已清零；新审计 2.35.466 已通读，本轮仅先处理其中 P0-2/P0-3。
 
-## 2.35.469 已完成
-- iOS 导入 JSON：点击文件输入前 `cleanupBodyPortals()` + `releaseCleanStitchSnapshots(session)`；清理隐藏 input 时重置 `value=''` 并移除节点；读取后释放 File 引用，校验后释放原始 JSON 字符串。
-- 大预设/世界书延迟语法检查：`prepareStitchEntryContent` 支持 `skipSyntax`；`recomputeAlignment({deferSyntax})` 先首屏对齐与渲染，100+ 条目时 160ms 后异步补做全量语法扫描并刷新，切换目标/关窗取消旧定时器。
-- 其他文件入口：设置页配置导入完成后清空 input value；角色替换既有路径继续在 change 后清空 value。
-- P2-8 部分：暗色关闭按钮 hover/active 主题化；开关/滑块、强调胶囊、`.weg-body` 溢出修复延续；静态 inline style 抽至 `wbo-mt-*`、`wbo-num-input-sm`、`wbo-replace-*`、`wbo-up-*`、`weg-field-label--spaced` 等 class；历史删除与替换删除按钮的 `×` 改为 SVG 图标。
-- P2-9 部分：继续使用 `CSS.escape`；保持去重规则清理。零引用导出、pin-icon.js 与其余重复 CSS 死块仍未清理。
+## 2.35.470 已完成（旧 P2-8/P2-9 清零）
+- `native-filter.js`、`grouped-select-control.js`、`mobile-editor-picker.js` 的 ★/☆ 文本星标改为 SVG（`fill=currentColor` / `none`）；`syncEnhancedPinButton` 同步更新 SVG fill。
+- `panel-organize.js` 自定义规则 chip 删除 × 改为 `wboIcon('x')`；`panel-search.js`、`panel-stitch.js` 历史/替换删除 × 图标化；`picker-search.js` 清空按钮 SVG 化。
+- 全仓 43 个无跨文件引用的导出已降级为模块内声明；删除仅测试引用的 `src/entry-groups/pin-icon.js` 与对应测试。
+- 删除 `styles/20-manager-lists.css` 连续 3 块被完全覆盖的 `.wbo-pills-rail.is-expanded` 历史规则。
+- 相关旧测试 `core-panel.test.mjs` 的星标断言更新为验证 SVG fill 切换；单测数量由 578 变为 576（删除 pin-icon 2 项）。
+
+## 新审计 2.35.466 进度
+- 已处理 P0-2：`enhanced-popover.js`、`diag-report.js`、`diagnostics.js` 的 `data-wbo-dd-group` 选择器改用 `CSS.escape`。
+- 已处理 P0-3：`src/entry-groups/style.css` 为 `.weg-modal input[type=checkbox]` 补主题自绘、check、focus-visible 样式。
+- 尚未处理：P0-1 深层 ReDoS 括号栈、P0-4 收藏浮层/撤回条脱离全量重绘；P1-1～P1-11；其余 P2（含 2.35.466 新 P2-1～P2-12）。
 
 ## 验证
-- 全量单测：**578/578 通过**；`tests/agents-contract.test.mjs`：**7/7 通过**。
-- 2.35.467/468 的锚点、portal、绑定搜索浏览器回归此前通过；本版只做 CSS/内存生命周期修改，真机 iOS 冷启动仍需设备复验。
-- 未完成清零项：★/☆ 文本星标按钮统一图标（native-filter/grouped-select/mobile-picker）、其余零引用导出与重复 CSS 块，以及 `panel-organize.js` 规则 chip 删除 `×` 的图标化。
+- 全量单测：**576/576 通过**；`tests/agents-contract.test.mjs`：**7/7 通过**。
+- 真机 iOS/TauriTavern 仍需设备复验。

@@ -22,7 +22,7 @@ function diagPathLength(event) {
  * A user typically exports the report AFTER closing the dropdown, and at that moment `groupOrder`
  * / `sticky` are empty — which is exactly how four R-01 reports ended up proving nothing.
  */
-export const _stickyProbe = { at: '', scrollTop: 0, heads: [], listTop: 0 };
+const _stickyProbe = { at: '', scrollTop: 0, heads: [], listTop: 0 };
 
 /**
  * 页面级报错环形缓冲。老 WebView / 套壳浏览器里，插件的脚本可能整段起不来，
@@ -1442,7 +1442,7 @@ function collectRowGeometry() {
         return row ? measure(row, titleSelector, textSelector) : null;
     };
     const findFirstRowAfterHead = (dropdown, gid) => {
-        const head = dropdown.querySelector(`li[data-wbo-dd-group="${gid}"]`);
+    const head = dropdown.querySelector(`li[data-wbo-dd-group="${CSS.escape(String(gid))}"]`);
         if (!head) return null;
         const nested = head.querySelector('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)');
         if (nested) return nested;

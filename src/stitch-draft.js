@@ -199,7 +199,7 @@ function cloneDraftPayloadShell(payload) {
     return next;
 }
 
-export function overlayPendingWbGroupAssigns(baseConfig, pendingAssigns = []) {
+function overlayPendingWbGroupAssigns(baseConfig, pendingAssigns = []) {
     if (!baseConfig || !Array.isArray(pendingAssigns) || pendingAssigns.length === 0) {
         return baseConfig;
     }

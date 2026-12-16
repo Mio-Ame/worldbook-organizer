@@ -63,7 +63,7 @@ function buildHeaders() {
     return { 'Content-Type': 'application/json' };
 }
 
-export function withPresetWriteLock(presetName, task) {
+function withPresetWriteLock(presetName, task) {
     const key = String(presetName ?? '').trim().toLowerCase();
     if (!key) return Promise.resolve().then(() => task());
     const prev = _presetWriteLocks.get(key) || Promise.resolve();
@@ -438,7 +438,7 @@ async function persistPresetPayload(presetName, presetData, { background = false
 /**
  * Fetch normalized stitch entries + optional structural prompt groups from a Chat Completion preset.
  */
-export async function fetchPresetEntriesForStitch(presetName) {
+async function fetchPresetEntriesForStitch(presetName) {
     const clean = String(presetName ?? '').trim();
     if (!clean) return { ok: false, error: '预设名称为空', entries: [], groupConfig: null };
     const payload = await fetchPresetPayloadUncached(clean);
@@ -716,7 +716,7 @@ function presetGroupUndoRecord(clean, prevSnapshot) {
 /**
  * 新建预设分组。uids 可选：传入时把这些条目归进新组（首尾条目由调用方按顺序给出）。
  */
-export async function createPresetPromptGroupDirect(presetName, groupName, uids = []) {
+async function createPresetPromptGroupDirect(presetName, groupName, uids = []) {
     const clean = String(presetName ?? '').trim();
     const name = String(groupName ?? '').trim();
     if (!clean) return { ok: false, error: '未指定预设' };
@@ -756,7 +756,7 @@ export async function createPresetPromptGroupDirect(presetName, groupName, uids 
 }
 
 /** 重命名预设分组（只改显示名，成员归属与注入顺序不变）。 */
-export async function renamePresetPromptGroupDirect(presetName, groupId, newName) {
+async function renamePresetPromptGroupDirect(presetName, groupId, newName) {
     const clean = String(presetName ?? '').trim();
     const gid = String(groupId ?? '').trim();
     const name = String(newName ?? '').trim();
@@ -785,7 +785,7 @@ export async function renamePresetPromptGroupDirect(presetName, groupId, newName
 /**
  * 解散预设分组：只移除分组标识/边界，组内全部条目**原地完整保留**，绝不删除 prompt。
  */
-export async function dissolvePresetPromptGroupDirect(presetName, groupId) {
+async function dissolvePresetPromptGroupDirect(presetName, groupId) {
     const clean = String(presetName ?? '').trim();
     const gid = String(groupId ?? '').trim();
     if (!clean || !gid || gid === '__ungrouped__') return { ok: false, error: '预设或分组标识无效' };

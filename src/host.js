@@ -1606,7 +1606,7 @@ export function migrateLegacyLocalApiConfig(settings) {
  * @param {{ baseUrl: string, apiKey: string, model: string }} cfg
  * @returns {Promise<{ ok: boolean, message: string }>}
  */
-export async function testCustomApiChannel({ baseUrl, apiKey, model }) {
+async function testCustomApiChannel({ baseUrl, apiKey, model }) {
     try {
         if (model) {
             const out = await callCustomApiForOrganize({
@@ -1629,7 +1629,7 @@ export async function testCustomApiChannel({ baseUrl, apiKey, model }) {
  * Read custom OpenAI-compatible API settings from localStorage (device-local,
  * never exported in backup JSON so API keys stay private).
  */
-export function getCustomApiConfig() {
+function getCustomApiConfig() {
     const defaults = {
         provider: 'host', // 'host' | 'custom'
         baseUrl: 'https://api.openai.com/v1',
@@ -1655,7 +1655,7 @@ export function getCustomApiConfig() {
  * Save custom OpenAI-compatible API settings to localStorage.
  * @param {{ provider?: string, baseUrl?: string, apiKey?: string, model?: string }} next
  */
-export function saveCustomApiConfig(next) {
+function saveCustomApiConfig(next) {
     const current = getCustomApiConfig();
     const merged = {
         provider: next.provider === 'custom' ? 'custom' : (next.provider === 'host' ? 'host' : current.provider),
@@ -2522,7 +2522,7 @@ export function showToast(type, message) {
  * @param {string} avatar
  * @returns {Promise<Array<Record<string, any>>>}
  */
-export const _lastChatFetch = { url: '', status: 0, bodyLen: 0, count: 0, tried: [] };
+const _lastChatFetch = { url: '', status: 0, bodyLen: 0, count: 0, tried: [] };
 
 /**
  * 列出某个角色已有的聊天档。不同宿主/版本返回结构不一致，这里按顺序兼容：
@@ -2531,7 +2531,7 @@ export const _lastChatFetch = { url: '', status: 0, bodyLen: 0, count: 0, tried:
  * @param {string} avatar
  * @returns {Promise<Array<Record<string, any>>>}
  */
-export async function fetchCharacterChats(avatar) {
+async function fetchCharacterChats(avatar) {
     const clean = String(avatar ?? '').trim();
     _lastChatFetch.url = '';
     _lastChatFetch.status = 0;
@@ -2606,7 +2606,7 @@ export async function openCharacterChatFile(avatar, fileName = '') {
  * @param {string} fileName
  * @returns {Promise<string>}
  */
-export async function fetchChatSnippet(avatar, fileName, charName = '') {
+async function fetchChatSnippet(avatar, fileName, charName = '') {
     const cleanAvatar = String(avatar ?? '').trim();
     const cleanFile = String(fileName ?? '').trim();
     const cleanChar = String(charName ?? '').trim() || cleanAvatar.replace(/\.[a-z0-9]+$/i, '');

@@ -1442,9 +1442,10 @@ test('M2 F2.2, F2.4, F2.5 & v2.35.1: UNGROUPED last across 5 surfaces, zero 当�
         assert.equal(editingPopoverRow.querySelector('.wbo-s2-badge.is-editing')?.textContent, '当前编辑', 'editor popover row carries inline 当前编辑 badge');
         const pinBtn = editingPopoverRow.querySelector('.wbo-gr-pin-btn');
         assert.ok(pinBtn, 'v2.35.1 .wbo-gr-pin-btn must be present on bare row');
-        assert.equal(pinBtn.textContent, '☆');
-        pinBtn.dispatchEvent(new dom.MockEvent('click', { bubbles: true, cancelable: true }));
-        assert.equal(pinBtn.textContent, '★', 'clicking .wbo-gr-pin-btn must toggle pin in place');
+            assert.ok(pinBtn.querySelector('svg'), 'pin button uses an SVG icon');
+            assert.equal(pinBtn.querySelector('svg').getAttribute('fill'), 'none');
+            pinBtn.dispatchEvent(new dom.MockEvent('click', { bubbles: true, cancelable: true }));
+            assert.equal(pinBtn.querySelector('svg').getAttribute('fill'), 'currentColor', 'clicking .wbo-gr-pin-btn must toggle pin in place');
         assert.equal(settings.pinnedBooks.includes('隐藏他角书'), true);
 
         const popSecs2 = editorOptsHost.querySelectorAll(':scope > .wbo-pop-section');

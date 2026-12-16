@@ -239,7 +239,7 @@ const CLOSE_SVG = '<svg class="wbo-close-svg" viewBox="0 0 16 16" width="16" hei
 const HOST_THEME_TTL_MS = 4000;
 let _hostThemeCache = { value: '', at: 0 };
 
-export function invalidateHostThemeCache() {
+function invalidateHostThemeCache() {
     _hostThemeCache = { value: '', at: 0 };
 }
 

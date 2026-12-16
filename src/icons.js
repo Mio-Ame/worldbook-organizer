@@ -59,4 +59,4 @@ export function wboIcon(name, size = 14, opts = {}) {
     return `<svg class="wbo-i${className ? ` ${className}` : ''}" viewBox="0 0 24 24" width="${s}" height="${s}" fill="${fill}" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
 
-export const ICON_NAMES = Object.freeze(Object.keys(PATHS));
+const ICON_NAMES = Object.freeze(Object.keys(PATHS));

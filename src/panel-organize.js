@@ -2,6 +2,7 @@
 
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
 import { syncIconClass } from './group-chevron-icon.js';
+import { wboIcon } from './icons.js';
 import {
     _callbacks,
     bindImeSafeEnter,
@@ -765,7 +766,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         ruleChipsEl.innerHTML = localCustomRules.map((r, idx) => `
             <span class="wbo-rule-chip">
                 <span>含「${esc(r.kw)}」→ <b>${esc(r.group)}</b></span>
-                <button type="button" class="wbo-rule-chip-del" data-del-rule-idx="${idx}" aria-label="删除">×</button>
+                <button type="button" class="wbo-rule-chip-del" data-del-rule-idx="${idx}" aria-label="删除">${wboIcon('x', 12)}</button>
             </span>
         `).join('');
     };

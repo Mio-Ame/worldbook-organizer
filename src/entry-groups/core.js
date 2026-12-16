@@ -20,8 +20,8 @@ export const GROUP_MODES = Object.freeze({
     SCENE: 'scene',
 });
 
-export const VALID_PALETTES = Object.freeze(['paper', 'ink', 'warm', 'sakura', 'host']);
-export const VALID_COLOR_MODES = Object.freeze(['auto', 'light', 'dark']);
+const VALID_PALETTES = Object.freeze(['paper', 'ink', 'warm', 'sakura', 'host']);
+const VALID_COLOR_MODES = Object.freeze(['auto', 'light', 'dark']);
 export const VALID_EDITOR_HEIGHTS = Object.freeze(['S', 'M', 'L']);
 
 export const WORLD_INFO_POSITION = Object.freeze({
@@ -59,7 +59,7 @@ const NSFW_TITLE_HINT_REGEX = /\b(?:nsfw|nfsw|r18|18\+|smut|ero|dirtytalk)\b|(?:
  * Built-in default trigger cues when a `scene` group leaves custom keywords blank.
  * Matched ONLY against the latest 1–2 turn snippets (capped to ~600 chars per turn).
  */
-export const DEFAULT_SCENE_KEYWORDS = Object.freeze([
+const DEFAULT_SCENE_KEYWORDS = Object.freeze([
     '亲吻', '深吻', '接吻', '吻住', '唇舌', '舌尖',
     '喘息', '低喘', '娇喘', '呻吟',
     '褪去', '解开衣', '衣扣', '衣衫半解', '赤裸', '寸缕',
@@ -2181,7 +2181,7 @@ export function looksLikeIfLineName(groupName) {
     return IF_NAME_HINT_REGEX.test(clean);
 }
 
-export function looksLikeRadioChoiceSection(groupName, memberComments = []) {
+function looksLikeRadioChoiceSection(groupName, memberComments = []) {
     const clean = String(groupName ?? '').trim();
     if (clean && RADIO_SECTION_HINT_REGEX.test(clean)) return true;
     if (memberComments.length >= 2) {
@@ -2191,7 +2191,7 @@ export function looksLikeRadioChoiceSection(groupName, memberComments = []) {
     return false;
 }
 
-export function looksLikeNsfwEntry(titleOrKeys) {
+function looksLikeNsfwEntry(titleOrKeys) {
     const clean = String(titleOrKeys ?? '').trim();
     if (!clean) return false;
     return NSFW_TITLE_HINT_REGEX.test(clean);
@@ -2214,7 +2214,7 @@ function inferSuggestedGroupMode(label) {
     return GROUP_MODES.NORMAL;
 }
 
-export function extractEntryTitlePrefix(rawTitle) {
+function extractEntryTitlePrefix(rawTitle) {
     let text = String(rawTitle ?? '').trim();
     if (!text) return null;
     text = text.replace(/^[\p{Extended_Pictographic}♠♥♣♦♤♡♧♢\ufe0f\s]+/gu, '');

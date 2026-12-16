@@ -294,7 +294,7 @@ function bindSelect2PinHandlers(resultsList, onAfterToggle = null, onBeforeToggl
                 btn.classList.toggle('is-pinned', nextPinned);
                 btn.setAttribute('aria-pressed', nextPinned ? 'true' : 'false');
                 btn.title = nextPinned ? '取消收藏' : '收藏世界书';
-                btn.textContent = nextPinned ? '★' : '☆';
+            btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${nextPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg>`;
             }
         });
         if (typeof onAfterToggle === 'function') {
@@ -340,7 +340,7 @@ function ensureSelect2RowsHavePinBtn(resultsList) {
         btn.setAttribute('data-pin-world', worldName);
         btn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
         btn.title = isPinned ? '取消收藏' : '收藏世界书';
-        btn.textContent = isPinned ? '★' : '☆';
+        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg>`;
         li.appendChild(btn);
     });
 }
@@ -912,7 +912,9 @@ function syncEnhancedPinButton(button, pinned) {
     button.setAttribute('aria-pressed', String(pinned));
     button.title = pinned ? '取消收藏' : '收藏世界书';
     button.setAttribute('aria-label', button.title);
-    if (!button.querySelector('svg')) button.textContent = pinned ? '★' : '☆';
+    const svg = button.querySelector('svg');
+    if (svg) svg.setAttribute('fill', pinned ? 'currentColor' : 'none');
+    else button.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg>`;
 }
 
 function syncEnhancedWorldOptionTitle(row, meta) {
@@ -1278,7 +1280,7 @@ function escHtml(str) {
  * SillyTavern's native entry actions (移动 / 复制) build their target list from these selects, so a
  * detached book made those actions fail silently.
  */
-export function restoreAllDetachedOptions() {
+function restoreAllDetachedOptions() {
     let restored = false;
     const putBack = (select, map, indexMap) => {
         if (!(select instanceof HTMLSelectElement)) return;
@@ -1462,7 +1464,7 @@ function matchKnownWorldName(raw) {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.35.469';
+export const PLUGIN_VERSION = '2.35.470';
 
 /**
  * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
@@ -1688,7 +1690,7 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
         ? `<span class="wbo-s2-sub" data-wbo-book-label="${escHtml(meta.subtitle)}" title="${escHtml(meta.realName)}">${escHtml(meta.subtitle)}</span>`
         : '';
     const isPinned = Boolean(meta.isPinned);
-    const pinBtnHtml = `<button type="button" class="wbo-s2-pin-btn${isPinned ? ' is-pinned' : ''}" data-pin-world="${escHtml(meta.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}">${isPinned ? '★' : '☆'}</button>`;
+        const pinBtnHtml = `<button type="button" class="wbo-s2-pin-btn${isPinned ? ' is-pinned' : ''}" data-pin-world="${escHtml(meta.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>`;
 
     return $(`
         <span class="wbo-s2-item${meta.isInCharGroup ? ' wbo-s2-char-row' : ''}" data-wbo-world="${escHtml(meta.realName)}" title="${escHtml(meta.realName)}">

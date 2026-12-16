@@ -1063,7 +1063,7 @@ export function watchForeignDropdownOpen(event) {
     timeout = setTimeout(stop, 500);
 }
 
-export function installForeignGroupingObserver() {
+function installForeignGroupingObserver() {
     if (_latestSettings?.foreignDropdownBar !== true) {
         _foreignGroupingStats.disabled = 'off';
         return;
@@ -1093,7 +1093,7 @@ export function teardownForeignGrouping() {
 }
 
 /** 分类签名：换了分组/改了可见性才需要重算。 */
-export function foreignGroupingSignature() {
+function foreignGroupingSignature() {
     try {
         const sections = _latestClassification?.orderedSections || [];
         const hidden = [...getEffectiveHiddenGroupIds(_latestSettings, 'global')].sort().join(',');

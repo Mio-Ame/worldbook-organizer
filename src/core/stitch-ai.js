@@ -29,7 +29,7 @@ const QUOTED_TOKEN_RE = /[“「`《]([^”」`》\n]{1,12})[”」`》]/g;
  * @param {Map<string, { id: string, name: string, enabled: boolean }>} groupById
  * @param {Record<string, string>} assignments
  */
-export function isEntryEffectivelyActive(entry, kind, groupById, assignments) {
+function isEntryEffectivelyActive(entry, kind, groupById, assignments) {
     if (!entry) return false;
     const selfDisabled = entry.disabled !== undefined ? Boolean(entry.disabled) : Boolean(entry.disable);
     if (selfDisabled) return false;

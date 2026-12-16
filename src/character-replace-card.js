@@ -45,7 +45,7 @@ export async function readReplacementCard(file) {
     return readReplacementImage(file);
 }
 
-export async function readReplacementImage(file) {
+async function readReplacementImage(file) {
     const format = 'png';
     const chunks = readPngChunks(new Uint8Array(await file.arrayBuffer()));
     for (const key of ['ccv3', 'chara']) {

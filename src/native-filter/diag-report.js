@@ -111,7 +111,10 @@ export function collectRowGeometry(results = null) {
             const rows = [...dropdown.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')]
                 .filter((row) => row.getClientRects().length);
             // W3：块折叠时没有行 → 直接量该块标题（li 本身），别再回落到外层行。
-            const headOf = (gid) => dropdown.querySelector(`li[data-wbo-dd-group="${gid}"], .wbo-dd-group-head[data-wbo-dd-group="${gid}"]`);
+    const headOf = (gid) => {
+        const escapedGid = CSS.escape(String(gid));
+        return dropdown.querySelector(`li[data-wbo-dd-group="${escapedGid}"], .wbo-dd-group-head[data-wbo-dd-group="${escapedGid}"]`);
+    };
             const globalsRow = rows.find((row) => row.dataset.wboFoldRowGroup === ACTIVE_GLOBAL_SECTION_ID
                 || row.closest('li[data-wbo-dd-group="__globals__"]') || row.querySelector('.wbo-s2-badge.is-global'))
                 || headOf(ACTIVE_GLOBAL_SECTION_ID) || rows[0];

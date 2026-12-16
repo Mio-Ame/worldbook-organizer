@@ -6,7 +6,7 @@ export function setNativeScrollEnabled(enabled) {
     if (!nativeScrollEnabled) clearNativeScrollBoundary();
 }
 
-export function clearNativeScrollBoundary() {
+function clearNativeScrollBoundary() {
     const state = nativeScrollBoundary;
     if (!state) return;
     nativeScrollBoundary = null;
