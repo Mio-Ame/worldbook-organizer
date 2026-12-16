@@ -248,7 +248,6 @@ function ensureHeaderBar() {
         }
         toggleCharacterBooks((shown) => {
             paintCharacterBookToggle(btn, shown);
-            showToast('info', `${shown ? '已显示' : '已隐藏'}角色世界书（长按可配置）`);
         });
     });
 

@@ -1262,7 +1262,6 @@ function wireShellEvents(modal) {
                         saveBookConfigWithCleanEmpty(settings, worldName, config);
                         syncAllNativeEntryPoints();
                     }
-                    showToast('success', '条目显示顺序已保存');
                 }
             } finally {
                 _savingEntryOrder = false;
@@ -5386,7 +5385,7 @@ function wireAutoDetectSubmodal(host) {
         saveBookConfigWithCleanEmpty(settings, _currentBook, nextCfg);
         closeSubmodal();
         renderModalContents();
-        showToast('success', `已生成 ${chosen.length} 个条目分组，可在底部撤销分组操作。如需全部还原，可在条目分组设置中点击「解散全部」，将所有世界书的条目恢复为未分组。`);
+            showToast('success', `已生成 ${chosen.length} 个条目分组，可在底部撤销。`);
     });
 }
 

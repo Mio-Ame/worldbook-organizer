@@ -715,7 +715,6 @@ function registerSlashCommands(ctx) {
                         settings.charGroupCollapsed = false;
                         promoteSectionToTop(settings, SPECIAL_GROUPS.CHARACTER);
                         recomputeAndRender({ save: true });
-                        showToast('info', '已显示角色世界书');
                         return 'shown';
                     }
                     if (action === 'hide') {
@@ -724,7 +723,6 @@ function registerSlashCommands(ctx) {
                             settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
                         }
                         recomputeAndRender({ save: true });
-                        showToast('info', '已隐藏角色世界书');
                         return 'hidden';
                     }
                     if (action === 'rescan') {
@@ -741,7 +739,6 @@ function registerSlashCommands(ctx) {
                         settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
                     }
                     recomputeAndRender({ save: true });
-                    showToast('info', settings.showCharBooks ? '已显示角色世界书' : '已隐藏角色世界书');
                     return settings.showCharBooks ? 'shown' : 'hidden';
                 },
                 unnamedArgumentList: [
@@ -1124,4 +1121,3 @@ function boot() {
 }
 
 boot();
-
