@@ -460,6 +460,56 @@ function resolveHostAccentFg(el, mode) {
     return mode === 'dark' ? '#14181d' : '#ffffff';
 }
 
+const PANEL_FONT_BY_MODE = Object.freeze({
+    system: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    sans: 'sans-serif',
+    serif: 'serif',
+});
+
+function readComputedFontFamily(el) {
+    try {
+        return el instanceof HTMLElement ? globalThis.getComputedStyle?.(el)?.fontFamily || '' : '';
+    } catch {
+        return '';
+    }
+}
+
+function findActivePanelFontSource() {
+    try {
+        for (let i = _subModalStack.length - 1; i >= 0; i -= 1) {
+            const modal = _subModalStack[i]?.querySelector?.('.wbo-modal');
+            if (modal instanceof HTMLElement) return modal;
+        }
+        const fallback = document.querySelector('.wbo-stitch-modal, .wbo-manager-modal, .wbo-settings-font-surface, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-modal');
+        return fallback instanceof HTMLElement ? fallback : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Give every modal/portal the exact computed panel font, including nested body portals. */
+function applyPanelFontToElement(el, sourceEl = null, modeOverride = null) {
+    if (!(el instanceof HTMLElement)) return;
+    const mode = modeOverride || _callbacks?.getState?.()?.settings?.mainPanelFont || 'follow';
+    if (el.classList.contains('wbo-modal') || el.classList.contains('wbo-stitch-portal-popover') || el.classList.contains('wbo-theme-scope')) {
+        el.dataset.wboMainPanelFont = mode;
+    }
+    let actual = '';
+    if (mode === 'system' || mode === 'sans' || mode === 'serif') {
+        actual = PANEL_FONT_BY_MODE[mode];
+    }
+    if (!actual) {
+        const source = sourceEl instanceof HTMLElement ? sourceEl : findActivePanelFontSource();
+        const sourceMode = source instanceof HTMLElement ? source.dataset?.wboMainPanelFont || '' : '';
+        const bodyFont = readComputedFontFamily(document.body);
+        const preferHostBody = modeOverride === 'follow' || !source || !sourceMode || sourceMode === 'follow';
+        actual = preferHostBody && bodyFont && bodyFont !== 'inherit' ? bodyFont : readComputedFontFamily(source);
+        if (!actual || actual === 'inherit') actual = bodyFont;
+    }
+    if (actual && actual !== 'inherit') el.style.setProperty('--wbo-panel-font', actual);
+    else el.style.removeProperty('--wbo-panel-font');
+}
+
 function applyThemeClass(el) {
     if (!el) return;
     const { mode, palette } = getPanelTheme();
@@ -480,6 +530,7 @@ function applyThemeClass(el) {
         else el.removeAttribute('data-wbo-manager-glass');
     }
     syncModalHostSurface(el, palette);
+    applyPanelFontToElement(el);
 }
 
 function getPanelTheme() {
@@ -1781,6 +1832,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     const modal = document.createElement('div');
     modal.className = `wbo-modal${wide ? ' is-wide' : ''}${pinnedLayout ? ' is-pinned-layout' : ''}${autoHeight ? ' is-auto-height' : ''}${prompt ? ' wbo-prompt-modal' : ''}${windowClass ? ` ${windowClass}` : ''}`;
     applyThemeClass(modal);
+    applyPanelFontToElement(modal);
     if (!prompt) applyTauriSurface(modal, 'fullscreen-window');
     const isDedupWin = String(windowClass || '').includes('wbo-dedup-modal');
     if ((wide || pinnedLayout || isDedupWin) && !autoHeight) {
@@ -1895,6 +1947,7 @@ export {
     _modalWindowCleanupMap,
     _previewCache,
     applyThemeClass,
+    applyPanelFontToElement,
     attachModalWindowControls,
     bindDrawerSafeBubbleGuard,
     bindImeSafeEnter,

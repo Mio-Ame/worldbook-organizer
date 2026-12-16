@@ -657,12 +657,10 @@
     }
 }
 
-/* Prevent iOS Safari / WKWebView auto-zoom on mobile inputs/textareas with compact 32px control height. */
+/* Original native mobile picker keeps its own 16px sizing; standard plugin modals use the compact scale. */
 @media (max-width: 680px), (pointer: coarse) {
     .wbo-mp-popover .wbo-search-input,
-    .wbo-mp-popover input,
-    .wbo-modal .wbo-input:not([type="search"]),
-    .wbo-modal .wbo-textarea {
+    .wbo-mp-popover input {
         font-size: 16px !important;
     }
     .wbo-mp-popover .wbo-mp-top .wbo-search-wrap {

@@ -79,6 +79,8 @@ test('duplicate conflict dialog stacks full-width actions and remember-forever p
                 return { left: r.left, right: r.right, width: r.width, height: r.height };
             });
             const remember = modal.querySelector('[data-conflict-remember-forever]');
+            const modalRoot = document.querySelector('.wbo-stitch-modal');
+            const title = modal.querySelector('.wbo-modal-title');
             return {
                 flexDirection: style.flexDirection,
                 gap: style.gap,
@@ -90,6 +92,14 @@ test('duplicate conflict dialog stacks full-width actions and remember-forever p
                 secondaries: buttons.filter((b) => b.classList.contains('wbo-stitch-conflict-secondary')).length,
                 cancels: buttons.filter((b) => b.classList.contains('wbo-stitch-conflict-cancel')).length,
                 rememberText: remember?.parentElement?.textContent?.trim() || '',
+                fontFamily: getComputedStyle(modal).fontFamily,
+                stitchFontFamily: modalRoot ? getComputedStyle(modalRoot).fontFamily : '',
+                titleFontFamily: title ? getComputedStyle(title).fontFamily : '',
+                buttonFontFamily: getComputedStyle(buttons[0]).fontFamily,
+                textSizeAdjust: getComputedStyle(modal).getPropertyValue('-webkit-text-size-adjust'),
+                titleSelect: title ? getComputedStyle(title).userSelect : '',
+                buttonSelect: getComputedStyle(buttons[0]).userSelect,
+                checkboxSelect: getComputedStyle(remember).userSelect,
             };
         });
         assert.equal(layout.flexDirection, 'column');
@@ -103,6 +113,13 @@ test('duplicate conflict dialog stacks full-width actions and remember-forever p
         assert.equal(layout.secondaries, 2);
         assert.equal(layout.cancels, 1);
         assert.match(layout.rememberText, /以后都按此处理（可在「工具 → 遇重时」改回）/);
+        assert.equal(layout.fontFamily, layout.stitchFontFamily, 'conflict dialog inherits the exact stitch modal font');
+        assert.equal(layout.titleFontFamily, layout.fontFamily);
+        assert.equal(layout.buttonFontFamily, layout.fontFamily);
+        assert.equal(layout.textSizeAdjust, '100%', 'modal root locks WebKit text-size-adjust');
+        assert.equal(layout.titleSelect, 'none', 'dialog title blocks touch text selection');
+        assert.equal(layout.buttonSelect, 'none', 'dialog buttons block touch text selection');
+        assert.equal(layout.checkboxSelect, 'text', 'the actual checkbox/input keeps text selection capability');
 
         await cdp.evalFn(() => {
             const remember = document.querySelector('[data-conflict-remember-forever]');
@@ -134,9 +151,18 @@ test('duplicate conflict dialog stacks full-width actions and remember-forever p
                 active: active?.getAttribute('data-dup-choice'),
                 checked: active?.getAttribute('aria-checked'),
                 desc: menu.querySelector('[data-dup-policy-desc]')?.textContent?.trim(),
+                fontFamily: getComputedStyle(menu).fontFamily,
+                itemFontFamily: getComputedStyle(menu.querySelector('.wbo-stitch-tools-item')).fontFamily,
+                descSelect: getComputedStyle(menu.querySelector('[data-dup-policy-desc]')).userSelect,
+                textSizeAdjust: getComputedStyle(menu).getPropertyValue('-webkit-text-size-adjust'),
             };
         });
-        assert.deepEqual(tools, { active: 'copy', checked: 'true', desc: '直接作为编号副本插入' });
+        assert.deepEqual({ active: tools.active, checked: tools.checked, desc: tools.desc }, { active: 'copy', checked: 'true', desc: '直接作为编号副本插入' });
+        const stitchFont = await cdp.evalFn(() => getComputedStyle(document.querySelector('.wbo-stitch-modal')).fontFamily);
+        assert.equal(tools.fontFamily, stitchFont, 'tools portal inherits the stitch modal font');
+        assert.equal(tools.itemFontFamily, tools.fontFamily, 'tool item labels inherit the portal font');
+        assert.equal(tools.descSelect, 'none', 'dropdown option chrome blocks touch selection');
+        assert.equal(tools.textSizeAdjust, '100%');
 
         await cdp.evalFn(() => document.querySelector('[data-dup-choice="ask"]').click());
         const resetPolicy = await cdp.evalFn(() => ({

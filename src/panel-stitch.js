@@ -23,6 +23,7 @@ import { isLowMemMobile } from './core/env.js';
 import {
     _callbacks,
     CLOSE_SVG,
+    applyPanelFontToElement,
     applyThemeClass,
     bindDrawerSafeBubbleGuard,
     closeSubModal,
@@ -7314,20 +7315,7 @@ export function openWorldbookStitchModal({
 
         const applyPortalThemeAndFont = (portalEl) => {
             applyThemeClass(portalEl);
-            try {
-                const fontMode = modal?.dataset?.wboMainPanelFont || '';
-                if (fontMode) portalEl.dataset.wboMainPanelFont = fontMode;
-                if (!fontMode || fontMode === 'follow') {
-                    const computedFont = globalThis.getComputedStyle?.(modal)?.fontFamily;
-                    if (computedFont && computedFont !== 'inherit') {
-                        portalEl.style.setProperty('--wbo-panel-font', computedFont);
-                    } else {
-                        portalEl.style.removeProperty('--wbo-panel-font');
-                    }
-                } else {
-                    portalEl.style.removeProperty('--wbo-panel-font');
-                }
-            } catch { /* ignore in minimal mock DOM */ }
+            applyPanelFontToElement(portalEl, modal);
         };
 
         const attachDismiss = (portalId, portalEl, anchorEl, onDismiss, dispose = null) => {
@@ -7861,11 +7849,11 @@ export function openWorldbookStitchModal({
                     ${rp.pairs.map(renderPairRowHtml).join('')}
                 </div>
                 <div class="wbo-stitch-replace-opts">
-                    <label><input type="checkbox" data-replace-scope="content" ${rp.scope.content ? 'checked' : ''}>正文</label>
-                    <label><input type="checkbox" data-replace-scope="title" ${rp.scope.title ? 'checked' : ''}>标题</label>
-                    <label><input type="checkbox" data-replace-scope="keys" ${rp.scope.keys ? 'checked' : ''}>关键词</label>
-                    <label><input type="checkbox" data-replace-case ${rp.caseSensitive ? 'checked' : ''}>区分大小写</label>
-                    <label><input type="checkbox" data-replace-regex ${rp.useRegex ? 'checked' : ''}>正则</label>
+                    <label><input type="checkbox" class="wbo-stitch-checkbox" data-replace-scope="content" ${rp.scope.content ? 'checked' : ''}>正文</label>
+                    <label><input type="checkbox" class="wbo-stitch-checkbox" data-replace-scope="title" ${rp.scope.title ? 'checked' : ''}>标题</label>
+                    <label><input type="checkbox" class="wbo-stitch-checkbox" data-replace-scope="keys" ${rp.scope.keys ? 'checked' : ''}>关键词</label>
+                    <label><input type="checkbox" class="wbo-stitch-checkbox" data-replace-case ${rp.caseSensitive ? 'checked' : ''}>区分大小写</label>
+                    <label><input type="checkbox" class="wbo-stitch-checkbox" data-replace-regex ${rp.useRegex ? 'checked' : ''}>正则</label>
                     <button type="button" class="wbo-stitch-chip-btn wbo-stitch-replace-add-btn" data-replace-add-pair>+ 加一组</button>
                 </div>
                 <div class="wbo-stitch-replace-preview" data-replace-preview></div>
@@ -7896,7 +7884,7 @@ export function openWorldbookStitchModal({
                     ? `<div class="wbo-stitch-replace-empty">没有匹配条目（${rp.useRegex ? '正则模式' : '纯文本匹配'}）</div>`
                     : hits.map((hit) => `
                         <label class="wbo-stitch-replace-hit">
-                            <input type="checkbox" data-replace-hit value="${esc(hit.key)}" ${rp.selected.has(hit.key) ? 'checked' : ''}>
+                            <input type="checkbox" class="wbo-stitch-checkbox" data-replace-hit value="${esc(hit.key)}" ${rp.selected.has(hit.key) ? 'checked' : ''}>
                             <span><b>${sidesCount > 1 ? `[${hit.side === 'left' ? (isMobile ? '上' : '左') : (isMobile ? '下' : '右')}] ` : ''}${esc(hit.title)}</b><em>${esc(hit.snippet)}</em></span>
                         </label>
                     `).join('');

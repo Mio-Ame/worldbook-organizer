@@ -2172,13 +2172,24 @@ test('mobile UI polish: preset group ··· SVG order, AI create hides disable-o
     const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
     const settingsJs = readFileSync(new URL('../src/panel-settings.js', import.meta.url), 'utf8');
     const diffJs = readFileSync(new URL('../src/panel-stitch-diff.js', import.meta.url), 'utf8');
+    const panelStitchJs = readFileSync(new URL('../src/panel-stitch.js', import.meta.url), 'utf8');
 
-    // Desktop 12.5/13px scale + Mobile selects (12.5px), toolbar search (13px), and editable inputs/textareas (16px)
+    // Compact typography: mobile selects 12.5px, inputs/search 13px, textareas 13px (no 16px modal floor).
     assert.match(baseCss, /@media \(min-width:\s*768px\)\s*\{[\s\S]*?font-size:\s*12\.5px\s*!important;/);
-    assert.match(baseCss, /@media \(max-width:\s*767px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?select:where\(:not\(\.wbo-diffview-col-pick\):not\(\.wbo-acc-sort-select\)\)[\s\S]*?font-size:\s*12\.5px\s*!important;[\s\S]*?:is\(input\[type="search"\],\s*input\.wbo-search-input,\s*input#wbo-mgr-search-input,\s*input\.wbo-acc-search\)[\s\S]*?font-size:\s*13px\s*!important;[\s\S]*?font-size:\s*16px\s*!important;[\s\S]*?height:\s*32px\s*!important;/);
-    assert.match(quickCss, /\.wbo-modal \.wbo-input:not\(\[type="search"\]\),\s*\.wbo-modal \.wbo-textarea\s*\{\s*font-size:\s*16px\s*!important;/);
-    assert.match(s2Css, /\.wbo-pop-search\s*\{[^}]*font-size:\s*16px\s*!important;/);
-    assert.match(replaceCss, /\.wbo-modal \.wbo-diffview-root\.is-mobile-editor-focus :is\(\.wbo-diffview-textarea,\s*\.wbo-diffview-backdrop\)\s*\{[^}]*font-size:\s*16px\s*!important;/);
+    assert.match(baseCss, /@media \(max-width:\s*767px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?select:where\(:not\(\.wbo-diffview-col-pick\):not\(\.wbo-acc-sort-select\)\)[\s\S]*?font-size:\s*12\.5px\s*!important;[\s\S]*?:is\(input\[type="search"\],\s*input\.wbo-search-input,\s*input#wbo-mgr-search-input,\s*input\.wbo-acc-search\)[\s\S]*?font-size:\s*13px\s*!important;[\s\S]*?input:where\([^)]*\)[\s\S]*?font-size:\s*13px\s*!important;[\s\S]*?textarea\s*\{[\s\S]*?font-size:\s*13px\s*!important;[\s\S]*?height:\s*32px\s*!important;/);
+    assert.match(quickCss, /\.wbo-mp-popover \.wbo-search-input,\s*\.wbo-mp-popover input\s*\{\s*font-size:\s*16px\s*!important;/);
+    assert.equal(/\.wbo-modal \.wbo-input:not\(\[type="search"\]\)[\s\S]{0,120}font-size:\s*16px\s*!important/.test(quickCss), false, 'generic modal inputs no longer get a 16px override');
+    assert.match(s2Css, /\.wbo-pop-search\s*\{[^}]*font-size:\s*13px\s*!important;/);
+    assert.match(replaceCss, /\.wbo-modal \.wbo-diffview-root\.is-mobile-editor-focus :is\(\.wbo-diffview-textarea,\s*\.wbo-diffview-backdrop\)\s*\{[^}]*font-size:\s*13\.5px\s*!important;/);
+    assert.match(stitchCss, /\.wbo-modal \.wbo-diffview-root \.wbo-diffview-editor-stage :is\(\.wbo-diffview-textarea,\s*\.wbo-diffview-backdrop\)\s*\{[^}]*font-size:\s*13\.5px\s*!important;/);
+    const replaceOptsHtml = panelStitchJs.slice(
+        panelStitchJs.indexOf('<div class="wbo-stitch-replace-opts">'),
+        panelStitchJs.indexOf('<div class="wbo-stitch-replace-preview"'),
+    );
+    assert.equal((replaceOptsHtml.match(/<input type="checkbox"/g) || []).length, 5, 'batch replace exposes five option checkboxes');
+    assert.equal((replaceOptsHtml.match(/<input type="checkbox" class="wbo-stitch-checkbox"/g) || []).length, 5, 'all five replace option checkboxes use the visible themed checkbox class');
+    assert.match(panelStitchJs, /<input type="checkbox" class="wbo-stitch-checkbox" data-replace-hit/);
+    assert.match(stitchCss, /\.wbo-stitch-portal-popover \.wbo-stitch-checkbox:not\(\[hidden\]\):not\(:checked\)\s*\{[^}]*border:\s*1\.5px solid/);
 
     // Centered rounded SVG mask checkmarks + transparent/filter-none unchecked boxes
     assert.equal(/rotate\(4[25]deg\)/.test(baseCss), false, 'base checkbox rotated border tick removed');

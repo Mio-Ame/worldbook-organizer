@@ -3643,7 +3643,7 @@
 @media (max-width: 680px), (pointer: coarse) {
     .weg-modal .weg-input,
     .weg-modal textarea {
-        font-size: 16px !important;
+        font-size: 13px !important;
     }
 
     .weg-modal .weg-acc-find-row .weg-acc-find-input,
@@ -3652,6 +3652,6 @@
     }
 
     .weg-move-card {
-        --weg-move-control-font: 16px;
+        --weg-move-control-font: 13px;
     }
 }

@@ -2,6 +2,7 @@
 
 import {
     _callbacks,
+    applyPanelFontToElement,
     applyThemeClass,
     closeSubModal,
     createSubModal,
@@ -708,7 +709,7 @@ function openSettingsModal() {
     modal.classList.add('wbo-settings-font-surface');
     const syncMainPanelFont = (value = _callbacks?.getState?.()?.settings?.mainPanelFont || settings.mainPanelFont || 'follow') => {
         for (const surface of document.querySelectorAll('.wbo-manager-modal, .wbo-settings-font-surface, .wbo-stitch-modal, .wbo-stitch-portal-popover')) {
-            surface.dataset.wboMainPanelFont = value;
+            applyPanelFontToElement(surface, modal, value);
         }
     };
     syncMainPanelFont();

@@ -231,7 +231,7 @@
 
 /* Body portals sit outside .wbo-stitch-modal: mirror R19 font inheritance and R43 soft tint tokens. */
 .wbo-stitch-portal-popover {
-    font-family: var(--wbo-panel-font, inherit);
+    font-family: var(--wbo-panel-font, inherit) !important;
     --wbo-st-accent-tone: var(--wbo-accent, #4A6578);
     --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 12%, var(--wbo-surface, #fcfcfb));
     --wbo-st-accent-border: color-mix(in srgb, var(--wbo-st-accent-tone) 34%, var(--wbo-border-strong, #c8c8c0));
@@ -1058,7 +1058,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-policy-select {
-    font-size: 12px !important;
+    font-size: 12.5px !important;
     height: 26px !important;
     min-height: 26px !important;
     padding: 0 7px !important;
@@ -1132,6 +1132,33 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
 .wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
 .wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after {
+    border: none !important;
+    width: 11px !important;
+    height: 11px !important;
+    background-color: var(--wbo-st-check-tick, #FFFFFF) !important;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.4 6.6 11.5 12.6 4.7' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat !important;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.4 6.6 11.5 12.6 4.7' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat !important;
+    transform: translate(-50%, -50%) scale(1) !important;
+}
+
+/* Body-portal popovers (batch replace / tools) use the same visible checkbox contract. */
+.wbo-stitch-portal-popover .wbo-stitch-checkbox:not([hidden]):not(:checked) {
+    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
+    background: transparent !important;
+    filter: none !important;
+    -webkit-filter: none !important;
+}
+
+.wbo-stitch-portal-popover .wbo-stitch-checkbox:not([hidden]):checked {
+    background: var(--wbo-st-check-on, #5E6470) !important;
+    border: 1.5px solid var(--wbo-st-check-on, #5E6470) !important;
+}
+
+.wbo-stitch-portal-popover .wbo-stitch-checkbox:not([hidden]):checked::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
     border: none !important;
     width: 11px !important;
     height: 11px !important;
@@ -1354,7 +1381,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-filter-input {
     width: 100% !important;
     min-width: 0 !important;
-    font-size: 12px !important;
+    font-size: 12.5px !important;
     height: 24px !important;
     min-height: 24px !important;
     padding: 0 7px !important;
@@ -2782,7 +2809,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     height: 24px !important;
     min-height: 24px !important;
     padding: 0 6px !important;
-    font-size: 11.5px !important;
+    font-size: 12.5px !important;
     border-radius: 6px !important;
     border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
     background: var(--wbo-st-card-on, #FCFCFB) !important;
@@ -5194,7 +5221,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     }
 
     .wbo-modal .wbo-diffview-root .wbo-diffview-editor-stage :is(.wbo-diffview-textarea, .wbo-diffview-backdrop) {
-        font-size: 16px !important;
+        font-size: 13.5px !important;
         line-height: 1.55 !important;
     }
 
@@ -7017,7 +7044,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     background: var(--wbo-st-card-on);
     color: var(--wbo-st-fg);
     box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22);
-    font-family: var(--wbo-panel-font, inherit);
+    font-family: var(--wbo-panel-font, inherit) !important;
     box-sizing: border-box;
     overflow-x: hidden;
     overflow-y: auto;
