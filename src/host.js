@@ -1017,7 +1017,8 @@ export async function openCharacterByAvatar(avatar) {
         if (typeof ctx?.selectCharacterById === 'function') {
             await ctx.selectCharacterById(chid);
         } else {
-            const cardEl = document.querySelector(`.character_select[chid="${chid}"]`);
+    const escapedChid = globalThis.CSS?.escape ? globalThis.CSS.escape(String(chid)) : String(chid);
+    const cardEl = document.querySelector(`.character_select[chid="${escapedChid}"]`);
             if (cardEl instanceof HTMLElement) cardEl.click();
         }
 

@@ -74,12 +74,22 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
     const status = modal.querySelector('[data-bind-status]');
     const options = modal.querySelector('[data-bind-options]');
     const confirmBtn = modal.querySelector('[data-bind-confirm]');
-    const close = () => closeSubModal({ overlay });
+    let searchTimer = 0;
+    let composing = false;
+    const close = () => {
+        if (searchTimer) clearTimeout(searchTimer);
+        searchTimer = 0;
+        closeSubModal({ overlay });
+    };
     let selected = null;
     let busy = false;
     let request = 0;
     let matchedCharacters = characters;
     let activeChoice = -1;
+    const searchIndex = characters.map((card) => ({
+        card,
+        key: card.name.normalize('NFKC').toLowerCase(),
+    }));
 
     function setPickerOpen(open) {
         choices.hidden = !open;
@@ -123,6 +133,10 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
     }
 
     async function selectCard() {
+        if (searchTimer) {
+            clearTimeout(searchTimer);
+            searchTimer = 0;
+        }
         const id = ++request;
         const avatar = select.value;
         const choice = characters.find((card) => card.avatar === avatar);
@@ -147,24 +161,56 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
         syncConfirm();
     }
 
-    function filterCharacters() {
+    function filterCharacters({ renderChoicesNow = true } = {}) {
+        if (searchTimer) {
+            clearTimeout(searchTimer);
+            searchTimer = 0;
+        }
         const query = search.value.trim().normalize('NFKC').toLowerCase();
-        const matches = characters.filter((card) => card.name.normalize('NFKC').toLowerCase().includes(query));
+        const matches = searchIndex.filter((item) => item.key.includes(query)).map((item) => item.card);
         matchedCharacters = matches;
         const avatar = select.value;
         select.innerHTML = renderChoices(matches, '没有匹配的角色卡');
         select.value = matches.some((card) => card.avatar === avatar && card.name === search.value) ? avatar : '';
         if (select.value !== avatar) void selectCard();
         else syncConfirm();
-        renderPicker();
-        setPickerOpen(true);
+        if (renderChoicesNow) {
+            renderPicker();
+            setPickerOpen(true);
+        }
     }
 
-    search.addEventListener('input', (event) => {
-        if (!event.isComposing) filterCharacters();
+    const scheduleFilter = () => {
+        if (composing) return;
+        if (searchTimer) clearTimeout(searchTimer);
+        searchTimer = setTimeout(filterCharacters, 120);
+    };
+    const flushPendingFilter = () => {
+        if (!searchTimer) return;
+        clearTimeout(searchTimer);
+        searchTimer = 0;
+        filterCharacters();
+    };
+
+    search.addEventListener('compositionstart', () => {
+        composing = true;
+        if (searchTimer) clearTimeout(searchTimer);
+        searchTimer = 0;
     });
-    search.addEventListener('compositionend', filterCharacters);
+    search.addEventListener('compositionend', () => {
+        composing = false;
+        filterCharacters();
+    });
+    search.addEventListener('input', (event) => {
+        if (!composing && !event.isComposing) {
+            // Keep the hidden native <select> options in sync for keyboard/assistive selection;
+            // the visible picker list (the expensive innerHTML rebuild) stays debounced.
+            filterCharacters({ renderChoicesNow: false });
+            scheduleFilter();
+        }
+    });
     search.addEventListener('click', () => {
+        flushPendingFilter();
         if (busy || !characters.length) return;
         if (selected && search.value === selected.name) {
             matchedCharacters = characters;
@@ -175,6 +221,7 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
         setPickerOpen(true);
     });
     pickerToggle.addEventListener('click', () => {
+        flushPendingFilter();
         if (!choices.hidden) setPickerOpen(false);
         else {
             matchedCharacters = characters;
@@ -204,6 +251,9 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
     });
     search.addEventListener('keydown', (event) => {
         if (event.isComposing) return;
+        if (searchTimer && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === 'Escape')) {
+            flushPendingFilter();
+        }
         if (event.key === 'Escape' && !choices.hidden) {
             event.preventDefault();
             event.stopPropagation();

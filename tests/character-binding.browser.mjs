@@ -199,7 +199,8 @@ test('mobile keeps binding in the book menu and sizes the expanded sort picker t
         if (process.env.WBO_CAPTURE_UI) await cdp.screenshot('v2358-binding-mobile-selected');
         assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).getAttribute('spellcheck'), search), 'false');
         assert.equal(await cdp.evalFn((selector) => document.activeElement.matches(selector), search), false);
-        await cdp.typeInto(search, '手机测试');
+    await cdp.typeInto(search, '手机测试');
+    await new Promise((resolve) => setTimeout(resolve, 160));
         const matched = await cdp.evalFn(() => [...document.querySelectorAll('[data-bind-character] option')].filter((item) => item.value).map((item) => item.value));
         assert.deepEqual(matched, ['fixture-duplicate.png', avatar]);
         const choose = (value) => cdp.evalFn((next) => {
@@ -209,7 +210,8 @@ test('mobile keeps binding in the book menu and sizes the expanded sort picker t
         }, value);
         await choose(avatar);
         await waitForCondition(cdp, () => !document.querySelector('[data-bind-options]')?.disabled);
-        await cdp.typeInto(search, '没有匹配的名字');
+    await cdp.typeInto(search, '没有匹配的名字');
+    await new Promise((resolve) => setTimeout(resolve, 160));
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-bind-character] option').textContent), '没有匹配的角色卡');
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-bind-card]').hidden), true);
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-bind-confirm]').disabled), true);

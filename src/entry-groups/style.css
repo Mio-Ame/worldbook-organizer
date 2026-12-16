@@ -130,11 +130,6 @@
     cursor: not-allowed;
 }
 
-#weg-native-entry-controls > .menu_button:focus-visible {
-    outline: 2px solid var(--SmartThemeQuoteColor, currentColor);
-    outline-offset: 2px;
-}
-
 /* WHY: Scope width changes to the borrowed toolbar so host select height, padding and line-height stay untouched. */
 #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-size-changer {
     flex: 0 0 auto !important;
@@ -1779,6 +1774,7 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
     overscroll-behavior-y: contain;
     padding: 10px 14px;
     background-color: var(--weg-bg-base, var(--weg-bg));

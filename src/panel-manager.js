@@ -1530,7 +1530,7 @@ function openBatchMoveModal(bookNames) {
         </button>
     `).join('');
 
-    const { modal } = createSubModal(
+    const { modal, overlay } = createSubModal(
         `批量移动 ${bookNames.length} 本世界书`,
         `
             <div class="wbo-move-list">${listHtml}</div>
@@ -3956,6 +3956,7 @@ function openAliasNoteModal(bookMeta) {
     const clearBtn = modal.querySelector('#wbo-clear-alias-btn');
     const clearInputBtn = modal.querySelector('#wbo-clear-name-input-btn');
     const statusEl = modal.querySelector('#wbo-rename-status');
+    const saveBtn = modal.querySelector('#wbo-save-alias-btn');
 
     let userEditedName = false;
     aliasInput?.addEventListener('input', () => {
@@ -3981,7 +3982,7 @@ function openAliasNoteModal(bookMeta) {
         aliasInput.focus({ preventScroll: true });
     }
 
-    const save = async () => {
+    const saveImpl = async () => {
         const mode = getMode();
         const inputName = aliasInput instanceof HTMLInputElement ? aliasInput.value.trim() : '';
         const note = noteInput instanceof HTMLInputElement ? noteInput.value.trim() : '';
@@ -3994,7 +3995,6 @@ function openAliasNoteModal(bookMeta) {
                 }
                 return;
             }
-            const saveBtn = modal.querySelector('#wbo-save-alias-btn');
             if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = true;
             if (statusEl) {
                 statusEl.textContent = '正在改名并同步绑定...';
@@ -4015,7 +4015,7 @@ function openAliasNoteModal(bookMeta) {
             else delete settings.notes[inputName];
             delete settings.aliases[inputName];
 
-            closeSubModal();
+            closeSubModal({ overlay });
             // Avoid full `onRescan()` (`/api/settings/get` + double save) which can trigger iOS WebView OOM;
             // `realRenameWorldbook` already refreshed the host world list & migrated bindings in memory.
             await _callbacks.onMutation({ save: true });
@@ -4043,8 +4043,21 @@ function openAliasNoteModal(bookMeta) {
         if (note) settings.notes[bookMeta.realName] = note;
         else delete settings.notes[bookMeta.realName];
 
-        closeSubModal();
+        closeSubModal({ overlay });
         await _callbacks.onMutation({ save: true });
+    };
+
+    let saveInFlight = false;
+    const save = async () => {
+        if (saveInFlight) return;
+        saveInFlight = true;
+        if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = true;
+        try {
+            await saveImpl();
+        } finally {
+            saveInFlight = false;
+            if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
+        }
     };
 
     clearInputBtn?.addEventListener('click', () => {
@@ -4060,7 +4073,7 @@ function openAliasNoteModal(bookMeta) {
             userEditedName = true;
         }
     });
-    modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', closeSubModal);
+    modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
     modal.querySelector('#wbo-save-alias-btn')?.addEventListener('click', save);
     bindImeSafeEnter(aliasInput, save);
     bindImeSafeEnter(noteInput, save);

@@ -86,16 +86,16 @@
 }
 
 .wbo-cmb-pill-rows .wbo-pill.is-emphasis {
-    border-color: #7f2b2b !important;
-    background: #7f2b2b !important;
-    color: #ffffff !important;
+    border-color: var(--wbo-danger, #7f2b2b) !important;
+    background: var(--wbo-danger, #7f2b2b) !important;
+    color: var(--wbo-accent-fg, #ffffff) !important;
     font-weight: 600 !important;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
 .wbo-cmb-pill-rows .wbo-pill.is-emphasis .wbo-pill-count {
     opacity: 0.82;
-    color: #ffffff;
+    color: var(--wbo-accent-fg, #ffffff);
 }
 
 .wbo-book-group-switcher > .wbo-pill {

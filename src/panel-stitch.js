@@ -232,6 +232,8 @@ export function openWorldbookStitchModal({
         rightScrollMem: restoreRight ? new Map(session.rightScrollMem) : new Map(),
         leftScrollAnchors: new Map(),
         rightScrollAnchors: new Map(),
+        leftRenderLimit: 80,
+        rightRenderLimit: 80,
         inlineDiff: null,          // active in-window compare/diff options | null
         leftGroupConfig: null,
         rightGroupConfig: null,
@@ -1183,6 +1185,7 @@ export function openWorldbookStitchModal({
             }
             state.leftGroupConfig = null;
             state.loadingLeft = kind !== 'favorites' && Boolean(clean);
+            state.leftRenderLimit = 80;
         } else {
             state.rightKind = kind;
             state.rightBrowseKind = kind;
@@ -1196,6 +1199,7 @@ export function openWorldbookStitchModal({
             }
             state.rightGroupConfig = null;
             state.loadingRight = kind !== 'favorites' && Boolean(clean);
+            state.rightRenderLimit = 80;
         }
         if (!restoring && !sameLoadedTarget) markActiveProjectDirty();
         if (!sameLoadedTarget) recomputeAlignment();
@@ -4034,7 +4038,7 @@ export function openWorldbookStitchModal({
         const close = () => closeSubModal({ overlay });
         modal.querySelector('[data-rename-cancel]')?.addEventListener('click', close);
 
-        const save = async () => {
+    const saveImpl = async () => {
             const mode = getMode();
             const value = String(input?.value ?? '').trim();
             const isReal = mode === 'real';
@@ -4081,8 +4085,7 @@ export function openWorldbookStitchModal({
                     commitOpenInlineEditsToDrafts(s);
                 }
             }
-            const res = await realRenameWorldbook(realName, value, settings);
-            if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
+        const res = await realRenameWorldbook(realName, value, settings);
             const migratedToNew = Boolean(res.migratedToNew);
             if (!res.ok && !migratedToNew) {
                 setStatus(res.error || '改名失败', true);
@@ -4138,9 +4141,22 @@ export function openWorldbookStitchModal({
             if (!disposed && reloadOther) {
                 await loadSide(otherSide, value, { explicitKind: 'worldbook', skipDirtyCheck: true });
             }
-        };
+    };
 
-        saveBtn?.addEventListener('click', save);
+    let renameSaving = false;
+    const save = async () => {
+        if (renameSaving) return;
+        renameSaving = true;
+        if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = true;
+        try {
+            await saveImpl();
+        } finally {
+            renameSaving = false;
+            if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
+        }
+    };
+
+    saveBtn?.addEventListener('click', save);
         input?.addEventListener('keydown', (ev) => {
             if (ev.key === 'Enter' && !ev.isComposing) {
                 ev.preventDefault();
@@ -4326,8 +4342,9 @@ export function openWorldbookStitchModal({
         let edgeTimer = 0;
         let edgeScroller = null;
         let edgeDirection = 0;
-        let hitRaf = 0;
-        let pendingHit = null;
+    let hitRaf = 0;
+    let pendingHit = null;
+    const dragWrapCache = new WeakMap();
 
         const sourcePane = root.querySelector(`[data-stitch-pane="${sourceSide}"]`);
         const sourceList = root.querySelector(`[data-pane-list="${sourceSide}"]`);
@@ -4470,13 +4487,23 @@ export function openWorldbookStitchModal({
                 else if (atBottom) listEl.scrollTop += 10;
             }
 
-            const section = findStitchGroupDrop(listEl, clientY);
-            const dropGroupId = section?.getAttribute('data-group-section-id') || '';
-            const wraps = [...(section || listEl).querySelectorAll('.wbo-stitch-entry-wrap[data-entry-uid]')];
-            const before = wraps.find((wrap) => {
-                const rect = wrap.getBoundingClientRect();
-                return clientY < rect.top + rect.height / 2;
-            });
+    const section = findStitchGroupDrop(listEl, clientY);
+    const dropGroupId = section?.getAttribute('data-group-section-id') || '';
+    const wrapScope = section || listEl;
+    let wraps = dragWrapCache.get(wrapScope);
+    if (!wraps) {
+        wraps = [...wrapScope.querySelectorAll('.wbo-stitch-entry-wrap[data-entry-uid]')];
+        dragWrapCache.set(wrapScope, wraps);
+    }
+    let lo = 0;
+    let hi = wraps.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        const rect = wraps[mid].getBoundingClientRect();
+        if (clientY < rect.top + rect.height / 2) hi = mid;
+        else lo = mid + 1;
+    }
+    const before = wraps[lo];
             const markerEdge = before?.getBoundingClientRect().top
                 ?? (wraps.at(-1) || section)?.getBoundingClientRect().bottom
                 ?? listRect.top + 8;
@@ -5388,20 +5415,33 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             ? buildGroupedSectionsForEntries(visible, groupCfg, { hideEmpty: Boolean(query || paneStatusFilter !== 'all' || onlyEnabled) })
             : null;
 
-        if (!sections) {
-            return visible.map(renderEntryRowHtml).join('');
-        }
+    const renderLimit = Math.max(20, Number(side === 'left' ? state.leftRenderLimit : state.rightRenderLimit) || 80);
+    const loadMoreHtml = (hidden) => hidden > 0
+        ? `<div class="wbo-stitch-load-more-wrap"><button type="button" class="wbo-stitch-chip-btn wbo-stitch-load-more" data-pane-load-more="${side}">显示更多（还有 ${hidden} 条）</button></div>`
+        : '';
+    if (!sections) {
+        const shown = visible.slice(0, renderLimit);
+        return shown.map(renderEntryRowHtml).join('') + loadMoreHtml(visible.length - shown.length);
+    }
 
-        return sections.map((sec) => {
-            const isCollapsed = collapsedSet.has(sec.id);
-            const isGroupOff = sec.enabled === false;
-            const showPresetSwitch = kind === 'preset' && sec.id !== '__ungrouped__';
-            const enabledInSec = sec.entries.filter((e) => !(e.disabled === true || e.disable === true)).length;
+    let remaining = renderLimit;
+    let consumed = 0;
+    const parts = [];
+    for (const sec of sections) {
+        if (remaining <= 0) break;
+        const totalEntries = sec.entries.length;
+        const shownEntries = sec.entries.slice(0, remaining);
+        consumed += shownEntries.length;
+        remaining -= totalEntries > remaining ? remaining : totalEntries;
+        const isCollapsed = collapsedSet.has(sec.id);
+        const isGroupOff = sec.enabled === false;
+        const showPresetSwitch = kind === 'preset' && sec.id !== '__ungrouped__';
+        const enabledInSec = sec.entries.filter((e) => !(e.disabled === true || e.disable === true)).length;
             const countLabel = kind === 'preset'
                 ? `${enabledInSec}/${sec.entries.length}`
                 : String(sec.entries.length);
-            return `
-                <div class="wbo-stitch-group-sec${isCollapsed ? ' is-collapsed' : ''}${isGroupOff ? ' is-group-off' : ''}" data-group-section-id="${esc(sec.id)}">
+        parts.push(`
+        <div class="wbo-stitch-group-sec${isCollapsed ? ' is-collapsed' : ''}${isGroupOff ? ' is-group-off' : ''}" data-group-section-id="${esc(sec.id)}">
                     <div class="wbo-stitch-group-head-bar">
                         <button type="button" class="wbo-stitch-group-head" data-group-toggle="${side}" data-group-id="${esc(sec.id)}"${sec.id !== '__ungrouped__' ? ` data-stitch-group-drag="${side}"` : ''} aria-expanded="${isCollapsed ? 'false' : 'true'}"${showPresetSwitch ? ' title="点击折叠/展开，按住上下拖动可调整分组顺序"' : ''}>
                             <span class="wbo-stitch-group-chev" aria-hidden="true">${wboIcon(isCollapsed ? 'chevron-right' : 'chevron-down', 12, { strokeWidth: 2 })}</span>
@@ -5422,11 +5462,12 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         ` : ''}
                         ${showPresetSwitch ? `<button type="button" class="wbo-stitch-switch wbo-stitch-group-switch" role="switch" aria-checked="${isGroupOff ? 'false' : 'true'}" data-preset-group-switch="${side}" data-group-id="${esc(sec.id)}" title="${isGroupOff ? '点击开启此分组' : '点击关闭此分组'}"></button>` : ''}
                     </div>
-                    ${isCollapsed ? '' : `<div class="wbo-stitch-group-body">${sec.entries.map(renderEntryRowHtml).join('')}</div>`}
-                </div>
-            `;
-        }).join('');
+        ${isCollapsed ? '' : `<div class="wbo-stitch-group-body">${shownEntries.map(renderEntryRowHtml).join('')}</div>`}
+        </div>
+        `);
     }
+    return parts.join('') + loadMoreHtml(visible.length - consumed);
+}
 
     function renderCreateEntryFormHtml(side) {
         if (state.createEntrySide !== side) return '';
@@ -6628,6 +6669,15 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             const uidKey = String(wrap.getAttribute('data-entry-uid') ?? '');
             bindInlinePanelEvents(panel, wrap, side, uidKey);
         });
+        container.querySelectorAll('[data-pane-load-more]').forEach((moreBtn) => {
+            moreBtn.addEventListener('click', () => {
+                const side = moreBtn.getAttribute('data-pane-load-more');
+                if (side !== 'left' && side !== 'right') return;
+                const limitKey = side === 'left' ? 'leftRenderLimit' : 'rightRenderLimit';
+                state[limitKey] = (Number(state[limitKey]) || 80) + 80;
+                refreshPaneList(side);
+            });
+        });
     }
 
     function syncOnlyEnabledButton(side) {
@@ -6649,7 +6699,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             const scrollTop = list.scrollTop;
             list.innerHTML = renderPaneListHtml(side);
             bindPaneListRowEvents(list);
-            list.scrollTop = scrollTop;
+            restoreListScrollPosition(list, side, scrollTop, null);
         }
         syncOnlyEnabledButton(side);
         syncPaneToolboxBadge(side);
