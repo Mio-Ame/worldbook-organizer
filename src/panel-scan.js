@@ -1258,14 +1258,14 @@ const bindHandlers = () => {
                             <button type="button" class="wbo-link-btn" data-close-cov-drawer>收起</button>
                         </div>
                         <div class="wbo-cov-action-btns">
-                            <button type="button" class="wbo-btn wbo-btn-primary" data-cov-inplugin-edit="${esc(worldName)}">
+                            <button type="button" class="wbo-btn wbo-btn-soft-primary" data-cov-inplugin-edit="${esc(worldName)}">
                                 <i class="fa-regular fa-pen-to-square"></i> 插件内查看/编辑条目
                             </button>
                             <button type="button" class="wbo-btn" data-cov-native-edit="${esc(worldName)}">
                                 <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳去原生编辑器
                             </button>
                             ${canUnbind ? `
-                                <button type="button" class="wbo-btn wbo-btn-danger" data-cov-strip-unbind="${esc(unbindKind)}" data-cov-strip-target="${esc(unbindTarget)}" data-cov-world="${esc(worldName)}">
+                                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-cov-strip-unbind="${esc(unbindKind)}" data-cov-strip-target="${esc(unbindTarget)}" data-cov-world="${esc(worldName)}">
                                     <i class="fa-solid fa-link-slash"></i> 直接解除此绑定
                                 </button>
                             ` : ''}

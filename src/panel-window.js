@@ -650,12 +650,16 @@ function disposeTapBlockerHealer() {
 
 function closeGroupVisibilityPopover() {
     const visibilityPopover = document.getElementById('wbo-vis-popover-backdrop');
+    const quickExcludeBackdrop = document.getElementById('wbo-quick-exclude-backdrop');
+    const searchOptsBackdrop = document.getElementById('wbo-search-opts-backdrop');
     try {
         visibilityPopover?.dispatchEvent(new Event('wbo:popover-close'));
     } finally {
-        visibilityPopover?.remove();
-        document.getElementById('wbo-quick-exclude-backdrop')?.remove();
-        document.getElementById('wbo-search-opts-backdrop')?.remove();
+        for (const overlay of [visibilityPopover, quickExcludeBackdrop, searchOptsBackdrop]) {
+            if (!overlay) continue;
+            cleanupOverlayWindowControls(overlay);
+            overlay.remove();
+        }
     }
 }
 

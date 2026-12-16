@@ -227,6 +227,20 @@ test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up
         assert.equal(intervals.size, 1);
         disposeAllDropdownSurfaces();
         assert.equal(intervals.size, 0, 'disposeAllDropdownSurfaces clears all remaining intervals');
+
+        // P0-1: observe:false surfaces have no self-cleaning timer/observer and own lifecycle.
+        // The global safety net must not retain their detached DOM through a dispose closure.
+        const root3 = createMockEl('DIV');
+        const list3 = createMockEl('UL');
+        const dispose3 = ensureDropdownSurface(root3, list3, null, { observe: false });
+        const appliedBeforeDispose = root3.style.getPropertyValue('--wbo-dropdown-base');
+        assert.notEqual(appliedBeforeDispose, '');
+        disposeAllDropdownSurfaces();
+        assert.equal(root3.style.getPropertyValue('--wbo-dropdown-base'), appliedBeforeDispose,
+            'observe:false surface stays caller-owned during global dispose');
+        dispose3();
+        assert.equal(root3.style.getPropertyValue('--wbo-dropdown-base'), '',
+            'caller dispose still releases the observe:false surface');
     } finally {
         disposeAllDropdownSurfaces();
         globalThis.document = prevDoc;

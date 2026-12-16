@@ -2102,9 +2102,20 @@ function showFavUndoToast(message, record, index) {
                 showToast('error', res.error || '切换条目开关失败');
                 return;
             }
-            if ((state.leftKind === state.rightKind && state.leftTarget === state.rightTarget)
-                || state[side + 'OnlyEnabled'] || state[side + 'StatusFilter'] !== 'all') {
-                render({ preserveScroll: true });
+            const sharedTarget = state.leftKind === state.rightKind && state.leftTarget === state.rightTarget;
+            if (sharedTarget) {
+                refreshPaneList('left');
+                refreshPaneList('right');
+                syncPaneDraftUi('left');
+                syncPaneDraftUi('right');
+                updateCapsuleState();
+                return;
+            }
+            if (state[side + 'OnlyEnabled'] || state[side + 'StatusFilter'] !== 'all') {
+                refreshPaneList(side);
+                syncPaneDraftUi('left');
+                syncPaneDraftUi('right');
+                updateCapsuleState();
                 return;
             }
 
@@ -6520,7 +6531,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             ?.find((section) => section.entries.some((item) => String(item.uid) === key));
         if (group) state[side + 'CollapsedGroups'].delete(group.id);
         state[side + 'Expanded'].add(key);
-        render({ preserveScroll: true });
+        refreshPaneDom(side);
 
         const wrap = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(key)}"]`);
         const panel = wrap?.querySelector('.wbo-stitch-inline-panel');
@@ -6596,7 +6607,8 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         showToast('error', res.error || '切换预设分组开关失败');
                         return;
                     }
-                    render({ preserveScroll: true });
+                    refreshPaneDom(side);
+                    restorePaneScroll(side);
                 });
                 return;
             }
@@ -6848,6 +6860,20 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         syncStatusStripOverflowHints();
     }
 
+    /** Open, close or move the inline new-entry form using pane-local renders only. */
+    function toggleCreateEntrySide(side) {
+        const prevSide = state.createEntrySide;
+        state.createEntrySide = prevSide === side ? null : side;
+        if ((prevSide === 'left' || prevSide === 'right') && prevSide !== side) {
+            refreshPaneDom(prevSide);
+            restorePaneScroll(prevSide);
+        }
+        if (side === 'left' || side === 'right') {
+            refreshPaneDom(side);
+            restorePaneScroll(side);
+        }
+    }
+
     /** Update only the diff/status pills of an unchanged pane, keeping its DOM and scroll state. */
     function syncPaneDiffBadges(side) {
         const list = root?.querySelector(`[data-pane-list="${side}"]`);
@@ -7065,6 +7091,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             const side = state.createEntrySide || paneSide;
             state.createEntrySide = null;
             refreshPaneDom(side);
+            restorePaneScroll(side);
         });
         paneEl.querySelectorAll('[data-create-entry-submit]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -7138,9 +7165,16 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             btn.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 const side = btn.getAttribute('data-fav-strip-expand');
-                if (side === 'left') state.leftFavStripExpanded = !state.leftFavStripExpanded;
-                else state.rightFavStripExpanded = !state.rightFavStripExpanded;
-                refreshPaneDom(side);
+                const expanded = side === 'left' ? !state.leftFavStripExpanded : !state.rightFavStripExpanded;
+                if (side === 'left') state.leftFavStripExpanded = expanded;
+                else state.rightFavStripExpanded = expanded;
+                // P1-2: toggling the pill rail is a class-only change; never rebuild the pane/list.
+                const wrap = root.querySelector(`[data-fav-groups-wrap="${side}"]`);
+                wrap?.classList.toggle('is-expanded', expanded);
+                btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                btn.title = expanded ? '收起为单行' : '展开全部分组';
+                btn.innerHTML = wboIcon(expanded ? 'chevron-up' : 'chevron-down', 12);
+                syncStatusStripOverflowHints();
             });
         });
         paneEl.querySelectorAll('[data-status-pill]').forEach((btn) => {
@@ -7389,8 +7423,8 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             btn.addEventListener('click', () => {
                 const side = btn.getAttribute('data-new-entry');
                 state.createMenuSide = null;
-                state.createEntrySide = state.createEntrySide === side ? null : side;
-                render({ preserveScroll: true });
+                cleanupBodyPortals();
+                toggleCreateEntrySide(side);
             });
         });
         root.querySelectorAll('[data-new-target]').forEach((btn) => {
@@ -8207,7 +8241,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         }
                     }
                     closeToolbox();
-                    render({ preserveScroll: true });
+                    refreshPaneList(tbSide);
                 });
                 menu.querySelector('[data-toolbox-syntax]')?.addEventListener('click', (ev) => {
                     ev.stopPropagation();
@@ -8514,8 +8548,8 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 }));
                 menu.querySelectorAll('[data-new-entry]').forEach((b) => b.addEventListener('click', () => {
                     state.createMenuSide = null;
-                    state.createEntrySide = state.createEntrySide === side ? null : side;
-                    render({ preserveScroll: true });
+                    cleanupBodyPortals();
+                    toggleCreateEntrySide(side);
                 }));
                 menu.querySelectorAll('[data-new-target]').forEach((b) => b.addEventListener('click', () => {
                     state.createMenuSide = null;

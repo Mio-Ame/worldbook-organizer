@@ -1511,6 +1511,19 @@
     border-color: var(--wbo-accent-hover) !important;
 }
 
+.wbo-btn.wbo-btn-soft-primary {
+    /* List/card operations stay one step quieter than the single modal-level primary action. */
+    background: color-mix(in srgb, var(--wbo-accent) 12%, var(--wbo-surface)) !important;
+    border-color: color-mix(in srgb, var(--wbo-accent) 44%, var(--wbo-border)) !important;
+    color: color-mix(in srgb, var(--wbo-accent) 62%, var(--wbo-fg)) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-btn.wbo-btn-soft-primary:hover {
+    background: color-mix(in srgb, var(--wbo-accent) 22%, var(--wbo-surface)) !important;
+    border-color: color-mix(in srgb, var(--wbo-accent) 60%, var(--wbo-border)) !important;
+}
+
 .wbo-btn.wbo-btn-danger-ghost {
     background: color-mix(in srgb, var(--wbo-danger, #c43b3b) 7%, transparent) !important;
     border: 1px solid color-mix(in srgb, var(--wbo-danger, #c43b3b) 42%, var(--wbo-border)) !important;

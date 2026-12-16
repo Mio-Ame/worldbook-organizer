@@ -1069,6 +1069,11 @@ function closeManagerModal() {
     _managerRowQueue.reset();
     window.removeEventListener(ENTRY_GROUPING_STATE_CHANGED, syncPreviewEntryGrouping);
     _managerMinimized = false;
+    // WHY: phones never mount the restore pill, so syncRestorePill cannot release these
+    // snapshots. Drop the detached list references and pending debounce before removing the DOM.
+    _minimizedScrollSnapshots = [];
+    clearTimeout(_mgrSearchTimer);
+    _mgrSearchTimer = null;
     syncRestorePill();
     closeFloatingGroupManager();
     destroyAllPreviewControllers();
@@ -1898,11 +1903,11 @@ function openManagerModal() {
             </div>
             <span class="wbo-spacer"></span>
             <div class="wbo-batch-bar-actions">
-                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-batch-stitch-pair-btn" data-action="batch-stitch-pair" hidden>双栏缝合</button>
+                <button type="button" class="wbo-btn wbo-btn-soft-primary" id="wbo-batch-stitch-pair-btn" data-action="batch-stitch-pair" hidden>双栏缝合</button>
                 <button type="button" class="wbo-btn" id="wbo-batch-compare-pair-btn" data-action="batch-compare-pair" hidden>对比差异</button>
-                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-batch-move-btn" data-action="batch-move" disabled>移入分组</button>
+                <button type="button" class="wbo-btn wbo-btn-soft-primary" id="wbo-batch-move-btn" data-action="batch-move" disabled>移入分组</button>
                 <button type="button" class="wbo-btn" id="wbo-batch-ungroup-btn" data-action="batch-ungroup" disabled title="解除选中世界书的自定义分组，恢复到未分组">解除分组</button>
-                <button type="button" class="wbo-btn wbo-btn-danger" id="wbo-batch-del-btn" data-action="batch-delete" disabled>删除选中</button>
+                <button type="button" class="wbo-btn wbo-btn-danger-ghost" id="wbo-batch-del-btn" data-action="batch-delete" disabled>删除选中</button>
                 <button type="button" class="wbo-btn" data-action="toggle-batch-mode">完成</button>
             </div>
         </div>

@@ -788,13 +788,13 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             root.style.setProperty('--wbo-dropdown-head-image-position', headImage?.position || '0% 0%');
             root.style.setProperty('--wbo-dropdown-head-image-attachment', headImage?.attachment || 'scroll');
             const rowBackdrop = probe !== sampleList ? backdropFilterOf(probe) : '';
-            root.style.setProperty('--wbo-dropdown-head-backdrop', listBackdrop || rowBackdrop || 'none');
-            root.style.setProperty('--wbo-dropdown-shell-ink', shellInk);
-            root.style.setProperty('--wbo-dropdown-shell-backdrop', shellBackdrop || 'none');
-            root.style.setProperty('--wbo-dropdown-list-backdrop', listBackdrop || 'none');
             const suppressBackdrop = isLowMemMobile()
                 || Boolean(globalThis.CSS?.supports?.('-webkit-touch-callout', 'none'))
                 || Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
+            root.style.setProperty('--wbo-dropdown-head-backdrop', suppressBackdrop ? 'none' : (listBackdrop || rowBackdrop || 'none'));
+            root.style.setProperty('--wbo-dropdown-shell-ink', shellInk);
+            root.style.setProperty('--wbo-dropdown-shell-backdrop', suppressBackdrop ? 'none' : (shellBackdrop || 'none'));
+            root.style.setProperty('--wbo-dropdown-list-backdrop', suppressBackdrop ? 'none' : (listBackdrop || 'none'));
             const backdropEls = root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar');
             if (backdrop && !suppressBackdrop) {
                 root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
@@ -1047,7 +1047,9 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         delete root._wboDropdownShellImage;
     };
     dispose.refresh = refresh;
-    activeDropdownSurfaces.add(dispose);
+    // WHY: observe:false surfaces (quick hub, host-backed modals) have no observer/timer to
+    // self-clean; tracking their DOM closures here would retain detached trees until teardown.
+    if (observe) activeDropdownSurfaces.add(dispose);
     return dispose;
 }
 

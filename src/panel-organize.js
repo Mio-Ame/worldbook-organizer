@@ -1018,8 +1018,8 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                         <option value="name"${p.cat === 'name' ? ' selected' : ''}>命名格式（单选）</option>
                         <option value="custom"${p.cat !== 'group' && p.cat !== 'name' ? ' selected' : ''}>附加要求（可多选）</option>
                     </select>
-                    <button type="button" class="wbo-btn wbo-btn-primary" data-pm-act="save">保存</button>
-                    <button type="button" class="wbo-btn wbo-btn-danger" data-pm-act="delete" title="删除此预设">删除</button>
+                    <button type="button" class="wbo-btn wbo-btn-soft-primary" data-pm-act="save">保存</button>
+                    <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-pm-act="delete" title="删除此预设">删除</button>
                 </div>
                 <textarea class="wbo-textarea wbo-pm-text" rows="2" placeholder="发送给 AI 的归类或命名要求..." spellcheck="false">${esc(p.text)}</textarea>
             </div>

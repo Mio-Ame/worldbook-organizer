@@ -2,6 +2,7 @@
 
 import {
     _callbacks,
+    _modalWindowCleanupMap,
     applyThemeClass,
     bindDrawerSafeBubbleGuard,
     bindImeSafeEnter,
@@ -616,7 +617,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                     </div>
                     <div class="wbo-cmb-card-books">${bookTags}</div>
                     <div class="wbo-cmb-card-actions">
-                        <button type="button" class="wbo-btn wbo-btn-primary" data-cmb-act="apply" data-cmb-id="${esc(p.id)}">
+                        <button type="button" class="wbo-btn wbo-btn-soft-primary" data-cmb-act="apply" data-cmb-id="${esc(p.id)}">
                             应用
                         </button>
                         <button type="button" class="wbo-btn" data-cmb-act="add" data-cmb-id="${esc(p.id)}" title="保留当前已开启的世界书，额外开启本组合中的世界书">
@@ -628,7 +629,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                         <button type="button" class="wbo-btn" data-cmb-act="edit" data-cmb-id="${esc(p.id)}">
                             <i class="fa-solid fa-pen"></i> 编辑
                         </button>
-                        <button type="button" class="wbo-btn wbo-btn-danger" data-cmb-act="delete" data-cmb-id="${esc(p.id)}">
+                        <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-cmb-act="delete" data-cmb-id="${esc(p.id)}">
                             <i class="fa-regular fa-trash-can"></i> 删除
                         </button>
                     </div>
@@ -1121,8 +1122,11 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
     if (existing) {
         const prevAnchorId = existing.getAttribute('data-anchor-id') || '';
         const nextAnchorId = anchorEl?.id || '';
-        existing.remove();
-        if (prevAnchorId === nextAnchorId) return;
+        if (prevAnchorId === nextAnchorId) {
+            closeGroupVisibilityPopover();
+            return;
+        }
+        closeGroupVisibilityPopover();
     }
     closeGroupVisibilityPopover();
     if (!_callbacks) return;
@@ -1218,11 +1222,14 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
     if (settings.outsideDropdownFollowHostTheme !== false) {
         try {
             const qhubBodyEl = pop.querySelector('.wbo-qhub-body') || pop;
-            ensureDropdownSurface(pop, qhubBodyEl, null, {
+            const disposeQuickHubSurface = ensureDropdownSurface(pop, qhubBodyEl, null, {
                 reference: () => createHostWorldbookSurfaceReference(anchorEl),
                 opaqueShellBase: true,
                 observe: false,
             });
+            if (typeof disposeQuickHubSurface === 'function') {
+                _modalWindowCleanupMap.set(pop, disposeQuickHubSurface);
+            }
         } catch { /* fallback to opaque CSS surface */ }
     }
 
@@ -1315,7 +1322,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                         <span class="wbo-qhub-combo-sub">${esc(`${previewTitles}${moreCnt}`)}</span>
                     </button>
                     <div class="wbo-qhub-combo-acts">
-                        <button type="button" class="wbo-btn wbo-btn-primary wbo-qhub-mini-btn" data-qhub-apply="${esc(p.id)}" title="将当前全局世界书切换为此组合" aria-label="应用 ${esc(p.name)}">应用</button>
+                        <button type="button" class="wbo-btn wbo-btn-soft-primary wbo-qhub-mini-btn" data-qhub-apply="${esc(p.id)}" title="将当前全局世界书切换为此组合" aria-label="应用 ${esc(p.name)}">应用</button>
                         <button type="button" class="wbo-btn wbo-qhub-mini-btn" data-qhub-add="${esc(p.id)}" title="保留已开并叠加开启">+叠加</button>
                         <button type="button" class="wbo-icon-btn wbo-qhub-more-btn" data-qhub-more="${esc(p.id)}" title="更多操作" aria-label="更多操作 ${esc(p.name)}" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
                     </div>
