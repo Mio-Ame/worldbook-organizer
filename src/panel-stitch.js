@@ -74,6 +74,7 @@ import {
     applyDraftReorderPresetGroups,
     applyDraftStitchEntries,
     applyDraftToggleEntry,
+    applyDraftToggleEntries,
     applyDraftTogglePresetGroupEnabled,
     buildInlineDraftPatch,
     extractEntriesFromDraftPayload,
@@ -1910,6 +1911,28 @@ export function openWorldbookStitchModal({
             syncPaneDraftUi('left');
             syncPaneDraftUi('right');
             updateCapsuleState();
+        });
+    }
+
+    async function handleBatchToggleSelectedEnabled(side, uids, nextEnabled) {
+        if (state.stitchBusy || _stitchFlowBusy) return;
+        if (guardVirtualWrite(side, '批量修改开关状态')) return;
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
+        if ((kind !== 'worldbook' && kind !== 'preset') || !targetName || !Array.isArray(uids) || uids.length === 0) return;
+        await runBusy(async () => {
+            const label = `${nextEnabled ? '开启' : '关闭'}所选 ${uids.length} 条`;
+            const res = await applyTargetDraftMutation(
+                kind,
+                targetName,
+                label,
+                (draftPayload) => applyDraftToggleEntries(kind, draftPayload, uids, nextEnabled),
+            );
+            if (disposed || !res?.ok) {
+                if (!disposed && res?.error) showToast('error', res.error);
+                return;
+            }
+            if ((res.summary?.changedCount || 0) > 0) render({ preserveScroll: true });
         });
     }
 
@@ -5367,6 +5390,17 @@ export function openWorldbookStitchModal({
         }
         const visibleUids = getRenderedVisibleUids(side);
         const allVisibleSelected = visibleUids.length > 0 && visibleUids.every((uid) => selected.has(uid));
+        const batchToggleAllowed = kind === 'worldbook' || kind === 'preset';
+        const paneItems = side === 'left' ? state.leftItems : state.rightItems;
+        const selectedEntries = (paneItems || []).filter((entry) => selected.has(String(entry.uid)));
+        const anySelectedEnabled = selectedEntries.some((entry) => {
+            const isDisabled = entry.disabled !== undefined
+                ? Boolean(entry.disabled)
+                : (entry.disable !== undefined ? Boolean(entry.disable) : false);
+            return !isDisabled;
+        });
+        const batchToggleLabel = anySelectedEnabled ? '关闭' : '开启';
+        const batchToggleTitle = `${batchToggleLabel}所选 ${selected.size} 条`;
         const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
         const isMobile = vw <= 767;
         const targetName = String(side === 'left' ? state.leftTarget : state.rightTarget || '').trim();
@@ -5404,6 +5438,7 @@ export function openWorldbookStitchModal({
                     <button type="button" class="wbo-stitch-sel-btn" data-select-clear="${side}">清空</button>
                 </div>
                 <div class="wbo-stitch-sel-links is-right">
+                    ${batchToggleAllowed ? `<button type="button" class="wbo-stitch-sel-btn" data-batch-toggle-enabled="${side}" data-batch-toggle-next="${anySelectedEnabled ? 'off' : 'on'}" title="${esc(batchToggleTitle)}">${batchToggleLabel}</button>` : ''}
                     ${canCopyToOther ? `<button type="button" class="wbo-stitch-sel-btn is-primary-soft" data-batch-copy-other="${side}" title="按当前遇重策略把所选条目复制到对侧草稿">${copyOtherLabel}</button>` : ''}
                     ${canMigrate ? `<button type="button" class="wbo-stitch-sel-btn" data-migrate-counterpart="${side}" title="把所选差异写到对侧同名条目的原位置">原位迁移</button>` : ''}
                     ${kind === 'preset' ? `<button type="button" class="wbo-stitch-sel-btn" data-preset-group-selected="${side}">归入新分组</button>` : ''}
@@ -5746,6 +5781,15 @@ export function openWorldbookStitchModal({
     }
 
     function bindPaneSelectionBarEvents(container) {
+        container.querySelectorAll('[data-batch-toggle-enabled]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-batch-toggle-enabled');
+                const sel = side === 'left' ? state.leftSelected : state.rightSelected;
+                if (sel.size === 0) return;
+                const nextEnabled = btn.getAttribute('data-batch-toggle-next') !== 'off';
+                void handleBatchToggleSelectedEnabled(side, [...sel], nextEnabled);
+            });
+        });
         container.querySelectorAll('[data-batch-delete]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const side = btn.getAttribute('data-batch-delete');

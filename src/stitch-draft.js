@@ -296,6 +296,94 @@ export function applyDraftToggleEntry(kind, payload, uid, nextEnabled) {
     return { ok: true, nextPayload: next, toggleBefore, toggleAfter: toggleState(entryCopy) };
 }
 
+/**
+ * Toggle any number of selected entries in one draft mutation so the UI records a single undo step.
+ * Missing ids are ignored; unchanged entries do not inflate changedCount.
+ */
+export function applyDraftToggleEntries(kind, payload, uids, nextEnabled) {
+    if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
+    const cleanUids = [...new Set((uids || []).map((uid) => String(uid ?? '').trim()).filter(Boolean))];
+    if (cleanUids.length === 0) return { ok: false, error: '未选择条目' };
+    const nextOn = Boolean(nextEnabled);
+    const changedUids = [];
+    const beforeStates = [];
+    const afterStates = [];
+    if (kind === 'preset') {
+        if (!Array.isArray(payload.prompts)) return { ok: false, error: '预设草稿无效' };
+        const next = deepClone(payload);
+        if (!Array.isArray(next.prompt_order)) next.prompt_order = [];
+        const bucket = resolvePresetPromptOrderBucket(next, { createIfMissing: true });
+        if (!bucket) return { ok: false, error: '预设草稿无效' };
+        if (!Array.isArray(bucket.order)) bucket.order = [];
+        const promptById = new Map(next.prompts.map((prompt) => [String(prompt?.identifier ?? ''), prompt]));
+        const orderById = new Map(bucket.order.map((item) => [String(item?.identifier ?? ''), item]));
+        for (const uid of cleanUids) {
+            const prompt = promptById.get(uid);
+            if (!prompt || typeof prompt !== 'object') continue;
+            const orderEntry = orderById.get(uid);
+            const effectiveBefore = orderEntry ? Boolean(orderEntry.enabled ?? prompt.enabled) : Boolean(prompt.enabled);
+            const before = JSON.stringify([Boolean(prompt.enabled ?? effectiveBefore), effectiveBefore]);
+            prompt.enabled = nextOn;
+            if (orderEntry) {
+                orderEntry.enabled = nextOn;
+            } else {
+                const added = { identifier: uid, enabled: nextOn };
+                bucket.order.push(added);
+                orderById.set(uid, added);
+            }
+            const after = JSON.stringify([nextOn, nextOn]);
+            if (before !== after) {
+                changedUids.push(uid);
+                beforeStates.push(before);
+                afterStates.push(after);
+            }
+        }
+        if (changedUids.length === 0) {
+            return { ok: true, nextPayload: payload, summary: { changedCount: 0, changedUids: [] }, changedCount: 0, changedUids: [], toggleBefore: '', toggleAfter: '' };
+        }
+        return {
+            ok: true,
+            nextPayload: next,
+            summary: { changedCount: changedUids.length, changedUids },
+            changedCount: changedUids.length,
+            changedUids,
+            toggleBefore: JSON.stringify(beforeStates),
+            toggleAfter: JSON.stringify(afterStates),
+        };
+    }
+    if (!payload.entries || typeof payload.entries !== 'object') return { ok: false, error: '世界书草稿无效' };
+    const next = deepClone(payload);
+    const toggleState = (entry) => JSON.stringify([
+        Boolean(entry.disable ?? (entry.enabled === undefined ? false : !entry.enabled)),
+        entry.enabled ?? null,
+    ]);
+    for (const uid of cleanUids) {
+        const ref = findWorldEntryRef(next.entries, uid);
+        if (!ref) continue;
+        const before = toggleState(ref.entry);
+        const entryCopy = { ...ref.entry, disable: !nextOn };
+        if (entryCopy.enabled !== undefined) entryCopy.enabled = nextOn;
+        const after = toggleState(entryCopy);
+        if (before === after) continue;
+        next.entries[ref.key] = entryCopy;
+        changedUids.push(uid);
+        beforeStates.push(before);
+        afterStates.push(after);
+    }
+    if (changedUids.length === 0) {
+        return { ok: true, nextPayload: payload, summary: { changedCount: 0, changedUids: [] }, changedCount: 0, changedUids: [], toggleBefore: '', toggleAfter: '' };
+    }
+    return {
+        ok: true,
+        nextPayload: next,
+        summary: { changedCount: changedUids.length, changedUids },
+        changedCount: changedUids.length,
+        changedUids,
+        toggleBefore: JSON.stringify(beforeStates),
+        toggleAfter: JSON.stringify(afterStates),
+    };
+}
+
 export function buildInlineDraftPatch(kind, fields) {
     const patch = {};
     const preset = kind === 'preset';
@@ -663,10 +751,11 @@ export function applyDraftStitchEntries({
             return { ...src, content: contentOverrides.get(key) };
         })
         : resolvedRawList;
+    const enableSingleFavorite = srcKind === 'favorites' && cleanUids.length === 1;
 
     const nextDst = deepClone(dstPayload);
     if (dstKind === 'worldbook') {
-        const wbInputs = rawList.map((src) => {
+        let wbInputs = rawList.map((src) => {
             if (srcKind === 'worldbook' || src.comment !== undefined) return src;
             if (srcKind === 'favorites' && src.sourceKind !== 'preset') {
                 return createNewRawWorldEntry({}, {
@@ -686,6 +775,9 @@ export function applyDraftStitchEntries({
             }
             return mapPresetPromptToWorldbookEntry(src, { enabled: src.enabled !== undefined ? src.enabled : !src.disabled });
         });
+        if (enableSingleFavorite) {
+            wbInputs = wbInputs.map((input) => (input && typeof input === 'object' ? { ...input, disable: false } : input));
+        }
         const dstMap = buildWorldEntriesKeyMap(nextDst);
         const plan = planEntryStitchIntoTarget(wbInputs, dstMap, { skipIdentical, conflictMode, insertBeforeUid });
         if (plan.summary.changedCount === 0) {
@@ -701,7 +793,7 @@ export function applyDraftStitchEntries({
         };
     }
 
-    const presetInputs = rawList.map((src) => {
+    let presetInputs = rawList.map((src) => {
         if (srcKind === 'preset' || (srcKind === 'favorites' && src.sourceKind === 'preset')) return src;
         if (srcKind === 'favorites') {
             const m = mapWorldbookEntryToPresetPrompt({
@@ -718,6 +810,9 @@ export function applyDraftStitchEntries({
         const m = mapWorldbookEntryToPresetPrompt(src, {});
         return { ...m.prompt, enabled: m.enabled };
     });
+    if (enableSingleFavorite) {
+        presetInputs = presetInputs.map((input) => (input && typeof input === 'object' ? { ...input, enabled: true } : input));
+    }
     const cleanDropGroupId = String(dropGroupId ?? '').trim();
     const { insertBeforeUid: resolvedBefore, insertAfterUid: resolvedAfter } = cleanDropGroupId
         ? computePresetGroupInsertionAnchor(nextDst, cleanDropGroupId, insertBeforeUid)

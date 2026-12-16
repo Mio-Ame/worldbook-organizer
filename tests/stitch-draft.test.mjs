@@ -207,7 +207,7 @@ test('P0-2: stitching WB->Preset and Favorites(WB)->Preset/WB preserves titles, 
     assert.equal(favPrompt.injection_position, 1);
     assert.equal(favPrompt.injection_depth, 6);
     assert.equal(favPrompt.injection_order, 88);
-    assert.equal(favToPreset.nextPayload.prompt_order[0].order[0].enabled, false);
+    assert.equal(favToPreset.nextPayload.prompt_order[0].order[0].enabled, true, 'single favorite opens its new preset prompt');
 
     const favToWb = applyDraftStitchEntries({
         srcKind: 'favorites',
@@ -219,6 +219,7 @@ test('P0-2: stitching WB->Preset and Favorites(WB)->Preset/WB preserves titles, 
     assert.equal(favToWb.ok, true);
     const wbEntry = Object.values(favToWb.nextPayload.entries)[0];
     assert.equal(wbEntry.comment, '收藏规则');
+    assert.equal(wbEntry.disable, false, 'single favorite opens its new worldbook entry');
     assert.deepEqual(wbEntry.keysecondary, ['fsk1']);
     assert.equal(wbEntry.position, 4);
     assert.equal(wbEntry.depth, 6);

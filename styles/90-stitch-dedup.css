@@ -5228,9 +5228,19 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     .wbo-stitch-sel-bar {
         padding: 4px 6px;
         gap: 4px 5px;
+        align-items: flex-start;
+    }
+
+    .wbo-stitch-sel-bar .wbo-stitch-sel-links:first-child {
+        flex: 1 1 100%;
+        width: 100%;
+        justify-content: flex-start;
     }
 
     .wbo-stitch-sel-bar .wbo-stitch-sel-links.is-right {
+        flex: 1 1 100%;
+        width: 100%;
+        margin-left: 0;
         justify-content: flex-end;
         gap: 4px;
     }
