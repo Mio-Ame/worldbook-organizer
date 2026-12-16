@@ -17,7 +17,7 @@
  */
 
 import { wboIcon } from './icons.js';
-import { applyThemeClass } from './panel-window.js';
+import { applyThemeClass, openConfirmDialog } from './panel-window.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
 import {
@@ -1115,7 +1115,7 @@ export function mountEntryAccordion(
         }
 
         collapseBtn?.addEventListener('click', () => {
-            collapseEntry(uid);
+            void collapseEntry(uid);
         });
 
         nativeBtn?.addEventListener('click', () => {
@@ -1135,7 +1135,12 @@ export function mountEntryAccordion(
             const curTitle = (commentInput instanceof HTMLInputElement ? commentInput.value.trim() : '')
                 || listState.items.find((x) => x.uid === uid)?.title
                 || `#${uid}`;
-            if (!globalThis.confirm(`确定删除条目「${curTitle}」吗？删除后不可恢复。`)) {
+            if (!(await openConfirmDialog({
+                title: '删除条目',
+                message: `确定删除条目「${curTitle}」吗？删除后不可恢复。`,
+                confirmText: '删除',
+                danger: true,
+            }))) {
                 return;
             }
             if (deleteBtn instanceof HTMLButtonElement) deleteBtn.disabled = true;
@@ -1358,11 +1363,17 @@ export function mountEntryAccordion(
         if (scrollIntoView) scrollEntry();
     };
 
-    const collapseEntry = (uid) => {
+    const collapseEntry = async (uid) => {
         const cleanUid = String(uid ?? '').trim();
         const ctrl = expandedEditors.get(cleanUid);
         if (!ctrl) return true;
-        if (ctrl.isDirty?.() && !globalThis.confirm('该条目有未保存的修改，确定放弃修改并收起吗？')) {
+        if (ctrl.isDirty?.() && !(await openConfirmDialog({
+            title: '有未保存的修改',
+            message: '该条目有未保存的修改，确定放弃修改并收起吗？',
+            confirmText: '放弃并收起',
+            cancelText: '继续编辑',
+            danger: true,
+        }))) {
             return false;
         }
         ctrl.dispose?.();
@@ -1399,7 +1410,7 @@ export function mountEntryAccordion(
             const uid = toggleBtn.getAttribute('data-acc-toggle');
             if (!uid) return;
             if (expandedEditors.has(uid)) {
-                collapseEntry(uid);
+                void collapseEntry(uid);
             } else {
                 void expandEntry(uid);
             }

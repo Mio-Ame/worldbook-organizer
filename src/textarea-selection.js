@@ -10,10 +10,22 @@ export function normalizeTextareaNewlines(value) {
 }
 
 export function selectTextareaRange(textarea, { start, end }) {
-    textarea.setSelectionRange(start, end);
+    if (typeof textarea.setSelectionRange === 'function') {
+        textarea.setSelectionRange(start, end);
+    } else {
+        textarea.selectionStart = start;
+        textarea.selectionEnd = end;
+    }
     const doc = textarea.ownerDocument;
     const width = textarea.clientWidth;
-    if (!width || !doc?.createRange) return;
+    if (!width || !doc?.createRange) {
+        const len = String(textarea.value ?? '').length;
+        const max = Math.max(0, (textarea.scrollHeight || 0) - (textarea.clientHeight || 0));
+        if (len > 0 && max > 0) {
+            textarea.scrollTop = Math.round((Math.max(0, start) / len) * max);
+        }
+        return;
+    }
     const mirror = doc.createElement('div');
     const style = doc.defaultView.getComputedStyle(textarea);
     for (const prop of textLayoutProperties) mirror.style[prop] = style[prop];

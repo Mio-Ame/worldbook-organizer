@@ -645,9 +645,9 @@ export function mountEntryCompareDiffView(root, {
         }
         if (savedCount > 0) {
             state.undoByPair.clear();
-            showToast('success', isDraftBacked
-                ? `已写入工作台内存草稿（${savedCount} 侧），点缝合页「保存」生效`
-                : `已同步保存 ${savedCount} 侧原生条目数据`);
+            if (!isDraftBacked) {
+                showToast('success', `已同步保存 ${savedCount} 侧原生条目数据`);
+            }
         }
         if (root.isConnected) render();
         return !isDirty();

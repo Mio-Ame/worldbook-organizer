@@ -312,6 +312,10 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         assert.ok(delComboBtn, 'Quick Hub renders direct combo delete button');
         delComboBtn.click();
         await new Promise((r) => prevSetTimeout(r, 5));
+        const confirmOk = dom.doc.querySelector('[data-wbo-confirm-ok]');
+        assert.ok(confirmOk, 'Quick Hub delete opens themed confirmation dialog');
+        confirmOk.click();
+        await new Promise((r) => prevSetTimeout(r, 5));
         assert.equal(settings.globalPresets.length, 0, 'direct delete removes global combo');
     } finally {
         panelMod.teardownPanels();

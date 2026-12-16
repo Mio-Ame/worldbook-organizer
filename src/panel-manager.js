@@ -30,6 +30,7 @@ import {
     GROUP_MGR_OVERLAY_ID,
     isDesktopAutoFocusAllowed,
     MANAGER_OVERLAY_ID,
+    openConfirmDialog,
     openInlineTextPrompt,
     PROMPT_OVERLAY_ID,
     stableWindowHeight,
@@ -477,7 +478,13 @@ async function toggleInlineBookPreview(itemEl, bookName) {
     const willOpen = previewEl.hidden;
     if (!willOpen) {
         const existingCtrl = _activePreviewControllers.get(bookName);
-        if (existingCtrl?.hasDirtyEditors?.() && !globalThis.confirm('该世界书内有未保存的条目修改，确定放弃修改并收起吗？')) {
+        if (existingCtrl?.hasDirtyEditors?.() && !(await openConfirmDialog({
+            title: '有未保存的修改',
+            message: '该世界书内有未保存的条目修改，确定放弃修改并收起吗？',
+            confirmText: '放弃并收起',
+            cancelText: '继续编辑',
+            danger: true,
+        }))) {
             return;
         }
         existingCtrl?.destroy?.();
@@ -1321,7 +1328,12 @@ function openManageGroupsModal() {
         const names = settings.groups.filter((g) => idSet.has(g.id)).map((g) => g.name);
         if (names.length === 0) return;
         const label = names.length === 1 ? `「${names[0]}」` : `这 ${names.length} 个分组（${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}）`;
-        if (!globalThis.confirm(`确认解除并删除${label}？世界书本体不会被删除，将回到未分组。`)) return;
+        if (!(await openConfirmDialog({
+            title: '删除分组',
+            message: `确认解除并删除${label}？世界书本体不会被删除，将回到未分组。`,
+            confirmText: '删除',
+            danger: true,
+        }))) return;
 
         settings.groups = settings.groups.filter((g) => !idSet.has(g.id));
         for (const [book, assigned] of Object.entries(settings.assignments || {})) {
@@ -2587,7 +2599,12 @@ function openManagerModal() {
                 const gid = target.getAttribute('data-group-id');
                 const grp = settings.groups.find((g) => g.id === gid);
                 if (!grp) return;
-                if (!globalThis.confirm(`删除分组「${grp.name}」？世界书本体不会被删除。`)) return;
+                if (!(await openConfirmDialog({
+                    title: '删除分组',
+                    message: `删除分组「${grp.name}」？世界书本体不会被删除。`,
+                    confirmText: '删除',
+                    danger: true,
+                }))) return;
                 const affectedCount = Object.values(settings.assignments || {}).filter((assigned) => assigned === gid).length;
                 pushUndoSnapshot(settings, { count: affectedCount, label: '删除分组' });
                 settings.groups = settings.groups.filter((g) => g.id !== gid);
@@ -4181,7 +4198,7 @@ function openSplitEmbeddedCharacterPicker(bookMeta, owners) {
                         fileStem && fileStem !== o.charName ? `文件：${fileStem}` : '',
                     ].filter(Boolean);
                     return `
-                        <button type="button" class="wbo-btn wbo-cov-split-pick" data-split-avatar="${esc(o.avatar)}" style="justify-content:space-between;width:100%;">
+                        <button type="button" class="wbo-btn wbo-cov-split-pick" data-split-avatar="${esc(o.avatar)}">
                             <span>${esc(o.charName)}</span>
                             <small>${esc(parts.join(' · '))}</small>
                         </button>

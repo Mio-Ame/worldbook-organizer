@@ -2080,3 +2080,92 @@ export function findMissingPresetRegexScripts(sourceEntries = [], srcPayload = n
     results.sort((a, b) => Number(a.disabled) - Number(b.disabled));
     return results;
 }
+
+/**
+ * Safely highlight every case-insensitive occurrence of `query` in `text` without regexes or raw HTML.
+ * @param {string} text
+ * @param {string} query
+ * @param {(v: any) => string} escapeFn
+ * @returns {string}
+ */
+export function highlightSearchText(text, query, escapeFn) {
+    const raw = String(text ?? '');
+    const esc = typeof escapeFn === 'function' ? escapeFn : (v) => String(v ?? '');
+    const needleRaw = String(query ?? '').trim();
+    if (!needleRaw || !raw) return esc(raw);
+    const hayLower = raw.toLowerCase();
+    const needleLower = needleRaw.toLowerCase();
+    const needleLen = needleLower.length;
+    if (needleLen === 0) return esc(raw);
+    let out = '';
+    let pos = 0;
+    while (pos < raw.length) {
+        const idx = hayLower.indexOf(needleLower, pos);
+        if (idx < 0) {
+            out += esc(raw.slice(pos));
+            break;
+        }
+        if (idx > pos) out += esc(raw.slice(pos, idx));
+        out += `<mark class="wbo-stitch-hit-mark">${esc(raw.slice(idx, idx + needleLen))}</mark>`;
+        pos = idx + needleLen;
+    }
+    return out;
+}
+
+/**
+ * Find all non-overlapping case-insensitive `{ start, end }` match offsets (CRLF normalized for textarea).
+ * @param {string} text
+ * @param {string} query
+ * @returns {Array<{ start: number, end: number }>}
+ */
+export function findAllSearchHitRanges(text, query) {
+    const normalized = String(text ?? '').replace(/\r\n?/g, '\n');
+    const needleRaw = String(query ?? '').trim();
+    if (!normalized || !needleRaw) return [];
+    const hayLower = normalized.toLowerCase();
+    const needleLower = needleRaw.toLowerCase();
+    const needleLen = needleLower.length;
+    if (needleLen === 0) return [];
+    const hits = [];
+    let pos = 0;
+    while (pos < normalized.length) {
+        const idx = hayLower.indexOf(needleLower, pos);
+        if (idx < 0) break;
+        hits.push({ start: idx, end: idx + needleLen });
+        pos = idx + needleLen;
+    }
+    return hits;
+}
+
+/**
+ * Build a single-line snippet for collapsed search rows whose title did not match `query` directly.
+ * Returns null if `query` is empty, `entry.title` already matches, or neither `keys` nor `content` matches.
+ */
+export function buildStitchSearchSnippet(entry, query, escapeFn, { contextChars = 22 } = {}) {
+    const esc = typeof escapeFn === 'function' ? escapeFn : (v) => String(v ?? '');
+    const needleRaw = String(query ?? '').trim();
+    if (!entry || !needleRaw) return null;
+    const needleLower = needleRaw.toLowerCase();
+    const titleLower = String(entry.title ?? '').toLowerCase();
+    if (titleLower.includes(needleLower)) return null;
+
+    const extractWindow = (sourceText) => {
+        const flat = String(sourceText ?? '').replace(/\s+/g, ' ').trim();
+        if (!flat) return null;
+        const idx = flat.toLowerCase().indexOf(needleLower);
+        if (idx < 0) return null;
+        const start = Math.max(0, idx - contextChars);
+        const end = Math.min(flat.length, idx + needleLower.length + contextChars);
+        const prefix = start > 0 ? '…' : '';
+        const suffix = end < flat.length ? '…' : '';
+        return highlightSearchText(`${prefix}${flat.slice(start, end)}${suffix}`, needleRaw, esc);
+    };
+
+    const keysJoined = Array.isArray(entry.keys) ? entry.keys.join(', ') : String(entry.keys ?? '');
+    const keysHtml = extractWindow(keysJoined);
+    if (keysHtml) return { label: '关键词', html: keysHtml };
+
+    const bodyHtml = extractWindow(entry.content ?? '');
+    if (bodyHtml) return { label: '正文', html: bodyHtml };
+    return null;
+}

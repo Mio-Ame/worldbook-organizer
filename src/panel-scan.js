@@ -9,6 +9,7 @@ import {
     closeSubModal,
     createSubModal,
     esc,
+    openConfirmDialog,
 } from './panel-window.js';
 import {
     fetchFullCharacterOnDemand,
@@ -289,7 +290,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         </div>
                     </div>
                     <div class="wbo-cov-match-actions">
-                        <button type="button" class="wbo-cov-action-pill is-primary" data-cov-assign-char="${esc(m.worldName)}" data-cov-match-kind="${m.kind}">归入角色世界书</button>
+                        <button type="button" class="wbo-cov-action-pill" data-cov-assign-char="${esc(m.worldName)}" data-cov-match-kind="${m.kind}">归入角色世界书</button>
                         <button type="button" class="wbo-cov-action-pill" data-cov-bind-avatar="${esc(m.avatar)}" data-cov-bind-book="${esc(m.worldName)}">去绑定</button>
                         ${compareButton}
                         ${embedded ? `<button type="button" class="wbo-cov-action-pill" data-cov-import-rename="${esc(m.avatar)}" data-cov-import-char="${esc(m.charName)}" title="自动生成「${esc(resolveUniqueWorldbookName(m.worldName, worldNamesSet))}」并仅绑定此卡，不覆盖旧书">另存为新世界书并绑定此卡</button>` : ''}
@@ -877,7 +878,12 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 const worldName = btn.getAttribute('data-cov-persona-world') || '';
                 const personaName = btn.getAttribute('data-cov-persona-name') || pid;
                 if (!pid) return;
-                if (!globalThis.confirm(`确认清除 User 人设「${personaName}」对已缺失世界书「${worldName}」的绑定？`)) return;
+                if (!(await openConfirmDialog({
+                    title: '清除失效绑定',
+                    message: `确认清除 User 人设「${personaName}」对已缺失世界书「${worldName}」的绑定？`,
+                    confirmText: '确认清除',
+                    danger: true,
+                }))) return;
                 const tabKey = getActiveCovTabKey();
                 const res = await unbindWorldbookFromPersona(pid, worldName);
                 if (!res.ok) {
@@ -896,7 +902,12 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 const charKey = btn.getAttribute('data-cov-unbind-extra') || '';
                 const worldName = btn.getAttribute('data-cov-world') || '';
                 if (!charKey || !worldName) return;
-                if (!globalThis.confirm(`确认解除附加世界书「${worldName}」的绑定？\n（仅解除绑定，世界书文件不会被删除）`)) return;
+                if (!(await openConfirmDialog({
+                    title: '解除附加世界书绑定',
+                    message: `确认解除附加世界书「${worldName}」的绑定？\n（仅解除绑定，世界书文件不会被删除）`,
+                    confirmText: '解除绑定',
+                    danger: true,
+                }))) return;
                 const tabKey = getActiveCovTabKey();
                 const res = await unbindExtraWorldbookFromChar(charKey, worldName);
                 if (!res.ok) {
@@ -913,7 +924,12 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         modal.querySelector('#wbo-cov-clear-all-orphans')?.addEventListener('click', async () => {
             const buttons = Array.from(modal.querySelectorAll('[data-cov-pane="orphan"] [data-cov-unbind-extra]'));
             if (buttons.length === 0) return;
-            if (!globalThis.confirm(`确认清理全部 ${buttons.length} 条已删角色的残留附加绑定？\n（仅解除绑定，世界书文件不会被删除）`)) return;
+            if (!(await openConfirmDialog({
+                title: '清理残留附加绑定',
+                message: `确认清理全部 ${buttons.length} 条已删角色的残留附加绑定？\n（仅解除绑定，世界书文件不会被删除）`,
+                confirmText: '全部清理',
+                danger: true,
+            }))) return;
             let cleared = 0;
             for (const b of buttons) {
                 const charKey = b.getAttribute('data-cov-unbind-extra') || '';
@@ -935,7 +951,12 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 const avatar = btn.getAttribute('data-cov-clear-missing') || '';
                 const charName = btn.getAttribute('data-cov-char-name') || avatar;
                 if (!avatar) return;
-                if (!globalThis.confirm(`确认清除角色「${charName}」上已失效的主世界书引用？`)) return;
+                if (!(await openConfirmDialog({
+                    title: '清除失效绑定',
+                    message: `确认清除角色「${charName}」上已失效的主世界书引用？`,
+                    confirmText: '确认清除',
+                    danger: true,
+                }))) return;
                 const tabKey = getActiveCovTabKey();
                 const { settings } = _callbacks.getState();
                 const res = await unbindPrimaryWorldbookFromChar(avatar, settings);
@@ -1146,7 +1167,12 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                     const targetKey = stripBtn?.getAttribute?.('data-cov-strip-target') || '';
                     if (!kind || !targetKey) return;
                     const label = kind === 'persona' ? 'User 人设世界书绑定' : '附加世界书绑定';
-                    if (!globalThis.confirm(`确认直接解除「${worldName}」的${label}？\n（仅解除绑定，世界书文件不会被删除）`)) return;
+                    if (!(await openConfirmDialog({
+                        title: `解除${label}`,
+                        message: `确认直接解除「${worldName}」的${label}？\n（仅解除绑定，世界书文件不会被删除）`,
+                        confirmText: '解除绑定',
+                        danger: true,
+                    }))) return;
                     const tabKey = getActiveCovTabKey();
                     const res = kind === 'persona'
                         ? await unbindWorldbookFromPersona(targetKey, worldName)

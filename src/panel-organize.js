@@ -10,6 +10,7 @@ import {
     esc,
     HISTORY_SVG,
     isDesktopAutoFocusAllowed,
+    openConfirmDialog,
     openInlineTextPrompt,
     UNDO_SVG,
 } from './panel-window.js';
@@ -1041,8 +1042,13 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         }
     });
 
-    modal.querySelector('#wbo-presets-reset-btn')?.addEventListener('click', () => {
-        if (!globalThis.confirm('确认将 AI 整理预设恢复为默认方案？（你新增或修改过的预设将被重置）')) return;
+    modal.querySelector('#wbo-presets-reset-btn')?.addEventListener('click', async () => {
+        if (!(await openConfirmDialog({
+            title: '恢复默认预设',
+            message: '确认将 AI 整理预设恢复为默认方案？（你新增或修改过的预设将被重置）',
+            confirmText: '恢复默认',
+            danger: true,
+        }))) return;
         resetAiOrganizePresets(settings);
         settings.aiOrganizePresetIds = [];
         void _callbacks?.onMutation({ save: true, uiOnly: true });
@@ -1051,7 +1057,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         setPresetsStatus('已恢复默认预设方案', 'success');
     });
 
-    presetsMgrListEl?.addEventListener('click', (ev) => {
+    presetsMgrListEl?.addEventListener('click', async (ev) => {
         const btn = ev.target instanceof Element ? ev.target.closest('[data-pm-act]') : null;
         if (!btn) return;
         const card = btn.closest('.wbo-preset-mgr-card');
@@ -1078,7 +1084,12 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             setPresetsStatus(`已保存预设「${label}」`, 'success');
         } else if (act === 'delete') {
             const curName = card.querySelector('.wbo-pm-label')?.value?.trim() || '该预设';
-            if (!globalThis.confirm(`确认删除预设「${curName}」？`)) return;
+            if (!(await openConfirmDialog({
+                title: '删除预设',
+                message: `确认删除预设「${curName}」？`,
+                confirmText: '删除',
+                danger: true,
+            }))) return;
             if (deleteAiOrganizePreset(settings, id)) {
                 void _callbacks?.onMutation({ save: true, uiOnly: true });
                 renderPresetsManagerList();
@@ -1345,7 +1356,11 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 const raw = btn.getAttribute('data-restore-target');
                 const target = raw === 'initial' ? 'initial' : Number(raw);
                 const desc = target === 'initial' ? '首次整理前的最初状态' : stepLabel(target);
-                if (!globalThis.confirm(`确认回退到「${desc}」？`)) return;
+                if (!(await openConfirmDialog({
+                    title: '回退历史状态',
+                    message: `确认回退到「${desc}」？`,
+                    confirmText: '确认回退',
+                }))) return;
                 if (restoreOrganizeSnapshot(settings, target)) {
                     await _callbacks.onMutation({ save: true });
                     showToast('success', `已回退到${desc}`);
@@ -2447,7 +2462,12 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         }
 
         if (applyMode === 'real') {
-            if (!globalThis.confirm(`确定对选中的 ${chosen.length} 本世界书执行真实规范改名并同步绑定吗？\n执行过程中随时可点「取消并撤回」。`)) {
+            if (!(await openConfirmDialog({
+                title: '执行真实改名',
+                message: `确定对选中的 ${chosen.length} 本世界书执行真实规范改名并同步绑定吗？\n执行过程中随时可点「取消并撤回」。`,
+                confirmText: '确认执行',
+                danger: true,
+            }))) {
                 return;
             }
             if (applyBtn instanceof HTMLButtonElement) applyBtn.disabled = true;

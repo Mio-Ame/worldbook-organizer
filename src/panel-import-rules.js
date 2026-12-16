@@ -61,7 +61,7 @@ export function openImportRulesModal({ intro = false, stack = false, onResolved 
                         <input type="checkbox" data-import-apply-existing${scanPending ? ' disabled' : ''}>
                         <span>同时归类已有的 ${existingBooks.length} 本未分组世界书</span>
                     </label>
-                    ${scanPending ? '<p class="wbo-subtle-tip">先扫描角色卡，再处理已有世界书。<button type="button" class="wbo-link-btn" data-import-open-scan style="margin-left:6px;">去扫描</button></p>' : ''}` : ''}
+                    ${scanPending ? '<p class="wbo-subtle-tip">先扫描角色卡，再处理已有世界书。<button type="button" class="wbo-link-btn wbo-import-open-scan-btn" data-import-open-scan>去扫描</button></p>' : ''}` : ''}
             </section>
             ${intro ? '<p class="wbo-subtle-tip">之后可在「世界书管理器 → 设置 → 角色与导入」修改。</p>' : `
                 <section class="wbo-card">

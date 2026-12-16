@@ -3,7 +3,7 @@
  */
 
 import {
-    applyPanelAdaptiveFlags, attachModalWindowControls, bringOverlayToFront, closeSubModal, createSubModal, getPanelTheme, isDesktopAutoFocusAllowed, UNDO_SVG } from '../panel-window.js';
+    applyPanelAdaptiveFlags, attachModalWindowControls, bringOverlayToFront, closeSubModal, createSubModal, getPanelTheme, isDesktopAutoFocusAllowed, openConfirmDialog, UNDO_SVG } from '../panel-window.js';
 import { syncGroupChevronIcon } from '../group-chevron-icon.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
 
@@ -2635,7 +2635,12 @@ async function handlePresetAction(button) {
         return applyUserTogglePreset(worldName, { id: 'backup', name: '操作前备份', states: config.toggleBackup.states });
     }
     if (action === 'replace-backup') {
-        if (!globalThis.confirm('用当前条目开关替换操作前备份？旧备份会被覆盖。')) return;
+        if (!(await openConfirmDialog({
+            title: '替换操作前备份',
+            message: '用当前条目开关替换操作前备份？旧备份会被覆盖。',
+            confirmText: '替换备份',
+            danger: true,
+        }))) return;
         config.toggleBackup = { createdAt: Date.now(), states: captureTogglePreset('backup', '操作前',
             getDatabaseActionableSummaries(_loadedSummaries, config)).states };
         saveBookConfigWithCleanEmpty(settings, worldName, config); refresh(); return;
@@ -2643,8 +2648,12 @@ async function handlePresetAction(button) {
     if (!preset) return;
     if (action === 'menu') {
         openFloatingMenu(button, [
-            { label: '用当前开关更新方案', icon: 'fa-floppy-disk', onClick: () => {
-                if (!globalThis.confirm(`用当前条目开关更新「${preset.name}」？`)) return;
+            { label: '用当前开关更新方案', icon: 'fa-floppy-disk', onClick: async () => {
+                if (!(await openConfirmDialog({
+                    title: '更新方案',
+                    message: `用当前条目开关更新「${preset.name}」？`,
+                    confirmText: '更新',
+                }))) return;
                 const current = getBookConfigMutable(getSettings(), worldName);
                 current.togglePresets = upsertTogglePreset(current.togglePresets, captureTogglePreset(preset.id, preset.name,
                     getDatabaseActionableSummaries(_loadedSummaries, current)));
@@ -2658,8 +2667,13 @@ async function handlePresetAction(button) {
                 refresh();
                 document.getElementById('weg-save-bar').scrollTop = 0;
             } },
-            { label: '删除方案', icon: 'fa-trash', onClick: () => {
-                if (!globalThis.confirm(`删除方案「${preset.name}」？当前条目开关不会改变。`)) return;
+            { label: '删除方案', icon: 'fa-trash', onClick: async () => {
+                if (!(await openConfirmDialog({
+                    title: '删除方案',
+                    message: `删除方案「${preset.name}」？当前条目开关不会改变。`,
+                    confirmText: '删除',
+                    danger: true,
+                }))) return;
                 const current = getBookConfigMutable(getSettings(), worldName);
                 current.togglePresets = current.togglePresets.filter((item) => item.id !== preset.id);
                 saveBookConfigWithCleanEmpty(getSettings(), worldName, current); refresh();
@@ -5449,12 +5463,17 @@ function wireSettingsSubmodal(host) {
         renderModalContents();
         showToast('info', `已重置「${_currentBook}」的分组和置顶，点底部撤销可恢复。`);
     });
-    dissolveAllBtn?.addEventListener('click', () => {
+    dissolveAllBtn?.addEventListener('click', async () => {
         const latest = getSettings();
         const allGroupedBooks = Object.entries(latest.books).filter(([, config]) => config.groups.length > 0);
         if (!allGroupedBooks.length) return;
         const groupCount = allGroupedBooks.reduce((sum, [, config]) => sum + config.groups.length, 0);
-        if (!globalThis.confirm(`解散 ${allGroupedBooks.length} 本世界书的 ${groupCount} 个条目分组？条目会回到未分组，可以逐本撤销。`)) return;
+        if (!(await openConfirmDialog({
+            title: '解散条目分组',
+            message: `解散 ${allGroupedBooks.length} 本世界书的 ${groupCount} 个条目分组？条目会回到未分组，可以逐本撤销。`,
+            confirmText: '确认解散',
+            danger: true,
+        }))) return;
         for (const [book, config] of allGroupedBooks) {
             pushUndoSnapshot(book, config);
             const dissolved = {

@@ -1472,3 +1472,12 @@
 .wbo-touch-window[data-wbo-hide-resize-icon] > .wbo-resize-se::after {
     content: none;
 }
+
+.wbo-btn.wbo-cov-split-pick {
+    justify-content: space-between;
+    width: 100%;
+}
+
+.wbo-import-open-scan-btn {
+    margin-left: 6px;
+}

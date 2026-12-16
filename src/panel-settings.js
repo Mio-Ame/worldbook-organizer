@@ -8,6 +8,7 @@ import {
     excludeChipAttrs,
     excludeChipInnerHtml,
     excludeCountText,
+    openConfirmDialog,
     syncAllOpenModalsTheme,
     syncExcludeChip,
     THEME_PALETTES,
@@ -979,7 +980,12 @@ function openSettingsModal() {
         const cur = _callbacks.getState().settings;
         const count = Object.keys(cur.aliases || {}).length;
         if (count === 0) return;
-        if (!globalThis.confirm(`确认清除全部 ${count} 个自定义显示名，一键恢复为世界书原文件名？\n（不会影响已有分组，且可在历史版本中回退）`)) return;
+        if (!(await openConfirmDialog({
+            title: '恢复原文件名',
+            message: `确认清除全部 ${count} 个自定义显示名，一键恢复为世界书原文件名？\n（不会影响已有分组，且可在历史版本中回退）`,
+            confirmText: '确认恢复',
+            danger: true,
+        }))) return;
         pushUndoSnapshot(cur, { count, label: '恢复原文件名' });
         cur.aliases = {};
         await _callbacks.onMutation({ save: true });
@@ -995,7 +1001,12 @@ function openSettingsModal() {
         const cur = _callbacks.getState().settings;
         const count = Object.keys(cur.notes || {}).length;
         if (count === 0) return;
-        if (!globalThis.confirm(`确认清空全部 ${count} 条世界书备注说明？\n（不会影响已有分组与名称，且可在历史版本中回退）`)) return;
+        if (!(await openConfirmDialog({
+            title: '清空全部说明',
+            message: `确认清空全部 ${count} 条世界书备注说明？\n（不会影响已有分组与名称，且可在历史版本中回退）`,
+            confirmText: '确认清空',
+            danger: true,
+        }))) return;
         pushUndoSnapshot(cur, { count, label: '清空全部说明' });
         cur.notes = {};
         await _callbacks.onMutation({ save: true });

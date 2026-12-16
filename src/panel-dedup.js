@@ -33,6 +33,7 @@ import {
     buildCharacterBindingIndex,
     buildPersonaBindingIndex,
     compareZhCn,
+    formatCharacterImportTime,
     isBookPinned,
 } from './core.js';
 import { alignWorldbookEntriesForStitch } from './core/stitch.js';
@@ -53,17 +54,23 @@ await loadWorkbenchStyles();
 const SIMILARITY_THRESHOLDS = [0.5, 0.6, 0.75, 0.9];
 
 function formatCharBindingSourceLabel(source) {
-    if (source === 'primary') return '主书';
-    if (source === 'extra') return '附加书';
-    if (source === 'embedded') return '同名内嵌';
+    if (source === 'primary') return '主绑定';
+    if (source === 'extra') return '附加绑定';
+    if (source === 'embedded') return '卡内自带（同名）';
     return '';
 }
 
 function buildBookSafetyMetaMap(worldNames) {
     const settings = getSettings();
     const globalSet = getActiveGlobalWorldSet();
+    const characters = getCharactersInMemory();
+    const charByAvatar = new Map();
+    for (const ch of Array.isArray(characters) ? characters : []) {
+        const avatar = String(ch?.avatar ?? '').trim();
+        if (avatar) charByAvatar.set(avatar, ch);
+    }
     const charIndex = buildCharacterBindingIndex({
-        characters: getCharactersInMemory(),
+        characters,
         charLore: getCharLoreEntries(),
         cachedCharBindings: settings.cachedCharBindings || {},
         worldNamesSet: new Set(worldNames),
@@ -72,7 +79,12 @@ function buildBookSafetyMetaMap(worldNames) {
     const activeChatWorld = String(globalThis.SillyTavern?.getContext?.()?.chatMetadata?.world_info || '').trim();
     const metaMap = new Map();
     for (const name of worldNames) {
-        const charBindings = charIndex.get(name) || [];
+        const rawCharBindings = charIndex.get(name) || [];
+        const charBindings = rawCharBindings.map((item) => {
+            const avatar = String(item?.avatar ?? '').trim();
+            const importTime = formatCharacterImportTime(charByAvatar.get(avatar));
+            return importTime ? { ...item, importTime } : { ...item };
+        });
         const personaBindings = personaIndex.get(name) || [];
         const isChatBound = Boolean(activeChatWorld && activeChatWorld === name);
         metaMap.set(name, {
@@ -422,16 +434,16 @@ export function openWorldbookDedupModal({
         if (isRecommendedKeep) badges.push('<span class="wbo-stitch-badge is-keep">推荐保留</span>');
         const hoverTitle = buildBindingHoverTitle(meta);
         const expanded = state.expandedBindingBooks.has(bookName);
+        const chevHtml = `<span class="wbo-dedup-badge-chev" aria-hidden="true">${expanded ? '▾' : '▸'}</span>`;
         if (meta.isGlobal) {
-            badges.push(`<button type="button" class="wbo-stitch-badge is-warn is-clickable" data-dedup-bind-detail="${esc(bookName)}" aria-expanded="${expanded ? 'true' : 'false'}" title="${esc(hoverTitle || '点击查看绑定详情')}">已全局</button>`);
+            badges.push(`<button type="button" class="wbo-stitch-badge is-warn is-clickable" data-dedup-bind-detail="${esc(bookName)}" aria-expanded="${expanded ? 'true' : 'false'}" title="${esc(hoverTitle || '点击查看绑定详情')}"><span>已全局</span>${chevHtml}</button>`);
         }
         const boundLabel = formatBoundSummaryLabel(meta);
         if (boundLabel) {
-            badges.push(`<button type="button" class="wbo-stitch-badge is-warn is-clickable" data-dedup-bind-detail="${esc(bookName)}" aria-expanded="${expanded ? 'true' : 'false'}" title="${esc(hoverTitle)}">${esc(boundLabel)}</button>`);
+            badges.push(`<button type="button" class="wbo-stitch-badge is-warn is-clickable" data-dedup-bind-detail="${esc(bookName)}" aria-expanded="${expanded ? 'true' : 'false'}" title="${esc(hoverTitle)}"><span>${esc(boundLabel)}</span>${chevHtml}</button>`);
         }
         if (meta.isPinned) badges.push('<span class="wbo-stitch-badge is-neutral">已收藏</span>');
-        if (Number.isFinite(meta.entryCount)) badges.push(`<span class="wbo-dedup-count-tag">${meta.entryCount} 条</span>`);
-        return badges.join(' ');
+        return badges.join('');
     }
 
     function renderBindingDetailHtml(bookName) {
@@ -442,11 +454,22 @@ export function openWorldbookDedupModal({
             items.push('<li><strong>全局生效</strong>：已启用为当前全局世界书</li>');
         }
         if (Array.isArray(meta.charBindings) && meta.charBindings.length > 0) {
-            const list = meta.charBindings.map((c) => {
+            const formatCharEntry = (c) => {
+                const parts = [esc(c.charName)];
+                if (c.importTime) parts.push(`<span class="wbo-dedup-bind-time">${esc(c.importTime)} 导入</span>`);
                 const tag = formatCharBindingSourceLabel(c.source);
-                return tag ? `${esc(c.charName)} <span class="wbo-dedup-bind-src">(${esc(tag)})</span>` : esc(c.charName);
-            }).join('、');
-            items.push(`<li><strong>绑定角色（${meta.charBindings.length}）</strong>：${list}</li>`);
+                if (tag) parts.push(`<span class="wbo-dedup-bind-src">${esc(tag)}</span>`);
+                if (c.orphan) parts.push('<span class="wbo-dedup-bind-src">已删角色残留</span>');
+                return parts.join('<span class="wbo-dedup-bind-sep" aria-hidden="true"> · </span>');
+            };
+            if (meta.charBindings.length === 1) {
+                items.push(`<li><strong>绑定角色</strong>：${formatCharEntry(meta.charBindings[0])}</li>`);
+            } else {
+                const charItemsHtml = meta.charBindings
+                    .map((c) => `<span class="wbo-dedup-bind-char-item">${formatCharEntry(c)}</span>`)
+                    .join('');
+                items.push(`<li><strong>绑定角色（${meta.charBindings.length}）</strong>：<div class="wbo-dedup-bind-char-list">${charItemsHtml}</div></li>`);
+            }
         }
         if (Array.isArray(meta.personaBindings) && meta.personaBindings.length > 0) {
             items.push(`<li><strong>绑定人设（${meta.personaBindings.length}）</strong>：${meta.personaBindings.map((p) => esc(p)).join('、')}</li>`);
@@ -459,14 +482,24 @@ export function openWorldbookDedupModal({
     }
 
     function renderBookRowItemHtml(bookName, isRecommendedKeep = false) {
+        const meta = state.metaMap.get(bookName) || {};
+        const countHtml = Number.isFinite(meta.entryCount)
+            ? `<span class="wbo-dedup-count-tag">${meta.entryCount} 条</span>`
+            : '';
+        const badgesHtml = renderSafetyBadges(bookName, isRecommendedKeep);
         return `
             <div class="wbo-dedup-book-item">
                 <div class="wbo-dedup-book-row">
                     <label class="wbo-dedup-del-hit" title="勾选以加入待删除">
                         <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-del-check value="${esc(bookName)}" ${state.selectedDelete.has(bookName) ? 'checked' : ''}>
                     </label>
-                    <span class="wbo-dedup-book-name" title="${esc(bookName)}">${middleNameHtml(bookName, esc)}</span>
-                    <span class="wbo-dedup-book-badges">${renderSafetyBadges(bookName, isRecommendedKeep)}</span>
+                    <div class="wbo-dedup-book-main">
+                        <div class="wbo-dedup-book-top">
+                            <span class="wbo-dedup-book-name" title="${esc(bookName)}">${middleNameHtml(bookName, esc)}</span>
+                            ${countHtml}
+                        </div>
+                        ${badgesHtml ? `<div class="wbo-dedup-book-badges">${badgesHtml}</div>` : ''}
+                    </div>
                 </div>
                 ${renderBindingDetailHtml(bookName)}
             </div>
@@ -517,7 +550,7 @@ export function openWorldbookDedupModal({
                         return `
                             <div class="wbo-dedup-card">
                                 <div class="wbo-dedup-card-head">
-                                    <span><strong>${g.books.length} 本完全相同</strong> · ${g.entryCount} 条</span>
+                                    <span class="wbo-dedup-card-title"><strong>${g.books.length} 本完全相同</strong> · ${g.entryCount} 条</span>
                                     <div class="wbo-dedup-card-btns">
                                         ${pairA && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify([pairA, pairB]))}">对比</button>` : ''}
                                         ${pairA && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify([pairA, pairB]))}">去缝合</button>` : ''}
@@ -545,10 +578,10 @@ export function openWorldbookDedupModal({
                         return `
                             <div class="wbo-dedup-card">
                                 <div class="wbo-dedup-card-head">
-                                    <span><strong>${esc(relationLabel)}</strong> · 共同 ${sharedEntries} 条</span>
+                                    <span class="wbo-dedup-card-title" title="${esc(relationLabel)} · 共同 ${sharedEntries} 条"><strong>${esc(relationLabel)}</strong> · 共同 ${sharedEntries} 条</span>
                                     <div class="wbo-dedup-card-btns">
                                         <button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify(books))}">对比</button>
-                                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-dedup-stitch="${esc(JSON.stringify(books))}">去缝合</button>
+                                        <button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(books))}">去缝合</button>
                                     </div>
                                 </div>
                                 <div class="wbo-dedup-book-list">
@@ -574,10 +607,10 @@ export function openWorldbookDedupModal({
                     return `
                         <div class="wbo-dedup-card">
                             <div class="wbo-dedup-card-head">
-                                <span>基准名：<strong>${esc(g.baseName)}</strong>（${g.books.length} 本）</span>
+                                <span class="wbo-dedup-card-title is-variant" title="基准名：${esc(g.baseName)}（${g.books.length} 本）"><span class="wbo-dedup-card-title-prefix">基准名：</span><strong class="wbo-dedup-card-title-main">${esc(g.baseName)}</strong><span class="wbo-dedup-card-title-suffix">（${g.books.length} 本）</span></span>
                                 <div class="wbo-dedup-card-btns">
                                     ${keep && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify([keep, pairB]))}">对比</button>` : ''}
-                                    ${keep && pairB ? `<button type="button" class="wbo-stitch-chip-btn is-primary" data-dedup-stitch="${esc(JSON.stringify([keep, pairB]))}">去缝合</button>` : ''}
+                                    ${keep && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify([keep, pairB]))}">去缝合</button>` : ''}
                                 </div>
                             </div>
                             <div class="wbo-dedup-book-list">

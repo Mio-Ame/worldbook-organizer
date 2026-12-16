@@ -13,7 +13,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 150px;
+    max-width: min(260px, 60vw);
 }
 
 /* 次级说明文字：与选项标题拉开层级（12px / 1.5 / 次级灰） */
@@ -1014,9 +1014,12 @@
 .wbo-prop-note-sub {
     font-size: 11px;
     color: var(--wbo-fg-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-word;
 }
 
 .wbo-prop-group-select {
@@ -1417,9 +1420,12 @@
     color: var(--wbo-fg-muted);
     padding-bottom: 4px;
     border-bottom: 1px solid var(--wbo-border);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-word;
 }
 
 /* Streaming full-text entry search modal */
@@ -1877,9 +1883,12 @@
     font-size: 12px;
     font-weight: 500;
     color: var(--wbo-fg);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-word;
 }
 
 .wbo-eb-row-meta {

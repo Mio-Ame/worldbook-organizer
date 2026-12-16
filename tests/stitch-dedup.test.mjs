@@ -8,11 +8,14 @@ import {
     alignWorldbookEntriesForStitch,
     applyPresetPromptPatch,
     buildGroupedSectionsForEntries,
+    buildStitchSearchSnippet,
     createEmptyPresetData,
     deleteFavoriteEntryGroup,
     discoverPresetPromptGroups,
     extractFavoriteEntriesForStitch,
     extractPresetEntriesForStitch,
+    findAllSearchHitRanges,
+    highlightSearchText,
     isEntryFavorited,
     mapPresetPromptToWorldbookEntry,
     mapWorldbookEntryToPresetPrompt,
@@ -997,8 +1000,9 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             const normTools = normalizeSettings({ managerHeaderTools: { dedup: false, stitch: false } }).managerHeaderTools;
             assert.deepEqual(normTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false });
 
-            // Verify popover z-index (45) and unified 30px / 22px button specs
-            assert.match(stitchCss, /\.wbo-stitch-rules-popover,\s*\n\.wbo-stitch-fav-picker\s*\{[^}]*z-index:\s*45;/);
+            // Verify popover z-index (45 rules / 10210 fav-picker) and unified 30px / 22px button specs
+            assert.match(stitchCss, /\.wbo-stitch-rules-popover\s*\{[^}]*z-index:\s*45;/);
+            assert.match(stitchCss, /\.wbo-stitch-fav-picker\s*\{[^}]*z-index:\s*10210;/);
             assert.match(stitchCss, /\.wbo-stitch-chip-btn\s*\{[^}]*height:\s*var\(--wbo-h-md,\s*30px\)\s*!important;/);
             assert.match(stitchCss, /\.wbo-diffview-save-btn\s*\{[^}]*height:\s*var\(--wbo-h-md,\s*30px\)\s*!important;/);
             assert.match(stitchCss, /\.wbo-diffview-back-btn\s*\{[^}]*height:\s*var\(--wbo-h-md,\s*30px\)\s*!important;/);
@@ -2150,9 +2154,9 @@ test('mobile UI polish: preset group ··· SVG order, AI create hides disable-o
     const settingsJs = readFileSync(new URL('../src/panel-settings.js', import.meta.url), 'utf8');
     const diffJs = readFileSync(new URL('../src/panel-stitch-diff.js', import.meta.url), 'utf8');
 
-    // Desktop 12.5/13px scale + Mobile >=16px zero-IME-zoom scale & compact height
+    // Desktop 12.5/13px scale + Mobile selects (12.5px), toolbar search (13px), and editable inputs/textareas (16px)
     assert.match(baseCss, /@media \(min-width:\s*768px\)\s*\{[\s\S]*?font-size:\s*12\.5px\s*!important;/);
-    assert.match(baseCss, /@media \(max-width:\s*767px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?font-size:\s*16px\s*!important;[\s\S]*?height:\s*32px\s*!important;/);
+    assert.match(baseCss, /@media \(max-width:\s*767px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?select:where\(:not\(\.wbo-diffview-col-pick\):not\(\.wbo-acc-sort-select\)\)[\s\S]*?font-size:\s*12\.5px\s*!important;[\s\S]*?:is\(input\[type="search"\],\s*input\.wbo-search-input,\s*input#wbo-mgr-search-input,\s*input\.wbo-acc-search\)[\s\S]*?font-size:\s*13px\s*!important;[\s\S]*?font-size:\s*16px\s*!important;[\s\S]*?height:\s*32px\s*!important;/);
     assert.match(quickCss, /\.wbo-modal \.wbo-input:not\(\[type="search"\]\),\s*\.wbo-modal \.wbo-textarea\s*\{\s*font-size:\s*16px\s*!important;/);
     assert.match(s2Css, /\.wbo-pop-search\s*\{[^}]*font-size:\s*16px\s*!important;/);
     assert.match(replaceCss, /\.wbo-modal \.wbo-diffview-root\.is-mobile-editor-focus :is\(\.wbo-diffview-textarea,\s*\.wbo-diffview-backdrop\)\s*\{[^}]*font-size:\s*16px\s*!important;/);
@@ -2473,6 +2477,318 @@ test('Stitch Workbench: preset picker shows full wrapped names, fav footer isola
     } finally {
         handle?.close();
         resetStitchSessionStore();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('Phase 1 regressions: zero globalThis.confirm, safe search highlight/locator, conditional confirm footer, 3-choice & themed confirm', async () => {
+    const { readFileSync, readdirSync, statSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const srcRoot = fileURLToPath(new URL('../src', import.meta.url));
+    const walkJs = (dir) => {
+        const out = [];
+        for (const name of readdirSync(dir)) {
+            const full = join(dir, name);
+            if (statSync(full).isDirectory()) out.push(...walkJs(full));
+            else if (name.endsWith('.js')) out.push(full);
+        }
+        return out;
+    };
+    for (const file of walkJs(srcRoot)) {
+        const raw = readFileSync(file, 'utf8');
+        const noComments = raw.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+        assert.equal(/\b(?:globalThis|window)\.confirm\s*\(/.test(noComments), false, `unexpected native confirm() in ${file}`);
+    }
+
+    // 1. Safe pure-string search highlighting & snippets (including regex metacharacters and HTML payloads)
+    const escHtml = (v) => String(v ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;');
+    assert.equal(
+        highlightSearchText('欢迎 你好 <script>alert(1)</script> 你好', '你好', escHtml),
+        '欢迎 <mark class="wbo-stitch-hit-mark">你好</mark> &lt;script&gt;alert(1)&lt;/script&gt; <mark class="wbo-stitch-hit-mark">你好</mark>',
+    );
+    assert.equal(
+        highlightSearchText('前缀 [test] 后缀', '[TEST]', escHtml),
+        '前缀 <mark class="wbo-stitch-hit-mark">[test]</mark> 后缀',
+    );
+    assert.equal(
+        buildStitchSearchSnippet({ title: '你好标题', keys: ['a'], content: '你好正文' }, '你好', escHtml),
+        null,
+    );
+    const keySnip = buildStitchSearchSnippet({ title: '普通条目', keys: ['k1', '目标[test]词'], content: '其他内容' }, '[test]', escHtml);
+    assert.equal(keySnip?.label, '关键词');
+    assert.match(keySnip?.html || '', /<mark class="wbo-stitch-hit-mark">\[test\]<\/mark>/);
+    const bodySnip = buildStitchSearchSnippet({ title: '普通条目', keys: ['x'], content: '前面长文本内容之后出现你好世界与结尾' }, '你好', escHtml, { contextChars: 6 });
+    assert.equal(bodySnip?.label, '正文');
+    assert.match(bodySnip?.html || '', /<mark class="wbo-stitch-hit-mark">你好<\/mark>/);
+    assert.deepEqual(findAllSearchHitRanges('第一行\r\n第二行 你好 你好', '你好'), [
+        { start: 8, end: 10 },
+        { start: 11, end: 13 },
+    ]);
+
+    // 2. Entry footer hides 确认 cleanly and reveals on edit
+    const { renderStitchEntryFooter } = await import('../src/stitch-entry-footer.js');
+    const cleanFooter = renderStitchEntryFooter({ side: 'left', uid: '1', hasPendingEdit: false }, escHtml);
+    assert.match(cleanFooter, /data-ie-save="left"[^>]*hidden/);
+    const dirtyFooter = renderStitchEntryFooter({ side: 'left', uid: '1', hasPendingEdit: true }, escHtml);
+    assert.match(dirtyFooter, /is-dirty-confirm/);
+    assert.equal(/data-ie-save="left"[^>]*hidden/.test(dirtyFooter), false);
+
+    // 3. Live DOM behavior: conditional footer, search highlight + locate, 3-choice close modal, fav batch move, compact fav switcher & quiet toasts
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const prevToastr = globalThis.toastr;
+    const pw = await import('../src/panel-window.js');
+    const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
+    const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+    const prevCallbacks = pw._callbacks;
+    resetStitchSessionStore();
+
+    const toasts = [];
+    globalThis.toastr = {
+        success: (msg) => toasts.push(['success', String(msg)]),
+        info: (msg) => toasts.push(['info', String(msg)]),
+        warning: (msg) => toasts.push(['warning', String(msg)]),
+        error: (msg) => toasts.push(['error', String(msg)]),
+    };
+
+    const settings = normalizeSettings({
+        favoriteEntryGroups: [{ id: 'fg1', name: '常用文风' }, { id: 'fg2', name: '人物补充' }],
+        favoriteEntries: [
+            { id: 'f1', sourceKind: 'worldbook', sourceName: '左书', sourceUid: '0', title: '收藏甲', content: '甲内容', groupId: 'fg1' },
+            { id: 'f2', sourceKind: 'worldbook', sourceName: '左书', sourceUid: '1', title: '收藏乙', content: '乙内容', groupId: 'fg1' },
+            { id: 'f3', sourceKind: 'worldbook', sourceName: '左书', sourceUid: '2', title: '收藏丙', content: '丙内容', groupId: '' },
+        ],
+    });
+    const wbLeft = {
+        entries: {
+            0: { uid: 0, comment: '收藏甲', key: ['词A'], content: '你好，这里是第一处你好与[test]正文。', disable: false, order: 10, depth: 4, constant: false },
+            1: { uid: 1, comment: '纯正文字条', key: ['关键词X'], content: '这里长长的前导文本里有第二处[test]标签。', disable: false, order: 20, depth: 4, constant: false },
+        },
+    };
+    const wbRight = {
+        entries: {
+            0: { uid: 0, comment: '右条目', key: ['r'], content: '右侧初始内容', disable: false, order: 10, depth: 4, constant: false },
+        },
+    };
+
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => ['左书', '右书'],
+            world_names: ['左书', '右书'],
+            extensionSettings: { worldbook_organizer: settings },
+            saveSettingsDebounced: () => {},
+            oai_settings: {},
+            chatCompletionSettings: {},
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (u.includes('/api/worldinfo/get')) {
+            if (body.name === '左书') return { ok: true, json: async () => structuredClone(wbLeft) };
+            return { ok: true, json: async () => structuredClone(wbRight) };
+        }
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings, worldNames: ['左书', '右书'] }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+
+    let handle;
+    try {
+        handle = openWorldbookStitchModal({ stack: true, leftBook: '左书', rightBook: '右书' });
+        await new Promise((r) => setTimeout(r, 80));
+
+        // 3a. Search highlight + snippet + locate hit
+        const leftSearch = handle.modal.querySelector('[data-pane-search="left"]');
+        leftSearch.value = '[test]';
+        leftSearch.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 150));
+        const snip = handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] .wbo-stitch-hit-snippet');
+        assert.equal(snip?.querySelector('.wbo-stitch-hit-mark')?.textContent, '[test]', 'collapsed search row renders safe snippet mark');
+
+        // Expand uid 1 and click locate hit + test dirty confirm visibility
+        handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-toggle-expand="left"]').click();
+        const saveBtnBefore = handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-ie-save="left"]');
+        assert.equal(saveBtnBefore?.hidden, true, '确认 button starts hidden when untouched');
+        const locateBtn = handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-ie-locate-hit="left"]');
+        assert.ok(locateBtn, 'expanded entry with matching content shows 定位命中 button');
+        const ta = handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-ie-field="content"]');
+        locateBtn.click();
+        assert.equal(ta.value.slice(ta.selectionStart, ta.selectionEnd).toLowerCase(), '[test]', '定位命中 selects exact match in textarea');
+
+        // Typing into textarea reveals 确认 immediately with .is-dirty-confirm
+        ta.value = '这里长长的前导文本里有第二处[test]标签已改。';
+        ta.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        assert.equal(saveBtnBefore.hidden, false, 'editing inline content reveals 确认 button');
+        assert.ok(saveBtnBefore.classList.contains('is-dirty-confirm'));
+        saveBtnBefore.click();
+        await new Promise((r) => setTimeout(r, 40));
+        const saveBtnAfter = handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-ie-save="left"]');
+        assert.equal(saveBtnAfter?.hidden, true, 'saving inline edit re-hides 确认 button');
+
+        // Clear search filter
+        leftSearch.value = '';
+        leftSearch.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 140));
+
+        // 3b. Restraint toasts: batch favorite & copy to empty side produce zero success toast
+        toasts.length = 0;
+        handle.modal.querySelector('[data-toggle-multi-all]').click();
+        const rightRowCb = handle.modal.querySelector('[data-stitch-pane="right"] [data-entry-check="right"]');
+        rightRowCb.checked = true;
+        rightRowCb.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        handle.modal.querySelector('[data-batch-copy-other="right"]').click();
+        await new Promise((r) => setTimeout(r, 60));
+        assert.equal(toasts.some(([kind]) => kind === 'success'), false, 'normal copy to draft stays silent without redundant success toast');
+
+        // 3c. Favorites multi-select 移入分组 moves 3 entries & compact fav header switches group
+        handle.modal.querySelector('[data-kind-switch="left"][data-kind="favorites"]').click();
+        await new Promise((r) => setTimeout(r, 60));
+        handle.modal.querySelector('[data-select-all="left"]')?.click();
+        const moveBtn = handle.modal.querySelector('[data-fav-batch-move-group="left"]');
+        assert.ok(moveBtn, 'favorites multi-select bar renders 移入分组 button');
+        toasts.length = 0;
+        moveBtn.click();
+        const picker = handle.modal.querySelector('[data-stitch-fav-picker]');
+        assert.ok(picker, 'clicking 移入分组 opens favorite group picker in move mode');
+        picker.querySelector('[data-fav-picker-group="fg2"]').click();
+        assert.equal(settings.favoriteEntries.every((f) => f.groupId === 'fg2'), true, 'all 3 selected favorites moved to fg2');
+        assert.equal(handle.modal.querySelector('[data-stitch-fav-picker]'), null, 'batch move closes picker after pick');
+        assert.equal(handle.modal.querySelectorAll('[data-stitch-pane="left"] [data-entry-check="left"]:checked').length, 0, 'batch move clears multi-select');
+        assert.equal(toasts.some(([kind]) => kind === 'success'), false, 'favorites batch move emits zero success toast');
+
+        // Compact phone favorites dropdown trigger opens portal and switches group
+        const leftPane = handle.modal.querySelector('[data-stitch-pane="left"]');
+        leftPane.classList.add('is-head-compact');
+        const compactTrig = leftPane.querySelector('[data-compact-fav-trigger="left"]');
+        assert.ok(compactTrig && compactTrig.tagName === 'BUTTON', 'compact header renders clickable button for favorites');
+        compactTrig.click();
+        const favDrop = dom.doc.querySelector('[data-compact-fav-popover="left"]');
+        assert.ok(favDrop, 'clicking compact favorites trigger opens body portal listbox');
+        assert.ok(favDrop.querySelector('[data-compact-fav-opt="left"][data-fav-group-id="fg2"]'), 'dropdown lists target favorite group with count');
+        favDrop.querySelector('[data-compact-fav-opt="left"][data-fav-group-id="fg2"]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(handle.modal.querySelector('[data-compact-fav-trigger="left"]')?.textContent.includes('人物补充'), true, 'compact header label reflects switched group');
+
+        // 3d. Three-choice close dialog uses .wbo-btn-danger-ghost and clean non-duplicate copy
+        handle.modal.querySelector('[data-stitch-close]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        const discardBtn = dom.doc.querySelector('[data-wbo-close-discard]');
+        const saveCloseBtn = dom.doc.querySelector('[data-wbo-close-save]');
+        const closeMsg = discardBtn?.closest('.wbo-modal')?.querySelector('.wbo-confirm-msg')?.textContent || '';
+        assert.ok(discardBtn?.classList.contains('wbo-btn-danger-ghost'), '放弃修改 uses lightweight wbo-btn-danger-ghost');
+        assert.equal(discardBtn?.classList.contains('wbo-btn-danger'), false);
+        assert.ok(saveCloseBtn?.classList.contains('wbo-btn-primary'));
+        assert.equal(closeMsg.startsWith('存在没有保存的修改'), false, 'body drops redundant duplicate prefix');
+        dom.doc.querySelector('[data-wbo-close-keep]')?.click();
+    } finally {
+        handle?.close();
+        resetStitchSessionStore();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        if (prevToastr === undefined) delete globalThis.toastr;
+        else globalThis.toastr = prevToastr;
+        dom.restore();
+    }
+});
+
+test('Dedup modal: card head suffix split, book row top count + badge sub-row, clickable chevrons & multi-char import time details', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const pw = await import('../src/panel-window.js');
+    const prevCallbacks = pw._callbacks;
+
+    const settings = normalizeSettings({ autoScanNewCharacters: false });
+    const sharedWorld = {
+        entries: {
+            0: { uid: 0, comment: '共同设定', key: ['k'], content: '相同设定正文内容', disable: false },
+            1: { uid: 1, comment: '补充条目', key: ['x'], content: '第二条相同正文', disable: false },
+        },
+    };
+    const variantV2 = structuredClone(sharedWorld);
+    variantV2.entries[1].content = '第二条有所修改的新版正文';
+    const worldbooks = {
+        '超长世界书名称测试版本 (1)': structuredClone(sharedWorld),
+        '超长世界书名称测试版本 (2)': variantV2,
+    };
+    const chars = [
+        { name: '角色甲', avatar: 'a.png', create_date: '2026-12-10 @14h 22m 00s 000ms', data: { name: '角色甲', extensions: { world: '超长世界书名称测试版本 (1)' } } },
+        { name: '角色乙', avatar: 'b.png', date_added: '2026-12-11T09:15:00Z', data: { name: '角色乙', character_book: { name: '超长世界书名称测试版本 (1)', entries: [] } } },
+    ];
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            characters: chars,
+            getWorldInfoNames: () => Object.keys(worldbooks),
+            world_names: Object.keys(worldbooks),
+            extensionSettings: { worldbook_organizer: settings },
+            saveSettingsDebounced: () => {},
+            oai_settings: {},
+            chatCompletionSettings: {},
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (u.includes('/api/worldinfo/get')) return { ok: true, json: async () => structuredClone(worldbooks[body.name] || { entries: {} }) };
+        return { ok: true, json: async () => ({ ok: true }) };
+    };
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings, worldNames: Object.keys(worldbooks) }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+
+    let dedup;
+    try {
+        const { openWorldbookDedupModal } = await import('../src/panel-dedup.js');
+        dedup = openWorldbookDedupModal({ stack: true });
+        dedup.modal.querySelector('[data-dedup-start]')?.click();
+        await new Promise((r) => setTimeout(r, 80));
+
+        // Variant tab has prefix + middle + (2 本) suffix + non-primary 去缝合
+        dedup.modal.querySelector('[data-dedup-cat="variant"]').click();
+        const varHead = dedup.modal.querySelector('.wbo-dedup-card-head');
+        assert.ok(varHead?.querySelector('.wbo-dedup-card-title.is-variant'));
+        assert.ok(varHead?.querySelector('.wbo-dedup-card-title-suffix')?.textContent.includes('2 本'));
+        const stitchBtn = varHead?.querySelector('[data-dedup-stitch]');
+        assert.equal(stitchBtn?.classList.contains('is-primary'), false, 'dedup card 去缝合 omits repeated solid is-primary');
+
+        // Row splits N 条 into .wbo-dedup-book-top and badges into .wbo-dedup-book-badges
+        const firstRow = dedup.modal.querySelector('.wbo-dedup-book-row');
+        const bookTop = firstRow?.querySelector('.wbo-dedup-book-top');
+        const bookBadges = firstRow?.querySelector('.wbo-dedup-book-badges');
+        assert.ok(bookTop?.querySelector('.wbo-dedup-book-name'));
+        assert.equal(bookTop?.querySelector('.wbo-dedup-count-tag')?.textContent.trim(), '2 条');
+        assert.ok(bookBadges && !bookBadges.querySelector('.wbo-dedup-count-tag'), 'count tag stays in top row outside badge sub-row');
+
+        // Clickable badge includes expand chevron ▸ -> ▾ and multi-character binding list shows plain labels + import time
+        const bindBtn = firstRow?.querySelector('[data-dedup-bind-detail]');
+        assert.ok(bindBtn?.querySelector('.wbo-dedup-badge-chev')?.textContent.trim() === '▸');
+        bindBtn.click();
+        const afterBtn = dedup.modal.querySelector('.wbo-dedup-book-row [data-dedup-bind-detail]');
+        assert.equal(afterBtn?.querySelector('.wbo-dedup-badge-chev')?.textContent.trim(), '▾');
+        const charItems = [...dedup.modal.querySelectorAll('.wbo-dedup-bind-char-item')].map((el) => el.textContent);
+        assert.equal(charItems.length, 2, 'multiple character bindings render as distinct lines');
+        assert.ok(charItems.some((t) => t.includes('角色甲') && t.includes('主绑定') && t.includes('导入')));
+        assert.ok(charItems.some((t) => t.includes('角色乙') && t.includes('卡内自带（同名）') && t.includes('导入')));
+    } finally {
+        dedup?.close();
         pw.bindPanelCallbacks(prevCallbacks);
         globalThis.SillyTavern = prevST;
         globalThis.fetch = prevFetch;

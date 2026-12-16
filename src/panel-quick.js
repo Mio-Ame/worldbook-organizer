@@ -14,6 +14,7 @@ import {
     esc,
     isDesktopAutoFocusAllowed,
     MANAGER_OVERLAY_ID,
+    openConfirmDialog,
     UNDO_SVG,
     WAND_ENTRY_ID,
     WI_QUICK_ACTIONS_ID,
@@ -950,7 +951,11 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         } else if (act === 'overwrite-current') {
             const activeGlobals = getActiveGlobalWorldSet();
             if (activeGlobals.size === 0) return;
-            if (!globalThis.confirm(`确认将组合「${preset.name}」的内容更新为当前已开的 ${activeGlobals.size} 本全局世界书？`)) return;
+            if (!(await openConfirmDialog({
+                title: '更新全局组合',
+                message: `确认将组合「${preset.name}」的内容更新为当前已开的 ${activeGlobals.size} 本全局世界书？`,
+                confirmText: '更新',
+            }))) return;
             upsertGlobalPreset(settings, { id: preset.id, name: preset.name, books: activeGlobals });
             await _callbacks.onMutation({ save: true, uiOnly: true });
             syncManagerComboStripUi();
@@ -959,7 +964,12 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         } else if (act === 'edit') {
             openEditView({ preset });
         } else if (act === 'delete') {
-            if (!globalThis.confirm(`确认删除全局组合「${preset.name}」？\n（仅删除保存的组合方案，不会关闭或删除世界书本身）`)) return;
+            if (!(await openConfirmDialog({
+                title: '删除全局组合',
+                message: `确认删除全局组合「${preset.name}」？\n（仅删除保存的组合方案，不会关闭或删除世界书本身）`,
+                confirmText: '删除',
+                danger: true,
+            }))) return;
             if (deleteGlobalPreset(settings, preset.id)) {
                 await _callbacks.onMutation({ save: true, uiOnly: true });
                 syncManagerComboStripUi();
@@ -1411,7 +1421,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
             showToast('info', `已撤回，恢复 ${sw.nextActive.length} 本全局世界书`);
         }
     });
-    qhubListEl?.addEventListener('click', (ev) => {
+    qhubListEl?.addEventListener('click', async (ev) => {
         const target = ev.target instanceof Element ? ev.target : null;
         if (!target || !_callbacks) return;
         const cur = _callbacks.getState().settings;
@@ -1486,7 +1496,12 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
             const id = delBtn.getAttribute('data-qhub-delete') || '';
             const preset = (cur.globalPresets || []).find((p) => p.id === id);
             if (!preset) return;
-            if (!globalThis.confirm(`确认删除全局组合「${preset.name}」吗？\n（仅删除组合方案，不会删除世界书）`)) return;
+            if (!(await openConfirmDialog({
+                title: '删除全局组合',
+                message: `确认删除全局组合「${preset.name}」吗？\n（仅删除组合方案，不会删除世界书）`,
+                confirmText: '删除',
+                danger: true,
+            }))) return;
             deleteGlobalPreset(cur, id);
             void _callbacks.onMutation({ save: true, uiOnly: true });
             syncManagerComboStripUi();

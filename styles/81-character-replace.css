@@ -318,9 +318,8 @@
 }
 
 .wbo-replace-book-source {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-word;
 }
 
 .wbo-replace-book-source-mobile { display: none; }
@@ -368,11 +367,13 @@
 
 .wbo-replace-overview .wbo-replace-stitch-entry .wbo-stitch-entry-name {
     flex: 1 1 0;
-    display: block;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-word;
 }
 
 .wbo-replace-empty {
@@ -467,12 +468,15 @@
     .wbo-diffview-mobile-focus-title {
         flex: 1 1 auto;
         min-width: 0;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
         overflow: hidden;
         color: var(--wbo-st-fg);
         font-size: 12px;
         font-weight: 600;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        white-space: normal;
+        word-break: break-word;
     }
 
     .wbo-diffview-mobile-focusbar button {
@@ -626,7 +630,7 @@
 
 .wbo-replace-entry-copy { flex: 1 1 auto; display: grid; min-width: 0; gap: 2px; }
 .wbo-replace-overview .wbo-replace-stitch-entry .wbo-stitch-entry-name { flex: initial; }
-.wbo-replace-old-name { overflow: hidden; color: var(--wbo-st-fg-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.wbo-replace-old-name { color: var(--wbo-st-fg-muted); font-size: 11px; white-space: normal; word-break: break-word; }
 .wbo-replace-pair-empty { padding: 6px 8px; }
 
 .wbo-replace-pair-diff-badge {

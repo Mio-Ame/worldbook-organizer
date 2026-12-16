@@ -147,18 +147,18 @@ details[open] > summary .wbo-details-chev {
     justify-content: center !important;
     width: 100% !important;
     min-width: 0 !important;
-    height: 28px !important;
-    padding: 0 8px !important;
+    min-height: 28px !important;
+    padding: 4px 8px !important;
     margin: 0 !important;
     border-radius: 8px !important;
     border: 1px solid var(--wbo-border) !important;
     background: var(--wbo-bg) !important;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    word-break: break-word;
+    text-align: center;
     color: var(--wbo-fg) !important;
     font-size: 11.5px !important;
-    line-height: 1 !important;
+    line-height: 1.25 !important;
     cursor: pointer;
     box-shadow: none !important;
     transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
@@ -786,9 +786,8 @@ details[open] > summary .wbo-details-chev {
     font-size: 13px;
     font-weight: 500;
     color: var(--wbo-fg);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-word;
 }
 
 .wbo-gm-actions {
@@ -871,9 +870,12 @@ details[open] > summary .wbo-details-chev {
 .wbo-progress-head > span {
     flex: 1;
     min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-word;
 }
 
 .wbo-progress-cancel-btn {

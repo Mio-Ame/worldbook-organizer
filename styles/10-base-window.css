@@ -1463,6 +1463,32 @@
     border-color: var(--wbo-accent-hover) !important;
 }
 
+.wbo-btn.wbo-btn-danger-ghost {
+    background: color-mix(in srgb, var(--wbo-danger, #c43b3b) 7%, transparent) !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-danger, #c43b3b) 42%, var(--wbo-border)) !important;
+    color: var(--wbo-danger, #c43b3b) !important;
+}
+
+.wbo-btn.wbo-btn-danger-ghost:hover {
+    background: color-mix(in srgb, var(--wbo-danger, #c43b3b) 14%, transparent) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger, #c43b3b) 62%, var(--wbo-border)) !important;
+}
+
+.wbo-confirm-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.wbo-confirm-msg {
+    margin: 0;
+    line-height: 1.55;
+    font-size: 13px;
+    color: var(--wbo-fg);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
 .wbo-tool-btn:disabled,
 .wbo-btn:disabled {
     opacity: 0.45 !important;
@@ -1602,13 +1628,16 @@
     min-height: 30px !important;
 }
 
-/* WHY: Preserve >= 16px on mobile/coarse viewports to prevent iOS Safari / TauriTavern WKWebView
-   focus auto-zoom and IME cursor shifts, while tightening compact mobile control height/padding.
+/* WHY: On mobile/coarse viewports, preserve >= 16px ONLY on <textarea> and non-search editable
+   text/number <input> fields (entry/property/title/project editors) so iOS Safari / TauriTavern
+   WKWebView never auto-zooms or shifts IME carets. Keep <select> controls (including
+   .wbo-acc-sort-select) at 12.5px / 11.5px and toolbar single-line search inputs (.wbo-search-input,
+   #wbo-mgr-search-input, .wbo-acc-search, [type="search"]) at 13px so labels/rows never clip.
    Desktop (>= 768px) restores the crisp 12.5px single-line / 13px textarea scale.
    .wbo-diffview-meta-editor overrides at higher specificity in 93-compare-editor.css (R50),
    and .wbo-mp-popover keeps its own picker sizing rules. */
 @media (min-width: 768px) {
-    :is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) :is(input, select):where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not(.wbo-diffview-col-pick)) {
+    :is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) :is(input, select):where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not(.wbo-diffview-col-pick):not(.wbo-acc-sort-select):not(.wbo-group-pick-filter)) {
         font-size: 12.5px !important;
         min-height: 30px;
         line-height: 1.35;
@@ -1624,12 +1653,22 @@
 }
 
 @media (max-width: 767px), (pointer: coarse) {
-    :is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) :is(input, select):where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not(.wbo-diffview-col-pick)) {
+    :is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) select:where(:not(.wbo-diffview-col-pick):not(.wbo-acc-sort-select)) {
+        font-size: 12.5px !important;
+        line-height: 1.35;
+    }
+
+    :is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) :is(input[type="search"], input.wbo-search-input, input#wbo-mgr-search-input, input.wbo-acc-search):not(.wbo-group-pick-filter) {
+        font-size: 13px !important;
+        line-height: 1.4;
+    }
+
+    :is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) input:where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not([type="search"]):not(.wbo-search-input):not(.wbo-acc-search):not(.wbo-group-pick-filter)) {
         font-size: 16px !important;
         line-height: 1.3;
     }
 
-    :is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) :is(input, select):where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not(.wbo-diffview-col-pick):not(.wbo-stitch-filter-input):not(.wbo-stitch-policy-select):not(.wbo-stitch-num-input)) {
+    :is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) input:where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not([type="search"]):not(.wbo-search-input):not(.wbo-acc-search):not(.wbo-group-pick-filter):not(.wbo-stitch-filter-input):not(.wbo-stitch-num-input):not(.weg-input)) {
         height: 32px !important;
         min-height: 32px !important;
         padding-top: 3px !important;

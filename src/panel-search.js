@@ -17,6 +17,7 @@ import {
     esc,
     isDesktopAutoFocusAllowed,
     MANAGER_OVERLAY_ID,
+    openConfirmDialog,
 } from './panel-window.js';
 import {
     _activePreviewControllers,
@@ -421,8 +422,14 @@ function openBookEntryBrowserModal(bookMetaOrName, { initialUid = null, stack = 
     const hostEl = modal.querySelector('#wbo-eb-acc-host');
     if (!(bodyEl instanceof HTMLElement) || !(hostEl instanceof HTMLElement)) return;
 
-    const closeThis = () => {
-        if (accCtrl?.hasDirtyEditors?.() && !globalThis.confirm('有未保存的条目修改，确认放弃并关闭？')) {
+    const closeThis = async () => {
+        if (accCtrl?.hasDirtyEditors?.() && !(await openConfirmDialog({
+            title: '有未保存的修改',
+            message: '有未保存的条目修改，确认放弃并关闭？',
+            confirmText: '放弃并关闭',
+            cancelText: '继续编辑',
+            danger: true,
+        }))) {
             return;
         }
         accCtrl?.destroy?.();
@@ -430,10 +437,16 @@ function openBookEntryBrowserModal(bookMetaOrName, { initialUid = null, stack = 
         closeSubModal({ overlay });
     };
 
-    bodyEl.querySelector('#wbo-eb-back-btn')?.addEventListener('click', closeThis);
-    bodyEl.querySelector('#wbo-eb-close-btn')?.addEventListener('click', closeThis);
-    bodyEl.querySelector('#wbo-eb-open-native-btn')?.addEventListener('click', () => {
-        if (accCtrl?.hasDirtyEditors?.() && !globalThis.confirm('有未保存的条目修改，确认直接前往酒馆编辑器？')) {
+    bodyEl.querySelector('#wbo-eb-back-btn')?.addEventListener('click', () => { void closeThis(); });
+    bodyEl.querySelector('#wbo-eb-close-btn')?.addEventListener('click', () => { void closeThis(); });
+    bodyEl.querySelector('#wbo-eb-open-native-btn')?.addEventListener('click', async () => {
+        if (accCtrl?.hasDirtyEditors?.() && !(await openConfirmDialog({
+            title: '有未保存的修改',
+            message: '有未保存的条目修改，确认直接前往酒馆编辑器？',
+            confirmText: '放弃并前往',
+            cancelText: '继续编辑',
+            danger: true,
+        }))) {
             return;
         }
         accCtrl?.destroy?.();

@@ -1653,6 +1653,73 @@ function openInlineTextPrompt({
 }
 
 /**
+ * Shared themed asynchronous confirmation dialog (safe replacement for `window.confirm()`
+ * in iOS WKWebView / TauriTavern, compatible with all 5 themes light/dark and ESC/backdrop dismiss).
+ * @param {{ title?: string, message?: string, confirmText?: string, cancelText?: string, danger?: boolean, dismissValue?: any }} [opts]
+ * @returns {Promise<boolean>}
+ */
+function openConfirmDialog({
+    title = '请确认',
+    message = '',
+    confirmText = '确定',
+    cancelText = '取消',
+    danger = false,
+    dismissValue = false,
+} = {}) {
+    return new Promise((resolve) => {
+        let settled = false;
+        let dlgOverlay = null;
+        const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            document.removeEventListener('keydown', onEsc, true);
+            if (dlgOverlay) closeSubModal({ overlay: dlgOverlay });
+            resolve(val);
+        };
+        const onEsc = (ev) => {
+            if (ev.key === 'Escape') {
+                ev.preventDefault();
+                ev.stopPropagation();
+                finish(dismissValue);
+            }
+        };
+        const dlg = createSubModal(title, `
+            <div class="wbo-confirm-body">
+                <p class="wbo-confirm-msg">${esc(message)}</p>
+                <div class="wbo-modal-footer wbo-footer-pair">
+                    <button type="button" class="wbo-btn ${danger ? 'wbo-btn-danger-ghost' : 'wbo-btn-primary'}" data-wbo-confirm-ok>${esc(confirmText)}</button>
+                    <button type="button" class="wbo-btn" data-wbo-confirm-cancel>${esc(cancelText)}</button>
+                </div>
+            </div>
+        `, {
+            stack: true,
+            prompt: true,
+            autoHeight: true,
+            windowClass: 'wbo-confirm-modal',
+            onCleanup: () => {
+                document.removeEventListener('keydown', onEsc, true);
+                if (!settled) {
+                    settled = true;
+                    resolve(dismissValue);
+                }
+            },
+        });
+        dlgOverlay = dlg?.overlay || null;
+        const dlgModal = dlg?.modal || null;
+        if (!dlgModal) {
+            resolve(false);
+            return;
+        }
+        document.addEventListener('keydown', onEsc, true);
+        dlgOverlay?.addEventListener('click', (ev) => {
+            if (ev.target === dlgOverlay) finish(dismissValue);
+        });
+        dlgModal.querySelector('[data-wbo-confirm-ok]')?.addEventListener('click', () => finish(true));
+        dlgModal.querySelector('[data-wbo-confirm-cancel]')?.addEventListener('click', () => finish(false));
+    });
+}
+
+/**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
 function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot = document.body } = {}) {
@@ -1803,6 +1870,7 @@ export {
     HISTORY_SVG,
     isDesktopAutoFocusAllowed,
     MANAGER_OVERLAY_ID,
+    openConfirmDialog,
     openInlineTextPrompt,
     PROMPT_OVERLAY_ID,
     registerOpenPopover,

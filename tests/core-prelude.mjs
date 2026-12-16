@@ -693,9 +693,21 @@ export function installMockNativeFilterDom({ innerWidth = 390, innerHeight = 844
     class MockTextAreaElement extends MockElement {
         constructor() {
             super('textarea');
-            this.value = '';
+            this._hasValue = false;
+            this._value = '';
             this.selectionStart = 0;
             this.selectionEnd = 0;
+        }
+        get value() {
+            return this._hasValue ? this._value : this.textContent;
+        }
+        set value(v) {
+            this._hasValue = true;
+            this._value = String(v ?? '');
+        }
+        setSelectionRange(start, end) {
+            this.selectionStart = start;
+            this.selectionEnd = end;
         }
     }
     class MockButtonElement extends MockElement {
