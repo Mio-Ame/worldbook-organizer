@@ -49,6 +49,26 @@ const NOTE_EXAMPLES = {
     optimize: ['只精简不改语义', '去掉绝对化禁令', '合并组内重复条目', '贴合目标平均篇幅'],
 };
 
+/**
+ * Human-readable side label for AI stitching. Favorites are read-only targets and must never
+ * expose internal sentinel/group identifiers in UI buttons; when used as a source, map the
+ * current favorite filter to its readable label instead.
+ */
+export function formatStitchAiSideDisplayName(sideInfo, favoriteGroups = [], { source = false } = {}) {
+    if (!sideInfo || typeof sideInfo !== 'object') return '';
+    const rawName = String(sideInfo.name ?? '').trim();
+    if (sideInfo.kind !== 'favorites') return rawName;
+    if (!source) return '收藏库（不可写入）';
+    if (!rawName) return '收藏库';
+    if (rawName === '__all__') return '收藏库 · 全部收藏';
+    if (rawName === '__ungrouped__') return '收藏库 · 未分组';
+    const groups = Array.isArray(favoriteGroups) ? favoriteGroups : [];
+    const hit = groups.find((group) => String(group?.id ?? '') === rawName)
+        || groups.find((group) => String(group?.name ?? '').trim() === rawName);
+    const groupName = String(hit?.name ?? '').trim();
+    return groupName ? `收藏库 · ${groupName}` : '收藏库 · 未知分组';
+}
+
 export function openStitchAiModal({
     initialTab = 'write',
     getSidesState,
@@ -499,6 +519,9 @@ export function openStitchAiModal({
         return { leftTag: isMobile ? '上栏' : '左栏', rightTag: isMobile ? '下栏' : '右栏' };
     };
 
+    const formatSideDisplayName = (sideInfo, options = {}) =>
+        formatStitchAiSideDisplayName(sideInfo, getSettings?.()?.favoriteEntryGroups, options);
+
     const renderSideBtnHtml = ({ attr, side, tag, name, active, disabled }) => `
         <button type="button" class="wbo-stai-side-btn${active ? ' is-active' : ''}" ${attr}="${side}" ${disabled ? 'disabled' : ''} title="${esc(tag)}${name ? `：${esc(name)}` : '（未选）'}">
             <span class="wbo-stai-side-tag">${tag}</span>
@@ -828,8 +851,8 @@ export function openStitchAiModal({
                     </div>
                 </div>
                 <div class="wbo-stai-side-grid">
-                    ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'left', tag: leftTag, name: sides.left?.name, active: profile.side === 'left', disabled: false })}
-                    ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'right', tag: rightTag, name: sides.right?.name, active: profile.side === 'right', disabled: false })}
+                    ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'left', tag: leftTag, name: formatSideDisplayName(sides.left, { source: true }), active: profile.side === 'left', disabled: false })}
+                    ${renderSideBtnHtml({ attr: 'data-stai-cand-side', side: 'right', tag: rightTag, name: formatSideDisplayName(sides.right, { source: true }), active: profile.side === 'right', disabled: false })}
                 </div>
 <input type="search" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-cand-search value="${esc(state.candSearch)}" placeholder="按标题或分组名筛选来源条目..." spellcheck="false" autocomplete="off">
                 <div class="wbo-stai-list" data-stai-cand-list>${renderPickInnerHtml(profile)}</div>
@@ -1161,8 +1184,8 @@ export function openStitchAiModal({
                 <span class="wbo-stai-card-meta">${esc(targetKindLabel)}</span>
             </div>
             <div class="wbo-stai-side-grid">
-                ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'left', tag: leftTag, name: sides.left?.name, active: state.targetSide === 'left', disabled: !isWritableTarget(sides.left) })}
-                ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'right', tag: rightTag, name: sides.right?.name, active: state.targetSide === 'right', disabled: !isWritableTarget(sides.right) })}
+                ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'left', tag: leftTag, name: formatSideDisplayName(sides.left), active: state.targetSide === 'left', disabled: !isWritableTarget(sides.left) })}
+                ${renderSideBtnHtml({ attr: 'data-stai-target', side: 'right', tag: rightTag, name: formatSideDisplayName(sides.right), active: state.targetSide === 'right', disabled: !isWritableTarget(sides.right) })}
             </div>
         </div>
     `;

@@ -1,19 +1,20 @@
 # NEXT · Worldbook Organizer
 
-## 当前状态（2026-12-17 v2.35.464）
-- 分支：`Mio-Ame/fix-stitch-preset-save`；版本四处同步为 **2.35.464**。
-- 2.35.463 的去重副行/徽章/卡片头微调已推送 `dev` / `main`（`1dbd8ae`）；本版清理收藏库展开预览区重复信息。
+## 当前状态（2026-12-17 v2.35.465）
+- 分支：`Mio-Ame/fix-stitch-preset-save`；版本四处同步为 **2.35.465**。
+- 2.35.464 的收藏展开预览清理已推送 `dev` / `main`（`103bf45`）；本版修复 AI 辅助缝合面板暴露收藏库内部 ID。
 
-## 2.35.464 已完成
-- 收藏库卡片展开预览不再重复渲染 `.wbo-stitch-inline-meta` 内的 `来源：…` 与 `对比` 按钮。
-- 仅保留轻量字数提示：`正文 · N 字`，新增 `.wbo-stitch-inline-meta.is-count-only` 紧凑弱化样式（10.5px、左对齐、0.85 透明度）。
-- 卡片头部原有的来源书名和「对比」按钮保持不变。
-- 浏览器测试补充：展开收藏条目后头部的对比按钮仍在、展开面板内 `data-open-diff` 数为 0、无「来源：」文案、提示严格为 `正文 · N 字`。
+## 2.35.465 已完成
+- 新增并导出 `formatStitchAiSideDisplayName(sideInfo, favoriteGroups, { source })`：
+  - 应用目标里的收藏库统一显示 `收藏库（不可写入）`，不输出原始 `name`。
+  - 来源侧收藏库映射：`__all__` → `收藏库 · 全部收藏`、`__ungrouped__` → `收藏库 · 未分组`、自定义组 ID → `收藏库 · 分组名`、未知 ID → `收藏库 · 未知分组`。
+- `panel-stitch-ai.js` 所有 4 处 `sides.left?.name` / `sides.right?.name` 已改用统一格式化，并静态扫描确认无裸引用残留。
+- 新增单测与浏览器测试覆盖目标按钮、思维链适配来源按钮、定位建议来源按钮。
 
 ## 验证
-- 全量单测：**571/571 通过**；`tests/agents-contract.test.mjs` **7/7 通过**。
-- `stitch-favorite-batch-toggle.browser.mjs` **2/2 通过**（含收藏展开预览去重断言）。
-- 真机 iOS/TauriTavern 仍需设备复验；旧审计项「条目分组单条开关」双重建仍可后续优化。
+- 全量单测：**573/573 通过**；`tests/agents-contract.test.mjs` **7/7 通过**。
+- `stitch-ai-side-display.browser.mjs` **1/1 通过**：移动端 AI 弹窗不出现 `__all__`、`__ungrouped__`、`grp_style`，目标/来源按钮文案正确。
+- 真机 iOS/TauriTavern 仍需设备复验；旧审计报告 P0/P1 仍未逐项修复。
 
 ## 审计报告状态
-- `Worldbook_Organizer_Dev_Audit_2_35_459(1).md` 已通读（166 行）；报告中的 P0/P1 审计项不在本版改动范围内，尚未逐项修复。
+- `Worldbook_Organizer_Dev_Audit_2_35_459(1).md` 已通读（166 行）；报告中的 P0/P1 审计项尚未逐项修复。
