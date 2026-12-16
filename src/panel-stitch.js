@@ -5575,13 +5575,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         ${showPresetSwitch ? `
                             <div class="wbo-stitch-group-more-wrap">
                                 <button type="button" class="wbo-stitch-group-more" data-preset-group-more="${side}" data-group-id="${esc(sec.id)}" aria-label="分组更多操作" title="更多操作">${wboIcon('ellipsis', 15, { strokeWidth: 2.2 })}</button>
-                                ${state.presetGroupMenu?.side === side && state.presetGroupMenu?.groupId === sec.id ? `
-                                    <div class="wbo-stitch-group-more-menu">
-                                        <button type="button" data-preset-group-rename="${side}" data-group-id="${esc(sec.id)}">重命名分组</button>
-                                        <button type="button" class="is-danger-item" data-preset-group-dissolve="${side}" data-group-id="${esc(sec.id)}">解散分组（保留条目）</button>
-                                        <button type="button" class="is-danger-item" data-preset-group-delete-all="${side}" data-group-id="${esc(sec.id)}">删除分组及条目</button>
-                                    </div>
-                                ` : ''}
                             </div>
                         ` : ''}
                         ${showPresetSwitch ? `<button type="button" class="wbo-stitch-switch wbo-stitch-group-switch" role="switch" aria-checked="${isGroupOff ? 'false' : 'true'}" data-preset-group-switch="${side}" data-group-id="${esc(sec.id)}" title="${isGroupOff ? '点击开启此分组' : '点击关闭此分组'}"></button>` : ''}
@@ -6244,10 +6237,16 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         activeFullscreenDisposers.add(closeFs);
         fsModal.querySelector('.wbo-modal-header')?.classList.add('wbo-stitch-hidden-header');
         fsTa = fsModal.querySelector('[data-fs-textarea]');
-        if (fsTa) fsTa.value = String(state.draftEdits.get(dKey)?.content ?? inlineTa?.value ?? '');
+        if (fsTa) {
+            fsTa.value = String(state.draftEdits.get(dKey)?.content ?? inlineTa?.value ?? '');
+            fsTa.readOnly = originIsVirtual;
+            fsTa.disabled = originIsVirtual;
+        }
+        const fsSaveBtn = fsModal.querySelector('[data-fs-save]');
+        if (fsSaveBtn instanceof HTMLButtonElement) fsSaveBtn.disabled = originIsVirtual;
         document.addEventListener('keydown', onEsc, true);
         fsTa?.addEventListener('input', () => {
-            if (!isOriginActiveOnSide()) return;
+            if (originIsVirtual || !isOriginActiveOnSide()) return;
             const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(originUid)}"] .wbo-stitch-inline-panel`);
             const liveTa = livePanel?.querySelector('[data-ie-field="content"]') || (inlineTa?.isConnected ? inlineTa : null);
             if (liveTa) liveTa.value = fsTa.value;
@@ -6314,7 +6313,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
         const dKey = draftKeyFor(side, kind, targetName, uidKey);
         const recordFieldDraft = (fieldEl) => {
-            if (kind === 'favorites') return;
+            if (kind === 'favorites' || isVirtualSide(side)) return;
             const field = fieldEl.getAttribute('data-ie-field');
             if (!field) return;
             const prev = state.draftEdits.get(dKey) || {};
@@ -6333,6 +6332,11 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             syncInlineSaveBtn(panel, true);
         };
         const bindInlineField = (fieldEl) => {
+            if (isVirtualSide(side)) {
+                fieldEl.disabled = true;
+                fieldEl.readOnly = true;
+                return;
+            }
             const evName = fieldEl.tagName === 'SELECT' ? 'change' : 'input';
             fieldEl.addEventListener(evName, () => recordFieldDraft(fieldEl));
             if (fieldEl.getAttribute('data-ie-field') === 'content') {
@@ -6350,7 +6354,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             return String(entry?.content ?? '');
         };
         const switchPreviewToEditor = (preview, { focus = true } = {}) => {
-            if (!(preview instanceof HTMLElement) || !preview.isConnected) return null;
+            if (isVirtualSide(side) || !(preview instanceof HTMLElement) || !preview.isConnected) return null;
             state.inlineEditKeys.add(dKey);
             const rawContent = getInlineContent();
             const ta = document.createElement('textarea');
@@ -8263,11 +8267,32 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             }
         }
 
-        const menuEl = root.querySelector('.wbo-stitch-group-more-menu');
-        if (state.presetGroupMenu && menuEl) {
+        if (state.presetGroupMenu) {
             const anchorBtn = root.querySelector(
                 `[data-preset-group-more="${cssAttrEscape(state.presetGroupMenu.side)}"][data-group-id="${cssAttrEscape(state.presetGroupMenu.groupId)}"]`,
             );
+            if (anchorBtn) {
+                const side = state.presetGroupMenu.side;
+                const gid = state.presetGroupMenu.groupId;
+                const menuEl = document.createElement('div');
+                menuEl.className = 'wbo-stitch-group-more-menu wbo-stitch-portal-popover wbo-theme-scope';
+                applyPortalThemeAndFont(menuEl);
+                menuEl.innerHTML = `
+                    <button type="button" data-preset-group-rename="${esc(side)}" data-group-id="${esc(gid)}">重命名分组</button>
+                    <button type="button" class="is-danger-item" data-preset-group-dissolve="${esc(side)}" data-group-id="${esc(gid)}">解散分组（保留条目）</button>
+                    <button type="button" class="is-danger-item" data-preset-group-delete-all="${esc(side)}" data-group-id="${esc(gid)}">删除分组及条目</button>
+                `;
+                document.body.appendChild(menuEl);
+                const stopPosition = positionAnchoredPortal(anchorBtn, menuEl, { gap: 4, align: 'end', minWidth: 160 });
+                menuEl.addEventListener('click', (ev) => {
+                    const btn = ev.target instanceof Element ? ev.target.closest('button[data-group-id]') : null;
+                    if (!btn) return;
+                    ev.stopPropagation();
+                    cleanupBodyPortals();
+                    if (btn.hasAttribute('data-preset-group-rename')) void handleRenamePresetGroup(side, gid);
+                    else if (btn.hasAttribute('data-preset-group-dissolve')) void handleDissolvePresetGroup(side, gid);
+                    else if (btn.hasAttribute('data-preset-group-delete-all')) void handleDeletePresetGroupWithEntries(side, gid);
+                });
             unregisterPresetGroupPopover();
             unregisterPresetGroupMenu = registerOpenPopover({
                 id: 'stitch-preset-group-menu',
@@ -8277,8 +8302,10 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     state.presetGroupMenu = null;
                     unregisterPresetGroupPopover();
                     menuEl.remove();
+                    stopPosition();
                 },
             });
+            }
         }
 
         // 0. 单栏/双栏批量查找替换弹层（body 挂载，避免被栏内 overflow 裁切）

@@ -2,6 +2,7 @@
 
 import { SPECIAL_GROUPS } from './core/settings.js';
 import { wboIcon } from './icons.js';
+import { middleNameHtml } from './middle-name.js';
 import { focusElementPreventScroll } from './scroll-guard.js';
 
 const searchSummaryLists = new WeakSet();
@@ -178,7 +179,7 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
         '<div class="wbo-es-book-info">',
         '<span class="wbo-es-book-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 6.4c-2.4-1.5-5.2-1.7-8.2-.7v12.7c3-.9 5.8-.7 8.2.8m0-12.8c2.4-1.5 5.2-1.7 8.2-.7v12.7c-3-.9-5.8-.7-8.2.8m0-12.8v12.8"/></svg></span>',
         // WHY: The display title can be an alias, while action data attributes must keep the real worldbook name.
-        '<span class="wbo-es-book-title" title="' + esc(meta?.primaryTitle || worldName) + '">' + esc(meta?.primaryTitle || worldName) + '</span>',
+        '<span class="wbo-es-book-title" title="' + esc(meta?.primaryTitle || worldName) + '">' + middleNameHtml(meta?.primaryTitle || worldName, esc) + '</span>',
         '<span class="wbo-es-book-meta" title="' + esc(fullMetaTitle) + '">' + metaInnerHtml + '</span>',
         '</div>',
         '<span class="wbo-es-book-actions">',

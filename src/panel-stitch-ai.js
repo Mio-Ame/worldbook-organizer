@@ -6,6 +6,7 @@
 
 import { createApiChannelId } from './core/classify.js';
 import { buildGroupedSectionsForEntries } from './core/stitch.js';
+import { middleNameHtml } from './middle-name.js';
 import {
     ENTRY_CATEGORY_HINTS,
     OPTIMIZE_DIRECTIONS,
@@ -158,6 +159,9 @@ export function openStitchAiModal({
             try { activeAbort.abort(); } catch { /* ignore */ }
             activeAbort = null;
         }
+        const cfgOverlay = apiCfgModalRef?.overlay;
+        apiCfgModalRef = null;
+        if (cfgOverlay) closeSubModal({ overlay: cfgOverlay });
         onClose?.();
     };
 
@@ -525,7 +529,7 @@ export function openStitchAiModal({
     const renderSideBtnHtml = ({ attr, side, tag, name, active, disabled }) => `
         <button type="button" class="wbo-stai-side-btn${active ? ' is-active' : ''}" ${attr}="${side}" ${disabled ? 'disabled' : ''} title="${esc(tag)}${name ? `：${esc(name)}` : '（未选）'}">
             <span class="wbo-stai-side-tag">${tag}</span>
-            <span class="wbo-stai-side-name">${esc(name || '未选择')}</span>
+            <span class="wbo-stai-side-name">${middleNameHtml(name || '未选择', esc)}</span>
         </button>
     `;
 
@@ -1055,7 +1059,7 @@ export function openStitchAiModal({
             },
         });
         if (!created2?.modal) return;
-        apiCfgModalRef = { modal: created2.modal, bodyEl: created2.modal.querySelector('[data-stai-cfg-modal]') };
+        apiCfgModalRef = { overlay: created2.overlay, modal: created2.modal, bodyEl: created2.modal.querySelector('[data-stai-cfg-modal]') };
         renderCfgModal();
         syncHeaderCfgBtn();
     };
@@ -1193,6 +1197,8 @@ export function openStitchAiModal({
     const render = ({ preserveScroll = true } = {}) => {
         if (disposed || !root) return;
         const prevScroll = preserveScroll ? (root.querySelector('.wbo-stai-scroll')?.scrollTop || 0) : 0;
+        const prevCandScroll = preserveScroll ? (root.querySelector('[data-stai-cand-list]')?.scrollTop || 0) : 0;
+        const prevOptScroll = preserveScroll ? (root.querySelector('[data-stai-opt-list]')?.scrollTop || 0) : 0;
         const { sides, target } = getTargetInfo();
         const targetContext = target?.name
             ? extractActiveTargetContext({ kind: target.kind, name: target.name, items: target.items || [], groupConfig: target.groupConfig || null })
@@ -1259,6 +1265,10 @@ export function openStitchAiModal({
 
         const scrollBox = root.querySelector('.wbo-stai-scroll');
         if (scrollBox && prevScroll > 0) scrollBox.scrollTop = prevScroll;
+        const nextCandList = root.querySelector('[data-stai-cand-list]');
+        const nextOptList = root.querySelector('[data-stai-opt-list]');
+        if (nextCandList && prevCandScroll > 0) nextCandList.scrollTop = prevCandScroll;
+        if (nextOptList && prevOptScroll > 0) nextOptList.scrollTop = prevOptScroll;
         syncHeaderCfgBtn();
         syncHeaderApiSelect();
         bindEvents();

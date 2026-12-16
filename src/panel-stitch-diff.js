@@ -598,7 +598,7 @@ export function mountEntryCompareDiffView(root, {
         state.saving = true;
         // WHY: Keep the focused mobile column mounted and selectable while save rerenders its textarea.
         if (!state.mobileFocusActive) state.editingSide = null;
-        render();
+        render({ preserveScroll: true });
         let savedCount = 0;
         const isDraftBacked = typeof onSaveDraftPatch === 'function';
         try {
@@ -649,7 +649,7 @@ export function mountEntryCompareDiffView(root, {
                 showToast('success', `已同步保存 ${savedCount} 侧原生条目数据`);
             }
         }
-        if (root.isConnected) render();
+        if (root.isConnected) render({ preserveScroll: true });
         return !isDirty();
     }
 
@@ -697,7 +697,7 @@ export function mountEntryCompareDiffView(root, {
             await createCounterpart(toRight, srcDraft);
         } finally {
             state.saving = false;
-            if (root.isConnected) render();
+            if (root.isConnected) render({ preserveScroll: true });
         }
     }
 
@@ -1290,29 +1290,34 @@ export function mountEntryCompareDiffView(root, {
 
         const toggleBtn = root.querySelector('[data-diff-jump-toggle]');
         const jumpPopEl = root.querySelector('[data-diff-jump-popover]');
+        const closeJumpPopoverInPlace = () => {
+            if (!state.jumpOpen) return;
+            state.jumpOpen = false;
+            if (typeof unregisterJumpPopover === 'function') {
+                const prevUnreg = unregisterJumpPopover;
+                unregisterJumpPopover = null;
+                try { prevUnreg(); } catch { /* ignore */ }
+            }
+            root.querySelector('[data-diff-jump-popover]')?.remove();
+            toggleBtn?.classList.remove('is-open');
+            toggleBtn?.setAttribute('aria-expanded', 'false');
+            const chevSlot = toggleBtn?.querySelector('.wbo-diffview-title-chev');
+            if (chevSlot) chevSlot.innerHTML = wboIcon('chevron-down', 12);
+        };
         if (state.jumpOpen && jumpPopEl) {
             unregisterJumpPopover = registerOpenPopover({
                 id: 'diff-jump-popover',
                 contains: (target) => jumpPopEl.contains(target) || Boolean(toggleBtn && toggleBtn.contains(target)),
-                close: () => {
-                    if (!state.jumpOpen) return;
-                    state.jumpOpen = false;
-                    if (typeof unregisterJumpPopover === 'function') {
-                        const prevUnreg = unregisterJumpPopover;
-                        unregisterJumpPopover = null;
-                        try { prevUnreg(); } catch { /* ignore */ }
-                    }
-                    jumpPopEl.remove();
-                    toggleBtn?.classList.remove('is-open');
-                    toggleBtn?.setAttribute('aria-expanded', 'false');
-                    const chevSlot = toggleBtn?.querySelector('.wbo-diffview-title-chev');
-                    if (chevSlot) chevSlot.innerHTML = wboIcon('chevron-down', 12);
-                },
+                close: closeJumpPopoverInPlace,
             });
         }
         toggleBtn?.addEventListener('click', () => {
-            state.jumpOpen = !state.jumpOpen;
-            render({ preserveScroll: true });
+            if (state.jumpOpen) {
+                closeJumpPopoverInPlace();
+                return;
+            }
+            state.jumpOpen = true;
+            mountJumpPopoverLocal();
         });
         root.querySelectorAll('[data-diff-jump-filter]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -1388,6 +1393,74 @@ export function mountEntryCompareDiffView(root, {
             });
         };
         bindJumpItemClicks(root);
+        const mountJumpPopoverLocal = () => {
+            if (!toggleBtn || !root.isConnected) return;
+            const holder = document.createElement('div');
+            holder.innerHTML = renderJumpPopoverHtml();
+            const pop = holder.querySelector('[data-diff-jump-popover]');
+            if (!pop) return;
+            root.appendChild(pop);
+            toggleBtn.classList.add('is-open');
+            toggleBtn.setAttribute('aria-expanded', 'true');
+            const chev = toggleBtn.querySelector('.wbo-diffview-title-chev');
+            if (chev) chev.innerHTML = wboIcon('chevron-up', 12);
+            pop.querySelectorAll('[data-diff-jump-filter]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    state.jumpFilter = btn.getAttribute('data-diff-jump-filter') || 'all';
+                    state.skipIdentical = false;
+                    if (!passesNavFilter(cleanPairs[state.index]) && !isDirty()) {
+                        const first = cleanPairs.findIndex((p) => passesNavFilter(p));
+                        if (first >= 0) {
+                            state.index = first;
+                            syncDraftsFromPair();
+                        }
+                    }
+                    render({ preserveScroll: true });
+                });
+            });
+            const input = pop.querySelector('[data-diff-jump-search]');
+            if (input) {
+                let timer = 0;
+                let composing = false;
+                const apply = () => {
+                    if (!input.isConnected) return;
+                    state.jumpQuery = input.value;
+                    const list = pop.querySelector('[data-diff-jump-list]');
+                    if (list) {
+                        list.innerHTML = renderJumpListInnerHtml();
+                        bindJumpItemClicks(list);
+                    }
+                };
+                input.addEventListener('compositionstart', () => {
+                    composing = true;
+                    if (timer) clearTimeout(timer);
+                    timer = 0;
+                });
+                input.addEventListener('compositionend', () => {
+                    composing = false;
+                    apply();
+                });
+                input.addEventListener('input', (e) => {
+                    if (composing || e.isComposing) return;
+                    if (timer) clearTimeout(timer);
+                    if (!input.value) {
+                        timer = 0;
+                        apply();
+                        return;
+                    }
+                    timer = setTimeout(() => {
+                        timer = 0;
+                        apply();
+                    }, 120);
+                });
+            }
+            bindJumpItemClicks(pop);
+            unregisterJumpPopover = registerOpenPopover({
+                id: 'diff-jump-popover',
+                contains: (target) => pop.contains(target) || Boolean(toggleBtn && toggleBtn.contains(target)),
+                close: closeJumpPopoverInPlace,
+            });
+        };
 
         root.querySelectorAll('[data-diff-mode]').forEach((btn) => {
             btn.addEventListener('click', () => {

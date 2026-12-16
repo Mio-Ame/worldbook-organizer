@@ -2105,11 +2105,13 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
             try {
                 await ctx.saveMetadata();
             } catch (err) {
+                // Metadata persistence failed: restore the in-memory chat binding too, otherwise
+                // the chat points at the new name while global selection/plugin settings still use old.
+                ctx.chatMetadata.world_info = cleanOld;
+                migrated.currentChat = false;
                 if (existingNamesSet) existingNamesSet.add(cleanNew);
                 const message = `已创建「${cleanNew}」，但聊天绑定元数据保存失败：${err?.message || err}。旧文件「${cleanOld}」已保留，请重新尝试重命名或扫描核对绑定。`;
                 showToast('warning', message);
-                if (pluginSettings) migrateSettingsOnWorldRename(pluginSettings, cleanOld, cleanNew);
-                if (!deferRefresh) saveSettings();
                 return {
                     ok: false,
                     migratedToNew: true,

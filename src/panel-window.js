@@ -1915,12 +1915,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
  * @param {boolean} hidden
  */
 function excludeChipInnerHtml(sec, hidden) {
-    return `
-        <span class="wbo-local-cat-mark" aria-hidden="true">${hidden ? '' : '<i class="fa-solid fa-check"></i>'}</span>
-        <span class="wbo-pill-dot" style="background:${esc(sec.color || '#8c99a6')}"></span>
-        <span class="wbo-exclude-chip-name">${esc(sec.name)}</span>
-        ${hidden ? '<span class="wbo-exclude-chip-state">已排除</span>' : ''}
-    `;
+    return `<span class="wbo-exclude-chip-name">${esc(sec.name)}</span>`;
 }
 
 /**
@@ -1947,7 +1942,6 @@ function syncExcludeChip(btn, sec, hidden) {
 }
 
 export {
-    isTallTouchPortrait,
     stableWindowHeight,
     excludeChipAttrs,
     excludeChipInnerHtml,
@@ -1971,7 +1965,6 @@ export {
     closeSubModal,
     createSubModal,
     detectHostThemeClass,
-    dismissAllPopovers,
     disposePopoverGlobalListeners,
     esc,
     getPanelTheme,

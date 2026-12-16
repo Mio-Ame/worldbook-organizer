@@ -1470,6 +1470,7 @@ showToast(
             const knownNames = new Set(getWorldNames());
 
             for (let i = 0; i < avatars.length; i += 1) {
+                if (cancelSignal.cancelled || !modal.isConnected) break;
                 setStatus(`正在导入 (${i + 1}/${avatars.length})...`);
                 const res = await importEmbeddedWorldbookForCharacter(avatars[i], {
                     worldNamesSet: knownNames,
@@ -1484,6 +1485,7 @@ showToast(
                     failed += 1;
                 }
             }
+            if (cancelSignal.cancelled || !modal.isConnected) return;
 
             if (imported > 0) {
                 await flushWorldInfoListRefresh();

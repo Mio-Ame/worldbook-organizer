@@ -708,7 +708,7 @@ function openSettingsModal() {
 
     modal.classList.add('wbo-settings-font-surface');
     const syncMainPanelFont = (value = _callbacks?.getState?.()?.settings?.mainPanelFont || settings.mainPanelFont || 'follow') => {
-        for (const surface of document.querySelectorAll('.wbo-manager-modal, .wbo-settings-font-surface, .wbo-stitch-modal, .wbo-stitch-portal-popover')) {
+        for (const surface of document.querySelectorAll('.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .weg-modal, .weg-floating-menu')) {
             applyPanelFontToElement(surface, modal, value);
         }
     };

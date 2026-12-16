@@ -837,7 +837,7 @@ export function openWorldbookDedupModal({
                 </div>
             ` : ''}
             <div class="wbo-dedup-body${!res && !state.scanning ? ' is-unscanned' : ''}">${renderActiveCategoryBody()}</div>
-            <div class="wbo-dedup-footer"${selectedArr.length === 0 ? ' hidden style="display:none"' : ''}>
+            <div class="wbo-dedup-footer"${selectedArr.length === 0 ? ' hidden' : ''}>
                 <span>已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}</span>
                 <div class="wbo-dedup-footer-actions">
                     <button type="button" class="wbo-stitch-chip-btn" data-dedup-clear-del>清空</button>
@@ -865,9 +865,22 @@ export function openWorldbookDedupModal({
                 ev.stopPropagation();
                 const name = btn.getAttribute('data-dedup-bind-detail');
                 if (!name) return;
-                if (state.expandedBindingBooks.has(name)) state.expandedBindingBooks.delete(name);
-                else state.expandedBindingBooks.add(name);
-                render({ preserveScroll: true });
+                const item = btn.closest('.wbo-dedup-book-item');
+                const existing = item?.querySelector(`[data-dedup-bind-box="${CSS.escape(name)}"]`);
+                const expanded = !state.expandedBindingBooks.has(name);
+                if (expanded) state.expandedBindingBooks.add(name);
+                else state.expandedBindingBooks.delete(name);
+                btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                if (!(item instanceof HTMLElement)) return;
+                if (!expanded) {
+                    existing?.remove();
+                    return;
+                }
+                if (existing) return;
+                const detail = document.createElement('div');
+                detail.innerHTML = renderBindingDetailHtml(name);
+                const box = detail.querySelector('[data-dedup-bind-box]');
+                if (box) item.appendChild(box);
             });
         });
 
@@ -1081,10 +1094,6 @@ export function openWorldbookDedupModal({
             });
         });
 
-        const nextBodyEl = root.querySelector('.wbo-dedup-body');
-        if (preserveScroll && nextBodyEl && savedScroll > 0) {
-            nextBodyEl.scrollTop = savedScroll;
-        }
     }
 
     render();

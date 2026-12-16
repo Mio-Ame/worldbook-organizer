@@ -2203,6 +2203,12 @@
 }
 
 /* Chrome text is not selectable on touch devices; inputs, textareas and content previews keep normal selection. */
+.wbo-modal,
+.wbo-theme-scope {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
 .wbo-modal-header,
 .wbo-modal-title,
 .wbo-draggable-header,
@@ -2213,7 +2219,7 @@
     user-select: none;
     -webkit-touch-callout: none;
 }
-:is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover) :is(input, textarea) {
+:is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover) :is(input, textarea, [contenteditable="true"], .wbo-es-entry-body, .wbo-stitch-inline-preview, .wbo-diffview-content) {
     -webkit-user-select: text;
     user-select: text;
     -webkit-touch-callout: default;

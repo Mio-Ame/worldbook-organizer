@@ -139,6 +139,18 @@ function splitInlineUnits(text) {
     }
     if (start < source.length) sentences.push(source.slice(start));
     const units = [];
+    const pushBoundedUnit = (unit) => {
+        const chars = Array.from(unit);
+        if (chars.length <= 64) {
+            units.push(unit);
+            return;
+        }
+        // Long unpunctuated CJK paragraphs otherwise collapse to one oversized unit and
+        // lose every intra-paragraph match when the cell budget falls back. Bounded chunks
+        // keep same-length suffix edits and one-line-to-multiline recomposition diffable.
+        const chunkSize = 32;
+        for (let i = 0; i < chars.length; i += chunkSize) units.push(chars.slice(i, i + chunkSize).join(''));
+    };
     for (const sentence of sentences) {
         if (Array.from(sentence).length <= 28) {
             units.push(sentence);
@@ -155,8 +167,8 @@ function splitInlineUnits(text) {
             i = end - 1;
         }
         if (clauseStart < sentence.length) clauses.push(sentence.slice(clauseStart));
-        if (clauses.length > 1) units.push(...clauses);
-        else units.push(sentence);
+        if (clauses.length > 1) clauses.forEach(pushBoundedUnit);
+        else pushBoundedUnit(sentence);
     }
     return units;
 }

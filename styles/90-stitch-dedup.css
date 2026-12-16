@@ -5018,6 +5018,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex: 0 0 auto;
 }
 
+.wbo-dedup-footer[hidden] {
+    display: none !important;
+}
+
 .wbo-dedup-risk-warn {
     color: var(--wbo-st-danger);
     font-weight: 700;
@@ -7381,6 +7385,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
+}
+
+@media (max-width: 680px) {
+    .wbo-stitch-proj-save-actions > .wbo-btn {
+        flex: 1 1 auto;
+    }
 }
 
 .wbo-stitch-proj-section-head {

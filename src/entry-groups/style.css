@@ -2264,11 +2264,7 @@
 }
 
 .weg-entry-uid {
-    font-size: 11.5px;
-    color: var(--weg-fg-muted);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    flex-shrink: 0;
+    display: none !important;
 }
 
 .weg-entry-title {

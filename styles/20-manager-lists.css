@@ -531,6 +531,12 @@
     border-top: 1px solid var(--wbo-border);
 }
 
+@media (max-width: 680px) {
+    .wbo-modal-footer > .wbo-btn {
+        flex: 1 1 auto;
+    }
+}
+
 .wbo-modal-footer.wbo-pinned-footer {
     flex: 0 0 auto !important;
     margin: 0 !important;

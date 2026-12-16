@@ -1551,7 +1551,11 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
 
     const refreshAiBookPicker = (checked) => {
         const list = modal.querySelector('#wbo-ai-book-list');
-        if (list) list.innerHTML = renderAiBookListHtml(checked, analyzeSensitiveOrganizeState({ allBooks }));
+        if (list) {
+            const savedTop = list.scrollTop;
+            list.innerHTML = renderAiBookListHtml(checked, analyzeSensitiveOrganizeState({ allBooks }));
+            list.scrollTop = savedTop;
+        }
         renderSensitiveTargets();
         syncSensBannerUi();
         syncImportPrompt();
@@ -2112,7 +2116,19 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                     p.selected = nextChecked;
                 }
             });
-            renderPreviewContent();
+            previewList.querySelectorAll('.wbo-preview-group-sec').forEach((sec) => {
+                if ((sec.getAttribute('data-preview-group') || '') !== gname) return;
+                sec.querySelectorAll('.wbo-ai-prop-row[data-idx]').forEach((row) => {
+                    const item = currentProposals[Number(row.getAttribute('data-idx'))];
+                    const cb = row.querySelector('.wbo-prop-selected');
+                    if (item && cb instanceof HTMLInputElement) cb.checked = Boolean(item.selected);
+                });
+            });
+            target.indeterminate = false;
+            const countEl = target.closest('.wbo-preview-group-select-label')?.querySelector('.wbo-preview-group-title small');
+            const entries = currentProposals.filter((p) => ((p.group || '').trim() || '未分组') === gname);
+            if (countEl) countEl.textContent = `${nextChecked ? entries.length : 0}/${entries.length}`;
+            syncPreviewSelectCount();
             return;
         }
         const row = target.closest('.wbo-ai-prop-row[data-idx]');
@@ -2122,7 +2138,18 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         if (!item) return;
         if (target.classList.contains('wbo-prop-selected')) {
             item.selected = target.checked;
-            renderPreviewContent();
+            const gname = (item.group || '').trim() || '未分组';
+            const entries = currentProposals.filter((p) => (((p.group || '').trim() || '未分组') === gname));
+            const selectedCount = entries.filter((p) => p.selected).length;
+            const sec = row.closest('.wbo-preview-group-sec');
+            const groupCb = sec?.querySelector('.wbo-preview-group-check');
+            if (groupCb instanceof HTMLInputElement) {
+                groupCb.checked = selectedCount === entries.length && entries.length > 0;
+                groupCb.indeterminate = selectedCount > 0 && selectedCount < entries.length;
+            }
+            const countEl = sec?.querySelector('.wbo-preview-group-title small');
+            if (countEl) countEl.textContent = `${selectedCount}/${entries.length}`;
+            syncPreviewSelectCount();
         } else if (target.classList.contains('wbo-prop-group')) {
             item.group = target.value.trim();
             renderPreviewContent();
@@ -2159,21 +2186,41 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         } else if (action === 'toggle-edit-item') {
             const idx = Number(btn.getAttribute('data-idx'));
             if (currentProposals[idx]) {
-                currentProposals[idx].editing = !currentProposals[idx].editing;
-                renderPreviewContent();
+                const item = currentProposals[idx];
+                item.editing = !item.editing;
+                btn.classList.toggle('is-active', item.editing);
+                const row = btn.closest('.wbo-ai-prop-row[data-idx]');
+                const existing = row?.querySelector('.wbo-prop-edit-drawer');
+                if (!item.editing) existing?.remove();
+                else if (row && !existing) {
+                    const holder = document.createElement('div');
+                    holder.innerHTML = `
+                        <div class="wbo-prop-edit-drawer">
+                            <label class="wbo-prop-field"><span class="wbo-prop-label">新名称</span><input type="text" class="wbo-input wbo-prop-alias" value="${esc(item.alias)}" placeholder="规范后的显示名" spellcheck="false"></label>
+                            <label class="wbo-prop-field"><span class="wbo-prop-label">说明</span><input type="text" class="wbo-input wbo-prop-note" value="${esc(item.note)}" placeholder="可选：一句话用途说明" spellcheck="false"></label>
+                        </div>`;
+                    const drawer = holder.querySelector('.wbo-prop-edit-drawer');
+                    if (drawer) row.appendChild(drawer);
+                }
             }
         } else if (action === 'toggle-redo-item') {
             const idx = Number(btn.getAttribute('data-idx'));
             if (currentProposals[idx]) {
                 currentProposals[idx].redo = !currentProposals[idx].redo;
-                renderPreviewContent();
+                previewList.querySelector(`.wbo-ai-prop-row[data-idx="${idx}"]`)?.classList.toggle('is-redo', Boolean(currentProposals[idx].redo));
+                syncRedoBarUi();
             }
         } else if (action === 'toggle-redo-group') {
             const gname = btn.getAttribute('data-group-name') || '';
             const matching = currentProposals.filter((p) => ((p.group || '').trim() || '未分组') === gname);
             const nextState = !matching.every((p) => p.redo);
             matching.forEach((p) => { p.redo = nextState; });
-            renderPreviewContent();
+            currentProposals.forEach((p, idx) => {
+                if (((p.group || '').trim() || '未分组') === gname) {
+                    previewList.querySelector(`.wbo-ai-prop-row[data-idx="${idx}"]`)?.classList.toggle('is-redo', nextState);
+                }
+            });
+            syncRedoBarUi();
         }
     });
 

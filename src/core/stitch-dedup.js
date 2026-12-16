@@ -144,10 +144,19 @@ export function chooseRecommendedKeepBook(bookNames = [], metaByName = new Map()
         if (importedA !== importedB) return importedB - importedA;
         const rankA = versionRank(a);
         const rankB = versionRank(b);
-        if (rankA !== null && rankB !== null && rankA !== rankB) return rankB - rankA;
+        if (preferLatest) {
+            // No-timestamp newest preference: explicit copies rank below the base name,
+            // while (2) > (1) > base and v2 > base remain natural newest-first ordering.
+            const latestRank = (name, rank) => (/(?:副本|copy|backup)/i.test(String(name ?? '')) ? -1 : (rank ?? 0));
+            const latestA = latestRank(a, rankA);
+            const latestB = latestRank(b, rankB);
+            if (latestA !== latestB) return latestB - latestA;
+        } else {
+            if (rankA !== null && rankB !== null && rankA !== rankB) return rankB - rankA;
+        }
         const suffixA = hasCopySuffix(a);
         const suffixB = hasCopySuffix(b);
-        if (suffixA !== suffixB) return suffixA ? 1 : -1;
+        if (!preferLatest && suffixA !== suffixB) return suffixA ? 1 : -1;
         return compareNames(a, b);
     });
     return list[0];

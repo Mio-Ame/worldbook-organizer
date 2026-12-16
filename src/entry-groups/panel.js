@@ -3,7 +3,7 @@
  */
 
 import {
-    applyPanelAdaptiveFlags, attachModalWindowControls, bringOverlayToFront, closeSubModal, createSubModal, getPanelTheme, isDesktopAutoFocusAllowed, openConfirmDialog, UNDO_SVG } from '../panel-window.js';
+    applyPanelAdaptiveFlags, applyPanelFontToElement, attachModalWindowControls, bringOverlayToFront, closeSubModal, createSubModal, getPanelTheme, isDesktopAutoFocusAllowed, openConfirmDialog, UNDO_SVG } from '../panel-window.js';
 import { syncGroupChevronIcon } from '../group-chevron-icon.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
 
@@ -570,7 +570,6 @@ async function moveNativeEntry(worldName, uid, drop) {
         _loadedSummaries = sortSummariesByNativeMix(worldName, _loadedSummaries);
         renderBodyAndFooterOnly();
     }
-    showToast('success', '已更新条目分组与显示顺序');
     return { ok: true, groupId: plan.groupId, undoToken: _undoStacks.get(worldName)?.at(-1) || null };
 }
 
@@ -612,10 +611,12 @@ function getEntryGroupsTheme(settings) {
 
 function applyModalThemeAttributes(modalEl) {
     if (!modalEl) return;
-    const { palette, mode } = getEntryGroupsTheme(getSettings());
+    const settings = getSettings();
+    const { palette, mode } = getEntryGroupsTheme(settings);
     modalEl.setAttribute('data-weg-palette', palette);
     modalEl.classList.toggle('weg-theme-light', mode === 'light');
     modalEl.classList.toggle('weg-theme-dark', mode !== 'light');
+    applyPanelFontToElement(modalEl, null, settings.mainPanelFont || 'follow');
 }
 
 export function syncEntryGroupsTheme() {
@@ -1517,11 +1518,11 @@ function wireShellEvents(modal) {
                     return;
                 }
                 const ok = await copyTextToClipboard(text);
-                showToast(ok ? 'success' : 'warning', ok ? `已复制条目 #${uid} 草稿` : '复制失败，请手动全选下方草稿复制');
+                showToast(ok ? 'success' : 'warning', ok ? `已复制「${entryDisplayLabel(uid)}」草稿` : '复制失败，请手动全选下方草稿复制');
             } else if (action === 'discard') {
                 collapseAccordionEditorImmediate(uid, { skipRender: true });
                 renderBodyAndFooterOnly();
-                showToast('info', `已放弃条目 #${uid} 的未保存草稿`);
+                showToast('info', `已放弃「${entryDisplayLabel(uid)}」的未保存草稿`);
             }
             return;
         }
@@ -1914,27 +1915,36 @@ function navigateToGroup(groupId) {
 
 function toggleGroupCollapse(groupId, heading) {
     if (!_currentBook) return;
-    const scroller = heading?.closest('#weg-body');
-    const offset = scroller ? heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top : 0;
     const settings = getSettings();
     const bookCfg = getBookConfigMutable(settings, _currentBook);
     const filtering = Boolean(_searchQuery.trim()) || _statusFilter !== 'all';
+    let collapsed = false;
 
     if (filtering) {
         if (!_filteredCollapsed.has(groupId)) _filteredCollapsed.add(groupId);
         else _filteredCollapsed.delete(groupId);
+        collapsed = _filteredCollapsed.has(groupId);
     } else if (groupId === SPECIAL_GROUP_UNGROUPED) {
         if (!bookCfg.groups.length) return;
         bookCfg.ungroupedCollapsed = !bookCfg.ungroupedCollapsed;
+        collapsed = bookCfg.ungroupedCollapsed;
     } else {
         const grp = bookCfg.groups.find((g) => g.id === groupId);
         if (!grp) return;
         grp.collapsed = !grp.collapsed;
+        collapsed = grp.collapsed;
     }
     if (!filtering) saveBookConfigWithCleanEmpty(settings, _currentBook, bookCfg);
-    renderBodyAndFooterOnly();
-    const current = scroller?.querySelector(`[data-weg-group-header="${cssEsc(groupId)}"]`);
-    restoreContentAnchor(scroller, current, offset);
+    // P2-5: toggle the existing card in place; keep the mounted rows/editors and scroll untouched.
+    const card = heading?.closest('.weg-group-card');
+    if (card instanceof HTMLElement) {
+        card.classList.toggle('is-collapsed', collapsed);
+        card.querySelectorAll('.weg-entry-list, .weg-group-empty').forEach((list) => {
+            if (list instanceof HTMLElement) list.hidden = collapsed;
+        });
+        const chev = card.querySelector('[data-weg-group-header] .weg-chevron');
+        if (chev instanceof HTMLElement) chev.className = `fa-solid fa-chevron-${collapsed ? 'right' : 'down'} weg-chevron`;
+    }
 }
 
 function toggleCollapseAllGroups(groupIds, collapsed) {
@@ -2119,6 +2129,67 @@ async function toggleWorldbookGroup(worldName, groupId, targetEnabled, { forceBi
     }
 }
 
+function syncEntryToggleBusyInPlace() {
+    const backdrop = typeof document !== 'undefined' ? document.getElementById(MODAL_BACKDROP_ID) : null;
+    if (!backdrop) return;
+    backdrop.querySelectorAll('[data-weg-entry-toggle], [data-weg-group-toggle]').forEach((btn) => {
+        if (btn instanceof HTMLButtonElement) btn.disabled = _writingToggle || _loadingBook;
+    });
+    updateUndoButtonInPlace(backdrop);
+}
+
+function entryDisplayLabel(uid) {
+    const hit = _loadedSummaries.find((entry) => String(entry.uid) === String(uid));
+    return hit?.title || hit?.rawComment || `条目 #${uid}`;
+}
+
+function syncEntryToggleResultInPlace(backdrop, changedUids) {
+    if (!backdrop || !_currentBook) return;
+    const settings = getSettings();
+    const bookCfg = normalizeBookConfig(settings.books?.[_currentBook]);
+    for (const uid of changedUids) {
+        const entry = _loadedSummaries.find((item) => item.uid === uid);
+        const row = backdrop.querySelector(`.weg-entry-row[data-weg-entry-row="${cssEsc(uid)}"]`);
+        if (!entry || !(row instanceof HTMLElement)) continue;
+        const enabled = !entry.disabled;
+        row.classList.toggle('is-disabled', !enabled);
+        const btn = row.querySelector(`[data-weg-entry-toggle="${cssEsc(uid)}"]`);
+        if (btn instanceof HTMLElement) {
+            btn.classList.toggle('is-on', enabled);
+            btn.setAttribute('aria-checked', enabled ? 'true' : 'false');
+            btn.setAttribute('data-weg-next-enabled', enabled ? '0' : '1');
+            if (btn instanceof HTMLButtonElement) btn.disabled = _writingToggle;
+        }
+    }
+    const actionable = getDatabaseActionableSummaries(_loadedSummaries, bookCfg);
+    backdrop.querySelectorAll('.weg-group-card[data-weg-group-card]').forEach((card) => {
+        if (!(card instanceof HTMLElement)) return;
+        const gid = card.getAttribute('data-weg-group-card') || '';
+        const group = bookCfg.groups.find((item) => item.id === gid);
+        const entries = actionable.filter((entry) => (bookCfg.assignments[entry.uid] || SPECIAL_GROUP_UNGROUPED) === gid);
+        if (!group && gid !== SPECIAL_GROUP_UNGROUPED) return;
+        const enabledCount = entries.filter((entry) => !entry.disabled).length;
+        const total = entries.length;
+        const switchOn = group?.mode === GROUP_MODES.RADIO ? enabledCount > 0 : enabledCount === total && total > 0;
+        const partial = !switchOn && enabledCount > 0;
+        const hasEnabled = enabledCount > 0;
+        const toggleLabel = hasEnabled ? '关闭整组并记住搭配' : bookCfg.pausedGroupStates[gid] ? '恢复上次搭配' : '开启整组条目';
+        const countEl = card.querySelector('.weg-group-count');
+        if (countEl) countEl.textContent = `${enabledCount}/${total}`;
+        const switchBtn = card.querySelector('[data-weg-group-toggle]');
+        if (switchBtn instanceof HTMLElement) {
+            switchBtn.classList.toggle('is-on', switchOn);
+            switchBtn.classList.toggle('is-partial', partial);
+            switchBtn.setAttribute('aria-checked', switchOn ? 'true' : 'false');
+            switchBtn.setAttribute('aria-label', `${toggleLabel}：${group?.name || '未分组'}`);
+            switchBtn.setAttribute('title', toggleLabel);
+            if (switchBtn instanceof HTMLButtonElement) switchBtn.disabled = total === 0 || _writingToggle;
+        }
+    });
+    updateQuickFilterBar(backdrop, bookCfg);
+    updateUndoButtonInPlace(backdrop);
+}
+
 async function handleEntryToggle(uid, targetEnabled) {
     if (!_currentBook || _writingToggle || _loadingBook) return;
     const settings = getSettings();
@@ -2127,7 +2198,7 @@ async function handleEntryToggle(uid, targetEnabled) {
     if (plan.size === 0) return;
 
     _writingToggle = true;
-    renderBodyAndFooterOnly();
+    syncEntryToggleBusyInPlace();
 
     const targetBook = _currentBook;
     let res;
@@ -2148,7 +2219,11 @@ async function handleEntryToggle(uid, targetEnabled) {
     }
     if (!res.ok) {
         showToast('error', res.error || '切换条目状态失败');
-        renderBodyAndFooterOnly();
+        if (_statusFilter === 'enabled' || _statusFilter === 'disabled') renderBodyAndFooterOnly();
+        else {
+            syncEntryToggleBusyInPlace();
+            syncEntryToggleResultInPlace(document.getElementById(MODAL_BACKDROP_ID), [...plan.keys()]);
+        }
         return;
     }
 
@@ -2157,7 +2232,12 @@ async function handleEntryToggle(uid, targetEnabled) {
         greetingIndex: _greetingIndex,
     });
     syncAllNativeEntryPoints();
-    renderModalContents();
+    if (_statusFilter === 'enabled' || _statusFilter === 'disabled') {
+        renderBodyAndFooterOnly();
+    } else {
+        syncEntryToggleBusyInPlace();
+        syncEntryToggleResultInPlace(document.getElementById(MODAL_BACKDROP_ID), [...plan.keys()]);
+    }
 }
 
 function adoptGroupToggleSummaries(worldName, summaries) {
@@ -2197,15 +2277,60 @@ function getGroupEntryUids(bookCfg, groupId) {
         .map((entry) => entry.uid);
 }
 
+function syncBatchSelectionUiInPlace(backdrop, uids = []) {
+    if (!backdrop) return;
+    const changed = new Set(uids.map(String));
+    backdrop.querySelectorAll('.weg-entry-row[data-weg-entry-row]').forEach((row) => {
+        if (!(row instanceof HTMLElement)) return;
+        const uid = row.getAttribute('data-weg-entry-row') || '';
+        if (changed.size > 0 && !changed.has(String(uid))) return;
+        const selected = _selectedUids.has(String(uid));
+        row.classList.toggle('is-selected', selected);
+        const check = row.querySelector('.weg-entry-main .weg-checkbox');
+        if (check instanceof HTMLElement) {
+            check.classList.toggle('is-checked', selected);
+            check.textContent = selected ? '✓' : '';
+        }
+    });
+    backdrop.querySelectorAll('.weg-group-card[data-weg-group-card]').forEach((card) => {
+        if (!(card instanceof HTMLElement)) return;
+        const gid = card.getAttribute('data-weg-group-card') || '';
+        const uidsInGroup = [...card.querySelectorAll('.weg-entry-row[data-weg-entry-row]')]
+            .map((row) => String(row.getAttribute('data-weg-entry-row') || ''));
+        const selectedCount = uidsInGroup.filter((uid) => _selectedUids.has(uid)).length;
+        const allSelected = selectedCount > 0 && selectedCount === uidsInGroup.length;
+        const mixed = selectedCount > 0 && selectedCount < uidsInGroup.length;
+        const batchCheck = card.querySelector('[data-weg-group-batch]');
+        if (batchCheck instanceof HTMLInputElement) {
+            batchCheck.checked = allSelected;
+            batchCheck.indeterminate = mixed;
+            if (mixed) batchCheck.setAttribute('data-weg-group-mixed', '');
+            else batchCheck.removeAttribute('data-weg-group-mixed');
+            batchCheck.setAttribute('aria-label', `${allSelected ? '取消全选' : '全选'} ${card.querySelector('.weg-group-name')?.textContent || ''}的全部条目`);
+        }
+    });
+    const footerEl = backdrop.querySelector('.weg-modal-footer');
+    const countEl = footerEl?.querySelector('.weg-footer-status strong');
+    if (countEl) countEl.textContent = String(_selectedUids.size);
+    const moveBtn = footerEl?.querySelector('[data-weg-footer-action="batch-move"]');
+    if (moveBtn instanceof HTMLButtonElement) moveBtn.disabled = _selectedUids.size === 0;
+}
+
 function toggleSelectedEntries(uids) {
     if (!uids.length) return;
+    const wasBatchMode = _batchMode;
     _batchMode = true;
     const allSelected = uids.every((uid) => _selectedUids.has(uid));
     for (const uid of uids) {
         if (allSelected) _selectedUids.delete(uid);
         else _selectedUids.add(uid);
     }
-    renderBodyAndFooterOnly();
+    if (!wasBatchMode) {
+        renderBodyAndFooterOnly();
+        return;
+    }
+    const backdrop = typeof document !== 'undefined' ? document.getElementById(MODAL_BACKDROP_ID) : null;
+    syncBatchSelectionUiInPlace(backdrop, uids);
 }
 
 function updateQuickFilterBar(backdrop, bookCfg) {
@@ -2852,7 +2977,7 @@ function renderBodyAndFooterOnly() {
                         <div class="weg-deleted-draft-head">
                             <div class="weg-deleted-draft-msg">
                                 <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-                                <span>条目 #${esc(item.uid)}${esc(titleSuffix)} 已被其他操作删除，已保留你的未保存草稿</span>
+                                <span>${esc(item.title || `条目 #${item.uid}`)} 已被其他操作删除，已保留你的未保存草稿</span>
                             </div>
                             <div class="weg-deleted-draft-actions">
                                 <button type="button" class="weg-mini-btn" data-weg-deleted-action="copy" data-weg-deleted-uid="${esc(item.uid)}">复制草稿</button>
@@ -3207,7 +3332,7 @@ function buildEntryRowInnerHtml(entry, isPinned = false) {
             ${!_batchMode && !_searchQuery.trim() && _statusFilter === 'all'
                 ? '<span class="weg-entry-drag" data-weg-entry-drag title="拖动调整组内顺序"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></span>' : ''}
             <span class="weg-strategy-dot ${dotClass}" title="${esc(dotTitle)}"></span>
-            <span class="weg-entry-uid">#${esc(entry.uid)}</span>
+            <span class="weg-entry-uid" title="#${esc(entry.uid)}" hidden aria-hidden="true">#${esc(entry.uid)}</span>
             <span class="weg-entry-title">${esc(entry.title)}</span>
             ${greetingBadgeHtml}
         </div>
@@ -4051,7 +4176,7 @@ function executeLocateForEntry(worldName, uid, hint) {
     if (narrow) _callbacks?.onRevealNativeEditor?.();
     if (getNativeGroupingPreferences().active) _nativeView?.revealNativeEntryGroup(worldName, uid);
     void locateEntryInNativeEditor(worldName, uid, hint).then((ok) => {
-        if (!ok) showToast('info', `未能定位「${worldName}」的条目 #${uid}`);
+        if (!ok) showToast('info', `未能定位「${worldName}」的「${entryDisplayLabel(uid)}」`);
     });
 }
 
@@ -4184,7 +4309,7 @@ async function handleSaveAccordionEntry(uid) {
         updateAccordionPanelChrome(activePanel, state);
     }
     refreshEntryRowAndStatsInPlace(targetUid, res.disabledChanged);
-    showToast('success', `条目 #${targetUid} 已保存`);
+    showToast('success', `「${entryDisplayLabel(targetUid)}」已保存`);
     return true;
 }
 
@@ -4585,8 +4710,8 @@ function renderSubmodalHost() {
         const isExtDeleted = Boolean(targetState?.externalDeleted);
         const saveLabel = nextAction === 'locate' ? '保存并定位' : '保存并收起';
         const promptBody = isExtDeleted
-            ? `条目 #${esc(uid)} 已被其他操作删除，但还保留着未保存草稿，放弃后这些改动将会丢失。`
-            : `条目 #${esc(uid)} 还有尚未保存的修改，收起或离开后这些改动将会丢失。`;
+            ? `「${esc(entryDisplayLabel(uid))}」已被其他操作删除，但还保留着未保存草稿，放弃后这些改动将会丢失。`
+            : `「${esc(entryDisplayLabel(uid))}」还有尚未保存的修改，收起或离开后这些改动将会丢失。`;
         host.innerHTML = `
             <div class="weg-submodal-card weg-submodal-compact" role="dialog" aria-label="放弃未保存的修改">
                 <div class="weg-submodal-header">
