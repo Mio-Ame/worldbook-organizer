@@ -255,8 +255,8 @@ function syncEmbeddedPanelIndicators() {
     try {
         syncNativeQuickComboTitles();
         syncManagerComboStripUi();
-        const listEl = document.getElementById('wbo-mgr-groups-list');
-        if (!listEl) return;
+    const listEl = document.getElementById('wbo-mgr-groups-list');
+    if (!listEl) return;
 
         const activeGlobals = getActiveGlobalWorldSet();
         const currentEditor = getCurrentEditorWorldName();
@@ -1273,14 +1273,15 @@ function openManageGroupsModal() {
         }
     };
 
-    const renderList = () => {
+const renderList = () => {
         if (!modal.isConnected || !_callbacks) return;
         const { settings, classification } = _callbacks.getState();
         const countByGroupId = new Map(
             (classification.customGroups || []).map((g) => [g.id, g.books.length]),
         );
-        const groups = settings.groups || [];
-        if (!listEl) return;
+    const groups = settings.groups || [];
+    if (!listEl) return;
+    const prevScrollTop = listEl.scrollTop;
 
         if (groups.length === 0) {
             listEl.innerHTML = '<div class="wbo-empty-hint">暂无自定义分组，可点右上角「新建分组」或使用「整理」自动创建</div>';
@@ -1288,7 +1289,7 @@ function openManageGroupsModal() {
             return;
         }
 
-        listEl.innerHTML = groups.map((g, idx) => {
+    listEl.innerHTML = groups.map((g, idx) => {
             const bookCount = countByGroupId.get(g.id) || 0;
             const checked = selectedGroupIds.has(g.id) ? ' checked' : '';
             return `
@@ -1316,8 +1317,9 @@ function openManageGroupsModal() {
                     </div>
                 </div>
             `;
-        }).join('');
-        syncSelectionUi();
+    }).join('');
+    listEl.scrollTop = prevScrollTop;
+    syncSelectionUi();
     };
     _syncFloatingGroupManager = renderList;
 
@@ -1459,16 +1461,23 @@ function openManageGroupsModal() {
         }
     });
 
-    toggleAllBtn?.addEventListener('click', () => {
+toggleAllBtn?.addEventListener('click', () => {
         const { settings } = _callbacks.getState();
         const groups = settings.groups || [];
         if (selectedGroupIds.size === groups.length) {
             selectedGroupIds.clear();
-        } else {
-            groups.forEach((g) => selectedGroupIds.add(g.id));
-        }
-        renderList();
+    } else {
+        groups.forEach((g) => selectedGroupIds.add(g.id));
+    }
+    listEl?.querySelectorAll('.wbo-gm-row').forEach((row) => {
+        const id = row.getAttribute('data-gm-id');
+        const selected = selectedGroupIds.has(id);
+        row.classList.toggle('is-selected', selected);
+        const check = row.querySelector('.wbo-gm-check');
+        if (check) check.checked = selected;
     });
+    syncSelectionUi();
+});
 
     delSelBtn?.addEventListener('click', () => deleteGroupsByIds([...selectedGroupIds]));
     modal.querySelector('#wbo-gm-new-btn')?.addEventListener('click', () => openCreateOrRenameGroupModal(null));

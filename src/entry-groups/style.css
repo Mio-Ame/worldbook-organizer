@@ -1787,6 +1787,19 @@
 
 .weg-field-label--spaced { margin-top: 12px; }
 
+.weg-modal,
+.weg-floating-menu {
+    font-family: var(--wbo-panel-font, inherit) !important;
+    -webkit-text-size-adjust: 100%;
+    -webkit-user-select: none;
+    user-select: none;
+}
+.weg-modal :is(input, textarea, select),
+.weg-floating-menu :is(input, textarea, select) {
+    -webkit-user-select: text;
+    user-select: text;
+}
+
 .weg-modal input[type="checkbox"]:not([hidden]) {
     appearance: none;
     -webkit-appearance: none;
