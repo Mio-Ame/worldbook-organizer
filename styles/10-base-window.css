@@ -1593,6 +1593,25 @@
     min-height: 30px !important;
 }
 
+/* WHY: SillyTavern/TauriTavern mobile stylesheets override <input>/<select>/<textarea> to 16px
+   using ID-scoped rules. All plugin modals, theme scopes, and body-portaled popovers enforce a
+   unified compact scale right here (12.5px single-line controls / 13px textareas; .wbo-diffview-meta-editor
+   still overrides at higher specificity in 93-compare-editor.css, and .wbo-mp-popover retains its own rules).
+   Future modals MUST NOT hardcode `font-size: 16px` or leave bare inputs/textareas unstyled. */
+:is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) :is(input, select):where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"])) {
+    font-size: 12.5px !important;
+    min-height: 30px;
+    line-height: 1.35;
+}
+
+:is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) textarea {
+    font-size: 13px !important;
+}
+
+:is(.wbo-modal-overlay, body) :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover):not(.wbo-mp-popover) textarea:not(.wbo-diffview-textarea) {
+    line-height: 1.55;
+}
+
 .wbo-modal .wbo-select option {
     background-color: var(--wbo-st-card-on, var(--wbo-surface));
     color: var(--wbo-st-fg, var(--wbo-fg));
@@ -1617,7 +1636,7 @@
 }
 
 /* 100% theme-immune custom checkboxes & radios inside modals (unmistakable checked vs unchecked!) */
-.wbo-modal label:not(.wbo-tool-switch):not(.wbo-scope-card):not(.wbo-ai-pick-row):not(.wbo-stitch-rename-mode):not(.wbo-diffview-inline-switch) {
+.wbo-modal label:not(.wbo-tool-switch):not(.wbo-scope-card):not(.wbo-ai-pick-row):not(.wbo-stitch-rename-mode):not(.wbo-diffview-inline-switch):not(.wbo-stai-cand-row):not(.wbo-stai-toggle-row) {
     background: transparent !important;
     padding: 0 !important;
     border: none !important;

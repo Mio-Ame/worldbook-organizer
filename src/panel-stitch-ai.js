@@ -946,10 +946,12 @@ export function openStitchAiModal({
                     <span class="wbo-stai-card-meta">${isOpt ? '可留空，按方向改写' : '遵循通用结构与目标语体'}</span>
                 </div>
                 <textarea class="wbo-stitch-inline-textarea wbo-stai-req-input" data-stai-req placeholder="${isOpt ? '可选：补充勾选条目现在哪里不对、想改成什么样...' : '描述你想新增的条目需求，或需要替代/优化的目标现有规则；AI 会先对照已生效骨架、思维链格式和语体习惯后再落笔...'}" spellcheck="false">${esc(state.requirement)}</textarea>
-                <label class="wbo-stitch-check-label wbo-stai-toggle-row">
-                    <input type="checkbox" class="wbo-stitch-checkbox" data-stai-disable-orig ${state.preferDisableOriginal ? 'checked' : ''}>
-                    <span>替换旧条目时，关闭旧的、开启新的，新条目紧跟旧条目之后</span>
-                </label>
+                ${isOpt ? `
+                    <label class="wbo-stitch-check-label wbo-stai-toggle-row">
+                        <input type="checkbox" class="wbo-stitch-checkbox" data-stai-disable-orig ${state.preferDisableOriginal ? 'checked' : ''}>
+                        <span>替换旧条目时，关闭旧的、开启新的，新条目紧跟旧条目之后</span>
+                    </label>
+                ` : ''}
             </div>
         `;
     };

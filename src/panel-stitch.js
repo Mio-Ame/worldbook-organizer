@@ -4861,7 +4861,7 @@ export function openWorldbookStitchModal({
                                     </select>
                                 </label>
                             ` : `
-                                <label class="wbo-diffview-field">
+                                <label class="wbo-diffview-field is-grow">
                                     <span>触发：</span>
                                     <select class="wbo-select wbo-stitch-policy-select" data-ie-field="constant" aria-label="触发方式">
                                         <option value="1"${dConst ? ' selected' : ''}>常驻</option>
@@ -5120,10 +5120,9 @@ export function openWorldbookStitchModal({
                             <span class="wbo-stitch-group-name">${esc(sec.name)}</span>
                             <span class="wbo-stitch-group-cnt">${countLabel}</span>
                         </button>
-                        ${showPresetSwitch ? `<button type="button" class="wbo-stitch-switch wbo-stitch-group-switch" role="switch" aria-checked="${isGroupOff ? 'false' : 'true'}" data-preset-group-switch="${side}" data-group-id="${esc(sec.id)}" title="${isGroupOff ? '点击开启此分组' : '点击关闭此分组'}"></button>` : ''}
                         ${showPresetSwitch ? `
                             <div class="wbo-stitch-group-more-wrap">
-                                <button type="button" class="wbo-stitch-group-more" data-preset-group-more="${side}" data-group-id="${esc(sec.id)}" aria-label="分组更多操作" title="更多操作">···</button>
+                                <button type="button" class="wbo-stitch-group-more" data-preset-group-more="${side}" data-group-id="${esc(sec.id)}" aria-label="分组更多操作" title="更多操作">${wboIcon('ellipsis', 15, { strokeWidth: 2.2 })}</button>
                                 ${state.presetGroupMenu?.side === side && state.presetGroupMenu?.groupId === sec.id ? `
                                     <div class="wbo-stitch-group-more-menu">
                                         <button type="button" data-preset-group-rename="${side}" data-group-id="${esc(sec.id)}">重命名分组</button>
@@ -5133,6 +5132,7 @@ export function openWorldbookStitchModal({
                                 ` : ''}
                             </div>
                         ` : ''}
+                        ${showPresetSwitch ? `<button type="button" class="wbo-stitch-switch wbo-stitch-group-switch" role="switch" aria-checked="${isGroupOff ? 'false' : 'true'}" data-preset-group-switch="${side}" data-group-id="${esc(sec.id)}" title="${isGroupOff ? '点击开启此分组' : '点击关闭此分组'}"></button>` : ''}
                     </div>
                     ${isCollapsed ? '' : `<div class="wbo-stitch-group-body">${sec.entries.map(renderEntryRowHtml).join('')}</div>`}
                 </div>
@@ -5464,7 +5464,7 @@ export function openWorldbookStitchModal({
                 <button type="button" class="wbo-stitch-status-pill${cur === 'same' ? ' is-active' : ''}" data-status-pill="same" data-status-side="${side}" aria-selected="${cur === 'same' ? 'true' : 'false'}">相同 ${s.same || 0}</button>
             </div>
             <div class="wbo-stitch-filter-actions">
-                <button type="button" class="wbo-stitch-status-pill is-only-enabled${onlyEnabled ? ' is-active' : ''}" data-only-enabled="${side}" aria-pressed="${onlyEnabled ? 'true' : 'false'}" title="${onlyEnabled ? '点击恢复显示全部条目' : '仅显示当前已启用的条目'}"><span class="wbo-stitch-only-box" aria-hidden="true"></span><span class="wbo-stitch-only-label">${onlyEnabled ? '查看全部' : '只看已开'}</span></button>
+                <button type="button" class="wbo-stitch-status-pill is-only-enabled${onlyEnabled ? ' is-active' : ''}" data-only-enabled="${side}" aria-pressed="${onlyEnabled ? 'true' : 'false'}" title="${onlyEnabled ? '点击取消，显示全部条目' : '仅显示当前已启用的条目'}"><span class="wbo-stitch-only-box" aria-hidden="true">${onlyEnabled ? wboIcon('check', 10, { strokeWidth: 2.6 }) : ''}</span><span class="wbo-stitch-only-label">只看已开</span></button>
                 ${hasGroups ? `<button type="button" class="wbo-stitch-status-pill" data-toggle-all-groups="${side}">${allGroupsCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
             </div>
         `;
@@ -6172,6 +6172,19 @@ export function openWorldbookStitchModal({
         });
     }
 
+    function syncOnlyEnabledButton(side) {
+        const enabled = side === 'left' ? state.leftOnlyEnabled : state.rightOnlyEnabled;
+        root.querySelectorAll(`[data-only-enabled="${side}"]`).forEach((btn) => {
+            btn.classList.toggle('is-active', enabled);
+            btn.setAttribute('aria-pressed', String(enabled));
+            btn.title = enabled ? '点击取消，显示全部条目' : '仅显示当前已启用的条目';
+            const onlyBox = btn.querySelector('.wbo-stitch-only-box');
+            if (onlyBox) onlyBox.innerHTML = enabled ? wboIcon('check', 10, { strokeWidth: 2.6 }) : '';
+            const onlyLabel = btn.querySelector('.wbo-stitch-only-label');
+            if (onlyLabel) onlyLabel.textContent = '只看已开';
+        });
+    }
+
     function refreshPaneList(side) {
         const list = root.querySelector(`[data-pane-list="${side}"]`);
         if (list) {
@@ -6180,6 +6193,7 @@ export function openWorldbookStitchModal({
             bindPaneListRowEvents(list);
             list.scrollTop = scrollTop;
         }
+        syncOnlyEnabledButton(side);
         syncPaneToolboxBadge(side);
         if (side === 'left' ? state.leftMultiSelect : state.rightMultiSelect) {
             updatePaneSelectionSlot(side);
@@ -6537,10 +6551,6 @@ export function openWorldbookStitchModal({
                 const enabled = side === 'left' ? !state.leftOnlyEnabled : !state.rightOnlyEnabled;
                 if (side === 'left') state.leftOnlyEnabled = enabled;
                 else state.rightOnlyEnabled = enabled;
-                btn.classList.toggle('is-active', enabled);
-                btn.setAttribute('aria-pressed', String(enabled));
-                btn.title = enabled ? '点击恢复显示全部条目' : '仅显示当前已启用的条目';
-                btn.querySelector('.wbo-stitch-only-label').textContent = enabled ? '查看全部' : '只看已开';
                 refreshPaneList(side);
             });
         });
@@ -7227,7 +7237,7 @@ export function openWorldbookStitchModal({
                     </div>
                     ${(browseKind !== 'favorites' || undoRecords.length > 0 || isDirty) ? `
                         <div class="wbo-stitch-toolbox-foot">
-                            ${browseKind !== 'favorites' ? `<button type="button" class="wbo-stitch-status-pill is-only-enabled${onlyEn ? ' is-active' : ''}" data-toolbox-only-enabled aria-pressed="${onlyEn ? 'true' : 'false'}"><span class="wbo-stitch-only-box" aria-hidden="true"></span><span class="wbo-stitch-only-label">${onlyEn ? '查看全部' : '只看已开'}</span></button>` : ''}
+                            ${browseKind !== 'favorites' ? `<button type="button" class="wbo-stitch-status-pill is-only-enabled${onlyEn ? ' is-active' : ''}" data-toolbox-only-enabled aria-pressed="${onlyEn ? 'true' : 'false'}" title="${onlyEn ? '点击取消，显示全部条目' : '仅显示当前已启用的条目'}"><span class="wbo-stitch-only-box" aria-hidden="true">${onlyEn ? wboIcon('check', 10, { strokeWidth: 2.6 }) : ''}</span><span class="wbo-stitch-only-label">只看已开</span></button>` : ''}
                             ${(browseKind !== 'favorites' && groupIds.length > 0) ? `<button type="button" class="wbo-stitch-status-pill" data-toolbox-groups>${allCollapsed ? '全部展开' : '全部折叠'}</button>` : ''}
                             ${warnRecord ? `<button type="button" class="wbo-stitch-status-pill is-warn" data-toolbox-syntax title="定位语法检查异常条目">${wboIcon('alert-triangle', 12)}<span>异常 ${warnings.total} 处</span></button>` : ''}
                             ${undoRecords.length > 0 ? `<button type="button" class="wbo-stitch-status-pill" data-toolbox-undo title="撤回最近一次修改">${wboIcon('undo-2', 11)}<span>撤回 (${undoRecords.length})</span></button>` : ''}

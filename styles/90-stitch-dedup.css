@@ -1032,7 +1032,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
    checked fill, leaving an invisible white ✓ on a white box. */
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
-.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked) {
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
+.wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked) {
     border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
     background: var(--wbo-st-card-on, #FFFFFF) !important;
 }
@@ -1040,7 +1041,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 /* Checked = soft graphite fill + crisp white ✓ (same specificity so it beats the rule above) */
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
-.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked {
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
+.wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked {
     background: var(--wbo-st-check-on, #5E6470) !important;
     border: 1.5px solid var(--wbo-st-check-on, #5E6470) !important;
 }
@@ -1049,7 +1051,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
    这里用同等特异性 + !important 强制白勾，保证「一眼看出已勾选」。 */
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
-.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after {
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
+.wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after {
     border-right: 2px solid var(--wbo-st-check-tick, #FFFFFF) !important;
     border-bottom: 2px solid var(--wbo-st-check-tick, #FFFFFF) !important;
     width: 4px !important;
@@ -1434,10 +1437,13 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
+    max-width: 100%;
     flex: 1 1 auto;
     border-radius: 0;
     background: var(--wbo-st-tray);
     padding: 5px;
+    box-sizing: border-box;
     overflow: hidden;
 }
 
@@ -1447,9 +1453,15 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex-direction: column;
     gap: 3px;
     min-height: 0;
+    min-width: 0;
+    max-width: 100%;
     flex: 1 1 auto;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    overscroll-behavior-x: none;
+    touch-action: pan-y;
+    box-sizing: border-box;
     padding: 1px 2px 6px 0;
 }
 
@@ -1652,13 +1664,23 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-only-box {
-    width: 11px;
-    height: 11px;
-    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 13px;
+    height: 13px;
+    border-radius: 3.5px;
     border: 1.5px solid var(--wbo-st-check-border, #AEB4BC);
     background: transparent;
+    color: var(--wbo-st-switch-thumb-on, #FFFFFF);
     flex: 0 0 auto;
-    position: relative;
+    box-sizing: border-box;
+}
+
+.wbo-stitch-only-box svg {
+    display: block;
+    width: 10px;
+    height: 10px;
 }
 
 .wbo-stitch-status-pill.is-only-enabled.is-active {
@@ -1669,18 +1691,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-status-pill.is-only-enabled.is-active .wbo-stitch-only-box {
     border-color: var(--wbo-st-switch-on, #5E6470);
     background: var(--wbo-st-switch-on, #5E6470);
-}
-
-.wbo-stitch-status-pill.is-only-enabled.is-active .wbo-stitch-only-box::after {
-    content: "";
-    position: absolute;
-    left: 2.5px;
-    top: 0.5px;
-    width: 3px;
-    height: 6px;
-    border: solid var(--wbo-st-switch-thumb-on, #FFFFFF);
-    border-width: 0 1.5px 1.5px 0;
-    transform: rotate(42deg);
+    color: var(--wbo-st-switch-thumb-on, #FFFFFF);
 }
 
 /* One-tap un-favorite: bottom undo bar (4s) */
@@ -1735,6 +1746,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-entry-wrap {
     display: flex;
     flex-direction: column;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
 }
 
 .wbo-stitch-entry-row {
@@ -1743,6 +1757,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     flex-direction: column;
     gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 4px 8px;
     border-radius: 6px;
     border: 1px solid var(--wbo-st-card-on-border);
@@ -2051,16 +2068,24 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-group-more {
-    width: 22px;
-    height: 22px;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 24px !important;
+    height: 24px !important;
+    min-width: 24px !important;
+    min-height: 24px !important;
+    flex: 0 0 auto;
+    overflow: hidden;
     padding: 0 !important;
+    margin: 0 !important;
     border: 0 !important;
+    border-radius: 5px;
     background: transparent !important;
     color: var(--wbo-st-fg-muted, #6B7280) !important;
-    font-size: 12px !important;
     line-height: 1 !important;
-    letter-spacing: 1px;
     box-shadow: none !important;
+    box-sizing: border-box !important;
     cursor: pointer;
 }
 
@@ -2367,6 +2392,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     flex-direction: column;
     gap: 0;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     margin-top: 10px;
     border: 0;
     border-radius: 0;
@@ -2382,6 +2410,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     min-height: 31px;
     padding: 4px 8px;
     border-radius: 6px;
@@ -2452,6 +2483,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     gap: 7px !important;
     flex: 1 1 auto !important;
     min-width: 0 !important;
+    overflow: hidden !important;
     padding: 2px 0 !important;
     margin: 0 !important;
     border: 0 !important;
@@ -2488,6 +2520,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--wbo-st-fg-muted);
+    flex-shrink: 0;
     padding: 1px 5px;
     border-radius: 3px;
     background: color-mix(in srgb, var(--wbo-st-fg) 6%, transparent);
@@ -2497,6 +2530,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 4px 4px 4px 8px;
     margin: 4px 0 0 8px;
     border-left: 2px solid var(--wbo-st-group-guide, var(--wbo-st-border));
@@ -2505,11 +2541,35 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-ie-grid {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: center;
     gap: 6px 8px;
     flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.wbo-stitch-ie-grid > .wbo-diffview-field {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.wbo-stitch-ie-grid > .wbo-diffview-field.is-grow {
+    grid-column: 1 / -1;
+}
+
+.wbo-stitch-ie-grid > .wbo-diffview-field > .wbo-input,
+.wbo-stitch-ie-grid > .wbo-diffview-field > .wbo-select {
+    flex: 1 1 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 7px !important;
+    box-sizing: border-box !important;
 }
 
 .wbo-stitch-ie-row {
@@ -2626,7 +2686,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-diffview-field-row > .wbo-diffview-field.is-grow,
-.wbo-stitch-ie-grid > .wbo-diffview-field.is-grow,
 .wbo-stitch-ie-row > .wbo-diffview-field.is-grow {
     flex: 1 1 140px;
     min-width: 0;
@@ -2818,6 +2877,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border-radius: 0 0 9px 9px;
     background: var(--wbo-st-canvas);
     padding: 8px 9px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -2863,7 +2925,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-inline-textarea {
     width: 100%;
-    min-height: 180px;
+    min-height: 150px;
     max-height: 420px;
     resize: vertical;
     border-radius: 7px;
@@ -2871,8 +2933,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     background: var(--wbo-st-card-on);
     color: var(--wbo-st-fg);
     font-family: inherit;
-    font-size: 13.5px;
-    line-height: 1.65;
+    font-size: 13px;
+    line-height: 1.55;
     padding: 8px 10px;
     outline: none;
     box-sizing: border-box;
@@ -4714,6 +4776,22 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         padding: 3px 2px 3px 6px;
     }
 
+    .wbo-stitch-inline-panel {
+        padding: 7px 8px;
+        gap: 6px;
+    }
+
+    .wbo-stitch-inline-textarea {
+        min-height: 112px;
+        max-height: 280px;
+        padding: 7px 9px;
+    }
+
+    .wbo-stitch-ie-adv {
+        padding-top: 5px;
+        gap: 5px;
+    }
+
     .wbo-diffview-stage {
         padding: 6px;
     }
@@ -4856,10 +4934,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     }
 
     .wbo-stitch-inline-textarea,
-    .wbo-stitch-fs-textarea,
-    .wbo-diffview-textarea,
-    .wbo-diffview-backdrop {
-        font-size: 13.5px;
+    .wbo-stitch-fs-textarea {
+        line-height: 1.6;
+    }
+
+    .wbo-modal .wbo-diffview-root .wbo-diffview-editor-stage :is(.wbo-diffview-textarea, .wbo-diffview-backdrop) {
+        font-size: 13.5px !important;
         line-height: 1.6;
     }
 
@@ -5169,7 +5249,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 @media (max-width: 767px) {
-    .wbo-stitch-ai-modal .wbo-resize-handle {
+    .wbo-stitch-ai-modal .wbo-resize-handle,
+    .wbo-stitch-ai-modal > .wbo-resize-edge,
+    .wbo-stitch-ai-modal.wbo-touch-window > .wbo-resize-se,
+    .wbo-stitch-ai-modal.wbo-touch-window > .wbo-resize-se::after {
         display: none !important;
     }
 }
@@ -5334,44 +5417,26 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     padding: 10px 12px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
 }
 
-/* WHY: every card used to be a white tile on a grey tray, which read as one loud box per row.
-   Only content areas that need their own surface (lists, previews, conflict review) keep a fill;
-   plain sections are separated by a hairline, like the manager page. */
+/* Unified surface across AI dialog sections so upper and lower blocks stay visually consistent. */
 .wbo-stai-card {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 0;
-    border-radius: 0;
-    border: 0;
-    background: transparent;
+    gap: 7px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--wbo-st-border);
+    background: var(--wbo-st-card-on);
     box-shadow: none;
     min-width: 0;
     box-sizing: border-box;
 }
 
-.wbo-stai-card + .wbo-stai-card {
-    padding-top: 12px;
-    border-top: 1px solid color-mix(in srgb, var(--wbo-st-border) 72%, transparent);
-}
-
-.wbo-stai-card.is-config,
-.wbo-stai-card.is-list-card,
-.wbo-stai-card.is-results,
-.wbo-stai-card.is-manual,
-.wbo-stai-card.is-conflict {
-    padding: 10px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-st-border);
-    background: var(--wbo-st-card-on);
-}
-
 .wbo-stai-card.is-hint {
-    padding: 0 0 2px;
-    border: 0;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--wbo-st-border) 68%, transparent);
     background: transparent;
 }
 
@@ -5696,6 +5761,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         padding: 9px 10px calc(9px + env(safe-area-inset-bottom, 0px));
     }
 
+    .wbo-stai-footer-sec,
+    .wbo-stai-footer-pri {
+        height: 34px !important;
+        min-height: 34px !important;
+    }
+
     .wbo-stai-footer-sec {
         padding: 0 9px !important;
         font-size: 12px !important;
@@ -5720,6 +5791,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.wbo-stai-cat-grid-7 > .wbo-stitch-chip-btn:last-child {
+    grid-column: span 2;
 }
 
 .wbo-stai-examples {
@@ -5751,8 +5826,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     background: var(--wbo-st-card-on);
     color: var(--wbo-st-fg);
     font-family: inherit;
-    font-size: 12px;
-    line-height: 1.5;
+    font-size: 13px;
+    line-height: 1.55;
     padding: 6px 9px;
     outline: none;
     box-sizing: border-box;
@@ -5771,13 +5846,13 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stai-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
     max-height: clamp(180px, 36vh, 300px);
     overflow-y: auto;
-    padding: 6px;
-    border: 1px solid var(--wbo-st-border);
-    border-radius: 6px;
-    background: var(--wbo-st-tray);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
 }
 
 .wbo-stai-cand-row,
@@ -5785,12 +5860,31 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     align-items: center;
     gap: 7px;
-    padding: 6px 8px;
+    padding: 5px 7px;
     border-radius: 5px;
-    border: 1px solid var(--wbo-st-card-on-border);
+    border: 1px solid transparent;
     background: var(--wbo-st-card-on);
     font-size: 12px;
+    line-height: 1.35;
     min-width: 0;
+}
+
+.wbo-stai-issue-row {
+    padding: 6px 8px;
+    border-color: var(--wbo-st-card-on-border);
+}
+
+.wbo-modal.wbo-stitch-ai-modal .wbo-stai-root :is(.wbo-stai-cand-row, .wbo-stai-issue-check) input[type="checkbox"].wbo-stitch-checkbox:not([hidden]) {
+    width: 14px !important;
+    height: 14px !important;
+    min-width: 14px !important;
+    min-height: 14px !important;
+    align-self: center !important;
+}
+
+.wbo-modal.wbo-stitch-ai-modal .wbo-stai-root :is(.wbo-stai-cand-row, .wbo-stai-issue-check) input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after {
+    width: 4px !important;
+    height: 7.5px !important;
 }
 
 .wbo-stai-cand-row.is-off {
@@ -5910,10 +6004,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     min-height: 96px;
 }
 
-/* The AI dialog is a form, not an editor: keep every textarea on the 12.5px body scale so the
-   search box (12px), note box (12px) and long inputs read as one system. */
+/* Align AI textareas with the unified 13px textarea scale. */
 .wbo-stai-root .wbo-stitch-inline-textarea {
-    font-size: 12.5px;
+    font-size: 13px;
     line-height: 1.55;
     min-height: 84px;
     max-height: 240px;
@@ -6014,21 +6107,30 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stai-footer-sec {
     flex: 0 0 auto;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
     height: 34px !important;
     min-height: 34px !important;
     padding: 0 12px !important;
     font-size: 12.5px !important;
+    line-height: 1 !important;
 }
 
 .wbo-stai-footer-pri {
     flex: 1 1 auto;
     min-width: 0;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
     height: 34px !important;
     min-height: 34px !important;
     padding: 0 14px !important;
     font-size: 12.5px !important;
+    line-height: 1 !important;
     font-weight: 600 !important;
-    justify-content: center !important;
 }
 
 .wbo-stai-cand-search {
@@ -6040,9 +6142,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex-direction: column;
     gap: 4px;
     border-radius: 6px;
-    border: 1px solid var(--wbo-st-border);
-    background: color-mix(in srgb, var(--wbo-st-card-on) 65%, transparent);
-    padding: 4px;
+    border: 1px solid color-mix(in srgb, var(--wbo-st-border) 68%, transparent);
+    background: var(--wbo-st-tray);
+    padding: 4px 5px;
 }
 
 .wbo-stai-cand-ghead {
@@ -6623,6 +6725,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-proj-name-input {
     width: 100% !important;
     min-width: 0 !important;
+    height: 30px !important;
+    min-height: 30px !important;
     flex: 1 1 auto !important;
 }
 

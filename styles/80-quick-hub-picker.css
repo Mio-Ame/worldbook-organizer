@@ -654,12 +654,10 @@
     }
 }
 
-/* Prevent iOS WebKit auto-zoom on native-picker searches and modal text editors. */
+/* Keep native mobile-picker search inputs at 16px on coarse/mobile viewports; modal inputs use the unified 10-base-window.css floor. */
 @media (max-width: 680px), (pointer: coarse) {
     .wbo-mp-popover .wbo-search-input,
-    .wbo-mp-popover input,
-    .wbo-modal .wbo-input:not([type="search"]),
-    .wbo-modal .wbo-textarea {
+    .wbo-mp-popover input {
         font-size: 16px !important;
     }
     .wbo-mp-popover .wbo-mp-top .wbo-search-wrap {
@@ -671,9 +669,6 @@
     }
     .wbo-mp-popover .wbo-mp-done-btn {
         height: 34px !important;
-        min-height: 34px !important;
-    }
-    .wbo-modal .wbo-input:not([type="search"]) {
         min-height: 34px !important;
     }
     .wbo-modal .wbo-import-rename-editor .wbo-input.wbo-import-rename-input,

@@ -814,15 +814,23 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.equal(handle.modal.querySelector('[data-status-strip="right"] [data-status-pill="all"]')?.getAttribute('aria-selected'), 'true', 'right pane filter stays independent when left pane changes');
             handle.modal.querySelector('[data-status-strip="left"] [data-status-pill="all"]').click();
 
-            // 只看已开 dynamically switches label to 查看全部 when active and hides disabled entry uid=1
+            // 只看已开 keeps fixed label, toggles active state + SVG check icon, and hides disabled entry uid=1
             const onlyEnabledBtn = handle.modal.querySelector('[data-only-enabled="left"]');
             assert.ok(onlyEnabledBtn && onlyEnabledBtn.textContent.trim() === '只看已开');
+            assert.equal(onlyEnabledBtn.querySelector('.wbo-stitch-only-box svg'), null);
             onlyEnabledBtn.click();
-            assert.equal(handle.modal.querySelector('[data-only-enabled="left"]')?.textContent.trim(), '查看全部', 'active 只看已开 switches label to 查看全部');
+            const activeOnlyBtn = handle.modal.querySelector('[data-only-enabled="left"]');
+            assert.equal(activeOnlyBtn?.textContent.trim(), '只看已开', 'active 只看已开 keeps fixed label instead of flipping to 查看全部');
+            assert.equal(activeOnlyBtn?.getAttribute('aria-pressed'), 'true');
+            assert.ok(activeOnlyBtn?.classList.contains('is-active'));
+            assert.ok(activeOnlyBtn?.querySelector('.wbo-stitch-only-box svg'), 'active 只看已开 renders SVG check icon');
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 1, '只看已开 must hide disabled entries');
             assert.equal(handle.modal.querySelector('[data-stitch-row="left"]')?.getAttribute('data-entry-uid'), '0');
             handle.modal.querySelector('[data-only-enabled="left"]').click();
-            assert.equal(handle.modal.querySelector('[data-only-enabled="left"]')?.textContent.trim(), '只看已开', 'toggling off restores 只看已开 label');
+            const restoredOnlyBtn = handle.modal.querySelector('[data-only-enabled="left"]');
+            assert.equal(restoredOnlyBtn?.textContent.trim(), '只看已开', 'toggling off keeps 只看已开 label');
+            assert.equal(restoredOnlyBtn?.getAttribute('aria-pressed'), 'false');
+            assert.equal(restoredOnlyBtn?.querySelector('.wbo-stitch-only-box svg'), null, 'toggling off removes SVG check icon');
             assert.equal(handle.modal.querySelectorAll('[data-stitch-row="left"]').length, 2, 'toggling 只看已开 off restores all entries');
             assert.equal(handle.modal.querySelectorAll('[data-pane-count]').length, 0, 'must not render redundant 共 N 条');
             const chromeMultiBtn = handle.modal.querySelector('.wbo-stitch-win-chrome [data-toggle-multi-all]');
@@ -2110,6 +2118,137 @@ test('R27 & R48 2026-12-16: multi-select dual-state footer, 工具 ▾ audit/pol
         tbMenu.querySelector('[data-toolbox-create="left"]').click();
         assert.equal(dom.doc.querySelector('[data-pane-toolbox-menu]'), null);
         assert.ok(dom.doc.querySelector('[data-create-menu="left"]'), '+ 新建 inside toolbox opens create menu');
+
+        // 4. Toolbox 只看已开 keeps fixed label + SVG check icon
+        tbBtn.click();
+        const tbMenu2 = dom.doc.querySelector('[data-pane-toolbox-menu="left"]');
+        const tbOnly = tbMenu2?.querySelector('[data-toolbox-only-enabled]');
+        assert.equal(tbOnly?.textContent.trim(), '只看已开');
+        assert.equal(tbOnly?.querySelector('.wbo-stitch-only-box svg'), null);
+        tbOnly.click();
+        const activeOnly2 = handle.modal.querySelector('[data-only-enabled="left"]');
+        assert.equal(activeOnly2?.textContent.trim(), '只看已开');
+        assert.ok(activeOnly2?.querySelector('.wbo-stitch-only-box svg'));
+        activeOnly2.click();
+    } finally {
+        handle?.close();
+        resetStitchSessionStore();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('mobile UI polish: preset group ··· SVG order, AI create hides disable-orig, and global form font floor CSS guards', async () => {
+    const { readFileSync } = await import('node:fs');
+    const baseCss = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
+    const quickCss = readFileSync(new URL('../styles/80-quick-hub-picker.css', import.meta.url), 'utf8');
+    const s2Css = readFileSync(new URL('../styles/30-dropdown-select2.css', import.meta.url), 'utf8');
+    const replaceCss = readFileSync(new URL('../styles/81-character-replace.css', import.meta.url), 'utf8');
+    const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
+
+    assert.match(baseCss, /:is\(\.wbo-modal-overlay,\s*body\)\s*:is\(\.wbo-modal,\s*\.wbo-theme-scope,\s*\.wbo-stitch-portal-popover,\s*\.wbo-acc-fav-popover\):not\(\.wbo-mp-popover\)\s*:is\(input,\s*select\)[^{]*\{[^}]*font-size:\s*12\.5px\s*!important;/);
+    assert.match(baseCss, /:is\(\.wbo-modal-overlay,\s*body\)\s*:is\(\.wbo-modal,\s*\.wbo-theme-scope,\s*\.wbo-stitch-portal-popover,\s*\.wbo-acc-fav-popover\):not\(\.wbo-mp-popover\)\s*textarea\s*\{[^}]*font-size:\s*13px\s*!important;/);
+    assert.equal(/\.wbo-modal \.wbo-input:not\(\[type="search"\]\),\s*\.wbo-modal \.wbo-textarea/.test(quickCss), false, 'quick-hub CSS must not force 16px onto modal inputs/textareas');
+    assert.match(s2Css, /\.wbo-pop-search\s*\{[^}]*font-size:\s*12\.5px\s*!important;/);
+    assert.match(replaceCss, /\.wbo-modal \.wbo-diffview-root\.is-mobile-editor-focus :is\(\.wbo-diffview-textarea,\s*\.wbo-diffview-backdrop\)\s*\{[^}]*font-size:\s*13px\s*!important;/);
+    assert.match(stitchCss, /\.wbo-stitch-list\s*\{[^}]*overflow-x:\s*hidden;[^}]*overscroll-behavior-x:\s*none;[^}]*touch-action:\s*pan-y;/s);
+    assert.match(stitchCss, /\.wbo-stitch-group-more\s*\{[^}]*width:\s*24px\s*!important;[^}]*height:\s*24px\s*!important;/);
+    assert.equal(/\.wbo-stitch-only-box::after/.test(stitchCss), false, 'rotating CSS border checkmark replaced with SVG');
+    assert.match(stitchCss, /\.wbo-stitch-ie-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
+    assert.match(stitchCss, /\.wbo-stai-cat-grid-7\s*>\s*\.wbo-stitch-chip-btn:last-child\s*\{\s*grid-column:\s*span 2;\s*\}/);
+    assert.match(stitchCss, /\.wbo-stitch-ai-modal\.wbo-touch-window\s*>\s*\.wbo-resize-se::after\s*\{\s*display:\s*none\s*!important;/s);
+
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const pw = await import('../src/panel-window.js');
+    const { normalizeSettings } = await import('../src/core/settings.js');
+    const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
+    const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+    const prevCallbacks = pw._callbacks;
+    resetStitchSessionStore();
+
+    const preset = createEmptyPresetData();
+    preset.prompts.push({ identifier: 'sys1', name: '系统规范', role: 'system', content: '正文内容' });
+    preset.prompt_order = [{ character_id: 100001, order: [{ identifier: 'sys1', enabled: true }] }];
+    preset.extensions = {
+        presetPromptGroups: {
+            version: 1,
+            stitchLayout: true,
+            groups: [{ id: 'g1', name: '很长很长的自定义分组名称测试边界裁切', enabled: true }],
+            assignments: { sys1: 'g1' },
+        },
+    };
+    const wb = { entries: { 0: { uid: 0, comment: '书内条目', key: ['词'], content: '内容', disable: false, order: 100, depth: 4, constant: true } } };
+    const settings = normalizeSettings({ mainPanelFont: 'system' });
+
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => ['测试世界书'],
+            world_names: ['测试世界书'],
+            extensionSettings: { worldbook_organizer: settings },
+            saveSettingsDebounced: () => {},
+            oai_settings: {},
+            chatCompletionSettings: {},
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const body = init.body ? JSON.parse(init.body) : {};
+        if (u.includes('/api/worldinfo/get')) return { ok: true, status: 200, json: async () => structuredClone(wb) };
+        if (u.includes('/api/presets/get')) return { ok: true, status: 200, json: async () => structuredClone(body.name ? preset : {}) };
+        if (u.includes('/api/settings/get')) {
+            return { ok: true, status: 200, json: async () => ({ openai_setting_names: ['测试预设'], openai_settings: [JSON.stringify(preset)] }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    };
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings, worldNames: ['测试世界书'] }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+
+    let handle;
+    try {
+        handle = openWorldbookStitchModal({
+            stack: true,
+            leftBook: '测试预设',
+            leftKind: 'preset',
+            rightBook: '测试世界书',
+        });
+        await new Promise((r) => setTimeout(r, 80));
+
+        // 1. Preset group header renders SVG ellipsis BEFORE switch
+        const headBar = handle.modal.querySelector('[data-stitch-pane="left"] .wbo-stitch-group-head-bar');
+        const headChildren = [...(headBar?.children || [])];
+        const moreIdx = headChildren.findIndex((el) => el.classList.contains('wbo-stitch-group-more-wrap'));
+        const switchIdx = headChildren.findIndex((el) => el.classList.contains('wbo-stitch-group-switch'));
+        assert.ok(moreIdx >= 0 && switchIdx > moreIdx, 'more-menu trigger sits to the left of preset group switch');
+        const moreBtn = headBar?.querySelector('.wbo-stitch-group-more');
+        assert.ok(moreBtn?.querySelector('svg'), 'preset group more button uses SVG ellipsis icon');
+        assert.equal(moreBtn?.textContent.trim(), '', 'preset group more button has no raw ··· text');
+
+        // 2. Inline edit on worldbook right pane renders 触发 with is-grow + 深度/顺序 fields
+        handle.modal.querySelector('[data-stitch-pane="right"] [data-toggle-expand="right"]')?.click();
+        const rightIe = handle.modal.querySelector('[data-stitch-pane="right"] .wbo-stitch-ie-grid');
+        assert.ok(rightIe?.querySelector('[data-ie-field="constant"]')?.closest('.wbo-diffview-field.is-grow'));
+        assert.ok(rightIe?.querySelector('[data-ie-field="depth"]'));
+        assert.ok(rightIe?.querySelector('[data-ie-field="order"]'));
+
+        // 3. AI write modal hides replace-old checkbox in create mode and shows it in optimize mode
+        handle.modal.querySelector('[data-stitch-ai-open]').click();
+        await new Promise((r) => setTimeout(r, 60));
+        const aiModal = dom.doc.querySelector('.wbo-stitch-ai-modal');
+        assert.ok(aiModal, 'AI modal opens');
+        assert.equal(aiModal.querySelector('[data-stai-disable-orig]'), null, '新建条目模式不渲染「替换旧条目」复选框');
+        aiModal.querySelector('[data-stai-wmode="optimize"]').click();
+        assert.ok(aiModal.querySelector('[data-stai-disable-orig]'), '优化旧条目模式显示「替换旧条目」复选框');
+        aiModal.querySelector('[data-stai-wmode="create"]').click();
+        assert.equal(aiModal.querySelector('[data-stai-disable-orig]'), null, '切回新建条目后隐藏「替换旧条目」复选框');
+        aiModal.querySelector('.wbo-modal-close')?.click();
     } finally {
         handle?.close();
         resetStitchSessionStore();

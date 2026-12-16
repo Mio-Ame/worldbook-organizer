@@ -1033,7 +1033,7 @@ test('R52-R56: single interface picker, API scheme row, synced empty state and a
         assert.deepEqual(cfg.footButtons, ['保存']);
         assert.ok(cfg.saveBorder >= 1 && cfg.saveFilled, 'save must look like a button: ' + JSON.stringify(cfg));
         assert.ok(Math.abs(cfg.top - cfg.bottomGap) <= 2, 'cfg dialog centred: ' + JSON.stringify(cfg));
-        assert.equal(cfg.selectFont, '12px');
+        assert.equal(cfg.selectFont, '12.5px');
         await cdp.clickSelector('.wbo-stitch-api-cfg-modal .wbo-modal-close');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-stitch-api-cfg-modal'));
 
