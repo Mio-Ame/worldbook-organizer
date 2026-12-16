@@ -4,7 +4,7 @@ import {
     applyTauriSurface,
     showToast,
 } from './host.js';
-import { isPhoneLike } from './core/env.js';
+import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
 import { ensureDropdownSurface } from './native-filter/bar-mount.js';
@@ -541,6 +541,9 @@ let _tapBlockerHealerHandler = null;
 /** A popup is "live" only if it has a real box and can receive taps. */
 function isLivePopup(el) {
     if (!(el instanceof HTMLElement) || !el.isConnected) return false;
+    // Suspended lower heavy layers are intentionally display:none while a heavier dialog
+    // sits above them; they are still live and must survive stale-layer sweeps.
+    if (el.hasAttribute('data-wbo-heavy-suspended') || el.closest?.('[data-wbo-heavy-suspended]')) return true;
     const rect = el.getBoundingClientRect();
     if (!(rect.width > 1 && rect.height > 1)) return false;
     const style = globalThis.getComputedStyle(el);
@@ -558,6 +561,7 @@ function removeStaleSubModalOverlay(overlay) {
     if (idx >= 0) _subModalStack.splice(idx, 1);
     cleanupOverlayWindowControls(overlay);
     overlay.remove();
+    syncHeavyModalLayers();
 }
 
 function healTapBlockerAt(target) {
@@ -1452,6 +1456,45 @@ function cleanupOverlayWindowControls(overlayEl) {
     }
 }
 
+const _heavyLayerSavedStyles = new Map();
+
+function setHeavyLayerHidden(el, hidden) {
+    if (!(el instanceof HTMLElement)) return;
+    const saved = _heavyLayerSavedStyles.get(el);
+    if (hidden) {
+        if (!saved) _heavyLayerSavedStyles.set(el, { display: el.style.display });
+        el.setAttribute('data-wbo-heavy-suspended', '1');
+        el.style.display = 'none';
+    } else if (saved) {
+        el.style.display = saved.display;
+        el.removeAttribute('data-wbo-heavy-suspended');
+        _heavyLayerSavedStyles.delete(el);
+    }
+}
+
+function isHeavyWorkbenchOverlay(overlay) {
+    const modal = overlay?.querySelector?.('.wbo-modal');
+    if (!(modal instanceof HTMLElement)) return false;
+    if (modal.classList.contains('wbo-stitch-modal') || modal.classList.contains('wbo-dedup-modal')) return true;
+    return modal.getAttribute('data-wbo-desktop-window') === 'scan';
+}
+
+function syncHeavyModalLayers() {
+    for (const el of [..._heavyLayerSavedStyles.keys()]) {
+        if (!el.isConnected) _heavyLayerSavedStyles.delete(el);
+    }
+    const heavyOverlays = _subModalStack.filter((el) => el?.isConnected && isHeavyWorkbenchOverlay(el));
+    const topHeavy = heavyOverlays.at(-1) || null;
+    for (const overlay of heavyOverlays) setHeavyLayerHidden(overlay, overlay !== topHeavy);
+    // Mobile WebViews: while a full-screen workbench submodal is open, keep the manager's
+    // list body out of layout/paint (but preserve its DOM and scroll position for restore).
+    const lowMem = typeof isLowMemMobile === 'function' ? isLowMemMobile() : false;
+    const hideManagerBody = Boolean(topHeavy) && lowMem;
+    document.querySelectorAll('.wbo-manager-modal .wbo-modal-body, .wbo-manager-modal .wbo-groups-list').forEach((body) => {
+        setHeavyLayerHidden(body, hideManagerBody);
+    });
+}
+
 let _finishInlinePrompt = null;
 
 function closeInlinePrompt() {
@@ -1483,6 +1526,7 @@ function closeSubModal(opts = null) {
         }
         prunePreviewCacheAfterSubModal();
         if (opts.requestProtected) subModalCloseProtection.get(protectedOverlays.at(-1))?.requestClose();
+        syncHeavyModalLayers();
         return;
     }
 
@@ -1512,6 +1556,7 @@ function closeSubModal(opts = null) {
     if (_subModalStack.length === 0) {
         prunePreviewCacheAfterSubModal();
     }
+    syncHeavyModalLayers();
     document.getElementById('wbo-mgr-scan-btn')?.blur?.();
 }
 
@@ -1782,6 +1827,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
     }
     const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, desktopWindowId, ensureVisibleOnMount: true });
+    syncHeavyModalLayers();
     let cleaned = false;
     const fullCleanup = () => {
         if (cleaned) return;

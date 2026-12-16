@@ -2,6 +2,7 @@
 
 import { openCharacterBindingModal } from './panel-binding.js';
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
+import { isLowMemMobile } from './core/env.js';
 
 import {
     _callbacks,
@@ -649,12 +650,15 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
     };
 
     const cancelSignal = { cancelled: false };
+    const scanPreviewKeys = new Set();
     const { modal, overlay } = createSubModal('扫描角色世界书', renderModalBody(), {
         wide: true,
         pinnedLayout: true,
         desktopWindowId: 'scan',
         onCleanup: () => {
             cancelSignal.cancelled = true;
+            for (const key of scanPreviewKeys) _previewCache.delete(key);
+            scanPreviewKeys.clear();
         },
     });
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', () => {
@@ -745,10 +749,14 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 drawer.hidden = false;
                 drawer.innerHTML = `<div class="wbo-preview-loading">正在读取「${esc(worldName)}」条目...</div>`;
                 try {
-                    const data = _previewCache.has(worldName)
+                    const lowMem = isLowMemMobile();
+                    const data = !lowMem && _previewCache.has(worldName)
                         ? _previewCache.get(worldName)
                         : await fetchWorldbookPreviewEntries(worldName);
-                    setPreviewCache(worldName, data);
+                    if (!lowMem) {
+                        setPreviewCache(worldName, data);
+                        scanPreviewKeys.add(worldName);
+                    }
                     if (!drawer.isConnected || drawer.getAttribute('data-drawer-key') !== key) return;
                     const shown = (data?.entries || []).slice(0, 20);
                     const itemsHtml = shown.length > 0

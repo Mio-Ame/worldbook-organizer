@@ -3086,8 +3086,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-inline-textarea {
     width: 100%;
     min-height: 112px;
-    max-height: 240px;
-    field-sizing: content;
+    max-height: 220px;
     resize: vertical;
     border-radius: 7px;
     border: 1px solid var(--wbo-st-border);
@@ -3103,7 +3102,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-pane.is-tall-pane:not(.is-head-compact) .wbo-stitch-inline-textarea {
     min-height: 180px;
-    max-height: 340px;
+    max-height: 300px;
 }
 
 /* 放大编辑 = 真·非模态浮窗（无全屏拦截层，可拖动/缩放/点击置顶，背后可继续操作） */
@@ -4430,9 +4429,32 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-dedup-badge-chev {
-    font-size: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 11px;
+    height: 11px;
     line-height: 1;
-    opacity: 0.78;
+    opacity: 0.82;
+    transform: rotate(0deg);
+    transition: transform 0.16s ease;
+}
+
+.wbo-dedup-badge-chev svg {
+    display: block;
+    width: 11px;
+    height: 11px;
+}
+
+.wbo-stitch-badge[aria-expanded="true"] .wbo-dedup-badge-chev {
+    transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wbo-dedup-badge-chev {
+        transition: none;
+    }
 }
 
 .wbo-stitch-badge.is-clickable:hover {
@@ -4835,11 +4857,46 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     min-width: 0;
 }
 
+/* Dedup safety badges all share one box model so adjacent chips align to the pixel. */
+.wbo-dedup-book-badges > span.wbo-stitch-badge,
+.wbo-dedup-book-badges > button.wbo-stitch-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    box-sizing: border-box;
+    height: 20px;
+    padding: 0 7px;
+    font-size: 11px;
+    line-height: 1;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.wbo-dedup-book-badges > span.wbo-stitch-badge:not(.is-keep) {
+    border: 1px solid transparent;
+}
+
 .wbo-dedup-count-tag {
     flex-shrink: 0;
     white-space: nowrap;
     font-size: 11px;
     color: var(--wbo-st-fg-muted);
+}
+
+.wbo-dedup-variant-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+    gap: 0;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-dedup-variant-sep {
+    opacity: 0.7;
+    white-space: pre;
 }
 
 .wbo-dedup-footer {
@@ -5062,13 +5119,13 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
     .wbo-stitch-inline-textarea {
         min-height: 112px;
-        max-height: 240px;
+        max-height: 220px;
         padding: 7px 9px;
     }
 
     .wbo-stitch-pane.is-tall-pane:not(.is-head-compact) .wbo-stitch-inline-textarea {
         min-height: 180px;
-        max-height: 340px;
+        max-height: 300px;
     }
 
     .wbo-stitch-ie-adv {

@@ -2088,7 +2088,7 @@ export function findMissingPresetRegexScripts(sourceEntries = [], srcPayload = n
  * @param {(v: any) => string} escapeFn
  * @returns {string}
  */
-export function highlightSearchText(text, query, escapeFn) {
+export function highlightSearchText(text, query, escapeFn, { maxHits = 3 } = {}) {
     const raw = String(text ?? '');
     const esc = typeof escapeFn === 'function' ? escapeFn : (v) => String(v ?? '');
     const needleRaw = String(query ?? '').trim();
@@ -2099,6 +2099,7 @@ export function highlightSearchText(text, query, escapeFn) {
     if (needleLen === 0) return esc(raw);
     let out = '';
     let pos = 0;
+    let hitCount = 0;
     while (pos < raw.length) {
         const idx = hayLower.indexOf(needleLower, pos);
         if (idx < 0) {
@@ -2108,6 +2109,11 @@ export function highlightSearchText(text, query, escapeFn) {
         if (idx > pos) out += esc(raw.slice(pos, idx));
         out += `<mark class="wbo-stitch-hit-mark">${esc(raw.slice(idx, idx + needleLen))}</mark>`;
         pos = idx + needleLen;
+        hitCount += 1;
+        if (hitCount >= maxHits) {
+            out += esc(raw.slice(pos));
+            break;
+        }
     }
     return out;
 }
@@ -2118,7 +2124,7 @@ export function highlightSearchText(text, query, escapeFn) {
  * @param {string} query
  * @returns {Array<{ start: number, end: number }>}
  */
-export function findAllSearchHitRanges(text, query) {
+export function findAllSearchHitRanges(text, query, { limit = Infinity } = {}) {
     const normalized = String(text ?? '').replace(/\r\n?/g, '\n');
     const needleRaw = String(query ?? '').trim();
     if (!normalized || !needleRaw) return [];
@@ -2133,6 +2139,7 @@ export function findAllSearchHitRanges(text, query) {
         if (idx < 0) break;
         hits.push({ start: idx, end: idx + needleLen });
         pos = idx + needleLen;
+        if (hits.length >= limit) break;
     }
     return hits;
 }
@@ -2150,14 +2157,26 @@ export function buildStitchSearchSnippet(entry, query, escapeFn, { contextChars 
     if (titleLower.includes(needleLower)) return null;
 
     const extractWindow = (sourceText) => {
-        const flat = String(sourceText ?? '').replace(/\s+/g, ' ').trim();
+        const raw = String(sourceText ?? '');
+        if (!raw) return null;
+        // WHY: locate the first raw hit before touching the rest of a long body. The old
+        // whole-content whitespace regex + full lowercase copy ran for every row in a 300+ list.
+        const rawIdx = raw.toLowerCase().indexOf(needleLower);
+        if (rawIdx < 0) return null;
+        const rawStart = Math.max(0, rawIdx - contextChars * 2);
+        const rawEnd = Math.min(raw.length, rawIdx + needleLower.length + contextChars * 2);
+        const flat = raw.slice(rawStart, rawEnd).replace(/\s+/g, ' ').trim();
         if (!flat) return null;
         const idx = flat.toLowerCase().indexOf(needleLower);
-        if (idx < 0) return null;
+        if (idx < 0) {
+            // A match straddling the trimmed raw window is vanishingly rare; show the flat
+            // window without a fabricated highlight rather than scanning the whole body again.
+            return esc(flat);
+        }
         const start = Math.max(0, idx - contextChars);
         const end = Math.min(flat.length, idx + needleLower.length + contextChars);
-        const prefix = start > 0 ? '…' : '';
-        const suffix = end < flat.length ? '…' : '';
+        const prefix = start > 0 || rawStart > 0 ? '…' : '';
+        const suffix = end < flat.length || rawEnd < raw.length ? '…' : '';
         return highlightSearchText(`${prefix}${flat.slice(start, end)}${suffix}`, needleRaw, esc);
     };
 

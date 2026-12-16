@@ -2766,6 +2766,7 @@ test('Dedup modal: card head suffix split, book row top count + badge sub-row, c
         const varHead = dedup.modal.querySelector('.wbo-dedup-card-head');
         assert.ok(varHead?.querySelector('.wbo-dedup-card-title.is-variant'));
         assert.ok(varHead?.querySelector('.wbo-dedup-card-title-suffix')?.textContent.includes('2 本'));
+        assert.match(varHead?.querySelector('.wbo-dedup-card-title.is-variant')?.textContent || '', /相似 33%/, 'variant card exposes pairwise similarity');
         const stitchBtn = varHead?.querySelector('[data-dedup-stitch]');
         assert.equal(stitchBtn?.classList.contains('is-primary'), false, 'dedup card 去缝合 omits repeated solid is-primary');
 
@@ -2774,19 +2775,26 @@ test('Dedup modal: card head suffix split, book row top count + badge sub-row, c
         const bookTop = firstRow?.querySelector('.wbo-dedup-book-top');
         const bookBadges = firstRow?.querySelector('.wbo-dedup-book-badges');
         assert.ok(bookTop?.querySelector('.wbo-dedup-book-name'));
-        assert.equal(bookTop?.querySelector('.wbo-dedup-count-tag')?.textContent.trim(), '2 条');
+        assert.match(bookTop?.querySelector('.wbo-dedup-count-tag')?.textContent.trim() || '', /^2 条 · 15字$/, 'variant row appends compact word count');
         assert.ok(bookBadges && !bookBadges.querySelector('.wbo-dedup-count-tag'), 'count tag stays in top row outside badge sub-row');
+        const variantRows = [...dedup.modal.querySelectorAll('.wbo-dedup-book-row')];
+        assert.equal(variantRows.length, 2);
+        assert.match(variantRows[0]?.querySelector('.wbo-dedup-variant-sub')?.textContent || '', /导入/, 'bound variant row shows compact import date');
+        assert.match(variantRows[1]?.querySelector('.wbo-dedup-variant-sub')?.textContent || '', /与推荐项相似 33%/, 'non-recommended variant row shows similarity to the recommended book');
 
-        // Clickable badge includes expand chevron ▸ -> ▾ and multi-character binding list shows plain labels + import time
+        // Clickable badge uses the shared linear chevron; aria-expanded rotates it in CSS.
         const bindBtn = firstRow?.querySelector('[data-dedup-bind-detail]');
-        assert.ok(bindBtn?.querySelector('.wbo-dedup-badge-chev')?.textContent.trim() === '▸');
+        assert.ok(bindBtn?.querySelector('.wbo-dedup-badge-chev svg'), 'clickable badge uses linear svg chevron');
+        assert.equal(bindBtn?.getAttribute('aria-expanded'), 'false');
         bindBtn.click();
         const afterBtn = dedup.modal.querySelector('.wbo-dedup-book-row [data-dedup-bind-detail]');
-        assert.equal(afterBtn?.querySelector('.wbo-dedup-badge-chev')?.textContent.trim(), '▾');
+        assert.equal(afterBtn?.getAttribute('aria-expanded'), 'true');
+        assert.ok(afterBtn?.querySelector('.wbo-dedup-badge-chev svg'));
         const charItems = [...dedup.modal.querySelectorAll('.wbo-dedup-bind-char-item')].map((el) => el.textContent);
         assert.equal(charItems.length, 2, 'multiple character bindings render as distinct lines');
         assert.ok(charItems.some((t) => t.includes('角色甲') && t.includes('主绑定') && t.includes('导入')));
         assert.ok(charItems.some((t) => t.includes('角色乙') && t.includes('卡内自带（同名）') && t.includes('导入')));
+        assert.ok(charItems.every((t) => !t.includes('导入 导入')), 'import label is never duplicated');
     } finally {
         dedup?.close();
         pw.bindPanelCallbacks(prevCallbacks);

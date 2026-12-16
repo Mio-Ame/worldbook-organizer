@@ -64,6 +64,7 @@ export function buildWorldbookFingerprint(worldName, payload) {
     const rawList = Object.values(entriesObj).filter((entry) => entry && typeof entry === 'object');
     const entryHashes = new Set();
     const entryHashCounts = new Map();
+    let hasDuplicateHash = false;
     let nonEmptyCount = 0;
     let totalChars = 0;
 
@@ -76,7 +77,9 @@ export function buildWorldbookFingerprint(worldName, payload) {
         nonEmptyCount += 1;
         const contentHash = content ? hashText64(content) : hashText64('title:' + title + '|keys:' + keysSig);
         entryHashes.add(contentHash);
-        entryHashCounts.set(contentHash, (entryHashCounts.get(contentHash) || 0) + 1);
+        const previousCount = entryHashCounts.get(contentHash) || 0;
+        if (previousCount > 0) hasDuplicateHash = true;
+        entryHashCounts.set(contentHash, previousCount + 1);
     }
 
     const canonical = nonEmptyCount > 0 ? canonicalWorldbook(payload) : null;
@@ -88,12 +91,27 @@ export function buildWorldbookFingerprint(worldName, payload) {
         totalChars,
         bookHash: canonical === null ? '' : hashText64(canonical),
         entryHashes,
-        entryHashCounts,
+        // Most books have unique entry bodies; only keep the multiplicity map when it
+        // actually carries information. This releases one Map of hashes per normal book.
+        entryHashCounts: hasDuplicateHash ? entryHashCounts : null,
     };
 }
 
 function compareNames(a, b) {
     return compareZhCn(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+function entrySetSimilarity(fpA, fpB) {
+    const hashesA = fpA?.entryHashes instanceof Set ? fpA.entryHashes : new Set(fpA?.entryHashes || []);
+    const hashesB = fpB?.entryHashes instanceof Set ? fpB.entryHashes : new Set(fpB?.entryHashes || []);
+    if (hashesA.size === 0 && hashesB.size === 0) return 1;
+    const [smaller, larger] = hashesA.size <= hashesB.size ? [hashesA, hashesB] : [hashesB, hashesA];
+    let shared = 0;
+    for (const hash of smaller) {
+        if (larger.has(hash)) shared += 1;
+    }
+    const union = hashesA.size + hashesB.size - shared;
+    return union > 0 ? shared / union : 0;
 }
 
 /** Choose the safest copy to keep. */
@@ -186,9 +204,34 @@ function* scanDuplicates(fingerprints, thresholds, containmentThreshold, maxSimi
         if (members.length < 2) continue;
         const firstHash = members[0].bookHash;
         if (firstHash && members.every((fp) => fp.bookHash === firstHash)) continue;
+        const pairSimilarities = [];
+        let similarityMin = 100;
+        let similarityMax = 0;
+        for (let i = 0; i < members.length; i += 1) {
+            for (let j = i + 1; j < members.length; j += 1) {
+                const similarity = Math.round(entrySetSimilarity(members[i], members[j]) * 100);
+                pairSimilarities.push({
+                    bookA: members[i].worldName,
+                    bookB: members[j].worldName,
+                    similarity,
+                });
+                if (similarity < similarityMin) similarityMin = similarity;
+                if (similarity > similarityMax) similarityMax = similarity;
+            }
+        }
+        const firstBook = members[0];
+        const books = members.map((fp, index) => ({
+            worldName: fp.worldName,
+            entryCount: fp.entryCount,
+            totalChars: fp.totalChars,
+            similarityToFirst: index === 0 ? 100 : Math.round(entrySetSimilarity(fp, firstBook) * 100),
+        }));
         nameVariantGroups.push({
             baseName,
-            books: members.map(({ worldName, entryCount, totalChars }) => ({ worldName, entryCount, totalChars })),
+            books,
+            similarityMin,
+            similarityMax,
+            pairSimilarities,
         });
     }
     nameVariantGroups.sort((a, b) => b.books.length - a.books.length || compareNames(a.baseName, b.baseName));
@@ -264,8 +307,19 @@ function* scanDuplicates(fingerprints, thresholds, containmentThreshold, maxSimi
 }
 
 function countOneToOneEntryMatches(fpA, fpB) {
-    const countsA = fpA.entryHashCounts || new Map([...(fpA.entryHashes || [])].map((hash) => [hash, 1]));
-    const countsB = fpB.entryHashCounts || new Map([...(fpB.entryHashes || [])].map((hash) => [hash, 1]));
+    const hashesA = fpA.entryHashes instanceof Set ? fpA.entryHashes : new Set(fpA.entryHashes || []);
+    const hashesB = fpB.entryHashes instanceof Set ? fpB.entryHashes : new Set(fpB.entryHashes || []);
+    const countsA = fpA.entryHashCounts || null;
+    const countsB = fpB.entryHashCounts || null;
+    if (!countsA || !countsB) {
+        // A missing count map means every hash in that book is unique.
+        const [setSmaller, setLarger] = hashesA.size <= hashesB.size ? [hashesA, hashesB] : [hashesB, hashesA];
+        let matched = 0;
+        for (const hash of setSmaller) {
+            if (setLarger.has(hash)) matched += 1;
+        }
+        return matched;
+    }
     let matched = 0;
     const [smaller, larger] = countsA.size <= countsB.size ? [countsA, countsB] : [countsB, countsA];
     for (const [hash, count] of smaller) matched += Math.min(count, larger.get(hash) || 0);

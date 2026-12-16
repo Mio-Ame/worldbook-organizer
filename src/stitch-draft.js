@@ -80,9 +80,23 @@ export function getStitchSessionStore() {
 }
 
 export function releaseCleanStitchSnapshots(session) {
-    const undoTargets = new Set(session.undoStack.map(({ targetKey }) => targetKey));
+    if (!session?.drafts) return;
+    const undoTargets = new Set((session.undoStack || []).map(({ targetKey }) => targetKey));
     for (const [key, draft] of session.drafts) {
         if (!draft.dirty && !undoTargets.has(key)) session.drafts.delete(key);
+    }
+}
+
+/** Trim the shared undo stack to its newest records without touching remaining draft snapshots. */
+export function trimStitchUndoStack(session, maxDepth) {
+    if (!Array.isArray(session?.undoStack)) return;
+    const limit = Math.max(0, Number(maxDepth) || 0);
+    if (limit === 0) {
+        session.undoStack.length = 0;
+        return;
+    }
+    if (session.undoStack.length > limit) {
+        session.undoStack.splice(0, session.undoStack.length - limit);
     }
 }
 

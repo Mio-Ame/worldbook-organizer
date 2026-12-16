@@ -47,3 +47,51 @@
 @media (prefers-reduced-motion: reduce) { .wbo-qhub-popover.is-exclusion-view * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
 
 .wbo-qhub-popover.is-exclusion-view .wbo-qe-actions .wbo-link-btn:not(:last-child)::after { content: " ·"; color: var(--wbo-fg-muted); }
+
+/* iOS WKWebView / coarse-pointer GPU guard: no live backdrop blur on modal surfaces,
+   popovers, dropdowns or group heads. 3x DPR blur layers are a known jetsam/VRAM spike. */
+@supports (-webkit-touch-callout: none) {
+    html body .wbo-modal,
+    html body .wbo-modal::before,
+    html body .wbo-modal::after,
+    html body .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window)::before,
+    html body .wbo-modal *,
+    html body .wbo-mp-popover[data-wbo-palette],
+    html body .wbo-mp-popover[data-wbo-palette] *,
+    html body .wbo-mp-popover[data-wbo-palette] #wbo-mp-list,
+    html body .wbo-mp-popover[data-wbo-palette] #wbo-pop-list,
+    html body .wbo-mp-popover[data-wbo-palette] .wbo-mp-sec-head,
+    html body .wbo-stitch-portal-popover,
+    html body .wbo-stitch-portal-popover *,
+    html body .wbo-acc-fav-popover,
+    html body .wbo-acc-fav-popover *,
+    html body .select2-dropdown[data-wbo-instance-role],
+    html body .wbo-dd-group-head {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    @media (pointer: coarse) {
+        html body .wbo-modal,
+        html body .wbo-modal::before,
+        html body .wbo-modal::after,
+        html body .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window)::before,
+        html body .wbo-modal *,
+        html body .wbo-mp-popover[data-wbo-palette],
+        html body .wbo-mp-popover[data-wbo-palette] *,
+        html body .wbo-mp-popover[data-wbo-palette] #wbo-mp-list,
+        html body .wbo-mp-popover[data-wbo-palette] #wbo-pop-list,
+        html body .wbo-mp-popover[data-wbo-palette] .wbo-mp-sec-head,
+        html body .wbo-stitch-portal-popover,
+        html body .wbo-stitch-portal-popover *,
+        html body .wbo-acc-fav-popover,
+        html body .wbo-acc-fav-popover *,
+        html body .select2-dropdown[data-wbo-instance-role],
+        html body .wbo-dd-group-head {
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
+    }
+}

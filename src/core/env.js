@@ -61,6 +61,35 @@ export function isPhoneLike() {
     return value;
 }
 
+/**
+ * Detect iOS WebKit (iPhone/iPad/iPadOS desktop-mode). Used to apply conservative memory
+ * limits even when a host reports a desktop-like pointer or viewport.
+ * @returns {boolean}
+ */
+export function isIosWebKit() {
+    try {
+        const nav = globalThis.navigator || {};
+        const ua = String(nav.userAgent || '');
+        if (/iPhone|iPad|iPod/i.test(ua)) return true;
+        return String(nav.platform || '') === 'MacIntel' && Number(nav.maxTouchPoints || 0) > 1;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Conservative low-memory bucket for mobile WebViews that can be jetsam-killed on iOS.
+ * TauriTavern, iOS WebKit, and the regular phone-like host bucket all opt in.
+ * @returns {boolean}
+ */
+export function isLowMemMobile() {
+    let tauri = false;
+    try {
+        tauri = Boolean(globalThis.__TAURITAVERN__ || globalThis.__TAURI_RUNNING__);
+    } catch { /* ignore */ }
+    return tauri || isIosWebKit() || isPhoneLike();
+}
+
 /** 测试用：清掉缓存（也用于"外部改了 UA/视口但不触发 resize"的场景）。 */
 export function invalidatePhoneLikeCache() {
     _phoneCache = null;

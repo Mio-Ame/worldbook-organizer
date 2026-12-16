@@ -17,6 +17,7 @@ import { armDragReleaseClickGuard, clearDragReleaseClickGuard } from './drag-rel
 import { findStitchGroupDrop, moveBefore, pointInElement } from './stitch-reorder.js';
 import { selectTextareaRange } from './textarea-selection.js';
 import { describeStitchUndoRecords, filterStitchUndoRecords, recordStitchUndo } from './stitch-undo.js';
+import { isLowMemMobile } from './core/env.js';
 
 import {
     _callbacks,
@@ -37,7 +38,6 @@ import {
     fetchWorldInfoUncached,
     getSettings,
     getWorldNames,
-    isTauriTavern,
     realRenameWorldbook,
     saveSettings,
     showToast,
@@ -79,6 +79,7 @@ import {
     inspectStitchConflicts,
     releaseCleanStitchSnapshots,
     stitchDraftKey,
+    trimStitchUndoStack,
 } from './stitch-draft.js';
 import {
     compareZhCn,
@@ -471,7 +472,14 @@ export function openWorldbookStitchModal({
         activeInlineDiffView = null;
         cleanupActive();
         // WHY: reopen reloads clean books; retaining their snapshots keeps entire books in memory.
-        if (![...document.querySelectorAll('.wbo-stitch-modal:not(.wbo-dedup-modal)')].some((other) => other !== modal)) {
+        const otherStitchOpen = [...document.querySelectorAll('.wbo-stitch-modal:not(.wbo-dedup-modal)')].some((other) => other !== modal);
+        if (!otherStitchOpen) {
+            const hasDraftToKeep = hasAnyDirtyTargetDraft() || hasUnsavedDrafts() || Boolean(session.newEntryForm);
+            if (!hasDraftToKeep) {
+                session.undoStack.length = 0;
+            } else if (isLowMemMobile()) {
+                trimStitchUndoStack(session, 3);
+            }
             releaseCleanStitchSnapshots(session);
         }
         state.virtualTargets.clear();
@@ -550,19 +558,42 @@ export function openWorldbookStitchModal({
     let paneResizeObserver = null;
     let paneRaf = 0;
     const PANE_COMPACT_MAX_H = 205;
-    const PANE_TALL_MIN_H = 380;
+    const PANE_TALL_ENTER_H = 360;
+    const PANE_TALL_EXIT_H = 320;
 
     function syncPaneCompactHeads() {
         if (!root?.isConnected) return false;
         const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
         const phone = vw <= 767;
+        const panesWrap = root.querySelector('.wbo-stitch-panes');
+        const wrapRect = panesWrap?.getBoundingClientRect?.();
+        const wrapH = Math.max(0, Number(wrapRect?.height) || 0);
+        const dividerH = Math.max(0, Number(root.querySelector('[data-split-handle]')?.getBoundingClientRect?.().height) || 0);
         let changed = false;
         for (const side of ['left', 'right']) {
             const pane = root.querySelector(`[data-stitch-pane="${side}"]`);
             if (!pane) continue;
-            const rectH = pane.getBoundingClientRect().height;
-            const compact = phone ? (rectH > 0 && rectH < PANE_COMPACT_MAX_H) : false;
-            const tall = !compact && rectH >= PANE_TALL_MIN_H;
+            const rectH = Math.max(0, Number(pane.getBoundingClientRect?.().height) || 0);
+            // WHY: derive tallness from the outer split container, never from a child textarea's
+            // own height. A textarea height change must not feed back into this observer.
+            let effectiveH = rectH;
+            if (wrapH > 0) {
+                if (phone) {
+                    const ratio = side === 'left' ? state.splitRatio : 100 - state.splitRatio;
+                    const availableH = wrapH - dividerH;
+                    effectiveH = availableH > 0 ? availableH * (ratio / 100) : rectH;
+                } else {
+                    effectiveH = wrapH;
+                }
+            }
+            const compact = phone ? (effectiveH > 0 && effectiveH < PANE_COMPACT_MAX_H) : false;
+            const wasTall = pane.classList.contains('is-tall-pane');
+            // Hysteresis: turn on above 360px, turn off below 320px; the band in-between
+            // keeps the previous state so drag boundaries cannot oscillate.
+            let tall = wasTall;
+            if (compact) tall = false;
+            else if (!wasTall && effectiveH > PANE_TALL_ENTER_H) tall = true;
+            else if (wasTall && effectiveH < PANE_TALL_EXIT_H) tall = false;
             if (compact !== pane.classList.contains('is-head-compact')) {
                 pane.classList.toggle('is-head-compact', compact);
                 changed = true;
@@ -599,7 +630,6 @@ export function openWorldbookStitchModal({
             });
         }
         paneResizeObserver.observe(wrap);
-        for (const pane of root.querySelectorAll('[data-stitch-pane]')) paneResizeObserver.observe(pane);
     }
 
     const DRAFT_SEP = '\u001f';
@@ -1060,6 +1090,8 @@ export function openWorldbookStitchModal({
         if (!restoring && !sameLoadedTarget) markActiveProjectDirty();
         if (!sameLoadedTarget) recomputeAlignment();
         syncStateToSession();
+        // Switching away from a clean book must not keep its full payload resident until exit.
+        releaseCleanStitchSnapshots(session);
 
         if (kind === 'favorites') {
             syncFavoritesPaneData(side);
@@ -1262,6 +1294,7 @@ export function openWorldbookStitchModal({
                 recomputeAlignment();
                 render({ preserveScroll: true, changedSide: side });
                 restorePaneScroll(side);
+                releaseCleanStitchSnapshots(session);
                 if (kind === 'preset') await ensurePresetListLoaded();
                 return;
             }
@@ -1291,6 +1324,7 @@ export function openWorldbookStitchModal({
             }
         }
         state[side === 'left' ? 'loadingLeft' : 'loadingRight'] = false;
+        releaseCleanStitchSnapshots(session);
         recomputeAlignment();
         render({ preserveScroll: true, changedSide: side });
         if (kind === 'preset') await ensurePresetListLoaded();
@@ -1659,7 +1693,7 @@ export function openWorldbookStitchModal({
 
     function pushUndoRecord(record) {
         if (!record) return;
-        return recordStitchUndo(session.undoStack, record, isTauriTavern() ? 10 : 25);
+        return recordStitchUndo(session.undoStack, record, isLowMemMobile() ? 5 : 25);
     }
 
     function invalidateSideCaches(kind, targetName) {
@@ -4871,7 +4905,7 @@ export function openWorldbookStitchModal({
         const safeDepth = Number.isFinite(Number(rawDepth)) ? Number(rawDepth) : 4;
         const safeOrder = Number.isFinite(Number(rawOrder)) ? Number(rawOrder) : 100;
         const paneQuery = String((side === 'left' ? state.leftQuery : state.rightQuery) ?? '').trim();
-        const contentHits = paneQuery ? findAllSearchHitRanges(dContent, paneQuery) : [];
+        const contentHits = paneQuery ? findAllSearchHitRanges(dContent, paneQuery, { limit: 100 }) : [];
         return `
             <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(side)}:${esc(entry.uid)}">
                 ${renderInlineSyntaxBannerHtml(side, entry)}
@@ -5937,7 +5971,7 @@ export function openWorldbookStitchModal({
                 const ta = panel.querySelector('[data-ie-field="content"]');
                 if (!(ta instanceof HTMLTextAreaElement)) return;
                 const activeQuery = String((side === 'left' ? state.leftQuery : state.rightQuery) ?? '').trim();
-                const hits = findAllSearchHitRanges(ta.value, activeQuery);
+                const hits = findAllSearchHitRanges(ta.value, activeQuery, { limit: 100 });
                 if (hits.length === 0) return;
                 const prevIdx = Number(locBtn.getAttribute('data-hit-idx') || '0');
                 const hitIdx = Number.isFinite(prevIdx) && prevIdx >= 0 ? (prevIdx % hits.length) : 0;
@@ -6609,16 +6643,20 @@ export function openWorldbookStitchModal({
         // Search input (debounced; immediate on clear, change, or Enter)
         root.querySelectorAll('[data-pane-search]').forEach((inp) => {
             const side = inp.getAttribute('data-pane-search');
+            let composing = false;
+            const applyValue = () => {
+                if (side === 'left') state.leftQuery = inp.value;
+                else state.rightQuery = inp.value;
+            };
             const flushSearch = () => {
                 if (paneSearchTimers[side]) {
                     clearTimeout(paneSearchTimers[side]);
                     paneSearchTimers[side] = 0;
                 }
+                applyValue();
                 refreshPaneList(side);
             };
-            inp.addEventListener('input', () => {
-                if (side === 'left') state.leftQuery = inp.value;
-                else state.rightQuery = inp.value;
+            const scheduleSearch = () => {
                 if (!inp.value) {
                     flushSearch();
                     return;
@@ -6627,7 +6665,26 @@ export function openWorldbookStitchModal({
                 paneSearchTimers[side] = setTimeout(() => {
                     paneSearchTimers[side] = 0;
                     if (!disposed && modal.isConnected) refreshPaneList(side);
-                }, 100);
+                }, 150);
+            };
+            inp.addEventListener('input', (ev) => {
+                // WHY: IME composition fires input rapidly; rebuilding every row's innerHTML
+                // during pinyin composition is both wasteful and visibly janky on iOS.
+                if (composing || ev.isComposing) return;
+                applyValue();
+                scheduleSearch();
+            });
+            inp.addEventListener('compositionstart', () => {
+                composing = true;
+                if (paneSearchTimers[side]) {
+                    clearTimeout(paneSearchTimers[side]);
+                    paneSearchTimers[side] = 0;
+                }
+            });
+            inp.addEventListener('compositionend', () => {
+                composing = false;
+                applyValue();
+                scheduleSearch();
             });
             inp.addEventListener('change', flushSearch);
             inp.addEventListener('keydown', (ev) => {
@@ -7474,22 +7531,22 @@ export function openWorldbookStitchModal({
                 };
                 const searchInp = menu.querySelector(`[data-toolbox-search="${tbSide}"]`);
                 if (searchInp) {
-                    const flushToolboxSearch = () => {
+                    let composing = false;
+                    const syncSearchValue = () => {
                         if (isLeft) state.leftQuery = searchInp.value;
                         else state.rightQuery = searchInp.value;
                         const hiddenPaneInp = root.querySelector(`[data-pane-search="${tbSide}"]`);
                         if (hiddenPaneInp) hiddenPaneInp.value = searchInp.value;
+                    };
+                    const flushToolboxSearch = () => {
+                        syncSearchValue();
                         if (paneSearchTimers[tbSide]) {
                             clearTimeout(paneSearchTimers[tbSide]);
                             paneSearchTimers[tbSide] = 0;
                         }
                         refreshPaneList(tbSide);
                     };
-                    searchInp.addEventListener('input', () => {
-                        if (isLeft) state.leftQuery = searchInp.value;
-                        else state.rightQuery = searchInp.value;
-                        const hiddenPaneInp = root.querySelector(`[data-pane-search="${tbSide}"]`);
-                        if (hiddenPaneInp) hiddenPaneInp.value = searchInp.value;
+                    const scheduleToolboxSearch = () => {
                         syncPaneToolboxBadge(tbSide);
                         if (!searchInp.value) {
                             flushToolboxSearch();
@@ -7499,7 +7556,24 @@ export function openWorldbookStitchModal({
                         paneSearchTimers[tbSide] = setTimeout(() => {
                             paneSearchTimers[tbSide] = 0;
                             if (!disposed && modal.isConnected) refreshPaneList(tbSide);
-                        }, 100);
+                        }, 150);
+                    };
+                    searchInp.addEventListener('input', (ev) => {
+                        if (composing || ev.isComposing) return;
+                        syncSearchValue();
+                        scheduleToolboxSearch();
+                    });
+                    searchInp.addEventListener('compositionstart', () => {
+                        composing = true;
+                        if (paneSearchTimers[tbSide]) {
+                            clearTimeout(paneSearchTimers[tbSide]);
+                            paneSearchTimers[tbSide] = 0;
+                        }
+                    });
+                    searchInp.addEventListener('compositionend', () => {
+                        composing = false;
+                        syncSearchValue();
+                        scheduleToolboxSearch();
                     });
                     searchInp.addEventListener('change', flushToolboxSearch);
                     searchInp.addEventListener('keydown', (ev) => {

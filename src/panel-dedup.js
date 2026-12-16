@@ -25,16 +25,17 @@ import {
     getPowerUserSettings,
     getSettings,
     getWorldNames,
-    isTauriTavern,
     scanWorldbookFingerprintsStream,
     showToast,
 } from './host.js';
+import { isLowMemMobile } from './core/env.js';
 import {
     buildCharacterBindingIndex,
     buildPersonaBindingIndex,
     compareZhCn,
     formatCharacterImportTime,
     isBookPinned,
+    parseCharacterImportTimestamp,
 } from './core.js';
 import { alignWorldbookEntriesForStitch } from './core/stitch.js';
 import {
@@ -48,6 +49,7 @@ import { middleNameHtml } from './middle-name.js';
 import { confirmAndDeleteWorldbooks } from './panel-manager.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
+import { wboIcon } from './icons.js';
 
 await loadWorkbenchStyles();
 
@@ -58,6 +60,51 @@ function formatCharBindingSourceLabel(source) {
     if (source === 'extra') return '附加绑定';
     if (source === 'embedded') return '卡内自带（同名）';
     return '';
+}
+
+function formatWordCount(totalChars) {
+    const n = Number(totalChars);
+    if (!Number.isFinite(n) || n <= 0) return '0字';
+    if (n >= 10000) {
+        const wan = (n / 10000).toFixed(1).replace(/\.0$/, '');
+        return `${wan}万字`;
+    }
+    if (n >= 1000) {
+        const k = (n / 1000).toFixed(1).replace(/\.0$/, '');
+        return `${k}k字`;
+    }
+    return `${Math.round(n)}字`;
+}
+
+function formatShortImportDate(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    const d = new Date(n);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad2 = (v) => String(v).padStart(2, '0');
+    const md = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    return d.getFullYear() === new Date().getFullYear() ? `${md} 导入` : `${d.getFullYear()}-${md} 导入`;
+}
+
+function getLatestBindingImportDate(meta) {
+    const bindings = Array.isArray(meta?.charBindings) ? meta.charBindings : [];
+    let latestTs = 0;
+    let latestText = '';
+    for (const binding of bindings) {
+        const ts = Number(binding?.importTimestamp || 0);
+        if (ts > latestTs) {
+            latestTs = ts;
+            latestText = formatShortImportDate(ts);
+        }
+    }
+    if (latestTs > 0) return latestText;
+    // Backward compatibility for metadata built by older callers (formatted text only).
+    const fallback = bindings
+        .map((binding) => String(binding?.importTime || '').trim())
+        .filter(Boolean)
+        .sort()
+        .at(-1) || '';
+    return fallback ? fallback.replace(/\s+\d{2}:\d{2}\s+导入$/, ' 导入') : '';
 }
 
 function buildBookSafetyMetaMap(worldNames) {
@@ -82,8 +129,10 @@ function buildBookSafetyMetaMap(worldNames) {
         const rawCharBindings = charIndex.get(name) || [];
         const charBindings = rawCharBindings.map((item) => {
             const avatar = String(item?.avatar ?? '').trim();
-            const importTime = formatCharacterImportTime(charByAvatar.get(avatar));
-            return importTime ? { ...item, importTime } : { ...item };
+            const character = charByAvatar.get(avatar);
+            const importTime = formatCharacterImportTime(character);
+            const importTimestamp = parseCharacterImportTimestamp(character) || 0;
+            return importTime ? { ...item, importTime, importTimestamp } : { ...item };
         });
         const personaBindings = personaIndex.get(name) || [];
         const isChatBound = Boolean(activeChatWorld && activeChatWorld === name);
@@ -164,6 +213,9 @@ export function openWorldbookDedupModal({
         state.fingerprints = null;
         state.scoredResults = null;
         state.result = null;
+        state.thresholdDirty = false;
+        state.similarDelta = null;
+        state.progress = { done: 0, total: 0, currentName: '' };
         state.metaMap.clear();
         state.selectedDelete.clear();
         state.autoDeleteKeeps.clear();
@@ -331,8 +383,8 @@ export function openWorldbookDedupModal({
         state.progress = { done: 0, total: targets.length, currentName: '' };
         render();
 
-        const lowMem = isTauriTavern();
-        const scanRes = await scanWorldbookFingerprintsStream({
+        const lowMem = isLowMemMobile();
+        let scanRes = await scanWorldbookFingerprintsStream({
             worldNames: targets,
             concurrency: lowMem ? 1 : 2,
             yieldMs: lowMem ? 32 : 12,
@@ -370,10 +422,12 @@ export function openWorldbookDedupModal({
         }
 
         state.fingerprints = scanRes.fingerprints;
+        // Drop the wrapper before scoring so no stale references to the full scan batch survive.
+        scanRes = null;
         await scoreScan();
     }
 
-    async function scoreScan({ preserveScroll = false } = {}) {
+    async function scoreScan({ preserveScroll = false, previousSimCount = null } = {}) {
         // WHY: a threshold change or close must invalidate in-flight scoring before it can
         // replace the current threshold's result. The host reads are shared across thresholds.
         state.scoreAbort?.abort();
@@ -381,8 +435,12 @@ export function openWorldbookDedupModal({
         state.scoreAbort = scoreAbort;
         state.scanning = true;
         render({ preserveScroll: true });
+        const lowMem = isLowMemMobile();
+        // iOS WebKit jetsam: score only the visible threshold on demand instead of keeping
+        // four full result graphs (and pair arrays) alive for every book.
+        const thresholds = lowMem ? [state.threshold] : SIMILARITY_THRESHOLDS;
         const scores = await scoreDuplicateWorldbooks(state.fingerprints, {
-            thresholds: SIMILARITY_THRESHOLDS,
+            thresholds,
             signal: scoreAbort.signal,
         });
         if (state.scoreAbort !== scoreAbort || !modal.isConnected) return;
@@ -391,6 +449,23 @@ export function openWorldbookDedupModal({
         state.scoredResults = scores;
         state.thresholdDirty = false;
         state.result = scores.get(state.threshold);
+
+        if (previousSimCount !== null && state.result) {
+            const nextSimCnt = state.result.similarPairs.length;
+            state.similarDelta = {
+                from: previousSimCount,
+                to: nextSimCnt,
+                changed: nextSimCnt !== previousSimCount,
+            };
+            if (state.deltaTimer) clearTimeout(state.deltaTimer);
+            state.deltaTimer = setTimeout(() => {
+                state.similarDelta = null;
+                state.deltaTimer = null;
+                if (!modal.isConnected) return;
+                root.querySelectorAll('[data-dedup-delta-badge]').forEach((el) => el.remove());
+                root.querySelector('[data-dedup-cat="similar"]')?.classList.remove('is-pulse-changed');
+            }, 3200);
+        }
 
         // Auto-select first non-empty tab on initial scan if exact tab has 0 hits
         const res = state.result;
@@ -434,7 +509,7 @@ export function openWorldbookDedupModal({
         if (isRecommendedKeep) badges.push('<span class="wbo-stitch-badge is-keep">推荐保留</span>');
         const hoverTitle = buildBindingHoverTitle(meta);
         const expanded = state.expandedBindingBooks.has(bookName);
-        const chevHtml = `<span class="wbo-dedup-badge-chev" aria-hidden="true">${expanded ? '▾' : '▸'}</span>`;
+        const chevHtml = `<span class="wbo-dedup-badge-chev" aria-hidden="true">${wboIcon('chevron-right', 11)}</span>`;
         if (meta.isGlobal) {
             badges.push(`<button type="button" class="wbo-stitch-badge is-warn is-clickable" data-dedup-bind-detail="${esc(bookName)}" aria-expanded="${expanded ? 'true' : 'false'}" title="${esc(hoverTitle || '点击查看绑定详情')}"><span>已全局</span>${chevHtml}</button>`);
         }
@@ -456,7 +531,7 @@ export function openWorldbookDedupModal({
         if (Array.isArray(meta.charBindings) && meta.charBindings.length > 0) {
             const formatCharEntry = (c) => {
                 const parts = [esc(c.charName)];
-                if (c.importTime) parts.push(`<span class="wbo-dedup-bind-time">${esc(c.importTime)} 导入</span>`);
+                if (c.importTime) parts.push(`<span class="wbo-dedup-bind-time">${esc(c.importTime)}</span>`);
                 const tag = formatCharBindingSourceLabel(c.source);
                 if (tag) parts.push(`<span class="wbo-dedup-bind-src">${esc(tag)}</span>`);
                 if (c.orphan) parts.push('<span class="wbo-dedup-bind-src">已删角色残留</span>');
@@ -481,12 +556,21 @@ export function openWorldbookDedupModal({
         return `<ul class="wbo-dedup-bind-detail" data-dedup-bind-box="${esc(bookName)}">${items.join('')}</ul>`;
     }
 
-    function renderBookRowItemHtml(bookName, isRecommendedKeep = false) {
+    function renderBookRowItemHtml(bookName, isRecommendedKeep = false, variantInfo = null) {
         const meta = state.metaMap.get(bookName) || {};
+        const wordCount = variantInfo?.showWordCount && Number.isFinite(Number(meta.totalChars))
+            ? ` · ${formatWordCount(meta.totalChars)}`
+            : '';
         const countHtml = Number.isFinite(meta.entryCount)
-            ? `<span class="wbo-dedup-count-tag">${meta.entryCount} 条</span>`
+            ? `<span class="wbo-dedup-count-tag">${meta.entryCount} 条${esc(wordCount)}</span>`
             : '';
         const badgesHtml = renderSafetyBadges(bookName, isRecommendedKeep);
+        const variantSubParts = variantInfo?.showVariant
+            ? [variantInfo.similarityText, variantInfo.importDate].filter(Boolean)
+            : [];
+        const variantSubHtml = variantSubParts.length > 0
+            ? `<div class="wbo-dedup-variant-sub">${variantSubParts.map((part) => `<span>${esc(part)}</span>`).join('<span class="wbo-dedup-variant-sep" aria-hidden="true"> · </span>')}</div>`
+            : '';
         return `
             <div class="wbo-dedup-book-item">
                 <div class="wbo-dedup-book-row">
@@ -498,12 +582,31 @@ export function openWorldbookDedupModal({
                             <span class="wbo-dedup-book-name" title="${esc(bookName)}">${middleNameHtml(bookName, esc)}</span>
                             ${countHtml}
                         </div>
+                        ${variantSubHtml}
                         ${badgesHtml ? `<div class="wbo-dedup-book-badges">${badgesHtml}</div>` : ''}
                     </div>
                 </div>
                 ${renderBindingDetailHtml(bookName)}
             </div>
         `;
+    }
+
+    function getVariantPairSimilarity(group, bookA, bookB) {
+        if (!group || !bookA || !bookB || bookA === bookB) return null;
+        const pair = (group.pairSimilarities || []).find((item) =>
+            (item.bookA === bookA && item.bookB === bookB)
+            || (item.bookA === bookB && item.bookB === bookA));
+        if (pair && Number.isFinite(pair.similarity)) return pair.similarity;
+        const first = group.books?.[0];
+        if (!first) return null;
+        const pick = (name) => group.books.find((b) => b.worldName === name);
+        if (bookB === first.worldName && Number.isFinite(pick(bookA)?.similarityToFirst)) {
+            return pick(bookA).similarityToFirst;
+        }
+        if (bookA === first.worldName && Number.isFinite(pick(bookB)?.similarityToFirst)) {
+            return pick(bookB).similarityToFirst;
+        }
+        return null;
     }
 
     function getSuggestedSafeDeletes() {
@@ -604,17 +707,33 @@ export function openWorldbookDedupModal({
                     const names = g.books.map((b) => b.worldName);
                     const keep = chooseRecommendedKeepBook(names, state.metaMap);
                     const pairB = names.find((n) => n !== keep) || names[1] || '';
+                    const simMin = Number.isFinite(g.similarityMin) ? g.similarityMin : 0;
+                    const simMax = Number.isFinite(g.similarityMax) ? g.similarityMax : 0;
+                    const simHint = g.books.length <= 2
+                        ? `相似 ${simMax}%`
+                        : `相似 ${simMin}%–${simMax}%`;
                     return `
                         <div class="wbo-dedup-card">
                             <div class="wbo-dedup-card-head">
-                                <span class="wbo-dedup-card-title is-variant" title="基准名：${esc(g.baseName)}（${g.books.length} 本）"><span class="wbo-dedup-card-title-prefix">基准名：</span><strong class="wbo-dedup-card-title-main">${esc(g.baseName)}</strong><span class="wbo-dedup-card-title-suffix">（${g.books.length} 本）</span></span>
+                                <span class="wbo-dedup-card-title is-variant" title="基准名：${esc(g.baseName)}（${g.books.length} 本） · ${esc(simHint)}"><span class="wbo-dedup-card-title-prefix">基准名：</span><strong class="wbo-dedup-card-title-main">${esc(g.baseName)}</strong><span class="wbo-dedup-card-title-suffix">（${g.books.length} 本）</span><span class="wbo-dedup-card-title-suffix wbo-dedup-card-title-sim"> · ${esc(simHint)}</span></span>
                                 <div class="wbo-dedup-card-btns">
                                     ${keep && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify([keep, pairB]))}">对比</button>` : ''}
                                     ${keep && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify([keep, pairB]))}">去缝合</button>` : ''}
                                 </div>
                             </div>
                             <div class="wbo-dedup-book-list">
-                                ${g.books.map((b) => renderBookRowItemHtml(b.worldName, b.worldName === keep)).join('')}
+                                ${g.books.map((b) => {
+                                    const isKeep = b.worldName === keep;
+                                    const similarity = isKeep ? null : getVariantPairSimilarity(g, keep, b.worldName);
+                                    const similarityText = similarity !== null ? `与推荐项相似 ${similarity}%` : '';
+                                    const importDate = getLatestBindingImportDate(state.metaMap.get(b.worldName) || {});
+                                    return renderBookRowItemHtml(b.worldName, isKeep, {
+                                        showWordCount: true,
+                                        showVariant: true,
+                                        similarityText,
+                                        importDate,
+                                    });
+                                }).join('')}
                             </div>
                         </div>
                     `;
@@ -685,17 +804,21 @@ export function openWorldbookDedupModal({
                 if (!Number.isFinite(val) || Math.abs(val - state.threshold) < 0.001) return;
                 const prevSimCnt = state.result ? state.result.similarPairs.length : null;
                 state.threshold = val;
-                if (state.scoreAbort) {
-                    // WHY: All thresholds are scored in one pass; update active button state in place without restarting.
+                const lowMem = isLowMemMobile();
+                const paintActiveThreshold = () => {
                     root.querySelectorAll('[data-dedup-threshold-val]').forEach((pill) => {
                         const pv = Number(pill.getAttribute('data-dedup-threshold-val'));
                         const active = Number.isFinite(pv) && Math.abs(pv - state.threshold) < 0.001;
                         pill.classList.toggle('is-active', active);
                         pill.setAttribute('aria-pressed', active ? 'true' : 'false');
                     });
+                };
+                if (state.scoreAbort && !lowMem) {
+                    // WHY: All thresholds are scored in one pass; update active button state in place without restarting.
+                    paintActiveThreshold();
                     return;
                 }
-                const cached = state.scoredResults?.get(val);
+                const cached = !lowMem ? state.scoredResults?.get(val) : null;
                 if (cached) {
                     state.result = cached;
                     state.thresholdDirty = false;
@@ -715,6 +838,14 @@ export function openWorldbookDedupModal({
                             root.querySelector('[data-dedup-cat="similar"]')?.classList.remove('is-pulse-changed');
                         }, 3200);
                     }
+                } else if (lowMem) {
+                    // On-demand threshold scoring: drop the previous graph before recomputing.
+                    state.scoredResults = null;
+                    state.result = null;
+                    state.thresholdDirty = true;
+                    paintActiveThreshold();
+                    void scoreScan({ preserveScroll: true, previousSimCount: prevSimCnt });
+                    return;
                 } else {
                     state.thresholdDirty = true;
                 }
