@@ -1529,7 +1529,10 @@ function setHeavyLayerHidden(el, hidden) {
 function isHeavyWorkbenchOverlay(overlay) {
     const modal = overlay?.querySelector?.('.wbo-modal');
     if (!(modal instanceof HTMLElement)) return false;
-    if (modal.classList.contains('wbo-stitch-modal') || modal.classList.contains('wbo-dedup-modal')) return true;
+    if (modal.classList.contains('wbo-stitch-modal')
+        || modal.classList.contains('wbo-dedup-modal')
+        || modal.classList.contains('wbo-diffview-modal')
+        || modal.classList.contains('wbo-es-window')) return true;
     return modal.getAttribute('data-wbo-desktop-window') === 'scan';
 }
 

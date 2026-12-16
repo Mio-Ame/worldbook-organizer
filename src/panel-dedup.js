@@ -200,7 +200,14 @@ export function openWorldbookDedupModal({
         state.scanning = false;
     };
 
+    const onDedupVisibilityChange = () => {
+        if (!document.hidden || state.scanning) return;
+        state.scoredResults = null;
+    };
+    document.addEventListener('visibilitychange', onDedupVisibilityChange);
+
     const cleanupModalState = () => {
+        document.removeEventListener('visibilitychange', onDedupVisibilityChange);
         if (refreshTimer) {
             clearTimeout(refreshTimer);
             refreshTimer = null;
@@ -631,7 +638,7 @@ export function openWorldbookDedupModal({
         return suggested;
     }
 
-    function shouldUseNewerVariantBadge(group) {
+    function shouldUseNewerVariantBadge(group, keep) {
         const books = Array.isArray(group?.books) ? group.books : [];
         if (books.length < 2) return false;
         // Only independently bound character-card books are revision candidates. An unbound
@@ -641,6 +648,12 @@ export function openWorldbookDedupModal({
             return Number(meta.charCount || 0) > 0;
         });
         if (!allBoundToCharacters) return false;
+        if (keep) {
+            const keepMs = Number(state.metaMap.get(keep)?.latestImportMs);
+            const others = books.filter((book) => book.worldName !== keep);
+            const maxOtherMs = Math.max(...others.map((book) => Number(state.metaMap.get(book.worldName)?.latestImportMs) || 0));
+            if (!Number.isFinite(keepMs) || keepMs <= 0 || keepMs <= maxOtherMs) return false;
+        }
         const similarities = Array.isArray(group.pairSimilarities) ? group.pairSimilarities : [];
         if (similarities.length === 0) return false;
         const maxSimilarity = Number.isFinite(group.similarityMax)
@@ -730,9 +743,9 @@ export function openWorldbookDedupModal({
             <div class="wbo-dedup-cards">
                 ${res.nameVariantGroups.map((g) => {
                     const names = g.books.map((b) => b.worldName);
-                    const keep = chooseRecommendedKeepBook(names, state.metaMap);
+    const keep = chooseRecommendedKeepBook(names, state.metaMap, { preferLatest: true });
                     const pairB = names.find((n) => n !== keep) || names[1] || '';
-                    const keepLabel = shouldUseNewerVariantBadge(g) ? '较新版' : '推荐保留';
+    const keepLabel = shouldUseNewerVariantBadge(g, keep) ? '较新版' : '推荐保留';
                     return `
                     <div class="wbo-dedup-card" data-dedup-card="variant:${esc(g.baseName)}">
                             <div class="wbo-dedup-card-head">

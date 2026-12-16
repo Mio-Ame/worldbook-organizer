@@ -1383,7 +1383,7 @@ function scheduleDeferredSyntaxScan() {
         if (kind === curBrowse && kind === curLoadedKind) return;
         if (hasUnsavedDrafts(side) && !(await confirmDiscardDirty(side, '切换来源类型'))) return;
         if (disposed) return;
-        paneLoads[side] += 1;
+        const switchRequest = ++paneLoads[side];
         paneRead[side]?.abort();
         paneRead[side] = null;
         if (state.createEntrySide === side) state.createEntrySide = null;
@@ -1421,7 +1421,7 @@ function scheduleDeferredSyntaxScan() {
                 // switching back has no draftPayload and is silently skipped on save/close.
                 releaseCleanStitchSnapshots(session);
                 const snapshotRec = await ensureInitialSnapshot(kind, remembered);
-                if (disposed) return;
+                if (disposed || paneLoads[side] !== switchRequest) return;
                 if (!snapshotRec?.draftPayload) {
                     await loadSide(side, remembered, { explicitKind: kind, skipDirtyCheck: true });
                     if (kind === 'preset') await ensurePresetListLoaded();
@@ -7346,15 +7346,73 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
     const NESTED_QUANTIFIER_RE = new RegExp(String.raw`\((?:[^()\\]|\\.)*${REGEX_QUANTIFIER_SRC}(?:[^()\\]|\\.)*\)\s*${REGEX_QUANTIFIER_SRC}`);
     const ALTERNATION_GROUP_QUANTIFIER_RE = new RegExp(String.raw`\([^()]*\|[^()]*\)\s*${REGEX_QUANTIFIER_SRC}`);
     const NESTED_GROUP_QUANTIFIER_RE = new RegExp(String.raw`\((?:[^()\\]|\\.)*\([^()]*${REGEX_QUANTIFIER_SRC}[^()]*\)(?:[^()\\]|\\.)*\)\s*${REGEX_QUANTIFIER_SRC}`);
-    const QUANTIFIED_ATOM_SRC = String.raw`(?:\.[*+]|\[[^\]\r\n]*\]\s*${REGEX_UNBOUNDED_QUANTIFIER_SRC}|\\.\s*${REGEX_UNBOUNDED_QUANTIFIER_SRC}|\([^()\r\n]*\)\s*${REGEX_UNBOUNDED_QUANTIFIER_SRC})`;
+    const QUANTIFIED_ATOM_SRC = String.raw`(?:\.[*+]|\[[^\]\r\n]*\]\s*${REGEX_UNBOUNDED_QUANTIFIER_SRC}|\\.\s*${REGEX_UNBOUNDED_QUANTIFIER_SRC}|[A-Za-z0-9]\s*${REGEX_UNBOUNDED_QUANTIFIER_SRC}|\([^()\r\n]*\)\s*${REGEX_UNBOUNDED_QUANTIFIER_SRC})`;
     const REPEATED_UNBOUNDED_QUANTIFIER_RE = new RegExp(`${QUANTIFIED_ATOM_SRC}(?:\\s*${QUANTIFIED_ATOM_SRC})+`);
     const BACKREFERENCE_RE = /\\[1-9]/;
+    const UNBOUNDED_WILDCARD_RE = /\.(?:[*+]|\{\s*\d+\s*,\s*\d*\s*\})/g;
+    const nestedQuantifiedGroup = (source) => {
+        const stack = [];
+        const quantifierAt = (pos) => {
+            const match = /^(?:\{\s*\d+\s*(?:,\s*\d*\s*)?\}|[*+?])/.exec(source.slice(pos));
+            return match ? match[0] : '';
+        };
+        for (let i = 0; i < source.length; i += 1) {
+            const ch = source[i];
+            if (ch === '\\') { i += 1; continue; }
+            if (ch === '[') {
+                i += 1;
+                while (i < source.length && source[i] !== ']') {
+                    if (source[i] === '\\') i += 1;
+                    i += 1;
+                }
+                continue;
+            }
+            if (ch === '(') {
+                let next = i + 1;
+                if (source[next] === '?') {
+                    if (source[next + 1] === '<' && source[next + 2] !== '=' && source[next + 2] !== '!') {
+                        const closeName = source.indexOf('>', next + 2);
+                        if (closeName >= 0) next = closeName + 1;
+                    } else {
+                        next += source[next + 1] === ':' ? 2 : 1;
+                        if (source[i + 1] === '?' && /[=!]/.test(source[i + 2] || '')) next = i + 3;
+                        else if (source[i + 1] === '?' && source[i + 2] === '<' && /[=!]/.test(source[i + 3] || '')) next = i + 4;
+                    }
+                }
+                stack.push(false);
+                i = Math.max(i, next - 1);
+                continue;
+            }
+            if (ch === ')') {
+                const innerQuantified = stack.pop() || false;
+                let next = i + 1;
+                while (next < source.length && /\s/.test(source[next])) next += 1;
+                const outerQuantifier = quantifierAt(next);
+                if (innerQuantified && outerQuantifier) return true;
+                if (stack.length) stack[stack.length - 1] = stack[stack.length - 1] || innerQuantified || Boolean(outerQuantifier);
+                if (outerQuantifier) {
+                    let end = next + outerQuantifier.length;
+                    while (end < source.length && /\s/.test(source[end])) end += 1;
+                    i = end - 1;
+                }
+                continue;
+            }
+            const q = quantifierAt(i);
+            if (q) {
+                if (stack.length) stack[stack.length - 1] = true;
+                i += q.length - 1;
+            }
+        }
+        return false;
+    };
     const hasRiskyRegexShape = (source) => (
         NESTED_QUANTIFIER_RE.test(source)
         || ALTERNATION_GROUP_QUANTIFIER_RE.test(source)
         || NESTED_GROUP_QUANTIFIER_RE.test(source)
         || REPEATED_UNBOUNDED_QUANTIFIER_RE.test(source)
         || BACKREFERENCE_RE.test(source)
+        || nestedQuantifiedGroup(source)
+        || (source.match(UNBOUNDED_WILDCARD_RE) || []).length >= 2
     );
 
     function buildReplaceMatcher(pair, { caseSensitive = false, useRegex = false } = {}) {

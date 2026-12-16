@@ -115,10 +115,18 @@ function entrySetSimilarity(fpA, fpB) {
 }
 
 /** Choose the safest copy to keep. */
-export function chooseRecommendedKeepBook(bookNames = [], metaByName = new Map()) {
+export function chooseRecommendedKeepBook(bookNames = [], metaByName = new Map(), { preferLatest = false } = {}) {
     const list = [...(bookNames || [])];
     if (list.length <= 1) return list[0] || '';
     const hasCopySuffix = (name) => /(?:\(\d+\)|（\d+）|副本|copy|backup)/i.test(String(name ?? ''));
+    const versionRank = (name) => {
+        const text = String(name ?? '');
+        const paren = /[（(]\s*(\d+)\s*[）)]\s*$/.exec(text);
+        if (paren) return Number(paren[1]);
+        const v = /(?:^|[\s_-])v(\d+(?:\.\d+)*)\s*$/i.exec(text);
+        if (v) return Number(v[1].split('.').map((part, i) => Number(part) * (1000 ** (4 - i))).reduce((a, b) => a + b, 0));
+        return null;
+    };
     list.sort((a, b) => {
         const ma = metaByName.get(a) || {};
         const mb = metaByName.get(b) || {};
@@ -127,12 +135,16 @@ export function chooseRecommendedKeepBook(bookNames = [], metaByName = new Map()
         const boundB = Number(mb.boundCount || 0);
         if (boundA !== boundB) return boundB - boundA;
         if (Boolean(ma.isPinned) !== Boolean(mb.isPinned)) return ma.isPinned ? -1 : 1;
+        const importedA = Number.isFinite(Number(ma.latestImportMs)) ? Number(ma.latestImportMs) : 0;
+        const importedB = Number.isFinite(Number(mb.latestImportMs)) ? Number(mb.latestImportMs) : 0;
+        if (preferLatest && importedA !== importedB) return importedB - importedA;
         const cntA = Number(ma.entryCount || 0);
         const cntB = Number(mb.entryCount || 0);
         if (cntA !== cntB) return cntB - cntA;
-        const importedA = Number.isFinite(Number(ma.latestImportMs)) ? Number(ma.latestImportMs) : 0;
-        const importedB = Number.isFinite(Number(mb.latestImportMs)) ? Number(mb.latestImportMs) : 0;
         if (importedA !== importedB) return importedB - importedA;
+        const rankA = versionRank(a);
+        const rankB = versionRank(b);
+        if (rankA !== null && rankB !== null && rankA !== rankB) return rankB - rankA;
         const suffixA = hasCopySuffix(a);
         const suffixB = hasCopySuffix(b);
         if (suffixA !== suffixB) return suffixA ? 1 : -1;

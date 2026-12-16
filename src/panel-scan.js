@@ -1378,8 +1378,10 @@ const bindHandlers = () => {
 const body = modal.querySelector('.wbo-modal-body');
 if (body && !cancelSignal.cancelled) {
     const savedScanScroll = captureScanScrollForRerender();
+    const activeScanTab = modal.querySelector('[data-cov-tab].is-active')?.getAttribute('data-cov-tab') || '';
     body.innerHTML = renderModalBody();
-                bindHandlers();
+    bindHandlers();
+    if (activeScanTab) modal.querySelector(`[data-cov-tab="${CSS.escape(activeScanTab)}"]`)?.click();
                 const latest = _callbacks.getState();
                 const latestChars = getCharactersInMemory();
                 const latestWorldSet = new Set(getWorldNames([...latest.classification.byName.keys()]));
@@ -1490,8 +1492,10 @@ showToast(
 const body = modal.querySelector('.wbo-modal-body');
 if (body) {
     const savedScanScroll = captureScanScrollForRerender();
+    const activeScanTab = modal.querySelector('[data-cov-tab].is-active')?.getAttribute('data-cov-tab') || '';
     body.innerHTML = renderModalBody();
-                bindHandlers();
+    bindHandlers();
+    if (activeScanTab) modal.querySelector(`[data-cov-tab="${CSS.escape(activeScanTab)}"]`)?.click();
                 const nextStatus = modal.querySelector('#wbo-scan-status');
                 if (nextStatus) {
         nextStatus.textContent = `导入完成：成功 ${imported} 本，跳过 ${skipped} 本${failed > 0 ? `，失败 ${failed} 本` : ''}。`;
