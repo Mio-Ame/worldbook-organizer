@@ -141,6 +141,8 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
             summaryHidden: document.querySelector('#wbo-es-summary')?.hidden ?? true,
             summary: document.querySelector('#wbo-es-summary')?.textContent.trim() || '',
             summaryInTitle: document.querySelector('.wbo-es-window .wbo-modal-header-top')?.contains(document.querySelector('#wbo-es-summary')) || false,
+            closeRightGapAfter: document.querySelector('.wbo-es-window .wbo-modal-header').getBoundingClientRect().right
+                - document.querySelector('.wbo-es-window .wbo-modal-close').getBoundingClientRect().right,
             count: document.querySelectorAll('#wbo-es-results .wbo-es-book-card').length,
             pagerButtons: [...(document.querySelectorAll('.wbo-es-pager button') || [])].map((button) => button.textContent.trim()),
             pagerLabel: document.querySelector('.wbo-es-pager .wbo-hint')?.textContent.trim() || '',
@@ -161,6 +163,7 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
         assert.equal(progressState.summaryHidden, false, 'a short completion summary remains visible');
         assert.equal(progressState.summary, '命中 21 本 · 37 条', 'completion totals sit compactly beside the modal title');
         assert.equal(progressState.summaryInTitle, true);
+        assert.ok(progressState.closeRightGapAfter <= 18, 'close button stays pinned at top-right after completion summary appears');
         assert.equal(progressState.count, 20, 'only the first 20 books are mounted');
         assert.equal(progressState.pagerPinned, true, 'pagination is a fixed sibling after the shared results scroller');
         assert.equal(progressState.pagerVisibleAtTop, true, 'pagination stays visible without scrolling to the list end');
@@ -388,14 +391,7 @@ test('entry search actions reach the existing book browser and native UID routes
         assert.deepEqual(roleChoices, ['角色甲', '角色乙'], 'multi-role access opens the existing role choice panel');
         await cdp.clickSelector('[data-es-char-cancel]');
         await waitForCondition(cdp, () => !document.querySelector('[data-es-char-cancel]'));
-        await openEntrySearch(cdp);
-        await cdp.evalFn(() => {
-            const input = document.querySelector('#wbo-es-query');
-            input.value = 'needle';
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-        await cdp.clickSelector('#wbo-es-run-btn');
-        await waitForCondition(cdp, () => document.querySelector('#wbo-es-results .wbo-es-book-card'));
+        await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-es-results .wbo-es-book-card')));
 
         await cdp.clickSelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-book-actions [data-es-inplugin]');
         await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-eb-acc-host')));

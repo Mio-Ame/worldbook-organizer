@@ -268,83 +268,108 @@ async function runManagerInlineEntrySearch() {
     const listEl = box.querySelector('#wbo-mgr-es-list');
 
 
-    const res = await searchWorldbookEntriesStream({
-        worldNames: targetBooks.map((b) => b.realName),
-        concurrency: 2,
-        yieldMs: 12,
-        maxTotalHits: 120,
-        signal,
-        matcher: (payload) => searchEntriesInPayload(payload, q, {
-            searchTitleAndKeys: true,
-            searchContent: true,
-            includeDisabled: true,
-            splitSpaces,
-            maxHitsPerBook: 6,
-        }),
-        onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
-            if (!listEl || signal.cancelled) return;
-            const meta = bookMetaByName.get(worldName);
-            const card = document.createElement('div');
-            card.className = 'wbo-es-book-card';
-            const moreTag = totalMatchesInBook > hits.length
-                ? `<span class="wbo-tag">共 ${totalMatchesInBook} 条，显示前 ${hits.length} 条</span>`
-                : `<span class="wbo-tag">${hits.length} 条命中</span>`;
-            const itemsHtml = hits.map((h) => `
-                <details class="wbo-es-entry">
-                    <summary class="wbo-es-entry-sum">
-                        <span class="wbo-es-entry-head">
-                            <span class="wbo-es-entry-title">${highlightTokensHtml(h.title, tokens)}</span>
-                            ${h.disabled ? '<span class="wbo-tag">已禁用</span>' : ''}
-                            ${h.matchedIn.map((m) => `<span class="wbo-tag">${esc(m)}</span>`).join('')}
-                            <button type="button" class="wbo-link-btn wbo-es-jump-uid" data-es-inplugin="${esc(worldName)}" data-es-uid="${esc(h.uid)}">插件内编辑</button>
-                            <button type="button" class="wbo-link-btn" data-es-open="${esc(worldName)}" data-es-uid="${esc(h.uid)}" title="跳去酒馆原生编辑器定位此条目">原生定位</button>
-                        </span>
-                        ${h.keys.length > 0 ? `<div class="wbo-es-entry-keys">触发词：${highlightTokensHtml(h.keys.join('、'), tokens)}</div>` : ''}
-                        ${h.snippet ? `<div class="wbo-es-entry-snip">${highlightTokensHtml(h.snippet, tokens)}</div>` : ''}
-                    </summary>
-                    <div class="wbo-es-entry-body">${highlightTokensHtml(h.content || '(无正文)', tokens)}</div>
-                </details>
-            `).join('');
-            card.innerHTML = `
-                <div class="wbo-es-book-head">
-                    <div class="wbo-es-book-info">
-                        <span class="wbo-es-book-title">${esc(meta?.primaryTitle || worldName)}</span>
-                        ${meta?.groupName ? `<span class="wbo-tag">${esc(meta.groupName)}</span>` : ''}
-                        ${moreTag}
-                    </div>
-                    <span class="wbo-es-book-actions">
-                        <button type="button" class="wbo-btn wbo-es-open-btn" data-es-inplugin="${esc(worldName)}">
-                            <i class="fa-regular fa-pen-to-square"></i> 浏览/编辑
-                        </button>
-                        <button type="button" class="wbo-icon-btn" data-es-open="${esc(worldName)}" title="在酒馆原生编辑器打开">
-                            <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                        </button>
-                    </span>
-                </div>
-                <div class="wbo-es-entries">${itemsHtml}</div>
-            `;
-            listEl.appendChild(card);
-        },
-        onProgress: ({ done, total, hitCount, matchedBooks }) => {
-            if (signal.cancelled) return;
-            const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
-            if (progFill instanceof HTMLElement) progFill.style.width = `${pct}%`;
-            if (progText) {
-                progText.textContent = `条目搜索 ${done}/${total} 本 · 命中 ${matchedBooks} 本共 ${hitCount} 条`;
-            }
-        },
-    });
+    const rawContentMap = new WeakMap();
+    listEl?.addEventListener('toggle', (ev) => {
+        const details = ev.target instanceof Element ? ev.target.closest('details.wbo-es-entry') : null;
+        if (!details || !details.open) return;
+        const bodyEl = details.querySelector('.wbo-es-entry-body');
+        if (!bodyEl || bodyEl.dataset.esRendered === '1') return;
+        const rawText = rawContentMap.get(details);
+        if (rawText === undefined) return;
+        bodyEl.innerHTML = highlightTokensHtml(rawText || '(无正文)', tokens);
+        bodyEl.dataset.esRendered = '1';
+    }, true);
 
-    if (_mgrInlineEntrySignal === signal) {
-        _mgrInlineEntrySignal = null;
-        syncManagerSearchBarUi();
-        if (progFill instanceof HTMLElement && !res.cancelled) progFill.style.width = '100%';
-        if (progText) {
-            const suffix = res.cancelled ? '（已停止）' : res.capped ? '（已达上限 120 条）' : '（完成）';
-            progText.textContent = `条目搜索 ${res.done}/${res.total} 本 · 命中 ${res.matchedBooks} 本共 ${res.hitCount} 条 ${suffix}`;
+    let res = { done: 0, total: targetBooks.length, matchedBooks: 0, hitCount: 0, cancelled: false, capped: false };
+    try {
+        res = await searchWorldbookEntriesStream({
+            worldNames: targetBooks.map((b) => b.realName),
+            concurrency: 2,
+            yieldMs: 12,
+            maxTotalHits: 120,
+            signal,
+            matcher: (payload) => searchEntriesInPayload(payload, q, {
+                searchTitleAndKeys: true,
+                searchContent: true,
+                includeDisabled: true,
+                splitSpaces,
+                maxHitsPerBook: 6,
+            }),
+            onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
+                if (!box.isConnected || !listEl || signal.cancelled) return;
+                const meta = bookMetaByName.get(worldName);
+                const card = document.createElement('div');
+                card.className = 'wbo-es-book-card';
+                const moreTag = totalMatchesInBook > hits.length
+                    ? `<span class="wbo-tag">共 ${totalMatchesInBook} 条，显示前 ${hits.length} 条</span>`
+                    : `<span class="wbo-tag">${hits.length} 条命中</span>`;
+                const itemsHtml = hits.map((h) => `
+                    <details class="wbo-es-entry">
+                        <summary class="wbo-es-entry-sum">
+                            <span class="wbo-es-entry-head">
+                                <span class="wbo-es-entry-title">${highlightTokensHtml(h.title, tokens)}</span>
+                                ${h.disabled ? '<span class="wbo-tag">已禁用</span>' : ''}
+                                ${h.matchedIn.map((m) => `<span class="wbo-tag">${esc(m)}</span>`).join('')}
+                                <button type="button" class="wbo-link-btn wbo-es-jump-uid" data-es-inplugin="${esc(worldName)}" data-es-uid="${esc(h.uid)}">插件内编辑</button>
+                                <button type="button" class="wbo-link-btn" data-es-open="${esc(worldName)}" data-es-uid="${esc(h.uid)}" title="跳去酒馆原生编辑器定位此条目">原生定位</button>
+                            </span>
+                            ${h.keys.length > 0 ? `<div class="wbo-es-entry-keys">触发词：${highlightTokensHtml(h.keys.join('、'), tokens)}</div>` : ''}
+                            ${h.snippet ? `<div class="wbo-es-entry-snip">${highlightTokensHtml(h.snippet, tokens)}</div>` : ''}
+                        </summary>
+                        <div class="wbo-es-entry-body" data-es-rendered="0"></div>
+                    </details>
+                `).join('');
+                card.innerHTML = `
+                    <div class="wbo-es-book-head">
+                        <div class="wbo-es-book-info">
+                            <span class="wbo-es-book-title">${esc(meta?.primaryTitle || worldName)}</span>
+                            ${meta?.groupName ? `<span class="wbo-tag">${esc(meta.groupName)}</span>` : ''}
+                            ${moreTag}
+                        </div>
+                        <span class="wbo-es-book-actions">
+                            <button type="button" class="wbo-btn wbo-es-open-btn" data-es-inplugin="${esc(worldName)}">
+                                <i class="fa-regular fa-pen-to-square"></i> 浏览/编辑
+                            </button>
+                            <button type="button" class="wbo-icon-btn" data-es-open="${esc(worldName)}" title="在酒馆原生编辑器打开">
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                            </button>
+                        </span>
+                    </div>
+                    <div class="wbo-es-entries">${itemsHtml}</div>
+                `;
+                card.querySelectorAll('details.wbo-es-entry').forEach((det, idx) => {
+                    rawContentMap.set(det, String(hits[idx]?.content ?? ''));
+                });
+                listEl.appendChild(card);
+            },
+            onProgress: ({ done, total, hitCount, matchedBooks }) => {
+                if (!box.isConnected || signal.cancelled) return;
+                const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
+                if (progFill instanceof HTMLElement) progFill.style.width = `${pct}%`;
+                if (progText) {
+                    progText.textContent = `条目搜索 ${done}/${total} 本 · 命中 ${matchedBooks} 本共 ${hitCount} 条`;
+                }
+            },
+        });
+        if (box.isConnected && _mgrInlineEntrySignal === signal) {
+            if (progFill instanceof HTMLElement && !res.cancelled) progFill.style.width = '100%';
+            if (progText) {
+                const suffix = res.cancelled ? '（已停止）' : res.capped ? '（已达上限 120 条）' : '（完成）';
+                progText.textContent = `条目搜索 ${res.done}/${res.total} 本 · 命中 ${res.matchedBooks} 本共 ${res.hitCount} 条 ${suffix}`;
+            }
+            if (listEl && res.hitCount === 0) {
+                listEl.innerHTML = '<div class="wbo-empty-hint">当前范围内未找到包含该关键词的条目（可打开角色书开关或切换全部分组后重试）</div>';
+            }
         }
-        if (listEl && res.hitCount === 0) {
-            listEl.innerHTML = '<div class="wbo-empty-hint">当前范围内未找到包含该关键词的条目（可打开角色书开关或切换全部分组后重试）</div>';
+    } catch (err) {
+        if (box.isConnected && _mgrInlineEntrySignal === signal && !signal.cancelled) {
+            if (progText) progText.textContent = '条目搜索失败 · 请重试';
+            showToast('error', `条目搜索失败：${err?.message || err}`);
+        }
+    } finally {
+        if (_mgrInlineEntrySignal === signal) {
+            _mgrInlineEntrySignal = null;
+            syncManagerSearchBarUi();
         }
     }
 }
@@ -366,6 +391,7 @@ function openBookEntryBrowserModal(bookMetaOrName, { initialUid = null, stack = 
     const displayTitle = bookMeta.primaryTitle || worldName;
     const backLabel = stack ? '返回' : '返回分组';
 
+    let accCtrl = null;
     const { overlay, modal } = createSubModal(
         `条目浏览：${displayTitle}`,
         `
@@ -384,13 +410,20 @@ function openBookEntryBrowserModal(bookMetaOrName, { initialUid = null, stack = 
                 <div class="wbo-eb-acc-host" id="wbo-eb-acc-host"></div>
             </div>
         `,
-        { wide: true, pinnedLayout: true, stack },
+        {
+            wide: true,
+            pinnedLayout: true,
+            stack,
+            onCleanup: () => {
+                try { accCtrl?.destroy?.(); } catch { /* ignore */ }
+                accCtrl = null;
+            },
+        },
     );
     const bodyEl = modal.querySelector('.wbo-modal-body');
     const hostEl = modal.querySelector('#wbo-eb-acc-host');
     if (!(bodyEl instanceof HTMLElement) || !(hostEl instanceof HTMLElement)) return;
 
-    let accCtrl = null;
     const closeThis = () => {
         if (accCtrl?.hasDirtyEditors?.() && !globalThis.confirm('有未保存的条目修改，确认放弃并关闭？')) {
             return;
@@ -507,10 +540,13 @@ function openEntrySearchModal(initialQuery = '') {
 
                 <div class="wbo-es-history-row" id="wbo-es-history-row" hidden></div>
 
-                <div class="wbo-es-controls">
-                    <select class="wbo-select wbo-es-scope" id="wbo-es-scope">
-                        ${scopeOptions.map((o) => `<option value="${esc(o.value)}"${o.value === effectiveScope ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
-                    </select>
+                <div class="wbo-es-controls" id="wbo-es-controls">
+                    <div class="wbo-es-controls-row">
+                        <select class="wbo-select wbo-es-scope" id="wbo-es-scope">
+                            ${scopeOptions.map((o) => `<option value="${esc(o.value)}"${o.value === effectiveScope ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
+                        </select>
+                        <button type="button" class="wbo-btn wbo-es-filter-toggle" id="wbo-es-filter-toggle" aria-expanded="false">筛选</button>
+                    </div>
                     <div class="wbo-es-checks">
                         <label class="wbo-check-line">
                             <input type="checkbox" id="wbo-es-in-title"${settings.entrySearchInTitle !== false ? ' checked' : ''}>
@@ -579,11 +615,26 @@ function openEntrySearchModal(initialQuery = '') {
 
     const queryInput = modal.querySelector('#wbo-es-query');
     const historyRow = modal.querySelector('#wbo-es-history-row');
+    const controlsWrap = modal.querySelector('#wbo-es-controls');
+    const filterToggleBtn = modal.querySelector('#wbo-es-filter-toggle');
     const scopeSelect = modal.querySelector('#wbo-es-scope');
     const inTitleCb = modal.querySelector('#wbo-es-in-title');
     const inContentCb = modal.querySelector('#wbo-es-in-content');
     const incDisabledCb = modal.querySelector('#wbo-es-inc-disabled');
     const splitSpacesCb = modal.querySelector('#wbo-es-split-spaces');
+    const syncFilterToggleLabel = () => {
+        if (!(filterToggleBtn instanceof HTMLElement)) return;
+        const activeCount = [inTitleCb, inContentCb, incDisabledCb, splitSpacesCb]
+            .filter((el) => el instanceof HTMLInputElement && el.checked).length;
+        filterToggleBtn.textContent = `筛选(${activeCount})`;
+        filterToggleBtn.classList.toggle('has-active', activeCount > 0);
+    };
+    syncFilterToggleLabel();
+    filterToggleBtn?.addEventListener('click', () => {
+        if (!(controlsWrap instanceof HTMLElement)) return;
+        const nextOpen = controlsWrap.classList.toggle('is-filters-open');
+        filterToggleBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    });
     const runBtn = modal.querySelector('#wbo-es-run-btn');
     const stopBtn = modal.querySelector('#wbo-es-stop-btn');
     const progWrap = modal.querySelector('#wbo-es-progress-wrap');
@@ -608,18 +659,21 @@ function openEntrySearchModal(initialQuery = '') {
     inTitleCb?.addEventListener('change', () => {
         if (inTitleCb instanceof HTMLInputElement) {
             settings.entrySearchInTitle = inTitleCb.checked;
+            syncFilterToggleLabel();
             void _callbacks?.onMutation({ save: true, uiOnly: true });
         }
     });
     inContentCb?.addEventListener('change', () => {
         if (inContentCb instanceof HTMLInputElement) {
             settings.entrySearchInContent = inContentCb.checked;
+            syncFilterToggleLabel();
             void _callbacks?.onMutation({ save: true, uiOnly: true });
         }
     });
     incDisabledCb?.addEventListener('change', () => {
         if (incDisabledCb instanceof HTMLInputElement) {
             settings.entrySearchIncludeDisabled = incDisabledCb.checked;
+            syncFilterToggleLabel();
             void _callbacks?.onMutation({ save: true, uiOnly: true });
         }
     });
@@ -627,6 +681,7 @@ function openEntrySearchModal(initialQuery = '') {
         if (splitSpacesCb instanceof HTMLInputElement) {
             settings.mgrSearchSplitSpaces = splitSpacesCb.checked;
             syncManagerSearchBarUi();
+            syncFilterToggleLabel();
             void _callbacks?.onMutation({ save: true, uiOnly: true });
         }
     });
@@ -870,7 +925,13 @@ function openEntrySearchModal(initialQuery = '') {
             const meta = _callbacks?.getState?.()?.classification?.byName?.get(bookName);
             const owners = Array.isArray(meta?.charOwners) ? meta.charOwners.filter((owner) => owner?.avatar) : [];
             if (owners.length === 0) { showToast('warning', '这本书没有绑定角色'); return; }
-            if (owners.length === 1) { void openCharacterByAvatar(owners[0].avatar); return; }
+            if (owners.length === 1) {
+                if (activeSignal) activeSignal.cancelled = true;
+                void openCharacterByAvatar(owners[0].avatar);
+                closeSubModal({ overlay });
+                closeManagerModal();
+                return;
+            }
             const rowsHtml = owners.map((owner) => '<button type="button" class="wbo-btn wbo-cmb-book-row" data-es-char-open="' + esc(owner.avatar) + '">'
                 + '<span>' + esc(owner.charName || owner.avatar) + '</span>'
                 + (owner.source ? '<span class="wbo-tag">' + esc(owner.source) + '</span>' : '')
@@ -880,13 +941,18 @@ function openEntrySearchModal(initialQuery = '') {
                 + '<div class="wbo-move-list">' + rowsHtml + '</div>'
                 + '</div>'
                 + '<div class="wbo-modal-footer wbo-pinned-footer"><button type="button" class="wbo-btn" data-es-char-cancel>取消</button></div>';
-            const { modal: pickModal, overlay: pickOverlay } = createSubModal('这本书绑定了哪些角色', bodyHtml, { pinnedLayout: true });
+            const { modal: pickModal, overlay: pickOverlay } = createSubModal('这本书绑定了哪些角色', bodyHtml, { pinnedLayout: true, stack: true });
             pickModal.addEventListener('click', (picked) => {
                 const targetBtn = picked.target instanceof Element ? picked.target.closest('[data-es-char-open]') : null;
                 if (targetBtn) {
                     const avatar = targetBtn.getAttribute('data-es-char-open');
                     closeSubModal({ overlay: pickOverlay });
-                    if (avatar) void openCharacterByAvatar(avatar);
+                    if (avatar) {
+                        if (activeSignal) activeSignal.cancelled = true;
+                        void openCharacterByAvatar(avatar);
+                        closeSubModal({ overlay });
+                        closeManagerModal();
+                    }
                     return;
                 }
                 if (picked.target instanceof Element && picked.target.closest('[data-es-char-cancel]')) closeSubModal({ overlay: pickOverlay });

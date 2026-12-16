@@ -551,12 +551,19 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
                     const style = getComputedStyle(button);
                     return {
                         height: rect.height,
+                        top: rect.top,
+                        bottom: rect.bottom,
                         opacity: Number(style.opacity),
                         background: style.backgroundColor,
                         borderWidth: style.borderTopWidth,
                         withinViewport: rect.left >= 0 && rect.right <= innerWidth,
                     };
                 }),
+                bookTitleRect: card.querySelector('.wbo-es-book-title').getBoundingClientRect().toJSON(),
+                entryHeadRects: {
+                    title: card.querySelector('.wbo-es-entry-title').getBoundingClientRect().toJSON(),
+                    actions: card.querySelector('.wbo-es-entry-actions').getBoundingClientRect().toJSON(),
+                },
             };
         });
         assert.equal(layout.viewport, viewport.width);
@@ -575,8 +582,12 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         assert.ok(layout.horizontalOverflow <= 0, `results stay within the ${viewport.width}px viewport: ${JSON.stringify(layout)}`);
         assert.ok(layout.touchActions.length >= 3 && layout.touchActions.every((action) => action.height >= 29
             && action.opacity === 1 && action.background !== 'rgba(0, 0, 0, 0)'
-            && action.borderWidth === '1px' && action.withinViewport),
-        `touch actions stay visible and within ${viewport.width}px: ${JSON.stringify(layout.touchActions)}`);
+            && action.borderWidth === '1px' && action.withinViewport
+            && action.top < layout.bookTitleRect.bottom && action.bottom > layout.bookTitleRect.top),
+        `touch actions stay single-row, visible and within ${viewport.width}px: ${JSON.stringify(layout.touchActions)}`);
+        assert.ok(layout.entryHeadRects.actions.top < layout.entryHeadRects.title.bottom
+            && layout.entryHeadRects.actions.bottom > layout.entryHeadRects.title.top,
+        `entry actions stay on the same single row as the title at ${viewport.width}px`);
         mobileLayouts.push({
             width: layout.viewport,
             listWidth: layout.listWidth,
