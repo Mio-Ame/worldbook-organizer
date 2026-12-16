@@ -5209,7 +5209,7 @@ export function openWorldbookStitchModal({
 
             return `
                 <div class="wbo-stitch-entry-wrap${isExpanded ? ' is-expanded' : ''}" data-entry-wrap="${side}" data-entry-uid="${esc(entry.uid)}">
-                    <div class="wbo-stitch-entry-row ${enabled ? 'is-on' : 'is-off'}${checked ? ' is-checked' : ''}${isFavPane ? ' is-fav-row' : ''}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
+                    <div class="wbo-stitch-entry-row ${isFavPane || enabled ? 'is-on' : 'is-off'}${checked ? ' is-checked' : ''}${isFavPane ? ' is-fav-row' : ''}" data-stitch-row="${side}" data-entry-uid="${esc(entry.uid)}">
                         <div class="wbo-stitch-entry-top">
                             ${multiMode ? `
                                 <label class="wbo-stitch-row-check" title="勾选以批量拖动复制">

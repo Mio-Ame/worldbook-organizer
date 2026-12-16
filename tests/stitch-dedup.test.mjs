@@ -2351,7 +2351,7 @@ test('Stitch Workbench: preset picker shows full wrapped names, fav footer isola
                 sourceUid: '99',
                 title: '已收藏示例条目',
                 content: '已收藏正文',
-                disabled: false,
+                disabled: true,
                 constant: true,
                 keys: [],
                 secondaryKeys: [],
@@ -2452,6 +2452,10 @@ test('Stitch Workbench: preset picker shows full wrapped names, fav footer isola
         handle.modal.querySelector('[data-toggle-multi-all]').click();
 
         const favRow = handle.modal.querySelector('.wbo-stitch-entry-row.is-fav-row');
+        const favRows = [...handle.modal.querySelectorAll('.wbo-stitch-entry-row.is-fav-row')];
+        assert.ok(favRows.length > 0, 'favorite pane renders favorite rows');
+        assert.ok(favRows.every((row) => row.classList.contains('is-on') && !row.classList.contains('is-off')),
+            'favorite rows stay on bright card styling even when their saved source entry was disabled');
         const metaLeft = favRow?.querySelector('.wbo-stitch-entry-meta-left');
         const metaChildren = [...(metaLeft?.children || [])];
         assert.ok(metaChildren[0]?.classList.contains('wbo-stitch-fav-group-tag'), 'group pill leads left side of fav footer');
