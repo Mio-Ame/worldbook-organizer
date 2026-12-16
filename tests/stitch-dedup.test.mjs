@@ -2518,6 +2518,125 @@ test('Stitch Workbench: preset picker shows full wrapped names, fav footer isola
     }
 });
 
+test('P0-4/P1-7 local refresh: favorite picker creation and single-side switches keep sibling pane and window chrome', async () => {
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 820 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const pw = await import('../src/panel-window.js');
+    const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
+    const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
+    const prevCallbacks = pw._callbacks;
+    resetStitchSessionStore();
+    const wbA = {
+        entries: {
+            0: { uid: 0, comment: '甲条目', key: ['甲'], content: '甲正文', disable: false, order: 100, depth: 4, constant: true },
+        },
+    };
+    const wbB = {
+        entries: {
+            0: { uid: 0, comment: '乙条目', key: ['乙'], content: '乙正文', disable: false, order: 100, depth: 4, constant: true },
+        },
+    };
+    const settings = normalizeSettings({
+        favoriteEntryGroups: [{ id: 'fg_existing', name: '已有分组' }],
+        favoriteEntries: [],
+    });
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => ['甲书', '乙书'],
+            world_names: ['甲书', '乙书'],
+            extensionSettings: { worldbook_organizer: settings },
+            saveSettingsDebounced: () => {},
+            oai_settings: {},
+            chatCompletionSettings: {},
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        if (u.includes('/api/worldinfo/get')) {
+            const name = init.body ? JSON.parse(init.body).name : '';
+            return { ok: true, status: 200, json: async () => structuredClone(name === '乙书' ? wbB : wbA) };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    };
+    pw.bindPanelCallbacks({
+        getState: () => ({ settings, worldNames: ['甲书', '乙书'] }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+
+    let handle;
+    try {
+        handle = openWorldbookStitchModal({ stack: true, leftBook: '甲书', rightBook: '乙书' });
+        await new Promise((r) => setTimeout(r, 100));
+        const modal = handle.modal;
+        const chromeClose = modal.querySelector('[data-stitch-close]');
+        const rightPane = modal.querySelector('[data-stitch-pane="right"]');
+        const rightList = modal.querySelector('[data-pane-list="right"]');
+        const leftPaneBeforeSwitch = modal.querySelector('[data-stitch-pane="left"]');
+        const leftSelect = leftPaneBeforeSwitch.querySelector('[data-target-select="left"]');
+        assert.ok(leftSelect, 'left pane exposes its worldbook selector');
+        leftSelect.value = '乙书';
+        leftSelect.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 100));
+        assert.notEqual(modal.querySelector('[data-stitch-pane="left"]'), leftPaneBeforeSwitch, 'switched pane is replaced locally');
+        assert.equal(modal.querySelector('[data-stitch-pane="right"]'), rightPane, 'single-side switch keeps the sibling pane node');
+        assert.equal(modal.querySelector('[data-pane-list="right"]'), rightList, 'single-side switch keeps the sibling list node');
+        assert.equal(modal.querySelector('[data-stitch-close]'), chromeClose, 'single-side switch keeps window chrome');
+
+        const leftPane = modal.querySelector('[data-stitch-pane="left"]');
+        const firstStar = leftPane.querySelector('[data-entry-star="left"]');
+        assert.ok(firstStar, 'desktop worldbook row exposes favorite star');
+        firstStar.click();
+        const picker = modal.querySelector('[data-stitch-fav-picker]');
+        assert.ok(picker, 'first favorite opens the group picker');
+        assert.equal(modal.querySelector('[data-stitch-pane="left"]'), leftPane, 'opening favorite picker keeps its originating pane node');
+        assert.equal(modal.querySelector('[data-stitch-pane="right"]'), rightPane, 'opening favorite picker keeps the sibling pane node');
+        assert.equal(modal.querySelector('[data-stitch-close]'), chromeClose, 'opening favorite picker keeps window chrome');
+
+        const newInput = picker.querySelector('[data-fav-picker-new-input]');
+        newInput.value = '新建后不关闭';
+        picker.querySelector('[data-fav-picker-new-submit]').click();
+        const createdGroup = settings.favoriteEntryGroups.find((g) => g.name === '新建后不关闭');
+        assert.ok(createdGroup, 'inline creation adds the favorite group');
+        assert.equal(settings.favoriteEntries[0]?.groupId, createdGroup.id, 'new favorite is moved into the created group');
+        assert.equal(modal.querySelector('[data-stitch-pane="left"]'), leftPane, 'non-closing group creation keeps the worldbook pane node');
+        assert.equal(modal.querySelector('[data-stitch-pane="right"]'), rightPane, 'non-closing group creation keeps the sibling pane node');
+        assert.equal(modal.querySelector('[data-stitch-close]'), chromeClose, 'non-closing group creation keeps window chrome');
+        assert.ok(modal.querySelector(`[data-stitch-fav-picker] [data-fav-picker-group="${createdGroup.id}"].is-active`), 'rebuilt local picker marks the created group active');
+        modal.querySelector('[data-stitch-fav-picker] [data-fav-picker-done]').click();
+        assert.equal(modal.querySelector('[data-stitch-fav-picker]'), null, 'done closes only the picker');
+        assert.equal(modal.querySelector('[data-stitch-pane="left"]'), leftPane, 'closing picker keeps the originating pane node');
+
+        const leftPaneBeforeFavorites = modal.querySelector('[data-stitch-pane="left"]');
+        modal.querySelector('[data-kind-switch="right"][data-kind="favorites"]').click();
+        await new Promise((r) => setTimeout(r, 60));
+        const rightFavPane = modal.querySelector('[data-stitch-pane="right"]');
+        assert.notEqual(rightFavPane, rightPane, 'right pane switches to favorites in place');
+        assert.equal(modal.querySelector('[data-stitch-pane="left"]'), leftPaneBeforeFavorites, 'right-side source switch keeps the left pane node');
+        assert.equal(modal.querySelector('[data-stitch-close]'), chromeClose, 'right-side source switch keeps window chrome');
+        const favGroupBtn = rightFavPane.querySelector('[data-fav-group-edit]');
+        assert.ok(favGroupBtn, 'favorite row exposes its group pill');
+        favGroupBtn.click();
+        assert.ok(modal.querySelector('[data-stitch-fav-picker]'), 'existing favorite opens its group picker');
+        assert.equal(modal.querySelector('[data-stitch-pane="right"]'), rightFavPane, 'opening picker from a favorite keeps its pane node');
+        assert.equal(modal.querySelector('[data-stitch-pane="left"]'), leftPaneBeforeFavorites, 'opening picker from a favorite keeps the sibling pane node');
+        modal.querySelector('[data-stitch-fav-picker] [data-fav-picker-group="fg_existing"]').click();
+        assert.equal(settings.favoriteEntries[0]?.groupId, 'fg_existing', 'picker assigns the chosen group');
+        assert.notEqual(modal.querySelector('[data-stitch-pane="right"]'), rightFavPane, 'favorite change refreshes only the favorites pane');
+        assert.equal(modal.querySelector('[data-stitch-pane="left"]'), leftPaneBeforeFavorites, 'favorite change never rebuilds the sibling pane');
+        assert.equal(modal.querySelector('[data-stitch-close]'), chromeClose, 'favorite change never rebuilds window chrome');
+    } finally {
+        handle?.close();
+        resetStitchSessionStore();
+        pw.bindPanelCallbacks(prevCallbacks);
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
 test('Phase 1 regressions: zero globalThis.confirm, safe search highlight/locator, conditional confirm footer, 3-choice & themed confirm', async () => {
     const { readFileSync, readdirSync, statSync } = await import('node:fs');
     const { join } = await import('node:path');

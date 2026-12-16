@@ -96,3 +96,32 @@ test('audit P1-9/P1-10/P0-1: theme scopes, bump script and AI display guards doc
     assert.match(bump, /process\.argv\[2\]/);
     assert.match(bump, /Usage: node bump\.mjs/);
 });
+
+test('audit P1-11: semantic theme tokens drive status/button colors and workbench primary actions stay quiet', () => {
+    const base = read('styles/10-base-window.css');
+    for (const token of [
+        '--wbo-danger-solid', '--wbo-danger-on', '--wbo-warning', '--wbo-success', '--wbo-info',
+    ]) {
+        assert.ok(base.includes(`${token}:`), `base theme defines ${token}`);
+    }
+    assert.match(base, /\.wbo-mp-pin-btn\.is-pinned\s*\{[^}]*color:\s*var\(--wbo-warning\)/);
+
+    const dangerButton = read('styles/40-organize-ai.css');
+    assert.match(dangerButton, /\.wbo-btn\.wbo-btn-danger\s*\{[^}]*background:\s*var\(--wbo-danger-solid\)/);
+    assert.match(dangerButton, /\.wbo-btn\.wbo-btn-danger\s*\{[^}]*color:\s*var\(--wbo-danger-on\)/);
+    assert.match(dangerButton, /\.wbo-sens-banner\.is-danger\s*\{[^}]*color-mix\(in srgb, var\(--wbo-danger\)/);
+
+    const status = read('styles/50-entry-browser.css');
+    assert.match(status, /\.wbo-ai-status\.is-error\s*\{[^}]*var\(--wbo-danger\)/);
+    assert.match(status, /\.wbo-ai-status\.is-success\s*\{[^}]*var\(--wbo-success\)/);
+    const editor = read('styles/70-accordion-editor.css');
+    assert.match(editor, /\.wbo-acc-del-entry-btn\s*\{[^}]*color:\s*var\(--wbo-danger\)/);
+    assert.match(editor, /\.wbo-acc-dirty-dot\s*\{[^}]*color:\s*var\(--wbo-warning\)/);
+
+    const workbench = read('styles/90-stitch-dedup.css');
+    assert.doesNotMatch(workbench, /\.wbo-stitch-chip-btn\.is-active,\s*\.wbo-stitch-chip-btn\.is-primary/);
+    assert.match(workbench, /\.wbo-stitch-chip-btn\.is-primary\s*\{[^}]*color-mix\(in srgb, var\(--wbo-st-active\) 14%, var\(--wbo-st-card-on\)\)/);
+    assert.match(workbench, /\.wbo-stitch-chip-btn\.is-active\s*\{[^}]*background:\s*var\(--wbo-st-active\)/);
+    const dedup = read('src/panel-dedup.js');
+    assert.match(dedup, /class="wbo-stitch-chip-btn\$\{allSuggestedSelected \? ' is-active' : ''\}"/);
+});

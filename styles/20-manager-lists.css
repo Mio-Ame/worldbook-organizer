@@ -407,11 +407,11 @@
     overscroll-behavior-x: none;
     border: 1px solid var(--wbo-border-strong);
     border-radius: 8px;
-    background-color: #202328;
+    background-color: var(--wbo-bg);
     background-image: linear-gradient(var(--wbo-bg), var(--wbo-bg));
     box-shadow: 0 6px 14px -9px #000;
 }
-.wbo-theme-light .wbo-bind-choices { background-color: #fafafa; }
+.wbo-theme-light .wbo-bind-choices { background-color: var(--wbo-bg); }
 .wbo-bind-choices > [role="option"] {
     display: flex;
     flex-direction: column;
@@ -926,8 +926,8 @@
     gap: 8px;
     padding: 5px 10px;
     border-radius: 7px;
-    border: 1px solid rgba(217, 119, 6, 0.35);
-    background: rgba(217, 119, 6, 0.08);
+    border: 1px solid color-mix(in srgb, var(--wbo-warning) 35%, transparent);
+    background: color-mix(in srgb, var(--wbo-warning) 8%, transparent);
     font-size: 12px;
     line-height: 1.35;
     color: var(--wbo-fg);

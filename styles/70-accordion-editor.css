@@ -272,8 +272,8 @@
 }
 
 .wbo-sens-result-bar {
-    border-color: rgba(34, 197, 94, 0.45);
-    background: rgba(34, 197, 94, 0.08);
+    border-color: color-mix(in srgb, var(--wbo-success) 45%, transparent);
+    background: color-mix(in srgb, var(--wbo-success) 8%, transparent);
 }
 
 .wbo-sens-confirm-actions {
@@ -507,7 +507,7 @@
 
 .wbo-acc-dirty-dot {
     font-size: 11px;
-    color: #d97706;
+    color: var(--wbo-warning);
     font-weight: 600;
     flex-shrink: 0;
 }
@@ -610,18 +610,18 @@
 }
 
 .wbo-acc-del-entry-btn {
-    color: #c53030 !important;
-    border-color: rgba(197, 48, 48, 0.32) !important;
+    color: var(--wbo-danger) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger) 32%, transparent) !important;
 }
 
 .wbo-acc-del-entry-btn:hover {
-    background: rgba(197, 48, 48, 0.1) !important;
-    border-color: rgba(197, 48, 48, 0.55) !important;
+    background: color-mix(in srgb, var(--wbo-danger) 10%, transparent) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger) 55%, transparent) !important;
 }
 
 .wbo-modal.wbo-theme-dark .wbo-acc-del-entry-btn {
-    color: #f38b8b !important;
-    border-color: rgba(243, 139, 139, 0.34) !important;
+    color: var(--wbo-danger) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger) 34%, transparent) !important;
 }
 
 .wbo-acc-find-row,
@@ -722,17 +722,17 @@
     margin: 0;
     border: 0;
     font: inherit;
-    background: rgba(245, 158, 11, 0.28);
+    background: color-mix(in srgb, var(--wbo-warning) 28%, transparent);
     color: transparent !important;
     -webkit-text-fill-color: transparent !important;
     text-shadow: none !important;
     border-radius: 3px;
-    box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.45);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--wbo-warning) 45%, transparent);
 }
 
 .wbo-acc-hl-mark.is-current {
-    background: rgba(245, 158, 11, 0.5);
-    box-shadow: 0 0 0 1.5px #d97706;
+    background: color-mix(in srgb, var(--wbo-warning) 50%, transparent);
+    box-shadow: 0 0 0 1.5px var(--wbo-warning);
 }
 
 .wbo-acc-find-count {

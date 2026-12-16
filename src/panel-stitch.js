@@ -382,6 +382,14 @@ export function openWorldbookStitchModal({
         attachedSelects.clear();
     };
 
+    const detachGroupedSelectsIn = (container) => {
+        for (const sel of [...attachedSelects]) {
+            if (!container?.contains(sel)) continue;
+            try { closeGroupedSelectControl(sel); } catch { /* ignore */ }
+            attachedSelects.delete(sel);
+        }
+    };
+
     const cleanupActive = () => {
         clearDragReleaseClickGuard(root);
         cleanupBodyPortals();
@@ -411,18 +419,23 @@ export function openWorldbookStitchModal({
     };
 
     const onGlobalFavoritesChanged = () => {
-        if (!modal.isConnected) return;
-        let touched = false;
-        if (state.leftKind === 'favorites') {
-            syncFavoritesPaneData('left');
-            touched = true;
+        if (disposed || !modal.isConnected || state.inlineDiff) return;
+        const favoriteSides = [];
+        for (const side of ['left', 'right']) {
+            if ((side === 'left' ? state.leftKind : state.rightKind) !== 'favorites') continue;
+            syncFavoritesPaneData(side);
+            favoriteSides.push(side);
         }
-        if (state.rightKind === 'favorites') {
-            syncFavoritesPaneData('right');
-            touched = true;
+        if (favoriteSides.length > 0) recomputeAlignment();
+        // WHY: favorites add/remove/move events also originate from this modal. Rebuilding the
+        // whole window here detached the picker anchor and defeated every in-place favorites path.
+        for (const side of favoriteSides) {
+            refreshPaneDom(side);
+            restorePaneScroll(side);
         }
-        if (touched) recomputeAlignment();
-        if (!state.inlineDiff) render({ preserveScroll: true });
+        for (const side of ['left', 'right']) {
+            if (!favoriteSides.includes(side)) syncFavoriteStarsInPane(side);
+        }
     };
     window.addEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
 
@@ -1236,13 +1249,13 @@ function scheduleDeferredSyntaxScan() {
             syncFavoritesPaneData(side);
             const deferSyntax = state.leftRawEntries.length + state.rightRawEntries.length >= 100;
             recomputeAlignment({ deferSyntax });
-            render({ preserveScroll: true, changedSide: side });
+            refreshPaneDom(side);
             restorePaneScroll(side);
             if (deferSyntax) scheduleDeferredSyntaxScan();
             return;
         }
 
-        render({ preserveScroll: true, changedSide: side });
+        refreshPaneDom(side);
 
         // 临时载入的 JSON（仅对比，不写盘）：直接用内存快照，不读宿主
         const dKey = stitchDraftKey(kind, clean);
@@ -1261,7 +1274,7 @@ function scheduleDeferredSyntaxScan() {
             }
         const deferSyntax = state.leftRawEntries.length + state.rightRawEntries.length >= 100;
         recomputeAlignment({ deferSyntax });
-        render({ preserveScroll: true, changedSide: side });
+        refreshPaneDom(side);
         restorePaneScroll(side);
         if (deferSyntax) scheduleDeferredSyntaxScan();
         return;
@@ -1323,7 +1336,7 @@ function scheduleDeferredSyntaxScan() {
         const resumeForm = loadOk && !state.createEntrySide && savedForm?.side === side
             && savedForm.kind === kind && savedForm.target === clean;
         if (resumeForm) state.createEntrySide = side;
-        render({ preserveScroll: true, changedSide: side });
+        refreshPaneDom(side);
         if (resumeForm) {
             // WHY: Rehydrate only after the exact target finishes loading, never on a different book.
             restoreNewEntryFields(root.querySelector('[data-create-entry-form=' + side + ']'), savedForm.fields);
@@ -1448,7 +1461,7 @@ function scheduleDeferredSyntaxScan() {
                     state.rightExpanded.clear();
                 }
                 recomputeAlignment();
-                render({ preserveScroll: true, changedSide: side });
+                refreshPaneDom(side);
                 restorePaneScroll(side);
                 if (kind === 'preset') await ensurePresetListLoaded();
                 return;
@@ -1481,7 +1494,8 @@ function scheduleDeferredSyntaxScan() {
         state[side === 'left' ? 'loadingLeft' : 'loadingRight'] = false;
         releaseCleanStitchSnapshots(session);
         recomputeAlignment();
-        render({ preserveScroll: true, changedSide: side });
+        refreshPaneDom(side);
+        restorePaneScroll(side);
         if (kind === 'preset') await ensurePresetListLoaded();
     }
 
@@ -1499,10 +1513,29 @@ function scheduleDeferredSyntaxScan() {
         });
     }
 
-    function refreshFavoritePanes() {
-        if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
-        if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
-        recomputeAlignment();
+    function syncFavoriteStarsInPane(side) {
+        const kind = side === 'left' ? state.leftKind : state.rightKind;
+        const targetName = String((side === 'left' ? state.leftTarget : state.rightTarget) ?? '').trim();
+        if ((kind !== 'worldbook' && kind !== 'preset') || !targetName) return;
+        const pane = root.querySelector(`[data-stitch-pane="${side}"]`);
+        if (!pane) return;
+        const settings = getSettings();
+        const normalizedKind = kind === 'preset' ? 'preset' : 'worldbook';
+        const starredKeys = new Set(
+            (Array.isArray(settings.favoriteEntries) ? settings.favoriteEntries : [])
+                .filter((f) => (f?.sourceKind === 'preset' ? 'preset' : 'worldbook') === normalizedKind
+                    && String(f?.sourceName ?? '').trim() === targetName)
+                .map((f) => String(f?.sourceUid ?? '').trim()),
+        );
+        pane.querySelectorAll('[data-entry-star]').forEach((starBtn) => {
+            const uidKey = String(starBtn.getAttribute('data-uid') ?? '').trim();
+            const starred = starredKeys.has(uidKey);
+            if (starBtn.classList.contains('is-starred') === starred) return;
+            starBtn.classList.toggle('is-starred', starred);
+            starBtn.setAttribute('aria-pressed', starred ? 'true' : 'false');
+            starBtn.title = starred ? '取消收藏' : '收藏此条目';
+            starBtn.innerHTML = wboIcon('star', 14, { filled: starred });
+        });
     }
 
     function moveFavoriteById(side, favId, groupId) {
@@ -1514,8 +1547,6 @@ function scheduleDeferredSyntaxScan() {
         }
         saveSettings();
         window.dispatchEvent(new Event('wbo:favorites-changed'));
-        refreshFavoritePanes();
-        render({ preserveScroll: true });
     }
 
 /** Bottom-floating 4s undo bar for one-tap un-favorite. */
@@ -1535,6 +1566,31 @@ function closeFavPickerDom() {
     unregisterFavPopover();
     root.querySelectorAll('[data-stitch-fav-picker]').forEach((el) => el.remove());
 }
+
+    function syncFavPickerSelection(pickerEl, nextGid) {
+        pickerEl?.querySelectorAll('[data-fav-picker-group]').forEach((pill) => {
+            const active = String(pill.getAttribute('data-fav-picker-group') || '') === String(nextGid ?? '');
+            pill.classList.toggle('is-active', active);
+            const label = pill.querySelector('span:last-child')?.textContent || '';
+            pill.innerHTML = `${active ? `<span class="wbo-stitch-fav-picker-check" aria-hidden="true">${wboIcon('check', 11, { strokeWidth: 2.4 })}</span>` : ''}<span>${esc(label)}</span>`;
+        });
+    }
+
+    /** Open or rebind only the favorite-group popover; both panes keep their DOM and listeners. */
+    function mountFavPickerLocal() {
+        unregisterFavPopover();
+        root.querySelectorAll('[data-stitch-fav-picker]').forEach((el) => el.remove());
+        if (!state.favPicker || disposed || !modal.isConnected || state.inlineDiff) return;
+        const tmp = document.createElement('div');
+        tmp.innerHTML = renderFavPickerPopoverHtml();
+        const picker = tmp.querySelector('[data-stitch-fav-picker]');
+        if (!picker) return;
+        const panes = root.querySelector('.wbo-stitch-panes');
+        if (panes) panes.before(picker);
+        else root.appendChild(picker);
+        positionFavPicker();
+        bindFavPickerEvents(picker);
+    }
 
 function showFavUndoToast(message, record, index) {
         if (state.favUndo?.timer) clearTimeout(state.favUndo.timer);
@@ -1562,9 +1618,6 @@ function showFavUndoToast(message, record, index) {
             window.dispatchEvent(new Event('wbo:favorites-changed'));
         }
     state.favUndo = null;
-    refreshFavoritePanes();
-    if (state.leftKind === 'favorites') refreshPaneList('left');
-    if (state.rightKind === 'favorites') refreshPaneList('right');
     refreshFavUndoToastDom();
     showToast('success', '已恢复收藏');
     }
@@ -1591,7 +1644,6 @@ function showFavUndoToast(message, record, index) {
             if (!res.ok) return;
             saveSettings();
             window.dispatchEvent(new Event('wbo:favorites-changed'));
-            refreshFavoritePanes();
             showFavUndoToast(`已移出收藏库「${entry.title || '(无标题)'}」`, res.removed, idx);
             return;
         }
@@ -1633,11 +1685,7 @@ function showFavUndoToast(message, record, index) {
             // showFavUndoToast already renders; still refresh favorites pane below
         }
 
-    // If the opposite pane is displaying 收藏库, refresh it live
-    refreshFavoritePanes();
-    if (state.leftKind === 'favorites') refreshPaneList('left');
-    if (state.rightKind === 'favorites') refreshPaneList('right');
-    if (state.favPicker) render({ preserveScroll: true });
+    if (state.favPicker) mountFavPickerLocal();
 }
 
     /** 收藏库卡片内的分组标签：点击弹出分组选择器 */
@@ -1655,7 +1703,7 @@ function showFavUndoToast(message, record, index) {
             removable: true,
             anchor: r ? { top: r.top, bottom: r.bottom, right: r.right, left: r.left } : null,
         };
-        render({ preserveScroll: true });
+        mountFavPickerLocal();
     }
 
     /** 世界书 / 预设多选批量收藏并直接弹出分组选择器（不切走对侧栏） */
@@ -1706,8 +1754,8 @@ function showFavUndoToast(message, record, index) {
             removable: false,
             anchor: r ? { top: r.top, bottom: r.bottom, right: r.right, left: r.left } : null,
         };
-        refreshFavoritePanes();
-        render({ preserveScroll: true });
+        updatePaneSelectionSlot(side);
+        mountFavPickerLocal();
     }
 
     /** 收藏库多选底栏：批量将已选收藏移入指定或新建分组 */
@@ -1745,7 +1793,7 @@ function showFavUndoToast(message, record, index) {
             closeOnCommit: true,
             anchor: r ? { top: r.top, bottom: r.bottom, right: r.right, left: r.left } : null,
         };
-        render({ preserveScroll: true });
+        mountFavPickerLocal();
     }
 
     async function handleCreateFavoriteGroup(side) {
@@ -1763,6 +1811,7 @@ function showFavUndoToast(message, record, index) {
             return;
         }
         saveSettings();
+        window.dispatchEvent(new Event('wbo:favorites-changed'));
         await loadSide(side, res.group.id);
     }
 
@@ -1785,7 +1834,7 @@ function showFavUndoToast(message, record, index) {
             return;
         }
         saveSettings();
-        render({ preserveScroll: true });
+        window.dispatchEvent(new Event('wbo:favorites-changed'));
     }
 
     function handleDeleteFavoriteGroup(side) {
@@ -1799,6 +1848,7 @@ function showFavUndoToast(message, record, index) {
             return;
         }
         saveSettings();
+        window.dispatchEvent(new Event('wbo:favorites-changed'));
         void loadSide(side, FAVORITE_GROUP_ALL);
     }
 
@@ -3664,7 +3714,7 @@ function showFavUndoToast(message, record, index) {
             const gid = groupCfg.assignments?.[String(matched.uid)] || '__ungrouped__';
                 if (collapsedSet.has(gid)) {
                     collapsedSet.delete(gid);
-                    render({ preserveScroll: true, changedSide: side });
+                    refreshPaneList(side);
                 }
         }
 
@@ -6771,6 +6821,33 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         }
     }
 
+    /**
+     * P1-7: replace only one pane. The chrome, the sibling pane's nodes/listeners/scroll and any
+     * open favorite popover remain untouched; callers restore this pane's remembered scroll.
+     */
+    function refreshPaneDom(side) {
+        if (disposed || !modal?.isConnected || state.inlineDiff) return;
+        const oldPane = root.querySelector(`[data-stitch-pane="${side}"]`);
+        if (!oldPane) return;
+        detachGroupedSelectsIn(oldPane);
+        if (paneSearchTimers[side]) {
+            clearTimeout(paneSearchTimers[side]);
+            paneSearchTimers[side] = 0;
+        }
+        const tmp = document.createElement('div');
+        tmp.innerHTML = renderPaneHtml(side, allWorldNames());
+        const freshPane = tmp.querySelector(`[data-stitch-pane="${side}"]`);
+        if (!freshPane) return;
+        oldPane.replaceWith(freshPane);
+        bindPaneEvents(freshPane);
+        syncMultiToggleButton();
+        syncPaneCompactHeads();
+        ensurePaneResizeObserver();
+        const otherSide = side === 'left' ? 'right' : 'left';
+        syncPaneDiffBadges(otherSide);
+        syncStatusStripOverflowHints();
+    }
+
     /** Update only the diff/status pills of an unchanged pane, keeping its DOM and scroll state. */
     function syncPaneDiffBadges(side) {
         const list = root?.querySelector(`[data-pane-list="${side}"]`);
@@ -6854,22 +6931,21 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         refreshOpenPortalMenus();
     }
 
-    function bindAllEvents() {
-        // Close button
-        root.querySelector('[data-stitch-close]')?.addEventListener('click', closeModal);
-        root.querySelectorAll('[data-pane-save-slot]').forEach((slot) => {
+    /** Bind listeners owned by one pane so replacing that pane never duplicates handlers on its sibling. */
+    function bindPaneEvents(paneEl) {
+        if (!paneEl) return;
+        const paneSide = paneEl.getAttribute('data-stitch-pane') || '';
+        paneEl.querySelectorAll('[data-pane-save-slot]').forEach((slot) => {
             bindSaveDraftChip(slot, slot.dataset.paneSaveSlot);
         });
 
-        // Kind switcher (世界书 / 预设)
-        root.querySelectorAll('[data-kind-switch]').forEach((btn) => {
+        paneEl.querySelectorAll('[data-kind-switch]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 switchSideKind(btn.getAttribute('data-kind-switch'), btn.getAttribute('data-kind'));
             });
         });
 
-        // Phone compact pane: fold the extra head rows into one body-mounted toolbox.
-        root.querySelectorAll('[data-pane-toolbox-toggle]').forEach((btn) => {
+        paneEl.querySelectorAll('[data-pane-toolbox-toggle]').forEach((btn) => {
             btn.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 const side = btn.getAttribute('data-pane-toolbox-toggle');
@@ -6878,7 +6954,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 refreshOpenPortalMenus();
             });
         });
-        root.querySelectorAll('[data-compact-fav-trigger]').forEach((btn) => {
+        paneEl.querySelectorAll('[data-compact-fav-trigger]').forEach((btn) => {
             btn.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 const side = btn.getAttribute('data-compact-fav-trigger');
@@ -6888,8 +6964,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             });
         });
 
-        // Searchable preset picker dropdown
-        root.querySelectorAll('[data-preset-picker-trigger]').forEach((btn) => {
+        paneEl.querySelectorAll('[data-preset-picker-trigger]').forEach((btn) => {
             btn.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 const side = btn.getAttribute('data-preset-picker-trigger');
@@ -6901,6 +6976,334 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 if (state.presetPickerSide) void ensurePresetListLoaded();
             });
         });
+
+        paneEl.querySelectorAll('[data-target-select]').forEach((sel) => {
+            const side = sel.getAttribute('data-target-select');
+            const kind = sel.getAttribute('data-target-kind');
+            sel.addEventListener('change', () => {
+                loadSide(side, sel.value);
+            });
+            if (kind === 'worldbook') {
+                try {
+                    attachGroupedSelectControl(sel, {
+                        placeholder: '选择世界书',
+                        collapseCharByDefault: false,
+                        diagnosticRole: 'stitch-picker',
+                    });
+                    attachedSelects.add(sel);
+                } catch { /* fall back to native select */ }
+            }
+        });
+
+        paneEl.querySelectorAll('[data-syntax-panel-toggle]').forEach((btn) => {
+            btn.addEventListener('click', togglePaneSyntax);
+        });
+        paneEl.querySelectorAll('[data-create-menu-toggle]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-create-menu-toggle');
+                const nextSide = state.createMenuSide === side ? null : side;
+                clearOpenMenuStates('createMenuSide');
+                state.createMenuSide = nextSide;
+                refreshOpenPortalMenus();
+            });
+        });
+
+        const isInternalBookDrag = (ev) => {
+            if (globalThis.__wboInternalBookDrag?.bookNames?.length) return true;
+            const types = [...(ev.dataTransfer?.types || [])];
+            return types.includes('application/x-wbo-books') || types.includes('text/plain');
+        };
+        paneEl.addEventListener('dragenter', (ev) => {
+            if (!isInternalBookDrag(ev)) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            paneEl.classList.add('is-drop-target');
+        });
+        paneEl.addEventListener('dragover', (ev) => {
+            if (!isInternalBookDrag(ev)) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+            paneEl.classList.add('is-drop-target');
+        });
+        paneEl.addEventListener('dragleave', (ev) => {
+            if (!paneEl.contains(ev.relatedTarget)) paneEl.classList.remove('is-drop-target');
+        });
+        paneEl.addEventListener('drop', (ev) => {
+            paneEl.classList.remove('is-drop-target');
+            const dt = ev.dataTransfer;
+            let draggedBooks = [];
+            const rawJson = dt?.getData?.('application/x-wbo-books') || '';
+            if (rawJson) {
+                try {
+                    const parsed = JSON.parse(rawJson);
+                    if (Array.isArray(parsed)) draggedBooks = parsed.map((x) => String(x ?? '').trim()).filter(Boolean);
+                } catch { /* ignore */ }
+            }
+            if (draggedBooks.length === 0 && Array.isArray(globalThis.__wboInternalBookDrag?.bookNames)) {
+                draggedBooks = globalThis.__wboInternalBookDrag.bookNames.map((x) => String(x ?? '').trim()).filter(Boolean);
+            }
+            if (draggedBooks.length === 0 && dt?.getData) {
+                const plain = dt.getData('text/plain') || '';
+                draggedBooks = plain.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+            }
+            try { globalThis.__wboInternalBookDrag = null; } catch { /* ignore */ }
+            const validSet = new Set(allWorldNames());
+            const matched = draggedBooks.filter((n) => validSet.has(n));
+            if (matched.length === 0) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            const side = paneEl.getAttribute('data-stitch-pane');
+            void loadSide(side, matched[0], { explicitKind: 'worldbook' });
+            if (matched.length >= 2) {
+                const otherSide = side === 'left' ? 'right' : 'left';
+                void loadSide(otherSide, matched[1], { explicitKind: 'worldbook' });
+            }
+        });
+        paneEl.querySelector('[data-create-entry-cancel]')?.addEventListener('click', () => {
+            const side = state.createEntrySide || paneSide;
+            state.createEntrySide = null;
+            refreshPaneDom(side);
+        });
+        paneEl.querySelectorAll('[data-create-entry-submit]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-create-entry-submit');
+                const formEl = root.querySelector(`[data-create-entry-form="${side}"]`);
+                if (formEl) handleCreateEntrySubmit(side, formEl);
+            });
+        });
+
+        paneEl.querySelectorAll('[data-pane-search]').forEach((inp) => {
+            const side = inp.getAttribute('data-pane-search');
+            let composing = false;
+            const applyValue = () => {
+                const prevValue = String((side === 'left' ? state.leftQuery : state.rightQuery) ?? '');
+                if (prevValue !== inp.value) state.inlineEditKeys.clear();
+                if (side === 'left') state.leftQuery = inp.value;
+                else state.rightQuery = inp.value;
+            };
+            const flushSearch = () => {
+                if (paneSearchTimers[side]) {
+                    clearTimeout(paneSearchTimers[side]);
+                    paneSearchTimers[side] = 0;
+                }
+                applyValue();
+                refreshPaneList(side);
+            };
+            const scheduleSearch = () => {
+                if (!inp.value) {
+                    flushSearch();
+                    return;
+                }
+                if (paneSearchTimers[side]) clearTimeout(paneSearchTimers[side]);
+                paneSearchTimers[side] = setTimeout(() => {
+                    paneSearchTimers[side] = 0;
+                    if (!disposed && modal.isConnected) refreshPaneList(side);
+                }, 150);
+            };
+            inp.addEventListener('input', (ev) => {
+                if (composing || ev.isComposing) return;
+                applyValue();
+                scheduleSearch();
+            });
+            inp.addEventListener('compositionstart', () => {
+                composing = true;
+                if (paneSearchTimers[side]) {
+                    clearTimeout(paneSearchTimers[side]);
+                    paneSearchTimers[side] = 0;
+                }
+            });
+            inp.addEventListener('compositionend', () => {
+                composing = false;
+                applyValue();
+                scheduleSearch();
+            });
+            inp.addEventListener('change', flushSearch);
+            inp.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Enter' && !ev.isComposing) flushSearch();
+            });
+        });
+
+        paneEl.querySelectorAll('[data-fav-group-pill]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-fav-group-pill');
+                const gid = btn.getAttribute('data-fav-group-id') || FAVORITE_GROUP_ALL;
+                const curTarget = side === 'left' ? state.leftTarget : state.rightTarget;
+                if (curTarget === gid) return;
+                void loadSide(side, gid, { explicitKind: 'favorites' });
+            });
+        });
+        paneEl.querySelectorAll('[data-fav-strip-expand]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const side = btn.getAttribute('data-fav-strip-expand');
+                if (side === 'left') state.leftFavStripExpanded = !state.leftFavStripExpanded;
+                else state.rightFavStripExpanded = !state.rightFavStripExpanded;
+                refreshPaneDom(side);
+            });
+        });
+        paneEl.querySelectorAll('[data-status-pill]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-status-side')
+                    || btn.closest('[data-status-strip]')?.getAttribute('data-status-strip')
+                    || paneSide || 'left';
+                const next = btn.getAttribute('data-status-pill') || 'all';
+                if (side === 'left') {
+                    if (state.leftStatusFilter === next) return;
+                    state.leftStatusFilter = next;
+                } else {
+                    if (state.rightStatusFilter === next) return;
+                    state.rightStatusFilter = next;
+                }
+                for (const pill of btn.parentElement.querySelectorAll('[data-status-pill]')) {
+                    const selected = pill === btn;
+                    pill.classList.toggle('is-active', selected);
+                    pill.setAttribute('aria-selected', String(selected));
+                }
+                refreshPaneList(side);
+            });
+        });
+        paneEl.querySelectorAll('[data-only-enabled]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-only-enabled');
+                const enabled = side === 'left' ? !state.leftOnlyEnabled : !state.rightOnlyEnabled;
+                if (side === 'left') state.leftOnlyEnabled = enabled;
+                else state.rightOnlyEnabled = enabled;
+                refreshPaneList(side);
+            });
+        });
+        paneEl.querySelectorAll('[data-capsule-undo]').forEach((undoBtn) => {
+            undoBtn.addEventListener('click', () => { void performUndo(undoBtn.getAttribute('data-capsule-undo') || 'left'); });
+        });
+        paneEl.querySelectorAll('[data-toggle-all-groups]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const side = btn.getAttribute('data-toggle-all-groups');
+                const gcfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
+                const collapsed = side === 'left' ? state.leftCollapsedGroups : state.rightCollapsedGroups;
+                if (!gcfg?.groups?.length) return;
+                const allOff = gcfg.groups.every((g) => collapsed.has(g.id));
+                if (allOff) collapsed.clear();
+                else {
+                    for (const g of gcfg.groups) collapsed.add(g.id);
+                    collapsed.add('__ungrouped__');
+                }
+                btn.textContent = gcfg.groups.every((g) => collapsed.has(g.id)) ? '全部展开' : '全部折叠';
+                refreshPaneList(side);
+            });
+        });
+        paneEl.querySelectorAll('[data-pane-list]').forEach((listEl) => {
+            const side = listEl.getAttribute('data-pane-list');
+            listEl.addEventListener('scroll', () => {
+                const mem = side === 'left' ? state.leftScrollMem : state.rightScrollMem;
+                mem.set(getPaneScrollKey(side), listEl.scrollTop || 0);
+            }, { passive: true });
+        });
+        bindPaneListRowEvents(paneEl);
+        bindPaneSelectionBarEvents(paneEl);
+    }
+
+    function bindFavPickerEvents(pickerEl) {
+        if (!pickerEl) return;
+        unregisterFavPopover();
+        unregisterFavPicker = registerOpenPopover({
+            id: 'stitch-fav-picker',
+            contains: (target) => pickerEl.contains(target),
+            close: () => {
+                if (!state.favPicker || !modal.isConnected) return;
+                closeFavPickerDom();
+            },
+        });
+        pickerEl.querySelector('[data-fav-picker-done]')?.addEventListener('click', closeFavPickerDom);
+        pickerEl.querySelector('[data-fav-picker-remove]')?.addEventListener('click', () => {
+            if (!state.favPicker) return;
+            const settings = getSettings();
+            const res = removeFavoriteEntryById(settings, state.favPicker.favId);
+            if (!res.ok) {
+                showToast('error', res.error || '移出收藏库失败');
+                return;
+            }
+            saveSettings();
+            window.dispatchEvent(new Event('wbo:favorites-changed'));
+            closeFavPickerDom();
+        });
+        pickerEl.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (!state.favPicker) return;
+                const nextGid = btn.getAttribute('data-fav-picker-group') || '';
+                const settings = getSettings();
+                const targetIds = Array.isArray(state.favPicker.favIds) && state.favPicker.favIds.length > 0
+                    ? state.favPicker.favIds
+                    : [state.favPicker.favId];
+                let moved = 0;
+                for (const fid of targetIds) {
+                    if (moveFavoriteEntryToGroup(settings, fid, nextGid).ok) moved += 1;
+                }
+                if (moved === 0) return;
+                const pickerSide = state.favPicker.side;
+                const shouldClear = Boolean(state.favPicker.clearSelectionOnCommit);
+                const shouldClose = Boolean(state.favPicker.closeOnCommit);
+                state.favPicker.groupId = nextGid;
+                if (shouldClear && (pickerSide === 'left' || pickerSide === 'right')) {
+                    (pickerSide === 'left' ? state.leftSelected : state.rightSelected).clear();
+                }
+                saveSettings();
+                if (shouldClose) state.favPicker = null;
+                window.dispatchEvent(new Event('wbo:favorites-changed'));
+                if (shouldClose) closeFavPickerDom();
+                else syncFavPickerSelection(pickerEl, nextGid);
+                if (shouldClear) updatePaneSelectionSlot(pickerSide);
+            });
+        });
+        const newGroupInput = pickerEl.querySelector('[data-fav-picker-new-input]');
+        newGroupInput?.addEventListener('input', () => {
+            const needle = String(newGroupInput.value ?? '').trim().toLowerCase();
+            pickerEl.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
+                btn.hidden = Boolean(needle) && !String(btn.textContent ?? '').toLowerCase().includes(needle);
+            });
+        });
+        pickerEl.querySelector('[data-fav-picker-new-submit]')?.addEventListener('click', () => {
+            if (!state.favPicker) return;
+            const name = String(newGroupInput?.value ?? '').trim();
+            if (!name) {
+                showToast('warning', '请输入新收藏分组名称');
+                return;
+            }
+            const settings = getSettings();
+            const created = addFavoriteEntryGroup(settings, name);
+            if (!created.ok) {
+                showToast('error', created.error || '新建收藏分组失败');
+                return;
+            }
+            const targetIds = Array.isArray(state.favPicker.favIds) && state.favPicker.favIds.length > 0
+                ? state.favPicker.favIds
+                : [state.favPicker.favId];
+            for (const fid of targetIds) moveFavoriteEntryToGroup(settings, fid, created.group.id);
+            const pickerSide = state.favPicker.side;
+            const shouldClear = Boolean(state.favPicker.clearSelectionOnCommit);
+            const shouldClose = Boolean(state.favPicker.closeOnCommit);
+            state.favPicker.groupId = created.group.id;
+            if (shouldClear && (pickerSide === 'left' || pickerSide === 'right')) {
+                (pickerSide === 'left' ? state.leftSelected : state.rightSelected).clear();
+            }
+            saveSettings();
+            if (shouldClose) state.favPicker = null;
+            window.dispatchEvent(new Event('wbo:favorites-changed'));
+            if (shouldClose) {
+                closeFavPickerDom();
+            } else {
+                if (shouldClear) updatePaneSelectionSlot(pickerSide);
+                // P0-4: creating a group must not rebuild the window when the picker stays open.
+                mountFavPickerLocal();
+            }
+        });
+    }
+
+    function bindAllEvents() {
+        root.querySelectorAll('[data-stitch-pane]').forEach(bindPaneEvents);
+
+        // Close button
+        root.querySelector('[data-stitch-close]')?.addEventListener('click', closeModal);
         const bindPresetPickerOpts = (container) => {
             container.querySelectorAll('[data-preset-picker-opt]').forEach((opt) => {
                 opt.addEventListener('click', () => {
@@ -6934,25 +7337,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             });
         });
 
-        // Target selector (grouped control for worldbooks, native select for favorites)
-        root.querySelectorAll('[data-target-select]').forEach((sel) => {
-            const side = sel.getAttribute('data-target-select');
-            const kind = sel.getAttribute('data-target-kind');
-            sel.addEventListener('change', () => {
-                loadSide(side, sel.value);
-            });
-            if (kind === 'worldbook') {
-                try {
-                    attachGroupedSelectControl(sel, {
-                        placeholder: '选择世界书',
-                        collapseCharByDefault: false,
-                        diagnosticRole: 'stitch-picker',
-                    });
-                    attachedSelects.add(sel);
-                } catch { /* fall back to native select */ }
-            }
-        });
-
         root.querySelector('[data-stitch-ai-open]')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             clearOpenMenuStates();
@@ -6971,10 +7355,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             refreshOpenPortalMenus();
         });
 
-        root.querySelectorAll('[data-syntax-panel-toggle]').forEach((btn) => {
-            btn.addEventListener('click', togglePaneSyntax);
-        });
-
         // Single top-bar multi-select switch (R27): both panes enter/exit together
         root.querySelector('[data-toggle-multi-all]')?.addEventListener('click', () => {
             clearOpenMenuStates();
@@ -6983,18 +7363,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         });
 
         // Restore to initial session snapshot
-
-        // Compact + 新建 dropdown toggle
-        root.querySelectorAll('[data-create-menu-toggle]').forEach((btn) => {
-            btn.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                const side = btn.getAttribute('data-create-menu-toggle');
-                const nextSide = state.createMenuSide === side ? null : side;
-                clearOpenMenuStates('createMenuSide');
-                state.createMenuSide = nextSide;
-                refreshOpenPortalMenus();
-            });
-        });
 
         // Favorite group CRUD
         root.querySelectorAll('[data-fav-new-group]').forEach((btn) => {
@@ -7032,311 +7400,10 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             });
         });
 
-        // Manager -> Stitch direct HTML5 drag-and-drop linkage (drop worldbook(s) onto either pane;
-        // stopPropagation on dragenter/dragover/drop so SillyTavern's native file-drop overlay NEVER activates)
-        root.querySelectorAll('[data-stitch-pane]').forEach((paneEl) => {
-            const side = paneEl.getAttribute('data-stitch-pane');
-            const isInternalBookDrag = (ev) => {
-                if (globalThis.__wboInternalBookDrag?.bookNames?.length) return true;
-                const types = [...(ev.dataTransfer?.types || [])];
-                return types.includes('application/x-wbo-books') || types.includes('text/plain');
-            };
-            paneEl.addEventListener('dragenter', (ev) => {
-                if (!isInternalBookDrag(ev)) return;
-                ev.preventDefault();
-                ev.stopPropagation();
-                paneEl.classList.add('is-drop-target');
-            });
-            paneEl.addEventListener('dragover', (ev) => {
-                if (!isInternalBookDrag(ev)) return;
-                ev.preventDefault();
-                ev.stopPropagation();
-                if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
-                paneEl.classList.add('is-drop-target');
-            });
-            paneEl.addEventListener('dragleave', (ev) => {
-                if (!paneEl.contains(ev.relatedTarget)) {
-                    paneEl.classList.remove('is-drop-target');
-                }
-            });
-            paneEl.addEventListener('drop', (ev) => {
-                paneEl.classList.remove('is-drop-target');
-                const dt = ev.dataTransfer;
-                let draggedBooks = [];
-                const rawJson = dt?.getData?.('application/x-wbo-books') || '';
-                if (rawJson) {
-                    try {
-                        const parsed = JSON.parse(rawJson);
-                        if (Array.isArray(parsed)) draggedBooks = parsed.map((x) => String(x ?? '').trim()).filter(Boolean);
-                    } catch { /* ignore */ }
-                }
-                if (draggedBooks.length === 0 && Array.isArray(globalThis.__wboInternalBookDrag?.bookNames)) {
-                    draggedBooks = globalThis.__wboInternalBookDrag.bookNames.map((x) => String(x ?? '').trim()).filter(Boolean);
-                }
-                if (draggedBooks.length === 0 && dt?.getData) {
-                    const plain = dt.getData('text/plain') || '';
-                    draggedBooks = plain.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-                }
-                try { globalThis.__wboInternalBookDrag = null; } catch { /* ignore */ }
-                const validSet = new Set(allWorldNames());
-                const matched = draggedBooks.filter((n) => validSet.has(n));
-                if (matched.length === 0) return;
-                ev.preventDefault();
-                ev.stopPropagation();
-                void loadSide(side, matched[0], { explicitKind: 'worldbook' });
-                if (matched.length >= 2) {
-                    const otherSide = side === 'left' ? 'right' : 'left';
-                    void loadSide(otherSide, matched[1], { explicitKind: 'worldbook' });
-                }
-            });
-        });
-        root.querySelector('[data-create-entry-cancel]')?.addEventListener('click', () => {
-            const side = state.createEntrySide;
-            state.createEntrySide = null;
-            render({ preserveScroll: true, changedSide: side || undefined });
-        });
-        root.querySelectorAll('[data-create-entry-submit]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const side = btn.getAttribute('data-create-entry-submit');
-                const formEl = root.querySelector(`[data-create-entry-form="${side}"]`);
-                if (formEl) handleCreateEntrySubmit(side, formEl);
-            });
-        });
-
-        // Search input (debounced; immediate on clear, change, or Enter)
-        root.querySelectorAll('[data-pane-search]').forEach((inp) => {
-            const side = inp.getAttribute('data-pane-search');
-            let composing = false;
-            const applyValue = () => {
-                const prevValue = String((side === 'left' ? state.leftQuery : state.rightQuery) ?? '');
-                if (prevValue !== inp.value) state.inlineEditKeys.clear();
-                if (side === 'left') state.leftQuery = inp.value;
-                else state.rightQuery = inp.value;
-            };
-            const flushSearch = () => {
-                if (paneSearchTimers[side]) {
-                    clearTimeout(paneSearchTimers[side]);
-                    paneSearchTimers[side] = 0;
-                }
-                applyValue();
-                refreshPaneList(side);
-            };
-            const scheduleSearch = () => {
-                if (!inp.value) {
-                    flushSearch();
-                    return;
-                }
-                if (paneSearchTimers[side]) clearTimeout(paneSearchTimers[side]);
-                paneSearchTimers[side] = setTimeout(() => {
-                    paneSearchTimers[side] = 0;
-                    if (!disposed && modal.isConnected) refreshPaneList(side);
-                }, 150);
-            };
-            inp.addEventListener('input', (ev) => {
-                // WHY: IME composition fires input rapidly; rebuilding every row's innerHTML
-                // during pinyin composition is both wasteful and visibly janky on iOS.
-                if (composing || ev.isComposing) return;
-                applyValue();
-                scheduleSearch();
-            });
-            inp.addEventListener('compositionstart', () => {
-                composing = true;
-                if (paneSearchTimers[side]) {
-                    clearTimeout(paneSearchTimers[side]);
-                    paneSearchTimers[side] = 0;
-                }
-            });
-            inp.addEventListener('compositionend', () => {
-                composing = false;
-                applyValue();
-                scheduleSearch();
-            });
-            inp.addEventListener('change', flushSearch);
-            inp.addEventListener('keydown', (ev) => {
-                if (ev.key === 'Enter' && !ev.isComposing) flushSearch();
-            });
-        });
-
-        // Inline favorite group pills (favorites mode)
-        root.querySelectorAll('[data-fav-group-pill]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const side = btn.getAttribute('data-fav-group-pill');
-                const gid = btn.getAttribute('data-fav-group-id') || FAVORITE_GROUP_ALL;
-                const curTarget = side === 'left' ? state.leftTarget : state.rightTarget;
-                if (curTarget === gid) return;
-                void loadSide(side, gid, { explicitKind: 'favorites' });
-            });
-        });
-
-        // 收藏分组胶囊：⌄ 展开多行 / ⌃ 收起单行
-        root.querySelectorAll('[data-fav-strip-expand]').forEach((btn) => {
-            btn.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                const side = btn.getAttribute('data-fav-strip-expand');
-                if (side === 'left') state.leftFavStripExpanded = !state.leftFavStripExpanded;
-                else state.rightFavStripExpanded = !state.rightFavStripExpanded;
-                render({ preserveScroll: true, changedSide: side });
-            });
-        });
-
-        root.querySelectorAll('[data-status-pill]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const side = btn.getAttribute('data-status-side')
-                    || btn.closest('[data-status-strip]')?.getAttribute('data-status-strip')
-                    || 'left';
-                const next = btn.getAttribute('data-status-pill') || 'all';
-                if (side === 'left') {
-                    if (state.leftStatusFilter === next) return;
-                    state.leftStatusFilter = next;
-                } else {
-                    if (state.rightStatusFilter === next) return;
-                    state.rightStatusFilter = next;
-                }
-                // WHY: Replacing the pressed filter row interrupts touch feedback and loses focus.
-                for (const pill of btn.parentElement.querySelectorAll('[data-status-pill]')) {
-                    const selected = pill === btn;
-                    pill.classList.toggle('is-active', selected);
-                    pill.setAttribute('aria-selected', String(selected));
-                }
-                refreshPaneList(side);
-            });
-        });
-        root.querySelectorAll('[data-only-enabled]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const side = btn.getAttribute('data-only-enabled');
-                const enabled = side === 'left' ? !state.leftOnlyEnabled : !state.rightOnlyEnabled;
-                if (side === 'left') state.leftOnlyEnabled = enabled;
-                else state.rightOnlyEnabled = enabled;
-                refreshPaneList(side);
-            });
-        });
-        root.querySelectorAll('[data-capsule-undo]').forEach((undoBtn) => {
-            undoBtn.addEventListener('click', () => { void performUndo(undoBtn.getAttribute('data-capsule-undo') || 'left'); });
-        });
         root.querySelector('[data-fav-undo]')?.addEventListener('click', handleUndoUnfavorite);
 
         // Favorite instant group picker popover
-        const favPickerEl = root.querySelector('[data-stitch-fav-picker]');
-        if (state.favPicker && favPickerEl) {
-            unregisterFavPopover();
-            unregisterFavPicker = registerOpenPopover({
-                id: 'stitch-fav-picker',
-                contains: (target) => favPickerEl.contains(target),
-                close: () => {
-                    if (!state.favPicker || !modal.isConnected) return;
-                    state.favPicker = null;
-                    unregisterFavPopover();
-                    favPickerEl.remove();
-                },
-            });
-        }
-root.querySelector('[data-fav-picker-done]')?.addEventListener('click', () => {
-    closeFavPickerDom();
-});
-        root.querySelector('[data-fav-picker-remove]')?.addEventListener('click', () => {
-            if (!state.favPicker) return;
-            const settings = getSettings();
-            const res = removeFavoriteEntryById(settings, state.favPicker.favId);
-            if (!res.ok) {
-                showToast('error', res.error || '移出收藏库失败');
-                return;
-            }
-            saveSettings();
-            window.dispatchEvent(new Event('wbo:favorites-changed'));
-    state.favPicker = null;
-            if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
-            if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
-    recomputeAlignment();
-    closeFavPickerDom();
-    if (state.leftKind === 'favorites') refreshPaneList('left');
-    if (state.rightKind === 'favorites') refreshPaneList('right');
-        });
-        root.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                if (!state.favPicker) return;
-                const nextGid = btn.getAttribute('data-fav-picker-group') || '';
-                const settings = getSettings();
-                const targetIds = Array.isArray(state.favPicker.favIds) && state.favPicker.favIds.length > 0
-                    ? state.favPicker.favIds
-                    : [state.favPicker.favId];
-                let moved = 0;
-                for (const fid of targetIds) {
-                    if (moveFavoriteEntryToGroup(settings, fid, nextGid).ok) moved += 1;
-                }
-                if (moved > 0) {
-                    saveSettings();
-                    window.dispatchEvent(new Event('wbo:favorites-changed'));
-                    const pickerSide = state.favPicker.side;
-                    const shouldClear = Boolean(state.favPicker.clearSelectionOnCommit);
-                    const shouldClose = Boolean(state.favPicker.closeOnCommit);
-                    state.favPicker.groupId = nextGid;
-                    if (shouldClear && (pickerSide === 'left' || pickerSide === 'right')) {
-                        (pickerSide === 'left' ? state.leftSelected : state.rightSelected).clear();
-                    }
-    if (shouldClose) state.favPicker = null;
-    refreshFavoritePanes();
-    if (shouldClose) {
-        closeFavPickerDom();
-    } else {
-        const pickerEl = root.querySelector('[data-stitch-fav-picker]');
-        pickerEl?.querySelectorAll('[data-fav-picker-group]').forEach((pill) => {
-            const active = String(pill.getAttribute('data-fav-picker-group') || '') === nextGid;
-            pill.classList.toggle('is-active', active);
-            const label = pill.querySelector('span:last-child')?.textContent || '';
-            pill.innerHTML = `${active ? `<span class="wbo-stitch-fav-picker-check" aria-hidden="true">${wboIcon('check', 11, { strokeWidth: 2.4 })}</span>` : ''}<span>${esc(label)}</span>`;
-        });
-    }
-    if (state.leftKind === 'favorites') refreshPaneList('left');
-    if (state.rightKind === 'favorites') refreshPaneList('right');
-                }
-            });
-        });
-        const favPickerNewInp = root.querySelector('[data-fav-picker-new-input]');
-        favPickerNewInp?.addEventListener('input', () => {
-            const needle = String(favPickerNewInp.value ?? '').trim().toLowerCase();
-            root.querySelectorAll('[data-stitch-fav-picker] [data-fav-picker-group]').forEach((btn) => {
-                if (!needle) {
-                    btn.hidden = false;
-                    return;
-                }
-                const txt = String(btn.textContent ?? '').toLowerCase();
-                btn.hidden = !txt.includes(needle);
-            });
-        });
-        root.querySelector('[data-fav-picker-new-submit]')?.addEventListener('click', () => {
-            if (!state.favPicker) return;
-            const inp = root.querySelector('[data-fav-picker-new-input]');
-            const name = String(inp?.value ?? '').trim();
-            if (!name) {
-                showToast('warning', '请输入新收藏分组名称');
-                return;
-            }
-            const settings = getSettings();
-            const created = addFavoriteEntryGroup(settings, name);
-            if (!created.ok) {
-                showToast('error', created.error || '新建收藏分组失败');
-                return;
-            }
-            const targetIds = Array.isArray(state.favPicker.favIds) && state.favPicker.favIds.length > 0
-                ? state.favPicker.favIds
-                : [state.favPicker.favId];
-            for (const fid of targetIds) {
-                moveFavoriteEntryToGroup(settings, fid, created.group.id);
-            }
-            saveSettings();
-            window.dispatchEvent(new Event('wbo:favorites-changed'));
-            const pickerSide = state.favPicker.side;
-            const shouldClear = Boolean(state.favPicker.clearSelectionOnCommit);
-            const shouldClose = Boolean(state.favPicker.closeOnCommit);
-            state.favPicker.groupId = created.group.id;
-            if (shouldClear && (pickerSide === 'left' || pickerSide === 'right')) {
-                (pickerSide === 'left' ? state.leftSelected : state.rightSelected).clear();
-            }
-    if (shouldClose) state.favPicker = null;
-    refreshFavoritePanes();
-    if (shouldClose) closeFavPickerDom();
-    else render({ preserveScroll: true });
-        });
+        bindFavPickerEvents(root.querySelector('[data-stitch-fav-picker]'));
 
         // Mobile split divider
         const splitHandle = root.querySelector('[data-split-handle]');
@@ -7347,36 +7414,6 @@ root.querySelector('[data-fav-picker-done]')?.addEventListener('click', () => {
             });
         }
 
-        // One-click collapse/expand all groups per pane
-        root.querySelectorAll('[data-toggle-all-groups]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const side = btn.getAttribute('data-toggle-all-groups');
-                const gcfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
-                const collapsed = side === 'left' ? state.leftCollapsedGroups : state.rightCollapsedGroups;
-                if (!gcfg?.groups?.length) return;
-                const allOff = gcfg.groups.every((g) => collapsed.has(g.id));
-                if (allOff) {
-                    collapsed.clear();
-                } else {
-                    for (const g of gcfg.groups) collapsed.add(g.id);
-                    collapsed.add('__ungrouped__');
-                }
-                btn.textContent = gcfg.groups.every((g) => collapsed.has(g.id)) ? '全部展开' : '全部折叠';
-                refreshPaneList(side);
-            });
-        });
-
-        // Continuously remember scrollTop per pane + source/target
-        root.querySelectorAll('[data-pane-list]').forEach((listEl) => {
-            const side = listEl.getAttribute('data-pane-list');
-            listEl.addEventListener('scroll', () => {
-                const mem = side === 'left' ? state.leftScrollMem : state.rightScrollMem;
-                mem.set(getPaneScrollKey(side), listEl.scrollTop || 0);
-            }, { passive: true });
-        });
-
-        bindPaneListRowEvents(root);
-        bindPaneSelectionBarEvents(root);
     }
 
     const REGEX_QUANTIFIER_SRC = String.raw`(?:\{\s*\d+(?:\s*,\s*\d*)?\s*\}|[+*?])`;

@@ -288,11 +288,11 @@ details[open] > summary .wbo-details-chev {
 }
 
 .wbo-link-btn.is-danger {
-    color: #c53030 !important;
+    color: var(--wbo-danger) !important;
 }
 
 .wbo-modal.wbo-theme-dark .wbo-link-btn.is-danger {
-    color: #f08080 !important;
+    color: var(--wbo-danger) !important;
 }
 
 .wbo-preview-loading,
@@ -403,15 +403,15 @@ details[open] > summary .wbo-details-chev {
 }
 
 .wbo-btn.wbo-btn-danger {
-    background: #c53030 !important;
-    border-color: #c53030 !important;
-    color: #ffffff !important;
+    background: var(--wbo-danger-solid) !important;
+    border-color: var(--wbo-danger-solid) !important;
+    color: var(--wbo-danger-on) !important;
     font-weight: 600 !important;
 }
 
 .wbo-btn.wbo-btn-danger:hover {
-    background: #a52424 !important;
-    border-color: #a52424 !important;
+    background: var(--wbo-danger-solid-hover) !important;
+    border-color: var(--wbo-danger-solid-hover) !important;
 }
 
 .wbo-tabs {
@@ -1033,29 +1033,29 @@ details[open] > summary .wbo-details-chev {
     gap: 6px 8px;
     padding: 7px 10px;
     border-radius: 8px;
-    border: 1px solid rgba(217, 119, 6, 0.32);
-    background: rgba(217, 119, 6, 0.09);
+    border: 1px solid color-mix(in srgb, var(--wbo-warning) 32%, transparent);
+    background: color-mix(in srgb, var(--wbo-warning) 9%, transparent);
     font-size: 12px;
     line-height: 1.4;
     color: var(--wbo-fg);
 }
 
 .wbo-sens-banner > i {
-    color: #d97706;
+    color: var(--wbo-warning);
     flex-shrink: 0;
 }
 
 .wbo-sens-banner.is-danger {
-    border-color: rgba(197, 48, 48, 0.42);
-    background: rgba(197, 48, 48, 0.10);
+    border-color: color-mix(in srgb, var(--wbo-danger) 42%, transparent);
+    background: color-mix(in srgb, var(--wbo-danger) 10%, transparent);
 }
 
 .wbo-sens-banner.is-danger > i {
-    color: #c53030;
+    color: var(--wbo-danger);
 }
 
 .wbo-modal.wbo-theme-dark .wbo-sens-banner.is-danger > i {
-    color: #f38b8b;
+    color: var(--wbo-danger);
 }
 
 .wbo-sens-banner > #wbo-sens-banner-text {

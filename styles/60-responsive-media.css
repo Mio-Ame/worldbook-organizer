@@ -561,7 +561,7 @@
 
 .wbo-s2-pin-btn.is-pinned {
     opacity: 1 !important;
-    color: #d97706 !important;
+    color: var(--wbo-warning) !important;
     background: transparent !important;
     border: none !important;
 }

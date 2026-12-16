@@ -681,7 +681,7 @@ export function openWorldbookDedupModal({
             return `
                 <div class="wbo-dedup-sec-bar">
                     <span>共 ${res.exactGroups.length} 组完全相同（自动保护已全局/已绑角色书）</span>
-                    <button type="button" class="wbo-stitch-chip-btn ${allSuggestedSelected ? 'is-active' : 'is-primary'}" data-dedup-auto-select aria-pressed="${allSuggestedSelected ? 'true' : 'false'}">${allSuggestedSelected ? '取消全选' : '勾选建议删除项'}</button>
+                    <button type="button" class="wbo-stitch-chip-btn${allSuggestedSelected ? ' is-active' : ''}" data-dedup-auto-select aria-pressed="${allSuggestedSelected ? 'true' : 'false'}">${allSuggestedSelected ? '取消全选' : '勾选建议删除项'}</button>
                 </div>
                 <div class="wbo-dedup-cards">
                     ${res.exactGroups.map((g) => {

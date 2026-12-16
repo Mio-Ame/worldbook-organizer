@@ -17,6 +17,18 @@
     --wbo-fs-md: 13px;
     --wbo-fs-sm: 12px;
     --wbo-fs-xs: 11.5px;
+    --wbo-danger-solid: #c53030;
+    --wbo-danger-solid-hover: #a52424;
+    --wbo-danger-on: #ffffff;
+    --wbo-warning: #965508;
+    --wbo-warning-solid: #c97508;
+    --wbo-warning-on: #ffffff;
+    --wbo-success: #157347;
+    --wbo-success-solid: #17835a;
+    --wbo-success-on: #ffffff;
+    --wbo-info: #1d5fae;
+    --wbo-info-solid: #2563a8;
+    --wbo-info-on: #ffffff;
 }
 
 .wbo-header-bar [hidden],
@@ -46,6 +58,18 @@
     --wbo-accent-soft: rgba(220, 220, 216, 0.13);
     --wbo-accent-fg: #18191c;
     --wbo-danger: #f38b8b;
+    --wbo-danger-solid: #f38b8b;
+    --wbo-danger-solid-hover: #ffa0a0;
+    --wbo-danger-on: #2b1416;
+    --wbo-warning: #f1b45c;
+    --wbo-warning-solid: #d9922e;
+    --wbo-warning-on: #2a1a08;
+    --wbo-success: #73d2aa;
+    --wbo-success-solid: #2f9f78;
+    --wbo-success-on: #0d241b;
+    --wbo-info: #8cbcff;
+    --wbo-info-solid: #4c86d9;
+    --wbo-info-on: #0d1a2e;
     --wbo-on-bg: #dcdcd8;
     --wbo-on-fg: #18191c;
     --wbo-row-active-bg: rgba(220, 220, 216, 0.10);
@@ -88,6 +112,18 @@
     --wbo-accent-soft: rgba(44, 44, 46, 0.08);
     --wbo-accent-fg: #fcfcfb;
     --wbo-danger: #c53030;
+    --wbo-danger-solid: #c53030;
+    --wbo-danger-solid-hover: #a52424;
+    --wbo-danger-on: #ffffff;
+    --wbo-warning: #965508;
+    --wbo-warning-solid: #c97508;
+    --wbo-warning-on: #ffffff;
+    --wbo-success: #157347;
+    --wbo-success-solid: #17835a;
+    --wbo-success-on: #ffffff;
+    --wbo-info: #1d5fae;
+    --wbo-info-solid: #2563a8;
+    --wbo-info-on: #ffffff;
     --wbo-on-bg: #2c2c2e;
     --wbo-on-fg: #fcfcfb;
     --wbo-row-active-bg: rgba(44, 44, 46, 0.06);
@@ -1267,7 +1303,7 @@
 }
 
 .wbo-mp-pin-btn.is-pinned {
-    color: #d97706 !important;
+    color: var(--wbo-warning) !important;
     background: transparent !important;
     border: none !important;
 }
@@ -2285,7 +2321,7 @@
     min-width: var(--wbo-h-md, 30px) !important;
     border: 0 !important;
     border-radius: 50% !important;
-    background: rgba(0, 0, 0, 0.05) !important;
+    background: color-mix(in srgb, var(--wbo-fg) 6%, transparent) !important;
     color: var(--wbo-fg) !important;
     opacity: 1 !important;
     font-size: 12.5px !important;
@@ -2366,12 +2402,12 @@
 }
 
 .wbo-submodal-overlay .wbo-modal-header .wbo-modal-close:hover {
-    background: rgba(197, 48, 48, 0.12) !important;
-    color: #c53030 !important;
+    background: color-mix(in srgb, var(--wbo-danger) 12%, transparent) !important;
+    color: var(--wbo-danger) !important;
 }
 
 .wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close:hover {
-    color: #f38b8b !important;
+    color: var(--wbo-danger) !important;
 }
 
 .wbo-resize-edge {
