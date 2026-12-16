@@ -1166,18 +1166,22 @@ export async function deleteWorldbooksFromHost(worldNames, { beforeDelete } = {}
                     const hostDelete = typeof _worldInfoModule?.deleteWorldInfo === 'function'
                         ? _worldInfoModule.deleteWorldInfo
                         : (typeof ctx?.deleteWorldInfo === 'function' ? ctx.deleteWorldInfo : null);
-                    // WHY: Revalidate a scanned candidate under its write lock immediately before deleting it.
-                    if (beforeDelete) await beforeDelete(name);
-                    if (hostDelete) {
+                // WHY: Revalidate a scanned candidate under its write lock immediately before deleting it.
+                if (beforeDelete) await beforeDelete(name);
+                let usedHttpFallback = false;
+                if (hostDelete) {
                         const result = await hostDelete(name);
                         if (result === false) throw new Error('宿主拒绝删除');
-                    } else {
-                        const res = await fetch('/api/worldinfo/delete', {
+                } else {
+                    usedHttpFallback = true;
+                    const res = await fetch('/api/worldinfo/delete', {
                             method: 'POST',
                             headers: buildRequestHeaders(),
                             body: JSON.stringify({ name }),
-                        });
-                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    _worldInfoModule?.worldInfoCache?.delete?.(name);
+                    ctx?.worldInfoCache?.delete?.(name);
                     }
                     deleted.push(name);
                     pushCrumb(`删除:成功 ${deleted.length}/${targets.length}`);
@@ -1185,8 +1189,11 @@ export async function deleteWorldbooksFromHost(worldNames, { beforeDelete } = {}
                     if (Array.isArray(_worldInfoModule?.selected_world_info)) {
                         const selected = _worldInfoModule.selected_world_info;
                         const index = selected.indexOf(name);
-                        if (index >= 0) selected.splice(index, 1);
-                    }
+                    if (index >= 0) selected.splice(index, 1);
+                }
+                if (usedHttpFallback) {
+                    try { saveSettings(); } catch { /* best-effort persistence after HTTP fallback */ }
+                }
                 } catch (err) {
                     failed.push({ name, error: String(err?.message || err) });
                     pushCrumb(`删除:失败 ${failed.length}/${targets.length}`);
