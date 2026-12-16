@@ -930,6 +930,32 @@ export function openWorldbookDedupModal({
         });
         root.querySelector('[data-dedup-start]')?.addEventListener('click', startScan);
 
+        const syncDedupDeleteSelectionUi = () => {
+            root.querySelectorAll('[data-dedup-del-check]').forEach((cb) => {
+                cb.checked = state.selectedDelete.has(cb.value);
+            });
+            const footer = root.querySelector('.wbo-dedup-footer');
+            if (!footer) return;
+            const selectedArr = [...state.selectedDelete];
+            if (selectedArr.length === 0) {
+                footer.hidden = true;
+                footer.style.display = 'none';
+                return;
+            }
+            footer.hidden = false;
+            footer.style.display = '';
+            const riskyCount = selectedArr.filter((name) => {
+                const m = state.metaMap.get(name) || {};
+                return m.isGlobal || m.boundCount > 0;
+            }).length;
+            const summary = footer.querySelector('span');
+            if (summary) {
+                summary.innerHTML = `已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}`;
+            }
+            const delBtn = footer.querySelector('[data-dedup-exec-del]');
+            if (delBtn) delBtn.textContent = `删除选中 (${selectedArr.length})`;
+        };
+
         root.querySelector('[data-dedup-auto-select]')?.addEventListener('click', () => {
             const suggested = getSuggestedSafeDeletes();
             if (suggested.size === 0) {
@@ -949,7 +975,7 @@ export function openWorldbookDedupModal({
                     state.autoDeleteKeeps.set(name, suggestion);
                 }
             }
-            render({ preserveScroll: true });
+            syncDedupDeleteSelectionUi();
         });
 
         root.querySelectorAll('[data-dedup-del-check]').forEach((cb) => {
@@ -957,31 +983,7 @@ export function openWorldbookDedupModal({
                 state.autoDeleteKeeps.delete(cb.value);
                 if (cb.checked) state.selectedDelete.add(cb.value);
                 else state.selectedDelete.delete(cb.value);
-            const footer = root.querySelector('.wbo-dedup-footer');
-            if (state.selectedDelete.size === 0) {
-                if (footer) {
-                    footer.hidden = true;
-                    footer.style.display = 'none';
-                }
-                return;
-            }
-            if (!footer) {
-                render({ preserveScroll: true });
-                return;
-            }
-            footer.hidden = false;
-            footer.style.display = '';
-            const selectedArr = [...state.selectedDelete];
-                const riskyCount = selectedArr.filter((name) => {
-                    const m = state.metaMap.get(name) || {};
-                    return m.isGlobal || m.boundCount > 0;
-                }).length;
-                const summary = footer.querySelector('span');
-                if (summary) {
-                    summary.innerHTML = `已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class=\"wbo-dedup-risk-warn\">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}`;
-                }
-                const delBtn = footer.querySelector('[data-dedup-exec-del]');
-                if (delBtn) delBtn.textContent = `删除选中 (${selectedArr.length})`;
+                syncDedupDeleteSelectionUi();
             });
         });
 
@@ -1016,7 +1018,7 @@ export function openWorldbookDedupModal({
         root.querySelector('[data-dedup-clear-del]')?.addEventListener('click', () => {
             state.selectedDelete.clear();
             state.autoDeleteKeeps.clear();
-            render({ preserveScroll: true });
+            syncDedupDeleteSelectionUi();
         });
 
         root.querySelector('[data-dedup-exec-del]')?.addEventListener('click', () => {
