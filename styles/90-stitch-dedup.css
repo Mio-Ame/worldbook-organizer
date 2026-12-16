@@ -5670,10 +5670,46 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-conflict-actions {
     display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-    justify-content: flex-end;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    justify-content: stretch;
     margin-top: 2px;
+}
+
+.wbo-stitch-conflict-actions > .wbo-btn {
+    width: 100% !important;
+    min-height: 36px;
+    margin: 0 !important;
+    justify-content: center;
+    box-sizing: border-box;
+    white-space: normal;
+    line-height: 1.35;
+    text-align: center;
+}
+
+.wbo-stitch-conflict-actions .wbo-stitch-conflict-secondary {
+    border-color: var(--wbo-st-border, var(--wbo-border)) !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-stitch-conflict-actions .wbo-stitch-conflict-secondary:hover {
+    background: var(--wbo-st-tray) !important;
+}
+
+.wbo-stitch-conflict-actions .wbo-stitch-conflict-cancel {
+    border-color: transparent !important;
+    background: transparent !important;
+    color: var(--wbo-st-fg-muted) !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+}
+
+.wbo-stitch-conflict-actions .wbo-stitch-conflict-cancel:hover {
+    background: var(--wbo-st-tray) !important;
+    color: var(--wbo-st-fg) !important;
 }
 
 .wbo-modal.wbo-stitch-ai-modal:not([data-wbo-desktop-window]) {

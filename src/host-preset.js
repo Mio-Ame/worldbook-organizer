@@ -31,6 +31,7 @@ import {
     fetchWorldInfoUncached,
     flushWorldInfoListRefresh,
     getHostContext,
+    getWorldbookEntryGroupConfig,
     getWorldNames,
     getSettings,
     stitchWorldbookEntriesDirect,
@@ -453,27 +454,8 @@ export async function fetchPresetEntriesForStitch(presetName) {
     };
 }
 
-/**
- * Read the plugin's own Worldbook Entry Groups config for `worldName` if the feature is enabled.
- * Returns `{ groups: [{ id, name }], assignments: { [uid]: groupId } }` or `null`.
- */
-export function getWorldbookEntryGroupConfig(worldName) {
-    const clean = String(worldName ?? '').trim();
-    if (!clean) return null;
-    if (!isEntryGroupingEnabledSetting(getSettings())) return null;
-    const ctx = getHostContext();
-    const ext = ctx?.extensionSettings || globalThis.extension_settings || null;
-    const bookCfg = ext?.worldbook_entry_groups?.books?.[clean];
-    if (!bookCfg || !Array.isArray(bookCfg.groups) || bookCfg.groups.length === 0) return null;
-    const groups = bookCfg.groups
-        .filter((g) => g && g.id && g.name)
-        .map((g) => ({ id: String(g.id), name: String(g.name) }));
-    if (groups.length === 0) return null;
-    const assignments = bookCfg.assignments && typeof bookCfg.assignments === 'object'
-        ? { ...bookCfg.assignments }
-        : {};
-    return { groups, assignments };
-}
+// Kept as a named re-export so existing host-preset callers keep their public import path.
+export { getWorldbookEntryGroupConfig };
 
 /**
  * Assign newly stitched worldbook entry UIDs into a specific entry group when dropped into that group.

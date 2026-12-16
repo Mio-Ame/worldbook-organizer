@@ -34,6 +34,7 @@ import { pushCrumb } from './core/crumbs.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
 import { shouldSuppressDuplicateToast } from './toast-dedup.js';
+import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 
 const CUSTOM_API_STORAGE_KEY = 'wbo_custom_api_v1';
 
@@ -145,6 +146,25 @@ export function getSettings() {
         Object.assign(ctx.extensionSettings[MODULE_NAME], normalized);
     }
     return ctx.extensionSettings[MODULE_NAME];
+}
+
+/** Group metadata for one worldbook when the entry-grouping feature is enabled. */
+export function getWorldbookEntryGroupConfig(worldName) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return null;
+    if (!isEntryGroupingEnabledSetting(getSettings())) return null;
+    const ctx = getHostContext();
+    const ext = ctx?.extensionSettings || globalThis.extension_settings || null;
+    const bookCfg = ext?.worldbook_entry_groups?.books?.[clean];
+    if (!bookCfg || !Array.isArray(bookCfg.groups) || bookCfg.groups.length === 0) return null;
+    const groups = bookCfg.groups
+        .filter((g) => g && g.id && g.name)
+        .map((g) => ({ id: String(g.id), name: String(g.name) }));
+    if (groups.length === 0) return null;
+    const assignments = bookCfg.assignments && typeof bookCfg.assignments === 'object'
+        ? { ...bookCfg.assignments }
+        : {};
+    return { groups, assignments };
 }
 
 /**

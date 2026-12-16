@@ -2614,7 +2614,7 @@ export function openWorldbookStitchModal({
             const finish = (choice) => {
                 if (settled) return;
                 settled = true;
-                const remember = Boolean(dlgModal?.querySelector('[data-conflict-remember]')?.checked);
+                const remember = Boolean(dlgModal?.querySelector('[data-conflict-remember-forever]')?.checked);
                 document.removeEventListener('keydown', onEsc, true);
                 if (dlgOverlay) closeSubModal({ overlay: dlgOverlay });
                 resolve(choice ? { choice, remember } : null);
@@ -2639,14 +2639,14 @@ export function openWorldbookStitchModal({
                 <div class="wbo-stitch-conflict-body">
                     <p class="wbo-stitch-conflict-msg">${intro}</p>
                     <label class="wbo-stitch-check-label wbo-stitch-conflict-rem">
-                        <input type="checkbox" class="wbo-stitch-checkbox" data-conflict-remember>
-                        <span>本次缝合都按此处理</span>
+                        <input type="checkbox" class="wbo-stitch-checkbox" data-conflict-remember-forever>
+                        <span>以后都按此处理（可在「工具 → 遇重时」改回）</span>
                     </label>
                     <div class="wbo-stitch-conflict-actions">
-                        <button type="button" class="wbo-btn wbo-btn-primary" data-conflict-choice="copy">仍作为副本插入（加编号）</button>
-                        <button type="button" class="wbo-btn" data-conflict-choice="overwrite">覆盖已有条目</button>
-                        <button type="button" class="wbo-btn" data-conflict-choice="skip">${esc(skipLabel)}</button>
-                        <button type="button" class="wbo-btn" data-conflict-cancel>取消</button>
+                        <button type="button" class="wbo-btn wbo-btn-primary" data-conflict-choice="copy">作为副本插入（加编号）</button>
+                        <button type="button" class="wbo-btn wbo-stitch-conflict-secondary" data-conflict-choice="overwrite">覆盖已有条目</button>
+                        <button type="button" class="wbo-btn wbo-stitch-conflict-secondary" data-conflict-choice="skip">${esc(skipLabel)}</button>
+                        <button type="button" class="wbo-btn wbo-stitch-conflict-cancel" data-conflict-cancel>取消</button>
                     </div>
                 </div>
             `, {
@@ -2691,6 +2691,9 @@ export function openWorldbookStitchModal({
             policy = ans.choice;
             if (ans.remember) {
                 session.duplicateChoice = policy;
+                const settings = getSettings();
+                settings.stitchDuplicatePolicy = policy;
+                saveSettings();
                 updateChromePolicyUi();
             }
         }
@@ -7411,7 +7414,11 @@ export function openWorldbookStitchModal({
                         ev2.stopPropagation();
                         const picked = optBtn.getAttribute('data-dup-choice');
                         if (!picked) return;
+                        if (!['ask', 'copy', 'overwrite', 'skip'].includes(picked)) return;
                         session.duplicateChoice = picked;
+                        const settings = getSettings();
+                        settings.stitchDuplicatePolicy = picked;
+                        saveSettings();
                         const opt = DUP_POLICY_OPTIONS.find((o) => o.id === picked);
                         menu.querySelectorAll('[data-dup-choice]').forEach((b) => {
                             const active = b.getAttribute('data-dup-choice') === picked;

@@ -39,9 +39,8 @@ import {
     writePresetGroupMemberAssignment,
 } from './core/stitch.js';
 import { allocateUniqueCommentTitle } from './core/stitch.js';
-import { extractWorldbookEntriesForStitchFromPayload } from './host.js';
+import { extractWorldbookEntriesForStitchFromPayload, getWorldbookEntryGroupConfig } from './host.js';
 import { moveBefore, planStitchEntryReorder, reorderPresetDraftEntries, reorderWorldbookDraft } from './stitch-reorder.js';
-import { getWorldbookEntryGroupConfig } from './host-preset.js';
 
 function createInitialSessionStore() {
     return {
@@ -73,9 +72,10 @@ function createInitialSessionStore() {
     };
 }
 
-let _sessionStore = createInitialSessionStore();
+let _sessionStore = null;
 
 export function getStitchSessionStore() {
+    if (!_sessionStore) _sessionStore = createInitialSessionStore();
     return _sessionStore;
 }
 
