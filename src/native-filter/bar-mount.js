@@ -2,6 +2,8 @@
  * 243-nodedrop: the host may put the real dropdown inside `.select2-container` and expose the
  * container as `select2.$dropdown[0]`. Always resolve to the element that owns `.select2-results`.
  */
+import { isLowMemMobile } from '../core/env.js';
+
 export function resolveDropdownNode(el) {
     if (!el) return null;
     if (el.classList?.contains('select2-dropdown')) return el;
@@ -790,14 +792,24 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             root.style.setProperty('--wbo-dropdown-shell-ink', shellInk);
             root.style.setProperty('--wbo-dropdown-shell-backdrop', shellBackdrop || 'none');
             root.style.setProperty('--wbo-dropdown-list-backdrop', listBackdrop || 'none');
-            if (backdrop) {
+            const suppressBackdrop = isLowMemMobile()
+                || Boolean(globalThis.CSS?.supports?.('-webkit-touch-callout', 'none'))
+                || Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
+            const backdropEls = root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar');
+            if (backdrop && !suppressBackdrop) {
                 root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
                 // G2: search and pill bar need the same material as the list, not a flat alpha layer.
-                root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar').forEach((el) => {
+                backdropEls.forEach((el) => {
                     el.style.setProperty('-webkit-backdrop-filter', backdrop, 'important');
                     el.style.setProperty('backdrop-filter', backdrop, 'important');
                 });
-            } else root.style.removeProperty('--wbo-dropdown-backdrop');
+            } else {
+                root.style.removeProperty('--wbo-dropdown-backdrop');
+                backdropEls.forEach((el) => {
+                    el.style.removeProperty('-webkit-backdrop-filter');
+                    el.style.removeProperty('backdrop-filter');
+                });
+            }
             root._wboDropdownSurfaceImage = { ...image };
             root._wboDropdownShellImage = { ...shellImage };
             root.style.setProperty('--wbo-dropdown-shell-image', shellImage.image);

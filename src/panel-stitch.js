@@ -336,6 +336,41 @@ export function openWorldbookStitchModal({
         }
     };
 
+    /** Refresh only body-portal menus + trigger ARIA classes; never rebuild either pane list. */
+    const refreshOpenPortalMenus = () => {
+        if (!modal?.isConnected || !root) return;
+        syncChromeToolsButton?.();
+        root.querySelectorAll('[data-syntax-panel-toggle]').forEach((btn) => {
+            const active = btn.getAttribute('data-syntax-panel-toggle') === state.syntaxPopoverSide;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-expanded', active ? 'true' : 'false');
+        });
+        root.querySelectorAll('[data-pane-toolbox-toggle]').forEach((btn) => {
+            const active = btn.getAttribute('data-pane-toolbox-toggle') === state.paneToolbox;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-expanded', active ? 'true' : 'false');
+        });
+        root.querySelectorAll('[data-preset-picker-trigger]').forEach((btn) => {
+            const active = btn.getAttribute('data-preset-picker-trigger') === state.presetPickerSide;
+            btn.classList.toggle('is-open', active);
+            btn.setAttribute('aria-expanded', active ? 'true' : 'false');
+            const icon = btn.querySelector('i.fa-chevron-up, i.fa-chevron-down');
+            if (icon) icon.className = `fa-solid ${active ? 'fa-chevron-up' : 'fa-chevron-down'}`;
+        });
+        root.querySelectorAll('[data-create-menu-toggle]').forEach((btn) => {
+            const active = btn.getAttribute('data-create-menu-toggle') === state.createMenuSide;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-expanded', active ? 'true' : 'false');
+        });
+        root.querySelectorAll('[data-compact-fav-trigger]').forEach((btn) => {
+            const active = btn.getAttribute('data-compact-fav-trigger') === state.compactFavMenuSide;
+            btn.classList.toggle('is-open', active);
+            btn.setAttribute('aria-expanded', active ? 'true' : 'false');
+        });
+        cleanupBodyPortals();
+        mountActiveBodyPortals();
+    };
+
     const detachAllGroupedSelects = () => {
         for (const sel of attachedSelects) {
             try { closeGroupedSelectControl(sel); } catch { /* ignore */ }
@@ -914,7 +949,7 @@ export function openWorldbookStitchModal({
         if (disposed) return;
         state.presetNames = [...new Set([...state.presetNames, ...names])].sort(compareZhCn);
         // WHY: A picker name list can be stale and must never unload either pane.
-        render({ preserveScroll: true });
+        refreshOpenPortalMenus();
     }
 
     function getPaneScrollKey(side) {
@@ -1117,12 +1152,12 @@ export function openWorldbookStitchModal({
                 state.loadingLeft = false;
                 state.leftRawEntries = virtual.entries;
                 state.leftGroupConfig = virtual.groupConfig || null;
-                state.leftCache[kind] = { target: clean, entries: virtual.entries, groupConfig: virtual.groupConfig || null };
+                if (!isLowMemMobile()) state.leftCache[kind] = { target: clean, entries: virtual.entries, groupConfig: virtual.groupConfig || null };
             } else {
                 state.loadingRight = false;
                 state.rightRawEntries = virtual.entries;
                 state.rightGroupConfig = virtual.groupConfig || null;
-                state.rightCache[kind] = { target: clean, entries: virtual.entries, groupConfig: virtual.groupConfig || null };
+                if (!isLowMemMobile()) state.rightCache[kind] = { target: clean, entries: virtual.entries, groupConfig: virtual.groupConfig || null };
             }
             recomputeAlignment();
             render({ preserveScroll: true, changedSide: side });
@@ -1162,12 +1197,12 @@ export function openWorldbookStitchModal({
             state.loadingLeft = false;
             state.leftRawEntries = projected.entries;
             state.leftGroupConfig = projected.groupConfig || null;
-            if (loadOk) state.leftCache[kind] = { target: clean, entries: projected.entries, groupConfig: projected.groupConfig || null };
+                if (loadOk && !isLowMemMobile()) state.leftCache[kind] = { target: clean, entries: projected.entries, groupConfig: projected.groupConfig || null };
         } else {
             state.loadingRight = false;
             state.rightRawEntries = projected.entries;
             state.rightGroupConfig = projected.groupConfig || null;
-            if (loadOk) state.rightCache[kind] = { target: clean, entries: projected.entries, groupConfig: projected.groupConfig || null };
+                if (loadOk && !isLowMemMobile()) state.rightCache[kind] = { target: clean, entries: projected.entries, groupConfig: projected.groupConfig || null };
         }
         if (!loadOk) {
             if (kind === 'preset' && restoring && !(await fetchPresetNames({ signal: controller.signal })).includes(clean)) {
@@ -1727,12 +1762,12 @@ export function openWorldbookStitchModal({
         if (state.leftKind === kind && state.leftTarget === targetName) {
             state.leftRawEntries = projected.entries;
             state.leftGroupConfig = projected.groupConfig || null;
-            state.leftCache[kind] = { target: targetName, entries: projected.entries, groupConfig: projected.groupConfig || null };
+                if (!isLowMemMobile()) state.leftCache[kind] = { target: targetName, entries: projected.entries, groupConfig: projected.groupConfig || null };
         }
         if (state.rightKind === kind && state.rightTarget === targetName) {
             state.rightRawEntries = projected.entries;
             state.rightGroupConfig = projected.groupConfig || null;
-            state.rightCache[kind] = { target: targetName, entries: projected.entries, groupConfig: projected.groupConfig || null };
+                if (!isLowMemMobile()) state.rightCache[kind] = { target: targetName, entries: projected.entries, groupConfig: projected.groupConfig || null };
         }
         recomputeAlignment();
     }
@@ -1850,7 +1885,7 @@ export function openWorldbookStitchModal({
         const nextSide = state.syntaxPopoverSide === side ? null : side;
         clearOpenMenuStates('syntaxPopover');
         state.syntaxPopoverSide = nextSide;
-        render({ preserveScroll: true });
+        refreshOpenPortalMenus();
     }
 
     async function handleSaveDraft(side) {
@@ -4588,8 +4623,18 @@ export function openWorldbookStitchModal({
         });
     }
 
-    /** 整组跨栏复制：源分组不动，目标栏按原顺序整批落入（同名分组优先）。 */
-    async function handleCopyGroupToOtherPane(side, groupId) {
+/** 整组跨栏复制：源分组不动，目标栏按原顺序整批落入（同名分组优先）。 */
+async function handleCopyGroupToOtherPane(side, groupId) {
+    if (state.stitchBusy || _stitchFlowBusy) return;
+    _stitchFlowBusy = true;
+    try {
+        return await handleCopyGroupToOtherPaneImpl(side, groupId);
+    } finally {
+        _stitchFlowBusy = false;
+    }
+}
+
+async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         if (state.stitchBusy) return;
         if (state.loadingLeft || state.loadingRight) {
             showToast('info', '正在读取目标内容，请稍候');
@@ -6284,7 +6329,7 @@ export function openWorldbookStitchModal({
                 const gid = moreBtn.getAttribute('data-group-id');
                 const cur = state.presetGroupMenu;
                 state.presetGroupMenu = (cur?.side === side && cur?.groupId === gid) ? null : { side, groupId: gid };
-                render({ preserveScroll: true });
+                refreshOpenPortalMenus();
                 return;
             }
             const renameBtn = target.closest('[data-preset-group-rename]');
@@ -6382,7 +6427,7 @@ export function openWorldbookStitchModal({
                 state.rowActionMenu = curMenu && curMenu.side === menuSide && String(curMenu.uid) === String(menuUid)
                     ? null
                     : { side: menuSide, uid: menuUid };
-                render({ preserveScroll: true });
+                refreshOpenPortalMenus();
                 return;
             }
             const diffBtn = target.closest('[data-open-diff]');
@@ -6546,7 +6591,7 @@ export function openWorldbookStitchModal({
         if (state.replacePicker) {
             clearOpenMenuStates('replacePicker');
             state.replacePicker = null;
-            render({ preserveScroll: true });
+            refreshOpenPortalMenus();
             return;
         }
         const isWritable = (s) => {
@@ -6572,7 +6617,7 @@ export function openWorldbookStitchModal({
             selected: new Set(),
             regexError: '',
         };
-        render({ preserveScroll: true });
+        refreshOpenPortalMenus();
     }
 
     function bindAllEvents() {
@@ -6596,7 +6641,7 @@ export function openWorldbookStitchModal({
                 const side = btn.getAttribute('data-pane-toolbox-toggle');
                 clearOpenMenuStates('paneToolbox');
                 state.paneToolbox = state.paneToolbox === side ? null : side;
-                render({ preserveScroll: true });
+                refreshOpenPortalMenus();
             });
         });
         root.querySelectorAll('[data-compact-fav-trigger]').forEach((btn) => {
@@ -6605,7 +6650,7 @@ export function openWorldbookStitchModal({
                 const side = btn.getAttribute('data-compact-fav-trigger');
                 clearOpenMenuStates('compactFavMenuSide');
                 state.compactFavMenuSide = state.compactFavMenuSide === side ? null : side;
-                render({ preserveScroll: true });
+                refreshOpenPortalMenus();
             });
         });
 
@@ -6618,7 +6663,7 @@ export function openWorldbookStitchModal({
                 clearOpenMenuStates('presetPickerSide');
                 state.presetPickerSide = nextOpen;
                 state.presetPickerQuery = '';
-                render({ preserveScroll: true });
+                refreshOpenPortalMenus();
                 if (state.presetPickerSide) void ensurePresetListLoaded();
             });
         });
@@ -6629,8 +6674,8 @@ export function openWorldbookStitchModal({
                     const name = opt.getAttribute('data-preset-name') || '';
                     state.presetPickerSide = null;
                     state.presetPickerQuery = '';
-                    if (name) void loadSide(side, name, { explicitKind: 'preset' });
-                    else render({ preserveScroll: true });
+                if (name) void loadSide(side, name, { explicitKind: 'preset' });
+                else refreshOpenPortalMenus();
                 });
             });
         };
@@ -6689,7 +6734,7 @@ export function openWorldbookStitchModal({
             const willOpen = !state.chromeToolsMenu;
             clearOpenMenuStates('chromeToolsMenu');
             state.chromeToolsMenu = willOpen;
-            render({ preserveScroll: true });
+            refreshOpenPortalMenus();
         });
 
         root.querySelectorAll('[data-syntax-panel-toggle]').forEach((btn) => {
@@ -6713,7 +6758,7 @@ export function openWorldbookStitchModal({
                 const nextSide = state.createMenuSide === side ? null : side;
                 clearOpenMenuStates('createMenuSide');
                 state.createMenuSide = nextSide;
-                render({ preserveScroll: true });
+                refreshOpenPortalMenus();
             });
         });
 
@@ -7085,13 +7130,19 @@ export function openWorldbookStitchModal({
     }
 
     const REGEX_QUANTIFIER_SRC = String.raw`(?:\{\s*\d+(?:\s*,\s*\d*)?\s*\}|[+*?])`;
+    const REGEX_UNBOUNDED_QUANTIFIER_SRC = String.raw`(?:[*+]|\{\s*\d+\s*,\s*\d*\s*\})`;
     const NESTED_QUANTIFIER_RE = new RegExp(String.raw`\((?:[^()\\]|\\.)*${REGEX_QUANTIFIER_SRC}(?:[^()\\]|\\.)*\)\s*${REGEX_QUANTIFIER_SRC}`);
     const ALTERNATION_GROUP_QUANTIFIER_RE = new RegExp(String.raw`\([^()]*\|[^()]*\)\s*${REGEX_QUANTIFIER_SRC}`);
     const NESTED_GROUP_QUANTIFIER_RE = new RegExp(String.raw`\((?:[^()\\]|\\.)*\([^()]*${REGEX_QUANTIFIER_SRC}[^()]*\)(?:[^()\\]|\\.)*\)\s*${REGEX_QUANTIFIER_SRC}`);
+    const QUANTIFIED_ATOM_SRC = String.raw`(?:\.[*+]|\[[^\]\r\n]*\]\s*${REGEX_UNBOUNDED_QUANTIFIER_SRC}|\\.\s*${REGEX_UNBOUNDED_QUANTIFIER_SRC}|\([^()\r\n]*\)\s*${REGEX_UNBOUNDED_QUANTIFIER_SRC})`;
+    const REPEATED_UNBOUNDED_QUANTIFIER_RE = new RegExp(`${QUANTIFIED_ATOM_SRC}(?:\\s*${QUANTIFIED_ATOM_SRC})+`);
+    const BACKREFERENCE_RE = /\\[1-9]/;
     const hasRiskyRegexShape = (source) => (
         NESTED_QUANTIFIER_RE.test(source)
         || ALTERNATION_GROUP_QUANTIFIER_RE.test(source)
         || NESTED_GROUP_QUANTIFIER_RE.test(source)
+        || REPEATED_UNBOUNDED_QUANTIFIER_RE.test(source)
+        || BACKREFERENCE_RE.test(source)
     );
 
     function buildReplaceMatcher(pair, { caseSensitive = false, useRegex = false } = {}) {
@@ -7103,7 +7154,7 @@ export function openWorldbookStitchModal({
                 return { ok: false, error: '正则表达式过长（最多 200 字符）' };
             }
             if (hasRiskyRegexShape(find)) {
-                return { ok: false, error: '检测到高风险嵌套量词，请简化正则表达式' };
+                return { ok: false, error: '检测到高风险嵌套/连续量词或反向引用，请简化正则表达式' };
             }
             try {
                 return { ok: true, re: new RegExp(find, flags) };
@@ -7712,7 +7763,7 @@ export function openWorldbookStitchModal({
                 const closeToolbox = () => {
                     if (!state.paneToolbox) return;
                     state.paneToolbox = null;
-                    cleanupBodyPortals();
+                    refreshOpenPortalMenus();
                 };
                 const searchInp = menu.querySelector(`[data-toolbox-search="${tbSide}"]`);
                 if (searchInp) {
@@ -7769,16 +7820,16 @@ export function openWorldbookStitchModal({
                 }
                 menu.querySelector('[data-toolbox-create]')?.addEventListener('click', (ev) => {
                     ev.stopPropagation();
-                    state.paneToolbox = null;
-                    state.createMenuSide = tbSide;
-                    render({ preserveScroll: true });
+                state.paneToolbox = null;
+                state.createMenuSide = tbSide;
+                refreshOpenPortalMenus();
                 });
                 menu.querySelectorAll('[data-toolbox-kind]').forEach((b) => b.addEventListener('click', (ev) => {
                     ev.stopPropagation();
                     const kind = b.getAttribute('data-toolbox-kind');
-                    closeToolbox();
-                    if (kind && kind !== browseKind) switchSideKind(tbSide, kind);
-                    else render({ preserveScroll: true });
+                closeToolbox();
+                if (kind && kind !== browseKind) switchSideKind(tbSide, kind);
+                else refreshOpenPortalMenus();
                 }));
                 menu.querySelectorAll('[data-toolbox-filter]').forEach((b) => b.addEventListener('click', (ev) => {
                     ev.stopPropagation();
@@ -8009,8 +8060,7 @@ export function openWorldbookStitchModal({
             });
             pop.querySelector('[data-replace-close]')?.addEventListener('click', () => {
                 state.replacePicker = null;
-                cleanupBodyPortals();
-                render({ preserveScroll: true });
+                refreshOpenPortalMenus();
             });
             pop.querySelectorAll('[data-replace-scope]').forEach((cb) => {
                 cb.addEventListener('change', () => {
@@ -8207,7 +8257,7 @@ export function openWorldbookStitchModal({
                             state.presetPickerQuery = '';
                             cleanupBodyPortals();
                             if (name) void loadSide(side, name, { explicitKind: 'preset' });
-                            else render({ preserveScroll: true });
+                            else refreshOpenPortalMenus();
                         });
                     });
                 };
@@ -8297,8 +8347,7 @@ export function openWorldbookStitchModal({
 
                 pop.querySelector('[data-syntax-pop-close]')?.addEventListener('click', () => {
                     state.syntaxPopoverSide = null;
-                    cleanupBodyPortals();
-                    render({ preserveScroll: true });
+                    refreshOpenPortalMenus();
                 });
                 pop.querySelectorAll('[data-syntax-pop-jump]').forEach((btn) => {
                     btn.addEventListener('click', (ev) => {

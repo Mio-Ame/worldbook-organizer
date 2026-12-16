@@ -550,7 +550,10 @@ function syncAllOpenModalsTheme() {
     // 主题真的变了 → 缓存的宿主主题必须作废，否则要等 TTL 到点才更新。
     invalidateHostThemeCache();
     document.querySelectorAll('.wbo-modal, .wbo-theme-scope, #wbo-restore-pill').forEach((el) => {
-        if (el instanceof HTMLElement) applyThemeClass(el);
+        if (!(el instanceof HTMLElement)) return;
+        // Outside host-follow pickers own their data-wbo-palette="host" state.
+        if (el.matches('.wbo-mp-popover, .wbo-qhub-popover')) return;
+        applyThemeClass(el);
     });
     window.dispatchEvent(new Event('wbo:panel-theme-changed'));
 }

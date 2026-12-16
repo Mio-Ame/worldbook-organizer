@@ -1516,7 +1516,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-weight: 400 !important;
 }
 
-.wbo-modal.wbo-stitch-modal .wbo-stitch-fav-picker .wbo-stitch-fav-picker-groups .wbo-stitch-status-pill.is-active {
+.wbo-modal.wbo-stitch-modal .wbo-stitch-fav-picker .wbo-stitch-fav-picker-groups .wbo-stitch-status-pill.is-active,
+.wbo-acc-fav-popover .wbo-stitch-fav-picker .wbo-stitch-fav-picker-groups .wbo-stitch-status-pill.is-active {
     background: color-mix(in srgb, var(--wbo-st-active, #4A6578) 18%, var(--wbo-st-card-on)) !important;
     border-color: color-mix(in srgb, var(--wbo-st-active, #4A6578) 55%, var(--wbo-st-border)) !important;
     color: var(--wbo-st-accent-ink, var(--wbo-st-active, #4A6578)) !important;

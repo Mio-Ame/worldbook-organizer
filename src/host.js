@@ -148,6 +148,32 @@ export function getSettings() {
     return ctx.extensionSettings[MODULE_NAME];
 }
 
+/**
+ * Disk-truth worldbook names for conflict checks inside a write lock. Falls back to the
+ * in-memory snapshot only when the host exposes neither list nor settings truth.
+ */
+export async function fetchLatestWorldbookNamesForConflict() {
+    const postJson = async (path) => {
+        try {
+            const res = await fetch(path, { method: 'POST', headers: buildRequestHeaders(), body: '{}' });
+            return res.ok ? await res.json() : null;
+        } catch {
+            return null;
+        }
+    };
+    let diskNames = null;
+    const catalog = await postJson('/api/worldinfo/list');
+    if (Array.isArray(catalog) && catalog.every((book) => typeof book?.file_id === 'string')) {
+        diskNames = catalog.map((book) => book.file_id);
+    }
+    if (!Array.isArray(diskNames)) {
+        const payload = await postJson('/api/settings/get');
+        if (Array.isArray(payload?.world_names)) diskNames = payload.world_names;
+    }
+    if (!Array.isArray(diskNames)) return null;
+    return [...new Set([...getWorldNames(), ...diskNames].map((name) => String(name ?? '').trim()).filter(Boolean))];
+}
+
 /** Group metadata for one worldbook when the entry-grouping feature is enabled. */
 export function getWorldbookEntryGroupConfig(worldName) {
     const clean = String(worldName ?? '').trim();
@@ -1510,8 +1536,10 @@ export async function ensureEmbeddedWorldbookSaved(worldName, characterBook) {
 
     const ctx = getHostContext();
     await ensureWorldInfoModule();
-    if (new Set(getWorldNames()).has(clean)) {
-        return { status: 'exists', name: clean };
+    const lowerClean = clean.toLowerCase();
+    const quickExisting = getWorldNames().find((name) => String(name ?? '').trim().toLowerCase() === lowerClean);
+    if (quickExisting) {
+        return { status: 'exists', name: quickExisting };
     }
 
     const convertFn = _worldInfoModule?.convertCharacterBook || ctx?.convertCharacterBook;
@@ -1522,8 +1550,10 @@ export async function ensureEmbeddedWorldbookSaved(worldName, characterBook) {
     }
 
     return withWorldbookWriteLock(clean, async () => {
-        if (new Set(getWorldNames()).has(clean)) {
-            return { status: 'exists', name: clean };
+        const names = (await fetchLatestWorldbookNamesForConflict()) || getWorldNames();
+        const existing = names.find((name) => String(name ?? '').trim().toLowerCase() === lowerClean);
+        if (existing) {
+            return { status: 'exists', name: existing };
         }
         try {
             const converted = convertFn(deepClone(characterBook));
@@ -1796,7 +1826,7 @@ export async function searchWorldbookEntriesStream({
 }) {
     const list = Array.isArray(worldNames) ? worldNames : [];
     const total = list.length;
-    const step = Math.max(1, Math.min(4, Number(concurrency) || 2));
+    const step = isLowMemMobile() ? 1 : Math.max(1, Math.min(4, Number(concurrency) || 2));
     const abortSignal = signal?.abortSignal
         || (typeof AbortSignal !== 'undefined' && signal instanceof AbortSignal ? signal : undefined);
     let done = 0;
@@ -2677,7 +2707,7 @@ export async function scanWorldbookFingerprintsStream({
     const fingerprints = [];
     let done = 0;
     let cursor = 0;
-    const workers = Math.max(1, Math.min(4, Number(concurrency) || 2));
+    const workers = isLowMemMobile() ? 1 : Math.max(1, Math.min(4, Number(concurrency) || 2));
     const isCancelled = () => Boolean(signal?.aborted || signal?.cancelled);
     const releaseFingerprints = () => { fingerprints.length = 0; };
 
@@ -2885,6 +2915,12 @@ export async function createEmptyWorldbookDirect(worldName) {
     }
 
     return withWorldbookWriteLock(clean, async () => {
+        const freshNames = await fetchLatestWorldbookNamesForConflict();
+        const namesForConflict = freshNames || getWorldNames();
+        const conflictInside = namesForConflict.find((n) => String(n ?? '').trim().toLowerCase() === clean.toLowerCase());
+        if (conflictInside) {
+            return { ok: false, error: `已存在同名世界书「${conflictInside}」` };
+        }
         const emptyData = { entries: {} };
         try {
             const res = await fetch('/api/worldinfo/edit', {

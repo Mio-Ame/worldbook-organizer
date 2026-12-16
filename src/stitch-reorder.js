@@ -1,6 +1,5 @@
 import {
     computeReorderedEntries,
-    deepClone,
 } from './core.js';
 import {
     extractPresetEntriesForStitch,
@@ -72,27 +71,70 @@ export function planStitchEntryReorder(entries, groupConfig, sourceUids, { targe
 }
 
 export function reorderWorldbookDraft(payload, orderedUids) {
-    const next = deepClone(payload);
-    const originals = next.originalData?.entries;
-    const byId = new Map(Object.entries(originals || {}).map(([key, entry]) => [String(entry?.uid ?? entry?.id ?? key), entry]));
+    const next = { ...payload };
+    const srcEntries = payload.entries;
+    next.entries = Array.isArray(srcEntries)
+        ? srcEntries.slice()
+        : (srcEntries && typeof srcEntries === 'object' ? { ...srcEntries } : srcEntries);
+    let originals = null;
+    if (payload.originalData && typeof payload.originalData === 'object') next.originalData = { ...payload.originalData };
+    if (payload.originalData?.entries && typeof payload.originalData.entries === 'object') {
+        originals = Array.isArray(payload.originalData.entries)
+            ? payload.originalData.entries.slice()
+            : { ...payload.originalData.entries };
+        next.originalData.entries = originals;
+    }
+    const byId = new Map(Object.entries(originals || {}).map(([key, entry]) => [
+        String(entry?.uid ?? entry?.id ?? key), { key, entry },
+    ]));
     for (const { key, uid, displayIndex } of computeReorderedEntries(next.entries, orderedUids).updates) {
-        const raw = next.entries[key];
-        raw.displayIndex = displayIndex;
-        if (!raw.extensions || typeof raw.extensions !== 'object' || Array.isArray(raw.extensions)) raw.extensions = {};
-        raw.extensions.display_index = displayIndex;
-        const original = byId.get(uid);
-        if (!original) continue;
-        if (!original.extensions || typeof original.extensions !== 'object' || Array.isArray(original.extensions)) original.extensions = {};
-        original.extensions.display_index = displayIndex;
-        if (Object.hasOwn(original, 'displayIndex')) original.displayIndex = displayIndex;
+        const raw = next.entries?.[key];
+        if (!raw || typeof raw !== 'object') continue;
+        const rawExt = raw.extensions && typeof raw.extensions === 'object' && !Array.isArray(raw.extensions)
+            ? raw.extensions
+            : {};
+        if (raw.displayIndex !== displayIndex || rawExt.display_index !== displayIndex) {
+            next.entries[key] = {
+                ...raw,
+                displayIndex,
+                extensions: { ...rawExt, display_index: displayIndex },
+            };
+        }
+        const hit = byId.get(uid);
+        if (!hit) continue;
+        const original = hit.entry;
+        const originalExt = original.extensions && typeof original.extensions === 'object' && !Array.isArray(original.extensions)
+            ? original.extensions
+            : {};
+        if (originalExt.display_index === displayIndex
+            && (!Object.hasOwn(original, 'displayIndex') || original.displayIndex === displayIndex)) continue;
+        const clonedOriginal = {
+            ...original,
+            extensions: { ...originalExt, display_index: displayIndex },
+        };
+        if (Object.hasOwn(original, 'displayIndex')) clonedOriginal.displayIndex = displayIndex;
+        originals[hit.key] = clonedOriginal;
     }
     return next;
 }
 
 export function reorderPresetDraftEntries(payload, { orderedUids, moved, before }) {
-    const next = deepClone(payload);
+    const next = { ...payload };
+    if (Array.isArray(payload.prompts)) next.prompts = payload.prompts.slice();
+    if (Array.isArray(payload.prompt_order)) {
+        next.prompt_order = payload.prompt_order.map((bucket) => {
+            if (!bucket || typeof bucket !== 'object') return bucket;
+            return { ...bucket, ...(Array.isArray(bucket.order) ? { order: bucket.order.slice() } : {}) };
+        });
+    }
+    if (payload.extensions && typeof payload.extensions === 'object' && !Array.isArray(payload.extensions)) {
+        next.extensions = { ...payload.extensions };
+        if (next.extensions.worldbook_organizer && typeof next.extensions.worldbook_organizer === 'object' && !Array.isArray(next.extensions.worldbook_organizer)) {
+            next.extensions.worldbook_organizer = { ...next.extensions.worldbook_organizer };
+        }
+    }
     const uidOf = (item) => String(item?.identifier ?? '');
-    next.prompts = moveBefore(next.prompts, moved, before, uidOf);
+    next.prompts = moveBefore(Array.isArray(next.prompts) ? next.prompts : [], moved, before, uidOf);
     const active = resolvePresetPromptOrderBucket(next, { createIfMissing: false });
     for (const bucket of Array.isArray(next.prompt_order) ? next.prompt_order : []) {
         if (!Array.isArray(bucket?.order)) continue;

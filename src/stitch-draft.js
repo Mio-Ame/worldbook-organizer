@@ -110,6 +110,95 @@ export function stitchDraftKey(kind, name) {
     return `${cleanKind}::${String(name ?? '').trim()}`;
 }
 
+const PRESET_GROUP_MEMBER_KEYS = ['promptIds', 'identifiers', 'prompts', 'entries', 'members', 'items', 'ids', 'uids'];
+
+function clonePresetPromptGroupObject(group) {
+    if (!group || typeof group !== 'object' || Array.isArray(group)) return group;
+    const copy = { ...group };
+    for (const key of PRESET_GROUP_MEMBER_KEYS) {
+        if (Array.isArray(group[key])) copy[key] = group[key].slice();
+    }
+    return copy;
+}
+
+function clonePresetPromptGroups(ppg) {
+    if (!ppg || typeof ppg !== 'object' || Array.isArray(ppg)) return ppg;
+    const copy = { ...ppg };
+    if (Array.isArray(ppg.groups)) copy.groups = ppg.groups.map(clonePresetPromptGroupObject);
+    for (const key of ['prompts', 'assignments']) {
+        const map = ppg[key];
+        if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
+        const nextMap = { ...map };
+        for (const [pid, value] of Object.entries(nextMap)) {
+            if (value && typeof value === 'object' && !Array.isArray(value)) nextMap[pid] = { ...value };
+        }
+        copy[key] = nextMap;
+    }
+    return copy;
+}
+
+/** Copy-on-write shell for a preset payload; untouched prompts/extension buckets keep their references. */
+function clonePresetForStructuralMutation(payload) {
+    const next = { ...payload };
+    if (Array.isArray(payload.prompts)) {
+        next.prompts = payload.prompts.map((prompt) => (
+            prompt && typeof prompt === 'object' && !Array.isArray(prompt) ? { ...prompt } : prompt
+        ));
+    }
+    if (Array.isArray(payload.prompt_order)) {
+        next.prompt_order = payload.prompt_order.map((bucket) => {
+            if (!bucket || typeof bucket !== 'object') return bucket;
+            return {
+                ...bucket,
+                ...(Array.isArray(bucket.order)
+                    ? { order: bucket.order.map((item) => (item && typeof item === 'object' ? { ...item } : item)) }
+                    : {}),
+            };
+        });
+    }
+    if (Array.isArray(payload.entries)) next.entries = payload.entries.slice();
+    else if (payload.entries && typeof payload.entries === 'object') next.entries = { ...payload.entries };
+    for (const key of ['presetPromptGroups', 'prompt_groups', 'promptGroups']) {
+        if (payload[key] && typeof payload[key] === 'object' && !Array.isArray(payload[key])) {
+            next[key] = clonePresetPromptGroups(payload[key]);
+        }
+    }
+    if (!payload.extensions || typeof payload.extensions !== 'object' || Array.isArray(payload.extensions)) return next;
+    const ext = { ...payload.extensions };
+    next.extensions = ext;
+    for (const [key, bucket] of Object.entries(ext)) {
+        if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) continue;
+        if (key === 'presetPromptGroups' || key === 'prompt_groups' || key === 'promptGroups') {
+            ext[key] = clonePresetPromptGroups(bucket);
+            continue;
+        }
+        if (key === 'worldbook_organizer') {
+            const ownBucket = { ...bucket };
+            ext[key] = ownBucket;
+            if (ownBucket.presetPromptGroups && typeof ownBucket.presetPromptGroups === 'object' && !Array.isArray(ownBucket.presetPromptGroups)) {
+                ownBucket.presetPromptGroups = clonePresetPromptGroups(ownBucket.presetPromptGroups);
+            }
+            continue;
+        }
+        if (bucket.presetPromptGroups && typeof bucket.presetPromptGroups === 'object' && !Array.isArray(bucket.presetPromptGroups)) {
+            ext[key] = { ...bucket, presetPromptGroups: clonePresetPromptGroups(bucket.presetPromptGroups) };
+        }
+    }
+    if (Array.isArray(ext.entryGrouping)) {
+        ext.entryGrouping = ext.entryGrouping.map((group) => (group && typeof group === 'object' ? { ...group } : group));
+    }
+    return next;
+}
+
+function cloneDraftPayloadShell(payload) {
+    const next = { ...payload };
+    if (Array.isArray(payload.prompts)) next.prompts = payload.prompts.slice();
+    if (Array.isArray(payload.prompt_order)) next.prompt_order = payload.prompt_order.slice();
+    if (Array.isArray(payload.entries)) next.entries = payload.entries.slice();
+    else if (payload.entries && typeof payload.entries === 'object') next.entries = { ...payload.entries };
+    return next;
+}
+
 export function overlayPendingWbGroupAssigns(baseConfig, pendingAssigns = []) {
     if (!baseConfig || !Array.isArray(pendingAssigns) || pendingAssigns.length === 0) {
         return baseConfig;
@@ -310,20 +399,21 @@ export function applyDraftToggleEntries(kind, payload, uids, nextEnabled) {
     const afterStates = [];
     if (kind === 'preset') {
         if (!Array.isArray(payload.prompts)) return { ok: false, error: '预设草稿无效' };
-        const next = deepClone(payload);
+        const next = clonePresetForStructuralMutation(payload);
         if (!Array.isArray(next.prompt_order)) next.prompt_order = [];
         const bucket = resolvePresetPromptOrderBucket(next, { createIfMissing: true });
         if (!bucket) return { ok: false, error: '预设草稿无效' };
         if (!Array.isArray(bucket.order)) bucket.order = [];
-        const promptById = new Map(next.prompts.map((prompt) => [String(prompt?.identifier ?? ''), prompt]));
+        const promptIndexById = new Map(next.prompts.map((prompt, index) => [String(prompt?.identifier ?? ''), index]));
         const orderById = new Map(bucket.order.map((item) => [String(item?.identifier ?? ''), item]));
         for (const uid of cleanUids) {
-            const prompt = promptById.get(uid);
+            const promptIndex = promptIndexById.get(uid);
+            const prompt = promptIndex === undefined ? null : next.prompts[promptIndex];
             if (!prompt || typeof prompt !== 'object') continue;
             const orderEntry = orderById.get(uid);
             const effectiveBefore = orderEntry ? Boolean(orderEntry.enabled ?? prompt.enabled) : Boolean(prompt.enabled);
             const before = JSON.stringify([Boolean(prompt.enabled ?? effectiveBefore), effectiveBefore]);
-            prompt.enabled = nextOn;
+            next.prompts[promptIndex] = { ...prompt, enabled: nextOn };
             if (orderEntry) {
                 orderEntry.enabled = nextOn;
             } else {
@@ -352,7 +442,7 @@ export function applyDraftToggleEntries(kind, payload, uids, nextEnabled) {
         };
     }
     if (!payload.entries || typeof payload.entries !== 'object') return { ok: false, error: '世界书草稿无效' };
-    const next = deepClone(payload);
+    const next = cloneDraftPayloadShell(payload);
     const toggleState = (entry) => JSON.stringify([
         Boolean(entry.disable ?? (entry.enabled === undefined ? false : !entry.enabled)),
         entry.enabled ?? null,
@@ -428,8 +518,8 @@ export function applyDraftPatchEntry(kind, payload, uid, patch = {}) {
 
 export function applyDraftCreateEntry(kind, payload, initialFields = {}) {
     if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
-    const next = deepClone(payload);
     if (kind === 'preset') {
+        const next = clonePresetForStructuralMutation(payload);
         if (!Array.isArray(next.prompts)) next.prompts = [];
         const existingIds = new Set(next.prompts.map((p) => String(p?.identifier ?? '').trim()).filter(Boolean));
         for (const b of Array.isArray(next.prompt_order) ? next.prompt_order : []) {
@@ -453,10 +543,13 @@ export function applyDraftCreateEntry(kind, payload, initialFields = {}) {
         bucket.order.push({ identifier: created.identifier, enabled: created.enabled !== false });
         return { ok: true, uid: created.identifier, nextPayload: next };
     }
-    if (!next.entries || typeof next.entries !== 'object') next.entries = {};
+    const entries = payload.entries && typeof payload.entries === 'object'
+        ? (Array.isArray(payload.entries) ? payload.entries.slice() : { ...payload.entries })
+        : {};
+    const next = { ...payload, entries };
     const title = String(initialFields.title ?? initialFields.comment ?? '新建条目').trim() || '新建条目';
     // WHY: The native factory allocates the UID and reads comment/key from its patch.
-    const raw = createNewRawWorldEntry(next.entries, {
+    const raw = createNewRawWorldEntry(entries, {
         comment: title,
         key: initialFields.keys ?? initialFields.key ?? [],
         keysecondary: initialFields.keysecondary ?? initialFields.secondaryKeys ?? [],
@@ -470,8 +563,8 @@ export function applyDraftCreateEntry(kind, payload, initialFields = {}) {
             ? (Number.isFinite(Number(initialFields.role)) ? Number(initialFields.role) : presetRoleToWorldbookRole(initialFields.role))
             : undefined,
     });
-    if (Array.isArray(next.entries)) next.entries.push(raw);
-    else next.entries[raw.uid] = raw;
+    if (Array.isArray(entries)) entries.push(raw);
+    else entries[raw.uid] = raw;
     return { ok: true, uid: String(raw.uid), nextPayload: next };
 }
 
@@ -481,7 +574,7 @@ export function applyDraftDeleteEntries(kind, payload, uids = []) {
     if (idSet.size === 0) return { ok: false, error: '未选择要删除的条目' };
 
     if (kind === 'preset') {
-        const next = { ...payload };
+        const next = clonePresetForStructuralMutation(payload);
         const orig = Array.isArray(payload.prompts) ? payload.prompts : [];
         let deletedCount = 0;
         next.prompts = orig.filter((p) => {
@@ -503,14 +596,6 @@ export function applyDraftDeleteEntries(kind, payload, uids = []) {
             });
         }
         if (deletedCount === 0) return { ok: false, error: '未在预设中找到要删除的条目' };
-        if (payload.extensions && typeof payload.extensions === 'object' && !Array.isArray(payload.extensions)) {
-            next.extensions = deepClone(payload.extensions);
-        }
-        for (const topKey of ['presetPromptGroups', 'prompt_groups', 'promptGroups']) {
-            if (payload[topKey] && typeof payload[topKey] === 'object') {
-                next[topKey] = deepClone(payload[topKey]);
-            }
-        }
         const holders = findAuthoritativePresetGroupHolders(next);
         for (const { ppg } of holders.thirdParty) removeIdsFromPresetGroupCollection(ppg, idSet);
         if (holders.own) removeIdsFromPresetGroupCollection(holders.own, idSet);
@@ -566,35 +651,60 @@ export function applyDraftDeleteEntries(kind, payload, uids = []) {
 export function applyDraftBatchReplace(kind, payload, patches = []) {
     if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
     const list = Array.isArray(patches) ? patches : [];
-    const next = deepClone(payload);
     const preset = kind === 'preset';
-    const entries = preset ? next.prompts : next.entries;
-    const byUid = new Map(Object.entries(entries || {}).flatMap(([key, entry]) => (
-        entry && typeof entry === 'object' ? [[String(preset ? entry.identifier : entry.uid ?? key), entry]] : []
-    )));
+    const next = cloneDraftPayloadShell(payload);
+    if (preset) {
+        next.prompts = Array.isArray(payload.prompts) ? payload.prompts.slice() : [];
+    } else if (Array.isArray(payload.entries)) {
+        next.entries = payload.entries.slice();
+    } else {
+        next.entries = payload.entries && typeof payload.entries === 'object' ? { ...payload.entries } : {};
+    }
+    const byUid = new Map();
+    if (preset) {
+        next.prompts.forEach((entry, index) => {
+            if (entry && typeof entry === 'object') byUid.set(String(entry.identifier ?? ''), { array: true, key: index, entry });
+        });
+    } else if (Array.isArray(next.entries)) {
+        next.entries.forEach((entry, index) => {
+            if (entry && typeof entry === 'object') byUid.set(String(entry.uid ?? index), { array: true, key: index, entry });
+        });
+    } else {
+        for (const [key, entry] of Object.entries(next.entries)) {
+            if (entry && typeof entry === 'object') byUid.set(String(entry.uid ?? key), { array: false, key, entry });
+        }
+    }
     const titleKey = preset ? 'name' : 'comment';
     let changedCount = 0;
     for (const p of list) {
-        const entry = byUid.get(String(p?.uid ?? ''));
-        if (!entry) continue;
+        const loc = byUid.get(String(p?.uid ?? ''));
+        if (!loc) continue;
         // WHY: The replacement form supplies title and keys, while native books store comment and key.
         const changes = { content: p.content, [titleKey]: p.title };
         if (!preset && Array.isArray(p.keys)) changes.key = p.keys;
         let changed = false;
+        let entryCopy = null;
         for (const [key, value] of Object.entries(changes)) {
             if (value === undefined) continue;
-            const old = entry[key];
+            const old = loc.entry[key];
             if (Array.isArray(value)) {
                 if (Array.isArray(old) && old.length === value.length && value.every((item, i) => item === old[i])) continue;
-                entry[key] = [...value];
+                if (!entryCopy) entryCopy = { ...loc.entry };
+                entryCopy[key] = [...value];
             } else {
                 const text = String(value);
                 if (text === String(old ?? '')) continue;
-                entry[key] = text;
+                if (!entryCopy) entryCopy = { ...loc.entry };
+                entryCopy[key] = text;
             }
             changed = true;
         }
-        if (changed) changedCount += 1;
+        if (changed && entryCopy) {
+            if (preset) next.prompts[loc.key] = entryCopy;
+            else next.entries[loc.key] = entryCopy;
+            loc.entry = entryCopy;
+            changedCount += 1;
+        }
     }
     return { ok: true, changedCount, nextPayload: next };
 }
@@ -753,7 +863,7 @@ export function applyDraftStitchEntries({
         : resolvedRawList;
     const enableSingleFavorite = srcKind === 'favorites' && cleanUids.length === 1;
 
-    const nextDst = deepClone(dstPayload);
+    const nextDst = cloneDraftPayloadShell(dstPayload);
     if (dstKind === 'worldbook') {
         let wbInputs = rawList.map((src) => {
             if (srcKind === 'worldbook' || src.comment !== undefined) return src;
@@ -885,7 +995,7 @@ export function applyDraftMigrateEntries({
     const rawList = resolveSourceRawListForStitch(srcKind, srcPayload, [], cleanPlans.map((p) => String(p.sourceUid)));
     if (rawList.length === 0) return { ok: false, error: '未找到所选来源条目' };
 
-    const nextDst = deepClone(dstPayload);
+    const nextDst = cloneDraftPayloadShell(dstPayload);
     if (dstKind === 'worldbook') {
         const wbSources = srcKind === 'worldbook'
             ? rawList
@@ -961,7 +1071,7 @@ export function applyDraftCreatePresetGroup(payload, groupName, uids = [], optio
     const name = String(groupName ?? '').trim();
     if (!payload || !Array.isArray(payload.prompts)) return { ok: false, error: '预设数据无效' };
     if (!name) return { ok: false, error: '分组名不能为空' };
-    const next = deepClone(payload);
+    const next = clonePresetForStructuralMutation(payload);
     const holders = findAuthoritativePresetGroupHolders(next);
     if (!holders.stitchLayout && !holders.thirdParty.length && !holders.own && holders.rangeGroups) {
         const discovered = options.groupConfig || discoverPresetPromptGroups(options.presetName || '', next, options.extensionSettings ?? null);
@@ -994,7 +1104,7 @@ export function applyDraftRenamePresetGroup(payload, groupId, newName, options =
     const gid = String(groupId ?? '').trim();
     const name = String(newName ?? '').trim();
     if (!payload || !gid || !name) return { ok: false, error: '分组名或标识无效' };
-    const next = deepClone(payload);
+    const next = clonePresetForStructuralMutation(payload);
     const resolved = resolveEditablePresetGroupHolder(next, options);
     if (resolved?.kind === 'ppg' && Array.isArray(resolved.ppg?.groups)) {
         const groups = resolved.ppg.groups;
@@ -1038,7 +1148,7 @@ function removePresetGroup(payload, groupId, { presetName = '', confirmedIds, de
     if (confirmedIds && (confirmedIds.length !== idSet.size || confirmedIds.some((id) => !idSet.has(id)))) {
         return { ok: false, error: '组内条目已变化，请重新确认' };
     }
-    const next = deepClone(payload);
+    const next = clonePresetForStructuralMutation(payload);
     const holders = findAuthoritativePresetGroupHolders(next);
     if (!holders.stitchLayout && !holders.thirdParty.length && !holders.own && holders.rangeGroups) {
         const rgIdx = holders.rangeGroups.findIndex((r, idx) => String(r?.id ?? `eg_${idx}`).trim() === gid);
@@ -1080,7 +1190,7 @@ export function applyDraftTogglePresetGroupEnabled(payload, groupId, enabled, op
     const gid = String(groupId ?? '').trim();
     if (!payload || !gid || gid === '__ungrouped__') return { ok: false, error: '预设或分组标识无效' };
     const nextOn = Boolean(enabled);
-    const next = deepClone(payload);
+    const next = clonePresetForStructuralMutation(payload);
     const resolved = resolveEditablePresetGroupHolder(next, options);
 
     let targetGroup = null;
@@ -1146,7 +1256,7 @@ export function applyDraftReorderPresetGroups(payload, orderedGroupIds = [], gro
     if (!payload || !Array.isArray(orderedGroupIds) || orderedGroupIds.length === 0) {
         return { ok: false, error: '预设数据或分组顺序为空' };
     }
-    const next = deepClone(payload);
+    const next = clonePresetForStructuralMutation(payload);
     const holders = findAuthoritativePresetGroupHolders(next);
     if (!holders.stitchLayout && !holders.thirdParty.length && !holders.own && holders.rangeGroups) {
         if (holders.rangeGroups.length < 2) return { ok: false, error: '未在预设中找到可调序的分组' };

@@ -1,15 +1,29 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const bump = (p, from, to) => writeFileSync(p, readFileSync(p, 'utf8').split(from).join(to), 'utf8');
-bump('manifest.json', '2.35.32', '2.35.33');
-bump('index.js', "'2.35.32'", "'2.35.33'");
-const note = [
-    '### Bind popup grouping and titles (2026-11-28 v2.35.33)',
-    '- Build optgroups whenever any group or bare book exists (drop the two-group early return).',
-    '- Read the real name from state.element.dataset.wboRealName before the meta lookup so primaryTitle applies.',
-    '- Tests: unit 245/245; native-picker-window 24/24.',
-    '',
-    '',
-].join('\n');
-writeFileSync('NEXT.md', note + readFileSync('NEXT.md', 'utf8'), 'utf8');
-console.log('bumped');
+const root = dirname(fileURLToPath(import.meta.url));
+const version = String(process.argv[2] ?? '').trim();
+if (!/^\d+\.\d+\.\d+$/.test(version)) {
+    console.error('Usage: node bump.mjs <major.minor.patch>');
+    process.exit(1);
+}
+
+const targets = [
+    { file: 'manifest.json', pattern: /("version"\s*:\s*")[^"]+(")/ },
+    { file: 'src/style-manifest.js', pattern: /(STYLE_ASSET_VERSION\s*=\s*')[^']+(')/ },
+    { file: 'src/native-filter.js', pattern: /(PLUGIN_VERSION\s*=\s*')[^']+(')/ },
+    { file: 'style.css', pattern: /(\/\* Worldbook Organizer styles v)\d+\.\d+\.\d+( \*\/)/ },
+];
+
+for (const { file, pattern } of targets) {
+    const path = resolve(root, file);
+    const source = readFileSync(path, 'utf8');
+    if (!pattern.test(source)) {
+        console.error(`Version pattern not found in ${file}`);
+        process.exit(1);
+    }
+    const next = source.replace(pattern, `$1${version}$2`);
+    if (next !== source) writeFileSync(path, next, 'utf8');
+    console.log(`${file} -> ${version}`);
+}

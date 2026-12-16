@@ -671,7 +671,7 @@ function openSettingsModal() {
                     </div>
                     <label class="wbo-check-line">
                         <span>这个脚本在用吗</span>
-                        <select data-setting-select="enhancedScriptMode">
+                        <select class="wbo-select" data-setting-select="enhancedScriptMode">
                             <option value="auto">自动检测（推荐）</option>
                             <option value="on">当作已启用（强制适配）</option>
                             <option value="off">当作未启用</option>

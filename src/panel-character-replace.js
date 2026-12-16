@@ -32,6 +32,7 @@ async function preparePreview(avatar, file) {
 function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     let view;
     let busy = false;
+    let confirming = false;
     let finished = false;
     let closed = false;
     const lifecycle = new AbortController();
@@ -129,18 +130,22 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     }
 
     function migrateEntry(side, uid) {
+        if (busy || confirming || finished || closed) return;
         const result = migrations.migrate(side, uid, { left, right });
         if (result.ok) refreshAfterDraftMigration();
         else showToast('warning', result.error || '无法迁入草稿。');
     }
 
     function migrateEntries(side, uids) {
+        if (busy || confirming || finished || closed) return;
         const result = migrations.migrateMany(side, uids, { left, right });
         if (result.migrated) refreshAfterDraftMigration();
     }
 
     async function undoMigration(side, uid) {
+        if (busy || confirming || finished || closed) return;
         if (!(await confirmEditedMigrationIfNeeded(side, uid))) return;
+        if (busy || confirming || finished || closed) return;
         const result = migrations.undo(side, uid, { left, right }, () => true);
         if (result.ok) refreshAfterDraftMigration();
         else if (!result.canceled) showToast('warning', result.error || '无法撤销迁入。');
@@ -160,13 +165,16 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     }
 
     async function undoMigrations(side, uids) {
+        if (busy || confirming || finished || closed) return;
         let undone = 0;
         let canceled = false;
         for (const uid of uids || []) {
+            if (busy || confirming || finished || closed) break;
             if (!(await confirmEditedMigrationIfNeeded(side, uid))) {
                 canceled = true;
                 continue;
             }
+            if (busy || confirming || finished || closed) break;
             const result = migrations.undo(side, uid, { left, right }, () => true);
             if (result.ok) undone += 1;
             else if (result.canceled) canceled = true;
@@ -262,7 +270,9 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         });
     });
     const confirmWrite = (mode) => guard(async () => {
-        if (busy || finished || !source || !right) return;
+        if (busy || confirming || finished || closed || !source || !right) return;
+        confirming = true;
+        try {
         const replacing = mode === 'replace';
         const cardName = incoming.card.data.name || incoming.file.name;
         const confirmed = await openInPluginConfirm(
@@ -273,7 +283,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                     : '为当前旧角色创建并绑定一本新的世界书？',
             { confirmText: replacing ? '确认替换' : '确认保存' },
         );
-        if (!confirmed) return;
+        if (!confirmed || closed || busy || finished || !source || !right) return;
         busy = true;
         updateActions();
         status.textContent = '正在保存…';
@@ -298,6 +308,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                     };
                 }
                 left = createReplacementDraft(source.oldBook);
+                migrations = createReplacementMigrationManager();
                 saveOld.textContent = source.oldBookFromBinding ? '仅更新旧世界书' : '另存旧栏为新世界书';
                 showOverview();
                 status.textContent = '旧世界书已保存，可继续用新卡替换角色。';
@@ -310,6 +321,9 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         } finally {
             busy = false;
             updateActions();
+        }
+        } finally {
+            confirming = false;
         }
     });
     saveOld.addEventListener('click', () => confirmWrite('save'));

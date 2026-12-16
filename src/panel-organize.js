@@ -171,7 +171,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         activeAiAbort = null;
     };
 
-    const { modal } = createSubModal(
+    const { modal, overlay } = createSubModal(
         '整理世界书',
         `
             <div class="wbo-pinned-tabs-bar" id="wbo-ai-tabs">
@@ -595,6 +595,13 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             wide: true,
             pinnedLayout: true,
             desktopWindowId: 'organize',
+            closeProtection: {
+                isProtected: () => applyInFlight,
+                requestClose: () => {
+                    if (applyInFlight) return;
+                    closeSubModal({ overlay });
+                },
+            },
             onCleanup: () => {
                 cancelAiRun();
                 if (ruleSaveTimer) {
@@ -2395,7 +2402,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         switchAiTab(lastOrganizeSourceTab);
     });
 
-    modal.querySelector('#wbo-ai-cancel-btn')?.addEventListener('click', closeSubModal);
+    modal.querySelector('#wbo-ai-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
 
     const applyProgressBox = modal.querySelector('#wbo-apply-progress-box');
     const applyCancelBtn = modal.querySelector('#wbo-ai-cancel-btn');
@@ -2607,7 +2614,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             await _callbacks.onRescan();
 
             if (failedItems.length === 0) {
-                closeSubModal();
+                closeSubModal({ overlay });
                 showToast('success', `真实改名完成：成功 ${completedRenames.length} 本`);
                 return;
             }
@@ -2660,9 +2667,10 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                         }
                     } finally {
                         applyInFlight = false;
+                        if (applyCancelBtn instanceof HTMLButtonElement) applyCancelBtn.disabled = false;
                     }
                 });
-                applyProgressBox.querySelector('#wbo-apply-keep-close-btn')?.addEventListener('click', closeSubModal);
+                applyProgressBox.querySelector('#wbo-apply-keep-close-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
             }
             return;
         }
@@ -2676,7 +2684,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             chosen,
             (name) => Boolean(classification.byName.get(name)?.isCharBound),
         );
-        closeSubModal();
+        closeSubModal({ overlay });
         await _callbacks.onMutation({ save: true });
         const extra = createdGroups.length > 0 ? `，新建分组：${createdGroups.join('、')}` : '';
         showToast('success', `已应用 ${appliedCount} 本世界书的显示名与分组${extra}`);

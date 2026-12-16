@@ -394,7 +394,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             name: cleanName,
             createdAt: existing ? existing.createdAt : now,
             updatedAt: now,
-        });
+        }, { clone: false });
 
         const db = await getDb();
         if (db) {
@@ -403,7 +403,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
                 const store = tx.objectStore(STORE_NAME);
                 await runIdbRequest(tx, () => store.put(record));
                 lastBackend = 'indexedDB';
-                return { ok: true, project: deepClone(record), backend: 'indexedDB' };
+                return { ok: true, project: record, backend: 'indexedDB' };
             } catch {
                 dbPromise = null;
                 idbDisabled = true;
@@ -416,7 +416,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
         else listNow.unshift(record);
         const written = writeFallbackList(listNow);
         if (!written.ok) return { ok: false, error: '保存缝合项目失败' };
-        return { ok: true, project: deepClone(record), backend: written.backend };
+        return { ok: true, project: record, backend: written.backend };
     }
 
     async function rename(id, newName) {
@@ -431,7 +431,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             name: cleanName,
             createdAt: existing.createdAt,
             updatedAt: Date.now(),
-        });
+        }, { clone: false });
 
         const db = await getDb();
         if (db) {
@@ -440,7 +440,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
                 const store = tx.objectStore(STORE_NAME);
                 await runIdbRequest(tx, () => store.put(updated));
                 lastBackend = 'indexedDB';
-                return { ok: true, project: deepClone(updated), backend: 'indexedDB' };
+                return { ok: true, project: updated, backend: 'indexedDB' };
             } catch {
                 dbPromise = null;
                 idbDisabled = true;
@@ -453,7 +453,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
         else listNow.unshift(updated);
         const written = writeFallbackList(listNow);
         if (!written.ok) return { ok: false, error: '重命名缝合项目失败' };
-        return { ok: true, project: deepClone(updated), backend: written.backend };
+        return { ok: true, project: updated, backend: written.backend };
     }
 
     async function remove(id) {
@@ -606,7 +606,7 @@ export function planStitchProjectRestore(
     if (!projectRecord || typeof projectRecord !== 'object') {
         return { ok: false, error: '项目数据无效' };
     }
-    const normalized = normalizeProjectRecord(projectRecord);
+    const normalized = normalizeProjectRecord(projectRecord, { clone: false });
     const workspace = deepClone(normalized.workspace);
     const wbSet = new Set((availableWorldbooks || []).map((x) => String(x ?? '').trim()).filter(Boolean));
     const presetSet = new Set((availablePresets || []).map((x) => String(x ?? '').trim()).filter(Boolean));
@@ -704,13 +704,13 @@ export function planStitchProjectRestore(
         ]);
     }
 
-    const undoStack = deepClone(normalized.undoStack || []).filter((record) => {
+    const undoStack = (normalized.undoStack || []).filter((record) => {
         if (!record || typeof record !== 'object') return false;
         const targetKey = String(
             record.targetKey || stitchDraftKey(record.targetKind, record.targetName || record.targetWorldName || ''),
         );
         return writableKeys.has(targetKey);
-    });
+    }).map((record) => deepClone(record));
 
     return {
         ok: true,

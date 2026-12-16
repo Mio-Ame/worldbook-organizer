@@ -55,6 +55,7 @@ export function watchCharacterReplaceDialogs(signal, mount) {
         }
         const candidates = new Set();
         for (const record of records) {
+            if (record.target instanceof Element && record.target.closest('.wbo-modal, .wbo-modal-overlay')) continue;
             const enclosing = record.target.parentElement?.closest(openDialogSelector);
             if (enclosing) candidates.add(enclosing);
             if (record.target.matches?.(openDialogSelector)) candidates.add(record.target);

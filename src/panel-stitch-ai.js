@@ -961,7 +961,7 @@ export function openStitchAiModal({
                     ${ENTRY_CATEGORIES.map((c) => `<button type="button" class="wbo-stitch-chip-btn${state.category === c.id ? ' is-active' : ''}" data-stai-cat="${c.id}">${esc(c.label)}</button>`).join('')}
                 </div>
             </div>`}
-            ${isOpt ? renderDirectionCard(state.targetSide === 'left' ? state.leftKind : state.rightKind) : ''}
+            ${isOpt ? renderDirectionCard(getSidesState?.()?.[state.targetSide]?.kind || '') : ''}
             ${isOpt ? renderReferenceCard() : ''}
             <div class="wbo-stai-card">
                 <div class="wbo-stai-card-head">
@@ -1349,7 +1349,7 @@ export function openStitchAiModal({
                 if (side !== state.targetSide) {
                     state.targetSide = side;
                     // The style direction is worded per target kind; swap it instead of leaving a stale label.
-                    const nextKind = side === 'left' ? state.leftKind : state.rightKind;
+                    const nextKind = getSidesState?.()?.[side]?.kind || '';
                     for (const d of [...state.directions]) {
                         if (!isStyleDirection(d)) continue;
                         state.directions.delete(d);
@@ -1491,7 +1491,7 @@ export function openStitchAiModal({
         const commitCustomDirection = () => {
             const value = String(state.customDirectionDraft || '').trim();
             if (!value) return;
-            const kind = state.targetSide === 'left' ? state.leftKind : state.rightKind;
+            const kind = getSidesState?.()?.[state.targetSide]?.kind || '';
             const styleDir = optimizeStyleDirection(kind);
             if (!OPTIMIZE_DIRECTIONS.includes(value) && value !== styleDir && !isStyleDirection(value)) {
                 state.directions.add(value);

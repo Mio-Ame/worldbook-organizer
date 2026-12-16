@@ -28,6 +28,7 @@ import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 import { verifyNativeDraftBase } from './host-native-write-safety.js';
 import {
     emitBridgeEvent,
+    fetchLatestWorldbookNamesForConflict,
     fetchWorldInfoUncached,
     flushWorldInfoListRefresh,
     getHostContext,
@@ -1805,7 +1806,8 @@ export async function saveBookAsCopyDirect(kind, sourceName, newName) {
         const data = await fetchWorldInfoUncached(cleanSrc);
         if (!data || typeof data !== 'object') return { ok: false, error: `无法读取世界书「${cleanSrc}」` };
         return withWorldbookWriteLock(cleanNew, async () => {
-            const conflictInside = getWorldNames().find((n) => String(n ?? '').trim().toLowerCase() === lowerNew);
+            const freshNames = await fetchLatestWorldbookNamesForConflict();
+            const conflictInside = (freshNames || getWorldNames()).find((n) => String(n ?? '').trim().toLowerCase() === lowerNew);
             if (conflictInside) return { ok: false, error: `已存在同名世界书「${conflictInside}」` };
             try {
                 const res = await fetch('/api/worldinfo/edit', {
@@ -1912,7 +1914,8 @@ export async function saveImportedBookDirect(kind, name, payload, { background =
         const conflict = getWorldNames().find((n) => String(n ?? '').trim().toLowerCase() === lowerClean);
         if (conflict) return { ok: false, error: `已存在同名世界书「${conflict}」` };
         return withWorldbookWriteLock(clean, async () => {
-            const conflictInside = getWorldNames().find((n) => String(n ?? '').trim().toLowerCase() === lowerClean);
+            const freshNames = await fetchLatestWorldbookNamesForConflict();
+            const conflictInside = (freshNames || getWorldNames()).find((n) => String(n ?? '').trim().toLowerCase() === lowerClean);
             if (conflictInside) return { ok: false, error: `已存在同名世界书「${conflictInside}」` };
             try {
                 const res = await fetch('/api/worldinfo/edit', {

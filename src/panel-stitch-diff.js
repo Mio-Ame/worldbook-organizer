@@ -770,6 +770,11 @@ export function mountEntryCompareDiffView(root, {
     function handleAppendSelection(side) {
         const sel = side === 'left' ? state.leftSel : state.rightSel;
         const tgtDraft = side === 'left' ? state.rightDraft : state.leftDraft;
+        const tgtCanPersist = side === 'left' ? canPersistRight : canPersistLeft;
+        if (!tgtCanPersist) {
+            showToast('info', '对面为只读或未选择目标，无法写入');
+            return;
+        }
         if (!sel) {
             showToast('info', '请先在正文中选中要追加的片段');
             return;

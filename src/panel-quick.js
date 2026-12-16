@@ -1220,6 +1220,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
             ensureDropdownSurface(pop, qhubBodyEl, null, {
                 reference: () => createHostWorldbookSurfaceReference(anchorEl),
                 opaqueShellBase: true,
+                observe: false,
             });
         } catch { /* fallback to opaque CSS surface */ }
     }
