@@ -168,19 +168,36 @@
     gap: 4px;
     flex: 0 0 auto;
 }
-.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn,
-.wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn {
-    height: auto !important;
-    min-height: 30px !important;
-    padding: 4px 8px !important;
+.wbo-es-overlay .wbo-es-book-actions .wbo-link-btn {
+    height: 22px !important;
+    min-height: 22px !important;
+    padding: 0 7px !important;
+    gap: 4px !important;
     border: 1px solid color-mix(in srgb, var(--wbo-border) 76%, var(--wbo-fg) 24%) !important;
-    border-radius: 7px !important;
+    border-radius: 5px !important;
     background: var(--wbo-bg-elevated) !important;
     color: var(--wbo-fg) !important;
     font-size: 11.5px !important;
-    line-height: 1.2 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
     text-decoration: none !important;
     box-shadow: 0 1px 1px color-mix(in srgb, var(--wbo-fg) 5%, transparent) !important;
+    opacity: 1 !important;
+}
+.wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn {
+    height: 20px !important;
+    min-height: 20px !important;
+    padding: 0 6px !important;
+    gap: 5px !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-border) 88%, var(--wbo-fg) 12%) !important;
+    border-radius: 5px !important;
+    background: color-mix(in srgb, var(--wbo-bg-elevated) 76%, var(--wbo-surface)) !important;
+    color: color-mix(in srgb, var(--wbo-fg) 84%, var(--wbo-fg-muted)) !important;
+    font-size: 11px !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    text-decoration: none !important;
+    box-shadow: none !important;
     opacity: 1 !important;
 }
 .wbo-es-overlay .wbo-es-book-actions .wbo-link-btn:hover,
@@ -198,7 +215,7 @@
 }
 
 .wbo-es-overlay .wbo-es-entry { border-bottom-color: color-mix(in srgb, var(--wbo-border) 80%, transparent); }
-.wbo-es-overlay .wbo-es-entry-sum { gap: 6px; padding: 11px 13px 12px 20px; }
+.wbo-es-overlay .wbo-es-entry-sum { gap: 6px; padding: 11px 14px 12px 14px; }
 .wbo-es-overlay .wbo-es-entry-head { flex-wrap: nowrap; align-items: center; gap: 5px 8px; }
 .wbo-es-overlay .wbo-es-entry-title-group { flex-wrap: nowrap; flex: 1 1 auto; min-width: 0; gap: 5px; overflow: hidden; }
 .wbo-es-overlay .wbo-es-entry-title {
@@ -213,7 +230,7 @@
     text-overflow: ellipsis;
 }
 .wbo-es-overlay .wbo-es-tag-muted { flex: 0 0 auto; white-space: nowrap; }
-.wbo-es-overlay .wbo-es-entry-actions { flex: 0 0 auto; gap: 3px; white-space: nowrap; }
+.wbo-es-overlay .wbo-es-entry-actions { flex: 0 0 auto; gap: 5px; white-space: nowrap; }
 .wbo-es-overlay .wbo-es-entry-keys {
     padding-left: 17px;
     color: var(--wbo-fg-muted);
@@ -245,7 +262,7 @@
 .wbo-es-overlay .wbo-es-entry:not([open]) > .wbo-es-entry-body-wrap { display: none !important; }
 .wbo-es-overlay .wbo-es-entry[open] > .wbo-es-entry-body-wrap { display: block; }
 .wbo-es-overlay .wbo-es-entry-body-wrap {
-    padding: 0 13px 12px 37px;
+    padding: 0 14px 12px 14px;
 }
 .wbo-es-overlay .wbo-es-entry-body-scroll {
     box-sizing: border-box;
@@ -321,14 +338,12 @@
     .wbo-es-overlay .wbo-es-book-glyph { width: 18px; height: 18px; }
     .wbo-es-overlay .wbo-es-book-glyph svg { width: 15px; height: 15px; }
     .wbo-es-overlay .wbo-es-book-title { font-size: 13.5px; line-height: 1.25; }
-    .wbo-es-overlay .wbo-es-book-meta { max-width: 8.5em; padding: 2px 6px; font-size: 10px; }
-    .wbo-es-overlay .wbo-es-book-actions { width: auto; flex: 0 0 auto; justify-content: flex-end; flex-wrap: nowrap; gap: 3px; }
-    .wbo-es-overlay .wbo-es-book-actions .wbo-link-btn { height: auto !important; min-height: 29px !important; padding: 3px 6px !important; font-size: 11px !important; white-space: nowrap !important; }
-    .wbo-es-overlay .wbo-es-entry-sum { padding: 9px 10px 10px 14px; }
+    .wbo-es-overlay .wbo-es-book-meta { max-width: 11.5em; padding: 2px 6px; font-size: 10.5px; }
+    .wbo-es-overlay .wbo-es-book-actions { width: auto; flex: 0 0 auto; justify-content: flex-end; flex-wrap: nowrap; gap: 4px; }
+    .wbo-es-overlay .wbo-es-entry-sum { padding: 9px 12px 10px 12px; }
     .wbo-es-overlay .wbo-es-entry-head { align-items: center; flex-wrap: nowrap; gap: 5px; }
     .wbo-es-overlay .wbo-es-entry-title-group { flex: 1 1 auto; flex-basis: auto; min-width: 0; }
     .wbo-es-overlay .wbo-es-entry-title { font-size: 13px; }
-    .wbo-es-overlay .wbo-es-entry-actions { margin-left: 0; gap: 3px; }
-    .wbo-es-overlay .wbo-es-entry-actions .wbo-link-btn { height: auto !important; min-height: 28px !important; padding: 3px 6px !important; font-size: 11px !important; white-space: nowrap !important; }
-    .wbo-es-overlay .wbo-es-entry-body-wrap { padding-left: 30px; padding-right: 10px; }
+    .wbo-es-overlay .wbo-es-entry-actions { margin-left: 0; gap: 5px; }
+    .wbo-es-overlay .wbo-es-entry-body-wrap { padding: 0 12px 12px 12px; }
 }

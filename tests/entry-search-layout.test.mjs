@@ -21,6 +21,14 @@ test('82-entry-search-modal CSS keeps × close pinned right and single-row mobil
     assert.equal(/flex-basis:\s*100%/.test(mobileCss), false, 'entry title group must not force actions onto a second line on mobile');
     assert.match(mobileCss, /\.wbo-es-overlay \.wbo-es-filter-toggle\s*\{[^}]*display:\s*inline-flex/);
     assert.match(mobileCss, /\.wbo-es-overlay \.wbo-es-controls\.is-filters-open \.wbo-es-checks\s*\{[^}]*display:\s*flex/);
+
+    // Hierarchy: 22px book-head actions > 20px entry-row actions; symmetric expanded body padding
+    assert.match(css, /\.wbo-es-overlay \.wbo-es-book-actions \.wbo-link-btn\s*\{[^}]*height:\s*22px\s*!important;[^}]*min-height:\s*22px\s*!important;[^}]*padding:\s*0 7px\s*!important;[^}]*font-size:\s*11\.5px\s*!important;/);
+    assert.match(css, /\.wbo-es-overlay \.wbo-es-entry-actions \.wbo-link-btn\s*\{[^}]*height:\s*20px\s*!important;[^}]*min-height:\s*20px\s*!important;[^}]*padding:\s*0 6px\s*!important;[^}]*font-size:\s*11px\s*!important;/);
+    assert.match(css, /\.wbo-es-overlay \.wbo-es-entry-body-wrap\s*\{[^}]*padding:\s*0 14px 12px 14px;/);
+    assert.match(mobileCss, /\.wbo-es-overlay \.wbo-es-entry-body-wrap\s*\{[^}]*padding:\s*0 12px 12px 12px;/);
+    assert.equal(/padding(?:-left)?:\s*(?:37|33|30)px/.test(css), false, 'asymmetric oversized left body padding removed');
+    assert.equal(/\.wbo-link-btn\s*\{[^}]*min-height:\s*(?:28|29|30)px\s*!important/.test(css), false, 'oversized min-height overrides removed from entry search buttons');
 });
 
 test('entry search modal toggles mobile 筛选(N), auto-closes on 角色聊天 jump, and cleans up book browser listeners', async () => {

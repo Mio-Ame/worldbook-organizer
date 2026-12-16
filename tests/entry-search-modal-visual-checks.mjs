@@ -146,7 +146,7 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.ok(parseFloat(cardState.actionBorderWidth) >= 1, 'action buttons have a visible fine border');
     assert.ok(parseFloat(cardState.actionRadius) >= 4, 'action buttons keep a light rounded shape');
     assert.notEqual(cardState.actionBackground, 'rgba(0, 0, 0, 0)', 'actions have a theme-following solid surface');
-    assert.ok(cardState.actionHeight >= 28, 'action hit areas remain usable: ' + JSON.stringify(cardState));
+    assert.ok(cardState.actionHeight >= 20 && cardState.actionHeight <= 24, 'book action buttons stay compact at ~22px: ' + JSON.stringify(cardState));
 
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
@@ -580,7 +580,7 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         assert.equal(await countMagentaPixels(cdp, layout.sample), 0,
             `the ${viewport.width}px screenshot has no content bleeding through the sticky corner`);
         assert.ok(layout.horizontalOverflow <= 0, `results stay within the ${viewport.width}px viewport: ${JSON.stringify(layout)}`);
-        assert.ok(layout.touchActions.length >= 3 && layout.touchActions.every((action) => action.height >= 29
+        assert.ok(layout.touchActions.length >= 3 && layout.touchActions.every((action) => action.height >= 20 && action.height <= 24
             && action.opacity === 1 && action.background !== 'rgba(0, 0, 0, 0)'
             && action.borderWidth === '1px' && action.withinViewport
             && action.top < layout.bookTitleRect.bottom && action.bottom > layout.bookTitleRect.top),

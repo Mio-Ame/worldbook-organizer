@@ -1745,7 +1745,7 @@
 }
 
 .wbo-es-entry-body {
-    margin: 0 14px 12px 30px;
+    margin: 0 14px 12px 14px;
     padding: 12px 14px;
     border: 1px solid var(--wbo-border);
     border-radius: 8px;
