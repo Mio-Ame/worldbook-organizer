@@ -48,6 +48,11 @@ export function installErrorCapture({ signal = null } = {}) {
         const reason = event?.reason;
         push('rejection', (reason && (reason.message || reason.stack)) || reason || '');
     }, options);
+    if (signal && typeof signal.addEventListener === 'function') {
+        signal.addEventListener('abort', () => {
+            _errorLog.__installed = false;
+        }, { once: true });
+    }
 }
 
 /**
