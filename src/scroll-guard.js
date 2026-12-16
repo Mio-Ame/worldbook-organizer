@@ -15,6 +15,7 @@ let _installed = false;
 /** 聚焦前的宿主滚动位置，失焦后据此还原。 */
 let _hostScrollBefore = null;
 let _resetTimer = 0;
+let _resetTimerLate = 0;
 
 function readHostScroll() {
     if (typeof window === 'undefined') return 0;
@@ -45,8 +46,8 @@ export function focusElementPreventScroll(el) {
 function scheduleHostScrollReset(expectedTop = null) {
     if (typeof window === 'undefined') return;
     if (_resetTimer) clearTimeout(_resetTimer);
-    _resetTimer = setTimeout(() => {
-        _resetTimer = 0;
+    if (_resetTimerLate) clearTimeout(_resetTimerLate);
+    const checkReset = () => {
         const active = document.activeElement;
         if (active instanceof Element && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && isPluginField(active)) {
             return;
@@ -56,7 +57,16 @@ function scheduleHostScrollReset(expectedTop = null) {
         if (current === target) return;
         // 只处理"向上漂移"与复位需求；用户在宿主页面正常向下阅读时不打扰
         if (current > target || target === 0) forceHostScrollTo(target);
+    };
+    _resetTimer = setTimeout(() => {
+        _resetTimer = 0;
+        checkReset();
     }, 50);
+    // iOS keyboard dismissal can finish layout after the first 50ms check.
+    _resetTimerLate = setTimeout(() => {
+        _resetTimerLate = 0;
+        checkReset();
+    }, 320);
 }
 
 function isPluginField(el) {
@@ -99,8 +109,10 @@ export function installHostScrollGuard() {
     return () => {
         document.removeEventListener('focusin', onFocusIn, true);
         document.removeEventListener('focusout', onFocusOut, true);
-        if (_resetTimer) clearTimeout(_resetTimer);
-        _resetTimer = 0;
+    if (_resetTimer) clearTimeout(_resetTimer);
+    _resetTimer = 0;
+    if (_resetTimerLate) clearTimeout(_resetTimerLate);
+    _resetTimerLate = 0;
         _hostScrollBefore = null;
         _installed = false;
     };
