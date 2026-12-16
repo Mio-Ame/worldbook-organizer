@@ -3640,10 +3640,10 @@ function scheduleDeferredSyntaxScan() {
         const collapsedSet = side === 'left' ? state.leftCollapsedGroups : state.rightCollapsedGroups;
         if (groupCfg && collapsedSet.size > 0) {
             const gid = groupCfg.assignments?.[String(matched.uid)] || '__ungrouped__';
-            if (collapsedSet.has(gid)) {
-                collapsedSet.delete(gid);
-                render({ preserveScroll: false });
-            }
+                if (collapsedSet.has(gid)) {
+                    collapsedSet.delete(gid);
+                    render({ preserveScroll: true, changedSide: side });
+                }
         }
 
         const listEl = root.querySelector(`[data-pane-list="${side}"]`);

@@ -575,6 +575,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         }
 
         if (!listEl) return;
+        const savedScrollTop = listEl.scrollTop;
         if (presets.length === 0) {
             listEl.innerHTML = `
                 <div class="wbo-empty-hint wbo-qhub-empty">
@@ -635,6 +636,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                 </div>
             `;
         }).join('');
+        listEl.scrollTop = savedScrollTop;
     };
 
     const syncEditPickedBadge = () => {
@@ -1282,6 +1284,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
             }
         }
         if (!qhubListEl) return;
+        const savedScrollTop = qhubListEl.scrollTop;
         if (presets.length === 0) {
             qhubListEl.innerHTML = `
                 <div class="wbo-empty-hint wbo-qhub-empty">
@@ -1324,6 +1327,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                 </div>
             `;
         }).join('');
+        qhubListEl.scrollTop = savedScrollTop;
     };
 
     const excludeMount = pop.querySelector('.wbo-qe-editor-mount');
