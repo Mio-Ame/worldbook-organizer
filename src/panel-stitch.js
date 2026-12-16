@@ -1529,6 +1529,12 @@ function refreshFavUndoToastDom() {
     toast.querySelector('[data-fav-undo]')?.addEventListener('click', handleUndoUnfavorite);
 }
 
+function closeFavPickerDom() {
+    state.favPicker = null;
+    unregisterFavPopover();
+    root.querySelectorAll('[data-stitch-fav-picker]').forEach((el) => el.remove());
+}
+
 function showFavUndoToast(message, record, index) {
         if (state.favUndo?.timer) clearTimeout(state.favUndo.timer);
     const timer = setTimeout(() => {
@@ -7223,10 +7229,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 },
             });
         }
-        root.querySelector('[data-fav-picker-done]')?.addEventListener('click', () => {
-            state.favPicker = null;
-            render({ preserveScroll: true });
-        });
+root.querySelector('[data-fav-picker-done]')?.addEventListener('click', () => {
+    closeFavPickerDom();
+});
         root.querySelector('[data-fav-picker-remove]')?.addEventListener('click', () => {
             if (!state.favPicker) return;
             const settings = getSettings();
@@ -7237,11 +7242,13 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             }
             saveSettings();
             window.dispatchEvent(new Event('wbo:favorites-changed'));
-            state.favPicker = null;
+    state.favPicker = null;
             if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
             if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
-            recomputeAlignment();
-            render({ preserveScroll: true });
+    recomputeAlignment();
+    closeFavPickerDom();
+    if (state.leftKind === 'favorites') refreshPaneList('left');
+    if (state.rightKind === 'favorites') refreshPaneList('right');
         });
         root.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -7265,9 +7272,21 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     if (shouldClear && (pickerSide === 'left' || pickerSide === 'right')) {
                         (pickerSide === 'left' ? state.leftSelected : state.rightSelected).clear();
                     }
-                    if (shouldClose) state.favPicker = null;
-                    refreshFavoritePanes();
-                    render({ preserveScroll: true });
+    if (shouldClose) state.favPicker = null;
+    refreshFavoritePanes();
+    if (shouldClose) {
+        closeFavPickerDom();
+    } else {
+        const pickerEl = root.querySelector('[data-stitch-fav-picker]');
+        pickerEl?.querySelectorAll('[data-fav-picker-group]').forEach((pill) => {
+            const active = String(pill.getAttribute('data-fav-picker-group') || '') === nextGid;
+            pill.classList.toggle('is-active', active);
+            const label = pill.querySelector('span:last-child')?.textContent || '';
+            pill.innerHTML = `${active ? `<span class="wbo-stitch-fav-picker-check" aria-hidden="true">${wboIcon('check', 11, { strokeWidth: 2.4 })}</span>` : ''}<span>${esc(label)}</span>`;
+        });
+    }
+    if (state.leftKind === 'favorites') refreshPaneList('left');
+    if (state.rightKind === 'favorites') refreshPaneList('right');
                 }
             });
         });
@@ -7312,9 +7331,10 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             if (shouldClear && (pickerSide === 'left' || pickerSide === 'right')) {
                 (pickerSide === 'left' ? state.leftSelected : state.rightSelected).clear();
             }
-            if (shouldClose) state.favPicker = null;
-            refreshFavoritePanes();
-            render({ preserveScroll: true });
+    if (shouldClose) state.favPicker = null;
+    refreshFavoritePanes();
+    if (shouldClose) closeFavPickerDom();
+    else render({ preserveScroll: true });
         });
 
         // Mobile split divider
