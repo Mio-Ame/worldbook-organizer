@@ -17,7 +17,7 @@ import {
     stripAgentWorldbookMeta,
 } from './database-entry-detect.js';
 
-const RUNTIME_HINT = '检测到数据库插件当前仍处于启用状态，当前对话绑定的世界书在下次同步时可能会重新生成条目';
+const RUNTIME_HINT = '数据库插件当前处于启用状态，清理后下次同步可能会重新生成当前对话的条目。';
 
 function cleanupEntryTitle(entry) {
     return String(entry?.rawComment ?? entry?.comment ?? entry?.title ?? '').trim() || '未命名条目';
@@ -518,21 +518,34 @@ function renderCleanupBookHtml(book) {
     const def = Array.isArray(book.defaultEntries) ? book.defaultEntries : [];
     const imported = Array.isArray(book.importedEntries) ? book.importedEntries : [];
     const meta = Array.isArray(book.metaEntries) ? book.metaEntries : [];
+    const categoryLabels = {
+        summary: '纪要与总结', people: '人物', index: '索引', custom: '自定义表格',
+        control: '控制项', imported: '外部导入', database: '数据库条目',
+    };
     const preview = (entries) => `<ul class="wbo-db-cleanup-preview">${entries.slice(0, 30).map((entry) =>
-        `<li><span>${esc(entry.title)}</span><small>${esc(entry.category || '')}</small></li>`).join('')}</ul>`;
+        `<li><span class="wbo-db-preview-title">${esc(entry.title)}</span><small class="wbo-db-preview-tag">${esc(categoryLabels[entry.category] || entry.category || '数据库条目')}</small></li>`).join('')}</ul>`;
+    const badges = [
+        def.length ? `<span class="wbo-db-badge is-clean" data-db-cleanup-default-count="${def.length}">待清理 ${def.length}</span>` : '',
+        imported.length ? `<span class="wbo-db-badge is-imported">外部导入 ${imported.length}（默认保留）</span>` : '',
+        meta.length ? `<span class="wbo-db-badge is-agent" data-db-cleanup-meta-count="${meta.length}">Agent 注释 ${meta.length}</span>` : '',
+    ].join('');
+    const details = (kind, label, entries) => `<details class="wbo-db-preview" data-db-preview="${kind}">
+        <summary><span class="wbo-db-preview-label">${esc(label)}</span><span class="wbo-db-preview-count">${entries.length}</span></summary>
+        ${preview(entries)}
+    </details>`;
     return `<section class="wbo-card wbo-db-cleanup-book" data-db-cleanup-book="${esc(book.name)}">
-        <label class="wbo-check-line">
-            <input type="checkbox" data-db-cleanup-book-check="${esc(book.name)}" checked>
-            <strong>${esc(book.name)}</strong>
-        </label>
-        ${def.length ? `<div class="wbo-hint" data-db-cleanup-default-count="${def.length}">数据库动态投影 / 控制项 / 默认纪要条目 ${def.length} 条（默认勾选）</div>
-            <details><summary>预览待清理条目（${def.length}）</summary>${preview(def)}</details>` : ''}
-        ${imported.length ? `<label class="wbo-check-line">
-                <input type="checkbox" data-db-cleanup-imported-check="${esc(book.name)}">
-                <span>同时清理外部导入资料 ${imported.length} 条（默认保留）</span>
+        <div class="wbo-db-book-head">
+            <label class="wbo-check-line wbo-db-book-title">
+                <input type="checkbox" data-db-cleanup-book-check="${esc(book.name)}" checked>
+                <strong>${esc(book.name)}</strong>
             </label>
-            <details><summary>预览外部导入条目（${imported.length}）</summary>${preview(imported)}</details>` : ''}
-        ${meta.length ? `<div class="wbo-hint" data-db-cleanup-meta-count="${meta.length}">含 Agent / Skill 元数据注释的条目 ${meta.length} 条；仅清理注释块，条目不删除。</div>` : ''}
+            <div class="wbo-db-badges">${badges}</div>
+        </div>
+        ${def.length ? details('default', '预览待清理条目', def) : ''}
+        ${imported.length ? `<label class="wbo-check-line wbo-db-subcheck">
+                <input type="checkbox" data-db-cleanup-imported-check="${esc(book.name)}">
+                <span>同时清理外部导入资料（${imported.length} 条）</span>
+            </label>${details('imported', '预览外部导入条目', imported)}` : ''}
     </section>`;
 }
 
@@ -545,22 +558,22 @@ export async function openDatabaseCleanupModal(options = {}) {
     let results = [];
     const runtimeApiPresent = Boolean(globalThis.AutoCardUpdaterAPI || globalThis.window?.AutoCardUpdaterAPI);
     const runtimeHintHtml = runtimeApiPresent
-        ? `<p class="wbo-hint wbo-db-cleanup-runtime-hint" data-db-cleanup-runtime-hint>${esc(RUNTIME_HINT)}</p>`
+        ? `<div class="wbo-db-runtime-hint" data-db-cleanup-runtime-hint role="note">${esc(RUNTIME_HINT)}</div>`
         : '';
     const { modal } = createSubModal('清理数据库残留条目', `
-        ${runtimeHintHtml}
         <div class="wbo-step-scroll wbo-db-cleanup-body">
-            <p class="wbo-hint" data-db-cleanup-intro>仅扫描数据库动态投影、控制项与默认纪要等残留；外部导入资料默认保留，所有删除项可在写入前取消勾选。</p>
-            <p class="wbo-hint" data-db-cleanup-progress role="status">准备扫描全部世界书…</p>
-            <div data-db-cleanup-results></div>
-            <div class="wbo-card" data-db-cleanup-meta-card>
-                <label class="wbo-check-line">
+            ${runtimeHintHtml}
+            <p class="wbo-db-subtitle" data-db-cleanup-intro>默认仅清理数据库动态条目，外部导入资料与角色原条目默认保留。</p>
+            <div class="wbo-db-status" data-db-cleanup-progress role="status">准备扫描全部世界书…</div>
+            <div class="wbo-db-list" data-db-cleanup-results></div>
+            <div class="wbo-card wbo-db-option-card" data-db-cleanup-meta-card>
+                <label class="wbo-check-line wbo-db-agent-toggle">
                     <input type="checkbox" data-db-cleanup-strip-meta>
-                    <span>同时清除角色条目注释中的 Agent/Skill 元数据块（只清理注释块，绝不删除角色条目本身）</span>
+                    <span>同时清除角色条目中的 Agent / Skill 注释块</span>
                 </label>
-                <div class="wbo-hint">只清理注释块，绝不删除角色条目本身；默认不勾选。</div>
+                <div class="wbo-db-note">仅移除注释标记，绝不删除角色条目本身（默认不勾选）。</div>
             </div>
-            <p class="wbo-hint" data-db-cleanup-result role="status"></p>
+            <div class="wbo-db-status wbo-db-result" data-db-cleanup-result role="status"></div>
         </div>
         <div class="wbo-modal-footer wbo-footer-pair">
             <button type="button" class="wbo-btn" data-db-cleanup-rescan>重新扫描</button>
@@ -628,7 +641,7 @@ export async function openDatabaseCleanupModal(options = {}) {
             results = scan.results;
             if (resultsEl) resultsEl.innerHTML = scan.results.length > 0
                 ? results.map(renderCleanupBookHtml).join('')
-                : '<p class="wbo-hint" data-db-cleanup-empty>未发现数据库残留条目。</p>';
+                : '<div class="wbo-db-empty" data-db-cleanup-empty>未发现数据库残留条目。</div>';
             if (progressEl) {
                 progressEl.textContent = scan.cancelled
                     ? '扫描已中止。'
@@ -716,11 +729,11 @@ export async function openDatabaseGroupingModal() {
     const initialClassification = snapshot.classification || null;
     const { modal } = createSubModal('归类数据库专用世界书', `
         <div class="wbo-step-scroll wbo-db-grouping-body">
-            <p class="wbo-hint">仅列出全部有效条目均属于数据库托管标记的世界书；普通条目、Agent 接管条目、已有手动分组或角色主世界书不会被移入。</p>
-            <p class="wbo-hint" data-db-group-progress role="status">准备扫描全部世界书…</p>
-            <div data-db-group-results></div>
-            <p class="wbo-hint" data-db-group-skipped></p>
-            <p class="wbo-hint" data-db-group-result role="status"></p>
+            <p class="wbo-db-subtitle">仅列出全部有效条目均为数据库托管标记的世界书；普通条目、Agent 接管条目、已有手动分组或角色主世界书会自动跳过。</p>
+            <div class="wbo-db-status" data-db-group-progress role="status">准备扫描全部世界书…</div>
+            <div class="wbo-db-list" data-db-group-results></div>
+            <div class="wbo-db-status wbo-db-skipped" data-db-group-skipped></div>
+            <div class="wbo-db-status wbo-db-result" data-db-group-result role="status"></div>
         </div>
         <div class="wbo-modal-footer wbo-footer-pair">
             <button type="button" class="wbo-btn" data-db-group-rescan>重新扫描</button>
@@ -747,13 +760,16 @@ export async function openDatabaseGroupingModal() {
         if (!resultsEl) return;
         resultsEl.innerHTML = results.length > 0
             ? results.map((candidate) => `<section class="wbo-card wbo-db-grouping-book" data-db-group-book="${esc(candidate.name)}">
-                <label class="wbo-check-line">
-                    <input type="checkbox" data-db-group-book-check="${esc(candidate.name)}" checked>
-                    <strong>${esc(candidate.name)}</strong>
-                </label>
-                ${candidate.isCharBound ? '<div class="wbo-hint">角色附加世界书：归入后将保持在「数据库」分组，不会被自动移回角色分组。</div>' : ''}
+                <div class="wbo-db-book-head">
+                    <label class="wbo-check-line wbo-db-book-title">
+                        <input type="checkbox" data-db-group-book-check="${esc(candidate.name)}" checked>
+                        <strong>${esc(candidate.name)}</strong>
+                    </label>
+                    <div class="wbo-db-badges"><span class="wbo-db-badge is-clean">数据库专用</span></div>
+                </div>
+                ${candidate.isCharBound ? '<div class="wbo-db-note">角色附加世界书：归入后将保持在「数据库」分组，不会被自动移回角色分组。</div>' : ''}
             </section>`).join('')
-            : '<p class="wbo-hint" data-db-group-empty>未发现可归类的数据库专用世界书。</p>';
+            : '<div class="wbo-db-empty" data-db-group-empty>未发现可归类的数据库专用世界书。</div>';
     };
     const syncActionState = () => {
         const selected = [...(resultsEl?.querySelectorAll('[data-db-group-book-check]') || [])].some((box) => box.checked);
@@ -883,9 +899,9 @@ export function openDatabaseMemoryCreatedDialog(bookName, { toast = showToast } 
     const name = String(bookName ?? '').trim();
     const { overlay, modal } = createSubModal('数据库记忆世界书已创建', `
         <div class="wbo-step-scroll wbo-db-memory-created">
-            <p class="wbo-hint">已创建并作为当前角色的附加世界书挂载：</p>
-            <p class="wbo-db-memory-book-name" data-db-memory-book-name>${esc(name)}</p>
-            <p class="wbo-hint wbo-db-memory-guidance">前往数据库插件，将『写入目标世界书』选为此书即可</p>
+            <p class="wbo-db-subtitle">已创建并作为当前角色的附加世界书挂载：</p>
+            <div class="wbo-db-memory-book-name" data-db-memory-book-name>${esc(name)}</div>
+            <p class="wbo-db-note wbo-db-memory-guidance">前往数据库插件，将『写入目标世界书』选为此书即可</p>
         </div>
         <div class="wbo-modal-footer wbo-footer-pair">
             <button type="button" class="wbo-btn wbo-btn-primary" data-db-memory-copy-name>复制书名</button>
