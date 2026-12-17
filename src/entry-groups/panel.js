@@ -50,6 +50,7 @@ import {
     copyTextToClipboard,
     detectHostColorScheme,
     getActiveChatBoundProfile,
+    getCachedWorldInfoEntrySummaries,
     getCachedWorldInfoEntryUids,
     getCurrentChatSaveContext,
     getNativeGroupingPreferences,
@@ -228,14 +229,20 @@ function getBookConfigMutable(settings, worldName) {
     return settings.books[worldName];
 }
 
-function getDatabaseGroupingView(summaries = _loadedSummaries, bookConfig = normalizeBookConfig(getSettings().books?.[_currentBook])) {
-    if (!isDatabaseAutoGroupingEnabled(getSettings(), _currentBook, bookConfig)) {
+function getDatabaseGroupingView(
+    summaries = _loadedSummaries,
+    bookConfig = undefined,
+    worldName = _currentBook,
+) {
+    const targetBook = worldName ?? _currentBook;
+    const resolvedConfig = bookConfig ?? normalizeBookConfig(getSettings().books?.[targetBook]);
+    if (!isDatabaseAutoGroupingEnabled(getSettings(), targetBook, resolvedConfig)) {
         return { sections: [], readOnlyUids: new Set(), classifiedCount: 0, controlCount: 0 };
     }
     const module = peekDatabaseAutoGroupModule();
     // WHY: Until the lazy classifier is ready, treat every row as non-actionable so a pending import cannot expose a write path.
     return module
-        ? module.deriveDatabaseSections(summaries, bookConfig.assignments)
+        ? module.deriveDatabaseSections(summaries, resolvedConfig.assignments)
         : { sections: [], readOnlyUids: new Set(summaries.map((entry) => String(entry?.uid ?? ''))), classifiedCount: 0, controlCount: 0 };
 }
 
@@ -263,8 +270,14 @@ function filterDatabaseMovableForCurrentRuntime(uids, summaries, assignments, en
     return [...new Set(uids.map((uid) => String(uid ?? '')))].filter((uid) => uid && live.has(uid));
 }
 
-function getDatabaseActionableSummaries(summaries = _loadedSummaries, bookConfig = normalizeBookConfig(getSettings().books?.[_currentBook])) {
-    const view = getDatabaseGroupingView(summaries, bookConfig);
+function getDatabaseActionableSummaries(
+    summaries = _loadedSummaries,
+    bookConfig = undefined,
+    worldName = _currentBook,
+) {
+    const targetBook = worldName ?? _currentBook;
+    const resolvedConfig = bookConfig ?? normalizeBookConfig(getSettings().books?.[targetBook]);
+    const view = getDatabaseGroupingView(summaries, resolvedConfig, targetBook);
     if (!view.readOnlyUids.size) return summaries;
     return summaries.filter((entry) => !view.readOnlyUids.has(String(entry.uid)));
 }
@@ -529,6 +542,21 @@ export function syncAllNativeEntryPoints() {
             return true;
         }),
         moveEntry: moveNativeEntry,
+        getReadOnlyUids: (worldName, rows) => {
+            const settings = getSettings();
+            const config = normalizeBookConfig(settings.books?.[worldName]);
+            if (!isDatabaseAutoGroupingEnabled(settings, worldName, config)) return new Set();
+            if (!peekDatabaseAutoGroupModule()) {
+                void loadDatabaseAutoGroupForBook(worldName, config, { requireCurrent: false }).then((mod) => {
+                    if (mod && _callbacks) syncAllNativeEntryPoints();
+                });
+            }
+            return getDatabaseGroupingView(
+                collectInMemorySummariesForNative(worldName, rows),
+                config,
+                worldName,
+            ).readOnlyUids;
+        },
         restoreBackup: (worldName) => {
             const backup = normalizeBookConfig(getSettings().books?.[worldName]).toggleBackup;
             if (backup) void applyUserTogglePreset(worldName, { id: 'backup', name: '操作前备份', states: backup.states });
@@ -549,17 +577,58 @@ function sortSummariesByNativeMix(worldName, summaries) {
     return [...summaries].sort((a, b) => (rank.get(a.uid) ?? Infinity) - (rank.get(b.uid) ?? Infinity));
 }
 
+function collectInMemorySummariesForNative(worldName, domRows = null) {
+    const cached = getCachedWorldInfoEntrySummaries(worldName);
+    if (cached.length > 0) return cached;
+    if (_currentBook === worldName && _loadedSummaries.length > 0) {
+        return _loadedSummaries;
+    }
+    const rows = Array.isArray(domRows)
+        ? domRows
+        : (typeof document !== 'undefined'
+            ? [...document.querySelectorAll('#world_popup_entries_list .world_entry[uid]')]
+            : []);
+    if (rows.length === 0) return [];
+    return rows.map((row) => {
+        const uid = String(row.getAttribute?.('uid') ?? '').trim();
+        if (!uid) return null;
+        const commentEl = row.querySelector?.('textarea[name="comment"], .we-title');
+        const keysEl = row.querySelector?.('textarea[name="key"], input[name="key"]');
+        const contentEl = row.querySelector?.('textarea[name="content"]');
+        const rawComment = String(commentEl?.value ?? commentEl?.textContent ?? '');
+        const rawKeys = String(keysEl?.value ?? keysEl?.textContent ?? '');
+        const keys = rawKeys.split(',').map((k) => k.trim()).filter(Boolean);
+        return {
+            uid,
+            comment: rawComment.trim(),
+            rawComment,
+            keys,
+            content: String(contentEl?.value ?? ''),
+        };
+    }).filter(Boolean);
+}
+
 async function moveNativeEntry(worldName, uid, drop) {
     if (!worldName || _writingToggle) return { ok: false };
     const callbacks = _callbacks;
     const settings = getSettings();
     const config = getBookConfigMutable(settings, worldName);
+    const uidKey = String(uid);
+    if (isDatabaseAutoGroupingEnabled(settings, worldName, config)) {
+        await loadDatabaseAutoGroupForBook(worldName, config, { requireCurrent: false });
+        if (_callbacks !== callbacks) return { ok: false };
+        const nativeSummaries = collectInMemorySummariesForNative(worldName);
+        const readonlyUids = getDatabaseGroupingView(nativeSummaries, config, worldName).readOnlyUids;
+        if (readonlyUids.has(uidKey)) {
+            showToast('info', '数据库自动管理条目为只读，无法拖拽调整分组');
+            return { ok: false, readonly: true };
+        }
+    }
     const beforeConfig = cloneBookConfig(config);
     // R64: read the cached worldbook rows only; dragging writes plugin settings, never host data.
     const cachedUids = getCachedWorldInfoEntryUids(worldName);
     const plan = planNativeMixMove(config, cachedUids.length ? cachedUids : getVisibleNativeEditorEntryUids(), uid, drop);
     if (!plan?.changed || _callbacks !== callbacks) return { ok: false };
-    const uidKey = String(uid);
     config.nativeMixOrder = plan.tokens;
     if (plan.groupId === SPECIAL_GROUP_UNGROUPED) delete config.assignments[uidKey];
     else config.assignments[uidKey] = plan.groupId;
@@ -1237,7 +1306,7 @@ function wireShellEvents(modal) {
                 const bookConfig = normalizeBookConfig(getSettings().books?.[worldName]);
                 const result = await saveWorldbookEntriesOrderDirect(worldName, (entries) => {
                     const summaries = extractWorldbookEntrySummaries({ entries });
-                    readonlyUids = getDatabaseGroupingView(summaries, bookConfig).readOnlyUids;
+                    readonlyUids = getDatabaseGroupingView(summaries, bookConfig, worldName).readOnlyUids;
                     if (readonlyUids.has(String(draggedUid)) || readonlyUids.has(String(targetUid))) return [];
                     previousUids = summaries.map(({ uid }) => uid);
                     const proposed = planEntryGroupOrder(entries, bookConfig, draggedUid, targetUid, after);
@@ -1338,7 +1407,7 @@ function wireShellEvents(modal) {
         const settings = getSettings();
         const bookConfig = getBookConfigMutable(settings, targetBook);
         bookConfig.databaseAutoGrouping = databaseAutoToggle.checked;
-        const view = getDatabaseGroupingView(_loadedSummaries, bookConfig);
+        const view = getDatabaseGroupingView(_loadedSummaries, bookConfig, targetBook);
         for (const uid of view.readOnlyUids) _selectedUids.delete(uid);
         saveBookConfigWithCleanEmpty(settings, targetBook, bookConfig);
         refreshDatabaseAutoGroupingForPreference(targetBook);
@@ -1980,7 +2049,7 @@ async function undoWorldbookGroupChange(worldName) {
                     if (_callbacks !== callbacks) return [];
                     const config = normalizeBookConfig(getSettings().books?.[worldName]);
                     const summaries = extractWorldbookEntrySummaries({ entries });
-                    readonlyUids = getDatabaseGroupingView(summaries, config).readOnlyUids;
+                    readonlyUids = getDatabaseGroupingView(summaries, config, worldName).readOnlyUids;
                     restoredOrder = preserveDatabaseReadonlyOrder(
                         summaries.map(({ uid }) => uid), action.orderUids, readonlyUids,
                     );
@@ -2078,7 +2147,7 @@ async function toggleWorldbookGroup(worldName, groupId, targetEnabled, { forceBi
             bookCfg = normalizeBookConfig(getSettings().books?.[worldName]);
             group = bookCfg.groups.find((item) => item.id === groupId);
             pausedBefore = cloneBookConfig(bookCfg).pausedGroupStates;
-            const actionableSummaries = getDatabaseActionableSummaries(summaries, bookCfg);
+            const actionableSummaries = getDatabaseActionableSummaries(summaries, bookCfg, worldName);
             action = computeRememberedGroupToggle(actionableSummaries, bookCfg, groupId, targetEnabled, { allEnabled });
             targetEnabled = action.targetEnabled;
             return action.plan;
@@ -2745,7 +2814,7 @@ function ensureOperationBackup(worldName, result) {
     if (config.toggleBackup) return;
     const changes = new Map(result.appliedChanges.map(({ uid, disabled }) => [uid, !disabled]));
     const snapshot = captureTogglePreset('backup', '操作前', getDatabaseActionableSummaries(result.summaries,
-        normalizeBookConfig(getSettings().books?.[worldName])).map((entry) =>
+        normalizeBookConfig(getSettings().books?.[worldName]), worldName).map((entry) =>
         changes.has(entry.uid) ? { ...entry, disabled: changes.get(entry.uid) } : entry));
     config.toggleBackup = { createdAt: Date.now(), states: snapshot.states };
     saveBookConfigWithCleanEmpty(settings, worldName, config);
@@ -2769,7 +2838,7 @@ async function handlePresetAction(button) {
         if (!_editingPresetId && config.togglePresets.length >= 50) { showToast('warning', '本书最多保存 50 套方案，请先删除不需要的方案'); return; }
         const existing = config.togglePresets.find((item) => item.id === _editingPresetId);
         const saved = existing ? { ...existing, name }
-            : captureTogglePreset(createGroupId('preset'), name, getDatabaseActionableSummaries(_loadedSummaries, config));
+            : captureTogglePreset(createGroupId('preset'), name, getDatabaseActionableSummaries(_loadedSummaries, config, worldName));
         config.togglePresets = upsertTogglePreset(config.togglePresets, saved);
         saveBookConfigWithCleanEmpty(settings, worldName, config);
         _editingPresetId = '';
@@ -2790,7 +2859,7 @@ async function handlePresetAction(button) {
             danger: true,
         }))) return;
         config.toggleBackup = { createdAt: Date.now(), states: captureTogglePreset('backup', '操作前',
-            getDatabaseActionableSummaries(_loadedSummaries, config)).states };
+            getDatabaseActionableSummaries(_loadedSummaries, config, worldName)).states };
         saveBookConfigWithCleanEmpty(settings, worldName, config); refresh(); return;
     }
     if (!preset) return;
@@ -2804,7 +2873,7 @@ async function handlePresetAction(button) {
                 }))) return;
                 const current = getBookConfigMutable(getSettings(), worldName);
                 current.togglePresets = upsertTogglePreset(current.togglePresets, captureTogglePreset(preset.id, preset.name,
-                    getDatabaseActionableSummaries(_loadedSummaries, current)));
+                    getDatabaseActionableSummaries(_loadedSummaries, current, worldName)));
                 saveBookConfigWithCleanEmpty(getSettings(), worldName, current); refresh();
                 showToast('success', '已更新方案');
             } },

@@ -1245,6 +1245,7 @@ test('collectExistingBookOwners finds primary/shallow/extra bindings sorted chro
             capturedFileConflict = plan.conflicts[0];
             return { canceled: true };
         },
+        forwardInputFiles: async () => true,
     });
     const png = makePngCardFile('DK.png', {
         data: { name: 'DK周之逸', extensions: { world: '故事开始书' }, character_book: { name: '故事开始书', entries: [{ id: 0, content: 'x' }] } },

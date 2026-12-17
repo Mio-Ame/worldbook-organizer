@@ -159,6 +159,18 @@ export function getCachedWorldInfoEntryUids(worldName) {
         .map((item) => item.uid);
 }
 
+/**
+ * Read-only entry summaries from the host `worldInfoCache` when available (zero disk I/O).
+ */
+export function getCachedWorldInfoEntrySummaries(worldName) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return [];
+    const cache = _worldInfoModule?.worldInfoCache;
+    const cached = cache instanceof Map ? cache.get(clean) : cache?.[clean];
+    if (!cached || typeof cached !== 'object' || !cached.entries || typeof cached.entries !== 'object') return [];
+    return extractWorldbookEntrySummaries(cached);
+}
+
 /** Visible native editor rows in DOM order; used only when the host cache is not populated yet. */
 export function getVisibleNativeEditorEntryUids() {
     if (typeof document === 'undefined') return [];

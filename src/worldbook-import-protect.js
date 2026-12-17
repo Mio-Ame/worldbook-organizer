@@ -881,12 +881,14 @@ export function createCharacterImportBookProtector({
     showToast = () => {},
     promptConflict = showCharacterBookConflictModal,
     delayMs = 300,
+    recentHandledWindowMs = 9000,
 } = {}) {
     const knownAvatars = new Set();
-    const handledAvatars = new Set();
+    const handledAvatars = new Map();
     const queuedAvatars = new Set();
     const pendingTimers = new Map();
     const suppressedCharNames = new Map();
+    const recentWindowMs = Math.max(0, Number(recentHandledWindowMs) || 0);
     /** @type {Array<{ avatar: string, charName: string, primary: string, baseName: string, conflictName: string, sharedCharNames: string[], sharedOwners: Array<{ avatar: string, name: string, importTs: number, importTime: string }>, entryCount: number }>} */
     const queue = [];
     let baselineReady = false;
@@ -1165,8 +1167,11 @@ export function createCharacterImportBookProtector({
 
         const targets = new Set();
         if (fromExplicitImport && importedArg) {
+            const now = Date.now();
             for (const av of matchImportedAvatars(importedArg, characters)) {
-                // Explicit CHARACTER_IMPORTED overrides handled guard (e.g. re-imported filename)
+                const handledAt = handledAvatars.get(av);
+                if (handledAt && (now - handledAt) < recentWindowMs) continue;
+                // Explicit CHARACTER_IMPORTED overrides stale handled guard (e.g. re-imported filename)
                 handledAvatars.delete(av);
                 targets.add(av);
             }
@@ -1184,7 +1189,7 @@ export function createCharacterImportBookProtector({
 
         for (const avatar of targets) {
             if (handledAvatars.has(avatar)) continue;
-            handledAvatars.add(avatar);
+            handledAvatars.set(avatar, Date.now());
             await inspectAvatar(avatar);
         }
         await drainQueue();
@@ -1593,6 +1598,7 @@ export function createCharacterFileImportProtector({
     let _bypass = false;
     let _disposed = false;
     const _fallbackTimers = new Map();
+    const usesDefaultInputForwarder = forwardInputFiles === defaultForwardNativeFiles;
 
     function clearFallbackTimers() {
         const entries = [..._fallbackTimers.entries()];
@@ -1651,107 +1657,145 @@ export function createCharacterFileImportProtector({
     }
 
     async function processFiles(files, forwardFn) {
-        const existingNames = getWorldNames?.() || [];
-        const settings = getSettings?.() || {};
-        const suffixOptions = normalizeSuffixOptionsFromSettings(settings);
-        const plan = await planCharacterCardFileImport(files, existingNames, { readCard, suffixOptions });
-        if (_disposed) return { action: 'disposed', intercepted: true, forwarded: 0, renamed: [] };
+        try {
+            const existingNames = getWorldNames?.() || [];
+            const settings = getSettings?.() || {};
+            const suffixOptions = normalizeSuffixOptionsFromSettings(settings);
+            const plan = await planCharacterCardFileImport(files, existingNames, { readCard, suffixOptions });
+            if (_disposed) return { action: 'disposed', intercepted: true, forwarded: 0, renamed: [] };
 
-        if (plan.conflicts.length === 0) {
-            _bypass = true;
-            try {
-                await forwardFn(files);
-            } finally {
-                _bypass = false;
+            if (plan.conflicts.length === 0) {
+                let ok = false;
+                let forwardErr = null;
+                _bypass = true;
+                try {
+                    ok = await forwardFn(files);
+                } catch (err) {
+                    forwardErr = err;
+                } finally {
+                    _bypass = false;
+                }
+                if (forwardErr || ok === false) {
+                    showToast('error', `角色卡导入转发失败${forwardErr ? `：${forwardErr?.message || forwardErr}` : '，请重试导入'}`);
+                    return { action: 'forward-failed', intercepted: true, forwarded: 0, renamed: [] };
+                }
+                return { action: 'passthrough', intercepted: true, forwarded: files.length, renamed: [] };
             }
-            return { action: 'passthrough', intercepted: true, forwarded: files.length, renamed: [] };
-        }
 
-        const autoMode = settings.protectWorldbookImportMode === 'auto';
-        if (!autoMode) {
-            for (const item of plan.conflicts) {
-                item.existingOwners = getBookOwners?.(item.originalName) || [];
+            const autoMode = settings.protectWorldbookImportMode === 'auto';
+            if (!autoMode) {
+                for (const item of plan.conflicts) {
+                    item.existingOwners = getBookOwners?.(item.originalName) || [];
+                }
             }
-        }
-        const decision = autoMode
-            ? { canceled: false, policies: plan.conflicts.map(() => 'rename'), autoApplied: true }
-            : await promptConflict({
-                plan,
-                totalFiles: files.length,
-                existingNames,
-                savedCustomSuffix: suffixOptions.customSuffix,
-                isFirstTime: !settings.protectWorldbookImportIntroSeen,
+            const decision = autoMode
+                ? { canceled: false, policies: plan.conflicts.map(() => 'rename'), autoApplied: true }
+                : await promptConflict({
+                    plan,
+                    totalFiles: files.length,
+                    existingNames,
+                    savedCustomSuffix: suffixOptions.customSuffix,
+                    isFirstTime: !settings.protectWorldbookImportIntroSeen,
+                });
+            if (_disposed || !decision || decision.canceled) {
+                return { action: 'canceled', intercepted: true, forwarded: 0, renamed: [] };
+            }
+
+            if (decision.disableProtection) {
+                onPreferenceChange({ introSeen: true, enabled: false });
+            } else if (!decision.autoApplied) {
+                onPreferenceChange({ introSeen: true, ...(decision.dontAskAgain ? { mode: 'auto' } : {}) });
+            }
+
+            const policies = Array.isArray(decision.policies) ? decision.policies : [];
+            const customNames = Array.isArray(decision.customNames) ? decision.customNames : [];
+            const outFiles = [
+                ...plan.clean.map((item) => item.file),
+                ...plan.passthrough.map((item) => item.file),
+            ];
+            const renamedEntries = [];
+            let rewriteFailed = false;
+
+            const cleanBatchTargets = plan.clean.map((item) => item.targetName).filter(Boolean);
+            plan.conflicts.forEach((conflict, index) => {
+                const policy = policies[index] || 'rename';
+                if (policy === 'skip') return;
+                if (policy === 'keep') {
+                    onExplicitKeep(conflict.charName);
+                    outFiles.push(conflict.file);
+                    return;
+                }
+                const knownBefore = getWorldNames?.() || [];
+                const alreadyReserved = [...cleanBatchTargets, ...renamedEntries.map((entry) => entry.name)];
+                const rawCustom = String(customNames[index] ?? '').trim();
+                const customCheck = rawCustom ? validateWorldbookFileName(rawCustom) : { ok: false };
+                const cleanCustom = customCheck.ok ? customCheck.clean : '';
+                if (rawCustom && !customCheck.ok) {
+                    showToast('warning', customCheck.error);
+                }
+                const targetName = cleanCustom
+                    ? resolveUniqueWorldbookName(cleanCustom, [...knownBefore, ...alreadyReserved])
+                    : resolveUniqueWorldbookName(conflict.originalName, [...knownBefore, ...alreadyReserved], suffixOptions);
+                try {
+                    const rewrittenFile = rewriteCardFile(conflict.parsed, targetName);
+                    outFiles.push(rewrittenFile);
+                    renamedEntries.push({ name: targetName, book: conflict.characterBook });
+                } catch (err) {
+                    rewriteFailed = true;
+                    showToast('error', `重命名角色卡「${conflict.charName}」内嵌世界书失败：${err?.message || err}`);
+                }
             });
-        if (_disposed || !decision || decision.canceled) {
-            return { action: 'canceled', intercepted: true, forwarded: 0, renamed: [] };
-        }
 
-        if (decision.disableProtection) {
-            onPreferenceChange({ introSeen: true, enabled: false });
-        } else if (!decision.autoApplied) {
-            onPreferenceChange({ introSeen: true, ...(decision.dontAskAgain ? { mode: 'auto' } : {}) });
-        }
-
-        const policies = Array.isArray(decision.policies) ? decision.policies : [];
-        const customNames = Array.isArray(decision.customNames) ? decision.customNames : [];
-        const outFiles = [
-            ...plan.clean.map((item) => item.file),
-            ...plan.passthrough.map((item) => item.file),
-        ];
-        const renamedEntries = [];
-
-        const cleanBatchTargets = plan.clean.map((item) => item.targetName).filter(Boolean);
-        plan.conflicts.forEach((conflict, index) => {
-            const policy = policies[index] || 'rename';
-            if (policy === 'skip') return;
-            if (policy === 'keep') {
-                onExplicitKeep(conflict.charName);
-                outFiles.push(conflict.file);
-                return;
+            if (outFiles.length === 0) {
+                return { action: rewriteFailed ? 'error' : 'applied', intercepted: true, forwarded: 0, renamed: [] };
             }
-            const knownBefore = getWorldNames?.() || [];
-            const alreadyReserved = [...cleanBatchTargets, ...renamedEntries.map((entry) => entry.name)];
-            const rawCustom = String(customNames[index] ?? '').trim();
-            const customCheck = rawCustom ? validateWorldbookFileName(rawCustom) : { ok: false };
-            const cleanCustom = customCheck.ok ? customCheck.clean : '';
-            if (rawCustom && !customCheck.ok) {
-                showToast('warning', customCheck.error);
-            }
-            const targetName = cleanCustom
-                ? resolveUniqueWorldbookName(cleanCustom, [...knownBefore, ...alreadyReserved])
-                : resolveUniqueWorldbookName(conflict.originalName, [...knownBefore, ...alreadyReserved], suffixOptions);
-            const rewrittenFile = rewriteCardFile(conflict.parsed, targetName);
-            outFiles.push(rewrittenFile);
-            renamedEntries.push({ name: targetName, book: conflict.characterBook });
-        });
 
-        let forwarded = 0;
-        if (outFiles.length > 0) {
+            let forwarded = 0;
+            let forwardError = null;
             _bypass = true;
             try {
                 const ok = await forwardFn(outFiles);
                 if (ok !== false) forwarded = outFiles.length;
+            } catch (err) {
+                forwardError = err;
             } finally {
                 _bypass = false;
             }
-        }
 
-        if (renamedEntries.length > 0) {
-            showToast(
-                'success',
-                renamedEntries.length === 1
-                    ? `已将新角色卡内嵌世界书顺延为「${renamedEntries[0].name}」导入（旧书与老卡保持不变）`
-                    : `已将 ${renamedEntries.length} 张角色卡的内嵌世界书顺延保留（${renamedEntries.map((e) => e.name).join('、')}）`,
-            );
-            void scheduleFallbackSaves(renamedEntries);
-        }
+            if (forwarded > 0) {
+                if (renamedEntries.length > 0) {
+                    showToast(
+                        'success',
+                        renamedEntries.length === 1
+                            ? `已将新角色卡内嵌世界书顺延为「${renamedEntries[0].name}」导入（旧书与老卡保持不变）`
+                            : `已将 ${renamedEntries.length} 张角色卡的内嵌世界书顺延保留（${renamedEntries.map((e) => e.name).join('、')}）`,
+                    );
+                    void scheduleFallbackSaves(renamedEntries);
+                }
+            } else {
+                showToast(
+                    'error',
+                    `角色卡导入转发失败${forwardError ? `：${forwardError?.message || forwardError}` : '，已取消顺延世界书保存，请重试'}`,
+                );
+            }
 
-        return {
-            action: 'applied',
-            intercepted: true,
-            forwarded,
-            renamed: renamedEntries.map((e) => e.name),
-        };
+            return {
+                action: forwarded > 0 ? 'applied' : 'forward-failed',
+                intercepted: true,
+                forwarded,
+                renamed: forwarded > 0 ? renamedEntries.map((e) => e.name) : [],
+            };
+        } catch (err) {
+            _bypass = false;
+            showToast('error', `角色卡导入保护失败：${err?.message || err}`);
+            return {
+                action: 'error',
+                intercepted: true,
+                forwarded: 0,
+                renamed: [],
+                error: String(err?.message || err),
+            };
+        }
     }
 
     async function handleInputChange(event) {
@@ -1765,6 +1809,9 @@ export function createCharacterFileImportProtector({
             return { action: 'passthrough', intercepted: false };
         }
         if (!files.some(isCandidateCardFile)) {
+            return { action: 'passthrough', intercepted: false };
+        }
+        if (usesDefaultInputForwarder && typeof DataTransfer !== 'function') {
             return { action: 'passthrough', intercepted: false };
         }
 

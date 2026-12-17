@@ -46,7 +46,46 @@ let _cachedSettingsCharLore = null;
 let _cachedSettingsWorldNames = null;
 /** @type {Array<{ oldName: string, newName: string }>} */
 const _pendingRenamedEvents = [];
-const _pendingCharacterWorldbookBindings = new Set();
+const _pendingCharacterWorldbookBindings = new Map();
+
+function withCharacterWorldbookBindingLock(avatar, fn) {
+    const key = String(avatar ?? '').trim();
+    if (!key) return Promise.resolve().then(fn);
+    const prev = _pendingCharacterWorldbookBindings.get(key) || Promise.resolve();
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const tail = prev.catch(() => {}).then(() => gate);
+    _pendingCharacterWorldbookBindings.set(key, tail);
+    return prev.catch(() => {}).then(async () => {
+        try {
+            return await fn();
+        } finally {
+            release();
+            if (_pendingCharacterWorldbookBindings.get(key) === tail) {
+                _pendingCharacterWorldbookBindings.delete(key);
+            }
+        }
+    });
+}
+
+function findCaseInsensitiveName(name, names) {
+    const target = String(name ?? '').trim().toLowerCase();
+    if (!target || !names) return '';
+    for (const candidate of names) {
+        const clean = String(candidate ?? '').trim();
+        if (clean && clean.toLowerCase() === target) return clean;
+    }
+    return '';
+}
+
+function deleteWorldInfoCacheEntry(cache, name) {
+    if (!cache || !name) return;
+    if (typeof cache.delete === 'function') {
+        cache.delete(name);
+    } else if (typeof cache === 'object' && Object.hasOwn(cache, name)) {
+        delete cache[name];
+    }
+}
 
 /**
  * Return SillyTavern / TauriTavern global context safely.
@@ -1180,8 +1219,8 @@ export async function deleteWorldbooksFromHost(worldNames, { beforeDelete } = {}
                             body: JSON.stringify({ name }),
                     });
                     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                    _worldInfoModule?.worldInfoCache?.delete?.(name);
-                    ctx?.worldInfoCache?.delete?.(name);
+                    deleteWorldInfoCacheEntry(_worldInfoModule?.worldInfoCache, name);
+                    deleteWorldInfoCacheEntry(ctx?.worldInfoCache, name);
                     }
                     deleted.push(name);
                     pushCrumb(`删除:成功 ${deleted.length}/${targets.length}`);
@@ -1408,87 +1447,147 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
 
     const existingNames = worldNamesSet || new Set(getWorldNames());
     if (onlyWhenMissing) {
-        if (boundName && existingNames.has(boundName)) {
-            return { status: 'exists', name: boundName };
-        }
-        if (!boundName && embeddedBaseName && existingNames.has(embeddedBaseName)) {
-            return { status: 'exists', name: embeddedBaseName };
-        }
+        const matchedBound = boundName ? findCaseInsensitiveName(boundName, existingNames) : '';
+        if (matchedBound) return { status: 'exists', name: matchedBound };
+        const matchedEmbedded = !boundName && embeddedBaseName
+            ? findCaseInsensitiveName(embeddedBaseName, existingNames)
+            : '';
+        if (matchedEmbedded) return { status: 'exists', name: matchedEmbedded };
     }
-    if (!renameOnConflict && existingNames.has(baseName)) {
-        return { status: 'exists', name: baseName };
+    if (!renameOnConflict) {
+        const matchedBase = findCaseInsensitiveName(baseName, existingNames);
+        if (matchedBase) return { status: 'exists', name: matchedBase };
     }
+
     const cleanCustomName = String(customTargetName ?? '').trim();
     const suffixOpts = normalizeSuffixOptionsFromSettings(settings || getSettings());
-    const targetName = renameOnConflict
+    const convertFn = _worldInfoModule?.convertCharacterBook || ctx?.convertCharacterBook;
+    const saveFn = ctx?.saveWorldInfo || _worldInfoModule?.saveWorldInfo;
+    const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;
+
+    let targetName = renameOnConflict
         ? (cleanCustomName
             ? resolveUniqueWorldbookName(cleanCustomName, existingNames)
             : resolveUniqueWorldbookName(baseName, existingNames, suffixOpts))
         : baseName;
 
-    const convertFn = _worldInfoModule?.convertCharacterBook || ctx?.convertCharacterBook;
-    const saveFn = ctx?.saveWorldInfo || _worldInfoModule?.saveWorldInfo;
-    const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;
-
     if (typeof convertFn !== 'function' || typeof saveFn !== 'function') {
         return { status: 'failed', name: targetName, error: '当前宿主缺少 convertCharacterBook 或 saveWorldInfo 接口' };
     }
 
-    return withWorldbookWriteLock(targetName, async () => {
-        try {
-            const clonedBook = typeof structuredClone === 'function'
-                ? structuredClone(book)
-                : JSON.parse(JSON.stringify(book));
-            const converted = convertFn(clonedBook);
-            await saveFn(targetName, converted, true);
-            if (!deferRefresh && typeof updateListFn === 'function') {
-                await updateListFn();
-            }
-            if (boundName !== targetName) {
-                if (chid >= 0 && typeof ctx?.writeExtensionField === 'function') {
-                    await ctx.writeExtensionField(chid, 'world', targetName);
-                    if (list[chid]?.data && !list[chid].shallow) {
-                        (list[chid].data.extensions ||= {}).world = targetName;
-                    }
-                    const cfg = settings || getSettings();
-                    if (cfg) {
-                        const updatedCard = {
-                            ...charObj,
-                            data: { ...charObj.data, extensions: { ...charObj.data?.extensions, world: targetName } },
-                        };
-                        cfg.cachedCharBindings = updateCachedCharBindings(cfg.cachedCharBindings, [updatedCard], { pruneDeleted: false }).cached;
-                    }
-                    if (getCurrentCharacterAvatar() === avatar && ctx?.menuType !== 'create') {
-                        const field = globalThis.document?.getElementById('character_world');
-                        if (field && (field.value === boundName || !field.value)) {
-                            field.value = targetName;
-                            try { _worldInfoModule?.setWorldInfoButtonClass?.(undefined, true); } catch { /* ignore */ }
-                        }
-                    }
-                } else if (typeof fetch === 'function') {
-                    if (deferRefresh && !hasWorldbookForBinding(targetName) && typeof updateListFn === 'function') {
-                        await updateListFn();
-                    }
-                    const bindRes = await bindWorldbookToCharacter(avatar, targetName, {
-                        kind: 'primary',
-                        expectedPrimary: boundName,
-                        settings: settings || getSettings(),
-                    });
-                    if (!bindRes.ok) {
-                        return { status: 'failed', name: targetName, error: bindRes.error || '世界书已保存，但绑定角色失败' };
-                    }
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+        let retryName = '';
+        const lockedResult = await withWorldbookWriteLock(targetName, async () => {
+            try {
+                const diskNames = await fetchLatestWorldbookNamesForConflict();
+                const latestNames = new Set([
+                    ...(worldNamesSet || []),
+                    ...getWorldNames(),
+                    ...(Array.isArray(diskNames) ? diskNames : []),
+                ]);
+                const liveListPre = Array.isArray(ctx?.characters) ? ctx.characters : [];
+                const liveCharPre = liveListPre.find((c) => c?.avatar === avatar) || charObj;
+                const liveBoundPre = String(liveCharPre?.data?.extensions?.world || boundName || '').trim();
+
+                if (onlyWhenMissing) {
+                    const matchedBound = liveBoundPre ? findCaseInsensitiveName(liveBoundPre, latestNames) : '';
+                    if (matchedBound) return { status: 'exists', name: matchedBound };
+                    const matchedEmbedded = !liveBoundPre && embeddedBaseName
+                        ? findCaseInsensitiveName(embeddedBaseName, latestNames)
+                        : '';
+                    if (matchedEmbedded) return { status: 'exists', name: matchedEmbedded };
                 }
+
+                const targetConflict = findCaseInsensitiveName(targetName, latestNames);
+                if (!renameOnConflict) {
+                    const matchedBase = findCaseInsensitiveName(baseName, latestNames) || targetConflict;
+                    if (matchedBase) return { status: 'exists', name: matchedBase };
+                } else if (targetConflict) {
+                    const nextCandidate = cleanCustomName
+                        ? resolveUniqueWorldbookName(cleanCustomName, latestNames)
+                        : resolveUniqueWorldbookName(baseName, latestNames, suffixOpts);
+                    if (nextCandidate && nextCandidate.toLowerCase() !== targetName.toLowerCase()) {
+                        retryName = nextCandidate;
+                        return null;
+                    }
+                    return { status: 'failed', name: targetName, error: `目标世界书「${targetConflict}」已存在` };
+                }
+
+                const clonedBook = typeof structuredClone === 'function'
+                    ? structuredClone(book)
+                    : JSON.parse(JSON.stringify(book));
+                const converted = convertFn(clonedBook);
+                await saveFn(targetName, converted, true);
+                if (!deferRefresh && typeof updateListFn === 'function') {
+                    await updateListFn();
+                }
+
+                const liveBoundBeforeWrite = String(
+                    ((Array.isArray(ctx?.characters) ? ctx.characters.find((c) => c?.avatar === avatar) : null) || charObj)
+                        ?.data?.extensions?.world || boundName || '',
+                ).trim();
+                if (liveBoundBeforeWrite !== targetName) {
+                    const bindOutcome = await withCharacterWorldbookBindingLock(avatar, async () => {
+                        const liveList = Array.isArray(ctx?.characters) ? ctx.characters : [];
+                        const liveChid = liveList.findIndex((c) => c?.avatar === avatar);
+                        if (liveChid >= 0 && typeof ctx?.writeExtensionField === 'function') {
+                            await ctx.writeExtensionField(liveChid, 'world', targetName);
+                            const currentList = Array.isArray(ctx?.characters) ? ctx.characters : liveList;
+                            const updatedIdx = currentList[liveChid]?.avatar === avatar
+                                ? liveChid
+                                : currentList.findIndex((c) => c?.avatar === avatar);
+                            if (updatedIdx >= 0 && currentList[updatedIdx]?.data && !currentList[updatedIdx].shallow) {
+                                (currentList[updatedIdx].data.extensions ||= {}).world = targetName;
+                            }
+                            const cfg = settings || getSettings();
+                            if (cfg) {
+                                const updatedCard = {
+                                    ...charObj,
+                                    data: { ...charObj.data, extensions: { ...charObj.data?.extensions, world: targetName } },
+                                };
+                                cfg.cachedCharBindings = updateCachedCharBindings(cfg.cachedCharBindings, [updatedCard], { pruneDeleted: false }).cached;
+                            }
+                            if (getCurrentCharacterAvatar() === avatar && ctx?.menuType !== 'create') {
+                                const field = globalThis.document?.getElementById('character_world');
+                                if (field && (field.value === liveBoundBeforeWrite || !field.value)) {
+                                    field.value = targetName;
+                                    try { _worldInfoModule?.setWorldInfoButtonClass?.(undefined, true); } catch { /* ignore */ }
+                                }
+                            }
+                        } else if (typeof fetch === 'function') {
+                            if (deferRefresh && !hasWorldbookForBinding(targetName) && typeof updateListFn === 'function') {
+                                await updateListFn();
+                            }
+                            const bindRes = await bindWorldbookToCharacter(avatar, targetName, {
+                                kind: 'primary',
+                                expectedPrimary: liveBoundBeforeWrite,
+                                settings: settings || getSettings(),
+                                _bypassPendingLock: true,
+                            });
+                            if (!bindRes.ok) {
+                                return { status: 'failed', name: targetName, error: bindRes.error || '世界书已保存，但绑定角色失败' };
+                            }
+                        }
+                        return null;
+                    });
+                    if (bindOutcome) return bindOutcome;
+                }
+
+                return {
+                    status: 'imported',
+                    name: targetName,
+                    originalName: baseName,
+                    renamed: targetName !== baseName,
+                };
+            } catch (err) {
+                return { status: 'failed', name: targetName, error: String(err?.message || err) };
             }
-            return {
-                status: 'imported',
-                name: targetName,
-                originalName: baseName,
-                renamed: targetName !== baseName,
-            };
-        } catch (err) {
-            return { status: 'failed', name: targetName, error: String(err?.message || err) };
-        }
-    });
+        });
+        if (lockedResult) return lockedResult;
+        if (!retryName || retryName.toLowerCase() === targetName.toLowerCase()) break;
+        targetName = retryName;
+    }
+    return { status: 'failed', name: targetName, error: '世界书写入冲突重试次数过多，请重试' };
 }
 
 /**
@@ -2007,11 +2106,14 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
     await ensurePowerUserModule();
 
     const existingNames = existingNamesSet || new Set(getWorldNames());
-    const cleanNewLower = cleanNew.toLowerCase();
-    for (const name of existingNames) {
-        if (String(name).toLowerCase() === cleanNewLower) {
-            return { ok: false, error: `已存在同名世界书「${name}」（不区分大小写）` };
-        }
+    const localConflict = findCaseInsensitiveName(cleanNew, existingNames);
+    if (localConflict) {
+        return { ok: false, error: `已存在同名世界书「${localConflict}」（不区分大小写）` };
+    }
+    const diskNames = await fetchLatestWorldbookNamesForConflict();
+    const diskConflict = findCaseInsensitiveName(cleanNew, diskNames);
+    if (diskConflict) {
+        return { ok: false, error: `已存在同名世界书「${diskConflict}」（不区分大小写）` };
     }
 
     // Step 1: Load original worldbook content without bloating host `worldInfoCache`
@@ -2120,6 +2222,13 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
                 ctx.chatMetadata.world_info = cleanOld;
                 migrated.currentChat = false;
                 if (existingNamesSet) existingNamesSet.add(cleanNew);
+                try { saveSettings(); } catch { /* best-effort persist earlier migrations */ }
+                if (!deferRefresh) {
+                    const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;
+                    if (typeof updateListFn === 'function') {
+                        try { await updateListFn(); } catch { /* ignore */ }
+                    }
+                }
                 const message = `已创建「${cleanNew}」，但聊天绑定元数据保存失败：${err?.message || err}。旧文件「${cleanOld}」已保留，请重新尝试重命名或扫描核对绑定。`;
                 showToast('warning', message);
                 return {
@@ -2172,12 +2281,7 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
         };
     }
 
-    const wiCache = _worldInfoModule?.worldInfoCache;
-    if (wiCache && typeof wiCache.delete === 'function') {
-        wiCache.delete(cleanOld);
-    } else if (wiCache && typeof wiCache === 'object' && Object.hasOwn(wiCache, cleanOld)) {
-        delete wiCache[cleanOld];
-    }
+    deleteWorldInfoCacheEntry(_worldInfoModule?.worldInfoCache, cleanOld);
 
     if (existingNamesSet) {
         existingNamesSet.delete(cleanOld);
@@ -2315,7 +2419,7 @@ export async function inspectCharacterWorldbookBinding(avatar) {
  * Bind one reviewed character/book pair. A primary write requires the previously
  * displayed name, including the empty string when the character has no primary.
  */
-export async function bindWorldbookToCharacter(avatar, worldName, { kind, expectedPrimary, settings } = {}) {
+export async function bindWorldbookToCharacter(avatar, worldName, { kind, expectedPrimary, settings, _bypassPendingLock = false } = {}) {
     if (kind !== 'primary' && kind !== 'extra') return { ok: false, error: '请先选择绑定方式' };
     if (!avatar || !getCharactersInMemory().some((card) => card?.avatar === avatar)) {
         return { ok: false, error: '找不到这张角色卡，请重新选择' };
@@ -2323,8 +2427,13 @@ export async function bindWorldbookToCharacter(avatar, worldName, { kind, expect
     if (!worldName || !hasWorldbookForBinding(worldName)) {
         return { ok: false, error: '找不到这本世界书。请回角色的发布处找，导入后再绑定。' };
     }
-    if (_pendingCharacterWorldbookBindings.has(avatar)) return { ok: false, error: '正在保存这张角色卡，请稍等' };
-    _pendingCharacterWorldbookBindings.add(avatar);
+    let releaseBindingLock = null;
+    let bindingGate = null;
+    if (!_bypassPendingLock) {
+        if (_pendingCharacterWorldbookBindings.has(avatar)) return { ok: false, error: '正在保存这张角色卡，请稍等' };
+        bindingGate = new Promise((resolve) => { releaseBindingLock = resolve; });
+        _pendingCharacterWorldbookBindings.set(avatar, bindingGate);
+    }
 
     try {
         const card = await fetchFullCharacterOnDemand(avatar, { fresh: true });
@@ -2399,7 +2508,12 @@ export async function bindWorldbookToCharacter(avatar, worldName, { kind, expect
     } catch {
         return { ok: false, error: '保存失败，请确认酒馆可用后重试' };
     } finally {
-        _pendingCharacterWorldbookBindings.delete(avatar);
+        if (!_bypassPendingLock) {
+            releaseBindingLock?.();
+            if (_pendingCharacterWorldbookBindings.get(avatar) === bindingGate) {
+                _pendingCharacterWorldbookBindings.delete(avatar);
+            }
+        }
     }
 }
 
@@ -2414,37 +2528,47 @@ export async function unbindPrimaryWorldbookFromChar(avatar, pluginSettings = nu
     const cleanAvatar = String(avatar ?? '').trim();
     if (!cleanAvatar) return { ok: false, error: '角色标识为空' };
 
-    const ctx = getHostContext();
-    const characters = getCharactersInMemory();
-    const chid = characters.findIndex((c) => c?.avatar === cleanAvatar);
-
-    try {
-        const res = await fetch('/api/characters/merge-attributes', {
-            method: 'POST',
-            headers: buildRequestHeaders(),
-            body: JSON.stringify({
-                avatar: cleanAvatar,
-                data: { extensions: { world: '' } },
-            }),
-        });
-        if (!res.ok) {
-            if (chid >= 0 && typeof ctx?.writeExtensionField === 'function') {
-                await ctx.writeExtensionField(chid, 'world', '');
-            } else {
-                throw new Error(`HTTP ${res.status}`);
+    return withCharacterWorldbookBindingLock(cleanAvatar, async () => {
+        const ctx = getHostContext();
+        try {
+            const res = await fetch('/api/characters/merge-attributes', {
+                method: 'POST',
+                headers: buildRequestHeaders(),
+                body: JSON.stringify({
+                    avatar: cleanAvatar,
+                    data: { extensions: { world: '' } },
+                }),
+            });
+            if (!res.ok) {
+                const liveChars = getCharactersInMemory();
+                const liveChid = liveChars.findIndex((c) => c?.avatar === cleanAvatar);
+                if (liveChid >= 0 && typeof ctx?.writeExtensionField === 'function') {
+                    await ctx.writeExtensionField(liveChid, 'world', '');
+                } else {
+                    throw new Error(`HTTP ${res.status}`);
+                }
             }
+            const characters = getCharactersInMemory();
+            const chid = characters.findIndex((c) => c?.avatar === cleanAvatar);
+            if (chid >= 0 && characters[chid]?.data?.extensions) {
+                characters[chid].data.extensions.world = '';
+            }
+            if (pluginSettings?.cachedCharBindings?.[cleanAvatar]) {
+                pluginSettings.cachedCharBindings[cleanAvatar].primary = null;
+            }
+            if (getCurrentCharacterAvatar() === cleanAvatar && ctx?.menuType !== 'create') {
+                const field = globalThis.document?.getElementById('character_world');
+                if (field && field.value) {
+                    field.value = '';
+                    try { _worldInfoModule?.setWorldInfoButtonClass?.(undefined, false); } catch { /* ignore */ }
+                }
+            }
+            saveSettings();
+            return { ok: true };
+        } catch (err) {
+            return { ok: false, error: String(err?.message || err) };
         }
-        if (chid >= 0 && characters[chid]?.data?.extensions) {
-            characters[chid].data.extensions.world = '';
-        }
-        if (pluginSettings?.cachedCharBindings?.[cleanAvatar]) {
-            pluginSettings.cachedCharBindings[cleanAvatar].primary = null;
-        }
-        saveSettings();
-        return { ok: true };
-    } catch (err) {
-        return { ok: false, error: String(err?.message || err) };
-    }
+    });
 }
 
 /**

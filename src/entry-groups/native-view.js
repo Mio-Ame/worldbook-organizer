@@ -20,6 +20,7 @@ const collapsedGroups = new Set();
 let groupDrag = null;
 let dropIndicator = null;
 let rowGroupIds = new WeakMap();
+let rowReadOnly = new WeakSet();
 let nativeUndoState = null;
 let nativeSession = 0;
 
@@ -196,7 +197,7 @@ function finishGroupDrag(event) {
     source.classList.remove('weg-native-group-dragging');
     clearDropIndicator();
     if (source.hasPointerCapture?.(pointerId)) source.releasePointerCapture(pointerId);
-    if (event?.type === 'pointerup' && drop && source.isConnected && visibleBook === book && !nativeActions?.busy) {
+    if (event?.type === 'pointerup' && drop && source.isConnected && visibleBook === book && !nativeActions?.busy && !rowReadOnly.has(source)) {
         void commitNativeEntryMove(book, entryUid, drop);
     }
 }
@@ -379,6 +380,7 @@ function startGroupDrag(event) {
     if (!handle || handle.disabled || event.button !== 0 || !event.isPrimary) return;
     const source = handle.closest('.world_entry[uid]');
     if (!source || !decoratedList?.contains(source) || nativeActions?.busy || !rowGroupIds.has(source)) return;
+    if (rowReadOnly.has(source) || source.dataset.wegDbReadonly === '1' || handle.dataset.wegDbReadonly === '1') return;
     finishGroupDrag();
     event.preventDefault();
     event.stopPropagation();
@@ -396,7 +398,11 @@ function startGroupDrag(event) {
 function blockHostDrag(event) {
     // The grouped list uses CSS order, while the host sortable writes DOM order.
     // Keep the original row in flow instead of creating an order:0 placeholder.
-    if (!groupDrag || !event.target.closest?.('.drag-handle')) return;
+    const handle = event.target.closest?.('.drag-handle');
+    if (!handle) return;
+    const source = handle.closest?.('.world_entry[uid]');
+    const isReadonlyRow = Boolean(source && (rowReadOnly.has(source) || source.dataset.wegDbReadonly === '1' || handle.dataset.wegDbReadonly === '1'));
+    if (!groupDrag && !isReadonlyRow) return;
     event.preventDefault();
     event.stopImmediatePropagation();
 }
@@ -542,12 +548,30 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         return groups.has(assigned) ? assigned : SPECIAL_GROUP_UNGROUPED;
     };
     const layout = computeNativeMixLayout(config, rows.map((row) => row.getAttribute('uid')));
+    const readOnlyUids = nativeActions?.getReadOnlyUids?.(visibleBook, rows) || new Set();
     rowGroupIds = new WeakMap();
+    rowReadOnly = new WeakSet();
     list.classList.toggle('weg-native-sorted-groups', true);
     for (const row of rows) {
         const uid = row.getAttribute('uid');
         const groupId = getGroupId(uid);
         rowGroupIds.set(row, groupId);
+        const isReadOnly = readOnlyUids.has(String(uid ?? ''));
+        if (isReadOnly) rowReadOnly.add(row);
+        row.classList.toggle('weg-native-db-readonly', isReadOnly);
+        if (isReadOnly) row.setAttribute('data-weg-db-readonly', '1');
+        else row.removeAttribute('data-weg-db-readonly');
+        const handle = row.querySelector?.('.drag-handle');
+        if (handle) {
+            if (isReadOnly) {
+                handle.draggable = false;
+                handle.setAttribute('aria-disabled', 'true');
+                handle.setAttribute('data-weg-db-readonly', '1');
+            } else {
+                handle.removeAttribute('aria-disabled');
+                handle.removeAttribute('data-weg-db-readonly');
+            }
+        }
         const isMember = groupId !== SPECIAL_GROUP_UNGROUPED;
         // R64: ungrouped rows stay as plain top-level entries instead of a synthetic "未分组" block.
         row.classList.toggle('weg-native-group-member', isMember);
@@ -677,9 +701,16 @@ function clearNativeGroupRows() {
     groupMarkers = [];
     groupHeadings.clear();
     rowGroupIds = new WeakMap();
+    rowReadOnly = new WeakSet();
     decoratedList.querySelectorAll(`.${HEADING_CLASS}`).forEach((heading) => heading.remove());
-    decoratedList.querySelectorAll(`.${COLLAPSED_CLASS}, .weg-native-group-start, .weg-native-group-member`).forEach((row) => {
-        row.classList.remove(COLLAPSED_CLASS, 'weg-native-group-start', 'weg-native-group-member');
+    decoratedList.querySelectorAll(`.${COLLAPSED_CLASS}, .weg-native-group-start, .weg-native-group-member, .weg-native-db-readonly`).forEach((row) => {
+        row.classList.remove(COLLAPSED_CLASS, 'weg-native-group-start', 'weg-native-group-member', 'weg-native-db-readonly');
+        row.removeAttribute('data-weg-db-readonly');
+        const handle = row.querySelector?.('.drag-handle');
+        if (handle) {
+            handle.removeAttribute('aria-disabled');
+            handle.removeAttribute('data-weg-db-readonly');
+        }
     });
     nativeUndoState = null;
     decoratedList = null;

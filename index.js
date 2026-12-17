@@ -91,11 +91,13 @@ let _disabled = false;
 let _disposeScrollGuard = null;
 let _bootCleanup = null;
 let _chatImportTimer = null;
+let _chatImportSeq = 0;
 let _waitCharsTimer = null;
 let _initialAutoScanRunning = false;
 let _initialAutoScanTimer = null;
 let _incrementalAutoScanRunning = false;
 let _incrementalAutoScanTimer = null;
+let _incrementalAutoScanIdleId = null;
 let _autoScanSignal = null;
 const _autoScanAttemptedAvatars = new Set();
 let _debounceTimer = null;
@@ -180,14 +182,23 @@ const characterFileImportProtector = createCharacterFileImportProtector({
 function captureWorldbookImport(event) {
     const id = event?.target?.id;
     if (id === 'character_import_file') {
-        void characterFileImportProtector.handleInputChange(event);
+        void characterFileImportProtector.handleInputChange(event).catch((err) => {
+            console.error('[WorldbookOrganizer] character file import protect failed:', err);
+            showToast('error', `角色卡导入保护失败：${err?.message || err}`);
+        });
         return;
     }
-    void worldbookImportProtector.handleChange(event);
+    void worldbookImportProtector.handleChange(event).catch((err) => {
+        console.error('[WorldbookOrganizer] worldbook import protect failed:', err);
+        showToast('error', `世界书导入保护失败：${err?.message || err}`);
+    });
 }
 
 function captureCharacterFileDrop(event) {
-    void characterFileImportProtector.handleDrop(event);
+    void characterFileImportProtector.handleDrop(event).catch((err) => {
+        console.error('[WorldbookOrganizer] character drop import protect failed:', err);
+        showToast('error', `角色卡拖入保护失败：${err?.message || err}`);
+    });
 }
 
 function applyNewBookImportRules(settings, worldNames, characters, charLore) {
@@ -405,9 +416,16 @@ function scheduleIdleAutoScanCatchUp(settings, characters) {
 
     _incrementalAutoScanTimer = setTimeout(() => {
         _incrementalAutoScanTimer = null;
-        if (!_initialized) return;
+        if (!_initialized || _disabled) return;
         if (typeof globalThis.requestIdleCallback === 'function') {
-            globalThis.requestIdleCallback(() => { void runIncrementalScan(); }, { timeout: 2000 });
+            if (_incrementalAutoScanIdleId !== null) {
+                globalThis.cancelIdleCallback?.(_incrementalAutoScanIdleId);
+            }
+            _incrementalAutoScanIdleId = globalThis.requestIdleCallback(() => {
+                _incrementalAutoScanIdleId = null;
+                if (!_initialized || _disabled) return;
+                void runIncrementalScan();
+            }, { timeout: 2000 });
         } else {
             void runIncrementalScan();
         }
@@ -763,42 +781,55 @@ function registerSlashCommands(ctx) {
 async function init() {
     if (_initialized || _disabled) return;
     _initialized = true;
-    characterFileImportProtector.reset();
-    characterImportBookProtector.reset();
-    setNativeScrollEnabled(true);
-    // 根治 iOS / TauriTavern 上「整页向上漂移」：聚焦前记位置，失焦后 50ms 复位宿主滚动
-    _disposeScrollGuard?.();
-    _disposeScrollGuard = installHostScrollGuard();
+    try {
+        characterFileImportProtector.reset();
+        characterImportBookProtector.reset();
+        setNativeScrollEnabled(true);
+        // 根治 iOS / TauriTavern 上「整页向上漂移」：聚焦前记位置，失焦后 50ms 复位宿主滚动
+        _disposeScrollGuard?.();
+        _disposeScrollGuard = installHostScrollGuard();
 
-    await waitForTauriReadyIfPresent();
-    if (_disabled) return;
-    const ctx = getHostContext();
-    if (!ctx) {
-        _initialized = false;
-        return;
-    }
+        await waitForTauriReadyIfPresent();
+        if (_disabled) {
+            _initialized = false;
+            return;
+        }
+        const ctx = getHostContext();
+        if (!ctx) {
+            _initialized = false;
+            return;
+        }
 
-    const settings = getSettings();
-    // 「角色书显隐」统一由排除列表推导（与小人图标、两个下拉框同一口径）。
-    // 旧逻辑是"只要有任何一个默认排除组就一律隐藏角色书"，会出现
-    // "角色书没被排除、图标却划掉"的自相矛盾。
-    if (!syncCharBooksVisibilityFromExclusions(settings)
-        && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
-        settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
-    }
+        const settings = getSettings();
+        // 「角色书显隐」统一由排除列表推导（与小人图标、两个下拉框同一口径）。
+        // 旧逻辑是"只要有任何一个默认排除组就一律隐藏角色书"，会出现
+        // "角色书没被排除、图标却划掉"的自相矛盾。
+        if (!syncCharBooksVisibilityFromExclusions(settings)
+            && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
+            settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
+        }
 
-    // Migrate legacy v1.4.0 localStorage API config into cross-device extensionSettings once
-    if (migrateLegacyLocalApiConfig(settings)) {
-        saveSettings();
-    }
+        // Migrate legacy v1.4.0 localStorage API config into cross-device extensionSettings once
+        if (migrateLegacyLocalApiConfig(settings)) {
+            saveSettings();
+        }
 
-    // Load in-memory world-info & power-user modules once (with ST 1.14 fallbacks)
-    await ensureWorldInfoModule();
-    if (_disabled) return;
-    await ensurePowerUserModule();
-    if (_disabled) return;
-    await syncFallbackSettingsData(false);
-    if (_disabled) return;
+        // Load in-memory world-info & power-user modules once (with ST 1.14 fallbacks)
+        await ensureWorldInfoModule();
+        if (_disabled) {
+            _initialized = false;
+            return;
+        }
+        await ensurePowerUserModule();
+        if (_disabled) {
+            _initialized = false;
+            return;
+        }
+        await syncFallbackSettingsData(false);
+        if (_disabled) {
+            _initialized = false;
+            return;
+        }
 
     bindPanelCallbacks({
         getState: () => ({
@@ -919,22 +950,28 @@ async function init() {
         scheduleRefresh(220);
         clearTimeout(_chatImportTimer);
         _chatImportTimer = null;
+        const seq = ++_chatImportSeq;
         const curSettings = getSettings();
         if (curSettings.autoImportMissingCharBook) {
             _chatImportTimer = setTimeout(async () => {
                 _chatImportTimer = null;
-                if (_disabled) return;
+                if (_disabled || !_initialized || seq !== _chatImportSeq) return;
                 const avatar = getCurrentCharacterAvatar();
                 if (!avatar) return;
-                const res = await importEmbeddedWorldbookForCharacter(avatar, {
-                    renameOnConflict: curSettings.protectWorldbookImportOverwrite !== false,
-                    onlyWhenMissing: true,
-                    settings: curSettings,
-                });
-                if (_disabled) return;
-                if (res.status === 'imported') {
-                    showToast('info', `已自动导入角色内嵌世界书「${res.name}」并归入角色分组`);
-                    recomputeAndRender({ save: true });
+                try {
+                    const res = await importEmbeddedWorldbookForCharacter(avatar, {
+                        renameOnConflict: curSettings.protectWorldbookImportOverwrite !== false,
+                        onlyWhenMissing: true,
+                        settings: curSettings,
+                    });
+                    if (_disabled || !_initialized || seq !== _chatImportSeq) return;
+                    if (getCurrentCharacterAvatar() !== avatar) return;
+                    if (res.status === 'imported') {
+                        showToast('info', `已自动导入角色内嵌世界书「${res.name}」并归入角色分组`);
+                        recomputeAndRender({ save: true });
+                    }
+                } catch (err) {
+                    console.warn('[WorldbookOrganizer] CHAT_CHANGED auto-import failed:', err);
                 }
             }, 900);
         }
@@ -979,10 +1016,14 @@ async function init() {
     if (isEntryGroupingEnabledSetting(settings)) {
         await ensureEntryGroupingGate({ sync: true });
     }
-    // 面包屑默认只进内存；只有用户**显式配了**诊断上传地址才允许落盘（AGENTS §12 / §21）。
-    syncCrumbPersistence(settings);
-    pushCrumb(`插件:启动 v${STYLE_ASSET_VERSION}`);
-    noteStartupMark('ready');
+        // 面包屑默认只进内存；只有用户**显式配了**诊断上传地址才允许落盘（AGENTS §12 / §21）。
+        syncCrumbPersistence(settings);
+        pushCrumb(`插件:启动 v${STYLE_ASSET_VERSION}`);
+        noteStartupMark('ready');
+    } catch (err) {
+        _initialized = false;
+        console.error('[WorldbookOrganizer] init failed:', err);
+    }
 }
 
 /**
@@ -990,6 +1031,7 @@ async function init() {
  */
 export function onDisable() {
     _disabled = true;
+    ++_chatImportSeq;
     // 面包屑落盘 + 手机判定缓存失效监听随扩展一起关掉（AGENTS §12 / §21）。
     setCrumbsPersistence(false);
     disposePhoneLike();
@@ -1027,6 +1069,10 @@ export function onDisable() {
     _initialAutoScanRunning = false;
     clearTimeout(_incrementalAutoScanTimer);
     _incrementalAutoScanTimer = null;
+    if (_incrementalAutoScanIdleId !== null) {
+        globalThis.cancelIdleCallback?.(_incrementalAutoScanIdleId);
+        _incrementalAutoScanIdleId = null;
+    }
     _incrementalAutoScanRunning = false;
     if (_autoScanSignal) {
         _autoScanSignal.cancelled = true;
@@ -1036,10 +1082,13 @@ export function onDisable() {
 
     const ctx = getHostContext();
     const eventSource = ctx?.eventSource;
-    if (eventSource && typeof eventSource.removeListener === 'function') {
+    const off = typeof eventSource?.removeListener === 'function'
+        ? eventSource.removeListener
+        : (typeof eventSource?.off === 'function' ? eventSource.off : null);
+    if (eventSource && off) {
         for (const { event, handler } of _boundEvents) {
             try {
-                eventSource.removeListener(event, handler);
+                off.call(eventSource, event, handler);
             } catch {
                 // Ignore
             }

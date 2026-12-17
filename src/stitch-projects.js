@@ -168,6 +168,47 @@ function sortProjectsNewestFirst(list) {
     return [...list].sort((a, b) => (b.updatedAt - a.updatedAt) || String(b.id).localeCompare(String(a.id)));
 }
 
+function summarizeProjectRecord(raw = {}) {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = String(raw.id ?? '').trim();
+    if (!id) return null;
+    const workspace = raw.workspace && typeof raw.workspace === 'object' ? raw.workspace : raw;
+    const leftKind = normalizeKind(raw.leftKind ?? workspace.leftKind);
+    const rightKind = normalizeKind(raw.rightKind ?? workspace.rightKind);
+    const leftTarget = String(raw.leftTarget ?? workspace.leftTarget ?? '').trim();
+    const rightTarget = String(raw.rightTarget ?? workspace.rightTarget ?? '').trim();
+    const now = Date.now();
+    const createdAt = Number.isFinite(Number(raw.createdAt)) && Number(raw.createdAt) > 0 ? Number(raw.createdAt) : now;
+    const updatedAt = Number.isFinite(Number(raw.updatedAt)) && Number(raw.updatedAt) > 0 ? Number(raw.updatedAt) : createdAt;
+    const cleanName = String(raw.name ?? '').trim().slice(0, 80) || '未命名缝合项目';
+    const rawMeta = raw.meta && typeof raw.meta === 'object' ? raw.meta : null;
+    const dirtyDraftCount = rawMeta && Number.isFinite(Number(rawMeta.dirtyDraftCount))
+        ? Number(rawMeta.dirtyDraftCount)
+        : (Array.isArray(raw.drafts) ? raw.drafts.filter((d) => d && d.dirty).length : 0);
+    const undoCount = rawMeta && Number.isFinite(Number(rawMeta.undoCount))
+        ? Number(rawMeta.undoCount)
+        : (Array.isArray(raw.undoStack) ? raw.undoStack.length : 0);
+    const virtualCount = rawMeta && Number.isFinite(Number(rawMeta.virtualCount))
+        ? Number(rawMeta.virtualCount)
+        : (Array.isArray(raw.virtualTargets) ? raw.virtualTargets.length : 0);
+    return {
+        schemaVersion: 1,
+        id,
+        name: cleanName,
+        createdAt,
+        updatedAt,
+        leftKind,
+        leftTarget,
+        rightKind,
+        rightTarget,
+        meta: {
+            dirtyDraftCount,
+            undoCount,
+            virtualCount,
+        },
+    };
+}
+
 function openIndexedDb(idb) {
     return new Promise((resolve, reject) => {
         let req;
@@ -263,6 +304,13 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
     let dbPromise = null;
     let idbDisabled = !idbFactory || typeof idbFactory.open !== 'function';
     let lastBackend = idbDisabled ? (lsStorage ? 'localStorage' : 'memory') : 'indexedDB';
+    let fallbackWriteQueue = Promise.resolve();
+
+    function runFallbackWriteSerialized(task) {
+        const run = fallbackWriteQueue.then(task, task);
+        fallbackWriteQueue = run.then(() => {}, () => {});
+        return run;
+    }
 
     async function getDb() {
         if (idbDisabled) return null;
@@ -291,7 +339,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
                 if (raw) {
                     const parsed = JSON.parse(raw);
                     if (Array.isArray(parsed)) {
-                        return sortProjectsNewestFirst(parsed.map(normalizeProjectRecord).filter((p) => p.id));
+                        return sortProjectsNewestFirst(parsed.map((row) => normalizeProjectRecord(row, { clone: false })).filter((p) => p.id));
                     }
                 }
                 lastBackend = 'localStorage';
@@ -299,7 +347,26 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             } catch { /* fall through to memory */ }
         }
         lastBackend = 'memory';
-        return sortProjectsNewestFirst([...memoryMap.values()].map(normalizeProjectRecord));
+        return sortProjectsNewestFirst([...memoryMap.values()].map((row) => normalizeProjectRecord(row, { clone: true })));
+    }
+
+    function readFallbackSummaries() {
+        if (lsStorage) {
+            try {
+                const raw = lsStorage.getItem(LS_FALLBACK_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) {
+                        lastBackend = 'localStorage';
+                        return sortProjectsNewestFirst(parsed.map(summarizeProjectRecord).filter(Boolean));
+                    }
+                }
+                lastBackend = 'localStorage';
+                return [];
+            } catch { /* fall through to memory */ }
+        }
+        lastBackend = 'memory';
+        return sortProjectsNewestFirst([...memoryMap.values()].map(summarizeProjectRecord).filter(Boolean));
     }
 
     function writeFallbackList(list) {
@@ -312,13 +379,13 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             } catch (err) {
                 // Storage quota exceeded or restricted mode: fall back to memory map.
                 memoryMap.clear();
-                for (const item of normalized) memoryMap.set(item.id, item);
+                for (const item of normalized) memoryMap.set(item.id, normalizeProjectRecord(item, { clone: true }));
                 lastBackend = 'memory';
                 return { ok: true, backend: 'memory', warning: err?.message || '' };
             }
         }
         memoryMap.clear();
-        for (const item of normalized) memoryMap.set(item.id, item);
+        for (const item of normalized) memoryMap.set(item.id, normalizeProjectRecord(item, { clone: true }));
         lastBackend = 'memory';
         return { ok: true, backend: 'memory' };
     }
@@ -346,19 +413,64 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
         });
     }
 
+    async function idbGetAllSummaries(db) {
+        const tx = db.transaction([STORE_NAME], 'readonly');
+        const store = tx.objectStore(STORE_NAME);
+        if (typeof store.openCursor === 'function') {
+            return new Promise((resolve, reject) => {
+                const summaries = [];
+                let req;
+                try {
+                    req = store.openCursor();
+                } catch (err) {
+                    reject(err);
+                    return;
+                }
+                req.onsuccess = (ev) => {
+                    const cursor = ev?.target?.result || req.result;
+                    if (cursor) {
+                        const summary = summarizeProjectRecord(cursor.value);
+                        if (summary) summaries.push(summary);
+                        cursor.continue();
+                    } else {
+                        resolve(summaries);
+                    }
+                };
+                req.onerror = () => reject(req.error || new Error('Cursor read failed'));
+            });
+        }
+        const rows = await idbGetAllRecords(db);
+        return rows.map(summarizeProjectRecord).filter(Boolean);
+    }
+
     async function list() {
         const db = await getDb();
         if (db) {
             try {
                 const rows = await idbGetAllRecords(db);
                 lastBackend = 'indexedDB';
-                return sortProjectsNewestFirst(rows.map(normalizeProjectRecord).filter((p) => p.id));
+                return sortProjectsNewestFirst(rows.map((row) => normalizeProjectRecord(row, { clone: false })).filter((p) => p.id));
             } catch {
                 dbPromise = null;
                 idbDisabled = true;
             }
         }
         return readFallbackList();
+    }
+
+    async function listSummaries() {
+        const db = await getDb();
+        if (db) {
+            try {
+                const rows = await idbGetAllSummaries(db);
+                lastBackend = 'indexedDB';
+                return sortProjectsNewestFirst(rows);
+            } catch {
+                dbPromise = null;
+                idbDisabled = true;
+            }
+        }
+        return readFallbackSummaries();
     }
 
     async function get(id) {
@@ -371,7 +483,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
                 const store = tx.objectStore(STORE_NAME);
                 const row = await runIdbRequest(tx, () => store.get(cleanId));
                 lastBackend = 'indexedDB';
-                return row ? normalizeProjectRecord(row) : null;
+                return row ? normalizeProjectRecord(row, { clone: false }) : null;
             } catch {
                 dbPromise = null;
                 idbDisabled = true;
@@ -386,18 +498,17 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             return { ok: false, error: '请输入缝合项目名称' };
         }
         const targetOverwriteId = String(overwriteId ?? '').trim();
-        const existing = targetOverwriteId ? await get(targetOverwriteId) : null;
-        const now = Date.now();
-        const record = normalizeProjectRecord({
-            ...(snapshotInput || {}),
-            id: existing ? existing.id : (String(snapshotInput?.id ?? '').trim() || generateProjectId()),
-            name: cleanName,
-            createdAt: existing ? existing.createdAt : now,
-            updatedAt: now,
-        }, { clone: false });
-
         const db = await getDb();
         if (db) {
+            const existing = targetOverwriteId ? await get(targetOverwriteId) : null;
+            const now = Date.now();
+            const record = normalizeProjectRecord({
+                ...(snapshotInput || {}),
+                id: existing ? existing.id : (String(snapshotInput?.id ?? '').trim() || generateProjectId()),
+                name: cleanName,
+                createdAt: existing ? existing.createdAt : now,
+                updatedAt: now,
+            }, { clone: false });
             try {
                 const tx = db.transaction([STORE_NAME], 'readwrite');
                 const store = tx.objectStore(STORE_NAME);
@@ -410,13 +521,24 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             }
         }
 
-        const listNow = readFallbackList();
-        const idx = listNow.findIndex((item) => item.id === record.id);
-        if (idx >= 0) listNow[idx] = record;
-        else listNow.unshift(record);
-        const written = writeFallbackList(listNow);
-        if (!written.ok) return { ok: false, error: '保存缝合项目失败' };
-        return { ok: true, project: record, backend: written.backend };
+        return runFallbackWriteSerialized(() => {
+            const listNow = readFallbackList();
+            const existing = targetOverwriteId ? (listNow.find((item) => item.id === targetOverwriteId) || null) : null;
+            const now = Date.now();
+            const record = normalizeProjectRecord({
+                ...(snapshotInput || {}),
+                id: existing ? existing.id : (String(snapshotInput?.id ?? '').trim() || generateProjectId()),
+                name: cleanName,
+                createdAt: existing ? existing.createdAt : now,
+                updatedAt: now,
+            }, { clone: false });
+            const idx = listNow.findIndex((item) => item.id === record.id);
+            if (idx >= 0) listNow[idx] = record;
+            else listNow.unshift(record);
+            const written = writeFallbackList(listNow);
+            if (!written.ok) return { ok: false, error: '保存缝合项目失败' };
+            return { ok: true, project: record, backend: written.backend };
+        });
     }
 
     async function rename(id, newName) {
@@ -424,17 +546,16 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
         const cleanName = String(newName ?? '').trim().slice(0, 80);
         if (!cleanId) return { ok: false, error: '无效的项目标识' };
         if (!cleanName) return { ok: false, error: '项目名称不能为空' };
-        const existing = await get(cleanId);
-        if (!existing) return { ok: false, error: '未找到要重命名的缝合项目' };
-        const updated = normalizeProjectRecord({
-            ...existing,
-            name: cleanName,
-            createdAt: existing.createdAt,
-            updatedAt: Date.now(),
-        }, { clone: false });
-
         const db = await getDb();
         if (db) {
+            const existing = await get(cleanId);
+            if (!existing) return { ok: false, error: '未找到要重命名的缝合项目' };
+            const updated = normalizeProjectRecord({
+                ...existing,
+                name: cleanName,
+                createdAt: existing.createdAt,
+                updatedAt: Date.now(),
+            }, { clone: false });
             try {
                 const tx = db.transaction([STORE_NAME], 'readwrite');
                 const store = tx.objectStore(STORE_NAME);
@@ -447,13 +568,22 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             }
         }
 
-        const listNow = readFallbackList();
-        const idx = listNow.findIndex((item) => item.id === cleanId);
-        if (idx >= 0) listNow[idx] = updated;
-        else listNow.unshift(updated);
-        const written = writeFallbackList(listNow);
-        if (!written.ok) return { ok: false, error: '重命名缝合项目失败' };
-        return { ok: true, project: updated, backend: written.backend };
+        return runFallbackWriteSerialized(() => {
+            const listNow = readFallbackList();
+            const idx = listNow.findIndex((item) => item.id === cleanId);
+            if (idx < 0) return { ok: false, error: '未找到要重命名的缝合项目' };
+            const existing = listNow[idx];
+            const updated = normalizeProjectRecord({
+                ...existing,
+                name: cleanName,
+                createdAt: existing.createdAt,
+                updatedAt: Date.now(),
+            }, { clone: false });
+            listNow[idx] = updated;
+            const written = writeFallbackList(listNow);
+            if (!written.ok) return { ok: false, error: '重命名缝合项目失败' };
+            return { ok: true, project: updated, backend: written.backend };
+        });
     }
 
     async function remove(id) {
@@ -473,14 +603,17 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             }
         }
 
-        const nextList = readFallbackList().filter((item) => item.id !== cleanId);
-        const written = writeFallbackList(nextList);
-        if (!written.ok) return { ok: false, error: '删除缝合项目失败' };
-        return { ok: true, deletedId: cleanId, backend: written.backend };
+        return runFallbackWriteSerialized(() => {
+            const nextList = readFallbackList().filter((item) => item.id !== cleanId);
+            const written = writeFallbackList(nextList);
+            if (!written.ok) return { ok: false, error: '删除缝合项目失败' };
+            return { ok: true, deletedId: cleanId, backend: written.backend };
+        });
     }
 
     return {
         list,
+        listSummaries,
         get,
         save,
         rename,
@@ -497,6 +630,7 @@ function getDefaultStore() {
 }
 
 export const listStitchProjects = () => getDefaultStore().list();
+export const listStitchProjectSummaries = () => getDefaultStore().listSummaries();
 export const getStitchProject = (id) => getDefaultStore().get(id);
 export const saveStitchProject = (snapshot, options) => getDefaultStore().save(snapshot, options);
 export const renameStitchProject = (id, newName) => getDefaultStore().rename(id, newName);

@@ -130,7 +130,7 @@ import {
     deleteStitchProject,
     formatStitchProjectTime,
     getStitchProject,
-    listStitchProjects,
+    listStitchProjectSummaries,
     planStitchProjectRestore,
     renameStitchProject,
     saveStitchProject,
@@ -2717,7 +2717,7 @@ function showFavUndoToast(message, record, index) {
                     session.activeProjectSavedAt = saved.project.updatedAt;
                     session.activeProjectDirty = false;
                     draftName = saved.project.name;
-                    projects = await listStitchProjects();
+                    projects = await listStitchProjectSummaries();
                     syncProjectsChromeButton();
                     showToast('success', overwriteCurrent ? `已更新缝合项目「${saved.project.name}」` : `已保存缝合项目「${saved.project.name}」`);
                 } finally {
@@ -2741,7 +2741,7 @@ function showFavUndoToast(message, record, index) {
                         if (projDisposed || disposed) return;
                         if (!targetProj) {
                             showToast('error', '未找到该缝合项目');
-                            projects = await listStitchProjects();
+                            projects = await listStitchProjectSummaries();
                             return;
                         }
                         if (hasAnyDirtyTargetDraft() || hasUnsavedDrafts()) {
@@ -2789,7 +2789,7 @@ function showFavUndoToast(message, record, index) {
                             draftName = res.project.name;
                             syncProjectsChromeButton();
                         }
-                        projects = await listStitchProjects();
+                        projects = await listStitchProjectSummaries();
                     } finally {
                         busy = false;
                         if (!projDisposed) renderDialog();
@@ -2827,7 +2827,7 @@ function showFavUndoToast(message, record, index) {
                             session.activeProjectDirty = false;
                             syncProjectsChromeButton();
                         }
-                        projects = await listStitchProjects();
+                        projects = await listStitchProjectSummaries();
                     } finally {
                         busy = false;
                         if (!projDisposed) renderDialog();
@@ -2837,7 +2837,7 @@ function showFavUndoToast(message, record, index) {
         };
 
         renderDialog();
-        void listStitchProjects().then((list) => {
+        void listStitchProjectSummaries().then((list) => {
             if (projDisposed || disposed) return;
             projects = list;
             loading = false;
@@ -3850,6 +3850,7 @@ function showFavUndoToast(message, record, index) {
             file = null;
             return;
         }
+        const fileName = String(file.name ?? '');
         let raw;
         try {
             raw = await file.text();
@@ -3881,7 +3882,7 @@ function showFavUndoToast(message, record, index) {
                 showToast('error', checked.error);
                 return;
             }
-            const baseName = String(file.name ?? '').replace(/\.json$/i, '').trim()
+            const baseName = fileName.replace(/\.json$/i, '').trim()
                 || (checked.kind === 'preset' ? '导入的预设' : '导入的世界书');
             const name = await openInlineTextPrompt({
                 title: '导入 JSON',

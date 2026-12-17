@@ -55,6 +55,16 @@ function invalidatePresetNamesCache() {
     _cachedPresetNamesAt = 0;
 }
 
+function recordPresetNameInCache(clean) {
+    if (!clean) return;
+    if (!Array.isArray(_cachedPresetNames)) {
+        _cachedPresetNames = [clean];
+    } else if (!_cachedPresetNames.includes(clean)) {
+        _cachedPresetNames = [..._cachedPresetNames, clean].sort(compareZhCn);
+    }
+    invalidatePresetNamesCache();
+}
+
 function buildHeaders() {
     const ctx = getHostContext();
     if (typeof ctx?.getRequestHeaders === 'function') {
@@ -384,7 +394,7 @@ async function persistPresetPayload(presetName, presetData, { background = false
     const isActivePreset = Boolean(normActive && normActive === normClean);
     const isKnownInactivePreset = Boolean(normActive && normActive !== normClean);
     const registeredNames = extractNamesFromPresetManager(pm);
-    const isRegistered = !registeredNames || registeredNames.some((n) => normalizePresetNameKey(n) === normClean);
+    const isRegistered = Array.isArray(registeredNames) && registeredNames.some((n) => normalizePresetNameKey(n) === normClean);
 
     // WHY: pm.savePreset syncs live oai_settings & UI, but it also selects the saved preset.
     // Use pm.savePreset when saving the currently active preset (so changes apply immediately),
@@ -415,7 +425,8 @@ async function persistPresetPayload(presetName, presetData, { background = false
         }
     }
 
-    const isolated = background || isKnownInactivePreset || preferBackgroundWhenUnknown || !isRegistered || hasBackgroundPresetName(clean);
+    const isUnlistedInManager = Array.isArray(registeredNames) && !isRegistered;
+    const isolated = background || isKnownInactivePreset || preferBackgroundWhenUnknown || isUnlistedInManager || hasBackgroundPresetName(clean);
     try {
         const res = await fetch('/api/presets/save', {
             method: 'POST',
@@ -1031,13 +1042,11 @@ export async function createEmptyPresetDirect(presetName) {
         return { ok: false, error: '预设名称不能包含 \\ / : * ? " < > |' };
     }
     return withPresetWriteLock(clean, async () => {
-        const conflict = (await fetchPresetNames()).find((name) => name.toLowerCase() === clean.toLowerCase());
+        const conflict = (await fetchPresetNames({ forceDisk: true })).find((name) => name.toLowerCase() === clean.toLowerCase());
         if (conflict) return { ok: false, error: `已存在同名预设「${conflict}」` };
         const saved = await persistPresetPayload(clean, createEmptyPresetData(), { background: true });
         if (!saved.ok) return saved;
-        if (Array.isArray(_cachedPresetNames) && !_cachedPresetNames.includes(clean)) {
-            _cachedPresetNames = [..._cachedPresetNames, clean].sort(compareZhCn);
-        }
+        recordPresetNameInCache(clean);
         return { ok: true, presetName: clean };
     });
 }
@@ -1825,7 +1834,7 @@ export async function saveBookAsCopyDirect(kind, sourceName, newName) {
     }
 
     return withPresetWriteLock(cleanNew, async () => {
-        const names = await fetchPresetNames();
+        const names = await fetchPresetNames({ forceDisk: true });
         if (names.some((name) => name.toLowerCase() === cleanNew.toLowerCase())) {
             return { ok: false, error: `已存在同名预设「${cleanNew}」` };
         }
@@ -1833,6 +1842,7 @@ export async function saveBookAsCopyDirect(kind, sourceName, newName) {
         if (!payload || typeof payload !== 'object') return { ok: false, error: `无法读取预设「${cleanSrc}」` };
         const saved = await persistPresetPayload(cleanNew, payload, { background: true });
         if (!saved.ok) return saved;
+        recordPresetNameInCache(cleanNew);
         return { ok: true, kind: 'preset', name: cleanNew };
     });
 }
@@ -1902,7 +1912,7 @@ export function validateImportedBookJson(raw, expectedKind = 'worldbook') {
 /**
  * 把导入的 JSON 写进酒馆（作为新书 / 新预设，绝不覆盖已有文件）。
  */
-export async function saveImportedBookDirect(kind, name, payload, { background = false } = {}) {
+export async function saveImportedBookDirect(kind, name, payload, { background = true } = {}) {
     const clean = String(name ?? '').trim();
     const cleanKind = kind === 'preset' ? 'preset' : 'worldbook';
     if (!clean) return { ok: false, error: '请输入导入后的名称' };
@@ -1932,7 +1942,7 @@ export async function saveImportedBookDirect(kind, name, payload, { background =
         });
     }
     return withPresetWriteLock(clean, async () => {
-        const names = await fetchPresetNames();
+        const names = await fetchPresetNames({ forceDisk: true });
         if (names.some((name) => name.toLowerCase() === clean.toLowerCase())) {
             return { ok: false, error: `已存在同名预设「${clean}」` };
         }
@@ -1941,6 +1951,7 @@ export async function saveImportedBookDirect(kind, name, payload, { background =
             : { ...deepClone(checked.data), prompts: [] };
         const saved = await persistPresetPayload(clean, savePayload, { background });
         if (!saved.ok) return saved;
+        recordPresetNameInCache(clean);
         return { ok: true, kind: 'preset', name: clean };
     });
 }
