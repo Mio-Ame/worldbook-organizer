@@ -3762,7 +3762,8 @@ export function syncMobileEditorTriggerLabel() {
     const isSelected = Boolean(selectedOpt && selectedOpt.value !== '');
     const realName = isSelected ? (selectedOpt.textContent || '').trim() : '';
     const meta = realName ? _latestClassification?.byName?.get(realName) : null;
-    const placeholderText = selectEl.querySelector('option[value=""]')?.textContent?.trim() || '--- 选择以编辑 ---';
+    const rawPlaceholder = selectEl.querySelector('option[value=""]')?.textContent?.trim() || '--- 选择以编辑 ---';
+    const placeholderText = rawPlaceholder.replace(/^\s*[-—–]+\s*|\s*[-—–]+\s*$/g, '').trim() || rawPlaceholder;
     const label = isSelected ? (meta?.primaryTitle || realName) : placeholderText;
 
     const textSpan = trigger.querySelector('.wbo-mobile-trigger-text');
@@ -3833,6 +3834,20 @@ export function mountDesktopBindingTheme(root, list, selectEl, role) {
     };
 }
 
+function applyMirroredAppearance(triggerEl, entries) {
+    if (!triggerEl?.style) return;
+    triggerEl.style.removeProperty?.('border');
+    for (const [property, value, priority] of entries) {
+        const text = value == null ? '' : String(value);
+        if (!text) {
+            triggerEl.style.removeProperty?.(property);
+            continue;
+        }
+        if (priority === 'important') triggerEl.style.setProperty(property, text, 'important');
+        else triggerEl.style.setProperty(property, text, '');
+    }
+}
+
 function mirrorNativeSelectAppearance(selectEl, triggerEl) {
     if (!selectEl || !triggerEl) return;
     const vw = globalThis.innerWidth || 0;
@@ -3849,13 +3864,28 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
             const cs = globalThis.getComputedStyle(styleSource);
             const selfCs = styleSource === selectEl ? cs : globalThis.getComputedStyle(selectEl);
             const fontFamily = getOutsideDropdownPalette() === 'host' ? readWorldbookControlFont(styleSource) : cs.fontFamily;
+            const webkitBackdrop = cs.webkitBackdropFilter
+                || cs.getPropertyValue?.('-webkit-backdrop-filter')
+                || cs.backdropFilter
+                || 'none';
+            const backdrop = cs.backdropFilter && cs.backdropFilter !== 'none'
+                ? cs.backdropFilter
+                : (webkitBackdrop || 'none');
             // T3: the cache must follow the active theme, not only viewport width. A closed trigger
             // kept the previous theme's paint because the cached metrics were reused verbatim.
-            const signature = [cs.backgroundColor, cs.color, cs.borderTopColor, cs.borderTopWidth,
-                cs.borderRadius, cs.boxShadow, cs.fontSize, fontFamily, cs.fontWeight].join('|');
+            const signature = [
+                cs.backgroundColor, cs.backgroundImage, cs.backgroundSize, cs.backgroundRepeat,
+                cs.backgroundPosition, cs.backgroundAttachment,
+                cs.borderTopColor, cs.borderTopWidth, cs.borderTopStyle,
+                cs.borderRightColor, cs.borderRightWidth, cs.borderRightStyle,
+                cs.borderBottomColor, cs.borderBottomWidth, cs.borderBottomStyle,
+                cs.borderLeftColor, cs.borderLeftWidth, cs.borderLeftStyle,
+                cs.borderRadius, cs.boxShadow, cs.color, cs.fontSize, fontFamily, cs.fontWeight,
+                backdrop, webkitBackdrop,
+            ].join('|');
             const cached = _nativeAppearanceCache.get(selectEl);
             if (cached && cached.vw === vw && cached.multiple === Boolean(selectEl.multiple) && cached.signature === signature) {
-                Object.assign(triggerEl.style, cached.metrics);
+                applyMirroredAppearance(triggerEl, cached.entries);
                 return;
             }
             const rect = styleSource.getBoundingClientRect();
@@ -3864,30 +3894,43 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
                 ? Math.min(selectEl.multiple ? 38 : 48, Math.max(selectEl.multiple ? 28 : 22, Math.round(rawH)))
                 : 32;
             const padLeft = parseFloat(cs.paddingLeft) || 10;
-            const metrics = {
-                height: `${finalH}px`,
-                minHeight: `${finalH}px`,
-                maxHeight: `${finalH}px`,
-                lineHeight: '1.35',
-                borderRadius: cs.borderRadius,
-                border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
-                backgroundColor: cs.backgroundColor,
-                color: cs.color,
-                fontSize: cs.fontSize,
-                fontFamily,
-                fontWeight: cs.fontWeight,
-                boxShadow: cs.boxShadow,
-                padding: `0 ${Math.max(8, Math.round(padLeft))}px`,
-                marginTop: selfCs.marginTop,
-                marginRight: selfCs.marginRight,
-                marginBottom: selfCs.marginBottom,
-                marginLeft: selfCs.marginLeft,
-                alignSelf: selfCs.alignSelf && selfCs.alignSelf !== 'auto' ? selfCs.alignSelf : '',
-                verticalAlign: selfCs.verticalAlign,
-            };
-            Object.assign(triggerEl.style, metrics);
+            const borderOf = (side) => `${cs[`border${side}Width`] || '0px'} ${cs[`border${side}Style`] || 'none'} ${cs[`border${side}Color`] || 'transparent'}`;
+            const entries = [
+                ['height', `${finalH}px`, ''],
+                ['min-height', `${finalH}px`, ''],
+                ['max-height', `${finalH}px`, ''],
+                ['line-height', '1.35', ''],
+                ['border-top', borderOf('Top'), 'important'],
+                ['border-right', borderOf('Right'), 'important'],
+                ['border-bottom', borderOf('Bottom'), 'important'],
+                ['border-left', borderOf('Left'), 'important'],
+                ['border-radius', cs.borderRadius || '0', 'important'],
+                ['background-color', cs.backgroundColor || 'transparent', 'important'],
+                ['background-image', cs.backgroundImage || 'none', 'important'],
+                ['background-size', cs.backgroundSize || 'auto', 'important'],
+                ['background-repeat', cs.backgroundRepeat || 'repeat', 'important'],
+                ['background-position', cs.backgroundPosition || '0% 0%', 'important'],
+                ['background-attachment', cs.backgroundAttachment || 'scroll', 'important'],
+                ['backdrop-filter', backdrop, 'important'],
+                ['-webkit-backdrop-filter', webkitBackdrop, 'important'],
+                ['appearance', 'none', 'important'],
+                ['-webkit-appearance', 'none', 'important'],
+                ['color', cs.color || 'inherit', 'important'],
+                ['box-shadow', cs.boxShadow || 'none', 'important'],
+                ['font-size', cs.fontSize || '', ''],
+                ['font-family', fontFamily || '', ''],
+                ['font-weight', cs.fontWeight || '', ''],
+                ['padding', `0 ${Math.min(8, Math.max(6, Math.round(padLeft)))}px`, ''],
+                ['margin-top', selfCs.marginTop || '0', ''],
+                ['margin-right', selfCs.marginRight || '0', ''],
+                ['margin-bottom', selfCs.marginBottom || '0', ''],
+                ['margin-left', selfCs.marginLeft || '0', ''],
+                ['align-self', selfCs.alignSelf && selfCs.alignSelf !== 'auto' ? selfCs.alignSelf : '', ''],
+                ['vertical-align', selfCs.verticalAlign || '', ''],
+            ];
+            applyMirroredAppearance(triggerEl, entries);
             if (rect.height > 14) {
-                _nativeAppearanceCache.set(selectEl, { vw, multiple: Boolean(selectEl.multiple), signature, metrics });
+                _nativeAppearanceCache.set(selectEl, { vw, multiple: Boolean(selectEl.multiple), signature, entries });
             }
         } finally {
             if (srcWasHidden) styleSource.classList.add('wbo-mobile-select-hidden');
@@ -4032,7 +4075,7 @@ function syncMobileEditorTrigger(selectEl, enabled) {
         trigger.id = MOBILE_TRIGGER_ID;
         trigger.className = 'wbo-mobile-editor-trigger';
         trigger.innerHTML = `
-            <span class="wbo-mobile-trigger-text">--- 选择以编辑 ---</span>
+            <span class="wbo-mobile-trigger-text">选择以编辑</span>
             <i class="fa-solid fa-chevron-down wbo-mobile-trigger-chev"></i>
         `;
         trigger.addEventListener('pointerdown', (ev) => {

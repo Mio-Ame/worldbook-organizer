@@ -1242,7 +1242,7 @@ test('M4 P1 regression F2.5: applyEditorWorldSelectFilter preserves empty placeh
         assert.equal(editorSel.selectedOptions[0]?.value, '', 'placeholder <option value=""> must remain selected');
         const trigger = dom.doc.getElementById('wbo-mobile-editor-trigger');
         assert.ok(trigger, 'mobile editor trigger should mount when >= 2 sections exist');
-        assert.equal(trigger.textContent.trim(), '--- 选择以编辑 ---');
+        assert.equal(trigger.textContent.trim(), '选择以编辑');
         assert.equal(trigger.classList.contains('is-placeholder'), true);
 
         // Simulate WORLDINFO_ENTRIES_LOADED for hidden char book while #world_editor_select still has value === ''
@@ -1250,7 +1250,7 @@ test('M4 P1 regression F2.5: applyEditorWorldSelectFilter preserves empty placeh
         nativeMod.applyAllNativeWorldFilters(cls, settings, { force: true });
 
         assert.equal(editorSel.value, '', 'selectEl.value must stay empty when _currentlyEditingWorld is tracked externally');
-        assert.equal(trigger.textContent.trim(), '--- 选择以编辑 ---');
+        assert.equal(trigger.textContent.trim(), '选择以编辑');
 
         trigger.dispatchEvent(new dom.MockEvent('click', { bubbles: true, cancelable: true }));
         const mpOverlay = dom.doc.getElementById('wbo-mobile-picker-overlay');
