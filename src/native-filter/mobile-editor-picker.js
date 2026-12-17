@@ -255,10 +255,13 @@ export function openMobileEditorPickerSheet() {
             : layoutVh;
         const margin = 10;
         const visibleWidth = Math.min(vw, vv?.width || vw);
-        const popWidth = vw <= 680 && layoutVh > vw
-            ? Math.min(Math.round(visibleWidth * .78), visibleWidth - margin * 2)
+        const isMobilePortrait = vw <= 680 && layoutVh > vw;
+        const popWidth = isMobilePortrait
+            ? Math.max(0, visibleWidth - margin * 2)
             : Math.min(Math.max(rect.width + 64, 280), vw - margin * 2);
-        const left = Math.max(margin, Math.min(rect.left, vw - popWidth - margin));
+        const left = isMobilePortrait
+            ? Math.max(margin, Math.round((vw - popWidth) / 2))
+            : Math.max(margin, Math.min(rect.left, vw - popWidth - margin));
 
         const spaceBelow = Math.max(0, effectiveBottom - rect.bottom - 10);
         const spaceAbove = Math.max(0, rect.top - effectiveTop - 10);

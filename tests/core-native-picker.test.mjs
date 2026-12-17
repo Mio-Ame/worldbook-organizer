@@ -764,3 +764,96 @@ test('grouped-select-control closePopover always removes the full-screen backdro
     assert.equal(flushedPins, 1);
     assert.equal(ctx.openOverlay, null);
 });
+
+test('mobile editor picker centers full width in portrait, keeps landscape anchored, and applies 4 CSS visual fixes', async () => {
+    const runGeometryCase = async ({ width, height }) => {
+        const dom = installMockNativeFilterDom({ innerWidth: width, innerHeight: height });
+        const nativeMod = await import('../src/native-filter.js');
+        try {
+            const wiDrawer = dom.doc.createElement('div');
+            wiDrawer.id = 'WorldInfo';
+            const multiSel = dom.doc.createElement('div');
+            multiSel.id = 'WIMultiSelector';
+            const globalSel = dom.doc.createElement('select');
+            globalSel.id = 'world_info';
+            globalSel.multiple = true;
+            multiSel.appendChild(globalSel);
+
+            const worldPopup = dom.doc.createElement('div');
+            worldPopup.id = 'world_popup';
+            const editorSel = dom.doc.createElement('select');
+            editorSel.id = 'world_editor_select';
+            for (const [val, txt] of [['', '--- Pick to Edit ---'], ['0', '书A'], ['1', '书B'], ['2', '书C']]) {
+                const opt = dom.doc.createElement('option');
+                opt.value = val;
+                opt.textContent = txt;
+                editorSel.appendChild(opt);
+            }
+            worldPopup.appendChild(editorSel);
+            wiDrawer.appendChild(multiSel);
+            wiDrawer.appendChild(worldPopup);
+            dom.doc.body.appendChild(wiDrawer);
+
+            const settings = normalizeSettings({
+                groups: [{ id: 'g1', name: '文风', color: '#5b8def', collapsed: false }],
+                assignments: { 书A: 'g1' },
+                showNativeOptgroups: true,
+            });
+            const cls = classifyWorldbooks({
+                worldNames: ['书A', '书B', '书C'],
+                bindingMap: new Map(),
+                settings,
+            });
+
+            nativeMod.applyAllNativeWorldFilters(cls, settings, { force: true });
+            const trigger = dom.doc.getElementById('wbo-mobile-editor-trigger');
+            assert.ok(trigger);
+            trigger._rect = { left: 48, top: 120, right: 248, bottom: 156, width: 200, height: 36 };
+            trigger.dispatchEvent(new dom.MockEvent('click', { bubbles: true, cancelable: true }));
+            const overlay = dom.doc.getElementById('wbo-mobile-picker-overlay');
+            const popover = overlay?.querySelector('.wbo-mp-popover');
+            assert.ok(popover);
+            return {
+                width: popover.style.width,
+                left: popover.style.left,
+                top: popover.style.top,
+            };
+        } finally {
+            nativeMod.teardownNativeFilters();
+            dom.restore();
+        }
+    };
+
+    const portrait = await runGeometryCase({ width: 390, height: 844 });
+    assert.equal(portrait.width, '370px', '390px portrait popover spans visibleWidth - 20px');
+    assert.equal(portrait.left, '10px', '390px portrait popover horizontally centers with 10px side margins');
+    assert.equal(portrait.top, '160px', 'portrait vertical anchor below trigger remains unchanged');
+
+    const narrowPortrait = await runGeometryCase({ width: 360, height: 780 });
+    assert.equal(narrowPortrait.width, '340px', '360px portrait popover spans visibleWidth - 20px');
+    assert.equal(narrowPortrait.left, '10px', '360px portrait popover horizontally centers with 10px side margins');
+
+    const landscape = await runGeometryCase({ width: 844, height: 390 });
+    assert.equal(landscape.left, '48px', 'landscape keeps trigger-anchored left');
+    assert.equal(landscape.width, '280px', 'landscape keeps min-280/rect+64 width calculation');
+
+    const baseCss = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const popMatch = baseCss.match(/\.wbo-mp-popover\s*\{([\s\S]*?)\n\}\s*\n\.wbo-mp-popover\.wbo-theme-dark\s*\{([\s\S]*?)\n\}/);
+    assert.ok(popMatch, '.wbo-mp-popover and dark-mode shadow rules must exist');
+    assert.match(popMatch[1], /border:\s*1px solid var\(--wbo-border\)\s*!important;/);
+    assert.match(popMatch[1], /box-shadow:\s*0 8px 22px rgba\(15, 23, 42, 0\.11\),\s*0 2px 6px rgba\(15, 23, 42, 0\.06\)\s*!important;/);
+    assert.match(popMatch[2], /border:\s*1px solid var\(--wbo-border-strong\)\s*!important;/);
+    assert.match(popMatch[2], /box-shadow:\s*0 10px 30px rgba\(15, 23, 42, 0\.24\),\s*0 2px 8px rgba\(15, 23, 42, 0\.12\)\s*!important;/);
+
+    const stickyAll = baseCss.match(/#wbo-mp-pills > \.wbo-pill:first-of-type\s*\{([\s\S]*?)\n\}/);
+    assert.ok(stickyAll, 'sticky All pill rule must exist');
+    assert.match(stickyAll[1], /background-color:\s*var\(--wbo-dropdown-shell-opaque-base,\s*var\(--wbo-surface\)\)\s*!important;/);
+    assert.match(stickyAll[1], /-10px 0 0 4px var\(--wbo-mp-all-mask-bg\)/);
+    assert.match(stickyAll[1], /rgba\(0, 0, 0, \.10\)/);
+    assert.doesNotMatch(baseCss, /#wbo-mp-pills[\s\S]{0,600}rgba\(0, 0, 0, \.25\)/);
+    assert.match(baseCss, /#wbo-mp-pills\.is-expanded > \.wbo-pill:first-of-type\s*\{[\s\S]*?position:\s*static;/);
+
+    assert.match(baseCss, /#wbo-mp-list > \.wbo-mp-bare-sec:first-child > \.wbo-mp-sec-body > \.wbo-mp-row:first-child,[\s\S]*?\.wbo-mp-sec > \.wbo-mp-sec-head \+ \.wbo-mp-sec-body > \.wbo-mp-row:first-child\s*\{\s*border-top:\s*none\s*!important;\s*\}/);
+    assert.match(baseCss, /\.wbo-mp-pills-row \.wbo-pills-rail:not\(\.is-expanded\):has\(> \.wbo-pill-expand-btn:not\(\[hidden\]\)\)\s*\{\s*gap:\s*8px;\s*\}/);
+    assert.match(baseCss, /\.wbo-mp-pills-row \.wbo-pills-rail:not\(\.is-expanded\):has\(> \.wbo-pill-expand-btn:not\(\[hidden\]\)\) > #wbo-mp-pills\s*\{[\s\S]*?padding-inline-end:\s*14px;[\s\S]*?mask-image:\s*linear-gradient\(to right, #000 0, #000 calc\(100% - 14px\), transparent 100%\);/);
+});
