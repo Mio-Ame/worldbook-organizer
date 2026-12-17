@@ -143,3 +143,55 @@ test('comparison UI contains the conditional skip notice and exact copy', () => 
     const css = readFileSync(new URL('../styles/81-character-replace.css', import.meta.url), 'utf8');
     assert.match(css, /\.wbo-replace-db-skip-note\[hidden\]\s*\{\s*display:\s*none !important;/);
 });
+
+test('preserving skipped database entries uses an incrementing suffix instead of looping on existing preserved keys', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    try {
+        const avatar = 'hero.png';
+        const oldPayload = {
+            entries: {
+                0: entry(0, '普通设定'),
+                1: entry(1, 'TavernDB-ACU-AgentWorldbookConfig: enabled'),
+            },
+        };
+        const card = { avatar, name: 'Hero', data: { name: 'Hero', extensions: { world: 'OldBook' } } };
+        let savedPayload = null;
+        const ctx = {
+            characters: [card], characterId: 0,
+            getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+            convertCharacterBook: (book) => book,
+            saveWorldInfo: async (name, payload) => { savedPayload = { name, payload }; },
+            updateWorldInfoList: async () => {},
+        };
+        globalThis.SillyTavern = { getContext: () => ctx };
+        globalThis.fetch = async (url, init = {}) => {
+            const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+            if (String(url).includes('/api/characters/get')) return jsonResponse(card);
+            if (String(url).includes('/api/worldinfo/get')) return jsonResponse(oldPayload);
+            if (String(url).includes('/api/worldinfo/list')) return jsonResponse([{ file_id: 'OldBook' }]);
+            return jsonResponse({});
+        };
+        const { readReplacementWorldbook, commitReplacementOldBook } = await import('../src/character-replace-host.js');
+        const source = await readReplacementWorldbook(avatar, incomingCard());
+        assert.equal(source.skippedDatabaseCount, 1);
+        const draft = clone(source.oldBook);
+        draft.entries['1'] = { uid: 101, comment: '已有同键手写条目', content: 'handwritten' };
+        draft.entries['__preserved_1'] = { uid: 102, comment: '已有旧保留键', content: 'old preserved' };
+        draft.entries['__preserved_1_1'] = { uid: 103, comment: '已有递增键', content: 'existing sequence' };
+        const result = await commitReplacementOldBook(source, draft);
+        assert.equal(result.name, 'OldBook');
+        assert.ok(savedPayload);
+        const savedEntries = savedPayload.payload.entries;
+        assert.equal(savedEntries['__preserved_1_2'].uid, 1);
+        assert.equal(savedEntries['__preserved_1_2'].comment, 'TavernDB-ACU-AgentWorldbookConfig: enabled');
+        assert.equal(savedEntries['1'].uid, 101);
+        assert.equal(savedEntries['__preserved_1'].uid, 102);
+        assert.equal(savedEntries['__preserved_1_1'].uid, 103);
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});

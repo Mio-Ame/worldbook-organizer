@@ -371,7 +371,8 @@ test('cleanup dialog shows the runtime hint and keeps imported/meta cleanup unch
         assert.equal(modal.querySelector('[data-db-cleanup-strip-meta]')?.checked, false);
         assert.match(modal.querySelector('[data-db-cleanup-strip-meta]')?.closest('label')?.textContent || '', /只清理注释块，绝不删除角色条目本身/);
         assert.equal(modal.querySelector('[data-db-cleanup-apply]')?.disabled, false);
-        assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.textContent.trim(), '另存为纯净副本（不含数据库条目）');
+        assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.textContent.trim(), '另存纯净副本');
+        assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.getAttribute('title'), '另存为纯净副本（不含数据库条目，不改动原世界书）');
         assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.disabled, false);
         modal.querySelector('.wbo-modal-close')?.click();
     } finally {
@@ -379,6 +380,71 @@ test('cleanup dialog shows the runtime hint and keeps imported/meta cleanup unch
         globalThis.fetch = prevFetch;
         if (prevApi === undefined) delete globalThis.AutoCardUpdaterAPI;
         else globalThis.AutoCardUpdaterAPI = prevApi;
+        dom.restore();
+    }
+});
+
+test('meta-only worldbooks are scanned and cleaned by stripping comments without deleting entries', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    try {
+        const books = new Map([['MetaOnly', {
+            entries: {
+                0: entry(0, `角色设定 ${skillBlock}`),
+                1: entry(1, `角色档案 ${takeoverBlock}`),
+            },
+        }]]);
+        const scanned = await scanDatabaseCleanupWorldbooks({
+            worldNames: ['MetaOnly'], yieldMs: 0,
+            readBook: async () => clone(books.get('MetaOnly')),
+        });
+        assert.deepEqual(scanned.results.map((item) => item.name), ['MetaOnly']);
+        assert.equal(scanned.results[0].total, 0);
+        assert.equal(scanned.results[0].metaEntries.length, 2);
+
+        let savedPayload = null;
+        let listRefreshes = 0;
+        const ctx = {
+            getWorldInfoNames: () => [...books.keys()],
+            extensionSettings: { worldbook_organizer: {} },
+            getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+            saveWorldInfo: async (name, payload) => { savedPayload = { name, payload: clone(payload) }; },
+            updateWorldInfoList: async () => { listRefreshes += 1; },
+        };
+        globalThis.SillyTavern = { getContext: () => ctx };
+        globalThis.fetch = async (url, init = {}) => {
+            const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+            if (String(url).includes('/api/worldinfo/get')) return { ok: true, status: 200, json: async () => clone(books.get(body.name)) };
+            if (String(url).includes('/api/worldinfo/list')) return { ok: true, status: 200, json: async () => [...books.keys()].map((file_id) => ({ file_id })) };
+            return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        };
+        await openDatabaseCleanupModal({ stack: true });
+        const modal = document.querySelector('.wbo-db-cleanup-modal');
+        assert.ok(modal);
+        assert.equal(modal.querySelectorAll('[data-db-cleanup-book]').length, 1);
+        assert.equal(modal.querySelector('[data-db-cleanup-book]')?.getAttribute('data-db-cleanup-book'), 'MetaOnly');
+        const applyBtn = modal.querySelector('[data-db-cleanup-apply]');
+        const metaCheck = modal.querySelector('[data-db-cleanup-strip-meta]');
+        assert.equal(applyBtn?.disabled, true, 'meta-only book needs the explicit metadata option before cleanup is actionable');
+        metaCheck.checked = true;
+        metaCheck.dispatchEvent(new Event('change', { bubbles: true }));
+        assert.equal(applyBtn?.disabled, false);
+        applyBtn.click();
+        for (let i = 0; i < 80 && !savedPayload; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+        assert.ok(savedPayload, 'meta-only cleanup should write back the selected book');
+        assert.equal(savedPayload.name, 'MetaOnly');
+        assert.deepEqual(Object.values(savedPayload.payload.entries).map((item) => item.uid), [0, 1]);
+        assert.equal(savedPayload.payload.entries[0].comment, '角色设定');
+        assert.equal(savedPayload.payload.entries[1].comment, '角色档案');
+        assert.equal(savedPayload.payload.entries[0].content, 'body-0');
+        assert.doesNotMatch(JSON.stringify(savedPayload.payload), /ACU_(?:SKILL|AGENT_WORLDBOOK_TAKEOVER)_META_(?:START|END)/);
+        assert.equal(listRefreshes, 1);
+        assert.match(modal.querySelector('[data-db-cleanup-result]')?.textContent || '', /清理了 1 本世界书、共 2 条/);
+        modal.querySelector('.wbo-modal-close')?.click();
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
         dom.restore();
     }
 });

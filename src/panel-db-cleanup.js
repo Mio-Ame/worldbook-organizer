@@ -79,7 +79,7 @@ export async function scanDatabaseCleanupWorldbooks({
             if (signal?.aborted) break;
             if (payload && typeof payload === 'object') {
                 const hit = scanDatabaseCleanupPayload(payload);
-                if (hit.total > 0) results.push({ name, ...hit });
+                if (hit.total > 0 || hit.metaEntries.length > 0) results.push({ name, ...hit });
             }
         } catch (err) {
             if (!signal?.aborted) failed.push({ name, error: String(err?.message || err) });
@@ -110,9 +110,12 @@ function removeUidFromEntries(entries, removedUids) {
 
 function stripMetaFromEntries(entries) {
     for (const [, entry] of entryValues(entries)) {
-        if (!entry || typeof entry !== 'object' || typeof entry.comment !== 'string') continue;
-        const stripped = stripAgentWorldbookMeta(entry.comment);
-        if (stripped !== entry.comment) entry.comment = stripped;
+        if (!entry || typeof entry !== 'object') continue;
+        for (const field of ['comment', 'rawComment']) {
+            if (typeof entry[field] !== 'string') continue;
+            const stripped = stripAgentWorldbookMeta(entry[field]);
+            if (stripped !== entry[field]) entry[field] = stripped;
+        }
     }
 }
 
@@ -155,12 +158,17 @@ export function cleanDatabaseCleanupPayload(payload, {
     }
     if (stripAgentMeta && next.entries) {
         for (const [, entry] of entryValues(next.entries)) {
-            if (!entry || typeof entry !== 'object' || typeof entry.comment !== 'string') continue;
-            const stripped = stripAgentWorldbookMeta(entry.comment);
-            if (stripped !== entry.comment) {
-                entry.comment = stripped;
-                strippedCount += 1;
+            if (!entry || typeof entry !== 'object') continue;
+            let strippedAny = false;
+            for (const field of ['comment', 'rawComment']) {
+                if (typeof entry[field] !== 'string') continue;
+                const stripped = stripAgentWorldbookMeta(entry[field]);
+                if (stripped !== entry[field]) {
+                    entry[field] = stripped;
+                    strippedAny = true;
+                }
             }
+            if (strippedAny) strippedCount += 1;
         }
     }
     const originalEntries = next.originalData?.entries;
@@ -380,7 +388,7 @@ export async function openDatabaseCleanupModal(options = {}) {
         </div>
         <div class="wbo-modal-footer wbo-footer-pair">
             <button type="button" class="wbo-btn" data-db-cleanup-rescan>重新扫描</button>
-            <button type="button" class="wbo-btn" data-db-cleanup-save-copy disabled>另存为纯净副本（不含数据库条目）</button>
+            <button type="button" class="wbo-btn" data-db-cleanup-save-copy title="另存为纯净副本（不含数据库条目，不改动原世界书）" disabled>另存纯净副本</button>
             <button type="button" class="wbo-btn wbo-btn-primary" data-db-cleanup-apply disabled>清理所选条目</button>
         </div>
     `, {

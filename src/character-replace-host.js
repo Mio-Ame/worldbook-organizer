@@ -130,7 +130,8 @@ function preserveSkippedReplacementEntries(oldDraft, skippedEntries) {
             const uid = String(entry?.uid ?? key);
             if (existingUids.has(uid)) continue;
             let targetKey = key;
-            while (Object.hasOwn(entries, targetKey)) targetKey = `__preserved_${uid}`;
+            let suffix = 1;
+            while (Object.hasOwn(entries, targetKey)) targetKey = `__preserved_${uid}_${suffix++}`;
             entries[targetKey] = deepClone(entry);
             existingUids.add(uid);
         }
