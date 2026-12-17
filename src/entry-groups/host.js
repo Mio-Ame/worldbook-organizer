@@ -793,6 +793,8 @@ async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNati
         };
     }
 
+    _selfWriteGuardUntil = Date.now() + 1200;
+
     await syncHostCacheAndOpenEditorIfPresent(clean, payload, appliedChanges, preserveNativePosition);
 
     const changes = new Map(appliedChanges.map(({ uid, disabled }) => [uid, disabled]));
@@ -886,6 +888,8 @@ async function _saveWorldbookEntryEditUnlocked(clean, targetUid, editPatch = {})
             error: `保存条目失败：${err?.message || err}`,
         };
     }
+
+    _selfWriteGuardUntil = Date.now() + 1200;
 
     await ensureWorldInfoModule();
     const cache = _worldInfoModule?.worldInfoCache;
@@ -1297,6 +1301,12 @@ export async function captureExternalWorldbookSwitchForActiveChat(worldName = ''
 
     const readRes = await loadWorldbookSummariesUncached(saveCtx.primaryWorldName);
     if (!readRes.ok || readRes.summaries.length === 0) return null;
+
+    if (isWithinSelfWriteWindow()) return null;
+    const liveSaveCtx = getCurrentChatSaveContext();
+    if (!liveSaveCtx || liveSaveCtx.chatKey !== saveCtx.chatKey || liveSaveCtx.primaryWorldName !== saveCtx.primaryWorldName) {
+        return null;
+    }
 
     return recordStateIntoActiveChatIfMatching(saveCtx.primaryWorldName, readRes.summaries);
 }

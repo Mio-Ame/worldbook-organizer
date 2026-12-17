@@ -298,7 +298,6 @@ export function openWorldbookStitchModal({
     const paneSearchTimers = { left: 0, right: 0 };
     let activePortalCleanup = null;
     let unregisterFavPicker = null;
-    let unregisterPresetGroupMenu = null;
     let activeInlineDiffView = null;
     let activeAiModal = null;
     let activeProjectsModal = null;
@@ -322,16 +321,8 @@ export function openWorldbookStitchModal({
         }
     };
 
-    const unregisterPresetGroupPopover = () => {
-        if (typeof unregisterPresetGroupMenu === 'function') {
-            try { unregisterPresetGroupMenu(); } catch { /* ignore */ }
-            unregisterPresetGroupMenu = null;
-        }
-    };
-
     const cleanupBodyPortals = () => {
         unregisterFavPopover();
-        unregisterPresetGroupPopover();
         if (typeof activePortalCleanup === 'function') {
             try { activePortalCleanup(); } catch { /* ignore */ }
             activePortalCleanup = null;
@@ -1146,6 +1137,46 @@ function recomputeAlignment({ deferSyntax = false } = {}) {
     updateChromeAuditDot();
 }
 
+function syncSyntaxIndicatorsLocally() {
+    if (disposed || !modal?.isConnected || state.inlineDiff) return;
+    for (const side of ['left', 'right']) {
+        const syntaxSlot = root.querySelector(`[data-pane-syntax-slot="${side}"]`);
+        if (syntaxSlot) {
+            syntaxSlot.innerHTML = renderToolbarSyntaxBtnHtml(side);
+            syntaxSlot.querySelector('[data-syntax-panel-toggle]')?.addEventListener('click', togglePaneSyntax);
+        }
+        syncPaneToolboxBadge(side);
+        const list = root.querySelector(`[data-pane-list="${side}"]`);
+        if (list) {
+            const items = side === 'left' ? state.leftItems : state.rightItems;
+            const byUid = new Map((items || []).map((entry) => [String(entry.uid), entry]));
+            list.querySelectorAll('.wbo-stitch-inline-panel[data-inline-panel]').forEach((panel) => {
+                const rawKey = String(panel.getAttribute('data-inline-panel') ?? '');
+                const sep = rawKey.indexOf(':');
+                const uid = sep >= 0 ? rawKey.slice(sep + 1) : '';
+                const entry = byUid.get(uid);
+                const nextHtml = entry ? renderInlineSyntaxBannerHtml(side, entry) : '';
+                const existingBanner = panel.querySelector('.wbo-stitch-ie-warn-banner[data-jump-issue]');
+                if (!nextHtml) {
+                    existingBanner?.remove();
+                    return;
+                }
+                const holder = document.createElement('div');
+                holder.innerHTML = nextHtml;
+                const nextBtn = holder.children[0];
+                if (!nextBtn) return;
+                nextBtn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    jumpToSyntaxIssue(nextBtn.getAttribute('data-jump-issue'), nextBtn.getAttribute('data-uid'));
+                });
+                if (existingBanner) existingBanner.replaceWith(nextBtn);
+                else panel.prepend(nextBtn);
+            });
+        }
+    }
+    updateChromeAuditDot();
+}
+
 function cancelDeferredSyntaxScan() {
     if (!deferredSyntaxTimer) return;
     clearTimeout(deferredSyntaxTimer);
@@ -1158,7 +1189,7 @@ function scheduleDeferredSyntaxScan() {
         deferredSyntaxTimer = 0;
         if (disposed || !modal.isConnected || state.inlineDiff) return;
         recomputeAlignment();
-        render({ preserveScroll: true });
+        syncSyntaxIndicatorsLocally();
     }, 160);
 }
 
@@ -1407,11 +1438,13 @@ function scheduleDeferredSyntaxScan() {
         // Snapshot current loaded book/preset into per-pane memory & cache before switching away
         if ((curLoadedKind === 'worldbook' || curLoadedKind === 'preset') && curLoadedTarget) {
             mem[curLoadedKind] = curLoadedTarget;
-            cache[curLoadedKind] = {
-                target: curLoadedTarget,
-                entries: side === 'left' ? state.leftRawEntries : state.rightRawEntries,
-                groupConfig: side === 'left' ? state.leftGroupConfig : state.rightGroupConfig,
-            };
+            if (!isLowMemMobile()) {
+                cache[curLoadedKind] = {
+                    target: curLoadedTarget,
+                    entries: side === 'left' ? state.leftRawEntries : state.rightRawEntries,
+                    groupConfig: side === 'left' ? state.leftGroupConfig : state.rightGroupConfig,
+                };
+            }
         }
 
         // 1. Switching to 收藏库: ALWAYS default to 全部收藏 so users see all favorites immediately
@@ -1437,12 +1470,31 @@ function scheduleDeferredSyntaxScan() {
                     if (kind === 'preset') await ensurePresetListLoaded();
                     return;
                 }
+                let resolvedEntries = cached.entries;
+                let resolvedGroupConfig = cached.groupConfig;
+                if (snapshotRec.dirty) {
+                    const projected = extractEntriesFromDraftPayload(
+                        kind,
+                        remembered,
+                        snapshotRec.draftPayload,
+                        snapshotRec.pendingWbGroupAssigns,
+                    );
+                    resolvedEntries = projected.entries;
+                    resolvedGroupConfig = projected.groupConfig || null;
+                    if (!isLowMemMobile()) {
+                        cache[kind] = {
+                            target: remembered,
+                            entries: resolvedEntries,
+                            groupConfig: resolvedGroupConfig,
+                        };
+                    }
+                }
                 if (side === 'left') {
                     state.leftKind = kind;
                     state.leftBrowseKind = kind;
                     state.leftTarget = remembered;
-                    state.leftRawEntries = cached.entries;
-                    state.leftGroupConfig = cached.groupConfig;
+                    state.leftRawEntries = resolvedEntries;
+                    state.leftGroupConfig = resolvedGroupConfig || null;
                     state.loadingLeft = false;
                     state.leftSelected.clear();
                     state.leftExpanded.clear();
@@ -1450,8 +1502,8 @@ function scheduleDeferredSyntaxScan() {
                     state.rightKind = kind;
                     state.rightBrowseKind = kind;
                     state.rightTarget = remembered;
-                    state.rightRawEntries = cached.entries;
-                    state.rightGroupConfig = cached.groupConfig;
+                    state.rightRawEntries = resolvedEntries;
+                    state.rightGroupConfig = resolvedGroupConfig || null;
                     state.loadingRight = false;
                     state.rightSelected.clear();
                     state.rightExpanded.clear();
@@ -6896,13 +6948,28 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 btn.type = 'button';
                 btn.setAttribute('data-open-diff', side);
                 btn.setAttribute('data-uid', uid);
-                const anchor = controls.querySelector('.wbo-stitch-switch, [data-entry-star], [data-row-menu-toggle]');
-                controls.insertBefore(btn, anchor || null);
+                controls.appendChild(btn);
+            } else if (controls.children[controls.children.length - 1] !== btn) {
+                controls.appendChild(btn);
             }
             btn.className = `wbo-stitch-row-diff-btn ${spec.cls}`;
             btn.textContent = spec.label;
             btn.title = spec.title;
         });
+        if (!isFavPane) {
+            const strip = root.querySelector(`[data-status-strip="${side}"]`);
+            if (strip) {
+                const s = state.summary || {};
+                const onlyCnt = isLeft ? (s.onlyLeft || 0) : (s.onlyRight || 0);
+                const onlyPill = strip.querySelector('[data-status-pill="only"]');
+                const modPill = strip.querySelector('[data-status-pill="modified"]');
+                const samePill = strip.querySelector('[data-status-pill="same"]');
+                if (onlyPill) onlyPill.innerHTML = `<span class="wbo-stitch-legend-dot is-only" aria-hidden="true"></span>仅本侧 ${onlyCnt}`;
+                if (modPill) modPill.innerHTML = `<span class="wbo-stitch-legend-dot is-modified" aria-hidden="true"></span>有差异 ${s.modified || 0}`;
+                if (samePill) samePill.textContent = `相同 ${s.same || 0}`;
+            }
+            syncPaneToolboxBadge(side);
+        }
     }
 
     function toggleReplacePicker() {
@@ -8248,7 +8315,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             const anchorBtn = root.querySelector(
                 `[data-preset-group-more="${cssAttrEscape(state.presetGroupMenu.side)}"][data-group-id="${cssAttrEscape(state.presetGroupMenu.groupId)}"]`,
             );
-            if (anchorBtn) {
+            if (!anchorBtn) {
+                state.presetGroupMenu = null;
+            } else {
                 const side = state.presetGroupMenu.side;
                 const gid = state.presetGroupMenu.groupId;
                 const menuEl = document.createElement('div');
@@ -8261,27 +8330,21 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 `;
                 document.body.appendChild(menuEl);
                 const stopPosition = positionAnchoredPortal(anchorBtn, menuEl, { gap: 4, align: 'end', minWidth: 160 });
+                const closePresetGroupMenu = () => {
+                    if (!state.presetGroupMenu) return;
+                    state.presetGroupMenu = null;
+                    cleanupBodyPortals();
+                };
                 menuEl.addEventListener('click', (ev) => {
                     const btn = ev.target instanceof Element ? ev.target.closest('button[data-group-id]') : null;
                     if (!btn) return;
                     ev.stopPropagation();
-                    cleanupBodyPortals();
+                    closePresetGroupMenu();
                     if (btn.hasAttribute('data-preset-group-rename')) void handleRenamePresetGroup(side, gid);
                     else if (btn.hasAttribute('data-preset-group-dissolve')) void handleDissolvePresetGroup(side, gid);
                     else if (btn.hasAttribute('data-preset-group-delete-all')) void handleDeletePresetGroupWithEntries(side, gid);
                 });
-            unregisterPresetGroupPopover();
-            unregisterPresetGroupMenu = registerOpenPopover({
-                id: 'stitch-preset-group-menu',
-                contains: (target) => menuEl.contains(target) || Boolean(anchorBtn && anchorBtn.contains(target)),
-                close: () => {
-                    if (!state.presetGroupMenu) return;
-                    state.presetGroupMenu = null;
-                    unregisterPresetGroupPopover();
-                    menuEl.remove();
-                    stopPosition();
-                },
-            });
+                attachDismiss('stitch-preset-group-menu', menuEl, anchorBtn, closePresetGroupMenu, stopPosition);
             }
         }
 

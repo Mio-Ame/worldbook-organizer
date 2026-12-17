@@ -168,6 +168,8 @@ function syncPreviewEntryGrouping() {
 let _hasPendingPinResort = false;
 
 let _hasPendingDeferredListRender = false;
+let _dirtyPreviewConfirmPromise = null;
+let _lastRenderedSearchQuery = '';
 
 /** @type {string[]} */
 let _renderedMovableSectionIds = [];
@@ -175,6 +177,28 @@ let _renderedMovableSectionIds = [];
 const MAX_PREVIEW_CACHE_BOOKS = 8;
 
 const MAX_PREVIEW_CACHE_BOOKS_MOBILE = 3;
+
+function hasAnyDirtyPreviewEditor() {
+    for (const ctrl of _activePreviewControllers.values()) {
+        if (ctrl?.hasDirtyEditors?.()) return true;
+    }
+    return false;
+}
+
+function confirmDiscardDirtyPreviewEditors(actionLabel = '继续操作') {
+    if (!hasAnyDirtyPreviewEditor()) return Promise.resolve(true);
+    if (_dirtyPreviewConfirmPromise) return _dirtyPreviewConfirmPromise;
+    _dirtyPreviewConfirmPromise = openConfirmDialog({
+        title: '有未保存的修改',
+        message: `展开的世界书预览中有未保存的条目修改，确定放弃修改并${actionLabel}吗？`,
+        confirmText: `放弃并${actionLabel}`,
+        cancelText: '继续编辑',
+        danger: true,
+    }).finally(() => {
+        _dirtyPreviewConfirmPromise = null;
+    });
+    return _dirtyPreviewConfirmPromise;
+}
 
 function destroyAllPreviewControllers() {
     for (const ctrl of _activePreviewControllers.values()) {
@@ -290,8 +314,12 @@ function syncEmbeddedPanelIndicators() {
             const hasBareEditing = Boolean(listEl.querySelector('.wbo-mgr-bare-editing'));
             const curBareBook = listEl.querySelector('.wbo-mgr-bare-editing .wbo-book-row')?.getAttribute('data-book') || '';
             if (needsBareEditing !== hasBareEditing || (needsBareEditing && curBareBook !== currentEditor)) {
-                const rebuilt = renderManagerGroupsListOnly({ skipIndicatorSync: true });
-                if (rebuilt) return;
+                if (hasAnyDirtyPreviewEditor()) {
+                    _hasPendingDeferredListRender = true;
+                } else {
+                    const rebuilt = renderManagerGroupsListOnly({ skipIndicatorSync: true });
+                    if (rebuilt) return;
+                }
             }
         }
 
@@ -533,6 +561,14 @@ async function toggleInlineBookPreview(itemEl, bookName) {
             _previewCache.delete(mutatedWorld);
         },
         onOpenNative: (uid) => {
+            if (hasAnyDirtyPreviewEditor()) {
+                void confirmDiscardDirtyPreviewEditors('打开原生编辑器').then((ok) => {
+                    if (!ok) return;
+                    openWorldInNativeEditor(bookName, { focusUid: uid || null });
+                    closeManagerModal();
+                });
+                return;
+            }
             openWorldInNativeEditor(bookName, { focusUid: uid || null });
             closeManagerModal();
         },
@@ -1076,6 +1112,7 @@ function closeManagerModal() {
     _mgrSearchTimer = null;
     syncRestorePill();
     closeFloatingGroupManager();
+    _lastRenderedSearchQuery = _searchQuery;
     destroyAllPreviewControllers();
     closeSubModal({ all: true, requestProtected: true });
     cancelManagerInlineEntrySearch();
@@ -1087,6 +1124,7 @@ function closeManagerModal() {
     _previewCache.clear();
     _hasPendingPinResort = false;
     _hasPendingDeferredListRender = false;
+    _lastRenderedSearchQuery = '';
     const overlay = document.getElementById(MANAGER_OVERLAY_ID);
     if (overlay) {
         cleanupOverlayWindowControls(overlay);
@@ -1974,8 +2012,37 @@ function openManagerModal() {
     });
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        if (hasAnyDirtyPreviewEditor()) {
+            void confirmDiscardDirtyPreviewEditors('关闭管理器').then((ok) => {
+                if (ok) closeManagerModal();
+            });
+            return;
+        }
         closeManagerModal();
     });
+
+    const applyManagerSearchChange = (nextQuery, { searchInputEl = null, triggerEntrySearch = false } = {}) => {
+        if (hasAnyDirtyPreviewEditor() && nextQuery !== _lastRenderedSearchQuery) {
+            void confirmDiscardDirtyPreviewEditors('搜索筛选').then((ok) => {
+                if (!modal.isConnected) return;
+                if (!ok) {
+                    _searchQuery = _lastRenderedSearchQuery;
+                    if (searchInputEl instanceof HTMLInputElement) searchInputEl.value = _lastRenderedSearchQuery;
+                    return;
+                }
+                _searchQuery = nextQuery;
+                if (searchInputEl instanceof HTMLInputElement) searchInputEl.value = nextQuery;
+                if (!_searchQuery.trim()) clearManagerInlineEntryResults();
+                renderManagerGroupsListOnly();
+                if (triggerEntrySearch) void runManagerInlineEntrySearch();
+            });
+            return;
+        }
+        _searchQuery = nextQuery;
+        if (!_searchQuery.trim()) clearManagerInlineEntryResults();
+        renderManagerGroupsListOnly();
+        if (triggerEntrySearch) void runManagerInlineEntrySearch();
+    };
 
     // IME-safe debounced search input inside modal (smooth even with 500+ worldbooks)
     const searchInput = modal.querySelector('#wbo-mgr-search-input');
@@ -1984,16 +2051,19 @@ function openManagerModal() {
         searchInput.addEventListener('compositionend', () => {
             _isComposing = false;
             clearTimeout(_mgrSearchTimer);
-            _searchQuery = searchInput.value;
-            if (!_searchQuery.trim()) clearManagerInlineEntryResults();
-            renderManagerGroupsListOnly();
+            applyManagerSearchChange(searchInput.value, { searchInputEl: searchInput });
         });
         searchInput.addEventListener('input', () => {
             if (_isComposing) return;
-            _searchQuery = searchInput.value;
-            if (!_searchQuery.trim()) clearManagerInlineEntryResults();
+            const val = searchInput.value;
+            if (!hasAnyDirtyPreviewEditor()) {
+                _searchQuery = val;
+                if (!val.trim()) clearManagerInlineEntryResults();
+            }
             clearTimeout(_mgrSearchTimer);
-            _mgrSearchTimer = setTimeout(() => { renderManagerGroupsListOnly(); }, 80);
+            _mgrSearchTimer = setTimeout(() => {
+                applyManagerSearchChange(searchInput.value, { searchInputEl: searchInput });
+            }, 80);
         });
         searchInput.addEventListener('keydown', (ev) => {
             if (ev.isComposing || ev.keyCode === 229 || _isComposing) return;
@@ -2029,12 +2099,10 @@ function openManagerModal() {
         const pickBtn = target.closest('[data-mgr-hist-pick]');
         if (pickBtn) {
             const term = pickBtn.getAttribute('data-mgr-hist-pick') || '';
-            _searchQuery = term;
-            if (searchInput instanceof HTMLInputElement) searchInput.value = term;
-            renderManagerGroupsListOnly();
-            if (settings.mgrSearchInEntries) {
-                void runManagerInlineEntrySearch();
-            }
+            applyManagerSearchChange(term, {
+                searchInputEl: searchInput instanceof HTMLInputElement ? searchInput : null,
+                triggerEntrySearch: Boolean(settings.mgrSearchInEntries),
+            });
         }
     });
 
@@ -2064,6 +2132,15 @@ function openManagerModal() {
             const worldName = openBtn.getAttribute('data-es-open');
             const uid = openBtn.getAttribute('data-es-uid');
             if (!worldName) return;
+            if (hasAnyDirtyPreviewEditor()) {
+                void confirmDiscardDirtyPreviewEditors('打开原生编辑器').then((ok) => {
+                    if (!ok) return;
+                    cancelManagerInlineEntrySearch();
+                    openWorldInNativeEditor(worldName, { focusUid: uid || null });
+                    closeManagerModal();
+                });
+                return;
+            }
             cancelManagerInlineEntrySearch();
             openWorldInNativeEditor(worldName, { focusUid: uid || null });
             closeManagerModal();
@@ -2073,6 +2150,10 @@ function openManagerModal() {
     modal.querySelector('#wbo-mgr-show-char')?.addEventListener('change', async (ev) => {
         const cb = ev.currentTarget;
         if (!(cb instanceof HTMLInputElement)) return;
+        if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('切换角色书显示'))) {
+            cb.checked = !cb.checked;
+            return;
+        }
         const { settings } = _callbacks.getState();
         // 总开关：排除列表一起改，否则小人图标按列表算，会和这个复选自相矛盾。
         setCharBooksExcluded(settings, !cb.checked);
@@ -2492,6 +2573,7 @@ function openManagerModal() {
 
         switch (action) {
             case 'reveal-char-books': {
+                if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('显示角色书'))) return;
                 // 管理器里点"显示角色书"= 总开关：显隐 + 两个下拉的排除列表一起放开，
                 // 否则图标按排除列表算，会依旧是划掉的小人（自相矛盾）。
                 setCharBooksExcluded(settings, false);
@@ -2502,6 +2584,9 @@ function openManagerModal() {
             }
             case 'select-filter': {
                 const gid = target.getAttribute('data-group-id') || SPECIAL_GROUPS.DEFAULT;
+                if (gid !== settings.activeFilterGroupId && hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('切换分组'))) {
+                    return;
+                }
                 settings.activeFilterGroupId = gid;
                 if (gid === SPECIAL_GROUPS.CHARACTER) {
                     settings.charGroupCollapsed = false;
@@ -2516,6 +2601,7 @@ function openManagerModal() {
                 break;
             }
             case 'toggle-group-collapse': {
+                if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('折叠分组'))) return;
                 const gid = target.getAttribute('data-group-id');
                 let willCollapse = false;
                 if (gid === SPECIAL_GROUPS.CHARACTER) {
@@ -2644,6 +2730,7 @@ function openManagerModal() {
                 break;
             }
             case 'toggle-batch-mode': {
+                if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('切换批量模式'))) return;
                 _batchMode = !_batchMode;
                 if (!_batchMode) _batchSelected.clear();
                 _lastModalListSig = null;
@@ -3502,6 +3589,7 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
         `);
     }
 
+    _lastRenderedSearchQuery = _searchQuery;
     destroyAllPreviewControllers();
     listEl.innerHTML = sections.length > 0
         ? sections.join('')
@@ -4254,6 +4342,9 @@ function openSplitEmbeddedCharacterPicker(bookMeta, owners) {
 async function runBookMoreAction(action, book) {
     switch (action) {
         case 'edit-book':
+            if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('打开原生编辑器'))) {
+                return;
+            }
             openWorldInNativeEditor(book.realName);
             closeManagerModal();
             break;
@@ -4440,6 +4531,7 @@ function openBookMorePopover(anchorBtn, bookMeta) {
 function teardownPanels() {
     _isSyncingEmbeddedIndicators = false;
     _searchQuery = '';
+    _lastRenderedSearchQuery = _searchQuery;
     destroyAllPreviewControllers();
     _managerMinimized = false;
     syncRestorePill();
