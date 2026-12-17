@@ -38,6 +38,26 @@ test('251 X3: character rows share one fixed line height', () => {
     assert.match(css, /\.wbo-s2-item\.wbo-s2-char-row \.wbo-s2-title[\s\S]*?text-overflow:\s*ellipsis/);
 });
 
+test('desktop character rows tighten to 28px while the base and mobile 40px rules stay intact', () => {
+    const css = readStyleSource('30-dropdown-select2.css');
+    const desktopStart = css.indexOf('@media (min-width: 681px)');
+    assert.ok(desktopStart >= 0);
+    const desktopBlock = css.slice(desktopStart, css.indexOf('\n[data-wbo-binding-instance] .is-multi-row', desktopStart));
+    const compactRule = desktopBlock.match(/\.wbo-s2-item\.wbo-s2-char-row,\s*\.wbo-s2-item\.wbo-s2-char-row \.wbo-s2-main \{([\s\S]*?)\n    \}/);
+    assert.ok(compactRule, 'desktop media block contains the compact character-row rule');
+    assert.match(compactRule[1], /height:\s*28px !important;/);
+    assert.match(compactRule[1], /min-height:\s*28px !important;/);
+    assert.match(compactRule[1], /max-height:\s*28px !important;/);
+    const mobileStart = css.indexOf('/* WHY: keep two-line character rows compact');
+    assert.ok(mobileStart >= 0);
+    const mobileEnd = css.indexOf('\n}', mobileStart);
+    assert.ok(mobileEnd > mobileStart);
+    const mobileBlock = css.slice(mobileStart, mobileEnd);
+    assert.match(mobileBlock, /\.wbo-s2-char-row,?[\s\S]*?height:\s*40px !important;/);
+    assert.match(css, /\.wbo-s2-item\.wbo-s2-char-row,\s*\n\.wbo-s2-item\.wbo-s2-char-row \.wbo-s2-main \{\s*\n\s*height:\s*40px !important;/,
+        'base character-row rule remains at 40px');
+});
+
 test('253 AA4: ordinary rows use a two-line clamp, never single-line ellipsis', () => {
     const css = readStyleSource('10-base-window.css');
     const title = css.match(/#wbo-mp-list \.wbo-mp-sec:not\(\.wbo-mp-bare-sec\):not\(\.wbo-mp-char-sec\) \.wbo-mp-row-title[\s\S]*?\{([\s\S]*?)\n\}/);
@@ -107,4 +127,3 @@ test('R6 / R14 修订：下拉徽章放宽至 8.5em、保留书名优先与尾�
     const searchCss = readSheet('82-entry-search-modal.css');
     assert.match(searchCss, /\.wbo-es-overlay \.wbo-es-book-meta-group\s*\{[\s\S]*?max-width:\s*5\.5em;/, 'R65 search modal badge width remains untouched');
 });
-

@@ -2622,7 +2622,9 @@ test('desktop ordinary editor: character book names have breathing room and row 
         assert.ok(metrics.rows.length >= 3, `expected three or more actual character rows inside the role group: ${JSON.stringify(metrics)}`);
         assert.deepEqual(metrics.rows.map(row => row.title).sort(), owners.slice(1).sort(),
             `character names remain visible with their original book names: ${JSON.stringify(metrics.rows)}`);
-        assert.ok(metrics.rows.every(row => Math.abs(row.height - 46) <= 1), `role row outer heights must remain 46px: ${JSON.stringify(metrics.rows)}`);
+        assert.ok(metrics.rows.every(row => Math.abs(row.height - 34) <= 1), `desktop role row outer heights must be compact at 34px: ${JSON.stringify(metrics.rows)}`);
+        assert.ok(Math.max(...metrics.rows.map(row => row.height)) - Math.min(...metrics.rows.map(row => row.height)) <= 1,
+            `same-group role rows must keep a height spread of at most 1px: ${JSON.stringify(metrics.rows)}`);
         assert.ok(metrics.rows.slice(1).every((row, i) => Math.abs(row.top - metrics.rows[i].bottom) <= 1), `role rows must keep their original adjacency without added margins: ${JSON.stringify(metrics.rows)}`);
         assert.ok(metrics.rows.every(row => row.titleSubGap >= 8 && row.titleSubGap <= 10), `title/subtitle visual gap should be 8–10px: ${JSON.stringify(metrics.rows)}`);
         assert.ok(metrics.rows.every(row => {
@@ -2632,9 +2634,9 @@ test('desktop ordinary editor: character book names have breathing room and row 
             return shadowDivider || borderDivider;
         }),
             `each character item needs a visible in-row theme divider: ${JSON.stringify(metrics.rows)}`);
-        assert.ok(metrics.primary && metrics.primary.groupId !== '__char__' && Math.abs(metrics.primary.height - 46) <= 1
+        assert.ok(metrics.primary && metrics.primary.groupId !== '__char__' && Math.abs(metrics.primary.height - 34) <= 1
             && Math.abs(metrics.primary.gap - 6) <= 1 && metrics.primary.shadow === 'none',
-        `the top bare role book must retain its original geometry and styling: ${JSON.stringify(metrics.primary)}`);
+        `the top bare role book keeps compact desktop geometry and original styling: ${JSON.stringify(metrics.primary)}`);
         assert.ok(metrics.rows.some(row => row.sub.includes('（1）')) && metrics.rows.some(row => row.sub.includes('（2）')),
             `two same-title books must retain distinguishable suffixes: ${JSON.stringify(metrics.rows)}`);
         assert.ok(metrics.ordinary && !metrics.ordinary.shadow.includes('inset') && metrics.ordinary.borderBottom === '0px',
