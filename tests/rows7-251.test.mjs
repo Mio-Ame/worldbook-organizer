@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { normalizeSettings } from '../src/core/settings.js';
 import { readStyleSource } from './style-source.mjs';
+
+const readSheet = (name) => readFileSync(new URL(`../styles/${name}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('251 X4: an old stored foreignDropdownBar:false migrates to true exactly once', () => {
     const first = normalizeSettings({ foreignDropdownBar: false });
@@ -58,5 +61,50 @@ test('253 AA2: badge text is sampled with rendered text and overflow styles', as
     assert.match(src, /textOverflow/);
     assert.match(src, /justifyContent/);
     assert.match(src, /badgeSample/);
+});
+
+test('R6 / R14 修订：下拉徽章放宽至 8.5em、保留书名优先与尾部省略、来源胶囊与星标对齐', () => {
+    const baseCss = readSheet('10-base-window.css');
+    const mp = baseCss.match(/\.wbo-mp-popover \.wbo-s2-badge,\s*\n\.wbo-mp-popover \.wbo-origin-badge\s*\{([\s\S]*?)\n\}/);
+    assert.ok(mp, 'mobile badge rule must exist');
+    assert.match(mp[1], /max-width:\s*8\.5em\s*!important/);
+    assert.match(mp[1], /flex-shrink:\s*1/);
+    assert.doesNotMatch(baseCss, /max-width:\s*5\.5em/);
+    const mpOrigin = baseCss.match(/\.wbo-mp-popover \.wbo-origin-badge,\s*\n\.wbo-mp-popover \.wbo-s2-badge\.is-origin[\s\S]*?\{([\s\S]*?)\n\}/);
+    assert.ok(mpOrigin, 'mobile origin pill rule must exist');
+    assert.match(mpOrigin[1], /color-mix\(in srgb,\s*currentColor 7%,\s*transparent\)/);
+    assert.match(mpOrigin[1], /color-mix\(in srgb,\s*currentColor 15%,\s*transparent\)/);
+    assert.match(mpOrigin[1], /padding-left:\s*5px\s*!important/);
+    assert.match(mpOrigin[1], /padding-right:\s*5px\s*!important/);
+
+    const s2Css = readSheet('30-dropdown-select2.css');
+    assert.doesNotMatch(s2Css, /max-width:\s*5\.5em/);
+    const s2Base = s2Css.match(/\.wbo-s2-badge,\s*\n\.wbo-origin-badge\s*\{([\s\S]*?)\n\}/);
+    const s2Origin = s2Css.match(/\.wbo-origin-badge,\s*\n\.wbo-s2-badge\.is-origin\s*\{([\s\S]*?)\n\}/);
+    const s2Dd = s2Css.match(/\.select2-dropdown \.wbo-s2-badge,\s*\n\.select2-dropdown \.wbo-origin-badge\s*\{([\s\S]*?)\n\}/);
+    assert.ok(s2Base && s2Origin && s2Dd, 'select2 badge rules must exist');
+    for (const block of [s2Base[1], s2Origin[1], s2Dd[1]]) {
+        assert.match(block, /max-width:\s*8\.5em/);
+        assert.doesNotMatch(block, /justify-content:\s*center/);
+    }
+    assert.match(s2Origin[1], /color-mix\(in srgb,\s*currentColor 7%,\s*transparent\)/);
+    assert.match(s2Origin[1], /color-mix\(in srgb,\s*currentColor 15%,\s*transparent\)/);
+    assert.match(s2Origin[1], /padding-left:\s*5px\s*!important/);
+    assert.match(s2Origin[1], /padding-right:\s*5px\s*!important/);
+
+    const hubCss = readSheet('80-quick-hub-picker.css');
+    assert.doesNotMatch(hubCss, /max-width:\s*5\.5em/);
+    const rightBadge = hubCss.match(/\.wbo-s2-right \.wbo-s2-badge\s*\{([\s\S]*?\n\})[\s\S]*?\.wbo-s2-right \.wbo-origin-badge\s*\{([\s\S]*?\n\})/);
+    assert.ok(rightBadge, 'right badge rules must exist');
+    assert.match(rightBadge[0], /\.wbo-s2-right \.wbo-s2-badge\s*\{[\s\S]*?max-width:\s*8\.5em\s*!important/);
+    assert.match(rightBadge[2], /max-width:\s*8\.5em\s*!important/);
+    assert.match(hubCss, /\.wbo-s2-right,\s*\n\.wbo-mp-row-actions\s*\{\s*\n\s*align-items:\s*center;\s*\n\s*flex:\s*0 0 auto;\s*\n\s*max-width:\s*40%;/);
+    assert.match(hubCss, /\.wbo-s2-title\s*\{\s*\n\s*flex:\s*1 1 auto;\s*\n\s*min-width:\s*0;/);
+    assert.match(hubCss, /\.wbo-s2-right \.wbo-s2-badge,\s*\n\.wbo-s2-right \.wbo-origin-badge,\s*\n\.wbo-mp-row-actions \.wbo-s2-badge,\s*\n\.wbo-mp-row-actions \.wbo-origin-badge\s*\{\s*\n\s*flex:\s*0 1 auto;\s*\n\s*min-width:\s*0;/);
+    assert.match(hubCss, /\.wbo-s2-right,\s*\n\.wbo-mp-row-actions\s*\{\s*\n\s*align-items:\s*center;\s*\n\s*gap:\s*5px\s*!important;/);
+    assert.match(hubCss, /\.wbo-s2-right \.wbo-origin-badge[\s\S]*?color-mix\(in srgb,\s*currentColor 7%,\s*transparent\)[\s\S]*?color-mix\(in srgb,\s*currentColor 15%,\s*transparent\)[\s\S]*?padding-left:\s*5px\s*!important;[\s\S]*?padding-right:\s*5px\s*!important;/);
+
+    const searchCss = readSheet('82-entry-search-modal.css');
+    assert.match(searchCss, /\.wbo-es-overlay \.wbo-es-book-meta-group\s*\{[\s\S]*?max-width:\s*5\.5em;/, 'R65 search modal badge width remains untouched');
 });
 

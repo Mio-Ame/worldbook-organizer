@@ -2632,10 +2632,21 @@
     line-height: 1 !important;
     margin-top: 0 !important;
     margin-bottom: 0 !important;
-    max-width: 5.5em !important;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 8.5em !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
+}
+
+.wbo-mp-popover .wbo-origin-badge,
+.wbo-mp-popover .wbo-s2-badge.is-origin,
+.wbo-mp-popover .wbo-s2-badge.is-search-origin {
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    padding-left: 5px !important;
+    padding-right: 5px !important;
 }
 
 /* 内联副标题只影响副标题自身；.wbo-mp-row-text 保持默认盒模型（244 F5）。 */

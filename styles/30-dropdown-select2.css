@@ -1229,12 +1229,15 @@ li.wbo-dd-dupe-hidden {
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
     font-size: 0.74em;
-    padding: 1px 6px;
+    box-sizing: border-box;
+    padding: 1px 5px;
     border-radius: 4px;
-    background: color-mix(in srgb, var(--wbo-fg) 9%, transparent);
-    opacity: 0.82;
-    flex-shrink: 0;
-    max-width: 5.5em;
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    opacity: 0.86;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 8.5em;
     /* R14：超宽只允许尾部省略（禁止居中裁剪 / 中间丢字）。 */
     text-overflow: ellipsis;
     overflow: hidden;
@@ -1243,14 +1246,19 @@ li.wbo-dd-dupe-hidden {
     justify-content: flex-start;
 }
 
-/* R14：origin 徽章同样尾部省略（取代 C2 的两行折行）。 */
-.wbo-origin-badge {
-    max-width: 5.5em;
+/* R14 / R6 修订：origin 徽章放宽至 8.5em，补充柔和浅底胶囊边界并保持尾部省略。 */
+.wbo-origin-badge,
+.wbo-s2-badge.is-origin {
+    max-width: 8.5em;
     line-height: 1.2;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     text-align: left;
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    padding-left: 5px !important;
+    padding-right: 5px !important;
 }
 
 /* R15：角色世界书行全部单行、同一行高；先省角色名（title），保留书名（sub）。 */
@@ -1393,10 +1401,10 @@ li.wbo-dd-dupe-hidden {
 }
 
 .wbo-s2-badge.is-search-origin {
-    background: color-mix(in srgb, var(--wbo-fg) 10%, transparent);
-    border: 1px solid var(--wbo-border);
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
     color: inherit;
-    opacity: 0.8;
+    opacity: 0.86;
 }
 
 /* Character / Persona / Chat / Move-entry popup single-row filter bar */
@@ -1488,10 +1496,10 @@ li.wbo-dd-dupe-hidden {
 }
 
 .wbo-s2-right .wbo-origin-badge {
-    max-width: 8em;
-    overflow: visible;
-    text-overflow: clip;
-    white-space: normal;
+    max-width: 8.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     line-height: 1.2;
 }
 
@@ -1505,17 +1513,20 @@ li.wbo-dd-dupe-hidden {
 .select2-dropdown .wbo-origin-badge {
     display: inline-flex !important;
     align-items: center !important;
-    justify-content: center !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
     min-height: var(--wbo-inline-chip-h) !important;
     max-height: var(--wbo-inline-chip-h) !important;
     box-sizing: border-box !important;
-    padding: 0 4px !important;
+    padding: 0 5px !important;
     border-radius: var(--wbo-inline-chip-radius) !important;
     font-size: 10px !important;
     line-height: 1 !important;
     margin-top: 0 !important;
     margin-bottom: 0 !important;
-    max-width: 5.5em !important;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 8.5em !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap;
@@ -1578,6 +1589,8 @@ li.wbo-dd-dupe-hidden {
 
 .wbo-foreign-option > .wbo-foreign-actions {
     display: flex;
+    align-items: center;
+    gap: 5px;
     flex: 0 0 auto;
     margin-left: auto;
     justify-content: flex-end;

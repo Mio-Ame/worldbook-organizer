@@ -762,12 +762,13 @@
 .wbo-s2-right {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     flex: 0 0 auto;
 }
 
 .wbo-s2-right .wbo-s2-badge {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
     white-space: nowrap;
     max-width: none;
     overflow: visible;
@@ -782,11 +783,12 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     margin-left: auto;
-    gap: 4px;
+    gap: 5px;
 }
 
 .wbo-mp-row-actions .wbo-s2-badge {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
     white-space: nowrap;
     max-width: none;
     overflow: visible;
@@ -796,6 +798,7 @@
 /* 246 U1 final priority: title keeps the remaining width; actions never exceed 40%. */
 .wbo-s2-right,
 .wbo-mp-row-actions {
+    align-items: center;
     flex: 0 0 auto;
     max-width: 40%;
 }
@@ -806,23 +809,26 @@
 }
 
 .wbo-s2-right .wbo-s2-badge,
-.wbo-s2-right .wbo-origin-badge {
-    flex: 0 0 auto;
+.wbo-s2-right .wbo-origin-badge,
+.wbo-mp-row-actions .wbo-s2-badge,
+.wbo-mp-row-actions .wbo-origin-badge {
+    flex: 0 1 auto;
+    min-width: 0;
 }
 
 .wbo-s2-right .wbo-s2-badge {
-    max-width: 5.5em !important;
+    max-width: 8.5em !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
 }
 
 .wbo-s2-right .wbo-origin-badge {
-    max-width: 5.5em !important;
+    max-width: 8.5em !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
-    line-height: 18px !important;
+    line-height: calc(var(--wbo-inline-chip-h, 18px) - 2px) !important;
 }
 
 .select2-dropdown .wbo-s2-right .wbo-s2-badge,
@@ -831,7 +837,7 @@
     display: block !important;
     text-align: left !important;
     justify-content: flex-start !important;
-    line-height: var(--wbo-inline-chip-h, 18px) !important;
+    line-height: calc(var(--wbo-inline-chip-h, 18px) - 2px) !important;
     flex-shrink: 1;
 }
 
@@ -841,13 +847,30 @@
 
 .wbo-s2-right,
 .wbo-mp-row-actions {
-    gap: 4px !important;
+    align-items: center;
+    gap: 5px !important;
 }
 
 .select2-dropdown .wbo-s2-badge,
-.select2-dropdown .wbo-origin-badge,
-.wbo-mp-popover .wbo-s2-badge,
-.wbo-mp-popover .wbo-origin-badge {
+.wbo-mp-popover .wbo-s2-badge {
     padding-left: 3px !important;
     padding-right: 3px !important;
+}
+
+.select2-dropdown .wbo-origin-badge,
+.select2-dropdown .wbo-s2-badge.is-origin,
+.select2-dropdown .wbo-s2-badge.is-search-origin,
+.select2-dropdown .wbo-s2-badge:not(.is-editing):not(.is-global):not(.is-search-match),
+.wbo-mp-popover .wbo-origin-badge,
+.wbo-mp-popover .wbo-s2-badge.is-origin,
+.wbo-mp-popover .wbo-s2-badge.is-search-origin,
+.wbo-mp-popover .wbo-s2-badge:not(.is-editing):not(.is-global):not(.is-search-match),
+.wbo-s2-right .wbo-origin-badge,
+.wbo-s2-right .wbo-s2-badge.is-origin,
+.wbo-s2-right .wbo-s2-badge.is-search-origin,
+.wbo-s2-right .wbo-s2-badge:not(.is-editing):not(.is-global):not(.is-search-match) {
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    padding-left: 5px !important;
+    padding-right: 5px !important;
 }
