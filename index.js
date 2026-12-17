@@ -928,6 +928,7 @@ async function init() {
                 if (!avatar) return;
                 const res = await importEmbeddedWorldbookForCharacter(avatar, {
                     renameOnConflict: curSettings.protectWorldbookImportOverwrite !== false,
+                    onlyWhenMissing: true,
                     settings: curSettings,
                 });
                 if (_disabled) return;

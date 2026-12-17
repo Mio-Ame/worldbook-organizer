@@ -2177,7 +2177,7 @@ test('mobile UI polish: preset group ··· SVG order, AI create hides disable-o
     // Compact typography: mobile selects 12.5px, inputs/search 13px, textareas 13px (no 16px modal floor).
     assert.match(baseCss, /@media \(min-width:\s*768px\)\s*\{[\s\S]*?font-size:\s*12\.5px\s*!important;/);
     assert.match(baseCss, /@media \(max-width:\s*767px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?select:where\(:not\(\.wbo-diffview-col-pick\):not\(\.wbo-acc-sort-select\)\)[\s\S]*?font-size:\s*12\.5px\s*!important;[\s\S]*?:is\(input\[type="search"\],\s*input\.wbo-search-input,\s*input#wbo-mgr-search-input,\s*input\.wbo-acc-search\)[\s\S]*?font-size:\s*13px\s*!important;[\s\S]*?input:where\([^)]*\)[\s\S]*?font-size:\s*13px\s*!important;[\s\S]*?textarea\s*\{[\s\S]*?font-size:\s*13px\s*!important;[\s\S]*?height:\s*32px\s*!important;/);
-    assert.match(quickCss, /\.wbo-mp-popover \.wbo-search-input,\s*\.wbo-mp-popover input\s*\{\s*font-size:\s*16px\s*!important;/);
+    assert.match(quickCss, /\.wbo-mp-popover \.wbo-search-input,\s*\.wbo-mp-popover input\s*\{\s*font-size:\s*13px\s*!important;/);
     assert.equal(/\.wbo-modal \.wbo-input:not\(\[type="search"\]\)[\s\S]{0,120}font-size:\s*16px\s*!important/.test(quickCss), false, 'generic modal inputs no longer get a 16px override');
     assert.match(s2Css, /\.wbo-pop-search\s*\{[^}]*font-size:\s*13px\s*!important;/);
     assert.match(replaceCss, /\.wbo-modal \.wbo-diffview-root\.is-mobile-editor-focus :is\(\.wbo-diffview-textarea,\s*\.wbo-diffview-backdrop\)\s*\{[^}]*font-size:\s*13\.5px\s*!important;/);

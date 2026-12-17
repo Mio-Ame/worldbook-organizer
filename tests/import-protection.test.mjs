@@ -303,6 +303,131 @@ test('importEmbeddedWorldbookForCharacter falls back to merge-attributes API whe
     }
 });
 
+test('importEmbeddedWorldbookForCharacter with onlyWhenMissing skips existing bindings & prevents CHAT_CHANGED import loops', async () => {
+    const prevST = globalThis.SillyTavern;
+    const { readFileSync } = await import('node:fs');
+
+    // Static check: index.js CHAT_CHANGED passes onlyWhenMissing: true
+    const indexSrc = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(indexSrc, /importEmbeddedWorldbookForCharacter\(avatar,\s*\{[\s\S]*?renameOnConflict:[\s\S]*?onlyWhenMissing:\s*true/);
+
+    const savedBooks = {
+        '现存主书': { entries: { 0: { uid: 0, content: '已存在主书' } } },
+        '同名冲突书': { entries: { 0: { uid: 0, content: '他人世界书' } } },
+    };
+    const worldNames = ['现存主书', '同名冲突书'];
+    const saveCalls = [];
+    const writeCalls = [];
+    const settings = normalizeSettings({});
+
+    const characters = [
+        {
+            name: '已绑卡',
+            avatar: 'bound.png',
+            data: {
+                extensions: { world: '现存主书' },
+                character_book: { name: '同名冲突书', entries: [{ id: 1, content: '卡内世界书' }] },
+            },
+        },
+        {
+            name: '未绑同名卡',
+            avatar: 'unbound-existing.png',
+            data: {
+                extensions: { world: '' },
+                character_book: { name: '现存主书', entries: [{ id: 2, content: '未绑卡内嵌' }] },
+            },
+        },
+        {
+            name: '缺失主书卡',
+            avatar: 'missing-bound.png',
+            data: {
+                extensions: { world: '已删旧书' },
+                character_book: { name: '同名冲突书', entries: [{ id: 3, content: '补导入内容' }] },
+            },
+        },
+    ];
+
+    globalThis.SillyTavern = {
+        getContext() {
+            return {
+                characters,
+                extensionSettings: { worldbook_organizer: settings },
+                getWorldInfoNames: () => [...worldNames],
+                convertCharacterBook: (book) => ({ entries: { 0: { uid: 0, content: book.entries[0].content } } }),
+                saveWorldInfo: async (name, payload) => {
+                    saveCalls.push(name);
+                    savedBooks[name] = payload;
+                    if (!worldNames.includes(name)) worldNames.push(name);
+                },
+                updateWorldInfoList: async () => {},
+                writeExtensionField: async (chid, key, val) => {
+                    writeCalls.push({ chid, key, val });
+                },
+            };
+        },
+    };
+
+    try {
+        // 1. Bound existing book + onlyWhenMissing + renameOnConflict => exists, 0 saves, 0 binding rewrites
+        const r1 = await importEmbeddedWorldbookForCharacter('bound.png', {
+            renameOnConflict: true,
+            onlyWhenMissing: true,
+            settings,
+        });
+        assert.deepEqual(r1, { status: 'exists', name: '现存主书' });
+        assert.equal(saveCalls.length, 0);
+        assert.equal(writeCalls.length, 0);
+        assert.equal(characters[0].data.extensions.world, '现存主书');
+
+        // 2. Unbound card whose embedded book.name already exists => exists, 0 saves
+        const r2 = await importEmbeddedWorldbookForCharacter('unbound-existing.png', {
+            renameOnConflict: true,
+            onlyWhenMissing: true,
+            settings,
+        });
+        assert.deepEqual(r2, { status: 'exists', name: '现存主书' });
+        assert.equal(saveCalls.length, 0);
+        assert.equal(writeCalls.length, 0);
+
+        // 3. Missing bound book + conflicting embedded name: imports suffixed once, then second call stops with exists
+        const r3First = await importEmbeddedWorldbookForCharacter('missing-bound.png', {
+            renameOnConflict: true,
+            onlyWhenMissing: true,
+            settings,
+        });
+        assert.deepEqual(r3First, {
+            status: 'imported',
+            name: '同名冲突书 (1)',
+            originalName: '同名冲突书',
+            renamed: true,
+        });
+        assert.equal(characters[2].data.extensions.world, '同名冲突书 (1)');
+        assert.deepEqual(saveCalls, ['同名冲突书 (1)']);
+
+        const r3Second = await importEmbeddedWorldbookForCharacter('missing-bound.png', {
+            renameOnConflict: true,
+            onlyWhenMissing: true,
+            settings,
+        });
+        assert.deepEqual(r3Second, { status: 'exists', name: '同名冲突书 (1)' });
+        assert.equal(saveCalls.length, 1, 'second CHAT_CHANGED call must not generate (2)');
+        assert.equal(writeCalls.length, 1);
+
+        // 4. Manual save-as (onlyWhenMissing: false + renameOnConflict: true) still saves suffixed copy
+        const rManual = await importEmbeddedWorldbookForCharacter('bound.png', {
+            renameOnConflict: true,
+            onlyWhenMissing: false,
+            settings,
+        });
+        assert.equal(rManual.status, 'imported');
+        assert.equal(rManual.name, '同名冲突书 (2)');
+        assert.equal(saveCalls.length, 2);
+    } finally {
+        if (prevST === undefined) delete globalThis.SillyTavern;
+        else globalThis.SillyTavern = prevST;
+    }
+});
+
 test('isValidWorldbookJson and planWorldbookFileImport validate entries and allocate sequential names', () => {
     assert.equal(isValidWorldbookJson({ entries: {} }), true);
     assert.equal(isValidWorldbookJson({ entries: { 0: { uid: 0 } } }), true);

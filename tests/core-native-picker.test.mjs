@@ -253,7 +253,7 @@ test('R6.2 .gr-container-enhanced & #world_popup .gr-select2-display isolation +
     }
 });
 
-test('R6.3 & Challenger R2 static CSS/JS guardrails (.wbo-vis-popover min-width, mobile >=16px inputs, no resize closePicker)', () => {
+test('R6.3 & Challenger R2 static CSS/JS guardrails (.wbo-vis-popover min-width, compact 13px mobile search, no resize closePicker)', () => {
     const cssSrc = readStyleSource();
     const nativeSrc = readFileSync(new URL('../src/native-filter.js', import.meta.url), 'utf8');
 
@@ -262,10 +262,19 @@ test('R6.3 & Challenger R2 static CSS/JS guardrails (.wbo-vis-popover min-width,
     assert.match(visBlock[0], /min-width:\s*0\s*!important\s*;/, '.wbo-vis-popover must reset .wbo-modal min-width: 340px with min-width: 0 !important;');
 
     const mobileInputBlock = cssSrc.match(/@media\s*\(max-width:\s*680px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.wbo-mp-popover\s+\.wbo-search-input[\s\S]*?\}\s*\}/);
-    assert.ok(mobileInputBlock, 'mobile/coarse >=16px input media block must exist in style.css');
-    assert.match(mobileInputBlock[0], /font-size:\s*16px\s*!important\s*;/);
+    assert.ok(mobileInputBlock, 'mobile/coarse compact search input media block must exist in style.css');
+    assert.match(mobileInputBlock[0], /font-size:\s*13px\s*!important\s*;/);
     assert.match(mobileInputBlock[0], /height:\s*34px\s*!important\s*;/);
     assert.match(mobileInputBlock[0], /min-height:\s*34px\s*!important\s*;/);
+
+    const globalSearchBlock = cssSrc.match(/\.wbo-global-search\s*\{[\s\S]*?\}/);
+    assert.ok(globalSearchBlock, '.wbo-global-search block must exist in style.css');
+    assert.match(globalSearchBlock[0], /height:\s*32px;/);
+    assert.match(globalSearchBlock[0], /min-height:\s*32px;/);
+    assert.match(globalSearchBlock[0], /font-size:\s*13px;/);
+    assert.match(globalSearchBlock[0], /line-height:\s*1\.3;/);
+    assert.match(globalSearchBlock[0], /color-mix\(in srgb,\s*currentColor 28%,\s*transparent\)/);
+    assert.match(cssSrc, /\.wbo-global-search:focus\s*\{[\s\S]*?border-color:\s*color-mix\(in srgb,\s*currentColor 58%,\s*transparent\);/);
 
     assert.equal(/const\s+onViewportChange\s*=\s*\(\)\s*=>\s*closePicker\s*\(\)/.test(nativeSrc), false, 'native-filter.js must never unconditionally close mobile picker on resize');
     assert.match(nativeSrc, /displaySelector:\s*'#WIMultiSelector \.gr-select2-display'/);

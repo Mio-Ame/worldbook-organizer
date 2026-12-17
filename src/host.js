@@ -1366,13 +1366,14 @@ export async function scanShallowCharactersInBatches(targets, { onProgress, sign
  * NEVER overwrites an existing worldbook with the same name!
  *
  * @param {string} avatar
- * @param {{ worldNamesSet?: Set<string>, deferRefresh?: boolean, renameOnConflict?: boolean, settings?: Record<string, any> | null }} [opts]
+ * @param {{ worldNamesSet?: Set<string>, deferRefresh?: boolean, renameOnConflict?: boolean, onlyWhenMissing?: boolean, customTargetName?: string, settings?: Record<string, any> | null }} [opts]
  * @returns {Promise<{ status: 'imported' | 'exists' | 'nobook' | 'failed', name?: string, originalName?: string, renamed?: boolean, error?: string }>}
  */
 export async function importEmbeddedWorldbookForCharacter(avatar, {
     worldNamesSet,
     deferRefresh = false,
     renameOnConflict = false,
+    onlyWhenMissing = false,
     customTargetName = '',
     settings = null,
 } = {}) {
@@ -1399,12 +1400,21 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
 
     const charName = String(charObj.name || charObj.data?.name || avatar).trim();
     const boundName = String(charObj.data?.extensions?.world || '').trim();
+    const embeddedBaseName = String(book.name || `${charName}'s Lorebook`).trim();
     const baseName = renameOnConflict
-        ? String(book.name || boundName || `${charName}'s Lorebook`).trim()
-        : (boundName || String(book.name || `${charName}'s Lorebook`).trim());
+        ? (embeddedBaseName || boundName)
+        : (boundName || embeddedBaseName);
     if (!baseName) return { status: 'nobook' };
 
     const existingNames = worldNamesSet || new Set(getWorldNames());
+    if (onlyWhenMissing) {
+        if (boundName && existingNames.has(boundName)) {
+            return { status: 'exists', name: boundName };
+        }
+        if (!boundName && embeddedBaseName && existingNames.has(embeddedBaseName)) {
+            return { status: 'exists', name: embeddedBaseName };
+        }
+    }
     if (!renameOnConflict && existingNames.has(baseName)) {
         return { status: 'exists', name: baseName };
     }

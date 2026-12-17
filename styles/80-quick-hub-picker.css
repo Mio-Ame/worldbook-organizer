@@ -657,11 +657,11 @@
     }
 }
 
-/* Original native mobile picker keeps its own 16px sizing; standard plugin modals use the compact scale. */
+/* Original native mobile picker search keeps compact 13px sizing aligned with its 34px bar and list rows. */
 @media (max-width: 680px), (pointer: coarse) {
     .wbo-mp-popover .wbo-search-input,
     .wbo-mp-popover input {
-        font-size: 16px !important;
+        font-size: 13px !important;
     }
     .wbo-mp-popover .wbo-mp-top .wbo-search-wrap {
         height: 34px !important;
